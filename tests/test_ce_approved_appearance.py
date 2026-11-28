@@ -42,9 +42,24 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     # Both freeze checks still cover the entire original archive, including
     # frame offsets, pixels and padding. Only the two new lookup keys differ.
     rows['media/Textures.xbt'] = approved_digest((skin/'media/Textures.xbt').read_bytes())
-    # Reviewed settings destinations, right-pane focus, source-row generator output and dependency floor.
-    # Both complete freezes still cover all other windows and textures. See test_top3_ui.py.
-    assert fingerprint(visual_rows(skin, rows, data)) == '9a4c7bdc047d8bf1d99a6d9ea32d3602ce6c146614811b66cd4db7fe8166d4b8'
+    # CE2209: compare the reviewed card, entry focus and dependency floor byte for
+    # byte before projecting them back onto the previous archive's full hashes.
+    visual = visual_rows(skin, rows, data)
+    deltas = {
+        '1080p/Custom_1195_AM6BStreamingHub.xml': (
+            ('5a0494a0a9f296e42276530695aa79d2c3e2b4919324630091a6bb1eb925f15c', 'fa6f3b6a1825e6ccea12e1b2ea50304b358289aaabe3f4e5823e2336e24e0e85'),
+            ('225ce49e8740725117f54764689e6f9efa5a3d0a9a713618a9f9b6cc1b408693', '9ca2fd47a8288ebf4bf06eabbd252f4c00b60616c6cba5e931b4d3b00bc2468c')),
+        '1080p/MyVideoNav.xml': (
+            ('1fe4813d1e1e424eaf2f5bb5b5c07f9131819c12aa6c17d7fddf66bfbd1c5db6', '232817f959dd564e4f49ff4966531e835f6f2b3ac739daefc78154bc9c176569'),
+            ('c7b811dcc98bd77da7b8f013f61b9615ce63b5b21b2ca47c868c81016e6d913d', '2178cda6b6b8d42d681f7d8c973708a14f2b860a782311999f21bf0d566eb878')),
+        'addon.xml': (
+            ('7750c751b3dfcadb76625e146718ffe51efd5e878ede4dacade146bcd57cd99f', '703e239e8d9174b30be8171ba8416f999265cf70ee298aac768aa2b64e3ff6f0'),
+            ('38db997eecbfd310c2bb5ad8a014a1ec4d539644b4c97ba90ee5ed9225f10bd4', '9f436057cdf95b790257e6a17da9a66951c8780ac851ad2acbbb114ab16ec15a')),
+    }
+    for name, (reviewed, previous) in deltas.items():
+        assert (rows[name], visual[name]) == reviewed
+        rows[name], visual[name] = previous
+    assert fingerprint(visual) == '9a4c7bdc047d8bf1d99a6d9ea32d3602ce6c146614811b66cd4db7fe8166d4b8'
     assert fingerprint(rows) == 'd7c99a0e687ea64e8a4787561d0e8a4ed635923f87f2879743a85df5ed0a12c4'
     mirror = ROOT/'addons/plugin.video.bobbi/resources/skins/Default'
     mirrored = files(mirror)
