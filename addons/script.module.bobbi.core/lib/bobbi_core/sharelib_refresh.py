@@ -11,7 +11,7 @@ import sqlite3
 import time
 
 from bobbi_core import sharelib_api
-from bobbi_core.library_labels import public_name
+from bobbi_core.library_labels import public_name, public_facts
 from bobbi_core.sharelib_snapshot import SnapshotReader
 
 PAGE_SIZE = 100
@@ -65,7 +65,8 @@ def _page(cache, client, deadline, cancelled, cat):
             raise ValueError('Public catalogue entry shape')
         codes.append(item['shareCode'])
         selected.append(dict(shareCode=item['shareCode'], version=str(item['version']),
-                             isPublic=item.get('isPublic', True), name=public_name(item) if item.get('isPublic', True) else ''))
+                             isPublic=item.get('isPublic', True), name=public_name(item) if item.get('isPublic', True) else '',
+                             **public_facts(item)))
     if len(set(codes)) != len(codes) or set(codes).intersection(state['seen']):
         raise ValueError('Public catalogue repeated page')
     state['items'].extend(selected)

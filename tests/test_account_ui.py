@@ -33,7 +33,9 @@ def context(monkeypatch, tmp_path):
     def forbidden(*args, **kwargs):
         raise AssertionError('Account UI must not write credentials or start a second owner')
 
-    def select(*args):
+    def select(*args, **kwargs):
+        if 'preselect' in kwargs:
+            return getattr(state, 'client_choice', kwargs['preselect'])
         state.menus.append(args)
         return state.selections.pop(0)
 
@@ -126,7 +128,8 @@ def context(monkeypatch, tmp_path):
             return state.aborted
 
     class Login:
-        def __init__(self):
+        def __init__(self, *, app):
+            self.app = app
             self.began = self.polled = self.cancelled = 0
             state.flows.append(self)
 
@@ -240,7 +243,7 @@ def test_confirmed_qr_commits_once_then_refreshes_without_reconfirmation(context
     assert bool(context.menus) == authenticated
     assert context.builtins == ['Container.Refresh']
     assert context.dialogs[-1][0] == '115 登录成功'
-    assert context.labels == ['登录 115 分享播放', '用「115 生活」App 扫码',
+    assert context.labels == ['115 · 支付宝小程序（推荐）', '用「115 生活」App 扫码',
         '正在准备二维码，可按返回取消。', '取消', '正在准备二维码，可按返回取消。',
         '扫码后请在手机确认。可按返回取消。', '已扫码，请在手机上确认登录。可按返回取消。']
     assert_committed_before_refresh(context, 'account_install')

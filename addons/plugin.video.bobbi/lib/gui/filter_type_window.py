@@ -37,6 +37,10 @@ class FilterTypeWindow(BaseWindow):
         source_item.setProperty("type", "indexer")
         self.list_control.addItem(source_item)
 
+        delivery_item = xbmcgui.ListItem(label=_tr(91871, "按播放方式筛选"))
+        delivery_item.setProperty("type", "delivery")
+        self.list_control.addItem(delivery_item)
+
         language_item = xbmcgui.ListItem(label=_tr(91176, "语言"))
         language_item.setProperty("type", "language")
         self.list_control.addItem(language_item)

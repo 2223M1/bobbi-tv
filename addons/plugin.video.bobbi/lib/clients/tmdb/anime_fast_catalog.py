@@ -589,6 +589,10 @@ def _catalog_item(result, mode, title_map):
         return None
 
     list_item = xbmcgui.ListItem(label=display_title)
+    from lib.cinema.companion_search import juku_search
+    companion = juku_search(display_title)
+    if companion:
+        list_item.addContextMenuItems(companion)
     list_item.setContentLookup(False)
     _set_video_metadata(list_item, result, display_title, mode)
     _set_catalog_art(list_item, result)
@@ -662,6 +666,10 @@ def _generic_item(result, forced_section=None):
         return None
 
     list_item = xbmcgui.ListItem(label=display_title)
+    from lib.cinema.companion_search import juku_search
+    companion = juku_search(display_title)
+    if companion:
+        list_item.addContextMenuItems(companion)
     if original and original != display_title:
         list_item.setLabel2(original)
     list_item.setContentLookup(False)

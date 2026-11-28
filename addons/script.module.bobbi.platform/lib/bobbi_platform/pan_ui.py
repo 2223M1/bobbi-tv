@@ -332,14 +332,14 @@ def login(row, dialog):
     return False
 
 
-def _read_directory(body, title, monitor):
+def _read_directory(body, title, monitor, action='pan_list_files'):
     """Cancellable UI wait. Worker only returns data; late replies cannot navigate."""
     import xbmcgui
     done, job = Event(), {}
     body = dict(body, operation_id=uuid4().hex)
     def read():
         try:
-            job['result'] = call('pan_list_files', body, timeout=28)
+            job['result'] = call(action, body, timeout=28)
         except Exception as error:
             job['error'] = error
         finally:
@@ -370,6 +370,41 @@ def _read_directory(body, title, monitor):
             progress.close()
         if not done.is_set():
             _cancel_async('pan_cancel_operation', dict(expected=body['expected'], operation_id=body['operation_id']))
+
+
+def offline_tasks(row, dialog, monitor):
+    expected = scope(row['account'], '115', authenticated=True)
+    page = 1
+    title = tr(None, '115 离线任务', '115 Offline Tasks')
+    while not monitor.abortRequested():
+        try:
+            result = _read_directory(dict(expected=expected, page=page), title, monitor, 'pan_offline_tasks')
+        except (ValueError, RuntimeError, OSError):
+            dialog.ok(title, tr(None, '读取失败，请返回后重试。', 'Could not read tasks. Go back and try again.'))
+            return
+        if result is None:
+            return
+        lines = []
+        for task in result['items']:
+            parts = [task['name'] or tr(None, '未命名任务', 'Unnamed task')]
+            if task['status'] == 2:
+                parts.append(tr(None, '已完成', 'Completed'))
+            if task['percent'] is not None:
+                parts.append(str(task['percent']) + '%')
+            lines.append(' · '.join(parts))
+        if not lines:
+            lines = [tr(None, '暂无任务', 'No tasks')]
+        # The list is read-only; use a text viewer so selecting a task cannot mutate it.
+        dialog.textviewer(title + ' · ' + str(page), '\n'.join(lines))
+        buttons = [('refresh', tr(None, '刷新本页', 'Refresh page'))]
+        if result['has_more']:
+            buttons.insert(0, ('next', tr(None, '下一页', 'Next page')))
+        if page > 1:
+            buttons.append(('previous', tr(None, '上一页', 'Previous page')))
+        selected = dialog.select(title, [label for _, label in buttons])
+        if not 0 <= selected < len(buttons):
+            return
+        page += {'next': 1, 'previous': -1, 'refresh': 0}[buttons[selected][0]]
 
 
 def browse(row, dialog):
@@ -639,6 +674,8 @@ def manage(dialog):
         if row['account']['authenticated']:
             if 'list_files' in row['capabilities']:
                 actions.append(('browse', 'Browse My Files' if en else '浏览我的文件'))
+            if row['provider'] == '115':
+                actions.append(('offline', 'View Offline Tasks' if en else '查看离线任务'))
             actions.append(('logout', 'Sign Out of This Cloud Drive' if en else '退出此网盘'))
         action = dialog.select(disp_name, [label for _, label in actions])
         if not 0 <= action < len(actions):
@@ -650,6 +687,8 @@ def manage(dialog):
                 existing_login()
             else:
                 login(row, dialog)
+        elif selected == 'offline':
+            offline_tasks(row, dialog, monitor)
         elif selected == 'browse':
             if browse(row, dialog):
                 return True

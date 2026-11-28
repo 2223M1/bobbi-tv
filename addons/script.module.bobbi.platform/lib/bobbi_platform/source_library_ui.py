@@ -126,12 +126,100 @@ def add(dialog, store, previous=None, *, source_store=None):
         return False
 
 
+def browse_titles(dialog, source, row):
+    from urllib.parse import urlencode
+    from bobbi_core.library_directory import library_titles
+    page = 0
+    while source.owner.current() == source:
+        result = library_titles(source, row['key'], page)
+        if not result or (not result[0] and not page):
+            dialog.ok(row['name'], tr(None, '本机尚未索引这个库的影片。', 'There are no locally indexed titles for this library yet.'))
+            return False
+        titles, more = result
+        labels = []
+        for item in titles:
+            title = item['title'] or ('TMDb %d' % item['id'])
+            kind = tr(None, '电影', 'Movie') if item['kind'] == 'movie' else tr(None, '剧集', 'Series')
+            labels.append(tr(None, '%s · %s · %d 个文件', '%s · %s · %d files') % (title, kind, item['files']))
+        controls = ([tr(None, '上一页', 'Previous page')] if page else []) + ([tr(None, '下一页', 'Next page')] if more else [])
+        idx = dialog.select(row['name'], labels + controls)
+        if idx < 0 or idx >= len(labels)+len(controls) or source.owner.current() != source:
+            return False
+        if idx >= len(titles):
+            page += -1 if page and idx == len(labels) else 1
+            continue
+        # Recheck visibility after the modal; hand off a media identity, never a share locator.
+        current = library_titles(source, row['key'], page)
+        item = titles[idx]
+        if not current or item not in current[0]:
+            continue
+        import xbmc
+        movie = item['kind'] == 'movie'
+        url = 'plugin://plugin.video.bobbi/?' + urlencode(dict(action='show_tmdb_item',
+            id=item['id'], title=item['title'], mode='movies' if movie else 'tv', media_type=item['kind']))
+        xbmc.executebuiltin(('RunPlugin(%s)' if movie else 'ActivateWindow(Videos,"%s",return)') % url)
+        return True
+    return False
+
+
+def browse_public(dialog, source):
+    from bobbi_core.library_directory import catalog_rows, set_alias
+    import sqlite3
+    title = tr(None, '公开源库目录', 'Public Source Libraries')
+    while source.owner.current() == source:
+        rows = catalog_rows(source)
+        if not rows:
+            dialog.ok(title, tr(None, '当前还没有可浏览的公开库缓存。', 'There are no cached public libraries to browse yet.'))
+            return
+        def info(row):
+            parts = [row['name']]
+            if row.get('alias'):
+                parts.append(tr(None, '本机别名', 'Local name'))
+            if 'shareType' in row:
+                parts.append(tr(None, '持续更新', 'Subscription') if row['shareType'] == 2 else tr(None, '快照', 'Snapshot'))
+            if 'itemCount' in row:
+                parts.append(tr(None, '库内 %d 部', '%d titles in library') % row['itemCount'])
+            return ' · '.join(parts)
+        idx = dialog.select(title, [info(r) for r in rows])
+        if not 0 <= idx < len(rows) or source.owner.current() != source:
+            return
+        row = rows[idx]
+        details = [info(row)]
+        if row['public_name']:
+            details.append(tr(None, '公开名：', 'Public name: ') + row['public_name'])
+        if row.get('creatorName'):
+            details.append(tr(None, '发布者：', 'Published by: ') + row['creatorName'])
+        choices = [tr(None, '查看库资料', 'Library details'), tr(None, '设置本机别名', 'Set local name')]
+        browse_idx = len(choices) + int(bool(row['alias']))
+        if row['alias']:
+            choices.append(tr(None, '恢复原名', 'Remove local name'))
+        choices.append(tr(None, '浏览已索引影片', 'Browse indexed titles'))
+        action = dialog.select(row['name'], choices)
+        if action == browse_idx:
+            if browse_titles(dialog, source, row):
+                return
+            continue
+        if action == 0:
+            dialog.textviewer(title, '\n'.join(details))
+        elif action in (1, 2):
+            name = dialog.input(choices[1], defaultt=row['alias'] or row['public_name']) if action == 1 else None
+            if action == 1 and not name:
+                continue
+            try:
+                ok = set_alias(source, row['key'], name)
+            except (OSError, RuntimeError, ValueError, sqlite3.Error):
+                ok = False
+            if not ok:
+                dialog.ok(title, tr(None, '名称未保存。请检查来源和名称后重试。', 'Name was not saved. Check the source and name and try again.'))
+
+
 def manage(dialog, store, source):
     source_store = source.owner
     choice = dialog.select(source.name, [
         tr(None, '检查连接', 'Check Connection'),
         tr(None, '更换网址', 'Change URL'),
         tr(None, '移除来源', 'Remove Source'),
+        tr(None, '浏览公开源库与别名', 'Browse public libraries and local names'),
     ])
     if choice == 0:
         try:
@@ -153,4 +241,6 @@ def manage(dialog, store, source):
             return False
         source_store.remove()
         return True
+    elif choice == 3:
+        browse_public(dialog, source)
     return False

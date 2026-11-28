@@ -204,6 +204,7 @@
       "lib/bobbi_core/ledger.py",
       "lib/bobbi_core/ledger_extension.py",
       "lib/bobbi_core/library_contract.py",
+      "lib/bobbi_core/library_directory.py",
       "lib/bobbi_core/library_labels.py",
       "lib/bobbi_core/local_ref.py",
       "lib/bobbi_core/matroska_qualification.py",

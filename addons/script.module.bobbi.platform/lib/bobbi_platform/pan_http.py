@@ -46,9 +46,11 @@ WEB.update(guangya='https://www.guangyapan.com', xunlei='https://pan.xunlei.com'
 WEB['189'] = 'https://cloud.189.cn'
 WEB['139'] = 'https://yun.139.com/w'
 WEB['115'] = 'https://115.com'
+OFFLINE_115 = 'https://clouddownload.115.com/web/'
 TOKEN_ROUTES = {
     '115': {
         ('GET', 'https://webapi.115.com/files'),
+        ('GET', OFFLINE_115),
         ('GET', 'https://webapi.115.com/files/get_info'),
         ('POST', PERSONAL115_DOWNLOAD),
     },
@@ -338,6 +340,12 @@ class Session:
                 or not (api and (method, parsed.path) in API_ROUTES or auth or baidu
                         or (method, url) in TOKEN_ROUTES.get(self.provider, ()) or file_route or mobile_route)):
             raise PanError('PAN_ORIGIN_REJECTED')
+        if url == OFFLINE_115 and not (
+                method == 'GET' and headers is None and not metadata and type(query) is dict
+                and set(query) == {'ac', 'page', 'page_size'} and query['ac'] == 'task_lists'
+                and type(query['page']) is int and 1 <= query['page'] <= 10000
+                and type(query['page_size']) is int and query['page_size'] == 30):
+            raise PanError('PAN_REQUEST_INVALID')
         if query:
             url += '?' + urlencode(query)
         data = json.dumps(body, separators=(',', ':')).encode('utf-8') if body is not None else None

@@ -667,7 +667,8 @@ def add_tmdb_movie_context_menu(mode, media_type, title=None, ids=None):
     nuvio_item = _build_nuvio_add_context_menu_item("movie", title, ids, mode)
     if nuvio_item:
         context_menu.append(nuvio_item)
-    return context_menu
+    from lib.cinema.companion_search import juku_search
+    return context_menu + juku_search(title or ids.get("title") or ids.get("name"))
 
 
 def add_tmdb_show_context_menu(mode, ids=None, title=None):
@@ -740,7 +741,8 @@ def add_tmdb_show_context_menu(mode, ids=None, title=None):
     )
     if nuvio_item:
         context_menu.append(nuvio_item)
-    return context_menu
+    from lib.cinema.companion_search import juku_search
+    return context_menu + juku_search(title or ids.get("title") or ids.get("name"))
 
 
 def add_tmdb_episode_context_menu(mode, tv_name=None, tv_data=None, ids=None):

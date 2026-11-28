@@ -14,13 +14,14 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHand
 
 USER_AGENT = 'Mozilla/5.0 115Browser/36.2.28'
 MAX_REPLY = 2 * 1024 * 1024
-# QR creation uses the web family; os_linux is the persisted exchange app.
-# ShareLib normalizes desktop aliases to web, not to their cookie-exchange app.
 QR_TOKEN = 'https://qrcodeapi.115.com/api/1.0/web/1.0/token/'
-QR_EXCHANGE = 'https://passportapi.115.com/app/1.0/os_linux/1.0/login/qrcode'
 QR_USER_AGENT = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
                  '(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36 115Browser/36.2.28')
 COOKIE_NAMES = ('UID', 'CID', 'SEID', 'KID')
+CLIENTS = ('alipaymini', 'wechatmini', '115android', '115ios', '115ipad', 'tv', 'web')
+EXCHANGES = {app: f'https://qrcodeapi.115.com/app/1.0/{app}/1.0/login/qrcode/' for app in CLIENTS}
+EXCHANGE_URLS = frozenset(EXCHANGES.values())
+
 
 
 class CloudError(RuntimeError):
@@ -73,7 +74,7 @@ def _response_cookies(response, req):
     result = {}
     for cookie in jar:
         if (cookie.name not in COOKIE_NAMES or cookie.is_expired()
-                or cookie.domain.lstrip('.') not in ('115.com', 'passportapi.115.com')):
+                or cookie.domain.lstrip('.') not in ('115.com', req.host)):
             continue
         if cookie.name in result and result[cookie.name] != cookie.value:
             raise CloudError('INVALID_CREDENTIALS')
@@ -84,11 +85,11 @@ def _response_cookies(response, req):
 def request(url, values=None, cookie=None, opener=None):
     parts = urlsplit(url)
     if (parts.scheme != 'https' or parts.hostname not in {
-            'qrcodeapi.115.com', 'passportapi.115.com', 'webapi.115.com', 'proapi.115.com'}
+            'qrcodeapi.115.com', 'webapi.115.com', 'proapi.115.com'}
             or parts.port not in (None, 443) or parts.username or parts.password):
         raise CloudError('INVALID_ORIGIN')
     headers = {'User-Agent': USER_AGENT, 'Accept': 'application/json', 'Cache-Control': 'no-store'}
-    if url in (QR_TOKEN, QR_EXCHANGE):
+    if url == QR_TOKEN or url in EXCHANGE_URLS:
         headers.update({'User-Agent': QR_USER_AGENT, 'Origin': 'https://115cdn.com',
                         'Referer': 'https://115cdn.com/'})
     elif parts.hostname == 'qrcodeapi.115.com' and parts.path == '/get/status/':
@@ -103,7 +104,7 @@ def request(url, values=None, cookie=None, opener=None):
     deadline = time.monotonic() + 8
     try:
         with transport.open(req, timeout=8) as response:
-            response_cookies = _response_cookies(response, req) if url == QR_EXCHANGE and data is not None else {}
+            response_cookies = _response_cookies(response, req) if url in EXCHANGE_URLS and data is not None else {}
             length = getattr(response, 'headers', {}).get('Content-Length')
             if length is not None:
                 if not re.fullmatch(r'[0-9]{1,10}', str(length)) or int(length) > MAX_REPLY:
@@ -132,7 +133,7 @@ def request(url, values=None, cookie=None, opener=None):
         value = json.loads(raw)
         if not isinstance(value, dict):
             raise CloudError('INVALID_REPLY')
-        return _ExchangeReply(value, response_cookies) if url == QR_EXCHANGE else value
+        return _ExchangeReply(value, response_cookies) if url in EXCHANGE_URLS else value
     except CloudError:
         raise
     except RemoteDisconnected:
@@ -152,7 +153,7 @@ def request(url, values=None, cookie=None, opener=None):
 
 
 def credentials(value):
-    if (not isinstance(value, dict) or value.get('app') != 'os_linux'
+    if (not isinstance(value, dict) or value.get('app') not in (*CLIENTS, 'os_linux')
             or not isinstance(value.get('cookies'), dict)):
         raise CloudError('INVALID_CREDENTIALS')
     cookies = value['cookies']
@@ -165,7 +166,7 @@ def credentials(value):
         if not isinstance(kid, str) or len(kid) > 2048 or re.search(r'[\s;\x00-\x1f\x7f]', kid):
             raise CloudError('INVALID_CREDENTIALS')
         selected['KID'] = kid
-    return {'app': 'os_linux', 'cookies': selected, 'user_agent': USER_AGENT}
+    return {'app': value['app'], 'cookies': selected, 'user_agent': USER_AGENT}
 
 
 def save(path, value):
@@ -206,7 +207,10 @@ def load(path):
 
 class Login:
     """A QR attempt can finish once; cancellation never replaces saved login."""
-    def __init__(self, transport=request, clock=time.monotonic):
+    def __init__(self, transport=request, clock=time.monotonic, *, app=CLIENTS[0]):
+        if app not in CLIENTS:
+            raise CloudError('INVALID_CLIENT')
+        self.app = app
         self.transport, self.clock = transport, clock
         self.token, self.started, self.terminal = None, 0, False
         self.phase = 'prepare'
@@ -272,7 +276,7 @@ class Login:
         # Claim before the account exchange. Never retry ambiguous login writes.
         self.cancel()
         self.phase = 'exchange'
-        result = self.transport(QR_EXCHANGE, values={'account': uid, 'app': 'os_linux'})
+        result = self.transport(EXCHANGES[self.app], values={'account': uid})
         value = result.get('data')
         if not result.get('state') or not isinstance(value, dict):
             raise CloudError('LOGIN_FAILED')
@@ -288,4 +292,4 @@ class Login:
                 if name in merged and merged[name] != source[name]:
                     raise CloudError('INVALID_CREDENTIALS')
                 merged[name] = source[name]
-        return 'confirmed', credentials({'app': 'os_linux', 'cookies': merged})
+        return 'confirmed', credentials({'app': self.app, 'cookies': merged})

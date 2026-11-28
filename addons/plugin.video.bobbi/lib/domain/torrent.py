@@ -70,3 +70,4 @@ class TorrentStream:
     # Captured catalogue IDs and public labels. Neither is used to resolve a file.
     sourceLibraries: Dict[str, str] = field(default_factory=dict)
     sourceStations: Dict[str, str] = field(default_factory=dict)
+    sourceReleaseNote: str = ''

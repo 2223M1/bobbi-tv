@@ -107,11 +107,8 @@ class Client:
                 self.account_scope = validate_snapshot(account_scope, authenticated=True)
                 if self.account_scope['account_id'] != account_id(session):
                     raise ValueError()
-            cookies = session['cookies']
-            if session.get('app') != 'os_linux' or any(not cookies.get(k) for k in ('UID', 'CID', 'SEID')):
-                raise ValueError()
-            if any(not isinstance(v, str) or re.search(r'[\s;\r\n]', v) for v in cookies.values()):
-                raise ValueError()
+            from bobbi_platform.cloud115 import credentials
+            cookies = credentials(session)['cookies']
             self.cookie = '; '.join(k + '=' + cookies[k] for k in ('UID', 'CID', 'SEID', 'KID') if k in cookies)
             self.ua = session['user_agent']
             if not isinstance(self.ua, str) or re.search(r'[\x00-\x1f\x7f]', self.ua):

@@ -698,6 +698,12 @@
             <label2>TMDb 发现与详情</label2>
             <onclick>ActivateWindow(Videos,"plugin://plugin.video.themoviedb.helper/?info=dir_multisearch&amp;tmdb_type=None",return)</onclick>
           </item>
+          <item id="7">
+            <visible>System.AddonIsEnabled(plugin.video.juku)</visible>
+            <label>聚库[CR]JUKU</label>
+            <label2>打开聚库的片单、网盘和播放线路</label2>
+            <onclick>ActivateWindow(Videos,"plugin://plugin.video.juku/",return)</onclick>
+          </item>
           <item id="6">
             <label>BT 候选[CR]BT SOURCES</label>
             <label2>查看候选片源，不自动播放</label2>

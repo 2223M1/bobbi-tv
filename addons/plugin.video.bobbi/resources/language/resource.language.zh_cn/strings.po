@@ -6946,3 +6946,39 @@ msgstr "强制字幕"
 msgctxt "#91658"
 msgid "Hearing impaired (SDH)"
 msgstr "听障字幕 (SDH)"
+
+msgctxt "#91871"
+msgid "Filter by playback method"
+msgstr "按播放方式筛选"
+
+msgctxt "#91872"
+msgid "{} current matches"
+msgstr "当前 {} 条"
+
+msgctxt "#91873"
+msgid "All playback methods"
+msgstr "不限播放方式"
+
+msgctxt "#91874"
+msgid "115 Cloud"
+msgstr "115 网盘"
+
+msgctxt "#91875"
+msgid "BitTorrent"
+msgstr "BT 磁力"
+
+msgctxt "#91876"
+msgid "Direct video"
+msgstr "直连视频"
+
+msgctxt "#91877"
+msgid "Debrid service"
+msgstr "解限服务"
+
+msgctxt "#91878"
+msgid "Source note: "
+msgstr "来源备注："
+
+msgctxt "#91879"
+msgid "Search for this title in Juku"
+msgstr "在聚库中搜索此片"

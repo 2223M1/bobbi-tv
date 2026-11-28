@@ -6950,3 +6950,39 @@ msgstr "Forced subtitles"
 msgctxt "#91658"
 msgid "Hearing impaired (SDH)"
 msgstr "Hearing impaired (SDH)"
+
+msgctxt "#91871"
+msgid "Filter by playback method"
+msgstr "Filter by playback method"
+
+msgctxt "#91872"
+msgid "{} current matches"
+msgstr "{} current matches"
+
+msgctxt "#91873"
+msgid "All playback methods"
+msgstr "All playback methods"
+
+msgctxt "#91874"
+msgid "115 Cloud"
+msgstr "115 Cloud"
+
+msgctxt "#91875"
+msgid "BitTorrent"
+msgstr "BitTorrent"
+
+msgctxt "#91876"
+msgid "Direct video"
+msgstr "Direct video"
+
+msgctxt "#91877"
+msgid "Debrid service"
+msgstr "Debrid service"
+
+msgctxt "#91878"
+msgid "Source note: "
+msgstr "Source note: "
+
+msgctxt "#91879"
+msgid "Search for this title in Juku"
+msgstr "Search for this title in Juku"

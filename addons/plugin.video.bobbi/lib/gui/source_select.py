@@ -685,8 +685,8 @@ class SourceSelect(BaseWindow):
         rules = dict(getattr(self, '_filters', {}))
         if kind == 'reset':
             rules.clear()
-        elif kind == 'clear_source':
-            rules.pop('source', None)
+        elif kind in ('clear_source', 'clear_type'):
+            rules.pop('source' if kind == 'clear_source' else 'type', None)
         elif kind == 'quality_tab' and value == '__all__':
             rules.pop('quality', None)
         else:
@@ -737,6 +737,23 @@ class SourceSelect(BaseWindow):
             result.append(active)
         return result
 
+    def _facet_counts(self, axis):
+        from collections import Counter
+        from lib.utils.general.source_platform import delivery_key
+        rows = self.sources
+        for other, (kind, value, _) in getattr(self, '_filters', {}).items():
+            if other != axis:
+                rows = self._apply_source_filter(kind, value, sources=rows)
+        counts = Counter()
+        for row in rows:
+            if axis == 'type':
+                counts['delivery', delivery_key(row)] += 1
+            else:
+                counts.update(('library', k) for k in source_libraries(row))
+                counts.update(('station', k) for k in (getattr(row, 'sourceStations', {}) or {}))
+                counts['indexer', _source_filter_label(row)] += 1
+        return len(rows), counts
+
     def _handle_filter_action(self):
         filter_type_popup = FilterTypeWindow("filter_type.xml", ADDON_PATH)
         group_sources = [source for source in self.sources if _show_release_group(getattr(self, "item_information", {}), source)]
@@ -748,6 +765,28 @@ class SourceSelect(BaseWindow):
             return  # Back cancels the popup without clearing an existing filter.
         if selected_type == 'reset':
             self._change_filter('reset')
+            return
+        if selected_type in ('indexer', 'delivery'):
+            from lib.utils.general.source_platform import DELIVERY, delivery_key
+            from lib.gui.filter_type_window import _tr
+            total, counts = self._facet_counts('source' if selected_type == 'indexer' else 'type')
+            template = _tr(91872, '当前 {} 条')
+            def counted(label, n):
+                return '{} · {}'.format(label, template.format(n))
+        if selected_type == 'delivery':
+            active = getattr(self, '_filters', {}).get('type')
+            present = {delivery_key(row) for row in self.sources}
+            keys = [k for k in DELIVERY if k in present or (active and active[:2] == ('delivery', k))]
+            items = [counted(_tr(91873, '不限播放方式'), total)] + [
+                counted(_tr(DELIVERY[k][0], DELIVERY[k][1]), counts['delivery', k]) for k in keys]
+            popup = FilterWindow("filter_items.xml", ADDON_PATH, filter=items)
+            popup.active_position = keys.index(active[1])+1 if active and active[0]=='delivery' and active[1] in keys else (None if active else 0)
+            popup.doModal()
+            pos = popup.selected_position
+            if pos == 0:
+                self._change_filter('clear_type')
+            elif pos is not None and 1 <= pos <= len(keys):
+                self._change_filter('delivery', keys[pos-1])
             return
         if selected_type == 'indexer':
             options = self._library_options()
@@ -764,7 +803,8 @@ class SourceSelect(BaseWindow):
             def pick(rows, more=False):
                 prefix = {'library': '源库 · ', 'station': 'BT · ', 'indexer': '来源站点 · '}
                 popup = FilterWindow("filter_items.xml", ADDON_PATH, filter=[
-                    prefix.get(kind, '') + label for kind, _, label in rows]
+                    counted(prefix.get(kind, '') + label, total if kind == 'clear_source' else counts[kind, key])
+                    for kind, key, label in rows]
                     + (['其他腾讯文档源库…'] if more else []))
                 popup.active_position = next((i for i, row in enumerate(rows) if row[:2] == selected), None)
                 popup.doModal()
@@ -807,12 +847,18 @@ class SourceSelect(BaseWindow):
                     notification(translation(90406))
                 return
             popup = FilterWindow("filter_items.xml", ADDON_PATH, filter=items)
+            active = getattr(self, '_filters', {}).get(source_filters.AXIS.get(selected_type))
+            if active and active[0] == selected_type and active[1] in items:
+                popup.active_position = items.index(active[1])
             popup.doModal()
             if popup.selected_filter is not None:
                 self._change_filter(selected_type, popup.selected_filter)
 
     def _apply_source_filter(self, kind, value, sources=None):
         sources = self.sources if sources is None else sources
+        if kind == 'delivery':
+            from lib.utils.general.source_platform import delivery_key
+            return [s for s in sources if delivery_key(s) == value]
         if kind == 'library':
             return [s for s in sources if value in source_libraries(s)]
         if kind == 'station':
@@ -1109,7 +1155,7 @@ class SourceSelect(BaseWindow):
             menu_item.setProperty("publishDate", extract_publish_date(source.publishDate))
             menu_item.setProperty("quality", source.quality)
             menu_item.setProperty("quality_plain", _source_quality(source))
-            menu_item.setProperty("type_plain", _provider_display_name(provider_name))
+            menu_item.setProperty("type_plain", provider_name if library_names else _provider_display_name(provider_name))
             menu_item.setProperty("languages_plain", _plain_source_label(get_colored_languages(source.fullLanguages)))
             menu_item.setProperty("status", get_source_status(source))
             status = _plain_source_label(get_source_status(source))
@@ -1131,6 +1177,12 @@ class SourceSelect(BaseWindow):
                     hint.append(_plain_source_badges(info['note']).replace('PROPER', 'PROPER 修订').replace('REPACK', 'REPACK 重封'))
                 if info['audio']:
                     hint.append(_plain_source_badges(info['audio']))
+            if getattr(source, 'sourceReleaseNote', '') and source_libraries(source):
+                from bobbi_core.library_labels import release_note
+                note = release_note(source.sourceReleaseNote)
+                if note:
+                    from lib.gui.filter_type_window import _tr
+                    hint.append(_tr(91878, '来源备注：') + note)
             menu_item.setProperty("version_hint", ' · '.join(hint))
             menu_item.setProperty("recommendation_status", recommendation_label(recommended, preference['caution'], status))
             menu_item.setProperty("isPack", str(source.isPack))

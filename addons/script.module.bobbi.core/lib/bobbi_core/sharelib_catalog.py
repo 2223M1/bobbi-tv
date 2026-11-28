@@ -257,8 +257,10 @@ def _row(work, link, origin, main=False):
     if sha1 and not re.fullmatch('[0-9a-f]{40}', sha1):
         sha1 = ''
     key = hashlib.sha256(_encode([share['code'], fid, size, name]).encode()).hexdigest()
+    from bobbi_core.library_labels import release_note
+    note = release_note(link.get('remark'))
     year = int(work.get('year') or 0)
-    return dict(key=key, tmdb=tmdb, kind=kind, season=season, episode=episode,
+    return dict(**({'release_note': note} if note else {}), key=key, tmdb=tmdb, kind=kind, season=season, episode=episode,
         share=share, fid=fid, name=name, size=size, parent=parent, sha1=sha1, season_known=season_known,
         subtitle_fids=subtitle_fids(link.get('url')),
         origins=[origin], work_year=year, work_title=str(work.get('title') or '')[:512],
@@ -861,6 +863,9 @@ def search(spec, deadline, cancelled, state=STATE, client=None, diagnostic=None,
 def fields(row):
     result = dict(type='Direct', title=row['name'], size=row['size'], indexer=SITE,
                 guid='sharelib:' + row['key'], url='am6bsharelib://' + row['key'])
+    from bobbi_core.library_labels import release_note
+    if row.get('release_note'):
+        result['sourceReleaseNote'] = release_note(row['release_note'])
     if row.get('_libraries'):
         result['sourceLibraries'] = dict(row['_libraries'])
         result['subindexer'] = '、'.join(row['_libraries'].values())

@@ -46,7 +46,7 @@ class Protocol:
             if isinstance(result, Exception):
                 raise result
             return Reply(dict(state=1, data={'status': result}))
-        assert route == '/app/1.0/os_linux/1.0/login/qrcode'
+        assert route == '/app/1.0/alipaymini/1.0/login/qrcode/'
         if self.exchange_error is not None:
             raise self.exchange_error
         return Reply(dict(state=1, data={'cookie': COOKIES115}))
@@ -108,7 +108,7 @@ def test_more_than_three_empty_polls_can_confirm_and_commit_once(login_host):
     try:
         assert runner.run(adapter, lambda state: None)
         assert protocol.poll_count == 6
-        assert protocol.calls.count('/app/1.0/os_linux/1.0/login/qrcode') == 1
+        assert protocol.calls.count('/app/1.0/alipaymini/1.0/login/qrcode/') == 1
         assert login_host.actions.count('account_install') == 1
         assert len(login_host.writes) == 1
         assert runner.commit_acknowledged and login_host.host.accounts.snapshot()['authenticated']
@@ -127,7 +127,7 @@ def test_real_connection_failures_still_stop_after_three_without_saving(login_ho
         assert not isinstance(caught.value, CloudTimeout)
         assert protocol.poll_count == 3
         assert login_host.writes == [] and not runner.commit_sent
-        assert '/app/1.0/os_linux/1.0/login/qrcode' not in protocol.calls
+        assert '/app/1.0/alipaymini/1.0/login/qrcode/' not in protocol.calls
     finally:
         adapter.cancel()
 
@@ -144,7 +144,7 @@ def test_cancel_after_pending_polls_never_exchanges_or_saves(login_host):
         assert not runner.run(adapter, lambda state: None)
         assert adapter.flow.terminal and adapter.flow.token is None
         assert login_host.writes == [] and not runner.commit_sent
-        assert '/app/1.0/os_linux/1.0/login/qrcode' not in protocol.calls
+        assert '/app/1.0/alipaymini/1.0/login/qrcode/' not in protocol.calls
     finally:
         adapter.cancel()
 
@@ -158,7 +158,7 @@ def test_late_poll_after_cancellation_cannot_revive_or_exchange(result):
     with pytest.raises(CloudError, match='^QR_FINISHED$'):
         flow.poll()
     assert flow.terminal and flow.token is None
-    assert '/app/1.0/os_linux/1.0/login/qrcode' not in protocol.calls
+    assert '/app/1.0/alipaymini/1.0/login/qrcode/' not in protocol.calls
 
 
 @pytest.mark.parametrize('result', [TimeoutError(), 2])
@@ -199,7 +199,7 @@ def test_protocol_itself_expires_a_reply_arriving_at_180_seconds(result):
     with pytest.raises(CloudError, match='^QR_EXPIRED$'):
         flow.poll()
     assert flow.terminal and flow.token is None
-    assert '/app/1.0/os_linux/1.0/login/qrcode' not in protocol.calls
+    assert '/app/1.0/alipaymini/1.0/login/qrcode/' not in protocol.calls
 
 
 def test_exact_180_second_boundary_stops_before_network():
@@ -222,12 +222,12 @@ def test_prepare_or_one_use_exchange_timeout_is_never_pending_or_replayed(login_
         with pytest.raises(CloudTimeout, match='^NETWORK_ERROR$'):
             runner.run(adapter, lambda state: None)
         assert protocol.calls.count('/api/1.0/web/1.0/token/') == 1
-        assert protocol.calls.count('/app/1.0/os_linux/1.0/login/qrcode') == (stage == 'exchange')
+        assert protocol.calls.count('/app/1.0/alipaymini/1.0/login/qrcode/') == (stage == 'exchange')
         assert protocol.poll_count == (stage == 'exchange')
         assert login_host.writes == [] and not runner.commit_sent
         if stage == 'exchange':
             with pytest.raises(CloudError, match='^QR_FINISHED$'):
                 adapter.flow.poll()
-            assert protocol.calls.count('/app/1.0/os_linux/1.0/login/qrcode') == 1
+            assert protocol.calls.count('/app/1.0/alipaymini/1.0/login/qrcode/') == 1
     finally:
         adapter.cancel()

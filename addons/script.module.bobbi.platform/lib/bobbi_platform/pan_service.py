@@ -809,6 +809,13 @@ class PanService:
             return self.prepare_play(body['expected'], body['selected'])
         if action == 'pan_claim_play' and fields == {'ticket'}:
             return self.claim_play(body['ticket'])
+        if action == 'pan_offline_tasks' and fields == {'expected', 'page', 'operation_id'}:
+            expected = scope(body['expected'], '115', authenticated=True)
+            with self.scan_operation(expected, body['operation_id'], kind='directory',
+                                     max_requests=2, seconds=24) as operation:
+                with self._using_client(expected, operation) as client:
+                    result = client.offline_tasks(body['page'])
+            return self.accounts.run_if_current(expected, lambda: result)
         if (action == 'pan_list_files' and {'expected', 'parent', 'page'} <= fields
                 and fields <= {'expected', 'parent', 'page', 'cursor', 'refresh', 'continuation', 'operation_id'}):
             return self.list_files(body['expected'], body['parent'], body['page'],

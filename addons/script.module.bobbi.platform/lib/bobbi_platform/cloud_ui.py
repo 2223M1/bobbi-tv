@@ -61,6 +61,46 @@ class _LoginAdapter:
 _refresh_account_view = refresh_account_view
 
 
+def choose_client(dialog, root):
+    import os
+    from tempfile import NamedTemporaryFile
+    from .cloud115 import CLIENTS
+    from .i18n import tr
+    path = root / '115-login-client.txt'
+    zh = ('支付宝小程序（推荐）','微信小程序','115 Android','115 iOS','115 iPad','电视端','网页端')
+    en = ('Alipay Mini Program (recommended)','WeChat Mini Program','115 Android','115 iOS','115 iPad','TV','Web')
+    names = [tr(None, z, e) for z, e in zip(zh, en)]
+    previous = CLIENTS[0]
+    try:
+        if not path.is_symlink() and path.stat().st_size <= 32:
+            value = path.read_text('ascii').strip()
+            if value in CLIENTS:
+                previous = value
+    except (OSError, UnicodeError):
+        pass
+    index = dialog.select(tr(None, '选择 115 扫码端类型', 'Choose 115 sign-in client'),
+                          names, preselect=CLIENTS.index(previous))
+    if not 0 <= index < len(CLIENTS):
+        return None
+    selected = CLIENTS[index]
+    tmp = None
+    try:
+        with NamedTemporaryFile('w', encoding='ascii', dir=root, prefix='.115-client-', delete=False) as f:
+            tmp = f.name
+            f.write(selected)
+        os.replace(tmp, path)
+        tmp = None
+    except OSError:
+        pass  # A read-only preference store does not prevent this login.
+    finally:
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+    return selected, names[index]
+
+
 def login():
     import xbmcgui
     import xbmcvfs
@@ -89,10 +129,14 @@ def login():
             return True
 
     from .login_flow import LoginFlowError
-    adapter, runner_ref = _LoginAdapter(Login(), expected), [None]
+    selected = choose_client(dialog, path.parent)
+    if not selected:
+        return False
+    app, label = selected
+    adapter, runner_ref = _LoginAdapter(Login(app=app), expected), [None]
     try:
         try:
-            with login_dialog(path.parent, 'bobbi-qr-') as (window, runner, image):
+            with login_dialog(path.parent, 'bobbi-qr-', title='115 · ' + label) as (window, runner, image):
                 runner_ref[0] = runner
                 committed = bool(runner.run(adapter, lambda state: render_qr(window, image, state)))
             if committed:

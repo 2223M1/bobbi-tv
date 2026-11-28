@@ -14,7 +14,7 @@ import re
 
 from . import pan_115_cipher as cipher
 from .pan_accounts import PanError
-from .pan_http import (Session, credentials, PERSONAL115_DOWNLOAD as DOWNLOAD,
+from .pan_http import (Session, credentials, OFFLINE_115, PERSONAL115_DOWNLOAD as DOWNLOAD,
                        PERSONAL115_DOWNLOAD_USER_AGENT as USER_AGENT)
 from .pan_tokens import decimal, identifier, listing, number, original_url, page_number, text
 
@@ -103,6 +103,32 @@ class Client:
                 raise PanError('PAN_BUDGET_EXHAUSTED')
             progress[parent] = total, offset + len(rows), ids
         return result
+
+    def offline_tasks(self, page):
+        if type(page) is not int or not 1 <= page <= 10000:
+            raise PanError('PAN_PAGE_INVALID')
+        data = _reply(self.session.request(OFFLINE_115, query={'ac': 'task_lists', 'page': page, 'page_size': 30}))
+        rows = data.get('tasks')
+        # The API's "total" is the account quota. "count" counts actual tasks.
+        count = _integer(data.get('count'))
+        if (type(rows) is not list or _integer(data.get('page')) != page
+                or _integer(data.get('page_size')) != 30 or len(rows) > 30
+                or len(rows) != min(30, max(0, count - (page - 1) * 30))):
+            raise PanError('PAN_REPLY_INVALID')
+        items = []
+        for row in rows:
+            if not isinstance(row, dict):
+                raise PanError('PAN_REPLY_INVALID')
+            name = row.get('name')
+            if (type(name) is not str or not name.strip() or len(name) > 512
+                    or re.search(r'://|magnet:|[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]', name, re.I)):
+                name = ''
+            # Remote filenames may contain literal Kodi formatting tags.
+            name = name.strip().replace('[', '［').replace(']', '］')
+            percent = row.get('display_percent', row.get('percentDone'))
+            items.append(dict(name=name, status=row.get('status') if type(row.get('status')) is int else None,
+                              percent=int(percent) if type(percent) in (float, int) and 0 <= percent <= 100 else None))
+        return dict(items=items, count=count, has_more=page * 30 < count)
 
     def resolve_original(self, selected):
         if (type(selected) is not dict or set(selected) !=

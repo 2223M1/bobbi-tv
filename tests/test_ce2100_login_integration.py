@@ -104,9 +104,9 @@ def provider_wire():
             path = urlsplit(self.path).path
             state.requests.append(('POST', path))
             body = self.rfile.read(int(self.headers.get('Content-Length', '0')))
-            state.exchange_form_valid = (parse_qs(body.decode()) == {'account': ['fixture-qr-user'], 'app': ['os_linux']}
+            state.exchange_form_valid = (parse_qs(body.decode()) == {'account': ['fixture-qr-user']}
                 and self.headers.get_content_type() == 'application/x-www-form-urlencoded')
-            if path != '/app/1.0/os_linux/1.0/login/qrcode':
+            if path != '/app/1.0/alipaymini/1.0/login/qrcode/':
                 self.send_error(404)
             elif state.mode == 'exchange-disconnected':
                 return
@@ -223,7 +223,7 @@ def test_real_login_runner_protocol_ipc_and_account_owner_commit_once(login_host
             assert AccountManager(owner.path).snapshot() == current
             assert provider_wire.exchange_form_valid
             assert login_host.actions.count('account_install') == 1
-            assert provider_wire.requests.count(('POST', '/app/1.0/os_linux/1.0/login/qrcode')) == 1
+            assert provider_wire.requests.count(('POST', '/app/1.0/alipaymini/1.0/login/qrcode/')) == 1
             with pytest.raises(CloudError, match='QR_FINISHED'):
                 adapter.flow.poll()
         assert current['authenticated']
@@ -286,7 +286,7 @@ def test_115_real_exchange_failure_preserves_old_login_without_replay(login_host
             runner.run(adapter, lambda state: None)
         assert (owner.path.read_bytes(), owner.path.stat().st_mtime_ns, owner.snapshot()) == before
         assert login_host.writes == [] and 'account_install' not in login_host.actions
-        assert provider_wire.requests.count(('POST', '/app/1.0/os_linux/1.0/login/qrcode')) == 1
+        assert provider_wire.requests.count(('POST', '/app/1.0/alipaymini/1.0/login/qrcode/')) == 1
         assert runner.diagnostic()['phase'] == 'exchange'
         assert not runner.commit_sent
     finally:

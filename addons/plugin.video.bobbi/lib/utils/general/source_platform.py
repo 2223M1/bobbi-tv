@@ -21,6 +21,24 @@ def source_platform_label(source):
     return indexer
 
 
+# The picker groups by the adapter's declared playback route. A filename,
+# link remark or release group cannot establish a transport or an account.
+DELIVERY = {'115': (91874, '115 网盘'), 'bt': (91875, 'BT 磁力'),
+            'direct': (91876, '直连视频'), 'debrid': (91877, '解限服务')}
+
+
+def delivery_key(source):
+    kind = getattr(source, 'type', '')
+    if kind == 'Direct':
+        return '115' if getattr(source, 'indexer', '') in _115_INDEXERS else 'direct'
+    if kind == 'Torrent':
+        return 'debrid' if getattr(source, 'addedToDebrid', False) and getattr(source, 'debridType', '') else 'bt'
+    if kind == 'Debrid' or (
+            kind == 'Stremio' and getattr(source, 'debridType', '')):
+        return 'debrid'
+    return ''
+
+
 def source_libraries(source):
     """Memberships are supplied by the owning adapter, never guessed from a release name."""
     if getattr(source, 'type', '') != 'Direct':

@@ -27,18 +27,62 @@ def public_name(item):
     return name if name and name.casefold() != code and not (len(code) >= 6 and code in name.casefold()) else ''
 
 
+_REMARK_FACT = re.compile(
+    r'(?<![a-z0-9.])(?:[1-9]\d{0,3}\s*(?:个文件|files?)|[1-9]\d{0,3}(?:\.\d{1,2})?\s*(?:[MGT]B|Mbps)|'
+    r'4K|2160p|1080p|720p|WEB[- ]DL|Blu[- ]?Ray|REMUX|Dolby Vision|HDR10\+?|DDP[257]\.1)(?![a-z0-9])', re.I)
+
+
+def release_note(text):
+    """Project technical tokens only. A provider remark describes its listing, not measured playback."""
+    if not isinstance(text, str) or len(text)>256 or re.search(r'://|magnet:|www\.|[/\\@?#=]|[\x00-\x1f]', text, re.I):
+        return ''
+    return ' '.join(dict.fromkeys(' '.join(m[0].strip().split()) for m in _REMARK_FACT.finditer(text)))[:120]
+
+
+def public_facts(item):
+    """Only display fields explicitly returned for a public library."""
+    if item.get('isPublic', True) is not True:
+        return {}
+    out = {}
+    for key in ('itemCount', 'item_count', 'movieCount'):
+        count = item.get(key)
+        if type(count) is int and 0 <= count <= 100000000:
+            out['itemCount'] = count
+            break
+    mode = item.get('shareType', item.get('share_type'))
+    if type(mode) is int and mode in (1, 2):
+        out['shareType'] = mode
+    creator = public_name(dict(name=item.get('creatorName') or item.get('creator_name'), shareCode=item.get('shareCode', '')))
+    if creator:
+        out['creatorName'] = creator
+    return out
+
+
+def _alias_map(cache):
+    row = cache.db.execute("SELECT value FROM maintenance WHERE key='display-names-v1'").fetchone()
+    try:
+        names = json.loads(row[0]) if row else {}
+        return {key: visible_name(name) for key, name in names.items()
+                if re.fullmatch('[0-9a-f]{32}', key) and visible_name(name)}
+    except (AttributeError, ValueError, TypeError):
+        return {}
+
+
 def directory(cache):
     """Read one bounded directory per search; the DB already belongs to the captured service."""
     if hasattr(cache, '_library_directory'):
         return cache._library_directory
     scope = 'sharelib:' + cache.root.name
     result = {}
+    aliases = _alias_map(cache)
     row = cache.db.execute("SELECT value FROM maintenance WHERE key='directory'").fetchone()
     try:
         entries = json.loads(row[0])['items'] if row else []
         for item in entries[:1000]:
-            if item.get('isPublic', True) and isinstance(item.get('shareCode'), str):
-                result['shared:' + item['shareCode']] = public_name(item)
+            if isinstance(item, dict) and item.get('isPublic', True) is True and isinstance(item.get('shareCode'), str):
+                origin = 'shared:' + item['shareCode']
+                alias = aliases.get(ref(scope, origin))
+                result[origin] = public_name(dict(item, name=alias)) or public_name(item)
     except (ValueError, KeyError, TypeError, AttributeError):
         result = {}
     counts = Counter(v.casefold() for v in result.values() if v)

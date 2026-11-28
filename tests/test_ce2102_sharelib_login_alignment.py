@@ -106,8 +106,8 @@ def test_115_official_route_headers_and_complete_credential_sources(wire, source
     assert poll['headers']['User-Agent'] == 'okhttp/5.3.2'
     assert poll['query'] == dict(uid=['fixture-qr'], sign=['fixture-sign'], time=['123'])
     assert (exchange['host'], exchange['path'], exchange['method']) == (
-        'passportapi.115.com', '/app/1.0/os_linux/1.0/login/qrcode', 'POST')
-    assert parse_qs(exchange['body'].decode()) == dict(account=['fixture-qr'], app=['os_linux'])
+        'qrcodeapi.115.com', '/app/1.0/alipaymini/1.0/login/qrcode/', 'POST')
+    assert parse_qs(exchange['body'].decode()) == dict(account=['fixture-qr'])
     for request in (begin, exchange):
         assert request['headers']['Origin'] == 'https://115cdn.com'
         assert request['headers']['Referer'] == 'https://115cdn.com/'
