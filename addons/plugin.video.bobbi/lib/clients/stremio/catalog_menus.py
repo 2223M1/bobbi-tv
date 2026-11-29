@@ -1119,9 +1119,11 @@ def list_stremio_episodes(params, addon_resolver=None):
         info_tag.setUniqueID(meta_data.id, type="imdb" if meta_data.id.startswith("tt") else "mf")
         info_tag.setTitle(title)
         info_tag.setPlot(truncate_text(video.overview or ""))
-        info_tag.setRating(_safe_stremio_rating(meta_data.imdbRating))
+        episode_rating = _safe_stremio_rating(getattr(video, 'imdbRating', None))
+        if 0 < episode_rating <= 10:
+            info_tag.setRating(episode_rating)
         info_tag.setGenres(meta_data.genres)
-        info_tag.setTvShowTitle(title)
+        info_tag.setTvShowTitle(meta_data.name)
         info_tag.setSeason(season)
         info_tag.setEpisode(episode)
 

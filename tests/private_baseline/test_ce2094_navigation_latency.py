@@ -102,6 +102,19 @@ def _shown(item):
     return item.label, item.label2, item.properties, item.art, item.tag.mock_calls
 
 
+def test_episode_rating_belongs_to_the_selected_episode_even_with_a_cached_series_score(metadata):
+    front, store, _ = metadata
+    store[front.PREFIX+'tv:42']['data'].update(vote_average=9.1, vote_count=500)
+    episodes = store[front.PREFIX+'tv:42:season:1']['data']['episodes']
+    episodes[0].update(vote_average=7.2, vote_count=21)
+    episodes[1].update(vote_average=0, vote_count=0)
+    projection = front.episode_projection(42, 1)
+    _card(front, 1, projection).tag.setRating.assert_called_once_with(7.2, votes=21)
+    _card(front, 2, projection).tag.setRating.assert_not_called()
+    _card(front, 3, projection).tag.setRating.assert_not_called()
+    _card(front, 3, projection, episode_vote_average=8.6, episode_vote_count=30).tag.setRating.assert_called_once_with(8.6, votes=30)
+
+
 @pytest.mark.parametrize('missing_bilingual', [False, True])
 def test_page_snapshot_reduces_100_episode_reads_without_changing_cards(metadata, missing_bilingual):
     front, store, reads = metadata

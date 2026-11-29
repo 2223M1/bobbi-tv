@@ -148,6 +148,7 @@ class Video:
     overview: Optional[str] = None
     imdbSeason: Optional[Union[int, str]] = None
     imdbEpisode: Optional[Union[int, str]] = None
+    imdbRating: Optional[Union[float, str]] = None
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Video":
@@ -164,6 +165,7 @@ class Video:
             overview=data.get("overview"),
             imdbSeason=data.get("imdbSeason"),
             imdbEpisode=data.get("imdbEpisode"),
+            imdbRating=data.get("imdbRating"),
         )
 
 

@@ -200,8 +200,15 @@ def apply(item, identifier, mode, data=None, titles=None, projection=None):
     genres = [g.get('name') for g in details.get('genres', []) if isinstance(g, dict) and g.get('name')]
     if genres:
         tag.setGenres(genres)
-    if details.get('vote_average') is not None:
-        tag.setRating(float(details['vote_average']), votes=int(details.get('vote_count') or 0))
+    # Kodi's default rating is displayed as the rating of the selected item.
+    # A missing episode score must never be filled with the series average.
+    rated = ep_data if dbtype == 'episode' else season_data if dbtype == 'season' else details
+    if dbtype == 'episode' and data.get('episode_vote_average') is not None:
+        rated = {'vote_average': data['episode_vote_average'], 'vote_count': data.get('episode_vote_count')}
+    score, votes = rated.get('vote_average'), rated.get('vote_count')
+    if (type(score) in (int, float) and 0 < score <= 10
+            and (votes is None or type(votes) is int and 0 < votes <= 2147483647)):
+        tag.setRating(float(score), votes=votes or 0)
 
 
 def _root():

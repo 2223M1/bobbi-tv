@@ -486,6 +486,8 @@ def _process_episode(
     from lib.clients.tmdb.frontend_metadata import apply
     apply(list_item, ids.get('tmdb_id'), 'episode', dict(title=tv_name,
           episode_title=display_name, season=season, episode=episode_number,
+          episode_vote_average=_episode_value(episode, 'vote_average'),
+          episode_vote_count=_episode_value(episode, 'vote_count'),
           still_path=_episode_value(episode, 'still_path', '')), projection=projection)
     if display_order:
         list_item.getVideoInfoTag().setSeason(display_order['season'])
