@@ -128,6 +128,35 @@ def stremio_manage_phone(params):
         kodilog('Paired Stremio phone management stopped')
 
 
+def _review_phone_catalog(dialog, binding, committed, manager=None):
+    from contextlib import closing
+    import xbmc, xbmcvfs
+    from bobbi_core.catalog_exchange import from_file
+    from bobbi_core.library_contract import LibraryError
+    from bobbi_platform import library_ui
+    from bobbi_platform.catalog_transfer import import_source, snapshot
+    uid = committed['upload_id']
+    def finish(state):
+        return manager.finish_import_review(uid, state) if manager else state
+    try:
+        binding.require_current()
+        if not committed.get('raw_bytes'):
+            raise LibraryError(committed['diagnosis']['error_code'])
+        source = from_file(committed['raw_bytes'], committed['file_name'])
+        with closing(library_ui.registry(xbmcvfs.translatePath)) as store:
+            expected = snapshot(store, source.id)
+            if expected[0] is not None and expected[0].kind != 'catalog':
+                raise LibraryError('CATALOG_AUTHORITY_CHANGED')
+            apply = (lambda write: manager.finish_import_review(uid, 'saved', write) == 'saved') if manager else None
+            if not import_source(dialog, store, source, expected, binding.require_current, apply=apply):
+                return finish('unchanged' if expected[0] == source else 'declined')
+        xbmc.executebuiltin('Container.Refresh')
+        return 'saved'
+    except (ValueError, OSError, RuntimeError) as exc:
+        dialog.ok(_tr(91288, '配置文件诊断（未修改片库）'), library_ui.message(exc))
+        return finish('failed')
+
+
 def source_import_manage_phone(params):
     """Paired phone chunked upload for TVBox / T4 JSON configs with TV-side final confirmation (R19)."""
     from urllib.parse import urlsplit
@@ -137,7 +166,7 @@ def source_import_manage_phone(params):
     from bobbi_core import t4
     from bobbi_platform import library_ui, server_ui
     from bobbi_platform.paths import ProfileBinding
-    from lib.services.phone_management import PhoneManagement, SOURCE_IMPORT_SCOPES
+    from lib.services.phone_management import PhoneError, PhoneManagement, SOURCE_IMPORT_SCOPES
 
     dialog = xbmcgui.Dialog()
     if not dialog.yesno(
@@ -167,11 +196,33 @@ def source_import_manage_phone(params):
         )
         return False
 
+    reviewed = []
     try:
         qr_path = make_qrcode(manager.pairing_url)
         qr = QRProgressDialog('qr_dialog.xml', ADDON_PATH)
+        qr.button_label = _tr(91957, '核对上传')
+        def review():
+            committed = manager.review_personal_import()
+            if not committed:
+                if reviewed or manager.committed_import:
+                    return False
+                dialog.notification(_tr(91957, '核对上传'), _tr(91958, '等待手机发送文件。'))
+                return True
+            state = _review_phone_catalog(dialog, binding, committed, manager)
+            reviewed.append(state)
+            qr.getControl(12001).setLabel(_tr(91959, '已保存到电视') if state == 'saved' else
+                                         _tr(91960, '电视片库未更改'))
+            qr.getControl(12003).setLabel(_tr(91961, '完成'))
+            return True
+        def while_paired():
+            try:
+                return review()
+            except PhoneError:
+                manager.reject_committed_import()
+                return False
+        qr.on_review = while_paired
         qr.setup(
-            title=_tr(91287, '手机上传配置 · 上传完成后按返回确认'),
+            title=_tr(91962, '手机上传 · 在电视核对'),
             qr_code=qr_path or '',
             url=manager.pairing_url,
             user_code='',
@@ -185,30 +236,11 @@ def source_import_manage_phone(params):
 
     committed = manager.consume_committed_import()
     if not committed:
-        return False
+        return 'saved' in reviewed
 
     diag = committed['diagnosis']
     if diag.get('personal_catalog'):
-        from contextlib import closing
-        from bobbi_core.catalog_exchange import from_file
-        from bobbi_core.library_contract import LibraryError
-        from bobbi_platform.catalog_transfer import import_source,snapshot
-        if not committed.get('raw_bytes'):
-            dialog.ok(_tr(91288,'配置文件诊断（未修改片库）'),library_ui.message(LibraryError(diag['error_code'])))
-            return False
-        try:
-            binding.require_current()
-            source=from_file(committed['raw_bytes'],committed['file_name'])
-            with closing(library_ui.registry(xbmcvfs.translatePath)) as store:
-                expected=snapshot(store,source.id)
-                if expected[0] is not None and expected[0].kind!='catalog':
-                    raise LibraryError('CATALOG_AUTHORITY_CHANGED')
-                if not import_source(dialog,store,source,expected,binding.require_current):return False
-            xbmc.executebuiltin('Container.Refresh')
-            return True
-        except (ValueError, OSError, RuntimeError) as exc:
-            dialog.ok(_tr(91288,'配置文件诊断（未修改片库）'),library_ui.message(exc))
-            return False
+        return _review_phone_catalog(dialog, binding, committed) == 'saved'
     if not diag.get('can_save_t4') or not committed.get('raw_bytes'):
         dialog.ok(
             _tr(91288, '配置文件诊断（未修改片库）'),

@@ -994,7 +994,7 @@
     if(diag.personal_catalog) {
       card.append(bindText(node('h3'),()=>bi('个人片库','Personal catalog')));
       card.append(bindText(node('p'),()=>diag.ok
-        ?bi('已读取 %d 个条目。请在电视上核对新增、修改和移除，再决定是否保存。','Read %d entries. Review additions, changes and removals on the TV before saving.',diag.titles)
+        ?bi('已读取 %d 个条目。在电视选择“核对上传”。保留配对窗口，可在此查看保存结果。','Read %d entries. Choose Review upload on TV. Keep pairing open to see the result here.',diag.titles)
         :bi('无法导入此片库。请核对表头、直链和格式后重试。','Could not import this catalog. Check column headings, media links and file format.')));
       box.append(card);return;
     }
@@ -1030,6 +1030,28 @@
     baseInput.maxLength=2048;
     const progressText=bindText(node('small'),()=>bi('尚未选择文件。','No file selected yet.')), resultBox=node('div'), actions=node('div',undefined,'row');
     let activeUploadId=cur.upload_id||null;
+    const finished={saved:()=>bi('电视已保存片库。','Catalog saved on TV.'),unchanged:()=>bi('电视已有相同片库，无需更改。','The TV already has this catalog.'),
+      declined:()=>bi('电视未保存这次更改。','These changes were not saved on TV.'),failed:()=>bi('电视未能保存，请在电视查看原因。','Could not save. Check the TV for details.'),
+      withdrawn:()=>bi('已撤回，电视未保存。','Withdrawn. Nothing was saved on TV.')};
+    function paintReview(receipt) {
+      if(page!==viewGeneration||!activeUploadId||receipt.upload_id!==activeUploadId)return false;
+      if(Object.hasOwn(finished,receipt.state)) {
+        resultBox.replaceChildren();progressText.textContent=finished[receipt.state]();status(finished[receipt.state]);return true;
+      }
+      if(receipt.state==='reviewing')progressText.textContent=bi('电视正在核对，可在保存前撤回。','Being reviewed on TV. You can withdraw before saving.');
+      return false;
+    }
+    async function readReview(){const receipt=await rpc('source_import_status',{});return paintReview(receipt);}
+    function pollReview(uid,until) {
+      clearTimeout(pollTimer);
+      pollTimer=setTimeout(async()=>{
+        if(authClosed||page!==viewGeneration||uid!==activeUploadId||Date.now()>until)return;
+        try {
+          if(!busy&&!document.hidden&&await readReview())return;
+          if(!authClosed&&page===viewGeneration&&uid===activeUploadId)pollReview(uid,until);
+        } catch(_) { /* The TV may have closed pairing. Manual refresh remains available. */ }
+      },2000);
+    }
     actions.append(button(()=>t(91479,'开始分片上传并诊断'),async()=>{
       const chosen=fileInput.files&&fileInput.files[0];
       if(!chosen)throw new Error(bi('请先选择文件。','Choose a file first.'));
@@ -1057,6 +1079,11 @@
       progressText.textContent=bi('上传与整包 SHA-256 核验已完成。','Upload and SHA-256 verification completed.');
       renderImportDiagnosis(resultBox,committed.diagnosis,committed.awaiting_tv_confirm===true);
       status(()=>committed.awaiting_tv_confirm?bi('已送达，等待电视确认。','Delivered; awaiting TV confirmation.'):bi('已完成诊断，未修改电视片库。','Diagnosis finished. TV library unchanged.'));
+      if(committed.diagnosis?.personal_catalog)pollReview(uploadId,Date.now()+180000);
+    }),button(()=>bi('查看电视结果','Check TV result'),async()=>{
+      const receipt=await rpc('source_import_status',{});
+      if(!paintReview(receipt)&&receipt.state!=='reviewing')progressText.textContent=receipt.state==='committed'
+        ?bi('已送达，等待电视确认。','Delivered; awaiting TV confirmation.'):bi('当前没有保存回执。','No save result yet.');
     }),button(()=>bi('撤回待确认的上传','Withdraw pending upload'),async()=>{
       if(!activeUploadId){progressText.textContent=bi('当前无进行中的分片上传。','No active chunked upload.');return;}
       await rpc('source_import_cancel',{upload_id:activeUploadId});
@@ -1069,6 +1096,7 @@
     }
     byId('rows').replaceChildren(uploadCard,resultBox);
     status(()=>bi('手机配置分片导入已就绪。','Phone config import ready.'));
+    if(!paintReview(cur)&&(cur.state==='reviewing'||cur.diagnosis?.personal_catalog))pollReview(activeUploadId,Date.now()+180000);
   }
   async function loadSubtitleUpload() {
     const page=viewGeneration, cur=await rpc('subtitle_upload_status',{});

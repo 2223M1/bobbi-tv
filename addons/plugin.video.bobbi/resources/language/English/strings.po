@@ -7274,3 +7274,27 @@ msgstr "Set up weather"
 msgctxt "#91956"
 msgid "Enable this video add-on to see its contents."
 msgstr "Enable this video add-on to see its contents."
+
+msgctxt "#91957"
+msgid "Review upload"
+msgstr "Review upload"
+
+msgctxt "#91958"
+msgid "Waiting for a file from your phone."
+msgstr "Waiting for a file from your phone."
+
+msgctxt "#91959"
+msgid "Saved on TV"
+msgstr "Saved on TV"
+
+msgctxt "#91960"
+msgid "TV library unchanged"
+msgstr "TV library unchanged"
+
+msgctxt "#91961"
+msgid "Done"
+msgstr "Done"
+
+msgctxt "#91962"
+msgid "Phone upload · Review on TV"
+msgstr "Phone upload · Review on TV"

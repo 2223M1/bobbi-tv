@@ -65,6 +65,8 @@ class QRProgressDialog(xbmcgui.WindowXMLDialog):
         self.getControl(12001).setLabel(self.title)  # Title label
         self.getControl(12002).setLabel(self.message)  # Message / instructions
         self.getControl(12004).setPercent(self.progress)  # Progress bar
+        if getattr(self, 'button_label', None):
+            self.getControl(12003).setLabel(self.button_label)
         if self.qr_image_path:
             self.getControl(12006).setImage(self.qr_image_path)  # QR image
         self.setFocusId(12003)  # Focus on Close button
@@ -77,6 +79,9 @@ class QRProgressDialog(xbmcgui.WindowXMLDialog):
 
     def onClick(self, controlId):
         if controlId == 12003:  # Close button
+            review = getattr(self, 'on_review', None)
+            if review and review():
+                return
             self.iscanceled = True
             self.close_dialog()
 

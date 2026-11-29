@@ -7270,3 +7270,27 @@ msgstr "配置天气服务"
 msgctxt "#91956"
 msgid "Enable this video add-on to see its contents."
 msgstr "启用这个视频插件后，即可查看内容。"
+
+msgctxt "#91957"
+msgid "Review upload"
+msgstr "核对上传"
+
+msgctxt "#91958"
+msgid "Waiting for a file from your phone."
+msgstr "等待手机发送文件。"
+
+msgctxt "#91959"
+msgid "Saved on TV"
+msgstr "已保存到电视"
+
+msgctxt "#91960"
+msgid "TV library unchanged"
+msgstr "电视片库未更改"
+
+msgctxt "#91961"
+msgid "Done"
+msgstr "完成"
+
+msgctxt "#91962"
+msgid "Phone upload · Review on TV"
+msgstr "手机上传 · 在电视核对"

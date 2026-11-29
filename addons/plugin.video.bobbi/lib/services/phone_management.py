@@ -508,6 +508,7 @@ class PhoneManagement:
         self.previews = {}
         self._staged_import = None
         self._committed_import = None
+        self._import_review = None
         self._staged_subtitle = None
         self.committed_subtitle = None
         self._staging_dir = (
@@ -908,6 +909,31 @@ class PhoneManagement:
         with self.lock:
             self._committed_import = None
 
+    def review_personal_import(self):
+        """Only the TV claims the preview. Keep its result in this pairing session."""
+        with self.lock:
+            self._live()
+            self._account()
+            ci = self.committed_import
+            if not ci or not ci['diagnosis'].get('personal_catalog'):
+                return None
+            self._committed_import = None
+            self._import_review = (ci['upload_id'], 'reviewing')
+            return ci
+
+    def finish_import_review(self, uid, outcome, save=None):
+        with self.lock:
+            if self._import_review != (uid, 'reviewing'):
+                return 'withdrawn'
+            self._live()
+            self._account()
+            if outcome not in ('saved', 'unchanged', 'declined', 'failed') or (outcome == 'saved') != (save is not None):
+                raise ValueError('INVALID_IMPORT_REVIEW')
+            if save is not None:
+                save()  # The phone can withdraw up to the TV's actual commit.
+            self._import_review = (uid, outcome)
+            return outcome
+
     def _sweep_orphan_import_parts(self):
         sdir = getattr(self, '_staging_dir', None)
         if sdir is None or not sdir.is_dir():
@@ -998,11 +1024,17 @@ class PhoneManagement:
                     'awaiting_tv_confirm': bool(ci.get('raw_bytes')),
                     'diagnosis': self._project_diagnosis(ci['diagnosis']),
                 }
+            elif self._import_review:
+                uid, state = self._import_review
+                res = {'state': state, 'upload_id': uid}
             else:
                 res = {'state': 'idle'}
             return public_source_import(res), None
 
         if action == 'source_import_begin':
+            if self._import_review and self._import_review[1] == 'reviewing':
+                raise PhoneError('IMPORT_REVIEW_IN_PROGRESS', 409)
+            self._import_review = None
             old=self._staged_import
             if old and all(old[k]==args[k] for k in ('file_name','total_bytes','sha256','base_url')):
                 return public_source_import(dict(state='receiving',upload_id=old['upload_id'],offset=old['offset'],
@@ -1038,6 +1070,11 @@ class PhoneManagement:
             return public_source_import(res), None
 
         if action == 'source_import_cancel':
+            if self._import_review and self._import_review[0] == args['upload_id']:
+                if self._import_review[1] not in ('reviewing', 'withdrawn'):
+                    raise PhoneError('IMPORT_ALREADY_REVIEWED', 409)
+                self._import_review = (args['upload_id'], 'withdrawn')
+                return {'state': 'withdrawn', 'cancelled': True}, None
             if self._staged_import and self._staged_import['upload_id'] == args['upload_id']:
                 self._cleanup_staged_import()
             elif self.committed_import and self.committed_import.get('upload_id') == args['upload_id']:

@@ -181,6 +181,38 @@ def test_personal_excel_resumes_same_bytes_and_can_be_withdrawn_before_tv_import
     assert rpc('source_import_status')['state']=='idle' and import_server.manager.consume_committed_import() is None
 
 
+@pytest.mark.parametrize('withdraw', [False, True])
+def test_phone_reads_tv_result_and_can_withdraw_during_preview(import_server, withdraw):
+    manager = import_server.manager
+    _, headers, pair = import_server.post('/manage/api/pair', {'code':manager.pairing_url.split('#')[1]})
+    auth = {'Cookie':headers['Set-Cookie'].split(';')[0], 'X-Bobbi-CSRF':pair['csrf']}
+    def call(action, args=None, expected=200):
+        status, _, response = import_server.post('/manage/api', {'action':action, 'params':args or {}}, auth)
+        assert status == expected
+        return response
+    uid = 'c5'*16
+    data = json.dumps(dict(schema='bobbi-library-v1', name='Studio',
+                           items=[dict(id='one', title='Title',url='https://media.invalid/watch.mp4')])).encode()
+    begin = dict(upload_id=uid,file_name='Studio.json',total_bytes=len(data),sha256=hashlib.sha256(data).hexdigest())
+    call('source_import_begin',begin)
+    call('source_import_chunk',dict(upload_id=uid,offset=0,data_b64=base64.b64encode(data).decode()))
+    call('source_import_commit',dict(upload_id=uid))
+    submitted = manager.review_personal_import()
+    assert submitted['raw_bytes']==data and call('source_import_status')=={'upload_id':uid,'state':'reviewing'}
+    call('source_import_begin',begin,409)
+    if withdraw:
+        call('source_import_cancel',dict(upload_id=uid))
+    writes = []
+    expected = 'withdrawn' if withdraw else 'saved'
+    assert manager.finish_import_review(uid,'saved',lambda:writes.append(True)) == expected
+    assert writes == ([] if withdraw else [True])
+    assert call('source_import_status') == {'upload_id':uid,'state':expected}
+    if not withdraw:
+        call('source_import_cancel',dict(upload_id=uid),409)
+    manager.revoke()
+    assert import_server.post('/manage/api',{'action':'source_import_status','params':{}},auth)[0] != 200
+
+
 def test_paired_chunked_20kb_tvbox_upload_idempotency_hash_cleanup_and_zero_registry_pollution(import_server):
     """R19-06, R19-11..14: 20KB+ JSON uploaded in 4096B chunks under MAX_BODY=8192; 0 type-4 writes nothing."""
     code = import_server.manager.pairing_url.split('#')[1]

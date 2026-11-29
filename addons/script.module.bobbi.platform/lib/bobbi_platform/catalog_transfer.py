@@ -46,11 +46,15 @@ def preview(dialog, before, incoming, *, remote=False):
     return incoming if dialog.yesno(incoming.name,_t('保存预览中的变更？','Save the previewed changes?')) else None
 
 
-def import_source(dialog, store, source, observed, current=lambda:None):
+def import_source(dialog, store, source, observed, current=lambda:None, *, apply=None):
     candidate=preview(dialog,observed[0],source)
     if candidate is None or candidate==observed[0]:return False
-    current()
-    store.save(candidate,expected_snapshot=observed)
+    def write():
+        current()
+        store.save(candidate,expected_snapshot=observed)
+    if apply is not None:
+        return apply(write)
+    write()
     return True
 
 
