@@ -14,10 +14,11 @@
         <usealttexture>String.IsEqual(Window(Home).Property(Bobbi.CustomSelected),$PARAM[n])</usealttexture><pulseonselect>false</pulseonselect>
         <visible>!String.IsEmpty(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Title))</visible>
         <onfocus>SetProperty(Bobbi.CustomSelected,$PARAM[n],Home)</onfocus>
-        <onright condition="Integer.IsGreater(Container($PARAM[strip]).NumItems,0)">SetFocus($PARAM[strip])</onright>
-        <onright condition="Integer.IsGreater(Container($PARAM[wall]).NumItems,0)">SetFocus($PARAM[wall])</onright>
-        <onclick condition="Integer.IsGreater(Container($PARAM[strip]).NumItems,0)">SetFocus($PARAM[strip])</onclick>
-        <onclick condition="Integer.IsGreater(Container($PARAM[wall]).NumItems,0)">SetFocus($PARAM[wall])</onclick>
+        <!-- Kodi lets a dynamic list take focus while its own provider is loading. -->
+        <onright condition="!String.IsEqual(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Layout),wall)">$PARAM[strip]</onright>
+        <onright condition="String.IsEqual(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Layout),wall)">$PARAM[wall]</onright>
+        <onclick condition="!String.IsEqual(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Layout),wall)">SetFocus($PARAM[strip])</onclick>
+        <onclick condition="String.IsEqual(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Layout),wall)">SetFocus($PARAM[wall])</onclick>
       </control>
     </definition>
   </include>
@@ -30,7 +31,7 @@
         <control type="list" id="$PARAM[strip]">
           <left>400</left><top>636</top><width>1488</width><height>364</height>
           <orientation>horizontal</orientation><preloaditems>2</preloaditems><include>ListMotion</include>
-          <enable>Integer.IsGreater(Container($PARAM[strip]).NumItems,0)</enable>
+          <visible>String.IsEmpty(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Unavailable)) + !String.IsEqual(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Layout),wall)</visible>
           <onleft>$PARAM[nav]</onleft><onup>$PARAM[nav]</onup><onback>SetFocus($PARAM[nav])</onback>
           <itemlayout width="240" height="364" condition="String.IsEqual(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Layout),poster)">
             <include content="PersonalPosterTile"><param name="grid" value="$PARAM[strip]" /></include>
@@ -51,14 +52,14 @@
         </control>
         <control type="panel" id="$PARAM[wall]">
           <left>400</left><top>146</top><width>1440</width><height>906</height><orientation>vertical</orientation>
-          <preloaditems>2</preloaditems><include>ListMotion</include><enable>Integer.IsGreater(Container($PARAM[wall]).NumItems,0)</enable>
+          <preloaditems>2</preloaditems><include>ListMotion</include><visible>String.IsEmpty(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Unavailable)) + String.IsEqual(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Layout),wall)</visible>
           <onleft>$PARAM[nav]</onleft><onup>$PARAM[nav]</onup><onback>SetFocus($PARAM[nav])</onback>
           <itemlayout width="240" height="364"><include content="PersonalPosterTile"><param name="grid" value="$PARAM[wall]" /></include></itemlayout>
           <focusedlayout width="240" height="364"><include content="PersonalPosterTile"><param name="grid" value="$PARAM[wall]" /><param name="focused" value="true" /></include></focusedlayout>
           <content target="videos" limit="60" browse="never">$INFO[Window(Home).Property(Bobbi.CustomSlot$PARAM[n].WallPath)]</content>
         </control>
         <control type="group">
-          <visible>Integer.IsGreater(Container($PARAM[strip]).NumItems,0)</visible>
+          <visible>String.IsEmpty(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Unavailable)) + Integer.IsGreater(Container($PARAM[strip]).NumItems,0)</visible>
           <control type="image"><left>414</left><top>146</top><width>1436</width><height>420</height><aspectratio>scale</aspectratio>
             <texture background="true" fallback="bobbi/white.png">$INFO[Container($PARAM[strip]).ListItem.Art(fanart)]</texture>
             <visible>!String.IsEmpty(Container($PARAM[strip]).ListItem.Art(fanart))</visible><include>ArtFade</include>
@@ -70,7 +71,10 @@
           <label>$ADDON[plugin.video.bobbi 91925]</label><visible>Container($PARAM[strip]).IsUpdating | Container($PARAM[wall]).IsUpdating</visible>
         </control>
         <control type="label"><left>420</left><top>444</top><width>1380</width><height>60</height><font>Card26</font><textcolor>text2</textcolor>
-          <label>$ADDON[plugin.video.bobbi 91926]</label><visible>!Container($PARAM[strip]).IsUpdating + !Container($PARAM[wall]).IsUpdating + !Integer.IsGreater(Container($PARAM[strip]).NumItems,0) + !Integer.IsGreater(Container($PARAM[wall]).NumItems,0)</visible>
+          <label>$ADDON[plugin.video.bobbi 91926]</label><visible>String.IsEmpty(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Unavailable)) + !Container($PARAM[strip]).IsUpdating + !Container($PARAM[wall]).IsUpdating + !Integer.IsGreater(Container($PARAM[strip]).NumItems,0) + !Integer.IsGreater(Container($PARAM[wall]).NumItems,0)</visible>
+        </control>
+        <control type="label"><left>420</left><top>444</top><width>1380</width><height>60</height><font>Card26</font><textcolor>text2</textcolor>
+          <label>$ADDON[plugin.video.bobbi 91956]</label><visible>!String.IsEmpty(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Unavailable))</visible>
         </control>
       </control>
     </definition>

@@ -7266,3 +7266,7 @@ msgstr "选择天气提供方和地点后，即可查看预报。"
 msgctxt "#91955"
 msgid "Set up weather"
 msgstr "配置天气服务"
+
+msgctxt "#91956"
+msgid "Enable this video add-on to see its contents."
+msgstr "启用这个视频插件后，即可查看内容。"

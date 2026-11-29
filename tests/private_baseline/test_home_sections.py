@@ -50,6 +50,7 @@ def test_each_widget_publishes_only_one_layout_and_stale_slots_clear(monkeypatch
                              clearProperty=lambda k: home.pop(k,None))
     monkeypatch.setitem(sys.modules,'xbmcgui',SimpleNamespace(Window=lambda _:window))
     store = SimpleNamespace(binding=SimpleNamespace(require_current=lambda:None))
+    monkeypatch.setattr(section_ui,'inventory',lambda _: {'org.example.v': {}})
     rows=sections.edit([], 'section',title='Selected')
     root=rows[0]['id']
     for kind,ref,layout in [('rail','continue_watching','wide'),('view','b'*32,'wall'),('plugin','org.example.v','poster')]:

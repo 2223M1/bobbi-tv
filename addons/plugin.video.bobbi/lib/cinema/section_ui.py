@@ -141,20 +141,27 @@ def _publish(store,group,rows):
         r['parent']==group['id'] and not r['hidden'] for r in rows) else '')
     from .sections import SLOTS
     visible=[w for w in group['widgets'] if not w['hidden']]
+    plugins = {}
+    if any(w['kind'] == 'plugin' for w in visible):
+        try:
+            plugins = inventory(_rpc)
+        except (OSError, RuntimeError, ValueError):
+            pass  # Other widgets can still open while Kodi's add-on inventory is unavailable.
     old_id=home.getProperty('Bobbi.CustomSlot'+selected+'.Id') if selected.isdigit() else ''
     chosen=next((str(i) for i,w in enumerate(visible,1) if w['id']==old_id),'1' if visible else '')
     home.setProperty('Bobbi.CustomSelected',chosen)
     for slot in range(SLOTS):
         prefix='Bobbi.CustomSlot%d.'%(slot+1)
         if slot>=len(visible):
-            for k in ('Id','Title','Layout','StripPath','WallPath'):home.clearProperty(prefix+k)
+            for k in ('Id','Title','Layout','Unavailable','StripPath','WallPath'):home.clearProperty(prefix+k)
             continue
         w=visible[slot];kind,ref=w['kind'],w['ref']
         if kind=='rail':path=HOME_RAIL_CONTENT[ref]
         elif kind=='view':path=BASE+urlencode(dict(action='personal_catalog',mode='saved',view_id=ref))
         elif kind=='library':path='plugin://plugin.video.bobbi.library/?'+urlencode(dict(action='home_browse',source=ref))
-        else:path=BASE+urlencode(dict(action='bobbi_section_plugin',section=group['id'],widget=w['id']))
+        else:path=(BASE+urlencode(dict(action='bobbi_section_plugin',section=group['id'],widget=w['id'])) if ref in plugins else '')
         for k,v in [('Id',w['id']),('Title',w['title']),('Layout',w['layout']),
+                    ('Unavailable','1' if kind=='plugin' and not path else ''),
                     ('StripPath','' if w['layout']=='wall' else path),
                     ('WallPath',path if w['layout']=='wall' else '')]:
             store.binding.require_current();home.setProperty(prefix+k,v)

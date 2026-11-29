@@ -7270,3 +7270,7 @@ msgstr "Choose a weather provider and a location to see the forecast."
 msgctxt "#91955"
 msgid "Set up weather"
 msgstr "Set up weather"
+
+msgctxt "#91956"
+msgid "Enable this video add-on to see its contents."
+msgstr "Enable this video add-on to see its contents."
