@@ -375,6 +375,8 @@ def _read_directory(body, title, monitor, action='pan_list_files'):
 def offline_tasks(row, dialog, monitor):
     expected = scope(row['account'], '115', authenticated=True)
     page = 1
+    focus = 0
+    selected_key = None
     title = tr(None, '115 离线任务', '115 Offline Tasks')
     while not monitor.abortRequested():
         try:
@@ -392,19 +394,42 @@ def offline_tasks(row, dialog, monitor):
             if task['percent'] is not None:
                 parts.append(str(task['percent']) + '%')
             lines.append(' · '.join(parts))
-        if not lines:
-            lines = [tr(None, '暂无任务', 'No tasks')]
-        # The list is read-only; use a text viewer so selecting a task cannot mutate it.
-        dialog.textviewer(title + ' · ' + str(page), '\n'.join(lines))
         buttons = [('refresh', tr(None, '刷新本页', 'Refresh page'))]
         if result['has_more']:
             buttons.insert(0, ('next', tr(None, '下一页', 'Next page')))
         if page > 1:
             buttons.append(('previous', tr(None, '上一页', 'Previous page')))
-        selected = dialog.select(title, [label for _, label in buttons])
-        if not 0 <= selected < len(buttons):
+        choices = lines + [label for _, label in buttons]
+        keys = [(t.get('key'), t.get('name'), t.get('destination')) if not t.get('key')
+                else (t['key'],) for t in result['items']]
+        if selected_key is not None:
+            # New tasks may have been inserted at the top while the drive browser was open.
+            focus = keys.index(selected_key) if keys.count(selected_key) == 1 else 0
+        heading = title + ' · ' + (str(page) if lines else tr(None, '暂无任务', 'No tasks'))
+        selected = dialog.select(heading, choices, preselect=min(focus, len(choices)-1))
+        if not 0 <= selected < len(choices):
             return
-        page += {'next': 1, 'previous': -1, 'refresh': 0}[buttons[selected][0]]
+        focus = selected
+        selected_key = keys[selected] if selected < len(keys) else None
+        if selected < len(lines):
+            task = result['items'][selected]
+            if task.get('destination') is None:
+                dialog.ok(title, lines[selected])
+                continue
+            action = dialog.select(lines[selected], [tr(None, '打开保存目录', 'Open destination folder'),
+                                                     tr(None, '查看任务信息', 'Task information')])
+            if action == 0:
+                # Keep the scope captured by the task list. The ordinary drive
+                # browser validates it on each request and before playback.
+                if browse(dict(row, entry_parent=task['destination'], entry_title=task['name'] or title), dialog):
+                    return
+            elif action == 1:
+                dialog.ok(title, lines[selected])
+            continue
+        change = {'next': 1, 'previous': -1, 'refresh': 0}[buttons[selected-len(lines)][0]]
+        page += change
+        if change:
+            focus = 0
 
 
 def browse(row, dialog):

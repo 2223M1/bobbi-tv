@@ -65,3 +65,38 @@ def test_offline_page_projection_and_account_change(drive, monkeypatch):
 def test_offline_route_rejects_other_actions_before_transport(bad):
     with pytest.raises(PanError, match='PAN_REQUEST_INVALID'):
         Session('115', credential()).request(OFFLINE_115, query=bad)
+
+
+def test_only_completed_tasks_with_real_directory_ids_can_open_a_folder(drive, monkeypatch):
+    rows = [(2, '0'), (2, 432), (2, True), (2, 2**63), (2, '0001'), (0, 432), (2, None)]
+    def read(*_, **__):
+        return dict(state=True, count=len(rows), page=1, page_size=30, tasks=[
+            dict(name='A', status=s, wp_path_id=p, file_id='18', info_hash='a'*40) for s,p in rows])
+    monkeypatch.setattr(drive.wire, 'request', read)
+    result = drive.pans.dispatch('pan_offline_tasks', dict(expected=drive.expected, operation_id=uuid4().hex, page=1))
+    assert [t.get('destination') for t in result['items']] == ['0', '432', None, None, None, None, None]
+    assert len(result['items'][0]['key']) == 64 and 'a'*40 not in str(result)
+
+
+def test_task_folder_return_survives_insert_and_cancel_keeps_account(drive, monkeypatch):
+    from bobbi_platform import pan_ui
+    rows = [dict(name='Other',status=0,percent=25),dict(name='Movie',status=2,percent=100,destination='93')]
+    calls = []
+    def read(body, title, monitor, action):
+        assert action == 'pan_offline_tasks' and body == dict(expected=drive.expected, page=1)
+        return dict(items=rows[:],has_more=False)
+    def folder(row, dialog):
+        calls.append((row['account'],row['entry_parent']))
+        rows.insert(0,dict(name='New',status=0,percent=1))
+    def choose(title, options, **kw):
+        if 'preselect' not in kw:
+            return 0
+        if not calls:
+            return 1
+        assert kw['preselect'] == 2 and 'Movie' in options[2]
+        return -1
+    monkeypatch.setattr(pan_ui,'_read_directory',read)
+    monkeypatch.setattr(pan_ui,'browse',folder)
+    pan_ui.offline_tasks(dict(provider='115',account=drive.expected),SimpleNamespace(select=choose),
+                         SimpleNamespace(abortRequested=lambda:False))
+    assert calls == [(drive.expected,'93')]

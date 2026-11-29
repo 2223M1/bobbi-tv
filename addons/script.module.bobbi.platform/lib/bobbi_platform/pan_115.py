@@ -9,6 +9,7 @@ This is protocol attribution, not a verified MIT license claim; the adapted
 wire codec's conflicting pinned license evidence remains unresolved.
 No share fallback, transcoding, transfer, new worker or credential store.
 """
+import hashlib
 import json
 import re
 
@@ -126,8 +127,19 @@ class Client:
             # Remote filenames may contain literal Kodi formatting tags.
             name = name.strip().replace('[', '［').replace(']', '］')
             percent = row.get('display_percent', row.get('percentDone'))
-            items.append(dict(name=name, status=row.get('status') if type(row.get('status')) is int else None,
-                              percent=int(percent) if type(percent) in (float, int) and 0 <= percent <= 100 else None))
+            entry = dict(name=name, status=row.get('status') if type(row.get('status')) is int else None,
+                         percent=int(percent) if type(percent) in (float, int) and 0 <= percent <= 100 else None)
+            # This is the provider's destination directory. A task hash,
+            # download URL or file ID cannot stand in for it.
+            if entry['status'] == 2:
+                try:
+                    entry['destination'] = decimal(row.get('wp_path_id'))
+                except PanError:
+                    pass  # An unreported or invalid folder leaves task information available.
+            identity = row.get('info_hash')
+            if isinstance(identity, str) and re.fullmatch('[a-fA-F0-9]{40}', identity):
+                entry['key'] = hashlib.sha256((self.subject + ':' + identity.lower()).encode()).hexdigest()
+            items.append(entry)
         return dict(items=items, count=count, has_more=page * 30 < count)
 
     def resolve_original(self, selected):
