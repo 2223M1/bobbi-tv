@@ -119,6 +119,38 @@ def test_account_switch_with_same_profile_preserves_each_picker_and_rejects_a_st
     assert len(list(a.path.parent.glob('*.json')))==2
 
 
+def test_delayed_picker_recovers_saved_rules_without_crossing_a_profile_switch(tmp_path):
+    from bobbi_platform.pan_accounts import ALL_NAMES, empty_scope
+    from bobbi_platform.source_libraries import ShareReader
+
+    root = [tmp_path / 'A']
+    binding = ProfileBinding(lambda addon: root[0] / addon)
+    pending = []
+    rows = [{'provider': key, 'account': empty_scope(key)} for key in ALL_NAMES]
+    def local_status(action, body, timeout):
+        if pending:
+            switch = pending.pop()
+            if switch:
+                root[0] = tmp_path / 'B'
+            raise TimeoutError
+        return {'providers': rows}
+    reader = ShareReader(binding, local_status)
+    saved = Preferences(binding, reader.picker_accounts)
+    choice = {'type': ('only_torrents', None, '仅 BT')}
+    saved.write(choice)
+    pending.append(False)
+    assert Preferences(binding, reader.picker_accounts).read() == choice
+    pending.append(True)
+    with pytest.raises(ValueError, match='PROFILE_CHANGED'):
+        saved.write({})
+    assert not (tmp_path / 'B').exists()
+    root[0] = tmp_path / 'A'
+    with pytest.raises(ValueError, match='PROFILE_CHANGED'):
+        reader.picker_accounts()
+    returned = ProfileBinding(lambda addon: root[0] / addon)
+    assert Preferences(returned, ShareReader(returned, local_status).picker_accounts).read() == choice
+
+
 def test_late_second_claim_updates_existing_file_without_changing_its_key():
     s=SourceListSession({},lambda rows:rows)
     one=stream('Title1',{'a'*32:'甲库'})

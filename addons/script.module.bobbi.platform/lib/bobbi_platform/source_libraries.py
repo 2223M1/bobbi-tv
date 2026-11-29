@@ -26,7 +26,13 @@ class ShareReader:
     def picker_accounts(self):
         """Read the active local identities; never use cookies, URLs or display names as keys."""
         from .pan_accounts import ALL_NAMES, scope
-        values = self._read('pan_status', {}, .4)['providers']
+        try:
+            status = self._read('pan_status', {}, .4)
+        except TimeoutError:
+            # A just-activated account can miss the first local read during Kodi
+            # startup. Repeat only this read, on the same captured Host and profile.
+            status = self._read('pan_status', {}, .6)
+        values = status['providers']
         accounts = {row['provider']: scope(row['account'], row['provider']) for row in values}
         if set(accounts) != set(ALL_NAMES) or len(accounts) != len(values):
             raise ValueError('PICKER_ACCOUNTS_UNKNOWN')

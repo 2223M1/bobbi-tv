@@ -565,7 +565,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/libraries.py",
-        "line": 21,
+        "line": 25,
         "anchor": "class Registry:"
       },
       "note": "Reviewed responsibility declaration: libraries.sqlite3: registered sources and saved views. Not a runtime test result."
@@ -721,7 +721,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/phone_management.py",
-        "line": 703,
+        "line": 704,
         "anchor": "def handle(self, path, headers, raw):"
       },
       "note": "Reviewed responsibility declaration: Browser action allowlist -> PhoneManagement -> bound Host transport. Not a runtime test result."
@@ -949,7 +949,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/source_libraries.py",
-        "line": 53,
+        "line": 68,
         "anchor": "def capture_context(binding=None):"
       },
       "note": "Capture source consent, ShareReader, catalog cache and credential path before query/window workers. Core query consumers receive this context explicitly. Reviewed static responsibility, not device execution evidence."
@@ -997,7 +997,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/server_accounts.py",
-        "line": 35,
+        "line": 36,
         "anchor": "class Accounts:"
       },
       "note": "Read registered sources and random Registry revisions. Provider/server/user identity and source generation bind queries, receipts and publication; Plex settings binding is separately sticky and profile-bound. Background polling uses one nonblocking read-only Registry and observation serial CAS, without turning unknown storage into a logout. Strong admission retains fresh configuration CAS. Reviewed static responsibility, not device execution evidence."
@@ -1009,7 +1009,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/server_accounts.py",
-        "line": 279,
+        "line": 297,
         "anchor": "def register(self, provider, name, location='', secret='', expected_source=None, client_factory=None,"
       },
       "note": "Server registration uses the existing Registry and expected snapshot CAS after bounded identity verification; no second credential inventory or catalog database is added. Reviewed static responsibility, not device execution evidence."
@@ -1345,7 +1345,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/private_baseline/test_osd_playback_contract.py",
-        "line": 532,
+        "line": 558,
         "anchor": "def test_owned_script_passes_original_capture_to_real_client("
       },
       "note": "Static test mapping for owned script/router-to-client paths, shared phone projection, original tokens, stale scope and reply-loss handling. Not an execution result or installed-device control proof."
@@ -1369,7 +1369,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/private_baseline/test_osd_playback_contract.py",
-        "line": 743,
+        "line": 769,
         "anchor": "def test_owned_script_declares_runtime_dependencies_and_vendor_is_not_bobbi_owner():"
       },
       "note": "Static mapping for owned script extension/dependencies and absence of Bobbi OSD ownership in vendor modules. Signed-package fixture execution and deployed-device acceptance are separately recorded, not implied by this mapping."
@@ -1381,7 +1381,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/private_baseline/test_osd_playback_contract.py",
-        "line": 615,
+        "line": 641,
         "anchor": "def test_real_release_zip_contains_owned_osd_and_matches_reviewed_inventory(packaged_osd):"
       },
       "note": "Static mapping for the real release archiver over the complete plugin: exact reviewed inventory, ZIP contents/hashes, owned script extension and core/platform dependencies. Fixture execution must be cited separately; this is not a deployed package receipt."
@@ -1393,7 +1393,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/private_baseline/test_osd_playback_contract.py",
-        "line": 631,
+        "line": 657,
         "anchor": "def test_signed_install_preserves_upstream_and_installed_owned_osd_still_runs("
       },
       "note": "Static mapping for the real ZIP/signature/Installer/dependency path with original or newer script.skinvariables preserved byte-for-byte. The fixture loads installed owned OSD/router/boot-gate code, renders captured tokens and submits once; Kodi/native are simulated, so neither this mapping nor a passing run certifies a device."
