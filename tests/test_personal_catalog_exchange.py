@@ -58,6 +58,18 @@ def test_duplicate_import_changed_during_preview_and_unbind_never_overwrites(tmp
         assert b.get(doc.id).name=='TV B edit' and a.get(doc.id).name=='Studio'
 
 
+def test_preview_explains_renamed_library_changed_cut_and_url_without_disclosing_the_link():
+    from bobbi_platform.catalog_transfer import preview
+    original=spreadsheet(workbook(),'TV Library','b'*32)
+    new=replace(original,name='My films',items=(replace(original.items[0],year=1997,url='https://media.invalid/private.mp4?temp=never-display'),*original.items[1:]))
+    screens=[]
+    dialog=SimpleNamespace(textviewer=lambda _,body:screens.append(body),select=lambda *_:0)
+    assert preview(dialog,original,new)==original
+    assert all(s in screens[0] for s in ['TV Library','My films','1985','1997'])
+    assert 'media.invalid' not in screens[0] and 'never-display' not in screens[0]
+    assert preview(dialog,original,replace(original,name='Other name'))==original
+
+
 def test_local_favourite_and_cover_do_not_change_playback_or_leave_with_shared_content(tmp_path):
     src = spreadsheet(workbook(), 'Studio', 'a'*32)
     cover = str(tmp_path/'film poster.jpg')

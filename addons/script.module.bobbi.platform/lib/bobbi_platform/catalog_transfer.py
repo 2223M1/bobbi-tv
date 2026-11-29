@@ -27,16 +27,28 @@ def preview(dialog, before, incoming, *, remote=False):
     """Keep unmatched records unless the user explicitly chooses replacement."""
     diff = changes(before,incoming)
     labels = [_t('新增','Added'),_t('修改','Changed'),_t('移除','Removed')]
-    details = []
-    for label,rows in zip(labels,diff.values()):
+    def text(value):
+        return value.replace('[','［').replace(']','］')
+    def edition(item):
+        return text(item.title)+(' (%d)'%item.year if item.year else '')
+    rename=before is not None and before.name!=incoming.name
+    old={i.id:i for i in before.items} if before else {}
+    details = [_t('库名','Library name')+'  '+text(before.name)+' → '+text(incoming.name)] if rename else []
+    for (kind,rows),label in zip(diff.items(),labels):
         details.append(label+' '+str(len(rows)))
-        details.extend('  '+i.title.replace('[','［').replace(']','］') for i in rows[:8])
+        for i in rows[:8]:
+            value=edition(i)
+            if kind=='changed':
+                previous=old[i.id]
+                if edition(previous)!=value:value=edition(previous)+' → '+value
+                if previous.url!=i.url:value+=' · '+_t('播放地址已变更','Playback address changed')
+            details.append('  '+value)
         if len(rows)>8:details.append('  …')
     if before==incoming:
         dialog.ok(incoming.name,_t('内容相同，无需再次导入。','Already up to date.'))
         return None
     dialog.textviewer(_t('预览片库变更','Preview catalog changes'),'\n'.join(details))
-    if before is not None and (diff['changed'] or diff['removed']):
+    if before is not None and (rename or diff['changed'] or diff['removed']):
         choices=[(_t('保留远端，只添加新条目','Keep remote entries; add new entries only') if remote
                   else _t('保留本机，只添加新条目','Keep local entries; add new entries only')),
                  _t('使用导入版本（含上方移除项）','Use imported version, including removals')]
