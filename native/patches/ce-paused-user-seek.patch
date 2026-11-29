@@ -1,0 +1,20 @@
+--- a/xbmc/cores/VideoPlayer/VideoPlayer.cpp
++++ b/xbmc/cores/VideoPlayer/VideoPlayer.cpp
+@@ -4941,7 +4941,16 @@ void CVideoPlayer::HandleMessages()
+       if (m_pInputStream->GetIPosTime() == nullptr)
+         time -= m_State.time_offset/1000l;
+ 
+-      time = static_cast<double>(NormalizeTarget(std::lround(time), currentTime, m_processInfo->GetMaxTime()));
++      // The scoped command already checked the file, its duration and this
++      // user's intent. Let a paused viewer inspect a frame inside the last
++      // ten seconds; the EOF guard is still useful for ordinary skip keys.
++      const bool pausedUserSeek = m_playSpeed == DVD_PLAYSPEED_PAUSE &&
++          scopedCommand.isObject() && scopedCommand["action"].asString() == "seek" &&
++          !scopedCommand["audio_sync"].asBoolean() && !msg.GetTrickPlay();
++      if (pausedUserSeek)
++        time = std::max(0.0, time);
++      else
++        time = static_cast<double>(NormalizeTarget(std::lround(time), currentTime, m_processInfo->GetMaxTime()));
+ 
+       logComponentM(LOGDEBUG, LOGVIDEO, "demuxer seek to: {:f}", time);
+       if (m_pDemuxer && m_pDemuxer->SeekTime(time, msg.GetBackward(), &start))

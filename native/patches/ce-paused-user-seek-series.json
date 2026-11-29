@@ -1,0 +1,10 @@
+{
+  "platform": "coreelec-amlogic-ng.arm-21",
+  "predecessor_sha256": "65a5962bc79dd70e635afc51713dd0bf03ec1208d0d6050531818d970a018988",
+  "patches": [
+    {
+      "file": "ce-paused-user-seek.patch",
+      "sha256": "0a3687cfb017e312ecc68cc0271f4d4f020fbca231037527966394d32fe7a2e8"
+    }
+  ]
+}
