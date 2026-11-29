@@ -9395,6 +9395,7 @@
       </control>
     </control>
   </include>
+  <expression name="BobbiWeatherHasDailyRows">!String.IsEmpty(Window.Property(Daily.IsFetched)) + [!String.IsEmpty(Window.Property(Daily.1.Outlook)) | !String.IsEmpty(Window.Property(Daily.2.Outlook)) | !String.IsEmpty(Window.Property(Daily.3.Outlook)) | !String.IsEmpty(Window.Property(Daily.4.Outlook)) | !String.IsEmpty(Window.Property(Daily.5.Outlook)) | !String.IsEmpty(Window.Property(Daily.6.Outlook)) | !String.IsEmpty(Window.Property(Daily.7.Outlook)) | !String.IsEmpty(Window.Property(Daily.8.Outlook)) | !String.IsEmpty(Window.Property(Daily.9.Outlook)) | !String.IsEmpty(Window.Property(Daily.10.Outlook)) | !String.IsEmpty(Window.Property(Daily.11.Outlook)) | !String.IsEmpty(Window.Property(Daily.12.Outlook)) | !String.IsEmpty(Window.Property(Daily.13.Outlook)) | !String.IsEmpty(Window.Property(Daily.14.Outlook))]</expression>
   <include name="WeatherDaily">
     <control type="group">
       <control type="label">
@@ -9426,7 +9427,7 @@
         <include>ListMotion</include>
         <include>VisibleFadeEffect</include>
         <visible>String.IsEmpty(Window.Property(Weather.CurrentView))</visible>
-        <itemlayout height="203" width="900" condition="String.IsEmpty(Window.Property(Daily.IsFetched))">
+        <itemlayout height="203" width="900" condition="!$EXP[BobbiWeatherHasDailyRows]">
           <control type="image">
             <left>0</left>
             <top>0</top>
@@ -9489,7 +9490,7 @@
             <label>$INFO[ListItem.Property(Outlook)]</label>
           </control>
         </itemlayout>
-        <focusedlayout height="203" width="900" condition="String.IsEmpty(Window.Property(Daily.IsFetched))">
+        <focusedlayout height="203" width="900" condition="!$EXP[BobbiWeatherHasDailyRows]">
           <control type="image">
             <left>0</left>
             <top>0</top>
@@ -9565,7 +9566,7 @@
             <label>$INFO[ListItem.Property(Outlook)]</label>
           </control>
         </focusedlayout>
-        <itemlayout height="203" width="900" condition="!String.IsEmpty(Window.Property(Daily.IsFetched))">
+        <itemlayout height="203" width="900" condition="$EXP[BobbiWeatherHasDailyRows]">
           <control type="image">
             <left>0</left>
             <top>0</top>
@@ -9617,7 +9618,7 @@
             <label>$INFO[ListItem.ActualIcon]</label>
           </control>
         </itemlayout>
-        <focusedlayout height="203" width="900" condition="!String.IsEmpty(Window.Property(Daily.IsFetched))">
+        <focusedlayout height="203" width="900" condition="$EXP[BobbiWeatherHasDailyRows]">
           <control type="image">
             <left>0</left>
             <top>0</top>
@@ -9792,7 +9793,7 @@
       <property name="LowTemp">$INFO[Window.Property(Day$PARAM[item_id].LowTemp)]</property>
       <property name="Outlook">$INFO[Window.Property(Day$PARAM[item_id].Outlook)]</property>
       <property name="TempUnits">$INFO[System.TemperatureUnits]</property>
-      <visible>Weather.IsFetched + !String.IsEmpty(Window.Property(Day$PARAM[item_id].Outlook)) + String.IsEmpty(Window.Property(Daily.IsFetched))</visible>
+      <visible>Weather.IsFetched + [!String.IsEmpty(Window.Property(Day$PARAM[item_id].Outlook)) | !String.IsEmpty(Window.Property(Day$PARAM[item_id].HighTemp))] + !$EXP[BobbiWeatherHasDailyRows]</visible>
     </item>
   </include>
   <include name="WeatherDailyItem">
@@ -9801,7 +9802,7 @@
       <label2>$INFO[Window.Property(Daily.$PARAM[item_id].HighTemperature),[COLOR=grey2]$LOCALIZE[419] :[/COLOR][B] ,[/B]]  $INFO[Window.Property(Daily.$PARAM[item_id].LowTemperature),[COLOR=grey2]$LOCALIZE[418] :[/COLOR][B] ,[/B]][CR]$INFO[Window.Property(Daily.$PARAM[item_id].Precipitation),[COLOR=grey2]$LOCALIZE[33022] :[/COLOR][B] ,[/B]][CR]$INFO[Window.Property(Daily.$PARAM[item_id].Cloudiness),[COLOR=grey2]$LOCALIZE[387] :[/COLOR][B] ,[/B]]</label2>
       <thumb>resource://resource.images.weathericons.default/$INFO[Window.Property(Daily.$PARAM[item_id].OutlookIcon)]</thumb>
       <icon>$INFO[Window.Property(Daily.$PARAM[item_id].Outlook),[COLOR=grey2]$LOCALIZE[33030]: [/COLOR]][CR][COLOR=grey2]$LOCALIZE[383]: [/COLOR]$INFO[Window.Property(Daily.$PARAM[item_id].WindSpeed)] $INFO[Window.Property(Daily.$PARAM[item_id].WindDirection)]</icon>
-      <visible>Weather.IsFetched + !String.IsEmpty(Window.Property(Daily.$PARAM[item_id].Outlook)) + !String.IsEmpty(Window.Property(Daily.IsFetched))</visible>
+      <visible>Weather.IsFetched + !String.IsEmpty(Window.Property(Daily.$PARAM[item_id].Outlook)) + $EXP[BobbiWeatherHasDailyRows]</visible>
     </item>
   </include>
   <include name="WeatherHourlyItem">

@@ -72,7 +72,7 @@ def before_media_settings(raw):
 def before_weather_setup(raw):
     # Existing forecast controls are kept byte for byte inside a visibility group.
     tree = ET.fromstring(raw)
-    forecast, empty = tree.findall('./controls/control')
+    forecast, empty, button = tree.findall('./controls/control')
     assert forecast.attrib == empty.attrib == {'type': 'group'}
     assert forecast.findtext('visible') == '!String.IsEmpty(Weather.Plugin)'
     assert empty.findtext('visible') == 'String.IsEmpty(Weather.Plugin)'
@@ -81,7 +81,7 @@ def before_weather_setup(raw):
     block = empty.find("include[@content='StateBlock']")
     assert {p.get('name'): p.text for p in block} == dict(y='335', empty='true',
         emptytitle='$ADDON[plugin.video.bobbi 91953]', emptyhint='$ADDON[plugin.video.bobbi 91954]')
-    button, = empty.findall("control[@type='button']")
+    assert button.get('type') == 'button' and button.findtext('visible') == 'String.IsEmpty(Weather.Plugin)'
     assert button.get('id') == '9094' and button.findtext('onclick') == 'ActivateWindow(ServiceSettings,weather,return)'
     assert [button.findtext(k) for k in ('centerleft','top','width','height','font','label')] == [
         '50%','640','440','66','Label28','$ADDON[plugin.video.bobbi 91955]']
@@ -100,6 +100,23 @@ def before_weather_setup(raw):
     raw, n = re.subn(rb'(?s)    </control>\r?\n    <control type="group">\r?\n      <visible>String.IsEmpty\(Weather.Plugin\)</visible>.*?    </control>\r?\n(?=  </controls>)', b'', raw)
     assert n == 1
     return raw
+
+
+def before_daily_data_check(raw):
+    # CE2209 forecast layouts are unchanged. A provider can advertise extended
+    # forecasts yet supply only Kodi's basic Day0 fields. Require an actual row.
+    condition = b'String.IsEmpty(Window.Property(Daily.IsFetched))'
+    name = b'$EXP[BobbiWeatherHasDailyRows]'
+    fields = b' | '.join(b'!String.IsEmpty(Window.Property(Daily.%d.Outlook))' % d for d in range(1,15))
+    added = b'  <expression name="BobbiWeatherHasDailyRows">!' + condition + b' + [' + fields + b']</expression>\n'
+    assert raw.count(added) == 1
+    raw = raw.replace(added, b'')
+    assert raw.count(b'!'+name) == 3 and raw.count(name) == 6
+    raw = raw.replace(b'!'+name, condition).replace(name, b'!'+condition)
+    outlook = b'!String.IsEmpty(Window.Property(Day$PARAM[item_id].Outlook))'
+    full = b'['+outlook+b' | !String.IsEmpty(Window.Property(Day$PARAM[item_id].HighTemp))]'
+    assert raw.count(full) == 1
+    return raw.replace(full, outlook)
 
 
 def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
@@ -135,6 +152,10 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     raw = before_weather_setup((skin/weather).read_bytes())
     rows[weather] = hashlib.sha256(raw).hexdigest()
     visual[weather] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
+    for name in ('1080p/Includes_Compatibility.xml', '1080p/ViewsWeather.xml'):
+        raw = before_daily_data_check((skin/name).read_bytes())
+        rows[name] = hashlib.sha256(raw).hexdigest()
+        visual[name] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     # These are separate, optional windows. They are composed from the
     # externally-pinned cards, fonts and textures; they cannot replace an old file.
     for file in ('1080p/Custom_1199_HomeSection.xml','1080p/Includes_CustomSection.xml'):
