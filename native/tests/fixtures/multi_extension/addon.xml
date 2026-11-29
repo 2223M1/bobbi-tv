@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<addon id="plugin.video.bobbi.qa.multiext" name="QA Extension Control" version="1.0.0" provider-name="Bobbi tests">
+  <requires><import addon="xbmc.python" version="3.0.0"/></requires>
+  <extension point="xbmc.python.pluginsource" library="video.py"><provides>video</provides></extension>
+  <extension point="xbmc.metadata.scraper.movies" library="movies.py"/>
+  <extension point="xbmc.addon.metadata"><summary lang="en_GB">Offline test of Kodi extension dispatch</summary><description lang="en_GB">A test video root and a separate movie information provider.</description><platform>all</platform><license>GPL-2.0-or-later</license></extension>
+</addon>

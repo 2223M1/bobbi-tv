@@ -1,0 +1,313 @@
+--- a/xbmc/settings/dialogs/GUIDialogContentSettings.cpp
++++ b/xbmc/settings/dialogs/GUIDialogContentSettings.cpp
+@@ -249,7 +249,7 @@
+         && selectedAddonId != currentScraperId)
+     {
+       AddonPtr scraperAddon;
+-      if (CServiceBroker::GetAddonMgr().GetAddon(selectedAddonId, scraperAddon,
++      if (CServiceBroker::GetAddonMgr().GetAddon(selectedAddonId, scraperAddon, type,
+                                                  ADDON::OnlyEnabled::CHOICE_YES))
+       {
+         m_scraper = std::dynamic_pointer_cast<CScraper>(scraperAddon);
+--- a/xbmc/video/VideoDatabase.cpp
++++ b/xbmc/video/VideoDatabase.cpp
+@@ -8903,8 +8903,9 @@
+       std::string scraperID = m_pDS->fv("path.strScraper").get_asString();
+ 
+       AddonPtr addon;
+-      if (!scraperID.empty() &&
+-          CServiceBroker::GetAddonMgr().GetAddon(scraperID, addon, ADDON::OnlyEnabled::CHOICE_YES))
++      if (content != CONTENT_NONE && !scraperID.empty() &&
++          CServiceBroker::GetAddonMgr().GetAddon(scraperID, addon, ADDON::ScraperTypeFromContent(content),
++                                                 ADDON::OnlyEnabled::CHOICE_YES))
+       {
+         scraper = std::dynamic_pointer_cast<CScraper>(addon);
+         if (!scraper)
+@@ -8952,7 +8953,8 @@
+           AddonPtr addon;
+           if (content != CONTENT_NONE &&
+               CServiceBroker::GetAddonMgr().GetAddon(m_pDS->fv("path.strScraper").get_asString(),
+-                                                     addon, ADDON::OnlyEnabled::CHOICE_YES))
++                                                     addon, ADDON::ScraperTypeFromContent(content),
++                                                     ADDON::OnlyEnabled::CHOICE_YES))
+           {
+             scraper = std::dynamic_pointer_cast<CScraper>(addon);
+             scraper->SetPathSettings(content, m_pDS->fv("path.strSettings").get_asString());
+@@ -11290,12 +11292,14 @@
+         AddonPtr addon;
+         std::string id;
+         XMLUtils::GetString(path,"scraperpath",id);
+-        if (CServiceBroker::GetAddonMgr().GetAddon(id, addon, ADDON::OnlyEnabled::CHOICE_YES))
++        const auto contentType = TranslateContent(content);
++        if (contentType != CONTENT_NONE && CServiceBroker::GetAddonMgr().GetAddon(
++                id, addon, ADDON::ScraperTypeFromContent(contentType), ADDON::OnlyEnabled::CHOICE_YES))
+         {
+           SScanSettings settings;
+           ScraperPtr scraper = std::dynamic_pointer_cast<CScraper>(addon);
+           // FIXME: scraper settings are not exported?
+-          scraper->SetPathSettings(TranslateContent(content), "");
++          scraper->SetPathSettings(contentType, "");
+           XMLUtils::GetInt(path,"scanrecursive",settings.recurse);
+           XMLUtils::GetBoolean(path,"usefoldernames",settings.parent_name);
+           SetScraperForPath(strPath,scraper,settings);
+--- a/xbmc/filesystem/PluginDirectory.h
++++ b/xbmc/filesystem/PluginDirectory.h
+@@ -8,7 +8,7 @@
+ 
+ #pragma once
+ 
+-#include "IDirectory.h"
++#include "filesystem/IDirectory.h"
+ #include "SortFileItem.h"
+ #include "interfaces/generic/RunningScriptsHandler.h"
+ #include "threads/Event.h"
+@@ -16,6 +16,11 @@
+ #include <atomic>
+ #include <memory>
+ #include <string>
++
++namespace ADDON
++{
++enum class AddonType;
++}
+ 
+ class CURL;
+ class CFileItem;
+@@ -44,6 +49,11 @@
+   */
+   static bool GetResolvedPluginResult(CFileItem& resultItem);
+   static bool GetPluginResult(const std::string& strPath, CFileItem &resultItem, bool resume);
++  // A scraper is chosen by the host. Do not infer its extension from URL query parameters.
++  static bool GetPluginResult(const std::string& path, CFileItem& item, bool resume,
++                              ADDON::AddonType type);
++  static bool GetScraperDirectory(const std::string& path, CFileItemList& items,
++                                  ADDON::AddonType type);
+ 
+   /*! \brief Check whether a plugin supports media library scanning.
+   \param content content type - movies, tvshows, musicvideos.
+@@ -79,6 +89,7 @@
+ 
+ private:
+   bool StartScript(const std::string& strPath, bool resume);
++  bool StartScript(const std::string& strPath, bool resume, ADDON::AddonType type);
+ 
+   std::unique_ptr<CFileItemList> m_listItems;
+   std::unique_ptr<CFileItem> m_fileResult;
+--- a/xbmc/filesystem/PluginDirectory.cpp
++++ b/xbmc/filesystem/PluginDirectory.cpp
+@@ -66,11 +66,23 @@
+ 
+ bool CPluginDirectory::StartScript(const std::string& strPath, bool resume)
+ {
++  return StartScript(strPath, resume, AddonType::UNKNOWN);
++}
++
++bool CPluginDirectory::StartScript(const std::string& strPath, bool resume, AddonType type)
++{
+   CURL url(strPath);
+ 
+   ADDON::AddonPtr addon;
+   // try the plugin type first, and if not found, try an unknown type
+-  if (!CServiceBroker::GetAddonMgr().GetAddon(url.GetHostName(), addon, AddonType::PLUGIN,
++  if (type != AddonType::UNKNOWN)
++  {
++    // A disabled/missing scraper must never fall back to the plugin root or install an addon.
++    if (!CServiceBroker::GetAddonMgr().GetAddon(url.GetHostName(), addon, type,
++                                                OnlyEnabled::CHOICE_YES))
++      return false;
++  }
++  else if (!CServiceBroker::GetAddonMgr().GetAddon(url.GetHostName(), addon, AddonType::PLUGIN,
+                                               OnlyEnabled::CHOICE_YES) &&
+       !CServiceBroker::GetAddonMgr().GetAddon(url.GetHostName(), addon, AddonType::UNKNOWN,
+                                               OnlyEnabled::CHOICE_YES) &&
+@@ -136,10 +148,16 @@
+ 
+ bool CPluginDirectory::GetPluginResult(const std::string& strPath, CFileItem &resultItem, bool resume)
+ {
++  return GetPluginResult(strPath, resultItem, resume, AddonType::UNKNOWN);
++}
++
++bool CPluginDirectory::GetPluginResult(const std::string& strPath, CFileItem& resultItem,
++                                       bool resume, AddonType type)
++{
+   CURL url(strPath);
+   CPluginDirectory newDir;
+ 
+-  bool success = newDir.StartScript(strPath, resume);
++  bool success = newDir.StartScript(strPath, resume, type);
+ 
+   if (success)
+   { // update the play path and metadata, saving the old one as needed
+@@ -413,6 +431,16 @@
+   }
+ }
+ 
++bool CPluginDirectory::GetScraperDirectory(const std::string& path, CFileItemList& items,
++                                           AddonType type)
++{
++  CPluginDirectory directory;
++  if (!directory.StartScript(path, false, type))
++    return false;
++  items.Assign(*directory.m_listItems, true);
++  return true;
++}
++
+ bool CPluginDirectory::GetDirectory(const CURL& url, CFileItemList& items)
+ {
+   const std::string pathToUrl(url.Get());
+--- a/xbmc/addons/Scraper.cpp
++++ b/xbmc/addons/Scraper.cpp
+@@ -431,7 +431,7 @@
+         << "&pathSettings=" << CURL::Encode(GetPathSettingsAsJSON());
+ 
+     CFileItemList items;
+-    if (!XFILE::CDirectory::GetDirectory(str.str(), items, "", DIR_FLAG_DEFAULTS))
++    if (!XFILE::CPluginDirectory::GetScraperDirectory(str.str(), items, Type()))
+       return scurlRet;
+ 
+     if (items.Size() == 0)
+@@ -516,7 +516,7 @@
+ 
+     CFileItem item("resolve me", false);
+ 
+-    if (XFILE::CPluginDirectory::GetPluginResult(str.str(), item, false))
++    if (XFILE::CPluginDirectory::GetPluginResult(str.str(), item, false, Type()))
+       scurlRet.ParseFromData(item.GetDynPath());
+ 
+     return scurlRet;
+@@ -662,17 +662,17 @@
+ }
+ 
+ template<class T>
+-static std::vector<T> PythonFind(const std::string &ID,
++static std::vector<T> PythonFind(const CScraper& scraper,
+                                  const std::map<std::string, std::string> &additionals)
+ {
+   std::vector<T> result;
+   CFileItemList items;
+   std::stringstream str;
+-  str << "plugin://" << ID << "?action=find";
++  str << "plugin://" << scraper.ID() << "?action=find";
+   for (const auto &it : additionals)
+     str << "&" << it.first << "=" << CURL::Encode(it.second);
+ 
+-  if (XFILE::CDirectory::GetDirectory(str.str(), items, "", DIR_FLAG_DEFAULTS))
++  if (XFILE::CPluginDirectory::GetScraperDirectory(str.str(), items, scraper.Type()))
+   {
+     for (const auto& it : items)
+       result.emplace_back(std::move(FromFileItem<T>(*it)));
+@@ -862,7 +862,7 @@
+ }
+ 
+ template<class T>
+-static bool PythonDetails(const std::string& ID,
++static bool PythonDetails(const CScraper& scraper,
+                           const std::string& key,
+                           const std::string& url,
+                           const std::string& action,
+@@ -876,21 +876,21 @@
+   std::string uids;
+   CJSONVariantWriter::Write(ids, uids, true);
+   std::stringstream str;
+-  str << "plugin://" << ID << "?action=" << action << "&" << key << "=" << CURL::Encode(url);
++  str << "plugin://" << scraper.ID() << "?action=" << action << "&" << key << "=" << CURL::Encode(url);
+   str << "&pathSettings=" << CURL::Encode(pathSettings);
+   if (!uniqueIDs.empty())
+     str << "&uniqueIDs=" << CURL::Encode(uids);
+ 
+   CFileItem item(url, false);
+ 
+-  if (!XFILE::CPluginDirectory::GetPluginResult(str.str(), item, false))
++  if (!XFILE::CPluginDirectory::GetPluginResult(str.str(), item, false, scraper.Type()))
+     return false;
+ 
+   return DetailsFromFileItem(item, result);
+ }
+ 
+ template<class T>
+-static bool PythonDetails(const std::string& ID,
++static bool PythonDetails(const CScraper& scraper,
+                           const std::string& key,
+                           const std::string& url,
+                           const std::string& action,
+@@ -898,7 +898,7 @@
+                           T& result)
+ {
+   const std::unordered_map<std::string, std::string> ids;
+-  return PythonDetails(ID, key, url, action, pathSettings, ids, result);
++  return PythonDetails(scraper, key, url, action, pathSettings, ids, result);
+ }
+ 
+ // fetch list of matching movies sorted by relevance (may be empty);
+@@ -939,7 +939,7 @@
+     if (!sYear.empty())
+       additionals.insert({"year", sYear});
+     additionals.emplace("pathSettings", GetPathSettingsAsJSON());
+-    return PythonFind<CScraperUrl>(ID(), additionals);
++    return PythonFind<CScraperUrl>(*this, additionals);
+   }
+ 
+   std::vector<std::string> vcsIn(1);
+@@ -1074,7 +1074,7 @@
+     return vcali;
+ 
+   if (m_isPython)
+-    return PythonFind<CMusicAlbumInfo>(ID(),
++    return PythonFind<CMusicAlbumInfo>(*this,
+       {{"title", sAlbum}, {"artist", sArtist}, {"pathSettings", GetPathSettingsAsJSON()}});
+ 
+   // scraper function is given the album and artist as parameters and
+@@ -1175,7 +1175,7 @@
+     return vcari;
+ 
+   if (m_isPython)
+-    return PythonFind<CMusicArtistInfo>(ID(),
++    return PythonFind<CMusicArtistInfo>(*this,
+       {{"artist", sArtist}, {"pathSettings", GetPathSettingsAsJSON()}});
+ 
+   // scraper function is given the artist as parameter and
+@@ -1269,7 +1269,7 @@
+         << "&pathSettings=" << CURL::Encode(GetPathSettingsAsJSON());
+ 
+     CFileItemList items;
+-    if (!XFILE::CDirectory::GetDirectory(str.str(), items, "", DIR_FLAG_DEFAULTS))
++    if (!XFILE::CPluginDirectory::GetScraperDirectory(str.str(), items, Type()))
+       return vcep;
+ 
+     for (int i = 0; i < items.Size(); ++i)
+@@ -1364,7 +1364,7 @@
+   video.Reset();
+ 
+   if (m_isPython)
+-    return PythonDetails(ID(), "url", scurl.GetFirstThumbUrl(),
++    return PythonDetails(*this, "url", scurl.GetFirstThumbUrl(),
+                          fMovie ? "getdetails" : "getepisodedetails", GetPathSettingsAsJSON(),
+                          uniqueIDs, video);
+ 
+@@ -1409,7 +1409,7 @@
+             ADDON::TranslateContent(Content()), Version().asString());
+ 
+   if (m_isPython)
+-    return PythonDetails(ID(), "url", scurl.GetFirstThumbUrl(),
++    return PythonDetails(*this, "url", scurl.GetFirstThumbUrl(),
+       "getdetails", GetPathSettingsAsJSON(), album);
+ 
+   std::vector<std::string> vcsOut = RunNoThrow("GetAlbumDetails", scurl, fcurl);
+@@ -1447,7 +1447,7 @@
+             ADDON::TranslateContent(Content()), Version().asString());
+ 
+   if (m_isPython)
+-    return PythonDetails(ID(), "url", scurl.GetFirstThumbUrl(),
++    return PythonDetails(*this, "url", scurl.GetFirstThumbUrl(),
+       "getdetails", GetPathSettingsAsJSON(), artist);
+ 
+   // pass in the original search string for chaining to search other sites
+@@ -1486,7 +1486,7 @@
+             Version().asString());
+ 
+   if (m_isPython)
+-    return PythonDetails(ID(), "id", details.GetUniqueID(),
++    return PythonDetails(*this, "id", details.GetUniqueID(),
+       "getartwork", GetPathSettingsAsJSON(), details);
+ 
+   std::vector<std::string> vcsIn;
