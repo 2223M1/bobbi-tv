@@ -187,10 +187,11 @@ def _card_playback(record, projected, source, revision, profile_tag, *, resume_o
         label = (_t('继续 ', 'Resume ') if can_resume else _t('服务器条目进度 · ', 'Server item progress · ')) + _fmt_clock(seconds)
         if can_resume:
             duration = info.get('duration', 0)
-            props.update(ResumeTime=str(int(seconds)), PercentPlayed=str(max(1, min(99, round(100*seconds/duration))) if duration else 1))
-            props['Bobbi.Emby.ResumeSeconds'] = props['ResumeTime']
-            if duration:
-                props['TotalTime'] = str(duration)
+            # Kodi turns ResumeTime into a native bookmark and asks where to
+            # start before the plugin can verify the current user's edition.
+            # Keep display progress separate; the resolved file alone gets StartOffset.
+            props['Bobbi.Emby.ResumeSeconds'] = str(int(seconds))
+            props['PercentPlayed'] = str(max(1, min(99, round(100*seconds/duration))) if duration else 1)
     elif not folder and played:
         label = _t('已看', 'Watched')
     return target, label, props, can_resume, played, favorite

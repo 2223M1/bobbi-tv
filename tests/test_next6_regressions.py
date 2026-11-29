@@ -28,7 +28,8 @@ def test_scoped_emby_cards_preserve_folder_version_and_source_boundaries():
         projected=emby_dynamic.projection(row)
         return emby_dynamic._card_playback(row,projected,SimpleNamespace(id=source,name='server'),rev,'a'*64,resume_on_open=True)
     url,_,props,allowed,*_=card('42','Movie')
-    q=parse_qs(urlsplit(url).query);assert allowed and q['resume_mode']==['resume'] and q['source']==['a'] and q['profile']==['a'*64] and props['ResumeTime']=='20'
+    q=parse_qs(urlsplit(url).query);assert allowed and q['resume_mode']==['resume'] and q['source']==['a'] and q['profile']==['a'*64]
+    assert props['Bobbi.Emby.ResumeSeconds']=='20' and 'ResumeTime' not in props and 'TotalTime' not in props
     for tup in [card('42','Series'),card('42','Movie',2),card('42','Movie',0),card('42','Episode',seconds=101)]:
         path,label,props,allowed,*_=tup
         assert not allowed and 'resume_mode' not in path and 'ResumeTime' not in props and 'PercentPlayed' not in props

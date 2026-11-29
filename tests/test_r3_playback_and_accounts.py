@@ -36,6 +36,39 @@ for _extra_path in (str(ROOT / 'tests/private_baseline'), str(ROOT / 'addons/plu
         sys.path.append(_extra_path)
 
 
+@pytest.mark.parametrize('switch_profile', [False, True])
+def test_register_during_another_local_edit_never_reauthenticates_or_writes_after_switch(tmp_path, switch_profile):
+    from contextlib import closing
+    from bobbi_platform.libraries import RegistryBusy
+    active = [True]
+    calls = []
+    accounts = ServerAccounts(tmp_path, current=lambda: active[0])
+    with closing(Registry(accounts.path)) as other:
+        def verify():
+            calls.append('server')
+            other.db.execute('BEGIN IMMEDIATE')
+            return 'server1', 'user1'
+        def publish(write):
+            calls.append('publish')
+            try:
+                return write()
+            except RegistryBusy:
+                other.db.rollback()
+                if switch_profile:
+                    active[0] = False
+                raise
+        def register():
+            return accounts.register('emby', 'A', BASE, 'fixture-secret', publish=publish,
+                client_factory=lambda *_: SimpleNamespace(session=SimpleNamespace(budget=lambda _: nullcontext()), verify=verify))
+        if switch_profile:
+            with pytest.raises(PanError, match='PAN_ACCOUNT_CHANGED'):
+                register()
+            assert other.sources() == ()
+        else:
+            assert register()['authenticated'] and len(other.sources()) == 1
+        assert calls.count('server') == 1 and calls.count('publish') == 2
+
+
 def _make_emby_pair(root, *, current=lambda: True):
     wire = EmbyWire('emby')
     factory = lambda key, saved: EmbyClient(key, saved, wire)

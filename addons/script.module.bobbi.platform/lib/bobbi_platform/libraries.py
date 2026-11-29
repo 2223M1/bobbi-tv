@@ -18,6 +18,10 @@ from bobbi_core.library_contract import (
 )
 
 
+class RegistryBusy(LibraryError):
+    """The attempted edit was rolled back because another SQLite connection was busy."""
+
+
 class Registry:
     """SQLite serializes local UI edits; removal never contacts the source."""
     def __init__(self, path, *, read_only=False, timeout=None):
@@ -256,6 +260,10 @@ class Registry:
                     self.db.execute('INSERT OR REPLACE INTO metadata VALUES (?,?)',
                         ('source_revision:' + source.id, next_rev))
                 self.db.execute('INSERT OR REPLACE INTO sources(id, record) VALUES (?,?)', (source.id, raw))
+        except sqlite3.OperationalError as error:
+            if (getattr(error, 'sqlite_errorcode', 0) & 0xff) in (5, 6):
+                raise RegistryBusy('STORAGE_UNAVAILABLE') from None
+            raise LibraryError('STORAGE_UNAVAILABLE') from None
         except sqlite3.Error:
             raise LibraryError('STORAGE_UNAVAILABLE') from None
 

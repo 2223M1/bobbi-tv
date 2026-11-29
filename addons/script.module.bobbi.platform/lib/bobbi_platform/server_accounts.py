@@ -4,11 +4,12 @@ import hashlib
 import json
 from pathlib import Path
 import sqlite3
+import time
 from threading import RLock
 from uuid import uuid4
 
 from bobbi_core.library_contract import Source, LibraryError, server_location, validate_source
-from .libraries import Registry
+from .libraries import Registry, RegistryBusy
 from .pan_accounts import PanError, SERVER_PROVIDERS, empty_scope, scope
 
 
@@ -276,13 +277,30 @@ class Accounts:
                     self._notify(value)
         return True
 
+    def _publish_edit(self, publish, current, write):
+        # A home widget can still be reading when the user saves an account.
+        # Release the service lock between attempts; never redo the server login.
+        deadline = time.monotonic() + 1.0
+        def apply():
+            if not self.current() or not current():
+                raise PanError('PAN_ACCOUNT_CHANGED')
+            return write()
+        while True:
+            try:
+                return publish(apply)
+            except RegistryBusy:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise PanError('PAN_OPERATION_BUSY') from None
+                time.sleep(min(.04, remaining))
+
     def register(self, provider, name, location='', secret='', expected_source=None, client_factory=None,
                  current=lambda: True, publish=lambda write: write(), username=None, password=None):
         if not self.current() or not current():
             raise PanError('PAN_ACCOUNT_CHANGED')
         if provider not in dict(SERVER_PROVIDERS):
             raise PanError('PAN_PROVIDER_INVALID')
-        store = self._registry()
+        store = self._registry(timeout=1)  # Interactive registration, outside the playback actor.
         try:
             activate_emby = None
             if provider == 'emby':
@@ -298,11 +316,14 @@ class Accounts:
             if username is not None or password is not None:
                 if provider != 'emby' or secret or not username or not isinstance(password, str):
                     raise PanError('PAN_CREDENTIALS_INVALID')
-                with store.db:
-                    store.db.execute('INSERT OR IGNORE INTO metadata(key,value) VALUES (?,?)',
-                                     ('emby_install_device', uuid4().hex))
-                    device = store.db.execute('SELECT value FROM metadata WHERE key=?',
-                                              ('emby_install_device',)).fetchone()[0]
+                query = "SELECT value FROM metadata WHERE key='emby_install_device'"
+                row = store.db.execute(query).fetchone()
+                if row is None:
+                    with store.db:
+                        store.db.execute('INSERT OR IGNORE INTO metadata(key,value) VALUES (?,?)',
+                                         ('emby_install_device', uuid4().hex))
+                        row = store.db.execute(query).fetchone()
+                device = row[0]
         finally:
             store.close()
         if provider == 'plex':
@@ -335,7 +356,8 @@ class Accounts:
         try:
             if not self.current() or not current():
                 raise PanError('PAN_ACCOUNT_CHANGED')
-            publish(lambda: store.save(source, expected_snapshot=(previous, revision), activate_emby=activate_emby))
+            self._publish_edit(publish, current, lambda: store.save(source,
+                expected_snapshot=(previous, revision), activate_emby=activate_emby))
         finally:
             store.close()
         return self.snapshot(provider)
@@ -355,7 +377,8 @@ class Accounts:
                     or not self.current()):
                 raise PanError('PAN_ACCOUNT_CHANGED')
             self._credentials(target)
-            publish(lambda: store.save(target, expected_snapshot=(target, revision), activate_emby=binding))
+            self._publish_edit(publish, self.current, lambda: store.save(target,
+                expected_snapshot=(target, revision), activate_emby=binding))
         finally:
             store.close()
         return self.snapshot('emby')
