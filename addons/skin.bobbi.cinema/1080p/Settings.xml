@@ -133,6 +133,11 @@
           <property name="cat">system_maint</property>
           <onclick>SetFocus(9010)</onclick>
         </item>
+        <item>
+          <label>$ADDON[plugin.video.bobbi 91892]</label><label2>$ADDON[plugin.video.bobbi 91893]</label2><icon>bobbi/glass/icons/puzzle.png</icon>
+          <property name="cat">video_plugins</property>
+          <onclick>SetFocus(9010)</onclick>
+        </item>
       </content>
     </control>
 
@@ -292,6 +297,16 @@
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),network_dev)</visible>
         </item>
 
+        <item>
+          <label>$ADDON[plugin.video.bobbi 91880]</label>
+          <onclick>ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=bobbi_video_addons",return)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),video_plugins)</visible>
+        </item>
+        <item>
+          <label>$ADDON[plugin.video.bobbi 91894]</label>
+          <onclick>ActivateWindow(AddonBrowser)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),video_plugins)</visible>
+        </item>
         <!-- Category 6: System & Maintenance -->
         <item>
           <label>$LOCALIZE[32380]</label>

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bobbi · CE2209 控件对照</title>
+<style>
+@font-face{font-family:bobbi;src:url(../addons/skin.bobbi.cinema/fonts/BobbiTV-Medium.ttf)}@font-face{font-family:bobbicc;src:url(../addons/skin.bobbi.cinema/fonts/BobbiTV-CCMedium.ttf)}
+:root{color-scheme:dark;font:16px system-ui,sans-serif;color:#f5f5f7;background:#111419}body{max-width:1500px;padding:20px clamp(14px,4vw,60px);margin:auto}
+h1{margin:16px 0 6px;font-size:clamp(25px,4vw,42px)}p{line-height:1.55;color:#c3c6cc}fieldset{border:0;padding:4px 0;display:flex;gap:18px;flex-wrap:wrap}label{cursor:pointer}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px;margin:22px 0}
+article{background:#1d2026;border:1px solid #383b43;border-radius:15px;padding:16px;min-width:0}h2{margin:4px 0 12px;font-size:19px}
+figure{margin:0;display:grid;place-items:center;height:190px;background:linear-gradient(115deg,#404b6b,#634a5e 48%,#303c4f);overflow:auto}canvas{display:block;max-width:96%;max-height:176px;object-fit:contain}body.actual figure{display:block}body.actual canvas{max-width:none;max-height:none}
+small{display:block;margin:10px 0 4px;color:#b9bcc6}a{color:#a9d3ff}code{font-size:.9em}button,select,input{font:inherit}button{padding:4px 10px}footer{margin:26px 0;color:#abadb3}
+</style>
+<h1>CE2209 控件对照</h1>
+<p>把同一张贴图放回同一尺寸，看端帽、描边和焦点是否还贴合。下面直接读取仓库内的皮肤资源；模型文字用于检查占位。浏览器样张只用于对齐，不代替 Kodi 字体实拍、焦点动画或盒端实时折射验收。</p>
+<fieldset><label>状态 <select id="state"><option>普通</option><option>已选</option><option>聚焦</option><option>禁用</option></select></label>
+<label>样本文字 <select id="sample"><option>中文</option><option>English</option><option>超长库名 / 片名</option></select></label>
+<label><input type="checkbox" id="actual"> 1 布局像素 : 1 CSS 像素</label>
+<label><input type="checkbox" id="edge"> 叠加参考外缘</label></fieldset>
+<main></main>
+<footer>经典、静态玻璃、实时玻璃须分别在同盒同背景和焦点下取证。实时另取帧间统计；光学标记不是可见的面贴图。只在交互部件上显示状态，侧栏和弹层容器不虚构禁用态。</footer>
+<script>
+'use strict';
+const skin='../addons/skin.bobbi.cinema/', base=skin+'media/bobbi/glass/';
+const roles=[
+ // title, CSS-independent layout size, face, focus, edge, left/right cap or nine-slice, XML contract, caption, focus scale
+ ['顶栏导航',192,64,'capsule-64','capsule-64','capsule-64-rim',32,'Includes.xml','TopNavSpaceTab · Card26；图标 24，文字左距 52',1],
+ ['搜索筛选胶囊',220,64,'capsule-64','capsule-64','capsule-64-rim',32,'Custom_1196_BobbiSearch.xml','9200 · 端帽各 32；Card26 居中；150 ms cubic out',1.04],
+ ['控制中心长按钮',208,96,'cc-pill-208x96','cc-pill-208x96-focus',null,0,'DialogButtonMenu.xml','9012 · CCLabel24 实际 23；两行 x=86，y=19/47；独立焦点图和阴影',1.04],
+ ['竖海报',200,300,'tile-200x300','tile-200x300','rim-200x300',0,'Custom_1196_BobbiSearch.xml','9300 · mask / rim / spec 使用同组 200×300 素材；焦点 106%',1.06],
+ ['横海报',320,180,'tile-320x180','tile-320x180','rim-320x180',0,'Includes_Home.xml','首页横卡 · mask / rim / spec 使用同组 320×180 素材；焦点 106%',1.06],
+ ['设置行',780,66,'capsule-66','capsule-66','capsule-66-rim',33,'Includes_Dialogs.xml','SettingsStadiumRow · 单元 828×80，面左距 24，上距 7',1.01],
+ ['侧栏',340,1010,'sidebar-classic',null,'sidebar-rim',0,'Includes.xml','SideNav · 等比看整张轮廓，面、边缘和扩大后的阴影各自独立',1],
+ ['弹层',960,560,'glass-modal',null,'modal-glass-rim',46,'Includes_Dialogs.xml','ModalPanel · 默认 960×560，四边各保留 46；不可按胶囊裁切',1],
+ ['播放器按钮',64,64,'osd-disc-64','osd-disc-64','osd-disc-64-rim',0,'Includes.xml','播放器圆形控件 · 64×64；光学区域由实际播放器窗口提交',1]
+];
+const $=id=>document.getElementById(id), cache=new Map;
+function img(n){if(!cache.has(n))cache.set(n,new Promise((ok,no)=>{let i=new Image;i.onload=()=>ok(i);i.onerror=()=>no(Error(n));i.src=base+n+'.png'}));return cache.get(n)}
+function slice(ctx,im,x,y,w,h,cap,both=false){const s=im.naturalWidth,t=im.naturalHeight;
+ const bx=cap,by=both?cap:0,X=[0,bx,s-bx,s],Y=[0,by,t-by,t],U=[x,x+bx,x+w-bx,x+w],V=[y,y+by,y+h-by,y+h];
+ for(let i=0;i<3;i++)for(let j=0;j<3;j++)if(X[i+1]>X[i]&&Y[j+1]>Y[j])ctx.drawImage(im,X[i],Y[j],X[i+1]-X[i],Y[j+1]-Y[j],U[i],V[j],U[i+1]-U[i],V[j+1]-V[j]);}
+function card(r){const el=document.createElement('article');el.innerHTML='<h2></h2><figure><canvas></canvas></figure><small></small><a></a>';el.querySelector('h2').textContent=r[0];el.querySelector('small').textContent=r[1]+' × '+r[2]+'　'+r[8];const a=el.querySelector('a');a.href=skin+'1080p/'+r[7];a.textContent=r[7];document.querySelector('main').append(el);return el}
+const panels=roles.map(card);let generation=0;
+async function paint(r,i,gen){const [name,w,h,normal,focus,rim,cap,xml,note,zoom]=r;
+ const st=focus?$('state').selectedIndex:0,face=st===2?focus:normal,icon=['film',null,'house',null,null,'chevron-right',null,null,'play'][i],images=await Promise.all([img(face),rim?img(rim):null,i===2?img('cc-pill-208x96-shadow'):null,icon?img('icons/'+icon):null,document.fonts.load('23px bobbi'),document.fonts.load('23px bobbicc')]);
+ if(gen!==generation)return;
+ const cv=panels[i].querySelector('canvas'),m=32;cv.width=w+m*2;cv.height=h+m*2;const g=cv.getContext('2d');
+ g.translate(cv.width/2,cv.height/2);g.scale(st===2?zoom:1,st===2?zoom:1);g.translate(-w/2,-h/2);g.globalAlpha=st===3?.38:1;
+ if(images[2])g.drawImage(images[2],-28,-28,264,152);
+ const faceLayer=document.createElement('canvas');faceLayer.width=w;faceLayer.height=h;const f=faceLayer.getContext('2d');
+ slice(f,images[0],0,0,w,h,cap,i===7);
+ if([0,1,5].includes(i)){f.globalCompositeOperation='source-in';f.fillStyle=st===2?'#fff':st===1?'#686f82':'#485063';f.fillRect(0,0,w,h)}
+ g.drawImage(faceLayer,0,0);
+ if(images[1]&&($('edge').checked||[1,3,4,6].includes(i)))slice(g,images[1],0,0,w,h,cap,i===7);
+ const labels=[['影片','Movies','特别收藏 · 高码率原盘修复电影收藏'],['筛选','Filter','超长源库名称 · 影像修复典藏'],['返回','Return','回到上次浏览的节目目录']];
+ if(images[3]){const [x,y,size]=({0:[18,20,24],2:[28,28,39],5:[w-52,22,22],8:[17,17,30]})[i];g.drawImage(images[3],x,y,size,size)}
+ const sample=$('sample').selectedIndex;g.fillStyle=st===2&&[0,1,2,5].includes(i)?'#1d1d1f':'#f5f5f7';g.textBaseline='middle';g.font=i===2?'23px bobbicc':i===5?'28px bobbi':'23px bobbi';
+ if([0,1,2,5].includes(i)){let x=[52,0,86,0,0,28][i];g.save();g.beginPath();g.rect(x,0,w-x-8,h);g.clip();g.textAlign=i===1?'center':'left';g.fillText(labels[i===2?2:i===1?1:0][sample],i===1?w/2:x,i===2?32:h/2);if(i===2){g.globalAlpha*=.64;g.fillText(sample===1?'Home':'首页',86,60)}g.restore()}
+}
+function render(){document.body.classList.toggle('actual',$('actual').checked);const gen=++generation;roles.forEach((r,i)=>paint(r,i,gen).catch(e=>{panels[i].querySelector('small').textContent='缺少资源：'+e.message}))}
+document.querySelector('fieldset').addEventListener('change',render);render()
+</script></html>

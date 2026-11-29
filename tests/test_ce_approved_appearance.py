@@ -45,6 +45,21 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     # CE2209: compare the reviewed card, entry focus and dependency floor byte for
     # byte before projecting them back onto the previous archive's full hashes.
     visual = visual_rows(skin, rows, data)
+    # M0 changes the search-hub entry, adds a conditional nav item and a settings
+    # category using the existing row templates. All artwork stays byte-pinned.
+    for file, new, ce2209 in (
+        ('1080p/Custom_1195_AM6BStreamingHub.xml',
+         ('ced8f4c6eabde9b14e41aa24df8b8e26ef1ea4d4ccf0b7c0f4da0c857114f9a2','b0f99bdeba9081cd30985690259c820209c927023262d690374818d4126f4a3e'),
+         ('5a0494a0a9f296e42276530695aa79d2c3e2b4919324630091a6bb1eb925f15c','fa6f3b6a1825e6ccea12e1b2ea50304b358289aaabe3f4e5823e2336e24e0e85')),
+        ('1080p/Includes_HomeNav.generated.xml',
+         ('49bfca26fd401c4814e4b1863d4d6eacd98f098ba0c7e11a54fa8d195a3f3ff3','baf61a64e81a19385981c1cf45e91c8b598832853ccb2b3ff7bdfa001eb62583'),
+         ('57b03c6800c7d444ed5e20260e6e779ae25683da50358d708800c49be99bb216','2b4341e23d9374423a0fde8c3ae1bc72b6ca017892b7964a8265ae6818618d0d')),
+        ('1080p/Settings.xml',
+         ('7788dded69b48554cbaff7f2e5df52609720c47aa69a35a6965366180cd4d4eb','6808a4f7ed6b62703bcc985808f279197b197fede7431eb9ea1f6a1045c6a24b'),
+         ('62ccc55bef6295c5f556ae92f82521348e09d62c8eefc7c7b953b54ac4217cac','96c3c643a8d9f232797d0b72619f21dbe6146ea79863c1585143dc16f0dbf210')),
+    ):
+        assert (rows[file], visual[file]) == new
+        rows[file], visual[file] = ce2209
     deltas = {
         '1080p/Custom_1195_AM6BStreamingHub.xml': (
             ('5a0494a0a9f296e42276530695aa79d2c3e2b4919324630091a6bb1eb925f15c', 'fa6f3b6a1825e6ccea12e1b2ea50304b358289aaabe3f4e5823e2336e24e0e85'),

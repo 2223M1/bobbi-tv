@@ -1,22 +1,129 @@
-"""Explicit handoff to an installed Kodi video source, with the title only."""
+"""Entrypoints to Kodi plugins. Bobbi does not proxy their directories, dialogs or playback."""
+import json
+import sys
 from urllib.parse import urlencode
 
+from .video_addons import Preferences, available, destination, inventory, valid_id, valid_title
 
-def juku_search(title):
+BASE = 'plugin://plugin.video.bobbi/?'
+
+
+def _text(key):
+    import xbmcaddon
+    return xbmcaddon.Addon('plugin.video.bobbi').getLocalizedString(key)
+
+
+def _rpc(method, params):
     import xbmc
-    if not isinstance(title, str) or not title.strip() or len(title) > 256 or any(ord(c) < 32 or ord(c) == 127 for c in title):
+    data = json.loads(xbmc.executeJSONRPC(json.dumps(dict(jsonrpc='2.0', id=1, method=method, params=params))))
+    return data.get('result') or {}
+
+
+def _prefs():
+    from bobbi_platform.paths import ProfileBinding
+    return Preferences(ProfileBinding())
+
+
+def _cmd(action, **params):
+    return 'RunPlugin("' + BASE + urlencode(dict(action=action, **params)) + '")'
+
+
+def search_menu(title):
+    # The directory render is offline/O(1) per card. Discovery occurs only after an explicit click.
+    if not valid_title(title):
         return []
-    if getattr(xbmc, 'getCondVisibility', lambda k: False)('System.AddonIsEnabled(plugin.video.juku)') is not True:
-        return []
-    from lib.utils.kodi.utils import translation
-    label = translation(91879) or '在聚库中搜索此片'
-    url = 'plugin://plugin.video.juku/?' + urlencode({'action': 'search', 'q': title.strip()})
-    return [(label, 'ActivateWindow(Videos,"' + url + '",return)')]
+    return [(_text(91879), _cmd('bobbi_plugin_search', title=title.strip()))]
 
 
 def attach_search(item, title):
-    add_menu = getattr(item, "addContextMenuItems", None)
+    add_menu = getattr(item, 'addContextMenuItems', None)
     if callable(add_menu):
-        entries = juku_search(title)
+        entries = search_menu(title)
         if entries:
             add_menu(entries)
+
+
+def listing(params):
+    import xbmcgui
+    import xbmcplugin
+    handle = int(sys.argv[1])
+    prefs = _prefs()
+    only_pins = params.get('pins') == '1'
+    xbmcplugin.setPluginCategory(handle, _text(91882 if only_pins else 91880))
+    present = available(_rpc, prefs, pinned=only_pins)
+    saved = prefs.all()
+    for row in present:
+        key = row['addonid']
+        item = xbmcgui.ListItem(label=row.get('name') or key)
+        item.setArt({'icon': row.get('thumbnail') or 'DefaultAddonVideo.png'})
+        pin = saved.get(key, (False, ''))[0]
+        item.addContextMenuItems([(_text(91884 if pin else 91883), _cmd('bobbi_plugin_pref', addon=key, op='unpin' if pin else 'pin')),
+                                  (_text(91885), _cmd('bobbi_plugin_pref', addon=key, op='map'))])
+        # Give Kodi the real plugin folder: it owns its history stack, service, scraper and player.
+        xbmcplugin.addDirectoryItem(handle, 'plugin://' + key + '/', item, isFolder=True)
+    if not present:
+        item = xbmcgui.ListItem(label=_text(91889 if only_pins else 91890))
+        item.setProperty('IsPlayable', 'false')
+        xbmcplugin.addDirectoryItem(handle, BASE + 'action=bobbi_plugin_browser', item, isFolder=False)
+    prefs.binding.require_current()
+    xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
+
+
+def browser(params):
+    import xbmc
+    xbmc.executebuiltin('ActivateWindow(AddonBrowser)')
+
+
+def preference(params):
+    import xbmc
+    import xbmcgui
+    key, op = params.get('addon'), params.get('op')
+    prefs = _prefs()
+    if not valid_id(key) or key not in inventory(_rpc) or op not in ('pin', 'unpin', 'map'):
+        return
+    if op == 'map':
+        dialog = xbmcgui.Dialog()
+        previous = prefs.all().get(key, (False, ''))[1]
+        # The keyboard returns an empty string on cancellation; clearing is a separate, explicit action.
+        if previous:
+            choice = dialog.select(_text(91885), [_text(91886), _text(91887)])
+            if choice not in (0, 1) or not prefs.binding.is_current():
+                return
+        else:
+            choice = 0
+        pattern = '' if choice == 1 else dialog.input(_text(91886), defaultt=previous)
+        if choice == 0 and not pattern or not prefs.binding.is_current() or key not in inventory(_rpc):
+            return
+        try:
+            prefs.save(key, search=pattern)
+        except ValueError:
+            if prefs.binding.is_current():
+                dialog.ok(_text(91885), _text(91888))
+        return
+    has_pins = prefs.save(key, pinned=op == 'pin')
+    prefs.binding.require_current()
+    xbmc.executebuiltin('Skin.SetBool(BobbiHasPinnedPlugins)' if has_pins else 'Skin.Reset(BobbiHasPinnedPlugins)')
+    xbmc.executebuiltin('Container.Refresh')
+
+
+def search(params):
+    import xbmc
+    import xbmcgui
+    title = params.get('title')
+    if not valid_title(title):
+        return
+    prefs = _prefs()
+    choices = available(_rpc, prefs, search=True)
+    dialog = xbmcgui.Dialog()
+    if not choices:
+        dialog.ok(_text(91879), _text(91891))
+        return
+    index = dialog.select(_text(91879), [r.get('name') or r['addonid'] for r in choices])
+    if not 0 <= index < len(choices) or not prefs.binding.is_current():
+        return
+    target = destination(_rpc, prefs, choices[index]['addonid'], title)
+    if target:
+        if xbmc.getCondVisibility('Window.IsActive(videos)'):
+            xbmc.executebuiltin('Container.Update("' + target + '")')
+        else:
+            xbmc.executebuiltin('ActivateWindow(Videos,"' + target + '",return)')

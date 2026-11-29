@@ -2132,6 +2132,14 @@
         <onclick>SetProperty(BobbiSection,settings,Home)</onclick>
         <onclick>ActivateWindow(Settings)</onclick>
       </item>
+      <item>
+        <label>$ADDON[plugin.video.bobbi 91882]</label>
+        <icon>bobbi/glass/icons/bookmark.png</icon>
+        <property name="section">none</property>
+        <property name="disc">focus</property>
+        <visible>Skin.HasSetting(BobbiHasPinnedPlugins)</visible>
+        <onclick>ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=bobbi_video_addons&amp;pins=1",return)</onclick>
+      </item>
     </content>
   </include>
   <variable name="BobbiSectionLabel">

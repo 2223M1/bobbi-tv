@@ -205,6 +205,9 @@ ROUTE_SPECS = (
     _spec("osd", ("osd_streams",), completion="directory", bypass_prepare_catalog=True, ensure_tmdb=False, custom=_custom_osd_streams),
     _spec("osd", ("osd_apply",), completion="end_directory_finally", bypass_prepare_catalog=True, ensure_tmdb=False, custom=_custom_osd_apply),
     # Direct / pre-TMDb routes
+    _spec("direct", {"bobbi_video_addons": "listing"}, "lib.cinema.companion_search", bypass_prepare_catalog=True, ensure_tmdb=False),
+    _spec("direct", {"bobbi_plugin_pref": "preference", "bobbi_plugin_search": "search", "bobbi_plugin_browser": "browser"},
+          "lib.cinema.companion_search", completion="end_directory_failed_if_handle", bypass_prepare_catalog=True, ensure_tmdb=False),
     _spec("gui", {"playback_details": "publish_playback_details"}, "lib.gui.custom_dialogs", completion="run_plugin", ensure_tmdb=False),
     _spec("direct", {"bobbi_relationships": "PeopleClient.relationships"}, "lib.clients.tmdb.people_client", completion="directory", ensure_tmdb=False),
     _spec("direct", {"bobbi_resume_card": "open_resume_card"}, "lib.utils.views.continue_watching", completion="script_or_dialog", ensure_tmdb=False),

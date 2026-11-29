@@ -6984,5 +6984,65 @@ msgid "Source note: "
 msgstr "Source note: "
 
 msgctxt "#91879"
-msgid "Search for this title in Juku"
-msgstr "Search for this title in Juku"
+msgid "Search for this title with an installed plugin"
+msgstr "Search for this title with an installed plugin"
+
+msgctxt "#91880"
+msgid "Video plugins"
+msgstr "Video plugins"
+
+msgctxt "#91881"
+msgid "Open a plugin or pin it to Home from its context menu"
+msgstr "Open a plugin or pin it to Home from its context menu"
+
+msgctxt "#91882"
+msgid "Pinned video plugins"
+msgstr "Pinned video plugins"
+
+msgctxt "#91883"
+msgid "Pin to Home"
+msgstr "Pin to Home"
+
+msgctxt "#91884"
+msgid "Unpin from Home"
+msgstr "Unpin from Home"
+
+msgctxt "#91885"
+msgid "Local title search"
+msgstr "Local title search"
+
+msgctxt "#91886"
+msgid "Search path (use {title} for the title)"
+msgstr "Search path (use {title} for the title)"
+
+msgctxt "#91887"
+msgid "Remove mapping"
+msgstr "Remove mapping"
+
+msgctxt "#91888"
+msgid "Enter a relative path such as /search/?q={title}."
+msgstr "Enter a relative path such as /search/?q={title}."
+
+msgctxt "#91889"
+msgid "No active pins · Manage plugins"
+msgstr "No active pins · Manage plugins"
+
+msgctxt "#91890"
+msgid "No enabled video plugins · Manage plugins"
+msgstr "No enabled video plugins · Manage plugins"
+
+msgctxt "#91891"
+msgid "Set a search path in the context menu of a video plugin first. You can also open the plugin and search there."
+msgstr "Set a search path in the context menu of a video plugin first. You can also open the plugin and search there."
+
+msgctxt "#91892"
+msgid "Plugins"
+msgstr "Plugins"
+
+msgctxt "#91893"
+msgid "Open installed videos, or install from a ZIP or repository."
+msgstr "Open installed videos, or install from a ZIP or repository."
+
+msgctxt "#91894"
+msgid "Install or manage Kodi addons"
+msgstr "Install or manage Kodi addons"

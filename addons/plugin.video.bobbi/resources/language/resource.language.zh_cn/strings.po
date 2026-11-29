@@ -6980,5 +6980,65 @@ msgid "Source note: "
 msgstr "来源备注："
 
 msgctxt "#91879"
-msgid "Search for this title in Juku"
-msgstr "在聚库中搜索此片"
+msgid "Search for this title with an installed plugin"
+msgstr "用已安装插件搜索此片"
+
+msgctxt "#91880"
+msgid "Video plugins"
+msgstr "视频插件"
+
+msgctxt "#91881"
+msgid "Open a plugin or pin it to Home from its context menu"
+msgstr "打开已启用的插件；长按可固定到首页"
+
+msgctxt "#91882"
+msgid "Pinned video plugins"
+msgstr "已固定的视频插件"
+
+msgctxt "#91883"
+msgid "Pin to Home"
+msgstr "固定到首页"
+
+msgctxt "#91884"
+msgid "Unpin from Home"
+msgstr "从首页取消固定"
+
+msgctxt "#91885"
+msgid "Local title search"
+msgstr "本机片名搜索"
+
+msgctxt "#91886"
+msgid "Search path (use {title} for the title)"
+msgstr "填写搜索路径，用 {title} 表示片名"
+
+msgctxt "#91887"
+msgid "Remove mapping"
+msgstr "移除搜索设置"
+
+msgctxt "#91888"
+msgid "Enter a relative path such as /search/?q={title}."
+msgstr "请填相对路径，例如 /search/?q={title}。"
+
+msgctxt "#91889"
+msgid "No active pins · Manage plugins"
+msgstr "没有已启用的固定项 · 管理插件"
+
+msgctxt "#91890"
+msgid "No enabled video plugins · Manage plugins"
+msgstr "暂无已启用的视频插件 · 管理插件"
+
+msgctxt "#91891"
+msgid "Set a search path in the context menu of a video plugin first. You can also open the plugin and search there."
+msgstr "先在「视频插件」长按插件设置本机搜索路径，也可直接打开插件使用它自己的搜索。"
+
+msgctxt "#91892"
+msgid "Plugins"
+msgstr "插件"
+
+msgctxt "#91893"
+msgid "Open installed videos, or install from a ZIP or repository."
+msgstr "打开已安装的视频插件，或从 ZIP 和仓库安装。"
+
+msgctxt "#91894"
+msgid "Install or manage Kodi addons"
+msgstr "安装或管理 Kodi 插件"

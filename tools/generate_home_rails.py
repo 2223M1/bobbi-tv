@@ -735,6 +735,15 @@ def render_nav(spec, *, root=ROOT):
     for sp in optional:
         _append_space_item(content, sp, visible_expr=f"$EXP[BobbiSpaceFallback_{sp['key']}]")
 
+    # Additional user-owned destinations share the approved nav layout; a fresh profile adds no item.
+    pin = ET.SubElement(content, 'item')
+    ET.SubElement(pin, 'label').text = '$ADDON[plugin.video.bobbi 91882]'
+    ET.SubElement(pin, 'icon').text = 'bobbi/glass/icons/bookmark.png'
+    ET.SubElement(pin, 'property', name='section').text = 'none'
+    ET.SubElement(pin, 'property', name='disc').text = 'focus'
+    ET.SubElement(pin, 'visible').text = 'Skin.HasSetting(BobbiHasPinnedPlugins)'
+    ET.SubElement(pin, 'onclick').text = 'ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=bobbi_video_addons&pins=1",return)'
+
     sec_lbl = ET.SubElement(doc, 'variable', {'name': 'BobbiSectionLabel'})
     sec_ico = ET.SubElement(doc, 'variable', {'name': 'BobbiSectionIcon'})
     for sp in optional:

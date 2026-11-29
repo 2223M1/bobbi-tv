@@ -679,9 +679,9 @@
             <onclick>RunScript(script.globalsearch)</onclick>
           </item>
           <item id="2">
-            <label>视频来源[CR]VIDEO SOURCES</label>
-            <label2>进入播放器中已安装的视频来源</label2>
-            <onclick>ActivateWindow(Videos,"addons://sources/video/",return)</onclick>
+            <label>$ADDON[plugin.video.bobbi 91880]</label>
+            <label2>$ADDON[plugin.video.bobbi 91881]</label2>
+            <onclick>ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=bobbi_video_addons",return)</onclick>
           </item>
           <item id="3">
             <label>云端来源[CR]CLOUD SOURCES</label>
@@ -697,12 +697,6 @@
             <label>电视剧 / 电影[CR]SERIES / FILMS</label>
             <label2>TMDb 发现与详情</label2>
             <onclick>ActivateWindow(Videos,"plugin://plugin.video.themoviedb.helper/?info=dir_multisearch&amp;tmdb_type=None",return)</onclick>
-          </item>
-          <item id="7">
-            <visible>System.AddonIsEnabled(plugin.video.juku)</visible>
-            <label>聚库[CR]JUKU</label>
-            <label2>打开聚库的片单、网盘和播放线路</label2>
-            <onclick>ActivateWindow(Videos,"plugin://plugin.video.juku/",return)</onclick>
           </item>
           <item id="6">
             <label>BT 候选[CR]BT SOURCES</label>
