@@ -104,6 +104,22 @@ def test_continue_card_adds_public_work_route_without_changing_default_actions(p
     assert not item.tag.setResumePoint.called
 
 
+def test_home_rail_keeps_valid_neighbours_when_expired_accounts_fill_the_first_page(page):
+    for i in range(21):
+        page.history[str(i)] = watched(identifier=100 + i, minute=20 + i,
+            _account={'account_id': '', 'epoch': 3, 'authenticated': False})
+    page.history['active'] = watched(identifier=43, minute=3, _account=page.account)
+    page.history['local'] = watched(identifier=44, minute=2)
+    continuing.show_continue_watching({'rail': 'continue_watching'})
+    assert len(page.rows) == 2 and page.calls == 0
+    assert 'Bobbi.Rail.Scope.115)' in page.rows[0][1].getProperty('node.visible')
+    assert not page.rows[1][1].getProperty('node.visible')
+    del page.history['active'], page.history['local']
+    page.rows.clear()
+    continuing.show_continue_watching({'rail': 'continue_watching'})
+    assert [item.getProperty('Bobbi.Resume.State') for _,item,_ in page.rows] == ['empty']
+
+
 def test_file_and_title_history_share_snapshot_preview_and_only_opaque_file_routes(page, monkeypatch):
     from bobbi_core.file_ref import from_selected
     from lib.db.file_history import KEY

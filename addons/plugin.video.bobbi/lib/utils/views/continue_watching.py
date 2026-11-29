@@ -237,6 +237,32 @@ def _file_item(record, link=None):
                      **({'start_over': 'true'} if start_only else {})), item, False
 
 
+def _rail_cards(rows):
+    from bobbi_core.account_scope import AccountError, validate_snapshot
+    from bobbi_platform.catalog_routes import scope_key
+    from lib.cinema.focus_anchor import opaque
+
+    for row in rows:
+        data = row[1]
+        if '_account' not in data:
+            yield row, None
+            continue
+        account = data['_account']
+        if not isinstance(account, dict):
+            continue
+        try:
+            provider = account.get('provider', '115')
+            if 'provider' not in account:
+                token = opaque(validate_snapshot(account, authenticated=True))
+            else:
+                token = scope_key(account)
+                if provider == '115':
+                    provider = '115.personal'
+        except (AccountError, KeyError, ValueError, TypeError):
+            continue  # Never show a card with an unknown owner.
+        yield row, 'String.IsEqual(Window(Home).Property(Bobbi.Rail.Scope.%s),%s)' % (provider, token)
+
+
 def show_continue_watching(params=None):
     if params is None:
         params = {}
@@ -259,12 +285,18 @@ def show_continue_watching(params=None):
         end_of_directory(cache=False)
         return
 
+    # Only account-bound cards need a live visibility gate. An expired or
+    # malformed owner cannot be displayed and must not displace a neighbour.
     total = len(filtered_items)
     start = (page - 1) * per_page
     end = start + per_page
-    items = filtered_items[start:end]
+    if rail:
+        from itertools import islice
+        page_cards = list(islice(_rail_cards(filtered_items), start, end))
+    else:
+        page_cards = [(row, None) for row in filtered_items[start:end]]
     links = {}
-    file_ids = [data['_file_record']['id'] for _, data, _ in items if '_file_record' in data]
+    file_ids = [data['_file_record']['id'] for (_, data, _), _gate in page_cards if '_file_record' in data]
     if file_ids:
         try:
             from bobbi_platform.runtime import call
@@ -272,12 +304,12 @@ def show_continue_watching(params=None):
         except (ImportError, OSError, ValueError, RuntimeError, TypeError, KeyError):
             pass  # Missing catalogue does not remove or prevent original-file resume.
 
-    directory_items = [_resume_status('empty')] if (preview or rail) and not filtered_items else []
+    directory_items = [_resume_status('empty')] if (preview or rail) and not page_cards else []
     if rail and directory_items:
         row = directory_items[0]
         directory_items[0] = (build_url('am6b_streaming_catalog', section='movie', page=1), row[1], True)
 
-    for title, data, source_keys in items:
+    for (title, data, source_keys), rail_gate in page_cards:
         if data.get('_file_unavailable'):
             unavailable = make_list_item(label=_tr(91227, '个人文件观看记录暂不可用'))
             unavailable.setProperty('IsPlayable', 'false')
@@ -340,23 +372,8 @@ def show_continue_watching(params=None):
             # re-read history and never trusts an external playback payload.
             url = build_url('bobbi_resume_card', card=card_key,
                             id=identifier, mode='tv' if tv_data else 'movies')
-        if rail and isinstance(data.get('_account'), dict):
-            from lib.cinema.focus_anchor import opaque
-            account = data['_account']
-            provider = account.get('provider', '115')
-            try:
-                if 'provider' not in account:
-                    from bobbi_core.account_scope import validate_snapshot
-                    scope_token = opaque(validate_snapshot(account, authenticated=True))
-                else:
-                    from bobbi_platform.catalog_routes import scope_key
-                    scope_token = scope_key(account)
-                    if provider == '115':
-                        provider = '115.personal'
-                list_item.setProperty('node.visible',
-                    'String.IsEqual(Window(Home).Property(Bobbi.Rail.Scope.%s),%s)' % (provider, scope_token))
-            except (ValueError, TypeError):
-                list_item.setProperty('node.visible', 'false')
+        if rail_gate:
+            list_item.setProperty('node.visible', rail_gate)
 
         directory_items.append((url, list_item, False))
 
