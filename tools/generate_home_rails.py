@@ -744,6 +744,14 @@ def render_nav(spec, *, root=ROOT):
     ET.SubElement(pin, 'visible').text = 'Skin.HasSetting(BobbiHasPinnedPlugins)'
     ET.SubElement(pin, 'onclick').text = 'ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=bobbi_video_addons&pins=1",return)'
 
+    section = ET.SubElement(content, 'item')
+    ET.SubElement(section, 'label').text = '$ADDON[plugin.video.bobbi 91895]'
+    ET.SubElement(section, 'icon').text = 'bobbi/glass/icons/stack.png'
+    ET.SubElement(section, 'property', name='section').text = 'custom'
+    ET.SubElement(section, 'property', name='disc').text = 'focus'
+    ET.SubElement(section, 'visible').text = 'Skin.HasSetting(BobbiHasSections)'
+    ET.SubElement(section, 'onclick').text = 'RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_open_section)'
+
     sec_lbl = ET.SubElement(doc, 'variable', {'name': 'BobbiSectionLabel'})
     sec_ico = ET.SubElement(doc, 'variable', {'name': 'BobbiSectionIcon'})
     for sp in optional:
@@ -869,8 +877,11 @@ def render_python(spec, *, root=ROOT):
         lines.append(
             f"    ({rail['key']!r}, {rail['title']!r}, {title_en!r}, {label_id}),"
         )
+    lines.extend([')', 'HOME_RAIL_CONTENT = {'])
+    for rail in validated['rails']:
+        lines.append(f"    {rail['key']!r}: {route_path(rail)!r},")
     lines.extend([
-        ')',
+        '}',
         'HOME_RAILS = tuple((key, title) for key, _, title, _ in HOME_RAIL_SPECS)',
         'HOME_RAIL_KEYS = tuple(key for key, _, _, _ in HOME_RAIL_SPECS)',
         'HOME_RAIL_TITLES = {key: title for key, _, title, _ in HOME_RAIL_SPECS}',

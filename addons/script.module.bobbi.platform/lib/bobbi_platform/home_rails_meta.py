@@ -20,6 +20,16 @@ HOME_RAIL_I18N_SPECS = (
     ('anime_movies', '动漫电影', 'Anime Movies', 32036),
     ('personal_library', '我的片库', 'My Library', 32037),
 )
+HOME_RAIL_CONTENT = {
+    'continue_watching': 'plugin://plugin.video.bobbi/?action=continue_watching_menu',
+    'emby_resume': 'plugin://plugin.video.bobbi/?action=emby_rail&section=resume',
+    'emby_recent': 'plugin://plugin.video.bobbi/?action=emby_rail&section=recent',
+    'popular_tv': 'plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&section=tv&page=1',
+    'popular_movies': 'plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&section=movie&page=1',
+    'current_anime': 'plugin://plugin.video.bobbi/?action=search_item&api=tmdb&mode=anime&submode=tv&category=Anime_Current_Quarter',
+    'anime_movies': 'plugin://plugin.video.bobbi/?action=search_item&api=tmdb&mode=anime&submode=movies&category=Anime_Movies_New',
+    'personal_library': 'plugin://plugin.video.bobbi/?action=personal_catalog&mode=rail',
+}
 HOME_RAILS = tuple((key, title) for key, _, title, _ in HOME_RAIL_SPECS)
 HOME_RAIL_KEYS = tuple(key for key, _, _, _ in HOME_RAIL_SPECS)
 HOME_RAIL_TITLES = {key: title for key, _, title, _ in HOME_RAIL_SPECS}

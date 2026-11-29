@@ -7046,3 +7046,123 @@ msgstr "Open installed videos, or install from a ZIP or repository."
 msgctxt "#91894"
 msgid "Install or manage Kodi addons"
 msgstr "Install or manage Kodi addons"
+
+msgctxt "#91895"
+msgid "My sections"
+msgstr "My sections"
+
+msgctxt "#91900"
+msgid "Widget source"
+msgstr "Widget source"
+
+msgctxt "#91901"
+msgid "Home row"
+msgstr "Home row"
+
+msgctxt "#91902"
+msgid "Saved library view"
+msgstr "Saved library view"
+
+msgctxt "#91903"
+msgid "No sources of this kind are available in this profile."
+msgstr "No sources of this kind are available in this profile."
+
+msgctxt "#91904"
+msgid "Card layout"
+msgstr "Card layout"
+
+msgctxt "#91905"
+msgid "Wide cards"
+msgstr "Wide cards"
+
+msgctxt "#91906"
+msgid "Poster row"
+msgstr "Poster row"
+
+msgctxt "#91907"
+msgid "Poster wall"
+msgstr "Poster wall"
+
+msgctxt "#91908"
+msgid "Edit contents"
+msgstr "Edit contents"
+
+msgctxt "#91909"
+msgid "Rename"
+msgstr "Rename"
+
+msgctxt "#91910"
+msgid "Move up"
+msgstr "Move up"
+
+msgctxt "#91911"
+msgid "Move down"
+msgstr "Move down"
+
+msgctxt "#91912"
+msgid "Hide"
+msgstr "Hide"
+
+msgctxt "#91913"
+msgid "Show"
+msgstr "Show"
+
+msgctxt "#91914"
+msgid "Duplicate"
+msgstr "Duplicate"
+
+msgctxt "#91915"
+msgid "Reset widgets"
+msgstr "Reset widgets"
+
+msgctxt "#91916"
+msgid "Remove"
+msgstr "Remove"
+
+msgctxt "#91917"
+msgid "Remove all widgets from this section?"
+msgstr "Remove all widgets from this section?"
+
+msgctxt "#91918"
+msgid "Remove this item and everything inside it?"
+msgstr "Remove this item and everything inside it?"
+
+msgctxt "#91919"
+msgid "hidden"
+msgstr "hidden"
+
+msgctxt "#91920"
+msgid "Add widget or shortcut"
+msgstr "Add widget or shortcut"
+
+msgctxt "#91921"
+msgid "Create section"
+msgstr "Create section"
+
+msgctxt "#91922"
+msgid "Add submenu"
+msgstr "Add submenu"
+
+msgctxt "#91923"
+msgid "Could not save. Check the name, section limit and source, then try again."
+msgstr "Could not save. Check the name, section limit and source, then try again."
+
+msgctxt "#91924"
+msgid "No visible sections here. Manage them in Settings."
+msgstr "No visible sections here. Manage them in Settings."
+
+msgctxt "#91925"
+msgid "Loading this source…"
+msgstr "Loading this source…"
+
+msgctxt "#91926"
+msgid "No items available from this source."
+msgstr "No items available from this source."
+
+msgctxt "#91927"
+msgid "Submenus"
+msgstr "Submenus"
+
+msgctxt "#91928"
+msgid "Edit home sections"
+msgstr "Edit home sections"

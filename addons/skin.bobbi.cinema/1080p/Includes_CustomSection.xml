@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<includes>
+  <!-- PersonalNavRow supplies the approved 318 x 70 geometry. The section has its own selection. -->
+  <include name="CustomNavStyle"><width>318</width><height>70</height><font>Nav29</font><textoffsetx>74</textoffsetx><aligny>center</aligny>
+        <textcolor>D6EBEBF5</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
+        <texturefocus colordiffuse="FFEAEAEB">bobbi/glass/pill-318x70.png</texturefocus><texturenofocus /></include>
+  <include name="CustomSlotNav">
+    <param name="n" /><param name="nav" /><param name="strip" /><param name="wall" />
+    <definition>
+      <control type="togglebutton" id="$PARAM[nav]">
+        <include>CustomNavStyle</include><label>$INFO[Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Title)]</label><altlabel>$INFO[Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Title)]</altlabel>
+        <alttexturefocus colordiffuse="FFEAEAEB">bobbi/glass/pill-318x70.png</alttexturefocus>
+        <alttexturenofocus colordiffuse="1CFFFFFF">bobbi/glass/pill-318x70.png</alttexturenofocus>
+        <usealttexture>String.IsEqual(Window(Home).Property(Bobbi.CustomSelected),$PARAM[n])</usealttexture><pulseonselect>false</pulseonselect>
+        <visible>!String.IsEmpty(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Title))</visible>
+        <onfocus>SetProperty(Bobbi.CustomSelected,$PARAM[n],Home)</onfocus>
+        <onright condition="Integer.IsGreater(Container($PARAM[strip]).NumItems,0)">SetFocus($PARAM[strip])</onright>
+        <onright condition="Integer.IsGreater(Container($PARAM[wall]).NumItems,0)">SetFocus($PARAM[wall])</onright>
+        <onclick condition="Integer.IsGreater(Container($PARAM[strip]).NumItems,0)">SetFocus($PARAM[strip])</onclick>
+        <onclick condition="Integer.IsGreater(Container($PARAM[wall]).NumItems,0)">SetFocus($PARAM[wall])</onclick>
+      </control>
+    </definition>
+  </include>
+  <include name="CustomSlotBody">
+    <param name="n" /><param name="nav" /><param name="strip" /><param name="wall" />
+    <definition>
+      <control type="group">
+        <visible>String.IsEqual(Window(Home).Property(Bobbi.CustomSelected),$PARAM[n])</visible>
+        <!-- One path for the chosen layout; a hidden, unused projection never queries a source. -->
+        <control type="list" id="$PARAM[strip]">
+          <left>400</left><top>636</top><width>1488</width><height>364</height>
+          <orientation>horizontal</orientation><preloaditems>2</preloaditems><include>ListMotion</include>
+          <enable>Integer.IsGreater(Container($PARAM[strip]).NumItems,0)</enable>
+          <onleft>$PARAM[nav]</onleft><onup>$PARAM[nav]</onup><onback>SetFocus($PARAM[nav])</onback>
+          <itemlayout width="240" height="364" condition="String.IsEqual(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Layout),poster)">
+            <include content="PersonalPosterTile"><param name="grid" value="$PARAM[strip]" /></include>
+          </itemlayout>
+          <focusedlayout width="240" height="364" condition="String.IsEqual(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Layout),poster)">
+            <include content="PersonalPosterTile"><param name="grid" value="$PARAM[strip]" /><param name="focused" value="true" /></include>
+          </focusedlayout>
+          <itemlayout width="360" height="287"><control type="group"><left>20</left><top>20</top><include>WideCard</include></control></itemlayout>
+          <focusedlayout width="360" height="287"><control type="group"><left>20</left><top>20</top>
+            <control type="group"><include content="Lift"><param name="center">160,90</param><param name="zoom">106</param></include>
+              <control type="image"><left>-48</left><top>-48</top><width>416</width><height>276</height><texture>bobbi/glass/shadow-320x180.png</texture><visible>Control.HasFocus($PARAM[strip])</visible></control>
+              <include>WideArt</include>
+              <control type="image"><width>320</width><height>180</height><texture>bobbi/glass/spec-320x180.png</texture><visible>Control.HasFocus($PARAM[strip])</visible></control>
+            </control>
+            <include content="WideCaption"><param name="focused">Control.HasFocus($PARAM[strip])</param></include>
+          </control></focusedlayout>
+          <content target="videos" limit="20" browse="never">$INFO[Window(Home).Property(Bobbi.CustomSlot$PARAM[n].StripPath)]</content>
+        </control>
+        <control type="panel" id="$PARAM[wall]">
+          <left>400</left><top>146</top><width>1440</width><height>906</height><orientation>vertical</orientation>
+          <preloaditems>2</preloaditems><include>ListMotion</include><enable>Integer.IsGreater(Container($PARAM[wall]).NumItems,0)</enable>
+          <onleft>$PARAM[nav]</onleft><onup>$PARAM[nav]</onup><onback>SetFocus($PARAM[nav])</onback>
+          <itemlayout width="240" height="364"><include content="PersonalPosterTile"><param name="grid" value="$PARAM[wall]" /></include></itemlayout>
+          <focusedlayout width="240" height="364"><include content="PersonalPosterTile"><param name="grid" value="$PARAM[wall]" /><param name="focused" value="true" /></include></focusedlayout>
+          <content target="videos" limit="60" browse="never">$INFO[Window(Home).Property(Bobbi.CustomSlot$PARAM[n].WallPath)]</content>
+        </control>
+        <control type="group">
+          <visible>Integer.IsGreater(Container($PARAM[strip]).NumItems,0)</visible>
+          <control type="image"><left>414</left><top>146</top><width>1436</width><height>420</height><aspectratio>scale</aspectratio>
+            <texture background="true" fallback="bobbi/white.png">$INFO[Container($PARAM[strip]).ListItem.Art(fanart)]</texture>
+            <visible>!String.IsEmpty(Container($PARAM[strip]).ListItem.Art(fanart))</visible><include>ArtFade</include>
+          </control>
+          <control type="label"><left>420</left><top>573</top><width>1150</width><height>58</height><label>$INFO[Container($PARAM[strip]).ListItem.Label]</label><font>RailTitle30</font><textcolor>FFFFFFFF</textcolor></control>
+          <control type="label"><left>1590</left><top>573</top><width>254</width><height>58</height><label>$INFO[Container($PARAM[strip]).ListItem.Rating]</label><font>Card26</font><align>right</align><textcolor>text2</textcolor></control>
+        </control>
+        <control type="label"><left>420</left><top>444</top><width>1380</width><height>60</height><font>Card26</font><textcolor>text2</textcolor>
+          <label>$ADDON[plugin.video.bobbi 91925]</label><visible>Container($PARAM[strip]).IsUpdating | Container($PARAM[wall]).IsUpdating</visible>
+        </control>
+        <control type="label"><left>420</left><top>444</top><width>1380</width><height>60</height><font>Card26</font><textcolor>text2</textcolor>
+          <label>$ADDON[plugin.video.bobbi 91926]</label><visible>!Container($PARAM[strip]).IsUpdating + !Container($PARAM[wall]).IsUpdating + !Integer.IsGreater(Container($PARAM[strip]).NumItems,0) + !Integer.IsGreater(Container($PARAM[wall]).NumItems,0)</visible>
+        </control>
+      </control>
+    </definition>
+  </include>
+</includes>

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<window id="1199">
+  <defaultcontrol always="false">9100</defaultcontrol>
+  <onload>RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_refresh_section)</onload>
+  <include>PageOpen</include>
+  <controls>
+    <include content="BobbiBrowseCanvas"><param name="liquid">bobbi/white.png</param><param name="tint">FF1A1A1B</param></include>
+    <control type="label"><left>420</left><top>90</top><width>1400</width><height>56</height><font>RailTitle30</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window(Home).Property(Bobbi.CustomTitle)]</label></control>
+    <control type="grouplist" id="9100">
+      <left>46</left><top>161</top><width>318</width><height>876</height><orientation>vertical</orientation><itemgap>5</itemgap><scrolltime>0</scrolltime>
+      <onback>RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_open_section&amp;back=1)</onback>
+      <onup>9701</onup><onleft>9701</onleft>
+      <include file="Includes_CustomSection.xml" content="CustomSlotNav"><param name="n" value="1" /><param name="nav" value="9141" /><param name="strip" value="9301" /><param name="wall" value="9401" /></include>
+      <include file="Includes_CustomSection.xml" content="CustomSlotNav"><param name="n" value="2" /><param name="nav" value="9142" /><param name="strip" value="9302" /><param name="wall" value="9402" /></include>
+      <include file="Includes_CustomSection.xml" content="CustomSlotNav"><param name="n" value="3" /><param name="nav" value="9143" /><param name="strip" value="9303" /><param name="wall" value="9403" /></include>
+      <include file="Includes_CustomSection.xml" content="CustomSlotNav"><param name="n" value="4" /><param name="nav" value="9144" /><param name="strip" value="9304" /><param name="wall" value="9404" /></include>
+      <include file="Includes_CustomSection.xml" content="CustomSlotNav"><param name="n" value="5" /><param name="nav" value="9145" /><param name="strip" value="9305" /><param name="wall" value="9405" /></include>
+      <include file="Includes_CustomSection.xml" content="CustomSlotNav"><param name="n" value="6" /><param name="nav" value="9146" /><param name="strip" value="9306" /><param name="wall" value="9406" /></include>
+      <include file="Includes_CustomSection.xml" content="CustomSlotNav"><param name="n" value="7" /><param name="nav" value="9147" /><param name="strip" value="9307" /><param name="wall" value="9407" /></include>
+      <include file="Includes_CustomSection.xml" content="CustomSlotNav"><param name="n" value="8" /><param name="nav" value="9148" /><param name="strip" value="9308" /><param name="wall" value="9408" /></include>
+      <control type="button" id="9150"><include file="Includes_CustomSection.xml" content="CustomNavStyle" /><label>$ADDON[plugin.video.bobbi 91927]</label>
+        <visible>String.IsEqual(Window(Home).Property(Bobbi.CustomChildren),1)</visible>
+        <onclick>RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_open_section&amp;parent=$INFO[Window(Home).Property(Bobbi.CustomSection)])</onclick>
+      </control>
+      <control type="button" id="9151"><include file="Includes_CustomSection.xml" content="CustomNavStyle" /><label>$ADDON[plugin.video.bobbi 91928]</label>
+        <onclick>RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_edit_sections&amp;section=$INFO[Window(Home).Property(Bobbi.CustomSection)])</onclick>
+      </control>
+    </control>
+    <include file="Includes_CustomSection.xml" content="CustomSlotBody"><param name="n" value="1" /><param name="nav" value="9141" /><param name="strip" value="9301" /><param name="wall" value="9401" /></include>
+    <include file="Includes_CustomSection.xml" content="CustomSlotBody"><param name="n" value="2" /><param name="nav" value="9142" /><param name="strip" value="9302" /><param name="wall" value="9402" /></include>
+    <include file="Includes_CustomSection.xml" content="CustomSlotBody"><param name="n" value="3" /><param name="nav" value="9143" /><param name="strip" value="9303" /><param name="wall" value="9403" /></include>
+    <include file="Includes_CustomSection.xml" content="CustomSlotBody"><param name="n" value="4" /><param name="nav" value="9144" /><param name="strip" value="9304" /><param name="wall" value="9404" /></include>
+    <include file="Includes_CustomSection.xml" content="CustomSlotBody"><param name="n" value="5" /><param name="nav" value="9145" /><param name="strip" value="9305" /><param name="wall" value="9405" /></include>
+    <include file="Includes_CustomSection.xml" content="CustomSlotBody"><param name="n" value="6" /><param name="nav" value="9146" /><param name="strip" value="9306" /><param name="wall" value="9406" /></include>
+    <include file="Includes_CustomSection.xml" content="CustomSlotBody"><param name="n" value="7" /><param name="nav" value="9147" /><param name="strip" value="9307" /><param name="wall" value="9407" /></include>
+    <include file="Includes_CustomSection.xml" content="CustomSlotBody"><param name="n" value="8" /><param name="nav" value="9148" /><param name="strip" value="9308" /><param name="wall" value="9408" /></include>
+    <include content="TopBar"><param name="down" value="9100" /><param name="current" value="custom" /></include>
+  </controls>
+</window>

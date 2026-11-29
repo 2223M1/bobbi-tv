@@ -2140,6 +2140,14 @@
         <visible>Skin.HasSetting(BobbiHasPinnedPlugins)</visible>
         <onclick>ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=bobbi_video_addons&amp;pins=1",return)</onclick>
       </item>
+      <item>
+        <label>$ADDON[plugin.video.bobbi 91895]</label>
+        <icon>bobbi/glass/icons/stack.png</icon>
+        <property name="section">custom</property>
+        <property name="disc">focus</property>
+        <visible>Skin.HasSetting(BobbiHasSections)</visible>
+        <onclick>RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_open_section)</onclick>
+      </item>
     </content>
   </include>
   <variable name="BobbiSectionLabel">

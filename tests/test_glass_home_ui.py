@@ -83,6 +83,7 @@ def test_both_navigation_forms_keep_every_bound_home_id(topbar):
     space_keys = {
         node.findtext("property[@name='space_key']")
         for node in nav_tree.findall("include[@name='HomeSpaceItems']/content/item")
+        if node.find("property[@name='space_key']") is not None
     }
     assert space_keys == {
         'home', 'tv', 'movie', 'anime', 'mine', 'continue_watching',
@@ -376,7 +377,9 @@ def test_secondary_pages_align_with_glass26_design_system():
     s_cats = settings.find(".//control[@id='9000']")
     s_items = settings.find(".//control[@id='9010']")
     assert (s_cats.findtext('left'), s_cats.findtext('width')) == ('120', '440')
-    assert len(s_cats.findall('content/item')) == 6 and s_cats.findtext('onright') == '9010'
+    assert [n.findtext("property[@name='cat']") for n in s_cats.findall('content/item')] == [
+        'ui_lang','home_nav','playback_sub','content_pref','network_dev','system_maint','video_plugins']
+    assert s_cats.findtext('onright') == '9010'
     assert (s_items.findtext('left'), s_items.findtext('width')) == ('1036', '828')
     assert s_items.findtext('onleft') == '9000'
     skin_settings = ET.parse(SKIN / '1080p/SkinSettings.xml').getroot()
@@ -530,7 +533,7 @@ def test_classic_browse_canvas_reuses_settings_without_tinting_media():
         if any(n.text == 'BobbiBrowseCanvas' or n.get('content') == 'BobbiBrowseCanvas' for n in root.iter('include')):
             pages.add(path.stem)
     assert pages == {'Custom_1195_AM6BStreamingHub','Custom_1196_BobbiSearch','Custom_1197_BobbiPersonal',
-                     'Custom_1198_BobbiAnime','AddonBrowser','MyFavourites'}
+                     'Custom_1198_BobbiAnime','Custom_1199_HomeSection','AddonBrowser','MyFavourites'}
     mine = ET.parse(folder/'Custom_1197_BobbiPersonal.xml').find("controls/include[@content='BobbiBrowseCanvas']")
     assert {p.get('name'):p.text for p in mine} == {'liquid':'bobbi/white.png','tint':'FF1A1A1B'}
 

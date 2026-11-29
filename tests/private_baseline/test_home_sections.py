@@ -1,0 +1,66 @@
+import copy
+from types import SimpleNamespace
+import sys
+import pytest
+from bobbi_platform.paths import ProfileBinding
+from lib.cinema import sections, section_ui
+from lib.db.pickle_db import PickleDatabase
+
+
+def test_section_tree_edits_never_change_playback_or_shared_child_identity():
+    rows = sections.edit([], 'section', title='客厅')
+    root = rows[0]['id']
+    rows = sections.edit(rows, 'section', title='资料库', parent=root)
+    child = rows[1]['id']
+    rows = sections.edit(rows, 'widget', section=child, kind='plugin', ref='org.example.video', title='插件')
+    rows = sections.edit(rows, 'widget', section=root, kind='rail', ref='continue_watching', title='继续观看')
+    old = copy.deepcopy(rows)
+    copied = sections.edit(rows, 'copy', section=root)
+    clone = copied[1]
+    assert rows == old and clone['id'] != root and clone['widgets'][0]['id'] != rows[0]['widgets'][0]['id']
+    new_child, = [r for r in copied if r['parent'] == clone['id']]
+    assert new_child['widgets'][0]['id'] != rows[1]['widgets'][0]['id']
+    assert sections.edit(copied, 'delete', section=clone['id']) == rows
+    assert not sections.edit(rows, 'reset', section=root)[0]['widgets']
+    assert not rows[1]['hidden'] and sections.edit(rows, 'hide', section=child)[1]['hidden']
+    with pytest.raises(ValueError):
+        sections.edit(rows, 'section', parent=child, title='Grandchild')
+    with pytest.raises(ValueError):
+        sections.edit(rows, 'widget', section=root, kind='plugin', ref='https://example.invalid/a', title='Invalid')
+
+
+def test_two_editors_and_profile_switch(tmp_path):
+    profile = [tmp_path/'A']
+    bind = lambda: ProfileBinding(lambda addon: profile[0]/addon)
+    a, b = sections.HomeSections(bind()), sections.HomeSections(bind())
+    before = b.snapshot()
+    a.change(a.snapshot(), 'section', title='影院')
+    with pytest.raises(ValueError, match='section_changed'):
+        b.change(before, 'section', title='Overwritten')
+    assert b.snapshot()[1][0]['title'] == '影院'
+    profile[0] = tmp_path/'B'
+    assert sections.HomeSections(bind()).snapshot()[1] == []
+    with pytest.raises(ValueError, match='PROFILE_CHANGED'):
+        a.snapshot()
+
+
+def test_each_widget_publishes_only_one_layout_and_stale_slots_clear(monkeypatch):
+    home = {}
+    window = SimpleNamespace(setProperty=home.__setitem__, getProperty=lambda k: home.get(k,''),
+                             clearProperty=lambda k: home.pop(k,None))
+    monkeypatch.setitem(sys.modules,'xbmcgui',SimpleNamespace(Window=lambda _:window))
+    store = SimpleNamespace(binding=SimpleNamespace(require_current=lambda:None))
+    rows=sections.edit([], 'section',title='Selected')
+    root=rows[0]['id']
+    for kind,ref,layout in [('rail','continue_watching','wide'),('view','b'*32,'wall'),('plugin','org.example.v','poster')]:
+        rows=sections.edit(rows, 'widget', section=root, title=kind, kind=kind, ref=ref, layout=layout)
+    section_ui._publish(store, rows[0], rows)
+    assert home['Bobbi.CustomSlot1.StripPath'].endswith('continue_watching_menu')
+    assert home['Bobbi.CustomSlot2.WallPath'].endswith('view_id='+'b'*32)
+    assert home['Bobbi.CustomSlot2.StripPath'] == home['Bobbi.CustomSlot3.WallPath'] == ''
+    assert 'bobbi_section_plugin' in home['Bobbi.CustomSlot3.StripPath']
+    home['Bobbi.CustomSelected']='3'
+    rows=sections.edit(rows,'reset',section=root)
+    section_ui._publish(store, rows[0], rows)
+    assert not any('.StripPath' in k or '.WallPath' in k for k in home)
+    assert not home['Bobbi.CustomSelected']

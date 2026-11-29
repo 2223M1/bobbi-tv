@@ -7042,3 +7042,123 @@ msgstr "打开已安装的视频插件，或从 ZIP 和仓库安装。"
 msgctxt "#91894"
 msgid "Install or manage Kodi addons"
 msgstr "安装或管理 Kodi 插件"
+
+msgctxt "#91895"
+msgid "My sections"
+msgstr "我的分区"
+
+msgctxt "#91900"
+msgid "Widget source"
+msgstr "选择部件的数据来源"
+
+msgctxt "#91901"
+msgid "Home row"
+msgstr "首页内容行"
+
+msgctxt "#91902"
+msgid "Saved library view"
+msgstr "已保存的片库视图"
+
+msgctxt "#91903"
+msgid "No sources of this kind are available in this profile."
+msgstr "当前配置里没有这一类来源。"
+
+msgctxt "#91904"
+msgid "Card layout"
+msgstr "卡片布局"
+
+msgctxt "#91905"
+msgid "Wide cards"
+msgstr "横向卡片"
+
+msgctxt "#91906"
+msgid "Poster row"
+msgstr "横排海报"
+
+msgctxt "#91907"
+msgid "Poster wall"
+msgstr "海报墙"
+
+msgctxt "#91908"
+msgid "Edit contents"
+msgstr "编辑分区内容"
+
+msgctxt "#91909"
+msgid "Rename"
+msgstr "重命名"
+
+msgctxt "#91910"
+msgid "Move up"
+msgstr "上移"
+
+msgctxt "#91911"
+msgid "Move down"
+msgstr "下移"
+
+msgctxt "#91912"
+msgid "Hide"
+msgstr "隐藏"
+
+msgctxt "#91913"
+msgid "Show"
+msgstr "显示"
+
+msgctxt "#91914"
+msgid "Duplicate"
+msgstr "复制"
+
+msgctxt "#91915"
+msgid "Reset widgets"
+msgstr "重置部件"
+
+msgctxt "#91916"
+msgid "Remove"
+msgstr "移除"
+
+msgctxt "#91917"
+msgid "Remove all widgets from this section?"
+msgstr "清空这个分区里的所有部件？"
+
+msgctxt "#91918"
+msgid "Remove this item and everything inside it?"
+msgstr "移除这项及其中的内容？"
+
+msgctxt "#91919"
+msgid "hidden"
+msgstr "已隐藏"
+
+msgctxt "#91920"
+msgid "Add widget or shortcut"
+msgstr "添加部件或快捷项"
+
+msgctxt "#91921"
+msgid "Create section"
+msgstr "新建分区"
+
+msgctxt "#91922"
+msgid "Add submenu"
+msgstr "添加子菜单"
+
+msgctxt "#91923"
+msgid "Could not save. Check the name, section limit and source, then try again."
+msgstr "未保存。请检查名称、分区数量或来源后重试。"
+
+msgctxt "#91924"
+msgid "No visible sections here. Manage them in Settings."
+msgstr "这里还没有可见分区，可前往设置编辑。"
+
+msgctxt "#91925"
+msgid "Loading this source…"
+msgstr "正在加载这个来源…"
+
+msgctxt "#91926"
+msgid "No items available from this source."
+msgstr "这个来源暂时没有可显示的内容。"
+
+msgctxt "#91927"
+msgid "Submenus"
+msgstr "子菜单"
+
+msgctxt "#91928"
+msgid "Edit home sections"
+msgstr "编辑首页分区"

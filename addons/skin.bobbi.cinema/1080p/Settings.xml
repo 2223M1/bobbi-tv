@@ -234,6 +234,11 @@
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),home_nav)</visible>
         </item>
 
+        <item>
+          <label>$ADDON[plugin.video.bobbi 91928]</label>
+          <onclick>RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_edit_sections)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),home_nav)</visible>
+        </item>
         <!-- Category 3: Playback & Subtitles -->
         <item>
           <label>$LOCALIZE[32074]</label>

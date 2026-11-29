@@ -45,6 +45,23 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     # CE2209: compare the reviewed card, entry focus and dependency floor byte for
     # byte before projecting them back onto the previous archive's full hashes.
     visual = visual_rows(skin, rows, data)
+    # Project the two opt-in section rows out of the existing pages. Every
+    # original byte, including the CE2209 materials and other rows, stays pinned.
+    for file, action in (
+        ('1080p/Includes_HomeNav.generated.xml','bobbi_open_section'),
+        ('1080p/Settings.xml','bobbi_edit_sections'),
+    ):
+        raw = (skin/file).read_bytes()
+        pattern = rb'(?ms)^[ \t]*<item>\r?\n(?:(?!^[ \t]*</?item>).)*?^[ \t]*</item>\r?\n'
+        item, = [m for m in re.finditer(pattern, raw) if ('?action='+action+')').encode() in m[0]]
+        assert ET.fromstring(item[0]).findtext('onclick') == 'RunPlugin(plugin://plugin.video.bobbi/?action='+action+')'
+        raw = raw[:item.start()] + raw[item.end():]
+        rows[file] = hashlib.sha256(raw).hexdigest()
+        visual[file] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
+    # These are separate, optional windows. They are composed from the
+    # externally-pinned cards, fonts and textures; they cannot replace an old file.
+    for file in ('1080p/Custom_1199_HomeSection.xml','1080p/Includes_CustomSection.xml'):
+        del rows[file], visual[file]
     # M0 changes the search-hub entry, adds a conditional nav item and a settings
     # category using the existing row templates. All artwork stays byte-pinned.
     for file, new, ce2209 in (
