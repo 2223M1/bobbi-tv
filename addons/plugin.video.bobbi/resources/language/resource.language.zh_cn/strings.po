@@ -7162,3 +7162,43 @@ msgstr "子菜单"
 msgctxt "#91928"
 msgid "Edit home sections"
 msgstr "编辑首页分区"
+
+msgctxt "#91930"
+msgid "Movies and TV online"
+msgstr "在线影视"
+
+msgctxt "#91931"
+msgid "Local Kodi library"
+msgstr "Kodi 本地片库"
+
+msgctxt "#91932"
+msgid "Media servers"
+msgstr "媒体服务器"
+
+msgctxt "#91933"
+msgid "My configured sources"
+msgstr "已配置的片源"
+
+msgctxt "#91934"
+msgid "Movies"
+msgstr "电影"
+
+msgctxt "#91935"
+msgid "TV shows"
+msgstr "剧集"
+
+msgctxt "#91936"
+msgid "Indexed personal libraries"
+msgstr "已索引的个人片库"
+
+msgctxt "#91937"
+msgid "Configure a media server"
+msgstr "配置媒体服务器"
+
+msgctxt "#91938"
+msgid "Could not read the source list · Retry"
+msgstr "无法读取来源列表 · 重试"
+
+msgctxt "#91939"
+msgid "Enter between 1 and 120 printable characters."
+msgstr "请输入 1 至 120 个可显示字符。"

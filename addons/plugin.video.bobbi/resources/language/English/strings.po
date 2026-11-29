@@ -7166,3 +7166,43 @@ msgstr "Submenus"
 msgctxt "#91928"
 msgid "Edit home sections"
 msgstr "Edit home sections"
+
+msgctxt "#91930"
+msgid "Movies and TV online"
+msgstr "Movies and TV online"
+
+msgctxt "#91931"
+msgid "Local Kodi library"
+msgstr "Local Kodi library"
+
+msgctxt "#91932"
+msgid "Media servers"
+msgstr "Media servers"
+
+msgctxt "#91933"
+msgid "My configured sources"
+msgstr "My configured sources"
+
+msgctxt "#91934"
+msgid "Movies"
+msgstr "Movies"
+
+msgctxt "#91935"
+msgid "TV shows"
+msgstr "TV shows"
+
+msgctxt "#91936"
+msgid "Indexed personal libraries"
+msgstr "Indexed personal libraries"
+
+msgctxt "#91937"
+msgid "Configure a media server"
+msgstr "Configure a media server"
+
+msgctxt "#91938"
+msgid "Could not read the source list · Retry"
+msgstr "Could not read the source list · Retry"
+
+msgctxt "#91939"
+msgid "Enter between 1 and 120 printable characters."
+msgstr "Enter between 1 and 120 printable characters."

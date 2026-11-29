@@ -70,10 +70,17 @@ def search_prompt(params):
     query = str(keyboard.getText() or '').strip() if keyboard.isConfirmed() else ''
     if query:
         import xbmcgui
+        if section == 'multi':
+            from lib.cinema.search_groups import query_text
+            if not query_text(query):
+                xbmcgui.Dialog().ok(heading, _tr(91939, '请输入 1 至 120 个可显示字符。', 'Enter between 1 and 120 printable characters.'))
+                return
+            target = {'action':'bobbi_search_groups', 'query':query}
+        else:
+            target = {'action':'am6b_streaming_search', 'section':section, 'query':query, 'page':1}
         set_property(memory_key, query)
         xbmcgui.Window(10000).setProperty('BobbiSection', 'search')
-        url = 'plugin://plugin.video.bobbi/?' + urlencode({
-            'action': 'am6b_streaming_search', 'section': section, 'query': query, 'page': 1})
+        url = 'plugin://plugin.video.bobbi/?' + urlencode(target)
         if xbmc.getCondVisibility('Window.IsActive(videos)'):
             xbmc.executebuiltin('Container.Update("' + url + '")')
         else:

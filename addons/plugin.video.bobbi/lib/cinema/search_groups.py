@@ -1,0 +1,118 @@
+"""Choose where to search. Listing groups never sends the title to a provider."""
+from contextlib import closing
+import json
+import sys
+from urllib.parse import urlencode
+
+from .companion_search import BASE, _rpc, _text
+from .video_addons import Preferences, available, destination, valid_title
+
+
+def query_text(value):
+    return value.strip() if valid_title(value) and len(value.strip()) <= 120 else ''
+
+
+def local_query(media, title):
+    """Kodi reads the smart playlist filter and owns the matching items and navigation."""
+    if media not in ('movies', 'tvshows') or not query_text(title):
+        raise ValueError('search_query')
+    xsp = {'type': media, 'rules': {'and': [
+        {'field': 'title', 'operator': 'contains', 'value': [title]}]}}
+    return 'videodb://%s/titles/?'%media + urlencode({'xsp': json.dumps(xsp, ensure_ascii=False, separators=(',',':'))})
+
+
+def route(action, **params):
+    return BASE + urlencode(dict(action=action, **params))
+
+
+def registered(store, profile, query, group):
+    """Build the same scoped routes that the library uses; never return connection details."""
+    from bobbi_platform.emby_dynamic import link, _profile_tag
+    for row in store.sources():
+        if group == 'servers' and row.kind == 'media_server' and row.metadata.get('provider') == 'emby':
+            current, revision = store.source_snapshot(row.id)
+            if current == row:
+                yield row.name, link(action='emby_page', source=row.id, revision=revision,
+                                     profile=_profile_tag(profile), parent='search', term=query), True
+        elif group == 'sources' and row.kind == 't4':
+            current, revision = store.source_snapshot(row.id)
+            if current == row:
+                for index, site in enumerate(row.metadata.get('sites', ())):
+                    if site.get('searchable'):
+                        yield row.name + ' · ' + site['name'], link(action='t4_search', source=row.id,
+                            rev=revision, site=str(index), q=query), True
+        elif group == 'sources' and row.kind == 'catalog':
+            current, revision = store.source_snapshot(row.id)
+            if current == row:
+                yield row.name, link(action='catalog_search', source=row.id, rev=revision, q=query), True
+
+
+def open_plugin(params):
+    """Resolve the currently enabled addon only after the user selects its row."""
+    import xbmc
+    from bobbi_platform.paths import ProfileBinding
+    from bobbi_platform.emby_dynamic import _profile_tag
+    binding = ProfileBinding()
+    query = query_text(params.get('query'))
+    if not query or params.get('profile') != _profile_tag(binding.root()):
+        return
+    url = destination(_rpc, Preferences(binding), params.get('addon'), query)
+    binding.require_current()
+    if url:
+        xbmc.executebuiltin('Container.Update("' + url + '")')
+    else:
+        xbmc.executebuiltin('Container.Refresh')
+
+
+def listing(params):
+    import xbmcgui
+    import xbmcplugin
+    from bobbi_platform.libraries import Registry, LibraryError
+    from bobbi_platform.paths import ProfileBinding
+    binding = ProfileBinding()
+    query = query_text(params.get('query'))
+    group = params.get('group','')
+    handle = int(sys.argv[1])
+    if not query or group not in ('','kodi','servers','sources','plugins'):
+        xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
+        return
+    rows = []
+    if not group:
+        rows.append((_text(91930), route('am6b_streaming_search', section='multi', query=query, page=1), True))
+        rows.extend((_text(label), route('bobbi_search_groups', group=key, query=query), True)
+                    for key,label in [('kodi',91931),('servers',91932),('sources',91933)])
+        # Registration is local. No installed plugin receives even the title until explicitly chosen.
+        if available(_rpc, Preferences(binding), search=True):
+            rows.append((_text(91879), route('bobbi_search_groups', group='plugins', query=query), True))
+    elif group == 'kodi':
+        rows = [(_text(label),local_query(media,query),True) for media,label in [('movies',91934),('tvshows',91935)]]
+    elif group == 'plugins':
+        from bobbi_platform.emby_dynamic import _profile_tag
+        for addon in available(_rpc, Preferences(binding), search=True):
+            url = route('bobbi_search_open_plugin', addon=addon['addonid'], query=query,
+                        profile=_profile_tag(binding.root()))
+            rows.append((addon.get('name') or addon['addonid'], url, False))
+    else:
+        if group == 'sources':
+            rows.append((_text(91936), route('personal_catalog', mode='search_scopes', text=query, view='works'), True))
+        path = binding.root()/'libraries.sqlite3'
+        if path.is_file():
+            try:
+                with closing(Registry(path, read_only=True, timeout=.2)) as store:
+                    rows.extend(registered(store, binding.root(), query, group))
+            except LibraryError:
+                # Keep storage error distinct from a successful, empty discovery.
+                rows.append((_text(91938),route('bobbi_search_groups',group=group,query=query),True))
+        if group=='servers' and not rows:
+            rows.append((_text(91937),'plugin://plugin.video.bobbi.library/?action=root&kind=media_server',True))
+    binding.require_current()
+    xbmcplugin.setPluginCategory(handle,query)
+    xbmcplugin.setContent(handle,'files')
+    batch = []
+    for label,target,folder in rows:
+        item=xbmcgui.ListItem(label=label)
+        item.setProperty('IsPlayable','false')
+        item.setArt({'icon':'DefaultFolder.png'})
+        batch.append((target,item,folder))
+    xbmcplugin.addDirectoryItems(handle,batch,len(batch))
+    xbmcplugin.endOfDirectory(handle,cacheToDisc=False)

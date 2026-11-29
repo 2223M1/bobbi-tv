@@ -207,6 +207,8 @@ ROUTE_SPECS = (
     # Direct / pre-TMDb routes
     _spec("direct", {"bobbi_video_addons": "listing"}, "lib.cinema.companion_search", bypass_prepare_catalog=True, ensure_tmdb=False),
     _spec("direct", {"bobbi_section_plugin": "plugin_shortcut"}, "lib.cinema.section_ui", bypass_prepare_catalog=True, ensure_tmdb=False),
+    _spec("direct", {"bobbi_search_groups": "listing", "bobbi_search_open_plugin": "open_plugin"},
+          "lib.cinema.search_groups", bypass_prepare_catalog=True, ensure_tmdb=False),
     _spec("direct", {"bobbi_edit_sections": "manage", "bobbi_open_section": "open_section", "bobbi_refresh_section": "refresh"},
           "lib.cinema.section_ui", completion="end_directory_failed_if_handle", bypass_prepare_catalog=True, ensure_tmdb=False),
     _spec("direct", {"bobbi_plugin_pref": "preference", "bobbi_plugin_search": "search", "bobbi_plugin_browser": "browser"},

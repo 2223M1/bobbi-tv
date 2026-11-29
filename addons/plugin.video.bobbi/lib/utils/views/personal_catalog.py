@@ -454,23 +454,31 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
         if not mounted and not params.get('provider') and len(accounts) == 1 and not mounts:
             params = dict(params, provider=accounts[0]['provider'], scope=scope_key(accounts[0]))
         if not mounted and not params.get('provider'):
-            if not rail:
+            search_fields = {}
+            if mode == 'search_scopes':
+                from lib.cinema.search_groups import query_text
+                term = query_text(params.get('text'))
+                if not term:
+                    raise ValueError('CATALOG_QUERY_INVALID')
+                search_fields = dict(text=term, view='works')
+            if not rail and not search_fields:
                 entry(_tr(91581, '常用视图'), route(action='personal_catalog', mode='views'))
             for account in accounts:
                 entry(NAMES.get(account['provider'], account['provider']), route(
                     action='personal_catalog', provider=account['provider'], scope=scope_key(account),
                     mode='owned' if mode == 'owned' else None, metadata_key=params.get('metadata_key') if mode == 'owned' else None,
-                    section=params.get('section') if mode == 'owned' else None))
+                    section=params.get('section') if mode == 'owned' else None, **search_fields))
             for source in mounts:
                 from bobbi_platform.catalog_ui import source_status
                 observed = source_status(source)
                 entry(source['name'] + {'local_path': _tr(91582, ' · 本地'), 'network_path': _tr(91583, ' · 网络目录（实验）')}.get(source.get('reference_kind'), _tr(91584, ' · CD2')), route(action='personal_catalog', source=source['id'],
                     reference_kind=source.get('reference_kind') if source.get('reference_kind') != 'mounted_path' else None,
                     section=params.get('section') if mode == 'owned' else None,
-                    mode='owned' if mode == 'owned' else None, metadata_key=params.get('metadata_key') if mode == 'owned' else None),
+                    mode='owned' if mode == 'owned' else None, metadata_key=params.get('metadata_key') if mode == 'owned' else None,
+                    **search_fields),
                       detail=observed or (_tr(91585, '复用已有挂载 · 描述保留，播放时复核') if source.get('available') else
                              _tr(91586, '挂载暂不可用 · 已有作品和任务仍可查看')))
-                if source.get('has_jobs'):
+                if source.get('has_jobs') and not search_fields:
                     entry(source['name'] + _tr(91587, ' · 扫描任务'), route(action='personal_catalog_manage',
                         source=source['id'], mode='jobs', reference_kind=source.get('reference_kind') if source.get('reference_kind') != 'mounted_path' else None),
                         False, _tr(91588, '直接查看或取消，无需读取挂载目录'))

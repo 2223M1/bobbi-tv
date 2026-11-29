@@ -145,11 +145,18 @@ def execute(handle, params):
             else:
                 raise LibraryError('INVALID_VALUE')
         elif action in (
-            'browse', 'play', 'play_pointer',
+            'browse', 'catalog_search', 'play', 'play_pointer',
             'emby_page', 'emby_play', 'emby_search', 'emby_mark', 'emby_jump', 'emby_limit_notice',
             't4_site', 't4_cat', 't4_search', 't4_detail', 't4_play',
         ):
             source = store.get(params.get('source', ''))
+            searched = action == 'catalog_search'
+            if searched:
+                term = params.get('q', '')
+                if (set(params) - {'action', 'source', 'rev', 'q', 'offset'} or source.kind != 'catalog'
+                        or not isinstance(term, str) or not 1 <= len(term.strip()) <= 120
+                        or not term.isprintable() or store.source_snapshot(source.id) != (source, params.get('rev'))):
+                    raise LibraryError('CATALOG_AUTHORITY_CHANGED')
             if action.startswith('emby_') or (action == 'browse' and source.kind == 'media_server'
                                               and source.metadata.get('provider') == 'emby'):
                 from bobbi_platform.emby_dynamic import execute as online
@@ -263,7 +270,8 @@ def execute(handle, params):
             if offset < 0 or offset >= MAX_DIRECTORY_ITEMS or offset % PAGE_SIZE:
                 raise LibraryError('INVALID_VALUE')
             if source.kind == 'catalog':
-                listing = source.items
+                listing = ([e for e in source.items if term.strip().casefold() in e.title.casefold()]
+                           if searched else source.items)
                 for entry in listing[offset:offset + PAGE_SIZE]:
                     label = entry.title + (' (%d)' % entry.year if entry.year else '')
                     rows.append(item(label, route(action='play', source=source.id, entry=entry.id), False,
@@ -283,9 +291,12 @@ def execute(handle, params):
                     rows.append(item(name, route(action='browse' if folder else play_action,
                         source=source.id, relative=child), folder, info=metadata.get(name) if not folder else None))
             if len(listing) > offset + PAGE_SIZE:
-                rows.append(item(_tr(32009, '下一页', 'Next Page'), route(action='browse', source=source.id, relative=relative,
-                                               offset=offset + PAGE_SIZE), properties={'Bobbi.NextPage': 'true'}))
-            if not listing:
+                more = dict(params) if searched else dict(action='browse', source=source.id, relative=relative)
+                rows.append(item(_tr(32009, '下一页', 'Next Page'), route(**dict(more, offset=offset + PAGE_SIZE)),
+                                 properties={'Bobbi.NextPage': 'true'}))
+            if not listing and searched:
+                category = source.name + ' · ' + _tr(None, '没有匹配的影片', 'No matching titles')
+            elif not listing:
                 xbmcgui.Dialog().ok(
                     _tr(32010, '没有找到视频', 'No Videos Found'),
                     _tr(32011, '目录可能为空或无法读取。请到“管理片库来源”检查连接。',
