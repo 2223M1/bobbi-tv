@@ -7256,8 +7256,8 @@ msgid "Weather"
 msgstr "Weather"
 
 msgctxt "#91950"
-msgid "Games"
-msgstr "Games"
+msgid "Game files"
+msgstr "Game files"
 
 msgctxt "#91951"
 msgid "File manager"
@@ -7306,3 +7306,7 @@ msgstr "Done"
 msgctxt "#91962"
 msgid "Phone upload · Review on TV"
 msgstr "Phone upload · Review on TV"
+
+msgctxt "#91980"
+msgid "Installed games"
+msgstr "Installed games"

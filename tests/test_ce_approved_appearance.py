@@ -37,6 +37,7 @@ MEDIA_ROUTES = {
     91945: 'TVChannels', 91946: 'TVGuide', 91947: 'TVTimers', 91948: 'TVRecordings',
     91949: 'Weather', 91950: 'Games', 91951: 'FileManager',
     91952: 'AddonBrowser,addons://all/xbmc.pvrclient,return',
+    91980: 'Games,addons://sources/game/,return',
 }
 
 

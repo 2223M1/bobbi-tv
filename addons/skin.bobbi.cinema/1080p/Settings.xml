@@ -363,6 +363,11 @@
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools) + !System.HasPVRAddon</visible>
         </item>
         <item>
+          <label>$ADDON[plugin.video.bobbi 91980]</label>
+          <onclick>ActivateWindow(Games,addons://sources/game/,return)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools)</visible>
+        </item>
+        <item>
           <label>$ADDON[plugin.video.bobbi 91950]</label>
           <onclick>ActivateWindow(Games)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools)</visible>

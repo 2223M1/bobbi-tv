@@ -7252,8 +7252,8 @@ msgid "Weather"
 msgstr "天气"
 
 msgctxt "#91950"
-msgid "Games"
-msgstr "游戏"
+msgid "Game files"
+msgstr "游戏文件"
 
 msgctxt "#91951"
 msgid "File manager"
@@ -7302,3 +7302,7 @@ msgstr "完成"
 msgctxt "#91962"
 msgid "Phone upload · Review on TV"
 msgstr "手机上传 · 在电视核对"
+
+msgctxt "#91980"
+msgid "Installed games"
+msgstr "已安装的游戏"
