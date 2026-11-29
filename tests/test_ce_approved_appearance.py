@@ -128,6 +128,10 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     data, count = re.subn(rb'(<addon id="skin\.bobbi\.cinema" version=")[0-9.]+(")',
                           rb'\g<1>0.1.34\g<2>', (skin/'addon.xml').read_bytes(), count=1)
     assert count == 1
+    # Only the declared dependency floor changes with the newly required routes/strings.
+    floor = b'<import addon="plugin.video.bobbi" version="0.1.122" />'
+    assert data.count(floor) == 1
+    data = data.replace(floor, floor.replace(b'0.1.122', b'0.1.121'))
     rows['addon.xml'] = hashlib.sha256(data).hexdigest()
     # Both freeze checks still cover the entire original archive, including
     # frame offsets, pixels and padding. Only the two new lookup keys differ.
