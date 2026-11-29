@@ -323,12 +323,12 @@ def _reuse(offer, cache, trust, cancelled, progress, deadline, report):
     return cache.assemble(raw, signature, manifest, offer)
 
 
-def download(offer, work, trust, cancelled=lambda: False, progress=lambda _: None, report=None):
+def download(offer, work, trust, cancelled=lambda: False, progress=lambda _: None, report=None, *, deadline=None):
     """Product entry; the original download remains the complete-only fallback."""
     offer = online.parse_offer(json.dumps(offer))
     work = _safe_path(work)
     work.mkdir(parents=True, exist_ok=True)
-    deadline = time.monotonic()+online.TRANSFER_SECONDS
+    deadline = online.transfer_deadline(deadline)
     report = report if report is not None else {}
     report.update(mode='full', downloaded_bytes=0, reused_bytes=0, cache_bytes=0)
     selected = None

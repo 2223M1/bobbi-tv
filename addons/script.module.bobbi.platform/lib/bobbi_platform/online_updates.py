@@ -24,7 +24,11 @@ MIRROR_FEED = 'https://raw.gitcode.com/BobbiZerri/bobbi-tv-updates/raw/main/repo
 OFFER_URL = MIRROR_FEED + 'current.json'
 FALLBACK_OFFER_URL = 'https://raw.githubusercontent.com/2223M1/bobbi-tv/main/repository/current.json'
 GITCODE_CONTENTS = 'https://api.gitcode.com/api/v5/repos/BobbiZerri/bobbi-tv-updates/contents/'
-TRANSFER_SECONDS = 600
+# One absolute budget for a release, including component probes, mirrors,
+# signature verification and cache work. A typical 100 MiB package takes
+# over 21 minutes on a steady 80 KiB/s connection.
+TRANSFER_SECONDS = 2 * 60 * 60
+PAYLOAD_IDLE_SECONDS = 30
 DISCOVERY_SECONDS = 20
 TRACKS = ('stable', 'preview')
 # Explicit migration exception: this exact already-published stable artifact
@@ -148,19 +152,30 @@ def _open(url):
         raise
 
 
+def transfer_deadline(deadline=None, *, started=None):
+    limit = (time.monotonic() if started is None else started) + TRANSFER_SECONDS
+    return limit if deadline is None else min(deadline, limit)
+
+
 def _transfer(url, maximum, consume, cancelled, progress, expected=None, deadline=None, partial=None):
     started = time.monotonic()
-    deadline = min(started + TRANSFER_SECONDS, deadline) if deadline is not None else started + TRANSFER_SECONDS
+    deadline = transfer_deadline(deadline, started=started)
+    idle = started + PAYLOAD_IDLE_SECONDS
     def active():
         if cancelled():
             raise Cancelled('ONLINE_CANCELLED')
-        if time.monotonic() >= deadline:
+        if time.monotonic() >= min(deadline, idle):
             raise UpdateError('ONLINE_TIMEOUT')
+    def accept(block):
+        nonlocal idle
+        consume(block)
+        # Header bytes, polling and UI callbacks are not payload progress.
+        idle = time.monotonic() + PAYLOAD_IDLE_SECONDS
     active()
     token = _ACTIVE.set(active)
     headers_token = _REQUEST_HEADERS.set(partial.request(url) if partial else {})
     try:
-        _receive(url, maximum, consume, progress, expected, active, partial)
+        _receive(url, maximum, accept, progress, expected, active, partial)
     except IncompleteRead:
         active()
         raise UpdateError('ONLINE_SHORT_READ' if partial else 'ONLINE_RESPONSE_INVALID') from None
@@ -334,7 +349,7 @@ def download(offer, work, trust, cancelled=lambda: False, progress=lambda _: Non
     offer = parse_offer(json.dumps(offer))
     work = _safe_path(work)
     work.mkdir(parents=True, exist_ok=True)
-    deadline = min(deadline, time.monotonic()+TRANSFER_SECONDS) if deadline is not None else time.monotonic()+TRANSFER_SECONDS
+    deadline = transfer_deadline(deadline)
     if report is not None:
         report['downloaded_bytes'] = 0
     urls = tuple(dict.fromkeys((offer['url'], release_url(offer['tag']), release_url(offer['tag'], 'github'))))

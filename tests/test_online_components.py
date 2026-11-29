@@ -59,6 +59,58 @@ def network(monkeypatch, blobs):
     return calls
 
 
+def test_slow_complete_download_resumes_and_verifies_beyond_ten_minutes(tmp_path, signing, monkeypatch):
+    from urllib.error import URLError
+    from test_online_resume import Dropped, headers, ranged
+    path = canonical(tmp_path/'signed.zip', signing)
+    raw = path.read_bytes()
+    offer = offer_for(raw)
+    work = tmp_path/'work'
+    cut = len(raw)//3
+    clock = [0.]
+    monkeypatch.setattr(online.time, 'monotonic', lambda: clock[0])
+    requests = []
+    def opened(url):
+        requests.append((url, headers()))
+        if len(requests) == 1:
+            return Dropped(raw, cut)
+        if len(requests) == 2:
+            raise URLError('unavailable mirror')
+        assert url == requests[0][0] and headers() == {
+            'Range': f'bytes={cut}-', 'If-Range': '"fixed-release"'}
+        response = ranged(raw, cut)
+        read = response.read
+        def paced(size):
+            clock[0] += 4
+            return read(min(size, max(1, (len(raw)-cut)//180)))
+        response.read = paced
+        return response
+    monkeypatch.setattr(online, '_open', opened)
+    with pytest.raises(URLError):
+        components.download(offer, work, signing[1])
+    result = components.download(offer, work, signing[1])
+    assert clock[0] > 600 and len(requests) == 3 and result.read_bytes() == raw
+    with SignedBundle(result, signing[1], 'coreelec') as verified:
+        assert verified.check_all()['sequence'] == offer['sequence']
+
+
+def test_explicit_deadline_stops_even_a_progressing_full_package(tmp_path, signing, monkeypatch):
+    raw = canonical(tmp_path/'signed.zip', signing).read_bytes()
+    clock, calls = [80.], []
+    monkeypatch.setattr(online.time, 'monotonic', lambda: clock[0])
+    class Paced(Response):
+        def read(self, size):
+            clock[0] += 2
+            return super().read(min(size, 60))
+    def opened(url):
+        calls.append(url)
+        return Paced(raw)
+    monkeypatch.setattr(online, '_open', opened)
+    with pytest.raises(UpdateError, match='ONLINE_TIMEOUT'):
+        components.download(offer_for(raw), tmp_path/'work', signing[1], deadline=85.)
+    assert len(calls) == 1 and clock[0] == 86. and not list((tmp_path/'work').glob('online-*.zip'))
+
+
 def test_cold_download_then_warm_reuse_is_byte_identical(tmp_path, signing, monkeypatch):
     path = canonical(tmp_path/'one.zip', signing)
     manifest, blobs = assets(path)
