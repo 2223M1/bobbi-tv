@@ -117,12 +117,19 @@ def execute(handle, params):
                 rows.append(item(_tr(32001, '管理片库来源', 'Manage Library Sources'), route(action='manage'), False, playable=False,
                                  label2=_tr(32002, '连接云盘账号、CD2 挂载与局域网共享', 'Connect cloud drives, CD2 mounts, and LAN shares'),
                                  properties={'Bobbi.Library.Manage': 'true'}))
-                for source in store.sources():
+                cards = store.catalog_cards()
+                for source in sorted(store.sources(), key=lambda s: not cards.get(s.id, (False, ''))[0]):
                     kind, label2 = source_presentation(source)
-                    rows.append(item(source.name, route(action='browse', source=source.id),
+                    favourite, poster = cards.get(source.id, (False, ''))
+                    if favourite:
+                        label2 = _tr(None, '已收藏', 'Favourite') + ' · ' + label2
+                    row = item(source.name, route(action='browse', source=source.id),
                                      folder=(source.kind != 'media_server' or
                                              source.metadata.get('provider') == 'emby'), playable=False,
-                                     label2=label2, properties={'Bobbi.Library.Kind': kind}))
+                                     label2=label2, properties={'Bobbi.Library.Kind': kind})
+                    if poster:
+                        row[1].setArt({'thumb': poster, 'poster': poster})
+                    rows.append(row)
                 rows.append(item(_tr(32003, '个人云盘', 'Personal Cloud Drives'), route(action='native_files'), False, playable=False,
                     label2=_tr(32004, '浏览已连接的网盘，或使用已有 CD2 挂载', 'Browse connected cloud drives or existing CD2 mounts'),
                     properties={'Bobbi.Library.Kind': 'native_pan'}))

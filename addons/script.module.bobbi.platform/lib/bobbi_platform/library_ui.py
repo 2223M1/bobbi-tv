@@ -371,12 +371,15 @@ def manage_outcome(legacy_root=''):
     import xbmcgui
     import xbmcvfs
     from .server_ui import CANCELLED, CHANGED, NAVIGATED
+    from .paths import ProfileBinding
     dialog = xbmcgui.Dialog()
     store = None
     changed = False
     navigated = False
     try:
+        binding = ProfileBinding()
         store = registry(xbmcvfs.translatePath)
+        binding.require_current()
         from .source_libraries import capture
         source_store = capture()
         # Keep the earlier single-directory preference. Do not rewrite Kodi's
@@ -393,7 +396,8 @@ def manage_outcome(legacy_root=''):
         while not xbmc.Monitor().abortRequested():
             en = is_english()
             online = source_store.current()
-            sources = store.sources()
+            cards = store.catalog_cards()
+            sources = sorted(store.sources(), key=lambda s: not cards.get(s.id, (False, ''))[0])
             active_emby = store.emby_binding()[0]
             source_rows = []
             for source in sources:
@@ -410,7 +414,8 @@ def manage_outcome(legacy_root=''):
                     suffix = ' · T4 Sites' if en else ' · T4 站点'
                 else:
                     suffix = ' · Direct Catalog' if en else ' · 直链片库'
-                source_rows.append(source.name + suffix)
+                fav = cards.get(source.id, (False, ''))[0]
+                source_rows.append(source.name + suffix + (tr(None, ' · 已收藏', ' · Favourite') if fav else ''))
             online_rows = ([('Source Library · ' if en else '源库 · ') + online.name] if online else [])
             choice = dialog.select(
                 tr(32081, '我的片库', 'My Library'),
@@ -469,6 +474,11 @@ def manage_outcome(legacy_root=''):
                     if source.kind=='catalog':
                         actions.extend([tr(None,'复制片库','Duplicate catalog'),tr(None,'导出 STRM','Export STRM'),
                             tr(None,'分享至 HTTPS WebDAV','Share to HTTPS WebDAV'),tr(None,'导出可共享的片库文件','Export a shareable catalog file')])
+                        fav, poster = cards.get(source.id, (False, ''))
+                        actions.extend([tr(None, '取消收藏', 'Remove from favourites') if fav else tr(None, '收藏片库', 'Add to favourites'),
+                                        tr(None, '选择本机海报', 'Choose a local poster')])
+                        if poster:
+                            actions.append(tr(None, '移除本机海报', 'Remove local poster'))
                     observed=store.source_snapshot(source.id)
                     if observed[0]!=source:raise LibraryError('CATALOG_AUTHORITY_CHANGED')
                     local_source = False
@@ -503,10 +513,19 @@ def manage_outcome(legacy_root=''):
                             tr(None, '来源已移除', 'Source Removed'),
                             tr(None, '媒体文件保留，需要时可重新添加。', 'Media files are kept; you can add it again anytime.'),
                         )
+                    elif source.kind=='catalog' and action in (7,8,9):
+                        selected = poster
+                        if action == 8:
+                            path = dialog.browse(2, tr(None, '选择保留在本机或 U 盘的海报', 'Choose a poster kept on this device or USB'),
+                                                 'files', '.jpg|.jpeg|.png|.webp', True)
+                            if not path:
+                                continue
+                            selected = xbmcvfs.translatePath(path)
+                        binding.require_current()
+                        store.set_catalog_card(observed, (fav, poster), not fav if action == 7 else fav, '' if action == 9 else selected)
+                        changed = True
                     elif source.kind=='catalog' and action in (3,4,5,6):
-                        from .paths import ProfileBinding
                         from .catalog_transfer import export_strm,export_document,transfer
-                        binding=ProfileBinding()
                         if action==3:
                             from dataclasses import replace
                             from uuid import uuid4

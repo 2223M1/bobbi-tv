@@ -58,6 +58,27 @@ def test_duplicate_import_changed_during_preview_and_unbind_never_overwrites(tmp
         assert b.get(doc.id).name=='TV B edit' and a.get(doc.id).name=='Studio'
 
 
+def test_local_favourite_and_cover_do_not_change_playback_or_leave_with_shared_content(tmp_path):
+    src = spreadsheet(workbook(), 'Studio', 'a'*32)
+    cover = str(tmp_path/'film poster.jpg')
+    with closing(Registry(tmp_path/'tv.sqlite')) as store:
+        store.save(src)
+        observed = store.source_snapshot(src.id)
+        store.set_catalog_card(observed, (False, ''), True, cover)
+        assert store.catalog_cards() == {src.id:(True, cover)}
+        assert store.source_snapshot(src.id) == observed
+        assert b'film poster' not in portable(store.get(src.id))
+        with pytest.raises(LibraryError, match='CATALOG_AUTHORITY_CHANGED'):
+            store.set_catalog_card(observed, (False, ''), False, '')
+        with pytest.raises(LibraryError, match='INVALID_LOCATION'):
+            store.set_catalog_card(observed, (True, cover), True, 'https://example.org/film.jpg')
+        store.remove(src.id, expected_snapshot=observed)
+        store.save(src)
+        assert not store.catalog_cards()
+        with pytest.raises(LibraryError, match='CATALOG_AUTHORITY_CHANGED'):
+            store.set_catalog_card(observed, (False, ''), True, cover)
+
+
 def test_strm_contains_only_a_local_reference_and_can_resume_missing_files(tmp_path):
     src=spreadsheet(workbook(),'Studio','a'*32)
     protected=replace(src,items=(replace(src.items[0],id='opaque?token=private',url=src.items[0].url+'?signature=short-lived'),src.items[1]))

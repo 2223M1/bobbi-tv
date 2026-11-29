@@ -117,6 +117,45 @@ class Registry:
             sources.append(source)
         return tuple(sources)
 
+    def catalog_cards(self):
+        """Presentation on this device is independent of portable content and playback revisions."""
+        try:
+            values = self.db.execute("SELECT key,value FROM metadata WHERE key GLOB 'catalog_card:*'")
+            return {k.split(':', 1)[1]: self._card(*json.loads(v)) for k,v in values}
+        except (sqlite3.Error, TypeError, ValueError):
+            raise LibraryError('STORAGE_UNAVAILABLE') from None
+
+    @staticmethod
+    def _card(favourite, poster):
+        if type(favourite) is not bool or not isinstance(poster, str) or len(poster) > 2048:
+            raise LibraryError('INVALID_VALUE')
+        if poster:
+            path = Path(poster)
+            if (not path.is_absolute() or poster.replace(chr(92), '/').startswith('//') or '://' in poster
+                    or not poster.isprintable() or path.suffix.lower() not in ('.jpg', '.jpeg', '.png', '.webp')):
+                raise LibraryError('INVALID_LOCATION')
+        return favourite, poster
+
+    def set_catalog_card(self, expected, before, favourite, poster):
+        card = self._card(favourite, poster)
+        source, rev = expected
+        if source.kind != 'catalog' or self.read_only:
+            raise LibraryError('INVALID_SOURCE')
+        key = 'catalog_card:' + source.id
+        try:
+            with self.db:
+                self.db.execute('BEGIN IMMEDIATE')
+                stamp = self.db.execute('SELECT value FROM metadata WHERE key=?', ('source_revision:' + source.id,)).fetchone()
+                old = self.db.execute('SELECT value FROM metadata WHERE key=?', (key,)).fetchone()
+                if stamp != (rev,) or self.get(source.id) != source or (tuple(json.loads(old[0])) if old else (False, '')) != before:
+                    raise LibraryError('CATALOG_AUTHORITY_CHANGED')
+                if card == (False, ''):
+                    self.db.execute('DELETE FROM metadata WHERE key=?', (key,))
+                else:
+                    self.db.execute('INSERT OR REPLACE INTO metadata VALUES (?,?)', (key, json.dumps(card)))
+        except sqlite3.Error:
+            raise LibraryError('STORAGE_UNAVAILABLE') from None
+
     def get(self, source_id):
         if not isinstance(source_id, str) or not re.fullmatch('[0-9a-f]{32}', source_id):
             raise LibraryError('SOURCE_NOT_FOUND')
@@ -390,6 +429,7 @@ class Registry:
                         raise LibraryError('CATALOG_AUTHORITY_CHANGED')
                 self.db.execute('DELETE FROM sources WHERE id=?', (source_id,))
                 self.db.execute('DELETE FROM metadata WHERE key=?', ('source_revision:' + source_id,))
+                self.db.execute('DELETE FROM metadata WHERE key=?', ('catalog_card:' + source_id,))
                 self.db.execute('DELETE FROM metadata WHERE key=?', ('emby_credential_secret:' + source_id,))
                 self.db.execute('DELETE FROM metadata WHERE key=?', ('emby_retained_revisions:' + source_id,))
         except sqlite3.Error:
