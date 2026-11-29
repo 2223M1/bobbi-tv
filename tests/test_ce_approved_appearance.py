@@ -30,6 +30,78 @@ def visual_rows(root, rows, addon=None):
             result[name] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     return result
 
+ITEM = rb'(?ms)^[ \t]*<item>\r?\n(?:(?!^[ \t]*</?item>).)*?^[ \t]*</item>\r?\n'
+MEDIA_CATEGORY = 'String.IsEqual(Container(9000).ListItem.Property(cat),media_tools)'
+MEDIA_ROUTES = {
+    91942: 'Music', 91943: 'MusicPlaylist,playlistmusic://,return', 91944: 'Pictures',
+    91945: 'TVChannels', 91946: 'TVGuide', 91947: 'TVTimers', 91948: 'TVRecordings',
+    91949: 'Weather', 91950: 'Games', 91951: 'FileManager',
+    91952: 'AddonBrowser,addons://all/xbmc.pvrclient,return',
+}
+
+
+def before_media_settings(raw):
+    """Remove only reviewed additions. A change to any original row still fails the freeze."""
+    expected = {'$ADDON[plugin.video.bobbi %d]' % k: (k, v) for k, v in MEDIA_ROUTES.items()}
+    seen = set()
+
+    def project(match):
+        item = ET.fromstring(match[0])
+        if item.findtext("property[@name='cat']") == 'media_tools':
+            assert 'category' not in seen
+            assert [e.tag for e in item] == ['label', 'label2', 'icon', 'property', 'onclick']
+            assert [e.text for e in item] == ['$ADDON[plugin.video.bobbi 91940]', '$ADDON[plugin.video.bobbi 91941]',
+                                               'bobbi/glass/icons/film.png', 'media_tools', 'SetFocus(9010)']
+            seen.add('category')
+        elif item.findtext('label') in expected:
+            key, window = expected[item.findtext('label')]
+            assert key not in seen and [e.tag for e in item] == ['label', 'onclick', 'visible']
+            gate = ' + System.HasPVRAddon' if 91945 <= key <= 91948 else ' + !System.HasPVRAddon' if key == 91952 else ''
+            assert item.findtext('visible') == MEDIA_CATEGORY + gate
+            assert item.findtext('onclick') == 'ActivateWindow(%s)' % window
+            seen.add(key)
+        else:
+            return match[0]
+        return b''
+
+    original = re.sub(ITEM, project, raw)
+    assert seen == set(MEDIA_ROUTES) | {'category'}
+    return original
+
+
+def before_weather_setup(raw):
+    # Existing forecast controls are kept byte for byte inside a visibility group.
+    tree = ET.fromstring(raw)
+    forecast, empty = tree.findall('./controls/control')
+    assert forecast.attrib == empty.attrib == {'type': 'group'}
+    assert forecast.findtext('visible') == '!String.IsEmpty(Weather.Plugin)'
+    assert empty.findtext('visible') == 'String.IsEmpty(Weather.Plugin)'
+    assert empty.findtext('include') == 'Canvas'
+    assert empty.findtext("control[@type='image']/texture") == 'bobbi/glass/settings-bg.png'
+    block = empty.find("include[@content='StateBlock']")
+    assert {p.get('name'): p.text for p in block} == dict(y='335', empty='true',
+        emptytitle='$ADDON[plugin.video.bobbi 91953]', emptyhint='$ADDON[plugin.video.bobbi 91954]')
+    button, = empty.findall("control[@type='button']")
+    assert button.get('id') == '9094' and button.findtext('onclick') == 'ActivateWindow(ServiceSettings,weather,return)'
+    assert [button.findtext(k) for k in ('centerleft','top','width','height','font','label')] == [
+        '50%','640','440','66','Label28','$ADDON[plugin.video.bobbi 91955]']
+    for tag, color in [('texturefocus','FFFFFFFF'), ('texturenofocus','22FFFFFF')]:
+        tex = button.find(tag)
+        assert tex.text == 'bobbi/glass/capsule-66.png' and tex.attrib == {'border':'33,0,33,0','colordiffuse':color}
+    assert tree.find('onload').attrib == {'condition':'String.IsEmpty(Weather.Plugin)'}
+    assert tree.findtext('onload') == 'SetFocus(9094)'
+    # Only the old first-use wizard hook was replaced. Pin the remainder to the
+    # approved archive, without normalizing whitespace or advancing its hash.
+    raw, n = re.subn(rb'<onload condition="String.IsEmpty\(Weather.Plugin\)">SetFocus\(9094\)</onload>',
+                     b'<onload condition="!Skin.HasSetting(FirstTimeRun)">ActivateWindow(1112)</onload>', raw)
+    assert n == 1
+    raw, n = re.subn(rb'    <control type="group">\r?\n      <visible>!String.IsEmpty\(Weather.Plugin\)</visible>\r?\n', b'', raw)
+    assert n == 1
+    raw, n = re.subn(rb'(?s)    </control>\r?\n    <control type="group">\r?\n      <visible>String.IsEmpty\(Weather.Plugin\)</visible>.*?    </control>\r?\n(?=  </controls>)', b'', raw)
+    assert n == 1
+    return raw
+
+
 def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     skin = ROOT/'addons/skin.bobbi.cinema'
     rows = files(skin)
@@ -52,12 +124,17 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
         ('1080p/Settings.xml','bobbi_edit_sections'),
     ):
         raw = (skin/file).read_bytes()
-        pattern = rb'(?ms)^[ \t]*<item>\r?\n(?:(?!^[ \t]*</?item>).)*?^[ \t]*</item>\r?\n'
-        item, = [m for m in re.finditer(pattern, raw) if ('?action='+action+')').encode() in m[0]]
+        if file == '1080p/Settings.xml':
+            raw = before_media_settings(raw)
+        item, = [m for m in re.finditer(ITEM, raw) if ('?action='+action+')').encode() in m[0]]
         assert ET.fromstring(item[0]).findtext('onclick') == 'RunPlugin(plugin://plugin.video.bobbi/?action='+action+')'
         raw = raw[:item.start()] + raw[item.end():]
         rows[file] = hashlib.sha256(raw).hexdigest()
         visual[file] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
+    weather = '1080p/MyWeather.xml'
+    raw = before_weather_setup((skin/weather).read_bytes())
+    rows[weather] = hashlib.sha256(raw).hexdigest()
+    visual[weather] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     # These are separate, optional windows. They are composed from the
     # externally-pinned cards, fonts and textures; they cannot replace an old file.
     for file in ('1080p/Custom_1199_HomeSection.xml','1080p/Includes_CustomSection.xml'):
