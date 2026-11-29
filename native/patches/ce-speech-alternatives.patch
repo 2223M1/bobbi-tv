@@ -1,0 +1,144 @@
+--- a/xbmc/dialogs/GUIDialogKeyboardGeneric.cpp
++++ b/xbmc/dialogs/GUIDialogKeyboardGeneric.cpp
+@@ -12,6 +12,7 @@
+ #include "GUIUserMessages.h"
+ #include "ServiceBroker.h"
+ #include "dialogs/GUIDialogKaiToast.h"
++#include "dialogs/GUIDialogSelect.h"
+ #include "guilib/GUIComponent.h"
+ #include "guilib/GUIEditControl.h"
+ #include "guilib/GUILabelControl.h"
+@@ -37,6 +38,8 @@
+ #include "utils/log.h"
+ #include "windowing/WinSystem.h"
+ 
++#include <algorithm>
++#include <atomic>
+ #include <mutex>
+ 
+ using namespace KODI;
+@@ -67,10 +70,19 @@
+ 
+ #define SEARCH_DELAY         1000
+ 
++namespace
++{
++constexpr int GUI_MSG_KEYBOARD_SPEECH_RESULTS = GUI_MSG_USER + 455;
++std::atomic<uint32_t> speechRequest{0};
++}
++
+ class CSpeechRecognitionListener : public speech::ISpeechRecognitionListener
+ {
+ public:
+-  CSpeechRecognitionListener(int dialogId) : m_dialogId(dialogId) {}
++  CSpeechRecognitionListener(int dialogId, const std::string& original)
++    : m_dialogId(dialogId), m_request(++speechRequest), m_original(original) {}
++  uint32_t Request() const { return m_request; }
++  const std::string& OriginalText() const { return m_original; }
+ 
+   void OnReadyForSpeech() override
+   {
+@@ -105,18 +117,30 @@
+ 
+   void OnResults(const std::vector<std::string>& results) override
+   {
+-    if (!results.empty())
+-    {
+-      CGUIMessage msg(GUI_MSG_SET_TEXT, m_dialogId, CTL_EDIT);
+-      msg.SetLabel(results.front());
+-
+-      // dispatch to GUI thread
+-      CServiceBroker::GetAppMessenger()->SendGUIMessage(msg, m_dialogId);
+-    }
++    std::vector<std::string> choices;
++    for (const auto& raw : results)
++    {
++      if (raw.empty() || raw.size() > 480 || raw.find_first_of("\r\n\t") != std::string::npos ||
++          raw.find(char{0}) != std::string::npos)
++        continue;
++      auto text = raw;
++      StringUtils::Trim(text);
++      if (!text.empty() && std::find(choices.begin(), choices.end(), text) == choices.end())
++        choices.emplace_back(std::move(text));
++      if (choices.size() == 8)
++        break;
++    }
++    if (choices.empty())
++      return;
++    CGUIMessage msg(GUI_MSG_KEYBOARD_SPEECH_RESULTS, m_dialogId, CTL_EDIT, 0, m_request);
++    msg.SetStringParams(choices);
++    CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(msg, m_dialogId);
+   }
+ 
+ private:
+   const int m_dialogId{0};
++  const uint32_t m_request;
++  const std::string m_original;
+ };
+ 
+ CGUIDialogKeyboardGeneric::CGUIDialogKeyboardGeneric()
+@@ -366,6 +390,42 @@
+     }
+     break;
+ 
++  case GUI_MSG_KEYBOARD_SPEECH_RESULTS:
++    {
++      auto& wm = CServiceBroker::GetGUI()->GetWindowManager();
++      const auto current = [&] {
++        return !m_hiddenInput && wm.GetActiveWindowOrDialog() == GetID() &&
++               m_speechRecognitionListener &&
++               m_speechRecognitionListener->Request() == message.GetParam2AsI64() &&
++               m_speechRecognitionListener->OriginalText() == GetText();
++      };
++      if (!current() || !message.GetNumStringParams())
++        return true;
++      size_t selected = 0;
++      if (message.GetNumStringParams() > 1)
++      {
++        auto* dialog = wm.GetWindow<CGUIDialogSelect>(WINDOW_DIALOG_SELECT);
++        if (!dialog) return true;
++        dialog->Reset();
++        dialog->SetHeading(CVariant{39177});
++        for (size_t i = 0; i < message.GetNumStringParams(); ++i)
++        {
++          auto label = message.GetStringParam(i);
++          StringUtils::Replace(label, "[", "［");
++          StringUtils::Replace(label, "]", "］");
++          dialog->Add(label);
++        }
++        dialog->SetSelected(0);
++        dialog->Open();
++        if (!dialog->IsConfirmed() || dialog->GetSelectedItem() < 0 || !current())
++          return true;
++        selected = static_cast<size_t>(dialog->GetSelectedItem());
++      }
++      if (selected < message.GetNumStringParams())
++        SetEditText(message.GetStringParam(selected));
++      return true;
++    }
++
+   case GUI_MSG_SET_TEXT:
+     {
+       // the edit control only handles these messages if it is either focused
+@@ -563,6 +623,7 @@
+ 
+ void CGUIDialogKeyboardGeneric::OnDeinitWindow(int nextWindowID)
+ {
++  m_speechRecognitionListener.reset();
+   for (auto& layout : m_layouts)
+   {
+     auto codingTable = layout.GetCodingTable();
+@@ -649,10 +710,11 @@
+ void CGUIDialogKeyboardGeneric::OnVoiceRecognition()
+ {
+   const auto speechRecognition = CServiceBroker::GetSpeechRecognition();
++  if (m_hiddenInput)
++    return;
+   if (speechRecognition)
+   {
+-    if (!m_speechRecognitionListener)
+-      m_speechRecognitionListener = std::make_shared<CSpeechRecognitionListener>(GetID());
++    m_speechRecognitionListener = std::make_shared<CSpeechRecognitionListener>(GetID(), GetText());
+ 
+     speechRecognition->StartSpeechRecognition(m_speechRecognitionListener);
+   }

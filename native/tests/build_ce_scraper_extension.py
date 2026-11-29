@@ -17,7 +17,7 @@ PROFILE = dict(name='scraper_extension', prefix='ce-scraper-extension-',
                predecessor_sha256='b0b6ffeeefdd464f36793fd55f24c1fcdf74c909db8729a9e0d3214280617d08',
                predecessor_proof_sha256='f0d81fa18bd56cae97798d3fa3981d3a9e82e47e48a9f4f81eab36c5ff3b427d',
                copy_sources=tuple(u[0] for u in UNITS) + ('xbmc/filesystem/PluginDirectory.h',),
-               units=UNITS, extra_archives=tuple(u[2] for u in UNITS))
+               units=UNITS, extra_archives=tuple(u[2] for u in UNITS), exact_patch_counts=True)
 
 if __name__ == '__main__':
     main(PROFILE, __file__, __doc__)

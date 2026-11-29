@@ -31,9 +31,10 @@ def predecessor_inputs(profile, previous, sha):
     """Archived build scripts may replace evolved workspace paths, never bytes."""
     inputs = dict(previous['inputs'])
     for original, archived in profile.get('historical_inputs', {}).items():
-        assert original in inputs and archived not in inputs, 'HISTORICAL_INPUT_SCOPE'
+        assert original in previous['inputs'] and archived not in previous['inputs'], 'HISTORICAL_INPUT_SCOPE'
         expected = inputs.pop(original)
-        assert sha(archived) == expected, 'HISTORICAL_INPUT_CHANGED'
+        # Multiple predecessor worktrees can reference the same immutable blob.
+        assert inputs.get(archived, expected) == expected and sha(archived) == expected, 'HISTORICAL_INPUT_CHANGED'
         inputs[archived] = expected
     assert all(sha(path) == digest for path, digest in inputs.items()), 'FROZEN_INPUT_CHANGED'
     return inputs
@@ -172,8 +173,11 @@ def build(profile, predecessor, output, entry, root=None):
         report['ce_context_patch_sha256'] = hashlib.sha256(delta).hexdigest()
         if variants:
             report['platform_variants'] = [name for name, before, after in variants]
-        subprocess.run(['git', 'apply', '--recount', '--check'], input=delta, cwd=snapshot, check=True)
-        subprocess.run(['git', 'apply', '--recount'], input=delta, cwd=snapshot, check=True)
+        # Recount rewritten downstream hunks. Plain multi-file unified diffs
+        # with exact counts use Git's normal parser for file boundaries.
+        apply = ['git', 'apply'] if profile.get('exact_patch_counts') else ['git', 'apply', '--recount']
+        subprocess.run([*apply, '--check'], input=delta, cwd=snapshot, check=True)
+        subprocess.run(apply, input=delta, cwd=snapshot, check=True)
         if followup:
             report['platform_patch_sha256'] = sha(followup)
             subprocess.run(['git', 'apply', '--recount', '--check', str(followup)], cwd=snapshot, check=True)
@@ -289,5 +293,15 @@ def main(profile, entry, description):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument('--predecessor', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--historical-inputs', type=Path, help='Optional JSON map from frozen paths to files beside the map')
     args = parser.parse_args()
+    if args.historical_inputs:
+        mapping = json.loads(args.historical_inputs.read_text())
+        folder = args.historical_inputs.resolve().parent
+        relocated = {}
+        for original, name in mapping.items():
+            if not isinstance(name, str) or Path(name).name != name or (folder/name).resolve().parent != folder:
+                parser.error('Historical inputs must name sibling archive files')
+            relocated[original] = str(folder/name)
+        profile = dict(profile, historical_inputs={**profile.get('historical_inputs', {}), **relocated})
     build(profile, args.predecessor, args.output, entry)

@@ -97,6 +97,13 @@ def test_historical_script_location_never_changes_expected_bytes(tmp_path):
     original.write_text('new')
     profile = dict(historical_inputs={str(original): str(archived)})
     assert builder.predecessor_inputs(profile, previous, sha) == {str(archived): sha(archived)}
+    other = str(tmp_path/'earlier-checkout.py')
+    same = dict(inputs={**previous['inputs'], other:sha(archived)})
+    both = dict(historical_inputs={**profile['historical_inputs'], other:str(archived)})
+    assert builder.predecessor_inputs(both, same, sha) == {str(archived):sha(archived)}
+    same['inputs'][other] = '0'*64
+    with pytest.raises(AssertionError, match='HISTORICAL_INPUT_CHANGED'):
+        builder.predecessor_inputs(both, same, sha)
     archived.write_text('changed')
     with pytest.raises(AssertionError, match='HISTORICAL_INPUT_CHANGED'):
         builder.predecessor_inputs(profile, previous, sha)
