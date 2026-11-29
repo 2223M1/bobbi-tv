@@ -1,0 +1,64 @@
+--- a/xbmc/cores/VideoPlayer/VideoPlayer.cpp
++++ b/xbmc/cores/VideoPlayer/VideoPlayer.cpp
+@@ -98,6 +98,13 @@
+ 
+ namespace
+ {
++// The ordinary Kodi absolute-time API also serves installed video plugins.
++class CPausedPositionSeek final : public CDVDMsgPlayerSeek
++{
++public:
++  using CDVDMsgPlayerSeek::CDVDMsgPlayerSeek;
++};
++
+ int64_t NormalizeTarget(int64_t seekTarget, int64_t currentTime, int64_t maxTime)
+ {
+   if (seekTarget < 0) return 0;
+@@ -4941,12 +4948,12 @@
+       if (m_pInputStream->GetIPosTime() == nullptr)
+         time -= m_State.time_offset/1000l;
+ 
+-      // The scoped command already checked the file, its duration and this
+-      // user's intent. Let a paused viewer inspect a frame inside the last
+-      // ten seconds; the EOF guard is still useful for ordinary skip keys.
+-      const bool pausedUserSeek = m_playSpeed == DVD_PLAYSPEED_PAUSE &&
+-          scopedCommand.isObject() && scopedCommand["action"].asString() == "seek" &&
+-          !scopedCommand["audio_sync"].asBoolean() && !msg.GetTrickPlay();
++      // Recheck pause on the demux thread. A queued seek after a resume must
++      // use the normal EOF guard, as do relative skips and automatic resyncs.
++      const bool scopedSeek = scopedCommand.isObject() &&
++          scopedCommand["action"].asString() == "seek" && !scopedCommand["audio_sync"].asBoolean();
++      const bool pausedUserSeek = m_playSpeed == DVD_PLAYSPEED_PAUSE && !msg.GetTrickPlay() &&
++          (scopedSeek || dynamic_cast<const CPausedPositionSeek*>(&msg));
+       if (pausedUserSeek)
+         time = std::max(0.0, time);
+       else
+@@ -5886,7 +5893,10 @@
+ {
+   BobiUserIntent();
+   const int64_t currentTime = GetTime();
+-  const int64_t target = NormalizeTarget(iTime, currentTime, m_processInfo->GetMaxTime());
++  const int64_t duration = m_processInfo->GetMaxTime();
++  const bool pausedPosition = m_processInfo->GetNewSpeed() == 0.0f &&
++                              iTime >= 0 && iTime < duration;
++  const int64_t target = pausedPosition ? iTime : NormalizeTarget(iTime, currentTime, duration);
+ 
+   int64_t seekOffset = target - currentTime;
+ 
+@@ -5897,11 +5907,14 @@
+   CDVDMsgPlayerSeek::CMode mode;
+   mode.time = static_cast<double>(target);
+   mode.backward = true;
+-  mode.accurate = !fastSeek;
++  mode.accurate = pausedPosition || !fastSeek;
+   mode.trickplay = false;
+   mode.sync = true;
+ 
+-  m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
++  if (pausedPosition)
++    m_messenger.Put(std::make_shared<CPausedPositionSeek>(mode));
++  else
++    m_messenger.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
+   SynchronizeDemuxer();
+   m_callback.OnPlayBackSeek(target, seekOffset);
+   m_processInfo->SeekFinished(seekOffset);
