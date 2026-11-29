@@ -1,4 +1,5 @@
-"""One Kodi profile's picker preferences. Values hold no file or account locators."""
+"""Picker preferences for one Kodi profile and its selected drive/server accounts."""
+from hashlib import sha256
 import json
 import os
 import re
@@ -36,9 +37,27 @@ def summary(rules):
 
 
 class Preferences:
-    def __init__(self, binding):
+    def __init__(self, binding, accounts):
         self.binding = binding
-        self.path = binding.root('plugin.video.bobbi') / 'source-filters.json'
+        self._accounts = accounts
+        self._captured = accounts()
+        subjects = [(provider, ident) for provider, ident, _, _ in self._captured if ident]
+        key = sha256(json.dumps(subjects, separators=(',', ':')).encode('ascii')).hexdigest()
+        self.path = binding.root('plugin.video.bobbi') / 'picker-filters' / (key + '.json')
+
+    @classmethod
+    def capture(cls, context):
+        if context is None or context.reader is None:
+            return None
+        try:
+            return cls(context.binding, context.reader.picker_accounts)
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+            return None
+
+    def _require_current(self):
+        self.binding.require_current()
+        if self._accounts() != self._captured:
+            raise ValueError('PICKER_ACCOUNTS_CHANGED')
 
     def read(self):
         try:
@@ -55,13 +74,13 @@ class Preferences:
                 rule = choice(*item) if isinstance(item, list) and len(item) == 3 else None
                 if rule:
                     result[AXIS[rule[0]]] = rule
-            self.binding.require_current()
+            self._require_current()
             return result
-        except (OSError, ValueError, TypeError, RuntimeError):
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError):
             return {}
 
     def write(self, rules):
-        self.binding.require_current()
+        self._require_current()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temp = None
         try:
@@ -69,7 +88,7 @@ class Preferences:
                                     prefix='.source-filters-', delete=False) as f:
                 temp = f.name
                 json.dump(dict(schema=1, rules=list(rules.values())), f, ensure_ascii=False)
-            self.binding.require_current()
+            self._require_current()
             os.replace(temp, self.path)
             temp = None
         finally:

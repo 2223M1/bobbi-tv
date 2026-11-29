@@ -249,7 +249,7 @@ class SourceSelect(BaseWindow):
         captured = capture_context()
         self._share_reader = captured.reader if captured is not None else None
         self._catalog_source = captured.source if captured is not None else None
-        self._preferences = source_filters.Preferences(captured.binding) if captured is not None else None
+        self._preferences = source_filters.Preferences.capture(captured)
         self._filters = self._preferences.read() if self._preferences else {}
         self.filter_applied = bool(self._filters)
         if self.filter_applied:
@@ -704,7 +704,7 @@ class SourceSelect(BaseWindow):
         if preferences:
             try:
                 preferences.write(rules)
-            except (OSError, RuntimeError, ValueError):
+            except (OSError, RuntimeError, ValueError, KeyError, TypeError):
                 notification('筛选仅对本次生效，未能保存到当前用户')
         elif getattr(self, '_preferences', True) is None:
             notification('筛选仅对本次生效，未能保存到当前用户')

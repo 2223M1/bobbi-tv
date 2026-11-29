@@ -70,7 +70,8 @@ def stream(title,libs):
 def test_filter_survives_other_titles_empty_results_profile_change_and_quality_toggle(tmp_path,window):
     root = [tmp_path/'first']
     def bind(): return ProfileBinding(lambda addon:root[0]/addon)
-    binding=bind(); window._preferences=Preferences(binding)
+    prefs=lambda:Preferences(bind(), lambda: ())
+    binding=bind(); window._preferences=prefs()
     window.setFocusId=lambda i:None;window.set_default_focus=lambda *a,**k:None
     a,b='a'*32,'b'*32
     first, overlap = stream('Movie A1',{a:'影院甲'}),stream('Movie B2',{a:'影院甲',b:'影院乙'})
@@ -88,19 +89,34 @@ def test_filter_survives_other_titles_empty_results_profile_change_and_quality_t
     assert window._quality_items['__all__'].getLabel()=='全部 (2)'
     window._change_filter('quality_tab','__all__')
     assert window.list_sources==[first,overlap]
-    fresh=Preferences(bind())
+    fresh=prefs()
     window._filters=fresh.read()
     assert window._filtered_rows([outside])==[]
     renamed=stream('Another Title4',{a:'影院甲改名'})
     assert window._filtered_rows([outside,renamed])==[renamed] and '影院甲改名' in window._filter_summary
-    root[0]=tmp_path/'other'; other=Preferences(bind())
+    root[0]=tmp_path/'other'; other=prefs()
     assert other.read()=={}
     with pytest.raises(ValueError,match='PROFILE_CHANGED'):fresh.write({})
-    root[0]=tmp_path/'first';window._preferences=Preferences(bind())
+    root[0]=tmp_path/'first';window._preferences=prefs()
     assert window._preferences.read()['source'][1]==a
     window._change_filter('reset')
     assert window._quality_items['__all__'].getLabel()=='全部 (3)'
-    assert window.list_sources==window.sources and Preferences(bind()).read()=={}
+    assert window.list_sources==window.sources and prefs().read()=={}
+
+
+def test_account_switch_with_same_profile_preserves_each_picker_and_rejects_a_stale_editor(tmp_path):
+    binding=ProfileBinding(lambda addon:tmp_path/addon)
+    live=[('115','115:'+'a'*64,1,'')]
+    get=lambda:tuple(live)
+    a=Preferences(binding,get);a_rule={'quality':('quality_tab','4K','4K')};a.write(a_rule)
+    live[:]=[('115','115:'+'b'*64,2,'')]
+    b=Preferences(binding,get);assert b.read()=={} and a.read()=={}
+    b.write({'type':('only_torrents',None,'仅 BT')})
+    live[:]=[('115','115:'+'a'*64,3,'')]
+    assert Preferences(binding,get).read()==a_rule
+    for stale in (a,b):
+        with pytest.raises(ValueError,match='PICKER_ACCOUNTS_CHANGED'):stale.write({})
+    assert len(list(a.path.parent.glob('*.json')))==2
 
 
 def test_late_second_claim_updates_existing_file_without_changing_its_key():

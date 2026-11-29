@@ -23,6 +23,15 @@ class ShareReader:
     def account_scope(self, *, timeout):
         return self._read('account_status', {}, timeout)
 
+    def picker_accounts(self):
+        """Read the active local identities; never use cookies, URLs or display names as keys."""
+        from .pan_accounts import ALL_NAMES, scope
+        values = self._read('pan_status', {}, .4)['providers']
+        accounts = {row['provider']: scope(row['account'], row['provider']) for row in values}
+        if set(accounts) != set(ALL_NAMES) or len(accounts) != len(values):
+            raise ValueError('PICKER_ACCOUNTS_UNKNOWN')
+        return tuple((k, v['account_id'], v['epoch'], v.get('generation', '')) for k,v in sorted(accounts.items()))
+
     def known_failures(self, body, *, timeout):
         return self._read('share_known_failures', body, timeout)
 

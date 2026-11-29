@@ -57,7 +57,7 @@ def test_facets_preserve_named_memberships_origin_and_picker_preferences(window,
     one=stream('Film1',{a:'ShareLib 原盘馆'})
     two=stream('Film2',{a:'ShareLib 原盘馆',b:'Jackett 公开收藏'})
     torrent=TorrentStream(type='Torrent',title='4K 115',indexer='Jackett',guid='b',debridType='optional')
-    window.sources=[one,two,torrent];window._preferences=Preferences(ProfileBinding(lambda addon:tmp_path/addon))
+    window.sources=[one,two,torrent];window._preferences=Preferences(ProfileBinding(lambda addon:tmp_path/addon), lambda: ())
     window.setFocusId=lambda *a:None;window.set_default_focus=lambda *a,**k:None
     window._filters={}
     window._change_filter('library',b,'Jackett 公开收藏')
