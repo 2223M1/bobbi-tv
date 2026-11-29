@@ -60,6 +60,11 @@ def test_each_widget_publishes_only_one_layout_and_stale_slots_clear(monkeypatch
     assert home['Bobbi.CustomSlot2.StripPath'] == home['Bobbi.CustomSlot3.WallPath'] == ''
     assert 'bobbi_section_plugin' in home['Bobbi.CustomSlot3.StripPath']
     home['Bobbi.CustomSelected']='3'
+    rows=sections.edit(rows,'widget',section=root,title='NAS',kind='library',ref='c'*32)
+    rows=sections.edit(rows,'up',section=root,widget=rows[0]['widgets'][3]['id'])
+    section_ui._publish(store, rows[0], rows)
+    assert home['Bobbi.CustomSelected']=='4'  # Follow the selected plugin, not its former slot.
+    assert home['Bobbi.CustomSlot3.StripPath'].endswith('action=home_browse&source='+'c'*32)
     rows=sections.edit(rows,'reset',section=root)
     section_ui._publish(store, rows[0], rows)
     assert not any('.StripPath' in k or '.WallPath' in k for k in home)

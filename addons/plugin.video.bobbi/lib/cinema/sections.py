@@ -22,7 +22,7 @@ def _title(s):
 
 def _source(kind, ref):
     if ((kind == 'rail' and ref in HOME_RAIL_KEYS) or
-        (kind == 'view' and isinstance(ref, str) and UID.fullmatch(ref)) or
+        (kind in ('view','library') and isinstance(ref, str) and UID.fullmatch(ref)) or
         (kind == 'plugin' and valid_id(ref))):
         return kind, ref
     raise ValueError('section_source')

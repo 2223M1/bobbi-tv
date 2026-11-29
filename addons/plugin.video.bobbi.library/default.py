@@ -76,6 +76,11 @@ def listing_with_metadata(path):
 
 def execute(handle, params):
     action = params.get('action', 'root')
+    widget = action == 'home_browse'
+    if widget:
+        if set(params) != {'action', 'source'}:
+            raise LibraryError('INVALID_VALUE')
+        action = 'browse'
     handoff = None
     if action.startswith('mounted_'):
         from bobbi_platform.mounted_catalog_ui import execute as mounted_execute
@@ -150,6 +155,12 @@ def execute(handle, params):
             't4_site', 't4_cat', 't4_search', 't4_detail', 't4_play',
         ):
             source = store.get(params.get('source', ''))
+            if widget and source.kind != 'catalog':
+                # Even local-looking VFS paths may be network mounts. Open them on selection only.
+                rows = [item(source.name, route(action='browse', source=source.id))]
+                xbmcplugin.addDirectoryItems(handle, rows, len(rows))
+                xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
+                return
             searched = action == 'catalog_search'
             if searched:
                 term = params.get('q', '')
@@ -296,7 +307,7 @@ def execute(handle, params):
                                  properties={'Bobbi.NextPage': 'true'}))
             if not listing and searched:
                 category = source.name + ' · ' + _tr(None, '没有匹配的影片', 'No matching titles')
-            elif not listing:
+            elif not listing and not widget:
                 xbmcgui.Dialog().ok(
                     _tr(32010, '没有找到视频', 'No Videos Found'),
                     _tr(32011, '目录可能为空或无法读取。请到“管理片库来源”检查连接。',
@@ -312,6 +323,9 @@ def execute(handle, params):
         xbmcplugin.addDirectoryItems(handle, rows, len(rows))
         xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
     except (LibraryError, OSError, RuntimeError, ValueError):
+        if widget:
+            xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
+            return
         if action in ('play', 'play_pointer', 'emby_play', 't4_play') and (handoff is None or handoff.state in ('selected', 'cancelled')):
             xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
         raise

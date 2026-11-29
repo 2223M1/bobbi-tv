@@ -129,6 +129,20 @@ def test_browse_filters_files_and_routes_only_local_ids(plugin):
     assert plugin.calls[0][0] == 'listdir' and not plugin.resolved
 
 
+def test_home_widget_never_probes_an_unavailable_mount_or_opens_a_dialog(plugin, monkeypatch):
+    def unexpected(*args):
+        pytest.fail('Background widget accessed a drive or opened a dialog')
+    monkeypatch.setattr(plugin.module.xbmcvfs, 'exists', unexpected)
+    monkeypatch.setattr(plugin.module.xbmcgui, 'Dialog', unexpected)
+    plugin.module.execute(17, {'action': 'home_browse', 'source': plugin.source.id})
+    target, card, folder = plugin.rows[0]
+    assert folder and card.label == 'NAS' and not plugin.calls
+    assert dict(parse_qsl(urlsplit(target).query)) == {'action': 'browse', 'source': plugin.source.id}
+    plugin.rows.clear()
+    plugin.module.execute(17, {'action': 'home_browse', 'source': 'f' * 32})
+    assert not plugin.rows and not plugin.resolved
+
+
 @pytest.mark.parametrize('location,expected', [
     ('/mnt/CloudDrive', '/mnt/CloudDrive/Season 1/'),
     ('smb://nas.example/Movies', 'smb://nas.example/Movies/Season%201/'),

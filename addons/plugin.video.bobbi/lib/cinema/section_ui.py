@@ -33,13 +33,21 @@ def _rail_choices():
     return [(('rail', key), rail_title(key, english=english)) for key in HOME_RAIL_KEYS]
 
 
-def _source():
+def _source(store):
     from lib.db.catalog_views import CatalogViews
-    kind = _choices(_text(91900), [('rail',_text(91901)),('view',_text(91902)),('plugin',_text(91880))])
+    kind = _choices(_text(91900), [('rail',_text(91901)),('view',_text(91902)),('library',_text(91933)),('plugin',_text(91880))])
     if kind is None:return None
     if kind=='rail': opts=_rail_choices()
     elif kind=='view':
         opts=[(('view',r['id']),r['title']) for r in CatalogViews().snapshot()[1]['items']]
+    elif kind=='library':
+        from contextlib import closing
+        from bobbi_platform.libraries import Registry
+        path=store.binding.root()/'libraries.sqlite3'
+        opts=[]
+        if path.is_file():
+            with closing(Registry(path,read_only=True,timeout=.2)) as db:
+                opts=[(('library',r.id),r.name) for r in db.sources()]
     else:
         opts=[(('plugin',k),v.get('name') or k) for k,v in sorted(inventory(_rpc).items(),key=lambda p:p[1].get('name',p[0]).casefold())]
     if not opts:
@@ -97,7 +105,7 @@ def editor(store, section=None):
                 name=_name(_text(91921))
                 if name:store.change(snapshot,'section',title=name,parent=section)
             elif op=='addwidget':
-                selected=_source()
+                selected=_source(store)
                 if selected:
                     (kind,ref),name=selected
                     from bobbi_platform.home_rails_meta import HOME_RAIL_SPECS
@@ -133,18 +141,20 @@ def _publish(store,group,rows):
         r['parent']==group['id'] and not r['hidden'] for r in rows) else '')
     from .sections import SLOTS
     visible=[w for w in group['widgets'] if not w['hidden']]
-    home.setProperty('Bobbi.CustomSelected',selected if selected.isdigit() and 0<int(selected)<=len(visible)
-                     else ('1' if visible else ''))
+    old_id=home.getProperty('Bobbi.CustomSlot'+selected+'.Id') if selected.isdigit() else ''
+    chosen=next((str(i) for i,w in enumerate(visible,1) if w['id']==old_id),'1' if visible else '')
+    home.setProperty('Bobbi.CustomSelected',chosen)
     for slot in range(SLOTS):
         prefix='Bobbi.CustomSlot%d.'%(slot+1)
         if slot>=len(visible):
-            for k in ('Title','Layout','StripPath','WallPath'):home.clearProperty(prefix+k)
+            for k in ('Id','Title','Layout','StripPath','WallPath'):home.clearProperty(prefix+k)
             continue
         w=visible[slot];kind,ref=w['kind'],w['ref']
         if kind=='rail':path=HOME_RAIL_CONTENT[ref]
         elif kind=='view':path=BASE+urlencode(dict(action='personal_catalog',mode='saved',view_id=ref))
+        elif kind=='library':path='plugin://plugin.video.bobbi.library/?'+urlencode(dict(action='home_browse',source=ref))
         else:path=BASE+urlencode(dict(action='bobbi_section_plugin',section=group['id'],widget=w['id']))
-        for k,v in [('Title',w['title']),('Layout',w['layout']),
+        for k,v in [('Id',w['id']),('Title',w['title']),('Layout',w['layout']),
                     ('StripPath','' if w['layout']=='wall' else path),
                     ('WallPath',path if w['layout']=='wall' else '')]:
             store.binding.require_current();home.setProperty(prefix+k,v)
