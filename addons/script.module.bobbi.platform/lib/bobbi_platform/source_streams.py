@@ -23,6 +23,10 @@ def digest(value):
 
 
 def local_media_url(result):
+    if isinstance(result,dict) and set(result)=={'url','identity_mode'} and result['identity_mode']=='vod_playlist':
+        match=re.fullmatch(r'http://127\.0\.0\.1:([0-9]{1,5})/stream/[0-9a-f]{32}/video\.m3u8',str(result['url']))
+        if not match or not 0<int(match[1])<=65535:raise LibraryError('SOURCE_STREAM_INVALID')
+        return result['url']
     if (
         not isinstance(result, dict)
         or not ({'size', 'url'} <= set(result) <= {'size', 'url', 'identity_mode', 'play_session_id'})
@@ -54,7 +58,7 @@ class SourceStreams:
         self.token_db_path = root / 't4-tokens.sqlite3'
         self.sessions, self.lock = session_factory, Lock()
         self._active_policy = local()
-        self.transport, self.closed = None, False
+        self.transport, self.vod, self.closed = None, None, False
 
     def _dispatch_origin_policy(self, target_url: str) -> None:
         policy = getattr(self._active_policy, 'fn', None)
@@ -255,6 +259,13 @@ class SourceStreams:
         try:
             url, headers, _, declared_size, play_session_id = self.resolve(request)
             origin_policy(url)
+            if request['selection'].get('kind')=='t4' and urlsplit(url).path.lower().endswith('.m3u8'):
+                from .vod_hls import VodHls
+                with self.lock:
+                    if self.closed:raise LibraryError('SOURCE_STREAM_CHANGED')
+                    if self.vod is None:self.vod=VodHls(self.sessions)
+                    vod=self.vod
+                return vod.open(url,{'User-Agent':'BobbiTV',**headers},origin_policy)
             probed = probe_stream(
                 url,
                 {'User-Agent': 'BobbiTV', **headers},
@@ -333,9 +344,11 @@ class SourceStreams:
 
     def close(self):
         with self.lock:
-            self.closed, transport = True, self.transport
+            self.closed, transport, vod = True, self.transport, self.vod
         if transport is not None:
             transport.close()
+        if vod is not None:
+            vod.close()
 
 
 def open_emby_http_gateway_playback(

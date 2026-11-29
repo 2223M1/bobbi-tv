@@ -159,7 +159,7 @@ def execute(handle, params):
         elif action in (
             'browse', 'catalog_search', 'play', 'play_pointer',
             'emby_page', 'emby_play', 'emby_search', 'emby_mark', 'emby_jump', 'emby_limit_notice',
-            't4_site', 't4_cat', 't4_search', 't4_detail', 't4_play',
+            't4_site', 't4_cat', 't4_search', 't4_detail', 't4_play', 't4_line_queue',
         ):
             source = store.get(params.get('source', ''))
             if widget and source.kind != 'catalog':

@@ -368,6 +368,34 @@ def _positive_int(raw_val: str, maximum: int) -> int:
     return val
 
 
+def remaining_episodes(detail, play_meta):
+    """Only successors in the exact line the viewer selected, in the provider's order."""
+    for line, entries in detail['lines']:
+        if _opaque(line) == play_meta['line']:
+            for i, (_, ep) in enumerate(entries):
+                if _opaque(ep) == play_meta['episode']:
+                    return line, entries[i:]
+    raise LibraryError('T4_CHANGED')
+
+
+def queue_episodes(detail, anchor, fallback):
+    line, entries = remaining_episodes(detail, anchor)
+    title = _clean_label(detail['title'], 72, fallback)
+    display_line = _clean_label(line, 80, fallback)
+    for name, episode in entries:
+        caption = ' · '.join((title, display_line, _clean_label(name, 120, '—')))
+        yield _opaque(episode), (line, episode, caption)
+
+
+def queue_selection(tokens, scope, anchor_key, detail, anchor, desired, fallback):
+    """Mint just the selected episode. A long Kodi queue cannot evict its first episode."""
+    for key, entry in queue_episodes(detail, anchor, fallback):
+        if key == desired:
+            return tokens.put_play_batch(*scope, anchor['item_token'], anchor['vod_id'],
+                                         [entry], pinned_tokens=(anchor_key,))[0]
+    raise LibraryError('T4_CHANGED')
+
+
 def execute_directory(handle, params, store, item):
     """Native Kodi directory views for T4 sites (posters, plots, filters, bounded pagination, owned playback)."""
     import time
@@ -451,15 +479,57 @@ def execute_directory(handle, params, store, item):
 
         client = t4.Client(site, fetch)
 
-        if is_play:
-            if set(params) != {'action', 'source', 'rev', 'site', 'ptok'}:
+        play_fields = {'action', 'source', 'rev', 'site', 'ptok'}
+        token_scope = (source.id, generation, site_hash)
+        if action == 't4_line_queue':
+            if set(params) != play_fields:
                 raise LibraryError('INVALID_VALUE')
+            anchor = params['ptok']
+            with T4TokenStore(root / 't4-tokens.sqlite3', read_only=True) as tokens:
+                meta = tokens.get_play(*token_scope, anchor)
+            detail = client.detail_record(meta['vod_id'])
+            queued = list(queue_episodes(detail, meta, site['name']))
+            playlist = xbmc.PlayList(xbmc.PLAYLIST_VIDEO)
+            if playlist.size() and not dialog.yesno(_clean_label(queued[0][1][0], 80, site['name']),
+                    'Replace the current video queue?' if en else '用所选线路替换当前视频队列？'):
+                return
+            require_current()
+            playlist.clear()
+            try:
+                for i, (key, (_, _, caption)) in enumerate(queued):
+                    if i and i % 64 == 0:
+                        require_current()
+                    route = _route(action='t4_play', source=source.id, rev=generation,
+                                   site=site_idx_str, ptok=anchor, queue_ep=key)
+                    li = xbmcgui.ListItem(label=caption)
+                    li.setProperty('IsPlayable', 'true')
+                    playlist.add(route, li)
+                require_current()
+            except LibraryError:
+                playlist.clear()
+                raise
+            xbmc.Player().play(playlist)
+            return
+
+        if is_play:
+            queued = 'queue_ep' in params
+            if set(params) != (play_fields | {'queue_ep'} if queued else play_fields):
+                raise LibraryError('INVALID_VALUE')
+            token = params['ptok']
             with T4TokenStore(root / 't4-tokens.sqlite3', read_only=True) as tstore:
-                play_meta = tstore.get_play(source.id, generation, site_hash, params['ptok'])
-            choice = selection_with_play_token(site, params['ptok'])
+                play_meta = tstore.get_play(*token_scope, token)
+            if queued:
+                if not re.fullmatch('[0-9a-f]{64}', params['queue_ep']):
+                    raise LibraryError('INVALID_VALUE')
+                detail = client.detail_record(play_meta['vod_id'])
+                require_current()
+                with T4TokenStore(root / 't4-tokens.sqlite3') as tstore:
+                    token = queue_selection(tstore, token_scope, token, detail, play_meta, params['queue_ep'], site['name'])
+                    play_meta = tstore.get_play(*token_scope, token)
+            choice = selection_with_play_token(site, token)
             scope = library_source_scope(source.id, generation)
             with reserve_playback(
-                f"t4://{source.id}/{params['ptok']}",
+                f't4://{source.id}/{token}',
                 scope,
                 binding=binding,
                 allow_starting=True,
@@ -516,11 +586,12 @@ def execute_directory(handle, params, store, item):
                     handle,
                     media_url,
                     title=play_meta['title'] or site['name'],
+                    mime='application/vnd.apple.mpegurl' if result.get('identity_mode')=='vod_playlist' else None,
                     source_meta={
                         'provider': 't4',
                         'source_id': source.id,
                         'source_generation': generation,
-                        'item_id': params['ptok'],
+                        'item_id': token,
                         'identity_mode': str(result.get('identity_mode', 'strong_etag')),
                     },
                     start_over=True,
@@ -778,6 +849,7 @@ def execute_directory(handle, params, store, item):
                     plot = _clean_label(detail.get('plot', ''), 4096)
                     poster = detail.get('poster', '')
                     lines = detail['lines']
+                    queueable = {name for name,episodes in lines if len(episodes)>1}
                     total_eps = sum(len(eps) for _, eps in lines)
                     multi_line = len(lines) > 1
                     category_label = vtitle
@@ -809,6 +881,10 @@ def execute_directory(handle, params, store, item):
                                 info=info,
                                 playable=True,
                             )
+                            menu=getattr(li_row[1], 'addContextMenuItems', None)
+                            if _ln_n in queueable and callable(menu):
+                                queue=_route(action='t4_line_queue',source=source.id,rev=generation,site=site_idx_str,ptok=ptok)
+                                menu([('Play this line from here' if en else '从本集起连播这条线路','RunPlugin('+queue+')')])
                             if poster:
                                 li_row[1].setArt({'poster': poster, 'thumb': poster})
                             rows.append(li_row)

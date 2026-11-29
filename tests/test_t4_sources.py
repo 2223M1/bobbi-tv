@@ -142,7 +142,7 @@ def test_browse_search_and_single_submission_without_raw_endpoint_in_host_ipc(tm
     store = Registry(tmp_path / 'libraries.sqlite3')
     src = t4.preview(sample('01'), BASE).source(BASE)
     store.save(src)
-    submit, control, rendered = [], [], []
+    submit, control, rendered, context_actions = [], [], [], []
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Monitor=lambda: SimpleNamespace(abortRequested=lambda: False)))
     monkeypatch.setitem(
         sys.modules,
@@ -155,6 +155,7 @@ def test_browse_search_and_single_submission_without_raw_endpoint_in_host_ipc(tm
                 setArt=lambda *a: None,
                 setProperty=lambda *a: None,
                 setLabel2=lambda *a: None,
+                addContextMenuItems=context_actions.extend,
             ),
         ),
     )
@@ -204,6 +205,7 @@ def test_browse_search_and_single_submission_without_raw_endpoint_in_host_ipc(tm
         rendered.clear()
         ui.execute_directory(11, dict(parse_qsl(urlsplit(detail_url).query)), store, make_item)
         play_url = rendered[3][0]
+        assert context_actions[3][1] == 'RunPlugin('+play_url.replace('action=t4_play','action=t4_line_queue')+')'
         assert 'line:B' not in play_url and 'xy:series:001' not in play_url
         # 4. Play -> single Host IPC submission without raw endpoint/vod_id/line in IPC
         ui.execute_directory(11, dict(parse_qsl(urlsplit(play_url).query)), store, make_item)

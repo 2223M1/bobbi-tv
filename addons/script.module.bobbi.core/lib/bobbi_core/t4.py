@@ -532,7 +532,7 @@ class Client:
                 value.get('jx', 0) not in (0, '0') or any(value.get(k) for k in ('audio', 'audioUrl', 'playUrl', 'proxy'))):
             raise LibraryError('T4_PLAY_UNSUPPORTED')
         url = direct_url(endpoint(value.get('url')))
-        if urlsplit(url).path.lower().endswith(('.m3u', '.m3u8', '.mpd')):
+        if urlsplit(url).path.lower().endswith(('.m3u', '.mpd')):
             raise LibraryError('T4_PLAY_UNSUPPORTED')
         cleaned = validate_headers(
             value.get('header', {}),
