@@ -7119,6 +7119,14 @@ msgctxt "#91917"
 msgid "Remove all widgets from this section?"
 msgstr "清空这个分区里的所有部件？"
 
+msgctxt "#91963"
+msgid "Reset widget"
+msgstr "重置这个部件"
+
+msgctxt "#91964"
+msgid "Restore this widget’s source name, default layout and visibility?"
+msgstr "恢复这个部件的来源名称、默认样式和可见状态？"
+
 msgctxt "#91918"
 msgid "Remove this item and everything inside it?"
 msgstr "移除这项及其中的内容？"

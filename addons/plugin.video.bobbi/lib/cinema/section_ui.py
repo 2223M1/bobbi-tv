@@ -1,6 +1,6 @@
 """Remote editor and display of profile-owned Home sections; no media resolution here."""
 from urllib.parse import urlencode
-from .sections import HomeSections, LAYOUTS
+from .sections import HomeSections, LAYOUTS, default_layout
 from .companion_search import _rpc, _text, BASE
 from .video_addons import inventory
 
@@ -33,12 +33,10 @@ def _rail_choices():
     return [(('rail', key), rail_title(key, english=english)) for key in HOME_RAIL_KEYS]
 
 
-def _source(store):
-    from lib.db.catalog_views import CatalogViews
-    kind = _choices(_text(91900), [('rail',_text(91901)),('view',_text(91902)),('library',_text(91933)),('plugin',_text(91880))])
-    if kind is None:return None
+def _source_options(store,kind):
     if kind=='rail': opts=_rail_choices()
     elif kind=='view':
+        from lib.db.catalog_views import CatalogViews
         opts=[(('view',r['id']),r['title']) for r in CatalogViews().snapshot()[1]['items']]
     elif kind=='library':
         from contextlib import closing
@@ -50,6 +48,22 @@ def _source(store):
                 opts=[(('library',r.id),r.name) for r in db.sources()]
     else:
         opts=[(('plugin',k),v.get('name') or k) for k,v in sorted(inventory(_rpc).items(),key=lambda p:p[1].get('name',p[0]).casefold())]
+    return opts
+
+
+def _reset_title(store, widget):
+    kind, ref = widget['kind'], widget['ref']
+    if kind == 'plugin':
+        # A disabled installed plugin still has its real name. This does not open or enable it.
+        addon = _rpc('Addons.GetAddonDetails', {'addonid': ref, 'properties': ['name']}).get('addon') or {}
+        return addon['name'] if addon.get('addonid') == ref and addon.get('name') else widget['title']
+    return dict(_source_options(store, kind)).get((kind, ref), widget['title'])
+
+
+def _source(store):
+    kind = _choices(_text(91900), [('rail',_text(91901)),('view',_text(91902)),('library',_text(91933)),('plugin',_text(91880))])
+    if kind is None:return None
+    opts = _source_options(store,kind)
     if not opts:
         _dialog().ok(_text(91900), _text(91903));return None
     i=_choose(_text(91900),[n for _,n in opts])
@@ -65,7 +79,7 @@ def _options(store,snapshot,group,w=None):
     ops=([('layout',_text(91904))] if w else [('edit',_text(91908))])+[
         ('rename',_text(91909)),('up',_text(91910)),('down',_text(91911)),
         ('hide',_text(91913 if target['hidden'] else 91912)),('copy',_text(91914))]
-    if not w:ops.append(('reset',_text(91915)))
+    ops.append(('reset',_text(91963 if w else 91915)))
     ops.append(('delete',_text(91916)))
     op=_choices(target['title'],ops)
     if op is None:return
@@ -77,8 +91,10 @@ def _options(store,snapshot,group,w=None):
     if op=='layout':
         values['layout']=_layout(target['layout'])
         if values['layout'] is None:return
-    if op in ('reset','delete') and not _dialog().yesno(target['title'], _text(91917 if op=='reset' else 91918)):
+    if op in ('reset','delete') and not _dialog().yesno(target['title'], _text((91964 if w else 91917) if op=='reset' else 91918)):
         return
+    if op=='reset' and w:
+        values['title']=_reset_title(store,w)
     store.change(snapshot,op,section=group['id'],widget=wid,**values)
 
 
@@ -108,9 +124,7 @@ def editor(store, section=None):
                 selected=_source(store)
                 if selected:
                     (kind,ref),name=selected
-                    from bobbi_platform.home_rails_meta import HOME_RAIL_SPECS
-                    default=next((r[3] for r in HOME_RAIL_SPECS if kind=='rail' and r[0]==ref),'wide')
-                    layout=_layout(default)
+                    layout=_layout(default_layout(kind,ref))
                     if layout:store.change(snapshot,'widget',section=section,title=name,kind=kind,ref=ref,layout=layout)
         except ValueError:
             if store.binding.is_current():_dialog().ok(_text(91895),_text(91923))

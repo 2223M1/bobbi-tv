@@ -3,7 +3,7 @@ from copy import deepcopy
 from uuid import uuid4
 import re
 
-from bobbi_platform.home_rails_meta import HOME_RAIL_KEYS
+from bobbi_platform.home_rails_meta import HOME_RAIL_KEYS, HOME_RAIL_SPECS
 from .video_addons import valid_id
 
 KEY = 'bobbi:home_sections'
@@ -11,6 +11,10 @@ LIMIT = 12
 SLOTS = 8
 LAYOUTS = ('wide', 'poster', 'wall')
 UID = re.compile('[a-f0-9]{32}\\Z')
+
+
+def default_layout(kind, ref):
+    return next((layout for key, _, _, layout in HOME_RAIL_SPECS if kind == 'rail' and key == ref), 'wide')
 
 
 def _title(s):
@@ -70,6 +74,9 @@ def edit(rows, cmd, *, section=None, widget=None, title=None, kind=None, ref=Non
         if cmd=='rename': target['title']=_title(title)
         elif cmd=='hide': target['hidden']=not target['hidden']
         elif cmd=='layout' and widget: target['layout']=layout
+        elif cmd=='reset' and widget:
+            target.update(title=_title(title or target['title']), hidden=False,
+                          layout=default_layout(target['kind'], target['ref']))
         elif cmd=='reset' and widget is None: group['widgets']=[]
         elif cmd in ('up','down'):
             peers = [s for s in seq if widget is not None or s['parent']==target['parent']]

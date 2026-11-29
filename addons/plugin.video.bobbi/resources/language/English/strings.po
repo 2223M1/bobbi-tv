@@ -7123,6 +7123,14 @@ msgctxt "#91917"
 msgid "Remove all widgets from this section?"
 msgstr "Remove all widgets from this section?"
 
+msgctxt "#91963"
+msgid "Reset widget"
+msgstr "Reset widget"
+
+msgctxt "#91964"
+msgid "Restore this widget’s source name, default layout and visibility?"
+msgstr "Restore this widget’s source name, default layout and visibility?"
+
 msgctxt "#91918"
 msgid "Remove this item and everything inside it?"
 msgstr "Remove this item and everything inside it?"

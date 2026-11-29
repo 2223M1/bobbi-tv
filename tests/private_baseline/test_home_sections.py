@@ -29,6 +29,30 @@ def test_section_tree_edits_never_change_playback_or_shared_child_identity():
         sections.edit(rows, 'widget', section=root, kind='plugin', ref='https://example.invalid/a', title='Invalid')
 
 
+@pytest.mark.parametrize(('installed','expected'), [(True,'Cinema Archive'), (False,'Offline collection')])
+def test_reset_one_widget_resolves_even_disabled_names_and_keeps_its_neighbours(tmp_path,monkeypatch,installed,expected):
+    store=sections.HomeSections(ProfileBinding(lambda addon:tmp_path/addon))
+    def change(op,**kwargs):
+        return store.change(store.snapshot(),op,**kwargs)
+    root=change('section',title='Home')[0]['id']
+    change('widget',section=root,kind='rail',ref='popular_movies',layout='wall',title='My movies')
+    rows=change('widget',section=root,kind='plugin',ref='org.example.archive',layout='wall',title='Cinema Archive')
+    first,second=rows[0]['widgets']
+    assert sections.default_layout('rail','popular_movies')=='poster'
+    change('rename',section=root,widget=second['id'],title='Offline collection')
+    change('hide',section=root,widget=second['id'])
+    def rpc(method,args):
+        assert method=='Addons.GetAddonDetails' and args['addonid']==second['ref']
+        return {'addon':{'addonid':second['ref'],'name':'Cinema Archive','enabled':False}} if installed else {}
+    monkeypatch.setattr(section_ui,'_rpc',rpc)
+    monkeypatch.setattr(section_ui,'_choices',lambda *args:'reset')
+    monkeypatch.setattr(section_ui,'_text',str)
+    monkeypatch.setattr(section_ui,'_dialog',lambda:SimpleNamespace(yesno=lambda *args:True))
+    snapshot=store.snapshot()
+    section_ui._options(store,snapshot,snapshot[1][0],snapshot[1][0]['widgets'][1])
+    assert store.snapshot()[1][0]['widgets']==[first,dict(second,title=expected,layout='wide',hidden=False)]
+
+
 def test_two_editors_and_profile_switch(tmp_path):
     profile = [tmp_path/'A']
     bind = lambda: ProfileBinding(lambda addon: profile[0]/addon)
