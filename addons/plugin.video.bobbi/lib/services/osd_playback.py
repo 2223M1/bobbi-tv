@@ -405,13 +405,22 @@ def _run_view(bobbi_osd, owner, view):
         if bobbi_osd in native:
             xbmc.executebuiltin(native[bobbi_osd])
         elif bobbi_osd == 'seek':
-            seconds = Dialog().numeric(0, _tr(91210, '跳转到第几秒'))
-            if seconds and seconds.isdigit() and owner.read()['mode'] in NATIVE_MODES:
-                from bobbi_platform.kodi import rpc
+            from bobbi_platform.kodi import rpc
+            from lib.services.native_streams import current_video
+            try:
+                original = current_video(rpc)
+                seconds = Dialog().numeric(0, _tr(91210, '跳转到第几秒'))
+                if not seconds:
+                    return
+                if (not seconds.isascii() or not seconds.isdecimal() or len(seconds) > 6
+                        or owner.read().get('mode') != view['mode'] or current_video(rpc) != original):
+                    return _notice('rejected')
                 value = int(seconds)
-                rpc('Player.Seek', dict(playerid=1, value=dict(
-                    hours=value // 3600, minutes=(value // 60) % 60,
-                    seconds=value % 60, milliseconds=0)))
+                rpc('Player.Seek', dict(playerid=original[0], value={'time': {
+                    'hours': value // 3600, 'minutes': (value // 60) % 60,
+                    'seconds': value % 60, 'milliseconds': 0}}))
+            except (ValueError, RuntimeError, TypeError, KeyError):
+                _notice('unavailable')
         return
     if view['mode'] != 'managed':
         _notice('unavailable')

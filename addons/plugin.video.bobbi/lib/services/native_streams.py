@@ -6,25 +6,31 @@ PROPERTIES = {'audio': ('audiostreams', 'currentaudiostream'), 'subtitle': ('sub
 TRACK_FIELDS = ('index', 'language', 'name', 'codec', 'channels', 'isforced', 'isdefault', 'isoriginal', 'isimpaired')
 
 
-def snapshot(rpc, kind, mode):
-    """An index is meaningful only in the observed file and track table."""
-    listing, selected = PROPERTIES[kind]
+def _file_key(rpc, player):
+    item = rpc('Player.GetItem', dict(playerid=player, properties=['file']))['item']
+    locator = item.get('file')
+    if not isinstance(locator, str) or not locator or len(locator) > 32768:
+        raise ValueError('VIDEO_FILE_UNKNOWN')
+    return (item.get('type'), item.get('id'), locator)
+
+
+def current_video(rpc):
     players = [p['playerid'] for p in rpc('Player.GetActivePlayers', {}) if p.get('type') == 'video']
     if len(players) != 1 or type(players[0]) is not int:
         raise ValueError('NO_CURRENT_VIDEO')
     player = players[0]
-    def file_key():
-        item = rpc('Player.GetItem', dict(playerid=player, properties=['file']))['item']
-        locator = item.get('file')
-        if not isinstance(locator, str) or not locator or len(locator) > 32768:
-            raise ValueError('VIDEO_FILE_UNKNOWN')
-        return (item.get('type'), item.get('id'), locator)
-    before = file_key()
+    return player, _file_key(rpc, player)
+
+
+def snapshot(rpc, kind, mode):
+    """An index is meaningful only in the observed file and track table."""
+    listing, selected = PROPERTIES[kind]
+    player, before = current_video(rpc)
     fields = [listing, selected] + (['subtitleenabled'] if kind == 'subtitle' else [])
     props = rpc('Player.GetProperties', dict(playerid=player, properties=fields))
     rows = props.get(listing)
     visible = props.get('subtitleenabled') if kind == 'subtitle' else None
-    if (file_key() != before or type(rows) is not list or len(rows) > 256
+    if (_file_key(rpc, player) != before or type(rows) is not list or len(rows) > 256
             or (kind == 'subtitle' and type(visible) is not bool)):
         raise ValueError('VIDEO_STREAMS_CHANGED')
     tracks, indices = [], set()

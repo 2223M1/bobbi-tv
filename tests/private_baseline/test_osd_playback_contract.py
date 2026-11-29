@@ -357,6 +357,32 @@ def test_explicit_ordinary_modes_retain_native_interaction(client, ui, mode, ent
     assert not client.window.getProperty(osd.PENDING)
 
 
+@pytest.mark.parametrize('switch', [False,True])
+def test_ordinary_numeric_seek_uses_kodi_absolute_time_and_stays_on_selected_file(client,ui,monkeypatch,switch):
+    from bobbi_platform import kodi
+    from json import loads
+    from pathlib import Path
+    calls=[];file=['test-A.mkv']
+    client.call=lambda _:dict(mode='standard',available=False)
+    def rpc(method,args):
+        if method=='Player.GetActivePlayers':return [{'type':'video','playerid':1}]
+        if method=='Player.GetItem':return {'item':{'type':'movie','id':1,'file':file[0]}}
+        calls.append((method,args))
+    def numeric(*_):
+        if switch:file[0]='test-B.mkv'
+        return '72'
+    monkeypatch.setattr(kodi,'rpc',rpc)
+    monkeypatch.setattr(ui.dialog,'numeric',numeric)
+    osd.run('seek')
+    if switch:
+        assert calls==[] and ui.notices==['rejected']
+    else:
+        schema=Path(__file__).resolve().parents[2]/'native/ce-jsonrpc-schema-20261022/candidate/xbmc/interfaces/json-rpc/schema/methods.json'
+        variants=loads(schema.read_bytes())['Player.Seek']['params'][1]['type']
+        assert any('time' in entry['properties'] and entry['properties']['time'].get('required') for entry in variants)
+        assert calls==[('Player.Seek',{'playerid':1,'value':{'time':{'hours':0,'minutes':1,'seconds':12,'milliseconds':0}}})]
+
+
 def test_external_list_capture_cannot_control_new_managed_playback(scene, client, ui):
     osd.run('apply', token=osd.encode(dict(native_stream='audio', index=0)))
     osd.run('subtitle_toggle', token=osd.encode(dict(native_toggle=True)))
