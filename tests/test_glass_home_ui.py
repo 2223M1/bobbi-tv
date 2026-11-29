@@ -378,7 +378,7 @@ def test_secondary_pages_align_with_glass26_design_system():
     s_items = settings.find(".//control[@id='9010']")
     assert (s_cats.findtext('left'), s_cats.findtext('width')) == ('120', '440')
     assert [n.findtext("property[@name='cat']") for n in s_cats.findall('content/item')] == [
-        'ui_lang','home_nav','playback_sub','content_pref','network_dev','system_maint','video_plugins']
+        'ui_lang','home_nav','playback_sub','content_pref','network_dev','system_maint','video_plugins','media_tools']
     assert s_cats.findtext('onright') == '9010'
     assert (s_items.findtext('left'), s_items.findtext('width')) == ('1036', '828')
     assert s_items.findtext('onleft') == '9000'

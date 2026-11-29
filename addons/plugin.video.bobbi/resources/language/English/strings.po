@@ -7206,3 +7206,67 @@ msgstr "Could not read the source list · Retry"
 msgctxt "#91939"
 msgid "Enter between 1 and 120 printable characters."
 msgstr "Enter between 1 and 120 printable characters."
+
+msgctxt "#91940"
+msgid "Media and tools"
+msgstr "Media and tools"
+
+msgctxt "#91941"
+msgid "Music, live TV, pictures and more"
+msgstr "Music, live TV, pictures and more"
+
+msgctxt "#91942"
+msgid "Music"
+msgstr "Music"
+
+msgctxt "#91943"
+msgid "Music play queue"
+msgstr "Music play queue"
+
+msgctxt "#91944"
+msgid "Pictures and slideshows"
+msgstr "Pictures and slideshows"
+
+msgctxt "#91945"
+msgid "TV channels"
+msgstr "TV channels"
+
+msgctxt "#91946"
+msgid "TV guide"
+msgstr "TV guide"
+
+msgctxt "#91947"
+msgid "Scheduled recordings"
+msgstr "Scheduled recordings"
+
+msgctxt "#91948"
+msgid "Recorded programmes"
+msgstr "Recorded programmes"
+
+msgctxt "#91949"
+msgid "Weather"
+msgstr "Weather"
+
+msgctxt "#91950"
+msgid "Games"
+msgstr "Games"
+
+msgctxt "#91951"
+msgid "File manager"
+msgstr "File manager"
+
+msgctxt "#91952"
+msgid "Set up live TV and recording"
+msgstr "Set up live TV and recording"
+
+msgctxt "#91953"
+msgid "No weather service configured"
+msgstr "No weather service configured"
+
+msgctxt "#91954"
+msgid "Choose a weather provider and a location to see the forecast."
+msgstr "Choose a weather provider and a location to see the forecast."
+
+msgctxt "#91955"
+msgid "Set up weather"
+msgstr "Set up weather"

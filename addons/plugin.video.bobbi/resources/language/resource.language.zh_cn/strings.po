@@ -7202,3 +7202,67 @@ msgstr "无法读取来源列表 · 重试"
 msgctxt "#91939"
 msgid "Enter between 1 and 120 printable characters."
 msgstr "请输入 1 至 120 个可显示字符。"
+
+msgctxt "#91940"
+msgid "Media and tools"
+msgstr "媒体与工具"
+
+msgctxt "#91941"
+msgid "Music, live TV, pictures and more"
+msgstr "音乐、直播、图片与更多"
+
+msgctxt "#91942"
+msgid "Music"
+msgstr "音乐"
+
+msgctxt "#91943"
+msgid "Music play queue"
+msgstr "音乐播放队列"
+
+msgctxt "#91944"
+msgid "Pictures and slideshows"
+msgstr "图片与幻灯片"
+
+msgctxt "#91945"
+msgid "TV channels"
+msgstr "电视频道"
+
+msgctxt "#91946"
+msgid "TV guide"
+msgstr "电视节目指南"
+
+msgctxt "#91947"
+msgid "Scheduled recordings"
+msgstr "录制定时器"
+
+msgctxt "#91948"
+msgid "Recorded programmes"
+msgstr "已录节目"
+
+msgctxt "#91949"
+msgid "Weather"
+msgstr "天气"
+
+msgctxt "#91950"
+msgid "Games"
+msgstr "游戏"
+
+msgctxt "#91951"
+msgid "File manager"
+msgstr "文件管理"
+
+msgctxt "#91952"
+msgid "Set up live TV and recording"
+msgstr "尚未启用直播客户端 · 设置直播与录制"
+
+msgctxt "#91953"
+msgid "No weather service configured"
+msgstr "尚未配置天气服务"
+
+msgctxt "#91954"
+msgid "Choose a weather provider and a location to see the forecast."
+msgstr "选择天气提供方和地点后，即可查看预报。"
+
+msgctxt "#91955"
+msgid "Set up weather"
+msgstr "配置天气服务"

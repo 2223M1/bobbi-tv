@@ -138,6 +138,11 @@
           <property name="cat">video_plugins</property>
           <onclick>SetFocus(9010)</onclick>
         </item>
+        <item>
+          <label>$ADDON[plugin.video.bobbi 91940]</label><label2>$ADDON[plugin.video.bobbi 91941]</label2><icon>bobbi/glass/icons/film.png</icon>
+          <property name="cat">media_tools</property>
+          <onclick>SetFocus(9010)</onclick>
+        </item>
       </content>
     </control>
 
@@ -311,6 +316,61 @@
           <label>$ADDON[plugin.video.bobbi 91894]</label>
           <onclick>ActivateWindow(AddonBrowser)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),video_plugins)</visible>
+        </item>
+        <item>
+          <label>$ADDON[plugin.video.bobbi 91942]</label>
+          <onclick>ActivateWindow(Music)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools)</visible>
+        </item>
+        <item>
+          <label>$ADDON[plugin.video.bobbi 91943]</label>
+          <onclick>ActivateWindow(MusicPlaylist,playlistmusic://,return)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools)</visible>
+        </item>
+        <item>
+          <label>$ADDON[plugin.video.bobbi 91944]</label>
+          <onclick>ActivateWindow(Pictures)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools)</visible>
+        </item>
+        <item>
+          <label>$ADDON[plugin.video.bobbi 91945]</label>
+          <onclick>ActivateWindow(TVChannels)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools) + System.HasPVRAddon</visible>
+        </item>
+        <item>
+          <label>$ADDON[plugin.video.bobbi 91946]</label>
+          <onclick>ActivateWindow(TVGuide)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools) + System.HasPVRAddon</visible>
+        </item>
+        <item>
+          <label>$ADDON[plugin.video.bobbi 91947]</label>
+          <onclick>ActivateWindow(TVTimers)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools) + System.HasPVRAddon</visible>
+        </item>
+        <item>
+          <label>$ADDON[plugin.video.bobbi 91948]</label>
+          <onclick>ActivateWindow(TVRecordings)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools) + System.HasPVRAddon</visible>
+        </item>
+        <item>
+          <label>$ADDON[plugin.video.bobbi 91949]</label>
+          <onclick>ActivateWindow(Weather)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools)</visible>
+        </item>
+        <item>
+          <label>$ADDON[plugin.video.bobbi 91952]</label>
+          <onclick>ActivateWindow(AddonBrowser,addons://all/xbmc.pvrclient,return)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools) + !System.HasPVRAddon</visible>
+        </item>
+        <item>
+          <label>$ADDON[plugin.video.bobbi 91950]</label>
+          <onclick>ActivateWindow(Games)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools)</visible>
+        </item>
+        <item>
+          <label>$ADDON[plugin.video.bobbi 91951]</label>
+          <onclick>ActivateWindow(FileManager)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools)</visible>
         </item>
         <!-- Category 6: System & Maintenance -->
         <item>
