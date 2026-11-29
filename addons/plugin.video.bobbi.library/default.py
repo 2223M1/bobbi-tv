@@ -250,7 +250,16 @@ def execute(handle, params):
                             xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
                     return
                 elif source.kind == 'catalog':
-                    chosen = next((entry for entry in source.items if entry.id == params.get('entry')), None)
+                    from bobbi_platform.paths import ProfileBinding
+                    from bobbi_core.catalog_exchange import entry_key
+                    binding = ProfileBinding()
+                    current, revision = store.source_snapshot(source.id)
+                    if current != source:raise LibraryError('CATALOG_AUTHORITY_CHANGED')
+                    if 'key' in params:
+                        if set(params) != {'action','source','key'}:raise LibraryError('INVALID_VALUE')
+                        chosen = next((e for e in source.items if entry_key(source.id,e)==params['key']),None)
+                    else:
+                        chosen = next((entry for entry in source.items if entry.id == params.get('entry')), None)
                     if chosen is None:
                         raise LibraryError('SOURCE_NOT_FOUND')
                     url, title = chosen.url, chosen.title

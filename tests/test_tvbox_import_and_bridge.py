@@ -158,6 +158,29 @@ def import_server(monkeypatch, tmp_path):
         worker.join(2.0)
 
 
+def test_personal_excel_resumes_same_bytes_and_can_be_withdrawn_before_tv_import(import_server):
+    from test_personal_catalog_exchange import workbook
+    raw=workbook()
+    _,headers,session=import_server.post('/manage/api/pair',{'code':import_server.manager.pairing_url.split('#')[1]})
+    auth={'Cookie':headers['Set-Cookie'].split(';')[0],'X-Bobbi-CSRF':session['csrf']}
+    def rpc(action,**params):
+        status,_,v=import_server.post('/manage/api',dict(action=action,params=params),auth)
+        assert status==200,(action,status)
+        return v
+    spec=dict(file_name='Studio.xlsx',total_bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest())
+    first=rpc('source_import_begin',upload_id='a'*32,**spec)
+    rpc('source_import_chunk',upload_id=first['upload_id'],offset=0,data_b64=base64.b64encode(raw[:400]).decode())
+    resumed=rpc('source_import_begin',upload_id='b'*32,**spec)
+    assert resumed['offset']==400 and resumed['upload_id']==first['upload_id']
+    rpc('source_import_chunk',upload_id=resumed['upload_id'],offset=400,data_b64=base64.b64encode(raw[400:]).decode())
+    res=rpc('source_import_commit',upload_id=first['upload_id'])
+    assert res['awaiting_tv_confirm'] and res['diagnosis']['titles']==2 and res['diagnosis']['personal_catalog']
+    status=rpc('source_import_status')
+    assert 'media.invalid' not in str(status) and 'Twin' not in str(status) and status['awaiting_tv_confirm']
+    rpc('source_import_cancel',upload_id=status['upload_id'])
+    assert rpc('source_import_status')['state']=='idle' and import_server.manager.consume_committed_import() is None
+
+
 def test_paired_chunked_20kb_tvbox_upload_idempotency_hash_cleanup_and_zero_registry_pollution(import_server):
     """R19-06, R19-11..14: 20KB+ JSON uploaded in 4096B chunks under MAX_BODY=8192; 0 type-4 writes nothing."""
     code = import_server.manager.pairing_url.split('#')[1]

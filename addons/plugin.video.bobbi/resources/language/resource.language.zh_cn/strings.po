@@ -5652,8 +5652,8 @@ msgid "Allow Phone Upload of Config File?"
 msgstr "允许手机扫码上传配置文件？"
 
 msgctxt "#91285"
-msgid "Use only on a trusted LAN. Anyone scanning can upload a JSON config up to 2 MB for diagnosis; saving to your library still requires confirmation on the TV. Closing this QR window revokes access and cleans temporary chunks."
-msgstr "仅在可信局域网使用。扫码者可分片上传一份最多 2 MB 的 JSON 配置文件进行诊断；写入片库前仍须在电视上确认。关闭此二维码窗口立即撤销授权并清理临时分片。"
+msgid "Scan to send a personal Excel or JSON catalog, or a TVBox configuration (up to 2 MB) on your LAN. Review changes on TV before saving. Closing the QR window ends phone access."
+msgstr "手机扫码后可在局域网发送个人 Excel 或 JSON 片库、TVBox 配置，最大 2 MB。保存前可在电视核对变更；关闭二维码会结束手机授权。"
 
 msgctxt "#91286"
 msgid "Phone Upload Temporarily Unavailable"

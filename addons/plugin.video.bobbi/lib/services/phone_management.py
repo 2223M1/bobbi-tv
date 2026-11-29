@@ -356,7 +356,7 @@ def public_subtitle_upload(value, depth=0):
     raise PhoneError('INVALID_REPLY', 502)
 SOURCE_IMPORT_FIELDS = frozenset((
     'state', 'upload_id', 'offset', 'total_bytes', 'cancelled', 'committed', 'awaiting_tv_confirm',
-    'diagnosis', 'ok', 'error_code', 'sha256', 'byte_length', 'can_save_t4', 'counts',
+    'diagnosis', 'ok', 'error_code', 'sha256', 'byte_length', 'can_save_t4', 'personal_catalog', 'titles', 'counts',
     'type4', 'type3', 'unsupported_type', 'unsupported_headers', 'invalid', 'lives',
     'summary_zh', 'type4_names', 'type3_names', 'lives_names', 'unsupported_top_fields',
 ))
@@ -954,6 +954,8 @@ class PhoneManagement:
 
     @staticmethod
     def _project_diagnosis(diag: dict) -> dict:
+        if diag.get('personal_catalog'):
+            return {k:diag[k] for k in ('personal_catalog','ok','error_code','sha256','byte_length','titles')}
         return {
             'ok': bool(diag.get('ok')),
             'error_code': diag.get('error_code'),
@@ -975,7 +977,7 @@ class PhoneManagement:
         if self._staging_dir is None:
             raise PhoneError('MANAGEMENT_UNAVAILABLE', 503)
 
-        if action in ('source_import_status', 'source_import_chunk', 'source_import_commit'):
+        if action in ('source_import_status', 'source_import_chunk', 'source_import_commit', 'source_import_begin'):
             self._check_staged_import_timeouts()
 
         if action == 'source_import_status':
@@ -992,7 +994,8 @@ class PhoneManagement:
                 res = {
                     'state': 'committed',
                     'committed': True,
-                    'awaiting_tv_confirm': bool(ci['diagnosis'].get('can_save_t4')),
+                    'upload_id': ci.get('upload_id'),
+                    'awaiting_tv_confirm': bool(ci.get('raw_bytes')),
                     'diagnosis': self._project_diagnosis(ci['diagnosis']),
                 }
             else:
@@ -1000,6 +1003,10 @@ class PhoneManagement:
             return public_source_import(res), None
 
         if action == 'source_import_begin':
+            old=self._staged_import
+            if old and all(old[k]==args[k] for k in ('file_name','total_bytes','sha256','base_url')):
+                return public_source_import(dict(state='receiving',upload_id=old['upload_id'],offset=old['offset'],
+                                                  total_bytes=old['total_bytes'])),None
             self._cleanup_staged_import()
             self.committed_import = None
             self._staging_dir.mkdir(parents=True, exist_ok=True)
@@ -1033,6 +1040,10 @@ class PhoneManagement:
         if action == 'source_import_cancel':
             if self._staged_import and self._staged_import['upload_id'] == args['upload_id']:
                 self._cleanup_staged_import()
+            elif self.committed_import and self.committed_import.get('upload_id') == args['upload_id']:
+                self.reject_committed_import()
+            else:
+                raise PhoneError('UPLOAD_NOT_FOUND',404)
             return public_source_import({'state': 'idle', 'cancelled': True}), None
 
         staged = self._staged_import
@@ -1090,9 +1101,29 @@ class PhoneManagement:
         actual_sha = sha256(raw_bytes).hexdigest()
         if not hmac.compare_digest(actual_sha, staged['sha256']) or len(raw_bytes) != staged['total_bytes']:
             raise PhoneError('UPLOAD_HASH_MISMATCH', 400)
-        diag = t4.diagnose_config(raw_bytes, base_url=staged['base_url'])
-        can_save = bool(diag.get('can_save_t4'))
+        from bobbi_core.catalog_exchange import from_file
+        from bobbi_core.library_contract import LibraryError
+        personal = staged['file_name'].lower().endswith('.xlsx')
+        if not personal:
+            try:
+                doc=json.loads(raw_bytes)
+                personal=isinstance(doc,dict) and doc.get('schema') in ('bobbi-library-v1','bobbi-personal-catalog-1')
+            except (ValueError, RecursionError):
+                pass
+        if personal:
+            try:
+                count=len(from_file(raw_bytes,staged['file_name']).items)
+                error=None
+            except LibraryError as e:
+                count=0;error=e.code
+            can_save=error is None
+            diag=dict(personal_catalog=True,ok=can_save,error_code=error,sha256=actual_sha,
+                      byte_length=len(raw_bytes),titles=count)
+        else:
+            diag = t4.diagnose_config(raw_bytes, base_url=staged['base_url'])
+            can_save = bool(diag.get('can_save_t4'))
         self.committed_import = {
+            'upload_id':staged['upload_id'],
             'file_name': staged['file_name'],
             'base_url': staged['base_url'],
             'raw_bytes': raw_bytes if can_save else None,

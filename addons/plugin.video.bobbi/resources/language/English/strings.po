@@ -5656,7 +5656,7 @@ msgid "Allow Phone Upload of Config File?"
 msgstr ""
 
 msgctxt "#91285"
-msgid "Use only on a trusted LAN. Anyone scanning can upload a JSON config up to 2 MB for diagnosis; saving to your library still requires confirmation on the TV. Closing this QR window revokes access and cleans temporary chunks."
+msgid "Scan to send a personal Excel or JSON catalog, or a TVBox configuration (up to 2 MB) on your LAN. Review changes on TV before saving. Closing the QR window ends phone access."
 msgstr ""
 
 msgctxt "#91286"

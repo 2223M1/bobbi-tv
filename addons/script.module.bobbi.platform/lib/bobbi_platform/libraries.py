@@ -378,10 +378,16 @@ class Registry:
         except sqlite3.Error:
             raise LibraryError('STORAGE_UNAVAILABLE') from None
 
-    def remove(self, source_id):
-        self.get(source_id)
+    def remove(self, source_id, expected_snapshot=None):
         try:
             with self.db:
+                self.db.execute('BEGIN IMMEDIATE')
+                current = self.get(source_id)
+                if expected_snapshot is not None:
+                    row = self.db.execute('SELECT value FROM metadata WHERE key=?',
+                                          ('source_revision:' + source_id,)).fetchone()
+                    if row is None or (current,row[0])!=expected_snapshot:
+                        raise LibraryError('CATALOG_AUTHORITY_CHANGED')
                 self.db.execute('DELETE FROM sources WHERE id=?', (source_id,))
                 self.db.execute('DELETE FROM metadata WHERE key=?', ('source_revision:' + source_id,))
                 self.db.execute('DELETE FROM metadata WHERE key=?', ('emby_credential_secret:' + source_id,))

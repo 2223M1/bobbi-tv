@@ -991,6 +991,13 @@
     box.replaceChildren();
     if(!diag)return;
     const card=node('article',undefined,'card');
+    if(diag.personal_catalog) {
+      card.append(bindText(node('h3'),()=>bi('个人片库','Personal catalog')));
+      card.append(bindText(node('p'),()=>diag.ok
+        ?bi('已读取 %d 个条目。请在电视上核对新增、修改和移除，再决定是否保存。','Read %d entries. Review additions, changes and removals on the TV before saving.',diag.titles)
+        :bi('无法导入此片库。请核对表头、直链和格式后重试。','Could not import this catalog. Check column headings, media links and file format.')));
+      box.append(card);return;
+    }
     const c=diag.counts||{};
     card.append(bindText(node('h3'),()=>diag.can_save_t4?bi('校验通过 · 等待电视端确认保存','Validated · Awaiting Confirmation on TV'):bi('配置诊断结果（未写入电视片库）','Config Diagnosis (Library Unchanged)')));
     card.append(node('p',diag.summary_zh||bi('已完成结构诊断。','Structural diagnosis completed.')));
@@ -1014,46 +1021,46 @@
     byId('previous').disabled=true;byId('next').disabled=true;
     clearLiveUpdaters(); lastRowsRender = null;
     const uploadCard=node('section',undefined,'card');
-    uploadCard.append(bindText(node('h2'),()=>t(91478,'上传 TVBox / 小雅 T4 JSON 配置文件')),
-      bindText(node('p',undefined,'muted'),()=>bi('采用 4 KB 受控分片上传（最大 2 MB），支持在普通局域网 HTTP 环境校验整包 SHA-256。0 个可用 type-4 站点时绝不污染电视片库。','4 KB chunked upload (up to 2 MB) with full SHA-256 verification over LAN HTTP. Never modifies TV library when 0 type-4 sites are usable.')));
-    const fileLabel=node('label',bi('选择本地 JSON 配置文件','Select local JSON config file')), fileInput=node('input');
-    fileInput.type='file';fileInput.accept='.json,application/json';
-    fileLabel.append(fileInput);bindLabel(fileLabel,fileInput,()=>bi('选择本地 JSON 配置文件','Select local JSON config file'));uploadCard.append(fileLabel);
+    uploadCard.append(bindText(node('h2'),()=>bi('上传个人片库或 TVBox 配置','Upload a personal catalog or TVBox configuration')),
+      bindText(node('p',undefined,'muted'),()=>bi('支持 JSON 和 Excel（.xlsx），最大 2 MB。Excel 首行使用“片名、直链”，可加“编号、年份”。在本次授权内重选同一文件可续传，最后在电视确认。','Choose a JSON or Excel (.xlsx) file up to 2 MB. Use title and url columns, optionally id and year. Reselect the same file to resume this session; confirm the changes on TV.')));
+    const fileLabel=node('label'), fileInput=node('input');
+    fileInput.type='file';fileInput.accept='.json,.xlsx,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    fileLabel.append(fileInput);bindLabel(fileLabel,fileInput,()=>bi('选择 JSON 或 Excel 文件','Choose a JSON or Excel file'));uploadCard.append(fileLabel);
     const baseInput=field(uploadCard,()=>bi('可选订阅基址（用于解析相对 ./spider.jar 或相对 api，可留空）','Optional base URL (for relative ./spider.jar or api paths)'),'url','');
     baseInput.maxLength=2048;
     const progressText=bindText(node('small'),()=>bi('尚未选择文件。','No file selected yet.')), resultBox=node('div'), actions=node('div',undefined,'row');
     let activeUploadId=cur.upload_id||null;
     actions.append(button(()=>t(91479,'开始分片上传并诊断'),async()=>{
       const chosen=fileInput.files&&fileInput.files[0];
-      if(!chosen)throw new Error(bi('请先选择一份 JSON 配置文件。','Select a JSON config file first.'));
+      if(!chosen)throw new Error(bi('请先选择文件。','Choose a file first.'));
       if(chosen.size<1||chosen.size>2097152)throw new Error(bi('文件大小须在 1 B 到 2 MB 之间。','File size must be between 1 B and 2 MB.'));
       const rawBuf=new Uint8Array(await chosen.arrayBuffer());
-      const digest=sha256Hex(rawBuf), uploadId=id();
-      activeUploadId=uploadId;
+      const digest=sha256Hex(rawBuf);
       progressText.textContent=bi('正在初始化上传（共 %d 字节）…','Initializing upload (%d bytes)…',rawBuf.length);
-      await rpc('source_import_begin',{
-        upload_id:uploadId,
+      const began=await rpc('source_import_begin',{
+        upload_id:id(),
         file_name:(chosen.name||'config.json').slice(0,128),
         total_bytes:rawBuf.length,
         sha256:digest,
         base_url:baseInput.value.trim()
       });
+      const uploadId=began.upload_id;activeUploadId=uploadId;
+      if(!Number.isSafeInteger(began.offset)||began.offset<0||began.offset>rawBuf.length)throw new Error(bi('电视返回了无效的上传位置。','Invalid upload position returned by TV.'));
       const CHUNK=4096;
-      for(let pos=0;pos<rawBuf.length;pos+=CHUNK) {
+      for(let pos=began.offset;pos<rawBuf.length;pos+=CHUNK) {
         if(authClosed||page!==viewGeneration)return;
         const slice=rawBuf.subarray(pos,Math.min(pos+CHUNK,rawBuf.length));
         await rpc('source_import_chunk',{upload_id:uploadId,offset:pos,data_b64:bytesToBase64(slice)});
         progressText.textContent=bi('已上传 %d / %d 字节…','Uploaded %d / %d bytes…',Math.min(pos+CHUNK,rawBuf.length),rawBuf.length);
       }
       const committed=await rpc('source_import_commit',{upload_id:uploadId});
-      activeUploadId=null;
       progressText.textContent=bi('上传与整包 SHA-256 核验已完成。','Upload and SHA-256 verification completed.');
       renderImportDiagnosis(resultBox,committed.diagnosis,committed.awaiting_tv_confirm===true);
-      status(()=>committed.awaiting_tv_confirm?bi('配置校验通过，请回到电视确认保存。','Config validated; confirm saving on TV.'):bi('已完成配置诊断（无可直接保存的 type-4 站点）。','Diagnosis finished (no directly saveable type-4 sites).'));
-    }),button(()=>t(91480,'取消暂存分片'),async()=>{
+      status(()=>committed.awaiting_tv_confirm?bi('已送达，等待电视确认。','Delivered; awaiting TV confirmation.'):bi('已完成诊断，未修改电视片库。','Diagnosis finished. TV library unchanged.'));
+    }),button(()=>bi('撤回待确认的上传','Withdraw pending upload'),async()=>{
       if(!activeUploadId){progressText.textContent=bi('当前无进行中的分片上传。','No active chunked upload.');return;}
       await rpc('source_import_cancel',{upload_id:activeUploadId});
-      activeUploadId=null;progressText.textContent=bi('已取消并清理暂存分片。','Cancelled and cleaned staged chunks.');
+      activeUploadId=null;resultBox.replaceChildren();progressText.textContent=bi('已撤回待确认的文件。','Pending file withdrawn.');
       status(()=>bi('已清理暂存分片。','Cleaned staged chunks.'));
     }));
     uploadCard.append(progressText,actions);

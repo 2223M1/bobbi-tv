@@ -7,6 +7,12 @@ from .libraries import (Registry, LibraryError, MAX_CATALOG_BYTES, import_catalo
                         vfs_source, joined_path, directory_items, split_location)
 
 ERRORS = {
+    'INVALID_SPREADSHEET': '请选择含一张工作表的 .xlsx 文件。首行填“片名、直链”，可加“编号、年份”；请把公式转为值。',
+    'CATALOG_AUTHORITY_CHANGED': '片库在预览后已改变。请重新预览，再决定是否保存。',
+    'CATALOG_NOT_PORTABLE': '只能分享自己导入的直链片库；含查询参数的链接请先换成长期地址。',
+    'CATALOG_EXPORT_CONFLICT': '导出目录有不同内容的同名文件。原文件已保留，请选择其他目录。',
+    'CATALOG_DAV_FAILED': '未能确认 WebDAV 结果。请检查网络与目录权限后重试。',
+    'CATALOG_DAV_ETAG': '服务器未提供可核对的版本标识，无法安全更新已有片库。',
     'INVALID_LOCATION': '地址格式不正确，请按输入框中的示例填写。',
     'INVALID_MEDIA_URL': '片库只接受 HTTP(S) 视频直链，不接受插件命令、脚本或带账号密码的链接。',
     'INVALID_DOCUMENT': '无法读取片库文件，请选择 bobbi-library-v1 格式的 JSON 文件。',
@@ -22,6 +28,12 @@ ERRORS = {
 }
 
 ERRORS_EN = {
+    'INVALID_SPREADSHEET': 'Select a single-sheet .xlsx file with title and url columns, optional id and year. Use values instead of formulas.',
+    'CATALOG_AUTHORITY_CHANGED': 'The catalog changed after preview. Review it again before saving.',
+    'CATALOG_NOT_PORTABLE': 'Only personal direct catalogs can be shared. Replace addresses containing a query with permanent links first.',
+    'CATALOG_EXPORT_CONFLICT': 'The destination contains a different pointer with the same name. Choose another folder.',
+    'CATALOG_DAV_FAILED': 'Could not confirm the WebDAV result. Check the network and folder permissions, then retry.',
+    'CATALOG_DAV_ETAG': 'The server did not supply a strong version identifier for this existing catalog.',
     'INVALID_LOCATION': 'Invalid address format. Follow the example shown in the input prompt.',
     'INVALID_MEDIA_URL': 'Catalogs accept direct HTTP(S) media URLs only — no plugin commands, scripts, or embedded credentials.',
     'INVALID_DOCUMENT': 'Cannot read catalog file. Select a valid bobbi-library-v1 JSON file.',
@@ -197,7 +209,8 @@ def _network(dialog, kind, previous=None):
 
 
 def _catalog(dialog, vfs, source_id=None):
-    path = dialog.browse(1, tr(None, '选择自己的片库 JSON 文件', 'Select Personal Catalog JSON File'), 'files', mask='.json')
+    from bobbi_core.catalog_exchange import from_file
+    path = dialog.browse(1, tr(None, '选择自己的片库 JSON 或 Excel 文件', 'Choose a personal JSON or Excel catalog'), 'files', mask='.json|.xlsx')
     if not path:
         return None
     file = vfs.File(path)
@@ -205,13 +218,19 @@ def _catalog(dialog, vfs, source_id=None):
         raw = bytes(file.readBytes(MAX_CATALOG_BYTES + 1))
     finally:
         file.close()
-    return import_catalog(raw, source_id=source_id)
+    return from_file(raw,path,source_id)
 
 
 def edit_source(dialog, vfs, store, previous):
     en = is_english()
+    observed=store.source_snapshot(previous.id)
+    if observed[0]!=previous:raise LibraryError('CATALOG_AUTHORITY_CHANGED')
     if previous.kind == 'catalog':
+        from .catalog_transfer import import_source
+        from .paths import ProfileBinding
+        binding=ProfileBinding()
         source = _catalog(dialog, vfs, previous.id)
+        return bool(source and import_source(dialog,store,source,observed,binding.require_current))
     else:
         scheme = urlsplit(previous.location).scheme
         if scheme in ('smb', 'nfs', 'dav', 'davs'):
@@ -231,7 +250,7 @@ def edit_source(dialog, vfs, store, previous):
     if not dialog.yesno(tr(None, '保存修改？', 'Save Changes?'), confirm_body):
         return False
     # The whole document is validated before replacing any existing record.
-    store.save(source)
+    store.save(source,expected_snapshot=observed)
     dialog.ok(
         tr(None, '已保存', 'Saved'),
         (tr(None, '可到“我的片库”选片。', 'Open "My Library" to browse titles.')
@@ -255,10 +274,21 @@ def add_source(dialog, vfs, store, *, source_store=None, _handoff=None):
     entries.append(('source_library', tr(32102, '源库网址', 'Source Library URL')))
     entries.append(('media_server', tr(32103, '媒体服务器 · Plex / Jellyfin / Emby', 'Media Server · Plex / Jellyfin / Emby')))
     entries.append(('t4', tr(32094, '小雅 / TVBox（T4）', 'Xiaoya / TVBox (T4)')))
+    entries.append(('share_code',tr(None,'通过 WebDAV 分享码导入','Import a WebDAV catalog code')))
+    entries.append(('phone_catalog',tr(None,'从手机发送片库或配置','Send a catalog or configuration from a phone')))
     choice = dialog.select(tr(32082, '添加来源', 'Add Source'), [label for _, label in entries])
     if choice < 0 or choice >= len(entries):
         return False
     kind_key = entries[choice][0]
+    if kind_key=='phone_catalog':
+        import xbmc
+        xbmc.executebuiltin('RunPlugin(plugin://plugin.video.bobbi/?action=source_import_manage_phone)')
+        if isinstance(_handoff,list):_handoff.append('NAVIGATED')
+        return False
+    if kind_key=='share_code':
+        from .catalog_transfer import transfer
+        from .paths import ProfileBinding
+        return transfer(dialog,store,current=ProfileBinding().require_current)
     if kind_key == 'source_library':
         from .source_library_ui import add
         return add(dialog, store, source_store=source_store)
@@ -279,7 +309,14 @@ def add_source(dialog, vfs, store, *, source_store=None, _handoff=None):
         name = dialog.input(tr(None, '给这个片库起名', 'Name this library'), defaultt='My Videos' if en else '我的视频')
         source = vfs_source(name, path) if name else None
     else:
+        from .catalog_transfer import import_source, snapshot
+        from .paths import ProfileBinding
+        binding=ProfileBinding()
         source = _catalog(dialog, vfs)
+        if source is None:return False
+        observed=snapshot(store,source.id)
+        if observed[0] is not None and observed[0].kind!='catalog':raise LibraryError('CATALOG_AUTHORITY_CHANGED')
+        return import_source(dialog,store,source,observed,binding.require_current)
     if source is None:
         return False
     detail = (source.location if source.kind == 'vfs'
@@ -429,6 +466,11 @@ def manage_outcome(legacy_root=''):
                         (tr(None, '修改连接', 'Edit Connection') if source.kind == 'vfs' else tr(None, '重新导入片库', 'Re-import Catalog')),
                         tr(None, '移除来源', 'Remove Source'),
                     ]
+                    if source.kind=='catalog':
+                        actions.extend([tr(None,'复制片库','Duplicate catalog'),tr(None,'导出 STRM','Export STRM'),
+                            tr(None,'分享至 HTTPS WebDAV','Share to HTTPS WebDAV'),tr(None,'导出可共享的片库文件','Export a shareable catalog file')])
+                    observed=store.source_snapshot(source.id)
+                    if observed[0]!=source:raise LibraryError('CATALOG_AUTHORITY_CHANGED')
                     local_source = False
                     network_source = False
                     if source.kind == 'vfs':
@@ -455,12 +497,39 @@ def manage_outcome(legacy_root=''):
                         (f'Remove connection and saved credentials for "{source.name}"? Media files are kept.'
                          if en else ('将移除“' + source.name + '”的连接和已存账号，媒体文件保留。')),
                     ):
-                        store.remove(source.id)
+                        store.remove(source.id,expected_snapshot=observed)
                         changed = True
                         dialog.ok(
                             tr(None, '来源已移除', 'Source Removed'),
                             tr(None, '媒体文件保留，需要时可重新添加。', 'Media files are kept; you can add it again anytime.'),
                         )
+                    elif source.kind=='catalog' and action in (3,4,5,6):
+                        from .paths import ProfileBinding
+                        from .catalog_transfer import export_strm,export_document,transfer
+                        binding=ProfileBinding()
+                        if action==3:
+                            from dataclasses import replace
+                            from uuid import uuid4
+                            name=dialog.input(tr(None,'副本名称','Name the copy'),defaultt=source.name)
+                            if name:
+                                binding.require_current()
+                                if store.source_snapshot(source.id)!=observed:raise LibraryError('CATALOG_AUTHORITY_CHANGED')
+                                store.save(replace(source,id=uuid4().hex,name=name),expected_snapshot=(None,None))
+                                changed=True
+                        elif action in (4,6):
+                            directory=dialog.browse(0,tr(None,'选择本机或 U 盘导出目录','Choose a local or USB export folder'),'files')
+                            if directory:
+                                binding.require_current()
+                                if store.source_snapshot(source.id)!=observed:raise LibraryError('CATALOG_AUTHORITY_CHANGED')
+                                folder=xbmcvfs.translatePath(directory)
+                                if action==4:
+                                    written,kept=export_strm(source,folder)
+                                    dialog.ok('STRM',tr(None,'已导出 %d，已有 %d。目标 Kodi 需导入同一片库。','Exported %d, already present %d. Import the same catalog on the target Kodi.')%(written,kept))
+                                else:
+                                    filename=export_document(source,folder)
+                                    dialog.ok(tr(None,'在另一台设备导入此文件','Import this file on the other device'),filename)
+                        else:
+                            transfer(dialog,store,source=source,current=binding.require_current)
                     elif action == 3 and (local_source or network_source):
                         # The sole personal catalog chooses the proven source
                         # lane. Immediate browsing remains unchanged.

@@ -144,8 +144,7 @@ def source_import_manage_phone(params):
         _tr(91284, '允许手机扫码上传配置文件？'),
         _tr(
             91285,
-            '仅在可信局域网使用。扫码者可分片上传一份最多 2 MB 的 JSON 配置文件进行诊断；'
-            '写入片库前仍须在电视上确认。关闭此二维码窗口立即撤销授权并清理临时分片。',
+            '手机扫码后可在局域网发送个人 Excel 或 JSON 片库、TVBox 配置，最大 2 MB。保存前可在电视核对变更；关闭二维码会结束手机授权。',
         ),
     ):
         return False
@@ -184,11 +183,32 @@ def source_import_manage_phone(params):
         server.stop()
         kodilog('Paired source_import phone session stopped')
 
-    committed = manager.committed_import
+    committed = manager.consume_committed_import()
     if not committed:
         return False
 
     diag = committed['diagnosis']
+    if diag.get('personal_catalog'):
+        from contextlib import closing
+        from bobbi_core.catalog_exchange import from_file
+        from bobbi_core.library_contract import LibraryError
+        from bobbi_platform.catalog_transfer import import_source,snapshot
+        if not committed.get('raw_bytes'):
+            dialog.ok(_tr(91288,'配置文件诊断（未修改片库）'),library_ui.message(LibraryError(diag['error_code'])))
+            return False
+        try:
+            binding.require_current()
+            source=from_file(committed['raw_bytes'],committed['file_name'])
+            with closing(library_ui.registry(xbmcvfs.translatePath)) as store:
+                expected=snapshot(store,source.id)
+                if expected[0] is not None and expected[0].kind!='catalog':
+                    raise LibraryError('CATALOG_AUTHORITY_CHANGED')
+                if not import_source(dialog,store,source,expected,binding.require_current):return False
+            xbmc.executebuiltin('Container.Refresh')
+            return True
+        except (ValueError, OSError, RuntimeError) as exc:
+            dialog.ok(_tr(91288,'配置文件诊断（未修改片库）'),library_ui.message(exc))
+            return False
     if not diag.get('can_save_t4') or not committed.get('raw_bytes'):
         dialog.ok(
             _tr(91288, '配置文件诊断（未修改片库）'),
