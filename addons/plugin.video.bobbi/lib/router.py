@@ -216,7 +216,7 @@ ROUTE_SPECS = (
     _spec("gui", {"playback_details": "publish_playback_details"}, "lib.gui.custom_dialogs", completion="run_plugin", ensure_tmdb=False),
     _spec("direct", {"bobbi_relationships": "PeopleClient.relationships"}, "lib.clients.tmdb.people_client", completion="directory", ensure_tmdb=False),
     _spec("direct", {"bobbi_resume_card": "open_resume_card"}, "lib.utils.views.continue_watching", completion="script_or_dialog", ensure_tmdb=False),
-    _spec("direct", {"continue_watching_menu": "show_continue_watching"}, "lib.utils.views.continue_watching", completion="directory", ensure_tmdb=False),
+    _spec("direct", {"continue_watching_menu": "show_continue_watching"}, "lib.utils.views.continue_watching", completion="directory", bypass_prepare_catalog=True, ensure_tmdb=False),
     _spec("direct", ("emby_rail",), completion="directory", ensure_tmdb=False, custom=_custom_emby_rail),
     _spec("stremio", ("source_import_manage_phone",), "lib.clients.stremio.manage_phone", completion="end_directory_failed_if_handle", ensure_tmdb=False),
     _spec("direct", ("bobbi_retry_rail",), completion="run_plugin", ensure_tmdb=False, custom=_custom_retry_rail),

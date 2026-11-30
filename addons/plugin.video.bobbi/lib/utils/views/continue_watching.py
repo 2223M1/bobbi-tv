@@ -238,10 +238,7 @@ def _file_item(record, link=None):
 
 
 def _rail_cards(rows):
-    from bobbi_core.account_scope import AccountError, validate_snapshot
-    from bobbi_platform.catalog_routes import scope_key
-    from lib.cinema.focus_anchor import opaque
-
+    deps = None
     for row in rows:
         data = row[1]
         if '_account' not in data:
@@ -250,6 +247,12 @@ def _rail_cards(rows):
         account = data['_account']
         if not isinstance(account, dict):
             continue
+        if deps is None:
+            from bobbi_core.account_scope import AccountError, validate_snapshot
+            from bobbi_platform.catalog_routes import scope_key
+            from lib.cinema.focus_anchor import opaque
+            deps = (AccountError, validate_snapshot, scope_key, opaque)
+        AccountError, validate_snapshot, scope_key, opaque = deps
         try:
             provider = account.get('provider', '115')
             if 'provider' not in account:
@@ -364,8 +367,10 @@ def show_continue_watching(params=None):
 
         # url to play
         url = build_url("play_media", data=json.dumps(data), continue_watching='true')
-        from lib.cinema.focus_anchor import resume_key
-        card_key = resume_key(data)
+        card_key = ''
+        if data.get('file_identity') or data.get('prepared_resource_id') or data.get('video_context'):
+            from lib.cinema.focus_anchor import resume_key
+            card_key = resume_key(data)
         if card_key:
             list_item.setProperty('Bobbi.CardKey', card_key)
             # Keep public warming fields stable; this route uses only card to

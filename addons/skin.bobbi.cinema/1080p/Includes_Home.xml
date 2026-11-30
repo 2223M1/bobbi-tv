@@ -158,7 +158,7 @@
           <onright>noop</onright>
           <onfocus>SetProperty(BobbiRail,$PARAM[id],Home)</onfocus>
           <onfocus>SetProperty(TMDbHelper.Blur.Fallback,$ESCVAR[HeroArt],Home)</onfocus>
-          <onback condition="!Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">Control.SetFocus($PARAM[id],0)</onback>
+          <onback condition="!Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">SetFocus($PARAM[id],0,absolute)</onback>
           <onback condition="Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">SetFocus(9701)</onback>
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
           <itemlayout width="224" height="324">
@@ -247,7 +247,7 @@
           <onright>noop</onright>
           <onfocus>SetProperty(BobbiRail,$PARAM[id],Home)</onfocus>
           <onfocus>SetProperty(TMDbHelper.Blur.Fallback,$ESCVAR[HeroArt],Home)</onfocus>
-          <onback condition="!Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">Control.SetFocus($PARAM[id],0)</onback>
+          <onback condition="!Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">SetFocus($PARAM[id],0,absolute)</onback>
           <onback condition="Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">SetFocus(9701)</onback>
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
           <itemlayout width="360" height="287">

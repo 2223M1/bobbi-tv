@@ -120,6 +120,15 @@ def before_daily_data_check(raw):
     return raw.replace(full, outlook)
 
 
+def before_home_onback_absolute(raw):
+    # HOME-01 r2: only add ,absolute on HomeRail/HomeRailWide <onback> so Back
+    # jumps to item 1 instead of viewport slot 0; every visual byte stays pinned.
+    new = b'<onback condition="!Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">SetFocus($PARAM[id],0,absolute)</onback>'
+    old = b'<onback condition="!Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">Control.SetFocus($PARAM[id],0)</onback>'
+    assert raw.count(new) == 2
+    return raw.replace(new, old)
+
+
 def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     skin = ROOT/'addons/skin.bobbi.cinema'
     rows = files(skin)
@@ -161,6 +170,10 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
         raw = before_daily_data_check((skin/name).read_bytes())
         rows[name] = hashlib.sha256(raw).hexdigest()
         visual[name] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
+    home_inc = '1080p/Includes_Home.xml'
+    raw = before_home_onback_absolute((skin/home_inc).read_bytes())
+    rows[home_inc] = hashlib.sha256(raw).hexdigest()
+    visual[home_inc] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     # These are separate, optional windows. They are composed from the
     # externally-pinned cards, fonts and textures; they cannot replace an old file.
     for file in ('1080p/Custom_1199_HomeSection.xml','1080p/Includes_CustomSection.xml'):
