@@ -452,7 +452,8 @@ class JacktookMOnitor(xbmc.Monitor):
         from lib.services.migrations import run_migrations
         from lib.services.preloader import StartupPreloader
         operations = (
-            lambda: set_setting("addon_version", ADDON_VERSION),
+            lambda: (set_setting("addon_version", ADDON_VERSION)
+                     if get_setting("addon_version") != ADDON_VERSION else None),
             # Isolated invokers cannot share import-only warmup. Keep the real
             # persistent catalog preloader below as the startup cache warmer.
             lambda: CheckKodiVersion().run(),

@@ -84,9 +84,22 @@ def _custom_osd_apply(_action, params):
 
 
 def _custom_emby_rail(_action, params):
+    handle = int(sys.argv[1])
+    if params.get("section") in ("resume", "recent"):
+        try:
+            from bobbi_platform.paths import ProfileBinding
+
+            if not (ProfileBinding().root() / "libraries.sqlite3").is_file():
+                if handle >= 0:
+                    import xbmcplugin
+
+                    xbmcplugin.endOfDirectory(handle, succeeded=True, cacheToDisc=False)
+                return None
+        except (ImportError, OSError, ValueError, RuntimeError):
+            pass
     from bobbi_platform.emby_dynamic import execute_home_rail
 
-    return execute_home_rail(int(sys.argv[1]), params)
+    return execute_home_rail(handle, params)
 
 
 def _custom_retry_rail(_action, params):
@@ -217,7 +230,7 @@ ROUTE_SPECS = (
     _spec("direct", {"bobbi_relationships": "PeopleClient.relationships"}, "lib.clients.tmdb.people_client", completion="directory", ensure_tmdb=False),
     _spec("direct", {"bobbi_resume_card": "open_resume_card"}, "lib.utils.views.continue_watching", completion="script_or_dialog", ensure_tmdb=False),
     _spec("direct", {"continue_watching_menu": "show_continue_watching"}, "lib.utils.views.continue_watching", completion="directory", bypass_prepare_catalog=True, ensure_tmdb=False),
-    _spec("direct", ("emby_rail",), completion="directory", ensure_tmdb=False, custom=_custom_emby_rail),
+    _spec("direct", ("emby_rail",), completion="directory", bypass_prepare_catalog=True, ensure_tmdb=False, custom=_custom_emby_rail),
     _spec("stremio", ("source_import_manage_phone",), "lib.clients.stremio.manage_phone", completion="end_directory_failed_if_handle", ensure_tmdb=False),
     _spec("direct", ("bobbi_retry_rail",), completion="run_plugin", ensure_tmdb=False, custom=_custom_retry_rail),
     _spec("direct", {"personal_catalog": "execute"}, "lib.utils.views.personal_catalog", completion="directory", ensure_tmdb=False),

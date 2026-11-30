@@ -7,9 +7,10 @@ import xbmc
 
 
 class WidgetRefreshService:
-    def __init__(self, monitor=None, host=None, window=None, interval=10):
+    def __init__(self, monitor=None, host=None, window=None, interval=10, seed_initial=False):
         self.monitor, self.host, self.window = monitor, host, window
         self.interval = interval
+        self.seed_initial = bool(seed_initial)
         self.stop = Event()
         self.worker = None
         self.mailbox = Queue(maxsize=1)
@@ -172,7 +173,12 @@ class WidgetRefreshService:
         if self.pending is not None:
             from lib.cinema.focus_anchor import bump
             for key, value in self.pending.items():
-                if self.revisions.get(key) != value:
+                if self.seed_initial and key not in self.revisions:
+                    # Cold boot already loads Home rails from the current on-disk
+                    # snapshot; baseline the initial digest so startup does not
+                    # cancel in-flight local rails and push them behind TMDB jobs.
+                    self.revisions[key] = value
+                elif self.revisions.get(key) != value:
                     bump(self.window, key)
                     self.revisions[key] = value
             self.pending = None  # Failed writes stay pending for the next owner tick.

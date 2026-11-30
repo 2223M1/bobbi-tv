@@ -20,7 +20,31 @@ def _load_module(name, rel_path):
 
 
 def test_rail_cards_skips_account_imports_for_local_rows(monkeypatch):
+    import sys
+
     monkeypatch.syspath_prepend(str(ROOT / "addons/plugin.video.bobbi"))
+    monkeypatch.setitem(sys.modules, "xbmc", SimpleNamespace(executebuiltin=lambda *_: None))
+    monkeypatch.setitem(
+        sys.modules,
+        "xbmcplugin",
+        SimpleNamespace(setContent=lambda *_: None, setPluginCategory=lambda *_: None),
+    )
+    monkeypatch.setitem(sys.modules, "lib.db.pickle_db", SimpleNamespace(PickleDatabase=object))
+    monkeypatch.setitem(
+        sys.modules,
+        "lib.utils.kodi.utils",
+        SimpleNamespace(
+            ADDON_HANDLE=1,
+            ADDON_PATH="",
+            add_directory_items_batch=lambda *_: None,
+            apply_section_view=lambda *_: None,
+            build_url=lambda *_, **__: "",
+            end_of_directory=lambda *_, **__: None,
+            make_list_item=lambda *_, **__: None,
+            notification=lambda *_, **__: None,
+            translation=lambda x: str(x),
+        ),
+    )
     mod = _load_module("cw_lazy_test", "addons/plugin.video.bobbi/lib/utils/views/continue_watching.py")
     real_import = builtins.__import__
     blocked = {"bobbi_core.account_scope", "bobbi_platform.catalog_routes", "lib.cinema.focus_anchor"}
@@ -82,3 +106,99 @@ def test_home_rails_onback_uses_absolute_zero():
     ]
     assert len(onbacks) == 2
     assert onbacks == ["SetFocus($PARAM[id],0,absolute)", "SetFocus($PARAM[id],0,absolute)"]
+
+
+def test_widget_refresh_seed_initial_baselines_without_spurious_cold_bump(monkeypatch, tmp_path):
+    import sqlite3
+    import sys
+    from threading import RLock
+
+    monkeypatch.syspath_prepend(str(ROOT / "addons/plugin.video.bobbi"))
+    state = SimpleNamespace(props={}, values={"jt:lfh": {"a": {"progress": 25}}, "files": {}})
+    history_path = tmp_path / "history.pkl"
+    history_path.write_bytes(b"v1")
+
+    class Database:
+        def __init__(self, profile_root=None):
+            self._database_path = str(history_path)
+
+        def get_keys_checked(self, keys):
+            return state.values
+
+    monkeypatch.setitem(sys.modules, "lib.db.pickle_db", SimpleNamespace(PickleDatabase=Database))
+    monkeypatch.setitem(sys.modules, "lib.db.file_history", SimpleNamespace(KEY="files"))
+    monkeypatch.setitem(sys.modules, "xbmc", SimpleNamespace(getSkinDir=lambda: "skin.bobbi.cinema"))
+    window = SimpleNamespace(
+        getProperty=lambda key: state.props.get(key, ""),
+        setProperty=lambda key, value: state.props.update({key: value}),
+    )
+    db = sqlite3.connect(":memory:")
+    db.row_factory = sqlite3.Row
+    db.execute("CREATE TABLE catalog_meta(singleton,generation,revision)")
+    db.execute("INSERT INTO catalog_meta VALUES(1,'boot',1)")
+    try:
+        host = SimpleNamespace(catalog=SimpleNamespace(index=SimpleNamespace(db=db, lock=RLock())))
+        mod = _load_module("widget_seed_test", "addons/plugin.video.bobbi/lib/services/widget_refresh.py")
+        service = mod.WidgetRefreshService(host=host, window=window, seed_initial=True)
+        # First sample records baseline without cancelling Kodi's initial Home load.
+        service.refresh_dependencies()
+        service.tick()
+        assert state.props == {}
+        assert "continue_watching" in service.revisions
+        assert "personal_library" in service.revisions
+        # Subsequent real history change immediately bumps ONLY continue_watching.
+        state.values["jt:lfh"]["b"] = {"progress": 50}
+        history_path.write_bytes(b"v2-updated")
+        service.refresh_dependencies()
+        service.tick()
+        assert state.props == {"Bobbi.Rail.Revision.continue_watching": "1"}
+        # Subsequent catalog change immediately bumps ONLY personal_library.
+        db.execute("UPDATE catalog_meta SET revision=2")
+        service.refresh_dependencies()
+        service.tick()
+        assert state.props == {
+            "Bobbi.Rail.Revision.continue_watching": "1",
+            "Bobbi.Rail.Revision.personal_library": "1",
+        }
+    finally:
+        db.close()
+
+
+def test_emby_rail_bypasses_prepare_catalog_and_fast_exits_without_registry(monkeypatch, tmp_path):
+    import sys
+
+    monkeypatch.syspath_prepend(str(ROOT / "addons/plugin.video.bobbi"))
+    router = _load_module("router_emby_fast_test", "addons/plugin.video.bobbi/lib/router.py")
+    spec = router.ROUTE_BY_ACTION["emby_rail"]
+    assert spec.bypass_prepare_catalog is True
+    assert spec.ensure_tmdb is False
+
+    ended = []
+    monkeypatch.setattr(sys, "argv", ["bobbi.py", "17", "?action=emby_rail&section=resume"])
+    monkeypatch.setitem(
+        sys.modules,
+        "xbmcplugin",
+        SimpleNamespace(endOfDirectory=lambda handle, **kw: ended.append((handle, kw))),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "bobbi_platform.paths",
+        SimpleNamespace(ProfileBinding=lambda: SimpleNamespace(root=lambda: tmp_path)),
+    )
+    real_import = builtins.__import__
+
+    def guarded_import(name, *args, **kwargs):
+        if name == "bobbi_platform.emby_dynamic":
+            raise AssertionError("emby_dynamic should not import when libraries.sqlite3 is absent")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", guarded_import)
+    prepared = []
+    router.addon_router(prepare_catalog=lambda: prepared.append(True))
+    assert prepared == []
+    assert ended == [(17, {"succeeded": True, "cacheToDisc": False})]
+
+
+def test_addon_version_write_is_skipped_when_already_current():
+    src = (ROOT / "addons/plugin.video.bobbi/lib/services/background_service.py").read_text(encoding="utf-8")
+    assert 'if get_setting("addon_version") != ADDON_VERSION else None' in src

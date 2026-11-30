@@ -144,7 +144,7 @@ def main(capabilities=None):
             from lib.cinema.focus_anchor import HomeRailLifecycle
             from lib.services.widget_refresh import WidgetRefreshService
             window = xbmcgui.Window(10000)
-            revisions = WidgetRefreshService(host=host, window=window)
+            revisions = WidgetRefreshService(host=host, window=window, seed_initial=True)
             presentation = HomeRailLifecycle(host, window, refresh=revisions.tick)
             revisions.start()
         except Exception:
