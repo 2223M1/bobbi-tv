@@ -205,7 +205,7 @@
       "lib/clients/subtitle/submanager.py": "3a7b57c221dbd78f0e5707f5f506cafd36a2523ee936a7ce842f6b004d12a50f",
       "lib/clients/subtitle/utils.py": "ae142e05640710f75bd79b9118d60ebb260b67ae7a1674690ee75b6a0ebe0aa9",
       "lib/clients/tmdb/anime.py": "bf1ede654d140d6a0ad713529269e52cb6a6d3551db5dbbc6ef366895da60be5",
-      "lib/clients/tmdb/anime_fast_catalog.py": "05474cda6e119e02fdcc7af3bf23af09e24aa69a5603d185f2a6b0feb15fe829",
+      "lib/clients/tmdb/anime_fast_catalog.py": "9821d39250e01356bee0d434aab6dae0a6964068d3b583ecd90dfdbe636e62c2",
       "lib/clients/tmdb/anime_metadata.py": "6b409623c63a200de0a9f3d69a8dcaf0c7899b3262b48013105d5368c7a301dc",
       "lib/clients/tmdb/base.py": "6978b6f74eb0c3914152c02d4bc82f99fe15b62c3faaeb0b8eba3b368a6cd057",
       "lib/clients/tmdb/catalog_candidates.py": "f89e9e488a4224ff508035567ec0c2f25d82732792a82345c2793f1593dd633d",

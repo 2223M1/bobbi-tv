@@ -10,7 +10,7 @@ from lib.clients.tmdb import frontend_metadata as front, season_cards
 
 
 class Item:
-    def __init__(self, label=''):
+    def __init__(self, label='', offscreen=False):
         self.label, self.properties, self.art, self.tag = label, {}, {}, Mock()
     def setProperty(self, key, value): self.properties[key] = value
     def setArt(self, value): self.art.update(value)

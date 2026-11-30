@@ -7,7 +7,7 @@ import pytest
 
 
 class Item:
-    def __init__(self, label=''):
+    def __init__(self, label='', offscreen=False):
         self.label, self.art, self.properties = label, {}, {}
         self.tag = MagicMock()
 

@@ -588,7 +588,9 @@ def _catalog_item(result, mode, title_map):
     if not display_title:
         return None
 
-    list_item = xbmcgui.ListItem(label=display_title)
+    # Directory cards are built before addDirectoryItems publishes them. Kodi
+    # need not lock the active GUI for each artwork, title or metadata setter.
+    list_item = xbmcgui.ListItem(label=display_title, offscreen=True)
     from lib.cinema.companion_search import attach_search
     attach_search(list_item, display_title)
     list_item.setContentLookup(False)
@@ -663,7 +665,7 @@ def _generic_item(result, forced_section=None):
     if not display_title:
         return None
 
-    list_item = xbmcgui.ListItem(label=display_title)
+    list_item = xbmcgui.ListItem(label=display_title, offscreen=True)
     from lib.cinema.companion_search import attach_search
     attach_search(list_item, display_title)
     if original and original != display_title:
