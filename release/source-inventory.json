@@ -310,7 +310,7 @@
       "lib/services/subtitle_server.py": "e00e8304192a3518974c6dd6021a925ca02ae12df7fc18adf48ba3b8c1a1929e",
       "lib/services/trakt_sync.py": "e24058eafc98c64f59abd5dd8a7284e1078c54305b76dc430ea0476f849fef22",
       "lib/services/webserver.py": "b6e8ae95896015ca5409f9c2993f6e3ddc747d2362bbd85097be35bd4bd02af1",
-      "lib/services/widget_refresh.py": "2fff9a60290456603ab0f3195aa0864823a545ca5af58137bc9723a12d4bf1fb",
+      "lib/services/widget_refresh.py": "541d06a15f18bfc9b97e18fb8170f9c7c4961b0b35d9040143ae5c2c54785ffd",
       "lib/stock_player.py": "f7626b4991b315fb8e826bb1ca7d82d8aad157e6863e34a55a93d4fee524de3b",
       "lib/updater.py": "5ff73ea61071a28aed30fb2bb12d971f275a39e5d31052d4552c99e4760867e6",
       "lib/utils/clients/utils.py": "24e3a50b55db441d39f928437f9fde092ce4d6927410e87589d0ee9c39b6b385",

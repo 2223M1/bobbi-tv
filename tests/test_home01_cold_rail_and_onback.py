@@ -144,8 +144,8 @@ def test_widget_refresh_seed_initial_baselines_without_spurious_cold_bump(monkey
         service.refresh_dependencies()
         service.tick()
         assert state.props == {}
-        assert "continue_watching" in service.revisions
-        assert "personal_library" in service.revisions
+        assert "continue_watching" in service._seeded
+        assert "personal_library" in service._seeded
         # Subsequent real history change immediately bumps ONLY continue_watching.
         state.values["jt:lfh"]["b"] = {"progress": 50}
         history_path.write_bytes(b"v2-updated")
@@ -162,6 +162,64 @@ def test_widget_refresh_seed_initial_baselines_without_spurious_cold_bump(monkey
         }
     finally:
         db.close()
+
+
+def test_widget_refresh_seed_initial_absent_first_write_and_coalesced_reads(monkeypatch, tmp_path):
+    import sys
+
+    monkeypatch.syspath_prepend(str(ROOT / "addons/plugin.video.bobbi"))
+    monkeypatch.syspath_prepend(str(ROOT / "addons/script.module.bobbi.core/lib"))
+    monkeypatch.setitem(sys.modules, "xbmc", SimpleNamespace(getSkinDir=lambda: "skin.bobbi.cinema"))
+    from lib.db.pickle_db import PickleDatabase
+
+    mod = _load_module("widget_seed_realdb_test", "addons/plugin.video.bobbi/lib/services/widget_refresh.py")
+
+    def run_scenario(sub_dir, mode):
+        profile = tmp_path / sub_dir
+        profile.mkdir()
+        db = PickleDatabase(profile_root=str(profile))
+        props = {}
+        window = SimpleNamespace(getProperty=lambda k: props.get(k, ""), setProperty=props.__setitem__)
+        service = mod.WidgetRefreshService(host=SimpleNamespace(plugin_root=str(profile)), window=window, seed_initial=True)
+        rev_key = "Bobbi.Rail.Revision.continue_watching"
+
+        def sample():
+            service.refresh_dependencies()
+            service.tick()
+            return int(props.get(rev_key, 0))
+
+        def write(progress):
+            db.set_key("jt:lfh", {"review-fixture": {"progress": progress, "label": f"{progress}%"}})
+
+        if mode == "absent_first_write":
+            assert not Path(db._database_path).exists()
+            out = [sample()]
+            write(25)
+            out += [sample(), sample()]
+            write(100)
+            return out + [sample()]
+        if mode == "coalesced_before_tick":
+            write(5)
+            service.refresh_dependencies()
+            write(25)
+            service.refresh_dependencies()
+            service.tick()
+            out = [int(props.get(rev_key, 0)), sample()]
+            write(100)
+            return out + [sample()]
+        write(25)
+        out = [sample(), sample()]
+        write(50)
+        out += [sample(), sample()]
+        write(25)
+        out.append(sample())
+        Path(db._database_path).unlink()
+        out.append(sample())
+        return out
+
+    assert run_scenario("absent", "absent_first_write") == [0, 1, 1, 2]
+    assert run_scenario("coalesced", "coalesced_before_tick") == [1, 1, 2]
+    assert run_scenario("existing_revert_delete", "existing") == [0, 0, 1, 1, 2, 3]
 
 
 def test_emby_rail_bypasses_prepare_catalog_and_fast_exits_without_registry(monkeypatch, tmp_path):

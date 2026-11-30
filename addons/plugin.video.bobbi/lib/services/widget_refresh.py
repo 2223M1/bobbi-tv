@@ -15,6 +15,7 @@ class WidgetRefreshService:
         self.worker = None
         self.mailbox = Queue(maxsize=1)
         self.revisions, self.observed = {}, {}
+        self._seeded, self._changed = {}, {}
         self.pending = None
         self.history_stamp = self.history_database = None
         self.catalog_views_revision = ''
@@ -98,15 +99,26 @@ class WidgetRefreshService:
     def _offer(self, values):
         if self.stop.is_set() or not values or not self._profile_current():
             return
-        self.observed.update(values)  # worker-owned snapshot, bounded keys
+        for key, value in values.items():
+            self.observed[key] = value
+            if self.seed_initial:
+                if key not in self._seeded:
+                    self._seeded[key] = value
+                    continue
+                if key not in self._changed and self._seeded[key] == value:
+                    continue
+            self._changed[key] = value
+        if not self._changed:
+            return
+        payload = dict(self._changed)
         try:
-            self.mailbox.put_nowait(dict(self.observed))
+            self.mailbox.put_nowait(payload)
         except Full:
             try:
                 self.mailbox.get_nowait()
             except Empty:
                 pass
-            self.mailbox.put_nowait(dict(self.observed))
+            self.mailbox.put_nowait(payload)
 
     def _flush_pending_container_refresh(self):
         with self._container_lock:
@@ -173,12 +185,7 @@ class WidgetRefreshService:
         if self.pending is not None:
             from lib.cinema.focus_anchor import bump
             for key, value in self.pending.items():
-                if self.seed_initial and key not in self.revisions:
-                    # Cold boot already loads Home rails from the current on-disk
-                    # snapshot; baseline the initial digest so startup does not
-                    # cancel in-flight local rails and push them behind TMDB jobs.
-                    self.revisions[key] = value
-                elif self.revisions.get(key) != value:
+                if self.revisions.get(key) != value:
                     bump(self.window, key)
                     self.revisions[key] = value
             self.pending = None  # Failed writes stay pending for the next owner tick.
@@ -206,6 +213,11 @@ class WidgetRefreshService:
                 values['continue_watching'] = history_digest({key: value for key, value in snapshot.items() if key != VIEWS_KEY})
                 self.catalog_views_revision = history_digest(snapshot.get(VIEWS_KEY))
                 self.history_stamp = stamp
+        except FileNotFoundError:
+            if (self.seed_initial or self.history_stamp is not None) and self.history_stamp != 'ABSENT':
+                values['continue_watching'] = history_digest({'jt:lfh': {}, KEY: {}})
+                self.catalog_views_revision = history_digest(None)
+                self.history_stamp = 'ABSENT'
         except (OSError, ValueError):
             pass
         if self.stop.is_set():
@@ -219,6 +231,8 @@ class WidgetRefreshService:
                     row = catalog.index.db.execute('SELECT generation,revision FROM catalog_meta WHERE singleton=1').fetchone()
                     if row is not None:
                         values['personal_library'] = (row['generation'], row['revision'], self.catalog_views_revision)
+                    elif self.seed_initial and 'personal_library' not in self._seeded:
+                        values['personal_library'] = None
                 finally:
                     catalog.index.lock.release()
         finally:
