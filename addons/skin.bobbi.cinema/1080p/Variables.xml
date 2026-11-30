@@ -355,8 +355,9 @@
   </variable>
   <variable name="BobbiStreamPlaceholder">
     <value condition="Container(2021).IsUpdating | String.IsEmpty(Window(Home).Property(Bobbi.OSD.StreamPanel)) | !String.IsEqual(Window(Home).Property(Bobbi.OSD.StreamPanelRead),Window(Home).Property(Bobbi.OSD.StreamPanel))">$LOCALIZE[32293]</value>
-    <value condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.Mode),unavailable)">$LOCALIZE[32294]</value>
-    <value>$LOCALIZE[32295]</value>
+    <value condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.FailedStreamPanel),Window(Home).Property(Bobbi.OSD.StreamPanel))">$LOCALIZE[32294]</value>
+    <value condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.EmptyStreamPanel),Window(Home).Property(Bobbi.OSD.StreamPanel))">$LOCALIZE[32295]</value>
+    <value>$LOCALIZE[32293]</value>
   </variable>
   <variable name="PlayPauseIcon">
     <value condition="Player.Paused | Player.Forwarding | Player.Rewinding">bobbi/glass/icons/play.png</value>

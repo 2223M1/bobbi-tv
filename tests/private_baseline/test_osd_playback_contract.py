@@ -780,6 +780,26 @@ def test_owned_script_declares_runtime_dependencies_and_vendor_is_not_bobbi_owne
     assert 'bobbi_playback' not in (SCRIPTS / 'method.py').read_text()
 
 
+def test_track_placeholder_distinguishes_binding_empty_and_failed_reads(client, directory_ui, monkeypatch):
+    # This is the interval observed on Kodi: the directory finishes before its
+    # rows reach the native list. An older visit must not supply its verdict.
+    base = client.read()
+    panel = uuid4().hex
+    client.window.setProperty(osd.STREAM_PANEL, panel)
+    rows = list(base['audio'])
+    assert rows
+    for supplied, empty, failed in (([], True, False), ([{}], False, True), (rows, False, False)):
+        monkeypatch.setattr(client, 'read', lambda: dict(base, audio=supplied))
+        osd.stream_directory(5, 'audio', panel)
+        assert bool(directory_ui.rows[-1][1]) is bool(not empty and not failed)
+        assert (client.window.getProperty('Bobbi.OSD.EmptyStreamPanel') == panel) is empty
+        assert (client.window.getProperty('Bobbi.OSD.FailedStreamPanel') == panel) is failed
+    retired = uuid4().hex
+    client.window.setProperty(osd.STREAM_PANEL, retired)
+    osd.stream_directory(6, 'audio', panel)
+    assert client.window.getProperty('Bobbi.OSD.StreamPanelRead') != retired
+
+
 def test_seeded_popup_consumes_new_display_nonce_not_a_cached_command(scene, client, ui, directory_ui):
     next_key = 'Bobbi.OSD.NextStreamPanel'
     osd.publish(client.read(), client.window)

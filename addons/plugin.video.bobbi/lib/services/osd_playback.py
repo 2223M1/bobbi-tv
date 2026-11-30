@@ -176,6 +176,7 @@ def stream_directory(handle, stream_type, panel=None):
     definitions = {'audio': ('audiostreams', 'currentaudiostream'),
                    'subtitle': ('subtitles', 'currentsubtitle')}
     definition = definitions.get(stream_type)
+    read_ok = False
     try:
         if not current_panel():
             raise ValueError('OSD_PANEL_RETIRED')
@@ -233,11 +234,16 @@ def stream_directory(handle, stream_type, panel=None):
                     properties['iscurrent'] = 'true'
                 item.setProperties(properties)
                 items.append((path, item, False))
+            read_ok = view['mode'] == 'managed' or view['mode'] in NATIVE_MODES
     except (OSError, RuntimeError, ValueError, TypeError, KeyError):
         # Reading is not permission for a control or a global fallback. Never
         # retain a partial list whose captured rows failed validation.
         items = []
     if panel is not None and current_panel():
+        # Kodi binds the returned rows on a later GUI tick. Until that happens
+        # a successful, nonempty read is still loading from the viewer's side.
+        owner.window.setProperty('Bobbi.OSD.EmptyStreamPanel', panel if read_ok and not items else '')
+        owner.window.setProperty('Bobbi.OSD.FailedStreamPanel', panel if not read_ok else '')
         owner.window.setProperty('Bobbi.OSD.StreamPanelRead', panel)
         reconcile_display(owner)
     xbmcplugin.addDirectoryItems(handle, items if current_panel() else [])
