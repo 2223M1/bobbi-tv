@@ -1249,7 +1249,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/router.py",
-        "line": 205,
+        "line": 218,
         "anchor": "_spec(\"osd\", (\"osd_streams\",), completion=\"directory\", bypass_prepare_catalog=True, ensure_tmdb=False, custom=_custom_osd_streams),"
       },
       "note": "osd_streams renders read-only captured stream rows; osd_apply forwards the original row token. Both routes are owned product code and do not load vendor player helpers. Static routing declaration."
@@ -1633,7 +1633,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/osd_playback.py",
-        "line": 312,
+        "line": 318,
         "anchor": "def transport(owner, view, action):"
       },
       "note": "Pause/resume/stop capture the original expectation before confirmation and use the same playback command authority. Unsupported managed binaries fail closed. External/standard, music and LiveTV retain explicitly non-atomic native interaction; arbitrary speed/tempo is not covered. Static routing declaration, not device proof."

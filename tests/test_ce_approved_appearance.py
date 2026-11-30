@@ -148,6 +148,21 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     # CE2209: compare the reviewed card, entry focus and dependency floor byte for
     # byte before projecting them back onto the previous archive's full hashes.
     visual = visual_rows(skin, rows, data)
+    # The only permitted change here is when the existing, localized track
+    # placeholders appear. Leave all other variables, labels and layout pinned.
+    variables = '1080p/Variables.xml'
+    raw = (skin / variables).read_bytes()
+    def verdict(prop, label):
+        return (f'    <value condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.{prop}),'
+                f'Window(Home).Property(Bobbi.OSD.StreamPanel))">$LOCALIZE[{label}]</value>\n').encode()
+    reviewed = (verdict('FailedStreamPanel', 32294) + verdict('EmptyStreamPanel', 32295)
+                + b'    <value>$LOCALIZE[32293]</value>\n')
+    original = (b'    <value condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.Mode),unavailable)">'
+                b'$LOCALIZE[32294]</value>\n    <value>$LOCALIZE[32295]</value>\n')
+    assert raw.count(reviewed) == 1
+    raw = raw.replace(reviewed, original)
+    rows[variables] = hashlib.sha256(raw).hexdigest()
+    visual[variables] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     # Project the two opt-in section rows out of the existing pages. Every
     # original byte, including the CE2209 materials and other rows, stays pinned.
     for file, action in (
