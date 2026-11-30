@@ -339,7 +339,7 @@
       "lib/utils/nuvio_context.py": "483f56208f59f5b57966759f43d85371819ee0971a4cbb24a9b86b3de67f703e",
       "lib/utils/parsers/pack_parser.py": "ad81009a16b34bfd325cef1dcb2f9ab5586104cfc1a66a988614e56acd17914b",
       "lib/utils/parsers/resolution.py": "6301287d387c0708f0d28aaceb7ad9b51b243b4b041a054e5e2a028b7659bec7",
-      "lib/utils/parsers/title_parser.py": "0b639317a3efa17125fb056c7a89508a6d230c1e774c7e66cf2d6a6ef6dd93b2",
+      "lib/utils/parsers/title_parser.py": "d391323f509ec9ac4cb35b0594cbb393d10ecc584957c6c5da985934681410d4",
       "lib/utils/parsers/xmltodict.py": "1850a53148146bb6bcd87a9b3d4c599827d2ef23a4340cba19959d285ea0127f",
       "lib/utils/player/bt_continuity.py": "1f78cc811278dcde1d27df1f2220885f36418f64e2afe1d7785810fefca589d4",
       "lib/utils/player/continuity.py": "566ecbce0f08c5f189465aac10f5ba7ec6c4892af9b9d3a4147d17a468b08cf6",

@@ -1,5 +1,12 @@
 import re
 
+# Preserve the original delimiters: the end of a year followed by 1080p
+# ("2025.1080p") is not a channel layout. Counts do not establish speaker positions.
+_AUDIO_CHANNELS = re.compile(
+    r"(?<![a-z0-9])(?:(?:dd\+|ddp?|truehd|aac|e-?ac-?3|ac-?3|flac|dts(?:[- .]?hd(?:[- .]?ma)?)?)[ ._-]*)?"
+    r"(?:(?P<layout>(?:1\.0|2\.[01]|5\.[01]|7\.[01]|9\.1)(?:\.[246])?)(?:ch)?|(?P<count>[1-9]|1[0-6])ch)"
+    r"(?![a-z0-9])", re.IGNORECASE)
+
 VIDEO_EXTENSIONS = (
     "avi",
     "m2ts",
@@ -424,13 +431,8 @@ def parse_title_info(title):
         info["codec"] = get_color_tag("VIDEO:", val, "FF9ACD32")
 
     # 2. Audio & Channels
-    channels = ""
-    if "7 1" in title_upper or "8CH" in title_upper:
-        channels = "7.1"
-    elif "5 1" in title_upper or "6CH" in title_upper:
-        channels = "5.1"
-    elif "2 0" in title_upper or "2CH" in title_upper:
-        channels = "2.0"
+    match = _AUDIO_CHANNELS.search(title)
+    channels = (match.group("layout") or match.group("count") + "ch") if match else ""
 
     audio_format = ""
     if "ATMOS" in title_upper:
@@ -441,9 +443,9 @@ def parse_title_info(title):
         audio_format = "DTS:X"
     elif "TRUEHD" in title_upper:
         audio_format = "TRUEHD"
-    elif any(x in title_upper for x in ["DD+", "DDP", "E-AC3"]):
+    elif re.search(r"(?<![A-Z0-9])(?:DD\+|DDP|E[ ._-]?AC[ ._-]?3)(?=$|[^A-Z]|[0-9])", title, re.I):
         audio_format = "DD+"
-    elif any(x in title_upper for x in ["AC3", "DD5 1"]):
+    elif re.search(r"(?<![A-Z0-9])(?:AC[ ._-]?3|DD)(?=$|[^A-Z]|[0-9])", title, re.I):
         audio_format = "AC3"
 
     if audio_format or channels:

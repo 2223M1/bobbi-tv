@@ -11,6 +11,22 @@ from lib.domain.torrent import TorrentStream
 from lib.utils.parsers.title_parser import parse_title_info
 from test_source_incremental_ui import window
 
+@pytest.mark.parametrize('name', ['Studio.2025.1080p.WEB-DL.mkv','Studio.2017.1080p.mkv',
+                                   'Studio.2012.02.05.1080p.mkv','Studio.15.1GB.x265.mkv'])
+def test_year_dimensions_and_size_do_not_invent_audio(name):
+    assert not parse_title_info(name)['audio']
+
+
+@pytest.mark.parametrize('tag,expected', [('DDP5.1','DD+ 5.1'),('E-AC-3.5.1','DD+ 5.1'),
+    ('DTS-HD.MA.5.1','DTS-HD 5.1'),('TrueHD.7.1.4','TRUEHD 7.1.4'),
+    ('FLAC.6CH','6ch'),('8CH','8ch'),('AAC2.0','2.0')])
+def test_named_audio_layouts_and_channel_counts_are_distinct(tag,expected):
+    import re
+    audio=re.sub(r'\[/?(?:COLOR[^\]]*|B)\]', '',parse_title_info('Studio.2025.1080p.'+tag+'.mkv')['audio'],flags=re.I)
+    assert expected in audio
+    if tag in ('FLAC.6CH','8CH'):assert '5.1' not in audio and '7.1' not in audio
+
+
 def test_multiple_stations_are_evidence_for_filters_not_playback_identity(window):
     a, b = bt_station('nyaasi'), bt_station('knaben')
     s = SourceListSession({}, lambda rows: rows)
