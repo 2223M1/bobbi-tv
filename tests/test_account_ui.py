@@ -39,8 +39,8 @@ def context(monkeypatch, tmp_path):
         state.menus.append(args)
         return state.selections.pop(0)
 
-    def yesno(*args):
-        state.yesnos.append(args)
+    def yesno(*args, nolabel=None, yeslabel=None):
+        state.yesnos.append((args, nolabel, yeslabel))
         return state.confirmations.pop(0)
 
     def ok(*args):
@@ -276,6 +276,7 @@ def test_kodi_abort_during_wait_does_not_commit(context):
 
 @pytest.mark.parametrize('phase', ['begin', 'poll'])
 def test_expired_qr_preserves_current_login(context, phase):
+    context.confirmations = [False]  # Press Back in the expired-code dialog.
     error = cloud115.CloudError('QR_EXPIRED')
     if phase == 'begin':
         context.begin_error = error
@@ -283,8 +284,10 @@ def test_expired_qr_preserves_current_login(context, phase):
         context.polls = [error]
     assert ui.login() is False
     assert context.current == OLD
-    assert context.dialogs[-1][0] == '二维码已过期'
-    assert '重新扫码' in context.dialogs[-1][1] and '当前账号保留' in context.dialogs[-1][1]
+    (prompt, decline, retry), = context.yesnos
+    assert prompt[0] == '二维码已过期' and (decline, retry) == ('返回', '刷新二维码')
+    assert '重新扫码' in prompt[1] and '当前保存的账号保留' in prompt[1]
+    assert not context.dialogs and len(context.flows) == 1
     assert not mutations(context) and not context.builtins
 
 
