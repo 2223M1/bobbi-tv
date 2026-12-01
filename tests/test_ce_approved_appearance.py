@@ -54,6 +54,11 @@ def before_media_settings(raw):
             assert [e.text for e in item] == ['$ADDON[plugin.video.bobbi 91940]', '$ADDON[plugin.video.bobbi 91941]',
                                                'bobbi/glass/icons/film.png', 'media_tools', 'SetFocus(9010)']
             seen.add('category')
+        elif item.findtext('label') == '$ADDON[script.bobbi.setup 32073]':
+            assert 'layout' not in seen and [e.tag for e in item] == ['label', 'onclick', 'visible']
+            assert item.findtext('onclick') == 'RunScript(script.bobbi.setup,home_layout)'
+            assert item.findtext('visible') == 'String.IsEqual(Container(9000).ListItem.Property(cat),home_nav)'
+            seen.add('layout')
         elif item.findtext('label') in expected:
             key, window = expected[item.findtext('label')]
             assert key not in seen and [e.tag for e in item] == ['label', 'onclick', 'visible']
@@ -66,7 +71,7 @@ def before_media_settings(raw):
         return b''
 
     original = re.sub(ITEM, project, raw)
-    assert seen == set(MEDIA_ROUTES) | {'category'}
+    assert seen == set(MEDIA_ROUTES) | {'category', 'layout'}
     return original
 
 

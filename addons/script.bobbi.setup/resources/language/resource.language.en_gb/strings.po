@@ -301,3 +301,7 @@ msgstr ""
 msgctxt "#32072"
 msgid "Disable automatic updates (Manual check only)"
 msgstr ""
+
+msgctxt "#32073"
+msgid "Home layout"
+msgstr ""

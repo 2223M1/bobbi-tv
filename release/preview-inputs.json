@@ -46,6 +46,7 @@
       "lib/bobbi_platform/emby_session.py",
       "lib/bobbi_platform/environment.py",
       "lib/bobbi_platform/glass_settings.py",
+      "lib/bobbi_platform/home_layout_presets.py",
       "lib/bobbi_platform/home_preferences.py",
       "lib/bobbi_platform/home_rails_meta.py",
       "lib/bobbi_platform/host.py",

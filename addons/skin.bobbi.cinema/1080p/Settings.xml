@@ -223,6 +223,11 @@
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),home_nav)</visible>
         </item>
         <item>
+          <label>$ADDON[script.bobbi.setup 32073]</label>
+          <onclick>RunScript(script.bobbi.setup,home_layout)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),home_nav)</visible>
+        </item>
+        <item>
           <label>$LOCALIZE[32087]</label>
           <onclick>RunScript(script.bobbi.setup,home_rails)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),home_nav)</visible>

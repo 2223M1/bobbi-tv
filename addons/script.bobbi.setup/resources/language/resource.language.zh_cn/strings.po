@@ -301,3 +301,7 @@ msgstr "空闲时自动下载并更新（默认）"
 msgctxt "#32072"
 msgid "Disable automatic updates (Manual check only)"
 msgstr "禁止自动更新（仅手动检查更新）"
+
+msgctxt "#32073"
+msgid "Home layout"
+msgstr "首页布局"

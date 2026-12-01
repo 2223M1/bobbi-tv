@@ -246,6 +246,10 @@ def main():
         from bobbi_platform.home_preferences import show_home_rails
         show_home_rails(dialog)
         return
+    if sys.argv[1:] == ['home_layout']:
+        from bobbi_platform.home_layout_presets import show_home_layout
+        show_home_layout(dialog)
+        return
     if sys.argv[1:] == ['home_rails_reset']:
         from bobbi_platform.home_preferences import reset_home_rails
         reset_home_rails(dialog)
@@ -337,11 +341,16 @@ def main():
             if library_store is not None:
                 library_store.close()
         rows = steps(capabilities, config['library_root'], helper, library_count)
+        if xbmc.getSkinDir() == 'skin.bobbi.cinema':
+            rows.insert(0, ('home_layout', _tr(32073, '首页布局', 'Home layout')))
         choice = dialog.select(_tr(32035, '影院设置', 'Cinema Setup'), [label for _, label in rows])
         if choice < 0:
             return
         action = rows[choice][0]
-        if action == 'check':
+        if action == 'home_layout':
+            from bobbi_platform.home_layout_presets import show_home_layout
+            show_home_layout(dialog)
+        elif action == 'check':
             capabilities = probe(rpc, system)
             dialog.ok(_tr(32036, '播放器检查', 'Player Check'), summary(capabilities))
         elif action == 'helper':
