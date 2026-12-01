@@ -662,6 +662,8 @@ def test_show_window_guard_and_all_seven_runtime_status_states(tmp_path, monkeyp
         getCondVisibility=lambda expr: False,
     ))
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(
+        getCurrentWindowId=lambda: 10000,
+        getCurrentWindowDialogId=lambda: 12000,
         Window=lambda wid: SimpleNamespace(
             setProperty=lambda k, v: home_props.__setitem__((wid, k), v),
             getProperty=lambda k: home_props.get((wid, k), ''),

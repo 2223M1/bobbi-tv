@@ -227,6 +227,27 @@ def _publish_draw_mode(window, mode):
         window.setProperty(key, mode)
 
 
+# A mapped renderer can tint a Python dialog or sidebar before it has
+# produced a verifiable glass quad. These Kodi surfaces were verified on
+# AM6B+; all other surfaces keep the same face as with the preference off.
+_GLASS_WINDOWS = frozenset((12000, 10111))  # DialogSelect, DialogButtonMenu
+
+
+def _qualified(surface):
+    if not surface or any(type(value) is not int for value in surface):
+        return False
+    base, dialog = surface
+    if base <= 0 or base == 9999:
+        return False
+    return (base if dialog in (-1, 0, 9999) else dialog) in _GLASS_WINDOWS
+
+
+def _classic_surface(status):
+    zh, en = '此窗口使用经典外观', 'This window uses the classic appearance'
+    return dict(status, state='fallback_unavailable', detail='CLASSIC_WINDOW',
+                label=zh if status['label'] == status['label_zh'] else en, label_zh=zh, label_en=en)
+
+
 class RendererWatch:
     """Service-owned observer: no signing/asset scans on the playback tick."""
     def __init__(self):
@@ -237,6 +258,8 @@ class RendererWatch:
         self.frame = None
         self.disabled = False
         self.resume_until = 0.0
+        self.probe_window = self.probe_since = None
+        self.probe_blocked = False
 
     @staticmethod
     def _surface(gui):
@@ -269,6 +292,8 @@ class RendererWatch:
                     stamp = status.get('sample')
                     detail = status['detail']
                     now = time.monotonic()
+                    if surface != self.probe_window or detail == 'MODE_DISABLED':
+                        self.probe_window, self.probe_since, self.probe_blocked = surface, None, False
                     if detail == 'MODE_DISABLED':
                         self.disabled, self.resume_until = True, 0.0
                     elif self.disabled and status.get('control_on'):
@@ -301,6 +326,16 @@ class RendererWatch:
                     else:
                         if detail != 'MODE_DISABLED':
                             self.disabled, self.resume_until = False, 0.0
+                    if not _qualified(surface) or self.probe_blocked:
+                        mode, status = 'classic', _classic_surface(status)
+                    elif mode == 'probe':
+                        if self.probe_since is None:
+                            self.probe_since = now
+                        elif now - self.probe_since >= 4:
+                            self.probe_blocked = True
+                            mode, status = 'classic', _classic_surface(status)
+                    elif mode == 'live':
+                        self.probe_since = None
                     for key, value in (('Bobbi.Glass.State', status['state']),
                                        ('Bobbi.Glass.StateLabel', status['label'])):
                         if window.getProperty(key) != value:
@@ -312,6 +347,8 @@ class RendererWatch:
                 self.last_swaps, self.advancing, self.frame = None, False, None
             if not observing:
                 self.disabled, self.resume_until = False, 0.0
+                self.probe_window = self.probe_since = None
+                self.probe_blocked = False
             owner = 'service' if observing else ''
             if (window.getProperty('Bobbi.Glass.Observer') or '') != owner:
                 window.setProperty('Bobbi.Glass.Observer', owner)
@@ -343,11 +380,18 @@ def sync_runtime_property(host=None, *, opted_in=None):
     try:
         import xbmcgui
         window = xbmcgui.Window(10000)
+        if (st['state'] in ('live_active', 'loaded_unverified', 'status_unconfirmed')
+                and not _qualified(RendererWatch._surface(xbmcgui))):
+            st = _classic_surface(st)
         if (window.getProperty('Bobbi.Glass.Observer') == 'service'
                 and st['detail'] in ('STATS_EXPIRED','AWAITING_GLASS_DRAW',
                                      'LIVE_RENDERING_CONFIRMED','RENDERER_RUNTIME_DISABLED')):
             # The owner can compare observations on this surface; this
             # one-off query cannot. Explicit mode=0 and user-off still win.
+            if (window.getProperty('Bobbi.Glass.DrawMode') == 'classic'
+                    and window.getProperty('Bobbi.Glass.State') == 'fallback_unavailable'
+                    and st['detail'] != 'RENDERER_RUNTIME_DISABLED'):
+                return _classic_surface(st)
             return st
         mode = _draw_mode(st)
         if mode == 'live' and window.getProperty('Bobbi.Glass.DrawMode') != 'live':
@@ -370,6 +414,14 @@ def runtime_summary_line(host=None):
         st = active_host.runtime_status(cjk=(loc != 'en_gb'))
     except TypeError:
         st = active_host.runtime_status()
+    if st['state'] in ('live_active', 'loaded_unverified', 'status_unconfirmed'):
+        try:
+            import xbmcgui
+            surface = RendererWatch._surface(xbmcgui)
+        except ImportError:
+            surface = None
+        if not _qualified(surface):
+            st = _classic_surface(st)
     prefix = 'Liquid Glass · ' if loc == 'en_gb' else '液态玻璃 · '
     return prefix + str(st['label'])
 

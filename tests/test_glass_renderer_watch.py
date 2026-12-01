@@ -35,7 +35,9 @@ def test_runtime_loss_and_recovery_leave_preference_alone(tmp_path, monkeypatch)
         getSkinDir=lambda:kodi['skin'], getCondVisibility=lambda expr:kodi['requested'],
         getInfoLabel=lambda key:'resource.language.en_gb'))
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Window=lambda wid:
-        SimpleNamespace(getProperty=window.get, setProperty=window.__setitem__)))
+        SimpleNamespace(getProperty=window.get, setProperty=window.__setitem__),
+        getCurrentWindowId=lambda: 10000,
+        getCurrentWindowDialogId=lambda: 12000))
     watch = gs.RendererWatch()
     stats = runtime/'stats.json'
     def tick(expected, **fields):

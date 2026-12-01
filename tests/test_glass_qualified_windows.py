@@ -1,0 +1,225 @@
+"""Only observed DialogSelect/ButtonMenu surfaces may qualify for live glass."""
+import json
+import os
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from bobbi_platform import glass_settings as gs
+
+
+DRAW_MODE = 'Bobbi.Glass.DrawMode'
+
+
+@pytest.fixture
+def qualified_renderer(tmp_path, monkeypatch):
+    proc, runtime = tmp_path / 'proc', tmp_path / 'run'
+    pid = os.getpid()
+    current = proc / str(pid)
+    current.mkdir(parents=True)
+    runtime.mkdir()
+    library = runtime / 'libbobbi_liquid_glass.so'
+    library.write_bytes((Path(__file__).resolve().parents[1] /
+                         'addons' / gs.boot.PACKAGED_FILE).read_bytes())
+    (current / 'maps').write_text(f'001-002 r-xp 000 00:01 1 {library}\n')
+    (current / 'stat').write_text(f'{pid} (kodi.bin) S ' +
+                                 ' '.join(['0'] * 18 + ['10000', '0']))
+    (proc / 'stat').write_text('btime 1700000000\n')
+    monkeypatch.setattr(gs.HostOptics, 'proc_root', proc)
+    monkeypatch.setattr(gs.boot, 'RUNTIME', runtime)
+    monkeypatch.setattr(gs, 'coreelec', lambda: True)
+    state = SimpleNamespace(properties={}, surface=[10000, 12000],
+                            requested=True, now=100.0,
+                            stats=runtime / 'stats.json', runtime=runtime)
+    monkeypatch.setattr(gs, 'time', SimpleNamespace(monotonic=lambda: state.now))
+    window = SimpleNamespace(getProperty=state.properties.get,
+                             setProperty=state.properties.__setitem__)
+    state.gui = SimpleNamespace(
+        Window=lambda _: window,
+        getCurrentWindowId=lambda: state.surface[0],
+        getCurrentWindowDialogId=lambda: state.surface[1])
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
+        getSkinDir=lambda: 'skin.bobbi.cinema',
+        getCondVisibility=lambda _: state.requested,
+        getInfoLabel=lambda _: 'resource.language.en_gb'))
+    monkeypatch.setitem(sys.modules, 'xbmcgui', state.gui)
+    state.watch = gs.RendererWatch()
+
+    def publish(swaps, **fields):
+        state.stats.write_text(json.dumps(dict(
+            dict(enabled=1, total_swaps=swaps, tags_registered=2, blur_runs=4,
+                 glass_quads_last_frame=1, pid=pid, starttime_ticks=10000), **fields)))
+
+    def tick():
+        state.watch.tick()
+        return state.properties[DRAW_MODE]
+
+    def live():
+        publish(10)
+        assert tick() == 'probe'
+        publish(11)
+        assert tick() == 'live'
+        assert state.properties['Bobbi.Glass.State'] == 'live_active'
+
+    def status(**kwargs):
+        return gs.glass_host.inspect_runtime_status(
+            opted_in=kwargs.pop('opted_in', state.requested), is_coreelec=True,
+            host_available=False, owned_86_present=False,
+            runtime_dir=runtime, proc_root=proc, pid=pid,
+            process=state.watch.process, **kwargs)
+
+    state.publish, state.tick, state.live = publish, tick, live
+    state.query = lambda: gs.sync_runtime_property(SimpleNamespace(runtime_status=status))
+    yield state
+    state.watch.close()
+    assert state.properties[DRAW_MODE] == 'classic'
+
+
+@pytest.mark.parametrize('surface', [(10000, 12000), (13001, 10111),
+                                     (12000, 0), (10111, 0),
+                                     (12000, -1), (10111, 9999)])
+def test_supported_top_window_needs_fresh_advancing_render_evidence(qualified_renderer, surface):
+    s = qualified_renderer
+    s.surface[:] = surface
+    s.live()
+    s.query()
+    assert s.properties[DRAW_MODE] == 'live'
+
+
+@pytest.mark.parametrize('surface', [(10000, 0), (10004, 0), (13001, 0),
+                                     (10106, 0), (65535, 0), (0, 0),
+                                     (0, 12000), (-1, 12000), (9999, 10111),
+                                     (12000, -2),
+                                     (12000, 13001), (10111, 10004),
+                                     (12000, 10106), (10111, 65535)])
+def test_other_windows_never_probe_or_report_live(qualified_renderer, surface):
+    s = qualified_renderer
+    s.surface[:] = surface
+    for swaps in (10, 11):
+        s.publish(swaps)
+        assert s.tick() == 'classic'
+        assert s.properties.get('Bobbi.Glass.State') != 'live_active'
+        queried = s.query()
+        assert s.properties[DRAW_MODE] == 'classic'
+        assert queried['state'] != 'live_active'
+
+
+@pytest.mark.parametrize('api_name', ['getCurrentWindowId', 'getCurrentWindowDialogId'])
+@pytest.mark.parametrize('failure', ['missing', 'raises', None, '12000', True, 12000.0])
+def test_both_window_apis_must_return_readable_integer_ids(qualified_renderer, monkeypatch,
+                                                         api_name, failure):
+    s = qualified_renderer
+    if failure == 'missing':
+        monkeypatch.delattr(s.gui, api_name)
+    elif failure == 'raises':
+        def unreadable():
+            raise RuntimeError('window unavailable')
+        monkeypatch.setattr(s.gui, api_name, unreadable)
+    else:
+        monkeypatch.setattr(s.gui, api_name, lambda: failure)
+    s.publish(10)
+    assert s.tick() == 'classic'
+    s.publish(11)
+    assert s.tick() == 'classic'
+    queried = s.query()
+    assert s.properties[DRAW_MODE] == 'classic'
+    assert queried['state'] != 'live_active'
+
+
+@pytest.mark.parametrize('surface', [(12000, 13001), (10111, 10004), (10000, 0)])
+def test_query_revokes_live_on_an_unsupported_surface_before_next_service_tick(qualified_renderer,
+                                                                             surface):
+    s = qualified_renderer
+    s.live()
+    s.surface[:] = surface
+    # An existing service marker must not bless a different top-level surface.
+    assert s.properties['Bobbi.Glass.Observer'] == 'service'
+    queried = s.query()
+    assert s.properties[DRAW_MODE] == 'classic'
+    assert queried['state'] != 'live_active'
+    s.publish(12)
+    assert s.tick() == 'classic'
+
+
+def test_returning_from_an_unsupported_window_requires_a_new_live_sample(qualified_renderer):
+    s = qualified_renderer
+    s.live()
+    s.surface[1] = 13001
+    assert s.tick() == 'classic'
+    s.surface[1] = 12000
+    assert s.tick() == 'probe'
+    assert s.tick() == 'probe'
+    s.publish(12)
+    assert s.tick() == 'live'
+
+
+def test_underlying_window_change_cannot_inherit_a_dialogs_live_sample(qualified_renderer):
+    s = qualified_renderer
+    s.live()
+    s.surface[0] = 10004
+    assert s.tick() == 'probe'
+    assert s.tick() == 'probe'
+    s.publish(12)
+    assert s.tick() == 'live'
+
+
+def test_one_off_query_cannot_self_promote_first_positive_sample(qualified_renderer):
+    s = qualified_renderer
+    s.publish(10)
+    queried = s.query()
+    assert s.properties[DRAW_MODE] == 'probe'
+    assert queried['state'] != 'live_active'
+    queried = s.query()
+    assert s.properties[DRAW_MODE] == 'probe'
+    assert queried['state'] != 'live_active'
+
+
+def test_probe_timeout_locks_the_surface_until_reentry(qualified_renderer):
+    s = qualified_renderer
+    s.publish(10, glass_quads_last_frame=0)
+    assert s.tick() == 'probe'
+    s.now += 4.01
+    assert s.tick() == 'classic'
+    # Fresh positive stats and a settings query cannot restart a timed-out probe.
+    s.publish(11)
+    assert s.tick() == 'classic'
+    assert s.query()['state'] != 'live_active'
+    assert s.properties[DRAW_MODE] == 'classic'
+    s.surface[1] = 13001
+    assert s.tick() == 'classic'
+    s.surface[1] = 12000
+    assert s.tick() == 'probe'
+    s.publish(12)
+    assert s.tick() == 'live'
+
+
+@pytest.mark.parametrize('switch', ['preference', 'private-mode'])
+def test_explicit_off_then_on_allows_one_new_probe_after_timeout(qualified_renderer, switch):
+    s = qualified_renderer
+    s.publish(10, glass_quads_last_frame=0)
+    assert s.tick() == 'probe'
+    s.now += 4.01
+    assert s.tick() == 'classic'
+    if switch == 'preference':
+        s.requested = False
+    else:
+        (s.runtime / 'mode').write_bytes(b'0\n')
+    assert s.tick() == 'classic'
+    if switch == 'preference':
+        s.requested = True
+    else:
+        (s.runtime / 'mode').write_bytes(b'1\n')
+    assert s.tick() == 'probe'
+    s.publish(11)
+    assert s.tick() == 'live'
+
+
+def test_confirmed_stationary_live_is_not_a_probe_timeout(qualified_renderer):
+    s = qualified_renderer
+    s.live()
+    s.now += 40.0
+    assert s.tick() == 'live'
+    assert s.query()['state'] == 'live_active'
+    assert s.properties[DRAW_MODE] == 'live'

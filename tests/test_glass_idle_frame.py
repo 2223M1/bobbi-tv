@@ -32,7 +32,7 @@ def renderer(tmp_path, monkeypatch):
     monkeypatch.setattr(gs.boot, 'RUNTIME', runtime)
     monkeypatch.setattr(gs, 'coreelec', lambda: True)
     state = SimpleNamespace(runtime=runtime, stats=runtime / 'stats.json',
-                            properties={}, surface=[10000, 0], requested=True)
+                            properties={}, surface=[12000, 0], requested=True)
     window = SimpleNamespace(getProperty=state.properties.get,
                              setProperty=state.properties.__setitem__)
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
@@ -104,9 +104,10 @@ def test_new_surface_cannot_inherit_an_expired_live_frame(renderer, surface_inde
     s.live()
     s.let_sample_expire()
     assert s.tick() == 'live'
-    s.surface[surface_index] += 1
+    old_surface = s.surface[surface_index]
+    s.surface[surface_index] = 10111
     assert s.tick() in ('probe', 'classic')
-    s.surface[surface_index] -= 1
+    s.surface[surface_index] = old_surface
     assert s.tick() in ('probe', 'classic')
     s.publish(12)
     assert s.tick() == 'probe'
@@ -117,7 +118,7 @@ def test_new_surface_cannot_inherit_an_expired_live_frame(renderer, surface_inde
 def test_new_window_requires_its_own_sample_even_before_old_stats_expire(renderer):
     s = renderer
     s.live()
-    s.surface[0] += 1
+    s.surface[0] = 10111
     assert s.tick() in ('probe', 'classic')
     assert s.tick() in ('probe', 'classic')
     s.publish(12)
