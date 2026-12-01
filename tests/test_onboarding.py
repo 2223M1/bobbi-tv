@@ -43,7 +43,7 @@ def setup_ui(monkeypatch, tmp_path):
                             error=None, closed=False, android=False, builtins=[], playing=False,
                             selections=[])
     xbmc = SimpleNamespace(Monitor=lambda: SimpleNamespace(abortRequested=lambda: False),
-        Player=lambda: SimpleNamespace(isPlaying=lambda: state.playing),
+        Player=lambda: SimpleNamespace(isPlaying=lambda: state.playing), getSkinDir=lambda: 'skin.bobbi.cinema',
         getCondVisibility=lambda _: state.android, executebuiltin=lambda command: state.builtins.append(command))
     stream = SimpleNamespace(readBytes=lambda size: state.raw[:size], close=lambda: setattr(state, 'closed', True))
     monkeypatch.setitem(sys.modules, 'xbmc', xbmc)
