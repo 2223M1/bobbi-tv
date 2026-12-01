@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import sqlite3
+import stat
 import time
 from threading import RLock
 from uuid import uuid4
@@ -101,6 +102,29 @@ class Accounts:
         finally:
             store.close()
         return self._notify(value)
+
+    def display_scopes(self):
+        """Listing accounts on a fresh profile must not create a server registry."""
+        providers = tuple(key for key, _ in SERVER_PROVIDERS)
+        with self.lock:
+            if any(p.is_symlink() for p in (self.path, *self.path.parents)):
+                raise LibraryError('STORAGE_UNSAFE')
+            try:
+                entry = self.path.stat()
+            except FileNotFoundError:
+                empty = True
+            else:
+                if not stat.S_ISREG(entry.st_mode):
+                    raise LibraryError('STORAGE_UNSAFE')
+                empty = entry.st_size == 0
+            if empty:
+                # A missing/empty file after a login is not proof of logout.
+                if any(self.observed.get(k, {}).get('authenticated') for k in providers):
+                    raise OSError('Account storage temporarily unavailable')
+                return {k: self._notify(empty_scope(k)) for k in providers}
+        # Existing stores keep their normal credential and generation checks.
+        # A damaged or busy store must not be presented as three logged-out rows.
+        return {k: self.snapshot(k) for k in providers}
 
     def _snapshot(self, store, provider):
         try:

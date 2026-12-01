@@ -186,8 +186,9 @@ class PanService:
 
     def status(self):
         rows = []
+        server_scopes = self.servers.display_scopes()
         for key, label in PROVIDERS + SERVER_PROVIDERS:
-            account = self.accounts.snapshot(key)
+            account = server_scopes[key] if key in server_scopes else self.accounts.snapshot(key)
             # Capabilities describe wired operations, never inferred from
             # symbols, a mounted drive, saved cookies or an HTTP status alone.
             capabilities = (list(descriptor(key).capabilities) if key == '115' or key in dict(SERVER_PROVIDERS) else
