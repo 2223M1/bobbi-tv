@@ -7310,3 +7310,7 @@ msgstr "Phone upload · Review on TV"
 msgctxt "#91980"
 msgid "Installed games"
 msgstr "Installed games"
+
+msgctxt "#91981"
+msgid "Video sources · Set movie information provider"
+msgstr "Video sources · Set movie information provider"

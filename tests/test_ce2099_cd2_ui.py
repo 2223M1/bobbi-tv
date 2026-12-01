@@ -127,6 +127,19 @@ def test_no_mount_does_not_offer_or_claim_cd2_access(ui):
     assert 'CD2' not in repr(ui.menus) and not ui.opened
 
 
+def test_immediate_account_menu_uses_first_reply_then_observes_an_account_switch(ui, monkeypatch):
+    ui.mounts = ()
+    first = deepcopy(ui.row)
+    second = deepcopy(ui.row)
+    second['account']['authenticated'] = True
+    replies = iter(([first], [second]))
+    monkeypatch.setattr(pan_ui, '_status', lambda: next(replies))
+    ui.choices = [1, -1]  # View availability, then return to the refreshed account list.
+    pan_ui.choose_files(ui.dialog)
+    assert '原生未登录' in ui.menus[0][1][0] and '已保存登录' in ui.menus[1][1][0]
+    assert not ui.opened
+
+
 @pytest.mark.parametrize('mounted,label', [(True, '片库与 CD2 索引'), (False, '浏览片库')])
 def test_index_explains_supported_cd2_and_preserves_file_access(ui, mounted, label):
     ui.mounts = ui.mounts if mounted else ()

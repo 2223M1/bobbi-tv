@@ -353,24 +353,19 @@ def resolve_item_trailer_metadata(
     resolved_media_type = media_type or _get_item_value(item, "media_type", "type")
 
     trailer = None
-    if direct_video_id or direct_youtube_url:
-        kodilog(
-            f"Trailer: using direct youtube metadata tmdb_id={resolved_tmdb_id!r} media_type={resolved_media_type!r} yt_id={direct_video_id!r} youtube_url={direct_youtube_url!r}"
-        )
+    video_id = extract_video_id(direct_video_id) or extract_video_id(direct_youtube_url)
+    if video_id:
+        kodilog("Trailer: using supplied video identity")
         trailer = {
-            "yt_id": direct_video_id,
-            "youtube_url": direct_youtube_url,
+            "yt_id": video_id,
+            "youtube_url": "https://www.youtube.com/watch?v=" + video_id,
         }
     else:
-        kodilog(
-            f"Trailer: requesting TMDB trailer tmdb_id={resolved_tmdb_id!r} media_type={resolved_media_type!r}"
-        )
+        kodilog("Trailer: looking up movie or series metadata")
         trailer = resolve_tmdb_trailer(resolved_tmdb_id, resolved_media_type)
 
     if not trailer:
-        kodilog(
-            f"Trailer: no trailer metadata available tmdb_id={resolved_tmdb_id!r} media_type={resolved_media_type!r}"
-        )
+        kodilog("Trailer: no trailer metadata available")
         return None
 
     return trailer

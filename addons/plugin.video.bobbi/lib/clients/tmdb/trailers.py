@@ -137,54 +137,37 @@ def _tmdb_language_attempts():
 
 
 def resolve_tmdb_trailer(tmdb_id, media_type: Optional[str]) -> Optional[dict]:
-    from lib.api.tmdbv3api.objs.movie import Movie
-    from lib.api.tmdbv3api.objs.tv import TV
+    from lib.api.tmdbv3api.tmdb import TMDb
     from lib.utils.kodi.utils import kodilog
     normalized_media_type = _normalize_media_type(media_type)
-    if not tmdb_id or not normalized_media_type:
-        kodilog(
-            f"Trailer/TMDB: skipped lookup tmdb_id={tmdb_id!r} media_type={media_type!r} normalized={normalized_media_type!r}"
-        )
+    if not re.fullmatch(r"[1-9][0-9]{0,11}", str(tmdb_id)) or not normalized_media_type:
+        kodilog("Trailer/TMDB: no lookup identity")
         return None
 
-    trailer = None
-    last_error = None
-
+    client = TMDb()
+    path = f"/{normalized_media_type}/{tmdb_id}/videos"
+    seen = set()
     for language, include_video_language in _tmdb_language_attempts():
+        # The legacy language setter changes the process-wide preference. An
+        # English fallback must not switch the language of the next movie.
+        params = {"language": language, "page": 1}
+        if normalized_media_type == "tv" and include_video_language:
+            params["include_video_language"] = include_video_language
+        query = urlencode(params)
+        if query in seen:
+            continue
+        seen.add(query)
         try:
-            if normalized_media_type == "movie":
-                client = Movie()
-                client.language = language
-                videos = client.videos(tmdb_id, page=1)
-            else:
-                client = TV()
-                client.language = language
-                videos = client.videos(
-                    tmdb_id,
-                    include_video_language=include_video_language,
-                    page=1,
-                )
-        except Exception as exc:
-            last_error = exc
+            videos = client._request_obj(path, params=query, add_lang=False)
+        except Exception:
+            kodilog(f"Trailer/TMDB: request {len(seen)} failed")
+            continue
+        if not callable(getattr(videos, "get", None)) or videos.get("id") != int(tmdb_id):
             continue
 
-        videos = _normalize_videos(videos)
-        trailer = choose_tmdb_trailer(videos)
+        trailer = choose_tmdb_trailer(_normalize_videos(videos))
         if trailer:
-            break
-
-    if last_error and not trailer:
-        kodilog(
-            f"Trailer/TMDB: lookup failed tmdb_id={tmdb_id!r} media_type={normalized_media_type!r} error={last_error}"
-        )
-
-    if not trailer:
-        kodilog(
-            f"Trailer/TMDB: no youtube trailer found tmdb_id={tmdb_id!r} media_type={normalized_media_type!r}"
-        )
-        return None
-
-    kodilog(
-        f"Trailer/TMDB: selected yt_id={trailer.get('yt_id')!r} tmdb_id={tmdb_id!r} media_type={normalized_media_type!r}"
-    )
-    return trailer
+            kodilog(f"Trailer/TMDB: selected after {len(seen)} request(s)")
+            return trailer
+    kodilog(f"Trailer/TMDB: no selection after {len(seen)} request(s)")
+    return None

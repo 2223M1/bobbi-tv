@@ -7306,3 +7306,7 @@ msgstr "手机上传 · 在电视核对"
 msgctxt "#91980"
 msgid "Installed games"
 msgstr "已安装的游戏"
+
+msgctxt "#91981"
+msgid "Video sources · Set movie information provider"
+msgstr "视频源 · 设置电影信息提供者"

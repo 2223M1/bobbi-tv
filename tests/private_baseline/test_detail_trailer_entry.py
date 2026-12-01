@@ -1,5 +1,6 @@
 """An ordinary movie Info row must pass its own playable trailer to Kodi."""
 from urllib.parse import parse_qsl, urlsplit
+import os
 from unittest.mock import Mock
 
 import pytest
@@ -45,3 +46,57 @@ def test_catalogue_result_with_api_wrapped_videos_survives_a_cache_hit(monkeypat
     data = TmdbClient._get_cached_tmdb_item_metadata(item, "movies")
     assert data["title"] == "Cached title"
     assert dict(parse_qsl(urlsplit(card_trailer_url(data, {}, "movie")).query))["yt_id"] == "abcdefgh123"
+
+
+@pytest.mark.parametrize('kind', ['movie','tv'])
+def test_english_trailer_lookup_cannot_change_another_requests_language(monkeypatch, kind):
+    from lib.api.tmdbv3api.as_obj import AsObj
+    from lib.api.tmdbv3api.tmdb import TMDb
+    from lib.clients.tmdb.trailers import resolve_tmdb_trailer
+    monkeypatch.setenv('TMDB_LANGUAGE','zh-CN')
+    calls = []
+    def reply(client, path, params='', add_lang=True, **kwargs):
+        assert path == '/' + kind + '/42/videos' and not add_lang
+        # Read the language exactly when the second lookup is in flight.
+        assert TMDb().language == 'zh-CN'
+        fields = dict(parse_qsl(params))
+        calls.append(fields['language'])
+        return AsObj({'id':42,'results':[] if fields['language']=='zh-CN' else [
+            {'type':'Trailer','site':'YouTube','key':'ABCDEFGHIJK','official':True}]})
+    monkeypatch.setattr(TMDb,'_request_obj',reply)
+    assert resolve_tmdb_trailer(42,kind)['yt_id']=='ABCDEFGHIJK'
+    assert calls==['zh-CN','en-US'] and os.environ['TMDB_LANGUAGE']=='zh-CN'
+
+
+@pytest.mark.parametrize('locale,expected', [('en-US',['en-US']),('zh-CN',['zh-CN','en-US'])])
+def test_no_duplicate_movie_requests_after_all_languages_miss(monkeypatch, locale, expected):
+    from lib.api.tmdbv3api.tmdb import TMDb
+    from lib.clients.tmdb.trailers import resolve_tmdb_trailer
+    monkeypatch.setenv('TMDB_LANGUAGE',locale)
+    calls=[]
+    def miss(client,path,params,**kwargs):
+        calls.append(dict(parse_qsl(params))['language'])
+        return {'id':42,'results':[]}
+    monkeypatch.setattr(TMDb,'_request_obj',miss)
+    assert resolve_tmdb_trailer('42','movie') is None and calls==expected
+
+
+def test_video_response_for_another_movie_is_not_offered(monkeypatch):
+    from lib.api.tmdbv3api.tmdb import TMDb
+    from lib.clients.tmdb.trailers import resolve_tmdb_trailer
+    monkeypatch.setenv('TMDB_LANGUAGE','en-US')
+    monkeypatch.setattr(TMDb,'_request_obj',lambda *a,**kw: {'id':43,'results':[
+        {'type':'Trailer','site':'YouTube','key':'ABCDEFGHIJK'}]})
+    assert resolve_tmdb_trailer(42,'movie') is None
+
+
+def test_invalid_supplied_trailer_does_not_hide_known_good_url_or_metadata(monkeypatch):
+    from lib.clients import youtube_resolver as resolver
+    lookup=Mock(return_value={'yt_id':'0123456789A'})
+    monkeypatch.setattr(resolver,'resolve_tmdb_trailer',lookup)
+    assert resolver.resolve_item_trailer_metadata(yt_id='broken',youtube_url='https://youtu.be/ABCDEFGHIJK',
+        tmdb_id=42,media_type='movie')['yt_id']=='ABCDEFGHIJK'
+    lookup.assert_not_called()
+    assert resolver.resolve_item_trailer_metadata(youtube_url='https://invalid.test/trailer',
+        tmdb_id=42,media_type='movie')['yt_id']=='0123456789A'
+    lookup.assert_called_once_with(42,'movie')

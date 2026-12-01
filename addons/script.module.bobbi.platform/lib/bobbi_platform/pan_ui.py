@@ -195,7 +195,8 @@ def _failure(error):
 
 
 def _status(servers=False):
-    value = call('pan_status', {}, timeout=1)
+    # Interactive loopback read; cold AM6B+ replies can take just over one second.
+    value = call('pan_status', {}, timeout=3)
     if type(value) is not dict or type(value.get('providers')) is not list:
         raise PanError('PAN_STATUS_INVALID')
     rows = value['providers']
@@ -643,7 +644,8 @@ def choose_files(dialog):
     en = is_english()
     try:
         mounted = bool(cd2_mounts.discover())
-        rows = [r for r in _status() if 'list_files' in r['capabilities'] and r['account']['authenticated']]
+        all_rows = _status()
+        rows = [r for r in all_rows if 'list_files' in r['capabilities'] and r['account']['authenticated']]
         if mounted:
             labels = (
                 (['Use Existing CD2 Mount · No QR Needed'] + [provider_display_name(r['provider']) + ' · Native Sign-In' for r in rows] + ['Native Cloud Sign-In / Manage'])
@@ -660,7 +662,9 @@ def choose_files(dialog):
                 return manage(dialog)
             return browse(rows[choice - 1], dialog)
         if not rows:
-            return manage(dialog)
+            # Immediate transition with no intervening input. Only reuse this first
+            # display; every later menu iteration and account operation revalidates.
+            return manage(dialog, first_rows=all_rows)
         choice = 0 if len(rows) == 1 else dialog.select(
             tr(32088, '我的网盘文件', 'My Cloud Files'),
             [provider_display_name(r['provider']) for r in rows],
@@ -678,14 +682,15 @@ def choose_files(dialog):
                 return open_existing_cd2(dialog)
 
 
-def manage(dialog):
+def manage(dialog, *, first_rows=None):
     import xbmc
     monitor = xbmc.Monitor()
     while not monitor.abortRequested():
         en = is_english()
         mounted = bool(cd2_mounts.discover())
         try:
-            all_rows = _status()
+            all_rows = first_rows if first_rows is not None else _status()
+            first_rows = None
         except (ValueError, OSError, RuntimeError, KeyError, TypeError):
             dialog.ok(
                 tr(None, '原生网盘后台暂不可用', 'Native Cloud Service Unavailable'),

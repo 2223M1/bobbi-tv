@@ -382,6 +382,11 @@
           <onclick>ActivateWindow(FileManager)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools)</visible>
         </item>
+        <item>
+          <label>$ADDON[plugin.video.bobbi 91981]</label>
+          <onclick>ActivateWindow(Videos,sources://video/,return)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools)</visible>
+        </item>
         <!-- Category 6: System & Maintenance -->
         <item>
           <label>$LOCALIZE[32380]</label>

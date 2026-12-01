@@ -1,6 +1,7 @@
 """Real local account status reads must not initialize the shared server registry."""
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
+from time import sleep
 
 import pytest
 
@@ -9,6 +10,8 @@ from bobbi_platform.runtime import bind_call
 from bobbi_platform.pan_accounts import ALL_NAMES
 from bobbi_platform.libraries import Registry
 from bobbi_platform.server_accounts import Accounts
+from bobbi_platform import pan_ui
+from bobbi_platform.pan_service import PanService
 from test_server_scope_poll import server_source
 
 
@@ -53,3 +56,20 @@ def test_temporarily_missing_observed_registry_does_not_signal_logout(tmp_path):
         accounts.display_scopes()
     saved.rename(accounts.path)
     assert accounts.display_scopes()['emby'] == original and not changes
+
+
+def test_foreground_cloud_list_accepts_a_cold_loopback_reply(tmp_path, monkeypatch):
+    original = PanService.status
+    def cold(service):
+        sleep(1.15)  # The old 1 s UI budget expired before a healthy cold response.
+        return original(service)
+    monkeypatch.setattr(PanService, 'status', cold)
+    host = Host(tmp_path)
+    host.start()
+    try:
+        monkeypatch.setattr(pan_ui, 'call', bind_call(tmp_path / 'runtime.json'))
+        rows = pan_ui._status()
+        assert len(rows) == 10 and not any(r['account']['authenticated'] for r in rows)
+        assert not (tmp_path / 'libraries.sqlite3').exists()
+    finally:
+        host.close()
