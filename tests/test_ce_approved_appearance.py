@@ -232,6 +232,26 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     # CE2209: compare the reviewed card, entry focus and dependency floor byte for
     # byte before projecting them back onto the previous archive's full hashes.
     visual = visual_rows(skin, rows, data)
+    # Compare only the two reviewed selection-row changes against the original
+    # skin. All existing whole-tree fingerprints and other controls stay pinned.
+    pick = '1080p/Includes_Dialogs.xml'
+    raw = (skin/pick).read_bytes()
+    for row, x, n in ((b'SelectRow', b'692', 2), (b'SelectRowDetailed', b'688', 4)):
+        start=raw.index(b'<include name="' + row + b'">'); end=raw.index(b'</definition>', start)
+        block, count=re.subn(rb'<textcolor>([^<]+)</textcolor><selectedcolor>\1</selectedcolor>', rb'<textcolor>\1</textcolor>', raw[start:end])
+        assert count==n and block.count(b'<left>'+x+b'</left>')==1
+        block=block.replace(b'<left>'+x+b'</left>',b'<right>24</right>')
+        if n==4:
+            marker=b'<control type="group">\n        <left>24</left><top>16</top><width>540</width><height>84</height>\n'
+            assert block.count(marker)==1
+            block=block.replace(marker,marker.replace(b'type="group"',b'type="grouplist"')+b'        <orientation>vertical</orientation><itemgap>0</itemgap>\n')
+            for y,h in ((b'0',b'44'),(b'44',b'36')):
+                dims=b'<width>540</width><height>'+h+b'</height>'; line=b'<top>'+y+b'</top>'+dims
+                assert block.count(line)==2
+                block=block.replace(line,dims)
+        raw=raw[:start]+block+raw[end:]
+    rows[pick]=hashlib.sha256(raw).hexdigest()
+    visual[pick]=hashlib.sha256(ET.canonicalize(raw,with_comments=False).encode()).hexdigest()
     # The only permitted change here is when the existing, localized track
     # placeholders appear. Leave all other variables, labels and layout pinned.
     variables = '1080p/Variables.xml'

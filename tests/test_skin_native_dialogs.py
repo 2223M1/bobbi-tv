@@ -62,13 +62,28 @@ def test_select_footer_returns_to_visible_native_view_and_keeps_native_buttons()
 
 def test_detailed_select_thumbnail_label_and_checkmark_never_overlap():
     root = included('SelectRowDetailed')
-    group = root.find(".//control[@type='grouplist']")
+    # A native list group forwards its item's text and selection to children.
+    group, = [g for g in root.findall(".//control[@type='group']") if g.findall("control[@type='label']")]
     label_right = int(group.findtext('left')) + 88 + max(
         int(node.findtext('width')) for node in group.findall('control'))
     check = next(node for node in root.findall('definition/control')
                  if node.findtext('visible') == 'ListItem.IsSelected')
-    check_left = 744 - int(check.findtext('right')) - int(check.findtext('width'))
+    check_left = int(check.findtext('left'))
     assert label_right < check_left
+    assert check_left + int(check.findtext('width')) <= 744
+
+
+@pytest.mark.parametrize('name', ['SelectRow', 'SelectRowDetailed'])
+def test_selected_text_keeps_contrast_when_focus_moves(name):
+    # Kodi uses selectedcolor in place of textcolor for a preselected item,
+    # independently of whether the remote is on it. Cover both label lines.
+    labels = included(name).findall(".//control[@type='label']")
+    assert {label.findtext('label') for label in labels} == ({'$INFO[ListItem.Label]'} if name=='SelectRow' else {'$INFO[ListItem.Label]', '$INFO[ListItem.Label2]'})
+    for label in labels:
+        ink=label.findtext('selectedcolor')
+        assert ink == label.findtext('textcolor')
+        focused=label.findtext('visible').startswith('$PARAM[focused]')
+        assert ink in (('on_focus','B31D1D1F') if focused else ('text','9CEBEBF5'))
 
 
 @pytest.mark.parametrize('filename', ['DialogSettings.xml', 'DialogAddonSettings.xml', 'SettingsCategory.xml'])

@@ -269,17 +269,17 @@
       <control type="label">
         <left>28</left><top>4</top><width>636</width><height>$PARAM[h]</height>
         <label>$INFO[ListItem.Label]</label>
-        <font>Card26</font><textcolor>text</textcolor><aligny>center</aligny>
+        <font>Card26</font><textcolor>text</textcolor><selectedcolor>text</selectedcolor><aligny>center</aligny>
         <visible>!$PARAM[focused] | !Control.HasFocus($PARAM[list])</visible>
       </control>
       <control type="label">
         <left>28</left><top>4</top><width>636</width><height>$PARAM[h]</height>
         <label>$INFO[ListItem.Label]</label>
-        <font>Card26</font><textcolor>on_focus</textcolor><aligny>center</aligny><scroll>true</scroll>
+        <font>Card26</font><textcolor>on_focus</textcolor><selectedcolor>on_focus</selectedcolor><aligny>center</aligny><scroll>true</scroll>
         <visible>$PARAM[focused] + Control.HasFocus($PARAM[list])</visible>
       </control>
       <control type="image">
-        <right>24</right><top>29</top><width>28</width><height>28</height>
+        <left>692</left><top>29</top><width>28</width><height>28</height>
         <texture colordiffuse="ok">bobbi/glass/icons/checkmark.png</texture>
         <visible>ListItem.IsSelected</visible>
       </control>
@@ -389,37 +389,36 @@
           <texture background="true">$INFO[ListItem.Icon]</texture>
         </control>
       </control>
-      <control type="grouplist">
+      <control type="group">
         <left>24</left><top>16</top><width>540</width><height>84</height>
-        <orientation>vertical</orientation><itemgap>0</itemgap>
         <animation effect="slide" end="88,0" time="0" condition="!String.IsEmpty(ListItem.Art(thumb)) | !String.IsEmpty(ListItem.Icon)">Conditional</animation>
         <control type="label">
-          <width>540</width><height>44</height>
+          <top>0</top><width>540</width><height>44</height>
           <label>$INFO[ListItem.Label]</label>
-          <font>Card26</font><textcolor>text</textcolor><aligny>center</aligny>
+          <font>Card26</font><textcolor>text</textcolor><selectedcolor>text</selectedcolor><aligny>center</aligny>
           <visible>!$PARAM[focused] | !Control.HasFocus(6)</visible>
         </control>
         <control type="label">
-          <width>540</width><height>44</height>
+          <top>0</top><width>540</width><height>44</height>
           <label>$INFO[ListItem.Label]</label>
-          <font>Card26</font><textcolor>on_focus</textcolor><aligny>center</aligny><scroll>true</scroll>
+          <font>Card26</font><textcolor>on_focus</textcolor><selectedcolor>on_focus</selectedcolor><aligny>center</aligny><scroll>true</scroll>
           <visible>$PARAM[focused] + Control.HasFocus(6)</visible>
         </control>
         <control type="label">
-          <width>540</width><height>36</height>
+          <top>44</top><width>540</width><height>36</height>
           <label>$INFO[ListItem.Label2]</label>
-          <font>CardSub22</font><textcolor>9CEBEBF5</textcolor><aligny>center</aligny>
+          <font>CardSub22</font><textcolor>9CEBEBF5</textcolor><selectedcolor>9CEBEBF5</selectedcolor><aligny>center</aligny>
           <visible>!$PARAM[focused] | !Control.HasFocus(6)</visible>
         </control>
         <control type="label">
-          <width>540</width><height>36</height>
+          <top>44</top><width>540</width><height>36</height>
           <label>$INFO[ListItem.Label2]</label>
-          <font>CardSub22</font><textcolor>B31D1D1F</textcolor><aligny>center</aligny><scroll>true</scroll>
+          <font>CardSub22</font><textcolor>B31D1D1F</textcolor><selectedcolor>B31D1D1F</selectedcolor><aligny>center</aligny><scroll>true</scroll>
           <visible>$PARAM[focused] + Control.HasFocus(6)</visible>
         </control>
       </control>
       <control type="image">
-        <right>24</right><top>40</top><width>32</width><height>32</height>
+        <left>688</left><top>40</top><width>32</width><height>32</height>
         <texture colordiffuse="ok">bobbi/glass/icons/checkmark.png</texture>
         <visible>ListItem.IsSelected</visible>
       </control>
