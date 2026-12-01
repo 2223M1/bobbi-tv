@@ -758,7 +758,12 @@ class CatalogService:
                         self.operation.cancelled.set()
             return result
         if action == 'catalog_jobs' and set(args) <= {'task', 'offset', 'limit'}:
-            return self.pans.accounts.run_if_current(expected, lambda: self.index.jobs(expected, **args))
+            # This account-scoped index read must not compete for the scanner's
+            # Registry write reservation. Discard the result if its owner changed.
+            result = self.index.jobs(expected, **args)
+            self._profile()
+            self._guard(expected)
+            return result
         if action == 'catalog_items' and set(args) <= {'source', 'state', 'offset', 'limit'}:
             return self.pans.accounts.run_if_current(expected, lambda: self.index.items(expected, **args))
         if action == 'catalog_item' and set(args) == {'file_id'}:

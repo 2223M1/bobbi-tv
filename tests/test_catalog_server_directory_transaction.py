@@ -58,3 +58,31 @@ def test_directory_helpers_never_commit_on_behalf_of_enclosing_transaction(tmp_p
         assert [r['id'] for r in store.directories()] == [saved]
     finally:
         store.close()
+
+
+def test_job_read_during_scan_reservation_rechecks_account_before_delivery(tmp_path, monkeypatch):
+    accounts = Accounts(tmp_path)
+    def register(name):
+        client = lambda *_: SimpleNamespace(session=SimpleNamespace(budget=lambda _: nullcontext()),
+                                            verify=lambda: ('test-server', name))
+        return accounts.register('emby', name, 'http://127.0.0.1:8096', 'fixture-'+name, client_factory=client)
+    a = register('one')
+    pans = PanService(tmp_path, AccountManager(tmp_path/'115.json'), servers=accounts)
+    catalog = CatalogService(tmp_path, pans)
+    writer = Registry(accounts.path)
+    try:
+        with writer.db:
+            writer.db.execute('BEGIN IMMEDIATE')
+            assert catalog.dispatch('catalog_jobs', dict(expected=a)) == dict(items=[], next_offset=None)
+        query = catalog.index.jobs
+        def switch_during_read(expected, **args):
+            result = query(expected, **args)
+            register('two')
+            return result
+        monkeypatch.setattr(catalog.index, 'jobs', switch_during_read)
+        with pytest.raises(PanError, match='PAN_ACCOUNT_CHANGED'):
+            catalog.dispatch('catalog_jobs', dict(expected=a))
+    finally:
+        writer.close()
+        catalog.close()
+        pans.close()
