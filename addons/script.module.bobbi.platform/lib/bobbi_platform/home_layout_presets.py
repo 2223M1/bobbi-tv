@@ -66,6 +66,8 @@ def _apply(expected, target, access, current):
                 # slots already fall back to the default in the home editor.
                 if isinstance(old, str) and old not in (HOME_RAIL_KEYS if key.startswith('BobbiRailSlot') else HOME_SPACE_KEYS):
                     old = ''
+                if not current():
+                    return False
                 edits.append((key, old, new))
                 write(key, new)
         success = current() and _effective(access) == target and current()
@@ -76,7 +78,7 @@ def _apply(expected, target, access, current):
             for key, old, new in reversed(edits):
                 if not current():
                     break
-                if read(key, new) == new:
+                if read(key, new) == new and current():
                     write(key, old)
 
 
