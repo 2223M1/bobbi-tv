@@ -997,7 +997,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/server_accounts.py",
-        "line": 36,
+        "line": 37,
         "anchor": "class Accounts:"
       },
       "note": "Read registered sources and random Registry revisions. Provider/server/user identity and source generation bind queries, receipts and publication; Plex settings binding is separately sticky and profile-bound. Background polling uses one nonblocking read-only Registry and observation serial CAS, without turning unknown storage into a logout. Strong admission retains fresh configuration CAS. Reviewed static responsibility, not device execution evidence."
@@ -1009,7 +1009,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/server_accounts.py",
-        "line": 301,
+        "line": 325,
         "anchor": "def register(self, provider, name, location='', secret='', expected_source=None, client_factory=None,"
       },
       "note": "Server registration uses the existing Registry and expected snapshot CAS after bounded identity verification; no second credential inventory or catalog database is added. Reviewed static responsibility, not device execution evidence."
