@@ -54,6 +54,7 @@ DEFAULT_LIB_DIRS = (Path('/usr/lib'), Path('/lib'))
 BRANDED_SEQUENCES = (BRANDED, BRANDED_SELECTION, BRANDED_LABEL, OPTICS, SLATE, SURFACES, CONTROL_CENTER, CONTROL_CENTER_TYPE, APPROVED_CC, *PACKAGED_SEQUENCES)
 REFINED_SEQUENCES = (REFINED, REFINED_EOF, REFINED_OSD, REFINED_PICKER, REFINED_INSTALLER, REFINED_DIAGNOSTIC, REFINED_UPDATES)
 REFINED_RENDERER = 'd09f0df617dd7be20ccb6250c920a1c1d8433aac68ccac123a53ae176d99f330'
+PACKAGED_RENDERER = '43ce08d19e4b876df9d60c81185344b80a1b868a30eeaa81df7167929ccac399'
 SIDEBAR_MARKER = 'fe299cbb759a663fc65df4c4eb45b58c29b7d9e6d00fd8a899f85a55e8fa7e07'
 REFINED_FILES = {
     'skin.bobbi.cinema/media/bobi/atv/lg-barrier-sidebar.png': SIDEBAR_MARKER,
@@ -639,7 +640,7 @@ def inspect_host_cpu_capability(*, proc_root=Path('/proc')):
     return {'ok': False, 'reason': 'HOST_CPU_CAPABILITY_UNKNOWN'}
 
 
-def qualify_host(executable, renderer, *, lib_dirs=None, expected_renderer_sha=REFINED_RENDERER, proc_root=Path('/proc')):
+def qualify_host(executable, renderer, *, lib_dirs=None, expected_renderer_sha=PACKAGED_RENDERER, proc_root=Path('/proc')):
     """Verify host ELF32/hard-float ABI, real ARMv8+NEON CPU, DT_NEEDED resolution, GLIBC_2.34, and GLES2/EGL symbols."""
     try:
         exe_path = Path(executable)
@@ -754,7 +755,7 @@ def verify_glass_assets(addons):
             or type(data.get('schema')) is not int or data['schema'] != 1
             or data.get('protocol') != GLASS_PROTOCOL
             or data.get('renderer') != PACKAGED_FILE.as_posix()
-            or data.get('renderer_sha256') != REFINED_RENDERER):
+            or data.get('renderer_sha256') != PACKAGED_RENDERER):
         return None
     materials = data.get('materials')
     if not isinstance(materials, dict) or len(materials) < 33:
@@ -888,7 +889,7 @@ def verified_module(state, addons, executable, module=None, *, installation=None
             packaged = addons / PACKAGED_FILE
             if module is not None and module != packaged:
                 return None
-            if _ordinary_file(packaged, limit=512 * 1024) is None or sha(packaged) != REFINED_RENDERER:
+            if _ordinary_file(packaged, limit=512 * 1024) is None or sha(packaged) != PACKAGED_RENDERER:
                 return None
             qual = qualify_host(executable, packaged, lib_dirs=lib_dirs, proc_root=proc_root)
             if not qual['ok']:
@@ -960,7 +961,8 @@ def runtime_copy(module, runtime):
     # snapshot in systemd's private RuntimeDirectory, never the writable addon.
     with module.open('rb') as stream:
         data = stream.read(128 * 1024 + 1)
-    if len(data) > 128 * 1024 or hashlib.sha256(data).hexdigest() != REFINED_RENDERER:
+    if (len(data) > 128 * 1024
+            or hashlib.sha256(data).hexdigest() not in (REFINED_RENDERER, PACKAGED_RENDERER)):
         return None
     dest = runtime / 'libbobbi_liquid_glass.so'
     dest.unlink(missing_ok=True)

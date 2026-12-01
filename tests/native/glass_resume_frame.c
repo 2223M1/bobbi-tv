@@ -1,0 +1,175 @@
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <assert.h>
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES2/gl2.h>
+
+static const char *test_runtime;
+static GLuint test_program, test_base, test_barrier, test_diffuse;
+static unsigned long long test_now = 1000000000ULL;
+static unsigned char test_initial_center[4];
+static FILE *test_fopen(const char *path, const char *mode) {
+    char target[4096];
+    const char prefix[] = "/run/bobbi-glass/";
+    if (strncmp(path, prefix, sizeof(prefix) - 1) == 0) {
+        snprintf(target, sizeof(target), "%s/%s", test_runtime, path + sizeof(prefix) - 1);
+        path = target;
+    }
+    return fopen(path, mode);
+}
+static int test_rename(const char *from, const char *to) {
+    char source[4096], target[4096];
+    snprintf(source, sizeof(source), "%s/%s", test_runtime, strrchr(from, '/') + 1);
+    snprintf(target, sizeof(target), "%s/%s", test_runtime, strrchr(to, '/') + 1);
+    return rename(source, target);
+}
+static int test_clock_gettime(clockid_t clock, struct timespec *ts) {
+    if (clock != CLOCK_MONOTONIC && clock != CLOCK_MONOTONIC_RAW) return clock_gettime(clock, ts);
+    ts->tv_sec = test_now / 1000000000ULL;
+    ts->tv_nsec = test_now % 1000000000ULL;
+    return 0;
+}
+#define fopen test_fopen
+#define rename test_rename
+#define clock_gettime test_clock_gettime
+#ifndef RENDERER_SOURCE
+#define RENDERER_SOURCE "../../ui/liquid_glass/bobbi_liquid_glass_gles2.c"
+#endif
+#include RENDERER_SOURCE
+#undef fopen
+#undef rename
+#undef clock_gettime
+
+static void mode_file(int enabled) {
+    FILE *f = test_fopen("/run/bobbi-glass/mode", "w");
+    assert(f);
+    fprintf(f, "%d\n", enabled);
+    fclose(f);
+}
+static void snapshot_stats(const char *phase) {
+    char target[4096];
+    snprintf(target, sizeof(target), "%s/%s-stats.json", test_runtime, phase);
+    FILE *source = test_fopen("/run/bobbi-glass/stats.json", "r");
+    FILE *copy = fopen(target, "w");
+    assert(source && copy);
+    int c;
+    while ((c = fgetc(source)) != EOF) fputc(c, copy);
+    fclose(source);
+    fclose(copy);
+}
+static int draw_frame(EGLDisplay display, EGLSurface surface, const char *phase) {
+    static const float quad[][2] = {{60, 40}, {260, 40}, {60, 200}, {260, 200}};
+    static const unsigned short indices[] = {0, 1, 2, 2, 1, 3};
+    glClearColor(0.15f, 0.35f, 0.70f, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(0, 0, 160, 240);
+    glClearColor(0.80f, 0.30f, 0.15f, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glDisable(GL_SCISSOR_TEST);
+    /* Match CGUITextureGLES::Begin/End: bind base, enable shader, then
+     * bind diffuse, submit client vertices, draw, and disable shader. */
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, test_barrier);
+    glUseProgram(test_program);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
+    glEnableVertexAttribArray(0);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, indices);
+    glUseProgram(0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, test_base);
+    glUseProgram(test_program);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, test_diffuse);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
+    int before = g_stats.glassDrawsCurFrame;
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, indices);
+    int drawn = g_stats.glassDrawsCurFrame > before;
+    GLint restored;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &restored);
+    assert((GLuint)restored == test_program);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &restored);
+    assert(restored == 0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &restored);
+    assert((GLuint)restored == test_diffuse);
+    glActiveTexture(GL_TEXTURE0);
+    glDisableVertexAttribArray(0);
+    glUseProgram(0);
+    GLenum error = glGetError();
+    assert(error == GL_NO_ERROR);
+    unsigned char center[4];
+    glReadPixels(160, 120, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, center);
+    assert(glGetError() == GL_NO_ERROR);
+    assert(center[0] + center[1] + center[2] > 30 && center[3] == 255);
+    if (strcmp(phase, "initial") == 0)
+        memcpy(test_initial_center, center, sizeof(center));
+    if (drawn && strcmp(phase, "first-resume-frame") == 0)
+        assert(memcmp(test_initial_center, center, sizeof(center)) == 0);
+    assert(eglSwapBuffers(display, surface));
+    snapshot_stats(phase);
+    printf("{\"phase\":\"%s\",\"enabled\":%d,\"drawn\":%d,\"swaps\":%llu,"
+           "\"quads\":%d,\"blur_runs\":%llu,\"gl_error\":%u,\"center\":[%u,%u,%u,%u]}\n",
+           phase, g_runtimeEnabled, drawn, (unsigned long long)g_stats.totalSwaps,
+           g_stats.glassDrawsLastFrame, (unsigned long long)g_stats.blurRuns, error,
+           center[0], center[1], center[2], center[3]);
+    fflush(stdout);
+    return drawn;
+}
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    test_runtime = argv[1];
+    PFNEGLGETPLATFORMDISPLAYEXTPROC get_display =
+        (PFNEGLGETPLATFORMDISPLAYEXTPROC)eglGetProcAddress("eglGetPlatformDisplayEXT");
+    assert(get_display);
+    EGLDisplay display = get_display(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL);
+    assert(display != EGL_NO_DISPLAY && eglInitialize(display, NULL, NULL));
+    assert(eglBindAPI(EGL_OPENGL_ES_API));
+    EGLint attr[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE};
+    EGLConfig config;
+    EGLint count;
+    assert(eglChooseConfig(display, attr, &config, 1, &count) && count == 1);
+    EGLint size[] = {EGL_WIDTH, 320, EGL_HEIGHT, 240, EGL_NONE};
+    EGLSurface surface = eglCreatePbufferSurface(display, config, size);
+    EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
+    EGLContext context = eglCreateContext(display, config, EGL_NO_CONTEXT, version);
+    assert(surface != EGL_NO_SURFACE && context != EGL_NO_CONTEXT);
+    assert(eglMakeCurrent(display, surface, surface, context));
+    ensure_symbols();
+    g_hookActive = tls_isMainThread = 1;
+    test_program = link_program_2attr(
+        "#version 100\nattribute vec2 a_pos; void main() {"
+        "gl_Position = vec4(a_pos.x/159.5-1.0, 1.0-a_pos.y/119.5, 0.0, 1.0);}",
+        "#version 100\nprecision mediump float; void main(){gl_FragColor=vec4(.12,.14,.16,1.0);}",
+        "a_pos", "a_uv");
+    assert(test_program);
+    test_base = make_rgba_tex(16, 4);
+    test_barrier = make_rgba_tex(16, 4);
+    test_diffuse = make_rgba_tex(16, 4);
+    BobbiTag barrier = {.kind = TAG_BARRIER, .slot = 7};
+    BobbiTag glass = {.kind = TAG_GLASS, .slot = 3, .shapeOrRoi = 24,
+        .bevelPx = 6, .refractPx = 5, .rimClarity = 80, .tintAlpha = 70,
+        .specStrength = 50, .vibrancy = 70};
+    register_tag(test_barrier, &barrier);
+    register_tag(test_diffuse, &glass);
+    glViewport(0, 0, 320, 240);
+    glDisable(GL_BLEND);
+    mode_file(1);
+    assert(draw_frame(display, surface, "initial") == 1);
+    test_now += 1000000000ULL;
+    assert(draw_frame(display, surface, "initial-confirm") == 1);
+    mode_file(0);
+    test_now += 1000000000ULL;
+    draw_frame(display, surface, "disable-edge");
+    test_now += 1000000000ULL;
+    assert(draw_frame(display, surface, "disabled") == 0);
+    mode_file(1);
+    test_now += 100000000ULL; /* first dirty frame falls inside the 2 Hz telemetry interval */
+    int resumed = draw_frame(display, surface, "first-resume-frame");
+    if (!resumed) return 3;
+    return 0;
+}

@@ -223,3 +223,40 @@ def test_confirmed_stationary_live_is_not_a_probe_timeout(qualified_renderer):
     assert s.tick() == 'live'
     assert s.query()['state'] == 'live_active'
     assert s.properties[DRAW_MODE] == 'live'
+
+
+@pytest.mark.parametrize('expired', [False, True], ids=['fresh-disabled', 'expired-disabled'])
+def test_resume_uses_disabled_counter_then_accepts_first_new_glass_frame(qualified_renderer, expired):
+    s = qualified_renderer
+    s.live()
+    mode = s.runtime / 'mode'
+    mode.write_text('0\n')
+    assert s.tick() == 'classic'
+    s.publish(12, enabled=0, glass_quads_last_frame=0)
+    if expired:
+        import time
+        old = time.time() - 10
+        os.utime(s.stats, (old, old))
+    mode.write_text('1\n')
+    assert s.tick() == 'probe'
+    assert s.tick() == 'probe'  # The switch grants no live permission.
+    s.publish(13)
+    assert s.tick() == 'live'
+    assert s.watch.advancing
+
+
+def test_resume_does_not_promote_an_unobserved_pre_disable_positive_sample(qualified_renderer):
+    s = qualified_renderer
+    s.live()
+    # This frame arrived before the observer saw mode=0.
+    s.publish(12)
+    mode = s.runtime / 'mode'
+    mode.write_text('0\n')
+    assert s.tick() == 'classic'
+    mode.write_text('1\n')
+    assert s.tick() == 'probe'
+    assert s.tick() == 'probe'
+    s.publish(13, glass_quads_last_frame=0)
+    assert s.tick() == 'probe'
+    s.publish(14)
+    assert s.tick() == 'live'

@@ -32,7 +32,8 @@ from .home_preferences import (
 from .paths import ProfileBinding
 
 SETTING = 'BobbiLiquidGlassEnabled'
-GUARD_HASH = '45219e670abe3884bbc30c84a89e978ba7ece2298b028500ed4a14207673ea34'
+GUARD_HASH = '5aa0da92b88ea36cb033f3750712d1179af1e59bd8eb773b10a9b301ebf3c605'
+PRE_RESUME_HASH = '45219e670abe3884bbc30c84a89e978ba7ece2298b028500ed4a14207673ea34'
 N3R1_HASH = '2dc5b5a1063ea6f4d89348bc8dc2fd8d3fe1ae19f02909dacebe2a8cf4286e90'
 CE2185_HASH = '58eb1babf11a506fde4fb7e6bfc7acfaa6c43b3e8bc607deefb0197cdb3af0b3'
 PREVIOUS_HASH = '810db4ef0e4ad787cc450e651d068c0926141050bc9fdb2055cfa99f0caedff6'
@@ -51,6 +52,7 @@ _STOCK_TPL = ('# Bobbi TV: user-enabled stock CE optics\n[Service]\n'
               'ExecStartPre=-/usr/bin/python3 -IB /storage/.local/share/bobbi-glass-optin/{}/ce_glass_boot.py'
               ' --stock-opt-in\nEnvironmentFile=-/run/bobbi-glass/loader.env\n')
 OLD_UNITS = {
+    PRE_RESUME_HASH: _OPT_IN_TPL.format(PRE_RESUME_HASH).encode('ascii'),
     N3R1_HASH: _OPT_IN_TPL.format(N3R1_HASH).encode('ascii'),
     **{d: _STOCK_TPL.format(d).encode('ascii')
        for d in (CE2185_HASH, PREVIOUS_HASH, CE2183_HASH, LEGACY_HASH, EARLIER_HASH)},
@@ -300,6 +302,13 @@ class RendererWatch:
                         # Switching the private mode back on is permission to
                         # paint one safe Kodi face, never proof of a live draw.
                         self.disabled, self.resume_until = False, now + 4.0
+                        # Baseline the validated counter before arming. The
+                        # first new positive frame can then prove progress;
+                        # neither the previous live sample nor mode=1 can.
+                        self.last_swaps, self.advancing = swaps, False
+                        mode, status = 'probe', _awaiting_next_frame(status)
+                        self.frame = ((surface, stamp, mode, status)
+                                      if stamp and surface is not None else None)
                     if (detail == 'STATS_EXPIRED' and stamp and surface is not None
                             and self.frame and self.frame[:2] == (surface, stamp)):
                         # No eglSwapBuffers while the Kodi GUI is stationary.

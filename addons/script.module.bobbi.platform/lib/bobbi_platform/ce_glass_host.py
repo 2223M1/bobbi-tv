@@ -489,7 +489,7 @@ def _is_renderer_mapped(maps_path: Path, runtime_dir: Path, storage: Path) -> bo
             continue
         if mapped_path.parent == runtime_dir or local_share in mapped_path.parents:
             try:
-                if boot.sha(mapped_path) == boot.REFINED_RENDERER:
+                if boot.sha(mapped_path) in (boot.REFINED_RENDERER, boot.PACKAGED_RENDERER):
                     return True
             except OSError:
                 continue
@@ -620,12 +620,18 @@ def inspect_runtime_status(
     # observer, including a one-off Settings query, still rejects stale data.
     sample = (cur_pid, start_ticks, st_info.st_dev, st_info.st_ino,
               st_info.st_mtime_ns, hashlib.sha256(raw).hexdigest())
+    observation = {'pid': cur_pid, 'starttime_ticks': start_ticks,
+                   'sample': sample, 'control_on': control_on}
+    if type(stats_data.get('total_swaps')) is int and stats_data['total_swaps'] > 0:
+        # A validated counter can establish a resume baseline even when this
+        # sample is disabled or old. It never qualifies that sample as live.
+        observation['total_swaps'] = stats_data['total_swaps']
     if age > max_stats_age_sec:
         return _pack('status_unconfirmed', 'STATS_EXPIRED',
-                     {'pid': cur_pid, 'age_sec': round(age, 3), 'sample': sample, 'control_on': control_on})
+                     dict(observation, age_sec=round(age, 3)))
 
     if stats_data.get('enabled') == 0:
-        return _pack('fallback_unavailable', 'RENDERER_RUNTIME_DISABLED', {'pid': cur_pid, 'control_on': control_on})
+        return _pack('fallback_unavailable', 'RENDERER_RUNTIME_DISABLED', observation)
 
     if (type(stats_data.get('enabled')) is not int or stats_data['enabled'] != 1
             or type(stats_data.get('total_swaps')) is not int or stats_data['total_swaps'] <= 0):
@@ -645,6 +651,7 @@ def inspect_runtime_status(
                 'starttime_ticks': start_ticks,
                 'total_swaps': stats_data['total_swaps'],
                 'sample': sample,
+                'control_on': control_on,
                 'tags_registered': tags,
                 'blur_runs': blur_runs,
                 'glass_quads_last_frame': quads,
@@ -652,4 +659,4 @@ def inspect_runtime_status(
         )
 
     return _pack('loaded_unverified', 'AWAITING_GLASS_DRAW',
-                 {'pid': cur_pid, 'starttime_ticks': start_ticks, 'total_swaps': stats_data['total_swaps'], 'sample': sample})
+                 dict(observation, total_swaps=stats_data['total_swaps']))

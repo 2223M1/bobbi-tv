@@ -1147,6 +1147,18 @@ static int cmp_double(const void* a, const void* b)
     return (da > db) - (da < db);
 }
 
+static void sample_runtime_mode(void)
+{
+    FILE* f = fopen("/run/bobbi-glass/mode", "r");
+    if (f) {
+        int c = fgetc(f);
+        fclose(f);
+        g_runtimeEnabled = (c != '0');
+    } else {
+        g_runtimeEnabled = 1;
+    }
+}
+
 static void poll_runtime_mode_and_dump_stats(void)
 {
     /* Reclaim VRAM from closed Sidebar/Modal layers idle for >180 swaps (~3s) */
@@ -1168,23 +1180,20 @@ static void poll_runtime_mode_and_dump_stats(void)
             end_internal_gl_pass(&sv);
     }
 
-    /* Sample mode & write telemetry to private tmpfs (/run/bobbi-glass) at most 2 Hz */
+    /* Keep ordinary telemetry at 2 Hz, but publish the first changed glass
+     * result immediately: a stationary GUI may not submit another frame. */
     static uint64_t nextSample = 0;
+    static int reportedEnabled = -1;
+    static int reportedGlassActive = -1;
     uint64_t now = mono_ns();
-    if (now < nextSample)
+    int glassActive = g_stats.glassDrawsLastFrame > 0;
+    if (now < nextSample && reportedEnabled == g_runtimeEnabled &&
+            reportedGlassActive == glassActive)
         return;
     nextSample = now + 500000000ULL;
-
-    {
-        FILE* f = fopen("/run/bobbi-glass/mode", "r");
-        if (f) {
-            int c = fgetc(f);
-            fclose(f);
-            g_runtimeEnabled = (c != '0');
-        } else {
-            g_runtimeEnabled = 1;
-        }
-    }
+    sample_runtime_mode();
+    reportedEnabled = g_runtimeEnabled;
+    reportedGlassActive = glassActive;
 
     if (g_stats.totalSwaps > 0) {
         double sorted[RING_N];
@@ -1325,6 +1334,14 @@ static void compute_roi_rect_gl(int preset, int fbW, int fbH,
 
 static void execute_barrier_capture(const BobbiTag* tag)
 {
+    /* Read the switch before this frame's capture, once per submitted frame.
+     * Reading only after eglSwapBuffers loses the sole redraw of a resumed
+     * static dialog and leaves its capture unarmed indefinitely. */
+    static uint64_t sampledSwap = UINT64_MAX;
+    if (sampledSwap != g_stats.totalSwaps) {
+        sample_runtime_mode();
+        sampledSwap = g_stats.totalSwaps;
+    }
     if (!g_runtimeEnabled)
         return;
     int fbW = tls_vp[2] > 0 ? tls_vp[2] : 1920;

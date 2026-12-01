@@ -509,7 +509,7 @@ def test_verified_60_coexistence_and_85_quarantine_with_real_box_evidence_and_cr
     boot.main(opt_in=True, storage=storage, exe=exe_path, runtime=runtime_dir, lib_dirs=(lib_dir,), proc_root=proc_dir)
     loader_env = (runtime_dir / 'loader.env').read_text(encoding='ascii')
     assert loader_env == f'LD_PRELOAD={runtime_dir / "libbobbi_liquid_glass.so"}\n'
-    assert boot.sha(runtime_dir / 'libbobbi_liquid_glass.so') == boot.REFINED_RENDERER
+    assert boot.sha(runtime_dir / 'libbobbi_liquid_glass.so') == boot.PACKAGED_RENDERER
 
     # Disable removes owned 86 and NEVER reactivates quarantined 85 or touches 60
     host.disable()

@@ -42,7 +42,8 @@ def test_packaged_real_renderer_identity_and_private_snapshot(tmp_path):
     src = ROOT/'addons'/guard.PACKAGED_FILE
     data = src.read_bytes()
     assert data[:6] == b'\x7fELF\x01\x01' and int.from_bytes(data[18:20], 'little') == 40
-    assert hashlib.sha256(data).hexdigest() == guard.REFINED_RENDERER
+    assert hashlib.sha256(data).hexdigest() == guard.PACKAGED_RENDERER
+    assert guard.REFINED_RENDERER == 'd09f0df617dd7be20ccb6250c920a1c1d8433aac68ccac123a53ae176d99f330'
     source = tmp_path/'candidate.so'
     runtime = tmp_path/'private'
     runtime.mkdir()
