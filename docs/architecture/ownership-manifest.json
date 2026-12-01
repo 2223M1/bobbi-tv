@@ -565,7 +565,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/libraries.py",
-        "line": 25,
+        "line": 26,
         "anchor": "class Registry:"
       },
       "note": "Reviewed responsibility declaration: libraries.sqlite3: registered sources and saved views. Not a runtime test result."
@@ -601,7 +601,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_service.py",
-        "line": 47,
+        "line": 48,
         "anchor": "class CatalogService:"
       },
       "note": "Reviewed responsibility declaration: One CatalogService traversal worker, cancel and drain. Not a runtime test result."
@@ -613,7 +613,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 867,
+        "line": 870,
         "anchor": "def close(self):"
       },
       "note": "Reviewed responsibility declaration: Profile-bound Host startup, service admission, draining and close. Not a runtime test result."
@@ -901,7 +901,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 858,
+        "line": 861,
         "anchor": "session_factory = partial(Session, lock_factory=InstanceLock,"
       },
       "note": "Platform composition injects lock, pairing, font decoder and actual resident Host owner_call into Session. Dispatch and lease checks bracket owner reads; core cannot discover a later runtime. Resource/lock ordering stays with PreparationHost/Session. Post-55b4f9b documentation supplement, absent from that frozen manifest/graph; not execution evidence."
@@ -973,7 +973,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_service.py",
-        "line": 128,
+        "line": 141,
         "anchor": "def _profile(self):"
       },
       "note": "Invoke the composition callback outside catalog/account publication locks; use the latch-only check inside locks. Revocation cancels admissions/publication permanently while allowing terminal drainage in the old database. Reviewed static responsibility, not device execution evidence."
@@ -1009,7 +1009,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/server_accounts.py",
-        "line": 297,
+        "line": 301,
         "anchor": "def register(self, provider, name, location='', secret='', expected_source=None, client_factory=None,"
       },
       "note": "Server registration uses the existing Registry and expected snapshot CAS after bounded identity verification; no second credential inventory or catalog database is added. Reviewed static responsibility, not device execution evidence."
