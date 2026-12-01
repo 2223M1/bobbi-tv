@@ -18,14 +18,13 @@
         <texture border="64">bobbi/glass/modal-shadow.png</texture>
       </control>
       <control type="image">
-        <width>1000</width><height>520</height>
-        <texture colordiffuse="FF25252C" border="46">bobbi/glass/modal-glass.png</texture>
-        <visible>Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+        <width>1</width><height>1</height>
+        <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-modal.png</texture>
+        <visible>[Skin.HasSetting(BobbiLiquidGlassEnabled) + [String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live) | String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),probe)]]</visible>
       </control>
       <control type="image">
         <width>1000</width><height>520</height>
-        <texture colordiffuse="FF50545C" border="46">bobbi/glass/modal-glass.png</texture>
-        <visible>!Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+        <texture diffuse="bobbi/glass/lg-modal-panel.png" colordiffuse="FF50545C" border="46">bobbi/glass/modal-glass.png</texture>
       </control>
       <control type="image">
         <width>1000</width><height>520</height>
@@ -82,7 +81,7 @@
       <control type="label" id="32505">
         <font>NavHead24</font><top>14</top><width>512</width><height>28</height>
         <align>center</align><textcolor>E6EBEBF5</textcolor>
-        <animation effect="fade" start="100" end="68" time="0" condition="Skin.HasSetting(BobbiLiquidGlassEnabled)">Conditional</animation>
+        <animation effect="fade" start="100" end="68" time="0" condition="String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)">Conditional</animation>
       </control>
       <control type="label" id="32502">
         <font>Head30</font><align>center</align><aligny>center</aligny>

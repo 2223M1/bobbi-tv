@@ -21,21 +21,20 @@
     <control type="image">
       <left>0</left><top>0</top><width>1920</width><height>1080</height>
       <texture colordiffuse="99000000">bobbi/white.png</texture>
-      <animation effect="fade" start="100" end="52" time="0" condition="!Skin.HasSetting(BobbiLiquidGlassEnabled)">Conditional</animation>
+      <animation effect="fade" start="100" end="52" time="0" condition="!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)">Conditional</animation>
     </control>
     <control type="image">
       <left>276</left><top>36</top><width>1368</width><height>1008</height>
       <texture border="64">bobbi/glass/modal-shadow.png</texture>
     </control>
     <control type="image">
-      <left>324</left><top>84</top><width>1272</width><height>912</height>
-      <texture colordiffuse="FF25252C" border="46">bobbi/glass/modal-glass.png</texture>
-      <visible>Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+      <width>1</width><height>1</height>
+      <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-modal.png</texture>
+      <visible>[Skin.HasSetting(BobbiLiquidGlassEnabled) + [String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live) | String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),probe)]]</visible>
     </control>
     <control type="image">
       <left>324</left><top>84</top><width>1272</width><height>912</height>
-      <texture colordiffuse="FF50545C" border="46">bobbi/glass/modal-glass.png</texture>
-      <visible>!Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+      <texture diffuse="bobbi/glass/lg-modal-panel.png" colordiffuse="FF50545C" border="46">bobbi/glass/modal-glass.png</texture>
     </control>
     <control type="image">
       <left>324</left><top>84</top><width>1272</width><height>912</height>
@@ -68,7 +67,7 @@
       <control type="label">
         <top>280</top><width>1200</width><height>50</height>
         <align>center</align><font>Head30</font><textcolor>E6EBEBF5</textcolor>
-        <animation effect="fade" start="100" end="68" time="0" condition="Skin.HasSetting(BobbiLiquidGlassEnabled)">Conditional</animation>
+        <animation effect="fade" start="100" end="68" time="0" condition="String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)">Conditional</animation>
         <label>$ADDON[plugin.video.bobbi 90793]</label>
         <visible>String.IsEqual(Window.Property(downloads_empty),true)</visible>
       </control>
@@ -94,7 +93,7 @@
           <control type="label">
             <left>24</left><top>44</top><width>1152</width><height>28</height>
             <font>CardSub22</font><textcolor>E6EBEBF5</textcolor>
-            <animation effect="fade" start="100" end="68" time="0" condition="Skin.HasSetting(BobbiLiquidGlassEnabled)">Conditional</animation>
+            <animation effect="fade" start="100" end="68" time="0" condition="String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)">Conditional</animation>
             <label>$INFO[ListItem.Property(entry_info)]</label>
           </control>
         </itemlayout>
@@ -140,13 +139,13 @@
         <control type="label">
           <left>28</left><top>62</top><width>560</width><height>32</height>
           <font>CardSub22</font><textcolor>E6EBEBF5</textcolor>
-          <animation effect="fade" start="100" end="68" time="0" condition="Skin.HasSetting(BobbiLiquidGlassEnabled)">Conditional</animation>
+          <animation effect="fade" start="100" end="68" time="0" condition="String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)">Conditional</animation>
           <label>$ADDON[plugin.video.bobbi 90796]: $INFO[Window.Property(selected_eta)]</label>
         </control>
         <control type="label">
           <left>612</left><top>62</top><width>560</width><height>32</height>
           <font>CardSub22</font><textcolor>E6EBEBF5</textcolor>
-          <animation effect="fade" start="100" end="68" time="0" condition="Skin.HasSetting(BobbiLiquidGlassEnabled)">Conditional</animation>
+          <animation effect="fade" start="100" end="68" time="0" condition="String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)">Conditional</animation>
           <label>$ADDON[plugin.video.bobbi 90797]: $INFO[Window.Property(selected_size)]</label>
         </control>
       </control>

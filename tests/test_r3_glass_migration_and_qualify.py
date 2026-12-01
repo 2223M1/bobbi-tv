@@ -527,7 +527,7 @@ def test_verified_60_coexistence_and_85_quarantine_with_real_box_evidence_and_cr
 
 
 def test_show_window_guard_and_all_seven_runtime_status_states(tmp_path, monkeypatch):
-    """GM12 + 7-state runtime status inspection (off, static_material, pending_restart, loaded_unverified, live_active, fallback_unavailable, status_unconfirmed)."""
+    """GM12 + 7-state runtime status inspection (off, classic, pending_restart, loaded_unverified, live_active, fallback_unavailable, status_unconfirmed)."""
     # 1. Window guard allows both skinsettings and settings, blocks other windows
     conds_queried = []
     applied = []
@@ -581,12 +581,12 @@ def test_show_window_guard_and_all_seven_runtime_status_states(tmp_path, monkeyp
     # Unmapped /proc/<pid>/maps
     (pid_dir / 'maps').write_text('00400000-00410000 r-xp 00000000 00:01 1 /usr/lib/kodi/kodi.bin\n', encoding='utf-8')
 
-    # State 2: static_material
+    # State 2: classic
     s2 = glass_host.inspect_runtime_status(
         opted_in=True, is_coreelec=True, host_available=True, owned_86_present=False,
         storage=storage, runtime_dir=runtime_dir, proc_root=proc_root, pid=pid, now=1700000105.0, cjk=True,
     )
-    assert (s2['state'], s2['label']) == ('static_material', '静态玻璃材质')
+    assert (s2['state'], s2['label']) == ('classic', '经典外观')
 
     # State 3: pending_restart
     s3 = glass_host.inspect_runtime_status(
@@ -600,7 +600,7 @@ def test_show_window_guard_and_all_seven_runtime_status_states(tmp_path, monkeyp
         opted_in=True, is_coreelec=True, host_available=False, owned_86_present=True,
         storage=storage, runtime_dir=runtime_dir, proc_root=proc_root, pid=pid, now=1700000105.0, cjk=True,
     )
-    assert (s6['state'], s6['label']) == ('fallback_unavailable', '实时玻璃暂不可用，已使用静态材质')
+    assert (s6['state'], s6['label']) == ('fallback_unavailable', '实时玻璃暂不可用，已使用经典外观')
 
     # Mapped renderer in /proc/<pid>/maps
     (pid_dir / 'maps').write_text(f'b6f00000-b6f10000 r-xp 00000000 00:01 2 {lib_copy}\n', encoding='utf-8')
@@ -614,7 +614,7 @@ def test_show_window_guard_and_all_seven_runtime_status_states(tmp_path, monkeyp
 
     stats_file = runtime_dir / 'stats.json'
     stats_file.write_text(json.dumps({
-        'enabled': 1, 'tags_registered': 24, 'blur_runs': 12, 'glass_quads_last_frame': 5,
+        'enabled': 1, 'total_swaps': 20, 'tags_registered': 24, 'blur_runs': 12, 'glass_quads_last_frame': 5,
     }), encoding='utf-8')
     os.utime(stats_file, (1700000090.0, 1700000090.0))  # Older than process start 1700000100.0!
     s4_prior = glass_host.inspect_runtime_status(
@@ -633,7 +633,7 @@ def test_show_window_guard_and_all_seven_runtime_status_states(tmp_path, monkeyp
 
     # blur_runs > 0 with quads == 0 MUST stay loaded_unverified (AWAITING_GLASS_DRAW), NOT live_active!
     stats_file.write_text(json.dumps({
-        'enabled': 1, 'tags_registered': 24, 'blur_runs': 5, 'glass_quads_last_frame': 0,
+        'enabled': 1, 'total_swaps': 20, 'tags_registered': 24, 'blur_runs': 5, 'glass_quads_last_frame': 0,
     }), encoding='utf-8')
     os.utime(stats_file, (1700000103.0, 1700000103.0))
     s4_no_quads = glass_host.inspect_runtime_status(
@@ -644,7 +644,7 @@ def test_show_window_guard_and_all_seven_runtime_status_states(tmp_path, monkeyp
 
     # State 5: live_active requires enabled == 1, tags > 0, AND quads > 0
     stats_file.write_text(json.dumps({
-        'enabled': 1, 'tags_registered': 24, 'blur_runs': 5, 'glass_quads_last_frame': 2,
+        'enabled': 1, 'total_swaps': 20, 'tags_registered': 24, 'blur_runs': 5, 'glass_quads_last_frame': 2,
     }), encoding='utf-8')
     os.utime(stats_file, (1700000104.0, 1700000104.0))
     s5 = glass_host.inspect_runtime_status(
@@ -676,12 +676,13 @@ def test_show_window_guard_and_all_seven_runtime_status_states(tmp_path, monkeyp
         ),
     )
     st_zh = gs.sync_runtime_property(stub_host)
-    assert st_zh['state'] == 'live_active'
-    assert home_props[(10000, 'Bobbi.Glass.State')] == 'live_active'
-    assert home_props[(10000, 'Bobbi.Glass.StateLabel')] == '实时玻璃已生效'
+    assert st_zh['state'] == 'loaded_unverified'
+    assert home_props[(10000, 'Bobbi.Glass.DrawMode')] == 'probe'
+    assert home_props[(10000, 'Bobbi.Glass.StateLabel')] == '已加载，等待绘制验证'
     assert gs.runtime_summary_line(stub_host) == '液态玻璃 · 实时玻璃已生效'
 
     active_lang['val'] = 'resource.language.en_gb'
+    home_props[(10000, 'Bobbi.Glass.DrawMode')] = 'live'  # Verified by RendererWatch.
     st_en = gs.sync_runtime_property(stub_host)
     assert st_en['state'] == 'live_active'
     assert home_props[(10000, 'Bobbi.Glass.StateLabel')] == 'Live glass active'

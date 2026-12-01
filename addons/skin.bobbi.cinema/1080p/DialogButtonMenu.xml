@@ -11,17 +11,17 @@
       <control type="image">
         <left>0</left><top>0</top><width>1</width><height>1</height>
         <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-cc-backdrop.png</texture>
-        <visible>!Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+        <visible>!$EXP[BobbiGlassCapture]</visible>
       </control>
       <control type="image">
         <left>0</left><top>0</top><width>1920</width><height>1080</height>
         <texture diffuse="bobbi/glass/lg-cc-matte-soften.png">am6b/transparent.png</texture>
-        <visible>!Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+        <visible>!$EXP[BobbiGlassCapture]</visible>
       </control>
       <control type="image">
         <left>0</left><top>0</top><width>1920</width><height>1080</height>
         <texture diffuse="bobbi/glass/lg-cc-soften.png">am6b/transparent.png</texture>
-        <visible>Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+        <visible>$EXP[BobbiGlassCapture]</visible>
       </control>
       <control type="image">
         <left>0</left><top>0</top><width>1920</width><height>1080</height>

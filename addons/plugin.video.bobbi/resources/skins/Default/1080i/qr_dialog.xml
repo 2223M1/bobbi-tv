@@ -16,14 +16,13 @@
       <texture border="64">bobbi/glass/modal-shadow.png</texture>
     </control>
     <control type="image">
-      <width>900</width><height>460</height>
-      <texture colordiffuse="FF25252C" border="46">bobbi/glass/modal-glass.png</texture>
-      <visible>Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+      <width>1</width><height>1</height>
+      <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-modal.png</texture>
+      <visible>[Skin.HasSetting(BobbiLiquidGlassEnabled) + [String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live) | String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),probe)]]</visible>
     </control>
     <control type="image">
       <width>900</width><height>460</height>
-      <texture colordiffuse="FF50545C" border="46">bobbi/glass/modal-glass.png</texture>
-      <visible>!Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+      <texture diffuse="bobbi/glass/lg-modal-panel.png" colordiffuse="FF50545C" border="46">bobbi/glass/modal-glass.png</texture>
     </control>
     <control type="image">
       <width>900</width><height>460</height>

@@ -465,3 +465,7 @@ msgstr ""
 msgctxt "#32115"
 msgid "Manage Indexed Sources"
 msgstr ""
+
+msgctxt "#32116"
+msgid "Your account stays on this device. Cancel to keep your current account.[CR]Signing in does not copy or delete any files."
+msgstr ""

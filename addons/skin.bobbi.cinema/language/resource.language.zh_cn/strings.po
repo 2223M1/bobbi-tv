@@ -1205,8 +1205,8 @@ msgid "Default is a collapsible left Liquid Glass sidebar. Turning this on switc
 msgstr "默认为左侧可收起液态玻璃侧栏，浏览内容时收起为左上角胶囊。开启后改为顶部居中的玻璃胶囊导航；切换后界面会重新载入。"
 
 msgctxt "#32121"
-msgid "Classic matte finish by default. Turning on explains real-time refraction vs static glass material for this host. Turning off restores classic immediately."
-msgstr "默认使用经典外观。开启时会说明本机支持实时折射，还是仅支持玻璃材质。关闭后立即恢复经典外观。"
+msgid "Uses classic surfaces until live glass can be drawn. Turning off restores classic immediately."
+msgstr "只有实时玻璃可以绘制时才使用折射效果；不可用或关闭时使用经典外观。"
 
 msgctxt "#32122"
 msgid "Reorder or show/hide the 8 Home rails. Saved in current profile skin settings without rewriting skin XML; recovery actions stay reachable if all rails are hidden."

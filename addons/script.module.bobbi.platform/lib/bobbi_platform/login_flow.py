@@ -9,6 +9,7 @@ import time
 from urllib.error import HTTPError
 
 from .cloud115 import CloudError
+from .i18n import tr
 from .pan_accounts import PanError, PUBLIC_ERRORS
 
 
@@ -52,6 +53,18 @@ def refresh_account_view():
         pass  # A UI refresh failure must not misreport a committed login.
 
 
+def can_refresh_expired(runner, error):
+    """A new QR is an explicit new attempt, never a retry of a pending save."""
+    if (not isinstance(runner, LoginRunner) or runner.commit_sent or runner.worker_pending
+            or runner.window.cancelled or runner.monitor.abortRequested()):
+        return False
+    if isinstance(error, LoginFlowError):
+        return error.code == 'EXPIRED'
+    if isinstance(error, CloudError):
+        return error.code == 'QR_EXPIRED'
+    return isinstance(error, PanError) and _pan_code(error) in ('PAN_QR_EXPIRED', 'PAN_ATTEMPT_EXPIRED')
+
+
 class LoginRunner:
     """One-shot login attempt; cancellation returns False, failures raise.
 
@@ -71,6 +84,11 @@ class LoginRunner:
         self.lifetime = lifetime
         self.phase, self.commit_sent, self.commit_acknowledged = 'prepare', False, False
         self._used, self._deadline = False, None
+        self._worker_done = None
+
+    @property
+    def worker_pending(self):
+        return self._worker_done is not None and not self._worker_done.is_set()
 
     def diagnostic(self, error=None):
         """Only fixed codes and booleans may leave the runner for diagnostics."""
@@ -109,6 +127,7 @@ class LoginRunner:
             return _CANCELLED
         wait_deadline = self.clock() + min(maximum, self._remaining())
         done, job = Event(), {}
+        self._worker_done = done
 
         def work():
             try:
@@ -166,7 +185,8 @@ class LoginRunner:
         self._deadline = self.clock() + self.lifetime
         if self._cancelled():
             return False
-        self.window.set_status('正在准备二维码，可按返回取消。')
+        self.window.set_status(tr(None, '正在准备二维码，可按返回取消。',
+                                  'Preparing a QR code. Press Back to cancel.'))
         try:
             state = self._wait(adapter.begin, 20)
         except Exception:
@@ -183,7 +203,8 @@ class LoginRunner:
         if self._cancelled():
             return False
         self.phase = 'confirm'
-        self.window.set_status('扫码后请在手机确认。可按返回取消。')
+        self.window.set_status(tr(None, '扫码后请在手机确认。可按返回取消。',
+                                  'Scan the code, then confirm on your phone. Press Back to cancel.'))
         failures = 0
         while self._pause():
             try:
@@ -196,7 +217,8 @@ class LoginRunner:
                 failures += 1
                 if failures >= 3:
                     raise
-                self.window.set_status('连接暂不可用，正在重试。可按返回取消。')
+                self.window.set_status(tr(None, '连接暂不可用，正在重试。可按返回取消。',
+                                          'Connection unavailable. Retrying. Press Back to cancel.'))
                 continue
             if state is _CANCELLED:
                 return False
@@ -221,12 +243,18 @@ class LoginRunner:
                 return True
             if status == 'retry':
                 self.window.set_status({
-                    'confirm': '手机确认结果尚未返回，正在重试。可按返回取消。',
-                    'exchange': '正在重试获取登录信息。尚未保存账号。',
-                    'identity': '正在重试核对账号。尚未保存登录。',
-                }.get(self.phase, '连接超时，正在重试。可按返回取消。'))
+                    'confirm': tr(None, '手机确认结果尚未返回，正在重试。可按返回取消。',
+                                  'Waiting for phone confirmation. Retrying. Press Back to cancel.'),
+                    'exchange': tr(None, '正在重试获取登录信息。尚未保存账号。',
+                                   'Retrying sign-in exchange. No account has been saved.'),
+                    'identity': tr(None, '正在重试核对账号。尚未保存登录。',
+                                   'Retrying account verification. Sign-in has not been saved.'),
+                }.get(self.phase, tr(None, '连接超时，正在重试。可按返回取消。',
+                                    'Connection timed out. Retrying. Press Back to cancel.')))
             elif status == 'scanned':
-                self.window.set_status('已扫码，请在手机上确认登录。可按返回取消。')
+                self.window.set_status(tr(None, '已扫码，请在手机上确认登录。可按返回取消。',
+                                          'Code scanned. Confirm sign-in on your phone. Press Back to cancel.'))
             else:
-                self.window.set_status('扫码后请在手机确认。可按返回取消。')
+                self.window.set_status(tr(None, '扫码后请在手机确认。可按返回取消。',
+                                          'Scan the code, then confirm on your phone. Press Back to cancel.'))
         return False

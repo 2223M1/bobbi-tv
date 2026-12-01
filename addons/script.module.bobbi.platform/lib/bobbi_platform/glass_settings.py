@@ -183,25 +183,22 @@ class HostOptics:
         if opted_in is not None:
             user_on = bool(opted_in)
         else:
-            user_on = boot.opted_in(self.storage / '.kodi/userdata')
-            if not user_on:
-                import sys as _sys
-                xbmc_mod = _sys.modules.get('xbmc')
-                get_cond = getattr(xbmc_mod, 'getCondVisibility', None) if xbmc_mod is not None else None
-                get_skin = getattr(xbmc_mod, 'getSkinDir', None) if xbmc_mod is not None else None
-                if callable(get_cond) and callable(get_skin) and get_skin() == 'skin.bobbi.cinema':
-                    try:
-                        user_on = bool(get_cond('Skin.HasSetting(' + SETTING + ')'))
-                    except Exception:
-                        user_on = False
+            try:
+                import xbmc
+                user_on = (xbmc.getSkinDir() == 'skin.bobbi.cinema'
+                           and xbmc.getCondVisibility('Skin.HasSetting(' + SETTING + ')'))
+            except (ImportError, AttributeError):
+                user_on = boot.opted_in(self.storage / '.kodi/userdata')
         if cjk is None:
             from .i18n import current_locale
             use_cjk = current_locale() != 'en_gb'
         else:
             use_cjk = bool(cjk)
-        owned_86 = self.drop.exists() and (_matches(self.drop, UNIT) or _previous(self.drop))
+        is_ce = coreelec()
+        check_host = user_on and is_ce
+        owned_86 = check_host and self.drop.exists() and (_matches(self.drop, UNIT) or _previous(self.drop))
         return glass_host.inspect_runtime_status(
-            opted_in=user_on, is_coreelec=coreelec(), host_available=self.available(),
+            opted_in=user_on, is_coreelec=is_ce, host_available=check_host and self.available(),
             owned_86_present=owned_86, storage=self.storage, runtime_dir=boot.RUNTIME,
             proc_root=self.proc_root, pid=pid, now=now, cjk=use_cjk,
         )
@@ -213,6 +210,77 @@ def _is_master_profile():
         return profile_root() == Path('/storage/.kodi/userdata/addon_data/script.module.bobbi.platform')
     except Exception:
         return False
+
+
+def _draw_mode(status):
+    if status['state'] == 'live_active':
+        return 'live'
+    # Arm capture while drawing the normal Kodi face. Requiring a glass quad
+    # before allowing this first pass would deadlock a working renderer.
+    return 'probe' if status.get('detail') == 'AWAITING_GLASS_DRAW' else 'classic'
+
+
+def _publish_draw_mode(window, mode):
+    key = 'Bobbi.Glass.DrawMode'
+    if window.getProperty(key) != mode:
+        window.setProperty(key, mode)
+
+
+class RendererWatch:
+    """Service-owned observer: no signing/asset scans on the playback tick."""
+    def __init__(self):
+        self.process = None
+        self.ce = coreelec()
+        self.last_swaps = None
+        self.advancing = False
+
+    def tick(self):
+        import xbmc
+        import xbmcgui
+        window = xbmcgui.Window(10000)
+        mode = 'classic'
+        try:
+            if (self.ce and xbmc.getSkinDir() == 'skin.bobbi.cinema'
+                    and xbmc.getCondVisibility('Skin.HasSetting(' + SETTING + ')')):
+                if self.process is None:
+                    self.process = glass_host.renderer_process(
+                        HostOptics.proc_root, os.getpid(), boot.RUNTIME, HostOptics.storage)
+                if self.process[1] is True and self.process[0] is not None:
+                    status = glass_host.inspect_runtime_status(
+                        opted_in=True, is_coreelec=True, host_available=False,
+                        owned_86_present=False, runtime_dir=boot.RUNTIME,
+                        process=self.process, max_stats_age_sec=4)
+                    mode = _draw_mode(status)
+                    swaps = status.get('total_swaps')
+                    if mode in ('probe', 'live'):
+                        if self.last_swaps is None or swaps < self.last_swaps:
+                            self.advancing = False
+                        elif swaps > self.last_swaps:
+                            self.advancing = True
+                        self.last_swaps = swaps
+                        if mode == 'live' and not self.advancing:
+                            mode = 'probe'
+                            status = _awaiting_next_frame(status)
+                    for key, value in (('Bobbi.Glass.State', status['state']),
+                                       ('Bobbi.Glass.StateLabel', status['label'])):
+                        if window.getProperty(key) != value:
+                            window.setProperty(key, value)
+                elif self.process[1] is None or self.process[0] is None:
+                    self.process = None  # Transient /proc failure; retry on next poll.
+        finally:
+            if mode == 'classic':
+                self.last_swaps, self.advancing = None, False
+            _publish_draw_mode(window, mode)
+
+    def close(self):
+        import xbmcgui
+        _publish_draw_mode(xbmcgui.Window(10000), 'classic')
+
+
+def _awaiting_next_frame(status):
+    zh, en = glass_host.RUNTIME_LABELS['loaded_unverified']
+    return dict(status, state='loaded_unverified', detail='AWAITING_NEXT_FRAME',
+                label=zh if status['label'] == status['label_zh'] else en, label_zh=zh, label_en=en)
 
 
 def sync_runtime_property(host=None, *, opted_in=None):
@@ -228,8 +296,13 @@ def sync_runtime_property(host=None, *, opted_in=None):
     try:
         import xbmcgui
         window = xbmcgui.Window(10000)
+        mode = _draw_mode(st)
+        if mode == 'live' and window.getProperty('Bobbi.Glass.DrawMode') != 'live':
+            # A one-off settings query cannot prove progress between frames.
+            st, mode = _awaiting_next_frame(st), 'probe'
         window.setProperty('Bobbi.Glass.State', str(st['state']))
         window.setProperty('Bobbi.Glass.StateLabel', str(st['label']))
+        _publish_draw_mode(window, mode)
     except (ImportError, AttributeError, RuntimeError):
         pass
     return st

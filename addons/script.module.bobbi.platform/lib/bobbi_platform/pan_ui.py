@@ -241,13 +241,18 @@ class _NativeLogin:
         return call('pan_login_commit', self.body)
 
 
-def _cancel_async(action, body):
-    """Close UI first; receipt processing has a strict local 50ms budget.
+_CANCEL_WAIT_CANCELLED = object()
+
+
+def _cancel_async(action, body, wait_expired=False):
+    """Close QR UI first; ordinary cancellation has a local 50ms budget.
 
     A late worker may finish the IPC but never touches windows or temporary QR
     files. Management re-reads Host status, so no stale receipt revives a UI.
+    Confirmed expiry alone permits a cancellable, callback-pumping 1s wait.
     """
     done, job = Event(), {}
+    started = time.monotonic()
     def cancel():
         try:
             job['result'] = call(action, body, timeout=3)
@@ -259,21 +264,67 @@ def _cancel_async(action, body):
             done.set()
     Thread(target=cancel, name='bobbi-pan-cancel', daemon=True).start()
     done.wait(.05)
-    return job.get('result')
+    if done.is_set() or not wait_expired:
+        return job.get('result')
+    # Natural expiry may need a little more time to acknowledge the old
+    # attempt. Ordinary Back keeps the 50ms budget above. Pump Kodi callbacks
+    # throughout this optional wait, and never restart on a late receipt.
+    import xbmc
+    import xbmcgui
+    monitor, progress = xbmc.Monitor(), xbmcgui.DialogProgress()
+    try:
+        progress.create(
+            tr(None, '正在结束过期二维码', 'Closing Expired QR Session'),
+            tr(None, '正在确认旧登录已关闭，可按返回结束等待。',
+               'Waiting for the previous sign-in to close. Press Back to stop waiting.'),
+        )
+        deadline = started + 1.0
+        while True:
+            if monitor.abortRequested() or progress.iscanceled():
+                return _CANCEL_WAIT_CANCELLED
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
+            if monitor.waitForAbort(min(.05, remaining)):
+                return _CANCEL_WAIT_CANCELLED
+            if monitor.abortRequested() or progress.iscanceled():
+                return _CANCEL_WAIT_CANCELLED
+            if done.is_set():
+                return job.get('result')
+            done.wait(min(.001, remaining))  # Also yield for nonblocking test monitors.
+    finally:
+        progress.close()
 
 
 def login(row, dialog):
+    if 'qr_login' not in row.get('capabilities', []):
+        dialog.ok(
+            tr(None, '扫码登录尚未接入', 'QR Sign-In Unavailable'),
+            tr(None, '此网盘尚未接入扫码登录。已有挂载与登录状态不会因此改变。',
+               'QR sign-in is not wired for this provider. Existing mounts and saved sign-in are unchanged.'),
+        )
+        return False
+    # Keep the original account generation across explicit QR refreshes. A
+    # different account saved elsewhere must not be overwritten by this page.
+    expected = scope(row['account'], row['provider'])
+    while True:
+        result = _login_once(row, dialog, expected)
+        if result != 'refresh':
+            return result
+
+
+def _login_once(row, dialog, expected):
     import xbmcvfs
-    from .account_dialog import failure_details, login_dialog, render_qr
-    from .login_flow import LoginFlowError, refresh_account_view
+    from .account_dialog import failure_details, login_dialog, render_qr, offer_qr_refresh
+    from .login_flow import LoginFlowError, refresh_account_view, can_refresh_expired
     from .environment import private_path
     en = is_english()
     provider = row['provider']
     disp_name = provider_display_name(provider)
-    expected = scope(row['account'], provider)
     attempt = uuid4().hex
     body = dict(provider=provider, attempt=attempt)
     committed, started, runner_ref = False, False, [None]
+    expired, cancel_reply = False, None
     adapter = _NativeLogin(body, expected)
     root = private_path(xbmcvfs.translatePath, 'pan-accounts-v1.json').parent
     if en:
@@ -311,24 +362,41 @@ def login(row, dialog):
         except Exception as error:
             # A UI boundary, not an error dump: unknown failures get only the
             # fixed fallback, never exception messages or upstream bodies.
-            message = (('QR code expired; please scan again.' if en else '二维码已失效，请重新扫码。')
-                       if isinstance(error, LoginFlowError) and error.code == 'EXPIRED'
-                       else _failure(error))
-            detail = '\n' + failure_details(runner_ref[0], error, provider) if runner_ref[0] is not None else ''
-            dialog.ok(
-                tr(None, '未确认登录结果', 'Sign-In Outcome Unconfirmed'),
-                message + detail + ('\nCheck current status in Cloud Management.' if en else '\n请在网盘管理确认当前状态。'),
-            )
+            expired = can_refresh_expired(runner_ref[0], error)
+            if not expired:
+                message = (('QR code expired; please scan again.' if en else '二维码已失效，请重新扫码。')
+                           if isinstance(error, LoginFlowError) and error.code == 'EXPIRED'
+                           else _failure(error))
+                detail = '\n' + failure_details(runner_ref[0], error, provider) if runner_ref[0] is not None else ''
+                dialog.ok(
+                    tr(None, '未确认登录结果', 'Sign-In Outcome Unconfirmed'),
+                    message + detail + ('\nCheck current status in Cloud Management.' if en else '\n请在网盘管理确认当前状态。'),
+                )
     finally:
         if started and not committed:
-            reply = _cancel_async('pan_login_cancel', body)
-            if reply is not None and reply.get('state') == 'committed':
+            cancel_reply = _cancel_async('pan_login_cancel', body, wait_expired=expired)
+            if cancel_reply is _CANCEL_WAIT_CANCELLED:
+                expired = False
+            elif type(cancel_reply) is dict and cancel_reply.get('state') == 'committed':
+                expired = False
                 refresh_account_view()
                 dialog.ok(
                     tr(None, '登录已保存', 'Sign-In Saved'),
                     tr(None, '取消前后台已经完成保存，请在网盘管理确认当前账号。',
                        'Sign-in finished saving right before cancellation; verify the active account in Cloud Management.'),
                 )
+    if expired:
+        closed = (type(cancel_reply) is dict and cancel_reply.get('attempt') == attempt
+                  and cancel_reply.get('state') in ('cancelled', 'cancel_requested'))
+        if closed:
+            if offer_qr_refresh(dialog):
+                return 'refresh'
+        else:
+            dialog.ok(
+                tr(None, '尚未确认旧二维码已关闭', 'Previous QR Session Unconfirmed'),
+                tr(None, '请返回网盘管理稍后重试，当前页面不会再发起登录。',
+                   'Return to Cloud Management and retry later. This page will not start another sign-in.'),
+            )
     return False
 
 
@@ -633,25 +701,15 @@ def manage(dialog):
                     return open_existing_cd2(dialog)
             return
         rows = [row for row in all_rows if row['capabilities']]
-        if en:
-            labels = [
-                provider_display_name(row['provider']) + ' · '
-                + ('Native sign-in saved' if row['account']['authenticated'] else 'Not signed in')
-                + (' · Personal drive experimental' if row['provider'] == '115' else ' · Experimental')
-                for row in rows
-            ]
-            labels.append('Support Status Across All 10 Cloud Providers')
-            if mounted:
-                labels.append('Use Existing CD2 Mount · No QR Needed')
-        else:
-            labels = [
-                NAMES[row['provider']] + ' · ' + ('原生登录已保存' if row['account']['authenticated'] else '原生未登录')
-                + (' · 私盘实验接入，待实机验证' if row['provider'] == '115' else ' · 待实机验证')
-                for row in rows
-            ]
-            labels.append('全部 10 类网盘的接入状态')
-            if mounted:
-                labels.append('使用已有 CD2 网盘 · 无需扫码')
+        labels = [
+            provider_display_name(row['provider']) + ' · ' +
+            (('Sign-in saved' if en else '已保存登录') if row['account']['authenticated']
+             else ('Not signed in' if en else '原生未登录'))
+            for row in rows
+        ]
+        labels.append('Available Cloud Drive Actions' if en else '各网盘可用操作')
+        if mounted:
+            labels.append('Use Existing CD2 Mount · No QR Needed' if en else '使用已有 CD2 网盘 · 无需扫码')
         choice = dialog.select(tr(32087, '原生网盘账号', 'Native Cloud Accounts'), labels)
         if choice < 0 or choice >= len(labels):
             return
@@ -661,47 +719,41 @@ def manage(dialog):
                 return True
             continue
         if choice == len(rows):
-            if en:
-                dialog.textviewer(
-                    'Support Status',
-                    '\n'.join(
-                        provider_display_name(r['provider']) + ' · ' + (
-                            'Share QR & playback active; personal folders, indexing, and original playback experimental'
-                            if r['provider'] == '115' else
-                            'QR, folders, and manual original playback wired (experimental); share links not wired'
-                            if 'personal_play' in r['capabilities'] else
-                            'QR & folder browsing wired (experimental); playback not wired yet'
-                            if 'list_files' in r['capabilities'] else
-                            'QR wired (experimental); folder verification and playback not wired yet'
-                            if 'qr_login' in r['capabilities'] else
-                            'Not implemented yet'
-                        )
-                        for r in all_rows
-                    )
-                    + '\n\nSaved sign-in does not guarantee ongoing validity. Unimplemented drives never expose sign-in or play buttons.'
-                    + '\nNative sign-in is independent from CD2 / WebDAV mounts. Existing mounts can be browsed without scanning a QR code here.'
-                    + '\nNever transfers or deletes cloud files automatically.',
-                )
-            else:
-                dialog.textviewer('接入状态', '\n'.join(NAMES[r['provider']] + ' · ' +
-                    ('原有扫码与分享播放保留；私盘目录、作品索引与原文件播放实验接入，待实机验证' if r['provider'] == '115' else
-                     '扫码、个人目录和手选原文件播放已接线，待实测；影视分享尚未接通' if 'personal_play' in r['capabilities'] else
-                     '扫码与目录浏览已接入，待实测；播放尚未接通' if 'list_files' in r['capabilities'] else
-                     '扫码已接入，待实测；目录验证与播放尚未接通' if 'qr_login' in r['capabilities'] else
-                     '尚未实现') for r in all_rows) +
-                    '\n\n已保存登录不等于持续有效。未接入的网盘不会显示可登录或可播放按钮。'
-                    '\n原生登录与 CD2 / WebDAV 挂载相互独立。已有挂载可直接浏览和播放，无需在这里再次扫码；挂载存在不代表账号已验证或文件可读。'
-                    '\n不会自动转存或删除网盘文件。CD2 / WebDAV 挂载不计作原生支持。')
+            features = (
+                ('qr_login', '扫码登录', 'QR sign-in'), ('list_files', '浏览个人文件', 'Browse files'),
+                ('personal_play', '播放原文件', 'Play original files'), ('share_play', '分享播放', 'Play shares'),
+            )
+            lines = []
+            for row in all_rows:
+                caps = row['capabilities']
+                actions = [eng if en else zh for key, zh, eng in features if key in caps]
+                if row['provider'] == '115' and 'share_play' in caps:
+                    actions.append('Offline tasks' if en else '离线任务')
+                lines.append(provider_display_name(row['provider']) + ' · ' +
+                             ((' / ' if en else '、').join(actions) or ('Unavailable' if en else '暂无可用操作')))
+            note = ('Saved sign-in can expire. CD2 / WebDAV mounts are independent: browse an existing '
+                    'mount without scanning again. Detecting a mount does not verify its account or files.'
+                    if en else '已保存的登录可能过期。原生登录与 CD2 / WebDAV 挂载相互独立。'
+                    '使用已有挂载无需在这里再次扫码；发现挂载不代表账号已验证或文件可读。')
+            dialog.textviewer(labels[len(rows)], '\n'.join(lines) + '\n\n' + note)
             continue
         row = rows[choice]
         disp_name = provider_display_name(row['provider'])
-        actions = [('login', 'QR Sign-In / Switch Account' if en else '扫码登录 / 切换账号')]
+        actions = ([('login', 'QR Sign-In / Switch Account' if en else '扫码登录 / 切换账号')]
+                   if 'qr_login' in row['capabilities'] else [])
         if row['account']['authenticated']:
             if 'list_files' in row['capabilities']:
                 actions.append(('browse', 'Browse My Files' if en else '浏览我的文件'))
             if row['provider'] == '115':
                 actions.append(('offline', 'View Offline Tasks' if en else '查看离线任务'))
             actions.append(('logout', 'Sign Out of This Cloud Drive' if en else '退出此网盘'))
+        if not actions:
+            dialog.ok(
+                tr(None, '当前能力尚不可用', 'No Available Action'),
+                tr(None, '此网盘尚未接入登录，已列出的目录或播放能力需要先有有效账号。',
+                   'Sign-in is not wired for this provider; folder and playback access require a valid account.'),
+            )
+            continue
         action = dialog.select(disp_name, [label for _, label in actions])
         if not 0 <= action < len(actions):
             continue

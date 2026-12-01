@@ -1204,7 +1204,7 @@ msgid "Default is a collapsible left Liquid Glass sidebar. Turning this on switc
 msgstr ""
 
 msgctxt "#32121"
-msgid "Classic matte finish by default. Turning on explains real-time refraction vs static glass material for this host. Turning off restores classic immediately."
+msgid "Uses classic surfaces until live glass can be drawn. Turning off restores classic immediately."
 msgstr ""
 
 msgctxt "#32122"

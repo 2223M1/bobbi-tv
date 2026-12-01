@@ -32,7 +32,7 @@
     <control type="image">
       <left>0</left><top>0</top><width>1</width><height>1</height>
       <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-hero.png</texture>
-      <visible>Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+      <visible>[Skin.HasSetting(BobbiLiquidGlassEnabled) + [String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live) | String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),probe)]]</visible>
     </control>
 
     <!-- Top-left native glass "‹ ( [avatar] 波比TV )" glass capsule @ (50,50) 180x60 -->

@@ -134,6 +134,85 @@ def before_home_onback_absolute(raw):
     return raw.replace(new, old)
 
 
+GLASS_PREFERENCE = b'Skin.HasSetting(BobbiLiquidGlassEnabled)'
+GLASS_LIVE = b'String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)'
+GLASS_CAPTURE = (b'[' + GLASS_PREFERENCE + b' + [' + GLASS_LIVE
+                 + b' | String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),probe)]]')
+GLASS_DIALOGS = {
+    # Indentation, exact approved panel geometry, and remaining label/scrim gates.
+    'customdialog.xml': (6, b'<width>1000</width><height>520</height>', 1),
+    'custom_progress_dialog.xml': (4, b'<left>0</left><top>0</top><width>1000</width><height>460</height>', 2),
+    'download_manager.xml': (4, b'<left>324</left><top>84</top><width>1272</width><height>912</height>', 5),
+    'filter_items.xml': (6, b'<left>20</left><top>28</top><width>676</width><height>1024</height>', 2),
+    'filter_type.xml': (6, b'<left>20</left><top>28</top><width>676</width><height>1024</height>', 2),
+    'playing_next.xml': (4, b'<left>0</left><top>0</top><width>760</width><height>380</height>', 2),
+    'qr_dialog.xml': (4, b'<width>900</width><height>460</height>', 0),
+    'resume_dialog.xml': (6, b'<left>0</left><top>0</top><width>640</width><height>344</height>', 1),
+    'search_status.xml': (4, b'<left>480</left><top>120</top><width>960</width><height>840</height>', 14),
+    'terminal-actions.xml': (6, b'<width>1080</width><height>440</height>', 2),
+}
+
+
+def before_glass_dialog(raw, name):
+    """Reverse only the reviewed tag/classic-face merge; leave focus and geometry frozen."""
+    indent, geometry, label_gates = GLASS_DIALOGS[name]
+    pad, child = b' ' * indent, b' ' * (indent + 2)
+    reviewed = b'\r\n'.join([
+        pad + b'<control type="image">', child + b'<width>1</width><height>1</height>',
+        child + b'<texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-modal.png</texture>',
+        child + b'<visible>' + GLASS_CAPTURE + b'</visible>', pad + b'</control>',
+        pad + b'<control type="image">', child + geometry,
+        child + b'<texture diffuse="bobbi/glass/lg-modal-panel.png" colordiffuse="FF50545C" border="46">bobbi/glass/modal-glass.png</texture>',
+    ]) + b'\r\n' + pad + b'</control>\n'
+    original = b''
+    for color, gate in ((b'FF25252C', GLASS_PREFERENCE), (b'FF50545C', b'!' + GLASS_PREFERENCE)):
+        original += b'\n'.join([
+            pad + b'<control type="image">', child + geometry,
+            child + b'<texture colordiffuse="' + color + b'" border="46">bobbi/glass/modal-glass.png</texture>',
+            child + b'<visible>' + gate + b'</visible>', pad + b'</control>', b'',
+        ])
+    assert raw.count(reviewed) == 1, name
+    raw = raw.replace(reviewed, original)
+    assert raw.count(GLASS_LIVE) == label_gates and GLASS_CAPTURE not in raw, name
+    return raw.replace(GLASS_LIVE, GLASS_PREFERENCE)
+
+
+def before_glass_skin(raw, name):
+    if name == 'Variables.xml':
+        expression = b'  <expression name="BobbiGlassCapture">' + GLASS_CAPTURE + b'</expression>\n'
+        assert raw.count(expression) == 1
+        raw = raw.replace(expression, b'')
+        matte = b'  <variable name="BobbiMattePanelColor">\n    <value>classic_panel</value>\n  </variable>\n'
+        assert raw.count(matte) == 1
+        raw = raw.replace(matte, b'  <variable name="BobbiMattePanelColor">\n'
+                          b'    <value condition="!' + GLASS_PREFERENCE + b'">classic_panel</value>\n'
+                          b'    <value>FF25252C</value>\n  </variable>\n')
+        short_state = (b'    <value condition="!String.IsEmpty(Window(Home).Property(Bobbi.Glass.StateLabel))">'
+                       b'$INFO[Window(Home).Property(Bobbi.Glass.StateLabel)]</value>\n')
+        assert raw.count(short_state) == 1
+        raw = raw.replace(short_state, short_state + b'    <value condition="' + GLASS_PREFERENCE + b'">$LOCALIZE[32129]</value>\n')
+        live, capture = 8, 0
+    else:
+        live, capture = {'DialogButtonMenu.xml': (0, 3), 'DialogKeyboard.xml': (1, 0),
+                         'Includes.xml': (8, 10)}[name]
+    if name == 'Includes.xml':
+        reviewed = b'<texture diffuse="bobbi/glass/lg-sidebar.png">bobbi/glass/sidebar-classic.png</texture>'
+        assert raw.count(reviewed) == 1
+        raw = raw.replace(reviewed, b'<texture>bobbi/glass/sidebar-classic.png</texture>')
+    assert raw.count(GLASS_LIVE) == live and raw.count(b'$EXP[BobbiGlassCapture]') == capture, name
+    return raw.replace(GLASS_LIVE, GLASS_PREFERENCE).replace(b'$EXP[BobbiGlassCapture]', GLASS_PREFERENCE)
+
+
+def before_glass_help(raw, chinese):
+    reviewed = b'msgid "Uses classic surfaces until live glass can be drawn. Turning off restores classic immediately."'
+    original = b'msgid "Classic matte finish by default. Turning on explains real-time refraction vs static glass material for this host. Turning off restores classic immediately."'
+    if chinese:
+        reviewed += '\nmsgstr "只有实时玻璃可以绘制时才使用折射效果；不可用或关闭时使用经典外观。"'.encode()
+        original += '\nmsgstr "默认使用经典外观。开启时会说明本机支持实时折射，还是仅支持玻璃材质。关闭后立即恢复经典外观。"'.encode()
+    assert raw.count(reviewed) == 1
+    return raw.replace(reviewed, original)
+
+
 def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     skin = ROOT/'addons/skin.bobbi.cinema'
     rows = files(skin)
@@ -156,7 +235,7 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     # The only permitted change here is when the existing, localized track
     # placeholders appear. Leave all other variables, labels and layout pinned.
     variables = '1080p/Variables.xml'
-    raw = (skin / variables).read_bytes()
+    raw = before_glass_skin((skin / variables).read_bytes(), 'Variables.xml')
     def verdict(prop, label):
         return (f'    <value condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.{prop}),'
                 f'Window(Home).Property(Bobbi.OSD.StreamPanel))">$LOCALIZE[{label}]</value>\n').encode()
@@ -168,6 +247,15 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     raw = raw.replace(reviewed, original)
     rows[variables] = hashlib.sha256(raw).hexdigest()
     visual[variables] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
+    for name in ('Includes.xml', 'DialogButtonMenu.xml', 'DialogKeyboard.xml'):
+        file = '1080p/' + name
+        raw = before_glass_skin((skin / file).read_bytes(), name)
+        rows[file] = hashlib.sha256(raw).hexdigest()
+        visual[file] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
+    for locale in ('en_gb', 'zh_cn'):
+        file = 'language/resource.language.' + locale + '/strings.po'
+        raw = before_glass_help((skin / file).read_bytes(), locale == 'zh_cn')
+        rows[file] = visual[file] = hashlib.sha256(raw).hexdigest()
     # Project the two opt-in section rows out of the existing pages. Every
     # original byte, including the CE2209 materials and other rows, stays pinned.
     for file, action in (
@@ -232,6 +320,17 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     mirror = ROOT/'addons/plugin.video.bobbi/resources/skins/Default'
     mirrored = files(mirror)
     visual = visual_rows(mirror, mirrored)
+    for name in GLASS_DIALOGS:
+        file = '1080i/' + name
+        raw = before_glass_dialog((mirror / file).read_bytes(), name)
+        mirrored[file] = hashlib.sha256(raw).hexdigest()
+        visual[file] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
+    file = '1080i/extras.xml'
+    raw = (mirror / file).read_bytes()
+    assert raw.count(GLASS_CAPTURE) == 1
+    raw = raw.replace(GLASS_CAPTURE, GLASS_PREFERENCE)
+    mirrored[file] = hashlib.sha256(raw).hexdigest()
+    visual[file] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     # CE2201: reviewed both picker windows with recommendation/edition labels
     # and separate diagnostics. Pin the exact shipped XML, including those labels;
     # the complete mirror still covers every other pixel, control and texture.
@@ -239,6 +338,36 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     assert mirrored['1080i/source_select_direct.xml'] == 'aa6fdb8ca77c4e9d7f2bc1d1c2bedafac7ab4ac087f8e0a39a61fc4260ad97f3'
     assert fingerprint(visual) == 'f5dc3c648e02aadc8ebd5b3bb9eaad18c26be45ba6934df4710ad586e6a1670a'
     assert fingerprint(mirrored) == '522f304bfe46540a9030dfb9a1171a3185289137f0c5212b70c05363e238afb2'
+
+
+@pytest.mark.parametrize('name, needle, changed', [
+    ('plugin.video.bobbi/resources/skins/Default/1080i/customdialog.xml',
+     b'<width>1000</width><height>520</height>', b'<width>1001</width><height>520</height>'),
+    ('plugin.video.bobbi/resources/skins/Default/1080i/customdialog.xml',
+     b'<defaultcontrol always="true">32503</defaultcontrol>', b'<defaultcontrol always="true">32502</defaultcontrol>'),
+    ('plugin.video.bobbi/resources/skins/Default/1080i/search_status.xml',
+     b'colordiffuse="FF50545C" border="46"', b'colordiffuse="FF50545D" border="46"'),
+    ('plugin.video.bobbi/resources/skins/Default/1080i/customdialog.xml',
+     GLASS_CAPTURE, GLASS_CAPTURE.replace(b',probe)', b',classic)')),
+    ('skin.bobbi.cinema/1080p/DialogKeyboard.xml',
+     b'<onleft>noop</onleft><onright>9000</onright>', b'<onleft>9000</onleft><onright>9000</onright>'),
+    ('skin.bobbi.cinema/1080p/Includes_Dialogs.xml',
+     b'bobbi/glass/glass-modal.png', b'bobbi/glass/modal-glass.png'),
+])
+def test_glass_projection_rejects_unreviewed_layout_focus_material_or_capture(monkeypatch, name, needle, changed):
+    target = ROOT / 'addons' / name
+    read_bytes = Path.read_bytes
+    assert needle in read_bytes(target)
+
+    def altered(path):
+        raw = read_bytes(path)
+        return raw.replace(needle, changed, 1) if path == target else raw
+
+    # Exercise the full frozen-tree assertion with an in-memory mutation. The
+    # projection must not erase unrelated layout, focus, texture or gate edits.
+    monkeypatch.setattr(Path, 'read_bytes', altered)
+    with pytest.raises(AssertionError):
+        test_stable_uses_approved_opt_in_skin_and_plugin_dialogs()
 
 
 def test_new_texture_keys_cannot_hide_a_pixel_change_or_a_mixed_case_key():

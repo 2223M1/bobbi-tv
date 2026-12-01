@@ -465,3 +465,7 @@ msgstr "查询待核对的原提交"
 msgctxt "#32115"
 msgid "Manage Indexed Sources"
 msgstr "管理索引来源"
+
+msgctxt "#32116"
+msgid "Your account stays on this device. Cancel to keep your current account.[CR]Signing in does not copy or delete any files."
+msgstr "账号只保存在本机；取消会保留当前账号。[CR]登录不会转存或删除网盘文件。"

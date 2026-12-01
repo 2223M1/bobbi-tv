@@ -162,12 +162,12 @@
       <control type="image">
         <left>0</left><top>0</top><width>1920</width><height>1080</height>
         <texture>bobbi/glass/settings-bg.png</texture>
-        <visible>!Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+        <visible>!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)</visible>
       </control>
       <control type="image">
         <left>0</left><top>0</top><width>1920</width><height>1080</height>
         <texture colordiffuse="$PARAM[tint]">$PARAM[liquid]</texture>
-        <visible>Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+        <visible>String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)</visible>
       </control>
     </definition>
   </include>
@@ -208,13 +208,13 @@
     <control type="image">
       <left>0</left><top>0</top><width>1920</width><height>1080</height>
       <texture colordiffuse="4D000000">bobbi/white.png</texture>
-      <visible>Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+      <visible>String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)</visible>
       <include>PageOpen</include>
     </control>
     <control type="image">
       <left>0</left><top>0</top><width>1920</width><height>1080</height>
       <texture colordiffuse="classic_scrim">bobbi/white.png</texture>
-      <visible>!Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+      <visible>!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)</visible>
       <include>PageOpen</include>
     </control>
   </include>
@@ -224,35 +224,35 @@
     <control type="image">
       <left>0</left><top>0</top><width>1</width><height>1</height>
       <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-scene.png</texture>
-      <visible>Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+      <visible>$EXP[BobbiGlassCapture]</visible>
     </control>
   </include>
   <include name="LGBarrierHero">
     <control type="image">
       <left>0</left><top>0</top><width>1</width><height>1</height>
       <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-hero.png</texture>
-      <visible>Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+      <visible>$EXP[BobbiGlassCapture]</visible>
     </control>
   </include>
   <include name="LGBarrierNav">
     <control type="image">
       <left>0</left><top>0</top><width>1</width><height>1</height>
       <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-nav1.png</texture>
-      <visible>Skin.HasSetting(BobbiLiquidGlassEnabled) + !ControlGroup(9700).HasFocus()</visible>
+      <visible>$EXP[BobbiGlassCapture] + !ControlGroup(9700).HasFocus()</visible>
     </control>
   </include>
   <include name="LGBarrierSidebar">
     <control type="image">
       <left>0</left><top>0</top><width>1</width><height>1</height>
       <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-sidebar.png</texture>
-      <visible>Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+      <visible>$EXP[BobbiGlassCapture]</visible>
     </control>
   </include>
   <include name="LGBarrierCC">
     <control type="image">
       <left>0</left><top>0</top><width>1</width><height>1</height>
       <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-cc.png</texture>
-      <visible>Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+      <visible>$EXP[BobbiGlassCapture]</visible>
     </control>
   </include>
   <!-- One focusable button per action. A background-only capture in classic
@@ -264,12 +264,12 @@
       <control type="image">
         <left>0</left><top>0</top><width>$PARAM[width]</width><height>$PARAM[height]</height>
         <texture>$PARAM[face]</texture>
-        <visible>!Control.HasFocus($PARAM[id]) + !Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+        <visible>!Control.HasFocus($PARAM[id]) + !$EXP[BobbiGlassCapture]</visible>
       </control>
       <control type="image">
         <left>0</left><top>0</top><width>$PARAM[width]</width><height>$PARAM[height]</height>
         <texture diffuse="$PARAM[optics]">$PARAM[face]</texture>
-        <visible>!Control.HasFocus($PARAM[id]) + Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+        <visible>!Control.HasFocus($PARAM[id]) + $EXP[BobbiGlassCapture]</visible>
       </control>
     </definition>
   </include>
@@ -277,7 +277,7 @@
     <control type="image">
       <left>0</left><top>0</top><width>1</width><height>1</height>
       <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-modal.png</texture>
-      <visible>Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+      <visible>$EXP[BobbiGlassCapture]</visible>
     </control>
   </include>
 
@@ -299,12 +299,12 @@
       <control type="image">
         <left>0</left><top>0</top><width>1</width><height>1</height>
         <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-nav1.png</texture>
-        <visible>Skin.HasSetting(BobbiLiquidGlassEnabled) + !$PARAM[skip_nav_barrier] + [Skin.HasSetting(BobbiNavTopBar) | !ControlGroup(9700).HasFocus()]</visible>
+        <visible>$EXP[BobbiGlassCapture] + !$PARAM[skip_nav_barrier] + [Skin.HasSetting(BobbiNavTopBar) | !ControlGroup(9700).HasFocus()]</visible>
       </control>
       <control type="image">
         <left>0</left><top>0</top><width>1</width><height>1</height>
         <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-sidebar.png</texture>
-        <visible>Skin.HasSetting(BobbiLiquidGlassEnabled) + !Skin.HasSetting(BobbiNavTopBar) + ControlGroup(9700).HasFocus()</visible>
+        <visible>$EXP[BobbiGlassCapture] + !Skin.HasSetting(BobbiNavTopBar) + ControlGroup(9700).HasFocus()</visible>
       </control>
       <include content="SideNav" condition="!Skin.HasSetting(BobbiNavTopBar)">
         <param name="down" value="$PARAM[down]" />
@@ -502,22 +502,22 @@
         <control type="image">
           <left>-29</left><top>-29</top><width>468</width><height>1138</height>
           <texture colordiffuse="48FFFFFF">bobbi/glass/sidebar-shadow.png</texture>
-          <visible>Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+          <visible>String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)</visible>
         </control>
         <control type="image">
           <left>35</left><top>35</top><width>340</width><height>1010</height>
           <texture colordiffuse="glass_blur" diffuse="bobbi/glass/lg-sidebar.png">bobbi/glass/sidebar-fill.png</texture>
-          <visible>Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+          <visible>String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)</visible>
         </control>
         <control type="image">
           <left>35</left><top>35</top><width>340</width><height>1010</height>
-          <texture>bobbi/glass/sidebar-classic.png</texture>
-          <visible>!Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+          <texture diffuse="bobbi/glass/lg-sidebar.png">bobbi/glass/sidebar-classic.png</texture>
+          <visible>!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)</visible>
         </control>
         <control type="image">
           <left>35</left><top>35</top><width>340</width><height>1010</height>
           <texture colordiffuse="glass_rim">bobbi/glass/sidebar-rim.png</texture>
-          <visible>!Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+          <visible>!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)</visible>
         </control>
         <!-- header: 50x50 circular user avatar @ (55,55), 波比TV title @ x=120, clock @ right=352 -->
         <control type="image">

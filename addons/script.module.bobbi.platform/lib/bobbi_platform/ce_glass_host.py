@@ -47,7 +47,7 @@ MIGRATION_STAGES = ('prepare', 'quarantine_85', 'publish_86', 'confirmed')
 
 RUNTIME_STATES = (
     'off',
-    'static_material',
+    'classic',
     'pending_restart',
     'loaded_unverified',
     'live_active',
@@ -57,24 +57,24 @@ RUNTIME_STATES = (
 
 RUNTIME_LABELS = {
     'off': ('已关闭', 'Off'),
-    'static_material': ('静态玻璃材质', 'Static glass material'),
+    'classic': ('经典外观', 'Classic appearance'),
     'pending_restart': ('已配置，重启后验证', 'Configured — verify after restart'),
     'loaded_unverified': ('已加载，等待绘制验证', 'Loaded — awaiting rendering verification'),
     'live_active': ('实时玻璃已生效', 'Live glass active'),
-    'fallback_unavailable': ('实时玻璃暂不可用，已使用静态材质', 'Live glass unavailable — using static material'),
+    'fallback_unavailable': ('实时玻璃暂不可用，已使用经典外观', 'Live glass unavailable — using classic appearance'),
     'status_unconfirmed': ('状态待确认', 'Status not confirmed'),
 }
 
 TOGGLE_PROMPTS_ZH = {
     'stock': '这台 CoreELEC 支持实时折射。将为 Kodi 添加可撤销的启动项，不更换内核、不自动重启。重启盒子后生效；关闭此开关会移除该启动项。',
     'live': '本机已加载实时渲染器。现在启用液态玻璃？不会修改系统启动项。',
-    'material': '当前环境没有可启用的实时渲染器。仅开启皮肤自带的玻璃材质，不修改系统启动项。',
+    'material': '当前设备无法实时绘制玻璃，将继续使用经典外观。是否保留偏好，以便支持实时玻璃时自动使用？',
 }
 
 TOGGLE_PROMPTS_EN = {
     'stock': 'This CoreELEC host supports live refraction. A revocable Kodi startup drop-in will be configured without replacing the kernel or restarting automatically. Restart to activate; turning this off removes the drop-in.',
     'live': 'Live renderer is already loaded in this process. Enable Liquid Glass now without modifying startup drop-ins?',
-    'material': 'No live renderer is available for this host. Enable static skin glass materials only without modifying startup drop-ins?',
+    'material': 'This device will keep its classic appearance. Remember your preference and use live glass when it becomes available?',
 }
 
 
@@ -496,6 +496,18 @@ def _is_renderer_mapped(maps_path: Path, runtime_dir: Path, storage: Path) -> bo
     return False
 
 
+def renderer_process(proc_root, pid, runtime_dir, storage):
+    # LD_PRELOAD is fixed for the lifetime of this Kodi process. Cache only this
+    # identity in the service; always read the current renderer heartbeat.
+    pid_dir = proc_root / str(pid)
+    if not pid_dir.exists():
+        pid_dir = proc_root / 'self'
+    ticks = _proc_start_ticks(pid_dir / 'stat')
+    mapped = _is_renderer_mapped(pid_dir / 'maps', Path(runtime_dir), Path(storage))
+    epoch = _proc_start_epoch(proc_root, pid, ticks) if mapped and ticks is not None else None
+    return ticks, mapped, epoch
+
+
 def inspect_runtime_status(
     *,
     opted_in: bool,
@@ -507,8 +519,9 @@ def inspect_runtime_status(
     proc_root: Path = Path('/proc'),
     pid: int | None = None,
     now: float | None = None,
-    max_stats_age_sec: float = 15.0,
+    max_stats_age_sec: float = 4.0,
     cjk: bool | None = None,
+    process=None,
 ) -> dict[str, object]:
     """Evaluate the 7-state Liquid Glass runtime status without inventing persisted state."""
     use_cjk = is_cjk_locale() if cjk is None else bool(cjk)
@@ -530,19 +543,13 @@ def inspect_runtime_status(
         return _pack('off', 'USER_PREFERENCE_OFF')
 
     if not is_coreelec:
-        return _pack('static_material', 'NON_COREELEC_STATIC_ONLY')
+        return _pack('classic', 'NON_COREELEC')
 
     cur_pid = os.getpid() if pid is None else int(pid)
     cur_now = time.time() if now is None else float(now)
 
-    pid_dir = proc_root / str(cur_pid)
-    if not pid_dir.exists():
-        pid_dir = proc_root / 'self'
-    stat_path = pid_dir / 'stat'
-    maps_path = pid_dir / 'maps'
-
-    start_ticks = _proc_start_ticks(stat_path)
-    mapped = _is_renderer_mapped(maps_path, Path(runtime_dir), Path(storage))
+    start_ticks, mapped, start_epoch = (process if process is not None else
+        renderer_process(proc_root, cur_pid, runtime_dir, storage))
     if start_ticks is None or mapped is None:
         return _pack('status_unconfirmed', 'PROC_UNREADABLE', {'pid': cur_pid})
 
@@ -551,7 +558,7 @@ def inspect_runtime_status(
             return _pack('pending_restart', 'OWNED_86_ARMED_AWAITING_RESTART', {'pid': cur_pid, 'starttime_ticks': start_ticks})
         if not host_available:
             return _pack('fallback_unavailable', 'HOST_UNQUALIFIED_OR_CONFLICT', {'pid': cur_pid, 'starttime_ticks': start_ticks})
-        return _pack('static_material', 'STATIC_MATERIAL_ONLY', {'pid': cur_pid, 'starttime_ticks': start_ticks})
+        return _pack('classic', 'NO_ACTIVE_RENDERER', {'pid': cur_pid, 'starttime_ticks': start_ticks})
 
     stats_path = Path(runtime_dir) / 'stats.json'
     if not stats_path.exists():
@@ -575,21 +582,24 @@ def inspect_runtime_status(
     if stats_data.get('starttime_ticks') not in (None, start_ticks):
         return _pack('loaded_unverified', 'STATS_PRIOR_STARTTIME', {'pid': cur_pid})
 
-    start_epoch = _proc_start_epoch(proc_root, cur_pid, start_ticks)
-    if start_epoch is not None and st_info.st_mtime + 0.001 < start_epoch:
+    if start_epoch is None or st_info.st_mtime + 0.001 < start_epoch:
         return _pack('loaded_unverified', 'STATS_OLDER_THAN_PROC_START', {'pid': cur_pid, 'starttime_ticks': start_ticks})
 
     age = cur_now - st_info.st_mtime
-    if age > max_stats_age_sec:
+    if age < -1 or age > max_stats_age_sec:
         return _pack('status_unconfirmed', 'STATS_EXPIRED', {'pid': cur_pid, 'age_sec': round(age, 3)})
 
     if stats_data.get('enabled') == 0:
         return _pack('fallback_unavailable', 'RENDERER_RUNTIME_DISABLED', {'pid': cur_pid})
 
+    if (type(stats_data.get('enabled')) is not int or stats_data['enabled'] != 1
+            or type(stats_data.get('total_swaps')) is not int or stats_data['total_swaps'] <= 0):
+        return _pack('status_unconfirmed', 'NO_RENDERER_HEARTBEAT', {'pid': cur_pid})
+
     tags = stats_data.get('tags_registered', 0)
     blur_runs = stats_data.get('blur_runs', 0)
     quads = stats_data.get('glass_quads_last_frame', 0)
-    if (stats_data.get('enabled') == 1
+    if (type(blur_runs) is int and blur_runs > 0
             and isinstance(tags, int) and not isinstance(tags, bool) and tags > 0
             and isinstance(quads, int) and not isinstance(quads, bool) and quads > 0):
         return _pack(
@@ -598,10 +608,12 @@ def inspect_runtime_status(
             {
                 'pid': cur_pid,
                 'starttime_ticks': start_ticks,
+                'total_swaps': stats_data['total_swaps'],
                 'tags_registered': tags,
                 'blur_runs': blur_runs,
                 'glass_quads_last_frame': quads,
             },
         )
 
-    return _pack('loaded_unverified', 'AWAITING_GLASS_DRAW', {'pid': cur_pid, 'starttime_ticks': start_ticks})
+    return _pack('loaded_unverified', 'AWAITING_GLASS_DRAW',
+                 {'pid': cur_pid, 'starttime_ticks': start_ticks, 'total_swaps': stats_data['total_swaps']})

@@ -126,11 +126,17 @@ def main(capabilities=None):
         host.report('FILE_HISTORY_UNAVAILABLE')
     presentation = revisions = None
     next_locale_poll = [0.0]
+    from bobbi_platform.glass_settings import RendererWatch
+    glass_watch = RendererWatch()
     def tick_presentation():
         now = time.monotonic()
         if now >= next_locale_poll[0]:
             next_locale_poll[0] = now + 2.0
             _sync_android_locale(force=False)
+            try:
+                glass_watch.tick()
+            except (ImportError, AttributeError, OSError, RuntimeError, ValueError):
+                pass  # Optional presentation must never interrupt playback.
         if presentation is not None:
             try:
                 presentation.tick()
@@ -172,6 +178,10 @@ def main(capabilities=None):
                     tick_presentation()
                     standard.tick()
     finally:
+        try:
+            glass_watch.close()
+        except (ImportError, AttributeError, RuntimeError):
+            pass
         try:
             if presentation is not None:
                 presentation.close()

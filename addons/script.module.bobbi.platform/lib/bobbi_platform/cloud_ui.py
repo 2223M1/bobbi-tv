@@ -1,10 +1,11 @@
 """QR rendered locally; no login material sent to third-party QR services."""
 from threading import Event, Lock
 from bobbi_core.account_scope import validate_snapshot
-from .account_dialog import failure_details, login_dialog, render_qr
+from .account_dialog import failure_details, login_dialog, render_qr, offer_qr_refresh
 from .cloud115 import Login, CloudError
 from .environment import private_path
-from .login_flow import refresh_account_view
+from .i18n import tr
+from .login_flow import refresh_account_view, can_refresh_expired
 from .runtime import call
 
 
@@ -110,30 +111,45 @@ def login():
     try:
         expected = validate_snapshot(call('account_status', {}))
     except (ValueError, OSError, RuntimeError):
-        dialog.ok('115 暂时无法登录', '请稍等片刻再试，已有账号保留。')
+        dialog.ok(tr(None, '115 暂时无法登录', '115 Sign-In Unavailable'),
+                  tr(None, '请稍等片刻再试，已有账号保留。', 'Try again shortly. Your saved account is kept.'))
         return False
     if expected['authenticated']:
-        choice = dialog.select('115 分享播放', ['扫码切换或重新登录', '退出登录'])
+        choice = dialog.select(tr(None, '115 分享播放', '115 Share Playback'),
+                               [tr(None, '扫码切换或重新登录', 'Scan to Switch or Sign In Again'),
+                                tr(None, '退出登录', 'Sign Out')])
         if choice < 0:
             return False
         if choice == 1:
-            if not dialog.yesno('退出 115？', '将停止此账号的播放和待处理任务，网盘文件保留。'):
+            if not dialog.yesno(tr(None, '退出 115？', 'Sign Out of 115?'),
+                                tr(None, '将停止此账号的播放和待处理任务，网盘文件保留。',
+                                   'Stops playback and pending tasks for this account. Cloud files are kept.')):
                 return False
             try:
                 call('account_logout', {'expected': expected})
             except (ValueError, OSError, RuntimeError):
-                dialog.ok('未确认退出结果', '请重新打开账号管理查看当前状态。')
+                dialog.ok(tr(None, '未确认退出结果', 'Sign-Out Outcome Unconfirmed'),
+                          tr(None, '请重新打开账号管理查看当前状态。', 'Reopen Account Management to check current status.'))
                 return False
             refresh_account_view()
-            dialog.ok('已退出 115', '本机登录已移除，网盘文件保留。')
+            dialog.ok(tr(None, '已退出 115', 'Signed Out of 115'),
+                      tr(None, '本机登录已移除，网盘文件保留。', 'Local sign-in removed. Cloud files are kept.'))
             return True
 
-    from .login_flow import LoginFlowError
     selected = choose_client(dialog, path.parent)
     if not selected:
         return False
     app, label = selected
+    while True:
+        result = _login_once(path, dialog, app, label, expected)
+        if result != 'refresh':
+            return result
+
+
+def _login_once(path, dialog, app, label, expected):
+    from .login_flow import LoginFlowError
     adapter, runner_ref = _LoginAdapter(Login(app=app), expected), [None]
+    expired = False
     try:
         try:
             with login_dialog(path.parent, 'bobbi-qr-', title='115 · ' + label) as (window, runner, image):
@@ -141,18 +157,28 @@ def login():
                 committed = bool(runner.run(adapter, lambda state: render_qr(window, image, state)))
             if committed:
                 refresh_account_view()
-                dialog.ok('115 登录成功', '已保存到这台设备，可以返回选片。')
+                dialog.ok(tr(None, '115 登录成功', '115 Sign-In Saved'),
+                          tr(None, '已保存到这台设备，可以返回选片。', 'Saved on this device. You can return to browsing.'))
                 return True
         except Exception as error:
             # An IPC timeout can follow a successful atomic save. Never claim
             # unchanged state or repeat the account exchange in that case.
             code = error.code if isinstance(error, (CloudError, LoginFlowError)) else ''
-            if code in ('QR_EXPIRED', 'QR_CANCELLED', 'EXPIRED'):
-                dialog.ok('已取消登录' if code == 'QR_CANCELLED' else '二维码已过期',
-                          '请重新扫码，当前账号保留。')
+            expired = can_refresh_expired(runner_ref[0], error)
+            if expired:
+                pass  # Close and cancel the old attempt before offering a new QR.
+            elif code in ('QR_EXPIRED', 'QR_CANCELLED', 'EXPIRED') and not getattr(runner_ref[0], 'commit_sent', False):
+                dialog.ok(tr(None, '已取消登录', 'Sign-In Cancelled') if code == 'QR_CANCELLED' else
+                          tr(None, '二维码已过期', 'QR Code Expired'),
+                          tr(None, '请重新扫码，当前账号保留。', 'Scan again. Your current account is kept.'))
             else:
-                detail = failure_details(runner_ref[0], error, '115') if runner_ref[0] is not None else '登录界面暂不可用。'
-                dialog.ok('未确认登录结果', detail + '\n请重新打开账号管理查看状态。')
+                detail = (failure_details(runner_ref[0], error, '115') if runner_ref[0] is not None else
+                          tr(None, '登录界面暂不可用。', 'Sign-in screen unavailable.'))
+                dialog.ok(tr(None, '未确认登录结果', 'Sign-In Outcome Unconfirmed'),
+                          detail + tr(None, '\n请重新打开账号管理查看状态。',
+                                      '\nReopen Account Management to check current status.'))
     finally:
         adapter.cancel()
+    if expired and offer_qr_refresh(dialog):
+        return 'refresh'
     return False

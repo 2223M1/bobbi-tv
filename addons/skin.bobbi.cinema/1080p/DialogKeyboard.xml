@@ -39,7 +39,7 @@
         <control type="image">
           <left>0</left><top>0</top><width>1240</width><height>76</height>
           <texture colordiffuse="glass_rim" border="38,0,38,0">bobbi/glass/capsule-76-rim.png</texture>
-          <visible>!Control.HasFocus(312) + !Skin.HasSetting(BobbiLiquidGlassEnabled)</visible>
+          <visible>!Control.HasFocus(312) + !String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)</visible>
         </control>
         <control type="image">
           <left>0</left><top>0</top><width>1240</width><height>76</height>

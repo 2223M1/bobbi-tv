@@ -16,6 +16,16 @@ def safe_close(window):
             pass  # Kodi may already have disposed this window's controls.
 
 
+def offer_qr_refresh(dialog):
+    """Called after the expired attempt has closed and cannot still save."""
+    return dialog.yesno(
+        _tr(None, '二维码已过期', 'QR Code Expired'),
+        _tr(None, '当前保存的账号保留。要生成新二维码并重新扫码吗？',
+            'Your saved account is kept. Generate a new QR code and scan again?'),
+        nolabel=_tr(None, '返回', 'Back'), yeslabel=_tr(None, '刷新二维码', 'Refresh QR Code'),
+    )
+
+
 @contextmanager
 def login_dialog(root, prefix, title=None, instruction=None, monitor=None):
     """Single QR window and temporary image lifecycle; protocols and commits stay with callers."""

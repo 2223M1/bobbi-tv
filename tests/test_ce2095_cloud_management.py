@@ -72,7 +72,7 @@ def test_read_only_summary_and_refresh_do_not_login_or_manage_connections(ui, mo
     cloud_hub.show()
     assert len(ui.messages) == 1 and len(ui.calls) == 5
     text = ui.messages[0][1]
-    assert '内置扫码与原生接入进度请查看“原生多网盘”' in text
+    assert '扫码登录、浏览个人文件及各网盘支持的操作，请看“原生多网盘”' in text
     assert '不会重新登录、扫描网盘、转存或删除文件' in text
 
 

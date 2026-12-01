@@ -261,7 +261,7 @@ def test_glass26_concentric_corners_and_liquid_glass_translucency():
     timers = ET.parse(SKIN / '1080p/Timers.xml').getroot()
     assert timers.find("timer[name='BobbiStageBlurSync']") is None
     assert fills[0].find('texture').get('diffuse') == 'bobbi/glass/lg-sidebar.png'
-    assert 'BobbiLiquidGlassEnabled' in fills[0].findtext('visible')
+    assert fills[0].findtext('visible') == 'String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)'
     for name in ('Home.xml', 'Includes.xml', 'Includes_Home.xml', 'DialogButtonMenu.xml'):
         raw = (SKIN / '1080p' / name).read_text(encoding='utf-8')
         assert 'blur_image=' not in raw and 'TMDbHelper.EnableBlur' not in raw
@@ -272,7 +272,7 @@ def test_glass26_concentric_corners_and_liquid_glass_translucency():
     assert 0x80 <= int(palette['glass_blur'][:2], 16) <= 0xBA
     assert palette['classic_panel'].startswith('FF')
     assert fills[1].findtext('texture') == 'bobbi/glass/sidebar-classic.png'
-    assert fills[1].findtext('visible') == '!Skin.HasSetting(BobbiLiquidGlassEnabled)'
+    assert fills[1].findtext('visible') == '!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)'
 
 
 def test_tvapp_card_grid_on_card_progress_bar_and_caption_typography():
@@ -491,7 +491,7 @@ def test_classic_controls_have_a_matte_face_and_antialiased_silhouette():
 
 
 def test_classic_sheets_lighten_scrims_without_changing_liquid_defaults():
-    mode = '!Skin.HasSetting(BobbiLiquidGlassEnabled)'
+    mode = '!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)'
     palette = {c.get('name'):c.text for c in ET.parse(SKIN/'colors/defaults.xml').iter('color')}
     values = ET.parse(SKIN/'1080p/Variables.xml')
     def branches(name):
@@ -520,7 +520,7 @@ def test_classic_sheets_lighten_scrims_without_changing_liquid_defaults():
 
 def test_classic_browse_canvas_reuses_settings_without_tinting_media():
     folder = SKIN/'1080p'
-    mode = '!Skin.HasSetting(BobbiLiquidGlassEnabled)'
+    mode = '!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)'
     include = ET.parse(folder/'Includes.xml').find("include[@name='BobbiBrowseCanvas']")
     layers = {c.findtext('visible'): c.find('texture') for c in include.findall('definition/control')}
     settings = ET.parse(folder/'Settings.xml').find('controls/control/texture').text
@@ -548,9 +548,10 @@ def test_classic_preference_disarms_optical_materials_except_control_center_back
                     continue
                 barriers.add(tex.text)
                 if tex.text.endswith('/lg-barrier-cc-backdrop.png'):
-                    assert path.name=='DialogButtonMenu.xml' and control.findtext('visible')=='!Skin.HasSetting(BobbiLiquidGlassEnabled)'
+                    assert path.name=='DialogButtonMenu.xml' and control.findtext('visible')=='!$EXP[BobbiGlassCapture]'
                 else:
-                    assert 'Skin.HasSetting(BobbiLiquidGlassEnabled)' in control.findtext('visible',''), path
+                    cond = control.findtext('visible','')
+                    assert '$EXP[BobbiGlassCapture]' in cond or ('Bobbi.Glass.DrawMode' in cond and ',probe)' in cond and ',live)' in cond), path
     assert any('sidebar' in name for name in barriers) and any('cc' in name for name in barriers)
 
 
@@ -571,8 +572,8 @@ def test_control_center_reference_geometry_and_isolated_materials():
     idle = inc.find("include[@name='CCIdleFace']/definition")
     matte, optic = idle.findall('control')
     assert matte.find('texture').get('diffuse') is None and optic.find('texture').get('diffuse')=='$PARAM[optics]'
-    assert '+ !Skin.HasSetting(BobbiLiquidGlassEnabled)' in matte.findtext('visible')
-    assert '+ Skin.HasSetting(BobbiLiquidGlassEnabled)' in optic.findtext('visible')
+    assert '+ !$EXP[BobbiGlassCapture]' in matte.findtext('visible')
+    assert '+ $EXP[BobbiGlassCapture]' in optic.findtext('visible')
     faces = cc.findall(".//include[@content='CCIdleFace']")
     assert len(faces)==len(cc.findall(".//control[@type='button']"))==11
     moving = [c for c in cc.iter('control') if c.find("include[@content='Lift']") is not None]
@@ -647,16 +648,20 @@ def test_plugin_dialogs_use_the_classic_panel_colour_without_requiring_bobbi_ski
     colour = palette.find("color[@name='classic_panel']").text
     assert colour.startswith('FF')
     covered = set()
-    mode = '!Skin.HasSetting(BobbiLiquidGlassEnabled)'
+    mode = '!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)'
     v = ET.parse(SKIN/'1080p/Variables.xml').find("variable[@name='BobbiMattePanelColor']")
-    assert [(n.get('condition'), n.text) for n in v] == [(mode, 'classic_panel'), (None, 'FF25252C')]
+    assert [(n.get('condition'), n.text) for n in v] == [(None, 'classic_panel')]
     for path in (MIRROR.parents[2] / '1080i').glob('*.xml'):
-        faces = [(c.findtext('visible'), c.find('texture').get('colordiffuse'),
-                  tuple(c.findtext(k) for k in ('left','top','width','height')))
-                 for c in ET.parse(path).iter('control') if c.findtext('texture') == 'bobbi/glass/modal-glass.png']
+        controls = list(ET.parse(path).iter('control'))
+        faces = [c for c in controls if c.findtext('texture') == 'bobbi/glass/modal-glass.png']
         if faces:
-            assert {(cond, tint) for cond,tint,_ in faces} == {(mode,colour),(mode[1:],'FF25252C')}, path
-            assert len(faces) == 2 and faces[0][2] == faces[1][2], path
+            face, = faces
+            assert face.findtext('visible') is None, path
+            assert face.find('texture').attrib == {'diffuse':'bobbi/glass/lg-modal-panel.png',
+                                                    'colordiffuse':colour,'border':'46'}, path
+            barrier = controls[controls.index(face)-1]
+            assert barrier.findtext('texture') == 'bobbi/glass/lg-barrier-modal.png'
+            assert ',probe)' in barrier.findtext('visible') and ',live)' in barrier.findtext('visible')
             covered.add(path.stem)
     assert {'resume_dialog', 'search_status', 'qr_dialog', 'playing_next'} <= covered
 

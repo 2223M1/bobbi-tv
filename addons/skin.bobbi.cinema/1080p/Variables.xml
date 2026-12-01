@@ -1,46 +1,45 @@
 <?xml version='1.0' encoding='utf-8'?>
 <includes>
+  <expression name="BobbiGlassCapture">[Skin.HasSetting(BobbiLiquidGlassEnabled) + [String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live) | String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),probe)]]</expression>
   <variable name="BobbiMattePanelColor">
-    <value condition="!Skin.HasSetting(BobbiLiquidGlassEnabled)">classic_panel</value>
-    <value>FF25252C</value>
+    <value>classic_panel</value>
   </variable>
   <variable name="BobbiSidebarClockColor">
-    <value condition="!Skin.HasSetting(BobbiLiquidGlassEnabled)">D4EBEBF5</value>
+    <value condition="!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)">D4EBEBF5</value>
     <value>8AEBEBF5</value>
   </variable>
   <variable name="BobbiControlSurface">
-    <value condition="!Skin.HasSetting(BobbiLiquidGlassEnabled)">classic_control</value>
+    <value condition="!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)">classic_control</value>
     <value>surface_hi</value>
   </variable>
   <variable name="BobbiSearchFieldSurface">
-    <value condition="!Skin.HasSetting(BobbiLiquidGlassEnabled)">classic_control</value>
+    <value condition="!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)">classic_control</value>
     <value>22FFFFFF</value>
   </variable>
   <variable name="BobbiSearchFilterSurface">
-    <value condition="!Skin.HasSetting(BobbiLiquidGlassEnabled)">classic_control</value>
+    <value condition="!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)">classic_control</value>
     <value>20FFFFFF</value>
   </variable>
   <variable name="BobbiTopIconSurface">
-    <value condition="!Skin.HasSetting(BobbiLiquidGlassEnabled)">classic_control</value>
+    <value condition="!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)">classic_control</value>
     <value>glass</value>
   </variable>
   <variable name="BobbiSheetScrim">
-    <value condition="!Skin.HasSetting(BobbiLiquidGlassEnabled)">classic_scrim</value>
+    <value condition="!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)">classic_scrim</value>
     <value>66000000</value>
   </variable>
   <variable name="BobbiPanelCaption">
-    <value condition="!Skin.HasSetting(BobbiLiquidGlassEnabled)">E6EBEBF5</value>
+    <value condition="!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)">E6EBEBF5</value>
     <value>9CEBEBF5</value>
   </variable>
   <variable name="BobbiPanelHint">
-    <value condition="!Skin.HasSetting(BobbiLiquidGlassEnabled)">DCEBEBF5</value>
+    <value condition="!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)">DCEBEBF5</value>
     <value>73EBEBF5</value>
   </variable>
   <!-- BobbiSectionLabel and BobbiSectionIcon are generated in Includes_HomeNav.generated.xml -->
   <expression name="BobbiSectionWide">String.IsEqual(Window(Home).Property(BobbiSection),tv)</expression>
   <variable name="BobbiGlassShortState">
     <value condition="!String.IsEmpty(Window(Home).Property(Bobbi.Glass.StateLabel))">$INFO[Window(Home).Property(Bobbi.Glass.StateLabel)]</value>
-    <value condition="Skin.HasSetting(BobbiLiquidGlassEnabled)">$LOCALIZE[32129]</value>
     <value>$LOCALIZE[32130]</value>
   </variable>
   <variable name="CCPowerPrimaryLabel">
