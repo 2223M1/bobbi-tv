@@ -2,7 +2,7 @@
   "schema": 1,
   "components": {
     "plugin.video.bobbi": {
-      "addon.xml": "817a5cdd2bef73ed35b3b5206198a0480cd0ff19cc23278a0e803776ebd5b18f",
+      "addon.xml": "47793707fb4f56df0a832e0e69b0cc8ee3211c001d16e236c078f794030003c7",
       "bobbi.py": "a8dac4cd24f31fc641940def2eb8e2d619c7c02e9383fecc2a3648070be051b2",
       "bobbi.select.json": "cfbffb55a9c01049dd335dc17d9d7436656e57896c2608f06bd09dabc627c6b7",
       "CHANGELOG.md": "11490bbf2586de5f3fcab0943cfd543bc2503dbaf37fbccc4f6648036cd983a8",
@@ -234,7 +234,7 @@
       "lib/clients/trakt/utils.py": "908a4d07c84608e10234a8f51564a6559d2162cd39354413e3ce5368779c83d2",
       "lib/clients/webdav/client.py": "15dd28adf106d224e833956ef96a535ad3abc9c82bfb6e27da50ea6c0eac155e",
       "lib/clients/yamtrack.py": "0e9c19f42b67e34baf1e17db87507c94655043756841f5ff383909f3171ef788",
-      "lib/clients/youtube_resolver.py": "4d37e8a2c98bcb8cf7940bb8ff2c63cf878e0f21c9f723d14960bb7a7d9a2bd6",
+      "lib/clients/youtube_resolver.py": "f856684f7286e892ed2c8b4c7bcc711bc439fb2fd585757a59ea756738e52424",
       "lib/clients/zilean.py": "fb11dba69725f8c9a9c83b3352750cd8d82550cd0798bf74916b7dab5075f337",
       "lib/db/anime.py": "6f2011d60b86b26caca9b9669210c4fc31f561e2314eda01d05e086d0b39910f",
       "lib/db/cached.py": "b0eab6ee90ef45d7123b12afa207d324cf304319fd32440c14f506dcaec7202c",
@@ -281,7 +281,7 @@
       "lib/nav/__init__.py": "626c8ae0d21a9e8ebcc5d79b03b802c4d701d29f95721318f098abf83d19740d",
       "lib/nav/debrid.py": "802a9d5a2f29f09cd8a957efab62fd9b9555fa3d260563ecf8f013e7dbd9f30a",
       "lib/nav/library_history.py": "1fbfca9098e9e1ed69293ef663d545f4fec87e13abed5a0b11b680d52b7de52d",
-      "lib/navigation.py": "ba665d91f6a7adb8c3903bcf7f5d189138f38baa9286d5ec7aa4e3ee2a6c9292",
+      "lib/navigation.py": "6a37c030d4f65bd61e9f8ca7aaad6a77427d3dfc30e56ff3b10149c4cc1fc634",
       "lib/pan_playback.py": "9c8ebd21d22bcd8e66cf4e051e3ee9232b87f254dd4a4c98925b080acb3efe5c",
       "lib/player.py": "a6104656395a636c0d1a2c52aec4123725571d54106ed71f6688727101ce4bbc",
       "lib/portable.py": "fede97373e322f69f382cf9c119ac0fd605ae8ff820a0e528005b6e9c944cbc6",

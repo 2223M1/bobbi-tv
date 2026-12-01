@@ -135,19 +135,6 @@ def _video_score(fmt: Dict[str, object]):
     )
 
 
-def _audio_score(fmt: Dict[str, object]):
-    sample_rate = fmt.get("audioSampleRate") or 0
-    try:
-        sample_rate = int(sample_rate)
-    except (TypeError, ValueError):
-        sample_rate = 0
-
-    return (
-        int(fmt.get("bitrate") or fmt.get("averageBitrate") or 0),
-        sample_rate,
-    )
-
-
 def _container_rank(mime_type: object) -> int:
     mime_type = str(mime_type or "").lower()
     if "mp4" in mime_type or "m4a" in mime_type:
@@ -160,11 +147,6 @@ def _container_rank(mime_type: object) -> int:
 def _video_rank(fmt: Dict[str, object]):
     height, fps, bitrate = _video_score(fmt)
     return (height, fps, -_container_rank(fmt.get("mimeType")), bitrate)
-
-
-def _audio_rank(fmt: Dict[str, object]):
-    bitrate, sample_rate = _audio_score(fmt)
-    return (bitrate, sample_rate, -_container_rank(fmt.get("mimeType")))
 
 
 def _video_bitrate_near_tie(left_bitrate: int, right_bitrate: int) -> bool:
@@ -215,54 +197,38 @@ def _select_best_video_format(
 
 
 def select_best_stream(player_response: Dict) -> Optional[Dict[str, Optional[str]]]:
+    """Return one playable input. Separate adaptive tracks are not a DASH manifest."""
     streaming_data = player_response.get("streamingData") or {}
     hls_manifest_url = streaming_data.get("hlsManifestUrl")
+    if hls_manifest_url:
+        return {"video_url": hls_manifest_url, "source_type": "hls"}
 
     progressive_formats = []
     for fmt in streaming_data.get("formats") or []:
-        mime_type = str(fmt.get("mimeType") or "")
+        mime_type = str(fmt.get("mimeType") or "").lower()
         url = fmt.get("url")
-        if not url or "video/" not in mime_type:
+        if not url or not mime_type.startswith("video/"):
+            continue
+        # Require an audio codec or track metadata before treating one URL as muxed.
+        if not (fmt.get("audioQuality") or fmt.get("audioSampleRate") or fmt.get("audioChannels") or
+                re.search(r'\b(mp4a|opus|vorbis|aac|ac-3|ec-3)\b', mime_type)):
             continue
         progressive_formats.append(fmt)
 
-    adaptive_video_formats = []
-    adaptive_audio_formats = []
-    for fmt in streaming_data.get("adaptiveFormats") or []:
-        mime_type = str(fmt.get("mimeType") or "")
-        url = fmt.get("url")
-        if not url:
-            continue
-        if "video/" in mime_type:
-            adaptive_video_formats.append(fmt)
-        elif "audio/" in mime_type:
-            adaptive_audio_formats.append(fmt)
-
-    if adaptive_video_formats and adaptive_audio_formats:
-        best_video = _select_best_video_format(adaptive_video_formats)
-        best_audio = max(adaptive_audio_formats, key=_audio_rank)
-        return {
-            "video_url": best_video.get("url"),
-            "audio_url": best_audio.get("url"),
-            "source_type": "adaptive",
-        }
-
     if progressive_formats:
         best_format = _select_best_video_format(progressive_formats)
-        return {
-            "video_url": best_format.get("url"),
-            "audio_url": None,
-            "source_type": "progressive",
-        }
+        return {"video_url": best_format["url"], "source_type": "progressive"}
 
-    if hls_manifest_url:
-        return {
-            "video_url": hls_manifest_url,
-            "audio_url": None,
-            "source_type": "hls",
-        }
-
+    if streaming_data.get("dashManifestUrl"):
+        return {"video_url": streaming_data["dashManifestUrl"], "source_type": "dash"}
     return None
+
+
+def _can_play(stream):
+    if stream["source_type"] != "dash":
+        return True
+    from xbmc import getCondVisibility
+    return getCondVisibility("System.AddonIsEnabled(inputstream.adaptive)")
 
 
 def resolve_trailer_playback(
@@ -279,7 +245,7 @@ def resolve_trailer_playback(
         return None
 
     cached = _get_cached_result(normalized_video_id)
-    if cached:
+    if cached and _can_play(cached):
         return cached
 
     http_session = session or requests.Session()
@@ -333,7 +299,7 @@ def resolve_trailer_playback(
             continue
 
         stream = select_best_stream(payload)
-        if not stream:
+        if not stream or not _can_play(stream):
             kodilog(
                 f"Trailer/YouTube: no playable stream video_id={normalized_video_id!r} client={client['clientName']!r}"
             )

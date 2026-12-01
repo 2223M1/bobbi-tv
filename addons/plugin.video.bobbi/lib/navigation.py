@@ -1140,6 +1140,10 @@ def play_trailer(params):
     playback = (resolved or {}).get("playback") or {}
     trailer = (resolved or {}).get("trailer") or {}
     video_url = playback.get("video_url") if playback else None
+    if playback.get("source_type") == "dash":
+        from xbmc import getCondVisibility
+        if not getCondVisibility("System.AddonIsEnabled(inputstream.adaptive)"):
+            video_url = None
     if not video_url:
         fallback_yt_id = extract_video_id(
             trailer.get("yt_id") or trailer.get("youtube_url") or yt_id or youtube_url
@@ -1165,14 +1169,14 @@ def play_trailer(params):
         notification(translation(90673))
         return
 
-    kodilog(
-        f"Trailer: resolved title={title!r} source_type={playback.get('source_type')!r} video_url={video_url!r}"
-    )
+    kodilog(f"Trailer: resolved source_type={playback.get('source_type')!r}")
     list_item = ListItem(label=title, path=video_url)
     list_item.setPath(video_url)
     list_item.setProperty("IsPlayable", "true")
-    if playback.get("source_type") == "adaptive" and playback.get("audio_url"):
-        list_item.setProperty("inputstream.adaptive.manifest_type", "mpd")
+    if playback.get("source_type") == "dash":
+        list_item.setMimeType("application/dash+xml")
+        list_item.setContentLookup(False)
+        list_item.setProperty("inputstream", "inputstream.adaptive")
     from xbmc import Player
 
     Player().play(video_url, list_item)
