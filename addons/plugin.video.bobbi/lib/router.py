@@ -235,6 +235,7 @@ ROUTE_SPECS = (
     _spec("direct", ("bobbi_retry_rail",), completion="run_plugin", ensure_tmdb=False, custom=_custom_retry_rail),
     _spec("direct", {"personal_catalog": "execute"}, "lib.utils.views.personal_catalog", completion="directory", ensure_tmdb=False),
     _spec("direct", {"personal_catalog_play": "indexed"}, "lib.pan_playback", completion="directory", ensure_tmdb=False),
+    _spec("direct", {"personal_catalog_open": "single"}, "lib.pan_playback", completion="directory", ensure_tmdb=False),
     _spec("direct", {"personal_catalog_manage": "manage"}, "lib.utils.views.personal_catalog", completion="script_or_dialog", ensure_tmdb=False),
     _spec("direct", {"pan_play": "play", "pan_history_play": "resume"}, "lib.pan_playback", completion="directory", ensure_tmdb=False),
     _spec("direct", {"am6b_helper_pick": "helper_pick"}, "lib.clients.maintainable_ui", completion="script_or_dialog", ensure_tmdb=False),

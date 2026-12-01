@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sqlite3
 import secrets
+from contextlib import contextmanager
 
 # Compatibility imports are the same objects, not parallel validators/models.
 from bobbi_core.library_contract import (
@@ -455,6 +456,17 @@ class Registry:
                 return row
         raise LibraryError('SOURCE_NOT_FOUND')
 
+    @contextmanager
+    def _directory_write(self):
+        # A server account may already hold this connection's write transaction
+        # to atomically guard its generation. Only the outer owner may commit.
+        if self.db.in_transaction:
+            yield
+        else:
+            with self.db:
+                self.db.execute('BEGIN IMMEDIATE')
+                yield
+
     def save_directory(self, name, expected, parent):
         # Store only a stable account identifier and explicit user-selected
         # directory. Epochs and credentials remain owned by PanService.
@@ -462,8 +474,7 @@ class Registry:
             ensure_ascii=True, separators=(',', ':')).encode()).hexdigest()[:32]
         row = _pan_directory(dict(id=key, name=name, provider=expected['provider'],
             account_id=expected['account_id'], parent=parent))
-        with self.db:
-            self.db.execute('BEGIN IMMEDIATE')
+        with self._directory_write():
             current = self.directories()
             if len(current) + len(self.sources()) >= MAX_SOURCES and not any(r['id'] == key for r in current):
                 raise LibraryError('TOO_MANY_SOURCES')
@@ -471,8 +482,8 @@ class Registry:
         return row
 
     def remove_directory(self, source_id):
-        self.directory(source_id)
-        with self.db:
+        with self._directory_write():
+            self.directory(source_id)
             self.db.execute('DELETE FROM pan_directories WHERE id=?', (source_id,))
 
 

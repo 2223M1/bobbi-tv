@@ -321,7 +321,10 @@ class Host:
             return prepare_history_play(self._pans(), self._file_history().get(body['history_id']),
                                         body['request_id'], start_only=body.get('start_only', False))
         if isinstance(action, str) and action.startswith('pan_'):
-            result = self._pans().dispatch(action, body)
+            if action == 'pan_claim_play' and set(body) == {'ticket'} and self.catalog is not None:
+                result = self.catalog.claim_play(body['ticket'])
+            else:
+                result = self._pans().dispatch(action, body)
             if action == 'pan_claim_play' and isinstance(result, dict) and result.get('file_ref'):
                 try:
                     history = self._file_history().begin(result['file_ref'])

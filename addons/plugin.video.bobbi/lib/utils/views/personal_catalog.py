@@ -362,7 +362,7 @@ def file_progress(items, account, history):
     return result
 
 
-def card_target(card, account, query=None):
+def card_target(card, account, query=None, projection_revision=None):
     identifier, kind = card.get('entity_id'), card.get('entity_kind')
     if type(identifier) is not str or not re.fullmatch('[0-9a-f]{64}', identifier):
         raise ValueError('CATALOG_REPLY_INVALID')
@@ -374,6 +374,13 @@ def card_target(card, account, query=None):
     if kind not in views:
         raise ValueError('CATALOG_REPLY_INVALID')
     filters = {key: value for key, value in (query or {}).items() if key in FILTER_FIELDS}
+    if (account.get('reference_kind') not in TYPED_KINDS
+            and (kind == 'work' and card.get('media_kind') == 'movie' or kind == 'episode')
+            and card.get('variant_count') == 1 and card.get('available_count') == 1
+            and card.get('review_state') == 'confirmed' and card.get('availability') == 'observed_present'
+            and type(projection_revision) is int):
+        return route(action='personal_catalog_open', parent_entity_id=identifier,
+                     projection_revision=projection_revision, **base, **filters), False
     return route(action='personal_catalog', view=views[kind], parent_entity_id=identifier,
                  **base, **filters), True
 
@@ -603,7 +610,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                     'unverified': _tr(91333, '待确认来源')}
                 projections = {}  # One immutable work/season view per directory render.
                 for card in page['items']:
-                    target, folder = card_target(card, account, query)
+                    target, folder = card_target(card, account, query, revision)
                     if mode == 'review' and card['entity_kind'] == 'file':
                         target = route(action='personal_catalog_manage', object_id=card['entity_id'],
                                        source_id=query.get('source_id'), **scope_params(account))
@@ -653,6 +660,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                         detail += _tr(91617, ' · 本文件已观看 %d%%') % progress[card['entity_id']]
                     properties['Bobbi.Catalog.ActionLabel'] = (
                         _tr(91618, '整理原文件') if mode == 'review' and card['entity_kind'] == 'file' else
+                        _tr(91621, '播放本文件') if not folder and card['entity_kind'] != 'file' else
                         (_tr(91619, '从头播放本文件') if mounted or account.get('provider') in SERVER_PROVIDERS else
                          _tr(91620, '继续播放本文件') if card['entity_id'] in progress else _tr(91621, '播放本文件'))
                         if card['entity_kind'] == 'file' else

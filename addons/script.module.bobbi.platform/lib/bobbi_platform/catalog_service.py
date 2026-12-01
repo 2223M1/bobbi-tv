@@ -12,6 +12,7 @@ from bobbi_core.media_library_index import (
 )
 from bobbi_core.typed_ref import KINDS as PATH_KINDS
 from .libraries import Registry
+from .pan_accounts import SERVER_PROVIDERS
 from .scan_sources import NativePort
 
 # A 10k tree fits without whole-tree materialization. Current adapters cap
@@ -60,11 +61,23 @@ class CatalogService:
         self.cancel_event = Event()
         self.max_queue = 0
         self.play_lock, self.play_receipts = Lock(), OrderedDict()
+        self.single_tickets = {}  # Only guards for still-live existing PanService tickets.
         from .mounted_catalog import MountedCatalog
         self.mounted = MountedCatalog(self)
 
     def _registry(self):
         return Registry(self.root / 'libraries.sqlite3')
+
+    def _edit_directory(self, expected, edit):
+        if expected['provider'] in dict(SERVER_PROVIDERS):
+            return self.pans.servers.run_in_registry(expected, edit)
+        def publish():
+            store = self._registry()
+            try:
+                return edit(store)
+            finally:
+                store.close()
+        return self.pans.accounts.run_if_current(expected, publish)
 
     def _reconcile_sources(self):
         # A crash between the Registry removal and index projection is repaired
@@ -174,7 +187,48 @@ class CatalogService:
         if not permitted.intersection(self.index.file_sources(object_id)):
             raise ValueError('CATALOG_SOURCE_UNAVAILABLE')
 
-    def prepare_play(self, expected, object_id, request_id, intent):
+    def _single_selection(self, expected, object_id, single):
+        """A local click shortcut, never a new file authorization."""
+        from bobbi_core.catalog_query import parameters
+        from .pan_accounts import PanError
+        if (type(single) is not dict or set(single) != {'query', 'projection_revision'}
+                or type(single['projection_revision']) is not int or single['projection_revision'] < 0):
+            raise PanError('CATALOG_SINGLE_CHANGED')
+        query = parameters(single['query'])
+        if query['view'] != 'files' or query['parent_entity_id'] is None:
+            raise PanError('CATALOG_SINGLE_CHANGED')
+        with self.index.lock:
+            if self.index.scope_revision(expected) != single['projection_revision']:
+                raise PanError('CATALOG_SINGLE_CHANGED')
+            parent = self.index.parent_descriptor(expected, query['parent_entity_id'])
+            if not (parent['entity_kind'] == 'work' and parent['metadata_key'].startswith('tmdb:movie:')
+                    or parent['entity_kind'] == 'episode' and parent['metadata_key'].startswith('tmdb:tv:')):
+                raise PanError('CATALOG_SINGLE_CHANGED')
+            page = self.index.query(expected, query=query, limit=2)
+            rows = page['items']
+            if (page['next_cursor'] is not None or page['truncated'] or len(rows) != 1
+                    or rows[0]['entity_id'] != object_id or rows[0]['review_state'] != 'confirmed'
+                    or rows[0]['availability'] != 'observed_present' or rows[0].get('supplement')):
+                raise PanError('CATALOG_SINGLE_CHANGED')
+
+    def claim_play(self, ticket):
+        """Keep the shortcut's scope check atomic with the existing one-use claim."""
+        with self.pans.lock:
+            guard = self.single_tickets.get(ticket)
+            if guard is None:
+                return self.pans.claim_play(ticket)
+            expected, object_id, single = guard
+            with self.lock:
+                self._guard(expected)
+                def claim():
+                    with self.index.lock:
+                        self._single_selection(expected, object_id, single)
+                        result = self.pans.claim_play(ticket)
+                        self.single_tickets.pop(ticket, None)
+                        return result
+                return self.pans.accounts.run_if_current(expected, claim)
+
+    def prepare_play(self, expected, object_id, request_id, intent, single=None):
         """Only an explicit opaque selection can start bounded revalidation."""
         from .pan_accounts import PanError
         from .pan_history import prepare_file_play
@@ -188,7 +242,9 @@ class CatalogService:
         with self.play_lock:
             expected = self._guard(expected)
             from .pan_accounts import scope_key
-            binding = scope_key(expected) + (object_id,)
+            binding = scope_key(expected) + (object_id, encode(single))
+            if single is not None:
+                self.pans.accounts.run_if_current(expected, lambda: self._single_selection(expected, object_id, single))
             prior = self.play_receipts.get(request_id)
             if prior is not None:
                 if prior[0] != binding:
@@ -214,7 +270,20 @@ class CatalogService:
                     from bobbi_core.file_ref import same_file
                     if not same_file(ref, self.index.trusted_file(expected, object_id)):
                         raise PanError('PAN_FILE_CHANGED')
-                    return self.pans.accounts.run_if_current(expected, prepare)
+                    def checked_prepare():
+                        with self.index.lock:
+                            if single is not None:
+                                self._single_selection(expected, object_id, single)
+                            result = prepare()
+                            # The ticket store is already bounded by PanService.
+                            # Never lose a guard merely because a receipt ages out.
+                            self.single_tickets = {key: value for key, value in self.single_tickets.items()
+                                                   if key in self.pans.play_tickets}
+                            if single is not None:
+                                from copy import deepcopy
+                                self.single_tickets[request_id] = (dict(expected), object_id, deepcopy(single))
+                            return result
+                    return self.pans.accounts.run_if_current(expected, checked_prepare)
             try:
                 result = prepare_file_play(self.pans, ref, expected, request_id, publish)
             except PanError as error:
@@ -668,14 +737,8 @@ class CatalogService:
                 dict(id=r['id'], name=r['name'], observation=self.source_observation(expected, r['id']))
                 for r in rows]))
         if action == 'catalog_add' and set(args) == {'name', 'parent'}:
-            def add():
-                store = self._registry()
-                try:
-                    row = store.save_directory(args['name'], expected, args['parent'])
-                    return dict(source_id=row['id'])
-                finally:
-                    store.close()
-            return self.pans.accounts.run_if_current(expected, add)
+            row = self._edit_directory(expected, lambda store: store.save_directory(args['name'], expected, args['parent']))
+            return dict(source_id=row['id'])
         if action == 'catalog_scan' and set(args) == {'source_id'}:
             return self.start_scan(expected, args['source_id'])
         if action == 'catalog_remove' and set(args) == {'source_id'}:
@@ -683,15 +746,9 @@ class CatalogService:
             with self.lock:
                 if self.worker is not None and self.worker.is_alive():
                     raise ValueError('CATALOG_SCAN_BUSY')
-                def remove():
-                    store = self._registry()
-                    try:
-                        store.remove_directory(args['source_id'])
-                    finally:
-                        store.close()
-                    self._reconcile_sources()
-                    return dict(removed=True)
-                return self.pans.accounts.run_if_current(expected, remove)
+                self._edit_directory(expected, lambda store: store.remove_directory(args['source_id']))
+                self._reconcile_sources()  # Observe the committed edit from the normal reader.
+                return dict(removed=True)
         if action == 'catalog_cancel' and set(args) == {'task_id'}:
             result = self.pans.accounts.run_if_current(expected, lambda: self.index.cancel(args['task_id'], expected))
             with self.lock:
@@ -712,7 +769,8 @@ class CatalogService:
             return self.pans.accounts.run_if_current(expected, lambda: self.index.receipt(expected, **args))
         if action == 'catalog_group' and 'file_id' in args and set(args) <= {'file_id', 'source_id', 'offset', 'limit', 'projection_revision'}:
             return self.pans.accounts.run_if_current(expected, lambda: self.index.group(expected, **args))
-        if action == 'catalog_prepare_play' and set(args) == {'object_id', 'request_id', 'intent'}:
+        if action == 'catalog_prepare_play' and set(args) in (
+                {'object_id', 'request_id', 'intent'}, {'object_id', 'request_id', 'intent', 'single'}):
             return self.prepare_play(expected, **args)
         if action == 'catalog_preview' and set(args) == {'commands'}:
             return self.pans.accounts.run_if_current(expected, lambda: self.index.preview(expected, args['commands']))

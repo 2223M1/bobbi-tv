@@ -271,6 +271,9 @@ def test_tv_drilldown_keeps_selected_source_and_filters(catalog, index, monkeypa
         catalog.catalog.execute(params, 17, rpc)
         assert len(catalog.rows) == 1 and catalog.rows[0][1].label2.endswith('1 个文件版本')
         params = dict(parse_qsl(urlsplit(catalog.rows[0][0]).query))
+    assert params['action'] == 'personal_catalog_open' and not catalog.rows[0][2]
+    assert all(params.get(name) == value for name, value in filters.items())
+    params = dict(parse_qsl(urlsplit(catalog.rows[0][1].properties['Bobbi.Catalog.Variants']).query))
     catalog.rows.clear()
     assert params['view'] == 'files'
     catalog.catalog.execute(params, 17, rpc)

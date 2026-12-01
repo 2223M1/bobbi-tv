@@ -41,7 +41,7 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
     ticket = params.get('ticket')
     if type(ticket) is not str or not re.fullmatch('[0-9a-f]{32}', ticket):
         return
-    expected = owner = player = failure = None
+    expected = owner = player = failure = fallback = None
     native = False
     call = None
     cancelled, monitor = Event(), xbmc.Monitor()
@@ -139,7 +139,10 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
         player = JacktookPLayer(cancel_event=cancelled, playback_client=playback_client, **options)
         player.run(data)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
-        failure = _failure(error)
+        if str(error) == 'CATALOG_SINGLE_CHANGED' and reservation is not None and reservation.get('versions'):
+            fallback = reservation['versions']
+        else:
+            failure = _failure(error)
     finally:
         progress.close()
         if expected is not None and call is not None and not (player and player._resolution_answered):
@@ -159,6 +162,9 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
     # waiting for acknowledgement; never leave its stream/owner pending behind it.
     if failure is not None:
         xbmcgui.Dialog().ok('未打开网盘文件', failure)
+    if fallback is not None:
+        binding.require_current()
+        xbmc.executebuiltin('ActivateWindow(Videos,"' + fallback + '",return)')
 
 
 def _wait_result(action, body, timeout, progress, current, rpc):
@@ -307,7 +313,42 @@ def _offer_history_versions(identifier, call, current):
         pass
 
 
-def indexed(params):
+def single(params):
+    """An explicit movie/episode click may skip one redundant file directory."""
+    import xbmc
+    import xbmcgui
+    from lib.utils.views.personal_catalog import account_for, FILTER_FIELDS, route, scope_params
+    from bobbi_core.catalog_query import parameters
+    from bobbi_platform.pan_ui import _failure
+    transport = None
+    try:
+        revision = params.get('projection_revision')
+        if type(revision) is not str or not re.fullmatch('[0-9]{1,16}', revision):
+            raise ValueError('CATALOG_SINGLE_CHANGED')
+        query = parameters(dict(view='files', parent_entity_id=params.get('parent_entity_id'),
+            **{key: value for key, value in params.items() if key in FILTER_FIELDS}))
+        transport, adapter = _entry_transport()
+        binding, _, call = transport
+        accounts = [scope(row['account'], authenticated=True) for row in call('pan_status', {})['providers']
+                    if 'provider' in row['account'] and row['account'].get('authenticated')]
+        expected = account_for(params, accounts)
+        versions = route(action='personal_catalog', **query, **scope_params(expected))
+        page = call('catalog_query', dict(expected=expected, query=query, limit=2))
+        rows = page['items']
+        if (page.get('projection_revision') != int(revision) or page.get('next_cursor') is not None
+                or page.get('truncated') or len(rows) != 1 or rows[0].get('review_state') != 'confirmed'
+                or rows[0].get('availability') != 'observed_present' or rows[0].get('supplement')):
+            binding.require_current()
+            xbmc.executebuiltin('ActivateWindow(Videos,"' + versions + '",return)')
+            return
+        indexed(dict(params, object_id=rows[0]['entity_id']),
+            single=dict(query=query, projection_revision=int(revision)), versions=versions,
+            transport=transport, playback_adapter=adapter)
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
+        xbmcgui.Dialog().ok('未打开片库文件', _failure(error))
+
+
+def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, playback_adapter=None):
     """Reserve explicit user intent before IO; the index itself grants no playback right."""
     if params.get('source'):
         return mounted(params)
@@ -320,9 +361,14 @@ def indexed(params):
     if type(identifier) is not str or not re.fullmatch('[0-9a-f]{64}', identifier):
         return
     request, expected, owner = uuid4().hex, None, None
-    native, handed, transport = False, False, None
+    captured = None if transport is _CAPTURE_PLAYBACK else transport
+    native, handed, fallback = False, False, None
     try:
-        transport, adapter = _entry_transport()
+        if transport is _CAPTURE_PLAYBACK:
+            transport, adapter = _entry_transport()
+        else:
+            adapter = playback_adapter
+        captured = transport
         binding, playback_client, call = transport
         read_snapshot, select = playback_client.read_snapshot, playback_client.select
         native = adapter == 'native'
@@ -348,20 +394,29 @@ def indexed(params):
             owner = context(select(read_snapshot(), request, identity, account_scope=expected), request)
         else:
             call('standard_playback', dict(operation='select', request_id=request, account=expected))
-        if not _prepare_ticket('catalog_prepare_play', dict(expected=expected, object_id=identifier,
-                request_id=request, intent='play'), request, '正在核验片库原文件', call, binding):
+        body = dict(expected=expected, object_id=identifier, request_id=request, intent='play')
+        if single is not None:
+            body['single'] = single
+        if not _prepare_ticket('catalog_prepare_play', body, request, '正在核验片库原文件', call, binding):
             return
         play(dict(ticket=request), reservation=dict(account=expected, owner=owner,
-            object_id=identifier, file_ref=history_ref, position=position), transport=transport, playback_adapter=adapter)
+            object_id=identifier, file_ref=history_ref, position=position, versions=versions), transport=transport, playback_adapter=adapter)
         handed = True
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
         labels = {'CATALOG_RECHECK_INCOMPLETE': '有限检查内未能确认原文件，请从“我的文件”回原目录选择。',
                   'CATALOG_SOURCE_UNAVAILABLE': '索引来源暂不可用，原文件与观看记录仍保留。',
                   'PAN_ACCOUNT_CHANGED': '账号已变化，请返回片库重新选择。'}
-        xbmcgui.Dialog().ok('未打开片库文件', labels.get(str(error), _failure(error)))
+        if str(error) == 'CATALOG_SINGLE_CHANGED' and versions is not None:
+            fallback = versions
+        else:
+            xbmcgui.Dialog().ok('未打开片库文件', labels.get(str(error), _failure(error)))
     finally:
-        if not handed and transport is not None:
-            _cancel_prepared(expected, request, native, owner, playback_client=transport[1], call=transport[2])
+        if not handed and captured is not None:
+            _cancel_prepared(expected, request, native, owner, playback_client=captured[1], call=captured[2])
+    if fallback is not None:
+        import xbmc
+        binding.require_current()
+        xbmc.executebuiltin('ActivateWindow(Videos,"' + fallback + '",return)')
 
 
 MOUNTED_MESSAGES = {

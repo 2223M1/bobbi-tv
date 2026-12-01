@@ -133,6 +133,10 @@ class Accounts:
             return False
 
     def run_if_current(self, expected, operation, authenticated=True):
+        return self.run_in_registry(expected, lambda _store: operation(), authenticated)
+
+    def run_in_registry(self, expected, operation, authenticated=True):
+        """Give a local write the same connection that fences the server generation."""
         expected = self.require_current(expected, authenticated)
         store = self._registry()
         try:
@@ -141,7 +145,7 @@ class Accounts:
                 raise PanError('PAN_ACCOUNT_CHANGED')
             def publish():
                 self._credentials(source)
-                return operation()
+                return operation(store)
             return store.run_if_current(source, revision, publish)
         except LibraryError:
             raise PanError('PAN_ACCOUNT_CHANGED') from None

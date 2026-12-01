@@ -65,8 +65,11 @@ def test_filter_native_source_type_state_availability_sort_and_text_reach_real_q
     assert len(catalog.rows) == 1
     child = dict(parse_qsl(urlsplit(catalog.rows[0][0]).query))
     assert child['source_id'] == 'b'*32 and child['sort'] == 'recent_edited'
+    assert child['action'] == 'personal_catalog_open' and not catalog.rows[0][2]
+    manual = dict(parse_qsl(urlsplit(catalog.rows[0][1].properties['Bobbi.Catalog.Variants']).query))
+    assert manual['source_id'] == child['source_id'] and manual['sort'] == child['sort']
     catalog.rows.clear()
-    catalog.catalog.execute(child, 17, rpc)
+    catalog.catalog.execute(manual, 17, rpc)
     assert len(catalog.rows) == 1 and files[1]['id'] in catalog.rows[0][0]
     assert '电影' in catalog.category and '已选来源' in catalog.category
     assert not catalog.resolved
