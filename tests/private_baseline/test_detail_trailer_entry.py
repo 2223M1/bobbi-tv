@@ -100,3 +100,17 @@ def test_invalid_supplied_trailer_does_not_hide_known_good_url_or_metadata(monke
     assert resolver.resolve_item_trailer_metadata(youtube_url='https://invalid.test/trailer',
         tmdb_id=42,media_type='movie')['yt_id']=='0123456789A'
     lookup.assert_called_once_with(42,'movie')
+
+
+@pytest.mark.parametrize("explicit,item", [
+    ({"yt_id":"bad"}, {"yt_id":"ABCDEFGHIJK"}),
+    ({"youtube_url":"https://invalid.test/"}, {"youtube_url":"https://youtu.be/ABCDEFGHIJK"}),
+    ({}, {"yt_id":"bad", "ytId":"ABCDEFGHIJK"}),
+    ({}, {"youtube_url":None, "youtubeUrl":"https://youtu.be/ABCDEFGHIJK"}),
+])
+def test_a_valid_direct_alias_prevents_an_unnecessary_remote_lookup(monkeypatch, explicit, item):
+    from lib.clients import youtube_resolver as resolver
+    lookup = Mock()
+    monkeypatch.setattr(resolver, "resolve_tmdb_trailer", lookup)
+    assert resolver.resolve_item_trailer_metadata(item, **explicit)["yt_id"] == "ABCDEFGHIJK"
+    lookup.assert_not_called()

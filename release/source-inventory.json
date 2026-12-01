@@ -234,7 +234,7 @@
       "lib/clients/trakt/utils.py": "908a4d07c84608e10234a8f51564a6559d2162cd39354413e3ce5368779c83d2",
       "lib/clients/webdav/client.py": "15dd28adf106d224e833956ef96a535ad3abc9c82bfb6e27da50ea6c0eac155e",
       "lib/clients/yamtrack.py": "0e9c19f42b67e34baf1e17db87507c94655043756841f5ff383909f3171ef788",
-      "lib/clients/youtube_resolver.py": "ddfe2884174464cc3e02c4d08c60c457147c295d48bec7cc6037634aa0144f73",
+      "lib/clients/youtube_resolver.py": "8252e79df808a5d946c0209369287fdfe6826d663eae46e384e55591d4a1fec8",
       "lib/clients/zilean.py": "fb11dba69725f8c9a9c83b3352750cd8d82550cd0798bf74916b7dab5075f337",
       "lib/db/anime.py": "6f2011d60b86b26caca9b9669210c4fc31f561e2314eda01d05e086d0b39910f",
       "lib/db/cached.py": "b0eab6ee90ef45d7123b12afa207d324cf304319fd32440c14f506dcaec7202c",

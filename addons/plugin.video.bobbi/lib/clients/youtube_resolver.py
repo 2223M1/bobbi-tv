@@ -347,22 +347,19 @@ def resolve_item_trailer_metadata(
     tmdb_id: Optional[object] = None,
     media_type: Optional[str] = None,
 ) -> Optional[Dict[str, Optional[str]]]:
-    direct_video_id = yt_id or _get_item_value(item, "yt_id", "ytId")
-    direct_youtube_url = youtube_url or _get_item_value(item, "youtube_url", "youtubeUrl")
+    # Keep the existing preference for a known ID before a URL. Validate each
+    # field before choosing it: older cards can carry stale and valid aliases.
+    for explicit, keys in ((yt_id, ("yt_id", "ytId")), (youtube_url, ("youtube_url", "youtubeUrl"))):
+        for key in (None, *keys):
+            video_id = extract_video_id(explicit if key is None else _get_item_value(item, key))
+            if video_id:
+                kodilog("Trailer: using supplied video identity")
+                return {"yt_id": video_id, "youtube_url": "https://www.youtube.com/watch?v=" + video_id}
+
     resolved_tmdb_id = tmdb_id or _get_item_value(item, "tmdb_id", "id")
     resolved_media_type = media_type or _get_item_value(item, "media_type", "type")
-
-    trailer = None
-    video_id = extract_video_id(direct_video_id) or extract_video_id(direct_youtube_url)
-    if video_id:
-        kodilog("Trailer: using supplied video identity")
-        trailer = {
-            "yt_id": video_id,
-            "youtube_url": "https://www.youtube.com/watch?v=" + video_id,
-        }
-    else:
-        kodilog("Trailer: looking up movie or series metadata")
-        trailer = resolve_tmdb_trailer(resolved_tmdb_id, resolved_media_type)
+    kodilog("Trailer: looking up movie or series metadata")
+    trailer = resolve_tmdb_trailer(resolved_tmdb_id, resolved_media_type)
 
     if not trailer:
         kodilog("Trailer: no trailer metadata available")
