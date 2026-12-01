@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import stat
 import tempfile
+import time
 
 from . import ce_glass_boot as boot, ce_glass_host as glass_host
 from .ce_update_notice import coreelec
@@ -233,12 +234,23 @@ class RendererWatch:
         self.ce = coreelec()
         self.last_swaps = None
         self.advancing = False
+        self.frame = None
+        self.disabled = False
+        self.resume_until = 0.0
+
+    @staticmethod
+    def _surface(gui):
+        try:
+            return gui.getCurrentWindowId(), gui.getCurrentWindowDialogId()
+        except (AttributeError, RuntimeError):
+            return None
 
     def tick(self):
         import xbmc
         import xbmcgui
         window = xbmcgui.Window(10000)
         mode = 'classic'
+        observing = False
         try:
             if (self.ce and xbmc.getSkinDir() == 'skin.bobbi.cinema'
                     and xbmc.getCondVisibility('Skin.HasSetting(' + SETTING + ')')):
@@ -246,13 +258,37 @@ class RendererWatch:
                     self.process = glass_host.renderer_process(
                         HostOptics.proc_root, os.getpid(), boot.RUNTIME, HostOptics.storage)
                 if self.process[1] is True and self.process[0] is not None:
+                    observing = True
                     status = glass_host.inspect_runtime_status(
                         opted_in=True, is_coreelec=True, host_available=False,
                         owned_86_present=False, runtime_dir=boot.RUNTIME,
                         process=self.process, max_stats_age_sec=4)
                     mode = _draw_mode(status)
                     swaps = status.get('total_swaps')
-                    if mode in ('probe', 'live'):
+                    surface = self._surface(xbmcgui)
+                    stamp = status.get('sample')
+                    detail = status['detail']
+                    now = time.monotonic()
+                    if detail == 'MODE_DISABLED':
+                        self.disabled, self.resume_until = True, 0.0
+                    elif self.disabled and status.get('control_on'):
+                        # Switching the private mode back on is permission to
+                        # paint one safe Kodi face, never proof of a live draw.
+                        self.disabled, self.resume_until = False, now + 4.0
+                    if (detail == 'STATS_EXPIRED' and stamp and surface is not None
+                            and self.frame and self.frame[:2] == (surface, stamp)):
+                        # No eglSwapBuffers while the Kodi GUI is stationary.
+                        # Retain exactly the sample observed fresh on this
+                        # surface; neither the clock nor a query grants live.
+                        mode, status = self.frame[2:]
+                    elif (status.get('control_on') and now < self.resume_until
+                          and detail in ('STATS_EXPIRED','RENDERER_RUNTIME_DISABLED')):
+                        mode = 'probe'
+                        status = _awaiting_next_frame(status)
+                    elif mode in ('probe', 'live'):
+                        self.disabled, self.resume_until = False, 0.0
+                        if self.frame and self.frame[0] != surface and self.frame[1] == stamp:
+                            self.advancing = False  # Fresh but drawn on the previous window.
                         if self.last_swaps is None or swaps < self.last_swaps:
                             self.advancing = False
                         elif swaps > self.last_swaps:
@@ -261,6 +297,10 @@ class RendererWatch:
                         if mode == 'live' and not self.advancing:
                             mode = 'probe'
                             status = _awaiting_next_frame(status)
+                        self.frame = (surface, stamp, mode, status) if stamp and surface is not None else None
+                    else:
+                        if detail != 'MODE_DISABLED':
+                            self.disabled, self.resume_until = False, 0.0
                     for key, value in (('Bobbi.Glass.State', status['state']),
                                        ('Bobbi.Glass.StateLabel', status['label'])):
                         if window.getProperty(key) != value:
@@ -269,12 +309,19 @@ class RendererWatch:
                     self.process = None  # Transient /proc failure; retry on next poll.
         finally:
             if mode == 'classic':
-                self.last_swaps, self.advancing = None, False
+                self.last_swaps, self.advancing, self.frame = None, False, None
+            if not observing:
+                self.disabled, self.resume_until = False, 0.0
+            owner = 'service' if observing else ''
+            if (window.getProperty('Bobbi.Glass.Observer') or '') != owner:
+                window.setProperty('Bobbi.Glass.Observer', owner)
             _publish_draw_mode(window, mode)
 
     def close(self):
         import xbmcgui
-        _publish_draw_mode(xbmcgui.Window(10000), 'classic')
+        window = xbmcgui.Window(10000)
+        window.setProperty('Bobbi.Glass.Observer', '')
+        _publish_draw_mode(window, 'classic')
 
 
 def _awaiting_next_frame(status):
@@ -296,6 +343,12 @@ def sync_runtime_property(host=None, *, opted_in=None):
     try:
         import xbmcgui
         window = xbmcgui.Window(10000)
+        if (window.getProperty('Bobbi.Glass.Observer') == 'service'
+                and st['detail'] in ('STATS_EXPIRED','AWAITING_GLASS_DRAW',
+                                     'LIVE_RENDERING_CONFIRMED','RENDERER_RUNTIME_DISABLED')):
+            # The owner can compare observations on this surface; this
+            # one-off query cannot. Explicit mode=0 and user-off still win.
+            return st
         mode = _draw_mode(st)
         if mode == 'live' and window.getProperty('Bobbi.Glass.DrawMode') != 'live':
             # A one-off settings query cannot prove progress between frames.

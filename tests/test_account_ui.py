@@ -19,7 +19,7 @@ SCOPE = {'account_id': '115:' + 'a' * 64, 'epoch': 7, 'authenticated': True}
 def context(monkeypatch, tmp_path):
     state = SimpleNamespace(
         snapshot=deepcopy(SCOPE), current=deepcopy(OLD), selections=[0], confirmations=[],
-        dialogs=[], menus=[], yesnos=[], calls=[], builtins=[], events=[], labels=[],
+        dialogs=[], menus=[], yesnos=[], yesno_labels=[], calls=[], builtins=[], events=[], labels=[],
         polls=[('confirmed', deepcopy(NEW))], flows=[], windows=[], qr_images=[],
         status_error=None, commit_error=None, committed_before_error=False,
         refresh_error=None, begin_error=None, close_error=None, cancel_on_show=None, cancel_on_poll=None,
@@ -40,7 +40,8 @@ def context(monkeypatch, tmp_path):
         return state.selections.pop(0)
 
     def yesno(*args, nolabel=None, yeslabel=None):
-        state.yesnos.append((args, nolabel, yeslabel))
+        state.yesnos.append(args)
+        state.yesno_labels.append((nolabel, yeslabel))
         return state.confirmations.pop(0)
 
     def ok(*args):
@@ -284,7 +285,8 @@ def test_expired_qr_preserves_current_login(context, phase):
         context.polls = [error]
     assert ui.login() is False
     assert context.current == OLD
-    (prompt, decline, retry), = context.yesnos
+    prompt, = context.yesnos
+    (decline, retry), = context.yesno_labels
     assert prompt[0] == '二维码已过期' and (decline, retry) == ('返回', '刷新二维码')
     assert '重新扫码' in prompt[1] and '当前保存的账号保留' in prompt[1]
     assert not context.dialogs and len(context.flows) == 1

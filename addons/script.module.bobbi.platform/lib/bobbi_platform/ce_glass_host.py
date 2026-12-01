@@ -560,6 +560,29 @@ def inspect_runtime_status(
             return _pack('fallback_unavailable', 'HOST_UNQUALIFIED_OR_CONFLICT', {'pid': cur_pid, 'starttime_ticks': start_ticks})
         return _pack('classic', 'NO_ACTIVE_RENDERER', {'pid': cur_pid, 'starttime_ticks': start_ticks})
 
+    # This private switch is authoritative even while a stationary Kodi GUI
+    # does not swap buffers. Its absence means enabled in the native renderer.
+    mode_path = Path(runtime_dir) / 'mode'
+    control_on = False
+    flags = os.O_RDONLY | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0)
+    try:
+        if mode_path.is_symlink():
+            return _pack('status_unconfirmed', 'MODE_INVALID')
+        with os.fdopen(os.open(mode_path, flags), 'rb') as handle:
+            mode_stat = os.fstat(handle.fileno())
+            if not stat.S_ISREG(mode_stat.st_mode) or not 1 <= mode_stat.st_size <= 3:
+                return _pack('status_unconfirmed', 'MODE_INVALID')
+            control = handle.read(4)
+        if control in (b'0', b'0\n', b'0\r\n'):
+            return _pack('fallback_unavailable', 'MODE_DISABLED')
+        if control not in (b'1', b'1\n', b'1\r\n'):
+            return _pack('status_unconfirmed', 'MODE_INVALID')
+        control_on = True
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return _pack('status_unconfirmed', 'MODE_UNREADABLE')
+
     stats_path = Path(runtime_dir) / 'stats.json'
     if not stats_path.exists():
         return _pack('loaded_unverified', 'STATS_MISSING', {'pid': cur_pid, 'starttime_ticks': start_ticks})
@@ -567,10 +590,14 @@ def inspect_runtime_status(
         return _pack('status_unconfirmed', 'STATS_SYMLINK', {'pid': cur_pid, 'starttime_ticks': start_ticks})
 
     try:
-        st_info = stats_path.stat()
-        if not stat.S_ISREG(st_info.st_mode) or st_info.st_size <= 0 or st_info.st_size > 262144:
+        with os.fdopen(os.open(stats_path, flags), 'rb') as handle:
+            st_info = os.fstat(handle.fileno())
+            if not stat.S_ISREG(st_info.st_mode) or not 0 < st_info.st_size <= 262144:
+                return _pack('status_unconfirmed', 'STATS_INVALID_FILE', {'pid': cur_pid})
+            raw = handle.read(262145)
+        if len(raw) != st_info.st_size:
             return _pack('status_unconfirmed', 'STATS_INVALID_FILE', {'pid': cur_pid})
-        stats_data = json.loads(stats_path.read_bytes().decode('utf-8'))
+        stats_data = json.loads(raw.decode('utf-8'))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return _pack('status_unconfirmed', 'STATS_CORRUPT', {'pid': cur_pid, 'starttime_ticks': start_ticks})
 
@@ -586,11 +613,19 @@ def inspect_runtime_status(
         return _pack('loaded_unverified', 'STATS_OLDER_THAN_PROC_START', {'pid': cur_pid, 'starttime_ticks': start_ticks})
 
     age = cur_now - st_info.st_mtime
-    if age < -1 or age > max_stats_age_sec:
+    if age < -1:
         return _pack('status_unconfirmed', 'STATS_EXPIRED', {'pid': cur_pid, 'age_sec': round(age, 3)})
 
+    # Only the service can retain an already witnessed sample. A new
+    # observer, including a one-off Settings query, still rejects stale data.
+    sample = (cur_pid, start_ticks, st_info.st_dev, st_info.st_ino,
+              st_info.st_mtime_ns, hashlib.sha256(raw).hexdigest())
+    if age > max_stats_age_sec:
+        return _pack('status_unconfirmed', 'STATS_EXPIRED',
+                     {'pid': cur_pid, 'age_sec': round(age, 3), 'sample': sample, 'control_on': control_on})
+
     if stats_data.get('enabled') == 0:
-        return _pack('fallback_unavailable', 'RENDERER_RUNTIME_DISABLED', {'pid': cur_pid})
+        return _pack('fallback_unavailable', 'RENDERER_RUNTIME_DISABLED', {'pid': cur_pid, 'control_on': control_on})
 
     if (type(stats_data.get('enabled')) is not int or stats_data['enabled'] != 1
             or type(stats_data.get('total_swaps')) is not int or stats_data['total_swaps'] <= 0):
@@ -609,6 +644,7 @@ def inspect_runtime_status(
                 'pid': cur_pid,
                 'starttime_ticks': start_ticks,
                 'total_swaps': stats_data['total_swaps'],
+                'sample': sample,
                 'tags_registered': tags,
                 'blur_runs': blur_runs,
                 'glass_quads_last_frame': quads,
@@ -616,4 +652,4 @@ def inspect_runtime_status(
         )
 
     return _pack('loaded_unverified', 'AWAITING_GLASS_DRAW',
-                 {'pid': cur_pid, 'starttime_ticks': start_ticks, 'total_swaps': stats_data['total_swaps']})
+                 {'pid': cur_pid, 'starttime_ticks': start_ticks, 'total_swaps': stats_data['total_swaps'], 'sample': sample})
