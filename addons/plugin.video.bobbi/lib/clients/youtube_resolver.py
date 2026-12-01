@@ -1,11 +1,10 @@
 import re
 import time
 from typing import Dict, List, Optional
-from urllib.parse import parse_qs, urlparse
 
 import requests
 
-from lib.clients.tmdb.trailers import resolve_tmdb_trailer
+from lib.clients.tmdb.trailers import extract_video_id, resolve_tmdb_trailer
 from lib.utils.kodi.utils import kodilog
 
 WATCH_URL = "https://www.youtube.com/watch"
@@ -78,38 +77,7 @@ YOUTUBE_CLIENTS = [
         },
     },
 ]
-_VIDEO_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _RESOLVER_CACHE = {}
-
-
-def extract_video_id(value: Optional[str]) -> Optional[str]:
-    if not value:
-        return None
-
-    candidate = value.strip()
-    if _VIDEO_ID_PATTERN.match(candidate):
-        return candidate
-
-    try:
-        parsed = urlparse(candidate)
-    except Exception:
-        return None
-
-    host = (parsed.netloc or "").lower()
-    path_parts = [part for part in parsed.path.split("/") if part]
-
-    if host in ("youtu.be", "www.youtu.be") and path_parts:
-        return path_parts[0] if _VIDEO_ID_PATTERN.match(path_parts[0]) else None
-
-    if host.endswith("youtube.com") or host.endswith("youtube-nocookie.com"):
-        query_video_id = parse_qs(parsed.query).get("v", [None])[0]
-        if query_video_id and _VIDEO_ID_PATTERN.match(query_video_id):
-            return query_video_id
-
-        if len(path_parts) >= 2 and path_parts[0] in ("embed", "shorts", "live"):
-            return path_parts[1] if _VIDEO_ID_PATTERN.match(path_parts[1]) else None
-
-    return None
 
 
 def parse_watch_config(html: str) -> Optional[Dict[str, Optional[str]]]:

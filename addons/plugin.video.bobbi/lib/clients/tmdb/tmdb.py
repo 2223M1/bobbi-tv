@@ -81,6 +81,7 @@ class TmdbClient(BaseTmdbClient):
     @staticmethod
     def _result_to_metadata(item):
         keys = (
+            "trailer_yt_id", "yt_id", "ytId", "trailer_url", "youtube_url", "videos",
             "id",
             "title",
             "name",

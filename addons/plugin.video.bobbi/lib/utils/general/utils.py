@@ -384,6 +384,8 @@ def make_listing(data):
 def set_media_infoTag(list_item, data, fanart_data=None, mode="video", detailed=False):
     if fanart_data is None:
         fanart_data = {}
+    if mode == "multi" and data.get("media_type") in ("movie", "tv"):
+        mode = data["media_type"]
     mode = "movies" if mode in ("movie", "movies") else mode
     info_tag = list_item.getVideoInfoTag()
 

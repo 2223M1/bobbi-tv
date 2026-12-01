@@ -501,8 +501,11 @@ def _build_trailer_ids(ids, title=None, title_key="title"):
 
 
 def build_play_trailer_context_menu_item(ids, media_type, title=None, title_key="title"):
+    from lib.clients.tmdb.trailers import extract_video_id
     trailer_ids = _build_trailer_ids(ids=ids, title=title, title_key=title_key)
-    if not any(trailer_ids.get(key) for key in ("trailer_yt_id", "trailer_url", "tmdb_id")):
+    video_id = next((video for key in ("trailer_yt_id", "yt_id", "ytId", "trailer_url", "youtube_url")
+                     if (video := extract_video_id(trailer_ids.get(key)))), None)
+    if not video_id and not trailer_ids.get("tmdb_id"):
         return None
 
     params = {
@@ -511,10 +514,8 @@ def build_play_trailer_context_menu_item(ids, media_type, title=None, title_key=
         "tmdb_id": trailer_ids.get("tmdb_id"),
         "title": trailer_ids.get(title_key),
     }
-    if trailer_ids.get("trailer_yt_id"):
-        params["yt_id"] = trailer_ids.get("trailer_yt_id")
-    if trailer_ids.get("trailer_url"):
-        params["youtube_url"] = trailer_ids.get("trailer_url")
+    if video_id:
+        params["yt_id"] = video_id
 
     return (
         translation(90672),

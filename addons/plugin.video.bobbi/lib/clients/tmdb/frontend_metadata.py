@@ -149,6 +149,11 @@ def apply(item, identifier, mode, data=None, titles=None, projection=None):
     tag = item.getVideoInfoTag()
     dbtype = 'movie' if kind == 'movie' else mode if mode in ('season', 'episode') else 'tvshow'
     tag.setMediaType(dbtype)
+    if dbtype in ('movie', 'tvshow'):
+        from lib.clients.tmdb.trailers import card_trailer_url
+        trailer = card_trailer_url(data, details, kind)
+        if trailer:
+            tag.setTrailer(trailer)
     for language, value in (('zh', zh), ('en', en)):
         item.setProperty('Bobbi.Title.' + language, value)
         item.setProperty('AM6B.Title.' + language, value)
@@ -299,7 +304,10 @@ def _fetch(key):
     path = '/' + '/'.join(parts)
     # The stateless metadata transport owns/closes each HTTP connection in
     # fetch(). A TMDb subclass does not own a requests.Session to close here.
-    result = Client(obj_cached=False)._request_obj(path, params=urlencode(dict(language='zh-CN', append_to_response='translations')), call_cached=False, add_lang=False)
+    params = {'language':'zh-CN', 'append_to_response':'translations'}
+    if len(parts) == 2 and parts[0] in ('movie','tv'):
+        params.update(append_to_response='translations,videos', include_video_language='zh,en,null')
+    result = Client(obj_cached=False)._request_obj(path, params=urlencode(params), call_cached=False, add_lang=False)
     result = result.to_dict() if hasattr(result, 'to_dict') else result
     if not isinstance(result, dict) or (len(parts) == 2 and result.get('id') != int(parts[1])) or (len(parts) == 4 and result.get('season_number') != int(parts[3])):
         raise ValueError('METADATA_IDENTITY')

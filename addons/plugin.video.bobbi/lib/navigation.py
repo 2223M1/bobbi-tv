@@ -1121,6 +1121,9 @@ def play_url(params):
 
 
 def play_trailer(params):
+    resolve_handle = params.get("resolve") == "1" and int(ADDON_HANDLE) >= 0
+    if resolve_handle:
+        from xbmcplugin import setResolvedUrl
     ids = json.loads(params.get("ids", "{}")) if params.get("ids") else {}
     media_type = params.get("media_type") or params.get("mode")
     tmdb_id = params.get("tmdb_id") or ids.get("tmdb_id")
@@ -1155,6 +1158,10 @@ def play_trailer(params):
         if fallback_yt_id:
             addon_available = is_youtube_addon_enabled()
         if fallback_yt_id and addon_available:
+            if resolve_handle:
+                target = f"plugin://plugin.video.youtube/play/?video_id={fallback_yt_id}"
+                setResolvedUrl(ADDON_HANDLE, True, ListItem(label=title or "", path=target))
+                return
             execute_builtin(
                 f"PlayMedia(plugin://plugin.video.youtube/play/?video_id={fallback_yt_id})"
             )
@@ -1166,17 +1173,22 @@ def play_trailer(params):
         kodilog(
             f"Trailer: unavailable title={title!r} media_type={media_type!r} tmdb_id={tmdb_id!r} yt_id={yt_id!r} youtube_url={youtube_url!r}"
         )
+        if resolve_handle:
+            setResolvedUrl(ADDON_HANDLE, False, ListItem(offscreen=True))
         notification(translation(90673))
         return
 
     kodilog(f"Trailer: resolved source_type={playback.get('source_type')!r}")
-    list_item = ListItem(label=title, path=video_url)
+    list_item = ListItem(label=title or "", path=video_url)
     list_item.setPath(video_url)
     list_item.setProperty("IsPlayable", "true")
     if playback.get("source_type") == "dash":
         list_item.setMimeType("application/dash+xml")
         list_item.setContentLookup(False)
         list_item.setProperty("inputstream", "inputstream.adaptive")
+    if resolve_handle:
+        setResolvedUrl(ADDON_HANDLE, True, list_item)
+        return
     from xbmc import Player
 
     Player().play(video_url, list_item)

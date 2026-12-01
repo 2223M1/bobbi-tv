@@ -9,11 +9,8 @@ import pytest
 @pytest.fixture
 def resolver(monkeypatch):
     path = Path(__file__).resolve().parents[2] / 'addons/plugin.video.bobbi/lib/clients/youtube_resolver.py'
-    for name, parent in {
-        'lib.clients.tmdb.trailers': SimpleNamespace(resolve_tmdb_trailer=None),
-        'lib.utils.kodi.utils': SimpleNamespace(kodilog=lambda *_: None),
-    }.items():
-        monkeypatch.setitem(sys.modules, name, parent)
+    monkeypatch.syspath_prepend(str(path.parents[2]))
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(kodilog=lambda *_: None))
     spec = importlib.util.spec_from_file_location('trailer_audio_contract', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

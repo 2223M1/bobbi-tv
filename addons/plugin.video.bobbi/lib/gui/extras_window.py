@@ -1,7 +1,6 @@
 import contextlib
 import json
 import threading
-from urllib.parse import urlencode
 
 import xbmcgui
 from bobbi_platform.artwork import image_url as tmdb_image_url
@@ -800,7 +799,7 @@ class ExtrasWindow(BaseWindow):
                 key = item.getProperty("key")
                 if key:
                     execute_builtin(
-                        'RunPlugin(plugin://plugin.video.youtube/play/?%s)' % urlencode({'video_id': key})
+                        'PlayMedia(%s)' % build_url('play_trailer', yt_id=key, title=item.getLabel(), resolve='1')
                     )
             except Exception as e:
                 kodilog(f"Error playing YouTube video: {e}")
