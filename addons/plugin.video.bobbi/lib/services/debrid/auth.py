@@ -228,6 +228,8 @@ def run_torbox_auth(client):
                     progress_dialog.close_dialog()
                     return
                 candidate_token = auth_response["token"]
+                if not isinstance(candidate_token, str) or not candidate_token.strip():
+                    raise ValueError("TorBox account verification failed.")
                 previous_token = client.token
                 try:
                     # A failed replacement must not overwrite the working account.
@@ -238,9 +240,14 @@ def run_torbox_auth(client):
                             or user_data.get("success") is not True
                             or not isinstance(user_data.get("data"), dict)):
                         raise ValueError("Invalid account response")
-                    username = user_data["data"].get("email", "")
-                    if not isinstance(username, str):
-                        raise ValueError("Invalid account response")
+                    username = user_data["data"].get("email")
+                    username = username.strip() if isinstance(username, str) else ""
+                    if not username or not username.isprintable():
+                        # The official user response also identifies accounts by integer id.
+                        user_id = user_data["data"].get("id")
+                        if not isinstance(user_id, int) or isinstance(user_id, bool):
+                            raise ValueError("Invalid account response")
+                        username = f"TorBox #{user_id}"
                 except Exception:
                     # Provider diagnostics can contain credentials; show a fixed error.
                     if progress_dialog.iscanceled:

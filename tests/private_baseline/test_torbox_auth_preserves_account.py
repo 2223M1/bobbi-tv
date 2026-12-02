@@ -47,6 +47,7 @@ def login(monkeypatch):
         authorize_calls = 0
         user_calls = 0
         cancel_at = None
+        candidate_token = "synthetic-key-b"
         user_response = {"success": True, "data": {"email": "b@example.invalid"}}
         user_error = None
 
@@ -58,10 +59,10 @@ def login(monkeypatch):
             self.authorize_calls += 1
             if self.cancel_at == "exchange":
                 dialog.iscanceled = True
-            return {"token": "synthetic-key-b"}
+            return {"token": self.candidate_token}
 
         def initialize_headers(self):
-            self.headers = {"Authorization": "Bearer " + self.token}
+            self.headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
 
         def get_user(self):
             self.user_calls += 1
@@ -91,6 +92,14 @@ def assert_account_a(login):
     {"success": False, "data": {}}, None, [],
     {"success": True, "data": None},
     {"success": True, "data": {"email": None}},
+    {"success": True, "data": {}},
+    {"success": True, "data": {"email": ""}},
+    {"success": True, "data": {"email": " \t "}},
+    {"success": True, "data": {"email": "\u200b"}},
+    {"success": True, "data": {"email": "b@example.invalid\nprivate"}},
+    {"success": True, "data": {"id": True}},
+    {"success": True, "data": {"id": "42"}},
+    {"success": True, "data": {"user_id": 42}},
 ])
 def test_failed_identity_b_keeps_working_account_a(login, response):
     login.client.user_response = response
@@ -106,6 +115,32 @@ def test_identity_exception_keeps_a_and_does_not_show_candidate_key(login):
     assert_account_a(login)
     assert login.messages
     assert "synthetic-key-b" not in repr(login.messages)
+
+
+@pytest.mark.parametrize("token", [None, "", " \t\r\n ", 0, 42, True, [], {}, ["synthetic-key-b"]])
+def test_invalid_candidate_is_rejected_before_identity_request(login, token):
+    login.client.candidate_token = token
+    auth.run_torbox_auth(login.client)
+    assert_account_a(login)
+    assert login.client.user_calls == 0
+    assert login.messages
+
+
+@pytest.mark.parametrize("identity, label", [
+    ({"email": " b@example.invalid "}, "b@example.invalid"),
+    ({"id": 42}, "TorBox #42"),
+    ({"id": 42, "email": None}, "TorBox #42"),
+    ({"id": 42, "email": " \t "}, "TorBox #42"),
+    ({"id": 42, "email": "\u200b"}, "TorBox #42"),
+    ({"id": 42, "email": 123}, "TorBox #42"),
+    ({"id": 42, "email": "b@example.invalid"}, "b@example.invalid"),
+])
+def test_verified_email_or_official_integer_id_identifies_b(login, identity, label):
+    login.client.user_response = {"success": True, "data": identity}
+    auth.run_torbox_auth(login.client)
+    assert login.settings == dict(torbox_token="synthetic-key-b", torbox_user=label, torbox_enabled="true")
+    assert login.events.index("verify") < login.events.index("save")
+    assert "completed" in login.events
 
 
 @pytest.mark.parametrize("cancel_at", ["before-poll", "exchange", "identity"])
@@ -129,7 +164,7 @@ def test_successful_b_is_saved_only_after_user_verification(login):
     assert login.client.user_calls == 1
 
 
-@pytest.mark.parametrize("failure", ["rejected", "http-error", "cancel"])
+@pytest.mark.parametrize("failure", ["rejected", "http-error", "cancel", "empty-identity", "empty-token"])
 def test_actual_client_a_failed_b_a_with_synthetic_provider(login, monkeypatch, failure):
     from lib.api.debrid.torbox import Torbox
 
@@ -166,13 +201,17 @@ def test_actual_client_a_failed_b_a_with_synthetic_provider(login, monkeypatch, 
                 if failure == "http-error":
                     self.send_json(503, {"success": False, "error": "DATABASE_ERROR", "data": None})
                     return
+                if failure == "empty-identity":
+                    self.send_json(200, {"success": True, "data": {}})
+                    return
                 login.dialog.iscanceled = True
             self.send_json(200, {"success": True, "data": {"email": account.lower() + "@example.invalid"}})
 
         def do_POST(self):
             self.rfile.read(int(self.headers.get("Content-Length", 0)))
             if self.path == "/user/auth/device/token":
-                self.send_json(200, {"success": True, "data": {"access_token": "synthetic-key-b"}})
+                self.send_json(200, {"success": True, "data": {"access_token":
+                    None if failure == "empty-token" else "synthetic-key-b"}})
             else:
                 self.send_json(404, {})
 
@@ -189,8 +228,8 @@ def test_actual_client_a_failed_b_a_with_synthetic_provider(login, monkeypatch, 
         assert login.writes == []
         assert client.token == ACCOUNT_A["torbox_token"]
         assert client.get_user()["data"]["email"] == ACCOUNT_A["torbox_user"]
-        assert account_checks == ["A", "B", "A"]
-        assert mutations == [False]
+        assert account_checks == (["A", "A"] if failure == "empty-token" else ["A", "B", "A"])
+        assert mutations == ([] if failure == "empty-token" else [False])
         assert "completed" not in login.events
         print(json.dumps(dict(synthetic_provider=failure, account_checks=account_checks,
             settings_unchanged=True, writes=0, remote_requests=0)))
