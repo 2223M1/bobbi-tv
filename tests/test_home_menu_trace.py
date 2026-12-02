@@ -41,3 +41,14 @@ def test_unconfirmed_menu_does_not_send_back_to_home():
         assert method == 'Input.ContextMenu'
     result = trace.measure(rpc, 9810, clock=lambda: now[0], wait=tick, timeout=.1)
     assert result['status'] == 'menu_not_confirmed' and not result['restored']
+
+
+def test_unsettled_scroll_does_not_take_different_anchor_as_return_target():
+    now = [0.]
+    def tick(n): now[0] += n
+    def rpc(method, **params):
+        assert method == 'XBMC.GetInfoLabels'
+        return dict(zip(params['labels'], ('Home.xml', '9810', '8', '4', 'title', str(now), 'key')))
+    result = trace.measure(rpc, 9810, settle=.2, clock=lambda: now[0], wait=tick)
+    assert result['status'] == 'card_unsettled' and not result['restored']
+    assert len(result['events']) == 5 and all(ev['anchor_changed_before_menu'] for ev in result['events'][1:])
