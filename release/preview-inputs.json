@@ -23,6 +23,7 @@
       "lib/bobbi_platform/capabilities.py",
       "lib/bobbi_platform/catalog_compatibility.py",
       "lib/bobbi_platform/catalog_navigation.py",
+      "lib/bobbi_platform/catalog_picker.py",
       "lib/bobbi_platform/catalog_routes.py",
       "lib/bobbi_platform/catalog_service.py",
       "lib/bobbi_platform/catalog_transfer.py",
