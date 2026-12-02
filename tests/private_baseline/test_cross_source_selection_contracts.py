@@ -1,0 +1,120 @@
+"""Real catalogue/Stremio conversion must survive the whole picker projection."""
+from types import SimpleNamespace
+
+import pytest
+
+from bobbi_core import sharelib_catalog
+from bobbi_core.source_list_session import SourceListSession
+from lib.clients.stremio.addon_client import StremioAddonClient
+from lib.domain.torrent import TorrentStream
+from lib.utils.general.cinema_source_rank import rank_sources
+from lib.utils.general.processors import PreProcessBuilder
+from test_ce2015_list_binding import QueuedControl
+from test_source_incremental_ui import window
+
+
+def stremio_rows():
+    client = object.__new__(StremioAddonClient)
+    client.addon = SimpleNamespace(transport_name='stremio', key=lambda: 'fixture',
+        manifest=SimpleNamespace(name='Fixture', id='org.fixture'))
+    client.display_name, client.instance_label, client.indexer_name = 'Fixture', '', 'Stremio'
+    common = dict(infoHash='a' * 40, fileIdx=0, title='Sintel.2010.1080p.mkv',
+                  behaviorHints=dict(filename='Sintel.2010.1080p.mkv', videoSize=1000000000))
+    return client.parse_response(dict(streams=[dict(common, subtitles=[dict(id=lang, lang=lang,
+        url='https://fixture.invalid/' + lang + '.srt')]) for lang in ('eng', 'zho')]))
+
+
+@pytest.mark.parametrize('eager', [False, True])
+def test_late_same_file_with_different_subtitle_attachment_keeps_both_choices(window, eager):
+    english, chinese = stremio_rows()
+    english.seeders = chinese.seeders = 5
+    assert english.title == chinese.title and english.infoHash == chinese.infoHash
+    assert english.streamSubtitles != chinese.streamSubtitles
+    # Admission previously discarded the second choice before rank_sources,
+    # despite the final ranking projection preserving differing attachments.
+    assert len(PreProcessBuilder([english, chinese]).remove_duplicates().get_results()) == 2
+    context = window.item_information = dict(mode='movies', title='Sintel')
+    control = window.display_list = QueuedControl(eager)
+    session = window.source_session = SourceListSession(context, lambda rows: rank_sources(rows, context))
+    def refresh():
+        window.sources = [source for _, source in session.snapshot(full=True, pin_focus=False)['entries']]
+        window.populate_sources_list(incremental=bool(getattr(window, '_rendered_keys', [])))
+        control.dispatch()
+    session.publish(session.epoch, 'first-addon', [english])
+    refresh()
+    selected = control.getSelectedItem()
+    session.focus(selected.getProperty('source_key'), 0)
+    session.publish(session.epoch, 'later-addon', [chinese])
+    refresh()
+    assert len(control.gui_items) == 2
+    assert session.key(chinese) == control.gui_items[0].getProperty('source_key')
+    assert control.getSelectedItem() is selected
+    captured = session.capture(session.epoch, selected.getProperty('source_key'))
+    assert captured.streamSubtitles == english.streamSubtitles
+    assert captured.stremioMetadata == english.stremioMetadata
+
+
+def test_same_stremio_choice_still_coalesces_after_copy_and_key_order_change():
+    from copy import deepcopy
+    first = stremio_rows()[0]
+    second = deepcopy(first)
+    second.stremioMetadata = dict(reversed(list(second.stremioMetadata.items())))
+    session = SourceListSession({}, lambda rows: rows)
+    assert session.key(first) == session.key(second)
+    session.publish(session.epoch, 'a', [first])
+    session.publish(session.epoch, 'b', [second])
+    assert len(session.snapshot()['entries']) == 1
+
+
+def test_partial_provider_cache_refresh_keeps_different_subtitle_choices():
+    from bobbi_core.provider_cache import ProviderResultCache
+    from bobbi_core.search_completion import SearchCompletion, SearchResults
+    values = {}
+    backend = SimpleNamespace(get=values.get, set=lambda key, value, ttl: values.__setitem__(key, value))
+    cache = ProviderResultCache(backend, 'same-film', hours=1)
+    english, chinese = stremio_rows()
+    partial = SearchCompletion(planned=2, succeeded=1, timed_out=1)
+    cache.put('stremio', 'title', SearchResults([english], partial))
+    cache.put('stremio', 'title', SearchResults([chinese], partial))
+    rows = cache.get('stremio', 'title')
+    assert len(rows) == 2
+    assert [row.streamSubtitles for row in rows] == [english.streamSubtitles, chinese.streamSubtitles]
+
+
+@pytest.mark.parametrize('field,value', [
+    ('stremioMetadata', {'fileIdx': 0, 'filename': 'same.mkv',
+                         'behaviorHints': {'proxyHeaders': {'request': {'User-Agent': 'other'}}}}),
+    ('streamSubtitles', [{'lang': 'zho', 'url': 'https://fixture.invalid/other.srt'}]),
+    ('localSubtitles', ['/fixture/other.ass']),
+    ('preparedSubtitle', {'artifact': 'other-local-subtitle'}),
+])
+def test_playback_attachment_and_nested_hint_variants_keep_separate_stable_keys(field, value):
+    from copy import deepcopy
+    first = stremio_rows()[0]
+    second = deepcopy(first)
+    setattr(second, field, value)
+    session = SourceListSession({}, lambda rows: rows)
+    assert session.key(first) != session.key(second)
+    assert session.key(second) == session.key(deepcopy(second))
+
+
+@pytest.mark.parametrize('verified,failure,same_bytes,same_edition,expected', [
+    (True, '', True, True, 1), (False, '', True, True, 2),
+    (True, 'share_revoked', True, True, 2), (True, '', False, True, 2),
+    (True, '', True, False, 2),
+])
+def test_current_catalogue_converter_hides_only_verified_exact_bt_copy(
+        verified, failure, same_bytes, same_edition, expected):
+    name = 'Movie.2020.1080p.WEB-DL.x264.mkv'
+    row = dict(key='b' * 64, name=name, size=1000000000)
+    cloud = TorrentStream(**sharelib_catalog.fields(row))
+    cloud.catalogIdentity = dict(mode='movies', tmdb_id='1')
+    cloud.verifiedShareFile, cloud.shareFailure = verified, failure
+    bt = TorrentStream(title=name if same_edition else name.replace('1080p', '1080p.Directors.Cut'),
+        type='Torrent', infoHash='a' * 40, size=row['size'] if same_bytes else row['size'] + 1,
+        seeders=5)
+    context = dict(mode='movies', title='Movie', ids=dict(tmdb_id='1'))
+    ranked = rank_sources([bt, cloud], context)
+    assert len(ranked) == expected
+    if expected == 1:
+        assert ranked == [cloud]

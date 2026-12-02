@@ -99,7 +99,7 @@ def _is_115_copy(source, context):
          and locator.startswith('/storage/videos/Clouddrive/CloudDrive/115open/'))
         or (site in ('115 资源目录', '腾讯文档 · 115分享') and guid.startswith('qqdocs:')
             and locator.startswith('am6bqqdocs://'))
-        or (site == '自选源库 · 115分享' and guid.startswith('sharelib:')
+        or (site in ('自选源库 · 115', '自选源库 · 115分享') and guid.startswith('sharelib:')
             and locator.startswith('am6bsharelib://')
             and getattr(source, 'verifiedShareFile', False) is True))
 

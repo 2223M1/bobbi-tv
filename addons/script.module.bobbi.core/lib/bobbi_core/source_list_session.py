@@ -69,6 +69,15 @@ class SourceListSession:
                         transport=(getattr(source, 'preparedResourceId', '') or
                                    getattr(source, 'debridType', '') or 'unprepared'),
                         file_index=metadata.get('fileIdx'), file_path=metadata.get('filename'))
+        # A swarm/file can be offered with different subtitle attachments or
+        # playback hints. Preserve that choice before preprocessing and the
+        # progressive pool coalesce it; rank_sources cannot recover a lost row.
+        payload = dict(metadata=metadata,
+                       subtitles=getattr(source, 'streamSubtitles', []) or [],
+                       local_subtitles=getattr(source, 'localSubtitles', []) or [],
+                       prepared_subtitle=getattr(source, 'preparedSubtitle', {}) or {})
+        if any(payload.values()):
+            identity['payload'] = payload
         return sha256(json.dumps(identity, sort_keys=True, separators=(',', ':'),
                                  ensure_ascii=False).encode('utf-8')).hexdigest()
 
