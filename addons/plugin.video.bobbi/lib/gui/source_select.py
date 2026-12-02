@@ -181,6 +181,28 @@ def _source_filter_label(source):
     return source_site_label(source_platform_label(source), source.type, filter_option=True)
 
 
+def _source_addon_key(source):
+    from bobbi_core.library_labels import ref
+    key = getattr(source, 'addonKey', '')
+    return ref('stremio-addon', key) if key else ''
+
+
+def _addon_filter_options(sources):
+    """Keep a configured plugin instance separate from its abbreviated indexer."""
+    from collections import Counter
+    from bobbi_core.library_labels import visible_name
+    aliases = cache.get(STREMIO_ADDON_ALIASES_KEY)
+    names = {}
+    for source in sources:
+        key = _source_addon_key(source)
+        if key:
+            names[key] = (visible_name(_get_source_indexer_label(source, aliases))
+                          or visible_name(getattr(source, 'addonName', '')) or '来源插件')
+    counts = Counter(name.casefold() for name in names.values())
+    return [('addon', key, name[:111].rstrip() + ' · ' + key[:6] if counts[name.casefold()] > 1 else name)
+            for key, name in sorted(names.items(), key=lambda p:(p[1].casefold(), p[0]))]
+
+
 def _show_release_group(item_information, source):
     """User policy: encode groups belong only to BT anime/anime movies.
 
@@ -677,8 +699,10 @@ class SourceSelect(BaseWindow):
             legacy = getattr(self, '_filter_spec', None)
             return self._apply_source_filter(*legacy, sources=rows) if legacy else list(rows)
         active = rules.get('source')
-        if active and active[0] == 'library':
-            name = next((n for row in rows if (n := source_libraries(row).get(active[1]))), None)
+        if active and active[0] in ('library', 'addon'):
+            name = (next((n for row in rows if (n := source_libraries(row).get(active[1]))), None)
+                    if active[0] == 'library' else
+                    next((n for _, key, n in _addon_filter_options(rows) if key == active[1]), None))
             if name and name != active[2]:
                 rules['source'] = (active[0], active[1], name)
                 self._filter_summary = source_filters.summary(rules)
@@ -731,12 +755,13 @@ class SourceSelect(BaseWindow):
         # Current-title matches first, followed by sites and other configured libraries.
         def options(libraries):
             return [('library', key, name) for key, name in sorted(libraries.items(), key=lambda p:(p[1].casefold(),p[0]))]
-        sites = sorted({_source_filter_label(s) for s in self.sources if _source_filter_label(s)})
+        sites = sorted({_source_filter_label(s) for s in self.sources
+                        if not _source_addon_key(s) and _source_filter_label(s)})
         stations = {key: label for row in self.sources for key, label in
                     (getattr(row, 'sourceStations', {}) or {}).items()}
         result = (options(current) + [('station', key, label) for key, label in
                   sorted(stations.items(), key=lambda p:(p[1].casefold(), p[0]))]
-                  + [('indexer', site, site) for site in sites]
+                  + _addon_filter_options(self.sources) + [('indexer', site, site) for site in sites]
                   + options({k:v for k,v in known.items() if k not in current}))
         if active and not any(rule[:2] == active[:2] for rule in result):
             result.append(active)
@@ -756,7 +781,10 @@ class SourceSelect(BaseWindow):
             else:
                 counts.update(('library', k) for k in source_libraries(row))
                 counts.update(('station', k) for k in (getattr(row, 'sourceStations', {}) or {}))
+                addon = _source_addon_key(row)
                 counts['indexer', _source_filter_label(row)] += 1
+                if addon:
+                    counts['addon', addon] += 1
         return len(rows), counts
 
     def _handle_filter_action(self):
@@ -806,7 +834,7 @@ class SourceSelect(BaseWindow):
             active = getattr(self, '_filters', {}).get('source')
             selected = active[:2] if active else ('clear_source', None)
             def pick(rows, more=False):
-                prefix = {'library': '源库 · ', 'station': 'BT · ', 'indexer': '来源站点 · '}
+                prefix = {'library': '源库 · ', 'station': 'BT · ', 'addon': '来源插件 · ', 'indexer': '来源站点 · '}
                 popup = FilterWindow("filter_items.xml", ADDON_PATH, filter=[
                     counted(prefix.get(kind, '') + label, total if kind == 'clear_source' else counts[kind, key])
                     for kind, key, label in rows]
@@ -868,6 +896,8 @@ class SourceSelect(BaseWindow):
             return [s for s in sources if value in source_libraries(s)]
         if kind == 'station':
             return [s for s in sources if value in (getattr(s, 'sourceStations', {}) or {})]
+        if kind == 'addon':
+            return [s for s in sources if _source_addon_key(s) == value]
         if kind == 'indexer':
             return [s for s in sources if _source_filter_label(s) == value or (value == '漫迪 MDsub' and s.indexer == value)]
         if kind == 'quality':

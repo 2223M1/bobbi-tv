@@ -7,11 +7,11 @@ from tempfile import NamedTemporaryFile
 
 from bobbi_core.library_labels import visible_name
 
-AXIS = {'library':'source', 'station':'source', 'indexer':'source', 'quality':'quality', 'quality_tab':'quality',
+AXIS = {'library':'source', 'station':'source', 'addon':'source', 'indexer':'source', 'quality':'quality', 'quality_tab':'quality',
         'provider':'group', 'release_group':'group', 'type':'type', 'only_torrents':'type',
         'only_debrid':'type', 'delivery':'type', 'chinese_subtitles':'subtitle', 'language':'language'}
 FLAGS = {'only_torrents':'仅 BT', 'only_debrid':'仅解限服务', 'chinese_subtitles':'标注中文字幕'}
-TITLES = {'library':'源库', 'station':'BT 站点', 'indexer':'来源站点', 'quality':'清晰度', 'quality_tab':'清晰度',
+TITLES = {'library':'源库', 'station':'BT 站点', 'addon':'来源插件', 'indexer':'来源站点', 'quality':'清晰度', 'quality_tab':'清晰度',
           'provider':'压制组', 'release_group':'压制组', 'type':'片源类型', 'delivery':'播放方式', 'language':'语言'}
 
 
@@ -23,10 +23,11 @@ def choice(kind, value=None, label=None):
     if kind == 'delivery':
         from lib.utils.general.source_platform import DELIVERY
         return (kind, value, DELIVERY[value][1]) if isinstance(value, str) and value in DELIVERY else None
-    if kind in ('library', 'station') and not (isinstance(value, str) and re.fullmatch('[a-f0-9]{32}', value)):
+    keyed = ('library', 'station', 'addon')
+    if kind in keyed and not (isinstance(value, str) and re.fullmatch('[a-f0-9]{32}', value)):
         return None
     # n/a is a defined local quality-tab key, not a private path.
-    if kind not in ('library', 'station') and value not in ('n/a', 'N/A') and not visible_name(value):
+    if kind not in keyed and value not in ('n/a', 'N/A') and not visible_name(value):
         return None
     text = visible_name(label or value) or ('未知清晰度' if value in ('n/a', 'N/A') else '')
     return (kind, value, text) if text else None
