@@ -1,5 +1,4 @@
 """Real history reservations and Range gateway, including servers that ignore If-Match."""
-from dataclasses import replace
 from http.client import IncompleteRead
 import re
 import sys
@@ -55,7 +54,8 @@ def test_pinned_range_checks_actual_response_and_will_not_renew_to_a_replacement
 
 
 @pytest.mark.parametrize('native', [False, True])
-@pytest.mark.parametrize('scenario', ['resume', 'restart', 'cancel', 'replaced', 'other_cut', 'eof', 'late'])
+@pytest.mark.parametrize('scenario', ['resume', 'restart', 'cancel', 'replaced', 'other_cut', 'eof', 'late',
+                                      'missing', 'switched_during_prompt'])
 def test_catalog_file_reopen_uses_only_claimed_file_record(entry, database, monkeypatch, native, scenario):
     files = history.FileHistory(database[0].PickleDatabase())
     stamp = 'e'*64
@@ -79,6 +79,9 @@ def test_catalog_file_reopen_uses_only_claimed_file_record(entry, database, monk
     entry.claim_extra = dict(file_ref=ref, history={k: current[k] for k in ('generation', 'session_id')})
     prior = entry.module.call
     def call(action, body, **kw):
+        if action == 'pan_status':
+            return dict(providers=[dict(provider='emby', account=(
+                dict(account, generation='0'*64) if scenario=='switched_during_prompt' else account))])
         result = prior(action, body, **kw)
         if action == 'pan_open_stream':
             result['resume_stamp'] = '0'*64 if scenario=='replaced' else stamp
@@ -86,16 +89,20 @@ def test_catalog_file_reopen_uses_only_claimed_file_record(entry, database, monk
     choices = []
     def choose(title, items):
         choices.append(items)
-        return {'resume': 0, 'restart': 1, 'cancel': -1}[scenario]
+        return {'resume': 0, 'restart': 1, 'cancel': -1, 'switched_during_prompt': 0}[scenario]
     monkeypatch.setattr(entry.module, 'call', call)
-    monkeypatch.setattr(entry.module, '_history_record', lambda ident, _: files.get(ident))
+    def read_record(ident, _):
+        if scenario == 'missing':
+            raise OSError('history temporarily unavailable')
+        return files.get(ident)
+    monkeypatch.setattr(entry.module, '_history_record', read_record)
     monkeypatch.setattr(sys.modules['xbmcgui'], 'Dialog', lambda: SimpleNamespace(
         ok=lambda *args: entry.errors.append(args), select=choose))
     entry.module.play(dict(ticket=entry.ticket), dict(account=account, owner={'request_id':entry.ticket},
                       object_id=ref['id'], position=0))
-    assert not entry.errors
-    assert bool(choices) == (scenario in ('resume', 'restart', 'cancel'))
-    if scenario == 'cancel':
+    assert bool(entry.errors) == (scenario == 'switched_during_prompt')
+    assert bool(choices) == (scenario in ('resume', 'restart', 'cancel', 'switched_during_prompt'))
+    if scenario in ('cancel', 'switched_during_prompt'):
         assert not entry.played and any(a=='pan_close_stream' for a, _ in entry.calls)
     else:
         data, = entry.played

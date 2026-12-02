@@ -145,7 +145,11 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
             if type(stamp) is not str or not re.fullmatch('[0-9a-f]{64}', stamp):
                 raise PanError('PAN_REPLY_INVALID')
             data['_file_resume_stamp'] = stamp
-            saved = _history_record(file_ref['id'], binding)
+            try:
+                saved = _history_record(file_ref['id'], binding)
+            except (ValueError, OSError, RuntimeError):
+                binding.require_current()
+                saved = None  # A missing bookmark cannot veto a verified playable original.
             offset = _emby_offset(saved, history, stamp)
             if offset and not (reservation or {}).get('restart'):
                 if not (reservation or {}).get('from_history'):
@@ -154,6 +158,9 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
                         '从 %d:%02d 继续播放' % divmod(seconds, 60), '从头播放'])
                     if choice not in (0, 1):
                         return
+                    accounts = call('pan_status', {})['providers']
+                    if [r['account'] for r in accounts if r['provider'] == 'emby'] != [expected]:
+                        raise PanError('PAN_ACCOUNT_CHANGED')
                     if choice == 1:
                         offset = 0
                 binding.require_current()
