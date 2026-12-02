@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "predecessor_sha256": "7c149cd68130160f5a083b4b24e8bd5ce7e99def6568569e6195300f5a48f2d4",
+  "patches": [
+    {
+      "file": "ce-speech-alternatives.patch",
+      "sha256": "7e54346d9b2c81525e0478f67c5a223adf8db26e343be32768efc247c239a577",
+      "scope": "Optional user-triggered Linux local recognizer and native keyboard alternatives"
+    }
+  ]
+}
