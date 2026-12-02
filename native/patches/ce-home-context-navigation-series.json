@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "predecessor_sha256": "c024efd605aa31a5077602a39c1f0071ceab5972560a0dc59a30bb4cb85f7fcd",
+  "patches": [
+    {
+      "file": "ce-home-context-navigation.patch",
+      "sha256": "8a04bd15673dac09e6ca8d4b05fe20a01a6a12dc83d5beddb3bdd5b29a020512",
+      "scope": "Preserve discrete horizontal home rail navigation after a context menu is dismissed by Back"
+    }
+  ]
+}

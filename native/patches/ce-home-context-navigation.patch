@@ -1,0 +1,84 @@
+--- a/xbmc/dialogs/GUIDialogContextMenu.h
++++ b/xbmc/dialogs/GUIDialogContextMenu.h
+@@ -103,6 +103,8 @@
+   ~CGUIDialogContextMenu(void) override;
+   bool OnMessage(CGUIMessage &message) override;
+   bool OnAction(const CAction& action) override;
++  bool OnBack(int actionID) override;
++  bool WasDismissedFromHome() const { return m_clickedButton == DISMISSED_FROM_HOME; }
+   void SetPosition(float posX, float posY) override;
+ 
+   static bool SourcesMenu(const std::string &strType, const CFileItemPtr& item, float posX, float posY);
+@@ -142,6 +144,8 @@
+   /// \brief Stored size of background image (height or width depending on grouplist orientation)
+   float m_backgroundImageSize;
+   int m_initiallyFocusedButtonIdx = 0;
++  // Keep the reason for dismissal without changing the layout or public result.
++  static constexpr int DISMISSED_FROM_HOME = -2;
+   int m_clickedButton;
+   CContextButtons m_buttons;
+   const CGUIControl *m_backgroundImage = nullptr;
+--- a/xbmc/dialogs/GUIDialogContextMenu.cpp
++++ b/xbmc/dialogs/GUIDialogContextMenu.cpp
+@@ -103,6 +103,14 @@
+   return CGUIDialog::OnAction(action);
+ }
+ 
++bool CGUIDialogContextMenu::OnBack(int actionID)
++{
++  if (m_clickedButton == -1 &&
++      CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow() == WINDOW_HOME)
++    m_clickedButton = DISMISSED_FROM_HOME;
++  return CGUIDialog::OnBack(actionID);
++}
++
+ void CGUIDialogContextMenu::OnInitWindow()
+ {
+   m_clickedButton = -1;
+@@ -663,7 +671,7 @@
+   dialog->PositionAtCurrentFocus();
+   dialog->m_initiallyFocusedButtonIdx = focusedButtonIdx;
+   dialog->Open();
+-  return dialog->m_clickedButton;
++  return dialog->m_clickedButton >= 0 ? dialog->m_clickedButton : -1;
+ }
+ 
+ int CGUIDialogContextMenu::ShowAndGetChoice(const CContextButtons &choices)
+@@ -682,7 +690,7 @@
+     pMenu->Open();
+ 
+     int idx = pMenu->m_clickedButton;
+-    if (idx != -1)
++    if (idx >= 0)
+       return choices[idx].first;
+   }
+   return -1;
+--- a/xbmc/guilib/GUIWindowManager.cpp
++++ b/xbmc/guilib/GUIWindowManager.cpp
+@@ -1245,6 +1245,26 @@
+         }
+         return false;
+       }
++      // Back has already dismissed this menu. Keep its exit animation, but let an
++      // immediate fresh Left/Right reach the home rail under that same menu.
++      if (dialog->GetID() == WINDOW_DIALOG_CONTEXT_MENU &&
++          (action.GetID() == ACTION_MOVE_LEFT || action.GetID() == ACTION_MOVE_RIGHT) &&
++          action.GetHoldTime() == 0 && action.GetRepeat() == 0)
++      {
++        lock.lock();
++        const auto* menu = dynamic_cast<const CGUIDialogContextMenu*>(&*dialog);
++        const bool blocked = std::any_of(m_activeDialogs.begin(), m_activeDialogs.end(),
++            [&dialog](const auto& other) { return other != dialog && other->IsModalDialog(); });
++        auto* home = GetActiveWindow() == WINDOW_HOME ? GetWindow(WINDOW_HOME) : nullptr;
++        const auto* focused = home ? home->GetFocusedControl() : nullptr;
++        if (!blocked && menu && menu->WasDismissedFromHome() && focused && focused->IsContainer())
++        {
++          lock.unlock();
++          home->OnAction(action);
++          return true;
++        }
++        lock.unlock();
++      }
+       CLog::Log(LOGWARNING,
+                 "CGUIWindowManager - {} - ignoring action {}, because topmost modal dialog closing "
+                 "animation is running",

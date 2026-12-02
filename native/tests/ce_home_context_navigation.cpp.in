@@ -1,0 +1,136 @@
+// Only the surrounding GUI is modeled. The menu lifecycle, return values and
+// window manager's action router below are inserted from the selected sources.
+#include <algorithm>
+#include <cassert>
+#include <iostream>
+#include <memory>
+#include <mutex>
+#include <utility>
+#include <vector>
+
+enum { WINDOW_HOME = 10000, WINDOW_DIALOG_CONTEXT_MENU = 10106,
+       WINDOW_DIALOG_FULLSCREEN_INFO = 10142, ANIM_TYPE_WINDOW_CLOSE = 1,
+       BUTTON_START = 1001, LOGWARNING = 2, ACTION_MOVE_LEFT = 1, ACTION_MOVE_RIGHT = 2 };
+struct CAction {
+  int id; unsigned hold = 0; float repeat = 0;
+  int GetID() const { return id; }
+  unsigned GetHoldTime() const { return hold; }
+  float GetRepeat() const { return repeat; }
+};
+struct CLog { template<typename... Args> static void Log(Args&&...) {} };
+struct Control { bool container = true; bool IsContainer() const { return container; } };
+struct CGUIWindow {
+  bool modal = false, closing = false; int id = WINDOW_HOME, calls = 0, last = -1;
+  Control control; Control* focused = &control;
+  int GetID() const { return id; }
+  bool IsModalDialog() const { return modal; }
+  bool IsAnimating(int) const { return closing; }
+  Control* GetFocusedControl() { return focused; }
+  virtual bool OnAction(const CAction& action) { ++calls; last = action.id; return true; }
+  virtual ~CGUIWindow() = default;
+};
+struct CGUIDialog : CGUIWindow {
+  virtual bool OnBack(int) { closing = true; return true; }
+  virtual void OnInitWindow() { closing = false; }
+};
+using CContextButtons = std::vector<std::pair<int, int>>;
+struct CGUIDialogContextMenu : CGUIDialog {
+  @FLAGS@
+#if CANDIDATE
+  bool OnBack(int actionID) override;
+#endif
+  void OnInitWindow() override;
+  int m_clickedButton = -1, m_lastControlID = 0, m_initiallyFocusedButtonIdx = 0;
+  int nextChoice = -1;
+  CContextButtons m_buttons;
+  void Initialize() {}
+  void SetInitialVisibility() {}
+  void SetupButtons() {}
+  void PositionAtCurrentFocus() {}
+  void Open() {
+    OnInitWindow();
+    if (nextChoice < 0) OnBack(92);
+    else m_clickedButton = nextChoice;
+  }
+  static int Show(const CContextButtons&, int = 0);
+  static int ShowAndGetChoice(const CContextButtons&);
+};
+struct CGUIWindowManager {
+  int active = WINDOW_HOME;
+  CGUIWindow home;
+  std::shared_ptr<CGUIDialogContextMenu> menu = std::make_shared<CGUIDialogContextMenu>();
+  std::vector<std::shared_ptr<CGUIWindow>> m_activeDialogs;
+  bool HandleAction(CAction const&) const;
+  int GetActiveWindow() const { return active; }
+  template<class T> T* GetWindow(int) { return dynamic_cast<T*>(menu.get()); }
+  CGUIWindow* GetWindow(int id) const {
+    return id == WINDOW_HOME ? const_cast<CGUIWindow*>(&home) : nullptr;
+  }
+};
+struct GUI { CGUIWindowManager wm; CGUIWindowManager& GetWindowManager() { return wm; } };
+struct WinSystem { std::recursive_mutex gfx; auto& GetGfxContext() { return gfx; } };
+struct CServiceBroker {
+  static WinSystem* GetWinSystem() { static WinSystem w; return &w; }
+  static GUI* GetGUI() { static GUI gui; return &gui; }
+};
+
+@METHODS@
+
+int main() {
+  auto& wm = CServiceBroker::GetGUI()->GetWindowManager();
+  auto& menu = *wm.menu;
+  menu.modal = true;
+  menu.id = WINDOW_DIALOG_CONTEXT_MENU;
+  wm.m_activeDialogs = {wm.menu};
+  auto expect = [&](CAction action, bool delivered) {
+    auto before = wm.home.calls;
+    assert(wm.HandleAction(action));
+    assert(wm.home.calls == before + int(delivered));
+    if (delivered) assert(wm.home.last == action.id);
+  };
+  menu.OnInitWindow();
+  expect({ACTION_MOVE_RIGHT}, false); // the open menu owns input
+  menu.OnBack(92);
+  expect({ACTION_MOVE_RIGHT}, CANDIDATE);
+  expect({ACTION_MOVE_LEFT}, CANDIDATE);
+  for (int other : {3, 4, 7, 10, 92, 117}) expect({other}, false); // up/down/select/back/context
+  expect({ACTION_MOVE_LEFT, 300}, false);
+  expect({ACTION_MOVE_LEFT, 0, 20.0f}, false);
+  wm.home.control.container = false;
+  expect({ACTION_MOVE_LEFT}, false);
+  wm.home.control.container = true;
+  wm.home.focused = nullptr;
+  expect({ACTION_MOVE_LEFT}, false);
+  wm.home.focused = &wm.home.control;
+  auto nested = std::make_shared<CGUIDialog>();
+  nested->modal = true;
+  wm.m_activeDialogs.insert(wm.m_activeDialogs.begin(), nested);
+  expect({ACTION_MOVE_RIGHT}, false); // even a lower, closing modal must block
+  nested->closing = true;
+  expect({ACTION_MOVE_RIGHT}, false);
+  nested->modal = false;
+  expect({ACTION_MOVE_RIGHT}, CANDIDATE); // a notification is not a modal
+  wm.m_activeDialogs = {wm.menu};
+  wm.active = 10025;
+  expect({ACTION_MOVE_RIGHT}, false);
+  menu.OnInitWindow(); menu.OnBack(92);
+  wm.active = WINDOW_HOME;
+  expect({ACTION_MOVE_RIGHT}, false); // Back originated on a different window
+  menu.OnInitWindow(); menu.closing = true;
+  expect({ACTION_MOVE_RIGHT}, false); // programmatic close, no user Back
+  menu.m_clickedButton = 0; menu.OnBack(92);
+  expect({ACTION_MOVE_RIGHT}, false); // a chosen command must never forward
+  wm.m_activeDialogs = {nested}; nested->modal = true;
+  expect({ACTION_MOVE_RIGHT}, false); // keyboard, QR, other modal
+  wm.m_activeDialogs.clear();
+  expect({ACTION_MOVE_RIGHT}, true); // ordinary navigation still works
+  CContextButtons choices{{41, 0}, {57, 0}};
+  menu.nextChoice = -1;
+  assert(menu.Show(choices) == -1 && menu.ShowAndGetChoice(choices) == -1);
+  menu.nextChoice = 1;
+  assert(menu.Show(choices) == 1 && menu.ShowAndGetChoice(choices) == 57);
+  assert(menu.ShowAndGetChoice({}) == -1);
+  std::cout << (CANDIDATE ? "candidate: explicit home cancel delivers fresh directions"
+                           : "baseline: both fresh directions discarded")
+            << "; guards and public menu results passed (modeled windows)\n";
+}
