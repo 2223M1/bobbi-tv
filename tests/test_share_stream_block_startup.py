@@ -225,7 +225,7 @@ def test_four_failed_reads_in_same_first_block_do_not_replay_or_reset_budget(mon
         assert events[-1]['outcome'] == 'failed' and events[-1]['delivered'] == 0
 
 
-def test_new_seek_waiting_during_fetch_gets_gate_after_exact_accepted_prefix():
+def test_new_seek_waiting_during_fetch_gets_gate_after_exact_accepted_prefix(monkeypatch):
     paused, resume = Event(), Event()
     with pipeline(False, diagnostic=DIAGNOSTIC, body_pause=(128*1024, paused, resume)) as (
             service, connect, calls, events, _, peak):
@@ -233,8 +233,17 @@ def test_new_seek_waiting_during_fetch_gets_gate_after_exact_accepted_prefix():
         tail = None
         try:
             assert paused.wait(2)
+            gate = next(iter(service.records.values())).io_lock
+            contention_seen = Event()
+            contended = gate.contended
+            def observe():
+                result = contended()
+                if result:
+                    contention_seen.set()
+                return result
+            monkeypatch.setattr(gate, 'contended', observe)
             tail, tail_result, tail_errors, tail_done = background_fetch(connect, 'bytes=3000000-3032767')
-            wait_for(next(iter(service.records.values())).io_lock.contended)
+            wait_for(lambda: contention_seen.is_set() or observe())
             resume.set()
             assert tail_done.wait(4) and done.wait(4)
             assert not errors and result == [(206, PAYLOAD[:2*MIB])]

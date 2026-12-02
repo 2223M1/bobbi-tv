@@ -4,7 +4,7 @@ from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import socket
-from threading import Thread
+from threading import Event, Thread
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
@@ -265,6 +265,7 @@ def test_changes_during_http_fail_closed_without_local_overwrite(scene, change):
     saved(scene)
     before = (scene.root/'history/database.pickle').read_bytes()
     fired = []
+    committed = Event()
     def mutate(path):
         if fired: return
         fired.append(path)
@@ -277,11 +278,20 @@ def test_changes_during_http_fail_closed_without_local_overwrite(scene, change):
                 old, _ = registry.source_snapshot(scene.expected['source_id'])
                 registry.save(replace(old, name='Changed'))
                 registry.save(old)  # A-B-A cannot revive the original scope.
+                committed.set()
             finally:
                 registry.close()
     scene.wire.before = mutate
-    with pytest.raises((PanError, ValueError)):
+    # A zero-wait scope read may see the writer still holding SQLite or the
+    # committed generation. Neither observation may publish stale progress.
+    with pytest.raises((ValueError, OSError)) as refusal:
         inspect(scene)
+    if isinstance(refusal.value, OSError):
+        assert change == 'account' and str(refusal.value) == 'Account storage temporarily unavailable'
+    if change == 'account':
+        assert committed.wait(2)
+        with pytest.raises(PanError, match='PAN_ACCOUNT_CHANGED'):
+            scene.accounts.require_current(scene.expected)
     assert len(fired) == 1 and (scene.root/'history/database.pickle').read_bytes() == before
 
 
