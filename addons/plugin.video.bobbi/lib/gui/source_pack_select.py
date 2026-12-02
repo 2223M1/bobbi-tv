@@ -7,6 +7,52 @@ from lib.utils.general.utils import DebridType
 from lib.clients.stremio.playback import resolve_stremio_playback_url
 
 
+def resolve_pack_file(source, pack_info, item_information, position, *, playback_client):
+    """Resolve one original pack row without recapturing the playback owner."""
+    if source is None or not isinstance(pack_info, dict):
+        return None
+    files = pack_info.get("files")
+    if (not isinstance(files, (list, tuple)) or isinstance(position, bool)
+            or not isinstance(position, int) or not 0 <= position < len(files)):
+        return None
+    row = files[position]
+    if not isinstance(row, (list, tuple)) or len(row) != 2:
+        return None
+    locator, title = row
+    if not isinstance(title, str) or not title.strip():
+        return None
+
+    if source.debridType in (DebridType.RD, DebridType.TB):
+        torrent_id = pack_info.get("torrent_id")
+        for identifier in (locator, torrent_id):
+            if (isinstance(identifier, bool) or not isinstance(identifier, (int, str))
+                    or isinstance(identifier, int) and identifier < 0
+                    or isinstance(identifier, str) and not identifier.strip()):
+                return None
+        selected = {"file_id": locator, "file_position": position, "torrent_id": torrent_id}
+    else:
+        if not isinstance(locator, str) or not locator.strip():
+            return None
+        selected = {"url": locator, "file_position": position}
+
+    information = item_information or {}
+    data = {
+        "type": source.type,
+        "debrid_type": source.debridType,
+        "is_torrent": False,
+        "is_pack": True,
+        "mode": information.get("mode"),
+        "ids": information.get("ids"),
+        "tv_data": information.get("tv_data"),
+        "stream_subtitles": source.streamSubtitles,
+        "title": title,
+        "pack_info": selected,
+    }
+    if source.stremioMetadata is not None:
+        data["stremio_metadata"] = source.stremioMetadata
+    return resolve_stremio_playback_url(data, playback_client=playback_client)
+
+
 class SourcePackSelect(SourcePackWindow):
     def __init__(
         self,
@@ -37,42 +83,10 @@ class SourcePackSelect(SourcePackWindow):
 
     def _resolve_item(self) -> None:
         self.setProperty("resolving", "true")
-
-        if self.source and self.pack_info:
-            common_data = {
-                "type": self.source.type,
-                "debrid_type": self.source.debridType,
-                "is_torrent": False,
-                "is_pack": True,
-                "mode": self.item_information.get("mode"),
-                "ids": self.item_information.get("ids"),
-                "tv_data": self.item_information.get("tv_data"),
-                "stream_subtitles": self.source.streamSubtitles,
-            }
-            if self.source.stremioMetadata is not None:
-                common_data["stremio_metadata"] = self.source.stremioMetadata
-            if self.source.debridType in [DebridType.RD, DebridType.TB]:
-                file_id, title = self.pack_info["files"][self.position]
-                data = {
-                    **common_data,
-                    "title": title,
-                    "pack_info": {
-                        "file_id": file_id,
-                        "file_position": self.position,
-                        "torrent_id": self.pack_info["torrent_id"],
-                    },
-                }
-            else:
-                url, title = self.pack_info["files"][self.position]
-                data = {
-                    **common_data,
-                    "title": title,
-                    "pack_info": {
-                        "file_position": self.position,
-                        "url": url,
-                    },
-                }
-            self.playback_info = resolve_stremio_playback_url(data, playback_client=self.playback_client)
+        self.playback_info = resolve_pack_file(
+            self.source, self.pack_info, self.item_information, self.position,
+            playback_client=self.playback_client,
+        )
 
         if not self.playback_info:
             self.setProperty("resolving", "false")

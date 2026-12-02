@@ -11,7 +11,7 @@ import xbmcgui
 from lib.db.cached import cache
 from lib.domain.torrent import TorrentStream
 from lib.gui.base_window import BaseWindow, _CAPTURE_PLAYBACK
-from lib.gui.source_pack_select import SourcePackSelect
+from lib.gui.source_pack_select import SourcePackSelect, resolve_pack_file
 from lib.player import JacktookPLayer
 from lib.utils.debrid.debrid_utils import get_pack_info
 from lib.utils.kodi.utils import (
@@ -475,26 +475,39 @@ class ResolverWindow(BaseWindow):
             self._cache_playback_info()
 
     def resolve_pack_source(self) -> None:
+        self.playback_info = None
+        if self.cancel_event.is_set() or not self._owns_selection():
+            return
         self.pack_info = get_pack_info(
             debrid_type=self.source.debridType,
             info_hash=self.source.infoHash,
         )
-        self.window = SourcePackSelect(
-            "source_pack_select.xml",
-            ADDON_PATH,
-            source=self.source,
-            pack_info=self.pack_info,
-            item_information=self.item_information,
-            playback_client=self.playback_client,
-        )
-        self.playback_info = self.window.doModal()
+        if self.cancel_event.is_set() or not self._owns_selection():
+            return
+        files = self.pack_info.get("files") if isinstance(self.pack_info, dict) else None
+        if isinstance(files, (list, tuple)) and len(files) == 1:
+            self.playback_info = resolve_pack_file(
+                self.source, self.pack_info, self.item_information, 0,
+                playback_client=self.playback_client,
+            )
+        elif isinstance(files, (list, tuple)) and len(files) > 1:
+            self.window = SourcePackSelect(
+                "source_pack_select.xml",
+                ADDON_PATH,
+                source=self.source,
+                pack_info=self.pack_info,
+                item_information=self.item_information,
+                playback_client=self.playback_client,
+            )
+            try:
+                self.playback_info = self.window.doModal()
+            finally:
+                del self.window
         if self.playback_info:
             self._merge_item_information()
             self._cache_playback_info()
         else:
             self.close_windows()
-
-        del self.window
 
     def _merge_item_information(self) -> None:
         # Keep the display title already assembled by the selected-source
