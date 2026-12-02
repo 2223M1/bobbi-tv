@@ -6,7 +6,7 @@ client and a focused Home container. No filenames, titles or URLs are emitted.
 from time import perf_counter, sleep
 
 
-def measure(rpc, rail, *, timeout=8, clock=perf_counter, wait=sleep):
+def measure(rpc, rail, *, timeout=8, dwell=0, clock=perf_counter, wait=sleep):
     rail = str(int(rail))
     prefix = 'Container(' + rail + ').'
     labels = ['Window.Property(xmlfile)', 'System.CurrentControlID'] + [
@@ -14,7 +14,9 @@ def measure(rpc, rail, *, timeout=8, clock=perf_counter, wait=sleep):
                                      'ListItemPosition(0).Label', 'ListItem.Property(Bobbi.CardKey)')]
     zero = clock()
     events = []
-    out = {'rail': int(rail), 'events': events, 'restored': False}
+    if not 0 <= dwell <= 5:
+        raise ValueError('Invalid menu dwell')
+    out = {'rail': int(rail), 'events': events, 'restored': False, 'dwell_ms': dwell * 1000}
 
     def elapsed():
         return round((clock() - zero) * 1000, 3)
@@ -65,6 +67,11 @@ def measure(rpc, rail, *, timeout=8, clock=perf_counter, wait=sleep):
         if not poll(menu_window, lambda wid: wid == 10106):
             out['status'] = 'menu_not_confirmed'
             return out
+        if dwell:
+            wait(dwell)
+            if menu_window() != 10106:
+                out['status'] = 'menu_closed_during_dwell'
+                return out
         start = clock()
         call('Input.Back')
         out['restored'] = poll(snapshot, lambda state: state == original)
