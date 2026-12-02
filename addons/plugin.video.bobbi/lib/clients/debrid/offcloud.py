@@ -16,7 +16,7 @@ from lib.utils.general.utils import (
 )
 from lib.utils.kodi.utils import dialog_text, get_setting, kodilog, notification
 
-EXTENSIONS = supported_video_extensions()[:-1]
+EXTENSIONS = supported_video_extensions()
 
 
 class OffcloudHelper:

@@ -63,7 +63,7 @@ class EasyDebridHelper:
         response_data = self.client.create_download_link(magnet)
         torrent_files = response_data.get("files", [])
 
-        extensions = supported_video_extensions()[:-1]
+        extensions = supported_video_extensions()
         torrent_files = [
             item
             for item in torrent_files
@@ -97,7 +97,7 @@ class EasyDebridHelper:
         if info:
             return info
 
-        extensions = supported_video_extensions()[:-1]
+        extensions = supported_video_extensions()
         magnet = info_hash_to_magnet(info_hash)
         response_data = self.client.create_download_link(magnet)
         torrent_files = response_data.get("files", [])

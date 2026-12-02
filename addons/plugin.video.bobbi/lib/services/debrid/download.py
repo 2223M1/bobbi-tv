@@ -63,7 +63,7 @@ def _handle_waiting_file_selection(
     client, torrent_id, torrent_info, progress_dialog, interval, pack
 ):
     files = torrent_info["files"]
-    extensions = supported_video_extensions()[:-1]
+    extensions = supported_video_extensions()
     items = [
         item
         for item in files

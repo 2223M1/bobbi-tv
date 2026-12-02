@@ -135,7 +135,7 @@ class RealDebridHelper:
     def handle_file_selection(self, torrent_info: Dict, is_pack: bool) -> None:
         """Handles file selection for Real-Debrid torrents."""
         files = torrent_info["files"]
-        extensions = supported_video_extensions()[:-1]
+        extensions = supported_video_extensions()
 
         video_files = [
             item for item in files if any(item["path"].lower().endswith(ext) for ext in extensions)

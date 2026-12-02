@@ -23,7 +23,7 @@ from lib.utils.kodi.utils import (
     translation,
 )
 
-EXTENSIONS = supported_video_extensions()[:-1]
+EXTENSIONS = supported_video_extensions()
 
 
 class TorboxException(Exception):

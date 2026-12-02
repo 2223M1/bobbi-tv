@@ -1515,8 +1515,8 @@ def is_torrent_url(uri):
 
 
 def supported_video_extensions():
-    media_types = getSupportedMedia("video").split("|")
-    return [ext for ext in media_types if ext not in non_direct_exts]
+    media_types = (ext.strip().lower() for ext in getSupportedMedia("video").split("|"))
+    return [ext for ext in media_types if ext.startswith('.') and len(ext) > 1 and ext not in non_direct_exts]
 
 
 def add_next_button(func_name, page=1, **kwargs):

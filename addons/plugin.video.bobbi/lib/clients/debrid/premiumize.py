@@ -97,7 +97,7 @@ class PremiumizeHelper:
         if info:
             return info
 
-        extensions = supported_video_extensions()[:-1]
+        extensions = supported_video_extensions()
         magnet = info_hash_to_magnet(info_hash)
         response_data = self.client.create_download_link(magnet)
 

@@ -88,7 +88,7 @@ class AllDebridHelper:
                 for f in flat_files
                 if any(
                     get_file_name(f).lower().endswith(ext)
-                    for ext in supported_video_extensions()[:-1]
+                    for ext in supported_video_extensions()
                 )
             ]
             if not all_links:
@@ -169,7 +169,7 @@ class AllDebridHelper:
             (f.get("l"), get_file_name(f))
             for f in flat_files
             if any(
-                get_file_name(f).lower().endswith(ext) for ext in supported_video_extensions()[:-1]
+                get_file_name(f).lower().endswith(ext) for ext in supported_video_extensions()
             )
         ]
         if not files:
