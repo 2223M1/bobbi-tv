@@ -191,6 +191,9 @@ class CatalogService:
         """A local click shortcut, never a new file authorization."""
         from bobbi_core.catalog_query import parameters
         from .pan_accounts import PanError
+        if type(single) is dict and set(single) == {'picker_match'}:
+            from .catalog_picker import require_match
+            return require_match(self, expected, object_id, single['picker_match'])
         if (type(single) is not dict or set(single) != {'query', 'projection_revision'}
                 or type(single['projection_revision']) is not int or single['projection_revision'] < 0):
             raise PanError('CATALOG_SINGLE_CHANGED')

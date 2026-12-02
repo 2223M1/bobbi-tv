@@ -1901,6 +1901,12 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
     if preferred:
         session.publish(session.epoch, 'preferred', _prepare_stremio_results(preferred))
     local_catalogs = not scoped_addon_url and not jackgram_only
+    from lib.clients import owned_sources
+    owned_target = (owned_sources.target_for(ids, mode, tv_data) if local_catalogs
+                    and not (playback_context or {}).get('playnext_context') else None)
+    if owned_target and binding is not None:
+        from bobbi_platform.playback_client import capture_transport
+        session.indexed_transport = capture_transport(binding=binding)
     active_local_providers = (
         tuple(
             label for label, sid in (('漫迪 MDsub', 'mdsub'), ('115-local-index', '115-local-index'))
@@ -1923,7 +1929,7 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
         # identity gate. Keep stable locators out of the legacy search cache.
         catalog_rows, ordinary = [], []
         for row in rows:
-            (catalog_rows if provider_for(row) else ordinary).append(row)
+            (catalog_rows if isinstance(row, owned_sources.OwnedFile) or provider_for(row) else ordinary).append(row)
         rows = ordinary
         if not rows:
             return SearchResults(catalog_rows, upstream) if upstream is not None else catalog_rows
@@ -1971,6 +1977,15 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
 
     def setup(manager):
         phase('SETUP_BEGIN')
+        transport = getattr(session, 'indexed_transport', None)
+        if transport and transport[0]:
+            try:
+                providers = owned_sources.registered_providers(binding)
+            except (ValueError, OSError, RuntimeError):
+                providers = ()
+            for provider in providers:
+                manager.submit_task(owned_sources.LABELS[provider], 'owned-' + provider,
+                    owned_sources.candidates, transport, provider, owned_target)
         if manager.retrying and ready_setup:
             manager.query_result_cache.resume_cached_queries()
             return ready_setup[0](manager)

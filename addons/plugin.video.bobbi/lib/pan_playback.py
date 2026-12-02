@@ -203,6 +203,7 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
     if fallback is not None:
         binding.require_current()
         xbmc.executebuiltin('ActivateWindow(Videos,"' + fallback + '",return)')
+    return bool(player and player._resolution_answered and not getattr(player, '_startup_failure_category', ''))
 
 
 def _wait_result(action, body, timeout, progress, current, rpc):
@@ -387,7 +388,8 @@ def single(params):
         xbmcgui.Dialog().ok('未打开片库文件', _failure(error))
 
 
-def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, playback_adapter=None):
+def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, playback_adapter=None,
+            control_snapshot=None):
     """Reserve explicit user intent before IO; the index itself grants no playback right."""
     if params.get('source'):
         return mounted(params)
@@ -430,7 +432,8 @@ def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, 
         locator = 'bobbipan://%s/%s' % (expected['provider'], identifier)
         if native:
             identity = data_identity(dict(_pan_file=True, _pan_locator=locator, url=locator))
-            owner = context(select(read_snapshot(), request, identity, account_scope=expected), request)
+            owner = context(select(control_snapshot if control_snapshot is not None else read_snapshot(),
+                                   request, identity, account_scope=expected), request)
         else:
             call('standard_playback', dict(operation='select', request_id=request, account=expected))
         body = dict(expected=expected, object_id=identifier, request_id=request, intent='play')
@@ -438,13 +441,15 @@ def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, 
             body['single'] = single
         if not _prepare_ticket('catalog_prepare_play', body, request, '正在核验片库原文件', call, binding):
             return
-        play(dict(ticket=request), reservation=dict(account=expected, owner=owner,
+        opened = play(dict(ticket=request), reservation=dict(account=expected, owner=owner,
             object_id=identifier, file_ref=history_ref, position=position, versions=versions), transport=transport, playback_adapter=adapter)
         handed = True
+        return opened
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
         labels = {'CATALOG_RECHECK_INCOMPLETE': '有限检查内未能确认原文件，请从“我的文件”回原目录选择。',
                   'CATALOG_SOURCE_UNAVAILABLE': '索引来源暂不可用，原文件与观看记录仍保留。',
-                  'PAN_ACCOUNT_CHANGED': '账号已变化，请返回片库重新选择。'}
+                  'PAN_ACCOUNT_CHANGED': '账号已变化，请返回片库重新选择。',
+                  'CATALOG_SINGLE_CHANGED': '片库文件或作品关联已变化，请重新搜索后再选择。'}
         if str(error) == 'CATALOG_SINGLE_CHANGED' and versions is not None:
             fallback = versions
         else:

@@ -340,6 +340,9 @@ class Host:
             from .catalog_navigation import history_links
             history = self._file_history()
             return history_links(self._catalog(), self._pans(), history=history, **body)
+        if action == 'catalog_picker_variants' and set(body) == {'provider', 'target'}:
+            from .catalog_picker import discover
+            return discover(self, **body)
         if action == 'catalog_public_holdings' and set(body) == {'identities'}:
             from .catalog_navigation import public_holdings
             return public_holdings(self._catalog(), self._pans(), **body)

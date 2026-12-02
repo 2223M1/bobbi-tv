@@ -161,6 +161,12 @@ def manual_modal(window, base_modal):
                 window.source_pump.cancel()
                 window.source_session.cancel()
             return False
+        from lib.clients.owned_sources import OwnedFile, play_selected
+        if isinstance(source, OwnedFile):
+            if play_selected(window, source):
+                return True
+            window.source_session.reopen()
+            continue
         request_id = window.item_information.get('request_id')
         def still_selected():
             return bool(request_id and not xbmc.Monitor().abortRequested()

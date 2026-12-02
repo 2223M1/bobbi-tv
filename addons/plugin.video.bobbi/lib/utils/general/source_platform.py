@@ -44,6 +44,10 @@ def source_libraries(source):
     if getattr(source, 'type', '') != 'Direct':
         return {}
     site = getattr(source, 'indexer', '')
+    if site in ('Emby', 'Jellyfin'):
+        from lib.clients.owned_sources import OwnedFile
+        if isinstance(source, OwnedFile):
+            return source.sourceLibraries
     if site == '漫迪 MDsub' and getattr(source, 'guid', '').startswith('mdsub:'):
         return {ref('mdsub', 'public'): '漫迪公开片库'}
     if site in _SHARED and getattr(source, 'guid', '').startswith('sharelib:'):

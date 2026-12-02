@@ -457,6 +457,12 @@ class SourceSelect(BaseWindow):
             # Resolution runs outside the source dialog's GUI callback. The
             # source dialog has already closed; only one loading owner remains.
             source, options = pending
+            from lib.clients.owned_sources import OwnedFile, play_selected
+            if isinstance(source, OwnedFile):
+                if play_selected(self, source):
+                    return True
+                self.source_session.reopen()
+                continue
             if self._resolution_answered:
                 self.item_information["direct_playback_handoff"] = True
             resolver = ResolverWindow(
@@ -943,6 +949,16 @@ class SourceSelect(BaseWindow):
 
         menu_items = []
         menu_actions = []
+
+        from lib.clients.owned_sources import OwnedFile
+        if isinstance(selected_source, OwnedFile):
+            # This local selection has no shareable/downloadable URL.
+            if xbmcgui.Dialog().select('片库文件', ['播放所选文件']) == 0:
+                session = getattr(self, 'source_session', None)
+                chosen = session.capture(session.epoch, key) if session else None
+                if chosen is not None:
+                    self._resolve_item(chosen)
+            return
 
         if selected_source.type == IndexerType.TORRENT:
             menu_items.extend(
@@ -1553,6 +1569,15 @@ class SourceSelect(BaseWindow):
         retry_account=None,
         retry_cancelled=None,
     ) -> None:
+        from lib.clients.owned_sources import OwnedFile
+        if isinstance(selected_source, OwnedFile):
+            if self._selection_locked or not getattr(self, 'source_session', None):
+                return
+            self._selection_locked = True
+            self._restore_key, self._restore_position = self.source_session.key(selected_source), self.position
+            self._pending_selection = (selected_source, {}) if self._native_owner else selected_source
+            self.close()
+            return
         if not getattr(self, "_native_owner", False):
             from lib.portable import queue_selected
             return queue_selected(self, selected_source, pack_select, is_subtitle_download, local_subtitle_path)
