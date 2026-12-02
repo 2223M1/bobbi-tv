@@ -111,8 +111,14 @@ def test_cloud_detailed_menu_has_live_preparation_entry_and_preserves_existing_i
     monkeypatch.setattr(cloud_hub,'status',lambda:dict(authenticated=True,preparation={'state':'NOT_CONFIGURED'}))
     monkeypatch.setattr(cloud_hub.cd2_mounts,'discover',lambda:())
     monkeypatch.setattr(catalog_ui,'watch_preparation',lambda **kw:seen.append(kw))
-    dialog=SimpleNamespace(select=lambda title,labels:menus.append(labels) or selected.pop(0))
+    preselected=[]
+    def choose(title, labels, autoclose=0, preselect=-1):
+        menus.append(labels)
+        preselected.append(preselect)
+        return selected.pop(0)
+    dialog=SimpleNamespace(select=choose)
     cloud_hub.details(dialog)
     assert seen==[{'dialog':dialog}]
     assert menus[0][6]=='原生多网盘 · 接入与验证'
     assert menus[0][7]=='115 准备任务 · 只读实时状态'
+    assert preselected==[-1,7]

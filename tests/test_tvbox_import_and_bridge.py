@@ -405,7 +405,9 @@ def test_three_tv_import_channels_native_handoff_and_probed_lives_export(tmp_pat
     """R19-01..10: TV phone launcher, native WebDAV handoff, and probed standalone lives M3U8 export."""
     builtins = []
     monkeypatch.setattr('bobbi_platform.paths.ProfileBinding', lambda: SimpleNamespace(require_current=lambda: None))
-    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(executebuiltin=lambda cmd: builtins.append(cmd)))
+    account_keyboard = SimpleNamespace(doModal=lambda: None, isConfirmed=lambda: True, getText=lambda: '')
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
+        executebuiltin=lambda cmd: builtins.append(cmd), Keyboard=lambda *args: account_keyboard))
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(ALPHANUM_HIDE_INPUT=1))
 
     store = Registry(tmp_path / 'libraries.sqlite3')
@@ -416,7 +418,7 @@ def test_three_tv_import_channels_native_handoff_and_probed_lives_export(tmp_pat
         assert builtins == ['RunPlugin(plugin://plugin.video.bobbi/?action=source_import_manage_phone)']
 
         # Option 3 ('native_handoff' -> 'webdav') guides user into native WebDAV source
-        inputs = iter(['https://alist.example.invalid/dav/', '我的小雅 AList', ''])
+        inputs = iter(['https://alist.example.invalid/dav/', '我的小雅 AList'])
         selects = iter([3, 0])
         dlg_dav = SimpleNamespace(
             select=lambda *a: next(selects),
