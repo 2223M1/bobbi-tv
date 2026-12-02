@@ -2,9 +2,9 @@
   "schema": 1,
   "components": {
     "plugin.video.bobbi": {
-      "CHANGELOG.md": "d8381400fff2e9a7b105a43373d56f339290a38cd099e30d6ed3282ae80b1148",
+      "CHANGELOG.md": "be7a5760769e502c5d2bd1d24d67b02d249a42f388b1964f5f6490fb7a6b2367",
       "README.md": "331eb8ea3d10f697c13a5810271a1f9182c7d4e4ece05ec9af0b353a6bee7d72",
-      "addon.xml": "1082fa0ead15a9304b02c7ab4d8e3ca8af3e0112c2e59a17ce23e8bbf516ab1e",
+      "addon.xml": "efdab8e5a6a72b73fcd86fa0bde5816e942ed4560359db41223f89c596cb8cdb",
       "bobbi.py": "a8dac4cd24f31fc641940def2eb8e2d619c7c02e9383fecc2a3648070be051b2",
       "bobbi.select.json": "cfbffb55a9c01049dd335dc17d9d7436656e57896c2608f06bd09dabc627c6b7",
       "fanart.png": "65e37420e8595145d77d54cbd42f303aeebaf14b5d13916b39c47c5d00822162",
@@ -270,8 +270,8 @@
       "lib/gui/skip_intro_window.py": "c76aabca789d83e1df36510e7834d278cc3b26d9eac3cbb00b3a94615faa831d",
       "lib/gui/source_manager_dialog.py": "0eedd7bbb4cdea86becf3738a27b93f8c14c46bfe21a8e6fec39409cdde83e14",
       "lib/gui/source_pack_select.py": "057e7a8e4eb6cff4ff0e2a7aaa1d17656af4d4103a45519d179db50fd63da1d2",
-      "lib/gui/source_pack_window.py": "452efb5c3d3311274c2a90a64e6aa8e7aa91918d33ec9c42a989a3f50546d7f5",
-      "lib/gui/source_select.py": "b52efda62e535ee4a4bf81bbcd4e2f7b1f62d5a625c1bc6772e173e77c77c3dd",
+      "lib/gui/source_pack_window.py": "d92448abe138e67c6eb49e256bc3dd2a087e21db2c7e8cafeaeb737e7b91cc12",
+      "lib/gui/source_select.py": "f659da5021320f784ae616822621d7da63ecd2e1d8be407cc6e3582b14bd4ef5",
       "lib/gui/terminal_actions.py": "3c18be1ba89e0e3d16bc0238de2776e30c66827e1ab7faf06459589e4f707216",
       "lib/jacktook/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "lib/jacktook/client.py": "6b69200fdfb653d95499701dac585ac294ffd391344b950adec5d71c3e6b97f0",
@@ -444,7 +444,7 @@
       "resources/skins/Default/1080i/resume_dialog.xml": "ac6318c584accca3afb909cd2bbcb2fdf007df38b3ac4173c062ccd5cc8dd4bb",
       "resources/skins/Default/1080i/search_status.xml": "5fd60c63909902782467a2f92c9ac23a28ef77b06332bc4cbeaa33d7f4f94214",
       "resources/skins/Default/1080i/skip_intro.xml": "06d0e9f022304cfc2bec44ceb7e8b8f51fcd8dadf489cb456f5b2380a53b5f6c",
-      "resources/skins/Default/1080i/source_pack_select.xml": "c1db0e5293ea29a88d288f11d8032ed2d0e85eb2084326e6f2e5ba161adfd8ad",
+      "resources/skins/Default/1080i/source_pack_select.xml": "22ef77b7dd7de0a80e46af6af84be02af37e294d06b418c3a07949b5d19d5150",
       "resources/skins/Default/1080i/source_select.xml": "f54142d3544f92b1c22a01a0633785d0d7500edc364c6b7f8f8c6e0c445baf8e",
       "resources/skins/Default/1080i/source_select_direct.xml": "aa6fdb8ca77c4e9d7f2bc1d1c2bedafac7ab4ac087f8e0a39a61fc4260ad97f3",
       "resources/skins/Default/1080i/terminal-actions.xml": "5b92c502bd29f3ffe6efccb399efe8c06dada703b6a1c499715bd626a4a2e963",
@@ -974,7 +974,7 @@
       "resources/white.png": "1b285f3936913e90a0dd6e0e07b8f09b964a4e4b95cca70b1883a576183642fc"
     },
     "script.bobbi.start": {
-      "addon.xml": "e60b427f710db3310a597b57cd8148914056df65fe9de7c28c2badfb822dcf81",
+      "addon.xml": "c4e53fc26d5cf366e1de5a81e2468a6ab7dbd8fe57d4d58046136210837dedec",
       "default.py": "61a8c8dea81ac2d99b97a3bcf5f5927a61cffdded9bbbcfe1e2a33aafaa57c89",
       "resources/language/resource.language.en_gb/strings.po": "402f393a70e537cfe5c1a5e49e5649351ef75735fd40bd7172788ca97e35a1bc",
       "resources/language/resource.language.zh_cn/strings.po": "b26424b0f8df63894e9eed5d6df3037003c7f62ab17d3007e9690b8bff55859e"
@@ -1160,7 +1160,7 @@
       "resources/settings.xml": "422d302f662b1eca9e872cb663f342cd757d29dd3e24124fa2779486b46a3b3b"
     },
     "script.module.bobbi.platform": {
-      "addon.xml": "08e65e1dd27a4316291d5664355d956dba8b7dfceea2eb12e81e5636984ecdce",
+      "addon.xml": "4c8469c404e843a507fbbdd8cbedb684bba157fe563225902bbb25b5a3b4c6ea",
       "lib/bobbi_platform/__init__.py": "691d6a67c49a1ef4a8d8f5e6c5d732f271a4ffbcd755eb4b1da424b87554fb97",
       "lib/bobbi_platform/_vendor/__init__.py": "22e2f9041b74d877917f3bf76e71e521b21368602291a46e4cbc8218c45f233b",
       "lib/bobbi_platform/_vendor/segno/__init__.py": "d6fec9545c9e5f4738f56d74940d4874dfaa78b2bb8180d463035679284995ae",
@@ -1247,7 +1247,7 @@
       "lib/bobbi_platform/pan_providers.py": "334eb6d948948dd387a37958c7c0b015b398ec7a1aaa3d510335a8c4e3d9f03d",
       "lib/bobbi_platform/pan_quark_uc.py": "6ad3f79ce8174a1a3a09801b1efe9558ba0efe6145e27bf8b7dffac2928cacd7",
       "lib/bobbi_platform/pan_request_policy.py": "9ec9cdba565658331c07ccab0233bed0a96e7ccd0086e7587b051cbaf6b33ac1",
-      "lib/bobbi_platform/pan_service.py": "a8c4f6d2749f025b7b4f44c41ceaba9f43919f26315c3ce13425fd87d3507f2a",
+      "lib/bobbi_platform/pan_service.py": "b424810fa68dea76760a63bc2ae713982bce246be192d03ef0aaec6384c8516c",
       "lib/bobbi_platform/pan_stream.py": "41670c79120d256538946375e526acf4a96e854f61ad28a833527f997f93b4bd",
       "lib/bobbi_platform/pan_tianyi.py": "9266ccd8bedbdb4d9a7c3808975c601559410cfc2ef9447cb990469382931630",
       "lib/bobbi_platform/pan_tokens.py": "3951a4369b07bda61c51d2e38d9375ae9240ec66395ff4c238a9515417fc3a44",
@@ -1263,7 +1263,7 @@
       "lib/bobbi_platform/release_trust.json": "a4fe050314256b7455ce55c787aa294c194059507c7c9637c8a65c3fcb55841b",
       "lib/bobbi_platform/runtime.py": "94c1aaededc97e7ab5b61f6fc40eeded7584dee9ba3ade92185d74f50ce6b091",
       "lib/bobbi_platform/scan_sources.py": "a28bb97fc13b1a4b8c46a32152004df12f19230e48b0b1e0b537f96f6ad50bc2",
-      "lib/bobbi_platform/server_accounts.py": "8303eea62b9a3b5d8f0056719351c8d47e108c20d2f83a8f2a2963b1733369ad",
+      "lib/bobbi_platform/server_accounts.py": "cdca17b7de4dc88356d7d02884ec25779247fcc98b6e1424fa53a8f0681b5c5b",
       "lib/bobbi_platform/server_emby.py": "33bb55e99c63ae34cd3d8d9f6abbc47c42710f477bcf724cf88cfa1aaba749f9",
       "lib/bobbi_platform/server_http.py": "349007178592b82cc0d12ca300059fe8f51609524d39838cc0ac4a4fbc16f107",
       "lib/bobbi_platform/server_plex.py": "4091bcc54ede81bc1d9746f77becfa7b625ed2e6c20b10806c0e156175e3260d",
