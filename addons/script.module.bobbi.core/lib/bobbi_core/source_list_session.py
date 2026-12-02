@@ -72,7 +72,15 @@ class SourceListSession:
         # A swarm/file can be offered with different subtitle attachments or
         # playback hints. Preserve that choice before preprocessing and the
         # progressive pool coalesce it; rank_sources cannot recover a lost row.
-        payload = dict(metadata=metadata,
+        # Names, descriptions, display size and provider-specific extras are
+        # not playback choices. A torrent also ignores metadata.url in favour
+        # of its source locator; short-lived display copies must not split it.
+        playback_metadata = {name: metadata[name] for name in (
+            'ytId', 'externalUrl', 'videoHash', 'subtitles', 'sources', 'trackers',
+            'fileMustInclude', 'nzbUrl', 'archiveUrls', 'servers',
+            'behaviorHints', 'proxyHeaders', 'proxy_headers', 'headers',
+            '_invalid_file_index') if metadata.get(name)}
+        payload = dict(metadata=playback_metadata,
                        subtitles=getattr(source, 'streamSubtitles', []) or [],
                        local_subtitles=getattr(source, 'localSubtitles', []) or [],
                        prepared_subtitle=getattr(source, 'preparedSubtitle', {}) or {})

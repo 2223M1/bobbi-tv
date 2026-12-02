@@ -98,6 +98,22 @@ def test_playback_attachment_and_nested_hint_variants_keep_separate_stable_keys(
     assert session.key(second) == session.key(deepcopy(second))
 
 
+@pytest.mark.parametrize('field,value', [('name', 'Renamed provider'), ('title', 'Updated card'),
+    ('description', 'Updated seed count and note'), ('size', 1000000001),
+    ('meta', {'indexer': 'New display label'}), ('url', 'https://fixture.invalid/rotating?token=two')])
+def test_torrent_display_metadata_and_unused_url_do_not_create_another_choice(field, value):
+    from copy import deepcopy
+    first = stremio_rows()[0]
+    second = deepcopy(first)
+    second.stremioMetadata[field] = value
+    session = SourceListSession({}, lambda rows: rows)
+    assert session.key(first) == session.key(second)
+    session.publish(session.epoch, 'first', [first])
+    key = session.key(first); session.focus(key, 0)
+    session.publish(session.epoch, 'later', [second])
+    assert len(session.snapshot()['entries']) == 1 and session.focus_key == key
+
+
 @pytest.mark.parametrize('verified,failure,same_bytes,same_edition,expected', [
     (True, '', True, True, 1), (False, '', True, True, 2),
     (True, 'share_revoked', True, True, 2), (True, '', False, True, 2),
