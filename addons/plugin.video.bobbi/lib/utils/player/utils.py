@@ -85,6 +85,13 @@ def _build_elementum_movie_file_match(title: Any) -> str:
 
 
 def resolve_playback_url(data: Dict[str, Any], *, playback_client=None) -> Optional[Dict[str, Any]]:
+    if "_debrid_cloud_row" in data:
+        from lib.clients.debrid.cloud_history import resolve_cloud_row
+        url = resolve_cloud_row(data["_debrid_cloud_row"])
+        if not url:
+            return None
+        data.update(url=url, transient_url=True)
+        return data
     indexer_type: str = data.get("type", "")
     debrid_type: Any = data.get("debrid_type", "")
     is_pack: bool = data.get("is_pack", False)

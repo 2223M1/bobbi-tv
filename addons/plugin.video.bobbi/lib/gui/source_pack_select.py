@@ -56,6 +56,9 @@ def resolve_pack_file(source, pack_info, item_information, position, *, playback
         if (not isinstance(meta, dict) or any(meta.get(k) is not None for k in ("fileIdx", "file_idx"))
                 or getattr(source, "requiresCatalogEpisodeProof", False)):
             return None
+        # Keep the original torrent selection for the native request. The
+        # provider file identity is additional; a short URL cannot replace it.
+        data.update(info_hash=source.infoHash, source_title=source.title)
         return pack_info.resolve(data, locator, title)
     return resolve_stremio_playback_url(data, playback_client=playback_client)
 

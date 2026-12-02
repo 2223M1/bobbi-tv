@@ -1,4 +1,5 @@
 import copy
+from urllib.parse import unquote, urlsplit
 from typing import Any, Dict, List, Optional
 
 from lib.api.debrid.offcloud import Offcloud
@@ -81,29 +82,34 @@ class OffcloudHelper:
             if not request_id:
                 continue
 
-            explored = self.client.explore_cloud_download(request_id, detailed=True)
-            if isinstance(explored, dict) and explored.get("error") == "Bad archive":
-                kodilog(
-                    "Offcloud cloud listing skipped single-file transfer that cannot be explored"
-                )
-                continue
-
-            files = explored.get("files", []) if isinstance(explored, dict) else []
-            video_files = self._video_files(files)
-            if not video_files:
-                continue
-
-            for file_item in video_files:
+            for file_item in self.cloud_files(request_id):
                 downloads.append({
-                    "name": get_file_name(file_item), "request_id": request_id, "url": file_item["url"],
+                    "name": get_file_name(file_item), "request_id": request_id,
                     "created_at": item.get("createdOn", ""),
                 })
 
         return downloads
 
+    def cloud_files(self, request_id):
+        explored = self.client.explore_cloud_download(request_id, detailed=True)
+        if isinstance(explored, dict):
+            return self._video_files(explored.get("files") or [])
+        # The documented archive representation is an array of URLs. Only
+        # expose archive-relative names, never the signed service URL prefix.
+        rows = []
+        for link in explored if isinstance(explored, list) else ():
+            if not http_file_link(link):
+                continue
+            parts = [unquote(part) for part in urlsplit(link).path.split("/") if part]
+            if not parts:
+                continue
+            start = parts.index(str(request_id)) + 1 if str(request_id) in parts else len(parts)-1
+            name = "/".join(parts[start:])
+            if name and not any(ord(ch) < 32 for ch in name):
+                rows.append({"path":name, "url":link})
+        return self._video_files(rows)
+
     def get_link(self, info_hash, data) -> Optional[Dict[str, Any]]:
-        if http_file_link(data.get("url")):
-            return data
         return self.get_pack_info(info_hash).choose(data)
 
     def get_pack_link(self, data):

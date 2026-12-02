@@ -25,7 +25,6 @@ from lib.download_file_io import DownloadBusyError, download_lock, open_download
 from lib.utils.kodi.paths import join_kodi_path
 from lib.download_manager import DownloadManager
 from lib.gui.custom_progress import CustomProgressDialog
-from lib.nav.debrid import resolve_cloud_download_url
 from lib.utils.general.utils import set_pluging_category, supported_video_extensions
 from lib.utils.kodi.utils import (
     ADDON_HANDLE,
@@ -87,20 +86,14 @@ def handle_download_file(params):
 
 
 def download_cloud_file(params):
-    url = params.get("url", "")
-    filename = params.get("filename", "")
+    from lib.clients.debrid.cloud_history import resolve_cloud_row
+    try:
+        ref = json.loads(params.get("cloud_row", ""))
+    except (ValueError, TypeError):
+        ref = None
+    url = resolve_cloud_row(ref)
+    filename = (ref or {}).get("name", "") if isinstance(ref, dict) else ""
     mode = params.get("mode", "movie")
-    debrid_type = params.get("debrid_type", "")
-
-    if not url and debrid_type in ("TB", "Torbox"):
-        url = resolve_cloud_download_url(
-            {
-                "debrid_type": debrid_type,
-                "torrent_id": params.get("torrent_id", ""),
-                "file_id": params.get("file_id", ""),
-            }
-        )
-
     if not url:
         notification("Download link unavailable.")
         return

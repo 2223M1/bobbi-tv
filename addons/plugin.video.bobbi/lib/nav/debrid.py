@@ -1,6 +1,4 @@
-from datetime import timedelta
 from threading import Thread
-from typing import Any, Dict, List
 
 from xbmcplugin import addDirectoryItem
 
@@ -15,7 +13,6 @@ from lib.clients.debrid.debrider import DebriderHelper
 from lib.clients.debrid.offcloud import OffcloudHelper
 from lib.clients.debrid.realdebrid import RealDebridHelper
 from lib.clients.debrid.torbox import TorboxHelper
-from lib.db.cached import cache
 from lib.services.debrid.auth import (
     run_alldebrid_auth,
     run_debrider_auth,
@@ -30,7 +27,6 @@ from lib.utils.general.utils import (
     IndexerType,
     build_list_item,
     check_debrid_enabled,
-    get_public_ip,
     get_random_color,
     set_pluging_category,
 )
@@ -42,7 +38,6 @@ from lib.utils.kodi.utils import (
     end_of_directory,
     finish_action,
     get_setting,
-    kodilog,
     notification,
     translation,
 )
@@ -94,13 +89,6 @@ DEBRID_INFO_HANDLERS = {
     DebridType.TB: lambda: TorboxHelper().get_info(),
     DebridType.OC: lambda: OffcloudHelper().get_info(),
 }
-
-
-DEBRID_CLOUD_CACHE_EXPIRY = timedelta(hours=1)
-
-
-def _cloud_downloads_cache_key(provider: str, page: int = 1) -> str:
-    return f"cloud_downloads|{provider}|{page}"
 
 
 def cloud_details(params):
@@ -188,194 +176,45 @@ def easynews_info(params):
     Easynews(user, password, timeout, notification).get_info()
 
 
-def get_rd_downloads(params):
-    page = int(params.get("page", 1))
-    debrid_type = DebridType.RD
-    debrid_color = get_random_color(debrid_type, formatted=False)
-    formatted_type = f"[B][COLOR {debrid_color}]{debrid_type}[/COLOR][/B]"
-
-    cache_key = _cloud_downloads_cache_key(DebridType.RD, page)
-    raw_downloads = cache.get(cache_key)
-    if raw_downloads is None:
-        rd_client = RealDebrid(token=str(get_setting("real_debrid_token", "")))
-        raw_downloads = rd_client.get_user_downloads_list(page=page)
-        cache.set(cache_key, raw_downloads, DEBRID_CLOUD_CACHE_EXPIRY)
-    downloads: List[Dict[str, Any]] = [item for item in raw_downloads if isinstance(item, dict)]
-
-    sorted_downloads = sorted(
-        downloads, key=lambda item: str(item.get("filename", "")), reverse=False
-    )
-    for download in sorted_downloads:
-        filename = download.get("filename", "")
-        torrent_li = build_list_item(f"{formatted_type} - {filename}", "download.png")
-        torrent_li.setProperty("IsPlayable", "true")
-        direct_url = download.get("download", "")
-        context_menu = [
-            (
-                translation(90791),
-                action_url_run(
-                    "download_cloud_file",
-                    url=direct_url,
-                    filename=filename,
-                    mode="movie",
-                    debrid_type=debrid_type,
-                ),
-            )
-        ]
-        torrent_li.addContextMenuItems(context_menu)
-        addDirectoryItem(
-            ADDON_HANDLE,
-            build_url(
-                "play_info_hash",
-                url=direct_url,
-                title=filename,
-                debrid_type=debrid_type,
-            ),
-            torrent_li,
-            isFolder=False,
-        )
-
-    if downloads:
-        next_item = build_list_item("下一页", "next.png")
-        next_item.setProperty("Bobbi.NextPage", "true")
-        addDirectoryItem(
-            ADDON_HANDLE,
-            build_url("get_rd_downloads", page=page + 1),
-            next_item,
-            isFolder=True,
-        )
-
-    end_of_directory()
+def _personal_downloads(provider, params):
+    from lib.api.debrid.base import ProviderException
+    from lib.clients.debrid.cloud_history import CloudHistory
+    try:
+        page = int(params.get("page", 1))
+        rows = CloudHistory(provider).rows(page)
+    except (ValueError, OSError, RuntimeError, ProviderException):
+        notification("账号或下载记录已变化，请刷新列表。")
+        end_of_directory(cache=False)
+        return
+    color = get_random_color(provider, formatted=False)
+    for ref in rows:
+        name = ref["name"]
+        item = build_list_item(f"[B][COLOR {color}]{provider}[/COLOR][/B] - {name}", "download.png")
+        item.setProperty("IsPlayable", "true")
+        item.addContextMenuItems([(translation(90791), action_url_run("download_cloud_file",
+            cloud_row=ref, filename=name, mode="movie", debrid_type=provider))])
+        addDirectoryItem(ADDON_HANDLE, build_url("play_media", data={
+            "title": name, "mode": "movie", "type": IndexerType.DEBRID,
+            "debrid_type": provider, "_debrid_cloud_row": ref, "selection_policy": "exact",
+        }), item, isFolder=False)
+    if provider == DebridType.RD and rows:
+        more = build_list_item("下一页", "next.png")
+        more.setProperty("Bobbi.NextPage", "true")
+        addDirectoryItem(ADDON_HANDLE, build_url("get_rd_downloads", page=page + 1), more, isFolder=True)
+    end_of_directory(cache=False)
     apply_section_view("view.downloads", content_type="files")
+
+
+def get_rd_downloads(params):
+    _personal_downloads(DebridType.RD, params)
 
 
 def get_tb_downloads(params):
-    debrid_type = DebridType.TB
-    debrid_color = get_random_color(debrid_type, formatted=False)
-    formatted_type = f"[B][COLOR {debrid_color}]{debrid_type}[/COLOR][/B]"
-
-    cache_key = _cloud_downloads_cache_key(DebridType.TB)
-    raw_downloads = cache.get(cache_key)
-    if raw_downloads is None:
-        raw_downloads = TorboxHelper().get_cloud_downloads()
-        cache.set(cache_key, raw_downloads, DEBRID_CLOUD_CACHE_EXPIRY)
-    downloads: List[Dict[str, Any]] = [item for item in raw_downloads if isinstance(item, dict)]
-
-    def _torbox_sort_key(item: Dict[str, Any]):
-        return (
-            str(item.get("updated_at") or item.get("created_at") or ""),
-            str(item.get("name", "")),
-        )
-
-    sorted_downloads = sorted(
-        downloads,
-        key=_torbox_sort_key,
-        reverse=True,
-    )
-
-    notification(
-        f"Torbox Cloud: {len(sorted_downloads)} playable items found",
-        time=2500,
-        sound=False,
-    ) if params.get("debug") else None
-
-    for download in sorted_downloads:
-        name = download.get("name", "")
-        torrent_li = build_list_item(f"{formatted_type} - {name}", "download.png")
-        torrent_li.setProperty("IsPlayable", "true")
-        context_menu = [
-            (
-                translation(90791),
-                action_url_run(
-                    "download_cloud_file",
-                    torrent_id=download.get("torrent_id", ""),
-                    file_id=download.get("file_id", ""),
-                    filename=name,
-                    mode="movie",
-                    debrid_type=debrid_type,
-                ),
-            )
-        ]
-        torrent_li.addContextMenuItems(context_menu)
-        addDirectoryItem(
-            ADDON_HANDLE,
-            build_url(
-                "play_media",
-                data={
-                    "title": name,
-                    "url": "",
-                    "mode": "movie",
-                    "type": IndexerType.DEBRID,
-                    "debrid_type": debrid_type,
-                    "torrent_id": download.get("torrent_id"),
-                    "file_id": download.get("file_id"),
-                    "info_hash": download.get("info_hash", ""),
-                },
-            ),
-            torrent_li,
-            isFolder=False,
-        )
-
-    end_of_directory()
-    apply_section_view("view.downloads", content_type="files")
+    _personal_downloads(DebridType.TB, params)
 
 
 def get_oc_downloads(params):
-    debrid_type = DebridType.OC
-    debrid_color = get_random_color(debrid_type, formatted=False)
-    formatted_type = f"[B][COLOR {debrid_color}]{debrid_type}[/COLOR][/B]"
-
-    cache_key = _cloud_downloads_cache_key(DebridType.OC)
-    raw_downloads = cache.get(cache_key)
-    if raw_downloads is None:
-        raw_downloads = OffcloudHelper().get_cloud_downloads()
-        cache.set(cache_key, raw_downloads, DEBRID_CLOUD_CACHE_EXPIRY)
-    downloads: List[Dict[str, Any]] = [item for item in raw_downloads if isinstance(item, dict)]
-
-    sorted_downloads = sorted(
-        downloads,
-        key=lambda item: (str(item.get("created_at") or ""), str(item.get("name", ""))),
-        reverse=True,
-    )
-
-    for download in sorted_downloads:
-        name = download.get("name", "")
-        direct_url = download.get("url", "")
-        torrent_li = build_list_item(f"{formatted_type} - {name}", "download.png")
-        torrent_li.setProperty("IsPlayable", "true")
-        torrent_li.addContextMenuItems(
-            [
-                (
-                    translation(90791),
-                    action_url_run(
-                        "download_cloud_file",
-                        url=direct_url,
-                        filename=name,
-                        mode="movie",
-                        debrid_type=debrid_type,
-                    ),
-                )
-            ]
-        )
-        addDirectoryItem(
-            ADDON_HANDLE,
-            build_url(
-                "play_media",
-                data={
-                    "title": name,
-                    "url": direct_url,
-                    "mode": "movie",
-                    "type": IndexerType.DEBRID,
-                    "debrid_type": debrid_type,
-                    "request_id": download.get("request_id", ""),
-                },
-            ),
-            torrent_li,
-            isFolder=False,
-        )
-
-    end_of_directory()
-    apply_section_view("view.downloads", content_type="files")
+    _personal_downloads(DebridType.OC, params)
 
 
 def download(magnet, debrid_type):
@@ -384,38 +223,6 @@ def download(magnet, debrid_type):
         notification(translation(90424))
         return
     handler(magnet)
-
-
-def resolve_cloud_download_url(data):
-    debrid_type = data.get("debrid_type", "")
-    if debrid_type in ("RD", "RealDebrid"):
-        url = data.get("url", "")
-        return url if url else None
-    elif debrid_type in ("TB", "Torbox"):
-        torrent_id = data.get("torrent_id", "")
-        file_id = data.get("file_id", "")
-        if not torrent_id or not file_id:
-            return None
-        cache_key = f"tb_download_link|{torrent_id}|{file_id}"
-        cached_url = cache.get(cache_key)
-        if cached_url:
-            return cached_url
-        try:
-            response = TorboxHelper().client.create_download_link(
-                torrent_id, file_id, get_public_ip()
-            )
-            if response:
-                url = response.get("data", "")
-                if url:
-                    cache.set(cache_key, url, timedelta(minutes=5))
-                    return url
-        except Exception as e:
-            kodilog(f"[resolve_cloud_download_url] TB link resolution failed: {e}")
-        return None
-    elif debrid_type in ("OC", "Offcloud"):
-        url = data.get("url", "")
-        return url if url else None
-    return None
 
 
 def rd_auth(params):

@@ -385,7 +385,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/utils/debrid/debrid_utils.py",
-        "line": 66,
+        "line": 67,
         "anchor": "def capture_search_debrid(settings_getter, *, current, cancelled, deadline, helper_factory=None):"
       },
       "note": "Each transform captures entry switches and this round's cancellation/deadline. Legacy RD OAuth, Debrider IP discovery and ambient credentials remain; scoped aggregate row cache is bypassed, not replaced."
@@ -1501,7 +1501,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/playback_request.py",
-        "line": 320,
+        "line": 327,
         "anchor": "class Client:"
       },
       "note": "The Client carries one injected transport through nested reads, claim receipt reconciliation and continuations. It owns no selection state and needs no optional PreparedSession or cloud account. Post-55b4f9b documentation assertion, absent from that frozen manifest/graph; not execution or device evidence."

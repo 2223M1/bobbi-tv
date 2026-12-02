@@ -193,6 +193,9 @@ def test_native_normal_movie_uses_discovered_snapshot_and_rechecks_owner(monkeyp
     assert [k for k,_ in events].count("add") == [k for k,_ in events].count("files") == 1
     assert [e for e in events if e[0]=="unlock"] == ([("unlock",BASE+"1")] if loss in ("none","during-unlock") else [])
     assert (obj.playback_info or {}).get("url") == (BASE+"played" if loss=="none" else None)
+    if loss == "none":
+        from bobbi_core.playback_request import data_identity, source_identity
+        assert data_identity(obj.playback_info) == source_identity(obj.source) == "bt:" + HASH
     if loss == "cancel": assert obj.user_cancelled
 
 

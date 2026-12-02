@@ -435,7 +435,7 @@ def get_source_status(res: TorrentStream) -> str:
     return label
 
 
-_FILE_CREDENTIALS = {
+FILE_CREDENTIAL_SETTINGS = {
     DebridType.RD: "real_debrid_token", DebridType.AD: "alldebrid_token",
     DebridType.TB: "torbox_token", DebridType.OC: "offcloud_token",
     DebridType.PM: "premiumize_token", DebridType.ED: "easydebrid_token", DebridType.DB: "debrider_token",
@@ -445,7 +445,7 @@ _FILE_CREDENTIALS = {
 def _file_request(debrid_type, action):
     from lib.clients.debrid.common import provider_files_owner
     helper = get_debrid_helper(debrid_type)
-    setting = _FILE_CREDENTIALS[debrid_type]
+    setting = FILE_CREDENTIAL_SETTINGS[debrid_type]
     captured = helper.client.token
     def current():
         return bool(captured) and get_setting(setting, "") == captured
