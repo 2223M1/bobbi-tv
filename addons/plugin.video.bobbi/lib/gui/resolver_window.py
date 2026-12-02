@@ -11,7 +11,7 @@ import xbmcgui
 from lib.db.cached import cache
 from lib.domain.torrent import TorrentStream
 from lib.gui.base_window import BaseWindow, _CAPTURE_PLAYBACK
-from lib.gui.source_pack_select import SourcePackSelect, resolve_pack_file
+from lib.gui.source_pack_select import SourcePackSelect, choose_pack
 from lib.player import JacktookPLayer
 from lib.utils.debrid.debrid_utils import get_pack_info
 from lib.utils.kodi.utils import (
@@ -91,7 +91,7 @@ class ResolverWindow(BaseWindow):
 
         self._update_window_properties(self.source)
         self._modeless = (self.item_information.get("selection_policy") == "exact"
-                          and not pack_select and not self.is_subtitle_download)
+                          and not self.is_subtitle_download)
         if self._modeless:
             from bobbi_core.playback_request import context, SelectionChanged
             call = self.playback_client.call
@@ -469,40 +469,32 @@ class ResolverWindow(BaseWindow):
             self.player = None
 
     def resolve_single_source(self) -> None:
-        self.playback_info = self._ensure_playback_info(source=self.source)
+        if getattr(self.source, "debridType", ""):
+            from lib.clients.debrid.common import PackChoiceRequired, manual_file_choice
+            try:
+                with manual_file_choice(lambda: not self.cancel_event.is_set() and self._owns_selection()):
+                    self.playback_info = self._ensure_playback_info(source=self.source)
+            except PackChoiceRequired as choice:
+                self.resolve_pack_source(choice.pack)
+                return
+        else:
+            self.playback_info = self._ensure_playback_info(source=self.source)
         if self.playback_info:
             self._merge_item_information()
             self._cache_playback_info()
 
-    def resolve_pack_source(self) -> None:
+    def resolve_pack_source(self, discovered=None) -> None:
         self.playback_info = None
-        if self.cancel_event.is_set() or not self._owns_selection():
+        def current():
+            return not self.cancel_event.is_set() and self._owns_selection()
+        if not current():
             return
-        self.pack_info = get_pack_info(
-            debrid_type=self.source.debridType,
-            info_hash=self.source.infoHash,
-        )
-        if self.cancel_event.is_set() or not self._owns_selection():
-            return
-        files = self.pack_info.get("files") if isinstance(self.pack_info, dict) else None
-        if isinstance(files, (list, tuple)) and len(files) == 1:
-            self.playback_info = resolve_pack_file(
-                self.source, self.pack_info, self.item_information, 0,
-                playback_client=self.playback_client,
-            )
-        elif isinstance(files, (list, tuple)) and len(files) > 1:
-            self.window = SourcePackSelect(
-                "source_pack_select.xml",
-                ADDON_PATH,
-                source=self.source,
-                pack_info=self.pack_info,
-                item_information=self.item_information,
-                playback_client=self.playback_client,
-            )
-            try:
-                self.playback_info = self.window.doModal()
-            finally:
-                del self.window
+        self.pack_info = discovered if discovered is not None else get_pack_info(
+            debrid_type=self.source.debridType, info_hash=self.source.infoHash)
+        self.playback_info, cancelled = choose_pack(self.source, self.pack_info, self.item_information,
+            self.playback_client, current, factory=SourcePackSelect)
+        if cancelled:
+            self.user_cancelled = True
         if self.playback_info:
             self._merge_item_information()
             self._cache_playback_info()

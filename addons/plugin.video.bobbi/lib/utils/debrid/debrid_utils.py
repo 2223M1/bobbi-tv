@@ -53,6 +53,7 @@ DEBRID_CHECKS = {
 }
 
 PACK_DIRECT_DEBRID_TYPES = {DebridType.RD, DebridType.TB, DebridType.OC, DebridType.AD}
+PROVIDER_FILE_TYPES = PACK_DIRECT_DEBRID_TYPES | {DebridType.PM, DebridType.ED, DebridType.DB}
 
 SUPPORTED_CLOUD_TRANSFER_DEBRIDS = (
     DebridType.RD,
@@ -434,8 +435,29 @@ def get_source_status(res: TorrentStream) -> str:
     return label
 
 
+_FILE_CREDENTIALS = {
+    DebridType.RD: "real_debrid_token", DebridType.AD: "alldebrid_token",
+    DebridType.TB: "torbox_token", DebridType.OC: "offcloud_token",
+    DebridType.PM: "premiumize_token", DebridType.ED: "easydebrid_token", DebridType.DB: "debrider_token",
+}
+
+
+def _file_request(debrid_type, action):
+    from lib.clients.debrid.common import provider_files_owner
+    helper = get_debrid_helper(debrid_type)
+    setting = _FILE_CREDENTIALS[debrid_type]
+    captured = helper.client.token
+    def current():
+        return bool(captured) and get_setting(setting, "") == captured
+    if not current():
+        return None
+    with provider_files_owner(current):
+        result = action(helper)
+    return result if current() else None
+
+
 def get_pack_info(debrid_type, info_hash):
-    return get_debrid_helper(debrid_type).get_pack_info(info_hash)
+    return _file_request(debrid_type, lambda helper: helper.get_pack_info(info_hash))
 
 
 def filter_results(results: List[TorrentStream], direct_results: List[TorrentStream]) -> None:
@@ -561,7 +583,7 @@ def get_magnet_from_uri(uri: str) -> Tuple[str, str, str]:
 def get_debrid_direct_url(debrid_type, data) -> Optional[Dict[str, Any]]:
     info_hash = data.get("info_hash", "")
     try:
-        return get_debrid_helper(debrid_type).get_link(info_hash, data)
+        return _file_request(debrid_type, lambda helper: helper.get_link(info_hash, data))
     except ValueError as e:
         kodilog(f"Unknown debrid type: {debrid_type}: {e}")
         return None
@@ -572,7 +594,7 @@ def get_debrid_pack_direct_url(debrid_type, data) -> Optional[Dict[str, Any]]:
         kodilog(f"Unknown debrid type for pack link: {debrid_type}")
         return None
 
-    return get_debrid_helper(debrid_type).get_pack_link(data)
+    return _file_request(debrid_type, lambda helper: helper.get_pack_link(data))
 
 
 def is_supported_debrid_type(debrid_type: Any) -> bool:

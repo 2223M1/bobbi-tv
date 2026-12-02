@@ -143,6 +143,26 @@ def queue_selected(window, source, pack_select=False, subtitle_download=False, l
     window.close()
 
 
+def _provider_file(window, source, force_picker, current):
+    from lib.clients.debrid.common import manual_file_choice, PackChoiceRequired
+    from lib.gui.source_pack_select import choose_pack
+    from lib.utils.debrid.debrid_utils import get_pack_info
+    if not current():
+        raise Cancelled('SELECTION_CHANGED')
+    if force_picker:
+        pack = get_pack_info(source.debridType, source.infoHash)
+    else:
+        try:
+            with manual_file_choice(current):
+                return window._ensure_playback_info(source)
+        except PackChoiceRequired as choice:
+            pack = choice.pack
+    data, cancelled = choose_pack(source, pack, window.item_information, window.playback_client, current)
+    if cancelled or not current():
+        raise Cancelled('FILE_CHOICE_CANCELLED')
+    return data
+
+
 def manual_modal(window, base_modal):
     from lib.utils.kodi.utils import ADDON_HANDLE
     window._auto_select_pending = False
@@ -176,7 +196,11 @@ def manual_modal(window, base_modal):
         try:
             identity = selected_identity(str(source.guid or source.url or source.infoHash))
             options = getattr(window, '_standard_options', {})
-            if source.type not in ('Direct', 'Stremio', 'Torrent'):
+            provider_files = False
+            if source.type in ('Debrid', 'Torrent') and getattr(source, 'debridType', ''):
+                from lib.utils.debrid.debrid_utils import PROVIDER_FILE_TYPES
+                provider_files = source.debridType in PROVIDER_FILE_TYPES
+            if source.type not in ('Direct', 'Stremio', 'Torrent') and not provider_files:
                 raise UnsupportedPlayback('暂不支持打开此片源，请选择其他片源。')
             # Run discovery alongside selected URL resolution, not after the
             # player starts. Same-share authority is independently revalidated.
@@ -190,7 +214,21 @@ def manual_modal(window, base_modal):
                     media=media_key((window.item_information.get('ids') or {}).get('tmdb_id'),
                         window.item_information.get('mode'), tv.get('season'), tv.get('episode')))
             call('standard_playback', dict(operation='subtitle_start', request_id=request_id, data=subtitle_data))
-            if source.type == 'Torrent':
+            if provider_files:
+                def provider_current():
+                    return still_selected() and call('standard_playback',
+                        dict(operation='current', request_id=request_id)).get('current') is True
+                try:
+                    data = _provider_file(window, source, options.get('pack_select', False), provider_current)
+                except Cancelled:
+                    raise
+                except Exception:
+                    raise ValueError('PROVIDER_FILE_UNAVAILABLE') from None
+                if not provider_current():
+                    return False
+                if data and data.get('provider_file_key'):
+                    identity = selected_identity(identity + ':' + data['provider_file_key'])
+            elif source.type == 'Torrent':
                 source_data = window._ensure_playback_info(source)
                 if not source_data:
                     raise ValueError('SELECTED_SOURCE_UNRESOLVED')

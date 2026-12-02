@@ -2,18 +2,14 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from lib.api.debrid.easydebrid import EasyDebrid
-from lib.clients.debrid.common import get_file_name, get_packed_release_message
+from lib.clients.debrid.common import linked_files
 from lib.domain.torrent import TorrentStream
 from lib.utils.general.utils import (
     DebridType,
     IndexerType,
     debrid_dialog_update,
-    filter_debrid_episode,
-    get_cached,
     get_public_ip,
     info_hash_to_magnet,
-    set_cached,
-    supported_video_extensions,
 )
 from lib.utils.kodi.utils import dialog_text, get_setting, notification, translation
 
@@ -58,63 +54,12 @@ class EasyDebridHelper:
                 res.isCached = False
                 uncached_results.append(res)
 
-    def get_link(self, info_hash, data) -> Optional[Dict[str, Any]]:
-        magnet = info_hash_to_magnet(info_hash)
-        response_data = self.client.create_download_link(magnet)
-        torrent_files = response_data.get("files", [])
-
-        extensions = supported_video_extensions()
-        torrent_files = [
-            item
-            for item in torrent_files
-            if any(get_file_name(item).lower().endswith(x) for x in extensions)
-        ]
-
-        if not torrent_files:
-            notification(get_packed_release_message("EasyDebrid"))
-            return
-
-        if len(torrent_files) > 1:
-            if data["tv_data"]:
-                season = data["tv_data"].get("season", "")
-                episode = data["tv_data"].get("episode", "")
-                torrent_files = filter_debrid_episode(
-                    torrent_files, episode_num=episode, season_num=season
-                )
-                if not torrent_files:
-                    return
-                data["url"] = torrent_files[0].get("url")
-                return data
-            else:
-                data["is_pack"] = True
-                return data
-        else:
-            data["url"] = torrent_files[0].get("url")
-            return data
+    def get_link(self, info_hash, data):
+        return self.get_pack_info(info_hash).choose(data)
 
     def get_pack_info(self, info_hash):
-        info = get_cached(info_hash)
-        if info:
-            return info
-
-        extensions = supported_video_extensions()
-        magnet = info_hash_to_magnet(info_hash)
-        response_data = self.client.create_download_link(magnet)
-        torrent_files = response_data.get("files", [])
-
-        if len(torrent_files) <= 1:
-            notification("No files on the current source")
-            return
-
-        files = [
-            (item["url"], item["filename"])
-            for item in torrent_files
-            if any(item["filename"].lower().endswith(x) for x in extensions)
-        ]
-
-        info = {"files": files}
-        set_cached(info, info_hash)
-        return info
+        response = self.client.create_download_link(info_hash_to_magnet(info_hash)) or {}
+        return linked_files(response.get("files"), "url")
 
     def get_info(self):
         user = self.client.get_user_info()

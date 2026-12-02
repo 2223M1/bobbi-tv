@@ -4,13 +4,12 @@ from typing import Any, Dict, List, Optional
 
 from lib.api.debrid.alldebrid import AllDebrid
 from lib.api.debrid.base import ProviderException
-from lib.clients.debrid.common import get_file_name, get_packed_release_message
+from lib.clients.debrid.common import ProviderFiles, http_file_link, valid_file_id
 from lib.domain.torrent import TorrentStream
 from lib.utils.general.utils import (
     DebridType,
     IndexerType,
     debrid_dialog_update,
-    filter_debrid_episode,
     info_hash_to_magnet,
     supported_video_extensions,
 )
@@ -18,7 +17,6 @@ from lib.utils.kodi.utils import (
     dialog_text,
     get_setting,
     kodilog,
-    notification,
     translation,
 )
 
@@ -64,50 +62,7 @@ class AllDebridHelper:
 
     def get_link(self, info_hash: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
-        result = self.client.add_magnet(info_hash_to_magnet(info_hash))
-        magnet = result.get("data", {}).get("magnets", [])[0]
-        if not magnet.get("ready"):
-            raise ProviderException("Torrent is not yet cached!")
-
-        torrent_id = magnet.get("id")
-
-        # --- Get the files (and their direct links) ---
-        torr_info = self.client.get_files_and_links(torrent_id)
-        files = torr_info[0].get("files", [])
-        if not files:
-            raise ProviderException("No files found in torrent info.")
-
-        # Flatten file list
-        flat_files = self.flatten_files(files)
-
-        # --- Single-file torrents ---
-        if not data.get("tv_data"):
-            # Filter only supported video files
-            all_links = [
-                f.get("l")
-                for f in flat_files
-                if any(
-                    get_file_name(f).lower().endswith(ext)
-                    for ext in supported_video_extensions()
-                )
-            ]
-            if not all_links:
-                raise ProviderException("No cached links available!")
-            data["url"] = self.create_download_for_link(all_links[0])
-            return data
-
-        # --- Multi-file torrents (TV shows) ---
-        season = data["tv_data"].get("season", "")
-        episode = data["tv_data"].get("episode", "")
-
-        matched = filter_debrid_episode(flat_files, episode_num=episode, season_num=season)
-        if not matched:
-            raise ProviderException("No matching episode found in torrent.")
-
-        matched_link = matched[0]["l"]
-        direct_link = self.create_download_for_link(matched_link)
-        data["url"] = direct_link
-        return data
+        return self.get_pack_info(info_hash).choose(data)
 
     def add_torrent_file(
         self, torrent_data: bytes, torrent_name: str = "torrent.torrent"
@@ -129,55 +84,38 @@ class AllDebridHelper:
             raise ProviderException(error.get("message") or "Invalid torrent file")
         return file_info
 
-    def flatten_files(self, files: list) -> list:
-        flat_list = []
-        for f in files:
-            if "e" in f:
-                flat_list.extend(self.flatten_files(f["e"]))
-            else:
-                if "l" in f:
-                    flat_list.append(f)
-        return flat_list
-
-    def get_pack_link(self, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """Gets a direct download link for a file inside a Real-Debrid torrent pack."""
-        pack_info = data.get("pack_info", {})
-        link = pack_info.get("url", "")
-
+    def get_pack_link(self, data):
+        link = (data.get("pack_info") or {}).get("url")
+        if not http_file_link(link):
+            return None
         data["url"] = self.create_download_for_link(link)
         return data
 
-    def get_pack_info(self, info_hash: str) -> Optional[Dict]:
-        result = self.client.add_magnet(info_hash_to_magnet(info_hash))
-        magnet = result.get("data", {}).get("magnets", [])[0]
-        if not magnet.get("ready"):
+    def get_pack_info(self, info_hash: str):
+        response = self.client.add_magnet(info_hash_to_magnet(info_hash))
+        magnets = (response.get("data") or {}).get("magnets") or []
+        if len(magnets) != 1 or not magnets[0].get("ready") or not valid_file_id(magnets[0].get("id")):
             raise ProviderException("Torrent is not yet cached!")
-
-        torrent_id = magnet.get("id")
-
-        # --- Get the files (and their direct links) ---
-        torr_info = self.client.get_files_and_links(torrent_id)
-        files = torr_info[0].get("files", [])
-        if not files:
-            raise ProviderException("No files found in torrent info.")
-
-        # Flatten file list
-        flat_files = self.flatten_files(files)
-
-        # Filter only supported video files
-        files = [
-            (f.get("l"), get_file_name(f))
-            for f in flat_files
-            if any(
-                get_file_name(f).lower().endswith(ext) for ext in supported_video_extensions()
-            )
-        ]
-        if not files:
-            notification(get_packed_release_message("AllDebrid"))
-            raise
-
-        info = {"files": files}
-        return info
+        torrent_id = magnets[0]["id"]
+        entries = self.client.get_files_and_links(torrent_id)
+        if not isinstance(entries, list) or len(entries) != 1 or not isinstance(entries[0], dict):
+            return ProviderFiles([], self.create_download_for_link)
+        entry = entries[0]
+        if entry.get("id") is not None and str(entry["id"]) != str(torrent_id):
+            raise RuntimeError("PROVIDER_TORRENT_CHANGED")
+        files = []
+        extensions = tuple(supported_video_extensions())
+        def visit(nodes, parent):
+            for node in nodes if isinstance(nodes, list) else ():
+                if not isinstance(node, dict) or not isinstance(node.get("n"), str) or not node["n"].strip():
+                    continue
+                path = parent + node["n"]
+                if "e" in node:
+                    visit(node["e"], path + "/")
+                elif http_file_link(node.get("l")) and path.lower().endswith(extensions):
+                    files.append((node["l"], path))
+        visit(entry.get("files"), "")
+        return ProviderFiles(files, self.create_download_for_link)
 
     def create_download_for_link(self, link: str):
         response = self.client.create_download_link(link)

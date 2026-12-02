@@ -2,23 +2,17 @@ import copy
 import threading
 import time
 from datetime import datetime
-from typing import Any, Dict, List, Optional, cast
+from typing import Any, Dict, List, Optional
 
 from lib.api.debrid.base import ProviderException
 from lib.api.debrid.realdebrid import RealDebrid
-from lib.clients.debrid.common import (
-    ensure_direct_playable_file_for_provider,
-    get_file_name,
-)
+from lib.clients.debrid.common import ProviderFiles, file_selection_current, http_file_link, valid_file_id
 from lib.domain.torrent import TorrentStream
 from lib.utils.general.utils import (
     DebridType,
     IndexerType,
     debrid_dialog_update,
-    filter_debrid_episode,
-    get_cached,
     info_hash_to_magnet,
-    set_cached,
     supported_video_extensions,
 )
 from lib.utils.kodi.logging import kodilog
@@ -150,109 +144,65 @@ class RealDebridHelper:
             if torrents_ids:
                 self.client.select_files(torrent_info["id"], ",".join(torrents_ids))
 
-    def get_link(self, info_hash: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """Gets a direct download link for a Real-Debrid torrent."""
-        torrent_id = self.add_magnet(info_hash)
-        torrent_info = self.client.get_torrent_info(torrent_id)
-        links = torrent_info.get("links", [])
-        files = torrent_info.get("files", [])
+    @staticmethod
+    def _selected_links(info):
+        # The links array follows *all* selected entries, including non-video files.
+        files, links = info.get("files"), info.get("links")
+        if not isinstance(files, list) or not isinstance(links, list) or not all(
+                isinstance(f, dict) and f.get("selected") in (0, 1) for f in files):
+            raise RuntimeError("INVALID_PROVIDER_FILE_MAP")
+        selected = [f for f in files if f["selected"] == 1]
+        if len(selected) != len(links):
+            raise RuntimeError("INCOMPLETE_PROVIDER_FILE_MAP")
+        result = {}
+        for f, link in zip(selected, links):
+            identifier = f.get("id")
+            if not valid_file_id(identifier) or str(identifier) in result or not http_file_link(link):
+                raise RuntimeError("INVALID_PROVIDER_FILE_MAP")
+            result[str(identifier)] = (f, link)
+        return result
 
-        if not links:
-            raise ProviderException("No links found in torrent info.")
+    def _open_file(self, torrent_id, file_id, expected_path=None):
+        if not valid_file_id(torrent_id) or not valid_file_id(file_id):
+            return None
+        info = self.client.get_torrent_info(torrent_id)
+        if str(info.get("id")) != str(torrent_id):
+            return None
+        pair = self._selected_links(info).get(str(file_id))
+        if not pair:
+            return None
+        path = pair[0].get("path")
+        if (not isinstance(path, str) or not path.lower().endswith(tuple(supported_video_extensions()))
+                or expected_path is not None and path != expected_path):
+            return None
+        if file_selection_current():
+            return self.client.create_download_link(pair[1]).get("download")
 
-        def create_download_for_link(link: str) -> str:
-            response = self.client.create_download_link(link)
-            url = response.get("download")
-            if not url:
-                raise ProviderException("File not cached!")
-            return url
+    def get_link(self, info_hash, data):
+        return self.get_pack_info(info_hash).choose(data)
 
-        # --- Single-file torrent ---
-        if len(links) == 1:
-            single_file = files[0] if files else {}
-            ensure_direct_playable_file_for_provider(get_file_name(single_file), "Real-Debrid")
-            data["url"] = create_download_for_link(links[0])
-            return data
-
-        # --- Multi-file torrent ---
-        tv_data = data.get("tv_data")
-        if tv_data:
-            season = tv_data.get("season")
-            episode = tv_data.get("episode")
-
-            possible_matches = filter_debrid_episode(files, episode_num=episode, season_num=season)
-            if not possible_matches:
-                raise ProviderException("No matching episode found in torrent.")
-
-            match_file = next((f for f in possible_matches if f.get("selected") == 1), None)
-            if not match_file:
-                raise ValueError("File is not cached")
-
-            ensure_direct_playable_file_for_provider(get_file_name(match_file), "Real-Debrid")
-
-            selected_files = [f for f in files if f.get("selected") == 1]
-            try:
-                file_index = selected_files.index(match_file)
-            except ValueError as exc:
-                raise ProviderException("Could not map episode to Real-Debrid link.") from exc
-
-            data["url"] = create_download_for_link(links[file_index])
-            return data
-
-        selected_files = [f for f in files if f.get("selected") == 1]
-        if selected_files:
-            largest_file = max(selected_files, key=lambda f: f.get("bytes", 0))
-            ensure_direct_playable_file_for_provider(get_file_name(largest_file), "Real-Debrid")
-            try:
-                file_index = selected_files.index(largest_file)
-            except ValueError:
-                file_index = -1
-
-            if 0 <= file_index < len(links):
-                data["url"] = create_download_for_link(links[file_index])
-                return data
-
-        data["is_pack"] = True
-        return data
-
-    def get_pack_link(self, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """Gets a direct download link for a file inside a Real-Debrid torrent pack."""
-        pack_info = cast(Dict[str, Any], data.get("pack_info", {}) or {})
-        file_position = pack_info.get("file_position", "")
-        torrent_id = pack_info.get("torrent_id", "")
-
-        torrent_info = self.client.get_torrent_info(torrent_id)
-        links = torrent_info.get("links", [])
-
-        response = self.client.create_download_link(links[file_position])
-        url = response.get("download")
-        if not url:
-            raise ProviderException("Failed to retrieve download link")
-
+    def get_pack_link(self, data):
+        pack = data.get("pack_info") or {}
+        url = self._open_file(pack.get("torrent_id"), pack.get("file_id"))
+        if not http_file_link(url):
+            return None
         data["url"] = url
         return data
 
-    def get_pack_info(self, info_hash: str) -> Optional[Dict[str, Any]]:
-        """Retrieves information about a torrent pack, including file names."""
-        cached_info = get_cached(info_hash)
-        if cached_info:
-            return cast(Dict[str, Any], cached_info)
-
+    def get_pack_info(self, info_hash):
         torrent_id = self.add_magnet(info_hash, is_pack=True)
-        if not torrent_id:
-            return None
-
-        torr_info = self.client.get_torrent_info(torrent_id)
-        torrent_files = torr_info["files"]
-        if len(torrent_files) <= 1:
-            raise ProviderException("No files on the current source")
-
-        torr_items = [item for item in torrent_files if item["selected"] == 1]
-        files = [(item["id"], item["path"].split("/", 1)[1]) for item in torr_items]
-
-        info = {"torrent_id": torr_info["id"], "files": files}
-        set_cached(info, info_hash)
-        return info
+        rows, paths = [], {}
+        if valid_file_id(torrent_id):
+            info = self.client.get_torrent_info(torrent_id)
+            if str(info.get("id")) != str(torrent_id):
+                raise RuntimeError("PROVIDER_TORRENT_CHANGED")
+            extensions = tuple(supported_video_extensions())
+            for f, _ in self._selected_links(info).values():
+                path = f.get("path")
+                if isinstance(path, str) and path.lower().endswith(extensions):
+                    paths[f["id"]] = path
+                    rows.append((f["id"], path.lstrip("/")))
+        return ProviderFiles(rows, lambda fid: self._open_file(torrent_id, fid, paths[fid]), torrent_id)
 
     def get_info(self) -> None:
         """Fetches Real-Debrid account details and displays them."""

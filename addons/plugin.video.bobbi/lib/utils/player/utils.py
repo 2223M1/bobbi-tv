@@ -244,7 +244,7 @@ def get_torrent_client_selection(magnet: str, url: str, mode: str, ids: Any) -> 
 def get_debrid_url(
     data: Dict[str, Any], debrid_type: str, is_pack: bool
 ) -> Optional[Dict[str, Any]]:
-    if is_pack and debrid_type in [DebridType.RD, DebridType.TB, DebridType.OC, DebridType.AD]:
+    if is_pack and data.get("pack_info") and debrid_type in [DebridType.RD, DebridType.TB, DebridType.OC, DebridType.AD]:
         return get_debrid_pack_direct_url(debrid_type, data)
     else:
         return get_debrid_direct_url(debrid_type, data)
@@ -871,6 +871,9 @@ def autoscrape_next_episode(
         if not playback_info:
             kodilog("Autoscrape: failed to resolve playback URL")
             return
+
+        if playback_info.get("transient_url"):
+            return  # The next manual selection must renew the account-bound link.
 
         # Enrich with metadata needed for direct playback
         playback_info["ids"] = ids

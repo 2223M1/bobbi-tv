@@ -465,13 +465,14 @@ class SourceSelect(BaseWindow):
                 continue
             if self._resolution_answered:
                 self.item_information["direct_playback_handoff"] = True
+            force_pack = options.pop("pack_select", False)
             resolver = ResolverWindow(
                 "resolver.xml", ADDON_PATH, source=source,
                 playback_client=self.playback_client,
                 item_information=dict(self.item_information, _retry_after_failed_source=after_failed_source), **options,
                 share_reader=getattr(getattr(self, 'source_session', None), 'share_reader', getattr(self, '_share_reader', None)),
             )
-            self.resolved = resolver.doModal(False)
+            self.resolved = resolver.doModal(force_pack)
             self.last_error = getattr(resolver, "error_message", "")
             failure = getattr(resolver, 'share_failure', None)
             if (isinstance(failure, dict) and failure.get('code') in {'share_revoked', 'identity_changed'}
@@ -1583,7 +1584,9 @@ class SourceSelect(BaseWindow):
         if not getattr(self, "_native_owner", False):
             from lib.portable import queue_selected
             return queue_selected(self, selected_source, pack_select, is_subtitle_download, local_subtitle_path)
-        if not pack_select and not is_subtitle_download:
+        from lib.utils.debrid.debrid_utils import PROVIDER_FILE_TYPES
+        owned_pack = pack_select and selected_source.debridType in PROVIDER_FILE_TYPES
+        if (not pack_select or owned_pack) and not is_subtitle_download:
             if self._selection_locked:
                 return
             self._selection_locked = True
@@ -1624,6 +1627,8 @@ class SourceSelect(BaseWindow):
                 "is_subtitle_download": False,
                 "local_subtitle_path": local_subtitle_path,
             })
+            if owned_pack:
+                self._pending_selection[1]["pack_select"] = True
             self.setProperty("instant_close", "true")
             self.close()
             return

@@ -3,16 +3,14 @@ import time
 from typing import Any, Dict, List, Optional
 
 from lib.api.debrid.torbox import Torbox
-from lib.clients.debrid.common import get_file_name, get_packed_release_message
+from lib.clients.debrid.common import ProviderFiles, get_file_name, http_file_link, valid_file_id
 from lib.domain.torrent import TorrentStream
 from lib.utils.general.utils import (
     DebridType,
     IndexerType,
     debrid_dialog_update,
-    get_cached,
     get_public_ip,
     info_hash_to_magnet,
-    set_cached,
     supported_video_extensions,
 )
 from lib.utils.kodi.utils import (
@@ -148,24 +146,19 @@ class TorboxHelper:
             video_files = [
                 item
                 for item in files
-                if any(get_file_name(item).lower().endswith(ext) for ext in EXTENSIONS)
+                if isinstance(item, dict) and str(self._path(item)).lower().endswith(tuple(EXTENSIONS))
             ]
             if not video_files:
                 skipped_no_playable += 1
                 continue
 
-            file_item = max(video_files, key=lambda item: item.get("size", 0))
-
-            downloads.append(
-                {
-                    "name": file_item.get("name") or torrent.get("name") or "Unknown",
-                    "torrent_id": torrent.get("id"),
-                    "file_id": file_item.get("id"),
-                    "info_hash": torrent.get("hash", ""),
-                    "created_at": torrent.get("created_at", ""),
-                    "updated_at": torrent.get("updated_at", ""),
-                }
-            )
+            for file_item in video_files:
+                if valid_file_id(file_item.get("id")) and valid_file_id(torrent.get("id")):
+                    downloads.append({
+                        "name": self._path(file_item), "torrent_id": torrent["id"],
+                        "file_id": file_item["id"], "info_hash": torrent.get("hash", ""),
+                        "created_at": torrent.get("created_at", ""), "updated_at": torrent.get("updated_at", ""),
+                    })
 
         kodilog(
             f"Torbox cloud listing: total={len(torrents)}, playable={len(downloads)}, skipped_not_dict={skipped_not_dict}, skipped_not_present={skipped_not_present}, skipped_no_playable={skipped_no_playable}"
@@ -173,100 +166,51 @@ class TorboxHelper:
 
         return downloads
 
-    def get_link(self, info_hash, data) -> Optional[Dict[str, Any]]:
-        torrent_id = data.get("torrent_id", "")
-        file_id = data.get("file_id", "")
+    @staticmethod
+    def _path(item):
+        return item.get("path") or item.get("name") or get_file_name(item)
 
-        if torrent_id and file_id:
-            response_data = self.client.create_download_link(torrent_id, file_id, get_public_ip())
-            if response_data:
-                data["url"] = response_data.get("data", {})
-                return data
-            kodilog(
-                f"Torbox cloud playback failed to create link for torrent_id={torrent_id!r}, file_id={file_id!r}"
-            )
-            return None
+    def _open_file(self, torrent_id, file_id):
+        if valid_file_id(torrent_id) and valid_file_id(file_id):
+            result = self.client.create_download_link(torrent_id, file_id, get_public_ip()) or {}
+            return result.get("data")
 
-        torrent_info = self.add_torbox_torrent(info_hash)
-        if not torrent_info:
-            return None
+    def get_link(self, info_hash, data):
+        if "torrent_id" in data or "file_id" in data:
+            return self._resolve_ids(data, data)
+        return self.get_pack_info(info_hash).choose(data)
 
-        torrent_files = torrent_info.get("files", []) or []
-        if not torrent_files and info_hash:
-            kodilog(
-                f"TorboxHelper.get_link: torrent has no files yet, retrying metadata fetch for hash={str(info_hash).lower()[:12]!r}"
-            )
-            for _ in range(3):
-                time.sleep(1)
-                refreshed_info = self.client.get_available_torrent(info_hash)
-                if refreshed_info:
-                    torrent_info = refreshed_info
-                    torrent_files = refreshed_info.get("files", []) or []
-                    if torrent_files:
-                        break
-
-        if not torrent_files:
-            kodilog(
-                f"TorboxHelper.get_link: no playable files available yet for hash={str(info_hash).lower()[:12]!r}"
-            )
-            notification("Torbox is still processing this torrent. Please try again in a moment.")
-            return None
-
-        video_files = [
-            item
-            for item in torrent_files
-            if any(get_file_name(item).lower().endswith(ext) for ext in EXTENSIONS)
-        ]
-        if not video_files:
-            raise TorboxException(get_packed_release_message("Torbox"))
-
-        file = max(video_files, key=lambda x: x.get("size", 0))
-        response_data = self.client.create_download_link(
-            torrent_info.get("id"), file.get("id"), get_public_ip()
-        )
-        if response_data:
-            data["url"] = response_data.get("data", {})
+    def _resolve_ids(self, data, ids):
+        url = self._open_file(ids.get("torrent_id"), ids.get("file_id"))
+        if http_file_link(url):
+            data["url"] = url
             return data
 
-    def get_pack_link(self, data) -> Optional[Dict[str, Any]]:
-        pack_info = data.get("pack_info", {})
-        file_id = pack_info.get("file_id", "")
-        torrent_id = pack_info.get("torrent_id", "")
-
-        response_data = self.client.create_download_link(torrent_id, file_id)
-        if response_data:
-            data["url"] = response_data.get("data", {})
-            return data
+    def get_pack_link(self, data):
+        return self._resolve_ids(data, data.get("pack_info") or {})
 
     def get_pack_info(self, info_hash):
-        info = get_cached(info_hash)
-        if info:
-            return info
-
         torrent_info = self.add_torbox_torrent(info_hash)
-        if not torrent_info:
-            return None
-
-        info = {
-            "id": torrent_info["id"],
-            "torrent_id": torrent_info["id"],
-            "files": [],
-        }
-        torrent_files = torrent_info.get("files", [])
-
-        if not torrent_files:
-            notification("No files on the current source")
-            return None
-
-        files = [
-            (item.get("id"), item["name"])
-            for id, item in enumerate(torrent_files)
-            if any(get_file_name(item).lower().endswith(ext) for ext in EXTENSIONS)
-        ]
-
-        info["files"] = files
-        set_cached(info, info_hash)
-        return info
+        for _ in range(3):
+            if not torrent_info or torrent_info.get("files") or not info_hash:
+                break
+            time.sleep(1)
+            torrent_info = self.client.get_available_torrent(info_hash) or torrent_info
+        torrent_info = torrent_info or {}
+        torrent_id = torrent_info.get("id")
+        files, seen = [], set()
+        for row in torrent_info.get("files") or []:
+            if not isinstance(row, dict):
+                continue
+            fid, path = row.get("id"), self._path(row)
+            if not valid_file_id(fid) or not isinstance(path, str) or not path.lower().endswith(tuple(EXTENSIONS)):
+                continue
+            if str(fid) in seen:
+                raise RuntimeError("DUPLICATE_PROVIDER_FILE_ID")
+            seen.add(str(fid))
+            files.append((fid, path))
+        return ProviderFiles(files if valid_file_id(torrent_id) else [],
+                             lambda fid: self._open_file(torrent_id, fid), torrent_id)
 
     def get_info(self) -> None:
         """Fetches Torbox account details and displays them."""

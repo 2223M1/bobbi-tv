@@ -137,6 +137,7 @@ def picker(pack, position):
     obj = pack_ui.SourcePackSelect.__new__(pack_ui.SourcePackSelect)
     obj.source, obj.pack_info = pack.source, pack.state.pack_info
     obj.item_information, obj.playback_client = pack.info, pack.owner
+    obj.selection_current = lambda: pack.state.current
     obj.position, obj.playback_info = position, None
     obj.setProperty = lambda *args: None
     obj.close = lambda: pack.state.closes.append("picker")

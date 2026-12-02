@@ -2,19 +2,16 @@ import copy
 from typing import Any, Dict, List, Optional
 
 from lib.api.debrid.offcloud import Offcloud
-from lib.clients.debrid.common import get_file_name, get_packed_release_message
+from lib.clients.debrid.common import ProviderFiles, get_file_name, http_file_link
 from lib.domain.torrent import TorrentStream
 from lib.utils.general.utils import (
     DebridType,
     IndexerType,
     debrid_dialog_update,
-    filter_debrid_episode,
-    get_cached,
     info_hash_to_magnet,
-    set_cached,
     supported_video_extensions,
 )
-from lib.utils.kodi.utils import dialog_text, get_setting, kodilog, notification
+from lib.utils.kodi.utils import dialog_text, get_setting, kodilog
 
 EXTENSIONS = supported_video_extensions()
 
@@ -32,7 +29,7 @@ class OffcloudHelper:
         return [
             item
             for item in files
-            if any(get_file_name(item).lower().endswith(ext) for ext in EXTENSIONS)
+            if isinstance(item, dict) and http_file_link(item.get("url")) and get_file_name(item).lower().endswith(tuple(EXTENSIONS))
         ]
 
     def check_cached(
@@ -96,65 +93,28 @@ class OffcloudHelper:
             if not video_files:
                 continue
 
-            file_item = max(video_files, key=lambda file_data: file_data.get("size", 0))
-            downloads.append(
-                {
-                    "name": get_file_name(file_item) or item.get("fileName") or "Unknown",
-                    "request_id": request_id,
-                    "url": file_item.get("url", ""),
+            for file_item in video_files:
+                downloads.append({
+                    "name": get_file_name(file_item), "request_id": request_id, "url": file_item["url"],
                     "created_at": item.get("createdOn", ""),
-                }
-            )
+                })
 
         return downloads
 
     def get_link(self, info_hash, data) -> Optional[Dict[str, Any]]:
-        if data.get("url"):
+        if http_file_link(data.get("url")):
+            return data
+        return self.get_pack_info(info_hash).choose(data)
+
+    def get_pack_link(self, data):
+        url = (data.get("pack_info") or {}).get("url")
+        if http_file_link(url):
+            data["url"] = url
             return data
 
-        files = self._video_files(self._get_cache_download_files(info_hash))
-        if not files:
-            notification(get_packed_release_message("Offcloud"))
-            return None
-
-        if len(files) > 1:
-            if data.get("tv_data"):
-                tv_data = data.get("tv_data") or {}
-                files = filter_debrid_episode(
-                    files,
-                    episode_num=tv_data.get("episode", ""),
-                    season_num=tv_data.get("season", ""),
-                )
-                if not files:
-                    return None
-            else:
-                data["is_pack"] = True
-                return data
-
-        data["url"] = files[0].get("url")
-        return data
-
-    def get_pack_link(self, data) -> Optional[Dict[str, Any]]:
-        pack_info = data.get("pack_info", {})
-        url = pack_info.get("url", "")
-        if not url:
-            return None
-        data["url"] = url
-        return data
-
     def get_pack_info(self, info_hash):
-        info = get_cached(info_hash)
-        if info:
-            return info
-
         files = self._video_files(self._get_cache_download_files(info_hash))
-        if len(files) <= 1:
-            notification("No files on the current source")
-            return None
-
-        info = {"files": [(item.get("url"), get_file_name(item)) for item in files]}
-        set_cached(info, info_hash)
-        return info
+        return ProviderFiles([(item["url"], get_file_name(item)) for item in files], lambda url: url)
 
     def get_info(self) -> None:
         user = self.client.get_account_info()
