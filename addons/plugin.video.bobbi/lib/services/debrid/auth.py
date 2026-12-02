@@ -224,18 +224,41 @@ def run_torbox_auth(client):
             continue
         try:
             if "token" in auth_response:
-                client.token = auth_response["token"]
-                set_setting("torbox_token", client.token)
-                set_setting("torbox_enabled", "true")
+                if progress_dialog.iscanceled:
+                    progress_dialog.close_dialog()
+                    return
+                candidate_token = auth_response["token"]
+                previous_token = client.token
+                try:
+                    # A failed replacement must not overwrite the working account.
+                    client.token = candidate_token
+                    client.initialize_headers()
+                    user_data = client.get_user()
+                    if (not isinstance(user_data, dict)
+                            or user_data.get("success") is not True
+                            or not isinstance(user_data.get("data"), dict)):
+                        raise ValueError("Invalid account response")
+                    username = user_data["data"].get("email", "")
+                    if not isinstance(username, str):
+                        raise ValueError("Invalid account response")
+                except Exception:
+                    # Provider diagnostics can contain credentials; show a fixed error.
+                    if progress_dialog.iscanceled:
+                        progress_dialog.close_dialog()
+                        return
+                    raise ValueError("TorBox account verification failed.") from None
+                finally:
+                    client.token = previous_token
+                    client.initialize_headers()
 
+                if progress_dialog.iscanceled:
+                    progress_dialog.close_dialog()
+                    return
+                client.token = candidate_token
                 client.initialize_headers()
-
-                user_data = client.get_user()
-                if user_data.get("success"):
-                    set_setting(
-                        "torbox_user",
-                        user_data.get("data", {}).get("email", ""),
-                    )
+                set_setting("torbox_token", candidate_token)
+                set_setting("torbox_user", username)
+                set_setting("torbox_enabled", "true")
 
                 progress_dialog.update_progress(100, translation(90545))
                 progress_dialog.close_dialog()
