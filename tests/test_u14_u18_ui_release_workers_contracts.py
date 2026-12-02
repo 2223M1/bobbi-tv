@@ -211,7 +211,7 @@ def test_home_rail_directory_ends_once_across_all_six_scenarios(tmp_path, monkey
     ))
 
     class FakeItem:
-        def __init__(self, label=''):
+        def __init__(self, label='', *, offscreen=False):
             self.label = label
 
         def setLabel2(self, _v):

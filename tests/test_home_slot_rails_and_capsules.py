@@ -249,7 +249,8 @@ def test_emby_home_rail_zero_network_when_unconfigured_and_multi_account_isolate
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _p: str(tmp_path)))
 
     class FakeItem:
-        def __init__(self, label=''):
+        def __init__(self, label='', *, offscreen=False):
+            assert offscreen
             self.label = label
             self.label2 = ''
             self.props = {}

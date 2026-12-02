@@ -784,7 +784,7 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
                 media_types.append(info.get('mediatype', 'video'))
                 target, status, props, _, _, _ = _card_playback(record, data, source, rev, profile_tag,
                     resume_on_open=section == 'resume')
-                li = xbmcgui.ListItem(label=title)
+                li = xbmcgui.ListItem(label=title, offscreen=True)
                 sub_parts = ([source.name] if multi_source else []) + ([status] if status else [])
                 if sub_parts:
                     li.setLabel2(' · '.join(sub_parts))

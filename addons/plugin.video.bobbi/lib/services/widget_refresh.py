@@ -99,7 +99,10 @@ class WidgetRefreshService:
     def _offer(self, values):
         if self.stop.is_set() or not values or not self._profile_current():
             return
+        dirty = False
         for key, value in values.items():
+            if key in self.observed and self.observed[key] == value:
+                continue
             self.observed[key] = value
             if self.seed_initial:
                 if key not in self._seeded:
@@ -108,7 +111,10 @@ class WidgetRefreshService:
                 if key not in self._changed and self._seeded[key] == value:
                     continue
             self._changed[key] = value
-        if not self._changed:
+            dirty = True
+        # Keep the cumulative payload for coalescing and failed owner writes,
+        # but do not wake the owner to reapply an identical snapshot.
+        if not dirty:
             return
         payload = dict(self._changed)
         try:

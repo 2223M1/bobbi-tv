@@ -24,7 +24,7 @@ def plugin(monkeypatch, tmp_path):
     store.close()
 
     class ListItem:
-        def __init__(self, label='', path=''):
+        def __init__(self, label='', path='', *, offscreen=False):
             self.label, self.path, self.properties, self.art = label, path, {}, {}
             if path and state.on_make:
                 state.on_make()

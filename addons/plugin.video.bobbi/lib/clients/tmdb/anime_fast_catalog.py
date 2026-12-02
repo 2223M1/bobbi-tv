@@ -841,7 +841,7 @@ def _render_directory(data, item_builder, category_label, content_type, next_act
             retry_action = "search_item"
             retry_params["api"] = "tmdb"
         if retry_action:
-            retry = xbmcgui.ListItem(label="加载失败 · 选择重试")
+            retry = xbmcgui.ListItem(label="加载失败 · 选择重试", offscreen=True)
             retry.setProperty("IsPlayable", "false")
             retry.setProperty("AM6B.Directory.error", "provider_unavailable")
             retry.setProperty('Bobbi.Rail.State', 'error')
@@ -868,7 +868,7 @@ def _render_directory(data, item_builder, category_label, content_type, next_act
     from lib.cinema.frontend_contract import apply_rail_state
     apply_rail_state(directory_items, 'ready')
     if rail and not directory_items:
-        item = xbmcgui.ListItem(label='当前片单为空 · 选择重试')
+        item = xbmcgui.ListItem(label='当前片单为空 · 选择重试', offscreen=True)
         item.setProperty('IsPlayable', 'false')
         directory_items = [(_build_url('bobbi_retry_rail', rail=rail), item, False)]
         apply_rail_state(directory_items, 'empty')

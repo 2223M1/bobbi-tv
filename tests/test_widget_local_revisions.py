@@ -53,6 +53,22 @@ def test_unchanged_samples_do_not_reload_history_or_refresh_other_rows(widgets):
     assert widgets.host.catalog is None
 
 
+def test_quiet_home_does_not_requeue_a_published_change(widgets):
+    service = widgets.service
+    service.seed_initial = True
+    service._offer({'emby_resume': '1', 'personal_library': None})
+    service._offer({'emby_resume': '2'})
+    service.tick()
+    for _ in range(30):
+        service._offer({'emby_resume': '2', 'personal_library': None})
+    assert service.mailbox.empty()
+    service._offer({'personal_library': 'new'})
+    service._offer({'emby_resume': '1'})
+    service.tick()
+    assert widgets.props == {'Bobbi.Rail.Revision.emby_resume': '2',
+                             'Bobbi.Rail.Revision.personal_library': '1'}
+
+
 def test_history_content_revision_changes_only_continue_row(widgets):
     widgets.sample()
     widgets.path.write_bytes(b'new unrelated data')

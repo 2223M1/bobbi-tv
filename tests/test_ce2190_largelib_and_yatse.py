@@ -52,7 +52,7 @@ PNG = _png_1x1()
 
 
 class _FakeListItem:
-    def __init__(self, label='', path=''):
+    def __init__(self, label='', path='', *, offscreen=False):
         self.label = label
         self.label2 = ''
         self.path = path

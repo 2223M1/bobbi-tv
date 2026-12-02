@@ -415,7 +415,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
             pass  # Optional same-scope fallback, never required for fresh data.
 
     def entry(label, target, folder=True, detail='', properties=None):
-        item = xbmcgui.ListItem(label=label)
+        item = xbmcgui.ListItem(label=label, offscreen=True)
         item.setContentLookup(False)
         item.setProperty('IsPlayable', 'false')
         item.setArt({'icon': 'DefaultFolder.png' if folder else 'DefaultVideo.png'})
