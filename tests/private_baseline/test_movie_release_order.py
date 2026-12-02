@@ -80,6 +80,34 @@ def test_confirmed_failure_and_unavailable_torrent_stay_below_playable():
     assert rank_sources([good,failed,wrong,dead],ctx)[-1] is failed
 
 
+@pytest.mark.parametrize('navigate', [False, True])
+def test_confirm_between_native_bind_and_focus_cannot_select_a_transient_row(window, navigate):
+    ctx = window.item_information = {'mode':'movies','title':'Example'}
+    control = window.display_list = QueuedControl()
+    session = window.source_session = SourceListSession(ctx, lambda rows:rank_sources(rows,ctx))
+    old, premium = row('720p.WEB-DL'), row('2160p.BluRay.REMUX')
+    session.publish(session.epoch,'first',[old])
+    window.sources=[old]; window.populate_sources_list(); control.dispatch()
+    session.publish(session.epoch,'late',[premium])
+    window.sources=[s for _,s in session.snapshot(full=True,pin_focus=False)['entries']]
+    window.populate_sources_list(incremental=True)
+    # Native LABEL_BIND is visible, but selectItem restoring "old" is still queued.
+    selection = control.queue.pop()
+    assert selection == ('select', 1)
+    control.dispatch()
+    assert control.getSelectedItem().getProperty('source_key') == session.key(premium)
+    if navigate:
+        control.queue.append(selection); control.dispatch()
+        control.selectItem(0); control.dispatch()
+        window.handle_action(3, 1000)  # Explicit Up overrides the preserved cursor.
+    resolved=[]
+    window.set_cached_focus=lambda *_: None
+    window._selection_locked=False
+    window._resolve_item=lambda source, **_: resolved.append(source.guid)
+    window.handle_action(7,1000)
+    assert resolved == [(premium if navigate else old).guid]
+
+
 @pytest.mark.parametrize('eager', [False,True])
 def test_late_premium_release_moves_to_top_without_changing_selected_file(window,eager):
     ctx = window.item_information = {'mode':'movies','title':'Example'}

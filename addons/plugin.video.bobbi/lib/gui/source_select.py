@@ -278,6 +278,7 @@ class SourceSelect(BaseWindow):
         self._rendered_cards = {}
         self._rendered_card_values = {}
         self._rendered_keys = []
+        self._cursor_after_bind = None
         self._quality_items = {}
         self._quality_keys = []
         self.setProperty("playback_error", self.last_error)
@@ -560,14 +561,15 @@ class SourceSelect(BaseWindow):
         self._refresh_frontend_metadata(force=force)
         status = self.source_session.status()
         if not force and status['revision'] == self._source_revision:
+            if getattr(self, '_cursor_after_bind', None):
+                self._source_cursor()  # Retire the guard once the GUI confirms its key and ordinal.
             return
         # Preserve the actual card under the cursor when later providers rank
         # ahead of it. Its ordinal is not part of the release's identity.
         preserve_focus = bool(self.list_sources)
-        if capture_focus and self.list_sources and preserve_focus:
-            item = self.display_list.getSelectedItem()
-            if item:
-                self.source_session.focus(item.getProperty('source_key'), self.display_list.getSelectedPosition())
+        if capture_focus and preserve_focus:
+            key, position = self._source_cursor()
+            self.source_session.focus(key, position)
         snapshot = self.source_session.snapshot(full=True,
             pin_focus=not cinema_quality_order(getattr(self, 'item_information', {})),
             after_content_revision=None if force else getattr(self, '_source_content_revision', None))
@@ -626,6 +628,9 @@ class SourceSelect(BaseWindow):
         self.setProperty('playback_error', self.last_error)
 
     def handle_action(self, action_id: int, control_id: Optional[int] = None) -> None:
+        # An explicit move, page, or pointer action takes ownership of the cursor.
+        if action_id in (1, 2, 3, 4, 5, 6, 159, 160) or 100 <= action_id <= 109:
+            self._cursor_after_bind = None
         self._source_interacted = True
         self._auto_select_pending = False
         # Native dialog callbacks may yield while a popup is open. Retain its
@@ -884,14 +889,23 @@ class SourceSelect(BaseWindow):
             return [s for s in sources if s.type == expected]
         raise ValueError('Unknown source filter')
 
+    def _source_cursor(self):
+        """ControlList binds at row zero before Kodi dispatches our queued selectItem."""
+        item = self.display_list.getSelectedItem()
+        key = item.getProperty('source_key') if item else ''
+        position = self.display_list.getSelectedPosition()
+        pending = getattr(self, '_cursor_after_bind', None)
+        if pending and (key, position) != pending:
+            return pending
+        self._cursor_after_bind = None
+        return key, position
+
     def _handle_context_menu_action(self):
-        self.position = self.display_list.getSelectedPosition()
+        key, self.position = self._source_cursor()
         if not 0 <= self.position < len(self.list_sources):
             return
         if getattr(self, 'source_session', None):
-            item = self.display_list.getSelectedItem()
-            selected_source = self.source_session.inspect(self.source_session.epoch,
-                                                          item.getProperty('source_key') if item else '')
+            selected_source = self.source_session.inspect(self.source_session.epoch, key)
             if selected_source is None:
                 return
         else:
@@ -971,12 +985,10 @@ class SourceSelect(BaseWindow):
             self._change_filter('quality_tab', selected_quality)
 
     def _handle_select_action(self, control_id):
-        self.position = self.display_list.getSelectedPosition()
+        key, self.position = self._source_cursor()
         if not 0 <= self.position < len(self.list_sources):
             return
         if getattr(self, 'source_session', None):
-            item = self.display_list.getSelectedItem()
-            key = item.getProperty('source_key') if item else ''
             self.source_session.focus(key, self.position)
             selected_source = self.source_session.capture(self.source_session.epoch, key, collect_siblings=True)
             if selected_source is None:
@@ -986,8 +998,7 @@ class SourceSelect(BaseWindow):
         else:
             selected_source = self.list_sources[self.position]
 
-        control_list = self.getControl(control_id)
-        self.set_cached_focus(control_id, control_list.getSelectedPosition())
+        self.set_cached_focus(control_id, self.position)
         self._resolve_item(selected_source, pack_select=False)
         # The enclosing search still owns its original deadline and cancellation
         # on exit. An early manual click must not close the retry list's providers.
@@ -1006,9 +1017,9 @@ class SourceSelect(BaseWindow):
         card_values = getattr(self, '_rendered_card_values', {}) if incremental else {}
         keys = list(getattr(self, '_rendered_keys', [])) if incremental else []
         if not incremental:
+            self._cursor_after_bind = None
             self.display_list.reset()  # Explicit filter/reopen, never provider publication.
-        selected = self.display_list.getSelectedItem() if incremental else None
-        selected_key = selected.getProperty('source_key') if selected else None
+        selected_key = self._source_cursor()[0] if incremental else None
         selected_position = keys.index(selected_key) if selected_key in keys else 0
         ordered = cinema_quality_order(getattr(self, 'item_information', {}))
         if getattr(self, 'source_session', None):
@@ -1203,6 +1214,7 @@ class SourceSelect(BaseWindow):
             # bind; reading the old position cannot tell whether it was consumed.
             # A withdrawn card keeps its nearest surviving ordinal, never plays.
             position = keys.index(selected_key) if selected_key in keys else min(selected_position, len(keys) - 1)
+            self._cursor_after_bind = (selected_key, position) if selected_key in keys else None
             self.display_list.selectItem(position)
 
     def _refresh_sources_list(self) -> None:

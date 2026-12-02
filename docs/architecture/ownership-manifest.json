@@ -589,7 +589,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/db/file_history.py",
-        "line": 76,
+        "line": 80,
         "anchor": "class FileHistory:"
       },
       "note": "Existing profile database.pickle remains the history authority. save_result reports this call's exact commit disposition while save keeps its legacy bool; receipts are local persistence facts, not a current-session lease or remote write permit. The optional common-adapter result sink runs outside the database lock and is never retained for pending replay. Static responsibility, not a runtime result."
@@ -1009,7 +1009,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/server_accounts.py",
-        "line": 325,
+        "line": 337,
         "anchor": "def register(self, provider, name, location='', secret='', expected_source=None, client_factory=None,"
       },
       "note": "Server registration uses the existing Registry and expected snapshot CAS after bounded identity verification; no second credential inventory or catalog database is added. Reviewed static responsibility, not device execution evidence."
@@ -1105,7 +1105,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/db/file_history.py",
-        "line": 119,
+        "line": 124,
         "anchor": "def media_facts(self, references):"
       },
       "note": "Read-only duration and optional dependent startup stream evidence match the complete saved native FileRef and exact history generation/session/sequence. Video adds only codec/width/height reported by the fenced API; missing or replaced observations never inherit old video. History v1 remains readable by old code, which drops unknown dependent facts. No filename inference, media probe, output/HDR proof or new worker. Static responsibility, not device evidence."
@@ -1753,7 +1753,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/owned_playback.py",
-        "line": 525,
+        "line": 526,
         "anchor": "class OwnedNextCoordinator:"
       },
       "note": "Host-owned coordinator tracks and cancels native next-episode summary prefetch and continuation probes, draining before runtime.lease release. Static responsibility declaration, not device proof."

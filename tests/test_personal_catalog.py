@@ -98,7 +98,7 @@ def test_account_epoch_change_during_query_cannot_publish_private_cards(catalog)
 
 
 @pytest.mark.parametrize('provider', ['plex', 'jellyfin', 'emby'])
-def test_server_catalog_cards_advertise_only_from_start(catalog, provider, monkeypatch):
+def test_file_card_describes_what_select_can_do_before_identity_check(catalog, provider, monkeypatch):
     from lib.db import file_history
     monkeypatch.setattr(file_history, 'FileHistory', lambda: SimpleNamespace(database=SimpleNamespace(
         get_key_checked=lambda key: {})))
@@ -108,8 +108,12 @@ def test_server_catalog_cards_advertise_only_from_start(catalog, provider, monke
     params = dict(provider=provider, scope=catalog.catalog.scope_key(catalog.account), view='files')
     catalog.catalog.execute(params, 17, catalog.rpc)
     item = catalog.rows[0][1]
-    assert item.properties['Bobbi.Catalog.ActionLabel'] == '从头播放本文件'
-    assert '历史进度仅供查看' in item.label2
+    if provider == 'emby':
+        assert item.properties['Bobbi.Catalog.ActionLabel'] == '播放本文件'
+        assert '历史进度仅供查看' not in item.label2
+    else:
+        assert item.properties['Bobbi.Catalog.ActionLabel'] == '从头播放本文件'
+        assert '历史进度仅供查看' in item.label2
 
 
 def test_cursor_stale_restarts_once_and_keeps_query(catalog):

@@ -661,7 +661,9 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                     properties['Bobbi.Catalog.ActionLabel'] = (
                         _tr(91618, '整理原文件') if mode == 'review' and card['entity_kind'] == 'file' else
                         _tr(91621, '播放本文件') if not folder and card['entity_kind'] != 'file' else
-                        (_tr(91619, '从头播放本文件') if mounted or account.get('provider') in SERVER_PROVIDERS else
+                        (_tr(91619, '从头播放本文件') if mounted else
+                         _tr(91621, '播放本文件') if account.get('provider') == 'emby' else
+                         _tr(91619, '从头播放本文件') if account.get('provider') in SERVER_PROVIDERS else
                          _tr(91620, '继续播放本文件') if card['entity_id'] in progress else _tr(91621, '播放本文件'))
                         if card['entity_kind'] == 'file' else
                         _tr(91622, '选择文件版本') if card['entity_kind'] == 'episode' or card.get('media_kind') == 'movie' else
