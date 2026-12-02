@@ -196,7 +196,7 @@ def personal_file_projection(record, labels):
     return dict(title=ref['name'], source=labels.get(ref['provider'], ref['provider']),
         percent=min(100, round(100 * position / duration)) if duration else None,
         state='verification_required', kind='原文件',
-        detail='恢复时核验原账号与文件 · 待实机验证')
+        detail='播放前会核对上次观看的账号和文件')
 
 
 def translations(details, kind):
