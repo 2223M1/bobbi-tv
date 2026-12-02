@@ -78,3 +78,37 @@ def test_locked_registry_is_retryable_through_runtime_and_recovers_same_scope(sc
         assert pans.accounts.snapshot('emby') == expected
     finally:
         runtime.close()
+
+
+def test_network_guard_observes_account_removal_at_commit(scene):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    pans, _, expected, source = scene
+    entered = Event()
+    def check():
+        entered.set()
+        return pans._require_operation_current(expected)
+    with closing(sqlite3.connect(pans.servers.path)) as writer, ThreadPoolExecutor(max_workers=1) as pool:
+        writer.execute('BEGIN EXCLUSIVE')
+        writer.execute('DELETE FROM sources WHERE id=?', (source.id,))
+        pending = pool.submit(check)
+        assert entered.wait(1)
+        try:
+            # The worker must not grant the previous identity or give up while an edit commits.
+            from concurrent.futures import TimeoutError
+            with pytest.raises(TimeoutError):
+                pending.result(timeout=.015)
+        finally:
+            writer.commit()
+        with pytest.raises(PanError, match='PAN_ACCOUNT_CHANGED'):
+            pending.result(timeout=1)
+
+
+def test_network_guard_stays_unavailable_while_writer_holds_registry(scene):
+    pans, _, expected, _ = scene
+    with closing(sqlite3.connect(pans.servers.path)) as writer:
+        writer.execute('BEGIN EXCLUSIVE')
+        with pytest.raises(OSError):
+            pans._require_operation_current(expected)
+        writer.rollback()
+    assert pans._require_operation_current(expected) == expected

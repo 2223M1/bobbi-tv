@@ -166,6 +166,10 @@ class PanService:
     def _require_operation_current(self, expected):
         if self.closed:
             raise PanError('PAN_SERVICE_CLOSED')
+        if expected['provider'] in dict(SERVER_PROVIDERS):
+            # A network worker can briefly wait for a concurrent account edit to commit.
+            # The playback actor still uses the nonblocking fence; never replay the request.
+            return self.servers.require_current(expected, registry_timeout=0.08)
         return self.accounts.require_current(expected)
 
     def _prune(self):

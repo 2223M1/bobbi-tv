@@ -1584,8 +1584,10 @@ class SourceSelect(BaseWindow):
         if not getattr(self, "_native_owner", False):
             from lib.portable import queue_selected
             return queue_selected(self, selected_source, pack_select, is_subtitle_download, local_subtitle_path)
-        from lib.utils.debrid.debrid_utils import PROVIDER_FILE_TYPES
-        owned_pack = pack_select and selected_source.debridType in PROVIDER_FILE_TYPES
+        owned_pack = False
+        if pack_select:
+            from lib.utils.debrid.debrid_utils import PROVIDER_FILE_TYPES
+            owned_pack = selected_source.debridType in PROVIDER_FILE_TYPES
         if (not pack_select or owned_pack) and not is_subtitle_download:
             if self._selection_locked:
                 return

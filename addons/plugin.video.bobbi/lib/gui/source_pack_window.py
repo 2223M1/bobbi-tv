@@ -14,6 +14,10 @@ class SourcePackWindow(BaseWindow):
         self.display_list = None
 
     def onInit(self):
+        from bobbi_platform.i18n import tr
+        files = self.pack_info.get("files") or ()
+        self.setProperty("pack.heading", tr(91622, "选择文件版本", "Select File Version", addon_id="plugin.video.bobbi"))
+        self.setProperty("pack.count", tr(None, "可选文件：%d", "Available files: %d") % len(files))
         self.display_list = self.getControlList(1000)
         self.populate_sources_list()
         self.set_default_focus(self.display_list, 1000, control_list_reset=True)

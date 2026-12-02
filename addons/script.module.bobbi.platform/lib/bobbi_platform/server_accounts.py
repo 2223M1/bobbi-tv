@@ -101,10 +101,10 @@ class Accounts:
                         pass  # Each consumer still checks its captured full scope.
         return value
 
-    def snapshot(self, provider):
+    def snapshot(self, provider, *, registry_timeout=0):
         if provider not in dict(SERVER_PROVIDERS):
             raise PanError('PAN_PROVIDER_INVALID')
-        store = self._registry()
+        store = self._registry(timeout=registry_timeout)
         try:
             value = self._snapshot(store, provider)
         finally:
@@ -153,9 +153,9 @@ class Accounts:
         except (PanError, LibraryError):
             return empty_scope(provider)
 
-    def require_current(self, expected, authenticated=True):
+    def require_current(self, expected, authenticated=True, *, registry_timeout=0):
         expected = scope(expected, authenticated=authenticated)
-        if expected != self.snapshot(expected['provider']):
+        if expected != self.snapshot(expected['provider'], registry_timeout=registry_timeout):
             raise PanError('PAN_ACCOUNT_CHANGED')
         return expected
 
