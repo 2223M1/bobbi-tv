@@ -1235,8 +1235,10 @@ class SourceSelect(BaseWindow):
                 if info['audio']:
                     hint.append(_plain_source_badges(info['audio']))
             if getattr(source, 'sourceReleaseNote', '') and source_libraries(source):
-                from bobbi_core.library_labels import release_note
-                note = release_note(source.sourceReleaseNote)
+                from bobbi_core.library_labels import release_note, visible_name
+                from lib.clients.owned_sources import OwnedFile
+                note = (visible_name(source.sourceReleaseNote) if isinstance(source, OwnedFile)
+                        else release_note(source.sourceReleaseNote))
                 if note:
                     from lib.gui.filter_type_window import _tr
                     hint.append(_tr(91878, '来源备注：') + note)

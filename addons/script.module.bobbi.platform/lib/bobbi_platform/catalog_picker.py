@@ -1,4 +1,5 @@
 """Small local projection of explicitly matched, currently registered server files."""
+from collections import Counter
 import json
 import re
 
@@ -30,9 +31,14 @@ def project(index, expected, target, names, *, file_id=None):
     result = dict(scope=scope_key(expected), items=[], truncated=False)
     if not names:
         return result
+    duplicates = Counter(label.strip().casefold() for label in names.values())
     # Apply the directory allowlist before limiting. Removed/absent members
     # of the same file must not acquire the live member's library label.
-    args = [expected['provider'], expected['account_id'], key, season, episode, *names]
+    _, kind, tmdb = key.split(':')
+    # The work index is already partitioned by provider/account. The separate
+    # confirmed metadata predicate remains mandatory; a derived ID is no grant.
+    work = opaque(expected['provider'], expected['account_id'], kind, int(tmdb))
+    args = [expected['provider'], expected['account_id'], work, key, season, episode, *names]
     clause = ''
     if file_id is not None:
         clause = ' AND p.id=?'
@@ -42,7 +48,7 @@ def project(index, expected, target, names, *, file_id=None):
             'SELECT p.id,p.filename,o.ref,r.revision,r.mapping,m.source FROM catalog_rows p '
             'JOIN objects o ON o.id=p.id JOIN reviews r ON r.file=p.id '
             'JOIN memberships m ON m.file=p.id JOIN catalog_sources s ON s.source=m.source '
-            "WHERE p.provider=? AND p.account=? AND p.metadata_key=? AND p.review_state='confirmed' "
+            "WHERE p.provider=? AND p.account=? AND p.work_id=? AND p.metadata_key=? AND p.review_state='confirmed' "
             'AND p.season IS ? AND p.episode IS ? AND m.available=1 AND s.active=1 '
             'AND NOT EXISTS(SELECT 1 FROM file_supplements e WHERE e.file=p.id) AND m.source IN ('
             + ','.join('?' for _ in names) + ')' + clause + ' ORDER BY p.id,m.source LIMIT 129', args)
@@ -57,7 +63,10 @@ def project(index, expected, target, names, *, file_id=None):
                 item = grouped[row['id']] = dict(file=row['id'], name=row['filename'][:160],
                     size=ref['size'], version=(json.loads(row['mapping']).get('version') or '')[:80],
                     stamp=opaque(ref, row['revision']), libraries={})
-            item['libraries'][row['source']] = names[row['source']]
+            source = row['source']
+            label = names[source]
+            item['libraries'][source] = (label + ' · ' + source[:8].upper()
+                if duplicates[label.strip().casefold()] > 1 else label)
         for item in grouped.values():
             if len(wire(dict(result, items=result['items'] + [item]))) > REPLY_BYTES:
                 result['truncated'] = True
