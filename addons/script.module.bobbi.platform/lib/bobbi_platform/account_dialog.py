@@ -7,6 +7,14 @@ def _tr(msg_id, zh_text, en_text):
     return tr(msg_id, zh_text, en_text)
 
 
+def select_returning(dialog, heading, labels, keys, previous):
+    """Focus the entry the user opened, even if rows were inserted or renamed."""
+    if previous in keys:
+        # Kodi Dialog.select: autoclose=0, preselect=current index.
+        return dialog.select(heading, labels, 0, keys.index(previous))
+    return dialog.select(heading, labels)
+
+
 def safe_close(window):
     """A dismissed Kodi control must not change an acknowledged login outcome."""
     if window is not None:

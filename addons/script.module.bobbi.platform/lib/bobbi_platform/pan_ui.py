@@ -684,7 +684,9 @@ def choose_files(dialog):
 
 def manage(dialog, *, first_rows=None):
     import xbmc
+    from .account_dialog import select_returning
     monitor = xbmc.Monitor()
+    previous = None
     while not monitor.abortRequested():
         en = is_english()
         mounted = bool(cd2_mounts.discover())
@@ -715,9 +717,12 @@ def manage(dialog, *, first_rows=None):
         labels.append('Available Cloud Drive Actions' if en else '各网盘可用操作')
         if mounted:
             labels.append('Use Existing CD2 Mount · No QR Needed' if en else '使用已有 CD2 网盘 · 无需扫码')
-        choice = dialog.select(tr(32087, '原生网盘账号', 'Native Cloud Accounts'), labels)
+        keys = [row['provider'] for row in rows] + ['scope'] + (['mounted'] if mounted else [])
+        choice = select_returning(dialog, tr(32087, '原生网盘账号', 'Native Cloud Accounts'),
+                                  labels, keys, previous)
         if choice < 0 or choice >= len(labels):
             return
+        previous = keys[choice]
         if mounted and choice == len(rows) + 1:
             from .library_ui import open_existing_cd2
             if open_existing_cd2(dialog):

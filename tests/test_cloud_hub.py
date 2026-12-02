@@ -133,6 +133,24 @@ def test_cloud_route_goes_directly_to_hub_without_setup_probes(setup_ui, monkeyp
     assert seen == [state.dialog] and not state.builtins
 
 
+def test_return_finds_action_after_mount_is_added_and_status_label_changes(monkeypatch):
+    menus = []
+    choices = iter((3, -1))
+    dialog = SimpleNamespace(select=lambda *args: (menus.append(args), next(choices))[1])
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Monitor=lambda:
+        SimpleNamespace(abortRequested=lambda: False)))
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace())
+    monkeypatch.setattr(cloud_hub, 'details_outcome', lambda d: cloud_hub.CANCELLED)
+    mounts = iter(((), ('new mount',)))
+    monkeypatch.setattr(cloud_hub.cd2_mounts, 'discover', lambda: next(mounts))
+    statuses = iter((False, True))
+    monkeypatch.setattr(cloud_hub, 'status', lambda: dict(authenticated=next(statuses),
+                        preparation={'state': 'NOT_CONFIGURED'}))
+    assert cloud_hub.show_outcome(dialog) == cloud_hub.CANCELLED
+    assert menus[1][1][menus[1][3]] == menus[0][1][3] == '详细管理'
+    assert menus[1][3] == 4
+
+
 def test_open_library_leaves_hub_instead_of_covering_the_destination(library_context, monkeypatch):
     state = library_context
     state.selections = [2, 1]  # Real hub -> real library manager -> open library.

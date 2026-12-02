@@ -1,6 +1,7 @@
 """Unified 4-domain Accounts & Sources Center and thin cloud settings UI."""
 from .runtime import call
 from . import cd2_mounts
+from .account_dialog import select_returning
 from .i18n import is_english, tr
 from .server_ui import CANCELLED, CHANGED, NAVIGATED
 
@@ -333,6 +334,7 @@ def _manage_servers_domain(dialog):
     store = None
     changed = False
     navigated = False
+    previous = None
     try:
         store = registry(xbmcvfs.translatePath)
         while not monitor.abortRequested():
@@ -349,9 +351,11 @@ def _manage_servers_domain(dialog):
                              and active_emby is not None and active_emby.id == src.id)
                 active_tag = (' · Active Account' if en else ' · 当前浏览账号') if is_active else ''
                 rows.append(src.name + ' · ' + prov + active_tag)
-            choice = dialog.select(tr(32072, '媒体服务器', 'Media Servers'), rows)
+            keys = ['add', 'browse'] + [('server', s.id) for s in servers]
+            choice = select_returning(dialog, tr(32072, '媒体服务器', 'Media Servers'), rows, keys, previous)
             if choice < 0 or choice >= len(rows):
                 return CHANGED if changed else CANCELLED
+            previous = keys[choice]
             if choice == 0:
                 changed = bool(add_server(dialog, store)) or changed
             elif choice == 1:
@@ -458,12 +462,15 @@ def _menu_loop(dialog, build_menu):
     dialog = dialog or xbmcgui.Dialog()
     monitor = xbmc.Monitor()
     changed = False
+    previous = None
     while not monitor.abortRequested():
         heading, rows, context = build_menu()
-        choice = dialog.select(heading, [label for _, label in rows])
+        keys = [key for key, _ in rows]
+        choice = select_returning(dialog, heading, [label for _, label in rows], keys, previous)
         if choice < 0 or choice >= len(rows):
             return CHANGED if changed else CANCELLED
-        outcome = _normalize_outcome(_dispatch_action(rows[choice][0], dialog, *context))
+        previous = keys[choice]
+        outcome = _normalize_outcome(_dispatch_action(previous, dialog, *context))
         if outcome == NAVIGATED:
             return NAVIGATED
         if outcome == CHANGED:

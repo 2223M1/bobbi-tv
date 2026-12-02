@@ -18,7 +18,10 @@ def ui(monkeypatch, tmp_path):
                      capabilities=['qr_login', 'list_files', 'personal_play'])
     state.rows = [state.row]
 
-    def select(title, labels):
+    state.focus = []
+    def select(title, labels, autoclose=0, preselect=-1):
+        assert autoclose == 0
+        state.focus.append(preselect)
         state.menus.append((title, list(labels)))
         return state.choices.pop(0)
 
@@ -92,6 +95,7 @@ def test_cancelled_mount_picker_returns_to_native_account_menu(ui, monkeypatch):
     ui.choices = [2, -1]
     assert pan_ui.manage(ui.dialog) is None
     assert len(ui.menus) == 2 and not ui.opened
+    assert ui.focus == [-1, 2]
 
 
 def test_support_text_never_counts_mount_as_native_authentication(ui):
