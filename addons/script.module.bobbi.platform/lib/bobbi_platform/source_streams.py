@@ -75,15 +75,25 @@ class SourceStreams:
 
     def _transport_sessions(self):
         if self.sessions is Session:
-            return partial(Session, max_redirects=3, origin_policy=self._dispatch_origin_policy)
+            return partial(Session, max_redirects=3, origin_policy=self._dispatch_origin_policy,
+                           registered_server_policy=self._registered_server_policy)
 
         def wrapped_factory():
             sess = self.sessions()
             if isinstance(sess, Session) and sess.origin_policy is None:
                 sess.origin_policy = self._dispatch_origin_policy
+            if isinstance(sess, Session) and sess.registered_server_policy is None:
+                sess.registered_server_policy = self._registered_server_policy
             return sess
 
         return wrapped_factory
+
+    def _registered_server_policy(self, url):
+        policy = getattr(self._active_policy, 'fn', None)
+        if not getattr(policy, 'registered_server', False):
+            return False
+        policy(url)  # Exact canonical URL plus current account/source check.
+        return True
 
     def source(self, body):
         if self.closed or not self.current():
@@ -106,7 +116,7 @@ class SourceStreams:
             or not ({'kind', 'server_id', 'user_id', 'item_id', 'media_source_id'} <= set(selection) <= {
                 'kind', 'server_id', 'user_id', 'item_id', 'media_source_id', 'open_session',
             })
-            or selection.get('kind') != 'emby_http'
+            or selection.get('kind') not in ('emby_http', 'emby_file')
             or type(selection.get('open_session', False)) is not bool
         ):
             raise LibraryError('SOURCE_STREAM_INVALID')
@@ -139,6 +149,14 @@ class SourceStreams:
                     err.blocked_origin = canonical_media_origin(target_url)
                     raise err
                 return
+            if kind == 'emby_file':
+                from .server_emby import static_original_url
+                _, _, item, media, _ = self._validate_emby_selection(live_source, selection)
+                # A server credential can only reach this exact static API.
+                # Redirects, custom HTTP paths and alternate versions fail before IO.
+                if target_url != static_original_url(live_source.location, item, media):
+                    raise LibraryError('SOURCE_STREAM_CHANGED')
+                return
             if kind == 'emby_http':
                 from .server_emby import emby_media_origin_allowed
                 from .t4_http import canonical_media_origin
@@ -152,6 +170,7 @@ class SourceStreams:
                 return
             raise LibraryError('SOURCE_STREAM_INVALID')
 
+        verify_hop.registered_server = kind == 'emby_file'
         return verify_hop
 
     def resolve(self, body):
@@ -174,7 +193,7 @@ class SourceStreams:
             if observation != selection['observation']:
                 raise LibraryError('SOURCE_STREAM_CHANGED')
             return url, {}, selection['relative'].rsplit('/', 1)[-1][:-5], None, ''
-        if source.kind == 'media_server' and selection.get('kind') == 'emby_http':
+        if source.kind == 'media_server' and selection.get('kind') in ('emby_http', 'emby_file'):
             from .server_emby import Client
             srv_id, usr_id, itm_id, med_id, open_sess = self._validate_emby_selection(source, selection)
             saved = {
@@ -187,6 +206,14 @@ class SourceStreams:
             client = Client('emby', saved)
             try:
                 with client.session.budget(16):
+                    if selection['kind'] == 'emby_file':
+                        if not open_sess:
+                            raise PanError('PAN_MEDIA_UNSUPPORTED')
+                        resolved = client.open_playback_session(itm_id, med_id, authenticated=True)
+                        # open_playback_session(authenticated=True) rejects HTTP
+                        # MediaSources and only probes the canonical static URL.
+                        return (resolved['url'], client.session.headers(), '', None,
+                                resolved['play_session_id'])
                     resolved = client.resolve_gateway_http(itm_id, med_id, is_playback=open_sess)
             except PanError as exc:
                 code_map = {
@@ -212,7 +239,7 @@ class SourceStreams:
         self._active_policy.fn = self._make_origin_policy(body)
         if body['selection']['kind'] == 'strm':
             self.resolve(body)  # Never follow a replaced pointer on a later seek.
-        elif body['selection']['kind'] == 'emby_http':
+        elif body['selection']['kind'] in ('emby_http', 'emby_file'):
             live_source = self.source(body)
             self._validate_emby_selection(live_source, body['selection'])
         else:
@@ -243,7 +270,10 @@ class SourceStreams:
 
     @staticmethod
     def headers(body, url, headers):
-        if digest(url) != body['target'] or not (set(headers) <= ALLOWED_STREAM_HEADER_NAMES):
+        allowed = ALLOWED_STREAM_HEADER_NAMES
+        if body.get('selection', {}).get('kind') == 'emby_file':
+            allowed = allowed | {'X-Emby-Token'}
+        if digest(url) != body['target'] or not (set(headers) <= allowed):
             return False
         mode = body.get('identity_mode', 'strong_etag')
         if mode == 'strong_etag':
@@ -274,7 +304,7 @@ class SourceStreams:
             probed = probe_stream(
                 url,
                 {'User-Agent': 'BobbiTV', **headers},
-                self.sessions,
+                self._transport_sessions(),
                 max_redirects=3,
                 cancelled=lambda: self.closed or not self.current(),
                 origin_policy=origin_policy,
@@ -343,7 +373,7 @@ class SourceStreams:
             result = self.transport.register(body)
         self.check(body)
         out = dict(url=result['url'], size=size, identity_mode=identity_mode)
-        if request['selection'].get('kind') == 'emby_http':
+        if request['selection'].get('kind') in ('emby_http', 'emby_file'):
             out['mime'] = mime
             fingerprint = content_fingerprint(probed['final_url'], size, tag)
             if fingerprint:
@@ -374,10 +404,11 @@ def open_emby_http_gateway_playback(
     media_source_id: str,
     require_current,
     open_session: bool = True,
+    _kind: str = 'emby_http',
 ) -> dict | None:
     """Open an Emby HTTP / RequiredHttpHeaders MediaSource through SourceStreams with per-hop TV approval (U09)."""
     selection = {
-        'kind': 'emby_http',
+        'kind': _kind,
         'server_id': server_id,
         'user_id': user_id,
         'item_id': item_id,
@@ -415,3 +446,8 @@ def open_emby_http_gateway_playback(
             with T4TokenStore(root / 't4-tokens.sqlite3') as tstore:
                 tstore.approve_origin(source_id, generation, cand_origin)
     raise LibraryError('MEDIA_REDIRECT')
+
+
+def open_emby_file_gateway_playback(*args, **kwargs):
+    """Canonical server files need response validation even when If-Match is ignored."""
+    return open_emby_http_gateway_playback(*args, **kwargs, _kind='emby_file')

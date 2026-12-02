@@ -1,7 +1,7 @@
 """Real native resolve + local Registry + actual-clock reporter, without a box."""
 from dataclasses import replace
 from urllib.error import HTTPError
-from urllib.parse import unquote
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 import pytest
@@ -71,7 +71,8 @@ def test_two_cuts_a_b_a_restore_only_the_selected_actual_file(plugin, emby_env, 
     assert len(env.selections) == 1
     assert data['_owned_source']['identity_mode'] == 'strong_etag'
     assert len(data['_owned_source']['content_fingerprint']) == 64
-    assert 'If-Match=' in first.path
+    assert urlsplit(first.path).hostname == '127.0.0.1' and '/stream/' in first.path
+    assert '|' not in first.path and env.src_a.password not in first.path
     _stop(local_reporter, rid, data, 300)
 
     second, rid, data_b = _route(plugin, env, 1)
@@ -111,17 +112,20 @@ def test_account_a_b_a_and_old_browse_generation_keep_private_progress(plugin, e
     assert float(again_b.properties['StartOffset']) == 45
 
 
-def test_equal_size_replacement_invalidates_resume_and_native_if_match(plugin, emby_env, local_reporter):
+def test_equal_size_replacement_rejected_when_server_ignores_if_match(plugin, emby_env, local_reporter):
     env = emby_env
     env.srv.media_etags['v4k'] = '"before"'
     first, rid, data = _route(plugin, env)
     _stop(local_reporter, rid, data, 300)
-    url, options = first.path.split('|', 1)
-    match = unquote(options.split('!If-Match=', 1)[1])
+    with urlopen(Request(first.path, headers={'Range': 'bytes=0-0'}), timeout=2) as reply:
+        assert reply.status == 206 and reply.read() == b'x'
     env.srv.media_etags['v4k'] = '"after"'  # Same ItemId, MediaSourceId, Path and eight-byte length.
+    # The real server ignores If-Match; the local gateway must inspect its reply.
+    assert env.srv.enforce_if_match is False
     with pytest.raises(HTTPError) as failed:
-        urlopen(Request(url, headers={'Range': 'bytes=0-0', 'If-Match': match}), timeout=2)
-    assert failed.value.code == 412
+        urlopen(Request(first.path, headers={'Range': 'bytes=0-0'}), timeout=2)
+    assert failed.value.code == 503
+    assert failed.value.read() != b'x'
     failed.value.close()
     changed, _, changed_data = _route(plugin, env)
     assert float(changed.properties['StartOffset']) == 0
@@ -129,8 +133,9 @@ def test_equal_size_replacement_invalidates_resume_and_native_if_match(plugin, e
 
 
 @pytest.mark.parametrize('protocol,tag', [('File', None), ('Http', None), ('Http', 'W/"weak"')])
-def test_unverified_file_or_weak_http_never_borrows_parent_or_persists(plugin, emby_env, local_reporter, protocol, tag):
+def test_unverified_file_or_weak_http_never_borrows_parent_or_persists(plugin, emby_env, local_reporter, protocol, tag, monkeypatch):
     env = emby_env
+    _allow_fixture_http(env, monkeypatch)
     for user in ('ua', 'ub'):
         media = env.srv.items[(user, '1001')]['MediaSources'][0]
         media['Protocol'] = protocol
@@ -228,13 +233,27 @@ def test_single_file_server_resume_is_preserved_without_local_evidence(plugin, e
     assert float(item.properties['StartOffset']) == 900
 
 
-def test_single_weak_http_does_not_apply_item_level_server_resume(plugin, emby_env):
+def test_single_weak_http_does_not_apply_item_level_server_resume(plugin, emby_env, monkeypatch):
     env = emby_env
+    _allow_fixture_http(env, monkeypatch)
     media = dict(env.srv.items[('ua', '1001')]['MediaSources'][0],
                  Protocol='Http', Path=env.srv.base + '/Videos/v4k/stream')
     env.srv.items[('ua', '1001')]['MediaSources'] = [media]
     item, _, _ = _route(plugin, env, mode='resume')
     assert float(item.properties['StartOffset']) == 0
+
+
+def _allow_fixture_http(env, monkeypatch):
+    """Map only this synthetic test media endpoint past the no-loopback CDN guard."""
+    from http.client import HTTPConnection
+    from bobbi_core import source_endpoint
+    from bobbi_platform import source_media_http
+    original = source_endpoint.endpoint
+    allowed = env.srv.base + '/Videos/v4k/stream'
+    monkeypatch.setattr(source_endpoint, 'endpoint',
+        lambda url, code='SOURCE_HTTP_URL': url if url == allowed else original(url, code))
+    monkeypatch.setattr(source_media_http, 'connection', lambda url, remaining: (
+        HTTPConnection('127.0.0.1', env.srv.server.server_port, timeout=remaining()), urlsplit(url).path))
 
 
 @pytest.mark.parametrize('observed_start', [False, True])

@@ -41,7 +41,7 @@ def online(plugin, tmp_path, monkeypatch):
                 auth = self.headers.get('X-Emby-Token')
                 state.media_auth.append(auth is not None)
                 if auth is not None:
-                    assert not state.public and auth == 'fixture-token'
+                    assert auth == 'fixture-token'
                     if state.reject_auth:
                         self.send_error(403)
                         return
@@ -149,7 +149,8 @@ def test_from_root_to_episodes_pagination_refresh_search_and_direct_handoff(plug
     plugin.module.execute(17, p)
     assert len(plugin.resolved) == 1 and plugin.resolved[0][:2] == (17, True)
     played = plugin.resolved[0][2]
-    assert played.path == online.base+'/Videos/ep20/stream?Static=true&MediaSourceId=two|redirect-limit=0'
+    assert '/stream/' in played.path and '|' not in played.path
+    assert 'fixture-token' not in played.path and 'MediaSourceId=' not in played.path
     assert played.mime == 'video/mp4' and played.lookup is False
     assert not online.dialogs and not any('Scan' in path for _, path, _ in online.calls)
 
@@ -161,7 +162,7 @@ def test_cancel_private_only_and_stale_connections_never_submit_alternate(plugin
     assert not any(path.endswith('PlaybackInfo') for _, path, _ in online.calls)
     online.pick, online.public, online.reject_auth = 1, False, True
     plugin.module.execute(17, p)
-    assert not online.prompts and online.dialogs and online.media_auth == [False, True]
+    assert not online.prompts and online.dialogs and online.media_auth == [True]
     count = len(online.calls)
     store = Registry(plugin.path)
     store.remove(online.src.id)
@@ -179,33 +180,28 @@ def test_private_playback_uses_active_account_without_a_prompt_or_auth_route(plu
     plugin.module.execute(17, p)
     assert not online.prompts
     assert [ok for _, ok, _ in plugin.resolved] == [False, True]
-    path, options = plugin.resolved[-1][2].path.split('|')
-    assert path == online.base+'/Videos/ep20/stream?Static=true&MediaSourceId=two'
-    assert parse_qs(options) == {'redirect-limit':['0'], '!X-Emby-Token':['fixture-token']}
-    assert online.media_auth == [False, True]
+    path = plugin.resolved[-1][2].path
+    assert '/stream/' in path and '|' not in path and 'fixture-token' not in path
+    assert online.media_auth == [True, True]
     plugin.module.execute(17, p)
-    assert plugin.resolved[-1][1] and not online.prompts and online.media_auth == [False, True, False, True]
+    assert plugin.resolved[-1][1] and not online.prompts and online.media_auth == [True, True, True, True]
 
 
 @pytest.mark.parametrize('replace', ['different-origin', 'other-version', 'options'])
 def test_private_header_never_attached_to_unexpected_reply(plugin, online, monkeypatch, replace):
-    from bobbi_platform import runtime
-    original = runtime.bind_call
-    def bind(path):
-        call = original(path)
-        def invoke(action, body, timeout):
-            value = call(action, body, timeout)
-            if body.get('authenticated'):
-                url = value['url']
-                value['url'] = {'different-origin': 'http://unrelated.invalid/film.mp4',
-                                'other-version': url.replace('=two', '=one'),
-                                'options': url+'|redirect-limit=4'}[replace]
-            return value
-        return invoke
-    monkeypatch.setattr(runtime, 'bind_call', bind)
+    from bobbi_platform.server_emby import Client
+    original = Client.open_playback_session
+    def invoke(self, *args, **kwargs):
+        value = original(self, *args, **kwargs)
+        url = value['url']
+        value['url'] = {'different-origin': 'http://unrelated.invalid/film.mp4',
+                        'other-version': url.replace('=two', '=one'),
+                        'options': url+'|redirect-limit=4'}[replace]
+        return value
+    monkeypatch.setattr(Client, 'open_playback_session', invoke)
     online.public = False
     plugin.module.execute(17, dict(action='emby_play', source=online.src.id, revision=online.gen, id='ep20'))
-    assert online.media_auth == [False, True] and [ok for _, ok, _ in plugin.resolved] == [False]
+    assert online.media_auth == [True] and [ok for _, ok, _ in plugin.resolved] == [False]
 
 
 def test_page_read_does_not_write_registry_or_touch_existing_kodi_library(plugin, online, tmp_path, monkeypatch):

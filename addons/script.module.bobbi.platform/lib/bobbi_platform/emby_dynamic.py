@@ -1,7 +1,7 @@
 """Emby as an online Kodi directory. No scanner, history writer or player owner."""
 from hashlib import sha256
 import re
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 import time
 
 from bobbi_core.library_contract import LibraryError
@@ -13,7 +13,7 @@ from .owned_playback import emby_source_scope, reserve_playback
 from .pan_accounts import PanError
 from .pan_tokens import page_number
 from .paths import ProfileBinding
-from .server_emby import Client, static_original_url
+from .server_emby import Client
 
 PAGE = 20
 MAX_PAGE = 10000
@@ -432,55 +432,25 @@ def execute(handle, params, store, item):
 
                 current()
                 reservation.require_current()
-                resolve = runtime.bind_call(root / 'runtime.json')
-                request = dict(
-                    source_scope=emby_scope,
-                    item_id=entry,
-                    media_id=ids[index],
-                    open_session=True,
+                from .source_streams import (open_emby_file_gateway_playback,
+                                             open_emby_http_gateway_playback)
+                gateway = (open_emby_file_gateway_playback
+                           if versions[index].get('Protocol') == 'File'
+                           else open_emby_http_gateway_playback)
+                result = gateway(
+                    reservation, dialog, root,
+                    source_id=source.id, generation=rev,
+                    server_id=saved['server_id'], user_id=saved['user_id'],
+                    item_id=entry, media_source_id=ids[index],
+                    require_current=lambda: bool(current() or True), open_session=True,
                 )
-                options = '|redirect-limit=0'
-                try:
-                    result = resolve('pan_emby_direct', request, 28)
-                except PanError as error:
-                    protocol = versions[index].get('Protocol')
-                    if protocol == 'Http' and str(error) in ('PAN_EMBY_DIRECT_AUTH_REQUIRED', 'PAN_MEDIA_UNSUPPORTED'):
-                        from .source_streams import open_emby_http_gateway_playback
-                        result = open_emby_http_gateway_playback(
-                            reservation, dialog, root,
-                            source_id=source.id, generation=rev,
-                            server_id=saved['server_id'], user_id=saved['user_id'],
-                            item_id=entry, media_source_id=ids[index],
-                            require_current=lambda: bool(current() or True), open_session=True,
-                        )
-                        if result is None:
-                            return
-                        options = ''
-                        if result.get('identity_mode') == 'weak_session':
-                            start_over, chosen_resume = True, 0.0
-                    elif str(error) != 'PAN_EMBY_DIRECT_AUTH_REQUIRED' or protocol != 'File':
-                        raise
-                    else:
-                        current()
-                        reservation.require_current()
-                        result = resolve('pan_emby_direct', dict(request, authenticated=True), 28)
-                        # Only the canonical, verified original can receive this header.
-                        # Neither the plugin URL, local RPC nor server query contains the token.
-                        if result['url'] != static_original_url(saved['location'], entry, ids[index]):
-                            raise PanError('PAN_DOWNLOAD_ORIGIN_REJECTED')
-                        options += '&!X-Emby-Token=' + quote(saved['token'], safe='')
-
+                if result is None:
+                    return
+                # Every Range must pass the Host's response validator before
+                # media bytes reach Kodi. Real servers may ignore If-Match.
+                options = ''
                 if versions[index].get('Protocol') == 'Http' and result.get('identity_mode') == 'weak_session':
                     start_over, chosen_resume = True, 0.0
-
-                # Pin native reads to the same strong validator observed by
-                # the one-byte probe. The private Kodi header option keeps the
-                # validator out of display metadata, as with the account token.
-                if options and result.get('identity_mode') == 'strong_etag':
-                    tag = result.get('if_match', '')
-                    if type(tag) is not str or not re.fullmatch(r'"[!#-~]{1,128}"', tag):
-                        raise PanError('PAN_REPLY_INVALID')
-                    options += '&!If-Match=' + quote(tag, safe='')
 
                 source_meta = {
                     'provider': 'emby',

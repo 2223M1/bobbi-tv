@@ -59,6 +59,7 @@ class DualUserEmbyFixture:
         self.auto_mark_played_on_eof = True
         self.media_etags = {}
         self.media_requests = []
+        self.enforce_if_match = False  # Official Emby 4.10.2 also ignores this precondition.
 
         self.users = {
             'token-a': {'user_id': 'ua', 'server_id': 'srv1'},
@@ -165,20 +166,22 @@ class DualUserEmbyFixture:
                     mid = query.get('MediaSourceId', [path.split('/')[2]])[0]
                     tag = fixture.media_etags.get(mid)
                     fixture.media_requests.append((mid, self.headers.get('Range'), self.headers.get('If-Match')))
-                    if self.headers.get('If-Match') and self.headers['If-Match'] != tag:
+                    if fixture.enforce_if_match and self.headers.get('If-Match') and self.headers['If-Match'] != tag:
                         self.send_response(412)
                         self.send_header('Content-Length', '0')
                         self.end_headers()
                         return
+                    bounds = self.headers.get('Range', 'bytes=0-0').removeprefix('bytes=').split('-')
+                    start, end = int(bounds[0]), int(bounds[1]) if bounds[1] else 7
                     self.send_response(206)
                     self.send_header('Content-Type', 'video/x-matroska')
-                    self.send_header('Content-Range', 'bytes 0-0/8')
-                    self.send_header('Content-Length', '1')
+                    self.send_header('Content-Range', f'bytes {start}-{end}/8')
+                    self.send_header('Content-Length', str(end-start+1))
                     self.send_header('Connection', 'close')
                     if tag:
                         self.send_header('ETag', tag)
                     self.end_headers()
-                    self.wfile.write(b'x')
+                    self.wfile.write(b'x' * (end-start+1))
                     return
 
                 if token in fixture.auth_revoked_tokens or token not in fixture.users:

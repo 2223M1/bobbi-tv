@@ -109,9 +109,10 @@ def connection(
     attempt=None,
     ssl_context=None,
     connect_cap=None,
+    registered_server=False,
 ):
     """Both JSON and media connect to the vetted address, preserving TLS SNI."""
-    u = urlsplit(endpoint(url, invalid))
+    u = urlsplit(url if registered_server else endpoint(url, invalid))
     if attempt is None:
         def _check():
             if remaining() <= 0:
@@ -119,6 +120,8 @@ def connection(
         attempt = AttemptHandle(check=_check, read_window=remaining())
 
     def validate_address(raw_addr):
+        if registered_server:
+            return  # Exact canonical URL of an explicitly registered server, checked before IO.
         ip = ipaddress.ip_address(raw_addr.split('%')[0])
         ip = getattr(ip, 'ipv4_mapped', None) or ip
         if ip.is_unspecified or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
@@ -193,11 +196,13 @@ def _strip_redirect_headers(headers: dict, prev_url: str, next_url: str) -> dict
 
 
 class Session:
-    def __init__(self, *, ssl_context=None, max_redirects: int = 0, origin_policy=None):
+    def __init__(self, *, ssl_context=None, max_redirects: int = 0, origin_policy=None,
+                 registered_server_policy=None):
         self.cancelled = None
         self.ssl_context = ssl_context
         self.max_redirects = max_redirects
         self.origin_policy = origin_policy
+        self.registered_server_policy = registered_server_policy
 
     def __enter__(self):
         return self
@@ -231,7 +236,8 @@ class Session:
         visited = {cur_url}
 
         for hop in range(allowed_hops + 1):
-            if connection is _DEFAULT_CONNECTION:
+            registered_server = bool(self.registered_server_policy and self.registered_server_policy(cur_url))
+            if connection is _DEFAULT_CONNECTION and not registered_server:
                 endpoint(cur_url, 'SOURCE_HTTP_URL')
             if active_origin_policy is not None:
                 active_origin_policy(cur_url)
@@ -249,6 +255,7 @@ class Session:
                             attempt=attempt,
                             ssl_context=self.ssl_context,
                             connect_cap=connect_cap,
+                            registered_server=registered_server,
                         )
                     else:
                         hop_conn, target = connection(cur_url, lambda: attempt.remaining(connect_cap))
