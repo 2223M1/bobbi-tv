@@ -1,3 +1,5 @@
+from typing import Optional
+
 from lib.api.debrid.base import DebridClient, ProviderException
 from lib.jacktook.utils import kodilog
 from lib.services.debrid.auth import run_alldebrid_auth
@@ -5,7 +7,7 @@ from lib.utils.kodi.utils import dialog_ok, set_setting, translation
 
 
 class AllDebrid(DebridClient):
-    BASE_URL = "https://api.alldebrid.com/v4.1"
+    BASE_URL = "https://api.alldebrid.com/v4"
     USER_AGENT = "jacktook"
 
     def __init__(self, token: str):
@@ -29,14 +31,12 @@ class AllDebrid(DebridClient):
         json=None,
         is_return_none: bool = False,
         is_expected_to_fail: bool = False,
-        version_number: str = "v4.1",
+        v41: bool = False,
     ):
-        params = params or {}
-        if version_number == "v4":
-            self.BASE_URL = "https://api.alldebrid.com/v4.0"
-        url = f"{self.BASE_URL}{url}"
+        base = self.BASE_URL + ".1" if v41 else self.BASE_URL
         return super()._make_request(
-            method, url, data, json, params, is_return_none, is_expected_to_fail
+            method, base + url, data=data, params=params, json=json,
+            is_return_none=is_return_none, is_expected_to_fail=is_expected_to_fail,
         )
 
     def auth(self):
@@ -49,11 +49,10 @@ class AllDebrid(DebridClient):
             data={"check": check_id, "pin": pin},
             is_expected_to_fail=True,
         )
-        kodilog(f"AllDebrid poll_auth response: {response}")
         return response.get("data", {})
 
     def get_ping(self):
-        return self._make_request("GET", "/pin/get")
+        return self._make_request("GET", "/pin/get", v41=True)
 
     def remove_auth(self):
         self.token = ""
@@ -106,17 +105,16 @@ class AllDebrid(DebridClient):
         return payload
 
     def get_user_torrent_list(self):
-        return self._make_request("GET", "/magnet/status")
+        return self._make_request("POST", "/magnet/status", v41=True)
 
     def get_torrent_info(self, id):
-        return self._make_request("POST", "/magnet/status", data={"id": id})
+        return self._make_request("POST", "/magnet/status", data={"id": id}, v41=True)
 
     def get_files_and_links(self, id):
         response = self._make_request(
             "POST",
             "/magnet/files",
             data={"id[]": id},
-            version_number="v4",
         )
         self._validate_error_response(response)
         return response.get("data", {}).get("magnets", {})
@@ -143,18 +141,20 @@ class AllDebrid(DebridClient):
             is_expected_to_fail=True,
         )
 
-    def get_redirected_link(self, link: str) -> str:
+    def get_redirected_link(self, link: str) -> Optional[str]:
         response = self._make_request(
-            "GET",
+            "POST",
             "/link/redirector",
-            params={"link": link},
+            data={"link": link},
             is_expected_to_fail=True,
         )
-        kodilog(f"AllDebrid get_redirected_link response: {response}")
-        return response.get("data", {}).get("link")
+        links = (response.get("data") or {}).get("links")
+        if isinstance(links, list) and len(links) == 1 and isinstance(links[0], str) and links[0]:
+            return links[0]
+        return None
 
     def delete_torrent(self, magnet_id):
-        return self._make_request("GET", "/magnet/delete", params={"id": magnet_id})
+        return self._make_request("POST", "/magnet/delete", data={"id": magnet_id})
 
     def get_user_info(self):
         response = self._make_request("GET", "/user")

@@ -346,7 +346,7 @@ def test_actual_client_a_candidate_b_with_local_provider(login, monkeypatch, out
                 self.send_json(200, {"status": "success", "data": {"expires_in": 600, "pin": "fixture",
                     "check": "synthetic-check", "user_url": "https://example.invalid/qr"}})
                 return
-            if path not in ("/rest/user", "/v4.1/user", "/api/account/info"):
+            if path not in ("/rest/user", "/v4/user", "/api/account/info"):
                 self.send_json(404, {})
                 return
             bearer = self.headers.get("Authorization")
@@ -390,7 +390,7 @@ def test_actual_client_a_candidate_b_with_local_provider(login, monkeypatch, out
                 else:
                     self.send_json(400, {"error_code": 8})
                 return
-            if path == "/v4.1/pin/check":
+            if path == "/v4/pin/check":
                 pin_headers.append(self.headers.get("Authorization"))
                 self.send_json(200, {"status": "success", "data": {"activated": True, "apikey": candidate}})
                 return
@@ -403,7 +403,7 @@ def test_actual_client_a_candidate_b_with_local_provider(login, monkeypatch, out
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     origin = "http://127.0.0.1:%s" % server.server_port
-    monkeypatch.setattr(client_type, "BASE_URL", origin + {"realdebrid": "/rest", "alldebrid": "/v4.1", "premiumize": "/api"}[login.provider])
+    monkeypatch.setattr(client_type, "BASE_URL", origin + {"realdebrid": "/rest", "alldebrid": "/v4", "premiumize": "/api"}[login.provider])
     if login.provider == "realdebrid":
         monkeypatch.setattr(client_type, "OAUTH_URL", origin + "/oauth")
     if login.provider == "premiumize":
