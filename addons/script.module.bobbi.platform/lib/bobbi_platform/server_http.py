@@ -97,10 +97,10 @@ class Session:
         key = 'X-Plex-Token' if self.provider == 'plex' else 'X-Emby-Token'
         return {'User-Agent': USER_AGENT, key: self.secret}
 
-    def probe_media(self, url, *, authenticated=False):
+    def probe_media(self, url, *, authenticated=False, with_identity=False):
         """One byte from a finite original; authentication is allowed only for the static API."""
         from bobbi_core.library_contract import LibraryError
-        from .source_media_http import Response, probe_evidence
+        from .source_media_http import Response, probe_evidence, content_fingerprint
         if self.provider != 'emby' or not at_origin(self.base, url):
             raise PanError('PAN_DOWNLOAD_ORIGIN_REJECTED')
         if type(authenticated) is not bool or (authenticated and (self.secret is None or
@@ -127,11 +127,17 @@ class Session:
                     if raw.geturl() != url:
                         raise PanError('PAN_REDIRECT_REJECTED')
                     reply = Response(raw)
-                    size, _ = probe_evidence(reply, require_etag=False)
+                    size, tag = probe_evidence(reply, require_etag=False)
                     mime = reply.headers.get('Content-Type', '').partition(';')[0].strip().lower()
                     if mime in ('video/vnd.mpeg.dash.mpd', 'audio/mpegurl', 'audio/x-mpegurl'):
                         raise PanError('PAN_MEDIA_UNSUPPORTED')
                     attempt.finish()
+                    if with_identity:
+                        fingerprint = content_fingerprint(url, size, tag)
+                        return size, mime, dict(
+                            identity_mode='strong_etag' if fingerprint else 'weak_session',
+                            content_fingerprint=fingerprint,
+                            if_match=tag if fingerprint else '')
                     return size, mime
         except PanError:
             raise

@@ -315,6 +315,17 @@ def evidence(response, *, require_etag=True):
     return tag
 
 
+def content_fingerprint(url, size, etag):
+    """Opaque observed-resource identity; weak validators never authorize resume."""
+    if (type(url) is not str or type(size) is not int or not 0 < size < 2**63
+            or type(etag) is not str or not re.fullmatch(r'"[!#-~]{1,128}"', etag)):
+        return ''
+    from hashlib import sha256
+    import json
+    return sha256(json.dumps([url, size, etag], ensure_ascii=True,
+                             separators=(',', ':')).encode()).hexdigest()
+
+
 def probe_evidence(reply, *, require_etag=True):
     tag = evidence(reply, require_etag=require_etag)
     match = re.fullmatch(r'bytes 0-0/([1-9][0-9]{0,18})', reply.headers.get('Content-Range', ''))

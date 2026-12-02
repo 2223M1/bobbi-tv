@@ -12,7 +12,7 @@ from bobbi_core.share_stream import ShareStream
 from bobbi_core.t4 import ALLOWED_HEADERS
 from .libraries import Registry
 from .pan_accounts import PanError
-from .source_media_http import Session, evidence, probe_stream
+from .source_media_http import Session, evidence, probe_stream, content_fingerprint
 from .t4_tokens import T4TokenStore
 
 ALLOWED_STREAM_HEADER_NAMES = frozenset(ALLOWED_HEADERS.values()) | {'If-Match'}
@@ -29,7 +29,12 @@ def local_media_url(result):
         return result['url']
     if (
         not isinstance(result, dict)
-        or not ({'size', 'url'} <= set(result) <= {'size', 'url', 'identity_mode', 'play_session_id'})
+        or not ({'size', 'url'} <= set(result) <= {
+            'size', 'url', 'identity_mode', 'play_session_id', 'content_fingerprint', 'mime'})
+        or ('content_fingerprint' in result and (result.get('identity_mode') != 'strong_etag'
+            or not re.fullmatch('[0-9a-f]{64}', str(result['content_fingerprint']))))
+        or ('mime' in result and (type(result['mime']) is not str or not re.fullmatch(
+            r'[a-z0-9.+-]+/[a-z0-9.+-]+', result['mime'])))
         or type(result['size']) is not int
         or not 0 < result['size'] < 2**63
         or type(result['url']) is not str
@@ -338,6 +343,11 @@ class SourceStreams:
             result = self.transport.register(body)
         self.check(body)
         out = dict(url=result['url'], size=size, identity_mode=identity_mode)
+        if request['selection'].get('kind') == 'emby_http':
+            out['mime'] = mime
+            fingerprint = content_fingerprint(probed['final_url'], size, tag)
+            if fingerprint:
+                out['content_fingerprint'] = fingerprint
         if play_session_id:
             out['play_session_id'] = play_session_id
         return out

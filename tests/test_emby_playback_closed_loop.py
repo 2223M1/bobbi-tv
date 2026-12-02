@@ -57,6 +57,8 @@ class DualUserEmbyFixture:
         self.fail_stop_network = False
         self.auth_revoked_tokens: set[str] = set()
         self.auto_mark_played_on_eof = True
+        self.media_etags = {}
+        self.media_requests = []
 
         self.users = {
             'token-a': {'user_id': 'ua', 'server_id': 'srv1'},
@@ -160,11 +162,21 @@ class DualUserEmbyFixture:
                     return
 
                 if path.startswith('/Videos/'):
+                    mid = query.get('MediaSourceId', [path.split('/')[2]])[0]
+                    tag = fixture.media_etags.get(mid)
+                    fixture.media_requests.append((mid, self.headers.get('Range'), self.headers.get('If-Match')))
+                    if self.headers.get('If-Match') and self.headers['If-Match'] != tag:
+                        self.send_response(412)
+                        self.send_header('Content-Length', '0')
+                        self.end_headers()
+                        return
                     self.send_response(206)
                     self.send_header('Content-Type', 'video/x-matroska')
                     self.send_header('Content-Range', 'bytes 0-0/8')
                     self.send_header('Content-Length', '1')
                     self.send_header('Connection', 'close')
+                    if tag:
+                        self.send_header('ETag', tag)
                     self.end_headers()
                     self.wfile.write(b'x')
                     return
@@ -340,8 +352,12 @@ def emby_env(plugin, tmp_path, monkeypatch):
 
     picks = []
     dialogs = []
+    selections = []
+    def select(title, opts):
+        selections.append((title, opts))
+        return picks.pop(0) if picks else 0
     dialog = SimpleNamespace(
-        select=lambda title, opts: picks.pop(0) if picks else 0,
+        select=select,
         input=lambda *a: 'Severance',
         ok=lambda *a: dialogs.append(a),
         yesno=lambda *a: True,
@@ -360,6 +376,7 @@ def emby_env(plugin, tmp_path, monkeypatch):
             rev_b=rev_b,
             picks=picks,
             dialogs=dialogs,
+            selections=selections,
             tmp_path=tmp_path,
         )
     finally:
@@ -371,9 +388,11 @@ def test_resume_900s_vs_start_over_and_failed_seek_reports_actual_clock(plugin, 
     """R08, R09-01, R09-02, REV-09 #6: 900s resume vs start-over, version binding, actual player clock."""
     srv = emby_env.srv
     host = emby_env.host
+    # Item-level UserData is a valid resume source only for one actual file.
+    srv.items[('ua', '1001')]['MediaSources'] = [srv.items[('ua', '1001')]['MediaSources'][1]]
 
-    # 1. Pick version 1 ('v1080') and pick 0 ('继续观看 (15:00)') -> StartOffset='900.0'
-    emby_env.picks[:] = [1, 0]
+    # 1. Pick 0 ('继续观看 (15:00)') -> StartOffset='900.0'
+    emby_env.picks[:] = [0]
     plugin.module.execute(17, {
         'action': 'emby_play',
         'source': emby_env.src_a.id,
@@ -998,14 +1017,16 @@ def test_native_owned_resume_seek_waits_for_observed_clock_and_never_fabricates_
 
 
 
-def test_multicut_resume_rail_waits_for_explicit_start_after_selecting_cut(plugin, emby_env):
+def test_multicut_resume_rail_never_borrows_parent_progress(plugin, emby_env):
     route = dict(action='emby_play', source=emby_env.src_a.id, revision=emby_env.rev_a,
                  id='1001', resume_mode='resume')
-    emby_env.picks[:] = [1, -1]
+    emby_env.picks[:] = [1]
     plugin.module.execute(17, route)
-    assert not any(ok for _, ok, _ in plugin.resolved)
-    assert not any(path.endswith('/PlaybackInfo') for _,path,_,_ in emby_env.srv.calls)
-    emby_env.picks[:] = [1, 1]
+    assert plugin.resolved[-1][1] is True
+    assert float(plugin.resolved[-1][2].properties.get('StartOffset', 0)) == 0
+    assert len(emby_env.selections) == 1  # Version selection only; no parent 15:00 prompt.
+    assert any(path.endswith('/PlaybackInfo') for _,path,_,_ in emby_env.srv.calls)
+    emby_env.picks[:] = [0]
     plugin.module.execute(17, route)
     _, ok, item = plugin.resolved[-1]
     assert ok and float(item.properties.get('StartOffset', 0)) == 0

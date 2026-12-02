@@ -354,22 +354,27 @@ class Client:
             # A File may prompt only for an actual anonymous 401/403, never a malformed URL.
             raise PanError('PAN_MEDIA_UNSUPPORTED' if current['Protocol'] == 'File'
                            else 'PAN_EMBY_DIRECT_AUTH_REQUIRED')
-        size, mime = self.session.probe_media(url, authenticated=authenticated)
+        observation = {}
+        if is_playback:
+            size, mime, observation = self.session.probe_media(
+                url, authenticated=authenticated, with_identity=True)
+        else:
+            size, mime = self.session.probe_media(url, authenticated=authenticated)
         for declared in (chosen.get('Size'), current.get('Size')):
             if declared is not None and number(declared, 1) != size:
                 raise PanError('PAN_FILE_CHANGED')
-        return url, mime, play_session_id
+        return url, mime, play_session_id, observation
 
     def direct_original(self, item_id, media_id, *, authenticated=False):
         """One selection and probe. No streaming proxy or credentials in the returned URL."""
-        url, mime, _ = self._probe_direct_media(item_id, media_id, authenticated=authenticated, is_playback=False)
+        url, mime, _, _ = self._probe_direct_media(item_id, media_id, authenticated=authenticated, is_playback=False)
         return dict(url=url, mime=mime)
 
     def open_playback_session(self, item_id, media_id, *, authenticated=False):
         """Explicit playback session inquiry (IsPlayback=True) + finite direct probe."""
-        url, mime, play_session_id = self._probe_direct_media(
+        url, mime, play_session_id, observation = self._probe_direct_media(
             item_id, media_id, authenticated=authenticated, is_playback=True)
-        return dict(url=url, mime=mime, play_session_id=play_session_id)
+        return dict(url=url, mime=mime, play_session_id=play_session_id, **observation)
 
     def set_played(self, item_id, played):
         """Explicit manual/EOF played toggle on server UserData."""

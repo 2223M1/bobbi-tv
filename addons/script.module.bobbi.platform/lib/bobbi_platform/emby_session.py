@@ -33,6 +33,7 @@ from bobbi_core.library_contract import LibraryError
 from bobbi_core.next_episode_summary import NextResolution
 from bobbi_core.server_ref import identifier
 from .libraries import Registry
+from . import emby_version_resume
 from .owned_playback import emby_source_scope, register_next_resolver
 from .pan_accounts import PanError
 from .server_emby import Client, static_original_url
@@ -814,6 +815,7 @@ class EmbySessionReporter:
         self._queued_progress_markers: set[str] = set()
         self._storage_retries: OrderedDict[str, dict] = OrderedDict()
         self._sessions: OrderedDict[str, dict] = OrderedDict()
+        self._version_owners: OrderedDict[str, str] = OrderedDict()
         self._pending_stops: OrderedDict[str, dict] = OrderedDict()
         self._auth_halted_scopes: set[tuple[str, str, str, str]] = set()
         self._inflight: list[tuple[object, str, str]] = []
@@ -981,6 +983,12 @@ class EmbySessionReporter:
                 self._storage_retries.pop(req_id, None)
             elif event_kind == 'AV_START':
                 if sess is None:
+                    version_key = emby_version_resume.selection_key(meta)
+                    if version_key is not None:
+                        self._version_owners[version_key] = req_id
+                        self._version_owners.move_to_end(version_key)
+                        while len(self._version_owners) > 64:
+                            self._version_owners.popitem(last=False)
                     init_base = self._initial_baseline_from_meta(meta)
                     self._sessions[req_id] = {
                         'meta': deepcopy(meta),
@@ -1157,6 +1165,27 @@ class EmbySessionReporter:
                 while len(self._storage_retries) > 32:
                     self._storage_retries.popitem(last=False)
 
+    def _record_local_version(self, item: dict, sess: dict, pos_ticks: int) -> None:
+        """Persist observed terminal progress under the current version's request fence."""
+        meta, req_id = item['meta'], item['request_id']
+        version_key = emby_version_resume.key(meta)
+        if version_key is None:
+            return
+        with self._lock:
+            if self._done.is_set() or self._version_owners.get(version_key) != req_id:
+                return
+        try:
+            if not sess.get('local_version_begun'):
+                sess['local_version_begun'] = emby_version_resume.begin(self.root, meta, req_id)
+            if item['event'] == 'TERMINAL' and (item['observed_clock'] or item['reason'] == 'NATURAL_EOF'):
+                with self._lock:
+                    owns_version = not self._done.is_set() and self._version_owners.get(version_key) == req_id
+                if owns_version and sess.get('local_version_begun'):
+                    emby_version_resume.finish(self.root, meta, req_id, pos_ticks,
+                        seconds_to_ticks(item['duration']), eof=item['reason'] == 'NATURAL_EOF')
+        except LibraryError:
+            pass  # Local storage failure never invents resume or alters server reporting.
+
     def _process_event(self, item: dict) -> None:
         if self._done.is_set():
             raise _ShutdownAbort()
@@ -1191,6 +1220,10 @@ class EmbySessionReporter:
             # Player identity can be known before its clock is readable. Wait
             # for the first real sample; inventing zero clears server resume.
             if event_kind == 'TERMINAL':
+                if item['reason'] == 'NATURAL_EOF':
+                    # A real completion clears only this observed file. It
+                    # does not require inventing an unreadable player clock.
+                    self._record_local_version(item, sess, 0)
                 with self._lock:
                     sess['reconciled'] = 'clock_unavailable'
             return
@@ -1238,6 +1271,12 @@ class EmbySessionReporter:
                     self._storage_retries.pop(req_id, None)
                     self._pending_stops.pop(req_id, None)
             return
+
+        # Local progress uses the same verified account and actual clock as
+        # the server reporter, but is independent of a remote Stopped ACK.
+        # Callback ownership is checked again after I/O: an older terminal
+        # must not overwrite a later playback of this exact version.
+        self._record_local_version(item, sess, pos_ticks)
 
         try:
             with client.session.budget(6):

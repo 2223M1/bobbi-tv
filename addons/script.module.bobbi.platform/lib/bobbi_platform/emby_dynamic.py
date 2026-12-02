@@ -1,5 +1,6 @@
 """Emby as an online Kodi directory. No scanner, history writer or player owner."""
 from hashlib import sha256
+import re
 from urllib.parse import quote, urlencode
 import time
 
@@ -408,7 +409,7 @@ def execute(handle, params, store, item):
                 resume_sec, played_flag, _, raw_ticks = _user_state(detail)
                 start_over = True
                 chosen_resume = 0.0
-                if resume_sec > 0:
+                if resume_sec > 0 and len(ids) == 1:
                     if resume_mode == 'resume' and len(ids) == 1:
                         chosen_resume = resume_sec
                         start_over = False
@@ -469,6 +470,53 @@ def execute(handle, params, store, item):
                             raise PanError('PAN_DOWNLOAD_ORIGIN_REJECTED')
                         options += '&!X-Emby-Token=' + quote(saved['token'], safe='')
 
+                if versions[index].get('Protocol') == 'Http' and result.get('identity_mode') == 'weak_session':
+                    start_over, chosen_resume = True, 0.0
+
+                # Pin native reads to the same strong validator observed by
+                # the one-byte probe. The private Kodi header option keeps the
+                # validator out of display metadata, as with the account token.
+                if options and result.get('identity_mode') == 'strong_etag':
+                    tag = result.get('if_match', '')
+                    if type(tag) is not str or not re.fullmatch(r'"[!#-~]{1,128}"', tag):
+                        raise PanError('PAN_REPLY_INVALID')
+                    options += '&!If-Match=' + quote(tag, safe='')
+
+                source_meta = {
+                    'provider': 'emby',
+                    'server_id': saved['server_id'],
+                    'user_id': saved['user_id'],
+                    'source_id': source.id,
+                    'source_generation': rev,
+                    'item_id': entry,
+                    'media_source_id': ids[index],
+                    'play_session_id': str(result.get('play_session_id') or ''),
+                    'initial_ticks': str(raw_ticks),
+                    'initial_played': '1' if played_flag else '0',
+                    'identity_mode': str(result.get('identity_mode') or ''),
+                    'content_fingerprint': str(result.get('content_fingerprint') or ''),
+                }
+                if len(ids) > 1 and resume_mode != 'start_over':
+                    # Emby UserData belongs to the parent Item, not a cut.
+                    # Resolve the actual file before looking up local progress.
+                    from .emby_version_resume import load as version_resume
+                    try:
+                        cut_resume = version_resume(root, source_meta,
+                            duration_ticks=versions[index].get('RunTimeTicks', 0))
+                    except LibraryError:
+                        cut_resume = 0.0
+                    current()
+                    reservation.require_current()
+                    if cut_resume > 0:
+                        pick_resume = dialog.select(
+                            _t('所选版本：', 'Selected version: ') + labels[index],
+                            [_t(f'继续观看 ({_fmt_clock(cut_resume)})', f'Resume from {_fmt_clock(cut_resume)}'),
+                             _t('从头播放', 'Play from Start')])
+                        if pick_resume not in (0, 1):
+                            return
+                        if pick_resume == 0:
+                            chosen_resume, start_over = cut_resume, False
+
                 proj = projection(detail)
                 title = proj[1] if proj else clean(detail.get('Name'), 512, 'Emby')
                 info = proj[3] if proj else {'title': title, 'mediatype': 'video'}
@@ -501,18 +549,6 @@ def execute(handle, params, store, item):
                     except ValueError:
                         next_spec = None
 
-                source_meta = {
-                    'provider': 'emby',
-                    'server_id': saved['server_id'],
-                    'user_id': saved['user_id'],
-                    'source_id': source.id,
-                    'source_generation': rev,
-                    'item_id': entry,
-                    'media_source_id': ids[index],
-                    'play_session_id': str(result.get('play_session_id') or ''),
-                    'initial_ticks': str(raw_ticks),
-                    'initial_played': '1' if played_flag else '0',
-                }
                 reservation.submit(
                     handle,
                     result['url'] + options,

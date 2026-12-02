@@ -157,6 +157,7 @@ def validate_owned_source_meta(meta: dict | None) -> dict:
         'media_source_id',
         'play_session_id',
         'identity_mode',
+        'content_fingerprint',
         'initial_ticks',
         'initial_played',
         'handoff_monotonic',

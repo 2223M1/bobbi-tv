@@ -856,7 +856,9 @@ def test_u07_src02_4500_episodes_bounded_pagination_single_tx_and_native_filters
         rendered.clear()
         t4_ui.execute_directory(1, parse_plugin_query(year_facet_url), store, make_item)
         opt_2026_url = next(u for u, li, _ in rendered if '2026' in li.label)
-        assert '2026' not in opt_2026_url  # Opaque filter token in URL!
+        filter_query = parse_plugin_query(opt_2026_url)
+        assert re.fullmatch('[0-9a-f]{32}', filter_query['flt']) and 'year' not in filter_query
+        # A random source/revision token can legitimately contain the digits 2026.
 
         rendered.clear()
         t4_ui.execute_directory(1, parse_plugin_query(opt_2026_url), store, make_item)
@@ -1715,7 +1717,8 @@ def test_u09_src08_per_hop_origin_policy_probe_and_seek_and_tv_chain_approval(pl
         srv_thread.join(2.0)
 
 
-def test_u09_emby_http_gateway_subset_and_strm_finite_boundaries(tmp_path, monkeypatch):
+@pytest.mark.parametrize('etag', [None, '"cdn-file-v1"'])
+def test_u09_emby_http_gateway_subset_and_strm_finite_boundaries(tmp_path, monkeypatch, etag):
     """CT-STRM (R14-06..08) + Emby cross-origin signed HTTP / RequiredHttpHeaders subset (U09):
     - Approved Emby cross-origin HTTP MediaSource with signed query and safe RequiredHttpHeaders
       streams byte-accurately via SourceStreams/ShareStream while preserving server/user/item/media-source
@@ -1771,6 +1774,7 @@ def test_u09_emby_http_gateway_subset_and_strm_finite_boundaries(tmp_path, monke
                     'emby_tok': self.headers.get('X-Emby-Token'),
                     'auth': self.headers.get('Authorization'),
                     'range': self.headers.get('Range', ''),
+                    'if_match': self.headers.get('If-Match'),
                 })
                 m = re.fullmatch(r'bytes=(\d+)-(\d+)', self.headers.get('Range', ''))
                 s_i, e_i = int(m[1]), int(m[2])
@@ -1779,6 +1783,8 @@ def test_u09_emby_http_gateway_subset_and_strm_finite_boundaries(tmp_path, monke
                 self.send_header('Content-Type', 'video/x-matroska')
                 self.send_header('Content-Range', f'bytes {s_i}-{e_i}/{len(media_bytes)}')
                 self.send_header('Content-Length', str(len(chunk)))
+                if etag:
+                    self.send_header('ETag', etag)
                 self.end_headers()
                 self.wfile.write(chunk)
                 return
@@ -1893,7 +1899,12 @@ def test_u09_emby_http_gateway_subset_and_strm_finite_boundaries(tmp_path, monke
             assert opened is not None
             assert len(prompts) == 1 and 'https://emby-cdn.example.invalid' in prompts[0]
             assert opened['play_session_id'] == 'ps-emby-http-01'
-            assert opened['identity_mode'] == 'weak_session'
+            assert opened['identity_mode'] == ('strong_etag' if etag else 'weak_session')
+            assert opened['mime'] == 'video/x-matroska'
+            if etag:
+                assert re.fullmatch('[0-9a-f]{64}', opened['content_fingerprint'])
+            else:
+                assert 'content_fingerprint' not in opened
             assert opened['size'] == len(media_bytes)
 
             with urlopen(Request(opened['url'], headers={'Range': f'bytes=0-{len(media_bytes) - 1}'}), timeout=3) as r:
@@ -1905,6 +1916,7 @@ def test_u09_emby_http_gateway_subset_and_strm_finite_boundaries(tmp_path, monke
             assert state.cdn_requests[-1]['referer'] is None
             assert state.cdn_requests[-1]['emby_tok'] is None
             assert state.cdn_requests[-1]['auth'] is None
+            assert state.cdn_requests[-1]['if_match'] == etag
 
         # Negative capability checks: HLS, DASH, infinite live, BluRay/BDMV, recursive .strm, untrusted headers
         for bad_patch, expected_code in [

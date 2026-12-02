@@ -223,6 +223,8 @@ class Registry:
                 content_changed = previous is None or self._read(previous[0]) != source
                 is_emby = source.kind == 'media_server' and source.metadata.get('provider') == 'emby'
                 if content_changed:
+                    self.db.execute('DELETE FROM metadata WHERE key GLOB ?',
+                                    ('emby_version_resume:' + source.id + ':*',))
                     self.db.execute('DELETE FROM metadata WHERE key=?',
                                     ('emby_retained_revisions:' + source.id,))
                     if is_emby:
@@ -324,31 +326,54 @@ class Registry:
     def source_session_snapshot(self, source_id, generation):
         """Verify source snapshot, accepting credential-epoch Emby revisions across browse-only switches."""
         source, rev = self.source_snapshot(source_id)
+        return source, self._session_generation_matches(source, rev, generation)
+
+    def _session_generation_matches(self, source, rev, generation):
         if rev == generation:
-            return source, True
+            return True
         if (source.kind != 'media_server' or source.metadata.get('provider') != 'emby'
                 or type(generation) is not str or not re.fullmatch('[0-9a-f]{64}', generation)):
-            return source, False
+            return False
         try:
             secret_row = self.db.execute('SELECT value FROM metadata WHERE key=?',
                                          ('emby_credential_secret:' + source.id,)).fetchone()
             if secret_row is not None and self._verify_emby_revision(secret_row[0], source.id, generation):
-                return source, True
+                return True
             row = self.db.execute('SELECT value FROM metadata WHERE key=?',
                                   ('emby_retained_revisions:' + source.id,)).fetchone()
         except sqlite3.Error:
             raise LibraryError('STORAGE_UNAVAILABLE') from None
         if row is None or not isinstance(row[0], str):
-            return source, False
+            return False
         try:
             parsed = json.loads(row[0])
         except ValueError:
-            return source, False
+            return False
         valid = isinstance(parsed, list) and any(
             type(x) is str and re.fullmatch('[0-9a-f]{64}', x) and x == generation
             for x in parsed
         )
-        return source, valid
+        return valid
+
+    def run_if_emby_session_current(self, meta, operation, *, write=False):
+        """Guard local version progress in the same transaction as its account check."""
+        if write and self.read_only:
+            raise LibraryError('STORAGE_UNAVAILABLE')
+        try:
+            with self.db:
+                self.db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
+                source = self.get(meta['source_id'])
+                row = self.db.execute('SELECT value FROM metadata WHERE key=?',
+                                      ('source_revision:' + source.id,)).fetchone()
+                if (source.kind != 'media_server' or source.metadata.get('provider') != 'emby'
+                        or not source.password or row is None
+                        or not self._session_generation_matches(source, row[0], meta['source_generation'])
+                        or source.metadata.get('server_id') != meta['server_id']
+                        or source.metadata.get('user_id') != meta['user_id']):
+                    raise LibraryError('CATALOG_AUTHORITY_CHANGED')
+                return operation(self.db)
+        except sqlite3.Error:
+            raise LibraryError('STORAGE_UNAVAILABLE') from None
 
     def source_snapshot(self, source_id):
         """Private configuration plus an opaque, non-secret configuration epoch.
@@ -441,6 +466,8 @@ class Registry:
                 self.db.execute('DELETE FROM metadata WHERE key=?', ('catalog_card:' + source_id,))
                 self.db.execute('DELETE FROM metadata WHERE key=?', ('emby_credential_secret:' + source_id,))
                 self.db.execute('DELETE FROM metadata WHERE key=?', ('emby_retained_revisions:' + source_id,))
+                self.db.execute('DELETE FROM metadata WHERE key GLOB ?',
+                                ('emby_version_resume:' + source_id + ':*',))
         except sqlite3.Error:
             raise LibraryError('STORAGE_UNAVAILABLE') from None
 
