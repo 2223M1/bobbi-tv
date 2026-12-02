@@ -43,17 +43,25 @@ class Accounts:
     def _registry(self, *, timeout=0):
         # Strong checks retain the actual SQLite CAS, but a busy Registry is
         # unavailable immediately, not a one-second wait on the playback actor.
-        return Registry(self.path, timeout=timeout)
+        try:
+            return Registry(self.path, timeout=timeout)
+        except LibraryError as error:
+            if str(error) == 'STORAGE_UNAVAILABLE':
+                raise OSError('Account storage temporarily unavailable') from None
+            raise
 
     def _source(self, store, provider):
-        if provider == 'emby':
-            active, _ = store.emby_binding()
-            return store.source_snapshot(active.id) if active else (None, None)
-        rows = [source for source in store.sources() if source.kind == 'media_server'
-                and source.metadata['provider'] == provider]
-        if len(rows) > 1:
-            raise PanError('PAN_ACCOUNT_ID_INVALID')
-        return store.source_snapshot(rows[0].id) if rows else (None, None)
+        try:
+            if provider == 'emby':
+                active, _ = store.emby_binding()
+                return store.source_snapshot(active.id) if active else (None, None)
+            rows = [source for source in store.sources() if source.kind == 'media_server'
+                    and source.metadata['provider'] == provider]
+            if len(rows) > 1:
+                raise PanError('PAN_ACCOUNT_ID_INVALID')
+            return store.source_snapshot(rows[0].id) if rows else (None, None)
+        except sqlite3.Error:
+            raise OSError('Account storage temporarily unavailable') from None
 
     @staticmethod
     def _scope(source, revision):
@@ -134,6 +142,8 @@ class Accounts:
         except LibraryError as exc:
             if str(exc) == 'SOURCE_NOT_FOUND':
                 return empty_scope(provider)
+            if str(exc) == 'STORAGE_UNAVAILABLE':
+                raise OSError('Account storage temporarily unavailable') from None
             raise
         if source is None:
             return empty_scope(provider)
@@ -157,9 +167,9 @@ class Accounts:
             return False
 
     def run_if_current(self, expected, operation, authenticated=True):
-        return self.run_in_registry(expected, lambda _store: operation(), authenticated)
+        return self.run_in_registry(expected, lambda _store: operation(), authenticated, read_only=True)
 
-    def run_in_registry(self, expected, operation, authenticated=True):
+    def run_in_registry(self, expected, operation, authenticated=True, *, read_only=False):
         """Give a local write the same connection that fences the server generation."""
         expected = self.require_current(expected, authenticated)
         store = self._registry()
@@ -170,8 +180,10 @@ class Accounts:
             def publish():
                 self._credentials(source)
                 return operation(store)
-            return store.run_if_current(source, revision, publish)
-        except LibraryError:
+            return store.run_if_current(source, revision, publish, read_only=read_only)
+        except LibraryError as error:
+            if str(error) == 'STORAGE_UNAVAILABLE':
+                raise OSError('Account storage temporarily unavailable') from None
             raise PanError('PAN_ACCOUNT_CHANGED') from None
         finally:
             store.close()

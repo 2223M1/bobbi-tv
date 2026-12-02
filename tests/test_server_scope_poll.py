@@ -215,7 +215,7 @@ def test_busy_poll_preserves_real_selected_server_authority_and_strong_cas(accou
         assert authority.owner.desired['cancelled'] is False
         assert not host.account_changes.is_set() and len(native.intents) == 1
         assert accounts.observed['emby'] == expected
-        with pytest.raises(LibraryError):
+        with pytest.raises(OSError, match='temporarily unavailable'):
             accounts.run_if_current(expected, lambda: pytest.fail('Busy source granted authority'))
     finally:
         holder.rollback()
@@ -259,7 +259,7 @@ def test_strong_scope_checks_fail_fast_without_authorizing_a_busy_source(account
     monkeypatch.setattr(sqlite3, 'connect', connect)
     try:
         assert not accounts.is_current(expected)
-        with pytest.raises(LibraryError):
+        with pytest.raises(OSError, match='temporarily unavailable'):
             accounts.run_if_current(expected, lambda: pytest.fail('Busy source authorized'))
         assert calls and set(calls) == {0}
     finally:

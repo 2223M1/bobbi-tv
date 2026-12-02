@@ -414,11 +414,14 @@ class Registry:
                 raise LibraryError('INVALID_SOURCE')
             return source, revision[0]
 
-    def run_if_current(self, source, revision, write):
+    def run_if_current(self, source, revision, write, *, read_only=False):
         """CAS publication only; callers must finish network I/O beforehand."""
         try:
             with self.db:
-                self.db.execute('BEGIN IMMEDIATE')
+                # A shared read transaction pins the credential snapshot too.
+                # Observations and writes to a separate index must not reserve
+                # the Registry writer merely to verify their source authority.
+                self.db.execute('BEGIN' if read_only else 'BEGIN IMMEDIATE')
                 current = self.get(source.id)
                 row = self.db.execute('SELECT value FROM metadata WHERE key=?',
                     ('source_revision:' + source.id,)).fetchone()
