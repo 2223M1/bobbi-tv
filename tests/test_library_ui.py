@@ -13,7 +13,7 @@ from bobbi_platform.libraries import LibraryError, Registry, import_catalog, vfs
 def context(monkeypatch, tmp_path):
     monkeypatch.setattr(ui.cd2_mounts, 'discover', lambda: ())
     state = SimpleNamespace(inputs=[], selections=[], confirmations=[], paths=[], shown=[],
-        input_options=[], builtins=[], raw=b'', closed=0, addon=True, aborted=False)
+        input_options=[], keyboard_options=[], builtins=[], raw=b'', closed=0, addon=True, aborted=False)
     state.path = tmp_path / 'libraries.sqlite3'
     state.store = Registry(state.path)
 
@@ -24,6 +24,20 @@ def context(monkeypatch, tmp_path):
     def select(*args):
         state.shown.append(args)
         return state.selections.pop(0)
+
+    class Keyboard:
+        def __init__(self, default, heading, hidden):
+            state.keyboard_options.append((default, heading, hidden))
+
+        def doModal(self):
+            self.result = state.inputs.pop(0)
+
+        def isConfirmed(self):
+            return self.result is not None
+
+        def getText(self):
+            assert self.isConfirmed(), 'Cancelled keyboard text must not be read'
+            return self.result
 
     state.dialog = SimpleNamespace(input=input_value, select=select,
         browse=lambda *a, **kw: state.paths.pop(0),
@@ -36,6 +50,7 @@ def context(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(ALPHANUM_HIDE_INPUT=917,
         Dialog=lambda: state.dialog))
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
+        Keyboard=Keyboard,
         Monitor=lambda: SimpleNamespace(abortRequested=lambda: state.aborted),
         getCondVisibility=lambda _: state.addon,
         executebuiltin=lambda command: state.builtins.append(command)))
@@ -53,8 +68,35 @@ def test_smb_wizard_uses_hidden_password_and_saves_after_confirmation(context):
     source = context.store.sources()[0]
     assert source.location == 'smb://nas.local/Movies/'
     assert source.password == 'secret-test-value'
-    assert context.input_options[-1][1]['option'] == 917
+    assert context.keyboard_options[-1] == ('', '密码', True)
     assert 'secret-test-value' not in str(context.shown)
+
+
+@pytest.mark.parametrize('selection,url', [(0, 'nas.local/Movies'), (2, 'https://nas.example/dav/')])
+@pytest.mark.parametrize('credentials', [[None], ['user', None]])
+def test_cancelled_credentials_abort_without_confirmation_or_remote_io(context, selection, url, credentials):
+    context.selections = [selection]
+    context.inputs = [url, 'Cancelled connection', *credentials]
+    def forbidden(*args):
+        raise AssertionError('Credential cancellation must not access remote media')
+    context.vfs.exists = context.vfs.listdir = context.vfs.File = forbidden
+    assert not ui.add_source(context.dialog, context.vfs, context.store)
+    assert context.store.sources() == ()
+    assert context.confirmations == []
+    assert context.inputs == []
+
+
+@pytest.mark.parametrize('selection,url', [(0, 'nas.local/Movies'), (2, 'https://nas.example/dav/')])
+@pytest.mark.parametrize('credentials', [[''], ['user', '']])
+def test_confirmed_empty_credentials_preserve_anonymous_and_passwordless_sources(context, selection, url, credentials):
+    context.selections = [selection]
+    context.inputs = [url, 'Intentional empty credentials', *credentials]
+    context.confirmations = [True]
+    assert ui.add_source(context.dialog, context.vfs, context.store)
+    source = context.store.sources()[0]
+    assert source.username == credentials[0]
+    assert source.password == ''
+    assert len(context.keyboard_options) == len(credentials)
 
 
 @pytest.mark.parametrize('url,confirmations,expected', [
@@ -84,6 +126,7 @@ def test_nfs_does_not_ask_for_or_send_password(context):
     context.confirmations = [True]
     assert ui.add_source(context.dialog, context.vfs, context.store)
     assert len(context.input_options) == 2
+    assert not context.keyboard_options
     assert not context.store.sources()[0].password
 
 
@@ -116,7 +159,8 @@ def test_edit_reuses_id_and_preserves_password_without_prefilling_it(context):
     assert ui.edit_source(context.dialog, context.vfs, context.store, source)
     updated = context.store.get(source.id)
     assert updated == replace(source, name='After', location='smb://nas.local/New/')
-    assert 'keep-secret' not in str(context.input_options) + str(context.shown)
+    assert 'keep-secret' not in str(context.input_options) + str(context.keyboard_options) + str(context.shown)
+    assert not context.keyboard_options
     assert len(context.store.sources()) == 1
 
 
@@ -128,6 +172,19 @@ def test_edit_cancel_leaves_previous_credentials(context):
     context.confirmations = [False]
     assert not ui.edit_source(context.dialog, context.vfs, context.store, source)
     assert context.store.get(source.id) == source
+
+
+@pytest.mark.parametrize('credentials', [[None], ['new-user', None]])
+def test_edit_cancelled_keyboard_keeps_entire_previous_snapshot(context, credentials):
+    source = vfs_source('Before', 'davs://nas.example/Movies', 'user', 'old-secret')
+    context.store.save(source)
+    observed = context.store.source_snapshot(source.id)
+    context.inputs = ['https://nas.example/New', 'After', *credentials]
+    context.selections = [1]
+    assert not ui.edit_source(context.dialog, context.vfs, context.store, source)
+    assert context.store.source_snapshot(source.id) == observed
+    assert 'old-secret' not in str(context.keyboard_options)
+    assert all(default == '' for default, _, _ in context.keyboard_options)
 
 
 def test_failed_catalog_update_keeps_existing_and_closes_file(context):

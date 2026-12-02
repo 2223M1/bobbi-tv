@@ -145,6 +145,14 @@ def open_library(dialog):
     return True
 
 
+def _credential_input(heading, *, hidden=False):
+    """Return confirmed text (including empty), or None when cancelled."""
+    import xbmc
+    keyboard = xbmc.Keyboard('', heading, hidden)
+    keyboard.doModal()
+    return keyboard.getText() if keyboard.isConfirmed() else None
+
+
 def _network(dialog, kind, previous=None):
     en = is_english()
     prefix = {'smb': 'smb://', 'nfs': 'nfs://', 'webdav': 'davs://'}[kind]
@@ -179,7 +187,6 @@ def _network(dialog, kind, previous=None):
         return None
     username = password = ''
     if kind != 'nfs':
-        import xbmcgui
         credential_action = 1
         if previous:
             credential_action = dialog.select(
@@ -195,9 +202,13 @@ def _network(dialog, kind, previous=None):
         if credential_action == 0:
             username, password = previous.username, previous.password
         elif credential_action == 1:
-            username = dialog.input(tr(None, '账号（匿名访问可以留空）', 'Username (leave empty for anonymous access)'))
+            username = _credential_input(tr(None, '账号（匿名访问可以留空）', 'Username (leave empty for anonymous access)'))
+            if username is None:
+                return None
             if username:
-                password = dialog.input(tr(None, '密码', 'Password'), option=xbmcgui.ALPHANUM_HIDE_INPUT)
+                password = _credential_input(tr(None, '密码', 'Password'), hidden=True)
+                if password is None:
+                    return None
     if root.startswith('dav://') and not dialog.yesno(
         tr(32108, '保存未加密连接？', 'Save Unencrypted Connection?'),
         tr(32109,
