@@ -17,6 +17,41 @@ from lib.utils.kodi.utils import (
 )
 
 
+@contextlib.contextmanager
+def _temporary_client_auth(client, token):
+    previous_token, previous_headers = client.token, client.headers
+    try:
+        client.token = token
+        client.initialize_headers()
+        yield
+    finally:
+        # RealDebrid initialization exchanges tokens; restore the exact working state.
+        client.token, client.headers = previous_token, previous_headers
+
+
+def _verify_auth_candidate(client, token, get_identity, is_canceled):
+    if is_canceled():
+        return
+    try:
+        if not isinstance(token, str) or not token.strip():
+            raise ValueError("Invalid candidate token")
+        with _temporary_client_auth(client, token):
+            if is_canceled():
+                return
+            username = get_identity()
+            if (not isinstance(username, str) or not username.strip()
+                    or not username.strip().isprintable()):
+                raise ValueError("Invalid account identity")
+            verified_headers = client.headers
+    except Exception:
+        if is_canceled():
+            return
+        # Provider diagnostics can include credentials. Never display them here.
+        raise ValueError("Account verification failed.") from None
+    if not is_canceled():
+        return token, verified_headers, username.strip()
+
+
 def run_realdebrid_auth(client):
     response = client.get_device_code()
     if not response:
@@ -53,13 +88,18 @@ def run_realdebrid_auth(client):
             continue
         try:
             if "token" in auth_response:
-                client.token = auth_response["token"]
+                verified = _verify_auth_candidate(
+                    client, auth_response["token"],
+                    lambda: client.get_user()["username"],
+                    lambda: progress_dialog.iscanceled,
+                )
+                if verified is None:
+                    progress_dialog.close_dialog()
+                    return
+                client.token, client.headers, username = verified
                 set_setting("real_debrid_token", client.token)
                 set_setting("real_debid_authorized", "true")
-
-                client.initialize_headers()
-
-                set_setting("real_debrid_user", client.get_user()["username"])
+                set_setting("real_debrid_user", username)
                 progress_dialog.update_progress(100, translation(90545))
                 progress_dialog.close_dialog()
                 return
@@ -67,17 +107,16 @@ def run_realdebrid_auth(client):
             elapsed = time() - start_time
             percent = int((elapsed / expires_in) * 100)
             progress_dialog.update_progress(percent)
-        except Exception as error:
+        except Exception:
             progress_dialog.close_dialog()
-            dialog_ok(translation(90548), translation(90547) % error)
+            if not progress_dialog.iscanceled:
+                dialog_ok(translation(90548), translation(90547) % "Account verification failed.")
             return
 
 
 def run_alldebrid_auth(client):
-    client.token = ""
-    client.initialize_headers()
-
-    response = client.get_ping()
+    with _temporary_client_auth(client, ""):
+        response = client.get_ping()
     result = response["data"]
 
     expires_in = int(result["expires_in"])
@@ -100,27 +139,32 @@ def run_alldebrid_auth(client):
     progress_dialog.show_dialog()
 
     start_time = time()
-    while time() - start_time < expires_in and not client.token:
+    while time() - start_time < expires_in:
         ksleep(1000 * sleep_interval)
         if progress_dialog.iscanceled:
             progress_dialog.close_dialog()
             return
-        response = client.poll_auth(check_id, user_code)
-        if not response["activated"]:
-            elapsed = time() - start_time
-            percent = int((elapsed / expires_in) * 100)
-            progress_dialog.update_progress(percent)
-            continue
         try:
+            with _temporary_client_auth(client, ""):
+                response = client.poll_auth(check_id, user_code)
+            if not response["activated"]:
+                elapsed = time() - start_time
+                percent = int((elapsed / expires_in) * 100)
+                progress_dialog.update_progress(percent)
+                continue
             if "apikey" in response:
-                client.token = response.get("apikey", "")
+                verified = _verify_auth_candidate(
+                    client, response["apikey"],
+                    lambda: client.get_user_info()["user"]["username"],
+                    lambda: progress_dialog.iscanceled,
+                )
+                if verified is None:
+                    progress_dialog.close_dialog()
+                    return
+                client.token, client.headers, username = verified
                 set_setting("alldebrid_token", client.token)
                 set_setting("alldebrid_authorized", "true")
-
-                client.initialize_headers()
-
-                user = client.get_user_info()
-                set_setting("alldebrid_user", str(user["user"]["username"]))
+                set_setting("alldebrid_user", username)
 
                 progress_dialog.update_progress(100, translation(90545))
                 progress_dialog.close_dialog()
@@ -129,9 +173,10 @@ def run_alldebrid_auth(client):
             elapsed = time() - start_time
             percent = int((elapsed / expires_in) * 100)
             progress_dialog.update_progress(percent)
-        except Exception as error:
+        except Exception:
             progress_dialog.close_dialog()
-            dialog_ok(translation(90548), translation(90547) % error)
+            if not progress_dialog.iscanceled:
+                dialog_ok(translation(90548), translation(90547) % "Account verification failed.")
             return
 
 
@@ -155,31 +200,36 @@ def run_premiumize_auth(client):
 
     while not progressDialog.iscanceled() and time_passed < expires_in:
         ksleep(1000 * sleep_interval)
-        auth_response = client.authorize(device_code)
-        if "error" in auth_response:
-            time_passed = time() - start_time
-            progress = int(100 * time_passed / float(expires_in))
-            progressDialog.update(progress, content)
-            continue
+        if progressDialog.iscanceled():
+            break
         try:
-            progressDialog.close()
-            client.token = str(auth_response["access_token"])
+            auth_response = client.authorize(device_code)
+            if "error" in auth_response:
+                time_passed = time() - start_time
+                progress = int(100 * time_passed / float(expires_in))
+                progressDialog.update(progress, content)
+                continue
+
+            def get_identity():
+                account_info = client.get_account_info()
+                if account_info.get("status") == "success":
+                    return account_info["customer_id"]
+
+            verified = _verify_auth_candidate(
+                client, auth_response["access_token"], get_identity, progressDialog.iscanceled,
+            )
+            if verified is None:
+                break
+            client.token, client.headers, username = verified
             set_setting("premiumize_token", client.token)
             set_setting("premiumize_authorized", "true")
-
-            client.initialize_headers()
-            try:
-                account_info = client.get_account_info()
-                if account_info and "customer_id" in account_info:
-                    customer_id = str(account_info.get("customer_id", ""))
-                    set_setting("premiumize_user", customer_id)
-            except Exception:
-                pass
-
+            set_setting("premiumize_user", username)
+            progressDialog.close()
             dialog_ok(translation(90544), translation(90545))
             return
-        except Exception as error:
-            dialog_ok(translation(90546), translation(90547) % error)
+        except Exception:
+            if not progressDialog.iscanceled():
+                dialog_ok(translation(90546), translation(90547) % "Account verification failed.")
             break
 
     with contextlib.suppress(Exception):
