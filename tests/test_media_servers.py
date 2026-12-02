@@ -336,6 +336,9 @@ class EmbyWire:
         self.media = [dict(Id='version1', Protocol='File', Path='/movies/Jelly.mkv', Size=8, SupportsDirectPlay=True)]
     def budget(self, seconds):
         return nullcontext()
+    def probe_media(self, url, *, authenticated, with_identity):
+        assert authenticated and with_identity and url == BASE+'/Videos/item1/stream?Static=true&MediaSourceId=version1'
+        return 8, 'video/mkv', dict(if_match=getattr(self, 'tag', ''))
     def headers(self):
         if self.provider == 'jellyfin':
             return {'User-Agent':server_http.USER_AGENT, 'Authorization':'MediaBrowser Token="fixture-secret"'}

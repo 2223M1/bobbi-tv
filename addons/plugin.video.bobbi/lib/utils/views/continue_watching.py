@@ -192,8 +192,8 @@ def _file_item(record, link=None):
     from lib.cinema.frontend_contract import personal_file_projection
     from bobbi_platform.pan_accounts import ALL_NAMES as NAMES
     display = personal_file_projection(record, NAMES)
-    from bobbi_core.server_ref import resumable
-    start_only = not resumable(record['file_ref'])
+    from bobbi_core.server_ref import resumable, verified_resume_record
+    start_only = not resumable(record['file_ref']) and not verified_resume_record(record)
     if start_only:
         display.update(state='start_only', detail=_tr(91223, '历史进度仅供查看 · 重新核验后从头播放，不自动续播'))
     item = make_list_item(label=display['title'])

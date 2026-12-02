@@ -303,6 +303,17 @@ class Registry:
         self.db.execute('INSERT OR REPLACE INTO metadata VALUES (?,?)', (key, secret))
         return secret
 
+    def emby_file_stamp(self, source_id, guid, fingerprint):
+        """Called inside the active source read fence. No credential or locator leaves it."""
+        if not re.fullmatch('[0-9a-f]{64}', fingerprint):
+            return ''
+        row = self.db.execute('SELECT value FROM metadata WHERE key=?',
+                              ('emby_credential_secret:' + source_id,)).fetchone()
+        if not row or not re.fullmatch('[0-9a-f]{64}', row[0]):
+            return ''
+        message = ('personal-file-v1:' + source_id + ':' + guid + ':' + fingerprint).encode('ascii')
+        return hmac.new(bytes.fromhex(row[0]), message, hashlib.sha256).hexdigest()
+
     def _retain_emby_revision(self, source_id):
         cur = self.db.execute('SELECT value FROM metadata WHERE key=?',
                               ('source_revision:' + source_id,)).fetchone()

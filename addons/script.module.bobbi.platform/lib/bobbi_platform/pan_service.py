@@ -608,6 +608,21 @@ class PanService:
             operation.check()
             with self._using_stream_client(expected, operation) as client:
                 resolved = client.resolve_original(body['selected'])
+                # Some Emby servers ignore If-Match. Binding additionally checks
+                # the response validator on every real Range before yielding bytes.
+                try:
+                    size, _, observed = client.session.probe_media(
+                        resolved['url'], authenticated=True, with_identity=True)
+                except PanError as error:
+                    if str(error) != 'PAN_MEDIA_UNSUPPORTED':
+                        raise
+                    # An inconclusive optional probe mustn't remove a previously
+                    # playable original. The normal exact Range checks still apply.
+                else:
+                    if size != body['size']:
+                        raise PanError('PAN_FILE_CHANGED')
+                    if observed.get('if_match'):
+                        resolved = dict(resolved, headers=dict(resolved['headers'], **{'If-Match': observed['if_match']}))
                 return address(
                     body,
                     resolved,
@@ -636,6 +651,10 @@ class PanService:
             return False
         saved = self._stream_accounts.credentials(expected)
         from .server_http import Session, at_origin
+        if value['provider'] == 'emby' and 'If-Match' in headers:
+            headers = dict(headers)
+            if not re.fullmatch(r'"[!#-~]{1,128}"', headers.pop('If-Match')):
+                return False
         return at_origin(saved['location'], url) and headers == Session(
             expected['provider'], saved['location'], saved['token']).headers()
 
@@ -712,6 +731,16 @@ class PanService:
         with self.lock:
             if self.closed or entry.cancelled() or request in self.cancelled_streams:
                 raise PanError('PAN_SELECTION_CANCELLED')
+            if expected['provider'] == 'emby' and entry.pinned_original:
+                from .source_media_http import content_fingerprint
+                url, tag = entry.pinned_original
+                fingerprint = content_fingerprint(url, body['size'], tag)
+                # Browse revisions change on A->B->A. Bind the file to the
+                # credential epoch instead; edits/removal rotate its local key.
+                stamp = self.servers.run_in_registry(expected, lambda db:
+                    db.emby_file_stamp(expected['source_id'], body['guid'], fingerprint), read_only=True)
+                if stamp:
+                    result = dict(result, resume_stamp=stamp)
             return self._stream_accounts.run_if_current(stream_scope, lambda: dict(result, account=expected))
 
     def close_stream(self, expected, request):

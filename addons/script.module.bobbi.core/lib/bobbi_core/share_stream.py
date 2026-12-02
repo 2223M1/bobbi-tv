@@ -539,6 +539,7 @@ class Binding:
         self.outcome_lock, self.outcome = Lock(), None
         self.io_lock = ReadGate()
         self.address = None
+        self.pinned_original = None  # Set once for conditional reads; remains pinned on renewal.
         self.expires_at = None
         self.renewals = []
         self.touched = time.monotonic()
@@ -629,6 +630,11 @@ class Binding:
             elif (any(len(values) != 1 for values in headers.values())
                     or self.header_check(self.body, base, {key: values[0] for key, values in headers.items()}) is not True):
                 raise ValueError('SHARE_TRANSPORT_INVALID')
+            tag = headers.get('If-Match', [''])[0]
+            pin = (base, tag) if tag else None
+            if self.pinned_original is not None and pin != self.pinned_original:
+                raise ValueError('SHARE_RANGE_IDENTITY')
+            self.pinned_original = pin
             if self.account is not None:
                 self.account.run_if_current(self.scope, lambda: setattr(self, 'address', address))
             else:
@@ -1474,6 +1480,8 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         expected = 'bytes {}-{}/{}'.format(offset, end, entry.body['size'])
                         if (response.status_code != 206 or response.headers.get('Content-Range') != expected
+                                or ('If-Match' in upstream_headers and
+                                    response.headers.get('ETag') != upstream_headers['If-Match'])
                                 or response.headers.get('Content-Length', str(end-offset+1)) != str(end-offset+1)
                                 or response.headers.get('Content-Encoding', 'identity') != 'identity'):
                             raise ValueError('SHARE_RANGE_IDENTITY')

@@ -31,6 +31,16 @@ def _history_record(identifier, binding):
     return result
 
 
+def _emby_offset(saved, history, stamp):
+    """Only the claimed writer may consume the previous observation it reserved."""
+    if (not saved or saved.get('resume_stamp') != stamp or not stamp
+            or any(saved.get(k) != history[k] for k in ('generation', 'session_id'))
+            or saved.get('id') != history['file_ref']['id']
+            or saved.get('sequence') != 0 or saved.get('completion_reason') == 'NATURAL_EOF'):
+        return 0
+    return saved['position'] if 0 < saved['position'] < (saved['duration'] or 864001) else 0
+
+
 def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adapter=None):
     import xbmc
     import xbmcgui
@@ -129,6 +139,27 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
             raise PanError('PAN_REPLY_INVALID')
         data['url'] = reply['url']
         progress.close()
+        history = data.get('_file_history')
+        stamp = reply.get('resume_stamp')
+        if history and expected['provider'] == 'emby' and stamp is not None:
+            if type(stamp) is not str or not re.fullmatch('[0-9a-f]{64}', stamp):
+                raise PanError('PAN_REPLY_INVALID')
+            data['_file_resume_stamp'] = stamp
+            saved = _history_record(file_ref['id'], binding)
+            offset = _emby_offset(saved, history, stamp)
+            if offset and not (reservation or {}).get('restart'):
+                if not (reservation or {}).get('from_history'):
+                    seconds = int(offset)
+                    choice = xbmcgui.Dialog().select('打开原文件', [
+                        '从 %d:%02d 继续播放' % divmod(seconds, 60), '从头播放'])
+                    if choice not in (0, 1):
+                        return
+                    if choice == 1:
+                        offset = 0
+                binding.require_current()
+                if offset:
+                    data.pop('_bobbi_start_over', None)
+                    data['_file_resume_position'] = offset
         # Native bind/claim and standard current checks revalidate the reserved
         # selection. Resolution finishing late never selects a fresh request.
         options = dict(playback_adapter=playback_adapter, prepared_session=None)
@@ -251,8 +282,8 @@ def resume(params):
         native = adapter == 'native'
         record = _history_record(identifier, binding)
         ref = record['file_ref']
-        from bobbi_core.server_ref import resumable
-        start_only = not resumable(ref)
+        from bobbi_core.server_ref import resumable, verified_resume_record
+        start_only = not resumable(ref) and not verified_resume_record(record)
         if start_only and params.get('start_over') != 'true':
             raise PanError('PAN_SERVER_RESUME_UNAVAILABLE')
         rows = call('pan_status', {})['providers']
@@ -279,7 +310,8 @@ def resume(params):
         # Only actual EOF counts: a manual stop near the credits still resumes.
         restart = params.get('start_over') == 'true' or record.get('completion_reason') == 'NATURAL_EOF'
         reservation = dict(account=expected, owner=owner, file_ref=ref,
-                           position=0 if restart else record['position'])
+                           position=0 if restart else record['position'], **(
+                               dict(from_history=True, restart=restart) if ref['provider'] == 'emby' else {}))
         play(dict(ticket=request), reservation=reservation, transport=transport, playback_adapter=adapter)
         handed = True
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:

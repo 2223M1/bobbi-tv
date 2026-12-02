@@ -32,10 +32,14 @@ def _number(value, optional=False):
 
 
 def record(value):
-    if (type(value) is not dict or set(value) != FIELDS or value.get('version') != 1
+    if (type(value) is not dict or set(value) not in (FIELDS, FIELDS | {'resume_stamp'}) or value.get('version') != 1
             or type(value.get('version')) is not int):
         raise ValueError('FILE_HISTORY_SCHEMA_UNSUPPORTED')
     result = dict(value, file_ref=validate(value['file_ref']))
+    if 'resume_stamp' in result:
+        from bobbi_core.server_ref import verified_resume_record
+        if not verified_resume_record(result):
+            raise ValueError('FILE_HISTORY_RECORD_INVALID')
     if (result['id'] != result['file_ref']['id'] or result['completion_reason'] not in REASONS
             or type(result['session_id']) is not str or not re.fullmatch('[0-9a-f]{32}', result['session_id'])
             or any(type(result[key]) is not int or result[key] < minimum
@@ -93,7 +97,8 @@ class FileHistory:
                 completion_reason=previous['completion_reason'] if previous else 'STARTED',
                 updated_at=previous['updated_at'] if previous else self.clock(),
                 generation=previous['generation'] + 1 if previous else 1,
-                session_id=uuid4().hex, sequence=0)
+                session_id=uuid4().hex, sequence=0,
+                **({'resume_stamp': previous['resume_stamp']} if previous and 'resume_stamp' in previous else {}))
         try:
             value = self.database.begin_file_session(KEY, ref['id'], reserve, LIMIT)
             return dict(file_ref=ref, generation=value['generation'], session_id=value['session_id'])
@@ -217,6 +222,8 @@ class FileHistory:
                 generation=context['generation'], session_id=context['session_id'],
                 sequence=data.get('_file_history_sequence', 0))
             observed = None
+            if data.get('_file_resume_stamp') is not None:
+                value['resume_stamp'] = data['_file_resume_stamp']
             if data.get('_file_start_observation') is not None:
                 try:
                     from bobbi_core.playback_start_facts import observation

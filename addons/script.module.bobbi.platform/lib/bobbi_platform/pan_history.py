@@ -37,9 +37,9 @@ def history_summary(service, expected, offset=0, limit=5, history=None, catalog=
         items = [dict(id=row['id'], name=row['file_ref']['name'][:240],
             position=row['position'], duration=row['duration'], updated_at=row['updated_at'],
             completion_reason=row['completion_reason']) for row in selected]
-        from bobbi_core.server_ref import resumable
+        from bobbi_core.server_ref import resumable, verified_resume_record
         for item, row in zip(items, selected):
-            if not resumable(row['file_ref']):
+            if not resumable(row['file_ref']) and not verified_resume_record(row):
                 item['start_only'] = True
         for item in items:
             card = descriptions.get(item['id'])
@@ -56,8 +56,8 @@ def prepare_history_play(service, record, request_id, start_only=False):
     if type(start_only) is not bool:
         raise PanError('PAN_SELECTION_INVALID')
     ref = validate(record['file_ref'])
-    from bobbi_core.server_ref import resumable
-    if not resumable(ref) and not start_only:
+    from bobbi_core.server_ref import resumable, verified_resume_record
+    if not resumable(ref) and not start_only and not verified_resume_record(record):
         raise PanError('PAN_SERVER_RESUME_UNAVAILABLE')
     current = service.accounts.snapshot(ref['provider'])
     if current.get('authenticated') is not True:

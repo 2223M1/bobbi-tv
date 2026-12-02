@@ -30,6 +30,11 @@ def parts(value):
 
 def resumable(ref):
     # Entry/media/part IDs and size can survive an equal-size replacement.
-    # Until a separate content-observation contract exists, local progress is
-    # display-only for every server file (including single-part originals).
+    # A FileRef alone can never authorize local progress on a server file.
     return ref['provider'] not in PROVIDERS
+
+
+def verified_resume_record(record):
+    return (record['file_ref']['provider'] == 'emby'
+            and type(record.get('resume_stamp')) is str
+            and re.fullmatch('[0-9a-f]{64}', record['resume_stamp']) is not None)
