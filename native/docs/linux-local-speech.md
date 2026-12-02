@@ -42,6 +42,13 @@ open and shows Kodi's speech-service-unavailable notification. The config path
 is resolved again for each request, so a different profile does not reuse the
 previous profile's config.
 
+The keyboard's speech button appears only when this native host reports a
+registered provider and an enabled current-profile configuration with readable
+library/model paths and an explicit capture device. Stock hosts never set that
+capability, so the button stays hidden there. Disabled or missing configuration
+also hides it, and password input always hides it. Configuration checks do not
+open audio; device/model runtime failures can still occur after a user request.
+
 Audio stays in memory. The worker stops after an utterance, a start timeout, or
 the configured duration. Closing the keyboard or starting another request
 terminates that request's worker. Password input refuses speech. There is no

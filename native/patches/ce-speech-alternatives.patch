@@ -1,4 +1,5 @@
 diff --git a/xbmc/dialogs/GUIDialogKeyboardGeneric.cpp b/xbmc/dialogs/GUIDialogKeyboardGeneric.cpp
+index 5eb8241..3f8440c 100644
 --- a/xbmc/dialogs/GUIDialogKeyboardGeneric.cpp
 +++ b/xbmc/dialogs/GUIDialogKeyboardGeneric.cpp
 @@ -12,6 +12,7 @@
@@ -9,7 +10,17 @@ diff --git a/xbmc/dialogs/GUIDialogKeyboardGeneric.cpp b/xbmc/dialogs/GUIDialogK
  #include "guilib/GUIComponent.h"
  #include "guilib/GUIEditControl.h"
  #include "guilib/GUILabelControl.h"
-@@ -37,6 +38,8 @@
+@@ -28,6 +29,9 @@
+ #include "settings/Settings.h"
+ #include "settings/SettingsComponent.h"
+ #include "speech/ISpeechRecognition.h"
++#if defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
++#include "platform/common/speech/SpeechRecognitionVosk.h"
++#endif
+ #include "speech/ISpeechRecognitionListener.h"
+ #include "speech/SpeechRecognitionErrors.h"
+ #include "utils/CharsetConverter.h"
+@@ -37,6 +41,8 @@
  #include "utils/log.h"
  #include "windowing/WinSystem.h"
  
@@ -18,7 +29,7 @@ diff --git a/xbmc/dialogs/GUIDialogKeyboardGeneric.cpp b/xbmc/dialogs/GUIDialogK
  #include <mutex>
  
  using namespace KODI;
-@@ -61,16 +64,26 @@
+@@ -61,16 +67,26 @@ using namespace MESSAGING;
  #define CTL_EDIT              312
  #define CTL_LABEL_HZCODE      313
  #define CTL_LABEL_HZLIST      314
@@ -46,21 +57,19 @@ diff --git a/xbmc/dialogs/GUIDialogKeyboardGeneric.cpp b/xbmc/dialogs/GUIDialogK
  
    void OnReadyForSpeech() override
    {
-@@ -105,18 +118,30 @@
+@@ -105,18 +121,30 @@ public:
  
    void OnResults(const std::vector<std::string>& results) override
    {
 -    if (!results.empty())
--    {
++    std::vector<std::string> choices;
++    for (const auto& raw : results)
+     {
 -      CGUIMessage msg(GUI_MSG_SET_TEXT, m_dialogId, CTL_EDIT);
 -      msg.SetLabel(results.front());
 -
 -      // dispatch to GUI thread
 -      CServiceBroker::GetAppMessenger()->SendGUIMessage(msg, m_dialogId);
--    }
-+    std::vector<std::string> choices;
-+    for (const auto& raw : results)
-+    {
 +      if (raw.empty() || raw.size() > 480 || std::any_of(raw.begin(), raw.end(),
 +          [](unsigned char c) { return c < 0x20 || c == 0x7f; }))
 +        continue;
@@ -70,7 +79,7 @@ diff --git a/xbmc/dialogs/GUIDialogKeyboardGeneric.cpp b/xbmc/dialogs/GUIDialogK
 +        choices.emplace_back(std::move(text));
 +      if (choices.size() == 8)
 +        break;
-+    }
+     }
 +    if (choices.empty())
 +      return;
 +    CGUIMessage msg(GUI_MSG_KEYBOARD_SPEECH_RESULTS, m_dialogId, CTL_EDIT, 0, m_request);
@@ -85,7 +94,23 @@ diff --git a/xbmc/dialogs/GUIDialogKeyboardGeneric.cpp b/xbmc/dialogs/GUIDialogK
  };
  
  CGUIDialogKeyboardGeneric::CGUIDialogKeyboardGeneric()
-@@ -326,6 +351,9 @@
+@@ -170,6 +198,15 @@ void CGUIDialogKeyboardGeneric::OnWindowLoaded()
+ 
+ void CGUIDialogKeyboardGeneric::OnInitWindow()
+ {
++  bool speechAvailable = false;
++#if defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
++  speechAvailable = !m_hiddenInput && CServiceBroker::GetSpeechRecognition() &&
++                    CSpeechRecognitionVosk::IsConfigured();
++#endif
++  // Stock hosts never set this property. Configuration checks never open audio.
++  SetProperty("BobbiVoice.Available", speechAvailable ? "true" : "");
++  SetProperty("BobbiVoice.Password", m_hiddenInput);
++
+   CGUIDialog::OnInitWindow();
+ 
+   m_bIsConfirmed = false;
+@@ -326,6 +363,9 @@ bool CGUIDialogKeyboardGeneric::OnMessage(CGUIMessage& message)
            m_keyType = KEY_TYPE::LOWER;
          UpdateButtons();
          break;
@@ -95,7 +120,7 @@ diff --git a/xbmc/dialogs/GUIDialogKeyboardGeneric.cpp b/xbmc/dialogs/GUIDialogK
        case CTL_BUTTON_LAYOUT:
          OnLayout();
          break;
-@@ -366,6 +394,42 @@
+@@ -366,6 +406,42 @@ bool CGUIDialogKeyboardGeneric::OnMessage(CGUIMessage& message)
      }
      break;
  
@@ -138,19 +163,21 @@ diff --git a/xbmc/dialogs/GUIDialogKeyboardGeneric.cpp b/xbmc/dialogs/GUIDialogK
    case GUI_MSG_SET_TEXT:
      {
        // the edit control only handles these messages if it is either focused
-@@ -563,6 +627,7 @@
+@@ -563,6 +639,9 @@ void CGUIDialogKeyboardGeneric::UpdateButtons()
  
  void CGUIDialogKeyboardGeneric::OnDeinitWindow(int nextWindowID)
  {
++  SetProperty("BobbiVoice.Available", "");
++  SetProperty("BobbiVoice.Password", false);
 +  m_speechRecognitionListener.reset();
    for (auto& layout : m_layouts)
    {
      auto codingTable = layout.GetCodingTable();
-@@ -649,16 +714,18 @@
+@@ -649,16 +728,18 @@ void CGUIDialogKeyboardGeneric::OnIPAddress()
  void CGUIDialogKeyboardGeneric::OnVoiceRecognition()
  {
    const auto speechRecognition = CServiceBroker::GetSpeechRecognition();
-+  if (m_hiddenInput)
++  if (m_hiddenInput || GetProperty("BobbiVoice.Password").asBoolean())
 +    return;
    if (speechRecognition)
    {
@@ -169,6 +196,7 @@ diff --git a/xbmc/dialogs/GUIDialogKeyboardGeneric.cpp b/xbmc/dialogs/GUIDialogK
  }
  
 diff --git a/xbmc/platform/common/speech/SpeechRecognitionStub.cpp b/xbmc/platform/common/speech/SpeechRecognitionStub.cpp
+index 2f76863..8102237 100644
 --- a/xbmc/platform/common/speech/SpeechRecognitionStub.cpp
 +++ b/xbmc/platform/common/speech/SpeechRecognitionStub.cpp
 @@ -8,8 +8,18 @@
@@ -193,9 +221,10 @@ diff --git a/xbmc/platform/common/speech/SpeechRecognitionStub.cpp b/xbmc/platfo
  }
 diff --git a/xbmc/platform/common/speech/SpeechRecognitionVosk.h b/xbmc/platform/common/speech/SpeechRecognitionVosk.h
 new file mode 100644
+index 0000000..4ac563e
 --- /dev/null
 +++ b/xbmc/platform/common/speech/SpeechRecognitionVosk.h
-@@ -0,0 +1,197 @@
+@@ -0,0 +1,227 @@
 +/*
 + * SPDX-License-Identifier: GPL-2.0-or-later
 + * Optional local Vosk worker. Kodi never loads the recognizer's native libraries.
@@ -214,6 +243,8 @@ new file mode 100644
 +#include <chrono>
 +#include <csignal>
 +#include <fcntl.h>
++#include <fstream>
++#include <sys/stat.h>
 +#include <memory>
 +#include <poll.h>
 +#include <spawn.h>
@@ -233,6 +264,34 @@ new file mode 100644
 +    : m_helper(std::move(helper)) {}
 +
 +  ~CSpeechRecognitionVosk() override { Stop(); }
++
++  static bool IsConfigured()
++  {
++    const auto path = CSpecialProtocol::TranslatePath(
++        "special://profile/addon_data/script.module.bobbi.platform/voice-vosk.json");
++    struct stat info;
++    if (stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size > 8192)
++      return false;
++    std::ifstream input(path);
++    const std::string bytes{std::istreambuf_iterator<char>(input), {}};
++    CVariant value;
++    if (!input || !CJSONVariantParser::Parse(bytes, value) || !value.isObject() ||
++        !value["enabled"].isBoolean() || !value["enabled"].asBoolean())
++      return false;
++    for (const auto& key : {"library", "model"})
++    {
++      if (!value[key].isString()) return false;
++      const auto entry = value[key].asString();
++      if (entry.empty() || entry[0] != '/' || entry.find('\0') != std::string::npos ||
++          stat(entry.c_str(), &info) != 0 || access(entry.c_str(), R_OK) != 0 ||
++          (std::string(key) == "library" ? !S_ISREG(info.st_mode) : !S_ISDIR(info.st_mode)))
++        return false;
++    }
++    const auto& device = value["capture_device"];
++    return device.isString() && !device.asString().empty() && device.asString().size() <= 256 &&
++           device.asString().find('\0') == std::string::npos;
++  }
++
 +
 +  void StartSpeechRecognition(
 +      const std::shared_ptr<speech::ISpeechRecognitionListener>& listener) override

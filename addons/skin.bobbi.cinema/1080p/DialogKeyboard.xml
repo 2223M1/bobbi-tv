@@ -983,7 +983,7 @@
         <include content="KbSideButton"><param name="id">309</param><param name="label"></param></include>
         <include content="KbSideButton">
           <param name="id">315</param><param name="label">$LOCALIZE[39177]</param>
-          <visible>!Control.IsVisible(310)</visible>
+          <visible>String.IsEqual(Window(10103).Property(BobbiVoice.Available),true) + !Control.IsVisible(310)</visible>
         </include>
         <control type="radiobutton" id="310">
           <left>0</left><top>0</top><width>300</width><height>66</height>

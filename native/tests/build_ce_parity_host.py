@@ -14,5 +14,5 @@ PROFILE = dict(BASE, name='parity_host', prefix='ce-parity-host-', platform_patc
                extra_archives=(*BASE['extra_archives'], VOICE[2], SPEECH[2]))
 
 if __name__ == '__main__':
-    assert hashlib.sha256((Path(__file__).resolve().parents[1]/FOLLOWUP).read_bytes()).hexdigest() == '7e54346d9b2c81525e0478f67c5a223adf8db26e343be32768efc247c239a577'
+    assert hashlib.sha256((Path(__file__).resolve().parents[1]/FOLLOWUP).read_bytes()).hexdigest() == 'c9f4a62527a355626342b0fe6c2e9eb5f048fc7fce5060a04e3f6e4dee3a5d1d'
     main(PROFILE, __file__, __doc__)
