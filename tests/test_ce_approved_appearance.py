@@ -204,6 +204,18 @@ def before_glass_skin(raw, name):
     return raw.replace(GLASS_LIVE, GLASS_PREFERENCE).replace(b'$EXP[BobbiGlassCapture]', GLASS_PREFERENCE)
 
 
+def before_optional_voice_key(raw):
+    # Keep the neighbours and ordering pinned as well as the stock keyboard geometry.
+    left = b'        <include content="KbSideButton"><param name="id">309</param><param name="label"></param></include>\r\n'
+    right = b'        <control type="radiobutton" id="310">'
+    key = (b'        <include content="KbSideButton">\n'
+           b'          <param name="id">315</param><param name="label">$LOCALIZE[39177]</param>\n'
+           b'          <visible>String.IsEqual(Window(10103).Property(BobbiVoice.Available),true) + !Control.IsVisible(310)</visible>\n'
+           b'        </include>\n')
+    assert raw.count(key) == raw.count(left + key + right) == 1
+    return raw.replace(left + key + right, left + right)
+
+
 def before_glass_help(raw, chinese):
     reviewed = b'msgid "Uses classic surfaces until live glass can be drawn. Turning off restores classic immediately."'
     original = b'msgid "Classic matte finish by default. Turning on explains real-time refraction vs static glass material for this host. Turning off restores classic immediately."'
@@ -223,9 +235,9 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
                           rb'\g<1>0.1.34\g<2>', (skin/'addon.xml').read_bytes(), count=1)
     assert count == 1
     # Only the declared dependency floor changes with the newly required routes/strings.
-    floor = b'<import addon="plugin.video.bobbi" version="0.1.128" />'
+    floor = b'<import addon="plugin.video.bobbi" version="0.1.129" />'
     assert data.count(floor) == 1
-    data = data.replace(floor, floor.replace(b'0.1.128', b'0.1.121'))
+    data = data.replace(floor, floor.replace(b'0.1.129', b'0.1.121'))
     rows['addon.xml'] = hashlib.sha256(data).hexdigest()
     # Both freeze checks still cover the entire original archive, including
     # frame offsets, pixels and padding. Only the two new lookup keys differ.
@@ -271,6 +283,8 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     for name in ('Includes.xml', 'DialogButtonMenu.xml', 'DialogKeyboard.xml'):
         file = '1080p/' + name
         raw = before_glass_skin((skin / file).read_bytes(), name)
+        if name == 'DialogKeyboard.xml':
+            raw = before_optional_voice_key(raw)
         rows[file] = hashlib.sha256(raw).hexdigest()
         visual[file] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     for locale in ('en_gb', 'zh_cn'):
@@ -370,6 +384,8 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
      b'colordiffuse="FF50545C" border="46"', b'colordiffuse="FF50545D" border="46"'),
     ('plugin.video.bobbi/resources/skins/Default/1080i/customdialog.xml',
      GLASS_CAPTURE, GLASS_CAPTURE.replace(b',probe)', b',classic)')),
+    ('skin.bobbi.cinema/1080p/DialogKeyboard.xml',
+     b'true) + !Control.IsVisible(310)</visible>', b'true)</visible>'),
     ('skin.bobbi.cinema/1080p/DialogKeyboard.xml',
      b'<onleft>noop</onleft><onright>9000</onright>', b'<onleft>9000</onleft><onright>9000</onright>'),
     ('skin.bobbi.cinema/1080p/Includes_Dialogs.xml',
