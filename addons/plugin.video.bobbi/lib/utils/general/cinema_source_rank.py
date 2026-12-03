@@ -7,7 +7,8 @@ Size is deliberately not a quality score (packs and multi-audio inflate it).
 import re
 
 from lib.utils.general.source_resolution import source_resolution, source_resolution_label
-from lib.utils.general.release_quality import anime_context, cinema_quality_order, release_filename, release_quality
+from lib.utils.general.release_quality import anime_context, cinema_quality_order, release_filename, release_quality, split_release_name
+from lib.utils.kodi.kodi_formats import video_extensions
 from lib.utils.parsers.title_parser import detect_chinese_subtitle_kind
 
 
@@ -84,6 +85,12 @@ def _number(value):
         return 0
 
 
+_MOVIE_TAG = re.compile(r'(?:19\d\d|20\d\d|2160p?|1080[pi]|720p|480p|[48]k|fhd|full hd|'
+                        r'(?:480|640|720|1080|1280|1920|2048|2160) (?:stereo|surround|\d+kb)|'
+                        r'blu ray|bluray|bd|bdrip|web|remux|hevc)(?: |$)')
+_VIDEO_SUFFIXES = frozenset(ext for ext in video_extensions if not ext[1:].isdigit())
+
+
 def _title_evidence(title, context):
     """Positive filename clues only, not TMDb/IMDb identity verification.
 
@@ -100,8 +107,25 @@ def _title_evidence(title, context):
         return re.sub(r"[\W_]+", " ", str(value or "").casefold()).strip()
     aliases = {normalized(context.get(key)) for key in ("title", "original_title", "query")}
     aliases.discard("")
-    if not aliases:
+    movie = context.get('mode') in ('movie', 'movies')
+    if not aliases and not (movie and context.get('catalog_aliases')):
         return 1, False
+    if movie:
+        # A numbered sequel/episode or a title quoted in parentheses is not a
+        # positive clue for the base film. Only a leading full name counts.
+        prefix, tail = split_release_name(title, context)
+        if prefix:
+            if not tail.strip() or tail.strip().lower() in _VIDEO_SUFFIXES:
+                return 2, False
+            if _MOVIE_TAG.match(normalized(tail)):
+                return 2, False
+        # Bracketed groups and multilingual titles use the catalogue parser's
+        # whole-prefix rules. Do not discard an interior [2] to manufacture a match.
+        if not context.get('catalog_aliases') and any(c in title for c in '[【(/|'):
+            from bobbi_core.candidate_titles import matches
+            if matches(title, aliases, context['mode']):
+                return 2, False
+        return 1, True
     stripped = re.sub(r"\[[^\]]*\]", " ", title)
     segments = [normalized(segment) for segment in re.split(r"[/|()]", stripped)]
     suffix = r"(?:19\d\d|20\d\d|2160p?|1080[pi]|720p|480p|4k|blu|bluray|bd|bdrip|web|remux|hevc|s\d+(?:e\d+)?|\d+)(?:\b|\s)"

@@ -77,6 +77,11 @@ def release_filename(title, context=None):
 
 
 def quality_text(title, context, *, keep_name=False):
+    prefix, tail = split_release_name(title, context)
+    return prefix + tail if keep_name or not prefix else tail.strip()
+
+
+def split_release_name(title, context):
     # An exact leading catalogue name is not a release tag ("Cam", "Remux").
     # Split both the alias and filename using the same separators.
     aliases = [context.get(k) for k in ('original_title', 'title', 'query')]
@@ -90,15 +95,15 @@ def quality_text(title, context, *, keep_name=False):
             if match:
                 end = match.end()
                 tail = _JOINED_RATE.sub(r'\1 ', title[end:])
-                return title[:end] + tail if keep_name else tail.strip()
+                return title[:end], tail
             # Some public catalogs concatenate the known film name and the
             # release tag. Never guess the boundary inside an arbitrary word.
             compact = ''.join(bits)
             if len(compact) >= 3 and title[:len(compact)].casefold() == compact.casefold():
                 tail = title[len(compact):]
                 if _JOINED_RATE.match(tail):
-                    return (title[:len(compact)] + ' ' if keep_name else '') + _JOINED_RATE.sub(r'\1 ', tail)
-    return _JOINED_RATE.sub(r'\1 ', title)
+                    return title[:len(compact)], ' ' + _JOINED_RATE.sub(r'\1 ', tail)
+    return '', _JOINED_RATE.sub(r'\1 ', title)
 
 
 @lru_cache(maxsize=64)

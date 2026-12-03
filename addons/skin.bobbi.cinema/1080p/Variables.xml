@@ -249,6 +249,10 @@
   </variable>
 
   <!-- OSD -->
+  <variable name="BobbiBufferingLabel">
+    <value condition="Integer.IsGreater(Player.CacheLevel,0)">$LOCALIZE[439] $INFO[Player.CacheLevel,,%]</value>
+    <value>$LOCALIZE[15107]</value>
+  </variable>
   <variable name="PlayerTitle">
     <value condition="!String.IsEmpty(VideoPlayer.TVShowTitle)">$INFO[VideoPlayer.TVShowTitle]</value>
     <value condition="!String.IsEmpty(VideoPlayer.Title)">$INFO[VideoPlayer.Title]</value>

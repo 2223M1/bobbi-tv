@@ -17,6 +17,38 @@ def order(rows, context):
     return [s.title for s in rank_sources(rows, context)]
 
 
+@pytest.mark.parametrize('mode', ['default', 'catalog', 'animation'])
+def test_movie_filename_beats_numbered_sequel_even_when_sequel_claims_4k(mode):
+    ctx = {'mode': 'movies', 'title': 'Example'}
+    if mode == 'catalog':
+        ctx['catalog_aliases'] = ['Example']
+    if mode == 'animation':
+        ctx['genre_ids'] = [16]
+    right, sequel = row('right'), row('wrong')
+    right.title, sequel.title = 'Example.mkv', 'Example.2.2160p.BluRay.REMUX.mkv'
+    assert order([sequel, right], ctx) == [right.title, sequel.title]
+    assert '片名待核对' not in source_preference(right, ctx)['reason']
+    assert '片名待核对' in source_preference(sequel, ctx)['reason']
+
+
+@pytest.mark.parametrize('alias,filename,positive', [
+    ('Example', 'Example.OGV', True), ('Example', 'example.srt', False),
+    ('Example', 'Example.001', False), ('Example', 'Example_640_stereo.ogv', True),
+    ('Example', 'Example.S02E01.4K.mkv', False),
+    ('Example', 'Example [2].2160p.mkv', False),
+    ('Example 2', 'Example.2.mp4', True), ('1917', '1917.webm', True),
+    ('Spring Dawn', 'Spring Dawn - FULL HD 60FPS.ogv', True),
+    ('Spring Dawn', 'SpringDawn4k60fps.mp4', True),
+    ('Spring Dawn', 'SpringDawn4k60fpsLegend.mkv', False),
+    ('Example', 'Example - Full House.1080p.mkv', False),
+    ('Your Name', 'Call Me by Your Name (Your Name).mkv', False),
+])
+def test_movie_name_clue_requires_whole_title_and_recognized_suffix(alias, filename, positive):
+    item = row('tag'); item.title = filename
+    reason = source_preference(item, {'mode': 'movies', 'title': alias})['reason']
+    assert ('片名待核对' not in reason) == positive
+
+
 @pytest.mark.parametrize('mode', ['movies', 'tv'])
 def test_video_priority_across_origins_and_labels(mode):
     tags = ['2160p.UHD.BluRay.DoVi.P7.iso', '2160p.UHD.BluRay.REMUX.DV.HDR10.mkv',

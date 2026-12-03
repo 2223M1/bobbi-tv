@@ -179,3 +179,15 @@ def test_chapter_markers_use_a_real_native_count_and_bookmarks_have_one_up_actio
 def test_player_animations_respect_reduced_motion(name):
     for node in document(name).iter('animation'):
         assert 'Skin.HasSetting(BobbiReduceMotion)' in node.get('condition', '')
+
+
+def test_fullscreen_buffering_has_an_indeterminate_label():
+    spinner = next(group for group in document('VideoFullScreen.xml').findall('controls/control')
+                   if group.findtext('visible') == 'Player.Caching')
+    label = spinner.findtext("control[@type='label']/label")
+    assert label.startswith('$VAR['), 'Buffering can be active without a usable percentage'
+    variable = document('Variables.xml').find(f"variable[@name='{label[5:-1]}']")
+    assert [(value.get('condition'), value.text) for value in variable.findall('value')] == [
+        ('Integer.IsGreater(Player.CacheLevel,0)', '$LOCALIZE[439] $INFO[Player.CacheLevel,,%]'),
+        (None, '$LOCALIZE[15107]'),
+    ]
