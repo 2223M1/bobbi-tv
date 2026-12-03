@@ -18,6 +18,7 @@ from .runtime import encode_message, MAX_MESSAGE_BYTES, LOGIN_ERROR_PHASES
 DIRECTORY_REPLY_BYTES = MAX_MESSAGE_BYTES - 512
 DIRECTORY_CACHE_BYTES = 2 * 1024 * 1024
 DIRECTORY_TTL = 20
+_QR = object()
 
 
 def _client(provider, saved):
@@ -42,8 +43,9 @@ def _capture_login_phase(error, flow):
 
 
 class Attempt:
-    def __init__(self, attempt_id, expected, flow, now):
+    def __init__(self, attempt_id, expected, flow, now, *, manual=False):
         self.id, self.expected, self.flow, self.created = attempt_id, dict(expected), flow, now
+        self.manual = manual
         self.lock, self.cancelled = Lock(), Event()
         self.state, self.qr, self.saved, self.result = 'starting', None, None, None
 
@@ -197,6 +199,8 @@ class PanService:
             # symbols, a mounted drive, saved cookies or an HTTP status alone.
             capabilities = (list(descriptor(key).capabilities) if key == '115' or key in dict(SERVER_PROVIDERS) else
                             ['qr_login', 'list_files', 'personal_play'] if key in self.login_factory else [])
+            if key in self.login_factory and descriptor(key).manual_field:
+                capabilities.append('manual_login')
             rows.append(dict(provider=key, label=label, account=account,
                 **dict(descriptor(key).public(), capabilities=capabilities)))
         return dict(providers=rows)
@@ -226,8 +230,14 @@ class PanService:
             session.operation = operation
         return operation
 
-    def begin(self, provider, attempt_id, expected):
+    def begin(self, provider, attempt_id, expected, *, supplied=_QR):
         expected = scope(expected, provider)
+        manual = supplied is not _QR
+        if manual:
+            if not descriptor(provider).manual_field:
+                raise PanError('PAN_LOGIN_UNAVAILABLE')
+            if type(supplied) is not str or not 1 <= len(supplied) <= 8192:
+                raise PanError('PAN_CREDENTIALS_INVALID')
         _attempt_id(attempt_id)
         if provider not in self.login_factory:
             raise PanError('PAN_LOGIN_UNAVAILABLE')
@@ -241,23 +251,30 @@ class PanService:
             previous = self.attempts.get(provider)
             if previous is not None:
                 if previous.id == attempt_id:
-                    if previous.expected != expected:
+                    if previous.expected != expected or previous.manual != manual:
                         raise PanError('PAN_ATTEMPT_CONFLICT')
                     return previous.view()  # Lost reply does not mint another QR.
                 if previous.state in ('starting', 'waiting', 'ready') and self._live(previous):
                     raise PanError('PAN_LOGIN_BUSY')
                 previous.cancelled.set()
                 previous.saved = None
-            attempt = Attempt(attempt_id, expected, self.login_factory[provider](), self.clock())
+            attempt = Attempt(attempt_id, expected, self.login_factory[provider](), self.clock(), manual=manual)
             self.attempts[provider] = attempt
         with attempt.lock:
             try:
                 self._login_operation(attempt, 16).check()
                 with _budget(attempt.flow, 16):
-                    qr = attempt.flow.begin()
+                    if manual:
+                        saved = attempt.flow.verify_manual(supplied)
+                    else:
+                        qr = attempt.flow.begin()
                 with self.lock:
                     if self._live(attempt):
-                        attempt.qr, attempt.state = qr, 'waiting'
+                        if manual:
+                            self.accounts._checked(provider, saved)
+                            attempt.saved, attempt.state = saved, 'ready'
+                        else:
+                            attempt.qr, attempt.state = qr, 'waiting'
                     else:
                         attempt.flow.cancel()
                     return attempt.view()
@@ -267,6 +284,10 @@ class PanService:
                     attempt.state, attempt.saved = ('cancelled' if attempt.cancelled.is_set() else 'failed'), None
                     attempt.flow.cancel()
                 raise
+            finally:
+                if manual:
+                    # The cookie jar/temporary exchange belong only to verification.
+                    attempt.flow = None
 
     def poll(self, provider, attempt_id):
         with self.lock:
@@ -809,6 +830,8 @@ class PanService:
                 and fields - {'provider', 'name', 'expected_source'} in (
                     set(), {'location', 'secret'}, {'location', 'username', 'password'})):
             return self.servers.register(**body, current=lambda: not self.closed, publish=self._server_publish)
+        if action == 'pan_login_manual' and fields == {'provider', 'attempt', 'expected', 'secret'}:
+            return self.begin(body['provider'], body['attempt'], body['expected'], supplied=body['secret'])
         if action == 'pan_login_begin' and fields == {'provider', 'attempt', 'expected'}:
             return self.begin(body['provider'], body['attempt'], body['expected'])
         if fields == {'provider', 'attempt'}:

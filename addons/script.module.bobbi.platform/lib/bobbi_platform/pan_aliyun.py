@@ -195,6 +195,10 @@ class Login:
             raise PanError('PAN_QR_UNAVAILABLE')
         return content['data']
 
+    def verify_manual(self, supplied):
+        # As on the QR path the official exchange supplies the stable user ID.
+        return refreshed(self.session, supplied, self.device, self.wall_clock)
+
     def begin(self):
         if self.terminal or self.ck is not None:
             raise PanError('PAN_QR_FINISHED')

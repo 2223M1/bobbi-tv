@@ -245,9 +245,7 @@ class Session:
         if saved is not None:
             _, saved = credentials(provider, saved)
             for row in saved['cookies']:
-                self.jar.set_cookie(Cookie(0, row['name'], row['value'], None, False,
-                    row['domain'], row['domain'].startswith('.'), row['domain'].startswith('.'),
-                    row['path'], True, True, None, True, None, None, {}))
+                self._put_cookie(row)
         redirect = HandoffRedirect() if provider == '189' else NoRedirect()
         def _current_attempt(req):
             if self._active_attempt is not None:
@@ -261,6 +259,19 @@ class Session:
             BoundedHTTPHandler(_current_attempt),
             BoundedHTTPSHandler(_current_attempt, ssl_context=ssl_context),
         )
+
+    def _put_cookie(self, row):
+        self.jar.set_cookie(Cookie(0, row['name'], row['value'], None, False,
+            row['domain'], row['domain'].startswith('.'), row['domain'].startswith('.'),
+            row['path'], True, True, None, True, None, None, {}))
+
+    def use_baidu_session(self, supplied):
+        # No browser import, arbitrary domains, cookie headers or claimed user ID.
+        if (self.provider != 'baidu' or type(supplied) is not str
+                or not 64 <= len(supplied) <= 4096 or supplied.startswith('BDUSS=')):
+            raise PanError('PAN_CREDENTIALS_INVALID')
+        row, = _cookie_rows('baidu', [dict(name='BDUSS', value=supplied, domain='.baidu.com', path='/')])
+        self._put_cookie(row)
 
     def __repr__(self):
         return '<Pan HTTPS session: credentials hidden>'

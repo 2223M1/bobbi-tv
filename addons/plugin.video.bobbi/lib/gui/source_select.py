@@ -746,11 +746,10 @@ class SourceSelect(BaseWindow):
         elif getattr(self, '_preferences', True) is None:
             notification('筛选仅对本次生效，未能保存到当前用户')
         self.populate_qualities_header()
-        self.populate_sources_list()
-        if self.list_sources:
-            self.set_default_focus(self.display_list, 1000, control_list_reset=True)
-        else:
-            self.setFocusId(1400)
+        # The filter menu is part of this picker interaction. Keep the visible
+        # file by identity when narrowing or broadening, even if its rank moves.
+        self.populate_sources_list(incremental=True, filter_change=True)
+        self.setFocusId(1000 if self.list_sources else 1400)
 
     def _library_options(self):
         active = getattr(self, '_filters', {}).get('source')
@@ -932,6 +931,11 @@ class SourceSelect(BaseWindow):
         item = self.display_list.getSelectedItem()
         key = item.getProperty('source_key') if item else ''
         position = self.display_list.getSelectedPosition()
+        if item and not key and not getattr(self, 'source_session', None):
+            # The static picker has no published session key on its ListItems.
+            keys = getattr(self, '_rendered_keys', ())
+            if 0 <= position < len(keys):
+                key = keys[position]
         pending = getattr(self, '_cursor_after_bind', None)
         if pending and (key, position) != pending:
             return pending
@@ -1053,7 +1057,7 @@ class SourceSelect(BaseWindow):
         if getattr(self, 'source_session', None) and not self._selection_locked:
             self.source_session.reopen()
 
-    def populate_sources_list(self, incremental=False) -> None:
+    def populate_sources_list(self, incremental=False, *, filter_change=False) -> None:
         self.list_sources = (
             self.filtered_sources
             if self.filter_applied and self.filtered_sources is not None
@@ -1076,7 +1080,7 @@ class SourceSelect(BaseWindow):
             self.list_sources = _manual_source_limit(candidates, self.source_session.limit)
             # If the cursor's still-eligible file crossed the display cutoff,
             # reserve the last row for it during this interaction.
-            if ordered and selected_key and len(candidates) > len(self.list_sources):
+            if (ordered or filter_change) and selected_key and len(candidates) > len(self.list_sources):
                 if not any(key_for(row) == selected_key for row in self.list_sources):
                     keep = next((row for row in candidates[len(self.list_sources):]
                                  if key_for(row) == selected_key), None)
@@ -1092,7 +1096,7 @@ class SourceSelect(BaseWindow):
         # Kodi can append but cannot insert into a ControlList. A changed
         # order needs one bind; reuse its native items and their field caches.
         surviving = [key for key in keys if key in desired]
-        reorder = ordered and incremental and list(desired)[:len(surviving)] != surviving
+        reorder = (ordered or filter_change) and incremental and list(desired)[:len(surviving)] != surviving
         for position in range(len(keys) - 1, -1, -1):
             if keys[position] not in desired:
                 removed_key = keys.pop(position)
@@ -1279,7 +1283,10 @@ class SourceSelect(BaseWindow):
             # our ListItems. Always enqueue the matching selection after that
             # bind; reading the old position cannot tell whether it was consumed.
             # A withdrawn card keeps its nearest surviving ordinal, never plays.
-            position = keys.index(selected_key) if selected_key in keys else min(selected_position, len(keys) - 1)
+            # A deliberately chosen filter excluding that file starts at the
+            # first eligible result; asynchronous withdrawal keeps its ordinal.
+            fallback = 0 if filter_change else min(selected_position, len(keys) - 1)
+            position = keys.index(selected_key) if selected_key in keys else fallback
             self._cursor_after_bind = (selected_key, position) if selected_key in keys else None
             self.display_list.selectItem(position)
 

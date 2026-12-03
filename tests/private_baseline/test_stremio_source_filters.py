@@ -1,6 +1,11 @@
 """Configured plugin filters use full names and stable instance identity."""
 import json
 
+import pytest
+
+from test_ce2015_list_binding import QueuedControl
+from bobbi_core.source_list_session import SourceListSession
+
 from bobbi_platform.paths import ProfileBinding
 from lib.cinema.source_filters import Preferences, choice
 from lib.domain.torrent import TorrentStream
@@ -94,3 +99,35 @@ def test_aliases_change_only_the_full_display_name(monkeypatch):
     name = 'Birch ' + 'Word ' * 22
     left, right = stream('one', name, '1080p'), stream('two', name, '720p')
     assert all(choice(*option) for option in _addon_filter_options([left, right]))
+
+
+@pytest.mark.parametrize('eager', [False, True])
+@pytest.mark.parametrize('movie', [False, True])
+def test_clear_source_restores_same_file_at_its_original_rank(window, tmp_path, eager, movie):
+    ready(window, tmp_path)
+    window.item_information = {'mode':'movies','title':'Sintel'} if movie else {}
+    session = window.source_session = SourceListSession(window.item_information, lambda rows: rows)
+    control = window.display_list = QueuedControl(eager)
+    source_a = [stream('org.alpha|one','Collection A', q) for q in ('1080p','720p')]
+    source_b = [stream('org.beta|two','Collection B', q) for q in ('4k','1080p')]
+    # These are distinct releases. Two providers returning the identical
+    # direct URL may deliberately share an identity in SourceListSession.
+    for i, row in enumerate(source_a + source_b):
+        row.url = f'https://example.invalid/release-{i}.mkv'
+    window.sources = [source_b[0], source_a[0], source_b[1], source_a[1]]
+    window.populate_sources_list()
+    control.dispatch()
+    assert len(control.gui_items) == 4
+    control.selectItem(3)
+    control.dispatch()
+    key = session.key(source_a[1])
+    window._change_filter('addon', _source_addon_key(source_a[0]), source_a[0].addonInstanceLabel)
+    control.dispatch()
+    assert window._source_cursor() == (key, 1)
+    window._change_filter('clear_source')
+    control.dispatch()
+    assert window.list_sources == window.sources
+    assert window._source_cursor() == (key, 3)
+    window._change_filter('addon', _source_addon_key(source_b[0]), source_b[0].addonInstanceLabel)
+    control.dispatch()
+    assert window._source_cursor() == (session.key(source_b[0]), 0)

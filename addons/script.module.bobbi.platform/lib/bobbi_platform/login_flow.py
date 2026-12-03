@@ -178,12 +178,37 @@ class LoginRunner:
                 return False
         return not self._cancelled()
 
-    def run(self, adapter, render_qr):
+    def _start(self):
         if self._used:
             raise LoginFlowError('INVALID_STATE')
         self._used = True
         self._deadline = self.clock() + self.lifetime
+        return not self._cancelled()
+
+    def _commit(self, adapter):
         if self._cancelled():
+            return False
+        self._remaining()
+        self.phase, self.commit_sent = 'commit', True
+        reply = adapter.commit()
+        if type(reply) is not dict or reply.get('state') != 'committed':
+            raise LoginFlowError('COMMIT_UNCONFIRMED')
+        self.commit_acknowledged, self.phase = True, 'complete'
+        return True
+
+    def run_manual(self, adapter):
+        if not self._start():
+            return False
+        self.phase = 'identity'
+        state = self._wait(adapter.begin, 20)
+        if state is _CANCELLED or self._cancelled():
+            return False
+        if type(state) is not dict or state.get('state') != 'ready':
+            raise LoginFlowError('INVALID_STATE')
+        return self._commit(adapter)
+
+    def run(self, adapter, render_qr):
+        if not self._start():
             return False
         self.window.set_status(tr(None, '正在准备二维码，可按返回取消。',
                                   'Preparing a QR code. Press Back to cancel.'))
@@ -232,15 +257,7 @@ class LoginRunner:
             if type(phase) is str and phase in ('confirm', 'exchange', 'identity'):
                 self.phase = phase
             if status == 'ready':
-                if self._cancelled():
-                    return False
-                self._remaining()
-                self.phase, self.commit_sent = 'commit', True
-                reply = adapter.commit()
-                if type(reply) is not dict or reply.get('state') != 'committed':
-                    raise LoginFlowError('COMMIT_UNCONFIRMED')
-                self.commit_acknowledged, self.phase = True, 'complete'
-                return True
+                return self._commit(adapter)
             if status == 'retry':
                 self.window.set_status({
                     'confirm': tr(None, '手机确认结果尚未返回，正在重试。可按返回取消。',

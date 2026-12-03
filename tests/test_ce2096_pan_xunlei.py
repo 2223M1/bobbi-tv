@@ -152,7 +152,7 @@ def test_service_wires_cursor_adapter_and_reports_unverified_capability(tmp_path
         client.session.responses = [dict(files=[], next_page_token='')]
         assert not service.list_files(expected, '0', 2, cursor='p2')['has_more']
         status = next(r for r in service.status()['providers'] if r['provider'] == 'xunlei')
-        assert status['capabilities'] == ['qr_login', 'list_files', 'personal_play']
+        assert status['capabilities'] == ['qr_login', 'list_files', 'personal_play', 'manual_login']
         assert status['verification'] == 'not_device_verified'
     finally:
         service.close()

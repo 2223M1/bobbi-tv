@@ -290,7 +290,8 @@ def test_host_cloud_status_is_local_lazy_and_115_account_remains_untouched(tmp_p
         assert len(rows) == 10
         assert {r['provider'] for r in rows if r['capabilities']} == {
             '115', 'quark', 'uc', 'baidu', 'aliyun', '123', 'guangya', 'xunlei', '139', '189'}
-        assert all(r['capabilities'] == ['qr_login', 'list_files', 'personal_play']
+        assert all(r['capabilities'] == ['qr_login', 'list_files', 'personal_play'] +
+                   (['manual_login'] if r['provider'] in {'123', 'baidu', 'aliyun', 'xunlei', 'guangya'} else [])
                    and r['verification'] == 'not_device_verified' for r in rows if r['provider'] != '115')
         assert not (tmp_path / 'pan-accounts-v1.json').exists()
         assert host.accounts.snapshot() == before

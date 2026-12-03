@@ -192,12 +192,16 @@ class Login:
         # Retain exchange result privately if this read times out: never
         # re-consume a one-use WeChat code on the next poll.
         self._check_active()
-        value = data(self.session.request('https://api.123pan.cn/b/api/user/info',
-            headers={'Authorization': 'Bearer ' + self.access, 'platform': 'web', 'app-version': '3'}))
+        result = self.verify_manual(self.access)
         self._check_active()
+        self.cancel()
+        return 'ready', result
+
+    def verify_manual(self, supplied):
+        access = token(supplied)
+        value = data(self.session.request('https://api.123pan.cn/b/api/user/info',
+            headers={'Authorization': 'Bearer ' + access, 'platform': 'web', 'app-version': '3'}))
         subject = decimal(value.get('UID'))
         if subject == '0':
             raise PanError('PAN_CREDENTIALS_INVALID')
-        result = credentials(dict(provider='123', subject=subject, access_token=self.access, device_id=self.device))[1]
-        self.cancel()
-        return 'ready', result
+        return credentials(dict(provider='123', subject=subject, access_token=access, device_id=self.device))[1]

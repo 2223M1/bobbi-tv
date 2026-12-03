@@ -279,6 +279,10 @@ class Login:
             self.cancel()
             raise PanError('PAN_QR_EXPIRED')
 
+    def verify_manual(self, supplied):
+        self.session.use_baidu_session(supplied)
+        return self.session.export(subject=Client(session=self.session).subject())
+
     def begin(self):
         if self.sign is not None or self.terminal:
             raise PanError('PAN_QR_FINISHED')

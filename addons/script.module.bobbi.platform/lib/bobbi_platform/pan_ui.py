@@ -245,7 +245,7 @@ class _NativeLogin:
 _CANCEL_WAIT_CANCELLED = object()
 
 
-def _cancel_async(action, body, wait_expired=False):
+def _cancel_async(action, body, wait_expired=False, *, send=None):
     """Close QR UI first; ordinary cancellation has a local 50ms budget.
 
     A late worker may finish the IPC but never touches windows or temporary QR
@@ -256,7 +256,7 @@ def _cancel_async(action, body, wait_expired=False):
     started = time.monotonic()
     def cancel():
         try:
-            job['result'] = call(action, body, timeout=3)
+            job['result'] = (send or call)(action, body, timeout=3)
         except Exception:
             # Cancellation is best-effort; never print an unknown worker error
             # that could contain transport URLs or credentials.
@@ -682,6 +682,76 @@ def choose_files(dialog):
                 return open_existing_cd2(dialog)
 
 
+def _manual_login(row, dialog, monitor):
+    import xbmcgui
+    from .login_flow import LoginRunner, refresh_account_view
+    from .paths import ProfileBinding
+    from .runtime import bind_call
+    from .private_input import keyboard_input_allowed
+
+    provider = row['provider']
+    field = descriptor(provider).manual_field
+    if not field or 'manual_login' not in row['capabilities']:
+        return
+    title = provider_display_name(provider) + tr(None, ' · 手工登录', ' · Manual sign-in')
+    body = dict(provider=provider, attempt=uuid4().hex)
+    pending = runner = progress = send = None
+    try:
+        binding = ProfileBinding()
+        send = bind_call(binding.root() / 'runtime.json')
+        expected = scope(row['account'], provider)
+        if not keyboard_input_allowed():
+            dialog.ok(title, tr(None, '为保护登录信息，请先关闭 Kodi 调试日志，再试手工登录；也可以直接扫码。',
+                                'Turn off Kodi debug logging before entering sign-in details, or use QR sign-in.'))
+            return
+        supplied = dialog.input(title + ' · ' + field, option=xbmcgui.ALPHANUM_HIDE_INPUT)
+        if not supplied or monitor.abortRequested():
+            return
+        binding.require_current()
+        progress = xbmcgui.DialogProgress()
+        progress.create(title, tr(None, '正在向网盘确认账号，可按返回取消。',
+                                  'Verifying the account with the provider. Press Back to cancel.'))
+
+        class Window:
+            @property
+            def cancelled(self):
+                return progress.iscanceled() or not binding.is_current()
+
+        class Verification:
+            def begin(self):
+                return send('pan_login_manual', dict(body, expected=expected, secret=supplied), timeout=20)
+
+            def commit(self):
+                binding.require_current()
+                return send('pan_login_commit', body)
+
+        runner = LoginRunner(Window(), monitor)
+        pending = True
+        if runner.run_manual(Verification()):
+            pending = False
+            progress.close()
+            progress = None
+            refresh_account_view()
+            dialog.ok(title, tr(None, '登录已保存，可在「浏览我的文件」中打开网盘。',
+                                'Sign-in saved. Choose Browse My Files to open the drive.'))
+    except (ValueError, OSError, RuntimeError):
+        if progress is not None:
+            progress.close()
+            progress = None
+        if runner is not None and runner.commit_sent:
+            message = tr(None, '未收到保存回执，请在网盘管理确认当前账号。',
+                         'Save was not confirmed. Check the current account in Cloud Management.')
+        else:
+            message = tr(None, '网盘账号未通过核验，未保存此次输入。请检查登录信息或改用扫码。',
+                         'Account verification did not finish. Check your sign-in details or scan a QR code.')
+        dialog.ok(title, message)
+    finally:
+        if progress is not None:
+            progress.close()
+        if pending:
+            _cancel_async('pan_login_cancel', body, send=send)
+
+
 def _manage_provider(dialog, row, monitor):
     from .account_dialog import select_returning
     provider = row['provider']
@@ -691,6 +761,8 @@ def _manage_provider(dialog, row, monitor):
         disp_name = provider_display_name(provider)
         actions = ([('login', 'QR Sign-In / Switch Account' if en else '扫码登录 / 切换账号')]
                    if 'qr_login' in row['capabilities'] else [])
+        if 'manual_login' in row['capabilities'] and descriptor(provider).manual_field:
+            actions.append(('manual', 'Manual Sign-In' if en else '手工登录'))
         if row['account']['authenticated']:
             if 'list_files' in row['capabilities']:
                 actions.append(('browse', 'Browse My Files' if en else '浏览我的文件'))
@@ -715,6 +787,8 @@ def _manage_provider(dialog, row, monitor):
                 existing_login(qr_only=True)
             else:
                 login(row, dialog)
+        elif selected == 'manual':
+            _manual_login(row, dialog, monitor)
         elif selected == 'offline':
             offline_tasks(row, dialog, monitor)
         elif selected == 'browse':

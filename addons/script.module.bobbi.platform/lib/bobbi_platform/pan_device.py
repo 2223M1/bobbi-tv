@@ -81,6 +81,15 @@ def identity(provider, session, value):
     return credentials(provider, value)[1]
 
 
+def refreshed(provider, session, supplied, device, clock):
+    profile = PROFILES[provider]
+    refresh = token(supplied)
+    value = session.request(profile[0] + '/v1/auth/token', body=dict(
+        client_id=profile[1], grant_type='refresh_token', refresh_token=refresh),
+        headers=headers(provider, device))
+    return identity(provider, session, exchanged(provider, value, device, clock, previous_refresh=refresh))
+
+
 class Login:
     def __init__(self, provider, session=None, clock=time.monotonic, wall_clock=time.time):
         if provider not in PROFILES:
@@ -105,6 +114,9 @@ class Login:
         if self.clock() >= self.deadline:
             self.cancel()
             raise PanError('PAN_QR_EXPIRED')
+
+    def verify_manual(self, supplied):
+        return refreshed(self.provider, self.session, supplied, self.device, self.wall_clock)
 
     def begin(self):
         if self.terminal or self.code is not None:
@@ -182,17 +194,7 @@ class RenewableClient:
         if self.saved['expires_at'] > self.clock() + 60:
             return
         previous = deepcopy(self.saved)
-        profile = PROFILES[self.provider]
-        value = self.session.request(profile[0] + '/v1/auth/token', body=dict(
-            client_id=profile[1], grant_type='refresh_token', refresh_token=previous['refresh_token']),
-            headers=headers(self.provider, previous['device_id']))
-        # OAuth refresh responses need not rotate refresh_token. Only a
-        # missing field preserves it; an explicit empty/invalid value fails.
-        current = exchanged(self.provider, value, previous['device_id'], self.clock,
-                            previous_refresh=previous['refresh_token'])
-        # Reuse an identity attested by the token response; otherwise only the
-        # actual identity endpoint may supply it. No drive/capability probes.
-        current = identity(self.provider, self.session, current)
+        current = refreshed(self.provider, self.session, previous['refresh_token'], previous['device_id'], self.clock)
         if current['subject'] != previous['subject']:
             raise PanError('PAN_RENEW_IDENTITY_CHANGED')
         publish(current, previous)
