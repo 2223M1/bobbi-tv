@@ -217,3 +217,12 @@ def test_info_action_has_a_native_window_and_yields_to_seek_or_track_selection()
         f'!Window.IsActive({name})' for name in ('videoosd', 'seekbar', '1144', '1145')]
     assert [i.get('content') for i in group.findall('include')] == ['OSDScrim', 'OSDTitle', 'OSDProgress']
     assert all('Player.ShowInfo' not in (v.text or '') for v in document('VideoFullScreen.xml').iter('visible'))
+
+
+def test_native_info_releases_input_on_back_without_waiting_for_an_animation():
+    # Kodi drops even unrelated player actions while a modal is closing.
+    animations = document('DialogFullScreenInfo.xml').findall('animation')
+    events = [(a.get('type') or a.text or '').strip().casefold() for a in animations]
+    assert 'windowclose' not in events
+    [opening] = [a for a, event in zip(animations, events) if event == 'windowopen']
+    assert [e.get('type') for e in opening.findall('effect')] == ['fade', 'slide']

@@ -5,7 +5,6 @@
     <effect type="fade" start="0" end="100" time="160" />
     <effect type="slide" start="0,24" end="0,0" time="200" tween="cubic" easing="out" />
   </animation>
-  <animation effect="fade" start="100" end="0" time="140" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowClose</animation>
   <controls>
     <control type="group">
       <visible>!Window.IsActive(videoosd) + !Window.IsActive(seekbar) + !Window.IsActive(1144) + !Window.IsActive(1145)</visible>

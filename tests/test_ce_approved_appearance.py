@@ -305,7 +305,15 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     # Back and the animation. Move its contents back before checking the old skin.
     info = '1080p/DialogFullScreenInfo.xml'
     dialog = (skin / info).read_bytes()
-    assert rows.pop(info) == '651ef5c1b5d411e5a25309d6fbe09550ac35830e7c2af3b1f150aadd9e6236ad'
+    assert rows.pop(info) == hashlib.sha256(dialog).hexdigest()
+    # Restore only CE2228's blocking close for the historic fingerprint.
+    # The shipped dialog releases the next key immediately on Back.
+    controls = b'  <controls>\n'
+    close = (b'  <animation effect="fade" start="100" end="0" time="140" '
+             b'condition="!Skin.HasSetting(BobbiReduceMotion)">WindowClose</animation>\n')
+    assert dialog.count(controls) == 1 and close not in dialog
+    dialog = dialog.replace(controls, close + controls)
+    assert hashlib.sha256(dialog).hexdigest() == '651ef5c1b5d411e5a25309d6fbe09550ac35830e7c2af3b1f150aadd9e6236ad'
     visual.pop(info)
     group = dialog.split(b'  <controls>\n', 1)[1].split(b'  </controls>', 1)[0]
     anim = dialog.split(b'  <depth>DepthOSD</depth>\n', 1)[1].split(b'  <controls>', 1)[0]
