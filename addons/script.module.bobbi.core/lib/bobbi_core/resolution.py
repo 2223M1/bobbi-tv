@@ -10,6 +10,11 @@ _TAG = re.compile(r"(?<![a-z0-9])(4320p|8k|2160p?|4k|1080[pi]|720p|576p|480p)(?!
 _DIMENSIONS = re.compile(r"(?<![a-z0-9])(\d{3,5})\s*[x×]\s*(\d{3,5})(?![a-z0-9])", re.I)
 
 
+def dimension_tags(text):
+    """Matched WxH tokens; a dimension is not a film release year."""
+    return _DIMENSIONS.finditer(text)
+
+
 def resolution_class(title):
     """Return 480/720/1080/2160/4320, or 0 for absent/ambiguous claims.
 
@@ -24,8 +29,8 @@ def resolution_class(title):
         claims.add(4320 if tag in {"4320p", "8k"} else
                    2160 if tag in {"2160", "2160p", "4k"} else
                    1080 if tag.startswith("1080") else 720 if tag == "720p" else 480)
-    for width, height in _DIMENSIONS.findall(text):
-        width, height = int(width), int(height)
+    for dimension in dimension_tags(text):
+        width, height = map(int, dimension.groups())
         # Standard 4:3 HD releases are not low-resolution crops of widescreen
         # video. Keep exact standard pairs; arbitrary/portrait dimensions and
         # conflicting tags must still remain unknown.

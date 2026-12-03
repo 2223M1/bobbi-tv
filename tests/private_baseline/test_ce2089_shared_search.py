@@ -42,7 +42,7 @@ def shared(monkeypatch, tmp_path):
     monkeypatch.setattr(search, '_filter_tv_completed_candidates', lambda rows,*a: rows)
     monkeypatch.setattr(search, '_cinema_filter_catalog_candidates', lambda rows,*a,**kw: rows)
     monkeypatch.setattr(search, '_prepare_stremio_results', lambda rows,*a,**kw: rows)
-    monkeypatch.setattr(cinema_source_rank, 'rank_sources', lambda rows,*a: rows)
+    monkeypatch.setattr(cinema_source_rank, 'rank_sources', lambda rows, context, *, movie_years=None: rows)
     monkeypatch.setattr(bobbi_library, 'load_index', lambda **kw: {})
     monkeypatch.setattr(bobbi_library, 'find_sources', lambda *a: [])
     monkeypatch.setattr(mdsub_provider, 'find_sources', lambda *a, **kw: [])

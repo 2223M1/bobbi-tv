@@ -112,7 +112,25 @@ def _title_evidence(title, context):
     return 1, True
 
 
-def source_preference(source, context=None):
+def _remake_year_conflict(title, release, context, evidence):
+    # A leading four-digit field after the known film title can identify a
+    # namesake. Later restoration years, absent tags and dimensions cannot.
+    if not evidence or title == release:
+        return False
+    year = re.match(r'^[\W_]*((?:18|19|20)[0-9]{2})(?![^\W_])', release)
+    if not year:
+        return False
+    from bobbi_core.movie_identity import declared_years
+    from bobbi_core.movie_years import accepted_years
+    tmdb = (context.get('ids') or {}).get('tmdb_id')
+    if not re.fullmatch(r'[1-9][0-9]{0,11}', str(tmdb)):
+        return False
+    years = accepted_years(evidence, int(tmdb), None)
+    marked = int(year[1])
+    return bool(years and marked not in years and declared_years(release, ()) == {marked})
+
+
+def source_preference(source, context=None, *, movie_years=None):
     """Return an order key and short *claimed* reasons, never a URL or token."""
     context = context or {}
     title = str(getattr(source, "title", "") or "")
@@ -166,14 +184,20 @@ def source_preference(source, context=None):
     # Codec efficiency is not picture quality: an 8-bit HEVC re-encode must not
     # outrank an equally labelled AVC WEB-DL solely because it says HEVC.
     identity, title_unknown = _title_evidence(title, context)
+    year_conflict = False
     if catalog_identity_matches(source, context):
         # A validated localized filename is as eligible as a matching BT name,
         # not better just because it came from one particular catalogue.
         identity, title_unknown = 2, False
     elif getattr(source, 'catalogIdentity', None):
         risks.append('目录身份/季集不匹配')
+    elif (film and context.get('mode') in ('movie', 'movies')
+          and not getattr(source, 'preparedResourceId', '')
+          and _remake_year_conflict(title, release, context, movie_years)):
+        year_conflict = True
+        risks.append('片源年份与所选影片不符')
     subtitle_score, subtitle_reason = chinese_subtitle_preference(source)
-    prefix = (int(not risks), min(identity, 2), availability, group_score, resolution)
+    prefix = (int(not risks), 0 if year_conflict else min(identity, 2), availability, group_score, resolution)
     if video is not None:
         # Ordinary films/episodes: release and HDR evidence before language.
         # A bare codec, container or inflated filesize is not better video.
@@ -216,8 +240,8 @@ def source_preference(source, context=None):
     return {"key": key, "reason": " · ".join(parts) or "信息不足", "caution": bool(risks or not availability or title_unknown)}
 
 
-def rank_sources(sources, context=None):
+def rank_sources(sources, context=None, *, movie_years=None):
     """Prefer exact 115 copies, then stable-sort the remaining release objects."""
     from lib.utils.general.cinema_source_dedupe import prefer_115_copies, unique_bt_releases
     sources = unique_bt_releases(prefer_115_copies(sources, context))
-    return sorted(sources, key=lambda source: source_preference(source, context)["key"], reverse=True)
+    return sorted(sources, key=lambda source: source_preference(source, context, movie_years=movie_years)["key"], reverse=True)

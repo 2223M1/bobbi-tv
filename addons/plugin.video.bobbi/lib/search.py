@@ -1877,7 +1877,7 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
     context = dict(mode=mode, query=query, media_type=media_type, ids=ids, tv_data=tv_data)
     # Cache-only identity is ready before any preferred/local BT card can show.
     # The worker may refresh it after the existing catalog detail lookup.
-    movie_catalog = [_movie_catalog_context(ids, mode)]
+    movie_catalog = _movie_catalog_context(ids, mode)
     if mode == 'tv':
         from lib.clients.tmdb.episode_order import release_pair
         order = release_pair(ids, tv_data)
@@ -1889,8 +1889,11 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
         query=query, policy='b-full-unified-v6-movie-years', order_digest=(context.get('release_order') or {}).get('order_digest', ''), scope=scoped_addon_url, variant=variant,
         language=title_language_mode, jackgram_only=bool(jackgram_only)),
         lambda rows: rank_sources(_filter_tv_completed_candidates(
-            _filter_movie_year_candidates(rows, movie_catalog[0]), tv_completed[0], ids, tv_data), context), limit,
+            _filter_movie_year_candidates(rows, movie_catalog), tv_completed[0], ids, tv_data), context,
+            movie_years=(movie_catalog or {}).get('evidence')), limit,
         share_reader=catalog_context.reader if catalog_context is not None else None)
+    # In-process presentation evidence; never copy it into GUI/IPC/playback metadata.
+    session.movie_years = (movie_catalog or {}).get('evidence')
     from bobbi_core.search_trace import configure, observe
     if binding is not None and current():
         configure(binding.root('script.module.bobbi.core'), session.epoch)
@@ -1978,6 +1981,7 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
         return True
 
     def setup(manager):
+        nonlocal movie_catalog
         phase('SETUP_BEGIN')
         transport = getattr(session, 'indexed_transport', None)
         if transport and transport[0]:
@@ -2067,7 +2071,8 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
             target = context.get('release_order') or tv_data
             context['anime_range_context'] = _cinema_anime_range_context(ids, mode, _cinema_release_season(season),
                 _cinema_release_season(target.get('season', season)), int(target.get('episode', episode)), details=details)
-        movie_catalog[0] = _movie_catalog_context(ids, mode)
+        movie_catalog = _movie_catalog_context(ids, mode)
+        session.movie_years = (movie_catalog or {}).get('evidence')
         tv_completed[0] = _tv_completed_context(ids, mode, tv_data, context.get('release_order'))
         session.set_metadata({key: value for key, value in context.items()
                               if key not in ('mode', 'query', 'media_type')})

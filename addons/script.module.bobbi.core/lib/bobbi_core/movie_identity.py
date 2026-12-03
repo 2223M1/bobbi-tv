@@ -10,6 +10,7 @@ import re
 import unicodedata
 
 from .movie_years import PROVENANCE, accepted_years
+from .resolution import dimension_tags
 
 MAX_BINDING_BYTES = 8192
 YEAR = re.compile(r'(?<![^\W_])(?:18|19|20)\d{2}(?![^\W_])')
@@ -28,7 +29,7 @@ def declared_years(name, aliases):
     if not isinstance(name, str) or not name or len(name) > 4096:
         return set()
     text = unicodedata.normalize('NFKC', name).casefold()
-    title_spans = []
+    non_year_spans = [m.span() for m in dimension_tags(text)]
     for segment in re.finditer(r'[^/|\\\r\n]+', text):
         for alias in _aliases(aliases):
             words = re.findall(r'[^\W_]+', unicodedata.normalize('NFKC', alias).casefold())
@@ -46,9 +47,9 @@ def declared_years(name, aliases):
                 # token: 1917.1917 still declares the second 1917 as its year.
                 # A full named title can follow subtitle/release descriptors;
                 # a numeric-only alias cannot erase an interior year field.
-                title_spans.append((segment.start() + match.start(), segment.start() + match.end()))
+                non_year_spans.append((segment.start() + match.start(), segment.start() + match.end()))
     return {int(match[0]) for match in YEAR.finditer(text)
-            if not any(start <= match.start() and match.end() <= end for start, end in title_spans)}
+            if not any(start <= match.start() and match.end() <= end for start, end in non_year_spans)}
 
 
 def year_status(names, aliases, years):

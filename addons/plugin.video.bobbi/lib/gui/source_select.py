@@ -566,7 +566,8 @@ class SourceSelect(BaseWindow):
         allowed = (set(self.source_session.key(s) for s in self._filtered_rows([s for _, s in snapshot['entries']]))
                    if getattr(self, 'filter_applied', False) else None)
         choice = next(((key, source) for key, source in snapshot['entries']
-                       if (allowed is None or key in allowed) and not source_preference(source, context)['caution']), None)
+                       if (allowed is None or key in allowed) and not source_preference(source, context,
+                           movie_years=getattr(self.source_session, 'movie_years', None))['caution']), None)
         if choice is None:
             self.last_error = '暂无可自动选择的可靠片源，请手动选择或重试'
             self.setProperty('playback_error', self.last_error)
@@ -1231,7 +1232,7 @@ class SourceSelect(BaseWindow):
             if getattr(source, 'shareFailure', '') in ('share_revoked', 'identity_changed'):
                 status = '分享已失效 · 可手动重试' if source.shareFailure == 'share_revoked' else '文件已变化 · 可手动重试'
             menu_item.setProperty("status_plain", status)
-            preference = source_preference(source, getattr(self, "item_information", {}))
+            preference = source_preference(source, context, movie_years=getattr(self.source_session, 'movie_years', None))
             from lib.cinema.source_presentation import recommendation_label
             first_label = recommendation_label(True, preference['caution'], status)
             recommended = (self.source_session.key(source) == recommended_key

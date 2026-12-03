@@ -144,7 +144,7 @@ def test_actual_source_entry_reuses_metadata_and_only_resubmits_failed_provider(
     monkeypatch.setattr(bobbi_library, 'find_sources', lambda *a: [])
     monkeypatch.setattr(mdsub_provider, 'find_sources', lambda *a, **kw: [])
     monkeypatch.setattr(catalog_providers, 'submit_catalogs', lambda *a, **kw: None)
-    monkeypatch.setattr(cinema_source_rank, 'rank_sources', lambda rows, context: rows)
+    monkeypatch.setattr(cinema_source_rank, 'rank_sources', lambda rows, context, *, movie_years=None: rows)
     from bobbi_platform import paths
     # Exercise the actual entry capture, cache and OS admission in this profile.
     monkeypatch.setattr(paths, '_translated_profile_root', lambda addon: tmp_path / addon)

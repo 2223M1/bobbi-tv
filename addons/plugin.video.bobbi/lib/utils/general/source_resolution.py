@@ -11,7 +11,7 @@ import re
 
 from bobbi_core.ledger import checked_cloud_file, encode, resource_id
 from bobbi_core.release_media_profile import checked_profile
-from bobbi_core.resolution import resolution_class
+from bobbi_core.resolution import dimension_tags, resolution_class
 from bobbi_core.video_context import checked_video, digest
 
 
@@ -127,9 +127,8 @@ def source_resolution(source, *, release=None):
         # ambiguous title claims without duplicating its parsing policy.
         conflict = (resolution_class(title + ' ' + dimensions) != measured
                     or bool(fallback.resolution and fallback.resolution != measured))
-        named_dimensions = re.findall(r'(?<![a-z0-9])(\d{3,5})\s*[x×]\s*(\d{3,5})(?![a-z0-9])', title, re.I)
-        conflict = conflict or any((int(w), int(h)) != (video['width'], video['height'])
-                                   for w, h in named_dimensions)
+        conflict = conflict or any(tuple(map(int, m.groups())) != (video['width'], video['height'])
+                                   for m in dimension_tags(title))
         caution = '分辨率标记冲突' if conflict else '非标准尺寸·待核对' if not measured else ''
         return ResolutionFacts(measured, dimensions, caution)
     except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
