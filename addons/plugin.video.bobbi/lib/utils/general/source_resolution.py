@@ -24,22 +24,26 @@ class _PreparedMediaProfile:
 @dataclass(frozen=True)
 class ResolutionFacts:
     resolution: int
-    measured: str = ''
+    dimensions: str = ''
     caution: str = ''
 
+    @property
+    def measured(self):
+        return ('已备探测' + self.dimensions) if self.dimensions else ''
 
-def source_resolution_label(source, facts=None):
+
+def source_resolution_label(source, facts=None, *, release=None):
     """Display the resolution class without inventing a scan-mode claim.
 
     Dimensions (including prepared probes) establish a size, not progressive
     scan. Preserve one compatible explicit filename p/i tag; contradictory
     scan tags remain a neutral numeric class. Ranking facts are unchanged.
     """
-    facts = source_resolution(source) if facts is None else facts
+    facts = source_resolution(source, release=release) if facts is None else facts
     resolution = facts.resolution
     if not resolution:
         return '未知'
-    title = str(getattr(source, 'title', '') or '')
+    title = str(getattr(source, 'title', '') or '') if release is None else release
     scans = {(int(height), scan.lower()) for height, scan in re.findall(
         r'(?<![a-z0-9])(4320|2160|1080|720|576|480)([pi])(?![a-z0-9])', title, re.I)}
     if len(scans) == 1:
@@ -105,9 +109,9 @@ def bind_prepared_profile(source, entry):
         return None
 
 
-def source_resolution(source):
+def source_resolution(source, *, release=None):
     """One conservative resolution decision shared by badges and ranking."""
-    title = str(getattr(source, 'title', '') or '')
+    title = str(getattr(source, 'title', '') or '') if release is None else release
     fallback = ResolutionFacts(resolution_class(title))
     envelope = getattr(source, 'preparedMediaProfile', None)
     if type(envelope) is not _PreparedMediaProfile:
@@ -127,6 +131,6 @@ def source_resolution(source):
         conflict = conflict or any((int(w), int(h)) != (video['width'], video['height'])
                                    for w, h in named_dimensions)
         caution = '分辨率标记冲突' if conflict else '非标准尺寸·待核对' if not measured else ''
-        return ResolutionFacts(measured, '已备探测' + dimensions, caution)
+        return ResolutionFacts(measured, dimensions, caution)
     except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
         return fallback

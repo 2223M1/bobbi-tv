@@ -7314,3 +7314,39 @@ msgstr "Installed games"
 msgctxt "#91981"
 msgid "Video sources · Set movie information provider"
 msgstr "Video sources · Set movie information provider"
+
+msgctxt "#91982"
+msgid "All source libraries"
+msgstr "All source libraries"
+
+msgctxt "#91983"
+msgid "Source library"
+msgstr "Source library"
+
+msgctxt "#91984"
+msgid "Source add-on"
+msgstr "Source add-on"
+
+msgctxt "#91985"
+msgid "Source site"
+msgstr "Source site"
+
+msgctxt "#91986"
+msgid "Other Tencent Docs libraries…"
+msgstr "Other Tencent Docs libraries…"
+
+msgctxt "#91987"
+msgid "Filename: {}"
+msgstr "Filename: {}"
+
+msgctxt "#91988"
+msgid "File probe: {}"
+msgstr "File probe: {}"
+
+msgctxt "#91989"
+msgid "All"
+msgstr "All"
+
+msgctxt "#91990"
+msgid "Other"
+msgstr "Other"

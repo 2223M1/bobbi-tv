@@ -7310,3 +7310,39 @@ msgstr "已安装的游戏"
 msgctxt "#91981"
 msgid "Video sources · Set movie information provider"
 msgstr "视频源 · 设置电影信息提供者"
+
+msgctxt "#91982"
+msgid "All source libraries"
+msgstr "不限源库"
+
+msgctxt "#91983"
+msgid "Source library"
+msgstr "源库"
+
+msgctxt "#91984"
+msgid "Source add-on"
+msgstr "来源插件"
+
+msgctxt "#91985"
+msgid "Source site"
+msgstr "来源站点"
+
+msgctxt "#91986"
+msgid "Other Tencent Docs libraries…"
+msgstr "其他腾讯文档源库…"
+
+msgctxt "#91987"
+msgid "Filename: {}"
+msgstr "文件名标注：{}"
+
+msgctxt "#91988"
+msgid "File probe: {}"
+msgstr "文件探测：{}"
+
+msgctxt "#91989"
+msgid "All"
+msgstr "全部"
+
+msgctxt "#91990"
+msgid "Other"
+msgstr "其他"

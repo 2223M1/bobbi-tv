@@ -88,3 +88,28 @@ def test_neutral_bucket_labels_counts_and_filter_preserve_source_order():
     assert window._apply_source_filter('quality_tab','720p')==sources[4:6]
     assert window._apply_source_filter('quality_tab','4k')==sources[6:7]
     assert window._apply_source_filter('quality_tab','n/a')==sources[7:]
+
+
+@pytest.mark.parametrize('name', ['The 4K Heist', '1080p Witness'])
+def test_exact_catalogue_name_is_not_a_quality_claim(name):
+    ctx = {'mode': 'movies', 'title': '本地片名', 'catalog_aliases': [name]}
+    items = [source(name.replace(' ', '.') + suffix) for suffix in ('.mkv', '.720p.mkv', '.2160p.mkv')]
+    assert [source_preference(s, ctx)['key'][4] for s in items] == [0, 720, 2160]
+    assert [_source_quality(s, ctx) for s in items] == ['未知', '720p', '2160p']
+    window = SourceSelect.__new__(SourceSelect)
+    window.sources, window.item_information = items, ctx
+    assert window._apply_source_filter('quality_tab', '4k') == [items[2]]
+    assert window._apply_source_filter('quality', '720p') == [items[1]]
+    assert [count for _, _, count in _quality_tabs(items, context=ctx)] == [3, 1, 1, 1]
+    anime = dict(ctx, genre_ids=[16])
+    assert _source_quality(items[0], anime) == _source_quality(items[0]) != '未知'
+
+
+def test_removed_catalogue_name_changes_claims_but_never_the_file_binding():
+    item = prepared('The.4K.Heist.720p.mkv', 1280, 720)
+    ctx = {'mode': 'movies', 'title': 'The 4K Heist'}
+    reason = source_preference(item, ctx)['reason']
+    assert '已备探测1280×720' in reason and '分辨率标记冲突' not in reason
+    item.title = 'The.4K.Heist.1080p.mkv'
+    assert '已备探测' not in source_preference(item, ctx)['reason']
+    assert _source_quality(item, ctx) == '1080p'

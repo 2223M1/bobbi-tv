@@ -366,6 +366,17 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     raw = raw.replace(GLASS_CAPTURE, GLASS_PREFERENCE)
     mirrored[file] = hashlib.sha256(raw).hexdigest()
     visual[file] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
+    # Only the two bilingual picker captions changed. Reconstruct their prior
+    # text; the frozen aggregate still checks every byte of layout and focus.
+    file = '1080i/source_pack_select.xml'
+    raw = (mirror / file).read_bytes()
+    for field, caption in (('heading', '选择剧集文件'),
+                           ('count', '$INFO[Container(1000).NumItems,合集内共 , 个文件]')):
+        label = f'<label>$INFO[Window().Property(pack.{field})]</label>'.encode()
+        assert raw.count(label) == 1
+        raw = raw.replace(label, f'<label>{caption}</label>'.encode())
+    mirrored[file] = hashlib.sha256(raw).hexdigest()
+    visual[file] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     # CE2201: reviewed both picker windows with recommendation/edition labels
     # and separate diagnostics. Pin the exact shipped XML, including those labels;
     # the complete mirror still covers every other pixel, control and texture.

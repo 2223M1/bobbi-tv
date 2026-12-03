@@ -14,11 +14,12 @@ from lib.db.cached import cache
 from lib.domain.torrent import TorrentStream
 from lib.cinema.source_presentation import source_site_label
 from lib.cinema import source_filters
-from lib.utils.general.release_quality import cinema_quality_order, quality_text, release_quality
+from lib.utils.general.release_quality import cinema_quality_order, release_filename, release_quality
+from lib.utils.general.source_resolution import source_resolution, source_resolution_label
 from lib.utils.general.source_platform import source_libraries, source_platform_label
 from lib.gui.base_window import BaseWindow, _CAPTURE_PLAYBACK
 from lib.gui.filter_items_window import FilterWindow
-from lib.gui.filter_type_window import FilterTypeWindow
+from lib.gui.filter_type_window import FilterTypeWindow, _tr
 from lib.gui.qr_progress_dialog import QRProgressDialog
 from lib.gui.resolver_window import ResolverWindow
 from lib.gui.resume_window import ResumeDialog
@@ -86,22 +87,21 @@ def _quality_key(value):
     return 'n/a'
 
 
-def _source_quality(source):
+def _source_quality(source, context=None):
     value = _plain_source_label(getattr(source, 'quality', '')).strip()
     # A class-derived upstream badge can say "1080p" for a 1080i filename or
     # dimensions alone. Use the same conservative display as the rank reason.
-    if (value.casefold() not in ('', 'n/a', 'unknown', '未知')
+    if (not cinema_quality_order(context or {}) and value.casefold() not in ('', 'n/a', 'unknown', '未知')
             and not re.fullmatch(r'(?:[48]k|(?:4320|2160|1080|720|576|480)[pi]?)', value, re.I)):
         return value
-    from lib.utils.general.source_resolution import source_resolution_label
-    return source_resolution_label(source)
+    return source_resolution_label(source, release=release_filename(source.title, context))
 
 
-def _quality_tabs(sources, active=None):
+def _quality_tabs(sources, active=None, context=None):
     from collections import Counter
-    counts = Counter(_quality_key(_source_quality(source)) for source in sources)
-    return [('全部', '__all__', len(sources))] + [(label, key, counts[key]) for label, key in
-            [('4K', '4k'), ('1080', '1080p'), ('720', '720p'), ('其他', 'n/a')] if counts[key] or key == active]
+    counts = Counter(_quality_key(_source_quality(source, context)) for source in sources)
+    return [(_tr(91989, '全部'), '__all__', len(sources))] + [(label, key, counts[key]) for label, key in
+            [('4K', '4k'), ('1080', '1080p'), ('720', '720p'), (_tr(91990, '其他'), 'n/a')] if counts[key] or key == active]
 
 
 def _plain_source_badges(value):
@@ -358,7 +358,7 @@ class SourceSelect(BaseWindow):
         for axis, (kind, value, _) in rules.items():
             if axis != 'quality':
                 available = self._apply_source_filter(kind, value, sources=available)
-        desired = _quality_tabs(available, active)
+        desired = _quality_tabs(available, active, getattr(self, 'item_information', {}))
         wanted = {key for _, key, _ in desired}
         for position in range(len(keys) - 1, -1, -1):
             if keys[position] not in wanted:
@@ -808,7 +808,6 @@ class SourceSelect(BaseWindow):
             return
         if selected_type in ('indexer', 'delivery'):
             from lib.utils.general.source_platform import DELIVERY, delivery_key
-            from lib.gui.filter_type_window import _tr
             total, counts = self._facet_counts('source' if selected_type == 'indexer' else 'type')
             template = _tr(91872, '当前 {} 条')
             def counted(label, n):
@@ -837,15 +836,16 @@ class SourceSelect(BaseWindow):
                 visible = {key for kind, key, name in options if kind == 'library'}
                 others = [('library', k, v) for k, v in sorted(headings().items(), key=lambda p:p[1].casefold())
                           if k not in visible]
-            options = [('clear_source', None, '不限源库')] + options
+            options = [('clear_source', None, _tr(91982, '不限源库'))] + options
             active = getattr(self, '_filters', {}).get('source')
             selected = active[:2] if active else ('clear_source', None)
             def pick(rows, more=False):
-                prefix = {'library': '源库 · ', 'station': 'BT · ', 'addon': '来源插件 · ', 'indexer': '来源站点 · '}
+                prefix = {'library': _tr(91983, '源库'), 'station': 'BT',
+                          'addon': _tr(91984, '来源插件'), 'indexer': _tr(91985, '来源站点')}
                 popup = FilterWindow("filter_items.xml", ADDON_PATH, filter=[
-                    counted(prefix.get(kind, '') + label, total if kind == 'clear_source' else counts[kind, key])
+                    counted(' · '.join(filter(None, (prefix.get(kind), label))), total if kind == 'clear_source' else counts[kind, key])
                     for kind, key, label in rows]
-                    + (['其他腾讯文档源库…'] if more else []))
+                    + ([_tr(91986, '其他腾讯文档源库…')] if more else []))
                 popup.active_position = next((i for i, row in enumerate(rows) if row[:2] == selected), None)
                 popup.doModal()
                 return popup.selected_position
@@ -859,7 +859,7 @@ class SourceSelect(BaseWindow):
 
         def get_unique(attr):
             if attr == 'quality':
-                return sorted(set(_source_quality(s) for s in self.sources))
+                return sorted(set(_source_quality(s, getattr(self, 'item_information', {})) for s in self.sources))
             return sorted(set(getattr(s, attr) for s in self.sources if getattr(s, attr)))
 
         def get_release_groups():
@@ -908,11 +908,11 @@ class SourceSelect(BaseWindow):
         if kind == 'indexer':
             return [s for s in sources if _source_filter_label(s) == value or (value == '漫迪 MDsub' and s.indexer == value)]
         if kind == 'quality':
-            return [s for s in sources if _source_quality(s) == value]
+            return [s for s in sources if _source_quality(s, getattr(self, 'item_information', {})) == value]
         if kind == 'type':
             return [s for s in sources if getattr(s, kind) == value]
         if kind == 'quality_tab':
-            return [s for s in sources if _quality_key(_source_quality(s)) == value]
+            return [s for s in sources if _quality_key(_source_quality(s, getattr(self, 'item_information', {}))) == value]
         if kind in ('provider', 'release_group'):
             return [s for s in sources if _show_release_group(getattr(self, 'item_information', {}), s)
                     and parse_title_info(s.title)['release_group'].casefold() == value.casefold()]
@@ -1068,7 +1068,8 @@ class SourceSelect(BaseWindow):
             self.display_list.reset()  # Explicit filter/reopen, never provider publication.
         selected_key = self._source_cursor()[0] if incremental else None
         selected_position = keys.index(selected_key) if selected_key in keys else 0
-        ordered = cinema_quality_order(getattr(self, 'item_information', {}))
+        context = getattr(self, 'item_information', {})
+        ordered = cinema_quality_order(context)
         if getattr(self, 'source_session', None):
             candidates = self.list_sources
             self.list_sources = _manual_source_limit(candidates, self.source_session.limit)
@@ -1115,9 +1116,13 @@ class SourceSelect(BaseWindow):
         self.setProperty("source_count", str(len(self.list_sources)))
 
         from lib.utils.general.cinema_source_rank import source_preference
+        if ordered:
+            filename_hint = _tr(91987, '文件名标注：{}')
+            probe_hint = _tr(91988, '文件探测：{}')
         menu_items = []
         for position, source in enumerate(self.list_sources):
-            info = parse_title_info(source.title)
+            release = release_filename(source.title, context)
+            info = parse_title_info(release)
             key = key_for(source)
             if key not in cards:
                 cards[key] = xbmcgui.ListItem(label=source.title)
@@ -1129,13 +1134,13 @@ class SourceSelect(BaseWindow):
             if getattr(self, 'source_session', None):
                 menu_item.setProperty('source_key', self.source_session.key(source))
             menu_item.setProperty("title", source.title)
-            menu_item.setProperty("display_title", info["clean_title"])
+            menu_item.setProperty("display_title", source.title if release != source.title else info["clean_title"])
             menu_item.setProperty("codec", info["codec"])
             menu_item.setProperty("audio", info["audio"])
             menu_item.setProperty("hdr_info", info["badges"])
             badges = info["badges"]
             if ordered:
-                video = release_quality(quality_text(source.title, self.item_information))
+                video = release_quality(release)
                 badges = ' • '.join(filter(None, (video.origin_label, video.dynamic_label,
                     *(info[k] for k in ('codec', 'audio', 'edition', 'lang_detail', 'format', 'note')))))
             menu_item.setProperty("badges_plain", _plain_source_badges(badges))
@@ -1211,8 +1216,13 @@ class SourceSelect(BaseWindow):
             # separately as a low-priority diagnostic label.
             menu_item.setProperty("provider", get_random_color(release_group) if release_group else '')
             menu_item.setProperty("publishDate", extract_publish_date(source.publishDate))
-            menu_item.setProperty("quality", source.quality)
-            menu_item.setProperty("quality_plain", _source_quality(source))
+            if ordered:
+                facts = source_resolution(source, release=release)
+                quality = source_resolution_label(source, facts, release=release)
+            else:
+                quality = _source_quality(source)
+            menu_item.setProperty("quality", quality if ordered else source.quality)
+            menu_item.setProperty("quality_plain", quality)
             menu_item.setProperty("type_plain", provider_name if library_names else _provider_display_name(provider_name))
             menu_item.setProperty("languages_plain", _plain_source_label(get_colored_languages(source.fullLanguages)))
             menu_item.setProperty("status", get_source_status(source))
@@ -1231,6 +1241,13 @@ class SourceSelect(BaseWindow):
             menu_item.setProperty("recommendation_reason", preference["reason"] if recommended else "")
             hint = []
             if ordered:
+                if facts.dimensions:
+                    hint.append(probe_hint.format(facts.dimensions))
+                tags = [quality] if facts.resolution and not facts.dimensions else []
+                if video.dynamic_label:
+                    tags.append(video.dynamic_label)
+                if tags:
+                    hint.append(filename_hint.format(' / '.join(tags)))
                 if info['note']:
                     hint.append(_plain_source_badges(info['note']).replace('PROPER', 'PROPER 修订').replace('REPACK', 'REPACK 重封'))
                 if info['audio']:
@@ -1241,7 +1258,6 @@ class SourceSelect(BaseWindow):
                 note = (visible_name(source.sourceReleaseNote) if isinstance(source, OwnedFile)
                         else release_note(source.sourceReleaseNote))
                 if note:
-                    from lib.gui.filter_type_window import _tr
                     hint.append(_tr(91878, '来源备注：') + note)
             menu_item.setProperty("version_hint", ' · '.join(hint))
             menu_item.setProperty("recommendation_status", recommendation_label(recommended, preference['caution'], status))

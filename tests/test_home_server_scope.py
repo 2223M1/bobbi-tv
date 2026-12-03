@@ -37,9 +37,9 @@ def home(tmp_path, monkeypatch):
             inject[0](key, value)
 
     registry = servers._registry
-    def open_registry():
+    def open_registry(*, timeout=0):
         opens.append(True)
-        return registry()
+        return registry(timeout=timeout)
     monkeypatch.setattr(servers, '_registry', open_registry)
     window = SimpleNamespace(getProperty=lambda key: props.get(key, ''), setProperty=set_property)
     host = SimpleNamespace(accounts=legacy, pans=SimpleNamespace(accounts=accounts))

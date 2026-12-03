@@ -54,10 +54,18 @@ class ReleaseQuality(NamedTuple):
     low: bool
 
 
+def release_filename(title, context=None):
+    """Keep the original filename for standalone and anime lists."""
+    return quality_text(title, context) if context and cinema_quality_order(context) else title
+
+
 def quality_text(title, context):
     # An exact leading catalogue name is not a release tag ("Cam", "Remux").
     # Split both the alias and filename using the same separators.
-    aliases = (context.get('original_title'), context.get('title'), context.get('query'))
+    aliases = [context.get(k) for k in ('original_title', 'title', 'query')]
+    catalog = context.get('catalog_aliases')
+    if isinstance(catalog, (tuple, list)):
+        aliases.extend(catalog)
     for alias in sorted({s for s in aliases if isinstance(s, str) and s.strip()}, key=len, reverse=True):
         bits = tuple(filter(None, _SPLIT.split(alias)))
         if bits:

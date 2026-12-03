@@ -1035,6 +1035,7 @@ def _process_search_results(
             anime_aliases=((recommendation_context or {}).get('catalog_aliases')
                 if 16 in ((recommendation_context or {}).get('genre_ids') or []) else None),
             anime_range_context=(recommendation_context or {}).get('anime_range_context'),
+            recommendation_context=recommendation_context,
             **settings_options,
         )
 
@@ -1770,10 +1771,11 @@ def pre_process_results(
     skip_episode_filter: bool = False,
     anime_aliases=None,
     anime_range_context=None,
-    *, settings_getter=None,
+    *, settings_getter=None, recommendation_context=None,
 ) -> List[TorrentStream]:
     return pre_process(results, mode, ep_name, episode, season, skip_episode_filter,
                        anime_aliases=anime_aliases, anime_range_context=anime_range_context,
+                       recommendation_context=recommendation_context,
                        **({} if settings_getter is None else {'settings_getter': settings_getter}))
 
 

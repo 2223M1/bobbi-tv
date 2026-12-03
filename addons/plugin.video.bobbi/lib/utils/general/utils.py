@@ -1404,10 +1404,11 @@ def pre_process(
     skip_episode_filter: bool = False,
     anime_aliases=None,
     anime_range_context=None,
-    *, settings_getter=None,
+    *, settings_getter=None, recommendation_context=None,
 ) -> List[TorrentStream]:
     setting = get_setting if settings_getter is None else settings_getter
-    builder = PreProcessBuilder(results, settings_getter=settings_getter).remove_duplicates()
+    builder = PreProcessBuilder(results, settings_getter=settings_getter,
+                                recommendation_context=recommendation_context).remove_duplicates()
     builder.extract_codec_hdr()
     builder.filter_by_codec()
     builder.filter_by_hdr()

@@ -124,7 +124,7 @@ def source_preference(source, context=None):
     def has(pattern):
         return bool(re.search(r"(?<!\w)(?:" + pattern + r")(?!\w)", text))
 
-    resolution_facts = source_resolution(source)
+    resolution_facts = source_resolution(source, release=release)
     resolution = resolution_facts.resolution
     hevc = has(r"hevc|[hx]\s?265|ma10p")
     avc = has(r"avc|[hx]\s?264|hi10p")
@@ -195,7 +195,7 @@ def source_preference(source, context=None):
     if subtitle_reason and video is None:
         parts.append(subtitle_reason)
     if resolution:
-        parts.append(source_resolution_label(source, resolution_facts))
+        parts.append(source_resolution_label(source, resolution_facts, release=release))
     if video is not None:
         parts.extend(label for label in (video.origin_label, video.dynamic_label, subtitle_reason) if label)
     else:

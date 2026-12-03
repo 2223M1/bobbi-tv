@@ -568,3 +568,14 @@ def test_fallback_catalog_screening_omitted_getter_keeps_legacy_default(fallback
     assert fixture.state.client_getters == [None]
     assert result.completion == fixture.state.completion
     assert not fixture.entry.pipeline.debrid_calls
+
+
+def test_title_only_quality_and_codec_tokens_do_not_drop_the_actual_release(pipeline):
+    ctx = {'mode': 'movies', 'title': 'Cam HEVC DV 4K'}
+    read, _ = snapshot(configuration(codec_hevc_enabled=False, dolby_vision_enabled=False,
+                                     cam_screener_enabled=False, unknown_quality_enabled=False))
+    rows = [pipeline.row(k, 'Cam.HEVC.DV.4K.2024.' + tail) for k, tail in
+            [('a', '720p.WEB-DL.mkv'), ('b', 'WEB-DL.mkv'), ('c', '2160p.WEB-DL.HEVC.mkv'),
+             ('d', '2160p.WEB-DL.DV.mkv')]]
+    assert tokens(pipeline.run(rows, read, recommendation_context=ctx)) == ['a']
+    assert rows[0].title == 'Cam.HEVC.DV.4K.2024.720p.WEB-DL.mkv'

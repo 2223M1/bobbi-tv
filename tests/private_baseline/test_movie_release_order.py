@@ -129,3 +129,18 @@ def test_late_premium_release_moves_to_top_without_changing_selected_file(window
     assert session.capture(session.epoch,item.getProperty('source_key')).guid==selected.guid
     binds=control.binds
     refresh();assert control.binds==binds
+
+
+def test_picker_shows_filename_evidence_without_turning_movie_name_into_badges(window):
+    window.item_information = {'mode': 'movies', 'title': 'The 4K Atmos Heist'}
+    window.sources = [row('mkv'), row('720p.WEB-DL.DV.mkv')]
+    for s in window.sources:
+        s.title = s.title.replace('Example', 'The.4K.Atmos.Heist')
+    window.populate_sources_list()
+    cards = {item.props['title']: item.props for item in window.display_list.items}
+    plain, tagged = (cards[s.title] for s in window.sources)
+    assert plain['quality_plain'] == '未知' and not plain.get('version_hint')
+    assert 'ATMOS' not in plain['badges_plain'] and not plain.get('audio')
+    assert tagged['quality_plain'] == '720p' and '文件名标注：720p' in tagged['version_hint']
+    assert '杜比视界' in tagged['version_hint'] and '探测' not in tagged['version_hint']
+    assert all(card['display_title'].startswith('The.4K.Atmos.Heist') for card in cards.values())

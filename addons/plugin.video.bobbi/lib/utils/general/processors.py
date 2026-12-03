@@ -5,6 +5,7 @@ from typing import Dict, List, Optional
 from lib.domain.torrent import TorrentStream
 from lib.utils.kodi.utils import get_setting, kodilog
 from lib.utils.parsers.title_parser import extract_codec_hdr
+from lib.utils.general.release_quality import release_filename
 from lib.utils.general.source_resolution import source_resolution
 
 
@@ -198,8 +199,9 @@ class PostProcessBuilder(BaseProcessBuilder):
 
 
 class PreProcessBuilder(BaseProcessBuilder):
-    def __init__(self, results: List[TorrentStream], *, settings_getter=None):
+    def __init__(self, results: List[TorrentStream], *, settings_getter=None, recommendation_context=None):
         super().__init__(results, settings_getter=settings_getter)
+        self.context = recommendation_context
 
     def remove_duplicates(self) -> "PreProcessBuilder":
         from bobbi_core.source_list_session import SourceListSession
@@ -293,7 +295,7 @@ class PreProcessBuilder(BaseProcessBuilder):
     def filter_by_quality(self) -> "PreProcessBuilder":
         quality_buckets: Dict[Quality, List[TorrentStream]] = {quality: [] for quality in Quality}
         for res in self.results:
-            facts = source_resolution(res)
+            facts = source_resolution(res, release=release_filename(res.title, self.context))
             quality = {480: Quality.LOW, 720: Quality.MEDIUM, 1080: Quality.HIGH,
                        2160: Quality.ULTRA}.get(facts.resolution, Quality.UNKNOWN)
             res.quality = quality.value[1]
@@ -325,7 +327,7 @@ class PreProcessBuilder(BaseProcessBuilder):
         }
 
         for res in self.results:
-            title = res.title.upper()
+            title = release_filename(res.title, self.context).upper()
             matched_category = None
             for cat in SourceCategory:
                 for keyword in cat.value[1]:
@@ -377,7 +379,7 @@ class PreProcessBuilder(BaseProcessBuilder):
 
     def extract_codec_hdr(self) -> "PreProcessBuilder":
         for res in self.results:
-            codec, hdr = extract_codec_hdr(res.title)
+            codec, hdr = extract_codec_hdr(release_filename(res.title, self.context))
             res.codec = codec
             res.hdr = hdr
         return self
