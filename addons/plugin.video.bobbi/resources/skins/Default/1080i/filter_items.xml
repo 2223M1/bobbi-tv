@@ -59,9 +59,14 @@
             <texture border="33,0,33,0">bobbi/glass/capsule-66-rim.png</texture>
           </control>
           <control type="label">
-            <left>32</left><top>6</top><width>556</width><height>66</height>
+            <left>32</left><top>6</top><width>524</width><height>66</height>
             <label>$INFO[ListItem.Label]</label>
             <font>Card26</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
+          </control>
+          <control type="image">
+            <left>568</left><top>27</top><width>24</width><height>24</height>
+            <texture colordiffuse="FFF5F5F7">bobbi/glass/icons/checkmark.png</texture>
+            <visible>String.IsEqual(ListItem.Property(filter_active),true)</visible>
           </control>
         </itemlayout>
         <focusedlayout width="620" height="78">
@@ -81,16 +86,26 @@
             <visible>!Control.HasFocus(2000)</visible>
           </control>
           <control type="label">
-            <left>32</left><top>6</top><width>556</width><height>66</height>
+            <left>32</left><top>6</top><width>524</width><height>66</height>
             <label>$INFO[ListItem.Label]</label>
             <font>Card26</font><textcolor>FF1D1D1F</textcolor><aligny>center</aligny>
             <visible>Control.HasFocus(2000)</visible>
           </control>
           <control type="label">
-            <left>32</left><top>6</top><width>556</width><height>66</height>
+            <left>32</left><top>6</top><width>524</width><height>66</height>
             <label>$INFO[ListItem.Label]</label>
             <font>Card26</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
             <visible>!Control.HasFocus(2000)</visible>
+          </control>
+          <control type="image">
+            <left>568</left><top>27</top><width>24</width><height>24</height>
+            <texture colordiffuse="FFF5F5F7">bobbi/glass/icons/checkmark.png</texture>
+            <visible>String.IsEqual(ListItem.Property(filter_active),true) + !Control.HasFocus(2000)</visible>
+          </control>
+          <control type="image">
+            <left>568</left><top>27</top><width>24</width><height>24</height>
+            <texture colordiffuse="FF1D1D1F">bobbi/glass/icons/checkmark.png</texture>
+            <visible>String.IsEqual(ListItem.Property(filter_active),true) + Control.HasFocus(2000)</visible>
           </control>
         </focusedlayout>
       </control>

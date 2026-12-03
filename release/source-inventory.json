@@ -2,9 +2,9 @@
   "schema": 1,
   "components": {
     "plugin.video.bobbi": {
-      "CHANGELOG.md": "5aba8345080ed28a92796374c1d6ed6a511d8dc55419561c2eb6338ae5ad1bd7",
+      "CHANGELOG.md": "6cb267d3db1ca7ece23b4149d0d424a1104eec40552b643e9513cf2fdc66b5b7",
       "README.md": "331eb8ea3d10f697c13a5810271a1f9182c7d4e4ece05ec9af0b353a6bee7d72",
-      "addon.xml": "b01326603dc35644755bc4efeb67d3ce7b63ae676674138fc820a39a6eec9e77",
+      "addon.xml": "9f578c745fd96ebc83742848bd865270a0946dceb0e76125d50fc94189661848",
       "bobbi.py": "a8dac4cd24f31fc641940def2eb8e2d619c7c02e9383fecc2a3648070be051b2",
       "bobbi.select.json": "cfbffb55a9c01049dd335dc17d9d7436656e57896c2608f06bd09dabc627c6b7",
       "fanart.png": "65e37420e8595145d77d54cbd42f303aeebaf14b5d13916b39c47c5d00822162",
@@ -258,8 +258,8 @@
       "lib/gui/excluded_languages_dialog.py": "f9bc4f4563edde168c71a54995a8b01c24463bea7ff60c9d8bf5ba52a1d4d459",
       "lib/gui/external_scraper_dialog.py": "2875a696bb3b200cc6115889a30a530c82e176780beed5903bdfc7444805d17b",
       "lib/gui/extras_window.py": "6799d16a2709b9fecb5b900fa8604e9228d1bba22de7a4e40dc60f6b62f1b241",
-      "lib/gui/filter_items_window.py": "0eb06d691dda1fdafd1096406fe04e58de7ec550fc36db942408679cb048e875",
-      "lib/gui/filter_type_window.py": "3adab48a0a51420cfe7378c4580ca741639dc80616a3670f748816086b52c517",
+      "lib/gui/filter_items_window.py": "e3855bca25110ce5710eeb3ae75506477fc964046439bb217675e6e2fa1831d2",
+      "lib/gui/filter_type_window.py": "20368faeae1466be0f3cedf70ae0a537a59ab4079071544a007ce1053c18a1e1",
       "lib/gui/play_next_window.py": "cc7ac62bcec5931af70e59fb05823459cdec6d53416bc240014e6d8914b61949",
       "lib/gui/play_window.py": "95d43ff97b741d04ab62b58a4ff1490a22283d3ee7c089ebfb7b1a08883cfbee",
       "lib/gui/playback_failure.py": "ece81bbaaf8f836e270a0026de59589c1e8598fbd46412f4842f4e62cc3da7d6",
@@ -436,8 +436,8 @@
       "resources/skins/Default/1080i/customdialog.xml": "35e75d979898c97975f0f04dffb571ac49e40b13d37a23f7ac8a1fddee3e33e6",
       "resources/skins/Default/1080i/download_manager.xml": "087fecdc3bab179249d61cfa009f32e71a24e1f4f27457c1fb120190a0c4cd03",
       "resources/skins/Default/1080i/extras.xml": "1d3b806e899b2f879520f0352b9c0c0678b912e59daf253b7d89aa06bc521d52",
-      "resources/skins/Default/1080i/filter_items.xml": "ecd96cca57be955c544f852941f9b6023a3c6f07c6fe198a3274b777cf225ffc",
-      "resources/skins/Default/1080i/filter_type.xml": "15f75e98291e86687a64f07483f909dbe31eae4296c88fb13529e984e205fe65",
+      "resources/skins/Default/1080i/filter_items.xml": "d77f01fa529583d0a5a4bfcb0ed679e6fc9c3a938f956b854971fbeb6857d706",
+      "resources/skins/Default/1080i/filter_type.xml": "dab09620a1b39bad4c0bce9a726c63f8d7b32d3d818afa397d6aff63c607fddc",
       "resources/skins/Default/1080i/playing_next.xml": "cce4b6f270aa892d94e342f10928f61fcd7cfe86271b745a678d21d6231913c5",
       "resources/skins/Default/1080i/qr_dialog.xml": "aa738444066336dad06db8a353d321f6c57bd45b7fc3434d3d17a0da41f241de",
       "resources/skins/Default/1080i/resolver.xml": "06a7fe2aadc05879869def57853961ec21861a0d48987b8efd878622aa3706f7",
@@ -974,7 +974,7 @@
       "resources/white.png": "1b285f3936913e90a0dd6e0e07b8f09b964a4e4b95cca70b1883a576183642fc"
     },
     "script.bobbi.start": {
-      "addon.xml": "fac7aa33aec84f66e799d04aeb13f88419d94e1ea866283a44abeca663c5810b",
+      "addon.xml": "db67f2c179bfc2ae6ff5a693b2e46c5f80651fffa2fce6b77317e22118759338",
       "default.py": "61a8c8dea81ac2d99b97a3bcf5f5927a61cffdded9bbbcfe1e2a33aafaa57c89",
       "resources/language/resource.language.en_gb/strings.po": "402f393a70e537cfe5c1a5e49e5649351ef75735fd40bd7172788ca97e35a1bc",
       "resources/language/resource.language.zh_cn/strings.po": "b26424b0f8df63894e9eed5d6df3037003c7f62ab17d3007e9690b8bff55859e"

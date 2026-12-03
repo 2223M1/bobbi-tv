@@ -38,7 +38,9 @@ class FilterTypeWindow(BaseWindow):
             if kind in ('provider', 'release_group') and not groups and kind not in active:
                 continue
             label = _tr(po, fallback)
-            item = xbmcgui.ListItem(label=('✓  ' if kind in marks else '') + label)
+            item = xbmcgui.ListItem(label=label)
+            if kind in marks:
+                item.setProperty('filter_active', 'true')
             item.setProperty("type", kind)
             self.list_control.addItem(item)
 

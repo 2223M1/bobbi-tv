@@ -16,7 +16,9 @@ class FilterWindow(BaseWindow):
 
         active = getattr(self, 'active_position', None)
         for i, q in enumerate(self.filter):
-            item = xbmcgui.ListItem(label=('✓  ' if i == active else '') + q)
+            item = xbmcgui.ListItem(label=q)
+            if i == active:
+                item.setProperty('filter_active', 'true')
             self.list_control.addItem(item)
 
         if active is not None and 0 <= active < len(self.filter):
