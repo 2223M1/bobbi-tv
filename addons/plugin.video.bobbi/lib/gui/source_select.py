@@ -190,6 +190,18 @@ def _source_addon_key(source):
     return ref('stremio-addon', key) if key else ''
 
 
+def _plain_addon_card(source):
+    # An HTTP stream from an add-on is tagged "Stremio"; its indexer is the
+    # manifest's short name. Never infer that type from a particular site name.
+    if (source.debridType or source.addedToDebrid or source.infoHash or source.sourceLibraries
+            or source.shareState or source.shareFailure or source.preparedResourceId):
+        return False
+    if source.type == IndexerType.STREMIO_DEBRID:
+        return bool(source.addonKey and source.url and source.isCached)
+    return (source.type == IndexerType.DIRECT and source.indexer == 'Stremio'
+            and not str(source.guid or '').startswith(('sharelib:', 'qqdocs:')))
+
+
 def _addon_filter_options(sources):
     """Keep a configured plugin instance separate from its abbreviated indexer."""
     from collections import Counter
@@ -1170,8 +1182,7 @@ class SourceSelect(BaseWindow):
             # Reuse plain Stremio direct rows from the same published snapshot.
             # Account, catalogue and other adapters may depend on live state.
             if (reuse and key in cards and previous_rows.get(key) is source
-                    and source.type == 'Direct' and source.indexer == 'Stremio'
-                    and not str(source.guid or '').startswith(('sharelib:', 'qqdocs:'))
+                    and _plain_addon_card(source)
                     and recommended == (key == previous_recommended)):
                 continue
             release = release_filename(source.title, context)
@@ -1273,7 +1284,7 @@ class SourceSelect(BaseWindow):
                 facts = source_resolution(source, release=release)
                 quality = source_resolution_label(source, facts, release=release)
             else:
-                quality = _source_quality(source)
+                quality = source_resolution_label(source, release=release)
             menu_item.setProperty("quality", quality if ordered else source.quality)
             menu_item.setProperty("quality_plain", quality)
             menu_item.setProperty("type_plain", provider_name if library_names else _provider_display_name(provider_name))

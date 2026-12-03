@@ -24,6 +24,34 @@ def stremio_rows():
         url='https://fixture.invalid/' + lang + '.srt')]) for lang in ('eng', 'zho')]))
 
 
+def test_filter_keeps_parsed_http_rows_ready_without_rebuilding_unchanged_badges(window, monkeypatch):
+    from lib.api.stremio.addon_manager import Addon
+    from lib.gui import source_select as ui
+    addon = Addon('https://fixture.invalid/manifest.json', 'stremio',
+                  SimpleNamespace(name='Example catalogue', id='org.example.catalogue'))
+    client = StremioAddonClient(addon, cache_backend={})
+    rows = client.parse_response({'streams': [
+        dict(url='https://fixture.invalid/' + str(i) + '.mp4',
+             behaviorHints={'filename':'Movie.1080p.' + str(i) + '.mp4'}) for i in range(4)]})
+    assert len(rows) == 4 and all(r.indexer == 'Example' and r.type == 'Stremio' for r in rows)
+    window.source_session = SourceListSession({'mode':'movie'}, lambda entries: entries)
+    window.sources, window.item_information = rows, {'mode':'movie', 'title':'Movie'}
+    window._recommended_key = window.source_session.key(rows[0])
+    window.populate_sources_list()
+    old = list(window.display_list.items)
+    parsed = []
+    original = ui.parse_release_badges
+    def count(title, **kwargs):
+        parsed.append(title)
+        return original(title, **kwargs)
+    monkeypatch.setattr(ui, 'parse_release_badges', count)
+    window.filter_applied, window.filtered_sources = True, rows[1:]
+    window.populate_sources_list(incremental=True, filter_change=True)
+    assert window.display_list.items == old[1:]
+    assert len(parsed) == 1  # Only the newly promoted recommendation changed.
+    assert old[1].getProperty('recommendation_reason') and not old[2].getProperty('recommendation_reason')
+
+
 @pytest.mark.parametrize('eager', [False, True])
 def test_late_same_file_with_different_subtitle_attachment_keeps_both_choices(window, eager):
     english, chinese = stremio_rows()

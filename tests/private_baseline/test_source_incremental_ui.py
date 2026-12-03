@@ -149,6 +149,14 @@ def test_filter_refreshes_stremio_rows_after_alias_or_title_context_changes(wind
     assert row.getProperty('quality_plain') != '4K'
 
 
+def test_rendered_animation_card_uses_same_filename_claim_as_the_filter(window):
+    window.item_information = {'mode':'movies','title':'Big Buck Bunny','genre_ids':[16]}
+    window.sources = [TorrentStream(guid='one', type='Torrent', title='BigBuckBunny4k60fps.mkv')]
+    window.populate_sources_list()
+    assert window.display_list.items[0].getProperty('quality_plain') == '4K'
+    assert window._apply_source_filter('quality_tab','4k') == window.sources
+
+
 def test_quality_count_changes_in_place_without_resetting_tab_focus(window):
     window.sources = [source('a')]
     window.populate_qualities_header()

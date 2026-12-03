@@ -2,9 +2,9 @@
   "schema": 1,
   "components": {
     "plugin.video.bobbi": {
-      "CHANGELOG.md": "6d9bd630e2ae0f94cf0594cb630f1649c739813556501457b8c7b2bfbdfbe3c9",
+      "CHANGELOG.md": "3e62be168e7d8c0c3b79b48316555b1deb496a25b4b68667a13cdaca93791f38",
       "README.md": "331eb8ea3d10f697c13a5810271a1f9182c7d4e4ece05ec9af0b353a6bee7d72",
-      "addon.xml": "790fdda27dd241192f38783f373e590313ceb77afb9f21f54e54468350e00573",
+      "addon.xml": "56963aaf1332a838d4187af978df8a4614213af604048cdf8bae035c39ee4f01",
       "bobbi.py": "a8dac4cd24f31fc641940def2eb8e2d619c7c02e9383fecc2a3648070be051b2",
       "bobbi.select.json": "cfbffb55a9c01049dd335dc17d9d7436656e57896c2608f06bd09dabc627c6b7",
       "fanart.png": "65e37420e8595145d77d54cbd42f303aeebaf14b5d13916b39c47c5d00822162",
@@ -271,7 +271,7 @@
       "lib/gui/source_manager_dialog.py": "0eedd7bbb4cdea86becf3738a27b93f8c14c46bfe21a8e6fec39409cdde83e14",
       "lib/gui/source_pack_select.py": "057e7a8e4eb6cff4ff0e2a7aaa1d17656af4d4103a45519d179db50fd63da1d2",
       "lib/gui/source_pack_window.py": "d92448abe138e67c6eb49e256bc3dd2a087e21db2c7e8cafeaeb737e7b91cc12",
-      "lib/gui/source_select.py": "838a9a7f744bef56a103805af190f999b2414d6580cacb0f80b5fca2bcc29915",
+      "lib/gui/source_select.py": "54366a66a68755064283cb5bf6d1a4bd712a0e87f4ee369715a93494e62675a5",
       "lib/gui/terminal_actions.py": "3c18be1ba89e0e3d16bc0238de2776e30c66827e1ab7faf06459589e4f707216",
       "lib/jacktook/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "lib/jacktook/client.py": "6b69200fdfb653d95499701dac585ac294ffd391344b950adec5d71c3e6b97f0",
@@ -974,7 +974,7 @@
       "resources/white.png": "1b285f3936913e90a0dd6e0e07b8f09b964a4e4b95cca70b1883a576183642fc"
     },
     "script.bobbi.start": {
-      "addon.xml": "93058fc2048c326ef63d8e26c2177b3e76462bfcd5c420be349311964edaffdd",
+      "addon.xml": "f7322c25d31d9198631e8991b4ff11874122e5abb9e08c2b9df92c989e7d4274",
       "default.py": "61a8c8dea81ac2d99b97a3bcf5f5927a61cffdded9bbbcfe1e2a33aafaa57c89",
       "resources/language/resource.language.en_gb/strings.po": "402f393a70e537cfe5c1a5e49e5649351ef75735fd40bd7172788ca97e35a1bc",
       "resources/language/resource.language.zh_cn/strings.po": "b26424b0f8df63894e9eed5d6df3037003c7f62ab17d3007e9690b8bff55859e"
