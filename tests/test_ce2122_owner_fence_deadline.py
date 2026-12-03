@@ -5,7 +5,9 @@ import time
 
 import pytest
 
-from bobbi_platform.host import Host
+from bobbi_platform.host import Host, _Call
+from bobbi_platform.pan_accounts import PanError
+from bobbi_platform.standard_session import StandardSession
 
 
 class ObservedQueue(Queue):
@@ -167,3 +169,148 @@ def test_current_call_dispatches_after_admission_check_returns(fenced):
         assert fenced.owner_calls == [fenced.body]
         assert not fenced.quiesce_calls
         assert not fenced.host.stopping.is_set()
+
+
+class HeldStandardCall(FencedCall):
+    def __init__(self, operation, *, native=False, emby=True, wait_point='owner'):
+        super().__init__(False, wait_point)
+        self.host.native_rpc = object() if native else None
+        self.account_live, self.profile_live = True, True
+        self.host.accounts = self
+        self.session = StandardSession(self)
+        self.account = dict(kind='emby_source' if emby else 'library_source')
+        self.request_id = 'd' * 32
+        self.body = dict(operation=operation, request_id=self.request_id)
+        if operation == 'select':
+            self.body['account'] = self.account
+        else:
+            self.session.select(self.request_id, self.account)
+
+    def profile_current(self):
+        return super().profile_current() and self.profile_live
+
+    def is_current(self, account):
+        return self.profile_live and self.account_live and account == self.account
+
+    def require_current(self, account, authenticated=True):
+        if not self.is_current(account):
+            raise PanError('PAN_ACCOUNT_CHANGED')
+
+    def owner(self, body):
+        self.owner_calls.append(body)
+        if self.wait_point == 'owner':
+            self.wait_for_release()
+        return self.session.dispatch(body)
+
+    def call(self):
+        try:
+            self.replies.append(self.host.dispatch('standard_playback', self.body))
+        except BaseException as error:
+            self.caller_errors.append(error)
+
+    def cross_normal_deadline(self):
+        # Owner is still blocked. Wait until after the submitted job's normal
+        # admission deadline without requiring an exact dispatch schedule.
+        after = self.host.calls.job.deadline + .04
+        self.caller.join(max(0, after - time.monotonic()))
+
+
+def test_stock_emby_select_acknowledges_same_job_after_admission_window():
+    call = HeldStandardCall('select')
+    call.start()
+    try:
+        call.cross_normal_deadline()
+        assert call.caller.is_alive()
+    finally:
+        call.finish()
+    assert not call.caller_errors
+    assert call.replies == [dict(request_id=call.request_id, generation=1)]
+    assert call.owner_calls == [call.body]
+    assert call.session.generation == 1
+
+
+@pytest.mark.parametrize('native,emby,wait_point', [
+    (True, True, 'owner'), (False, False, 'owner'), (False, True, 'profile'),
+])
+def test_select_never_extends_native_non_emby_or_stock_pre_admission(native, emby, wait_point):
+    call = HeldStandardCall('select', native=native, emby=emby, wait_point=wait_point)
+    call.start()
+    try:
+        call.caller.join(.8)
+        assert not call.caller.is_alive()
+        assert isinstance(call.caller_errors[0], TimeoutError)
+    finally:
+        call.finish()
+    assert not call.replies
+    assert call.owner_calls == ([] if wait_point == 'profile' else [call.body])
+
+
+def test_stock_emby_admitted_select_still_has_a_completion_limit():
+    call = HeldStandardCall('select')
+    call.start()
+    try:
+        call.cross_normal_deadline()
+        assert call.caller.is_alive()
+        call.caller.join(1.4)
+        assert not call.caller.is_alive()
+        assert isinstance(call.caller_errors[0], TimeoutError)
+    finally:
+        call.finish()
+    assert not call.replies
+    assert call.owner_calls == [call.body]
+
+
+@pytest.mark.parametrize('operation', ['select', 'current'])
+@pytest.mark.parametrize('revoked', ['profile', 'account'])
+def test_stock_owner_rejects_revoked_selection_after_waiting(operation, revoked):
+    call = HeldStandardCall(operation)
+    call.start()
+    try:
+        call.caller.join(.30)
+        assert call.caller.is_alive()
+        setattr(call, revoked + '_live', False)
+    finally:
+        call.finish()
+    assert call.owner_calls == [call.body]
+    if operation == 'current' and revoked == 'account':
+        assert call.replies == [{'current': False}]
+        assert not call.caller_errors
+    else:
+        assert not call.replies
+        assert isinstance(call.caller_errors[0], (OSError, ValueError))
+    assert call.session.generation == (0 if operation == 'select' else 1)
+
+
+def test_stock_current_waits_through_a_slow_resident_admission():
+    call = HeldStandardCall('current', wait_point='profile')
+    call.start()
+    try:
+        call.caller.join(.30)
+        assert call.caller.is_alive()
+    finally:
+        call.finish()
+    assert not call.caller_errors
+    assert call.replies == [{'current': True}]
+    assert call.owner_calls == [call.body]
+
+
+def test_stock_emby_timeout_wins_before_final_owner_claim(monkeypatch):
+    call = HeldStandardCall('select', wait_point='final admission')
+    admit = _Call.admit
+
+    def paused_final_claim(job):
+        call.wait_for_release()
+        return admit(job)
+
+    monkeypatch.setattr(_Call, 'admit', paused_final_claim)
+    call.start()
+    try:
+        # All profile checks passed, but the job has not claimed admission.
+        call.caller.join(.8)
+        assert not call.caller.is_alive()
+        assert isinstance(call.caller_errors[0], TimeoutError)
+    finally:
+        call.finish()
+    assert not call.replies
+    assert not call.owner_calls
+    assert call.session.generation == 0

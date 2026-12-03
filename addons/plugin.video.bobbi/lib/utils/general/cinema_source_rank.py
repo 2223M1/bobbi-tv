@@ -7,7 +7,7 @@ Size is deliberately not a quality score (packs and multi-audio inflate it).
 import re
 
 from lib.utils.general.source_resolution import source_resolution, source_resolution_label
-from lib.utils.general.release_quality import anime_context, cinema_quality_order, quality_text, release_quality
+from lib.utils.general.release_quality import anime_context, cinema_quality_order, release_filename, release_quality
 from lib.utils.parsers.title_parser import detect_chinese_subtitle_kind
 
 
@@ -135,7 +135,7 @@ def source_preference(source, context=None, *, movie_years=None):
     context = context or {}
     title = str(getattr(source, "title", "") or "")
     film = cinema_quality_order(context)
-    release = quality_text(title, context) if film else title
+    release = release_filename(title, context)
     video = release_quality(release) if film else None
     text = re.sub(r"[._\[\]()\-]+", " ", release).casefold()
 

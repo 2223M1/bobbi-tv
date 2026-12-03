@@ -22,7 +22,7 @@ def _tag(pattern):
 _REMUX = _tag(r'(?:uhd\s*|bd\s*)?remux')
 _DISC = _tag(r'blu\s*ray|bd(?:25|50|66|100)?|bdremux|bdmv|bdiso|uhdbd')
 _STRUCTURE = _tag(r'bdmv|bdiso|bd(?:25|50|66|100)')
-_COMPLETE = _tag(r'complete|full(?:\s*disc)?|untouched')
+_COMPLETE = _tag(r'complete|full(?!\s*hd\b)(?:\s*disc)?|untouched')
 _DISC_RIP = _tag(r'bd\s*rip|br\s*rip')
 _WEBDL = _tag(r'web\s*(?:dl|download|mux)')
 _WEBRIP = _tag(r'web\s*rip')
@@ -48,6 +48,9 @@ _P81 = _tag(r'(?:p(?:rofile)?\s*|dv\s*)0?8\s+1')
 _LOW = _tag(r'cam(?:rip)?|hdcam|hdts|telesync|telecine|screener|scr|dvdscr|hdtsrip|tsrip')
 _NO_HDR_BASE = _tag(r'(?:no|without|w/o)\s*hdr(?:\s*10)?(?:\s*fallback)?|dv\s*only')
 _GENERATED = _tag(r'(?:fake|generated|converted)\s*(?:dv|dovi|hdr)|sdr\s*(?:to|2)\s*(?:dv|dovi|hdr)')
+# Preserve explicit combined source claims (4K60fps) without interpreting
+# digits embedded in unrelated names or claiming an actual output frame rate.
+_JOINED_RATE = re.compile(r'(?<![a-z0-9])([48]k|(?:2160|1080|720)[pi])(?=(?:24|25|30|48|50|60|100|120)fps(?![a-z0-9]))', re.I)
 _SPLIT = re.compile(r'[\W_]+')
 _SEPARATORS = re.compile(r'[._\[\](){}\-/]+')
 _ISO = re.compile(r'\.iso\s*$', re.I).search
@@ -65,11 +68,15 @@ class ReleaseQuality(NamedTuple):
 
 
 def release_filename(title, context=None):
-    """Keep the original filename for standalone and anime lists."""
-    return quality_text(title, context) if context and cinema_quality_order(context) else title
+    """Pass movie release text or preserve anime title and release-group evidence."""
+    if context and cinema_quality_order(context):
+        return quality_text(title, context)
+    if context and anime_context(context) and 'fps' in title.lower():
+        return quality_text(title, context, keep_name=True)
+    return title
 
 
-def quality_text(title, context):
+def quality_text(title, context, *, keep_name=False):
     # An exact leading catalogue name is not a release tag ("Cam", "Remux").
     # Split both the alias and filename using the same separators.
     aliases = [context.get(k) for k in ('original_title', 'title', 'query')]
@@ -81,8 +88,17 @@ def quality_text(title, context):
         if bits:
             match = _prefix(bits).match(title)
             if match:
-                return title[match.end():].strip()
-    return title
+                end = match.end()
+                tail = _JOINED_RATE.sub(r'\1 ', title[end:])
+                return title[:end] + tail if keep_name else tail.strip()
+            # Some public catalogs concatenate the known film name and the
+            # release tag. Never guess the boundary inside an arbitrary word.
+            compact = ''.join(bits)
+            if len(compact) >= 3 and title[:len(compact)].casefold() == compact.casefold():
+                tail = title[len(compact):]
+                if _JOINED_RATE.match(tail):
+                    return (title[:len(compact)] + ' ' if keep_name else '') + _JOINED_RATE.sub(r'\1 ', tail)
+    return _JOINED_RATE.sub(r'\1 ', title)
 
 
 @lru_cache(maxsize=64)

@@ -113,3 +113,37 @@ def test_removed_catalogue_name_changes_claims_but_never_the_file_binding():
     item.title = 'The.4K.Heist.1080p.mkv'
     assert '已备探测' not in source_preference(item, ctx)['reason']
     assert _source_quality(item, ctx) == '1080p'
+
+
+@pytest.mark.parametrize(('name', 'catalog', 'label'), [
+    ('Big Buck Bunny - FULL HD 60FPS.mp4', 'Big Buck Bunny', '1080'),
+    ('BigBuckBunny4k60fps.ia.mp4', 'Big Buck Bunny', '4K'),
+    ('Big.Buck.Bunny.4K60fps.mp4', 'Big Buck Bunny', '4K'),
+    ('Film.FHD.720p.mp4', 'Film', '未知'),
+    ('Film.1080i.FHD.ts', 'Film', '1080i'),
+    ('Full.HD.mkv', 'Full HD', '未知'),
+    ('BigBuckBunny4k60fps.mkv', 'BigBuckBunny4k60fps', '未知'),
+    ('unrelated4k60fps.mp4', 'Big Buck Bunny', '未知'),
+    ('big_buck_bunny_720_stereo.mp4', 'Big Buck Bunny', '未知'),
+])
+def test_public_release_names_report_only_unambiguous_filename_claims(name, catalog, label):
+    item = source(name)
+    assert _source_quality(item, {'mode': 'movies', 'title': catalog}) == label
+
+
+def test_full_hd_bluray_encode_is_not_promoted_to_complete_disc():
+    from lib.utils.general.release_quality import release_quality
+    assert release_quality('BluRay.Full.HD.x264.mkv').origin_label == '蓝光发行'
+    assert release_quality('Complete.BluRay.BDMV').origin_label == '原盘'
+    assert release_quality('BluRay.Full.Disc.ISO').origin_label == '原盘'
+
+
+def test_anime_joined_filename_preserves_bt_group_and_its_separate_order():
+    ctx = {'mode': 'movies', 'title': 'Big Buck Bunny', 'genre_ids': [16]}
+    item = source('BigBuckBunny4k60fps-[VCB-Studio].mkv')
+    item.type, item.seeders = 'Torrent', 10
+    before = vars(item).copy()
+    pref = source_preference(item, ctx)
+    assert pref['key'][3:5] == (2, 2160)
+    assert _source_quality(item, ctx) == '4K'
+    assert '高帧率' in pref['reason'] and vars(item) == before

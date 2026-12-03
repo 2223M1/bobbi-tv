@@ -15,12 +15,34 @@ from .runtime import Runtime
 from bobbi_core.file_evidence import PLAY_ONCE_EVIDENCE
 
 
+_OWNER_ADMISSION = .25
+_STANDARD_OWNER_REPLY = 1.0
+
+
 class _Call:
-    def __init__(self, value, lifecycle=False):
-        self.value, self.deadline = value, time.monotonic() + .25
+    def __init__(self, value, lifecycle=False, *, admission=_OWNER_ADMISSION):
+        self.value, self.deadline = value, time.monotonic() + admission
         self.lifecycle = lifecycle
         self.done, self.lock = Event(), Lock()
+        self.admission_lock = Lock()
+        self.started = False
         self.cancelled, self.result, self.error = False, None, False
+
+    def admit(self):
+        # The caller can cancel while profile or quiescence checks are blocked.
+        # Only the final claim is locked; dispatch and checks remain outside it.
+        with self.admission_lock:
+            if self.cancelled or time.monotonic() >= self.deadline:
+                return False
+            self.started = True
+            return True
+
+    def timeout(self, *, wait_started=False):
+        with self.admission_lock:
+            if wait_started and self.started:
+                return True
+            self.cancelled = True
+            return False
 
 
 class Host:
@@ -254,17 +276,24 @@ class Host:
             raise AccountError('SUBTITLE_ACCOUNT_SCOPE_MISSING')
         return self.accounts.run_if_current(expected, lambda: candidate)
 
-    def _owner_request(self, body, lifecycle=False):
+    def _owner_request(self, body, lifecycle=False, *, admission=_OWNER_ADMISSION, finish_admitted=False):
         if self.owner is None:
             raise ValueError('NATIVE_OWNER_UNAVAILABLE')
-        job = _Call(body, lifecycle=lifecycle)
+        job = _Call(body, lifecycle=lifecycle, admission=admission)
         try:
             self.calls.put_nowait(job)
         except Full:
             raise OSError('NATIVE_OWNER_BUSY') from None
-        if not job.done.wait(.25):
-            job.cancelled = True
-            raise TimeoutError('NATIVE_OWNER_TIMEOUT')
+        if not job.done.wait(max(0, job.deadline - time.monotonic())):
+            # The stock resident can finish Emby selection after the caller's
+            # normal admission window; wait for that same job, never replay it.
+            # A queued select still expires at the original deadline.
+            finish_by = job.deadline + (_STANDARD_OWNER_REPLY - admission)
+            if not job.timeout(wait_started=finish_admitted):
+                raise TimeoutError('NATIVE_OWNER_TIMEOUT')
+            if not job.done.wait(max(0, finish_by - time.monotonic())):
+                job.timeout()
+                raise TimeoutError('NATIVE_OWNER_TIMEOUT')
         if job.error:
             if job.error == 'unavailable':
                 raise OSError('NATIVE_OWNER_UNAVAILABLE')
@@ -605,6 +634,15 @@ class Host:
                 body = dict(body)
                 body.pop('prepared_verification')
                 body['_verified_transport'] = proof
+            if action == 'standard_playback' and self.native_rpc is None:
+                if body.get('operation') == 'current':
+                    # Read-only; the resident rechecks the request and account
+                    # when it can run, including after a directory transition.
+                    return self._owner_request(body, admission=_STANDARD_OWNER_REPLY)
+                account = body.get('account')
+                if (body.get('operation') == 'select' and isinstance(account, dict)
+                        and account.get('kind') == 'emby_source'):
+                    return self._owner_request(body, finish_admitted=True)
             return self._owner_request(body)
         if action == 'preparation':
             from bobbi_core.capabilities import IPC_PROTOCOL
@@ -740,11 +778,13 @@ class Host:
                             if self.can_quiesce() is not True:
                                 raise ValueError('PLAYBACK_ACTIVE_OR_UNKNOWN')
                             # Quiescence observation can also block before commit.
-                            if job.cancelled or time.monotonic() >= job.deadline:
+                            if not job.admit():
                                 raise OSError('NATIVE_OWNER_UNAVAILABLE')
                             self.stopping.set()
                             job.result = {'accepted': True}
                         else:
+                            if not job.admit():
+                                raise OSError('NATIVE_OWNER_UNAVAILABLE')
                             job.result = self.owner(job.value)
                     except OSError:
                         job.error = 'unavailable'
