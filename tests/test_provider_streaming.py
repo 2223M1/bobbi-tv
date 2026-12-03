@@ -7,6 +7,7 @@ import sys
 from threading import Event, Lock
 import time
 from types import ModuleType, SimpleNamespace
+from typing import Optional
 from urllib.parse import urlencode
 
 import pytest
@@ -401,12 +402,48 @@ def test_picker_logs_one_terminal_provider_snapshot_not_each_refresh(chain):
     assert json.loads(chain.logs[0].split('BOBBI-PROVIDERS ',1)[1])[0]['error']=='ShareLibError'
 
 
-def test_streaming_wrapper_retains_same_identity_filter_before_publish():
-    tree=ast.parse((LIB/'search.py').read_text(encoding='utf-8'))
-    wrapper=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='_perform_search_with_title_fallback')
-    callback=next(n for n in ast.walk(wrapper) if isinstance(n,ast.FunctionDef) and n.name=='publish_checked')
-    assert any(isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='_cinema_filter_catalog_candidates' for n in ast.walk(callback))
-    assert '_progressive' in ast.unparse(tree)
+@pytest.mark.parametrize('queries', [('Fixture',), ('Fixture', 'Fixture Alias')])
+def test_streaming_wrapper_retains_same_identity_filter_before_publish(chain, queries):
+    from bobbi_core.search_completion import SearchCompletion, SearchResults
+    from lib.domain.torrent import TorrentStream
+
+    chain.package('lib.clients.tmdb', LIB/'clients/tmdb')
+    chain.stub('lib.clients.tmdb.movie_years', cached_movie_identity=lambda *_: None)
+    selected = TorrentStream(title='Fixture 2020 1080p', indexer='Jackett')
+    unrelated = TorrentStream(title='Unrelated 2020 1080p', indexer='Jackett')
+    partial = SearchCompletion(1, succeeded=1)
+    complete = SearchCompletion(2, succeeded=2)
+    published = []
+
+    def perform(*args, publish, **kwargs):
+        publish(SearchResults([selected, unrelated], partial))
+        # Check inside the provider, before it returns the aggregate result.
+        assert len(published) == 1
+        assert published[0] == [selected]
+        assert published[0].completion == partial
+        return SearchResults([selected, unrelated], complete)
+
+    tree = ast.parse((LIB/'search.py').read_text(encoding='utf-8'))
+    names = {'_perform_search_with_title_fallback', '_cinema_filter_catalog_candidates',
+             '_cinema_requires_catalog_admission'}
+    definitions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
+    assert {node.name for node in definitions} == names
+    assert any(isinstance(node, ast.FunctionDef) and node.name == '_run_progressive_source_entry'
+               for node in tree.body)
+    namespace = dict(
+        Optional=Optional, SearchVariant=SimpleNamespace(DEFAULT='default'),
+        TITLE_LANGUAGE_LOCALIZED_FIRST='localized', Indexer=SimpleNamespace(JACKETT='Jackett'),
+        xbmc=sys.modules['xbmc'], kodilog=lambda *a, **kw: None,
+        _normalize_search_variant=lambda value: value, _normalize_title_language_mode=lambda value: value,
+        _build_title_fallback_queries=lambda *a, **kw: queries, _cinema_catalog_aliases=lambda *a: ['Fixture'],
+        _cinema_anime_queries=lambda *a: [], _anime_absolute_query=lambda *a: '', _anime_release_query=lambda *a: '',
+        _perform_search=perform,
+    )
+    exec(compile(ast.Module(body=definitions, type_ignores=[]), 'search.py', 'exec'), namespace)
+    final = namespace['_perform_search_with_title_fallback'](
+        'Jackett', None, 'Fixture', {'tmdb_id': 123}, 'movies', publish=published.append)
+    assert final == [selected]
+    assert final.completion == complete
 
 
 @pytest.mark.parametrize('filename,argument,expected',[

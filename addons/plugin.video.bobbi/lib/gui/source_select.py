@@ -168,7 +168,7 @@ def _provider_display_name(value):
     return source_site_label(translated, 'Direct')
 
 
-def _get_source_indexer_label(source: TorrentStream, aliases: Dict) -> str:
+def _get_source_indexer_label(source: TorrentStream, aliases: Dict, *, hide_unnamed=False) -> str:
     platform = source_platform_label(source)
     if platform != source.indexer:
         return platform
@@ -177,7 +177,13 @@ def _get_source_indexer_label(source: TorrentStream, aliases: Dict) -> str:
         if source.addonInstanceLabel and source.addonName:
             return source.addonInstanceLabel.replace(source.addonName, current_alias, 1)
         return current_alias
-    return source.addonInstanceLabel or source.indexer
+    if source.addonInstanceLabel:
+        return source.addonInstanceLabel
+    if source.indexer in ('', IndexerType.STREMIO_DEBRID):
+        # Legacy or partial rows can carry a manifest name without an instance label.
+        from bobbi_core.library_labels import visible_name
+        return visible_name(source.addonName) or ('' if hide_unnamed else source.indexer)
+    return source.indexer
 
 
 def _source_filter_label(source):
@@ -1266,12 +1272,16 @@ class SourceSelect(BaseWindow):
             if library_names:
                 provider_name = '、'.join(library_names.values())
                 display_indexer = source_platform_label(source)
+            type_plain = provider_name if library_names else _provider_display_name(provider_name)
+            if not library_names and type_plain == display_indexer == IndexerType.STREMIO_DEBRID:
+                display_indexer = _get_source_indexer_label(source, aliases, hide_unnamed=True)
             menu_item.setProperty("type", get_provider_color(provider_name))
             menu_item.setProperty("indexer", get_random_color(display_indexer or indexer_label))
             menu_item.setProperty("source_site", display_indexer)
             menu_item.setProperty("guid", source.guid)
             menu_item.setProperty("infoHash", source.infoHash)
-            menu_item.setProperty("size", bytes_to_human_readable(int(source.size)))
+            size = int(source.size)
+            menu_item.setProperty("size", bytes_to_human_readable(size) if size > 0 else '')
             menu_item.setProperty("seeders", str(source.seeders) if source.seeders and not source.isCached else '')
             menu_item.setProperty("peers", str(source.peers) if source.peers and not source.isCached else '')
             menu_item.setProperty("fullLanguages", get_colored_languages(source.fullLanguages))
@@ -1287,7 +1297,7 @@ class SourceSelect(BaseWindow):
                 quality = source_resolution_label(source, release=release)
             menu_item.setProperty("quality", quality if ordered else source.quality)
             menu_item.setProperty("quality_plain", quality)
-            menu_item.setProperty("type_plain", provider_name if library_names else _provider_display_name(provider_name))
+            menu_item.setProperty("type_plain", type_plain)
             menu_item.setProperty("languages_plain", _plain_source_label(get_colored_languages(source.fullLanguages)))
             menu_item.setProperty("status", get_source_status(source))
             status = _plain_source_label(get_source_status(source))

@@ -157,6 +157,76 @@ def test_rendered_animation_card_uses_same_filename_claim_as_the_filter(window):
     assert window._apply_source_filter('quality_tab','4k') == window.sources
 
 
+def test_http_addon_omits_unknown_size_and_keeps_explicit_byte_count(window):
+    from lib.api.stremio.addon_manager import Addon
+    from lib.clients.stremio.addon_client import StremioAddonClient
+    from bobbi_core.source_list_session import SourceListSession
+
+    addon = Addon('https://fixture.invalid/manifest.json', 'stremio',
+                  SimpleNamespace(name='Open Films', id='org.openfilms'))
+    rows = StremioAddonClient(addon, cache_backend={}).parse_response({'streams': [
+        dict(url='https://fixture.invalid/one.mp4', title='Example 1080p'),
+        dict(url='https://fixture.invalid/two.mp4', title='Example 720p',
+             behaviorHints={'videoSize': 1024}),
+    ]})
+    assert len(rows) == 2 and [row.size for row in rows] == [0, 1024]
+    window.source_session = SourceListSession({'mode': 'movie'}, lambda entries: entries)
+    window.sources = rows
+    keys = [window.source_session.key(row) for row in rows]
+    window.populate_sources_list()
+    cards = window.display_list.items
+    assert [card.getProperty('size') for card in cards] == ['', '1 KB']
+    assert all('Open Films' in card.getProperty('source_site') for card in cards)
+    assert [card.getProperty('source_key') for card in cards] == keys
+    assert [row.type for row in rows] == ['Stremio', 'Stremio']
+
+
+def test_generic_stremio_duplicate_uses_one_label_but_named_filter_survives(window, monkeypatch):
+    aliases = {}
+    monkeypatch.setattr(ui.cache, 'get', lambda *args: aliases)
+    row = TorrentStream(type='Direct', indexer='Stremio', addonKey='embedded', guid='item',
+                        title='Example 1080p', url='https://fixture.invalid/one.mp4')
+    window.sources = [row]
+    window.populate_sources_list()
+    card = window.display_list.items[0]
+    assert card.getProperty('type_plain') == 'Stremio'
+    assert card.getProperty('source_site') == ''
+    assert card.getProperty('source_key') == 'item'
+    assert window._apply_source_filter('addon', ui._source_addon_key(row)) == [row]
+
+    aliases['embedded'] = '我的公开电影'
+    window.populate_sources_list(incremental=True, filter_change=True)
+    assert window.display_list.items == [card]
+    assert card.getProperty('source_site') == '我的公开电影'
+    assert card.getProperty('type_plain') == 'Stremio'
+    assert card.getProperty('source_key') == 'item'
+    assert (row.type, row.indexer, row.addonKey) == ('Direct', 'Stremio', 'embedded')
+
+
+@pytest.mark.parametrize('indexer,name,instance,alias,expected', [
+    ('Stremio', 'Open Films', '', '', 'Open Films'),
+    ('', 'Open Films', '', '', 'Open Films'),
+    ('Stremio', 'https://secret.invalid/path', '', '', ''),
+    ('Stremio', 'Open Films', 'Open Films (local, custom)', '', 'Open Films (local, custom)'),
+    ('Stremio', 'Open Films', 'Open Films (local, custom)', '我的片库', '我的片库 (local, custom)'),
+    ('Stremio', 'Open Films', '', 'Stremio', 'Stremio'),
+    ('Specific', 'Open Films', '', '', 'Specific'),
+])
+def test_card_uses_safe_manifest_name_only_for_an_unnamed_generic_site(
+        window, monkeypatch, indexer, name, instance, alias, expected):
+    monkeypatch.setattr(ui.cache, 'get', lambda *args: {'key': alias})
+    row = TorrentStream(type='Direct', indexer=indexer, addonKey='key', guid='stable',
+                        addonName=name, addonInstanceLabel=instance, title='Example')
+    window.sources = [row]
+    window.populate_sources_list()
+    card = window.display_list.items[0]
+    assert card.getProperty('source_site') == expected
+    assert card.getProperty('source_key') == 'stable'
+    key = ui._source_addon_key(row)
+    assert ui._addon_filter_options([row]) == [('addon', key, expected or indexer or '来源插件')]
+    assert window._apply_source_filter('addon', key) == [row]
+
+
 def test_quality_count_changes_in_place_without_resetting_tab_focus(window):
     window.sources = [source('a')]
     window.populate_qualities_header()

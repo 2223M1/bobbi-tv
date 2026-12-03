@@ -277,7 +277,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/search.py",
-        "line": 1818,
+        "line": 1816,
         "anchor": "def _create_source_search(params, query, ids, mode, media_type, tv_data,"
       },
       "note": "Entry shares one binding with catalog context, preparation, search/HTTP admission and query backend. Legacy debrid and external scraper internals are outside this assertion. Static declaration, not device acceptance."
