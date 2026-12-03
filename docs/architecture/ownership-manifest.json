@@ -541,7 +541,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/media_library_index.py",
-        "line": 877,
+        "line": 884,
         "anchor": "def batch(self, task, refs, checkpoint, scanned, descriptions=None):"
       },
       "note": "Optional sidecar uses the same scan page transaction and checkpoint, existing candidates storage, no additional writer or schema table. Selected/FileRef stay unchanged."
@@ -577,7 +577,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/media_library_index.py",
-        "line": 55,
+        "line": 58,
         "anchor": "class MediaIndex:"
       },
       "note": "Reviewed responsibility declaration: media-index.sqlite3: observations, reviews, projections, receipts. Not a runtime test result."
@@ -613,7 +613,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 873,
+        "line": 913,
         "anchor": "def close(self):"
       },
       "note": "Reviewed responsibility declaration: Profile-bound Host startup, service admission, draining and close. Not a runtime test result."
@@ -745,7 +745,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/media_library_index.py",
-        "line": 1320,
+        "line": 1328,
         "anchor": "def apply(self, expected, request_id, commands):"
       },
       "note": "Reviewed responsibility declaration: Preview -> transactional revalidation -> idempotent receipt -> undo. Not a runtime test result."
@@ -901,7 +901,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 864,
+        "line": 904,
         "anchor": "session_factory = partial(Session, lock_factory=InstanceLock,"
       },
       "note": "Platform composition injects lock, pairing, font decoder and actual resident Host owner_call into Session. Dispatch and lease checks bracket owner reads; core cannot discover a later runtime. Resource/lock ordering stays with PreparationHost/Session. Post-55b4f9b documentation supplement, absent from that frozen manifest/graph; not execution evidence."
@@ -961,7 +961,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 35,
+        "line": 57,
         "anchor": "self.source_libraries = (Store(self.plugin_root, active=self.check_profile)"
       },
       "note": "Resident Host injects its captured plugin root and sticky profile predicate; source consent is not process-global. Reviewed static responsibility, not device execution evidence."
@@ -985,7 +985,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 193,
+        "line": 215,
         "anchor": "file_facts=getattr(self.file_history, 'media_facts', None), profile_current=self.check_profile)"
       },
       "note": "The same captured Host profile fence is injected into the common CatalogService for every source port. Reviewed static responsibility, not device execution evidence."
@@ -1117,7 +1117,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 39,
+        "line": 61,
         "anchor": "self.file_history = file_history  # Profile-bound adapter supplied by plugin composition."
       },
       "note": "Plugin composition owns FileHistory construction. Host injects its optional media_facts callable into CatalogService/MediaIndex; platform never imports plugin lib.db. Reviewed static responsibility, not device execution evidence."

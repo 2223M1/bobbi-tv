@@ -1,4 +1,5 @@
 import contextlib
+from copy import deepcopy
 import json
 import re
 import threading
@@ -1080,6 +1081,10 @@ class SourceSelect(BaseWindow):
             self.source_session.reopen()
 
     def populate_sources_list(self, incremental=False, *, filter_change=False) -> None:
+        previous_keys = getattr(self, '_rendered_keys', ()) if incremental else ()
+        session = getattr(self, 'source_session', None)
+        previous_rows = dict(zip(previous_keys, self.list_sources)) if filter_change and session and previous_keys else {}
+        previous_recommended = getattr(self, '_rendered_recommended_key', None)
         self.list_sources = (
             self.filtered_sources
             if self.filter_applied and self.filtered_sources is not None
@@ -1089,7 +1094,7 @@ class SourceSelect(BaseWindow):
                    else lambda source: str(id(source)))
         cards = getattr(self, '_rendered_cards', {}) if incremental else {}
         card_values = getattr(self, '_rendered_card_values', {}) if incremental else {}
-        keys = list(getattr(self, '_rendered_keys', [])) if incremental else []
+        keys = list(previous_keys)
         if not incremental:
             self._cursor_after_bind = None
             self.display_list.reset()  # Explicit filter/reopen, never provider publication.
@@ -1119,6 +1124,9 @@ class SourceSelect(BaseWindow):
         # order needs one bind; reuse its native items and their field caches.
         surviving = [key for key in keys if key in desired]
         reorder = (ordered or filter_change) and incremental and list(desired)[:len(surviving)] != surviving
+        # An explicit filter returns control to this picker. Do not expose a
+        # partly updated list while the filter callback is still rendering.
+        reorder |= filter_change and incremental and len(surviving) != len(keys)
         for position in range(len(keys) - 1, -1, -1):
             if keys[position] not in desired:
                 removed_key = keys.pop(position)
@@ -1133,8 +1141,13 @@ class SourceSelect(BaseWindow):
             keys += [key for key in desired if key not in cards]
         self.list_sources = [desired[key] for key in keys]
         aliases = {}
+        render_inputs = None
         with contextlib.suppress(Exception):
             aliases = cache.get(STREMIO_ADDON_ALIASES_KEY) or {}
+            if session:
+                # Aliases can change without a SourceListSession publication.
+                render_inputs = deepcopy((context, aliases))
+        reuse = (render_inputs is not None and render_inputs == getattr(self, '_rendered_filter_inputs', None))
 
         chinese_subtitle_count = sum(
             1 for source in self.list_sources if _has_chinese_candidate(source)
@@ -1147,11 +1160,23 @@ class SourceSelect(BaseWindow):
             filename_hint = _tr(91987, '文件名标注：{}')
             probe_hint = _tr(91988, '文件探测：{}')
         menu_items = []
+        rendered_recommended = None
         for position, source in enumerate(self.list_sources):
+            key = key_for(source)
+            recommended = (key == recommended_key if session else position == 0)
+            recommended = recommended and not getattr(source, 'shareFailure', '')
+            if recommended:
+                rendered_recommended = key
+            # Reuse plain Stremio direct rows from the same published snapshot.
+            # Account, catalogue and other adapters may depend on live state.
+            if (reuse and key in cards and previous_rows.get(key) is source
+                    and source.type == 'Direct' and source.indexer == 'Stremio'
+                    and not str(source.guid or '').startswith(('sharelib:', 'qqdocs:'))
+                    and recommended == (key == previous_recommended)):
+                continue
             release = release_filename(source.title, context)
             video = release_quality(release) if ordered else None
             info = parse_release_badges(release, video_tags=(video.codec, video.hdr) if video else None)
-            key = key_for(source)
             if key not in cards:
                 cards[key] = xbmcgui.ListItem(label=source.title)
                 menu_items.append(cards[key])
@@ -1260,9 +1285,6 @@ class SourceSelect(BaseWindow):
                 status = '分享已失效 · 可手动重试' if source.shareFailure == 'share_revoked' else '文件已变化 · 可手动重试'
             menu_item.setProperty("status_plain", status)
             from lib.cinema.source_presentation import recommendation_label
-            recommended = (key == recommended_key
-                           if getattr(self, 'source_session', None) else position == 0)
-            recommended = recommended and not getattr(source, 'shareFailure', '')
             # Ranking is already complete. Only the eligible recommendation displays
             # its rationale; other cards still publish their own availability status.
             preference = (source_preference(source, context, movie_years=getattr(self.source_session, 'movie_years', None))
@@ -1303,6 +1325,8 @@ class SourceSelect(BaseWindow):
             self.display_list.addItems(menu_items)
             rebound = True
         self._rendered_cards, self._rendered_keys = cards, keys
+        self._rendered_recommended_key = rendered_recommended
+        self._rendered_filter_inputs = render_inputs
         self._rendered_card_values = card_values
         if incremental and rebound and keys:
             # Structural updates enqueue a full native bind, despite preserving

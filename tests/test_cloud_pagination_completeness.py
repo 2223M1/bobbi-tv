@@ -1,9 +1,11 @@
 """Regression coverage for R03 (SRC-R2-01): cloud pagination completeness proof."""
 from contextlib import nullcontext
 from threading import Event
+from uuid import UUID
 
 import pytest
 
+from bobbi_core import media_library_index
 from bobbi_platform import pan_123, pan_guangya, pan_mobile, pan_tianyi
 from bobbi_platform.account_manager import AccountManager
 from bobbi_platform.catalog_service import CatalogService
@@ -137,9 +139,16 @@ def test_r03_01_02_03_short_page_preserves_members_and_complete_scan_withdraws_d
     ('total_drift', 'interrupted', 'PAN_PAGE_EXPIRED'),
     ('cross_page_duplicate', 'interrupted', 'PAN_PAGE_EXPIRED'),
 ])
-def test_r03_04_duplicate_and_total_drift_never_withdraw_unseen_members(tmp_path, fault, expected_state, expected_reason):
+def test_r03_04_duplicate_and_total_drift_never_withdraw_unseen_members(
+    tmp_path, monkeypatch, fault, expected_state, expected_reason
+):
     catalog, pans, _, wire, expected, source_id = _make_cloud_catalog(tmp_path, 'quark')
     try:
+        # All tasks share one clock tick, and later UUIDs sort before earlier ones.
+        catalog.index.now = lambda: 1000
+        task_ids = iter((UUID(int=3), UUID(int=2), UUID(int=1)))
+        monkeypatch.setattr(media_library_index, 'uuid4', lambda: next(task_ids))
+
         job1, _, counts1 = _run_scan(catalog, expected, source_id)
         assert job1['state'] == 'completed' and counts1 == {1: 21}
 
@@ -149,7 +158,19 @@ def test_r03_04_duplicate_and_total_drift_never_withdraw_unseen_members(tmp_path
         assert job2['result_summary'] == expected_reason
         assert expected_reason in SCAN_REASONS and SCAN_REASONS[expected_reason]
         assert source2['coverage'] == 'partial'
+        assert source2['latest_state'] == expected_state
+        assert source2['recheck_required'] is True
         assert counts2 == {1: 21}
+
+        wire.mode = 'complete_20'
+        job3, source3, counts3 = _run_scan(catalog, expected, source_id)
+        assert job3['state'] == 'completed'
+        assert source3['coverage'] == 'complete'
+        assert source3['recheck_required'] is False
+        assert counts3 == {0: 1, 1: 20}
+        assert [job['task_id'] for job in catalog.index.jobs(expected)['items']] == [
+            job3['task_id'], job2['task_id'], job1['task_id'],
+        ]
     finally:
         catalog.close()
         pans.close()

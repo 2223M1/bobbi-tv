@@ -2,9 +2,9 @@
   "schema": 1,
   "components": {
     "plugin.video.bobbi": {
-      "CHANGELOG.md": "5fb9c66525f86fbf80be43e02cdbd828d4d3afd5798b30057dabdcf0862f49cb",
+      "CHANGELOG.md": "6d9bd630e2ae0f94cf0594cb630f1649c739813556501457b8c7b2bfbdfbe3c9",
       "README.md": "331eb8ea3d10f697c13a5810271a1f9182c7d4e4ece05ec9af0b353a6bee7d72",
-      "addon.xml": "4ed89178c76e99a74af924a7b2df1595733255b2c316fe52c4e4305cc93c61a1",
+      "addon.xml": "790fdda27dd241192f38783f373e590313ceb77afb9f21f54e54468350e00573",
       "bobbi.py": "a8dac4cd24f31fc641940def2eb8e2d619c7c02e9383fecc2a3648070be051b2",
       "bobbi.select.json": "cfbffb55a9c01049dd335dc17d9d7436656e57896c2608f06bd09dabc627c6b7",
       "fanart.png": "65e37420e8595145d77d54cbd42f303aeebaf14b5d13916b39c47c5d00822162",
@@ -271,7 +271,7 @@
       "lib/gui/source_manager_dialog.py": "0eedd7bbb4cdea86becf3738a27b93f8c14c46bfe21a8e6fec39409cdde83e14",
       "lib/gui/source_pack_select.py": "057e7a8e4eb6cff4ff0e2a7aaa1d17656af4d4103a45519d179db50fd63da1d2",
       "lib/gui/source_pack_window.py": "d92448abe138e67c6eb49e256bc3dd2a087e21db2c7e8cafeaeb737e7b91cc12",
-      "lib/gui/source_select.py": "f216d68731f7635f987673a7341cf08c0512c42fef6c30a1eaaa3948488f7cec",
+      "lib/gui/source_select.py": "838a9a7f744bef56a103805af190f999b2414d6580cacb0f80b5fca2bcc29915",
       "lib/gui/terminal_actions.py": "3c18be1ba89e0e3d16bc0238de2776e30c66827e1ab7faf06459589e4f707216",
       "lib/jacktook/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "lib/jacktook/client.py": "6b69200fdfb653d95499701dac585ac294ffd391344b950adec5d71c3e6b97f0",
@@ -974,7 +974,7 @@
       "resources/white.png": "1b285f3936913e90a0dd6e0e07b8f09b964a4e4b95cca70b1883a576183642fc"
     },
     "script.bobbi.start": {
-      "addon.xml": "78e67d46664b67efc50ac0eac0eb2d2272ce81ff294d5320fd5af30c519e1c63",
+      "addon.xml": "93058fc2048c326ef63d8e26c2177b3e76462bfcd5c420be349311964edaffdd",
       "default.py": "61a8c8dea81ac2d99b97a3bcf5f5927a61cffdded9bbbcfe1e2a33aafaa57c89",
       "resources/language/resource.language.en_gb/strings.po": "402f393a70e537cfe5c1a5e49e5649351ef75735fd40bd7172788ca97e35a1bc",
       "resources/language/resource.language.zh_cn/strings.po": "b26424b0f8df63894e9eed5d6df3037003c7f62ab17d3007e9690b8bff55859e"
@@ -996,7 +996,7 @@
       "resources/settings.xml": "6bd683e1c91aec95015fbcb622c80436da14133f159124b8b2d0e2762a987d87"
     },
     "script.module.bobbi.core": {
-      "addon.xml": "5ca170a4e3b01ded7424d6bf1e1187be279f2ffa7fb93af070bb9392243cf84a",
+      "addon.xml": "16403304e76dee80dcbf12e0df810a8fc3946fbe6493b898b81cee0b9c2f7c94",
       "lib/bobbi_core/__init__.py": "3f82dad45525f9209cbdb0b53f3dbbb3242c9141a83e2437ae80ecf54685854a",
       "lib/bobbi_core/account_readiness.py": "d4a6ff03eb16191e3ed324c9a76adb91280818a234c9f6367e78bcc152cdbbe2",
       "lib/bobbi_core/account_scope.py": "393855488e2788782b3f2a172ad1ebbdf95fa2c6ab9618e78238b84f9b1d557e",
@@ -1052,7 +1052,7 @@
       "lib/bobbi_core/library_labels.py": "994d07f6f13f302519d80dd67aad1ec14d2f9820ebe5bc8b613c8ce0a62dfb57",
       "lib/bobbi_core/local_ref.py": "a2914cb1155b4bd8e195d25605346424cf01b2d1ebc5e17aec012fdc61448e13",
       "lib/bobbi_core/matroska_qualification.py": "8ef8e78021a8adcdaa5ebc8e7946e4bddfe77aae5aee80f8f9b07e7676709f4a",
-      "lib/bobbi_core/media_library_index.py": "95c9275c2a3a68b2f4b1f53aebe877305f82a0521a3f2410337394a9c2069fc8",
+      "lib/bobbi_core/media_library_index.py": "d1e3885c7b3c06614886d176b47263e33f5067ec2daab921d5ff411b0e5ec38b",
       "lib/bobbi_core/media_pointer.py": "e7f261b9f043ef1f46aeadc40f0b82601e51f61e889e3519d39d11485abfbb4b",
       "lib/bobbi_core/media_probe.py": "8e31fc99100c08329adb45265fabb7fad8ea5036cc877cec708ab465599683c1",
       "lib/bobbi_core/media_profile_refresh.py": "e5e182d04e05880a7e3bff6676dea5c6a8f305aff23d0cb52828192faa0d50ba",

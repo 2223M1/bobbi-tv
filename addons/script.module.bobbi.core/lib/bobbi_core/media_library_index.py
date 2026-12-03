@@ -33,6 +33,9 @@ RESUMABLE_SCAN_REASONS = frozenset({
     'INTERRUPTED_BY_RESTART',
 })
 MAX_JOBS = 128
+# Scan starts are serialized. For equal clock ticks use insertion order, since
+# the public task IDs are random and carry no ordering information.
+SCAN_RECENCY = 'updated DESC, rowid DESC'
 PAGE_SIZE = 5  # Long multilingual FileRefs remain inside the 16 KiB runtime.
 REPLY_BYTES = 15000  # Leaves room for runtime/phone response envelopes.
 
@@ -272,7 +275,8 @@ class MediaIndex:
 
     def _frontier_batch_consistent(self, frow):
         latest = self.db.execute(
-            'SELECT id,state FROM scans WHERE provider=? AND account=? AND source=? ORDER BY updated DESC,id DESC LIMIT 1',
+            'SELECT id,state FROM scans WHERE provider=? AND account=? AND source=? '
+            f'ORDER BY {SCAN_RECENCY} LIMIT 1',
             (frow['provider'], frow['account'], frow['source']),
         ).fetchone()
         if latest is None or latest['id'] != frow['last_task'] or latest['state'] == 'completed':
@@ -636,7 +640,8 @@ class MediaIndex:
             if active:
                 raise ValueError('CATALOG_SCAN_BUSY')  # One low-priority worker.
             self.db.execute('DELETE FROM temp.scan_point_observations')
-            self.db.execute('DELETE FROM scans WHERE id IN (SELECT id FROM scans ORDER BY updated DESC,id DESC LIMIT -1 OFFSET ?)', (MAX_JOBS - 1,))
+            self.db.execute('DELETE FROM scans WHERE id IN ('
+                f'SELECT id FROM scans ORDER BY {SCAN_RECENCY} LIMIT -1 OFFSET ?)', (MAX_JOBS - 1,))
             self.db.execute('DELETE FROM scan_batches WHERE task NOT IN (SELECT id FROM scans)')
             with self.frontier_db:
                 self._clear_frontier(source)
@@ -657,13 +662,15 @@ class MediaIndex:
             if active:
                 raise ValueError('CATALOG_SCAN_BUSY')
             prior = self.db.execute(
-                'SELECT id,state,reason FROM scans WHERE provider=? AND account=? AND source=? ORDER BY updated DESC,id DESC LIMIT 1',
+                'SELECT id,state,reason FROM scans WHERE provider=? AND account=? AND source=? '
+                f'ORDER BY {SCAN_RECENCY} LIMIT 1',
                 (provider, account, source),
             ).fetchone()
             fstate = self.frontier_db.execute('SELECT * FROM scan_state WHERE source=?', (source,)).fetchone()
             batch_consistent = fstate is not None and self._frontier_batch_consistent(fstate)
             self.db.execute('DELETE FROM temp.scan_point_observations')
-            self.db.execute('DELETE FROM scans WHERE id IN (SELECT id FROM scans ORDER BY updated DESC,id DESC LIMIT -1 OFFSET ?)', (MAX_JOBS - 1,))
+            self.db.execute('DELETE FROM scans WHERE id IN ('
+                f'SELECT id FROM scans ORDER BY {SCAN_RECENCY} LIMIT -1 OFFSET ?)', (MAX_JOBS - 1,))
             self.db.execute('DELETE FROM scan_batches WHERE task NOT IN (SELECT id FROM scans)')
             can_resume = False
             if (
@@ -1118,7 +1125,8 @@ class MediaIndex:
         with self.lock:
             if task is not None:
                 return dict(items=[scan_snapshot(self._scan(task, expected))], next_offset=None)
-            ids = self.db.execute('SELECT id FROM scans WHERE provider=? AND account=? ORDER BY updated DESC,id DESC LIMIT ? OFFSET ?',
+            ids = self.db.execute('SELECT id FROM scans WHERE provider=? AND account=? '
+                f'ORDER BY {SCAN_RECENCY} LIMIT ? OFFSET ?',
                 (*catalog_query.scope_key(expected)[:2], limit + 1, offset)).fetchall()
             return dict(items=[scan_snapshot(self._scan(row[0])) for row in ids[:limit]],
                         next_offset=offset + limit if len(ids) > limit else None)
@@ -1140,7 +1148,7 @@ class MediaIndex:
                     raise ValueError('CATALOG_ACCOUNT_MISMATCH')
                 return dict(items=[scan_snapshot(row)], next_offset=None)
             ids = self.db.execute('SELECT id FROM scans WHERE provider IN (' + ','.join('?' for _ in PATH_KINDS) + ') AND account=? AND source=? '
-                'ORDER BY updated DESC,id DESC LIMIT ?', (*PATH_KINDS, source_id, source_id, MAX_JOBS)).fetchall()
+                f'ORDER BY {SCAN_RECENCY} LIMIT ?', (*PATH_KINDS, source_id, source_id, MAX_JOBS)).fetchall()
             rows = [self._scan(row[0]) for row in ids]
             rows = [row for row in rows if self._mounted_task_matches(row, source_id, namespace)]
             return dict(items=[scan_snapshot(row) for row in rows[offset:offset + limit]],
@@ -1160,7 +1168,7 @@ class MediaIndex:
             raise ValueError('CATALOG_ACCOUNT_MISMATCH')
         with self.lock:
             ids = self.db.execute('SELECT id FROM scans WHERE provider=? AND account=? AND source=? '
-                'ORDER BY updated DESC,id DESC LIMIT ?', (provider, account, source_id, MAX_JOBS)).fetchall()
+                f'ORDER BY {SCAN_RECENCY} LIMIT ?', (provider, account, source_id, MAX_JOBS)).fetchall()
             runs = (self._scan(row[0]) for row in ids)
             latest = next((row for row in runs if not mounted or
                 self._mounted_task_matches(row, source_id, namespace)), None)

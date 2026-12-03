@@ -100,6 +100,55 @@ def test_explicit_filter_can_rebuild_and_next_publication_is_incremental(window)
     assert [s.guid for s in window.list_sources] == ['b']
 
 
+def test_filter_and_clear_preserve_target_and_refresh_recommendation(window):
+    a, b, c = [source(k) for k in 'abc']
+    window.item_information = {'mode': 'movie'}
+    window.sources = [a, b, c]
+    window._recommended_key = 'a'
+    window.populate_sources_list()
+    retained, target = window.display_list.items[1:]
+    initial_status = retained.getProperty('recommendation_status')
+    window.display_list.selected = 2
+
+    window.filter_applied, window.filtered_sources = True, [b, c]
+    window.populate_sources_list(incremental=True, filter_change=True)
+    assert window.display_list.items == [retained, target]
+    assert window.display_list.getSelectedItem() is target
+    assert window.display_list.getSelectedPosition() == 1
+    assert retained.getProperty('recommendation_status') != initial_status
+    assert retained.getProperty('recommendation_reason')
+
+    window.filter_applied, window.filtered_sources = False, None
+    window.populate_sources_list(incremental=True, filter_change=True)
+    assert window.display_list.items[1:] == [retained, target]
+    assert window.display_list.getSelectedItem() is target
+    assert window.display_list.getSelectedPosition() == 2
+    assert retained.getProperty('recommendation_status') == initial_status
+    assert retained.getProperty('recommendation_reason') == ''
+
+
+def test_filter_refreshes_stremio_rows_after_alias_or_title_context_changes(window, monkeypatch):
+    aliases = {'site': 'Old name'}
+    monkeypatch.setattr(ui.cache, 'get', lambda *args: aliases)
+    window.sources = [TorrentStream(type='Direct', guid=k, title='Example 4K.mkv',
+        indexer='Stremio', addonKey='site') for k in 'abc']
+    window.item_information = {'mode': 'movie', 'title': 'Example'}
+    window.populate_sources_list()
+    row = window.display_list.items[1]
+    assert row.getProperty('source_site') == 'Old name'
+    assert row.getProperty('quality_plain') == '4K'
+
+    window.filter_applied, window.filtered_sources = True, window.sources[1:]
+    aliases['site'] = 'New name'
+    window.populate_sources_list(incremental=True, filter_change=True)
+    assert window.display_list.items[0] is row
+    assert row.getProperty('source_site') == 'New name'
+
+    window.item_information['title'] = 'Example 4K'
+    window.populate_sources_list(incremental=True, filter_change=True)
+    assert row.getProperty('quality_plain') != '4K'
+
+
 def test_quality_count_changes_in_place_without_resetting_tab_focus(window):
     window.sources = [source('a')]
     window.populate_qualities_header()
