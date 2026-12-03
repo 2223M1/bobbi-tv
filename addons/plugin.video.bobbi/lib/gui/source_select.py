@@ -722,6 +722,8 @@ class SourceSelect(BaseWindow):
         rules = dict(getattr(self, '_filters', {}))
         if kind == 'reset':
             rules.clear()
+        elif kind == 'clear_axis' and value in source_filters.AXIS.values():
+            rules.pop(value, None)
         elif kind in ('clear_source', 'clear_type'):
             rules.pop('source' if kind == 'clear_source' else 'type', None)
         elif kind == 'quality_tab' and value == '__all__':
@@ -797,6 +799,7 @@ class SourceSelect(BaseWindow):
     def _handle_filter_action(self):
         filter_type_popup = FilterTypeWindow("filter_type.xml", ADDON_PATH)
         group_sources = [source for source in self.sources if _show_release_group(getattr(self, "item_information", {}), source)]
+        filter_type_popup.active_kinds = {rule[0] for rule in getattr(self, '_filters', {}).values()}
         filter_type_popup.allow_release_groups = bool(group_sources)
         filter_type_popup.doModal()
         selected_type = filter_type_popup.selected_type
@@ -878,21 +881,38 @@ class SourceSelect(BaseWindow):
             'provider': get_release_groups, 'release_group': get_release_groups,
             'language': self._get_all_languages,
         }
+        axis = source_filters.AXIS.get(selected_type)
+        active = getattr(self, '_filters', {}).get(axis)
         if selected_type in source_filters.FLAGS:
-            self._change_filter(selected_type)
+            if active and active[0] == selected_type:
+                self._change_filter('clear_axis', axis)
+            else:
+                self._change_filter(selected_type)
         elif selected_type in value_lists:
-            items = value_lists[selected_type]()
-            if not items:
+            items = list(value_lists[selected_type]())
+            if not items and not active:
                 if selected_type == 'language':
                     notification(translation(90406))
                 return
-            popup = FilterWindow("filter_items.xml", ADDON_PATH, filter=items)
-            active = getattr(self, '_filters', {}).get(source_filters.AXIS.get(selected_type))
-            if active and active[0] == selected_type and active[1] in items:
-                popup.active_position = items.index(active[1])
+            # Keep the previous choice available when the next title has zero
+            # matches. The first row changes just this dimension.
+            current = active[1] if active and active[0] == selected_type else None
+            if selected_type == 'quality' and active and active[0] == 'quality_tab':
+                current = next((v for v in items if _quality_key(v) == active[1]), active[2])
+            if current is not None and current not in items:
+                items.append(current)
+            popup = FilterWindow("filter_items.xml", ADDON_PATH, filter=[_tr(91989, '全部')] + items)
+            popup.active_position = items.index(current)+1 if current is not None else (None if active else 0)
             popup.doModal()
-            if popup.selected_filter is not None:
-                self._change_filter(selected_type, popup.selected_filter)
+            pos = popup.selected_position
+            if pos == 0:
+                self._change_filter('clear_axis', axis)
+            elif pos is not None and 1 <= pos <= len(items):
+                # Keep a saved quality-tab key (including unknown), even when
+                # the only label for it comes from another title.
+                if active and active[0] == 'quality_tab' and items[pos-1] == current:
+                    return
+                self._change_filter(selected_type, items[pos-1])
 
     def _apply_source_filter(self, kind, value, sources=None):
         sources = self.sources if sources is None else sources

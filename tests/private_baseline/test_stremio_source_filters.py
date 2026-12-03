@@ -101,6 +101,44 @@ def test_aliases_change_only_the_full_display_name(monkeypatch):
     assert all(choice(*option) for option in _addon_filter_options([left, right]))
 
 
+@pytest.mark.parametrize('kind,value', [('language','fr'), ('provider','LostGroup'),
+    ('release_group','LostGroup'), ('quality','1080p'), ('chinese_subtitles',None),
+    ('only_torrents',None), ('only_debrid',None)])
+def test_release_one_saved_filter_from_empty_title_keeps_library(window, tmp_path, monkeypatch, kind, value):
+    from types import SimpleNamespace
+    from lib.gui import source_select as ui
+    ready(window, tmp_path)
+    sample = stream('org.licensed|one','Collection A','720p')
+    window.sources = [sample]
+    window.item_information = {'mode':'movies','title':'First Movie'}
+    window._change_filter('addon', _source_addon_key(sample), sample.addonInstanceLabel)
+    window._change_filter(kind, value)
+    assert window.list_sources == []
+    saved = window._preferences.read()
+    type_menu = SimpleNamespace(selected_type=kind, doModal=lambda:None)
+    monkeypatch.setattr(ui, 'FilterTypeWindow', lambda *a:type_menu)
+    menus = []
+    class Values:
+        def __init__(self, *args, filter):
+            menus.append(list(filter))
+        def doModal(self):
+            self.selected_position = None if cancel[0] else 0
+            self.selected_filter = None if cancel[0] else menus[-1][0]
+    monkeypatch.setattr(ui, 'FilterWindow', Values)
+    cancel = [True]
+    if kind in ('quality','language','provider','release_group'):
+        window._handle_filter_action()
+        assert window._preferences.read() == saved  # Back didn't remove anything.
+        assert menus and menus[0][0] and menus[0][0] != value
+        assert value in menus[0]  # Current value remains identifiable at zero hits.
+        if 'group' in saved:
+            assert type_menu.allow_release_groups or kind in type_menu.active_kinds
+    cancel[0] = False
+    window._handle_filter_action()
+    assert window.list_sources == [sample]
+    assert window._filters == window._preferences.read() == {'source':saved['source']}
+
+
 @pytest.mark.parametrize('eager', [False, True])
 @pytest.mark.parametrize('movie', [False, True])
 def test_clear_source_restores_same_file_at_its_original_rank(window, tmp_path, eager, movie):

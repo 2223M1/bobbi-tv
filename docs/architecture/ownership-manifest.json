@@ -1021,7 +1021,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/pan_service.py",
-        "line": 114,
+        "line": 116,
         "anchor": "self.accounts = Accounts(native, legacy, servers)"
       },
       "note": "Server account adapters join the existing native provider/account owner, cache, operation budget and stream/ticket paths. They are not typed network_path references. Reviewed static responsibility, not device execution evidence."
