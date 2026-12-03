@@ -69,7 +69,13 @@ def renderer(tmp_path, monkeypatch):
     def let_sample_expire():
         # Advance real wall/monotonic time without changing either stats or mtime.
         raw, before = state.stats.read_bytes(), state.stats.stat()
-        time.sleep(max(0, before.st_mtime + 4.05 - time.time()))
+        # File age is wall time. A host clock adjustment during monotonic
+        # sleep can leave a sample fresh; keep the original expiry criterion.
+        deadline = time.monotonic() + 15
+        while time.time() - before.st_mtime <= 4:
+            remaining = deadline - time.monotonic()
+            assert remaining > 0, 'wall clock did not reach the sample expiry'
+            time.sleep(min(remaining, max(0.05, before.st_mtime + 4.05 - time.time())))
         assert time.time() - before.st_mtime > 4
         after = state.stats.stat()
         assert (after.st_dev, after.st_ino, after.st_mtime_ns, after.st_size) == (

@@ -5,7 +5,7 @@ from typing import Dict, List, Optional
 from lib.domain.torrent import TorrentStream
 from lib.utils.kodi.utils import get_setting, kodilog
 from lib.utils.parsers.title_parser import extract_codec_hdr
-from lib.utils.general.release_quality import release_filename
+from lib.utils.general.release_quality import cinema_quality_order, release_filename, release_quality
 from lib.utils.general.source_resolution import source_resolution
 
 
@@ -326,8 +326,14 @@ class PreProcessBuilder(BaseProcessBuilder):
             cat: [] for cat in SourceCategory
         }
 
+        cinema = cinema_quality_order(self.context or {})
         for res in self.results:
-            title = release_filename(res.title, self.context).upper()
+            if cinema:
+                release = release_filename(res.title, self.context)
+                family = release_quality(release).source_family
+                source_buckets[SourceCategory[family]].append(res)
+                continue
+            title = res.title.upper()
             matched_category = None
             for cat in SourceCategory:
                 for keyword in cat.value[1]:
@@ -378,10 +384,13 @@ class PreProcessBuilder(BaseProcessBuilder):
         return self
 
     def extract_codec_hdr(self) -> "PreProcessBuilder":
+        cinema = cinema_quality_order(self.context or {})
         for res in self.results:
-            codec, hdr = extract_codec_hdr(release_filename(res.title, self.context))
-            res.codec = codec
-            res.hdr = hdr
+            if cinema:
+                video = release_quality(release_filename(res.title, self.context))
+                res.codec, res.hdr = video.codec, video.hdr
+            else:
+                res.codec, res.hdr = extract_codec_hdr(res.title)
         return self
 
     def filter_by_codec(self) -> "PreProcessBuilder":

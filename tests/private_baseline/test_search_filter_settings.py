@@ -579,3 +579,30 @@ def test_title_only_quality_and_codec_tokens_do_not_drop_the_actual_release(pipe
              ('d', '2160p.WEB-DL.DV.mkv')]]
     assert tokens(pipeline.run(rows, read, recommendation_context=ctx)) == ['a']
     assert rows[0].title == 'Cam.HEVC.DV.4K.2024.720p.WEB-DL.mkv'
+
+
+@pytest.mark.parametrize('settings,expected', [
+    ({'bluray_hd_enabled': False}, {'a', 'b', 'd', 'e', 'f'}),
+    ({'web_hd_enabled': False}, {'b', 'c', 'd', 'e', 'f'}),
+    ({'unknown_enabled': False}, {'a', 'c', 'e'}),
+    ({'cam_screener_enabled': False}, {'a', 'b', 'c', 'd', 'f'}),
+])
+def test_release_origin_filter_does_not_treat_hdr_as_disc_or_group_as_cam(pipeline, settings, expected):
+    ctx = {'mode': 'movies', 'title': 'Fixture'}
+    read, _ = snapshot(configuration(**settings))
+    rows = [pipeline.row(k, 'Fixture.2024.2160p.' + t) for k,t in [
+        ('a', 'WEB-DL.HDR10.mkv'), ('b', 'HDR10.mkv'), ('c', 'BluRay.REMUX.DV.mkv'),
+        ('d', 'SDR-CAMPFIRE.mkv'), ('e', 'HDCAM.HDR10.mkv'), ('f', 'DolbyVision.mkv')]]
+    assert set(tokens(pipeline.run(rows, read, recommendation_context=ctx))) == expected
+
+
+@pytest.mark.parametrize('disabled,hidden', [
+    ('dolby_vision_enabled', {'a','b'}), ('hdr_enabled', {'c'}),
+    ('codec_hevc_enabled', {'d'}), ('codec_av1_enabled', {'e'}),
+])
+def test_cinema_format_filters_use_explicit_release_tags(pipeline, disabled, hidden):
+    read, _ = snapshot(configuration(**{disabled: False}))
+    names = {'a':'DV 720p', 'b':'DoVi.1080p', 'c':'2160p.HLG', 'd':'1080p.H.265',
+             'e':'1080p.AV01', 'f':'720p-AV1ation', 'g':'720p.HDRip'}
+    rows = [pipeline.row(k, 'Fixture ' + t + '.mkv') for k,t in names.items()]
+    assert set(tokens(pipeline.run(rows, read, recommendation_context={'mode':'movies','title':'Fixture'}))) == set(names) - hidden

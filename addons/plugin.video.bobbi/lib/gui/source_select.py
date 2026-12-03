@@ -1122,7 +1122,8 @@ class SourceSelect(BaseWindow):
         menu_items = []
         for position, source in enumerate(self.list_sources):
             release = release_filename(source.title, context)
-            info = parse_title_info(release)
+            video = release_quality(release) if ordered else None
+            info = parse_title_info(release, video_tags=(video.codec, video.hdr) if video else None)
             key = key_for(source)
             if key not in cards:
                 cards[key] = xbmcgui.ListItem(label=source.title)
@@ -1139,8 +1140,7 @@ class SourceSelect(BaseWindow):
             menu_item.setProperty("audio", info["audio"])
             menu_item.setProperty("hdr_info", info["badges"])
             badges = info["badges"]
-            if ordered:
-                video = release_quality(release)
+            if video:
                 badges = ' • '.join(filter(None, (video.origin_label, video.dynamic_label,
                     *(info[k] for k in ('codec', 'audio', 'edition', 'lang_detail', 'format', 'note')))))
             menu_item.setProperty("badges_plain", _plain_source_badges(badges))

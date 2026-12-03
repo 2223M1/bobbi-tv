@@ -27,18 +27,25 @@ _DISC_RIP = _tag(r'bd\s*rip|br\s*rip')
 _WEBDL = _tag(r'web\s*(?:dl|download|mux)')
 _WEBRIP = _tag(r'web\s*rip')
 _WEB = _tag(r'web')
-_HDTV = _tag(r'hdtv|pdtv')
-_DVD = _tag(r'dvd(?:[59]|rip|remux)?')
+_WEB_RIP_ALIASES = _tag(r'web\s*dl\s*rip|hd\s*rip')
+_UHD_RIP = _tag(r'uhd\s*rip')
+_AMZN = _tag('amzn')
+_HDTV = _tag(r'hdtv|pdtv|sat\s*rip|tv\s*rip|ppv\s*rip')
+_DVD = _tag(r'dvd(?:[59]|rip|remux|r)?')
 _DV = _tag(r'dv|dovi|dolby\s*vision|dvhe|dvh1|dv\s*p(?:5|7|8)(?:\s*1)?')
 _HDR10 = _tag(r'hdr\s*10(?:\+|\s*plus)?')
 _HDR = _tag(r'hdr|hlg|pq')
+_HDR10_PLUS = _tag(r'hdr\s*10(?:\+|\s*plus)')
+_HEVC = _tag(r'hevc|[hx]\s*265|ma10p')
+_AVC = _tag(r'avc|[hx]\s*264|hi10p')
+_AV1 = _tag(r'av1|av01')
 _HLG = _tag('hlg')
 _SDR = _tag(r'sdr')
 # In dvhe.08.06, 06 is a LEVEL, not the HDR10 base-layer compatibility ID.
 _P5 = _tag(r'(?:dvhe|dvh1)\s*0?5|(?:p(?:rofile)?\s*|dv\s*)0?5')
 _P7 = _tag(r'(?:dvhe|dvh1)\s*0?7|(?:p(?:rofile)?\s*|dv\s*)0?7')
 _P81 = _tag(r'(?:p(?:rofile)?\s*|dv\s*)0?8\s+1')
-_LOW = _tag(r'cam(?:rip)?|hdcam|hdts|telesync|telecine|screener|dvdscr|hdtsrip|tsrip')
+_LOW = _tag(r'cam(?:rip)?|hdcam|hdts|telesync|telecine|screener|scr|dvdscr|hdtsrip|tsrip')
 _NO_HDR_BASE = _tag(r'(?:no|without|w/o)\s*hdr(?:\s*10)?(?:\s*fallback)?|dv\s*only')
 _GENERATED = _tag(r'(?:fake|generated|converted)\s*(?:dv|dovi|hdr)|sdr\s*(?:to|2)\s*(?:dv|dovi|hdr)')
 _SPLIT = re.compile(r'[\W_]+')
@@ -52,6 +59,9 @@ class ReleaseQuality(NamedTuple):
     dynamic: int
     dynamic_label: str
     low: bool
+    source_family: str
+    codec: str
+    hdr: str
 
 
 def release_filename(title, context=None):
@@ -88,29 +98,37 @@ def release_quality(title):
     # A WEB remux need not contain a Blu-ray video stream. ISO/MKV alone
     # doesn't establish a source; a Blu-ray-labelled disc image/structure does.
     if _WEBRIP(text):
-        origin = (3, 'WEBRip')
+        origin = (3, 'WEBRip', 'WEB_HD')
     elif _WEBDL(text):
-        origin = (4, 'WEB-DL')
+        origin = (4, 'WEB-DL', 'WEB_HD')
     elif _DVD(text):
-        origin = (1, 'DVD')
+        origin = (1, 'DVD', 'DVD_TV_SAT')
     elif _STRUCTURE(text) or (disc and (_ISO(title) or _COMPLETE(text))) or '原盘' in text or '原盤' in text:
-        origin = (7, '原盘') if disc or 'uhd' in text else (5, '原盘·来源未标')
+        origin = (7, '原盘', 'BLURAY_UHD') if disc or 'uhd' in text else (5, '原盘·来源未标', 'BLURAY_UHD')
     elif disc and remux:
-        origin = (7, '蓝光 REMUX')
+        origin = (7, '蓝光 REMUX', 'BLURAY_UHD')
     elif _DISC_RIP(text):
-        origin = (3, 'BDRip/BRRip')
+        origin = (3, 'BDRip/BRRip', 'BLURAY_UHD')
     elif disc:
-        origin = (6, '蓝光发行')
+        origin = (6, '蓝光发行', 'BLURAY_UHD')
     elif _WEB(text):
-        origin = (2, 'WEB·制式未标')
+        origin = (2, 'WEB·制式未标', 'WEB_HD')
     elif remux:
-        origin = (5, 'REMUX·来源未标')
+        origin = (5, 'REMUX·来源未标', 'BLURAY_UHD')
     elif _HDTV(text):
-        origin = (2, '电视录制')
+        origin = (2, '电视录制', 'DVD_TV_SAT')
+    elif _WEB_RIP_ALIASES(text) or _AMZN(text):
+        # Historical settings group; these labels alone cannot prove a WEB-DL.
+        origin = (0, '', 'WEB_HD')
+    elif _UHD_RIP(text):
+        origin = (0, '', 'BLURAY_UHD')
     else:
-        origin = (0, '')
+        origin = (0, '', 'UNKNOWN')
 
     dv, hdr10 = bool(_DV(text)) or '杜比视界' in text or '杜比視界' in text, bool(_HDR10(text))
+    hdr = ('DV' if dv else 'HDR10+' if _HDR10_PLUS(text) else 'HDR10' if hdr10
+           else 'HDR' if _HDR(text) else '')
+    codec = 'HEVC' if _HEVC(text) else 'H.264' if _AVC(text) else 'AV1' if _AV1(text) else ''
     if _GENERATED(text):
         dynamic = (0, '转换动态范围·待验')
     elif _SDR(text):
@@ -120,11 +138,12 @@ def release_quality(title):
     elif dv and (hdr10 or _P7(text) or _P81(text)):
         dynamic = (4, '杜比视界 + HDR10 底层标记')
     elif hdr10:
-        dynamic = (3, 'HDR10+' if re.search(r'hdr\s*10(?:\+|\s*plus)', text) else 'HDR10')
+        dynamic = (3, hdr)
     elif dv:
         dynamic = (2, '杜比视界·HDR10 回退未标')
     elif _HDR(text):
         dynamic = (2, 'HLG' if _HLG(text) else 'HDR 标记')
     else:
         dynamic = (0, '')
-    return ReleaseQuality(*origin, *dynamic, bool(_LOW(text)) or '枪版' in text or '槍版' in text)
+    low = bool(_LOW(text)) or '枪版' in text or '槍版' in text
+    return ReleaseQuality(*origin[:2], *dynamic, low, 'CAM_SCREENER' if low else origin[2], codec, hdr)

@@ -375,7 +375,7 @@ def source_has_chinese_subtitles(source):
     )
 
 
-def parse_title_info(title):
+def parse_title_info(title, *, video_tags=None):
     if not title:
         return {
             "codec": "",
@@ -420,15 +420,10 @@ def parse_title_info(title):
 
     # 1. Video & Bit Depth
     bit_depth = "10bit" if "10BIT" in title_upper else "12bit" if "12BIT" in title_upper else ""
-    if any(x in title_upper for x in ["HEVC", "H265", "X265"]):
-        val = f"HEVC {bit_depth}".strip()
-        info["codec"] = get_color_tag("VIDEO:", val, "FF00FF00")
-    elif any(x in title_upper for x in ["H264", "X264", "AVC"]):
-        val = f"H.264 {bit_depth}".strip()
-        info["codec"] = get_color_tag("VIDEO:", val, "FF9ACD32")
-    elif "AV1" in title_upper:
-        val = f"AV1 {bit_depth}".strip()
-        info["codec"] = get_color_tag("VIDEO:", val, "FF9ACD32")
+    codec, hdr_val = video_tags if video_tags is not None else extract_codec_hdr(title)
+    if codec:
+        val = f"{codec} {bit_depth}".strip()
+        info["codec"] = get_color_tag("VIDEO:", val, "FF00FF00" if codec == "HEVC" else "FF9ACD32")
 
     # 2. Audio & Channels
     match = _AUDIO_CHANNELS.search(title)
@@ -453,17 +448,7 @@ def parse_title_info(title):
         info["audio"] = get_color_tag("AUDIO:", val, "FF00BFFF")
 
     # 3. HDR & Hybrid
-    hdr_val = ""
     is_hybrid = "HYBRID" in title_upper
-    if any(x in title_upper for x in [" DV ", "DOLBY VISION"]):
-        hdr_val = "DV"
-    elif "HDR10+" in title_upper:
-        hdr_val = "HDR10+"
-    elif "HDR10" in title_upper:
-        hdr_val = "HDR10"
-    elif "HDR" in title_upper:
-        hdr_val = "HDR"
-
     if hdr_val:
         val = f"{hdr_val} HYBRID" if is_hybrid else hdr_val
         info["hdr"] = get_color_tag("HDR:", val, "FFFFA500")
