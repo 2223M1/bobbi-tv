@@ -2,9 +2,9 @@
   "schema": 1,
   "components": {
     "plugin.video.bobbi": {
-      "CHANGELOG.md": "6cb267d3db1ca7ece23b4149d0d424a1104eec40552b643e9513cf2fdc66b5b7",
+      "CHANGELOG.md": "a807e2a3957116f1a3c66b6f8d5f546803f29f27c56534fbeeba2112f61c175f",
       "README.md": "331eb8ea3d10f697c13a5810271a1f9182c7d4e4ece05ec9af0b353a6bee7d72",
-      "addon.xml": "9f578c745fd96ebc83742848bd865270a0946dceb0e76125d50fc94189661848",
+      "addon.xml": "4ddfdf4e3a89d97849b44685932b94ecdbaf92962953abe787010905a32ed721",
       "bobbi.py": "a8dac4cd24f31fc641940def2eb8e2d619c7c02e9383fecc2a3648070be051b2",
       "bobbi.select.json": "cfbffb55a9c01049dd335dc17d9d7436656e57896c2608f06bd09dabc627c6b7",
       "fanart.png": "65e37420e8595145d77d54cbd42f303aeebaf14b5d13916b39c47c5d00822162",
@@ -271,7 +271,7 @@
       "lib/gui/source_manager_dialog.py": "0eedd7bbb4cdea86becf3738a27b93f8c14c46bfe21a8e6fec39409cdde83e14",
       "lib/gui/source_pack_select.py": "057e7a8e4eb6cff4ff0e2a7aaa1d17656af4d4103a45519d179db50fd63da1d2",
       "lib/gui/source_pack_window.py": "d92448abe138e67c6eb49e256bc3dd2a087e21db2c7e8cafeaeb737e7b91cc12",
-      "lib/gui/source_select.py": "38ae4cc61115c546822b07e830e5e1e5fea2d7716d80623ec4dcacf61143270f",
+      "lib/gui/source_select.py": "f216d68731f7635f987673a7341cf08c0512c42fef6c30a1eaaa3948488f7cec",
       "lib/gui/terminal_actions.py": "3c18be1ba89e0e3d16bc0238de2776e30c66827e1ab7faf06459589e4f707216",
       "lib/jacktook/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "lib/jacktook/client.py": "6b69200fdfb653d95499701dac585ac294ffd391344b950adec5d71c3e6b97f0",
@@ -342,7 +342,7 @@
       "lib/utils/nuvio_context.py": "483f56208f59f5b57966759f43d85371819ee0971a4cbb24a9b86b3de67f703e",
       "lib/utils/parsers/pack_parser.py": "ad81009a16b34bfd325cef1dcb2f9ab5586104cfc1a66a988614e56acd17914b",
       "lib/utils/parsers/resolution.py": "6301287d387c0708f0d28aaceb7ad9b51b243b4b041a054e5e2a028b7659bec7",
-      "lib/utils/parsers/title_parser.py": "f81bb8f0f75c8b7782a229a1b844979cf10aaa56d1a53cc3e24560e47bb6a46c",
+      "lib/utils/parsers/title_parser.py": "e6f1e9193175dc2c44a6222eb910d0ab08c63af40ae7255ccb58fd824a1f044c",
       "lib/utils/parsers/xmltodict.py": "1850a53148146bb6bcd87a9b3d4c599827d2ef23a4340cba19959d285ea0127f",
       "lib/utils/player/bt_continuity.py": "1f78cc811278dcde1d27df1f2220885f36418f64e2afe1d7785810fefca589d4",
       "lib/utils/player/continuity.py": "566ecbce0f08c5f189465aac10f5ba7ec6c4892af9b9d3a4147d17a468b08cf6",
@@ -974,7 +974,7 @@
       "resources/white.png": "1b285f3936913e90a0dd6e0e07b8f09b964a4e4b95cca70b1883a576183642fc"
     },
     "script.bobbi.start": {
-      "addon.xml": "db67f2c179bfc2ae6ff5a693b2e46c5f80651fffa2fce6b77317e22118759338",
+      "addon.xml": "29e42c115d146849fbc6ea1f2c7119a61a3d8b4739fc4796184f144f2ffbc784",
       "default.py": "61a8c8dea81ac2d99b97a3bcf5f5927a61cffdded9bbbcfe1e2a33aafaa57c89",
       "resources/language/resource.language.en_gb/strings.po": "402f393a70e537cfe5c1a5e49e5649351ef75735fd40bd7172788ca97e35a1bc",
       "resources/language/resource.language.zh_cn/strings.po": "b26424b0f8df63894e9eed5d6df3037003c7f62ab17d3007e9690b8bff55859e"

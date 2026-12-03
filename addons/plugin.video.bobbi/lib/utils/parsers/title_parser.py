@@ -241,7 +241,7 @@ def _looks_like_release_group(candidate, bracketed=False):
     )
 
 
-def _extract_release_group(title):
+def extract_release_group(title):
     if not title:
         return ""
     title_without_extension = re.sub(
@@ -376,38 +376,20 @@ def source_has_chinese_subtitles(source):
 
 
 def parse_title_info(title, *, video_tags=None):
-    if not title:
-        return {
-            "codec": "",
-            "audio": "",
-            "hdr": "",
-            "source": "",
-            "format": "",
-            "edition": "",
-            "note": "",
-            "lang_detail": "",
-            "clean_title": "",
-            "badges": "",
-            "release_group": "",
-            "chinese_subtitles": "",
-            "has_chinese_subtitles": False,
-        }
+    """Full title analysis for callers that also need a cleaned title and subtitle claim."""
+    info = parse_release_badges(title, video_tags=video_tags)
+    info["clean_title"] = clean_display_title(title) if title else ""
+    info["chinese_subtitles"] = detect_chinese_subtitle_kind(title) if title else ""
+    info["has_chinese_subtitles"] = bool(info["chinese_subtitles"])
+    return info
 
-    info = {
-        "codec": "",
-        "audio": "",
-        "hdr": "",
-        "source": "",
-        "format": "",
-        "edition": "",
-        "note": "",
-        "lang_detail": "",
-        "release_group": "",
-        "chinese_subtitles": "",
-        "has_chinese_subtitles": False,
-        "clean_title": clean_display_title(title),
-        "badges": "",
-    }
+
+def parse_release_badges(title, *, video_tags=None):
+    """Only the release fields used by the source cards."""
+    info = {key: "" for key in ("codec", "audio", "hdr", "source", "format", "edition",
+                                "note", "lang_detail", "release_group", "badges")}
+    if not title:
+        return info
 
     title_upper = (
         title.upper()
@@ -516,9 +498,7 @@ def parse_title_info(title, *, video_tags=None):
     bullet = "[COLOR 80FFFFFF] • [/COLOR]"
     info["badges"] = f"  {bullet}  ".join(badges_list)
 
-    info["release_group"] = _extract_release_group(title)
-    info["chinese_subtitles"] = detect_chinese_subtitle_kind(title)
-    info["has_chinese_subtitles"] = bool(info["chinese_subtitles"])
+    info["release_group"] = extract_release_group(title)
 
     return info
 

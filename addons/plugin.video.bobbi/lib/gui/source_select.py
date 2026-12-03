@@ -57,7 +57,9 @@ from lib.utils.kodi.utils import (
 )
 from lib.utils.parsers.title_parser import (
     detect_chinese_subtitle_kind,
-    parse_title_info,
+    clean_display_title,
+    extract_release_group,
+    parse_release_badges,
     source_has_chinese_subtitles,
 )
 
@@ -868,7 +870,7 @@ class SourceSelect(BaseWindow):
         def get_release_groups():
             groups = {}
             for source in group_sources:
-                release_group = parse_title_info(source.title)["release_group"]
+                release_group = extract_release_group(source.title)
                 if release_group:
                     groups.setdefault(release_group.casefold(), set()).add(release_group)
             return [
@@ -935,7 +937,7 @@ class SourceSelect(BaseWindow):
             return [s for s in sources if _quality_key(_source_quality(s, getattr(self, 'item_information', {}))) == value]
         if kind in ('provider', 'release_group'):
             return [s for s in sources if _show_release_group(getattr(self, 'item_information', {}), s)
-                    and parse_title_info(s.title)['release_group'].casefold() == value.casefold()]
+                    and extract_release_group(s.title).casefold() == value.casefold()]
         if kind == 'language':
             return [s for s in sources if value in (getattr(s, 'languages', None) or [])
                     or value in (getattr(s, 'fullLanguages', None) or [])]
@@ -1148,7 +1150,7 @@ class SourceSelect(BaseWindow):
         for position, source in enumerate(self.list_sources):
             release = release_filename(source.title, context)
             video = release_quality(release) if ordered else None
-            info = parse_title_info(release, video_tags=(video.codec, video.hdr) if video else None)
+            info = parse_release_badges(release, video_tags=(video.codec, video.hdr) if video else None)
             key = key_for(source)
             if key not in cards:
                 cards[key] = xbmcgui.ListItem(label=source.title)
@@ -1160,7 +1162,8 @@ class SourceSelect(BaseWindow):
             if getattr(self, 'source_session', None):
                 menu_item.setProperty('source_key', self.source_session.key(source))
             menu_item.setProperty("title", source.title)
-            menu_item.setProperty("display_title", source.title if release != source.title else info["clean_title"])
+            if menu_item.fields is None or "display_title" in menu_item.fields:
+                menu_item.setProperty("display_title", source.title if release != source.title else clean_display_title(release))
             menu_item.setProperty("codec", info["codec"])
             menu_item.setProperty("audio", info["audio"])
             menu_item.setProperty("hdr_info", info["badges"])
@@ -1256,14 +1259,17 @@ class SourceSelect(BaseWindow):
             if getattr(source, 'shareFailure', '') in ('share_revoked', 'identity_changed'):
                 status = '分享已失效 · 可手动重试' if source.shareFailure == 'share_revoked' else '文件已变化 · 可手动重试'
             menu_item.setProperty("status_plain", status)
-            preference = source_preference(source, context, movie_years=getattr(self.source_session, 'movie_years', None))
             from lib.cinema.source_presentation import recommendation_label
-            first_label = recommendation_label(True, preference['caution'], status)
-            recommended = (self.source_session.key(source) == recommended_key
+            recommended = (key == recommended_key
                            if getattr(self, 'source_session', None) else position == 0)
             recommended = recommended and not getattr(source, 'shareFailure', '')
-            menu_item.setProperty("recommendation", first_label if recommended else "")
-            menu_item.setProperty("recommendation_reason", preference["reason"] if recommended else "")
+            # Ranking is already complete. Only the eligible recommendation displays
+            # its rationale; other cards still publish their own availability status.
+            preference = (source_preference(source, context, movie_years=getattr(self.source_session, 'movie_years', None))
+                          if recommended else None)
+            badge = recommendation_label(recommended, preference['caution'] if preference else False, status)
+            menu_item.setProperty("recommendation", badge if recommended else "")
+            menu_item.setProperty("recommendation_reason", preference["reason"] if preference else "")
             hint = []
             if ordered:
                 if facts.dimensions:
@@ -1285,7 +1291,7 @@ class SourceSelect(BaseWindow):
                 if note:
                     hint.append(_tr(91878, '来源备注：') + note)
             menu_item.setProperty("version_hint", ' · '.join(hint))
-            menu_item.setProperty("recommendation_status", recommendation_label(recommended, preference['caution'], status))
+            menu_item.setProperty("recommendation_status", badge)
             menu_item.setProperty("isPack", str(source.isPack))
             menu_item.flush()
 

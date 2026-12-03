@@ -154,6 +154,29 @@ GLASS_DIALOGS = {
 }
 
 
+def before_filter_checkmarks(raw, name):
+    # Preserve both original whole-tree pins. Reverse only the exact three
+    # image states and the text space reviewed on the signed Bobbi picker.
+    is_type = name == 'filter_type.xml'
+    x, new, old = (536, 492, 520) if is_type else (568, 524, 556)
+    gate = 'String.IsEqual(ListItem.Property(filter_active),true)'
+    for color, visible in [('FFF5F5F7', gate), ('FFF5F5F7', gate + ' + !Control.HasFocus(2000)'),
+                           ('FF1D1D1F', gate + ' + Control.HasFocus(2000)')]:
+        block = '\r\n'.join([
+            '          <control type="image">',
+            f'            <left>{x}</left><top>27</top><width>24</width><height>24</height>',
+            f'            <texture colordiffuse="{color}">bobbi/glass/icons/checkmark.png</texture>',
+            f'            <visible>{visible}</visible>',
+            '          </control>', '',
+        ]).encode()
+        assert raw.count(block) == 1
+        raw = raw.replace(block, b'')
+    def text_box(width):
+        return f'<left>32</left><top>6</top><width>{width}</width><height>66</height>'.encode()
+    assert raw.count(text_box(new)) == 3
+    return raw.replace(text_box(new), text_box(old))
+
+
 def before_glass_dialog(raw, name):
     """Reverse only the reviewed tag/classic-face merge; leave focus and geometry frozen."""
     indent, geometry, label_gates = GLASS_DIALOGS[name]
@@ -357,7 +380,10 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     visual = visual_rows(mirror, mirrored)
     for name in GLASS_DIALOGS:
         file = '1080i/' + name
-        raw = before_glass_dialog((mirror / file).read_bytes(), name)
+        raw = (mirror / file).read_bytes()
+        if name in ('filter_type.xml', 'filter_items.xml'):
+            raw = before_filter_checkmarks(raw, name)
+        raw = before_glass_dialog(raw, name)
         mirrored[file] = hashlib.sha256(raw).hexdigest()
         visual[file] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     file = '1080i/extras.xml'
