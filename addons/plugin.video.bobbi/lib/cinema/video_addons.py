@@ -39,6 +39,10 @@ def compile_search(template, title):
     return url.path + '?' + urlencode([(k, title.strip() if v == '{title}' else v) for k, v in fields])
 
 
+class PreferencesBusy(Exception):
+    """An edit temporarily prevents reading or changing local pins and mappings."""
+
+
 class Preferences:
     """Pin identity, never plugin results. A disabled plugin can be re-enabled without losing its pin."""
     def __init__(self, binding):
@@ -46,19 +50,34 @@ class Preferences:
         self.file = binding.root() / 'local-video-addons.sqlite3'
 
     @contextmanager
-    def connection(self):
+    def connection(self, *, read_only=False):
         self.binding.require_current()
-        self.file.parent.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(str(self.file), timeout=3)) as db, db:
-            db.execute('CREATE TABLE IF NOT EXISTS addons (id TEXT PRIMARY KEY, pinned INTEGER NOT NULL DEFAULT 0, search TEXT NOT NULL DEFAULT "")')
-            yield db
+        try:
+            if read_only:
+                conn = sqlite3.connect(self.file.as_uri() + '?mode=ro', uri=True, timeout=0.1)
+            else:
+                self.file.parent.mkdir(parents=True, exist_ok=True)
+                conn = sqlite3.connect(str(self.file), timeout=3)
+            with closing(conn) as db, db:
+                if not read_only:
+                    db.execute('CREATE TABLE IF NOT EXISTS addons (id TEXT PRIMARY KEY, pinned INTEGER NOT NULL DEFAULT 0, search TEXT NOT NULL DEFAULT "")')
+                yield db
+                self.binding.require_current()
+        except sqlite3.OperationalError as exc:
             self.binding.require_current()
+            code = getattr(exc, 'sqlite_errorcode', 0) & 0xff
+            if code in (5, 6) or str(exc) in ('database is locked', 'database table is locked'):
+                raise PreferencesBusy from exc
+            raise
 
     def all(self):
         self.binding.require_current()
         if not self.file.is_file():
             return {}
-        with self.connection() as db:
+        with self.connection(read_only=True) as db:
+            # The first writer can create the file before its schema is committed.
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='addons'").fetchone():
+                return {}
             return {i: (bool(p), s) for i, p, s in db.execute('SELECT id,pinned,search FROM addons') if valid_id(i)}
 
     def save(self, addon, *, pinned=None, search=None):
@@ -86,10 +105,19 @@ def inventory(call):
 
 
 def available(call, prefs, *, pinned=False, search=False):
-    settings = prefs.all()
-    rows = [a for k, a in inventory(call).items()
-            if (not pinned or settings.get(k, (False, ''))[0]) and
-            (not search or settings.get(k, (False, ''))[1])]
+    prefs.binding.require_current()
+    settings = prefs.all() if pinned or search else {}
+    return enabled_rows(call, settings, pinned=pinned, search=search)
+
+
+def enabled_rows(call, settings, *, pinned=False, search=False):
+    matches = None
+    if pinned or search:
+        matches = {k for k, (pin, template) in settings.items()
+                   if (not pinned or pin) and (not search or template)}
+        if not matches:
+            return []
+    rows = [a for k, a in inventory(call).items() if matches is None or k in matches]
     return sorted(rows, key=lambda a: (str(a.get('name') or '').casefold(), a['addonid']))
 
 

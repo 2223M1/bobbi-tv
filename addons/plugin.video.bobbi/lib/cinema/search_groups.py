@@ -4,8 +4,8 @@ import json
 import sys
 from urllib.parse import urlencode
 
-from .companion_search import BASE, _rpc, _text
-from .video_addons import Preferences, available, destination, valid_title
+from .companion_search import BASE, _rpc, _text, retry_busy
+from .video_addons import Preferences, PreferencesBusy, available, destination, valid_title
 
 
 def query_text(value):
@@ -47,6 +47,7 @@ def registered(store, profile, query, group):
                 yield row.name, link(action='catalog_search', source=row.id, rev=revision, q=query), True
 
 
+@retry_busy
 def open_plugin(params):
     """Resolve the currently enabled addon only after the user selects its row."""
     import xbmc
@@ -67,7 +68,6 @@ def open_plugin(params):
 def listing(params):
     import xbmcgui
     import xbmcplugin
-    from bobbi_platform.libraries import Registry, LibraryError
     from bobbi_platform.paths import ProfileBinding
     binding = ProfileBinding()
     query = query_text(params.get('query'))
@@ -82,21 +82,33 @@ def listing(params):
         rows.extend((_text(label), route('bobbi_search_groups', group=key, query=query), True)
                     for key,label in [('kodi',91931),('servers',91932),('sources',91933)])
         # Registration is local. No installed plugin receives even the title until explicitly chosen.
-        if available(_rpc, Preferences(binding), search=True):
+        try:
+            show_plugins = bool(available(_rpc, Preferences(binding), search=True))
+        except PreferencesBusy:
+            show_plugins = True  # This optional group can be retried; the local rows still work.
+        if show_plugins:
             rows.append((_text(91879), route('bobbi_search_groups', group='plugins', query=query), True))
     elif group == 'kodi':
         rows = [(_text(label),local_query(media,query),True) for media,label in [('movies',91934),('tvshows',91935)]]
     elif group == 'plugins':
-        from bobbi_platform.emby_dynamic import _profile_tag
-        for addon in available(_rpc, Preferences(binding), search=True):
+        try:
+            choices = available(_rpc, Preferences(binding), search=True)
+        except PreferencesBusy:
+            choices = []
+            rows.append((_text(91991), route('bobbi_search_groups', group=group, query=query), True))
+        if choices:
+            from bobbi_platform.emby_dynamic import _profile_tag
+            tag = _profile_tag(binding.root())
+        for addon in choices:
             url = route('bobbi_search_open_plugin', addon=addon['addonid'], query=query,
-                        profile=_profile_tag(binding.root()))
+                        profile=tag)
             rows.append((addon.get('name') or addon['addonid'], url, False))
     else:
         if group == 'sources':
             rows.append((_text(91936), route('personal_catalog', mode='search_scopes', text=query, view='works'), True))
         path = binding.root()/'libraries.sqlite3'
         if path.is_file():
+            from bobbi_platform.libraries import Registry, LibraryError
             try:
                 with closing(Registry(path, read_only=True, timeout=.2)) as store:
                     rows.extend(registered(store, binding.root(), query, group))

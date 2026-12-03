@@ -7350,3 +7350,7 @@ msgstr "All"
 msgctxt "#91990"
 msgid "Other"
 msgstr "Other"
+
+msgctxt "#91991"
+msgid "Plugin settings are busy · Retry"
+msgstr ""

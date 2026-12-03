@@ -1,9 +1,10 @@
 """Entrypoints to Kodi plugins. Bobbi does not proxy their directories, dialogs or playback."""
+from functools import wraps
 import json
 import sys
 from urllib.parse import urlencode
 
-from .video_addons import Preferences, available, destination, inventory, valid_id, valid_title
+from .video_addons import Preferences, PreferencesBusy, available, enabled_rows, destination, inventory, valid_id, valid_title
 
 BASE = 'plugin://plugin.video.bobbi/?'
 
@@ -50,18 +51,28 @@ def listing(params):
     prefs = _prefs()
     only_pins = params.get('pins') == '1'
     xbmcplugin.setPluginCategory(handle, _text(91882 if only_pins else 91880))
-    present = available(_rpc, prefs, pinned=only_pins)
-    saved = prefs.all()
+    try:
+        saved = prefs.all()
+    except PreferencesBusy:
+        saved = None
+    present = enabled_rows(_rpc, saved or {}, pinned=only_pins)
+    prefs.binding.require_current()
     for row in present:
         key = row['addonid']
         item = xbmcgui.ListItem(label=row.get('name') or key)
         item.setArt({'icon': row.get('thumbnail') or 'DefaultAddonVideo.png'})
-        pin = saved.get(key, (False, ''))[0]
-        item.addContextMenuItems([(_text(91884 if pin else 91883), _cmd('bobbi_plugin_pref', addon=key, op='unpin' if pin else 'pin')),
-                                  (_text(91885), _cmd('bobbi_plugin_pref', addon=key, op='map'))])
+        if saved is not None:
+            pin = saved.get(key, (False, ''))[0]
+            item.addContextMenuItems([(_text(91884 if pin else 91883), _cmd('bobbi_plugin_pref', addon=key, op='unpin' if pin else 'pin')),
+                                      (_text(91885), _cmd('bobbi_plugin_pref', addon=key, op='map'))])
         # Give Kodi the real plugin folder: it owns its history stack, service, scraper and player.
         xbmcplugin.addDirectoryItem(handle, 'plugin://' + key + '/', item, isFolder=True)
-    if not present:
+    if saved is None:
+        item = xbmcgui.ListItem(label=_text(91991))
+        item.setProperty('IsPlayable', 'false')
+        target = BASE + urlencode(dict(action='bobbi_video_addons', pins=int(only_pins)))
+        xbmcplugin.addDirectoryItem(handle, target, item, isFolder=True)
+    elif not present:
         item = xbmcgui.ListItem(label=_text(91889 if only_pins else 91890))
         item.setProperty('IsPlayable', 'false')
         xbmcplugin.addDirectoryItem(handle, BASE + 'action=bobbi_plugin_browser', item, isFolder=False)
@@ -74,6 +85,18 @@ def browser(params):
     xbmc.executebuiltin('ActivateWindow(AddonBrowser)')
 
 
+def retry_busy(action):
+    @wraps(action)
+    def run(params):
+        try:
+            return action(params)
+        except PreferencesBusy:
+            import xbmcgui
+            xbmcgui.Dialog().notification(_text(91880), _text(91991))
+    return run
+
+
+@retry_busy
 def preference(params):
     import xbmc
     import xbmcgui
@@ -106,6 +129,7 @@ def preference(params):
     xbmc.executebuiltin('Container.Refresh')
 
 
+@retry_busy
 def search(params):
     import xbmc
     import xbmcgui

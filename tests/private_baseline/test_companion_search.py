@@ -76,3 +76,63 @@ def test_disabling_addon_while_chooser_is_open_never_dispatches(tmp_path,monkeyp
     monkeypatch.setitem(sys.modules,'xbmcgui',SimpleNamespace(Dialog=lambda:SimpleNamespace(select=pick)))
     monkeypatch.setitem(sys.modules,'xbmc',SimpleNamespace(executebuiltin=lambda *_:pytest.fail('disabled plugin handoff')))
     ui.search({'title':'movie'})
+
+
+def test_unmapped_search_never_enumerates_installed_plugins(tmp_path):
+    prefs, _, _, _ = setup(tmp_path)
+    def unexpected(*_):
+        pytest.fail('No local mapping could match this request')
+    assert available(unexpected, prefs(), search=True) == []
+    prefs().save(A, pinned=True)
+    assert available(unexpected, prefs(), search=True) == []
+
+
+def test_live_preference_edit_cannot_hide_installed_plugins_or_local_search(tmp_path, monkeypatch):
+    import sqlite3
+    import sys
+    from contextlib import closing
+    from lib.cinema import search_groups as groups
+    from bobbi_platform import paths
+
+    prefs, _, _, call = setup(tmp_path)
+    p = prefs()
+    p.save(A, pinned=True, search='/?q={title}')
+    monkeypatch.setattr(paths, 'ProfileBinding', lambda: p.binding)
+    monkeypatch.setattr(ui, '_prefs', lambda: p)
+    for module in (groups, ui):
+        monkeypatch.setattr(module, '_rpc', call)
+        monkeypatch.setattr(module, '_text', str)
+    rows, menus, ends = [], [], []
+    def item(**kwargs):
+        return SimpleNamespace(setArt=lambda *_:None, setProperty=lambda *_:None,
+                               addContextMenuItems=menus.extend)
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(ListItem=item))
+    monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(
+        setPluginCategory=lambda *_: None, setContent=lambda *_: None,
+        addDirectoryItem=lambda _, url, item, isFolder:rows.append(url),
+        addDirectoryItems=lambda _, items, n:rows.extend(r[0] for r in items),
+        endOfDirectory=lambda *a, **kw:ends.append(kw)))
+    monkeypatch.setattr(sys, 'argv', ['plugin', '7'])
+    with closing(sqlite3.connect(p.file)) as edit:
+        edit.execute('BEGIN EXCLUSIVE')
+        ui.listing({})
+        assert {'plugin://' + k + '/' for k in (A,B)} <= set(rows)
+        assert not menus, 'An unknown pin state must not offer an opposite edit'
+        rows.clear()
+        groups.listing({'query':'Twin'})
+        assert any('group=kodi' in url for url in rows)
+        rows.clear()
+        groups.listing({'query':'Twin','group':'kodi'})
+        assert {urlsplit(url).netloc for url in rows} == {'movies','tvshows'}
+        rows.clear()
+        groups.listing({'query':'Twin','group':'plugins'})
+        assert len(rows) == 1 and parse_qs(urlsplit(rows[0]).query)['group'] == ['plugins']
+        assert A not in rows[0]
+        rows.clear()
+        ui.listing({'pins':'1'})
+        assert len(rows) == 1 and parse_qs(urlsplit(rows[0]).query)['pins'] == ['1']
+        assert len(ends) == 5 and not any(x.get('succeeded') is False for x in ends)
+        edit.rollback()
+    rows.clear()
+    ui.listing({'pins':'1'})
+    assert rows == ['plugin://' + A + '/'] and p.all()[A] == (True, '/?q={title}')
