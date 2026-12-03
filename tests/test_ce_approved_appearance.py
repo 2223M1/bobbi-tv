@@ -292,6 +292,20 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     # placeholders appear. Leave all other variables, labels and layout pinned.
     variables = '1080p/Variables.xml'
     raw = before_glass_skin((skin / variables).read_bytes(), 'Variables.xml')
+    # Only this cache readout changed. Keep its 140px text box, the capsule,
+    # animation, surrounding controls and all established fingerprints pinned.
+    cache_variable = (b'  <variable name="BobbiBufferingLabel">\n'
+                      b'    <value condition="Integer.IsGreater(Player.CacheLevel,0)">$LOCALIZE[439] $INFO[Player.CacheLevel,,%]</value>\n'
+                      b'    <value>$LOCALIZE[15107]</value>\n  </variable>\n')
+    assert raw.count(cache_variable) == 1
+    raw = raw.replace(cache_variable, b'')
+    full = '1080p/VideoFullScreen.xml'
+    screen = (skin / full).read_bytes()
+    label = b'<label>$VAR[BobbiBufferingLabel]</label>'
+    assert screen.count(label) == 1
+    screen = screen.replace(label, '<label>$INFO[Player.CacheLevel,缓冲 ,%]</label>'.encode())
+    rows[full] = hashlib.sha256(screen).hexdigest()
+    visual[full] = hashlib.sha256(ET.canonicalize(screen, with_comments=False).encode()).hexdigest()
     def verdict(prop, label):
         return (f'    <value condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.{prop}),'
                 f'Window(Home).Property(Bobbi.OSD.StreamPanel))">$LOCALIZE[{label}]</value>\n').encode()
