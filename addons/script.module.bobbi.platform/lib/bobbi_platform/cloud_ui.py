@@ -102,7 +102,8 @@ def choose_client(dialog, root):
     return selected, names[index]
 
 
-def login():
+def login(*, qr_only=False):
+    """Keep sign-out in the 115 management entry; a named QR action skips that menu."""
     import xbmcgui
     import xbmcvfs
     dialog = xbmcgui.Dialog()
@@ -114,7 +115,7 @@ def login():
         dialog.ok(tr(None, '115 暂时无法登录', '115 Sign-In Unavailable'),
                   tr(None, '请稍等片刻再试，已有账号保留。', 'Try again shortly. Your saved account is kept.'))
         return False
-    if expected['authenticated']:
+    if expected['authenticated'] and not qr_only:
         choice = dialog.select(tr(None, '115 分享播放', '115 Share Playback'),
                                [tr(None, '扫码切换或重新登录', 'Scan to Switch or Sign In Again'),
                                 tr(None, '退出登录', 'Sign Out')])

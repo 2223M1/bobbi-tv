@@ -682,6 +682,68 @@ def choose_files(dialog):
                 return open_existing_cd2(dialog)
 
 
+def _manage_provider(dialog, row, monitor):
+    from .account_dialog import select_returning
+    provider = row['provider']
+    previous = None
+    while row is not None and not monitor.abortRequested():
+        en = is_english()
+        disp_name = provider_display_name(provider)
+        actions = ([('login', 'QR Sign-In / Switch Account' if en else '扫码登录 / 切换账号')]
+                   if 'qr_login' in row['capabilities'] else [])
+        if row['account']['authenticated']:
+            if 'list_files' in row['capabilities']:
+                actions.append(('browse', 'Browse My Files' if en else '浏览我的文件'))
+            if provider == '115':
+                actions.append(('offline', 'View Offline Tasks' if en else '查看离线任务'))
+            actions.append(('logout', 'Sign Out of This Cloud Drive' if en else '退出此网盘'))
+        if not actions:
+            dialog.ok(
+                tr(None, '当前能力尚不可用', 'No Available Action'),
+                tr(None, '此网盘尚未接入登录，已列出的目录或播放能力需要先有有效账号。',
+                   'Sign-in is not wired for this provider; folder and playback access require a valid account.'),
+            )
+            return
+        keys = [key for key, _ in actions]
+        action = select_returning(dialog, disp_name, [label for _, label in actions], keys, previous)
+        if not 0 <= action < len(actions) or monitor.abortRequested():
+            return
+        selected = previous = keys[action]
+        if selected == 'login':
+            if provider == '115':
+                from .cloud_ui import login as existing_login
+                existing_login(qr_only=True)
+            else:
+                login(row, dialog)
+        elif selected == 'offline':
+            offline_tasks(row, dialog, monitor)
+        elif selected == 'browse':
+            if browse(row, dialog):
+                return True
+        elif dialog.yesno(
+            (f'Sign Out of {disp_name}?' if en else '退出 ' + NAMES[provider] + '？'),
+            tr(None, '仅移除此网盘在本机保存的登录，取消待登录任务；其他网盘和云端文件保留。',
+               'Removes only the saved local sign-in for this drive and cancels pending QR sessions; other drives and cloud files are kept.'),
+        ):
+            try:
+                call('pan_logout', {'expected': row['account']})
+            except (ValueError, OSError, RuntimeError):
+                dialog.ok(
+                    tr(None, '未确认退出结果', 'Sign-Out Outcome Unconfirmed'),
+                    tr(None, '请重新打开网盘管理查看状态。', 'Reopen Cloud Management to check current status.'),
+                )
+
+        if monitor.abortRequested():
+            return
+        # Rebuild actions from the current owner snapshot. A switch or sign-out
+        # can change both the visible actions and the next operation's scope.
+        try:
+            row = next((current for current in _status()
+                        if current['provider'] == provider and current['capabilities']), None)
+        except (ValueError, OSError, RuntimeError, KeyError, TypeError):
+            return  # The parent list handles an unavailable backend.
+
+
 def manage(dialog, *, first_rows=None):
     import xbmc
     from .account_dialog import select_returning
@@ -747,47 +809,5 @@ def manage(dialog, *, first_rows=None):
                     '使用已有挂载无需在这里再次扫码；发现挂载不代表账号已验证或文件可读。')
             dialog.textviewer(labels[len(rows)], '\n'.join(lines) + '\n\n' + note)
             continue
-        row = rows[choice]
-        disp_name = provider_display_name(row['provider'])
-        actions = ([('login', 'QR Sign-In / Switch Account' if en else '扫码登录 / 切换账号')]
-                   if 'qr_login' in row['capabilities'] else [])
-        if row['account']['authenticated']:
-            if 'list_files' in row['capabilities']:
-                actions.append(('browse', 'Browse My Files' if en else '浏览我的文件'))
-            if row['provider'] == '115':
-                actions.append(('offline', 'View Offline Tasks' if en else '查看离线任务'))
-            actions.append(('logout', 'Sign Out of This Cloud Drive' if en else '退出此网盘'))
-        if not actions:
-            dialog.ok(
-                tr(None, '当前能力尚不可用', 'No Available Action'),
-                tr(None, '此网盘尚未接入登录，已列出的目录或播放能力需要先有有效账号。',
-                   'Sign-in is not wired for this provider; folder and playback access require a valid account.'),
-            )
-            continue
-        action = dialog.select(disp_name, [label for _, label in actions])
-        if not 0 <= action < len(actions):
-            continue
-        selected = actions[action][0]
-        if selected == 'login':
-            if row['provider'] == '115':
-                from .cloud_ui import login as existing_login
-                existing_login()
-            else:
-                login(row, dialog)
-        elif selected == 'offline':
-            offline_tasks(row, dialog, monitor)
-        elif selected == 'browse':
-            if browse(row, dialog):
-                return True
-        elif dialog.yesno(
-            (f'Sign Out of {disp_name}?' if en else '退出 ' + NAMES[row['provider']] + '？'),
-            tr(None, '仅移除此网盘在本机保存的登录，取消待登录任务；其他网盘和云端文件保留。',
-               'Removes only the saved local sign-in for this drive and cancels pending QR sessions; other drives and cloud files are kept.'),
-        ):
-            try:
-                call('pan_logout', {'expected': row['account']})
-            except (ValueError, OSError, RuntimeError):
-                dialog.ok(
-                    tr(None, '未确认退出结果', 'Sign-Out Outcome Unconfirmed'),
-                    tr(None, '请重新打开网盘管理查看状态。', 'Reopen Cloud Management to check current status.'),
-                )
+        if _manage_provider(dialog, rows[choice], monitor):
+            return True
