@@ -27,6 +27,7 @@ class SourceListSession:
         self.rank, self.limit, self.capacity = rank, limit, capacity
         self.lock = RLock()
         self.entries, self.providers = {}, {}
+        self._provider_keys = {}  # Unique accepted candidates, not HTTP response counts.
         self.revision = 0
         self.content_revision = 0
         self._ranked_cache = None
@@ -138,8 +139,11 @@ class SourceListSession:
                     retained.requiresCatalogEpisodeProof = True
             if changed:
                 self._content_changed()
+            if copies:
+                self._provider_keys.setdefault(provider, set()).update(key for key, _ in copies)
             previous_completion = self.providers.get(provider, {}).get('completion')
-            self.providers[provider] = dict(state=state, error=str(error)[:120], count=len(copies))
+            self.providers[provider] = dict(state=state, error=str(error)[:120],
+                                           count=len(self._provider_keys.get(provider, ())))
             if completion is not None:
                 self.providers[provider]['completion'] = asdict(completion)
             elif previous_completion is not None:
@@ -244,7 +248,7 @@ class SourceListSession:
                     or any(not provider_failed(self.providers.get(key, {})) for key in providers)):
                 return False
             for key in providers:
-                self.providers[key] = dict(state='PENDING', error='', count=0)
+                self.providers[key] = dict(state='PENDING', error='', count=self.providers[key]['count'])
             self.providers['setup'] = dict(state='PENDING', error='', count=0)
             self.revision += 1
             return True

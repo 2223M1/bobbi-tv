@@ -2,6 +2,14 @@
 from dataclasses import dataclass
 import re
 
+SHARELIB_ISSUES = frozenset({
+    'auth', 'access', 'rate', 'service', 'response', 'size', 'network', 'retry', 'unknown',
+})
+
+
+def _combine_issue(a, b):
+    return 'unknown' if a and b and a != b else a or b
+
 
 def provider_failed(record):
     """A limited/stale snapshot is not itself a failed network query."""
@@ -51,6 +59,9 @@ def provider_diagnostics(providers):
         age = completion.get('snapshot_age')
         if type(age) is int and 0 <= age <= 2147483647:
             row['completion']['snapshot_age'] = age
+        issue = completion.get('sharelib_issue')
+        if name == 'sharelib' and isinstance(issue, str) and issue in SHARELIB_ISSUES:
+            row['completion']['sharelib_issue'] = issue
         result.append(row)
     return result
 
@@ -66,9 +77,12 @@ class SearchCompletion:
     truncated: int = 0
     snapshot_age: int = 0
     failed_stations: tuple = ()
+    sharelib_issue: str = ''
 
     def __post_init__(self):
         from .library_labels import PUBLIC_STATIONS
+        if not isinstance(self.sharelib_issue, str) or (self.sharelib_issue and self.sharelib_issue not in SHARELIB_ISSUES):
+            raise ValueError('Only classified ShareLib issues are reportable')
         if isinstance(self.failed_stations, list) and len(self.failed_stations) <= 16:
             object.__setattr__(self, 'failed_stations', tuple(self.failed_stations))
         if (not isinstance(self.failed_stations, tuple) or len(self.failed_stations) > 16
@@ -98,14 +112,16 @@ class SearchCompletion:
             self.succeeded + other.succeeded, self.failed + other.failed,
             self.skipped + other.skipped, self.timed_out + other.timed_out,
             self.stale + other.stale, self.truncated + other.truncated,
-            max(self.snapshot_age, other.snapshot_age), tuple(sorted(set(self.failed_stations + other.failed_stations))))
+            max(self.snapshot_age, other.snapshot_age), tuple(sorted(set(self.failed_stations + other.failed_stations))),
+            _combine_issue(self.sharelib_issue, other.sharelib_issue))
 
     def with_parse_failures(self, count):
         if type(count) is not int or not 0 <= count <= self.succeeded:
             raise ValueError('Parse failures must be an integer within successful query count')
         return SearchCompletion(self.planned, self.succeeded - count,
                                 self.failed + count, self.skipped, self.timed_out,
-                                self.stale, self.truncated, self.snapshot_age, self.failed_stations)
+                                self.stale, self.truncated, self.snapshot_age, self.failed_stations,
+                                _combine_issue(self.sharelib_issue, 'unknown' if count and self.sharelib_issue else ''))
 
     def summary(self):
         return 'queries={}/{} failed={} skipped={} timed_out={} stale={} truncated={} snapshot_age={}'.format(

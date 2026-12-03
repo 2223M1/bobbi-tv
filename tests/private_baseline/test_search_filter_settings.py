@@ -1,7 +1,9 @@
 """Entry-owned filter settings; debrid is stubbed at this filter-only boundary."""
 from frozen_history import source_bytes
 import ast
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 from time import monotonic
@@ -450,23 +452,28 @@ def fallback_filters(entry_filters, monkeypatch):
     from bobbi_core.search_completion import SearchCompletion, SearchResults
 
     fixture, search = entry_filters, entry_filters.pipeline.search
-    state = SimpleNamespace(queries=['Fixture'], branch='single', streamed=[], provider_calls=[],
-                            client_getters=[], completion=SearchCompletion(2, succeeded=1, failed=1))
+    state = SimpleNamespace(queries=['Fixture'], aliases=['Fixture'], episode_pair=(1, 1),
+                            branch='single', streamed=[], provider_calls=[], client_getters=[],
+                            completion=SearchCompletion(2, succeeded=1, failed=1))
     monkeypatch.setattr(search.xbmc, 'getSkinDir', lambda: 'skin.bobbi.cinema')
     monkeypatch.setattr(search, '_build_title_fallback_queries', lambda *a, **kw: state.queries)
-    monkeypatch.setattr(search, '_cinema_catalog_aliases', lambda *a, **kw: ['Fixture'])
+    monkeypatch.setattr(search, '_cinema_catalog_aliases', lambda *a, **kw: state.aliases)
     monkeypatch.setattr(search, '_cinema_anime_queries', lambda *a, **kw: [])
     monkeypatch.setattr(search, '_anime_absolute_query', lambda *a, **kw: '')
     monkeypatch.setattr(search, '_anime_release_query', lambda *a, **kw: '')
 
+    def default_response(publish):
+        if publish is not None:
+            publish(SearchResults(fixture.rows(), state.completion))
+        return SearchResults(fixture.rows(), state.completion)
+
+    state.respond = default_response
+
     def provider(*args, **kwargs):
         state.provider_calls.append((args, kwargs))
-        assert args == ('Fixture', 'tv', 1, 1)
-        assert kwargs.get('title_queries') == (state.queries if state.branch == 'multi' else None)
-        rows = SearchResults(fixture.rows(), state.completion)
-        if state.branch == 'publish':
-            kwargs['publish'](SearchResults(fixture.rows(), state.completion))
-        return rows
+        assert args == ('Fixture', 'tv', *state.episode_pair)
+        assert kwargs.get('title_queries') == (state.queries[:3] if len(state.queries) > 1 else None)
+        return state.respond(kwargs.get('publish'))
 
     def client(indexer, settings_getter=None):
         assert indexer == search.Indexer.JACKETT
@@ -475,8 +482,9 @@ def fallback_filters(entry_filters, monkeypatch):
 
     monkeypatch.setattr(search, 'get_client', client)
 
-    def prepare(branch, include):
+    def prepare(branch, include, *, season=1, episode=1):
         state.branch = branch
+        state.episode_pair = season, episode
         state.queries = ['Fixture', 'Fixture Alias'] if branch == 'multi' else ['Fixture']
         values = configuration(include_season_packs=include, codec_hevc_enabled=True,
             jackett_enabled=True, prowlarr_enabled=False, jackgram_enabled=False,
@@ -490,7 +498,7 @@ def fallback_filters(entry_filters, monkeypatch):
         tasks = []
         manager = SimpleNamespace(submit_task=lambda *args, **kwargs: tasks.append((args, kwargs)))
         backend = SimpleNamespace(get=lambda key: ['Jackett'] if key == 'source_manager_selection' else None)
-        search._submit_search_tasks_managed(manager, None, 'Fixture', 'tv', 'tv', 1, 1,
+        search._submit_search_tasks_managed(manager, None, 'Fixture', 'tv', 'tv', season, episode,
             {'tmdb_id': 123}, '', 123, None, cache_backend=backend, settings_getter=state.getter)
         assert len(tasks) == 1
         state.task_args, state.task_kwargs = tasks[0]
@@ -568,6 +576,83 @@ def test_fallback_catalog_screening_omitted_getter_keeps_legacy_default(fallback
     assert fixture.state.client_getters == [None]
     assert result.completion == fixture.state.completion
     assert not fixture.entry.pipeline.debrid_calls
+
+
+def test_fallback_catalog_screening_reuses_lexical_work_from_publication(fallback_filters, monkeypatch):
+    from bobbi_core import episode_scope
+    from bobbi_core.search_completion import SearchCompletion, SearchResults
+
+    fixture = fallback_filters
+    fixture.prepare('publish', False)
+    fixture.state.queries = ['Fixture', 'Fixture Alias']
+    template = fixture.entry.pipeline.row('a')
+    # A broad fanout can collect more distinct titles than the shared lexical
+    # cache retains. Keep work, season and episode fixed across those titles.
+    rows = [replace(template, title=f'Fixture S01E01 1080p WEB-DL H264-G{n:04d}',
+                    infoHash=f'{n + 1:040x}', guid=f'release-{n}') for n in range(550)]
+    batches = rows[:275], rows[275:]
+    partial = SearchCompletion(1, succeeded=1)
+    consume_aliases = episode_scope._consume_aliases
+    lexical_calls, calls_after_publish = 0, 0
+
+    def count_lexical_work(*args):
+        nonlocal lexical_calls
+        lexical_calls += 1
+        return consume_aliases(*args)
+
+    monkeypatch.setattr(episode_scope, '_consume_aliases', count_lexical_work)
+
+    def respond(publish):
+        nonlocal calls_after_publish
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            for batch in batches:
+                worker.submit(publish, SearchResults(deepcopy(batch), partial)).result()
+        calls_after_publish = lexical_calls
+        return SearchResults(deepcopy(rows), fixture.state.completion)
+
+    fixture.state.respond = respond
+    final = fixture.run()
+    assert len(fixture.state.streamed) == len(batches)
+    for actual, expected in zip(fixture.state.streamed, batches):
+        assert [row.guid for row in actual] == [row.guid for row in expected]
+        assert actual.completion == partial
+    assert [row.guid for row in final] == [row.guid for row in rows]
+    assert final.completion == fixture.state.completion
+    assert calls_after_publish > 0
+    # Measure grammar work rather than time, without asserting a cache size or
+    # how many internal grammar calls are needed to classify a new title.
+    reclassified = lexical_calls - calls_after_publish
+    assert reclassified <= calls_after_publish // 10, (
+        f'Final list repeated {reclassified} lexical checks after {calls_after_publish} published checks'
+    )
+
+
+def test_fallback_catalog_screening_uses_each_requests_alias_season_and_episode(fallback_filters):
+    from bobbi_core.search_completion import SearchResults
+
+    fixture = fallback_filters
+    row = fixture.entry.pipeline.row
+    rows = [row('a', 'Fixture S01E01 1080p'), row('b', 'Other Show S01E01 1080p'),
+            row('c', 'Other Show S02E01 1080p'), row('d', 'Other Show S02E02 1080p')]
+
+    def respond(publish):
+        publish(SearchResults(deepcopy(rows), fixture.state.completion))
+        return SearchResults(deepcopy(rows), fixture.state.completion)
+
+    fixture.state.respond = respond
+    for alias, season, episode, expected in (
+        ('Fixture', 1, 1, 'a'),
+        ('Other Show', 1, 1, 'b'),
+        ('Other Show', 2, 1, 'c'),
+        ('Other Show', 2, 2, 'd'),
+        ('Fixture', 1, 1, 'a'),
+    ):
+        fixture.prepare('publish', False, season=season, episode=episode)
+        fixture.state.aliases = [alias]
+        fixture.state.streamed.clear()
+        final = fixture.run()
+        assert tokens(final) == [expected], (alias, season, episode)
+        assert [tokens(batch) for batch in fixture.state.streamed] == [[expected]]
 
 
 def test_title_only_quality_and_codec_tokens_do_not_drop_the_actual_release(pipeline):

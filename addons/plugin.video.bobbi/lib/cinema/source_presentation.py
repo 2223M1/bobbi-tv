@@ -39,6 +39,18 @@ def window_fields(info, details=None, season_details=None):
     return result
 
 
+_SHARELIB_FAILURE_TEXT = {
+    'auth': '授权检查未通过，请检查共享目录授权',
+    'access': '服务拒绝访问，请检查目录权限',
+    'rate': '服务限流，请稍后重试',
+    'service': '服务暂不可用，请稍后重试',
+    'response': '响应格式无法读取，可先选其他来源',
+    'size': '响应超出处理上限，可先选其他来源',
+    'network': '传输未完成，请检查连接后重试',
+    'retry': '暂不能重试授权，请稍后重试',
+}
+
+
 def search_status(providers, has_results):
     """PARTIAL can mean a deliberate query budget, not a failed provider."""
     terminal = {'COMPLETE', 'PARTIAL', 'FAILED', 'TIMEOUT', 'CANCELLED'}
@@ -63,6 +75,13 @@ def search_status(providers, has_results):
             note = name + ('部分超时' if receipt.get('timed_out') else '部分查询失败')
         else:
             note = name + ('查询超时' if row.get('state') == 'TIMEOUT' else '查询失败')
+        issue = receipt.get('sharelib_issue')
+        if name == '共享目录' and row.get('state') == 'FAILED' and isinstance(issue, str):
+            specific = _SHARELIB_FAILURE_TEXT.get(issue)
+            if specific:
+                note = name + specific
+        if has_results and not receipt.get('stale') and row.get('count', 0):
+            note += '，已收到 {} 个候选'.format(row['count'])
         if note not in notes:
             notes.append(note)
     status = ('正在查询 {} 个来源'.format(pending) if pending else

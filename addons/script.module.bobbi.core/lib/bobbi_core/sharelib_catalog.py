@@ -37,7 +37,7 @@ def clear_global_sharelib_cache():
 
 
 def _sharelib_hot_get(scope_tag, key, ttl, now):
-    full_key = scope_tag + ':' + key
+    full_key = (scope_tag, key)
     entry = _GLOBAL_SHARELIB_RAW_CACHE.get(full_key)
     if entry is not None:
         ts, val = entry
@@ -48,7 +48,7 @@ def _sharelib_hot_get(scope_tag, key, ttl, now):
 
 
 def _sharelib_hot_put(scope_tag, key, val, now):
-    full_key = scope_tag + ':' + key
+    full_key = (scope_tag, key)
     if len(_GLOBAL_SHARELIB_RAW_CACHE) >= _GLOBAL_SHARELIB_MAX:
         oldest = min(_GLOBAL_SHARELIB_RAW_CACHE, key=lambda k: _GLOBAL_SHARELIB_RAW_CACHE[k][0])
         _GLOBAL_SHARELIB_RAW_CACHE.pop(oldest, None)
@@ -56,7 +56,7 @@ def _sharelib_hot_put(scope_tag, key, val, now):
 
 
 def _sharelib_hot_delete(scope_tag, key):
-    full_key = scope_tag + ':' + key
+    full_key = (scope_tag, key)
     _GLOBAL_SHARELIB_RAW_CACHE.pop(full_key, None)
 # Leave room inside the 512 MiB catalogue budget for SQLite's rollback journal
 # (at most another database image) and indexes. No WAL or video cache is used.
@@ -559,30 +559,40 @@ def _validate(path, value):
     return value
 
 
+def _checked_response(path, value):
+    try:
+        return _validate(path, value)
+    except ValueError:
+        # Distinguish a rejected payload from unrelated local ValueErrors.
+        raise sharelib_api.ShareLibError('RESPONSE_SCHEMA') from None
+
+
 def _fetch(cache, client, path, params, deadline, cancelled, diagnostic):
     _guard(deadline, cancelled)
     key = hashlib.sha256(_encode([path, params]).encode()).hexdigest()
-    use_global_hot = isinstance(client, sharelib_api.Client) and getattr(client, '_opener', None) is None
-    # ShareLib-style global unisolated TTLs: 2h for cloud-files, 30m for search, 24h for detail.
+    use_hot = isinstance(client, sharelib_api.Client) and getattr(client, '_opener', None) is None
+    scope = (cache.root, client.base) if use_hot else None
+    # Mirror the persistent cache owner. Never reuse another profile or endpoint.
+    # Retain the existing TTLs: 2h for cloud-files, 30m for search, 24h for detail.
     fresh = 7200 if path.endswith('/cloud-files') else 1800 if path == '/videos/search' else FRESH
     now = time.time()
-    if use_global_hot:
-        hot = _sharelib_hot_get('global', key, fresh, now)
+    if use_hot:
+        hot = _sharelib_hot_get(scope, key, fresh, now)
         if hot is not None:
-            return _validate(path, hot)
+            return _checked_response(path, hot)
     cached = cache.get_raw(key, fresh)
     if cached is not None:
-        valid = _validate(path, cached)
-        if use_global_hot:
-            _sharelib_hot_put('global', key, valid, now)
+        valid = _checked_response(path, cached)
+        if use_hot:
+            _sharelib_hot_put(scope, key, valid, now)
         return valid
     try:
         value = client.get(path, params, deadline)
         _guard(deadline, cancelled)
-        _validate(path, value)
+        _checked_response(path, value)
         cache.put_raw(key, value)
-        if use_global_hot:
-            _sharelib_hot_put('global', key, value, time.time())
+        if use_hot:
+            _sharelib_hot_put(scope, key, value, time.time())
         main_id = re.fullmatch(r'/videos/(\d+)(?:/cloud-files)?', path)
         if main_id:
             with cache.db:
@@ -592,8 +602,8 @@ def _fetch(cache, client, path, params, deadline, cancelled, diagnostic):
         if _cancelled(cancelled)() or time.monotonic() >= cache.deadline:
             raise
         if getattr(error, 'code', '') in ('HTTP_403', 'HTTP_404', 'HTTP_410'):
-            if use_global_hot:
-                _sharelib_hot_delete('global', key)
+            if use_hot:
+                _sharelib_hot_delete(scope, key)
             with cache.db:
                 cache.db.execute('DELETE FROM raw_cache WHERE key=?', (key,))
                 main_id = re.fullmatch(r'/videos/(\d+)(?:/cloud-files)?', path)
@@ -604,7 +614,7 @@ def _fetch(cache, client, path, params, deadline, cancelled, diagnostic):
         stale = cache.get_raw(key, STALE)
         if stale is not None:
             diagnostic(dict(stage='catalog', state='STALE_CACHE', reason=type(error).__name__))
-            return _validate(path, stale)
+            return _checked_response(path, stale)
         raise
 
 
@@ -758,19 +768,43 @@ def _finish(cache, candidates, spec, reader=None):
     return rows
 
 
+def _search_issue(code):
+    if code in ('HTTP_401', 'AUTH_REAUTHORIZE', 'AUTH_KEY_MISSING', 'AUTH_KEY_INVALID'):
+        return 'auth'
+    if code == 'HTTP_403':
+        return 'access'
+    if code == 'HTTP_429':
+        return 'rate'
+    if code == 'AUTH_RETRY_LATER':
+        return 'retry'
+    if code in ('RESPONSE_SCHEMA', 'ENCODING'):
+        return 'response'
+    if code == 'RESPONSE_LIMIT':
+        return 'size'
+    if isinstance(code, str):
+        if re.fullmatch(r'HTTP_5[0-9]{2}', code):
+            return 'service'
+        if code.startswith('NETWORK_'):
+            return 'network'
+    return 'unknown'
+
+
 def search(spec, deadline, cancelled, state=STATE, client=None, diagnostic=None, publish=None,
            *, endpoint=None, share_reader=None):
     state = sharelib_api.state_path(state)
     spec = _spec(spec)
     report = diagnostic or (lambda event: None)
     counts = dict(succeeded=0, failed=0, skipped=0, timed_out=0)
+    issues = set()
     stale, truncated, snapshot_age = 0, 0, 0
     def receipt(pending=False):
         values = dict(counts)
         if pending:
             values['skipped'] += 1
         return SearchCompletion(planned=sum(values.values()), stale=stale,
-                                truncated=truncated, snapshot_age=snapshot_age, **values)
+                                truncated=truncated, snapshot_age=snapshot_age,
+                                sharelib_issue=next(iter(issues)) if len(issues) == 1 else 'unknown' if issues else '',
+                                **values)
     with _cache(state, deadline, cancelled, diagnostic=report) as cache:
         candidates = cache.local(spec)
         directory = cache.db.execute("SELECT value FROM maintenance WHERE key='directory'").fetchone()
@@ -803,6 +837,7 @@ def search(spec, deadline, cancelled, state=STATE, client=None, diagnostic=None,
             except (sharelib_api.ShareLibError, ValueError, OSError, sqlite3.Error, TypeError) as error:
                 code = getattr(error, 'code', type(error).__name__)
                 counts['timed_out' if code in ('DEADLINE', 'CANCELLED') else 'failed'] += 1
+                issues.add(_search_issue(code))
                 report(dict(stage='main', state='UNAVAILABLE', reason=code))
                 return None
             if any(event.get('state') == 'STALE_CACHE' for event in events):

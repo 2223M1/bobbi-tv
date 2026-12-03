@@ -89,6 +89,7 @@ _MOVIE_TAG = re.compile(r'(?:19\d\d|20\d\d|2160p?|1080[pi]|720p|480p|[48]k|fhd|f
                         r'(?:480|640|720|1080|1280|1920|2048|2160) (?:stereo|surround|\d+kb)|'
                         r'blu ray|bluray|bd|bdrip|web|remux|hevc)(?: |$)')
 _VIDEO_SUFFIXES = frozenset(ext for ext in video_extensions if not ext[1:].isdigit())
+_COMPACT_WORD_BOUNDARY = re.compile(r'(?<=[a-z])(?=[A-Z])')
 
 
 def _title_evidence(title, context):
@@ -125,6 +126,18 @@ def _title_evidence(title, context):
             from bobbi_core.candidate_titles import matches
             if matches(title, aliases, context['mode']):
                 return 2, False
+        # Some catalogues publish bare filenames such as BigBuckBunny.ogv.
+        # Require visible word boundaries and consume the whole stem. Do not
+        # infer a split in lowercase names or accept any added release tail.
+        stem, dot, ext = title.rpartition('.')
+        if dot + ext.lower() in _VIDEO_SUFFIXES and re.fullmatch(r'[A-Za-z]+', stem):
+            words = _COMPACT_WORD_BOUNDARY.split(stem)
+            if len(words) > 1:
+                catalog = context.get('catalog_aliases')
+                if isinstance(catalog, (list, tuple)):
+                    aliases.update(normalized(alias) for alias in catalog if isinstance(alias, str))
+                if ' '.join(words).casefold() in aliases:
+                    return 2, False
         return 1, True
     stripped = re.sub(r"\[[^\]]*\]", " ", title)
     segments = [normalized(segment) for segment in re.split(r"[/|()]", stripped)]

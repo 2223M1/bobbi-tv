@@ -6,6 +6,8 @@ Unknown semantic words survive the closed metadata grammar.
 """
 import re
 import unicodedata
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 
 from .catalog_identity import normalized
@@ -166,6 +168,24 @@ def _release_scope(title, aliases, season, year=None, allow_pack=True, filename=
 
 
 _cached_release_scope = lru_cache(maxsize=512)(_release_scope)
+_active_screen_scope = ContextVar('catalog_release_scope', default=None)
+
+
+class CatalogScreenScope:
+    """Retain pure title classification across batches of one catalog search."""
+
+    def __init__(self):
+        self._memo = lru_cache(maxsize=2048)(_release_scope)
+
+    @contextmanager
+    def activate(self):
+        # Publication can be called on an existing worker. Activate this
+        # request's memo around each call, never in app-global settings.
+        token = _active_screen_scope.set(self._memo)
+        try:
+            yield
+        finally:
+            _active_screen_scope.reset(token)
 
 
 def release_scope(title, aliases, season, year=None, allow_pack=True, filename=False):
@@ -186,7 +206,8 @@ def release_scope(title, aliases, season, year=None, allow_pack=True, filename=F
             and type(season) is int and 0 <= season <= 100000
             and len(years) <= 2 and all(type(y) is int and 1000 <= y <= 2999 for y in years)
             and type(allow_pack) is bool and type(filename) is bool):
-        return _cached_release_scope(title, names, season, years, allow_pack, filename)
+        memo = _active_screen_scope.get() or _cached_release_scope
+        return memo(title, names, season, years, allow_pack, filename)
     return _release_scope(title, names, season, year, allow_pack, filename)
 
 

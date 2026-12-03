@@ -677,16 +677,22 @@ def _perform_search_with_title_fallback(
     range_context = (_cinema_anime_range_context(ids, mode, _cinema_release_season(args[0]),
                         _cinema_release_season(search_args[0]), int(search_args[1]))
                      if screen_catalog and anime_titles and len(args) >= 2 else None)
-    publish = kwargs.pop('publish', None)
-    if publish is not None and indexer_key == Indexer.JACKETT:
-        def publish_checked(rows):
-            if screen_catalog:
-                rows = _cinema_filter_catalog_candidates(rows, catalog_aliases, mode,
+    if screen_catalog:
+        from bobbi_core.episode_scope import CatalogScreenScope
+        screen_scope = CatalogScreenScope()
+
+        def screen_rows(rows):
+            with screen_scope.activate():
+                return _cinema_filter_catalog_candidates(rows, catalog_aliases, mode,
                     release_season=_cinema_release_season(search_args[0]) if mode == 'tv' and len(search_args) >= 2 else None,
                     release_episode=int(search_args[1]) if mode == 'tv' and len(search_args) >= 2 else None,
                     fallback_query=query, anime=bool(anime_titles), anime_range_context=range_context,
                     **settings_options)
-            return publish(rows)
+
+    publish = kwargs.pop('publish', None)
+    if publish is not None and indexer_key == Indexer.JACKETT:
+        def publish_checked(rows):
+            return publish(screen_rows(rows) if screen_catalog else rows)
         kwargs['publish'] = publish_checked
     if screen_catalog and len(queries) > 1:
         # One bounded shared fanout, retaining all identity/season gates. Do not
@@ -696,11 +702,7 @@ def _perform_search_with_title_fallback(
             **({'anime_absolute_query': anime_query} if anime_query else {}),
             **({'anime_release_query': release_query} if release_query else {}), **kwargs)
         observe_owner(results, queries[0], ids, mode, year, args, search_args)
-        return _cinema_filter_catalog_candidates(results, catalog_aliases, mode,
-            release_season=_cinema_release_season(search_args[0]) if mode == 'tv' and len(search_args) >= 2 else None,
-            release_episode=int(search_args[1]) if mode == 'tv' and len(search_args) >= 2 else None,
-            fallback_query=query, anime=bool(anime_titles), anime_range_context=range_context,
-            **settings_options)
+        return screen_rows(results)
     completion = None
     cancel_fn = kwargs.get('cancelled')
     for attempt, candidate in enumerate(queries, start=1):
@@ -726,11 +728,7 @@ def _perform_search_with_title_fallback(
         )
         observe_owner(results, candidate, ids, mode, year, args, search_args)
         if screen_catalog:
-            results = _cinema_filter_catalog_candidates(results, catalog_aliases, mode,
-                        release_season=_cinema_release_season(search_args[0]) if mode == 'tv' and len(search_args) >= 2 else None,
-                        release_episode=int(search_args[1]) if mode == 'tv' and len(search_args) >= 2 else None,
-                        fallback_query=query, anime=bool(anime_titles), anime_range_context=range_context,
-                        **settings_options)
+            results = screen_rows(results)
         if isinstance(results, SearchResults):
             completion = (completion or SearchCompletion()).combine(results.completion)
         if results:
