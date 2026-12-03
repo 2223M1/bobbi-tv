@@ -53,45 +53,28 @@
       </control>
     </control>
 
-    <control type="group">
-      <visible>Player.ShowInfo + !Window.IsActive(videoosd) + !Window.IsActive(seekbar) + !Window.IsActive(1144) + !Window.IsActive(1145)</visible>
-      <animation type="Visible" condition="!Skin.HasSetting(BobbiReduceMotion)">
-        <effect type="fade" start="0" end="100" time="160" />
-        <effect type="slide" start="0,24" end="0,0" time="200" tween="cubic" easing="out" />
-      </animation>
-      <animation effect="fade" start="100" end="0" time="140" type="Hidden" condition="!Skin.HasSetting(BobbiReduceMotion)" />
-      <include content="OSDScrim"><param name="top">480</param></include>
-      <include content="OSDTitle"><param name="top">720</param><param name="width">1760</param></include>
-      <include content="OSDProgress"><param name="top">842</param></include>
-      <control type="label">
-        <left>80</left><top>924</top><width>1760</width><height>34</height>
-        <label>[COLOR 9CEBEBF5]$LOCALIZE[32210][/COLOR]  $VAR[SubtitleLabel]      [COLOR 9CEBEBF5]$LOCALIZE[32211][/COLOR]  $VAR[AudioLabel]</label>
-        <font>Card26</font><textcolor>D9EBEBF5</textcolor><aligny>center</aligny>
-      </control>
-    </control>
-
-    <control type="group">
+    <control type="group" id="9841">
       <visible>Player.Caching</visible>
       <animation effect="fade" time="160" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">VisibleChange</animation>
       <left>1616</left><top>46</top>
-      <control type="image">
+      <control type="image" id="9844">
         <left>-32</left><top>-32</top><width>288</width><height>132</height>
         <texture border="64">bobbi/glass/modal-shadow.png</texture>
       </control>
-      <control type="image">
+      <control type="image" id="9845">
         <left>0</left><top>0</top><width>224</width><height>68</height>
         <texture colordiffuse="EC17181D" border="34,0,34,0">bobbi/glass/capsule-68.png</texture>
       </control>
-      <control type="image">
+      <control type="image" id="9846">
         <left>0</left><top>0</top><width>224</width><height>68</height>
         <texture colordiffuse="glass_rim" border="34,0,34,0">bobbi/glass/capsule-68-rim.png</texture>
       </control>
-      <control type="image">
+      <control type="image" id="9847">
         <left>22</left><top>18</top><width>32</width><height>32</height>
         <texture colordiffuse="text">bobbi/spinner.png</texture>
         <animation effect="rotate" end="-360" center="38,34" time="900" loop="true" condition="Player.Caching + !Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
       </control>
-      <control type="label">
+      <control type="label" id="9842">
         <left>68</left><top>0</top><width>140</width><height>68</height>
         <label>$VAR[BobbiBufferingLabel]</label>
         <font>Card24</font><textcolor>text</textcolor><aligny>center</aligny>

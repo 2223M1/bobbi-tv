@@ -175,7 +175,7 @@ def test_chapter_markers_use_a_real_native_count_and_bookmarks_have_one_up_actio
     assert bookmark_list.findtext('ondown') == '2'
 
 
-@pytest.mark.parametrize('name', ['DialogSeekBar.xml', 'VideoFullScreen.xml'])
+@pytest.mark.parametrize('name', ['DialogSeekBar.xml', 'VideoFullScreen.xml', 'DialogFullScreenInfo.xml'])
 def test_player_animations_respect_reduced_motion(name):
     for node in document(name).iter('animation'):
         assert 'Skin.HasSetting(BobbiReduceMotion)' in node.get('condition', '')
@@ -191,3 +191,29 @@ def test_fullscreen_buffering_has_an_indeterminate_label():
         ('Integer.IsGreater(Player.CacheLevel,0)', '$LOCALIZE[439] $INFO[Player.CacheLevel,,%]'),
         (None, '$LOCALIZE[15107]'),
     ]
+
+
+def test_fullscreen_cache_survives_kodi_blue_bar_hide_message():
+    # Kodi 21.3 sends HIDDEN to control 0 on fullscreen view-mode transitions.
+    # Groups forward the message to matching descendants; anonymous controls use 0.
+    root = document('VideoFullScreen.xml')
+    [cache] = [group for group in root.findall('./controls/control')
+               if group.findtext('visible') == 'Player.Caching']
+    assert root.find("./controls/control[@id='0']/control[@id='10']") is not None
+    ids = [int(node.get('id', '0')) for node in cache.iter('control')]
+    assert 0 not in ids, 'Kodi would hide part of the buffering capsule'
+    all_ids = [int(node.get('id', '0')) for node in root.iter('control')]
+    assert all(all_ids.count(cid) == 1 for cid in ids)
+
+
+def test_info_action_has_a_native_window_and_yields_to_seek_or_track_selection():
+    # Fullscreen info owns the second Info/Back. A label on the underlying
+    # video window cannot consume Back, and is hidden by the debug overlay.
+    path = SKIN / 'DialogFullScreenInfo.xml'
+    assert path.is_file(), 'Kodi needs a native Info dialog to receive Back'
+    info = ET.parse(path).getroot()
+    [group] = info.findall('controls/control')
+    assert group.findtext('visible').split(' + ') == [
+        f'!Window.IsActive({name})' for name in ('videoosd', 'seekbar', '1144', '1145')]
+    assert [i.get('content') for i in group.findall('include')] == ['OSDScrim', 'OSDTitle', 'OSDProgress']
+    assert all('Player.ShowInfo' not in (v.text or '') for v in document('VideoFullScreen.xml').iter('visible'))

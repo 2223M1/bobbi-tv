@@ -301,6 +301,36 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     raw = raw.replace(cache_variable, b'')
     full = '1080p/VideoFullScreen.xml'
     screen = (skin / full).read_bytes()
+    # The Info key now opens Kodi's own Info window. Its reviewed shell owns
+    # Back and the animation. Move its contents back before checking the old skin.
+    info = '1080p/DialogFullScreenInfo.xml'
+    dialog = (skin / info).read_bytes()
+    assert rows.pop(info) == '651ef5c1b5d411e5a25309d6fbe09550ac35830e7c2af3b1f150aadd9e6236ad'
+    visual.pop(info)
+    group = dialog.split(b'  <controls>\n', 1)[1].split(b'  </controls>', 1)[0]
+    anim = dialog.split(b'  <depth>DepthOSD</depth>\n', 1)[1].split(b'  <controls>', 1)[0]
+    anim = b''.join(b'    ' + line for line in anim.splitlines(keepends=True))
+    anim = anim.replace(b'type="WindowOpen"', b'type="Visible"')
+    anim = anim.replace(b'time="140" condition=', b'time="140" type="Hidden" condition=')
+    anim = anim.replace(b'>WindowClose</animation>', b' />')
+    group = group.replace(b'<visible>!', b'<visible>Player.ShowInfo + !', 1)
+    group = group.replace(b'</visible>\n', b'</visible>\n' + anim, 1)
+    anchor = b'    <control type="group" id="9841">'
+    assert screen.count(anchor) == 1
+    screen = screen.replace(anchor, group + b'\n' + anchor)
+    # Kodi reserves id 0 for the fullscreen debug overlay. Project out only the
+    # six assigned cache IDs; the frozen bytes still cover every control and style.
+    cache_ids = (9841, 9844, 9845, 9846, 9847, 9842)
+    start = screen.index(b'<control type="group" id="9841">')
+    end = screen.index(b'</controls>', start)
+    cache = screen[start:end]
+    assert ET.fromstring(cache.strip()).findtext('visible') == 'Player.Caching'
+    assert tuple(int(el.get('id')) for el in ET.fromstring(cache.strip()).iter('control')) == cache_ids
+    for cid in cache_ids:
+        attr = f' id="{cid}"'.encode()
+        assert screen.count(attr) == 1
+        cache = cache.replace(attr, b'')
+    screen = screen[:start] + cache + screen[end:]
     label = b'<label>$VAR[BobbiBufferingLabel]</label>'
     assert screen.count(label) == 1
     screen = screen.replace(label, '<label>$INFO[Player.CacheLevel,缓冲 ,%]</label>'.encode())

@@ -974,7 +974,7 @@
       "resources/white.png": "1b285f3936913e90a0dd6e0e07b8f09b964a4e4b95cca70b1883a576183642fc"
     },
     "script.bobbi.start": {
-      "addon.xml": "a41dd11dfff2c3e0fcaf0d500291d542dc4d4df527d16c1e841280079b4bd338",
+      "addon.xml": "301dadadcf2bd5808f1037578659f626a567aa6f113d38ca1ee5ccad7b93fa5d",
       "default.py": "61a8c8dea81ac2d99b97a3bcf5f5927a61cffdded9bbbcfe1e2a33aafaa57c89",
       "resources/language/resource.language.en_gb/strings.po": "402f393a70e537cfe5c1a5e49e5649351ef75735fd40bd7172788ca97e35a1bc",
       "resources/language/resource.language.zh_cn/strings.po": "b26424b0f8df63894e9eed5d6df3037003c7f62ab17d3007e9690b8bff55859e"
@@ -1331,6 +1331,7 @@
       "1080p/DialogConfirm.xml": "49e50ea2e9c84303b9d9b6d3ff2c945bdb1bb09ac8ce6ac93e8a752001e4a19f",
       "1080p/DialogContextMenu.xml": "9a932a66af7579e14a0cd67a82ad642662444231e37718759bfe6b28eceaf843",
       "1080p/DialogExtendedProgressBar.xml": "2d93068178ca57cb8e4ac9e1231abd7555202f3756c0354bf99f9d7262712745",
+      "1080p/DialogFullScreenInfo.xml": "651ef5c1b5d411e5a25309d6fbe09550ac35830e7c2af3b1f150aadd9e6236ad",
       "1080p/DialogGameControllers.xml": "d6c080512acd149a0b71eda593f5ff2fae31f710b385b45c620c2518fce98c70",
       "1080p/DialogKeyboard.xml": "62fc2ada12dc38ebe329cfa6302d89c950541a25de1970e6093413836b2b44b8",
       "1080p/DialogMediaSource.xml": "bfaa8411e7c74024f671255f278a3ec8797046da678958a2b5c92e4fab18760b",
@@ -1422,7 +1423,7 @@
       "1080p/Startup.xml": "3b705c750c5e2c7d865a39bcf5780259803c6488148e3b372eddb695247c134e",
       "1080p/Timers.xml": "d55b7f1498640c6a62343860d4afbbda9d6e539e4e300a59c7c78d78bbce0cb8",
       "1080p/Variables.xml": "a8ff5b2ce41a66d6cf0df16112345536c2f216dacbc9415f60223ee229e8bc85",
-      "1080p/VideoFullScreen.xml": "898179338e7e0fe8425e6822a75f4c6b9d127545d536cef0e8495450555e8d7a",
+      "1080p/VideoFullScreen.xml": "0e1cfaa76ae01a0dd8a14955dbc4c1f288b63f2ebd665b04b8eafdbd7111543f",
       "1080p/VideoOSD.xml": "8ad7fe83d84841237588054350e4d93d41fb8a00f74482400c0d92f4a9ca9127",
       "1080p/VideoOSDBookmarks.xml": "df4e0e8a6e072ac51c6179af1408ad943e8abb7da78bd0100579fa5b219208f9",
       "1080p/ViewsAddonBrowser.xml": "4faa9e95d7887e5cfacb27313c3e278cf4b85bfd635fc8d963864d4e69e875ca",
@@ -1433,7 +1434,7 @@
       "1080p/ViewsPVRGuide.xml": "3c95b560d7f14dc17a4e3eb504fb7d755e64dd9234b2de44f14f4c6454c8d197",
       "1080p/ViewsVideoLibrary.xml": "4c025d6364f805e510fa2795bdacaf789a9239a98b3bdb475a5a72714a0fcb3d",
       "1080p/ViewsWeather.xml": "681b3172517185e3662c7d27c9f8040e763f71bb54b46b1d153289092572320a",
-      "addon.xml": "d6d3390b45afac021cf3bd2a8c83d6b2a1951520a29f429fff9efda1f688864a",
+      "addon.xml": "4bc32e221c3abf1f5c05c57eb0e5192cae21e56ae0400b3cf9d493cb8bd75fcc",
       "backgrounds/media-overlay.jpg": "c74612b7e5529cbbf0297e304ca70a6839dc986e8024b9e2f7d970b1ac5f192f",
       "backgrounds/settings.jpg": "5a4f0f4d1aead0eec5b2020091f5eeb8081796f6a6d82562487a41e41d34306c",
       "backgrounds/tv.jpg": "57a1216595dafb728cff8373a0d036369a6cfcba0d7c4da38c124aade6f28490",
