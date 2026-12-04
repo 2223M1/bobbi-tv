@@ -42,6 +42,7 @@
     <include>DirectoryChrome</include>
     <include content="TopBar">
       <param name="down" value="SetFocus($VAR[VideoContentFocus])" />
+      <param name="video_nav" value="true" />
       <param name="skip_nav_barrier" value="true" />
     </include>
   </controls>

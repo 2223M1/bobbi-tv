@@ -95,7 +95,11 @@ def test_sidenav_and_topnav_back_key_closes_nav_on_non_home_windows():
         for cid in ('9701', '9730'):
             ctrl = inc.find(f".//control[@id='{cid}']")
             backs = [(b.get('condition'), b.text) for b in ctrl.findall('onback')]
-            assert ('!$PARAM[home_nav]', '$PARAM[down]') in backs, (form, cid, backs)
+            assert ('!$PARAM[home_nav] + !$PARAM[video_nav]', '$PARAM[down]') in backs, (form, cid, backs)
+            assert ('$PARAM[video_nav] + Integer.IsGreater(Container(50).NumItems,0)', '50') in backs, (form, cid, backs)
+    for win in ('MyVideoNav.xml', 'MyFavourites.xml'):
+        root = ET.parse(SKIN / win).getroot()
+        assert root.find(".//include[@content='TopBar']/param[@name='video_nav']").get('value') == 'true'
 
 
 def test_dialog_video_info_removes_scrollbar_trap_and_preserves_horizontal_action_row():

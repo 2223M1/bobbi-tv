@@ -295,6 +295,7 @@
     <param name="hide_pill">false</param>
     <param name="skip_nav_barrier">false</param>
     <param name="home_nav">false</param>
+    <param name="video_nav">false</param>
     <definition>
       <control type="image">
         <left>0</left><top>0</top><width>1</width><height>1</height>
@@ -311,10 +312,12 @@
         <param name="library_pill" value="$PARAM[library_pill]" />
         <param name="hide_pill" value="$PARAM[hide_pill]" />
         <param name="home_nav" value="$PARAM[home_nav]" />
+        <param name="video_nav" value="$PARAM[video_nav]" />
       </include>
       <include content="TopNav" condition="Skin.HasSetting(BobbiNavTopBar)">
         <param name="down" value="$PARAM[down]" />
         <param name="home_nav" value="$PARAM[home_nav]" />
+        <param name="video_nav" value="$PARAM[video_nav]" />
       </include>
     </definition>
   </include>
@@ -433,6 +436,7 @@
     <param name="library_pill">false</param>
     <param name="hide_pill">false</param>
     <param name="home_nav">false</param>
+    <param name="video_nav">false</param>
     <definition>
       <!-- on-device keeps the outside stage at 93.4% brightness (whisper 7% dim) -->
       <control type="image">
@@ -544,7 +548,11 @@
           <onleft>noop</onleft>
           <onright>$PARAM[down]</onright>
           <onback condition="$PARAM[home_nav] + Window.IsActive(home) + !Window.IsVisible(shutdownmenu)">ActivateWindow(ShutdownMenu)</onback>
-          <onback condition="!$PARAM[home_nav]">$PARAM[down]</onback>
+          <onback condition="$PARAM[video_nav] + Integer.IsGreater(Container(50).NumItems,0)">50</onback>
+          <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + Control.IsVisible(9040)">9040</onback>
+          <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + !Control.IsVisible(9040) + Control.IsVisible(9050)">9050</onback>
+          <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + !Control.IsVisible(9040) + !Control.IsVisible(9050) + Control.IsVisible(9080)">9080</onback>
+          <onback condition="!$PARAM[home_nav] + !$PARAM[video_nav]">$PARAM[down]</onback>
           <itemlayout width="320" height="76">
             <include content="SideNavSpaceRow" />
           </itemlayout>
@@ -574,7 +582,11 @@
           <onleft>noop</onleft>
           <onright>$PARAM[down]</onright>
           <onback condition="$PARAM[home_nav] + Window.IsActive(home) + !Window.IsVisible(shutdownmenu)">ActivateWindow(ShutdownMenu)</onback>
-          <onback condition="!$PARAM[home_nav]">$PARAM[down]</onback>
+          <onback condition="$PARAM[video_nav] + Integer.IsGreater(Container(50).NumItems,0)">50</onback>
+          <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + Control.IsVisible(9040)">9040</onback>
+          <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + !Control.IsVisible(9040) + Control.IsVisible(9050)">9050</onback>
+          <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + !Control.IsVisible(9040) + !Control.IsVisible(9050) + Control.IsVisible(9080)">9080</onback>
+          <onback condition="!$PARAM[home_nav] + !$PARAM[video_nav]">$PARAM[down]</onback>
           <onclick>ActivateWindow(ShutdownMenu)</onclick>
         </control>
         <control type="image">
@@ -598,6 +610,7 @@
   <include name="TopNav">
     <param name="down">9000</param>
     <param name="home_nav">false</param>
+    <param name="video_nav">false</param>
     <definition>
       <control type="group" id="9700">
         <left>0</left><top>0</top><width>1920</width><height>140</height>
@@ -613,7 +626,11 @@
           <onright>9730</onright>
           <onleft>noop</onleft>
           <onback condition="$PARAM[home_nav] + Window.IsActive(home) + !Window.IsVisible(shutdownmenu)">ActivateWindow(ShutdownMenu)</onback>
-          <onback condition="!$PARAM[home_nav]">$PARAM[down]</onback>
+          <onback condition="$PARAM[video_nav] + Integer.IsGreater(Container(50).NumItems,0)">50</onback>
+          <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + Control.IsVisible(9040)">9040</onback>
+          <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + !Control.IsVisible(9040) + Control.IsVisible(9050)">9050</onback>
+          <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + !Control.IsVisible(9040) + !Control.IsVisible(9050) + Control.IsVisible(9080)">9080</onback>
+          <onback condition="!$PARAM[home_nav] + !$PARAM[video_nav]">$PARAM[down]</onback>
           <itemlayout width="196" height="64">
             <include content="TopNavSpaceTab" />
           </itemlayout>
@@ -638,7 +655,11 @@
           <onup>noop</onup>
           <ondown>$PARAM[down]</ondown>
           <onback condition="$PARAM[home_nav] + Window.IsActive(home) + !Window.IsVisible(shutdownmenu)">ActivateWindow(ShutdownMenu)</onback>
-          <onback condition="!$PARAM[home_nav]">$PARAM[down]</onback>
+          <onback condition="$PARAM[video_nav] + Integer.IsGreater(Container(50).NumItems,0)">50</onback>
+          <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + Control.IsVisible(9040)">9040</onback>
+          <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + !Control.IsVisible(9040) + Control.IsVisible(9050)">9050</onback>
+          <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + !Control.IsVisible(9040) + !Control.IsVisible(9050) + Control.IsVisible(9080)">9080</onback>
+          <onback condition="!$PARAM[home_nav] + !$PARAM[video_nav]">$PARAM[down]</onback>
           <onclick>ActivateWindow(ShutdownMenu)</onclick>
         </control>
         <control type="image">

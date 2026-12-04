@@ -63,6 +63,7 @@
     </control>
     <include content="TopBar">
       <param name="down" value="SetFocus($VAR[VideoContentFocus])" />
+      <param name="video_nav" value="true" />
     </include>
   </controls>
 </window>

@@ -974,7 +974,7 @@
       "resources/white.png": "1b285f3936913e90a0dd6e0e07b8f09b964a4e4b95cca70b1883a576183642fc"
     },
     "script.bobbi.start": {
-      "addon.xml": "c74f4c99c80e7a726e21aa7ec8642ae89910f1f4541b2bb42b2fec2fa967ecac",
+      "addon.xml": "9cc32973396f272993c4fc20c021d6bcec066dd97d779408b2319c17301a4e2c",
       "default.py": "61a8c8dea81ac2d99b97a3bcf5f5927a61cffdded9bbbcfe1e2a33aafaa57c89",
       "resources/language/resource.language.en_gb/strings.po": "402f393a70e537cfe5c1a5e49e5649351ef75735fd40bd7172788ca97e35a1bc",
       "resources/language/resource.language.zh_cn/strings.po": "b26424b0f8df63894e9eed5d6df3037003c7f62ab17d3007e9690b8bff55859e"
@@ -1160,7 +1160,7 @@
       "resources/settings.xml": "422d302f662b1eca9e872cb663f342cd757d29dd3e24124fa2779486b46a3b3b"
     },
     "script.module.bobbi.platform": {
-      "addon.xml": "1e7b25ef1729fe71ec1ff7a89cea3666e470eb7d89fa755c81f672d7d42581cd",
+      "addon.xml": "784e52e395d8e7e9b588e06a3b4cce782ece3fc1ded76aef172bac4a9df9e5b2",
       "lib/bobbi_platform/__init__.py": "691d6a67c49a1ef4a8d8f5e6c5d732f271a4ffbcd755eb4b1da424b87554fb97",
       "lib/bobbi_platform/_vendor/__init__.py": "22e2f9041b74d877917f3bf76e71e521b21368602291a46e4cbc8218c45f233b",
       "lib/bobbi_platform/_vendor/segno/__init__.py": "d6fec9545c9e5f4738f56d74940d4874dfaa78b2bb8180d463035679284995ae",
@@ -1297,7 +1297,7 @@
       "resources/language_packs/provenance.json": "ef6c2702fd4fecdd0910a2b058ea5cfe1ee02357d4e8672f24a5873ce0470d98",
       "resources/language_packs/resource.language.zh_cn-11.0.105.zip": "3afd256581ffb40c6439c8f55f00db747459d97b0e664f97b84aab6a81821a9a",
       "resources/renderer/ce-armhf/libbobbi_liquid_glass.so": "43ce08d19e4b876df9d60c81185344b80a1b868a30eeaa81df7167929ccac399",
-      "resources/renderer/glass_assets.json": "bc57a69143082d122eb3134e4c01a109906c844e93d83df60c6f4e27425bdf14",
+      "resources/renderer/glass_assets.json": "093486833d61cc430fbb5c42cc41eaf9573408e6a790c65b52d3b37d1229d095",
       "resources/skins/Default/1080i/account-login.xml": "6c2bc174fc8e2a4f33647a8241851b7a7308b55b1feaf4cd2516ea5c5f8d4f8c"
     },
     "skin.bobbi.cinema": {
@@ -1363,7 +1363,7 @@
       "1080p/Font.xml": "ed4c81100eaffa640b1b39b658ef1ac8830534cd1cf8802515c2c3ba5a4ca73f",
       "1080p/GameOSD.xml": "4cf6e0b61503c2eca4fb716e4fc4ac9fda701f6c5f93800782d3ad5b3c75865d",
       "1080p/Home.xml": "e4a20a03b2982f2a7cf0b0e61c6ed9c4ab91cc7a199cdb87da602a16ba5d5cc2",
-      "1080p/Includes.xml": "45416195ce9c585fb058ccd6dd196f13058b6158fe0f5decbdab53a7dabe681a",
+      "1080p/Includes.xml": "d0012c3927fd9fb21746cc612af6a5d57fe145ad18e7c61368fea5746ba98534",
       "1080p/Includes_BobbiGlass.xml": "aa5ad4ab0cda9b2a99284ef6eb906d8aa4a688a1df56508b7c4b6194e2cb22e7",
       "1080p/Includes_Compatibility.xml": "df886e474ff1e3a6f437b9dde84e7ef551eb825ff3b8f5a039ad2269a4ba2500",
       "1080p/Includes_CustomSection.xml": "d8288729bf535fd88d86342e82b63885cbd8b568bd30f8ee620c70df8b19bedf",
@@ -1389,7 +1389,7 @@
       "1080p/LoginScreen.xml": "e4187e94bf3e6a011a4e714d849f32887374a971003e3b841622af05dfffc5a9",
       "1080p/MusicOSD.xml": "7984b5c07e216bb6978a5d8b3d84a70bd37bcf7721c55d52487f698bc48a8c42",
       "1080p/MusicVisualisation.xml": "3778711734e2d856185ad6b094cc8884e09bfcfca758e5e0f833047241739022",
-      "1080p/MyFavourites.xml": "66a3dd3eb0daa41707900a9d239dfb4d690e2089eb587c3a317dbe1bcd17694f",
+      "1080p/MyFavourites.xml": "6a2964953a999f6029b9fa905ad03571a56e99e5253289092074f31233eb8836",
       "1080p/MyGames.xml": "365421fcf3cb054ae659d2864c6513548beedb76270cca25d5ed7c734dd952c0",
       "1080p/MyMusicNav.xml": "b89225a335d135b6550bfdd2681136ea258f13f15014ab4f2558b02172a41f6a",
       "1080p/MyMusicPlaylistEditor.xml": "6bb5858033484f73bae889dab6ba2663aeda0dd1c0db6e1b2349d80e7395f311",
@@ -1401,7 +1401,7 @@
       "1080p/MyPVRRecordings.xml": "43f580b20113b3061bf452eaa0eb8be7ca11c434303f99428f93fa3419d78f84",
       "1080p/MyPVRSearch.xml": "b1450b29c189ef5a8059534eed11a45c0fd4113268d7d4219769fd2c7c940d88",
       "1080p/MyPVRTimers.xml": "2327fda71a0b97eaf7ae959dbcffe7015afef5f01baed9a7ca71da5a8f1d9437",
-      "1080p/MyVideoNav.xml": "3a0cd910be145610f238a51d9dfb09b8faa3fc6175159612f7a0c81c7f6c11e7",
+      "1080p/MyVideoNav.xml": "6f5d96454c5f7a43ee3d7b5488408e57a2c995e42b243a1ee157393370ce9848",
       "1080p/MyWeather.xml": "11698b8168a8222d19f6322413fe7884d7956d48f949dec05d2d921eec47590d",
       "1080p/PlayerControls.xml": "98414fad4186f3fc29e84e828abe7cf09ad4bcff1512e232f707ef0bb2ca5320",
       "1080p/Pointer.xml": "11b5dc7070797bcac7200a4ae5c1ad0bb22e1f623573dda11fa80da8c487f940",
@@ -1434,7 +1434,7 @@
       "1080p/ViewsPVRGuide.xml": "3c95b560d7f14dc17a4e3eb504fb7d755e64dd9234b2de44f14f4c6454c8d197",
       "1080p/ViewsVideoLibrary.xml": "4c025d6364f805e510fa2795bdacaf789a9239a98b3bdb475a5a72714a0fcb3d",
       "1080p/ViewsWeather.xml": "681b3172517185e3662c7d27c9f8040e763f71bb54b46b1d153289092572320a",
-      "addon.xml": "141d947c7a46733dbed35779f64c8e6c7059ea1d72a7467341b0e2452f63420b",
+      "addon.xml": "a5ab77598aa5e438bb248b477d7b840e66cfead6bc022dc920cca978053d52f7",
       "backgrounds/media-overlay.jpg": "c74612b7e5529cbbf0297e304ca70a6839dc986e8024b9e2f7d970b1ac5f192f",
       "backgrounds/settings.jpg": "5a4f0f4d1aead0eec5b2020091f5eeb8081796f6a6d82562487a41e41d34306c",
       "backgrounds/tv.jpg": "57a1216595dafb728cff8373a0d036369a6cfcba0d7c4da38c124aade6f28490",
