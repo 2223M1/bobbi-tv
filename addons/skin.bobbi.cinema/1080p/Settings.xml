@@ -234,7 +234,7 @@
         </item>
         <item>
           <label>$LOCALIZE[32114]</label>
-          <property name="Bobbi.Value">$VAR[BobbiGlassShortState]</property>
+          <property name="Bobbi.Value">$VAR[BobbiGlassSettingsState]</property>
           <onclick>RunScript(script.bobbi.setup,liquid_glass)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),appearance_home)</visible>
         </item>

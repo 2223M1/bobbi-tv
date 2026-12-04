@@ -18,7 +18,7 @@ def test_settings_shortcuts_focus_existing_controls_without_toggling_and_name_fu
     assert nav_row.findtext("property[@name='Bobbi.Value']") == '$VAR[BobbiNavStyleLabel]'
     assert [c.text for c in nav_row.findall('onclick')] == ['Skin.ToggleSetting(BobbiNavTopBar)', 'ReloadSkin()']
     glass_row, = [r for r in rows if r.findtext('onclick') == 'RunScript(script.bobbi.setup,liquid_glass)']
-    assert glass_row.findtext("property[@name='Bobbi.Value']") == '$VAR[BobbiGlassShortState]'
+    assert glass_row.findtext("property[@name='Bobbi.Value']") == '$VAR[BobbiGlassSettingsState]'
     osd_row, = [r for r in rows if r.findtext('onclick') == 'Skin.ToggleSetting(OSDAutoClose)']
     assert osd_row.findtext("property[@name='Bobbi.Value']") == '$VAR[BobbiOSDAutoCloseLabel]'
     assert any(r.findtext('onclick') == 'ActivateWindow(SkinSettings)' for r in rows)

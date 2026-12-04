@@ -127,6 +127,7 @@ def main(capabilities=None):
         host.report('FILE_HISTORY_UNAVAILABLE')
     presentation = revisions = None
     next_locale_poll = [0.0]
+    next_glass_poll = [0.0]
     from bobbi_platform.glass_settings import RendererWatch
     glass_watch = RendererWatch()
     def tick_presentation():
@@ -134,6 +135,8 @@ def main(capabilities=None):
         if now >= next_locale_poll[0]:
             next_locale_poll[0] = now + 2.0
             _sync_android_locale(force=False)
+        if now >= next_glass_poll[0]:
+            next_glass_poll[0] = now + 0.25
             try:
                 glass_watch.tick()
             except (ImportError, AttributeError, OSError, RuntimeError, ValueError):

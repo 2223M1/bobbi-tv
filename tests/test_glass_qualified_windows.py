@@ -77,7 +77,9 @@ def qualified_renderer(tmp_path, monkeypatch):
     assert state.properties[DRAW_MODE] == 'classic'
 
 
-@pytest.mark.parametrize('surface', [(10000, 12000), (13001, 10111),
+@pytest.mark.parametrize('surface', [(10000, 0), (10025, 0), (12003, 0), (12901, 0),
+                                     (11196, 0), (11197, 0), (11198, 0),
+                                     (10000, 12000), (13001, 10111),
                                      (12000, 0), (10111, 0),
                                      (12000, -1), (10111, 9999)])
 def test_supported_top_window_needs_fresh_advancing_render_evidence(qualified_renderer, surface):
@@ -88,7 +90,7 @@ def test_supported_top_window_needs_fresh_advancing_render_evidence(qualified_re
     assert s.properties[DRAW_MODE] == 'live'
 
 
-@pytest.mark.parametrize('surface', [(10000, 0), (10004, 0), (13001, 0),
+@pytest.mark.parametrize('surface', [(10004, 0), (10035, 0), (13001, 0),
                                      (10106, 0), (65535, 0), (0, 0),
                                      (0, 12000), (-1, 12000), (9999, 10111),
                                      (12000, -2),
@@ -128,7 +130,7 @@ def test_both_window_apis_must_return_readable_integer_ids(qualified_renderer, m
     assert queried['state'] != 'live_active'
 
 
-@pytest.mark.parametrize('surface', [(12000, 13001), (10111, 10004), (10000, 0)])
+@pytest.mark.parametrize('surface', [(12000, 13001), (10111, 10004), (10004, 0)])
 def test_query_revokes_live_on_an_unsupported_surface_before_next_service_tick(qualified_renderer,
                                                                              surface):
     s = qualified_renderer

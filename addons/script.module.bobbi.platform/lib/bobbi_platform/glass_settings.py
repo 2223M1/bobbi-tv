@@ -231,10 +231,36 @@ def _publish_draw_mode(window, mode):
         window.setProperty(key, mode)
 
 
-# A mapped renderer can tint a Python dialog or sidebar before it has
-# produced a verifiable glass quad. These Kodi surfaces were verified on
-# AM6B+; all other surfaces keep the same face as with the preference off.
-_GLASS_WINDOWS = frozenset((12000, 10111))  # DialogSelect, DialogButtonMenu
+# A mapped renderer can tint an unverified Python WindowXMLDialog before it has
+# produced a verifiable glass quad. These native Bobbi Cinema skin surfaces all
+# author LGBarrier* + lg-*.png assets and were verified on AM6B+; unverified
+# Python dialogs (13000..13099) and classic matte pages keep classic surfaces.
+_GLASS_WINDOWS = frozenset((
+    10000,  # Home (Hero glass pills + SideNav / TopNav)
+    10001,  # MyPrograms
+    10002,  # MyPics
+    10025,  # MyVideoNav (DirectoryChrome + Toolbar + SideNav / TopNav)
+    10040,  # AddonBrowser
+    10103,  # DialogKeyboard
+    10111,  # DialogButtonMenu (Control Center)
+    10123,  # OSDVideoSettings (DialogSettings)
+    10124,  # OSDAudioSettings (DialogSettings)
+    10164,  # MyFavourites
+    10220,  # OSDSubtitleSettings (DialogSettings)
+    10502,  # MyMusicNav
+    10821,  # MyGames
+    11114,  # custom_OptionsDialog
+    11116,  # custom_1116_VS10
+    11144,  # Custom_1144_OSD_subtitles
+    11145,  # Custom_1145_OSD_audio
+    11196,  # Custom_1196_BobbiSearch
+    11197,  # Custom_1197_BobbiPersonal
+    11198,  # Custom_1198_BobbiAnime
+    11199,  # Custom_1199_HomeSection
+    12000,  # DialogSelect
+    12003,  # DialogVideoInfo
+    12901,  # VideoOSD
+))
 
 
 def _qualified(surface):

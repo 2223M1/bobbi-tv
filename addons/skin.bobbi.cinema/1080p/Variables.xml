@@ -42,6 +42,10 @@
     <value condition="!String.IsEmpty(Window(Home).Property(Bobbi.Glass.StateLabel))">$INFO[Window(Home).Property(Bobbi.Glass.StateLabel)]</value>
     <value>$LOCALIZE[32130]</value>
   </variable>
+  <variable name="BobbiGlassSettingsState">
+    <value condition="Skin.HasSetting(BobbiLiquidGlassEnabled) + String.IsEqual(Window(Home).Property(Bobbi.Glass.Observer),service)">$LOCALIZE[32129]</value>
+    <value>$VAR[BobbiGlassShortState]</value>
+  </variable>
   <variable name="BobbiNavStyleLabel">
     <value condition="Skin.HasSetting(BobbiNavTopBar)">$LOCALIZE[32403]</value>
     <value>$LOCALIZE[32402]</value>
