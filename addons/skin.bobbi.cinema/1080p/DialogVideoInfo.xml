@@ -145,14 +145,14 @@
         <left>2</left><top>266</top><width>920</width><height>126</height>
         <label>$INFO[ListItem.Plot]</label>
         <font>Plot26</font><textcolor>D9EBEBF5</textcolor>
-        <autoscroll delay="6000" time="2500" repeat="8000">false</autoscroll>
+        <autoscroll delay="6000" time="2500" repeat="8000">!Skin.HasSetting(BobbiReduceMotion)</autoscroll>
         <pagecontrol>983</pagecontrol>
       </control>
       <control type="scrollbar" id="983">
         <left>938</left><top>268</top><width>4</width><height>122</height>
         <visible>Container(4).HasNext | Container(4).HasPrevious</visible>
         <onleft>981</onleft><onright>981</onright><onback>SetFocus(981)</onback>
-        <onup>983</onup><ondown>983</ondown>
+        <onup>noop</onup><ondown>981</ondown>
         <texturesliderbackground colordiffuse="1AFFFFFF">bobbi/white.png</texturesliderbackground>
         <texturesliderbar colordiffuse="66FFFFFF">bobbi/white.png</texturesliderbar>
         <texturesliderbarfocus colordiffuse="FFFFFFFF">bobbi/white.png</texturesliderbarfocus>
@@ -182,8 +182,10 @@
         <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
         <texturenofocus>bobbi/glass/hero-play-pill.png</texturenofocus>
         <onright condition="Integer.IsGreater(Container(9000).NumItems,0) | Control.IsVisible(11) | Control.IsVisible(7) | Control.IsVisible(984) | Control.IsVisible(985)">9000</onright>
-        <ondown>50</ondown>
-        <onup condition="Control.IsVisible(983)">983</onup>
+        <ondown condition="Integer.IsGreater(Container(50).NumItems,0)">50</ondown>
+        <ondown condition="!Integer.IsGreater(Container(50).NumItems,0)">noop</ondown>
+        <onup>noop</onup>
+        <onleft>noop</onleft>
         <onclick condition="!String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi.library/)">SendClick(8)</onclick>
         <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi.library/) + !ListItem.IsFolder">SendClick(8)</onclick>
         <include content="DetailFolderNavigation">
@@ -211,8 +213,9 @@
     <control type="grouplist" id="9000">
       <left>328</left><top>624</top><width>1512</width><height>66</height>
       <orientation>horizontal</orientation><itemgap>14</itemgap>
-      <onup condition="Control.IsVisible(983)">983</onup>
-      <ondown>50</ondown>
+      <onup>noop</onup>
+      <ondown condition="Integer.IsGreater(Container(50).NumItems,0)">50</ondown>
+      <ondown condition="!Integer.IsGreater(Container(50).NumItems,0)">noop</ondown>
       <onleft>981</onleft><onright>noop</onright>
       <control type="button" id="985">
         <width>236</width><height>66</height>
@@ -224,7 +227,6 @@
         <include content="DetailFolderNavigation">
           <param name="target">$INFO[ListItem.Property(Bobbi.Catalog.Variants)]</param>
         </include>
-        <onleft>981</onleft><onup condition="Control.IsVisible(983)">983</onup><ondown>50</ondown>
       </control>
       <control type="button" id="984">
         <width>248</width><height>66</height>
@@ -236,7 +238,6 @@
         <include content="DetailFolderNavigation">
           <param name="target">$INFO[ListItem.Property(Bobbi.Relationships)]</param>
         </include>
-        <onleft>981</onleft><onup condition="Control.IsVisible(983)">983</onup><ondown>50</ondown>
       </control>
       <include content="TextPill"><param name="id">11</param><param name="label">$LOCALIZE[32173]</param><param name="width">184</param><param name="visible">!String.IsEmpty(ListItem.Trailer)</param></include>
       <include content="TextPill"><param name="id">7</param><param name="label">$LOCALIZE[32174]</param><param name="width">200</param><param name="visible">Integer.IsGreater(ListItem.DBID,0)</param></include>
@@ -262,7 +263,7 @@
         <left>56</left><top>760</top><width>1864</width><height>286</height>
         <orientation>horizontal</orientation>
         <include>ListMotion</include>
-        <onup>981</onup><ondown>noop</ondown>
+        <onup>981</onup><ondown>noop</ondown><onleft>noop</onleft><onright>noop</onright>
         <itemlayout width="200" height="264">
           <include content="CastTile" />
         </itemlayout>

@@ -19,14 +19,16 @@
       <align>center</align><aligny>center</aligny>
     </control>
 
-    <!-- Left 6-Category Navigation Rail (id=9000, Fuse3-inspired 2-column IA) -->
+    <!-- Left Zero-Scroll 6-Category Navigation Rail (id=9000, Arctic Fuse 3 x Juku IA: 6 * 78 = 468 <= 480) -->
     <control type="list" id="9000">
       <left>120</left><top>182</top><width>440</width><height>480</height>
       <orientation>vertical</orientation>
       <include>ListMotion</include>
-      <onup>9701</onup>
+      <onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup>
+      <onup condition="!Skin.HasSetting(BobbiNavTopBar)">noop</onup>
       <ondown>noop</ondown>
-      <onleft>9701</onleft>
+      <onleft condition="!Skin.HasSetting(BobbiNavTopBar)">9701</onleft>
+      <onleft condition="Skin.HasSetting(BobbiNavTopBar)">noop</onleft>
       <onright>9010</onright>
       <onclick>SetFocus(9010)</onclick>
       <itemlayout width="440" height="78">
@@ -104,43 +106,33 @@
       </focusedlayout>
       <content>
         <item>
-          <label>$LOCALIZE[32070]</label><label2>$LOCALIZE[32071]</label2><icon>bobbi/glass/icons/photo.png</icon>
-          <property name="cat">ui_lang</property>
+          <label>$LOCALIZE[32384]</label><label2>$LOCALIZE[32385]</label2><icon>bobbi/glass/icons/cloud.png</icon>
+          <property name="cat">accounts_sources</property>
           <onclick>SetFocus(9010)</onclick>
         </item>
         <item>
-          <label>$LOCALIZE[32072]</label><label2>$LOCALIZE[32073]</label2><icon>bobbi/glass/icons/sliders.png</icon>
-          <property name="cat">home_nav</property>
+          <label>$LOCALIZE[32386]</label><label2>$LOCALIZE[32387]</label2><icon>bobbi/glass/icons/sliders.png</icon>
+          <property name="cat">appearance_home</property>
           <onclick>SetFocus(9010)</onclick>
         </item>
         <item>
-          <label>$LOCALIZE[32074]</label><label2>$LOCALIZE[32075]</label2><icon>bobbi/glass/icons/play.png</icon>
-          <property name="cat">playback_sub</property>
+          <label>$LOCALIZE[32388]</label><label2>$LOCALIZE[32389]</label2><icon>bobbi/glass/icons/play.png</icon>
+          <property name="cat">playback_av</property>
           <onclick>SetFocus(9010)</onclick>
         </item>
         <item>
-          <label>$LOCALIZE[32076]</label><label2>$LOCALIZE[32077]</label2><icon>bobbi/glass/icons/film.png</icon>
-          <property name="cat">content_pref</property>
+          <label>$LOCALIZE[32390]</label><label2>$LOCALIZE[32391]</label2><icon>bobbi/glass/icons/photo.png</icon>
+          <property name="cat">language_display</property>
           <onclick>SetFocus(9010)</onclick>
         </item>
         <item>
-          <label>$LOCALIZE[32078]</label><label2>$LOCALIZE[32079]</label2><icon>bobbi/glass/icons/cloud.png</icon>
-          <property name="cat">network_dev</property>
+          <label>$LOCALIZE[32392]</label><label2>$LOCALIZE[32393]</label2><icon>bobbi/glass/icons/puzzle.png</icon>
+          <property name="cat">plugins_tools</property>
           <onclick>SetFocus(9010)</onclick>
         </item>
         <item>
-          <label>$LOCALIZE[32080]</label><label2>$LOCALIZE[32081]</label2><icon>bobbi/glass/icons/cpu.png</icon>
+          <label>$LOCALIZE[32407]</label><label2>$LOCALIZE[32408]</label2><icon>bobbi/glass/icons/cpu.png</icon>
           <property name="cat">system_maint</property>
-          <onclick>SetFocus(9010)</onclick>
-        </item>
-        <item>
-          <label>$ADDON[plugin.video.bobbi 91892]</label><label2>$ADDON[plugin.video.bobbi 91893]</label2><icon>bobbi/glass/icons/puzzle.png</icon>
-          <property name="cat">video_plugins</property>
-          <onclick>SetFocus(9010)</onclick>
-        </item>
-        <item>
-          <label>$ADDON[plugin.video.bobbi 91940]</label><label2>$ADDON[plugin.video.bobbi 91941]</label2><icon>bobbi/glass/icons/film.png</icon>
-          <property name="cat">media_tools</property>
           <onclick>SetFocus(9010)</onclick>
         </item>
       </content>
@@ -179,7 +171,8 @@
       <left>1036</left><top>182</top><width>828</width><height>720</height>
       <orientation>vertical</orientation>
       <include>ListMotion</include>
-      <onup>9701</onup>
+      <onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup>
+      <onup condition="!Skin.HasSetting(BobbiNavTopBar)">noop</onup>
       <ondown>noop</ondown>
       <onleft>9000</onleft>
       <onright>noop</onright>
@@ -191,203 +184,172 @@
         <include content="SettingsStadiumRow"><param name="list" value="9010" /><param name="focused" value="true" /></include>
       </focusedlayout>
       <content>
-        <!-- Category 1: Interface & Language -->
+        <!-- Category 1: Accounts & Sources (Juku-style front-and-center hub) -->
+        <item>
+          <label>$LOCALIZE[32394]</label>
+          <onclick>RunPlugin(plugin://plugin.video.bobbi/?action=source_import_manage_phone)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),accounts_sources)</visible>
+        </item>
+        <item>
+          <label>$LOCALIZE[32096]</label>
+          <onclick>RunScript(script.bobbi.setup,accounts)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),accounts_sources)</visible>
+        </item>
+        <item>
+          <label>$LOCALIZE[32395]</label>
+          <onclick>RunPlugin(plugin://plugin.video.bobbi/?action=manage_search_sources)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),accounts_sources)</visible>
+        </item>
+        <item>
+          <label>$LOCALIZE[32099]</label>
+          <onclick>RunScript(script.bobbi.setup,transport)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),accounts_sources)</visible>
+        </item>
+        <item>
+          <label>$LOCALIZE[32098]</label>
+          <onclick>RunScript(script.bobbi.setup,bt_helper)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),accounts_sources)</visible>
+        </item>
+
+        <!-- Category 2: Appearance & Home (Arctic Fuse 3 style direct controls) -->
+        <item>
+          <label>$ADDON[script.bobbi.setup 32073]</label>
+          <onclick>RunScript(script.bobbi.setup,home_layout)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),appearance_home)</visible>
+        </item>
+        <item>
+          <label>$LOCALIZE[32086]</label>
+          <onclick>RunScript(script.bobbi.setup,home_spaces)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),appearance_home)</visible>
+        </item>
+        <item>
+          <label>$LOCALIZE[32087]</label>
+          <onclick>RunScript(script.bobbi.setup,home_rails)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),appearance_home)</visible>
+        </item>
+        <item>
+          <label>$ADDON[plugin.video.bobbi 91928]</label>
+          <onclick>RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_edit_sections)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),appearance_home)</visible>
+        </item>
+        <item>
+          <label>$LOCALIZE[32114]</label>
+          <property name="Bobbi.Value">$VAR[BobbiGlassShortState]</property>
+          <onclick>RunScript(script.bobbi.setup,liquid_glass)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),appearance_home)</visible>
+        </item>
+        <item>
+          <label>$LOCALIZE[32404]</label>
+          <property name="Bobbi.Value">$VAR[BobbiNavStyleLabel]</property>
+          <onclick>Skin.ToggleSetting(BobbiNavTopBar)</onclick>
+          <onclick>ReloadSkin()</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),appearance_home)</visible>
+        </item>
+        <item>
+          <label>$LOCALIZE[32405]</label>
+          <onclick>ActivateWindow(SkinSettings)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),appearance_home)</visible>
+        </item>
+
+        <!-- Category 3: Playback & A/V -->
+        <item>
+          <label>$LOCALIZE[32396]</label>
+          <onclick>RunScript(script.bobbi.setup,playback_prefs)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),playback_av)</visible>
+        </item>
+        <item>
+          <label>$LOCALIZE[32117]</label>
+          <property name="Bobbi.Value">$VAR[BobbiOSDAutoCloseLabel]</property>
+          <onclick>Skin.ToggleSetting(OSDAutoClose)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),playback_av)</visible>
+        </item>
+        <item>
+          <label>$LOCALIZE[32119]</label>
+          <property name="Bobbi.Value">$VAR[BobbiBackStopLabel]</property>
+          <onclick>Skin.ToggleSetting(backstopplay)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),playback_av)</visible>
+        </item>
+        <item>
+          <label>$LOCALIZE[32093]</label>
+          <onclick>RunScript(script.bobbi.setup,language_guide)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),playback_av)</visible>
+        </item>
+        <item>
+          <label>$LOCALIZE[32091]</label>
+          <onclick>ActivateWindow(PlayerSettings)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),playback_av)</visible>
+        </item>
+        <item>
+          <label>$LOCALIZE[32105]</label>
+          <onclick>ActivateWindow(SystemSettings)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),playback_av)</visible>
+        </item>
+
+        <!-- Category 4: Interface & Display -->
         <item>
           <label>$LOCALIZE[32082]</label>
           <property name="Bobbi.Value">$INFO[System.Language]</property>
           <onclick>RunScript(script.bobbi.setup,interface_language)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),ui_lang)</visible>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),language_display)</visible>
         </item>
         <item>
           <label>$LOCALIZE[32083]</label>
           <property name="Bobbi.Value">$INFO[System.ScreenResolution]</property>
           <onclick>RunScript(script.bobbi.setup,display_adaptation)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),ui_lang)</visible>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),language_display)</visible>
         </item>
         <item>
-          <label>$LOCALIZE[32114]</label>
-          <property name="Bobbi.Value">$VAR[BobbiGlassShortState]</property>
-          <onclick>ActivateWindowAndFocus(SkinSettings,9106,0)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),ui_lang)</visible>
+          <label>$LOCALIZE[32111]</label>
+          <property name="Bobbi.Value">$VAR[BobbiReduceMotionLabel]</property>
+          <onclick>Skin.ToggleSetting(BobbiReduceMotion)</onclick>
+          <onclick>ReloadSkin()</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),language_display)</visible>
         </item>
         <item>
           <label>$LOCALIZE[32085]</label>
           <onclick>ActivateWindow(InterfaceSettings)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),ui_lang)</visible>
-        </item>
-
-        <!-- Category 2: Home & Navigation -->
-        <item>
-          <label>$LOCALIZE[32086]</label>
-          <onclick>RunScript(script.bobbi.setup,home_spaces)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),home_nav)</visible>
-        </item>
-        <item>
-          <label>$ADDON[script.bobbi.setup 32073]</label>
-          <onclick>RunScript(script.bobbi.setup,home_layout)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),home_nav)</visible>
-        </item>
-        <item>
-          <label>$LOCALIZE[32087]</label>
-          <onclick>RunScript(script.bobbi.setup,home_rails)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),home_nav)</visible>
-        </item>
-        <item>
-          <label>$LOCALIZE[32113]</label>
-          <onclick>ActivateWindowAndFocus(SkinSettings,9105,0)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),home_nav)</visible>
-        </item>
-        <item>
-          <label>$LOCALIZE[32072]</label>
-          <property name="Bobbi.Value">$LOCALIZE[32400]</property>
-          <onclick>Addon.OpenSettings(plugin.video.bobbi)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),home_nav)</visible>
-        </item>
-
-        <item>
-          <label>$ADDON[plugin.video.bobbi 91928]</label>
-          <onclick>RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_edit_sections)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),home_nav)</visible>
-        </item>
-        <!-- Category 3: Playback & Subtitles -->
-        <item>
-          <label>$LOCALIZE[32074]</label>
-          <property name="Bobbi.Value">$LOCALIZE[32400]</property>
-          <onclick>Addon.OpenSettings(plugin.video.bobbi)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),playback_sub)</visible>
-        </item>
-        <item>
-          <label>$LOCALIZE[32091]</label>
-          <onclick>ActivateWindow(PlayerSettings)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),playback_sub)</visible>
-        </item>
-        <item>
-          <label>$LOCALIZE[32117]</label>
-          <onclick>ActivateWindowAndFocus(SkinSettings,9102,0)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),playback_sub)</visible>
-        </item>
-        <item>
-          <label>$LOCALIZE[32093]</label>
-          <onclick>RunScript(script.bobbi.setup,language_guide)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),playback_sub)</visible>
-        </item>
-
-        <!-- Category 4: Content & Source Preferences -->
-        <item>
-          <label>$LOCALIZE[32076]</label>
-          <property name="Bobbi.Value">$LOCALIZE[32400]</property>
-          <onclick>Addon.OpenSettings(plugin.video.bobbi)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),content_pref)</visible>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),language_display)</visible>
         </item>
         <item>
           <label>$LOCALIZE[32095]</label>
           <onclick>ActivateWindow(MediaSettings)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),content_pref)</visible>
-        </item>
-        <item>
-          <label>$LOCALIZE[32096]</label>
-          <onclick>RunScript(script.bobbi.setup,accounts)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),content_pref)</visible>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),language_display)</visible>
         </item>
 
-        <!-- Category 5: Network & Devices -->
-        <item>
-          <label>$LOCALIZE[32097]</label>
-          <onclick>ActivateWindow(ServiceSettings)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),network_dev)</visible>
-        </item>
-        <item>
-          <label>$LOCALIZE[32098]</label>
-          <onclick>RunScript(script.bobbi.setup,bt_helper)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),network_dev)</visible>
-        </item>
-        <item>
-          <label>$LOCALIZE[32099]</label>
-          <onclick>RunScript(script.bobbi.setup,transport)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),network_dev)</visible>
-        </item>
-        <item>
-          <label>$LOCALIZE[32100]</label>
-          <onclick>RunScript(script.bobbi.setup,accounts,devices)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),network_dev)</visible>
-        </item>
-
+        <!-- Category 5: Add-ons & Tools -->
         <item>
           <label>$ADDON[plugin.video.bobbi 91880]</label>
           <onclick>ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=bobbi_video_addons",return)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),video_plugins)</visible>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),plugins_tools)</visible>
         </item>
         <item>
-          <label>$ADDON[plugin.video.bobbi 91894]</label>
+          <label>$LOCALIZE[32104]</label>
           <onclick>ActivateWindow(AddonBrowser)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),video_plugins)</visible>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),plugins_tools)</visible>
         </item>
         <item>
-          <label>$ADDON[plugin.video.bobbi 91942]</label>
-          <onclick>ActivateWindow(Music)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools)</visible>
+          <label>$LOCALIZE[32097]</label>
+          <onclick>ActivateWindow(ServiceSettings)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),plugins_tools)</visible>
         </item>
         <item>
-          <label>$ADDON[plugin.video.bobbi 91943]</label>
-          <onclick>ActivateWindow(MusicPlaylist,playlistmusic://,return)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools)</visible>
-        </item>
-        <item>
-          <label>$ADDON[plugin.video.bobbi 91944]</label>
-          <onclick>ActivateWindow(Pictures)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools)</visible>
-        </item>
-        <item>
-          <label>$ADDON[plugin.video.bobbi 91945]</label>
-          <onclick>ActivateWindow(TVChannels)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools) + System.HasPVRAddon</visible>
-        </item>
-        <item>
-          <label>$ADDON[plugin.video.bobbi 91946]</label>
-          <onclick>ActivateWindow(TVGuide)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools) + System.HasPVRAddon</visible>
-        </item>
-        <item>
-          <label>$ADDON[plugin.video.bobbi 91947]</label>
-          <onclick>ActivateWindow(TVTimers)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools) + System.HasPVRAddon</visible>
-        </item>
-        <item>
-          <label>$ADDON[plugin.video.bobbi 91948]</label>
-          <onclick>ActivateWindow(TVRecordings)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools) + System.HasPVRAddon</visible>
-        </item>
-        <item>
-          <label>$ADDON[plugin.video.bobbi 91949]</label>
-          <onclick>ActivateWindow(Weather)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools)</visible>
-        </item>
-        <item>
-          <label>$ADDON[plugin.video.bobbi 91952]</label>
-          <onclick>ActivateWindow(AddonBrowser,addons://all/xbmc.pvrclient,return)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools) + !System.HasPVRAddon</visible>
-        </item>
-        <item>
-          <label>$ADDON[plugin.video.bobbi 91980]</label>
-          <onclick>ActivateWindow(Games,addons://sources/game/,return)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools)</visible>
-        </item>
-        <item>
-          <label>$ADDON[plugin.video.bobbi 91950]</label>
-          <onclick>ActivateWindow(Games)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools)</visible>
-        </item>
-        <item>
-          <label>$ADDON[plugin.video.bobbi 91951]</label>
+          <label>$LOCALIZE[32345]</label>
           <onclick>ActivateWindow(FileManager)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools)</visible>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),plugins_tools)</visible>
         </item>
         <item>
-          <label>$ADDON[plugin.video.bobbi 91981]</label>
-          <onclick>ActivateWindow(Videos,sources://video/,return)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),media_tools)</visible>
+          <label>$LOCALIZE[32406]</label>
+          <property name="Bobbi.Value">$LOCALIZE[32400]</property>
+          <onclick>Addon.OpenSettings(plugin.video.bobbi)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),plugins_tools)</visible>
         </item>
-        <!-- Category 6: System & Maintenance -->
+        <item>
+          <label>$LOCALIZE[32397]</label>
+          <onclick>RunScript(script.bobbi.setup,more_media)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),plugins_tools)</visible>
+        </item>
+
+        <!-- Category 6: Updates & System -->
         <item>
           <label>$LOCALIZE[32380]</label>
           <property name="Bobbi.Value">$INFO[Window(Home).Property(Bobbi.Update.CurrentSeq)]</property>
@@ -406,35 +368,19 @@
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),system_maint)</visible>
         </item>
         <item>
-          <label>$LOCALIZE[32080]</label>
-          <property name="Bobbi.Value">$LOCALIZE[32400]</property>
-          <onclick>Addon.OpenSettings(plugin.video.bobbi)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),system_maint)</visible>
-        </item>
-        <item>
           <label>$LOCALIZE[32103]</label>
           <onclick>RunScript(script.bobbi.setup,diagnostics)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),system_maint)</visible>
         </item>
         <item>
-          <label>$LOCALIZE[32104]</label>
-          <onclick>ActivateWindow(AddonBrowser)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),system_maint)</visible>
-        </item>
-        <item>
-          <label>$LOCALIZE[32105]</label>
-          <onclick>ActivateWindow(SystemSettings)</onclick>
+          <label>$LOCALIZE[32398]</label>
+          <onclick>RunScript(script.bobbi.setup,about)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),system_maint)</visible>
         </item>
         <item>
           <label>$LOCALIZE[32106]</label>
           <property name="Bobbi.Value">$INFO[System.BuildVersionShort]</property>
           <onclick>ActivateWindow(SystemInfo)</onclick>
-          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),system_maint)</visible>
-        </item>
-        <item>
-          <label>$LOCALIZE[32107]</label>
-          <onclick>ActivateWindow(PVRSettings)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),system_maint)</visible>
         </item>
       </content>

@@ -305,3 +305,103 @@ msgstr "禁止自动更新（仅手动检查更新）"
 msgctxt "#32073"
 msgid "Home layout"
 msgstr "首页布局"
+
+msgctxt "#32074"
+msgid "Quick Playback Preferences"
+msgstr "常用播放偏好"
+
+msgctxt "#32075"
+msgid "Auto-Play Next Episode"
+msgstr "连续剧自动续播下一集"
+
+msgctxt "#32076"
+msgid "Silent Resume (Skip Prompt)"
+msgstr "静默续播（跳过恢复弹窗）"
+
+msgctxt "#32077"
+msgid "Show Skip Intro Button"
+msgstr "显示跳过片头按钮"
+
+msgctxt "#32078"
+msgid "Auto-Skip Intro"
+msgstr "自动跳过片头"
+
+msgctxt "#32079"
+msgid "Auto-Match & Download Subtitles"
+msgstr "自动匹配与下载字幕"
+
+msgctxt "#32080"
+msgid "Auto-Select Source & Play"
+msgstr "自动选源直接播放"
+
+msgctxt "#32081"
+msgid "Pre-Scrape Next Episode Sources"
+msgstr "后台提前准备下一集片源"
+
+msgctxt "#32082"
+msgid "On"
+msgstr "已开启"
+
+msgctxt "#32083"
+msgid "Off"
+msgstr "已关闭"
+
+msgctxt "#32084"
+msgid "Open Full bobbi Add-on Settings..."
+msgstr "打开波比核心插件全部设置…"
+
+msgctxt "#32085"
+msgid "More Kodi Media & Tools"
+msgstr "更多 Kodi 媒体与工具"
+
+msgctxt "#32086"
+msgid "Music"
+msgstr "音乐"
+
+msgctxt "#32087"
+msgid "Music Playlists"
+msgstr "音乐播放列表"
+
+msgctxt "#32088"
+msgid "Pictures"
+msgstr "图片"
+
+msgctxt "#32089"
+msgid "TV Channels"
+msgstr "直播电视频道"
+
+msgctxt "#32090"
+msgid "TV Guide"
+msgstr "电视指南"
+
+msgctxt "#32091"
+msgid "TV Timers"
+msgstr "录像计划"
+
+msgctxt "#32092"
+msgid "TV Recordings"
+msgstr "已录节目"
+
+msgctxt "#32093"
+msgid "Install Live TV Add-on"
+msgstr "安装直播电视插件"
+
+msgctxt "#32094"
+msgid "Live TV & PVR Settings"
+msgstr "直播电视 / PVR 设置"
+
+msgctxt "#32095"
+msgid "Weather"
+msgstr "天气"
+
+msgctxt "#32096"
+msgid "Games"
+msgstr "游戏"
+
+msgctxt "#32097"
+msgid "Game Sources"
+msgstr "游戏源"
+
+msgctxt "#32098"
+msgid "Kodi Video Sources"
+msgstr "Kodi 视频源"

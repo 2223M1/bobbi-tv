@@ -12,23 +12,19 @@ SKIN = ROOT / 'addons/skin.bobbi.cinema/1080p'
 
 def test_settings_shortcuts_focus_existing_controls_without_toggling_and_name_full_dialog():
     settings = ET.parse(SKIN / 'Settings.xml')
-    target = ET.parse(SKIN / 'SkinSettings.xml')
     rows = settings.findall(".//control[@id='9010']/content/item")
-    for n in (9106, 9105, 9102):
-        item, = [r for r in rows if r.findtext('onclick') == f'ActivateWindowAndFocus(SkinSettings,{n},0)']
-        # An included SkinToggle takes its id/label as params. A regular control owns them directly.
-        matches = [c.findtext('label') for c in target.findall(f".//control[@id='{n}']")]
-        matches += [c.findtext("param[@name='label']") for c in target.findall(".//include[@content='SkinToggle']")
-                    if c.findtext("param[@name='id']") == str(n)]
-        assert matches == [item.findtext('label')]
+    # Fuse 3 x Juku Settings Hub: direct toggles with live status values + zero 4x duplicate plugin settings
+    nav_row, = [r for r in rows if 'Skin.ToggleSetting(BobbiNavTopBar)' in [c.text for c in r.findall('onclick')]]
+    assert nav_row.findtext("property[@name='Bobbi.Value']") == '$VAR[BobbiNavStyleLabel]'
+    assert [c.text for c in nav_row.findall('onclick')] == ['Skin.ToggleSetting(BobbiNavTopBar)', 'ReloadSkin()']
+    glass_row, = [r for r in rows if r.findtext('onclick') == 'RunScript(script.bobbi.setup,liquid_glass)']
+    assert glass_row.findtext("property[@name='Bobbi.Value']") == '$VAR[BobbiGlassShortState]'
+    osd_row, = [r for r in rows if r.findtext('onclick') == 'Skin.ToggleSetting(OSDAutoClose)']
+    assert osd_row.findtext("property[@name='Bobbi.Value']") == '$VAR[BobbiOSDAutoCloseLabel]'
+    assert any(r.findtext('onclick') == 'ActivateWindow(SkinSettings)' for r in rows)
     general = [r for r in rows if r.findtext('onclick') == 'Addon.OpenSettings(plugin.video.bobbi)']
-    cats = {item.findtext('property'):item.findtext('label') for item in
-            settings.findall(".//control[@id='9000']/content/item")}
-    assert len(general) == 4
-    for row in general:
-        cat = next(k for k in cats if row.findtext('visible').endswith(',' + k + ')'))
-        assert row.findtext('label') == cats[cat]
-        assert row.findtext("property[@name='Bobbi.Value']") == '$LOCALIZE[32400]'
+    assert len(general) == 1
+    assert general[0].findtext("property[@name='Bobbi.Value']") == '$LOCALIZE[32400]'
 
 
 def test_stale_shared_rows_fail_check_and_rebuild_without_overwriting_window_navigation(tmp_path):

@@ -544,6 +544,7 @@
           <onleft>noop</onleft>
           <onright>$PARAM[down]</onright>
           <onback condition="$PARAM[home_nav] + Window.IsActive(home) + !Window.IsVisible(shutdownmenu)">ActivateWindow(ShutdownMenu)</onback>
+          <onback condition="!$PARAM[home_nav]">$PARAM[down]</onback>
           <itemlayout width="320" height="76">
             <include content="SideNavSpaceRow" />
           </itemlayout>
@@ -573,6 +574,7 @@
           <onleft>noop</onleft>
           <onright>$PARAM[down]</onright>
           <onback condition="$PARAM[home_nav] + Window.IsActive(home) + !Window.IsVisible(shutdownmenu)">ActivateWindow(ShutdownMenu)</onback>
+          <onback condition="!$PARAM[home_nav]">$PARAM[down]</onback>
           <onclick>ActivateWindow(ShutdownMenu)</onclick>
         </control>
         <control type="image">
@@ -611,6 +613,7 @@
           <onright>9730</onright>
           <onleft>noop</onleft>
           <onback condition="$PARAM[home_nav] + Window.IsActive(home) + !Window.IsVisible(shutdownmenu)">ActivateWindow(ShutdownMenu)</onback>
+          <onback condition="!$PARAM[home_nav]">$PARAM[down]</onback>
           <itemlayout width="196" height="64">
             <include content="TopNavSpaceTab" />
           </itemlayout>
@@ -635,6 +638,7 @@
           <onup>noop</onup>
           <ondown>$PARAM[down]</ondown>
           <onback condition="$PARAM[home_nav] + Window.IsActive(home) + !Window.IsVisible(shutdownmenu)">ActivateWindow(ShutdownMenu)</onback>
+          <onback condition="!$PARAM[home_nav]">$PARAM[down]</onback>
           <onclick>ActivateWindow(ShutdownMenu)</onclick>
         </control>
         <control type="image">

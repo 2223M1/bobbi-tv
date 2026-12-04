@@ -27,9 +27,11 @@
       <orientation>vertical</orientation>
       <itemgap>5</itemgap>
       <scrolltime>0</scrolltime>
-      <onup>9701</onup>
+      <onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup>
+      <onup condition="!Skin.HasSetting(BobbiNavTopBar)">noop</onup>
       <ondown>noop</ondown>
-      <onleft>9701</onleft>
+      <onleft condition="!Skin.HasSetting(BobbiNavTopBar)">9701</onleft>
+      <onleft condition="Skin.HasSetting(BobbiNavTopBar)">noop</onleft>
       <onright>noop</onright>
       <include content="PersonalNavRow">
         <param name="id" value="9111" />
@@ -151,7 +153,8 @@
         <include>ListMotion</include>
         <onleft>9100</onleft>
         <onright>noop</onright>
-        <onup>9701</onup>
+        <onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup>
+        <onup condition="!Skin.HasSetting(BobbiNavTopBar)">noop</onup>
         <ondown>noop</ondown>
         <enable>String.IsEqual(Window(Home).Property(BobbiPersonalTab),favs) + Integer.IsGreater(Container(9205).NumItems,0)</enable>
         <animation effect="slide" start="0,0" end="0,2160" time="0" condition="!String.IsEqual(Window(Home).Property(BobbiPersonalTab),favs)">Conditional</animation>
@@ -171,7 +174,8 @@
         <include>ListMotion</include>
         <onleft>9100</onleft>
         <onright>noop</onright>
-        <onup>9701</onup>
+        <onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup>
+        <onup condition="!Skin.HasSetting(BobbiNavTopBar)">noop</onup>
         <ondown>noop</ondown>
         <enable>String.IsEqual(Window(Home).Property(BobbiPersonalTab),sources) + Integer.IsGreater(Container(9207).NumItems,0)</enable>
         <animation effect="slide" start="0,0" end="0,2160" time="0" condition="!String.IsEqual(Window(Home).Property(BobbiPersonalTab),sources)">Conditional</animation>

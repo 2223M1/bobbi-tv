@@ -63,10 +63,10 @@
         <left>1536</left><top>758</top><width>160</width><height>64</height>
         <orientation>horizontal</orientation>
         <scrolltime>0</scrolltime>
-        <onup condition="Player.SeekEnabled">87</onup>
-        <onup condition="!Player.SeekEnabled">noop</onup>
-        <ondown>720</ondown>
-        <onleft>720</onleft>
+        <onup>noop</onup>
+        <ondown condition="Player.SeekEnabled">87</ondown>
+        <ondown condition="!Player.SeekEnabled">720</ondown>
+        <onleft>noop</onleft>
         <onright>710</onright>
         <itemlayout width="80" height="64">
           <include content="RoundItem"><param name="list">700</param><param name="size">64</param><param name="glyph">28</param><param name="pad">18</param></include>
@@ -92,9 +92,9 @@
         <left>1696</left><top>758</top><width>160</width><height>64</height>
         <orientation>horizontal</orientation>
         <scrolltime>0</scrolltime>
-        <onup condition="Player.SeekEnabled">87</onup>
-        <onup condition="!Player.SeekEnabled">noop</onup>
-        <ondown>720</ondown>
+        <onup>noop</onup>
+        <ondown condition="Player.SeekEnabled">87</ondown>
+        <ondown condition="!Player.SeekEnabled">720</ondown>
         <onleft>700</onleft>
         <onright>noop</onright>
         <itemlayout width="80" height="64">
@@ -145,7 +145,7 @@
         <orientation>horizontal</orientation>
         <scrolltime>0</scrolltime>
         <onup condition="Player.SeekEnabled">87</onup>
-        <onup condition="!Player.SeekEnabled">noop</onup>
+        <onup condition="!Player.SeekEnabled">700</onup>
         <ondown>noop</ondown>
         <onleft>noop</onleft>
         <onright>720</onright>
@@ -204,10 +204,10 @@
         <orientation>horizontal</orientation>
         <include>ListMotion</include>
         <onup condition="Player.SeekEnabled">87</onup>
-        <onup condition="!Player.SeekEnabled">noop</onup>
+        <onup condition="!Player.SeekEnabled">700</onup>
         <ondown>noop</ondown>
         <onleft>600</onleft>
-        <onright>700</onright>
+        <onright>noop</onright>
         <itemlayout width="256" height="64">
           <include content="ChipItem"><param name="w">244</param><param name="list">720</param></include>
         </itemlayout>

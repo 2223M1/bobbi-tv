@@ -35,7 +35,7 @@
       <orientation>vertical</orientation><itemgap>8</itemgap>
       <usecontrolcoords>true</usecontrolcoords>
       <onleft>noop</onleft><onright>5</onright>
-      <onup>20</onup><ondown>20</ondown>
+      <onup>noop</onup><ondown>noop</ondown>
     </control>
     <control type="button" id="10">
       <left>0</left><top>0</top><width>340</width><height>66</height>
@@ -59,7 +59,7 @@
       <pagecontrol>60</pagecontrol>
       <include>ListMotion</include>
       <onleft>3</onleft><onright>60</onright>
-      <onup>20</onup><ondown>5</ondown>
+      <onup>20</onup><ondown>noop</ondown>
     </control>
     <control type="scrollbar" id="60">
       <left>1852</left><top>194</top><width>4</width><height>772</height>
@@ -67,7 +67,7 @@
       <texturesliderbackground colordiffuse="1AFFFFFF">bobbi/white.png</texturesliderbackground>
       <texturesliderbar colordiffuse="66FFFFFF">bobbi/white.png</texturesliderbar>
       <texturesliderbarfocus colordiffuse="FFFFFFFF">bobbi/white.png</texturesliderbarfocus>
-      <onleft>5</onleft><onright>5</onright>
+      <onleft>5</onleft><onright>5</onright><onback>SetFocus(5)</onback>
     </control>
 
     <control type="group">

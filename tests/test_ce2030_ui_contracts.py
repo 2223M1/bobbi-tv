@@ -59,8 +59,10 @@ def test_legacy_button_focus_background_agrees_with_new_default_text():
 def test_personal_page_direction_keys_reach_header_card_and_right_column():
     root = ET.parse(SKIN / 'Custom_1197_BobbiPersonal.xml')
     node = lambda cid: root.find(".//control[@id='%s']" % cid)
-    assert node(9100).findtext('onup') == '9701'
-    assert node(9100).findtext('onleft') == '9701'
+    top_up = [('Skin.HasSetting(BobbiNavTopBar)', '9701'), ('!Skin.HasSetting(BobbiNavTopBar)', 'noop')]
+    side_left = [('!Skin.HasSetting(BobbiNavTopBar)', '9701'), ('Skin.HasSetting(BobbiNavTopBar)', 'noop')]
+    assert [(n.get('condition'), n.text) for n in node(9100).findall('onup')] == top_up
+    assert [(n.get('condition'), n.text) for n in node(9100).findall('onleft')] == side_left
     assert node(9100).findtext('ondown') == 'noop'
     assert node(9100).findtext('onright') == 'noop'  # An empty rail does not steal focus.
     row = ET.parse(SKIN / 'Includes_Dialogs.xml').find("include[@name='PersonalNavRow']/definition/control")
@@ -72,11 +74,11 @@ def test_personal_page_direction_keys_reach_header_card_and_right_column():
     assert row.find('onright').text == 'SetFocus($PARAM[grid])'
     for cid in ('9205', '9207'):
         assert node(cid).findtext('onleft') == '9100'
-        assert node(cid).findtext('onup') == '9701'
+        assert [(n.get('condition'), n.text) for n in node(cid).findall('onup')] == top_up
     poster_panel = ET.parse(SKIN / 'Includes_Dialogs.xml').find(
         "include[@name='PersonalPosterPanel']/definition/control")
     assert poster_panel.findtext('onleft') == '9100'
-    assert poster_panel.findtext('onup') == '9701'
+    assert [(n.get('condition'), n.text) for n in poster_panel.findall('onup')] == top_up
     assert root.find(".//include[@content='TopBar']/param[@name='down']").get('value') == '9100'
 
 

@@ -27,10 +27,13 @@
         <left>0</left><top>0</top><width>564</width><height>216</height>
         <label>本季度新番</label>
         <font>Card26</font><textcolor>00000000</textcolor><focusedcolor>00000000</focusedcolor>
-        <onleft>9701</onleft><onright>9102</onright>
-        <onup>9701</onup>
+        <onleft condition="!Skin.HasSetting(BobbiNavTopBar)">9701</onleft>
+        <onleft condition="Skin.HasSetting(BobbiNavTopBar)">noop</onleft>
+        <onright>9102</onright>
+        <onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup>
+        <onup condition="!Skin.HasSetting(BobbiNavTopBar)">noop</onup>
         <ondown condition="Integer.IsGreater(Container(9200).NumItems,0)">9200</ondown>
-        <ondown condition="!Integer.IsGreater(Container(9200).NumItems,0)">9101</ondown>
+        <ondown condition="!Integer.IsGreater(Container(9200).NumItems,0)">noop</ondown>
         <texturefocus /><texturenofocus />
         <onclick>ActivateWindow(Videos,&quot;plugin://plugin.video.bobbi/?action=search_item&amp;category=Anime_Current_Quarter&amp;mode=anime&amp;submode=tv&amp;api=tmdb&quot;,return)</onclick>
       </control>
@@ -102,9 +105,10 @@
         <label>动漫电影</label>
         <font>Card26</font><textcolor>00000000</textcolor><focusedcolor>00000000</focusedcolor>
         <onleft>9101</onleft><onright>9103</onright>
-        <onup>9701</onup>
+        <onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup>
+        <onup condition="!Skin.HasSetting(BobbiNavTopBar)">noop</onup>
         <ondown condition="Integer.IsGreater(Container(9200).NumItems,0)">9200</ondown>
-        <ondown condition="!Integer.IsGreater(Container(9200).NumItems,0)">9102</ondown>
+        <ondown condition="!Integer.IsGreater(Container(9200).NumItems,0)">noop</ondown>
         <texturefocus /><texturenofocus />
         <onclick>ActivateWindow(Videos,&quot;plugin://plugin.video.bobbi/?action=search_item&amp;category=Anime_Movies_New&amp;mode=anime&amp;submode=movies&amp;api=tmdb&quot;,return)</onclick>
       </control>
@@ -176,9 +180,10 @@
         <label>搜索动漫</label>
         <font>Card26</font><textcolor>00000000</textcolor><focusedcolor>00000000</focusedcolor>
         <onleft>9102</onleft><onright>noop</onright>
-        <onup>9701</onup>
+        <onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup>
+        <onup condition="!Skin.HasSetting(BobbiNavTopBar)">noop</onup>
         <ondown condition="Integer.IsGreater(Container(9200).NumItems,0)">9200</ondown>
-        <ondown condition="!Integer.IsGreater(Container(9200).NumItems,0)">9103</ondown>
+        <ondown condition="!Integer.IsGreater(Container(9200).NumItems,0)">noop</ondown>
         <texturefocus /><texturenofocus />
         <onclick>RunPlugin(&quot;plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=anime_tv&quot;)</onclick>
       </control>
@@ -256,7 +261,8 @@
       <include>ListMotion</include>
       <preloaditems>2</preloaditems>
       <onup>9101</onup>
-      <onleft>9701</onleft>
+      <onleft condition="!Skin.HasSetting(BobbiNavTopBar)">9701</onleft>
+      <onleft condition="Skin.HasSetting(BobbiNavTopBar)">noop</onleft>
       <onright>noop</onright>
       <ondown>noop</ondown>
       <itemlayout width="260" height="364">

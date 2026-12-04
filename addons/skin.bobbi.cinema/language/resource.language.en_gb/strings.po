@@ -2143,6 +2143,74 @@ msgctxt "#32381"
 msgid "Automatic Updates"
 msgstr ""
 
+msgctxt "#32382"
+msgid "Sort: Desc"
+msgstr ""
+
+msgctxt "#32383"
+msgid "Sort: Asc"
+msgstr ""
+
+msgctxt "#32384"
+msgid "Accounts & Sources"
+msgstr ""
+
+msgctxt "#32385"
+msgid "Cloud drives, media servers, phone QR setup, search sources & transfer"
+msgstr ""
+
+msgctxt "#32386"
+msgid "Appearance & Home"
+msgstr ""
+
+msgctxt "#32387"
+msgid "Home layout, main menu, home rails, Liquid Glass & navigation style"
+msgstr ""
+
+msgctxt "#32388"
+msgid "Playback & A/V"
+msgstr ""
+
+msgctxt "#32389"
+msgid "Resume, skip intro, auto subtitles, OSD controls & A/V output"
+msgstr ""
+
+msgctxt "#32390"
+msgid "Interface & Display"
+msgstr ""
+
+msgctxt "#32391"
+msgid "UI language, TV display fit, motion & Kodi media library"
+msgstr ""
+
+msgctxt "#32392"
+msgid "Add-ons & Tools"
+msgstr ""
+
+msgctxt "#32393"
+msgid "Video add-ons, repositories, Yatse remote, file manager & Kodi media"
+msgstr ""
+
+msgctxt "#32394"
+msgid "Phone QR Setup & Management"
+msgstr ""
+
+msgctxt "#32395"
+msgid "Search & Scraper Sources"
+msgstr ""
+
+msgctxt "#32396"
+msgid "Quick Playback Preferences"
+msgstr ""
+
+msgctxt "#32397"
+msgid "More Kodi Media & Tools"
+msgstr ""
+
+msgctxt "#32398"
+msgid "About bobbi TV & Release Notes"
+msgstr ""
+
 msgctxt "#32399"
 msgid "en"
 msgstr ""
@@ -2157,4 +2225,36 @@ msgstr ""
 
 msgctxt "#32400"
 msgid "All add-on settings"
+msgstr ""
+
+msgctxt "#32401"
+msgid "Off"
+msgstr ""
+
+msgctxt "#32402"
+msgid "Sidebar"
+msgstr ""
+
+msgctxt "#32403"
+msgid "Top Bar"
+msgstr ""
+
+msgctxt "#32404"
+msgid "Navigation Bar Style"
+msgstr ""
+
+msgctxt "#32405"
+msgid "More Appearance & Interaction"
+msgstr ""
+
+msgctxt "#32406"
+msgid "bobbi Core Add-on Settings"
+msgstr ""
+
+msgctxt "#32407"
+msgid "Updates & System"
+msgstr ""
+
+msgctxt "#32408"
+msgid "Check updates, auto-update policy, recovery, diagnostics & system info"
 msgstr ""

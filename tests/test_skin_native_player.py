@@ -39,11 +39,20 @@ def test_video_seek_captures_scope_before_numeric_dialog_instead_of_global_slide
     assert target.find('action') is None
 
 
-@pytest.mark.parametrize('cid', [600, 700, 710])
+@pytest.mark.parametrize('cid', [600, 720])
 def test_video_seek_navigation_has_a_nonseekable_fallback(cid):
     upwards = control(document('VideoOSD.xml'), cid).findall('onup')
     assert [(n.get('condition'), n.text) for n in upwards] == [
-        ('Player.SeekEnabled', '87'), ('!Player.SeekEnabled', 'noop')]
+        ('Player.SeekEnabled', '87'), ('!Player.SeekEnabled', '700')]
+
+
+@pytest.mark.parametrize('cid', [700, 710])
+def test_video_osd_top_tools_move_down_spatially_to_scrubber_or_bottom_bar(cid):
+    ctrl = control(document('VideoOSD.xml'), cid)
+    assert [n.text for n in ctrl.findall('onup')] == ['noop']
+    downwards = ctrl.findall('ondown')
+    assert [(n.get('condition'), n.text) for n in downwards] == [
+        ('Player.SeekEnabled', '87'), ('!Player.SeekEnabled', '720')]
 
 
 @pytest.mark.parametrize('action,condition,variable', [

@@ -325,7 +325,7 @@
           <texturesliderbackground colordiffuse="1AFFFFFF">bobbi/white.png</texturesliderbackground>
           <texturesliderbar colordiffuse="66FFFFFF">bobbi/white.png</texturesliderbar>
           <texturesliderbarfocus colordiffuse="FFFFFFFF">bobbi/white.png</texturesliderbarfocus>
-          <onleft>3</onleft><onright>9000</onright>
+          <onleft>3</onleft><onright>9000</onright><onback>SetFocus(3)</onback>
         </control>
         <control type="scrollbar" id="62">
           <left>804</left><top>172</top><width>4</width><height>776</height>
@@ -335,7 +335,7 @@
           <texturesliderbackground colordiffuse="1AFFFFFF">bobbi/white.png</texturesliderbackground>
           <texturesliderbar colordiffuse="66FFFFFF">bobbi/white.png</texturesliderbar>
           <texturesliderbarfocus colordiffuse="FFFFFFFF">bobbi/white.png</texturesliderbarfocus>
-          <onleft>6</onleft><onright>9000</onright>
+          <onleft>6</onleft><onright>9000</onright><onback>SetFocus(6)</onback>
         </control>
         <control type="grouplist" id="9000">
           <left>48</left><top>968</top><width>744</width><height>68</height>
@@ -1113,7 +1113,8 @@
         <include>ListMotion</include>
         <onleft>9100</onleft>
         <onright>noop</onright>
-        <onup>9701</onup>
+        <onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup>
+        <onup condition="!Skin.HasSetting(BobbiNavTopBar)">noop</onup>
         <ondown>noop</ondown>
         <enable>[$PARAM[active_cond]] + Integer.IsGreater(Container($PARAM[id]).NumItems,0)</enable>
         <animation effect="slide" start="0,0" end="0,2160" time="0" condition="![$PARAM[active_cond]]">Conditional</animation>

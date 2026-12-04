@@ -42,6 +42,22 @@
     <value condition="!String.IsEmpty(Window(Home).Property(Bobbi.Glass.StateLabel))">$INFO[Window(Home).Property(Bobbi.Glass.StateLabel)]</value>
     <value>$LOCALIZE[32130]</value>
   </variable>
+  <variable name="BobbiNavStyleLabel">
+    <value condition="Skin.HasSetting(BobbiNavTopBar)">$LOCALIZE[32403]</value>
+    <value>$LOCALIZE[32402]</value>
+  </variable>
+  <variable name="BobbiOSDAutoCloseLabel">
+    <value condition="Skin.HasSetting(OSDAutoClose)">$LOCALIZE[32129]</value>
+    <value>$LOCALIZE[32401]</value>
+  </variable>
+  <variable name="BobbiBackStopLabel">
+    <value condition="Skin.HasSetting(backstopplay)">$LOCALIZE[32129]</value>
+    <value>$LOCALIZE[32401]</value>
+  </variable>
+  <variable name="BobbiReduceMotionLabel">
+    <value condition="Skin.HasSetting(BobbiReduceMotion)">$LOCALIZE[32129]</value>
+    <value>$LOCALIZE[32401]</value>
+  </variable>
   <variable name="CCPowerPrimaryLabel">
     <value condition="System.CanPowerDown">$LOCALIZE[32140]</value>
     <value condition="System.ShowExitButton">$LOCALIZE[32142]</value>

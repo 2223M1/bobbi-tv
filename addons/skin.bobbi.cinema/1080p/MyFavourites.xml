@@ -52,7 +52,12 @@
         <align>center</align><aligny>center</aligny>
         <texturefocus colordiffuse="focus" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
         <texturenofocus colordiffuse="24FFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>
-        <onup>9701</onup><onleft>9701</onleft><onright>noop</onright><ondown>noop</ondown>
+        <onup condition="Control.IsVisible(9050)">9050</onup>
+        <onup condition="!Control.IsVisible(9050) + Skin.HasSetting(BobbiNavTopBar)">9701</onup>
+        <onup condition="!Control.IsVisible(9050) + !Skin.HasSetting(BobbiNavTopBar)">noop</onup>
+        <onleft condition="!Skin.HasSetting(BobbiNavTopBar)">9701</onleft>
+        <onleft condition="Skin.HasSetting(BobbiNavTopBar)">noop</onleft>
+        <onright>noop</onright><ondown>noop</ondown>
         <onclick>SetFocus(9701)</onclick>
       </control>
     </control>

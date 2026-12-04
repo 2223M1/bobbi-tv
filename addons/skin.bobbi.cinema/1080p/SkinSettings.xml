@@ -41,8 +41,12 @@
       <left>1060</left><top>189</top><width>780</width><height>840</height>
       <orientation>vertical</orientation><itemgap>14</itemgap>
       <include>ListMotion</include>
-      <onup>9701</onup>
-      <onleft>9701</onleft><onright>noop</onright>
+      <onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup>
+      <onup condition="!Skin.HasSetting(BobbiNavTopBar)">noop</onup>
+      <ondown>noop</ondown>
+      <onleft condition="!Skin.HasSetting(BobbiNavTopBar)">9701</onleft>
+      <onleft condition="Skin.HasSetting(BobbiNavTopBar)">noop</onleft>
+      <onright>noop</onright>
       <include content="SkinToggle">
         <param name="id">9101</param><param name="setting">BobbiReduceMotion</param>
         <param name="reload">true</param>

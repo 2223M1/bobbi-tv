@@ -305,3 +305,103 @@ msgstr ""
 msgctxt "#32073"
 msgid "Home layout"
 msgstr ""
+
+msgctxt "#32074"
+msgid "Quick Playback Preferences"
+msgstr ""
+
+msgctxt "#32075"
+msgid "Auto-Play Next Episode"
+msgstr ""
+
+msgctxt "#32076"
+msgid "Silent Resume (Skip Prompt)"
+msgstr ""
+
+msgctxt "#32077"
+msgid "Show Skip Intro Button"
+msgstr ""
+
+msgctxt "#32078"
+msgid "Auto-Skip Intro"
+msgstr ""
+
+msgctxt "#32079"
+msgid "Auto-Match & Download Subtitles"
+msgstr ""
+
+msgctxt "#32080"
+msgid "Auto-Select Source & Play"
+msgstr ""
+
+msgctxt "#32081"
+msgid "Pre-Scrape Next Episode Sources"
+msgstr ""
+
+msgctxt "#32082"
+msgid "On"
+msgstr ""
+
+msgctxt "#32083"
+msgid "Off"
+msgstr ""
+
+msgctxt "#32084"
+msgid "Open Full bobbi Add-on Settings..."
+msgstr ""
+
+msgctxt "#32085"
+msgid "More Kodi Media & Tools"
+msgstr ""
+
+msgctxt "#32086"
+msgid "Music"
+msgstr ""
+
+msgctxt "#32087"
+msgid "Music Playlists"
+msgstr ""
+
+msgctxt "#32088"
+msgid "Pictures"
+msgstr ""
+
+msgctxt "#32089"
+msgid "TV Channels"
+msgstr ""
+
+msgctxt "#32090"
+msgid "TV Guide"
+msgstr ""
+
+msgctxt "#32091"
+msgid "TV Timers"
+msgstr ""
+
+msgctxt "#32092"
+msgid "TV Recordings"
+msgstr ""
+
+msgctxt "#32093"
+msgid "Install Live TV Add-on"
+msgstr ""
+
+msgctxt "#32094"
+msgid "Live TV & PVR Settings"
+msgstr ""
+
+msgctxt "#32095"
+msgid "Weather"
+msgstr ""
+
+msgctxt "#32096"
+msgid "Games"
+msgstr ""
+
+msgctxt "#32097"
+msgid "Game Sources"
+msgstr ""
+
+msgctxt "#32098"
+msgid "Kodi Video Sources"
+msgstr ""

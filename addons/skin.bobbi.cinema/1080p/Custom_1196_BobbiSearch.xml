@@ -47,10 +47,12 @@
         <aligny>center</aligny>
         <texturefocus />
         <texturenofocus />
-        <onup>9701</onup>
+        <onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup>
+        <onup condition="!Skin.HasSetting(BobbiNavTopBar)">noop</onup>
         <ondown>9200</ondown>
-        <onleft>9701</onleft>
-        <onright>9200</onright>
+        <onleft condition="!Skin.HasSetting(BobbiNavTopBar)">9701</onleft>
+        <onleft condition="Skin.HasSetting(BobbiNavTopBar)">noop</onleft>
+        <onright>noop</onright>
         <onclick>RunPlugin(&quot;plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi&quot;)</onclick>
       </control>
       <control type="image">
@@ -71,8 +73,9 @@
       <orientation>horizontal</orientation>
       <onup>9101</onup>
       <ondown condition="Integer.IsGreater(Container(9300).NumItems,0)">9300</ondown>
-      <ondown condition="!Integer.IsGreater(Container(9300).NumItems,0)">9200</ondown>
-      <onleft>9701</onleft>
+      <ondown condition="!Integer.IsGreater(Container(9300).NumItems,0)">noop</ondown>
+      <onleft condition="!Skin.HasSetting(BobbiNavTopBar)">9701</onleft>
+      <onleft condition="Skin.HasSetting(BobbiNavTopBar)">noop</onleft>
       <onright>noop</onright>
       <itemlayout width="236" height="76">
         <control type="group">
@@ -167,7 +170,8 @@
       <include>ListMotion</include>
       <preloaditems>2</preloaditems>
       <onup>9200</onup>
-      <onleft>9701</onleft>
+      <onleft condition="!Skin.HasSetting(BobbiNavTopBar)">9701</onleft>
+      <onleft condition="Skin.HasSetting(BobbiNavTopBar)">noop</onleft>
       <onright>noop</onright>
       <ondown>noop</ondown>
       <itemlayout width="260" height="364">

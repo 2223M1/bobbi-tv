@@ -285,6 +285,12 @@ def main():
         )
         xbmc.executebuiltin('ActivateWindow(playersettings)')
         return
+    if sys.argv[1:] == ['playback_prefs']:
+        show_playback_prefs(dialog)
+        return
+    if sys.argv[1:] == ['more_media']:
+        show_more_media(dialog)
+        return
     if sys.argv[1:] == ['transport']:
         from bobbi_platform.cloud_hub import transport
         transport(dialog)
@@ -439,6 +445,75 @@ def main():
         elif action == 'transport':
             from bobbi_platform.cloud_hub import transport
             transport(dialog)
+
+
+def show_playback_prefs(dialog):
+    """Juku-style 1-click toggle list for daily playback preferences on plugin.video.bobbi."""
+    import xbmcaddon
+    addon = xbmcaddon.Addon('plugin.video.bobbi')
+    toggles = [
+        ('cinema_continuity_enabled', 32075, '连续剧自动续播下一集', 'Auto-Play Next Episode'),
+        ('silent_resume', 32076, '静默续播（跳过恢复弹窗）', 'Silent Resume (Skip Prompt)'),
+        ('skip_intro_enabled', 32077, '显示跳过片头按钮', 'Show Skip Intro Button'),
+        ('skip_intro_auto', 32078, '自动跳过片头', 'Auto-Skip Intro'),
+        ('subtitle_automation', 32079, '自动匹配与下载字幕', 'Auto-Match & Download Subtitles'),
+        ('auto_play', 32080, '自动选源直接播放', 'Auto-Select Source & Play'),
+        ('autoscrape_next_episode', 32081, '后台提前准备下一集片源', 'Pre-Scrape Next Episode Sources'),
+    ]
+    preselect = 0
+    changed = False
+    while not xbmc.Monitor().abortRequested():
+        on_txt = _tr(32082, '已开启', 'On')
+        off_txt = _tr(32083, '已关闭', 'Off')
+        rows = []
+        for key, sid, zh, en in toggles:
+            enabled = (addon.getSetting(key) or '').strip().lower() == 'true'
+            rows.append('%s  ·  %s' % (_tr(sid, zh, en), on_txt if enabled else off_txt))
+        rows.append(_tr(32084, '打开波比核心插件全部设置…', 'Open Full bobbi Add-on Settings...'))
+        choice = dialog.select(_tr(32074, '常用播放偏好', 'Quick Playback Preferences'), rows, preselect=preselect)
+        if choice < 0:
+            return changed
+        if choice == len(toggles):
+            addon.openSettings()
+            return changed
+        key = toggles[choice][0]
+        enabled = (addon.getSetting(key) or '').strip().lower() == 'true'
+        addon.setSetting(key, 'false' if enabled else 'true')
+        preselect = choice
+        changed = True
+    return changed
+
+
+def show_more_media(dialog):
+    """Clean submenu for legacy Kodi media & tool windows kept out of the main Settings Hub."""
+    has_pvr = bool(xbmc.getCondVisibility('System.HasPVRAddon'))
+    entries = [
+        (_tr(32086, '音乐', 'Music'), 'ActivateWindow(Music)'),
+        (_tr(32087, '音乐播放列表', 'Music Playlists'), 'ActivateWindow(MusicPlaylist,playlistmusic://,return)'),
+        (_tr(32088, '图片', 'Pictures'), 'ActivateWindow(Pictures)'),
+    ]
+    if has_pvr:
+        entries.extend([
+            (_tr(32089, '直播电视频道', 'TV Channels'), 'ActivateWindow(TVChannels)'),
+            (_tr(32090, '电视指南', 'TV Guide'), 'ActivateWindow(TVGuide)'),
+            (_tr(32091, '录像计划', 'TV Timers'), 'ActivateWindow(TVTimers)'),
+            (_tr(32092, '已录节目', 'TV Recordings'), 'ActivateWindow(TVRecordings)'),
+        ])
+    else:
+        entries.append((_tr(32093, '安装直播电视插件', 'Install Live TV Add-on'),
+                        'ActivateWindow(AddonBrowser,addons://all/xbmc.pvrclient,return)'))
+    entries.extend([
+        (_tr(32094, '直播电视 / PVR 设置', 'Live TV & PVR Settings'), 'ActivateWindow(PVRSettings)'),
+        (_tr(32095, '天气', 'Weather'), 'ActivateWindow(Weather)'),
+        (_tr(32096, '游戏', 'Games'), 'ActivateWindow(Games)'),
+        (_tr(32097, '游戏源', 'Game Sources'), 'ActivateWindow(Games,addons://sources/game/,return)'),
+        (_tr(32098, 'Kodi 视频源', 'Kodi Video Sources'), 'ActivateWindow(Videos,sources://video/,return)'),
+    ])
+    choice = dialog.select(_tr(32085, '更多 Kodi 媒体与工具', 'More Kodi Media & Tools'), [label for label, _ in entries])
+    if 0 <= choice < len(entries):
+        xbmc.executebuiltin(entries[choice][1])
+        return True
+    return False
 
 
 def run_check_updates(dialog):

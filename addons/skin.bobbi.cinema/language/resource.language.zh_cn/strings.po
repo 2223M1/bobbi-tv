@@ -2144,6 +2144,74 @@ msgctxt "#32381"
 msgid "Automatic Updates"
 msgstr "自动更新设置"
 
+msgctxt "#32382"
+msgid "Sort: Desc"
+msgstr "降序"
+
+msgctxt "#32383"
+msgid "Sort: Asc"
+msgstr "升序"
+
+msgctxt "#32384"
+msgid "Accounts & Sources"
+msgstr "账号与片源"
+
+msgctxt "#32385"
+msgid "Cloud drives, media servers, phone QR setup, search sources & transfer"
+msgstr "网盘与媒体服务器、手机扫码管理、搜索源与传输加速"
+
+msgctxt "#32386"
+msgid "Appearance & Home"
+msgstr "外观与首页"
+
+msgctxt "#32387"
+msgid "Home layout, main menu, home rails, Liquid Glass & navigation style"
+msgstr "首页布局与栏目、主菜单导航、液态玻璃与导航栏样式"
+
+msgctxt "#32388"
+msgid "Playback & A/V"
+msgstr "播放与音画"
+
+msgctxt "#32389"
+msgid "Resume, skip intro, auto subtitles, OSD controls & A/V output"
+msgstr "续播与跳过片头、自动字幕、控制栏行为与音画输出"
+
+msgctxt "#32390"
+msgid "Interface & Display"
+msgstr "界面与显示"
+
+msgctxt "#32391"
+msgid "UI language, TV display fit, motion & Kodi media library"
+msgstr "界面语言、电视画面适配、减弱动效与媒体库设置"
+
+msgctxt "#32392"
+msgid "Add-ons & Tools"
+msgstr "插件与工具"
+
+msgctxt "#32393"
+msgid "Video add-ons, repositories, Yatse remote, file manager & Kodi media"
+msgstr "视频插件、插件仓库、Yatse 遥控、文件管理与更多媒体"
+
+msgctxt "#32394"
+msgid "Phone QR Setup & Management"
+msgstr "手机扫码连接与管理"
+
+msgctxt "#32395"
+msgid "Search & Scraper Sources"
+msgstr "片库与搜索源管理"
+
+msgctxt "#32396"
+msgid "Quick Playback Preferences"
+msgstr "常用播放偏好"
+
+msgctxt "#32397"
+msgid "More Kodi Media & Tools"
+msgstr "更多 Kodi 媒体与工具"
+
+msgctxt "#32398"
+msgid "About bobbi TV & Release Notes"
+msgstr "关于波比 TV 与更新日志"
+
 msgctxt "#32399"
 msgid "en"
 msgstr "zh"
@@ -2159,3 +2227,35 @@ msgstr "正在刷新"
 msgctxt "#32400"
 msgid "All add-on settings"
 msgstr "打开插件总设置"
+
+msgctxt "#32401"
+msgid "Off"
+msgstr "关闭"
+
+msgctxt "#32402"
+msgid "Sidebar"
+msgstr "左侧栏"
+
+msgctxt "#32403"
+msgid "Top Bar"
+msgstr "顶部胶囊"
+
+msgctxt "#32404"
+msgid "Navigation Bar Style"
+msgstr "导航栏样式"
+
+msgctxt "#32405"
+msgid "More Appearance & Interaction"
+msgstr "更多外观与交互选项"
+
+msgctxt "#32406"
+msgid "bobbi Core Add-on Settings"
+msgstr "波比核心插件高级设置"
+
+msgctxt "#32407"
+msgid "Updates & System"
+msgstr "更新与系统"
+
+msgctxt "#32408"
+msgid "Check updates, auto-update policy, recovery, diagnostics & system info"
+msgstr "检查更新、自动更新策略、版本恢复、诊断与系统信息"

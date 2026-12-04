@@ -366,15 +366,12 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
         file = 'language/resource.language.' + locale + '/strings.po'
         raw = before_glass_help((skin / file).read_bytes(), locale == 'zh_cn')
         rows[file] = visual[file] = hashlib.sha256(raw).hexdigest()
-    # Project the two opt-in section rows out of the existing pages. Every
-    # original byte, including the CE2209 materials and other rows, stays pinned.
+    # Project the opt-in section row out of Includes_HomeNav.generated.xml.
+    # Settings.xml is pinned directly in the reviewed CE2236 Fuse3xJuku deltas below.
     for file, action in (
         ('1080p/Includes_HomeNav.generated.xml','bobbi_open_section'),
-        ('1080p/Settings.xml','bobbi_edit_sections'),
     ):
         raw = (skin/file).read_bytes()
-        if file == '1080p/Settings.xml':
-            raw = before_media_settings(raw)
         item, = [m for m in re.finditer(ITEM, raw) if ('?action='+action+')').encode() in m[0]]
         assert ET.fromstring(item[0]).findtext('onclick') == 'RunPlugin(plugin://plugin.video.bobbi/?action='+action+')'
         raw = raw[:item.start()] + raw[item.end():]
@@ -406,7 +403,7 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
          ('49bfca26fd401c4814e4b1863d4d6eacd98f098ba0c7e11a54fa8d195a3f3ff3','baf61a64e81a19385981c1cf45e91c8b598832853ccb2b3ff7bdfa001eb62583'),
          ('57b03c6800c7d444ed5e20260e6e779ae25683da50358d708800c49be99bb216','2b4341e23d9374423a0fde8c3ae1bc72b6ca017892b7964a8265ae6818618d0d')),
         ('1080p/Settings.xml',
-         ('7788dded69b48554cbaff7f2e5df52609720c47aa69a35a6965366180cd4d4eb','6808a4f7ed6b62703bcc985808f279197b197fede7431eb9ea1f6a1045c6a24b'),
+         ('08aa19f7e604f81d6847e9442a4f8e352e2e4f74c4ddc329ffadaa36c078033e','34861b46cf92562f5a3bb74634b7f331631feed68ac54994220c17c67616fcb0'),
          ('62ccc55bef6295c5f556ae92f82521348e09d62c8eefc7c7b953b54ac4217cac','96c3c643a8d9f232797d0b72619f21dbe6146ea79863c1585143dc16f0dbf210')),
     ):
         assert (rows[file], visual[file]) == new
@@ -415,9 +412,57 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
         '1080p/Custom_1195_AM6BStreamingHub.xml': (
             ('5a0494a0a9f296e42276530695aa79d2c3e2b4919324630091a6bb1eb925f15c', 'fa6f3b6a1825e6ccea12e1b2ea50304b358289aaabe3f4e5823e2336e24e0e85'),
             ('225ce49e8740725117f54764689e6f9efa5a3d0a9a713618a9f9b6cc1b408693', '9ca2fd47a8288ebf4bf06eabbd252f4c00b60616c6cba5e931b4d3b00bc2468c')),
+        '1080p/Custom_1196_BobbiSearch.xml': (
+            ('2064e19a328c97868ccffaae659b6ec00e0d210dad876e28f44a7523b9605214', 'ff3b489846076ee623bcc0158083e303741fe7cb44e010a25e4dd90c9dffda3a'),
+            ('e9c819b8f21146fa89220d7e9a57b92de46bbe206e03bb32bf112cd090fb80be', '79751d7c3de47acb6593df06ed85c173747717833fca9044305a5cd88120295e')),
+        '1080p/Custom_1197_BobbiPersonal.xml': (
+            ('01e63db01db9bd73a0f463dfa3e6708d441fce1eb57984a1d811723dc7b46d0e', 'dd4e72e38e09fb00264c1f7f90a44924b8de44478c89805d91c5ae4398306fa0'),
+            ('c3db10f53fe0be2d996a96d77cb74fa971294059d2b7c9f94d4e00af4e001c86', '2a0b764b6afdba91510aee25d2cb08f29158dbd9663aee65dee135550e507c9a')),
+        '1080p/Custom_1198_BobbiAnime.xml': (
+            ('a861a6030df485ba11840ac41fb717821be04bfca46501d9ea7d4c41914995fc', '3cdff86fcb466dd704b88f76998c2e769bc0cb5bb435f3b23fd5775d2efab66d'),
+            ('3a1b1377ee0e0fe20751a6ea5d75d9168019acf932866a8b435bf6eda3bbae83', 'd00a4988cc31c1767035f049aa5d66068f390eb97f9a3ad424fb8769b3ab5787')),
+        '1080p/DialogAddonSettings.xml': (
+            ('c1d7f8d8618a26dcb33f39fbe8bdab4940dfc4bb220b5b712f55b0bc541814e6', 'ca7c507e5082910a784d121bd8bd5d2d850009f75fd46526b4f9ed76bfe9aa9a'),
+            ('1a64ddec80ed3119ecf4ed00d894fe904ba11b4823ace066b5ac5b03e3fd75b6', 'f55d1f9b72950a47d5e5c6c366d54d5a2e4eb7a783af8380462eb249b275f09b')),
+        '1080p/DialogSettings.xml': (
+            ('c641e60a9bf47bbd553880a45911c4101f5d34daa79a681166fcee39910146c7', 'baaea0a61ddd843fe2d47a7aa6eaef2db52cbb3e927cd7305e3ade199d0241e1'),
+            ('a9f2a2a17ab451779e53c344d5ae714bad4d9e4d0c306fc72825cbcc142338ba', '095d82727ac59094c066b2f328bfb3eaac331f5e14a148b7e640b55b95e6cb49')),
+        '1080p/DialogVideoInfo.xml': (
+            ('00be8dbf50e7cfb152cd35398e14e97c858db3c26dcfa53fb0a014c0dbc4364b', '6d305e43b50a78d19cc29a932e384524a44a94391d6b0dcfd9bd94d023a41e2c'),
+            ('9b59a00efcd66442099b62c33149261815078e8ff6da6e11423b593c84d8ba11', 'ceeed19e9dcb15037ae0ecd89bd4ad87380eb6208c4b63d313f86e1dbd0bcaa9')),
+        '1080p/Includes.xml': (
+            ('d9ad186d1fdc09637a3c672348985dce2cf77111b15bffa22cd8f16878bb8534', '666f1ba72ece395537242ed7f4f0f23af6cf3fa7a70dd2c477410070d406547b'),
+            ('3b28d672bfdc586b2499ac1eabf793aa9febeed4689d6d9b4d9258b8fe99695f', '8d49903abfffc76fd389fb40c439d66f0d742b23b77d1a7f511090edf8399dba')),
+        '1080p/Includes_Dialogs.xml': (
+            ('f5e08acf39dd57abdbb3548137c95cbb97f5c6fc4db5c353133e150625bd2240', '64e22c4a0f3d564d979e92b9a15d755bef23e93acea4da5079a19c88b92bec08'),
+            ('1c6c486d8a55867c141dc1f07f53ae72900e57a3209500007c219860489e4b41', 'def54a8ac9a4914451f9a5aa14a5c221d0945e6de35d0bad3de20e66ca88f661')),
+        '1080p/Includes_Views.xml': (
+            ('08edfca2a4609b04b6efb0d5220d9daa244dda94e0aa73007d85c625e071aea4', '0c9c4234112ac9ad477956bfe17a07e9fc1e6f8c1aa29c8944143f1aa5b90bdd'),
+            ('2fdc5190260b6317af09a0ff982d6422204a98f87cb132f2b365619b0d3297ef', 'e034dced5ea948638bb41dfcb6df8370795cccea84f27b11da4fed9459616192')),
+        '1080p/MyFavourites.xml': (
+            ('66a3dd3eb0daa41707900a9d239dfb4d690e2089eb587c3a317dbe1bcd17694f', 'd73f209ac90341c3059a227dfc1735eb4da431dab9cfaceba5a099a6294037f8'),
+            ('3ff958d02f928cd3d6c9fb41025036d7340a0523a37581709bf2a2c8ad5e5545', '93bf391bf717b1ad2978a9d1986a6cf004e36e528de13d37b8d075c25d5af4e1')),
         '1080p/MyVideoNav.xml': (
-            ('1fe4813d1e1e424eaf2f5bb5b5c07f9131819c12aa6c17d7fddf66bfbd1c5db6', '232817f959dd564e4f49ff4966531e835f6f2b3ac739daefc78154bc9c176569'),
+            ('3a0cd910be145610f238a51d9dfb09b8faa3fc6175159612f7a0c81c7f6c11e7', '1c7bc504fe541bdc5f4bfc2360e83a851ba2b9b6eff291f5dd0facdb388d7e77'),
             ('c7b811dcc98bd77da7b8f013f61b9615ce63b5b21b2ca47c868c81016e6d913d', '2178cda6b6b8d42d681f7d8c973708a14f2b860a782311999f21bf0d566eb878')),
+        '1080p/SettingsCategory.xml': (
+            ('2adaf22b6b146aa8f78ae12788bbe93a0e6803dd9d5f6606d7ac5c9677aa432f', '3ab98eeaef184f58b90d35191a66103370d50960ee2378748c7e654340e892d6'),
+            ('eb8a0b56ed4ec6e49859207c74dcae6bd443d35090e450442cb7ccf01bcfc244', '6815ecc89a74e48126445c7cb4068d1e943e48e33aad2b5a062ba488e9056623')),
+        '1080p/SkinSettings.xml': (
+            ('3c6488785467c1f8b2743de835ee92008d474e0e0a219cdd5dc4588a64741489', '0c70aa34315ae935c1b505c985d43d80ff0895deb1daeb3b2f968c0c0c0c7638'),
+            ('7e16049eb12fa3e84d4f486a439e4b87f9f1ca28d63181c267f545177497c0be', 'a1c7598fcb5581498026581cc4de1c5c63aa56763d0f1b4f0b168daf6de90ecb')),
+        '1080p/Variables.xml': (
+            ('ea0e52c5d283432bce43e2291d947515eb68f1589ff8c8ff4aca47d094fb355b', 'b1ef0a764fb3822573e6e2017548a55e8112ddd9ea377136971411fd72fd2144'),
+            ('32a70e4b28418bb08f761db4307fa4c6f49a53fe5bc992552fa8d6e02b98086c', 'c7ea07bd1fe9871b7204049b1d6b2dc141bffbf33baeeeea22918a2bc214078a')),
+        '1080p/VideoOSD.xml': (
+            ('9ada3ba8da424c14ea18e4b2212b99e410a6c042d8ca2a17e57bb6c9888f9ac6', '61be955ba51146f7e879b114f3ffacca6d55d59ac3c352bb735aacabc9c41ad2'),
+            ('8ad7fe83d84841237588054350e4d93d41fb8a00f74482400c0d92f4a9ca9127', '48e63f602844205242c33b9b9a6dfb48e0f8ed873debef7ecff7fa7b2901e88b')),
+        'language/resource.language.en_gb/strings.po': (
+            ('2078cfda4c8567a9a0530d0f1466e324b77344645e824c79a978f5ece77423dd', '2078cfda4c8567a9a0530d0f1466e324b77344645e824c79a978f5ece77423dd'),
+            ('7f039b900e361f306b4e2041580f2f9124feee380e124c01d2f2323ee02f10bf', '7f039b900e361f306b4e2041580f2f9124feee380e124c01d2f2323ee02f10bf')),
+        'language/resource.language.zh_cn/strings.po': (
+            ('c5e8aba00665d6db364a9f195fd3828eca368c79aa03137395facb77a6067842', 'c5e8aba00665d6db364a9f195fd3828eca368c79aa03137395facb77a6067842'),
+            ('3780b2a1c6954bd0151c59c5bdf2306648ec4b7c2d4ef07f7fc22720c578bf28', '3780b2a1c6954bd0151c59c5bdf2306648ec4b7c2d4ef07f7fc22720c578bf28')),
         'addon.xml': (
             ('7750c751b3dfcadb76625e146718ffe51efd5e878ede4dacade146bcd57cd99f', '703e239e8d9174b30be8171ba8416f999265cf70ee298aac768aa2b64e3ff6f0'),
             ('38db997eecbfd310c2bb5ad8a014a1ec4d539644b4c97ba90ee5ed9225f10bd4', '9f436057cdf95b790257e6a17da9a66951c8780ac851ad2acbbb114ab16ec15a')),
