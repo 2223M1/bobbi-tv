@@ -1389,8 +1389,11 @@ class JacktookPLayer(xbmc.Player):
                     remaining = self._presentation_deadline - monotonic()
                     if remaining <= 0:
                         return deferred('BUDGET_EXHAUSTED')
-                    requested = call(dict(args, operation='request_fullscreen', native_instance=instance),
-                                     timeout=min(.3, remaining))
+                    req_msg = dict(args, operation='request_fullscreen', native_instance=instance)
+                    rwid = self.data.get('_return_window_id')
+                    if type(rwid) is int and 13000 <= rwid <= 13099:
+                        req_msg['return_window_id'] = rwid
+                    requested = call(req_msg, timeout=min(.3, remaining))
                     if not same_request():
                         return False
                     if monotonic() >= self._presentation_deadline:

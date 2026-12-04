@@ -121,7 +121,8 @@ def main(capabilities=None):
     host = Host(binding.root(), report=report,
                 native_rpc=rpc if native else None, profile_current=binding.is_current,
                 plugin_root=plugin_root, file_history=file_history, plex_binding=plex_binding,
-                subtitle_root=subtitle_root)
+                subtitle_root=subtitle_root,
+                native_return_anchor=capabilities.get('native_return_anchor_available') is True)
     if file_history is None:
         host.report('FILE_HISTORY_UNAVAILABLE')
     presentation = revisions = None

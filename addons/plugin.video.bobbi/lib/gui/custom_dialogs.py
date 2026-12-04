@@ -13,7 +13,7 @@ from lib.gui.play_next_window import PlayNext
 from lib.gui.resolver_window import ResolverWindow
 from lib.gui.resume_window import ResumeDialog
 from lib.gui.search_status_window import SearchStatusWindow, SearchTaskManager
-from lib.gui.source_select import SourceSelect
+from lib.gui.source_select import SourceSelect, SourceSelectWindow
 from lib.gui.base_window import _CAPTURE_PLAYBACK
 from lib.utils.kodi.utils import (
     ADDON_PATH,
@@ -136,7 +136,12 @@ def source_select(item_info: Dict[str, str], xml_file: str, sources: List[Torren
     if guarded:
         from lib.utils.player.next_source_picker import picker_note
         picker_note('WINDOW_CONSTRUCT')
-    window = SourceSelect(
+    window_cls = SourceSelect
+    if not guarded:
+        from lib.native_support import return_anchor_available
+        if return_anchor_available():
+            window_cls = SourceSelectWindow
+    window = window_cls(
         xml_file,
         ADDON_PATH,
         item_information=item_info,

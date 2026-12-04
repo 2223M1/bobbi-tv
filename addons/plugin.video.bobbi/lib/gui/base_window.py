@@ -25,7 +25,7 @@ ACTION_NAV_BACK = 92
 _CAPTURE_PLAYBACK = object()
 
 
-class BaseWindow(xbmcgui.WindowXMLDialog):
+class BaseWindowMixin:
     def __init__(self, xml_file, location, item_information=None, previous_window=None,
                  playback_client=_CAPTURE_PLAYBACK):
         super().__init__(xml_file, location)
@@ -425,3 +425,11 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
     @abc.abstractmethod
     def handle_action(self, action_id, control_id=None):
         pass
+
+
+class BaseWindow(BaseWindowMixin, xbmcgui.WindowXMLDialog):
+    pass
+
+
+class BaseRegularWindow(BaseWindowMixin, xbmcgui.WindowXML):
+    pass

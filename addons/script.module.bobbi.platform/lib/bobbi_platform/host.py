@@ -48,7 +48,7 @@ class _Call:
 class Host:
     def __init__(self, root, report=lambda code: None, stream_factory=None, native_rpc=None,
                  profile_current=None, plugin_root=None, file_history=None, plex_binding=None,
-                 subtitle_root=None):
+                 subtitle_root=None, native_return_anchor=False):
         self.root, self.report = Path(root), report
         self.profile_current = profile_current or (lambda: True)
         self.plugin_root = Path(plugin_root) if plugin_root is not None else None
@@ -62,6 +62,7 @@ class Host:
         self.plex_binding, self.server_poll_due = plex_binding, 0
         self.profile_revoked = False
         self.stream_factory, self.native_rpc = stream_factory, native_rpc
+        self.native_return_anchor = bool(native_return_anchor and native_rpc is not None)
         self.accounts = self.streams = self.engine = self.images = None
         self.pans = None  # Optional native providers; never replaces the 115 owner.
         self.source_streams = None  # Optional STRM/T4; no listener or IO at startup.
@@ -670,6 +671,8 @@ class Host:
         if action == 'status' and not body:
             return dict(ready=True, version='0.1.0', native_owner=self.owner is not None and self.native_rpc is not None,
                         quiesce_protocol=1,
+                        return_anchor_protocol=(1 if self.owner is not None and self.native_rpc is not None
+                                                and self.native_return_anchor else 0),
                         playback_adapter=('starting' if self.owner is None else
                                           'native' if self.native_rpc is not None else 'standard'),
                         preparation=self.preparation is not None, shares=self.streams is not None,

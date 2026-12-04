@@ -77,6 +77,7 @@ class ResolverWindow(BaseWindow):
         self.user_cancelled = False
         self.startup_failure_category = None
         self.preparation_intent = None
+        self.natural_continuation = False
         if share_reader is _CAPTURE_SHARE_READER:
             from bobbi_platform.source_libraries import capture_context
             captured = capture_context()
@@ -454,6 +455,10 @@ class ResolverWindow(BaseWindow):
                 self.resolution_answered = bool(self.player._resolution_answered)
                 self.startup_failure_category = getattr(self.player, '_startup_failure_category', None)
                 self.preparation_intent = getattr(self.player, '_cinema_prepare_intent', None)
+                self.natural_continuation = bool(
+                    getattr(self.player, '_cinema_natural_queued', False)
+                    or getattr(self.player, '_transport_parent_queued', False)
+                )
                 if isinstance(self.playback_info, dict):
                     self.playback_info['_account'] = getattr(self.player, 'data', {}).get('_account')
                 if (self.startup_failure_category == 'prepared_ready' and not self.preparation_intent

@@ -237,9 +237,17 @@ struct CBobiHandoff {
 };
 struct CBobiGuiGate {
   struct Window { std::string token,role,request,instance; };
-  struct State { uint64_t generation=0,userIntent=0; std::string fullscreenInstance; std::map<int,Window> windows; };
+  struct ReturnAnchor {
+    int windowId=0; std::string requestId,nativeInstance; uint64_t selectionEpoch=0;
+    bool active=false,valid=false; std::string invalidReason;
+  };
+  struct State {
+    uint64_t generation=0,userIntent=0; std::string fullscreenInstance;
+    std::map<int,Window> windows; ReturnAnchor returnAnchor;
+  };
   static CBobiGuiGate& Get() { static CBobiGuiGate gate; return gate; }
   State Snapshot() { return {}; }
+  void InvalidateReturnAnchorForTerminal(const std::string&, const std::string&) {}
 };
 using JSONRPC_STATUS=int;
 constexpr int OK=0;

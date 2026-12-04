@@ -37,6 +37,7 @@ def probe(rpc, os_name='unknown'):
     missing = sorted(STANDARD_METHODS - methods.keys())
     errors.extend('MISSING_API:' + method for method in missing)
     native = False
+    return_anchor = False
     if standard and NATIVE_METHODS.issubset(methods):
         try:
             state = rpc('Player.BobiState', {})
@@ -46,11 +47,19 @@ def probe(rpc, os_name='unknown'):
             if native and state['playback'] is not None:
                 from bobbi_core.native_receipt import receipt
                 native = receipt(state['playback']) is not None
+            return_anchor = (
+                native
+                and type(state.get('return_anchor_protocol')) is int
+                and state['return_anchor_protocol'] == 1
+                and isinstance(state.get('return_anchor'), dict)
+            )
         except (ImportError, ValueError, TypeError, OSError, RuntimeError):
             native = False
+            return_anchor = False
     return {
         'schema': 1, 'platform': os_name, 'kodi_major': major,
         'standard_playback': standard, 'native_contract_available': native,
+        'native_return_anchor_available': return_anchor,
         'native_contract_healthy': False,
         'automatic_continuation': standard, 'zidoo_player_verified': False,
         'bt_backend_ready': False, 'cloud_account_ready': False,

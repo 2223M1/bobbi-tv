@@ -613,7 +613,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 913,
+        "line": 916,
         "anchor": "def close(self):"
       },
       "note": "Reviewed responsibility declaration: Profile-bound Host startup, service admission, draining and close. Not a runtime test result."
@@ -733,7 +733,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/playback_authority.py",
-        "line": 522,
+        "line": 531,
         "anchor": "def _read_playback(self, include_owner=False, recover_command=None, include_start_facts=False):"
       },
       "note": "Read-only projection never refreshes or reconciles windows. Default presentation adds no video IO; explicit startup observation brackets the optional currentvideostream read with typed native identity/intent receipts and reuses profile/account fences. Failure preserves the prior audio/subtitle observation and the existing wire budget. The API's video index may be cached for one second; metadata is not actual output/HDR/transcode proof, and caller timeout does not interrupt native IO. Static responsibility, not device evidence."
@@ -901,7 +901,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 904,
+        "line": 907,
         "anchor": "session_factory = partial(Session, lock_factory=InstanceLock,"
       },
       "note": "Platform composition injects lock, pairing, font decoder and actual resident Host owner_call into Session. Dispatch and lease checks bracket owner reads; core cannot discover a later runtime. Resource/lock ordering stays with PreparationHost/Session. Post-55b4f9b documentation supplement, absent from that frozen manifest/graph; not execution evidence."
@@ -985,7 +985,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 215,
+        "line": 216,
         "anchor": "file_facts=getattr(self.file_history, 'media_facts', None), profile_current=self.check_profile)"
       },
       "note": "The same captured Host profile fence is injected into the common CatalogService for every source port. Reviewed static responsibility, not device execution evidence."

@@ -98,6 +98,9 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
             data['_file_resume_position'] = reservation['position']
             if reservation['position'] == 0:
                 data['_bobbi_start_over'] = True  # Override any Kodi bookmark for this path.
+            rwid = reservation.get('return_window_id')
+            if type(rwid) is int and 13000 <= rwid <= 13099:
+                data['_return_window_id'] = rwid
         if file_ref is not None:
             from bobbi_core.server_ref import resumable
             if not resumable(file_ref):
@@ -389,7 +392,7 @@ def single(params):
 
 
 def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, playback_adapter=None,
-            control_snapshot=None):
+            control_snapshot=None, return_window_id=None, request_sink=None):
     """Reserve explicit user intent before IO; the index itself grants no playback right."""
     if params.get('source'):
         return mounted(params)
@@ -402,6 +405,8 @@ def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, 
     if type(identifier) is not str or not re.fullmatch('[0-9a-f]{64}', identifier):
         return
     request, expected, owner = uuid4().hex, None, None
+    if isinstance(request_sink, dict):
+        request_sink['request_id'] = request
     captured = None if transport is _CAPTURE_PLAYBACK else transport
     native, handed, fallback = False, False, None
     try:
@@ -441,8 +446,11 @@ def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, 
             body['single'] = single
         if not _prepare_ticket('catalog_prepare_play', body, request, '正在核验片库原文件', call, binding):
             return
-        opened = play(dict(ticket=request), reservation=dict(account=expected, owner=owner,
-            object_id=identifier, file_ref=history_ref, position=position, versions=versions), transport=transport, playback_adapter=adapter)
+        reservation = dict(account=expected, owner=owner,
+            object_id=identifier, file_ref=history_ref, position=position, versions=versions)
+        if type(return_window_id) is int and 13000 <= return_window_id <= 13099:
+            reservation['return_window_id'] = return_window_id
+        opened = play(dict(ticket=request), reservation=reservation, transport=transport, playback_adapter=adapter)
         handed = True
         return opened
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:

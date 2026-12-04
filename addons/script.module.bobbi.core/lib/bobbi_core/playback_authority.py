@@ -109,6 +109,8 @@ class PlaybackAuthority:
         self.next_presentation = None
         self.playback_commands = {}
         self.media_segments = None
+        self.return_anchor_protocol = 0
+        self.return_anchor_state = None
 
     def next_summary_snapshot(self):
         """No native commands/IO. The resident tick has already observed events."""
@@ -244,6 +246,9 @@ class PlaybackAuthority:
                        selection_epoch=self.reservation_epoch,
                        gui_generation=self.gui_state['gui_generation'],
                        gui_user_intent=self.selection_gui_intent)
+        rwid = attempt.get('return_window_id')
+        if type(rwid) is int and 13000 <= rwid <= 13099 and self.return_anchor_protocol == 1:
+            command['return_window_id'] = rwid
         self._handoff_note(args[2], 'RETRY', 'OWNED_LOADING_RETIRED', 2)
         result = self.native.fullscreen(command)
         return isinstance(result, dict) and result.get('queued') is True
@@ -371,6 +376,10 @@ class PlaybackAuthority:
         self.native_handoff = response.get('handoff')
         self.gui_state = {key: response.get(key) for key in
                           ('gui_generation', 'gui_user_intent', 'fullscreen_instance')}
+        proto = response.get('return_anchor_protocol')
+        self.return_anchor_protocol = proto if type(proto) is int else 0
+        anchor = response.get('return_anchor')
+        self.return_anchor_state = deepcopy(anchor) if isinstance(anchor, dict) else None
         if (self.reservation_epoch is not None and self.native_epoch != self.reservation_epoch
                 and self.owner.desired and not self.owner.desired['cancelled']):
             self.owner.cancel(self.owner.boot_id, self.owner.epoch, self.owner.desired['request_id'])
@@ -762,6 +771,19 @@ class PlaybackAuthority:
             # Do not call refresh(): observing retention must never reconcile
             # windows, pause/resume, claim playback or mutate playback authority.
             return dict(protocol=1, playback=checked)
+        if operation == 'return_anchor_state':
+            if set(message) != {'operation'}:
+                raise ValueError('Read-only return anchor state takes no arguments')
+            response = self.native.state()
+            if (not isinstance(response, dict) or type(response.get('protocol')) is not int
+                    or response['protocol'] != 1):
+                raise RuntimeError('Native return anchor observation unavailable')
+            proto = response.get('return_anchor_protocol')
+            anchor = response.get('return_anchor')
+            return dict(
+                protocol=proto if type(proto) is int else 0,
+                anchor=deepcopy(anchor) if isinstance(anchor, dict) else None,
+            )
         if operation == 'next_summary':
             # Presentation only: unlike normal owner commands this path does
             # not call refresh/reconcile or issue player/window commands.
@@ -1166,6 +1188,10 @@ class PlaybackAuthority:
             return {'claimed': owner.claim_fullscreen(*args, instance)}
         if operation == 'request_fullscreen':
             gui = self.gui_state
+            return_window_id = message.get('return_window_id')
+            if return_window_id is not None:
+                if type(return_window_id) is not int or not 13000 <= return_window_id <= 13099:
+                    raise ValueError('Bounded Python window id required for return anchor')
             if (not row or row['phase'] != 'AV_STARTED' or row['native_instance'] != instance
                     or type(gui['gui_generation']) is not int or type(self.selection_gui_intent) is not int
                     or gui['gui_user_intent'] != self.selection_gui_intent
@@ -1174,9 +1200,12 @@ class PlaybackAuthority:
             command = dict(native_instance=instance, request_id=args[2],
                            selection_epoch=self.reservation_epoch,
                            gui_generation=gui['gui_generation'], gui_user_intent=self.selection_gui_intent)
+            if return_window_id is not None and self.return_anchor_protocol == 1:
+                command['return_window_id'] = return_window_id
             self.fullscreen_attempt = dict(args=args, instance=instance, generation=gui['gui_generation'],
                 gui_intent=self.selection_gui_intent, native_intent=row['user_intent'],
-                owner_intent=owner.user_intent, started=monotonic(), retried=False)
+                owner_intent=owner.user_intent, started=monotonic(), retried=False,
+                return_window_id=return_window_id)
             self._handoff_note(args[2], 'REQUEST', 'CONDITIONAL_NATIVE_COMMAND', 1)
             result = self.native.fullscreen(command)
             return {'queued': isinstance(result, dict) and result.get('queued') is True}

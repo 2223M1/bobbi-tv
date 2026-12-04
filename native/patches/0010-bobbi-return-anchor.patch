@@ -1,0 +1,292 @@
+diff --git a/xbmc/application/Application.cpp b/xbmc/application/Application.cpp
+index cbc48e3..872ec0d 100644
+--- a/xbmc/application/Application.cpp
++++ b/xbmc/application/Application.cpp
+@@ -1606,9 +1606,20 @@ void CApplication::OnApplicationMessage(ThreadMessage* pMsg)
+         !CBobiGuiGate::Get().Claim((*command)["gui_generation"].asUnsignedInteger(),
+                                  (*command)["gui_user_intent"].asUnsignedInteger(), instance))
+       break;
++    const int prevWindow = gui->GetWindowManager().GetActiveWindow();
++    const int returnWindow = static_cast<int>((*command)["return_window_id"].asInteger(0));
+     gui->GetWindowManager().SwitchToFullScreen(true);
+     if (gui->GetWindowManager().GetActiveWindow() == WINDOW_FULLSCREEN_VIDEO)
++    {
+       CBobiGuiGate::Get().Confirm(instance);
++      if (returnWindow >= WINDOW_PYTHON_START && returnWindow <= WINDOW_PYTHON_END &&
++          prevWindow == returnWindow)
++      {
++        CBobiGuiGate::Get().ArmReturnAnchor(
++            returnWindow, (*command)["request_id"].asString(), instance,
++            (*command)["selection_epoch"].asUnsignedInteger());
++      }
++    }
+     break;
+   }
+   case TMSG_SWITCHTOFULLSCREEN:
+diff --git a/xbmc/application/ApplicationPlayer.cpp b/xbmc/application/ApplicationPlayer.cpp
+index 04d7918..426d1c1 100644
+--- a/xbmc/application/ApplicationPlayer.cpp
++++ b/xbmc/application/ApplicationPlayer.cpp
+@@ -11,6 +11,7 @@
+ #include "ServiceBroker.h"
+ #include "cores/DataCacheCore.h"
+ #include "cores/IPlayer.h"
++#include "cores/BobiGuiGate.h"
+ #include "cores/BobiOpenGate.h"
+ #include "cores/BobiHandoff.h"
+ #include "cores/VideoPlayer/VideoPlayer.h"
+@@ -133,6 +134,7 @@ bool CApplicationPlayer::OpenFile(const CFileItem& item, const CPlayerOptions& o
+   // Tagged exact playback must finish its conditional old-instance stop first.
+   if ((!request.empty() && active && active->IsPlaying()) || !gate.Claim(request))
+     return false;
++  CBobiGuiGate::Get().InvalidateReturnAnchorForOpen(request, gate.Epoch());
+   // get player type
+   std::string newPlayer;
+   if (!playerName.empty())
+diff --git a/xbmc/cores/BobiGuiGate.h b/xbmc/cores/BobiGuiGate.h
+index 4832658..447f7eb 100644
+--- a/xbmc/cores/BobiGuiGate.h
++++ b/xbmc/cores/BobiGuiGate.h
+@@ -13,12 +13,23 @@ public:
+   {
+     std::string token, role, request, instance;
+   };
++  struct ReturnAnchor
++  {
++    int windowId{0};
++    std::string requestId;
++    std::string nativeInstance;
++    uint64_t selectionEpoch{0};
++    bool active{false};
++    bool valid{false};
++    std::string invalidReason;
++  };
+   struct State
+   {
+     uint64_t generation{0};
+     uint64_t userIntent{0};
+     std::string fullscreenInstance;
+     std::map<int, Window> windows;
++    ReturnAnchor returnAnchor;
+   };
+   static CBobiGuiGate& Get() { static CBobiGuiGate gate; return gate; }
+   State Snapshot() const { std::lock_guard<std::mutex> lock(m_mutex); return m_state; }
+@@ -64,6 +75,84 @@ public:
+     if (instance == m_attempted)
+       m_state.fullscreenInstance = instance;
+   }
++  bool ArmReturnAnchor(int windowId, const std::string& requestId,
++                       const std::string& instance, uint64_t selectionEpoch)
++  {
++    std::lock_guard<std::mutex> lock(m_mutex);
++    if (windowId < 13000 || windowId > 13099 || requestId.size() != 32 || instance.empty())
++      return false;
++    m_state.returnAnchor = {windowId, requestId, instance, selectionEpoch, true, true, ""};
++    return true;
++  }
++  void InvalidateReturnAnchorForOpen(const std::string& request, uint64_t newEpoch)
++  {
++    std::lock_guard<std::mutex> lock(m_mutex);
++    auto& anchor = m_state.returnAnchor;
++    if (anchor.active && anchor.valid &&
++        (request.empty() || request != anchor.requestId || newEpoch != anchor.selectionEpoch))
++    {
++      anchor.valid = false;
++      anchor.invalidReason = "OPEN_SUPERSEDED";
++    }
++  }
++  void InvalidateReturnAnchorForInstance(const std::string& newInstance)
++  {
++    std::lock_guard<std::mutex> lock(m_mutex);
++    auto& anchor = m_state.returnAnchor;
++    if (anchor.active && anchor.valid && newInstance != anchor.nativeInstance)
++    {
++      anchor.valid = false;
++      anchor.invalidReason = "INSTANCE_CHANGED";
++    }
++  }
++  void InvalidateReturnAnchorForTerminal(const std::string& instance, const std::string& reason)
++  {
++    std::lock_guard<std::mutex> lock(m_mutex);
++    auto& anchor = m_state.returnAnchor;
++    if (anchor.active && anchor.valid && reason != "STOP" &&
++        (instance.empty() || instance == anchor.nativeInstance))
++    {
++      anchor.valid = false;
++      anchor.invalidReason = "TERMINAL_" + reason;
++    }
++  }
++  int RetireReturnAnchorIfOtherWindow(int activatingWindowId, int fullscreenWindowId,
++                                      int screensaverWindowId)
++  {
++    std::lock_guard<std::mutex> lock(m_mutex);
++    auto& anchor = m_state.returnAnchor;
++    if (!anchor.active || activatingWindowId == fullscreenWindowId ||
++        activatingWindowId == screensaverWindowId || activatingWindowId == anchor.windowId)
++      return 0;
++    const int retired = anchor.windowId;
++    anchor.active = false;
++    anchor.valid = false;
++    anchor.invalidReason = "WINDOW_ACTIVATED";
++    return retired;
++  }
++  bool ClearReturnAnchorIfWindow(int windowId)
++  {
++    std::lock_guard<std::mutex> lock(m_mutex);
++    auto& anchor = m_state.returnAnchor;
++    if (!anchor.active || anchor.windowId != windowId)
++      return false;
++    anchor.active = false;
++    anchor.valid = false;
++    if (anchor.invalidReason.empty())
++      anchor.invalidReason = "WINDOW_LEFT";
++    return true;
++  }
++  bool ShouldSkipHistoryWindow(int candidateWindowId, int currentWindowId,
++                               int fullscreenWindowId, uint64_t currentEpoch) const
++  {
++    std::lock_guard<std::mutex> lock(m_mutex);
++    const auto& anchor = m_state.returnAnchor;
++    if (!anchor.active || anchor.windowId != candidateWindowId)
++      return false;
++    const bool allowReturn = anchor.valid && currentWindowId == fullscreenWindowId &&
++                             anchor.selectionEpoch == currentEpoch;
++    return !allowReturn;
++  }
+ private:
+   mutable std::mutex m_mutex;
+   State m_state;
+diff --git a/xbmc/cores/VideoPlayer/VideoPlayer.cpp b/xbmc/cores/VideoPlayer/VideoPlayer.cpp
+index bbb4019..253fc7e 100644
+--- a/xbmc/cores/VideoPlayer/VideoPlayer.cpp
++++ b/xbmc/cores/VideoPlayer/VideoPlayer.cpp
+@@ -851,8 +851,10 @@ void CVideoPlayer::BeginBobiInstance(const CFileItem& file)
+   m_bobiState = CVariant(CVariant::VariantTypeObject);
+   m_bobiCommands.Reset();
+   m_bobiState["protocol"] = 1;
+-  m_bobiState["native_instance"] = StringUtils::CreateUUID();
++  const std::string newInstance = StringUtils::CreateUUID();
++  m_bobiState["native_instance"] = newInstance;
+   m_bobiState["open_epoch"] = CBobiOpenGate::Get().Epoch();
++  CBobiGuiGate::Get().InvalidateReturnAnchorForInstance(newInstance);
+   const auto request = file.GetProperty("bobitv.request_id").asString();
+   const auto identity = file.GetProperty("bobitv.file_identity").asString();
+   m_bobiState["request_id"] = request.size() == 32 ? request : "";
+@@ -934,6 +936,8 @@ CVariant CVideoPlayer::BobiEvent(const std::string& phase, const std::string& re
+     // Only the existing immutable terminal may carry completion evidence.
+     m_bobiState["completion_observation"] = reason == "NATURAL_EOF"
+         ? m_bobiCompletion.Snapshot() : CBobiCompletion().Snapshot();
++    CBobiGuiGate::Get().InvalidateReturnAnchorForTerminal(
++        m_bobiState["native_instance"].asString(), reason);
+     CBobiHandoff::Get().Terminal(m_bobiState["native_instance"].asString(), reason);
+     if (CBobiHandoff::Get().Restoring(m_bobiState["native_instance"].asString()))
+       CBobiHandoff::Get().Invalidate(m_bobiState["native_instance"].asString(), "OPEN_TERMINATED");
+diff --git a/xbmc/guilib/GUIWindowManager.cpp b/xbmc/guilib/GUIWindowManager.cpp
+index a43e23f..6253e09 100644
+--- a/xbmc/guilib/GUIWindowManager.cpp
++++ b/xbmc/guilib/GUIWindowManager.cpp
+@@ -21,6 +21,8 @@
+ #include "application/Application.h"
+ #include "application/ApplicationComponents.h"
+ #include "application/ApplicationPlayer.h"
++#include "cores/BobiGuiGate.h"
++#include "cores/BobiOpenGate.h"
+ #include "events/windows/GUIWindowEventLog.h"
+ #include "favourites/GUIWindowFavourites.h"
+ #include "input/actions/Action.h"
+@@ -671,6 +673,7 @@ void CGUIWindowManager::Remove(int id)
+                                          [window](CGUIWindow* w){ return w == window; }),
+                           m_activeDialogs.end());
+     m_mapWindows.erase(it);
++    CBobiGuiGate::Get().ClearReturnAnchorIfWindow(id);
+   }
+   else
+   {
+@@ -704,6 +707,8 @@ void CGUIWindowManager::PreviousWindow()
+   if (!pCurrentWindow)
+     return;     // no windows or window history yet
+ 
++  CBobiGuiGate::Get().ClearReturnAnchorIfWindow(currentWindow);
++
+   // check to see whether our current window has a <previouswindow> tag
+   if (pCurrentWindow->GetPreviousWindow() != WINDOW_INVALID)
+   {
+@@ -715,6 +720,15 @@ void CGUIWindowManager::PreviousWindow()
+       ActivateWindow(pCurrentWindow->GetPreviousWindow());
+     return;
+   }
++  while (m_windowHistory.size() >= 2)
++  {
++    const int candidate = m_windowHistory[m_windowHistory.size() - 2];
++    if (!CBobiGuiGate::Get().ShouldSkipHistoryWindow(
++            candidate, currentWindow, WINDOW_FULLSCREEN_VIDEO, CBobiOpenGate::Get().Epoch()))
++      break;
++    m_windowHistory.erase(m_windowHistory.end() - 2);
++    CBobiGuiGate::Get().ClearReturnAnchorIfWindow(candidate);
++  }
+   // get the previous window in our stack
+   if (m_windowHistory.size() < 2)
+   {
+@@ -872,6 +886,15 @@ void CGUIWindowManager::ActivateWindow_Internal(int iWindowID, const std::vector
+     return;
+   }
+ 
++  const int retiredAnchor = CBobiGuiGate::Get().RetireReturnAnchorIfOtherWindow(
++      iWindowID, WINDOW_FULLSCREEN_VIDEO, WINDOW_SCREENSAVER);
++  if (retiredAnchor > 0)
++  {
++    m_windowHistory.erase(
++        std::remove(m_windowHistory.begin(), m_windowHistory.end(), retiredAnchor),
++        m_windowHistory.end());
++  }
++
+   CServiceBroker::GetGUI()->GetInfoManager().GetInfoProviders().GetGUIControlsInfoProvider().SetNextWindow(iWindowID);
+ 
+   // deactivate any window
+diff --git a/xbmc/interfaces/json-rpc/PlayerOperations.cpp b/xbmc/interfaces/json-rpc/PlayerOperations.cpp
+index c12f4eb..dfa1b60 100644
+--- a/xbmc/interfaces/json-rpc/PlayerOperations.cpp
++++ b/xbmc/interfaces/json-rpc/PlayerOperations.cpp
+@@ -94,6 +94,16 @@ JSONRPC_STATUS CPlayerOperations::BobiState(const std::string&, ITransportLayer*
+   result["gui_generation"] = gui.generation;
+   result["gui_user_intent"] = gui.userIntent;
+   result["fullscreen_instance"] = gui.fullscreenInstance;
++  result["return_anchor_protocol"] = 1;
++  CVariant anchor(CVariant::VariantTypeObject);
++  anchor["active"] = gui.returnAnchor.active;
++  anchor["valid"] = gui.returnAnchor.valid;
++  anchor["window_id"] = gui.returnAnchor.windowId;
++  anchor["request_id"] = gui.returnAnchor.requestId;
++  anchor["native_instance"] = gui.returnAnchor.nativeInstance;
++  anchor["selection_epoch"] = gui.returnAnchor.selectionEpoch;
++  anchor["invalid_reason"] = gui.returnAnchor.invalidReason;
++  result["return_anchor"] = anchor;
+   result["windows"] = CVariant(CVariant::VariantTypeArray);
+   for (const auto& [id, window] : gui.windows)
+   {
+@@ -118,7 +128,10 @@ JSONRPC_STATUS CPlayerOperations::BobiIntent(const std::string&, ITransportLayer
+ {
+   auto& gate = CBobiOpenGate::Get();
+   std::lock_guard<std::recursive_mutex> lock(gate.Mutex());
+-  result["reserved"] = gate.Reserve(command["expected_epoch"].asUnsignedInteger(), command["request_id"].asString());
++  const bool reserved = gate.Reserve(command["expected_epoch"].asUnsignedInteger(), command["request_id"].asString());
++  if (reserved)
++    CBobiGuiGate::Get().InvalidateReturnAnchorForOpen(command["request_id"].asString(), gate.Epoch());
++  result["reserved"] = reserved;
+   result["selection_epoch"] = gate.Epoch();
+   if (result["reserved"].asBoolean())
+     CBobiHandoff::Get().SelectionChanged(gate.Epoch(), command["request_id"].asString());
+diff --git a/xbmc/interfaces/json-rpc/schema/methods.json b/xbmc/interfaces/json-rpc/schema/methods.json
+index eba81cf..4614d46 100644
+--- a/xbmc/interfaces/json-rpc/schema/methods.json
++++ b/xbmc/interfaces/json-rpc/schema/methods.json
+@@ -582,7 +582,8 @@
+       {"name": "request_id", "type": "string", "required": true, "minLength": 32, "maxLength": 32},
+       {"name": "selection_epoch", "type": "integer", "minimum": 0, "required": true},
+       {"name": "gui_generation", "type": "integer", "minimum": 0, "required": true},
+-      {"name": "gui_user_intent", "type": "integer", "minimum": 0, "required": true}
++      {"name": "gui_user_intent", "type": "integer", "minimum": 0, "required": true},
++      {"name": "return_window_id", "type": "integer", "minimum": 0, "default": 0}
+     ],
+     "returns": {"type": "object"}
+   },

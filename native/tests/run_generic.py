@@ -54,7 +54,15 @@ scoped_spec.loader.exec_module(scoped_harness)
 scoped_path, scoped_result = scoped_harness.run(args.source, run)
 report['tests'].append(dict(name='scoped_actor', passed=scoped_result['passed'],
     result=str(scoped_path), sha256=hashlib.sha256(scoped_path.read_bytes()).hexdigest()))
+anchor_spec = importlib.util.spec_from_file_location('return_anchor', HERE/'run_return_anchor_test.py')
+anchor_harness = importlib.util.module_from_spec(anchor_spec)
+anchor_spec.loader.exec_module(anchor_harness)
+anchor_path, anchor_result = anchor_harness.run(args.source, run)
+report['tests'].append(dict(name='return_anchor', passed=anchor_result['passed'],
+    result=str(anchor_path), sha256=hashlib.sha256(anchor_path.read_bytes()).hexdigest()))
 inputs = (source/'cores/BobiHandoff.h', source/'dialogs/BobiHandoffFile.h',
+          source/'cores/BobiGuiGate.h', source/'cores/BobiOpenGate.h',
+          source/'guilib/GUIWindowManager.cpp',
           source/'cores/VideoPlayer/BobiOriginalAudio.h', source/'cores/VideoPlayer/VideoPlayer.cpp',
           source/'cores/VideoPlayer/BobiCompletion.h', source/'cores/VideoPlayer/BobiScopedControl.h',
           source/'utils/Variant.cpp', source/'utils/Variant.h')

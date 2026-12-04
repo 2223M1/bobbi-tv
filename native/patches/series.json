@@ -36,6 +36,10 @@
     {
       "file": "0009-bobbi-user-transport-controls.patch",
       "sha256": "affc2bf554ccb3d6fc1296043e630cb323dae16ebbe668320ce576865e97fc64"
+    },
+    {
+      "file": "0010-bobbi-return-anchor.patch",
+      "sha256": "5ebdbe1ef2d98b1a784da50734136f502a4eabeaadf33d7719cc6ec889542da1"
     }
   ],
   "clean_apply_verified": true,
