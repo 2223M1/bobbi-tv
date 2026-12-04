@@ -127,14 +127,17 @@ def test_dialog_settings_and_settings_category_avoid_traps_and_wrapping_jumps():
     g5 = dlg.find(".//control[@id='5']")
     assert g5.findtext('onup') == 'noop'
     assert g5.findtext('ondown') == '9000'
-    assert dlg.find(".//control[@id='60']").findtext('onback') == 'SetFocus(5)'
+    assert dlg.find(".//control[@id='60']").findtext('onback') == '5'
 
     cat = ET.parse(SKIN / 'SettingsCategory.xml').getroot()
     g3 = cat.find(".//control[@id='3']")
     assert g3.findtext('onup') == 'noop'
     assert g3.findtext('ondown') == 'noop'
     assert cat.find(".//control[@id='5']").findtext('ondown') == 'noop'
-    assert cat.find(".//control[@id='60']").findtext('onback') == 'SetFocus(5)'
+    assert cat.find(".//control[@id='60']").findtext('onback') == '5'
+
+    settings_root = ET.parse(SKIN / 'Settings.xml').getroot()
+    assert settings_root.find(".//control[@id='9010']").findtext('onback') == '9000'
 
 
 def test_fuse3_juku_settings_hub_zero_scroll_six_categories_and_setup_submenus(monkeypatch):

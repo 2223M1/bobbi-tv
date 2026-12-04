@@ -325,7 +325,7 @@
           <texturesliderbackground colordiffuse="1AFFFFFF">bobbi/white.png</texturesliderbackground>
           <texturesliderbar colordiffuse="66FFFFFF">bobbi/white.png</texturesliderbar>
           <texturesliderbarfocus colordiffuse="FFFFFFFF">bobbi/white.png</texturesliderbarfocus>
-          <onleft>3</onleft><onright>9000</onright><onback>SetFocus(3)</onback>
+          <onleft>3</onleft><onright>9000</onright><onback>3</onback>
         </control>
         <control type="scrollbar" id="62">
           <left>804</left><top>172</top><width>4</width><height>776</height>
@@ -335,7 +335,7 @@
           <texturesliderbackground colordiffuse="1AFFFFFF">bobbi/white.png</texturesliderbackground>
           <texturesliderbar colordiffuse="66FFFFFF">bobbi/white.png</texturesliderbar>
           <texturesliderbarfocus colordiffuse="FFFFFFFF">bobbi/white.png</texturesliderbarfocus>
-          <onleft>6</onleft><onright>9000</onright><onback>SetFocus(6)</onback>
+          <onleft>6</onleft><onright>9000</onright><onback>6</onback>
         </control>
         <control type="grouplist" id="9000">
           <left>48</left><top>968</top><width>744</width><height>68</height>

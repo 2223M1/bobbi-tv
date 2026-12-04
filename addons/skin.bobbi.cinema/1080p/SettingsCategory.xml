@@ -67,7 +67,7 @@
       <texturesliderbackground colordiffuse="1AFFFFFF">bobbi/white.png</texturesliderbackground>
       <texturesliderbar colordiffuse="66FFFFFF">bobbi/white.png</texturesliderbar>
       <texturesliderbarfocus colordiffuse="FFFFFFFF">bobbi/white.png</texturesliderbarfocus>
-      <onleft>5</onleft><onright>5</onright><onback>SetFocus(5)</onback>
+      <onleft>5</onleft><onright>5</onright><onback>5</onback>
     </control>
 
     <control type="group">

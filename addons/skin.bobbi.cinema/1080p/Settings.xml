@@ -176,7 +176,7 @@
       <ondown>noop</ondown>
       <onleft>9000</onleft>
       <onright>noop</onright>
-      <onback>SetFocus(9000)</onback>
+      <onback>9000</onback>
       <itemlayout width="828" height="80">
         <include content="SettingsStadiumRow"><param name="list" value="9010" /></include>
       </itemlayout>

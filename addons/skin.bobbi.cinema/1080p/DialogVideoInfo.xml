@@ -151,7 +151,7 @@
       <control type="scrollbar" id="983">
         <left>938</left><top>268</top><width>4</width><height>122</height>
         <visible>Container(4).HasNext | Container(4).HasPrevious</visible>
-        <onleft>981</onleft><onright>981</onright><onback>SetFocus(981)</onback>
+        <onleft>981</onleft><onright>981</onright><onback>981</onback>
         <onup>noop</onup><ondown>981</ondown>
         <texturesliderbackground colordiffuse="1AFFFFFF">bobbi/white.png</texturesliderbackground>
         <texturesliderbar colordiffuse="66FFFFFF">bobbi/white.png</texturesliderbar>
