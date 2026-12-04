@@ -298,7 +298,8 @@ class _FakeControlList(ui.xbmcgui.ControlList if hasattr(ui.xbmcgui, 'ControlLis
     def __init__(self):
         self.items = []
         self.selected = 0
-    def reset(self): self.items.clear(); self.selected = 0
+        self.reset_calls = 0
+    def reset(self): self.reset_calls += 1; self.items.clear(); self.selected = 0
     def addItems(self, items): self.items.extend(items)
     def addItem(self, item): self.items.append(item)
     def removeItem(self, pos): self.items.pop(pos)
@@ -443,7 +444,8 @@ def _make_anchored_harness(monkeypatch, *, sources, scenario_steps):
     )
     win.source_session = _FakeSession(sources)
     win.source_pump = SimpleNamespace(retry_candidates=lambda: [], cancel=lambda: None)
-    harness = dict(window=win, state=gui_state, list_ctrl=list_ctrl, home_props=home_props, win_props=win_props)
+    harness = dict(window=win, state=gui_state, list_ctrl=list_ctrl, qual_ctrl=qual_ctrl,
+                   home_props=home_props, win_props=win_props)
     return harness
 
 
@@ -458,12 +460,15 @@ def test_source_select_window_scenario_a_stop_returns_to_second_row_preserves_fi
         _src('k3', 'Sintel.2010.1080p.Second.mkv', '1080p'),
     ]
     picked_events = []
+    resets_before_stop = {}
 
     def step_pick_second(state, win):
         # Apply quality filter '1080p' -> rows ['k2', 'k3'], select 2nd filtered row ('k3' at pos 1).
         win._change_filter('quality_tab', '1080p')
         assert [s.guid for s in win.list_sources] == ['k2', 'k3']
         win.display_list.selectItem(1)
+        resets_before_stop['list'] = h['list_ctrl'].reset_calls
+        resets_before_stop['qual'] = h['qual_ctrl'].reset_calls
         win._handle_select_action(1000)
 
     def step_settle_after_stop(state, win):
@@ -539,6 +544,50 @@ def test_source_select_window_scenario_a_stop_returns_to_second_row_preserves_fi
     assert h['state']['show_calls'] == 1  # Never re-showed WindowXML.
     assert h['state']['super_close_calls'] == 1  # Closed once on foreground Back.
     assert h['home_props'].get('bobbi.source_anchor.active') == ''
+    # Zero reset() flicker on ControlList 1000 or 1300 across both Stop re-entries!
+    assert h['list_ctrl'].reset_calls == resets_before_stop['list']
+    assert h['qual_ctrl'].reset_calls == resets_before_stop['qual']
+
+
+def test_source_select_window_repopulates_if_kodi_unloaded_controls_on_reentry(monkeypatch):
+    rows = [_src('k1', 'A.1080p.mkv'), _src('k2', 'B.1080p.mkv')]
+
+    def step_pick(state, win):
+        win.display_list.selectItem(1)
+        win._handle_select_action(1000)
+
+    def step_verify_repopulated_and_back(state, win):
+        assert win.display_list.size() == 2
+        assert win.display_list.getSelectedPosition() == 1
+        assert win.display_list.getSelectedItem().getProperty('source_key') == 'k2'
+        win.onAction(SimpleNamespace(getId=lambda: 92))
+
+    h = _make_anchored_harness(monkeypatch, sources=rows, scenario_steps=[step_pick, step_verify_repopulated_and_back])
+
+    class UnloadResolver:
+        def __init__(self, xml, loc, *, source, playback_client, item_information, **kw):
+            self.item_information = item_information
+            self.error_message = ''
+            self.share_failure = None
+            self.resolution_answered = True
+            self.user_cancelled = False
+            self.startup_failure_category = None
+            self.playback_info = None
+            self.preparation_intent = None
+            self.natural_continuation = False
+        def doModal(self, force_pack=False):
+            h['state']['anchor'] = dict(active=True, valid=True, window_id=13000,
+                                        request_id=self.item_information['request_id'], invalid_reason='')
+            # Simulate a platform where Kodi cleared ControlList items while hidden.
+            h['list_ctrl'].items.clear()
+            h['qual_ctrl'].items.clear()
+            h['state']['current_window'] = 13000
+            h['window'].onInit()
+            return True
+
+    monkeypatch.setattr(ui, 'ResolverWindow', UnloadResolver)
+    assert h['window'].doModal() is False
+    assert h['state']['super_close_calls'] == 1
 
 
 def test_source_select_window_scenario_b1_takeover_exits_silently_without_close(monkeypatch):

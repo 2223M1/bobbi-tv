@@ -1895,6 +1895,7 @@ class SourceSelectWindow(BaseRegularWindow):
         self.setProperty('AM6B.SourceAnchorToken', self._anchor_token)
         self._anchor_window_id = 0
         self._anchor_shown = False
+        self._anchor_initialized = False
         self._anchor_user_closed = False
         self._source_pause_loop = None
         # Exclude ACTION_PLAYER_STOP so Stop never dismisses an anchored picker.
@@ -1932,10 +1933,32 @@ class SourceSelectWindow(BaseRegularWindow):
             return self._anchor_window_id
         return None
 
+    def _controls_intact(self) -> bool:
+        if not self._anchor_initialized or not self.list_sources or not getattr(self, '_quality_keys', ()):
+            return False
+        try:
+            display_list = self.getControlList(1000)
+            qualities_list = self.getControl(1300)
+        except (RuntimeError, ValueError, AttributeError):
+            return False
+        return (
+            display_list.size() == len(self.list_sources)
+            and qualities_list.size() == len(self._quality_keys)
+        )
+
     def onInit(self) -> None:
         if not self._anchor_window_id:
             self._capture_anchor_window_id()
+        if self._controls_intact():
+            self.display_list = self.getControlList(1000)
+            self.setProperty("playback_error", self.last_error)
+            self._restore_visible_selection()
+            BaseWindowMixin.onInit(self)
+            if hasattr(self, '_source_ready'):
+                self._source_ready.set()
+            return
         SourceSelect.onInit(self)
+        self._anchor_initialized = True
 
     def onAction(self, action) -> None:
         action_id = action.getId()
@@ -1985,7 +2008,10 @@ class SourceSelectWindow(BaseRegularWindow):
                 position,
             )
         position = max(0, min(position, len(self.list_sources) - 1))
-        self.display_list.selectItem(position)
+        current_item = self.display_list.getSelectedItem()
+        current_key = current_item.getProperty('source_key') if current_item else ''
+        if self.display_list.getSelectedPosition() != position or (restored and current_key != restored):
+            self.display_list.selectItem(position)
         self.setFocus(self.display_list)
 
     def _run_progressive_window(self) -> None:
@@ -2004,7 +2030,7 @@ class SourceSelectWindow(BaseRegularWindow):
             self._source_ready.set()
             self.setProperty("playback_error", self.last_error)
             if getattr(self, 'source_session', None) is not None and hasattr(self, 'display_list'):
-                self._refresh_progressive_sources(capture_focus=False, force=True)
+                self._refresh_progressive_sources(capture_focus=False, force=not self._controls_intact())
             self._restore_visible_selection()
         while (not self._source_closed.is_set()
                and not self._source_pause_loop.is_set()
