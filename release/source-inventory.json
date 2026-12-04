@@ -974,7 +974,7 @@
       "resources/white.png": "1b285f3936913e90a0dd6e0e07b8f09b964a4e4b95cca70b1883a576183642fc"
     },
     "script.bobbi.start": {
-      "addon.xml": "be2761964618104830ab39ad6b9d58f907a8d29edda9393345c32cc9cff967c8",
+      "addon.xml": "8610ac83a9c9462395e68aff17a4fdfb31fb787abf1b17e94a53dfa0e9d1156b",
       "default.py": "61a8c8dea81ac2d99b97a3bcf5f5927a61cffdded9bbbcfe1e2a33aafaa57c89",
       "resources/language/resource.language.en_gb/strings.po": "402f393a70e537cfe5c1a5e49e5649351ef75735fd40bd7172788ca97e35a1bc",
       "resources/language/resource.language.zh_cn/strings.po": "b26424b0f8df63894e9eed5d6df3037003c7f62ab17d3007e9690b8bff55859e"
@@ -996,7 +996,7 @@
       "resources/settings.xml": "6bd683e1c91aec95015fbcb622c80436da14133f159124b8b2d0e2762a987d87"
     },
     "script.module.bobbi.core": {
-      "addon.xml": "a65ea77c747072c2394fc1009e776efb5bb2536c362a7491665efb57906b41ef",
+      "addon.xml": "dd59af5d04e5746a1904fad12ed1bc52ff43fc1552631f274af901b953edc03e",
       "lib/bobbi_core/__init__.py": "3f82dad45525f9209cbdb0b53f3dbbb3242c9141a83e2437ae80ecf54685854a",
       "lib/bobbi_core/account_readiness.py": "d4a6ff03eb16191e3ed324c9a76adb91280818a234c9f6367e78bcc152cdbbe2",
       "lib/bobbi_core/account_scope.py": "393855488e2788782b3f2a172ad1ebbdf95fa2c6ab9618e78238b84f9b1d557e",
@@ -1101,7 +1101,7 @@
       "lib/bobbi_core/resolve_lane.py": "d84fddb3a3b1587157b6832f939031711133d233259b8d4b3600f4879c041945",
       "lib/bobbi_core/retention.py": "4e683fca4c48fd760b37b6e0c3532a562cb03b70884bdf442b47c3abe63239a7",
       "lib/bobbi_core/runtime_measurement.py": "554252d63f50647f53ccd545cb11b6af9e46dab4320697c5b8d29b242a148393",
-      "lib/bobbi_core/runtime_paths.py": "c9eee694fc7794eba24b1195383fa20ed6fd9435dda4cab25176665a086a452f",
+      "lib/bobbi_core/runtime_paths.py": "28a548b8ea47a7ba2781eeae8468453e975c4ba1213d630ff2a5705b874e206b",
       "lib/bobbi_core/search_admission.py": "a66a36c74b5d014e958123eb87d733718488ce2fb0a9864cab8be19113b41d21",
       "lib/bobbi_core/search_completion.py": "e8608acc854ceae8e5c1776fbbfc926515d658a137ce034a9ae3582f42e4645e",
       "lib/bobbi_core/search_trace.py": "c3689e82f90400be3c7b979d7e7194de5a8297d50950298f1455ba93731b7703",
@@ -1160,7 +1160,7 @@
       "resources/settings.xml": "422d302f662b1eca9e872cb663f342cd757d29dd3e24124fa2779486b46a3b3b"
     },
     "script.module.bobbi.platform": {
-      "addon.xml": "852373e07f74e4805056c260b9b88af0b242b6256af2ced054c89795602270c1",
+      "addon.xml": "9fefba01c45079d9a1b87d10043ae0641382e96576d976b6b2851af021e94277",
       "lib/bobbi_platform/__init__.py": "691d6a67c49a1ef4a8d8f5e6c5d732f271a4ffbcd755eb4b1da424b87554fb97",
       "lib/bobbi_platform/_vendor/__init__.py": "22e2f9041b74d877917f3bf76e71e521b21368602291a46e4cbc8218c45f233b",
       "lib/bobbi_platform/_vendor/segno/__init__.py": "d6fec9545c9e5f4738f56d74940d4874dfaa78b2bb8180d463035679284995ae",
@@ -1187,7 +1187,7 @@
       "lib/bobbi_platform/catalog_transfer.py": "292bd42ab4cbaabb2d99332ba21ad10ed21e59b07f4b950173977027c15bd560",
       "lib/bobbi_platform/catalog_ui.py": "32b57850e6cd6c6ad7ab76a916593e67dff403136d7c89ac4ba118a59be56ec2",
       "lib/bobbi_platform/cd2_mounts.py": "821062371984f1040579c81cd49c3dbad11acfb400f9801e393c5f94bcfd0972",
-      "lib/bobbi_platform/ce_glass_boot.py": "5aa0da92b88ea36cb033f3750712d1179af1e59bd8eb773b10a9b301ebf3c605",
+      "lib/bobbi_platform/ce_glass_boot.py": "7af6146ab37682a6391e40640eef7a44621bd397bc03a2fb63c2b04294356f54",
       "lib/bobbi_platform/ce_glass_host.py": "0bb262fe184adc0a365da1c256cc7d52826b0be44c77818ac7059dcacb17a7e1",
       "lib/bobbi_platform/ce_install_ui.py": "dad9a6b50a401b89a57ce9b22dfae42dd3c7f5c8a36526f611d2ae55521e0e0f",
       "lib/bobbi_platform/ce_installer.py": "979ee7348e691e872c7d1449891466fb24c871a8362a177e36992d75d4cb335e",
@@ -1205,7 +1205,7 @@
       "lib/bobbi_platform/emby_session.py": "1a6fff685bae3471ef7a27e3f6471896c88a39c81fb75173c5db52375d61a37a",
       "lib/bobbi_platform/emby_version_resume.py": "896a68b81139369056a29526c3d15f6586f41663059ce1e302fffaa2faa93c3b",
       "lib/bobbi_platform/environment.py": "5d5bc2397500dc3eebe94c1c1e382f98fa05d5a15ac4df3a471d7a65ce8012ba",
-      "lib/bobbi_platform/glass_settings.py": "3ad0d19d49e9f84525e929eb22d7b4aff5c4f43cb356115df10bb1aceba922f4",
+      "lib/bobbi_platform/glass_settings.py": "aa6b5a67f49b9c6521d737cd05e552e285c5fbbf7a3fdb143facdf486f4226a5",
       "lib/bobbi_platform/home_layout_presets.py": "c9cfce230a87a176623089d1101ada6bc9d67ea21cb2ce57653bbce218aafc47",
       "lib/bobbi_platform/home_preferences.py": "ab174db7ae9f3ed10ba85523cf4320ed0c15cec84f4e2920d443072b52083c92",
       "lib/bobbi_platform/home_rails_meta.py": "58ef885b81a4fc7ce752e1e369c68fe30057684fb1f58f170aa7acea685eea36",
