@@ -9,6 +9,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 KODI = 'b0b6ffeeefdd464f36793fd55f24c1fcdf74c909db8729a9e0d3214280617d08'
+KODI_R10_RETURN_ANCHOR = '1d6741b90dd6aa40e090bd5b4c761fce20f7339cf640ffcdb903deb7e292f615'
 STOCK_CE213_AMLOGIC_NG = '793194b0e506a61ab2f1a065fb7dd0395c80d281fe853e48f1150adbc2879b2e'
 RENDERER = '489981a67e828f23ac866d22ca3ac4223c095d2382d23e684dc6a6c649b52dd7'
 REFINED = 2026102159
@@ -96,6 +97,7 @@ KNOWN_NATIVE_LAUNCH_SHAS = frozenset({
     '69d1ecc308758b2ecd04f74e79987c67c50595cde828bccc2127a9f5c4ece875',
     '4260bc887f91f003646dbd7cc38349fc86f92393767cced3d01c9e1b9cec5e6c',
     'ee10700212ad2f13811aecc4583cab8a4172bcc7af04d0fa342532798100893a',
+    '9cee1958d28c140e4a03fb64e2785c4564b8c7c043146a0af939976bfe0efb9c',
 })
 
 REQUIRED_GLES2_SYMBOLS = (
@@ -817,8 +819,10 @@ def verify_native_60_dropin(conf_path, storage=Path('/storage')):
         return None
     if not isinstance(receipt, dict) or receipt.get('state') != 'applied':
         return None
+    allowed_kodi = (KODI, KODI_R10_RETURN_ANCHOR)
     conf_sha = hashlib.sha256(raw).hexdigest()
-    if receipt.get('new_conf_sha256') != conf_sha or receipt.get('new_sha256') != KODI:
+    receipt_kodi = receipt.get('new_sha256')
+    if receipt.get('new_conf_sha256') != conf_sha or receipt_kodi not in allowed_kodi:
         return None
     launch_sha = hashlib.sha256(launch_bytes).hexdigest()
     if (launch_sha not in KNOWN_NATIVE_LAUNCH_SHAS
@@ -826,7 +830,7 @@ def verify_native_60_dropin(conf_path, storage=Path('/storage')):
             or b'LD_PRELOAD' in launch_bytes):
         return None
     kodi_sha = sha(kodi_path)
-    if kodi_sha != KODI:
+    if kodi_sha != receipt_kodi:
         return None
     return {
         'generation': gen_name,

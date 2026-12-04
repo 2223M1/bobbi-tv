@@ -32,7 +32,8 @@ from .home_preferences import (
 from .paths import ProfileBinding
 
 SETTING = 'BobbiLiquidGlassEnabled'
-GUARD_HASH = '5aa0da92b88ea36cb033f3750712d1179af1e59bd8eb773b10a9b301ebf3c605'
+GUARD_HASH = '7af6146ab37682a6391e40640eef7a44621bd397bc03a2fb63c2b04294356f54'
+PRE_R10_HASH = '5aa0da92b88ea36cb033f3750712d1179af1e59bd8eb773b10a9b301ebf3c605'
 PRE_RESUME_HASH = '45219e670abe3884bbc30c84a89e978ba7ece2298b028500ed4a14207673ea34'
 N3R1_HASH = '2dc5b5a1063ea6f4d89348bc8dc2fd8d3fe1ae19f02909dacebe2a8cf4286e90'
 CE2185_HASH = '58eb1babf11a506fde4fb7e6bfc7acfaa6c43b3e8bc607deefb0197cdb3af0b3'
@@ -52,6 +53,7 @@ _STOCK_TPL = ('# Bobbi TV: user-enabled stock CE optics\n[Service]\n'
               'ExecStartPre=-/usr/bin/python3 -IB /storage/.local/share/bobbi-glass-optin/{}/ce_glass_boot.py'
               ' --stock-opt-in\nEnvironmentFile=-/run/bobbi-glass/loader.env\n')
 OLD_UNITS = {
+    PRE_R10_HASH: _OPT_IN_TPL.format(PRE_R10_HASH).encode('ascii'),
     PRE_RESUME_HASH: _OPT_IN_TPL.format(PRE_RESUME_HASH).encode('ascii'),
     N3R1_HASH: _OPT_IN_TPL.format(N3R1_HASH).encode('ascii'),
     **{d: _STOCK_TPL.format(d).encode('ascii')

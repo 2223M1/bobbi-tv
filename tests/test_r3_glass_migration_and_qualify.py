@@ -702,3 +702,50 @@ def test_show_window_guard_and_all_seven_runtime_status_states(tmp_path, monkeyp
         win_root = ET.parse(ROOT / 'addons/skin.bobbi.cinema/1080p' / win_name).getroot()
         onloads = [n.text for n in win_root.findall('onload')]
         assert 'RunScript(script.bobbi.setup,liquid_glass_status)' in onloads
+
+
+def test_r10_return_anchor_native_60_dropin_and_runtime_paths_verified(tmp_path, monkeypatch):
+    """R10 return-anchor host binary is accepted by verify_native_60_dropin and runtime_paths, and fails closed on mismatch."""
+    from bobbi_core.runtime_paths import known_ce_native
+    assert known_ce_native(boot.KODI_R10_RETURN_ANCHOR) is True
+    assert gs.PRE_R10_HASH in gs.OLD_UNITS
+
+    storage = tmp_path / 'storage'
+    drop_dir = storage / '.config/system.d/kodi.service.d'
+    drop_dir.mkdir(parents=True, exist_ok=True)
+    native_dir = storage / '.local/share/bobbi-native/2026102235-r10'
+    native_dir.mkdir(parents=True, exist_ok=True)
+
+    r10_bytes = build_synthetic_elf32(e_type=2, arm_attrs=build_arm_attributes(), salt=b'r10-return-anchor')
+    r10_sha = hashlib.sha256(r10_bytes).hexdigest()
+    monkeypatch.setattr(boot, 'KODI_R10_RETURN_ANCHOR', r10_sha)
+    (native_dir / 'kodi.bin').write_bytes(r10_bytes)
+
+    conf_bytes = (
+        b'[Service]\n'
+        b'BindReadOnlyPaths=/storage/.local/share/bobbi-native/2026102235-r10/kodi.bin:/usr/lib/kodi/kodi.bin\n'
+        b'ExecStart=\n'
+        b'ExecStart=/usr/bin/python3 /storage/.local/share/bobbi-native/2026102235-r10/launch.py --standalone -fs $KODI_ARGS $KODI_DEBUG\n'
+    )
+    launch_bytes = b"import os, sys\nos.execv('/usr/lib/kodi/kodi.sh', ['/usr/lib/kodi/kodi.sh', *sys.argv[1:]])\n"
+    monkeypatch.setattr(boot, 'KNOWN_NATIVE_LAUNCH_SHAS', boot.KNOWN_NATIVE_LAUNCH_SHAS | {hashlib.sha256(launch_bytes).hexdigest()})
+    receipt_obj = {
+        'state': 'applied',
+        'new_conf_sha256': hashlib.sha256(conf_bytes).hexdigest(),
+        'new_sha256': r10_sha,
+    }
+    conf_path = drop_dir / '60-am6b-subtitle284.conf'
+    conf_path.write_bytes(conf_bytes)
+    (native_dir / 'launch.py').write_bytes(launch_bytes)
+    (native_dir / 'receipt.json').write_text(json.dumps(receipt_obj), encoding='utf-8')
+
+    verified = boot.verify_native_60_dropin(conf_path, storage)
+    assert verified is not None
+    assert verified['kodi_sha256'] == r10_sha
+    assert verified['generation'] == '2026102235-r10'
+
+    # Fail closed if receipt points to R9 while disk holds R10
+    receipt_obj['new_sha256'] = boot.KODI
+    (native_dir / 'receipt.json').write_text(json.dumps(receipt_obj), encoding='utf-8')
+    assert boot.verify_native_60_dropin(conf_path, storage) is None
+

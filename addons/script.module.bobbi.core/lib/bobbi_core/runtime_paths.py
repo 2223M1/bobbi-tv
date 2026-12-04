@@ -37,6 +37,8 @@ CE_F9_REVIEWED_PATCHES = frozenset((
     'dbe974c131f9b8fc82b16eefee80348bac18c44b549245b5f4883c2cc1f8fb25',
     # CE2154: exact AM6B frame/skin lifecycle successor, unchanged subtitle ABI.
     'b0b6ffeeefdd464f36793fd55f24c1fcdf74c909db8729a9e0d3214280617d08',
+    # CE2235/R10: exact AM6B return-anchor successor, unchanged subtitle ABI.
+    '1d6741b90dd6aa40e090bd5b4c761fce20f7339cf640ffcdb903deb7e292f615',
 ))
 CONFIG = 'runtime-paths.json'
 
