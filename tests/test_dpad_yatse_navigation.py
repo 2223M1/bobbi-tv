@@ -28,6 +28,7 @@ ACTIVE_BOBBI_WINDOWS = (
     'Custom_1196_BobbiSearch.xml',
     'Custom_1197_BobbiPersonal.xml',
     'Custom_1198_BobbiAnime.xml',
+    'Custom_1199_HomeSection.xml',
     'DialogButtonMenu.xml',
 )
 
@@ -253,3 +254,125 @@ def test_fuse3_juku_settings_hub_zero_scroll_six_categories_and_setup_submenus(m
     assert mod.show_more_media(types.SimpleNamespace(select=_select_media)) is True
     assert builtins == ['ActivateWindow(Videos,sources://video/,return)']
     assert len(media_rows) == 12
+
+
+def _eval_kodi_condition(expr: str | None, *, has_parent: bool, top_bar: bool) -> bool:
+    """Evaluate the exact skin boolean conditions used in Custom_1199_HomeSection.xml."""
+    if not expr:
+        return True
+    env = {
+        '!String.IsEmpty(Window(Home).Property(Bobbi.CustomParent))': has_parent,
+        'String.IsEmpty(Window(Home).Property(Bobbi.CustomParent))': not has_parent,
+        'Skin.HasSetting(BobbiNavTopBar)': top_bar,
+        '!Skin.HasSetting(BobbiNavTopBar)': not top_bar,
+    }
+    if expr in env:
+        return env[expr]
+    raise AssertionError(f'Unexpected condition in Custom_1199_HomeSection navigation: {expr!r}')
+
+
+def _model_kodi_onmove(
+    actions: list[tuple[str | None, str]],
+    from_control: int,
+    focusable_ids: set[int],
+    *,
+    has_parent: bool,
+    top_bar: bool,
+) -> dict[str, object]:
+    """Model Kodi Omega CGUIWindow::OnMove + CGUIAction::ExecuteActions/GetNavigation."""
+    active = [
+        text
+        for cond, text in actions
+        if _eval_kodi_condition(cond, has_parent=has_parent, top_bar=top_bar)
+    ]
+    builtins = [value for value in active if not value.isdecimal()]
+    target = next((int(value) for value in active if value.isdecimal()), 0)
+    handled = target != 0 and target != from_control and target in focusable_ids
+    return {'builtins': builtins, 'navigation_target': target, 'handled': handled}
+
+
+def test_custom_section_1199_back_navigation_consumes_once_and_never_traps_empty_state():
+    """UI-01: Custom_1199 / Includes_CustomSection follow Kodi Omega CGUIWindow::OnMove semantics."""
+    custom_inc = ET.parse(SKIN / 'Includes_CustomSection.xml').getroot()
+    window = ET.parse(SKIN / 'Custom_1199_HomeSection.xml').getroot()
+    includes = ET.parse(SKIN / 'Includes.xml').getroot()
+
+    # 1. Horizontal rail (strip) and poster wall use pure integer <onback>$PARAM[nav]</onback> (no SetFocus builtin).
+    for control_id, sample_id in (('$PARAM[strip]', 9301), ('$PARAM[wall]', 9401)):
+        ctrl = custom_inc.find(f".//control[@id='{control_id}']")
+        assert ctrl is not None
+        onbacks = [(el.get('condition'), el.text.replace('$PARAM[nav]', '9141')) for el in ctrl.findall('onback')]
+        assert onbacks == [(None, '9141')], (control_id, onbacks)
+        for top_bar in (False, True):
+            res = _model_kodi_onmove(onbacks, sample_id, {9141, 9151}, has_parent=False, top_bar=top_bar)
+            assert res == {'builtins': [], 'navigation_target': 9141, 'handled': True}
+            # Up reaches TopNav when TopBar is enabled, and returns to slot nav in SideNav mode.
+            onups = [(el.get('condition'), el.text.replace('$PARAM[nav]', '9141')) for el in ctrl.findall('onup')]
+            up_res = _model_kodi_onmove(onups, sample_id, {9141, 9701}, has_parent=False, top_bar=top_bar)
+            assert up_res['navigation_target'] == (9701 if top_bar else 9141)
+            assert up_res['handled'] is True
+
+    # 2. Custom_1199 grouplist 9100 inherits conditional pure-integer <onback> onto direct children (9141..9148, 9150, 9151).
+    assert window.findtext('defaultcontrol') == '9100'
+    nav_rail = window.find(".//control[@id='9100']")
+    assert nav_rail is not None and nav_rail.get('type') == 'grouplist'
+    nav_onbacks = [(el.get('condition'), el.text) for el in nav_rail.findall('onback')]
+    assert nav_onbacks == [('!String.IsEmpty(Window(Home).Property(Bobbi.CustomParent))', '9152')]
+
+    # Offscreen sub-space Back handler 9152 exists outside 9100, is visible only in sub-space, and runs back=1 onfocus.
+    assert nav_rail.find("control[@id='9152']") is None
+    back_sink = window.find("controls/control[@id='9152']")
+    assert back_sink is not None and back_sink.get('type') == 'button'
+    assert back_sink.findtext('visible') == '!String.IsEmpty(Window(Home).Property(Bobbi.CustomParent))'
+    assert back_sink.findtext('onfocus') == 'RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_open_section&back=1)'
+    assert back_sink.find('hitrect').attrib == {'x': '0', 'y': '0', 'w': '0', 'h': '0'}
+    for edge in ('onleft', 'onright', 'onup', 'ondown', 'onback'):
+        assert back_sink.findtext(edge) == '9100'
+
+    # 3. Sub-space Back: handled ONCE via numeric target 9152, zero PreviousWindow bubble, zero competing builtins on 9100.
+    for child_id in (9141, 9151):
+        sub_res = _model_kodi_onmove(nav_onbacks, child_id, {9141, 9151, 9152}, has_parent=True, top_bar=False)
+        assert sub_res == {'builtins': [], 'navigation_target': 9152, 'handled': True}
+
+    # 4. Root-space Back: no matching <onback> action -> zero builtins, handled=False -> single native PreviousWindow exit.
+    for child_id in (9141, 9150, 9151):
+        root_res = _model_kodi_onmove(nav_onbacks, child_id, {9141, 9150, 9151}, has_parent=False, top_bar=False)
+        assert root_res == {'builtins': [], 'navigation_target': 0, 'handled': False}
+
+    # 5. Empty state (0 rails / all CustomSlotNav 9141..9148 and 9150 hidden):
+    # Edit button 9151 stays unconditionally visible inside 9100, and both SideNav & TopNav remain reachable.
+    edit_btn = nav_rail.find("control[@id='9151']")
+    assert edit_btn is not None and edit_btn.get('type') == 'button'
+    assert edit_btn.find('visible') is None
+    assert 'bobbi_edit_sections' in (edit_btn.findtext('onclick') or '')
+
+    nav_onups = [(el.get('condition'), el.text) for el in nav_rail.findall('onup')]
+    nav_onlefts = [(el.get('condition'), el.text) for el in nav_rail.findall('onleft')]
+    assert nav_onups == [
+        ('Skin.HasSetting(BobbiNavTopBar)', '9701'),
+        ('!Skin.HasSetting(BobbiNavTopBar)', 'noop'),
+    ]
+    assert nav_onlefts == [
+        ('!Skin.HasSetting(BobbiNavTopBar)', '9701'),
+        ('Skin.HasSetting(BobbiNavTopBar)', 'noop'),
+    ]
+    assert nav_rail.findtext('ondown') == 'noop'
+    assert nav_rail.findtext('onright') == 'noop'
+
+    # SideNav mode: Left from 9151 reaches 9701; Up does not yank open SideNav.
+    assert _model_kodi_onmove(nav_onlefts, 9151, {9151, 9701}, has_parent=False, top_bar=False)['navigation_target'] == 9701
+    assert _model_kodi_onmove(nav_onups, 9151, {9151, 9701}, has_parent=False, top_bar=False)['navigation_target'] == 0
+    # TopNav mode: Up from 9151 (skipping hidden 9150/9148..9141) reaches 9701; Left is noop.
+    assert _model_kodi_onmove(nav_onups, 9151, {9151, 9701}, has_parent=False, top_bar=True)['navigation_target'] == 9701
+    assert _model_kodi_onmove(nav_onlefts, 9151, {9151, 9701}, has_parent=False, top_bar=True)['navigation_target'] == 0
+
+    # TopBar on 1199 returns pure integer 9100 on Back in both SideNav and TopNav (leaving Home ShutdownMenu intact).
+    topbar = window.find("controls/include[@content='TopBar']")
+    assert topbar is not None
+    assert topbar.find("param[@name='down']").get('value') == '9100'
+    for form in ('SideNav', 'TopNav'):
+        inc = includes.find(f"include[@name='{form}']")
+        for cid in ('9701', '9730'):
+            backs = [(b.get('condition'), b.text) for b in inc.find(f".//control[@id='{cid}']").findall('onback')]
+            assert ('!$PARAM[home_nav] + !$PARAM[video_nav]', '$PARAM[down]') in backs
+            assert ('$PARAM[home_nav] + Window.IsActive(home) + !Window.IsVisible(shutdownmenu)', 'ActivateWindow(ShutdownMenu)') in backs

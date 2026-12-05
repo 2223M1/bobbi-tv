@@ -32,7 +32,7 @@
           <left>400</left><top>636</top><width>1488</width><height>364</height>
           <orientation>horizontal</orientation><preloaditems>2</preloaditems><include>ListMotion</include>
           <visible>String.IsEmpty(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Unavailable)) + !String.IsEqual(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Layout),wall)</visible>
-          <onleft>$PARAM[nav]</onleft><onup>$PARAM[nav]</onup><onback>SetFocus($PARAM[nav])</onback>
+          <onleft>$PARAM[nav]</onleft><onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup><onup condition="!Skin.HasSetting(BobbiNavTopBar)">$PARAM[nav]</onup><onback>$PARAM[nav]</onback>
           <itemlayout width="240" height="364" condition="String.IsEqual(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Layout),poster)">
             <include content="PersonalPosterTile"><param name="grid" value="$PARAM[strip]" /></include>
           </itemlayout>
@@ -53,7 +53,7 @@
         <control type="panel" id="$PARAM[wall]">
           <left>400</left><top>146</top><width>1440</width><height>906</height><orientation>vertical</orientation>
           <preloaditems>2</preloaditems><include>ListMotion</include><visible>String.IsEmpty(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Unavailable)) + String.IsEqual(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Layout),wall)</visible>
-          <onleft>$PARAM[nav]</onleft><onup>$PARAM[nav]</onup><onback>SetFocus($PARAM[nav])</onback>
+          <onleft>$PARAM[nav]</onleft><onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup><onup condition="!Skin.HasSetting(BobbiNavTopBar)">$PARAM[nav]</onup><onback>$PARAM[nav]</onback>
           <itemlayout width="240" height="364"><include content="PersonalPosterTile"><param name="grid" value="$PARAM[wall]" /></include></itemlayout>
           <focusedlayout width="240" height="364"><include content="PersonalPosterTile"><param name="grid" value="$PARAM[wall]" /><param name="focused" value="true" /></include></focusedlayout>
           <content target="videos" limit="60" browse="never">$INFO[Window(Home).Property(Bobbi.CustomSlot$PARAM[n].WallPath)]</content>

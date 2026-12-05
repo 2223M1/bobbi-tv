@@ -94,3 +94,57 @@ def test_each_widget_publishes_only_one_layout_and_stale_slots_clear(monkeypatch
     section_ui._publish(store, rows[0], rows)
     assert not any('.StripPath' in k or '.WallPath' in k for k in home)
     assert not home['Bobbi.CustomSelected']
+
+
+def test_open_section_back_returns_to_parent_in_1199_without_previous_menu(tmp_path, monkeypatch):
+    store = sections.HomeSections(ProfileBinding(lambda addon: tmp_path / addon))
+    root = store.change(store.snapshot(), 'section', title='客厅')[0]['id']
+    rows = store.change(store.snapshot(), 'section', title='资料库', parent=root)
+    child = rows[1]['id']
+    home = {}
+    window = SimpleNamespace(
+        setProperty=home.__setitem__,
+        getProperty=lambda k: home.get(k, ''),
+        clearProperty=lambda k: home.pop(k, None),
+    )
+    builtins = []
+    active_1199 = [True]
+    xbmc_stub = SimpleNamespace(
+        executebuiltin=builtins.append,
+        getCondVisibility=lambda expr: active_1199[0] if expr == 'Window.IsActive(1199)' else False,
+    )
+    monkeypatch.setitem(sys.modules, 'xbmc', xbmc_stub)
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Window=lambda _: window))
+    monkeypatch.setattr(section_ui, 'HomeSections', lambda: store)
+
+    # 1. Normal sub-space back: publishes parent, clears Bobbi.CustomParent, focuses 9150 (sub-space entry), no PreviousMenu.
+    section_ui._publish(store, rows[1], rows)
+    assert home['Bobbi.CustomParent'] == root
+    section_ui.open_section({'back': '1'})
+    assert home['Bobbi.CustomSection'] == root
+    assert home['Bobbi.CustomParent'] == ''
+    assert home['Bobbi.CustomChildren'] == '1'
+    assert builtins == ['SetFocus(9150)']
+
+    # 2. Sub-space back when child was concurrently hidden: falls back to 9100 instead of hidden 9150.
+    builtins.clear()
+    rows = store.change(store.snapshot(), 'hide', section=child)
+    home['Bobbi.CustomParent'] = root
+    section_ui.open_section({'back': '1'})
+    assert home['Bobbi.CustomSection'] == root
+    assert home['Bobbi.CustomChildren'] == ''
+    assert builtins == ['SetFocus(9100)']
+
+    # 3. Sub-space back when parent was concurrently hidden/deleted while still in 1199: exits once via PreviousMenu.
+    builtins.clear()
+    store.change(store.snapshot(), 'hide', section=root)
+    home['Bobbi.CustomParent'] = root
+    section_ui.open_section({'back': '1'})
+    assert builtins == ['PreviousMenu']
+
+    # 4. Stale back callback after user already left window 1199 must not send SetFocus or PreviousMenu elsewhere.
+    builtins.clear()
+    active_1199[0] = False
+    home['Bobbi.CustomParent'] = root
+    section_ui.open_section({'back': '1'})
+    assert builtins == []

@@ -8,8 +8,13 @@
     <control type="label"><left>420</left><top>90</top><width>1400</width><height>56</height><font>RailTitle30</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window(Home).Property(Bobbi.CustomTitle)]</label></control>
     <control type="grouplist" id="9100">
       <left>46</left><top>161</top><width>318</width><height>876</height><orientation>vertical</orientation><itemgap>5</itemgap><scrolltime>0</scrolltime>
-      <onback>RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_open_section&amp;back=1)</onback>
-      <onup>9701</onup><onleft>9701</onleft>
+      <onback condition="!String.IsEmpty(Window(Home).Property(Bobbi.CustomParent))">9152</onback>
+      <onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup>
+      <onup condition="!Skin.HasSetting(BobbiNavTopBar)">noop</onup>
+      <ondown>noop</ondown>
+      <onleft condition="!Skin.HasSetting(BobbiNavTopBar)">9701</onleft>
+      <onleft condition="Skin.HasSetting(BobbiNavTopBar)">noop</onleft>
+      <onright>noop</onright>
       <include file="Includes_CustomSection.xml" content="CustomSlotNav"><param name="n" value="1" /><param name="nav" value="9141" /><param name="strip" value="9301" /><param name="wall" value="9401" /></include>
       <include file="Includes_CustomSection.xml" content="CustomSlotNav"><param name="n" value="2" /><param name="nav" value="9142" /><param name="strip" value="9302" /><param name="wall" value="9402" /></include>
       <include file="Includes_CustomSection.xml" content="CustomSlotNav"><param name="n" value="3" /><param name="nav" value="9143" /><param name="strip" value="9303" /><param name="wall" value="9403" /></include>
@@ -25,6 +30,17 @@
       <control type="button" id="9151"><include file="Includes_CustomSection.xml" content="CustomNavStyle" /><label>$ADDON[plugin.video.bobbi 91928]</label>
         <onclick>RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_edit_sections&amp;section=$INFO[Window(Home).Property(Bobbi.CustomSection)])</onclick>
       </control>
+    </control>
+    <!-- Pure numeric sub-space Back sink: consumes ACTION_NAV_BACK in CGUIWindow::OnMove
+         so Kodi does not bubble to PreviousWindow while returning to the parent section. -->
+    <control type="button" id="9152">
+      <left>-400</left><top>-400</top><width>1</width><height>1</height>
+      <hitrect x="0" y="0" w="0" h="0" />
+      <label />
+      <texturefocus /><texturenofocus />
+      <visible>!String.IsEmpty(Window(Home).Property(Bobbi.CustomParent))</visible>
+      <onfocus>RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_open_section&amp;back=1)</onfocus>
+      <onleft>9100</onleft><onright>9100</onright><onup>9100</onup><ondown>9100</ondown><onback>9100</onback>
     </control>
     <include file="Includes_CustomSection.xml" content="CustomSlotBody"><param name="n" value="1" /><param name="nav" value="9141" /><param name="strip" value="9301" /><param name="wall" value="9401" /></include>
     <include file="Includes_CustomSection.xml" content="CustomSlotBody"><param name="n" value="2" /><param name="nav" value="9142" /><param name="strip" value="9302" /><param name="wall" value="9402" /></include>

@@ -203,8 +203,11 @@ def open_section(params):
         group=next((r for r in rows if r['id']==uid and not r['hidden']),None)
         if group:
             _publish(store,group,rows)
-            xbmc.executebuiltin('SetFocus(9150)')
-        else:xbmc.executebuiltin('PreviousMenu')
+            if xbmc.getCondVisibility('Window.IsActive(1199)'):
+                has_children=any(r['parent']==group['id'] and not r['hidden'] for r in rows)
+                xbmc.executebuiltin('SetFocus(9150)' if has_children else 'SetFocus(9100)')
+        elif xbmc.getCondVisibility('Window.IsActive(1199)'):
+            xbmc.executebuiltin('PreviousMenu')
         return
     opts=[r for r in rows if r['parent']==parent and not r['hidden']]
     if not opts:
