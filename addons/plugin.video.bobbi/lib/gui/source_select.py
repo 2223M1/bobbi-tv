@@ -1593,6 +1593,9 @@ class SourceSelect(BaseWindow):
 
     def _upload_subtitle_local(self, selected_source) -> None:
         """Open file browser to select a local subtitle file and resolve the source with it."""
+        initial_session = get_property("bobbi_active_player_session")
+        prepared = getattr(self, "prepared_session", None)
+        initial_account = prepared.account if prepared is not None else None
         dialog = xbmcgui.Dialog()
         subtitle_file = dialog.browse(
             1, translation(90745), "files", ".srt|.ass|.ssa|.sub|.vtt|.txt"
@@ -1600,7 +1603,22 @@ class SourceSelect(BaseWindow):
         if not subtitle_file:
             kodilog("[UPLOAD_SUBTITLE] User cancelled subtitle upload (no file selected)")
             return
-        self._resolve_item(selected_source, local_subtitle_path=subtitle_file)
+        if (
+            getattr(self, "_selection_locked", False)
+            or get_property("bobbi_active_player_session") != initial_session
+            or (
+                prepared is not None
+                and initial_account is not None
+                and not prepared.account_current(initial_account)
+            )
+        ):
+            kodilog("[UPLOAD_SUBTITLE] Ignoring local subtitle after selection/account switch")
+            return
+        self._resolve_item(
+            selected_source,
+            local_subtitle_path=subtitle_file,
+            local_subtitle_origin="local",
+        )
 
     def _upload_subtitle_from_web(self, selected_source) -> None:
         """Start paired PhoneManagement session (SUBTITLE_UPLOAD_SCOPES) for scoped subtitle upload (U10)."""
@@ -1623,6 +1641,8 @@ class SourceSelect(BaseWindow):
         except Exception:
             expected_source_key = str(getattr(selected_source, "title", "") or getattr(selected_source, "url", ""))[:240]
         initial_session = get_property("bobbi_active_player_session")
+        prepared = getattr(self, "prepared_session", None)
+        initial_account = prepared.account if prepared is not None else None
         upload_complete = threading.Event()
         aborted_by_switch = [False]
 
@@ -1631,6 +1651,13 @@ class SourceSelect(BaseWindow):
                 aborted_by_switch[0] = True
                 return False
             if get_property("bobbi_active_player_session") != initial_session:
+                aborted_by_switch[0] = True
+                return False
+            if (
+                prepared is not None
+                and initial_account is not None
+                and not prepared.account_current(initial_account)
+            ):
                 aborted_by_switch[0] = True
                 return False
             return binding.is_current()
@@ -1740,7 +1767,11 @@ class SourceSelect(BaseWindow):
             return
         consumed = manager.consume_committed_subtitle(target_id, expected_source_key)
         if consumed and consumed.get("path"):
-            self._resolve_item(selected_source, local_subtitle_path=consumed["path"])
+            self._resolve_item(
+                selected_source,
+                local_subtitle_path=consumed["path"],
+                local_subtitle_origin="phone_upload",
+            )
 
     def _resolve_item(
         self,
@@ -1750,6 +1781,7 @@ class SourceSelect(BaseWindow):
         local_subtitle_path: Optional[str] = None,
         retry_account=None,
         retry_cancelled=None,
+        local_subtitle_origin: str = "local",
     ) -> None:
         from lib.clients.owned_sources import OwnedFile
         if isinstance(selected_source, OwnedFile):
@@ -1811,10 +1843,13 @@ class SourceSelect(BaseWindow):
             self._restore_position = getattr(self, 'position', -1)
             self._restore_key = (self.source_session.key(selected_source)
                                  if getattr(self, 'source_session', None) else None)
-            self._pending_selection = (selected_source, {
+            pending_options = {
                 "is_subtitle_download": False,
                 "local_subtitle_path": local_subtitle_path,
-            })
+            }
+            if local_subtitle_path:
+                pending_options["local_subtitle_origin"] = local_subtitle_origin
+            self._pending_selection = (selected_source, pending_options)
             if owned_pack:
                 self._pending_selection[1]["pack_select"] = True
             finish = getattr(self, '_finish_selection_for_handoff', None)
@@ -1838,6 +1873,7 @@ class SourceSelect(BaseWindow):
             item_information=advanced_information,
             is_subtitle_download=is_subtitle_download,
             local_subtitle_path=local_subtitle_path,
+            local_subtitle_origin=local_subtitle_origin,
             share_reader=getattr(getattr(self, 'source_session', None), 'share_reader', getattr(self, '_share_reader', None)),
         )
         self.resolved = resolver_window.doModal(pack_select)

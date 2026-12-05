@@ -37,6 +37,7 @@ class ResolverWindow(BaseWindow):
         close_callback: Optional[Any] = None,
         is_subtitle_download: bool = False,
         local_subtitle_path: Optional[str] = None,
+        local_subtitle_origin: str = "local",
         share_reader=_CAPTURE_SHARE_READER,
         playback_client=_CAPTURE_PLAYBACK,
     ) -> None:
@@ -54,6 +55,7 @@ class ResolverWindow(BaseWindow):
         self.pack_select: bool = False
         self.is_subtitle_download = is_subtitle_download
         self.local_subtitle_path = local_subtitle_path
+        self.local_subtitle_origin = local_subtitle_origin
         self.item_information: Dict = item_information or {}
         self.close_callback: Optional[Any] = close_callback
         self.playback_info: Optional[Dict[str, Any]] = None
@@ -398,11 +400,50 @@ class ResolverWindow(BaseWindow):
                 self._download_subtitle()
 
             if self.local_subtitle_path and self.playback_info:
-                existing_subtitles = self.playback_info.get("subtitles_path", [])
-                if self.local_subtitle_path not in existing_subtitles:
-                    existing_subtitles.append(self.local_subtitle_path)
+                subtitle_path = self.local_subtitle_path
+                if isinstance(subtitle_path, str) and subtitle_path.startswith("special://"):
+                    try:
+                        import xbmcvfs
+                        subtitle_path = xbmcvfs.translatePath(subtitle_path)
+                    except Exception:
+                        pass
+                if self.playback_info.get("selection_policy") == "exact":
+                    if not self.cancel_event.is_set() and self._owns_selection():
+                        request_id = (
+                            self.playback_info.get("request_id")
+                            or self.item_information.get("request_id")
+                            or ""
+                        )
+                        prepared = getattr(self, "prepared_session", None)
+                        account_scope = None
+                        account_ok = True
+                        if prepared is not None:
+                            scope = getattr(prepared, "account", None)
+                            if scope is not None:
+                                account_ok = bool(prepared.account_current(scope))
+                                account_scope = scope
+                        if account_ok:
+                            from time import time
+                            from bobbi_core.manual_subtitle import create as create_manual_subtitle
+                            intent = create_manual_subtitle(
+                                subtitle_path,
+                                request_id,
+                                origin=getattr(self, "local_subtitle_origin", "local"),
+                                now=time(),
+                                account_scope=account_scope,
+                            )
+                            if intent is not None:
+                                self.playback_info["_manual_subtitle_intent"] = intent
+                                existing_subtitles = list(self.playback_info.get("subtitles_path") or [])
+                                if subtitle_path not in existing_subtitles:
+                                    existing_subtitles.append(subtitle_path)
+                                self.playback_info["subtitles_path"] = existing_subtitles
+                else:
+                    existing_subtitles = list(self.playback_info.get("subtitles_path") or [])
+                    if subtitle_path not in existing_subtitles:
+                        existing_subtitles.append(subtitle_path)
                     self.playback_info["subtitles_path"] = existing_subtitles
-                set_property("search_subtitles", "true")
+                    set_property("search_subtitles", "true")
 
             if not self.playback_info:
                 raise Exception("Failed to resolve source")

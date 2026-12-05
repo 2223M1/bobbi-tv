@@ -70,7 +70,8 @@ def parse_request(argv):
         raise BackendError('TORRENT_REQUEST_INVALID', 'invalid_request')
     fields = {'magnet', 'url', 'title', 'description', 'poster', 'category',
               'season', 'episode', 'release_title', 'selection_policy', 'request_id',
-              'episode_binding', 'movie_binding', 'original_audio_hint', 'expected_file', 'ready_context'}
+              'episode_binding', 'movie_binding', 'original_audio_hint', 'manual_subtitle',
+              'expected_file', 'ready_context'}
     if (set(request) - fields or request.get('selection_policy') != 'exact'
             or not re.fullmatch('[0-9a-f]{32}', request.get('request_id', ''))):
         raise BackendError('TORRENT_REQUEST_INVALID', 'invalid_request')
@@ -95,6 +96,11 @@ def parse_request(argv):
             decode_context(request['ready_context'], request['request_id'])
         except (ValueError, RuntimeError, TypeError):
             raise BackendError('TORRENT_REQUEST_INVALID', 'invalid_request') from None
+    if 'manual_subtitle' in request:
+        from time import time
+        from bobbi_core.manual_subtitle import checked as checked_manual_subtitle
+        if checked_manual_subtitle(request['manual_subtitle'], request['request_id'], time(), verify_file=False) is None:
+            raise BackendError('TORRENT_REQUEST_INVALID', 'invalid_request')
     request['action'] = action
     return request
 
@@ -122,9 +128,10 @@ def execute(request, owner, backend, download_session, list_item, resolve_url,
         if request.get('poster'):
             item.setArt({'poster': request['poster']})
         owner.progress('starting', 100)
+        bind_kwargs = {'manual_subtitle': request['manual_subtitle']} if request.get('manual_subtitle') else {}
         owner.bind(item, result['info_hash'], result['file'], result['url'],
             result['resolution'], request.get('original_audio_hint', ''),
-            result.get('file_evidence', 'AUTO_VERIFIED_FILE'))
+            result.get('file_evidence', 'AUTO_VERIFIED_FILE'), **bind_kwargs)
         owner.selected(result['info_hash'], result['file'], final_url=result['url'])
         owner.active()
         answered = True  # Kodi may accept a throwing call; never answer it twice.

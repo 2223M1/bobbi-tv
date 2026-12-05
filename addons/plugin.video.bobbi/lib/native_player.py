@@ -125,6 +125,7 @@ class JacktookPLayer(xbmc.Player):
         self._cinema_subtitle_due = 0.0
         self._cinema_subtitle_manual = False
         self._cinema_subtitle_observed = None
+        self._manual_subtitle_consumed = False
         self._monitor_wake = Event()
 
     def _activate_playback_session(self):
@@ -433,7 +434,7 @@ class JacktookPLayer(xbmc.Player):
                 self._handle_simkl_scrobble()
             self._cinema_phase('PRE_AV_TRACKING_END')
             self._cinema_phase('PRE_AV_SUBTITLES_BEGIN')
-            if not getattr(self, '_transport_recovery_child', False):
+            if not getattr(self, '_transport_recovery_child', False) and self.data.get('selection_policy') != 'exact':
                 self.handle_subtitles(list_item)
             self._cinema_phase('PRE_AV_SUBTITLES_END')
             original_audio_hint = None
@@ -446,6 +447,33 @@ class JacktookPLayer(xbmc.Player):
                     self.url = handoff_url(self.url, original_audio_hint, self.playback_session_id, time())
                 except Exception:
                     original_audio_hint = None  # Optional preference, no video admission rights.
+                if isinstance(self.url, str) and self.url.startswith('plugin://plugin.video.bobbi.torrent/'):
+                    raw_manual_sub = self.data.pop('_manual_subtitle_intent', None)
+                    try:
+                        from time import time
+                        from bobbi_core.manual_subtitle import handoff_url as manual_subtitle_handoff_url
+                        prepared = getattr(self, 'prepared_session', None)
+                        acct_check = prepared.account_current if prepared is not None else None
+                        allowed_sub = (
+                            raw_manual_sub
+                            if (
+                                raw_manual_sub
+                                and not getattr(self, '_manual_subtitle_consumed', False)
+                                and not self._cinema_cancel.is_set()
+                                and self._owns_playback_session()
+                            )
+                            else None
+                        )
+                        updated_url = manual_subtitle_handoff_url(
+                            self.url, allowed_sub, self.playback_session_id, time(),
+                            account_current=acct_check,
+                        )
+                        if allowed_sub is not None and 'manual_subtitle=' in updated_url:
+                            self._manual_subtitle_consumed = True
+                            self._cinema_subtitle_manual = True
+                        self.url = updated_url
+                    except Exception:
+                        pass  # Optional explicit subtitle handoff must never fail video open.
             # A resolved item always needs an explicit path. Previously adding
             # it to the global playlist incidentally supplied plugin/native
             # paths; exact requests intentionally do not mutate that playlist.
@@ -501,6 +529,8 @@ class JacktookPLayer(xbmc.Player):
                             attach(list_item, original_audio_hint, self._owner_context, self.url, time())
                     except Exception:
                         pass  # Never fail an accepted video open for an audio hint.
+                    if not getattr(self, '_transport_recovery_child', False) and not self._cinema_cancel.is_set():
+                        self.handle_subtitles(list_item)
             # Back is a local terminal intent even if its IPC cancellation
             # could not be delivered. Neither BT plugin dispatch nor direct
             # play may cross this final boundary after optional pre-AV IO.
@@ -1012,8 +1042,46 @@ class JacktookPLayer(xbmc.Player):
             # Ordinary owned playback uses the preparation ledger and native
             # actor after AVStart. A legacy path/provider URL is not a verified
             # binding and must not cause synchronous fetch or setSubtitles here.
+            # Only an explicit request-bound manual pre-selected subtitle may
+            # attach once to the final direct ListItem.
             # Explicit native browsing/track selection remains available in OSD.
             self.subtitles_found = False
+            if getattr(self, '_manual_subtitle_consumed', False):
+                return
+            raw_intent = self.data.pop('_manual_subtitle_intent', None)
+            if not raw_intent:
+                return
+            url = getattr(self, 'url', None) or self.data.get('url') or ''
+            if isinstance(url, str) and url.startswith('plugin://'):
+                return
+            cancel = getattr(self, '_cinema_cancel', None)
+            if cancel is not None and cancel.is_set():
+                return
+            owns = getattr(self, '_owns_playback_session', None)
+            if owns is not None and not owns():
+                return
+            request_id = getattr(self, 'playback_session_id', '') or self.data.get('request_id', '')
+            ctx = getattr(self, '_owner_context', None)
+            if ctx is None and hasattr(self, 'playback_client'):
+                return
+            from time import time
+            from bobbi_core.manual_subtitle import attach as attach_manual_subtitle, checked as checked_manual_subtitle
+            prepared = getattr(self, 'prepared_session', None)
+            acct_check = prepared.account_current if prepared is not None else None
+            now = time()
+            if ctx is not None:
+                if not isinstance(ctx, dict) or ctx.get('request_id') != request_id:
+                    return
+                if not attach_manual_subtitle(list_item, raw_intent, ctx, url, now, account_current=acct_check):
+                    return
+            else:
+                proof = checked_manual_subtitle(raw_intent, request_id, now, account_current=acct_check)
+                if not proof:
+                    return
+                list_item.setSubtitles([proof['path']])
+            self._manual_subtitle_consumed = True
+            self._cinema_subtitle_manual = True
+            self.subtitles_found = True
             return
         session = getattr(self, 'playback_session_id', None)
         cancel = getattr(self, '_cinema_cancel', None)

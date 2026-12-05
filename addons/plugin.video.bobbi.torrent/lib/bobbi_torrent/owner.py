@@ -23,6 +23,7 @@ class Owner:
         self.window, self.monitor = window, monitor
         self.failure_attempted = False
         self.ready_probe = None
+        self._manual_subtitle_consumed = False
         from bobbi_platform.prepared_sessions import capture
         self.prepared_session = capture()
 
@@ -139,7 +140,7 @@ class Owner:
         return dict(files[choice]) if type(choice) is int and 0 <= choice < len(files) else None
 
     def bind(self, item, info_hash, file, url, resolution, original_audio_hint='',
-             file_evidence='AUTO_VERIFIED_FILE'):
+             file_evidence='AUTO_VERIFIED_FILE', manual_subtitle=''):
         self.active()
         p, request_id = self.protocol, self.request_id
         identity = p.resolved_torrent_file_identity(request_id, resolution, info_hash,
@@ -155,6 +156,17 @@ class Owner:
             attach(item, original_audio_hint, context, url, time())
         except Exception:
             pass  # Preference is not video admission.
+        if manual_subtitle and not getattr(self, '_manual_subtitle_consumed', False):
+            self._manual_subtitle_consumed = True
+            try:
+                from time import time
+                from bobbi_core.manual_subtitle import attach as attach_manual_subtitle
+                prepared = getattr(self, 'prepared_session', None)
+                acct_check = prepared.account_current if prepared is not None else None
+                attach_manual_subtitle(item, manual_subtitle, context, url, time(),
+                                       account_current=acct_check)
+            except Exception:
+                pass  # Explicit subtitle attachment failure must not fail video open.
         try:
             p.call(dict({k: context[k] for k in ('boot_id', 'epoch', 'request_id')},
                 operation='torrent_subtitle_context', torrent=dict(info_hash=info_hash,
