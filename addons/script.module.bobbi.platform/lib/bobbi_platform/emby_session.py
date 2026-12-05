@@ -1827,14 +1827,63 @@ def _find_next_season_episode(
     return None, False
 
 
+def _check_http_origin_preapproved(root: Path, source_id: str, generation: str, server_base: str, media: dict, token: str) -> str | None:
+    """Read-only check for Http auto-next prefetch: never probes network or pops hidden auth dialogs."""
+    from urllib.parse import unquote
+    from bobbi_core.library_contract import LibraryError
+    from bobbi_core.source_endpoint import endpoint as media_endpoint
+    from .server_emby import emby_media_origin_allowed
+    from .t4_tokens import T4TokenStore
+
+    if media.get('IsInfiniteStream') or media.get('RequiresOpening') or media.get('LiveStreamId'):
+        return 'unsupported_protocol'
+    vtype = media.get('VideoType', 'VideoFile')
+    if vtype is not None and vtype != 'VideoFile':
+        return 'unsupported_protocol'
+    container = str(media.get('Container') or '').strip().lower()
+    if container in ('m3u8', 'hls', 'dash', 'mpd', 'ism', 'bluray', 'bdmv', 'dvd', 'video_ts', 'strm'):
+        return 'unsupported_protocol'
+    raw_url = media.get('Path')
+    if not isinstance(raw_url, str) or not raw_url.strip():
+        return 'unsupported_protocol'
+    if token and token in unquote(raw_url):
+        return 'unsupported_protocol'
+    raw_path_lower = unquote(urlsplit(raw_url).path).lower()
+    if (raw_path_lower.endswith(('.m3u', '.m3u8', '.mpd', '.ism', '.pls', '.strm', '.bdmv', '.ifo'))
+            or '/bdmv/' in raw_path_lower or '/video_ts/' in raw_path_lower):
+        return 'unsupported_protocol'
+    try:
+        checked_url = media_endpoint(raw_url, 'SOURCE_HTTP_URL')
+    except LibraryError:
+        return 'unsupported_protocol'
+    approved = set()
+    token_db = root / 't4-tokens.sqlite3'
+    if token_db.is_file():
+        try:
+            with T4TokenStore(token_db, read_only=True) as tstore:
+                approved = tstore.approved_origins(source_id, generation)
+        except LibraryError:
+            approved = set()
+    if not emby_media_origin_allowed(checked_url, server_base, approved):
+        return 'T4_MEDIA_ORIGIN'
+    return None
+
+
 def resolve_next_episode_result(
     current: dict,
     spec: dict,
     cancelled,
     *,
     open_session: bool = True,
+    host_call=None,
+    request_id: str | None = None,
 ) -> NextResolution:
     """Resolve the immediate next episode in the SAME season with explicit structured outcomes."""
+    from uuid import uuid4
+    from bobbi_core.library_contract import LibraryError
+    from . import runtime as host_runtime
+    from .source_streams import local_media_url
+
     if cancelled():
         return NextResolution('cancelled')
     meta = current.get('_owned_source') or {}
@@ -1860,8 +1909,11 @@ def resolve_next_episode_result(
         '_emby_season_ref': season_ref,
         'tv_data': {'season': season_num, 'episode': episode_num + 1},
     }
+    identity_mode = ''
+    content_fingerprint = ''
     try:
-        client, saved = _load_emby_client(Path(root_str), source_id, generation)
+        root_path = Path(root_str)
+        client, saved = _load_emby_client(root_path, source_id, generation)
         raw_series_id = spec.get('series_id') or meta.get('series_id')
         raw_item_id = spec.get('item_id') or meta.get('item_id')
         series_id = raw_series_id if isinstance(raw_series_id, str) and raw_series_id else None
@@ -1895,30 +1947,76 @@ def resolve_next_episode_result(
                 # Ambiguous multi-version episode requires explicit user pick; do not guess.
                 return NextResolution('needs_selection', selection=selection_ref, detail='multi_version')
 
-            mid = identifier(versions[0].get('Id'))
-            options = '|redirect-limit=0'
+            media = versions[0]
+            mid = identifier(media.get('Id'))
+            protocol = media.get('Protocol')
+            if protocol in (None, 'File'):
+                gateway_kind = 'emby_file'
+            elif protocol == 'Http':
+                gateway_kind = 'emby_http'
+            else:
+                return NextResolution('needs_selection', selection=selection_ref, detail='unsupported_protocol')
+
             if open_session:
-                try:
-                    opened = client.open_playback_session(next_id, mid, authenticated=False)
-                except PanError as err:
-                    if str(err) != 'PAN_EMBY_DIRECT_AUTH_REQUIRED' or versions[0].get('Protocol') != 'File':
-                        return NextResolution('needs_selection', selection=selection_ref, detail=str(err))
-                    opened = client.open_playback_session(next_id, mid, authenticated=True)
-                    if opened['url'] != static_original_url(saved['location'], next_id, mid):
-                        return NextResolution('error', detail='origin_mismatch')
-                    from urllib.parse import quote
-                    options += '&!X-Emby-Token=' + quote(saved['token'], safe='')
-                final_url = opened['url'] + options
-                mime = opened.get('mime', '')
-                play_session_id = opened.get('play_session_id', '')
+                if cancelled():
+                    return NextResolution('cancelled')
+                gateway_call = host_call if callable(host_call) else host_runtime.bind_call(root_path / 'runtime.json')
+                stream_req_id = (
+                    request_id
+                    if isinstance(request_id, str) and re.fullmatch(r'[0-9a-f]{32}', request_id)
+                    else uuid4().hex
+                )
+                # Unify final auto-next admission with manual Emby playback through the Host
+                # File/HTTP media gateway. Never submit raw upstream /Videos/ URLs to players,
+                # and never pop hidden background origin-approval dialogs.
+                opened = gateway_call(
+                    'source_stream_open',
+                    {
+                        'source_id': source_id,
+                        'generation': generation,
+                        'request_id': stream_req_id,
+                        'selection': {
+                            'kind': gateway_kind,
+                            'server_id': saved['server_id'],
+                            'user_id': saved['user_id'],
+                            'item_id': next_id,
+                            'media_source_id': mid,
+                            'open_session': True,
+                        },
+                    },
+                    timeout=24,
+                )
+                local_media_url(opened)
+                final_url = opened['url']
+                mime = str(opened.get('mime') or '')
+                play_session_id = str(opened.get('play_session_id') or '')
+                identity_mode = str(opened.get('identity_mode') or '')
+                content_fingerprint = str(opened.get('content_fingerprint') or '')
                 needs_recheck = False
             else:
-                if versions[0].get('Protocol') not in (None, 'File'):
-                    return NextResolution('needs_selection', selection=selection_ref, detail='unsupported_protocol')
-                final_url = static_original_url(saved['location'], next_id, mid) + options
+                if gateway_kind == 'emby_http':
+                    reject_reason = _check_http_origin_preapproved(
+                        root_path, source_id, generation, saved['location'], media, saved.get('token', '')
+                    )
+                    if reject_reason is not None:
+                        return NextResolution('needs_selection', selection=selection_ref, detail=reject_reason)
+                # Prefetch generates candidate metadata ONLY; never opens a PlaySession,
+                # writes watch progress, or hands out a directly playable stream URL.
+                final_url = ''
                 mime = ''
                 play_session_id = ''
                 needs_recheck = True
+    except LibraryError as err:
+        code = str(err.code)
+        if code == 'T4_MEDIA_ORIGIN':
+            return NextResolution('needs_selection', selection=selection_ref, detail=code)
+        if code == 'MEDIA_AUTH':
+            return NextResolution('auth', detail=code)
+        if code in ('MEDIA_TYPE_UNSUPPORTED', 'MEDIA_NOT_FINITE'):
+            return NextResolution('needs_selection', selection=selection_ref, detail=code)
+        if code in ('MEDIA_TIMEOUT', 'MEDIA_UNAVAILABLE'):
+            return NextResolution('offline', detail=code)
+        return NextResolution('error', detail=code)
     except PanError as exc:
         code = str(exc)
         if code in ('PAN_SERVER_UNAUTHORIZED', 'PAN_SERVER_FORBIDDEN'):
@@ -1943,6 +2041,19 @@ def resolve_next_episode_result(
         server_id=saved['server_id'],
         user_id=saved['user_id'],
     )
+    owned_source = {
+        'provider': 'emby',
+        'server_id': saved['server_id'],
+        'user_id': saved['user_id'],
+        'source_id': source_id,
+        'source_generation': generation,
+        'item_id': next_id,
+        'media_source_id': mid,
+        'play_session_id': play_session_id,
+    }
+    if open_session:
+        owned_source['identity_mode'] = identity_mode
+        owned_source['content_fingerprint'] = content_fingerprint
     # Season grouping ref identifies SxxExx media ref only; never claim same-release version proof from season_id.
     return NextResolution(
         'candidate',
@@ -1970,16 +2081,7 @@ def resolve_next_episode_result(
                 **({'duration': duration} if duration > 0 else {}),
             },
             'tv_data': {'season': season_num, 'episode': episode_num + 1},
-            '_owned_source': {
-                'provider': 'emby',
-                'server_id': saved['server_id'],
-                'user_id': saved['user_id'],
-                'source_id': source_id,
-                'source_generation': generation,
-                'item_id': next_id,
-                'media_source_id': mid,
-                'play_session_id': play_session_id,
-            },
+            '_owned_source': owned_source,
             '_owned_next': {
                 'resolver': 'emby_same_season',
                 'profile_root': root_str,
@@ -1996,9 +2098,11 @@ def resolve_next_episode_result(
     )
 
 
-def resolve_next_episode_data(current: dict, spec: dict, cancelled) -> dict | None:
+def resolve_next_episode_data(current: dict, spec: dict, cancelled, *, host_call=None, request_id: str | None = None) -> dict | None:
     """Resolve the immediate next episode in the SAME season for Emby NATURAL_EOF continuation."""
-    res = resolve_next_episode_result(current, spec, cancelled, open_session=True)
+    res = resolve_next_episode_result(
+        current, spec, cancelled, open_session=True, host_call=host_call, request_id=request_id
+    )
     return res.candidate if res.outcome == 'candidate' else None
 
 

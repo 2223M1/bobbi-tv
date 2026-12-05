@@ -257,11 +257,15 @@ class StandardSession:
             # these internal fields from a ListItem or a previous handoff.
             job['data'].pop('_continuation_final', None)
             job['data'].pop('_continuation_direct_source', None)
+            job['data'].pop('_continuation_owned_identity', None)
             if final_scan:
                 job['data']['_continuation_final'] = True
                 candidate = row['next_data']
                 if candidate and candidate.get('_catalog_next'):
                     job['data']['_continuation_direct_source'] = deepcopy(candidate['direct_source'])
+                if candidate and isinstance(candidate.get('_owned_source'), dict):
+                    from .owned_playback import next_selection_identity
+                    job['data']['_continuation_owned_identity'] = next_selection_identity(candidate)
             self.job = job
             def cancelled():
                 return (job['cancel'].is_set() or not self.accounts.is_current(row['account'])

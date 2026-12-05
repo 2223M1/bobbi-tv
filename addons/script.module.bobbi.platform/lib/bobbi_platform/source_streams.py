@@ -382,6 +382,20 @@ class SourceStreams:
             out['play_session_id'] = play_session_id
         return out
 
+    def revoke(self, request_id):
+        if type(request_id) is not str or not re.fullmatch(r'[0-9a-f]{32}', request_id):
+            return False
+        with self.lock:
+            transport = self.transport
+        if transport is None:
+            return False
+        with transport.lock:
+            entry = transport.records.pop(request_id, None)
+        if entry is not None:
+            entry.revoke()
+            return True
+        return False
+
     def close(self):
         with self.lock:
             self.closed, transport, vod = True, self.transport, self.vod

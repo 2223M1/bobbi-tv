@@ -176,17 +176,66 @@ def resolve_selected(data, cancelled, *, session=None):
     return data
 
 
-def next_data(current, cancelled, *, session=None):
+def _is_valid_standard_emby_url(data):
+    meta = data.get('_owned_source') if isinstance(data, dict) else None
+    if not isinstance(meta, dict) or meta.get('provider') != 'emby':
+        return True
+    if data.get('_next_recheck') is True:
+        return False
+    raw_url = str(data.get('url') or '')
+    base_url = raw_url.partition('|')[0]
+    if '/Videos/' in base_url:
+        return False
+    next_spec = data.get('_owned_next')
+    if isinstance(next_spec, dict) and next_spec.get('resolver') == 'emby_same_season':
+        from urllib.parse import urlsplit
+        parts = urlsplit(raw_url)
+        if '|' in raw_url or parts.scheme != 'http' or parts.hostname != '127.0.0.1' or '/stream/' not in parts.path:
+            return False
+    return True
+
+
+def next_data(current, cancelled, *, session=None, host=None):
     if current.get('file_evidence') in PLAY_ONCE_EVIDENCE or cancelled():
         return None
     if isinstance(current.get('_owned_next'), dict):
-        from bobbi_platform.owned_playback import resolve_owned_next
+        from bobbi_platform import owned_playback as op
         owned_next = deepcopy(current['_owned_next'])
-        next_item = resolve_owned_next(current, owned_next, cancelled)
-        if not next_item or cancelled():
-            return None
+        is_final = bool(current.get('_continuation_final'))
+        if op.resolve_owned_next is not op._default_resolve_owned_next:
+            next_item = op.resolve_owned_next(current, owned_next, cancelled)
+            if not next_item or cancelled():
+                return None
+            req_id = next_item.get('request_id') or uuid4().hex
+        else:
+            req_id = uuid4().hex
+            host_call = None
+            if is_final and host is not None and hasattr(host, '_dispatch'):
+                def host_call(action, body, timeout=24):
+                    if host.stopping.is_set() or (hasattr(host, 'check_profile') and not host.check_profile()):
+                        raise OSError('PROFILE_CHANGED')
+                    return host._dispatch(action, body)
+            res = op.resolve_owned_next_result(
+                current,
+                owned_next,
+                cancelled,
+                open_session=is_final,
+                host_call=host_call,
+                request_id=req_id if is_final else None,
+            )
+            if res.outcome != 'candidate' or not isinstance(res.candidate, dict) or cancelled():
+                if is_final and host is not None and getattr(host, 'source_streams', None) is not None:
+                    host.source_streams.revoke(req_id)
+                return None
+            next_item = res.candidate
+            if is_final:
+                expected_sel = current.get('_continuation_owned_identity')
+                if expected_sel and op.next_selection_identity(next_item) != expected_sel:
+                    if host is not None and getattr(host, 'source_streams', None) is not None:
+                        host.source_streams.revoke(req_id)
+                    return None
         next_item.update(
-            request_id=uuid4().hex,
+            request_id=req_id,
             selection_policy='exact',
             _account=deepcopy(current['_account']),
             direct_playback_handoff=True,
@@ -321,9 +370,10 @@ class StandardPlayback:
         accounts = getattr(self.host, 'playback_accounts', None) or self.host.accounts
         guard = lambda: cancelled() or not accounts.is_current(current['_account'])
         prepared = self.prepared_session if self.prepared_request == current.get('request_id') else None
-        data = next_data(current, guard, session=prepared)
+        data = next_data(current, guard, session=prepared, host=self.host)
         if current.get('_continuation_final') or (data and (data.get('_next_transport') == 'bt'
-                                                            or data.get('_catalog_next'))):
+                                                            or data.get('_catalog_next')
+                                                            or data.get('_next_recheck'))):
             # Ready media owns the remaining EOF budget. The existing subtitle
             # worker can discover an optional candidate after this handoff.
             return data if not guard() else None
@@ -415,7 +465,15 @@ class StandardPlayback:
             from bobbi_platform.kodi import standard_handoff
             from bobbi_platform.playback import selected_identity
             request = data['request_id']
+            if not _is_valid_standard_emby_url(data):
+                streams = getattr(self.host, 'source_streams', None)
+                if streams is not None and hasattr(streams, 'revoke'):
+                    streams.revoke(request)
+                return
             if self.player.isPlaying():
+                streams = getattr(self.host, 'source_streams', None)
+                if streams is not None and hasattr(streams, 'revoke'):
+                    streams.revoke(request)
                 return
             self.clear_subtitle_state()
             self.session.select(request, data['_account'])
@@ -437,6 +495,10 @@ class StandardPlayback:
             self.last_handoff = dict(request_id=request, status=status)
             if request and self.session.current_request(request):
                 self.session.retire(status.upper())
+            if status != 'submission_unknown' and request:
+                streams = getattr(self.host, 'source_streams', None)
+                if streams is not None and hasattr(streams, 'revoke'):
+                    streams.revoke(request)
             self.host.report('STANDARD_NEXT_' + status.upper())
 
     def _consume_overflows(self):

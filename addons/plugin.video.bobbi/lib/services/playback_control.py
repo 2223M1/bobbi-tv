@@ -1019,10 +1019,40 @@ class PlaybackControlServer:
             host_call=local_host_call,
         )
 
+    def _revoke_owned_child_stream(self, request_id):
+        host = getattr(self, 'host', None)
+        streams = getattr(host, 'source_streams', None) if host is not None else None
+        revoke = getattr(streams, 'revoke', None)
+        if callable(revoke) and request_id:
+            try:
+                revoke(request_id)
+            except Exception:
+                pass
+
+    @staticmethod
+    def _is_valid_emby_child_url(candidate):
+        meta = candidate.get('_owned_source') if isinstance(candidate, dict) else None
+        if not isinstance(meta, dict) or meta.get('provider') != 'emby':
+            return True
+        if candidate.get('_next_recheck') is True:
+            return False
+        raw_url = str(candidate.get('url') or '')
+        base_url = raw_url.partition('|')[0]
+        if '/Videos/' in base_url:
+            return False
+        next_spec = candidate.get('_owned_next')
+        if isinstance(next_spec, dict) and next_spec.get('resolver') == 'emby_same_season':
+            from urllib.parse import urlsplit
+            parts = urlsplit(raw_url)
+            if '|' in raw_url or parts.scheme != 'http' or parts.hostname != '127.0.0.1' or '/stream/' not in parts.path:
+                return False
+        return True
+
     def _submit_owned_child_reservation(self, child_res, candidate):
         host = getattr(self, 'host', None)
-        if host is None:
+        if host is None or not self._is_valid_emby_child_url(candidate):
             child_res.cancel()
+            self._revoke_owned_child_stream(getattr(child_res, 'request_id', None))
             return False
         cancelled = lambda: (
             host.stopping.is_set()
@@ -1048,6 +1078,7 @@ class PlaybackControlServer:
                 )
             return True
         except Exception:
+            self._revoke_owned_child_stream(getattr(child_res, 'request_id', None))
             return False
 
     def _spawn_owned_next_session_open(self, child_res, parent_ctx, current_data, spec):
@@ -1062,9 +1093,19 @@ class PlaybackControlServer:
             try:
                 from bobbi_platform.owned_playback import resolve_owned_next_result
                 is_cancelled = lambda: cancelled() or child_res.cancelled
-                final_res = resolve_owned_next_result(current_data, spec, is_cancelled, open_session=True)
+                final_res = resolve_owned_next_result(
+                    current_data,
+                    spec,
+                    is_cancelled,
+                    open_session=True,
+                    host_call=child_res.host_call,
+                    request_id=child_res.request_id,
+                )
+                if is_cancelled() or final_res.outcome != 'candidate':
+                    self._revoke_owned_child_stream(child_res.request_id)
                 self._owned_next_ready.put_nowait((child_res, parent_ctx, final_res))
             except Exception:
+                self._revoke_owned_child_stream(child_res.request_id)
                 try:
                     from bobbi_core.next_episode_summary import NextResolution
                     self._owned_next_ready.put_nowait((child_res, parent_ctx, NextResolution('error')))
@@ -1115,10 +1156,12 @@ class PlaybackControlServer:
                         or next_selection_identity(final_res.candidate) != child_res.selection_identity
                     ):
                         child_res.cancel()
+                        self._revoke_owned_child_stream(getattr(child_res, 'request_id', None))
                         continue
                     self._submit_owned_child_reservation(child_res, final_res.candidate)
                 except Exception:
                     child_res.cancel()
+                    self._revoke_owned_child_stream(getattr(child_res, 'request_id', None))
 
     def _launch_owned_next(self, current_data):
         host = getattr(self, 'host', None)

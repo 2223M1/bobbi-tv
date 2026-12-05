@@ -70,6 +70,8 @@ def resolve_owned_next_result(
     cancelled,
     *,
     open_session: bool = True,
+    host_call=None,
+    request_id: str | None = None,
 ) -> NextResolution:
     if cancelled():
         return NextResolution('cancelled')
@@ -78,14 +80,19 @@ def resolve_owned_next_result(
     fn = _NEXT_RESOLVERS.get(spec.get('resolver')) if isinstance(spec, dict) else None
     if fn is None:
         return NextResolution('error', detail='unknown_resolver')
+    kwargs = {}
     try:
         sig = inspect.signature(fn)
-        accepts_open = 'open_session' in sig.parameters or any(
-            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
-        )
+        has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+        if has_varkw or 'open_session' in sig.parameters:
+            kwargs['open_session'] = open_session
+        if host_call is not None and (has_varkw or 'host_call' in sig.parameters):
+            kwargs['host_call'] = host_call
+        if request_id is not None and (has_varkw or 'request_id' in sig.parameters):
+            kwargs['request_id'] = request_id
     except (TypeError, ValueError):
-        accepts_open = False
-    raw = fn(current, spec, cancelled, open_session=open_session) if accepts_open else fn(current, spec, cancelled)
+        pass
+    raw = fn(current, spec, cancelled, **kwargs)
     return _coerce_next_resolution(raw, cancelled)
 
 
