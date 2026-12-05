@@ -12,6 +12,8 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import subprocess
+import tempfile
 import uuid
 
 from .offline_updates import SignedBundle, load_trust
@@ -25,6 +27,99 @@ MANAGED = OWNED_COMPONENTS - {ENTRY}
 # A verified file vector may boot while its idempotent Kodi operations are
 # pending. This is deliberately different from a completed transaction.
 RUNNABLE = ('activation_pending', 'restore_pending', 'complete', 'restored')
+
+_GLASS_DROP_REL = Path('.config/system.d/kodi.service.d/86-bobbi-opt-in-glass.conf')
+_GLASS_OPTIN_DIR_REL = Path('.local/share/bobbi-glass-optin')
+_GLASS_BOOT_REL = Path('script.module.bobbi.platform/lib/bobbi_platform/ce_glass_boot.py')
+_GLASS_OPT_IN_TPL = (
+    '# Bobbi TV: user-enabled CE optics\n[Service]\n'
+    'RuntimeDirectory=bobbi-glass\nRuntimeDirectoryMode=0700\n'
+    'ExecStartPre=-/usr/bin/python3 -IB /storage/.local/share/bobbi-glass-optin/{}/ce_glass_boot.py'
+    ' --opt-in\nEnvironmentFile=-/run/bobbi-glass/loader.env\n'
+)
+_GLASS_STOCK_TPL = (
+    '# Bobbi TV: user-enabled stock CE optics\n[Service]\n'
+    'RuntimeDirectory=bobbi-glass\nRuntimeDirectoryMode=0700\n'
+    'ExecStartPre=-/usr/bin/python3 -IB /storage/.local/share/bobbi-glass-optin/{}/ce_glass_boot.py'
+    ' --stock-opt-in\nEnvironmentFile=-/run/bobbi-glass/loader.env\n'
+)
+_GLASS_KNOWN_OPTIN_HASHES = frozenset((
+    'c4bcf36c5b3b6c78b6b4ce6459ae6112ff4d7eac50db9ac73956825e271131a1',
+    '7af6146ab37682a6391e40640eef7a44621bd397bc03a2fb63c2b04294356f54',
+    '5aa0da92b88ea36cb033f3750712d1179af1e59bd8eb773b10a9b301ebf3c605',
+    '45219e670abe3884bbc30c84a89e978ba7ece2298b028500ed4a14207673ea34',
+    '2dc5b5a1063ea6f4d89348bc8dc2fd8d3fe1ae19f02909dacebe2a8cf4286e90',
+))
+_GLASS_KNOWN_STOCK_HASHES = frozenset((
+    '58eb1babf11a506fde4fb7e6bfc7acfaa6c43b3e8bc607deefb0197cdb3af0b3',
+    '810db4ef0e4ad787cc450e651d068c0926141050bc9fdb2055cfa99f0caedff6',
+    '51cc4c15f7e7d4a99f63181e26ec3f5c79e31d63186d71a0ee8dabff10c4dbd7',
+    '08576e40aae95c1bc37fc7c5b43ce115a6bd34b42e74ff4e6bee9930a074ee38',
+    'b6ea905c6f5d96731f37bc474f08c423d89d7d35fa0821aaa456d71ee2f376d2',
+))
+
+
+def _glass_unit_bytes(digest, kind):
+    if not isinstance(digest, str) or not re.fullmatch('[a-f0-9]{64}', digest):
+        return None
+    if kind == 'opt_in':
+        return _GLASS_OPT_IN_TPL.format(digest).encode('ascii')
+    if kind == 'stock':
+        return _GLASS_STOCK_TPL.format(digest).encode('ascii')
+    return None
+
+
+def _read_ordinary_bytes(path, limit):
+    try:
+        safe = _safe_path(path)
+        info = safe.lstat()
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
+            return None
+        raw = safe.read_bytes()
+        return raw if len(raw) == info.st_size else None
+    except (OSError, UpdateError):
+        return None
+
+
+def _place_exclusive_bytes(path, content):
+    safe = _safe_path(path)
+    if safe.exists():
+        return False
+    safe.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    safe = _safe_path(safe)
+    fd, tmp_name = tempfile.mkstemp(prefix='.bobbi-glass-', dir=str(safe.parent))
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, 'wb') as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            os.link(tmp, safe)
+            return True
+        except FileExistsError:
+            return False
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _bounded_daemon_reload(runner=None):
+    if runner is not None:
+        return bool(runner(['systemctl', 'daemon-reload']))
+    systemctl = shutil.which('systemctl')
+    if not systemctl:
+        return False
+    try:
+        proc = subprocess.run(
+            [systemctl, 'daemon-reload'],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+            check=False,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def program_tree(path):
@@ -142,6 +237,134 @@ class Installer:
     def _read(self):
         return read_installation(self.work)
 
+    def _storage_root(self):
+        # CoreELEC installs place Kodi under <storage>/.kodi/addons.
+        if self.addons.parent.name != '.kodi':
+            return None
+        try:
+            return _safe_path(self.addons.parent.parent)
+        except (OSError, UpdateError):
+            return None
+
+    def _plan_glass_opt_in_revert(self, stage):
+        """Identify a proven self-owned 86 drop-in that a restored generation will not recognize."""
+        storage = self._storage_root()
+        if storage is None:
+            return None
+        raw = _read_ordinary_bytes(storage / _GLASS_DROP_REL, limit=4096)
+        if raw is None:
+            return None
+        optin_hashes = set(_GLASS_KNOWN_OPTIN_HASHES)
+        live_boot = _read_ordinary_bytes(self.addons / _GLASS_BOOT_REL, limit=256 * 1024)
+        if live_boot is not None:
+            optin_hashes.add(hashlib.sha256(live_boot).hexdigest())
+        matched = None
+        for digest in sorted(optin_hashes):
+            if raw == _glass_unit_bytes(digest, 'opt_in'):
+                matched = (digest, 'opt_in')
+                break
+        if matched is None:
+            for digest in sorted(_GLASS_KNOWN_STOCK_HASHES):
+                if raw == _glass_unit_bytes(digest, 'stock'):
+                    matched = (digest, 'stock')
+                    break
+        if matched is None:
+            return None
+        digest, kind = matched
+        target_boot = _read_ordinary_bytes(stage / _GLASS_BOOT_REL, limit=256 * 1024)
+        target_hash = hashlib.sha256(target_boot).hexdigest() if target_boot is not None else None
+        if target_hash == digest:
+            return None
+        snapshot = storage / _GLASS_OPTIN_DIR_REL / digest / 'ce_glass_boot.py'
+        snap_raw = _read_ordinary_bytes(snapshot, limit=256 * 1024)
+        had_snapshot = snap_raw is not None and hashlib.sha256(snap_raw).hexdigest() == digest
+        return dict(
+            action='revert',
+            digest=digest,
+            kind=kind,
+            unit_sha256=hashlib.sha256(raw).hexdigest(),
+            had_snapshot=had_snapshot,
+        )
+
+    @staticmethod
+    def _valid_glass_revert_plan(state):
+        plan = state.get('glass_opt_in')
+        if not isinstance(plan, dict) or plan.get('action') != 'revert':
+            return None
+        digest, kind = plan.get('digest'), plan.get('kind')
+        expected = _glass_unit_bytes(digest, kind)
+        if expected is None or plan.get('unit_sha256') != hashlib.sha256(expected).hexdigest():
+            return None
+        if type(plan.get('had_snapshot')) is not bool:
+            return None
+        return digest, kind, expected, plan['had_snapshot']
+
+    def _revert_glass_opt_in(self, state):
+        parsed = self._valid_glass_revert_plan(state)
+        if parsed is None:
+            return
+        storage = self._storage_root()
+        if storage is None:
+            return
+        _digest, _kind, expected, _had_snapshot = parsed
+        drop = storage / _GLASS_DROP_REL
+        raw = _read_ordinary_bytes(drop, limit=4096)
+        if raw is None or raw != expected:
+            return
+        _safe_path(drop).unlink()
+        _bounded_daemon_reload(getattr(self.host, 'systemctl_runner', None))
+
+    def _cleanup_reverted_glass_snapshot(self, state):
+        parsed = self._valid_glass_revert_plan(state)
+        if parsed is None:
+            return
+        storage = self._storage_root()
+        if storage is None:
+            return
+        digest, _kind, expected, _had_snapshot = parsed
+        if _read_ordinary_bytes(storage / _GLASS_DROP_REL, limit=4096) == expected:
+            return
+        snapshot = storage / _GLASS_OPTIN_DIR_REL / digest / 'ce_glass_boot.py'
+        raw = _read_ordinary_bytes(snapshot, limit=256 * 1024)
+        if raw is None or hashlib.sha256(raw).hexdigest() != digest:
+            return
+        try:
+            _safe_path(snapshot).unlink()
+            try:
+                _safe_path(snapshot.parent).rmdir()
+            except OSError:
+                pass
+        except (OSError, UpdateError):
+            pass
+
+    def _restore_glass_opt_in(self, state):
+        parsed = self._valid_glass_revert_plan(state)
+        if parsed is None:
+            return
+        storage = self._storage_root()
+        if storage is None:
+            return
+        digest, _kind, expected, had_snapshot = parsed
+        try:
+            drop = _safe_path(storage / _GLASS_DROP_REL)
+        except (OSError, UpdateError):
+            return
+        if drop.exists():
+            return
+        snapshot = storage / _GLASS_OPTIN_DIR_REL / digest / 'ce_glass_boot.py'
+        if had_snapshot:
+            snap_raw = _read_ordinary_bytes(snapshot, limit=256 * 1024)
+            if snap_raw is None or hashlib.sha256(snap_raw).hexdigest() != digest:
+                live_boot = _read_ordinary_bytes(self.addons / _GLASS_BOOT_REL, limit=256 * 1024)
+                if live_boot is None or hashlib.sha256(live_boot).hexdigest() != digest:
+                    return
+                if not _place_exclusive_bytes(snapshot, live_boot):
+                    snap_raw = _read_ordinary_bytes(snapshot, limit=256 * 1024)
+                    if snap_raw is None or hashlib.sha256(snap_raw).hexdigest() != digest:
+                        return
+        if _place_exclusive_bytes(drop, expected):
+            _bounded_daemon_reload(getattr(self.host, 'systemctl_runner', None))
+
     def _restore(self, state):
         self._restore_preflight(state)
         tx = _safe_path(self.work / state['tx'])
@@ -162,6 +385,7 @@ class Installer:
         self._restore_preflight(state)
         if any(not row['had_old'] and (self.addons / row['id']).exists() for row in state['items']):
             raise UpdateError('PREVIOUS_PROGRAM_INCOMPLETE')
+        self._restore_glass_opt_in(state)
         # All original paths are back before opening the boot gate. A crash
         # or RPC failure from here on resumes host state, never repeats moves.
         # CE2009's restored service only understands complete/restored. Expose
@@ -215,6 +439,7 @@ class Installer:
         self.host.activate(state['versions'])
         if not set(state['versions']).issubset(self.host.enabled()):
             raise UpdateError('HOST_ACTIVATION_NOT_CONFIRMED')
+        self._revert_glass_opt_in(state)
         state['phase'] = 'complete'
         self._write(state)
         from .ce_recovery import record_transaction
@@ -222,6 +447,7 @@ class Installer:
             record_transaction(self, state)
         except (OSError, ValueError, UpdateError):
             pass  # Missing retirement proof means protected, never disposable.
+        self._cleanup_reverted_glass_snapshot(state)
 
     def _check_idle(self):
         # New Kodi hosts reject known active playback before a completed
@@ -363,6 +589,10 @@ class Installer:
                             if r['id'] in MANAGED})
                     if previous:
                         state['previous_tx'] = previous['tx']
+                    if restoring:
+                        glass_plan = self._plan_glass_opt_in_revert(stage)
+                        if glass_plan is not None:
+                            state['glass_opt_in'] = glass_plan
                     check_pre_handoff = getattr(self.host, 'check_pre_handoff', None)
                     if callable(check_pre_handoff):
                         check_pre_handoff()
