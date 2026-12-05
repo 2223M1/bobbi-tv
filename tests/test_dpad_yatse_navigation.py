@@ -376,3 +376,231 @@ def test_custom_section_1199_back_navigation_consumes_once_and_never_traps_empty
             backs = [(b.get('condition'), b.text) for b in inc.find(f".//control[@id='{cid}']").findall('onback')]
             assert ('!$PARAM[home_nav] + !$PARAM[video_nav]', '$PARAM[down]') in backs
             assert ('$PARAM[home_nav] + Window.IsActive(home) + !Window.IsVisible(shutdownmenu)', 'ActivateWindow(ShutdownMenu)') in backs
+
+
+def _parse_po_entries(path: Path) -> dict[int, tuple[str, str]]:
+    import re
+    text = path.read_text(encoding='utf-8')
+    entries: dict[int, tuple[str, str]] = {}
+    pattern = re.compile(
+        r'msgctxt\s+"#(\d+)"\s*\nmsgid\s+"((?:\\.|[^"\\])*)"\s*\nmsgstr\s+"((?:\\.|[^"\\])*)"',
+        re.MULTILINE,
+    )
+    for match in pattern.finditer(text):
+        sid = int(match.group(1))
+        msgid = match.group(2).replace('\\"', '"').replace('\\n', '\n')
+        msgstr = match.group(3).replace('\\"', '"').replace('\\n', '\n')
+        entries[sid] = (msgid, msgstr)
+    return entries
+
+
+def _has_get_setting_call(tree, key: str) -> bool:
+    import ast
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = func.id if isinstance(func, ast.Name) else (func.attr if isinstance(func, ast.Attribute) else None)
+        if name == 'get_setting' and node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == key:
+            return True
+    return False
+
+
+def _has_attr_load(tree, attr: str) -> bool:
+    import ast
+    return any(
+        isinstance(node, ast.Attribute) and node.attr == attr and isinstance(node.ctx, ast.Load)
+        for node in ast.walk(tree)
+    )
+
+
+def _has_call_name(tree, target: str) -> bool:
+    import ast
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            func = node.func
+            name = func.id if isinstance(func, ast.Name) else (func.attr if isinstance(func, ast.Attribute) else None)
+            if name == target:
+                return True
+    return False
+
+
+def _has_dict_get(tree, key: str) -> bool:
+    import ast
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'get':
+            if node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == key:
+                return True
+    return False
+
+
+def test_playback_prefs_omits_dead_skip_intro_auto_and_every_toggle_has_live_consumer(monkeypatch):
+    """UI-02: Quick Playback Preferences hides unconsumed skip_intro_auto and only exposes live runtime toggles."""
+    import ast
+    import importlib.util
+
+    setup_path = ROOT / 'addons/script.bobbi.setup/default.py'
+    setup_tree = ast.parse(setup_path.read_text(encoding='utf-8'))
+    func_node = next(
+        node for node in setup_tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == 'show_playback_prefs'
+    )
+    toggles_assign = next(
+        stmt for stmt in func_node.body
+        if isinstance(stmt, ast.Assign)
+        and any(isinstance(t, ast.Name) and t.id == 'toggles' for t in stmt.targets)
+    )
+    exposed = ast.literal_eval(toggles_assign.value)
+    exposed_keys = [key for key, _sid, _zh, _en in exposed]
+    assert 'skip_intro_auto' not in exposed_keys
+    assert 'skip_intro_enabled' in exposed_keys
+    assert len(exposed) == len(set(exposed_keys)) == 6
+
+    # 1. Verify bilingual PO files for script.bobbi.setup remain synced and cover every exposed playback_prefs string.
+    en_po = _parse_po_entries(ROOT / 'addons/script.bobbi.setup/resources/language/resource.language.en_gb/strings.po')
+    zh_po = _parse_po_entries(ROOT / 'addons/script.bobbi.setup/resources/language/resource.language.zh_cn/strings.po')
+    assert set(en_po) == set(zh_po)
+    assert 32078 not in en_po and 32078 not in zh_po
+    for _key, sid, zh, en in exposed:
+        assert sid in en_po and sid in zh_po
+        assert en_po[sid][0] == en
+        assert zh_po[sid] == (en, zh)
+    for sid, expected_en, expected_zh in (
+        (32074, 'Quick Playback Preferences', '常用播放偏好'),
+        (32082, 'On', '已开启'),
+        (32083, 'Off', '已关闭'),
+        (32084, 'Open Full bobbi Add-on Settings...', '打开波比核心插件全部设置…'),
+    ):
+        assert en_po[sid][0] == expected_en
+        assert zh_po[sid] == (expected_en, expected_zh)
+
+    # 2. Verify every exposed setting is visible + boolean in plugin.video.bobbi settings.xml,
+    #    while skip_intro_auto remains hidden.
+    settings_root = ET.parse(ROOT / 'addons/plugin.video.bobbi/resources/settings.xml').getroot()
+    assert settings_root.find(".//setting[@id='skip_intro_auto']/visible").text == 'false'
+    for key in exposed_keys:
+        node = settings_root.find(f".//setting[@id='{key}']")
+        assert node is not None and node.get('type') == 'boolean'
+        assert node.findtext('visible') != 'false', f'Quick playback toggle {key} is hidden in settings.xml'
+
+    # 3. Verify every exposed setting maps to a real runtime consumer (not merely a dead assignment or setSetting).
+    native_src = (ROOT / 'addons/plugin.video.bobbi/lib/native_player.py').read_text(encoding='utf-8')
+    native_tree = ast.parse(native_src)
+    search_tree = ast.parse((ROOT / 'addons/plugin.video.bobbi/lib/search.py').read_text(encoding='utf-8'))
+    kodi_settings_tree = ast.parse((ROOT / 'addons/plugin.video.bobbi/lib/utils/kodi/settings.py').read_text(encoding='utf-8'))
+
+    # IntroDB auto-skip stays disabled (no Load of self.skip_intro_auto; manual dialog only).
+    assert not _has_attr_load(native_tree, 'skip_intro_auto')
+    check_skip = next(
+        node for node in ast.walk(native_tree)
+        if isinstance(node, ast.FunctionDef) and node.name == 'check_skip_intro'
+    )
+    assert 'run_skip_intro_dialog' in (ast.get_source_segment(native_src, check_skip) or '')
+
+    consumer_checks = {
+        'cinema_continuity_enabled': lambda: _has_get_setting_call(native_tree, 'cinema_continuity_enabled') and _has_dict_get(native_tree, 'cinema_continuity'),
+        'silent_resume': lambda: _has_get_setting_call(search_tree, 'silent_resume'),
+        'skip_intro_enabled': lambda: _has_get_setting_call(native_tree, 'skip_intro_enabled') and _has_attr_load(native_tree, 'skip_intro_enabled'),
+        'subtitle_automation': lambda: _has_get_setting_call(kodi_settings_tree, 'subtitle_automation') and _has_call_name(native_tree, 'subtitle_automation_enabled'),
+        'auto_play': lambda: _has_get_setting_call(kodi_settings_tree, 'auto_play') and _has_call_name(search_tree, 'auto_play_enabled'),
+        'autoscrape_next_episode': lambda: _has_get_setting_call(native_tree, 'autoscrape_next_episode'),
+    }
+    assert set(exposed_keys) == set(consumer_checks), f'Unverified quick playback keys: {set(exposed_keys) ^ set(consumer_checks)}'
+    for key, check in consumer_checks.items():
+        assert check(), f'Quick playback toggle {key} lacks a live runtime consumer'
+
+    # 4. Execute actual show_playback_prefs in both zh_cn and en_gb, verifying skip_intro_enabled persistence
+    #    and absence of skip_intro_auto reads/writes/labels.
+    for rel in ('addons/script.module.bobbi.platform/lib', 'addons/script.module.bobbi.core/lib'):
+        p = str(ROOT / rel)
+        if p not in sys.path:
+            sys.path.insert(0, p)
+
+    for locale, expected_title, expected_skip_label, on_lbl, off_lbl in (
+        ('resource.language.zh_cn', '常用播放偏好', '显示跳过片头按钮', '已开启', '已关闭'),
+        ('resource.language.en_gb', 'Quick Playback Preferences', 'Show Skip Intro Button', 'On', 'Off'),
+    ):
+        store = {'skip_intro_enabled': 'false'}
+        reads = []
+        writes = []
+        opened = []
+
+        class _Addon:
+            def __init__(self, addon_id):
+                self.addon_id = addon_id
+
+            def getSetting(self, key):
+                reads.append(key)
+                return store.get(key, 'false')
+
+            def setSetting(self, key, val):
+                writes.append((key, val))
+                store[key] = val
+
+            def openSettings(self):
+                opened.append(self.addon_id)
+
+            def getLocalizedString(self, code):
+                if self.addon_id == 'script.bobbi.setup':
+                    if locale == 'resource.language.zh_cn' and code in zh_po:
+                        return zh_po[code][1]
+                    if code in en_po:
+                        return en_po[code][0]
+                return ''
+
+            def getAddonInfo(self, key):
+                return str(ROOT / 'addons' / self.addon_id)
+
+        xbmc_stub = types.ModuleType('xbmc')
+        xbmc_stub.LOGWARNING = 2
+        xbmc_stub.LOGERROR = 3
+        xbmc_stub.log = lambda *a, **k: None
+        xbmc_stub.Monitor = lambda: types.SimpleNamespace(abortRequested=lambda: False)
+        xbmc_stub.executebuiltin = lambda *a, **k: None
+        xbmc_stub.getCondVisibility = lambda *a: False
+        xbmc_stub.getInfoLabel = lambda k: locale if k == 'System.Language' else ''
+        xbmc_stub.getLanguage = lambda *a: 'Chinese' if 'zh' in locale else 'English'
+        xbmc_stub.executeJSONRPC = lambda *a: '{"result":{"value":"' + locale + '"}}'
+        xbmc_stub.getSkinDir = lambda: 'skin.bobbi.cinema'
+
+        xbmcaddon_stub = types.ModuleType('xbmcaddon')
+        xbmcaddon_stub.Addon = _Addon
+        xbmcgui_stub = types.ModuleType('xbmcgui')
+        xbmcgui_stub.INPUT_NUMERIC = 1
+        xbmcgui_stub.Dialog = object
+        xbmcvfs_stub = types.ModuleType('xbmcvfs')
+        xbmcvfs_stub.translatePath = lambda p: p
+
+        for name, stub in (
+            ('xbmc', xbmc_stub),
+            ('xbmcaddon', xbmcaddon_stub),
+            ('xbmcgui', xbmcgui_stub),
+            ('xbmcvfs', xbmcvfs_stub),
+        ):
+            monkeypatch.setitem(sys.modules, name, stub)
+
+        spec = importlib.util.spec_from_file_location(f'bobbi_setup_ui02_{locale}', setup_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        snapshots = []
+        titles = []
+        # Toggle skip_intro_enabled off->on->off, then open full settings (index 6).
+        picks = iter([2, 2, 6])
+
+        def _select(title, rows, preselect=-1):
+            titles.append(title)
+            snapshots.append(list(rows))
+            return next(picks)
+
+        assert mod.show_playback_prefs(types.SimpleNamespace(select=_select)) is True
+        assert titles == [expected_title, expected_title, expected_title]
+        assert len(snapshots[0]) == 7
+        assert snapshots[0][2] == f'{expected_skip_label}  ·  {off_lbl}'
+        assert snapshots[1][2] == f'{expected_skip_label}  ·  {on_lbl}'
+        assert snapshots[2][2] == f'{expected_skip_label}  ·  {off_lbl}'
+        assert all('自动跳过片头' not in row and 'Auto-Skip Intro' not in row for snap in snapshots for row in snap)
+        assert 'skip_intro_auto' not in reads
+        assert writes == [('skip_intro_enabled', 'true'), ('skip_intro_enabled', 'false')]
+        assert store['skip_intro_enabled'] == 'false'
+        assert opened == ['plugin.video.bobbi']

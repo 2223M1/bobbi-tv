@@ -322,10 +322,6 @@ msgctxt "#32077"
 msgid "Show Skip Intro Button"
 msgstr "显示跳过片头按钮"
 
-msgctxt "#32078"
-msgid "Auto-Skip Intro"
-msgstr "自动跳过片头"
-
 msgctxt "#32079"
 msgid "Auto-Match & Download Subtitles"
 msgstr "自动匹配与下载字幕"

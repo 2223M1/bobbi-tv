@@ -455,7 +455,6 @@ def show_playback_prefs(dialog):
         ('cinema_continuity_enabled', 32075, '连续剧自动续播下一集', 'Auto-Play Next Episode'),
         ('silent_resume', 32076, '静默续播（跳过恢复弹窗）', 'Silent Resume (Skip Prompt)'),
         ('skip_intro_enabled', 32077, '显示跳过片头按钮', 'Show Skip Intro Button'),
-        ('skip_intro_auto', 32078, '自动跳过片头', 'Auto-Skip Intro'),
         ('subtitle_automation', 32079, '自动匹配与下载字幕', 'Auto-Match & Download Subtitles'),
         ('auto_play', 32080, '自动选源直接播放', 'Auto-Select Source & Play'),
         ('autoscrape_next_episode', 32081, '后台提前准备下一集片源', 'Pre-Scrape Next Episode Sources'),

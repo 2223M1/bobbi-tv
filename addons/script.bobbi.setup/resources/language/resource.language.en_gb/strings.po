@@ -322,10 +322,6 @@ msgctxt "#32077"
 msgid "Show Skip Intro Button"
 msgstr ""
 
-msgctxt "#32078"
-msgid "Auto-Skip Intro"
-msgstr ""
-
 msgctxt "#32079"
 msgid "Auto-Match & Download Subtitles"
 msgstr ""
