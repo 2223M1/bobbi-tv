@@ -8,8 +8,17 @@
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
 
+#ifndef EGL_PLATFORM_SURFACELESS_MESA
+#define EGL_PLATFORM_SURFACELESS_MESA 0x31DD
+#endif
+#ifndef EGL_EXT_platform_base
+typedef EGLDisplay (EGLAPIENTRYP PFNEGLGETPLATFORMDISPLAYEXTPROC)(
+    EGLenum platform, void *native_display, const EGLint *attrib_list);
+#endif
+
 static const char *test_runtime;
-static GLuint test_program, test_base, test_barrier, test_diffuse;
+static GLuint test_program, test_bg_program, test_base, test_barrier, test_diffuse;
+static GLint test_bg_unicol_loc = -1;
 static unsigned long long test_now = 1000000000ULL;
 static unsigned char test_initial_center[4];
 static FILE *test_fopen(const char *path, const char *mode) {
@@ -112,10 +121,72 @@ static int draw_frame(EGLDisplay display, EGLSurface surface, const char *phase)
     assert(eglSwapBuffers(display, surface));
     snapshot_stats(phase);
     printf("{\"phase\":\"%s\",\"enabled\":%d,\"drawn\":%d,\"swaps\":%llu,"
-           "\"quads\":%d,\"blur_runs\":%llu,\"gl_error\":%u,\"center\":[%u,%u,%u,%u]}\n",
+           "\"quads\":%d,\"blur_runs\":%llu,\"blur_cache_hits\":%llu,\"gl_error\":%u,\"center\":[%u,%u,%u,%u]}\n",
            phase, g_runtimeEnabled, drawn, (unsigned long long)g_stats.totalSwaps,
-           g_stats.glassDrawsLastFrame, (unsigned long long)g_stats.blurRuns, error,
+           g_stats.glassDrawsLastFrame, (unsigned long long)g_stats.blurRuns,
+           (unsigned long long)g_stats.blurCacheHits, error,
            center[0], center[1], center[2], center[3]);
+    fflush(stdout);
+    return drawn;
+}
+static int draw_tinted_frame(EGLDisplay display, EGLSurface surface, const char *phase,
+                             float r, float g, float b, float a, unsigned char out_center[4]) {
+    static const float bg_quad[][2] = {{0, 0}, {320, 0}, {0, 240}, {320, 240}};
+    static const float quad[][2] = {{60, 40}, {260, 40}, {60, 200}, {260, 200}};
+    static const unsigned short indices[] = {0, 1, 2, 2, 1, 3};
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    /* Background quad whose geometry, texture, epoch, program, and alpha remain
+     * identical across frames while m_unicol RGB changes. */
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, test_base);
+    glUseProgram(test_bg_program);
+    glUniform4f(test_bg_unicol_loc, r, g, b, a);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, bg_quad);
+    glEnableVertexAttribArray(0);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, indices);
+    glUseProgram(0);
+    /* Barrier capture + glass draw in CGUITextureGLES::Begin/End order. */
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, test_barrier);
+    glUseProgram(test_program);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
+    glEnableVertexAttribArray(0);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, indices);
+    glUseProgram(0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, test_base);
+    glUseProgram(test_program);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, test_diffuse);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
+    int before = g_stats.glassDrawsCurFrame;
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, indices);
+    int drawn = g_stats.glassDrawsCurFrame > before;
+    GLint restored;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &restored);
+    assert((GLuint)restored == test_program);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &restored);
+    assert(restored == 0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &restored);
+    assert((GLuint)restored == test_diffuse);
+    glActiveTexture(GL_TEXTURE0);
+    glDisableVertexAttribArray(0);
+    glUseProgram(0);
+    GLenum error = glGetError();
+    assert(error == GL_NO_ERROR);
+    glReadPixels(160, 120, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, out_center);
+    assert(glGetError() == GL_NO_ERROR);
+    assert(out_center[3] == 255);
+    assert(eglSwapBuffers(display, surface));
+    snapshot_stats(phase);
+    printf("{\"phase\":\"%s\",\"enabled\":%d,\"drawn\":%d,\"swaps\":%llu,"
+           "\"quads\":%d,\"blur_runs\":%llu,\"blur_cache_hits\":%llu,\"reason\":\"%s\","
+           "\"gl_error\":%u,\"center\":[%u,%u,%u,%u]}\n",
+           phase, g_runtimeEnabled, drawn, (unsigned long long)g_stats.totalSwaps,
+           g_stats.glassDrawsLastFrame, (unsigned long long)g_stats.blurRuns,
+           (unsigned long long)g_stats.blurCacheHits, g_gpu.slots[3].lastReason, error,
+           out_center[0], out_center[1], out_center[2], out_center[3]);
     fflush(stdout);
     return drawn;
 }
@@ -147,6 +218,15 @@ int main(int argc, char **argv) {
         "#version 100\nprecision mediump float; void main(){gl_FragColor=vec4(.12,.14,.16,1.0);}",
         "a_pos", "a_uv");
     assert(test_program);
+    test_bg_program = link_program_2attr(
+        "#version 100\nattribute vec2 m_attrpos; void main() {"
+        "gl_Position = vec4(m_attrpos.x/159.5-1.0, 1.0-m_attrpos.y/119.5, 0.0, 1.0);}",
+        "#version 100\nprecision mediump float; uniform vec4 m_unicol; void main(){gl_FragColor=m_unicol;}",
+        "m_attrpos", "a_uv");
+    assert(test_bg_program);
+    assert(glGetAttribLocation(test_bg_program, "m_attrpos") == 0);
+    test_bg_unicol_loc = glGetUniformLocation(test_bg_program, "m_unicol");
+    assert(test_bg_unicol_loc >= 0);
     test_base = make_rgba_tex(16, 4);
     test_barrier = make_rgba_tex(16, 4);
     test_diffuse = make_rgba_tex(16, 4);
@@ -171,5 +251,58 @@ int main(int argc, char **argv) {
     test_now += 100000000ULL; /* first dirty frame falls inside the 2 Hz telemetry interval */
     int resumed = draw_frame(display, surface, "first-resume-frame");
     if (!resumed) return 3;
+
+    /* R-GL-01 regression: pure m_unicol RGB changes must invalidate the scene
+     * cache and update blurred glass output, while identical redraws still hit. */
+    unsigned char red_center[4], red_repeat[4], blue_center[4], blue_repeat[4], blue_subtle[4];
+    uint64_t runs_before, hits_before;
+
+    test_now += 1000000000ULL;
+    runs_before = g_stats.blurRuns;
+    hits_before = g_stats.blurCacheHits;
+    assert(draw_tinted_frame(display, surface, "rgb-red", 0.90f, 0.12f, 0.10f, 1.0f, red_center) == 1);
+    assert(g_stats.blurRuns == runs_before + 1);
+    assert(g_stats.blurCacheHits == hits_before);
+    assert(red_center[0] > red_center[2] + 30);
+
+    /* Identical scene redraw must hit cache without re-running Kawase blur. */
+    test_now += 1000000000ULL;
+    runs_before = g_stats.blurRuns;
+    hits_before = g_stats.blurCacheHits;
+    assert(draw_tinted_frame(display, surface, "rgb-red-repeat", 0.90f, 0.12f, 0.10f, 1.0f, red_repeat) == 1);
+    assert(g_stats.blurRuns == runs_before);
+    assert(g_stats.blurCacheHits == hits_before + 1);
+    assert(memcmp(red_repeat, red_center, sizeof(red_center)) == 0);
+
+    /* Pure RGB change (red -> blue, same geometry/texture/program/alpha) must
+     * invalidate cache and refresh the refracted glass output pixels. */
+    test_now += 1000000000ULL;
+    runs_before = g_stats.blurRuns;
+    hits_before = g_stats.blurCacheHits;
+    assert(draw_tinted_frame(display, surface, "rgb-blue", 0.10f, 0.18f, 0.92f, 1.0f, blue_center) == 1);
+    assert(g_stats.blurRuns == runs_before + 1);
+    assert(g_stats.blurCacheHits == hits_before);
+    assert(strcmp(g_gpu.slots[3].lastReason, "scene_geom") == 0);
+    assert(memcmp(blue_center, red_center, sizeof(blue_center)) != 0);
+    assert(blue_center[2] > blue_center[0] + 30);
+
+    /* Identical redraw on the blue scene must hit cache again. */
+    test_now += 1000000000ULL;
+    runs_before = g_stats.blurRuns;
+    hits_before = g_stats.blurCacheHits;
+    assert(draw_tinted_frame(display, surface, "rgb-blue-repeat", 0.10f, 0.18f, 0.92f, 1.0f, blue_repeat) == 1);
+    assert(g_stats.blurRuns == runs_before);
+    assert(g_stats.blurCacheHits == hits_before + 1);
+    assert(memcmp(blue_repeat, blue_center, sizeof(blue_center)) == 0);
+
+    /* Subtle RGB change within the same coarse *4 bucket (0.92 vs 0.88) must
+     * still invalidate under proper color quantization precision. */
+    test_now += 1000000000ULL;
+    runs_before = g_stats.blurRuns;
+    hits_before = g_stats.blurCacheHits;
+    assert(draw_tinted_frame(display, surface, "rgb-blue-subtle", 0.10f, 0.18f, 0.88f, 1.0f, blue_subtle) == 1);
+    assert(g_stats.blurRuns == runs_before + 1);
+    assert(g_stats.blurCacheHits == hits_before);
+    assert(strcmp(g_gpu.slots[3].lastReason, "scene_geom") == 0);
     return 0;
 }

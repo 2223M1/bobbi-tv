@@ -80,6 +80,15 @@ jobs:
           python-version: '3.11'
       - name: Clean canonical patch application and production C++ semantic gates
         run: python native/tests/run_ci_gate.py --output test-results/native
+      - name: Liquid Glass Mesa surfaceless EGL regression
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1-mesa-dev libgles2-mesa-dev libegl-mesa0 libgl1-mesa-dri
+          mkdir -p test-results/native
+          sh ui/liquid_glass/test_resume.sh "$RUNNER_TEMP/bobbi-glass-resume" | tee test-results/native/glass-resume.log
+          cp -r "$RUNNER_TEMP/bobbi-glass-resume/runtime" test-results/native/glass-resume-runtime
       - name: Record platform certification boundary
         if: ${{ always() }}
         run: echo 'Android link/device NOT_TESTED here; APK signing requires its separate current clean-link proof.'
@@ -94,6 +103,8 @@ jobs:
             test-results/native/native-ci-*/generic/generic-*/result.json
             test-results/native/native-ci-*/negative/completion-gate-*/result.json
             test-results/native/native-ci-*/negative/completion-gate-*/*/results/generic-*/result.json
+            test-results/native/glass-resume.log
+            test-results/native/glass-resume-runtime/*-stats.json
           if-no-files-found: error
   http-runtime-matrix:
     runs-on: ubuntu-latest

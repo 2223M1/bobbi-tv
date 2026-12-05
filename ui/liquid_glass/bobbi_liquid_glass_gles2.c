@@ -621,6 +621,15 @@ static inline void fnv1a_f32(uint64_t* h, float f)
     fnv1a_u32(h, (uint32_t)q);
 }
 
+static inline uint32_t quantize_color_f32(float c)
+{
+    if (!(c == c))
+        return 0x7fffffffu;
+    if (c < -64.0f) c = -64.0f;
+    if (c > 64.0f) c = 64.0f;
+    return (uint32_t)(int32_t)lrintf(c * 1024.0f);
+}
+
 static void mat4_mul(float out[16], const float a[16], const float b[16])
 {
     for (int col = 0; col < 4; ++col) {
@@ -2110,6 +2119,11 @@ static void fold_scene_draw_hashes(GLsizei count, int hasIndices, GLenum idxType
         }
     }
 
+    uint32_t colR = quantize_color_f32(tls_unicol[0]);
+    uint32_t colG = quantize_color_f32(tls_unicol[1]);
+    uint32_t colB = quantize_color_f32(tls_unicol[2]);
+    uint32_t colA = quantize_color_f32(tls_unicol[3]);
+
     for (int p = 0; p < NUM_ROI_PRESETS; ++p) {
         int glX, glY, glW, glH;
         compute_roi_rect_gl(p, fbW, fbH, &glX, &glY, &glW, &glH);
@@ -2127,7 +2141,10 @@ static void fold_scene_draw_hashes(GLsizei count, int hasIndices, GLenum idxType
         fnv1a_f32(gh, tls_model[5]);
         fnv1a_f32(gh, tls_model[12]);
         fnv1a_f32(gh, tls_model[13]);
-        fnv1a_f32(gh, tls_unicol[3]);
+        fnv1a_u32(gh, colR);
+        fnv1a_u32(gh, colG);
+        fnv1a_u32(gh, colB);
+        fnv1a_u32(gh, colA);
         if (gotBounds) {
             fnv1a_f32(gh, rawMinX);
             fnv1a_f32(gh, rawMinY);
