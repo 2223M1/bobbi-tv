@@ -131,6 +131,10 @@ class PanService:
         self.play_file_refs = {}
         self.cancelled_attempts = OrderedDict()
         self.directory_pages = OrderedDict()
+        self.location_hints = OrderedDict()
+        self.relocation_states = OrderedDict()
+        self.history_play_receipts = OrderedDict()
+        self.cancelled_relocations = OrderedDict()
         self.operations, self.operation_receipts = {}, OrderedDict()
         self.cooldowns = Cooldowns(self.clock)
         self.unsubscribe = self.accounts.subscribe(self._account_changed)
@@ -141,6 +145,9 @@ class PanService:
         for operation in tuple(self.operations.values()):
             if operation.expected == previous:
                 operation.cancelled.set()
+        for state in tuple(self.relocation_states.values()):
+            if state['expected'] == previous:
+                state['cancelled_event'].set()
         if (type(previous) is dict and previous.get('provider') == 'emby'
                 and previous.get('authenticated') and self.streams is not None
                 and not self.servers.is_session_current(previous)):
@@ -175,12 +182,24 @@ class PanService:
         return self.accounts.require_current(expected)
 
     def _prune(self):
-        for cache in (self.cancelled_attempts, self.operation_receipts):
+        for cache in (self.cancelled_attempts, self.operation_receipts,
+                      self.history_play_receipts, self.cancelled_relocations):
             for key, value in tuple(cache.items()):
                 if self.clock() - value[0] >= 240:
                     del cache[key]
             while len(cache) > 128:
                 cache.popitem(last=False)
+        for key, value in tuple(self.location_hints.items()):
+            if self.clock() - value[0] >= 600:
+                del self.location_hints[key]
+        while len(self.location_hints) > 256:
+            self.location_hints.popitem(last=False)
+        for key, state in tuple(self.relocation_states.items()):
+            if state['cancelled_event'].is_set() or self.clock() - state['updated_at'] >= 120:
+                del self.relocation_states[key]
+        while len(self.relocation_states) > 64:
+            _, evicted = self.relocation_states.popitem(last=False)
+            evicted['cancelled_event'].set()
         for key, value in tuple(self.directory_pages.items()):
             if self.clock() - value[0] >= DIRECTORY_TTL:
                 del self.directory_pages[key]
@@ -451,7 +470,15 @@ class PanService:
                 operation.cancelled.set()
             else:
                 self.operation_receipts[operation_id] = (self.clock(), expected)
-                self._prune()
+            for active in tuple(self.operations.values()):
+                if getattr(active, 'owner_request_id', None) == operation_id and active.expected == expected:
+                    active.cancelled.set()
+            for token_key, state in tuple(self.relocation_states.items()):
+                if state['request_id'] == operation_id and state['expected'] == expected:
+                    state['cancelled_event'].set()
+                    del self.relocation_states[token_key]
+            self.cancelled_relocations[operation_id] = (self.clock(), expected)
+            self._prune()
         return dict(cancelled=True)
 
     def list_for_scan(self, expected, parent, page=1, cursor=None, *, operation, size=20):
@@ -509,15 +536,92 @@ class PanService:
             self.directory_pages.popitem(last=False)
         return reply
 
+    def record_location_hint(self, expected, ref_id, parent, page, cursor=None, size=10):
+        expected = scope(expected, authenticated=True)
+        if type(page) is not int or not 1 <= page <= 10000 or type(size) is not int or not 1 <= size <= 20:
+            return
+        with self.lock:
+            if self.closed or not self.accounts.is_current(expected):
+                return
+            key = (scope_key(expected), ref_id, parent)
+            self.location_hints[key] = (self.clock(), dict(page=page, cursor=cursor, size=size))
+            self.location_hints.move_to_end(key)
+            while len(self.location_hints) > 256:
+                self.location_hints.popitem(last=False)
+
+    def get_location_hint(self, expected, ref_id, parent):
+        expected = scope(expected, authenticated=True)
+        with self.lock:
+            self._prune()
+            if self.closed or not self.accounts.is_current(expected):
+                return None
+            key = (scope_key(expected), ref_id, parent)
+            value = self.location_hints.get(key)
+            if value is None:
+                return None
+            self.location_hints.move_to_end(key)
+            return dict(value[1])
+
+    def clear_location_hint(self, expected, ref_id, parent):
+        expected = scope(expected, authenticated=True)
+        with self.lock:
+            self.location_hints.pop((scope_key(expected), ref_id, parent), None)
+
+    def locate_file(self, expected, ref, *, operation):
+        """Verified provider by-ID lookup; accelerates finding, never replaces prepare_play."""
+        from bobbi_core.file_ref import from_selected, same_file, validate
+        expected = scope(expected, authenticated=True)
+        ref = validate(ref)
+        if operation.expected != expected:
+            raise PanError('PAN_SCOPE_INVALID')
+        if (expected['provider'], expected['account_id']) != (ref['provider'], ref['account_id']):
+            raise PanError('PAN_ACCOUNT_CHANGED')
+        with self.lock:
+            if self.closed:
+                raise PanError('PAN_SERVICE_CLOSED')
+            self.accounts.require_current(expected)
+            operation.check()
+            revision = self.directory_revision
+        with self._using_client(expected, operation) as client:
+            locate = getattr(client, 'locate_file', None)
+            if not callable(locate):
+                return None
+            provider_fid = (ref['namespace'] + ':' + ref['file_id']) if expected['provider'] == 'aliyun' else ref['file_id']
+            selected = locate(ref['parent'], provider_fid)
+        if selected is None:
+            return None
+        if type(selected) is not dict or selected.get('directory') is not False:
+            raise PanError('PAN_FILE_CHANGED')
+        current = from_selected(expected, selected, ref['parent'])
+        if current['id'] != ref['id'] or not same_file(ref, current):
+            raise PanError('PAN_FILE_CHANGED')
+        cache_key = (scope_key(expected), ref['parent'], 'locate', ref['id'], 1)
+        result = dict(items=[deepcopy(selected)], page=1, has_more=False)
+        with self.lock:
+            if self.closed:
+                raise PanError('PAN_SERVICE_CLOSED')
+            def publish_result():
+                operation.check()
+                if revision != self.directory_revision:
+                    raise PanError('PAN_PAGE_EXPIRED')
+                self.directory_cache[cache_key] = (self.clock(), deepcopy(result))
+                self.directory_cache.move_to_end(cache_key)
+                while (len(self.directory_cache) > 64 or
+                       sum(len(encode_message(v[1])) for v in self.directory_cache.values()) > DIRECTORY_CACHE_BYTES):
+                    self.directory_cache.popitem(last=False)
+                return deepcopy(selected)
+            return self.accounts.run_if_current(expected, publish_result)
+
     def list_files(self, expected, parent, page, cursor=None, refresh=False, continuation=None,
-                   operation_id=None, operation=None):
+                   operation_id=None, operation=None, size=10):
         expected = scope(expected, authenticated=True)
         provider = expected['provider']
         if (type(parent) is not str or len(parent) > 4096 or type(page) is not int
                 or not 1 <= page <= 10000 or type(refresh) is not bool
+                or type(size) is not int or not 1 <= size <= 20
                 or cursor is not None and (type(cursor) is not str or len(cursor) > 2048)):
             raise PanError('PAN_PAGE_INVALID')
-        cache_key = (scope_key(expected), parent, page, cursor)
+        cache_key = (scope_key(expected), parent, page, cursor, size)
         with self.lock:
             if self.closed:
                 raise PanError('PAN_SERVICE_CLOSED')
@@ -557,7 +661,7 @@ class PanService:
                    self.scan_operation(expected, operation_id, kind='directory', seconds=24,
                                        max_pages=1, max_items=100, max_requests=16))
         with context as active_operation:
-            result = self.list_for_scan(expected, parent, page, cursor, operation=active_operation, size=10)
+            result = self.list_for_scan(expected, parent, page, cursor, operation=active_operation, size=size)
         # Check after all IO. Never publish a directory read for a logged-out
         # or switched account, even if the HTTP request itself succeeded.
         with self.lock:
@@ -697,12 +801,23 @@ class PanService:
             # The opaque ticket represents an item actually shown in this
             # account's directory, not an arbitrary locator supplied by a URL.
             prefix = scope_key(expected)
-            parent = next((key[1] for key, (_, value) in self.directory_cache.items()
-                           if key[0] == prefix and selected in value['items']), None)
-            if parent is None:
+            matched_key = next((key for key, (_, value) in self.directory_cache.items()
+                                if key[0] == prefix and selected in value['items']), None)
+            if matched_key is None:
                 raise PanError('PAN_PLAY_EXPIRED')
+            parent = matched_key[1]
             from bobbi_core.file_ref import from_selected
-            self.play_file_refs[ticket] = from_selected(expected, selected, parent)
+            file_ref = from_selected(expected, selected, parent)
+            self.play_file_refs[ticket] = file_ref
+            if len(matched_key) >= 5 and type(matched_key[2]) is int:
+                hint_key = (prefix, file_ref['id'], parent)
+                self.location_hints[hint_key] = (
+                    self.clock(),
+                    dict(page=matched_key[2], cursor=matched_key[3], size=matched_key[4]),
+                )
+                self.location_hints.move_to_end(hint_key)
+                while len(self.location_hints) > 256:
+                    self.location_hints.popitem(last=False)
             self.play_tickets[ticket] = (self.clock() + 120, expected, checked['selected'])
             while len(self.play_tickets) > 32:
                 expired, _ = self.play_tickets.popitem(last=False)
@@ -793,6 +908,11 @@ class PanService:
             self.cancelled_streams[request] = self.clock()
             while len(self.cancelled_streams) > 128:
                 self.cancelled_streams.popitem(last=False)
+            for token_key, state in tuple(self.relocation_states.items()):
+                if state['request_id'] == request and state['expected'] == expected:
+                    state['cancelled_event'].set()
+                    del self.relocation_states[token_key]
+            self.cancelled_relocations[request] = (self.clock(), expected)
             return dict(cancelled=True)
 
     def dispatch(self, action, body):
@@ -937,6 +1057,12 @@ class PanService:
             self.closed = True
             self.directory_cache.clear()
             self.directory_pages.clear()
+            self.location_hints.clear()
+            for state in self.relocation_states.values():
+                state['cancelled_event'].set()
+            self.relocation_states.clear()
+            self.history_play_receipts.clear()
+            self.cancelled_relocations.clear()
             for operation in self.operations.values():
                 operation.cancelled.set()
             self.play_tickets.clear()

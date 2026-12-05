@@ -110,6 +110,26 @@ class Client(RenewableClient):
             raise PanError('PAN_REPLY_INVALID')
         return dict(items=items, page=page, has_more=bool(next_cursor), next_cursor=next_cursor)
 
+    def locate_file(self, parent, file_id):
+        """Verified read-only by-ID lookup; verifies parent, non-trashed and complete phase."""
+        expected_parent = '' if parent == '0' else identifier(parent)
+        fid = identifier(file_id)
+        try:
+            value = self._get(FILES + '/' + fid, {'space': ''})
+        except PanError as error:
+            if str(error) == 'PAN_API_REJECTED':
+                return None
+            raise
+        if type(value) is not dict:
+            raise PanError('PAN_REPLY_INVALID')
+        if value.get('trashed') is True or value.get('kind') != 'drive#file':
+            raise PanError('PAN_FILE_CHANGED')
+        current = entry(value)
+        if (current.get('directory') is not False or current.get('file_id') != fid
+                or current.get('parent') != expected_parent):
+            raise PanError('PAN_FILE_CHANGED')
+        return current
+
     def resolve_original(self, selected):
         if (type(selected) is not dict or set(selected) !=
                 {'file_id', 'parent', 'name', 'size', 'directory', 'modified', 'hash'}

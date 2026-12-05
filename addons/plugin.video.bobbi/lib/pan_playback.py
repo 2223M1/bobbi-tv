@@ -239,11 +239,34 @@ def _prepare_ticket(action, body, request, title, rpc, binding):
     progress, monitor = xbmcgui.DialogProgress(), xbmc.Monitor()
     progress.create(title, '核验原账号与文件；可按返回取消。')
     try:
-        reply = _wait_result(action, body, 28, progress,
-            lambda: binding.is_current() and not monitor.abortRequested(), rpc)
-        if reply.get('ticket') != request:
+        current_body = dict(body, resumable=True)
+        while True:
+            reply = _wait_result(action, current_body, 28, progress,
+                lambda: binding.is_current() and not monitor.abortRequested(), rpc)
+            if reply.get('ticket') == request:
+                return True
+            if (reply.get('status') == 'incomplete' and reply.get('can_continue') is True
+                    and type(reply.get('continuation')) is str
+                    and re.fullmatch('[0-9a-f]{32}', reply['continuation'])):
+                progress.close()
+                if not binding.is_current() or monitor.abortRequested():
+                    return False
+                pages = reply.get('pages_scanned')
+                prompt = (
+                    '已核验前 %d 页目录，尚未到达原文件位置。是否继续有限核验后续分页？\n选择「否」可从“我的文件”回原目录选择。'
+                    % pages
+                    if type(pages) is int and pages > 0
+                    else '已完成本轮有限核验，尚未到达原文件位置。是否继续核验后续分页？\n选择「否」可从“我的文件”回原目录选择。'
+                )
+                if not xbmcgui.Dialog().yesno(title, prompt):
+                    return False
+                if not binding.is_current() or monitor.abortRequested():
+                    return False
+                progress = xbmcgui.DialogProgress()
+                progress.create(title, '继续核验目录分页；可按返回取消。')
+                current_body = dict(body, resumable=True, continuation=reply['continuation'])
+                continue
             raise PanError('PAN_REPLY_INVALID')
-        return True
     except PanError as error:
         if str(error) != 'CATALOG_SELECTION_CANCELLED':
             raise

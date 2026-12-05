@@ -148,6 +148,33 @@ class Client:
             raise PanError('PAN_REPLY_INVALID')
         return dict(items=items, page=page, has_more=bool(marker), next_cursor=marker)
 
+    def locate_file(self, parent, file_id):
+        """Verified read-only by-ID lookup; falls back to listing when parent is unreported."""
+        drive, parent_fid = self._parent(parent)
+        fdrive, fid = self._parent(file_id)
+        if drive != fdrive:
+            raise PanError('PAN_FILE_CHANGED')
+        raw = self.session.request(API + '/v2/file/get', body=dict(drive_id=drive, file_id=fid), headers={
+            'Authorization': 'Bearer ' + self.saved['access_token'],
+            'X-Device-Id': self.saved['device_id'],
+            'X-Canary': 'client=web,app=adrive,version=v2.4.0'})
+        if type(raw) is not dict:
+            raise PanError('PAN_REPLY_INVALID')
+        if raw.get('code') in ('NotFound.File', 'NotFound.FileId'):
+            raise PanError('PAN_FILE_CHANGED')
+        metadata = checked(raw)
+        if metadata.get('trashed') is True or metadata.get('status') not in (None, 'available'):
+            raise PanError('PAN_FILE_CHANGED')
+        actual_parent = metadata.get('parent_file_id')
+        if actual_parent is None:
+            return None
+        if actual_parent != parent_fid:
+            raise PanError('PAN_FILE_CHANGED')
+        current = entry(metadata, drive)
+        if current.get('directory') is not False or current.get('file_id') != file_id:
+            raise PanError('PAN_FILE_CHANGED')
+        return current
+
     def resolve_original(self, selected):
         if (type(selected) is not dict or set(selected) !=
                 {'file_id', 'name', 'size', 'directory', 'content_hash'}

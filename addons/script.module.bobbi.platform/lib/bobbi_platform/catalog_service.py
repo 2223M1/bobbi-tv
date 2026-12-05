@@ -231,14 +231,20 @@ class CatalogService:
                         return result
                 return self.pans.accounts.run_if_current(expected, claim)
 
-    def prepare_play(self, expected, object_id, request_id, intent, single=None):
+    def prepare_play(self, expected, object_id, request_id, intent, single=None,
+                     continuation=None, resumable=False):
         """Only an explicit opaque selection can start bounded revalidation."""
         from .pan_accounts import PanError
         from .pan_history import prepare_file_play
         identifier(object_id, 64)
         identifier(request_id)
-        if intent != 'play':
+        if intent != 'play' or type(resumable) is not bool:
             raise ValueError('CATALOG_ACTION_INVALID')
+        if continuation is not None:
+            try:
+                identifier(continuation)
+            except ValueError:
+                raise ValueError('CATALOG_RECHECK_INCOMPLETE') from None
         # One indexed intent in flight, not a second player/transport owner.
         # Repeated confirmation returns the same one-use ticket, including
         # after it was claimed; it must never remint a consumed ticket.
@@ -255,10 +261,15 @@ class CatalogService:
                 if prior[1] is not None:
                     self._play_source(expected, object_id)
                     return dict(prior[1])
-                raise ValueError('CATALOG_RECHECK_INCOMPLETE')
-            self.play_receipts[request_id] = (binding, None)
-            while len(self.play_receipts) > 128:
-                self.play_receipts.popitem(last=False)
+                pending_token = prior[2] if len(prior) > 2 else None
+                if continuation is None or pending_token != continuation:
+                    raise ValueError('CATALOG_RECHECK_INCOMPLETE')
+            else:
+                if continuation is not None:
+                    raise ValueError('CATALOG_RECHECK_INCOMPLETE')
+                self.play_receipts[request_id] = (binding, None, None)
+                while len(self.play_receipts) > 128:
+                    self.play_receipts.popitem(last=False)
             ref = self.index.trusted_file(expected, object_id)
             self._play_source(expected, object_id)
 
@@ -288,12 +299,17 @@ class CatalogService:
                             return result
                     return self.pans.accounts.run_if_current(expected, checked_prepare)
             try:
-                result = prepare_file_play(self.pans, ref, expected, request_id, publish)
+                result = prepare_file_play(self.pans, ref, expected, request_id, publish,
+                                           continuation=continuation, resumable=resumable)
             except PanError as error:
+                self.play_receipts[request_id] = (binding, None, None)
                 if str(error) in ('PAN_BUDGET_EXHAUSTED', 'PAN_OPERATION_TIMEOUT', 'PAN_PAGE_EXPIRED'):
                     raise ValueError('CATALOG_RECHECK_INCOMPLETE') from None
                 raise
-            self.play_receipts[request_id] = (binding, dict(result))
+            if result.get('status') == 'incomplete' and result.get('continuation'):
+                self.play_receipts[request_id] = (binding, None, result['continuation'])
+                return result
+            self.play_receipts[request_id] = (binding, dict(result), None)
             return result
 
     def start_scan(self, expected, source_id):
@@ -777,8 +793,9 @@ class CatalogService:
             return self.pans.accounts.run_if_current(expected, lambda: self.index.receipt(expected, **args))
         if action == 'catalog_group' and 'file_id' in args and set(args) <= {'file_id', 'source_id', 'offset', 'limit', 'projection_revision'}:
             return self.pans.accounts.run_if_current(expected, lambda: self.index.group(expected, **args))
-        if action == 'catalog_prepare_play' and set(args) in (
-                {'object_id', 'request_id', 'intent'}, {'object_id', 'request_id', 'intent', 'single'}):
+        if (action == 'catalog_prepare_play'
+                and {'object_id', 'request_id', 'intent'} <= set(args)
+                <= {'object_id', 'request_id', 'intent', 'single', 'continuation', 'resumable'}):
             return self.prepare_play(expected, **args)
         if action == 'catalog_preview' and set(args) == {'commands'}:
             return self.pans.accounts.run_if_current(expected, lambda: self.index.preview(expected, args['commands']))

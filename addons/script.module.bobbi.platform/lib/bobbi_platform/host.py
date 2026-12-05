@@ -345,11 +345,11 @@ class Host:
                         lambda: not self.stopping.is_set() and self.check_profile())
                 streams = self.source_streams
             return streams.open(body)
-        if action == 'pan_prepare_history_play' and set(body) in (
-                {'history_id', 'request_id'}, {'history_id', 'request_id', 'start_only'}):
+        if action == 'pan_prepare_history_play' and {'history_id', 'request_id'} <= set(body) <= {
+                'history_id', 'request_id', 'start_only', 'continuation', 'resumable'}:
             from .pan_history import prepare_history_play
-            return prepare_history_play(self._pans(), self._file_history().get(body['history_id']),
-                                        body['request_id'], start_only=body.get('start_only', False))
+            return prepare_history_play(self._pans(), self._file_history().get(body['history_id']), body['request_id'],
+                start_only=body.get('start_only', False), continuation=body.get('continuation'), resumable=body.get('resumable', False))
         if isinstance(action, str) and action.startswith('pan_'):
             if action == 'pan_claim_play' and set(body) == {'ticket'} and self.catalog is not None:
                 result = self.catalog.claim_play(body['ticket'])

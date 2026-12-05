@@ -142,6 +142,26 @@ class Client:
             items.append(entry)
         return dict(items=items, count=count, has_more=page * 30 < count)
 
+    def locate_file(self, parent, file_id):
+        """Verified read-only by-ID lookup; caller still enforces full directory admission."""
+        parent = decimal(parent)
+        fid = decimal(file_id)
+        value = _reply(self.session.request(WEB + '/files/get_info', query={'file_id': fid}))
+        rows = value.get('data')
+        if type(rows) is not list or len(rows) != 1 or type(rows[0]) is not dict:
+            raise PanError('PAN_FILE_CHANGED')
+        if _integer(rows[0].get('aid')) != 1:
+            raise PanError('PAN_FILE_CHANGED')
+        try:
+            current = _entry(rows[0], parent)
+        except PanError as error:
+            if str(error) == 'PAN_DIRECTORY_UNAVAILABLE':
+                raise PanError('PAN_FILE_CHANGED') from None
+            raise
+        if current.get('directory') is not False or current.get('file_id') != fid:
+            raise PanError('PAN_FILE_CHANGED')
+        return current
+
     def resolve_original(self, selected):
         if (type(selected) is not dict or set(selected) !=
                 {'file_id', 'name', 'size', 'directory', 'sha1', 'parent'}
