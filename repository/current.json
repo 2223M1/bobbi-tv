@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "tag": "ce2209",
-  "sequence": 2026102209,
-  "size": 114842039,
-  "sha256": "8f406aceb37ef56f82bdb158e0f83c3b590a55d67eada866cbc1b5c174c4af10",
-  "url": "https://github.com/2223M1/bobbi-tv/releases/download/ce2209/BobbiTV-CE2209.bobbi-update.zip"
+  "tag": "ce2240",
+  "sequence": 2026102240,
+  "size": 114934534,
+  "sha256": "2bd93f1419522b0dc5be9a31fd353a673d70955c29ecf7399e611f17a92601dd",
+  "url": "https://github.com/2223M1/bobbi-tv/releases/download/ce2240/BobbiTV-CE2240.bobbi-update.zip"
 }
