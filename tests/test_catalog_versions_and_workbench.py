@@ -135,8 +135,20 @@ def test_private_detail_version_action_preserves_scope_and_filters(catalog, kind
     assert values['scope'] == catalog.params['scope'] and values['source_id'] == 'b'*32
     assert values['text'] == 'work' and values['sort'] == 'recent_added'
     import xml.etree.ElementTree as ET
-    tree = ET.parse(Path(__file__).resolve().parents[1]/'addons/skin.bobbi.cinema/1080p/DialogVideoInfo.xml')
-    button = tree.find(".//control[@id='985']")
+    skin_dir = Path(__file__).resolve().parents[1]/'addons/skin.bobbi.cinema/1080p'
+    tree = ET.parse(skin_dir/'DialogVideoInfo.xml')
+    includes = ET.parse(skin_dir/'Includes.xml')
+    detail_nav = includes.find(".//include[@name='DetailFolderNavigation']/definition")
+    detail_clicks = [row.text for row in detail_nav.findall('onclick')]
+    close_idx = detail_clicks.index('Dialog.Close(movieinformation,true)')
+    nav_indices = [idx for idx, text in enumerate(detail_clicks)
+                   if text.startswith('Container.Update(') or text.startswith('ActivateWindow(Videos,')]
+    assert nav_indices and all(close_idx < idx for idx in nav_indices)
+    action_row = tree.find(".//control[@id='9000']")
+    assert action_row is not None and action_row.get('type') == 'grouplist'
+    assert action_row.findtext('orientation') == 'horizontal'
+    button = action_row.find("control[@id='985']")
+    assert button is not None and action_row.findall('control')[0] is button
     assert button.findtext('label') == '$LOCALIZE[32171]'
     assert 'Bobbi.Catalog.Variants' in button.findtext('visible')
     navigation = button.find("include[@content='DetailFolderNavigation']")
@@ -146,8 +158,18 @@ def test_private_detail_version_action_preserves_scope_and_filters(catalog, kind
     assert len(native_version) == 1 and 'ListItem.DBID' in ET.tostring(native_version[0], encoding='unicode')
     assert tree.findtext('defaultcontrol') == '981'
     primary = tree.find(".//control[@id='981']")
+    assert primary.findtext('onright') == '9000'
     assert 'Control.IsVisible(985)' in primary.find('onright').attrib['condition']
-    assert button.findtext('onleft') == '981' and button.findtext('ondown') == '50'
+    # Horizontal grouplist 9000 owns shared edges for direct child 985 (CGUIControlGroupList::AddControl):
+    # no stale local overrides on 985, Left returns to primary 981, and Down targets cast 50 only when non-empty.
+    assert button.find('onleft') is None and button.find('onup') is None and button.find('ondown') is None
+    assert action_row.findtext('onleft') == '981' and action_row.findtext('onup') == 'noop'
+    assert [(row.attrib.get('condition'), row.text) for row in action_row.findall('ondown')] == [
+        ('Integer.IsGreater(Container(50).NumItems,0)', '50'),
+        ('!Integer.IsGreater(Container(50).NumItems,0)', 'noop'),
+    ]
+    cast_panel = tree.find(".//control[@id='50']")
+    assert cast_panel is not None and cast_panel.findtext('onup') == '981'
     actions = primary.findall('onclick')
     navigation = primary.find("include[@content='DetailFolderNavigation']")
     assert navigation.findtext("param[@name='target']") == '$INFO[ListItem.FilenameAndPath]'
