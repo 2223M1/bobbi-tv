@@ -529,8 +529,8 @@ class JacktookPLayer(xbmc.Player):
                             attach(list_item, original_audio_hint, self._owner_context, self.url, time())
                     except Exception:
                         pass  # Never fail an accepted video open for an audio hint.
-                    if not getattr(self, '_transport_recovery_child', False) and not self._cinema_cancel.is_set():
-                        self.handle_subtitles(list_item)
+                if not getattr(self, '_transport_recovery_child', False) and not self._cinema_cancel.is_set():
+                    self.handle_subtitles(list_item)
             # Back is a local terminal intent even if its IPC cancellation
             # could not be delivered. Neither BT plugin dispatch nor direct
             # play may cross this final boundary after optional pre-AV IO.

@@ -370,7 +370,13 @@ class StandardPlayback:
         accounts = getattr(self.host, 'playback_accounts', None) or self.host.accounts
         guard = lambda: cancelled() or not accounts.is_current(current['_account'])
         prepared = self.prepared_session if self.prepared_request == current.get('request_id') else None
-        data = next_data(current, guard, session=prepared, host=self.host)
+        from inspect import Parameter, signature
+        try:
+            params = signature(next_data).parameters
+            accepts_host = 'host' in params or any(p.kind is Parameter.VAR_KEYWORD for p in params.values())
+        except (TypeError, ValueError):
+            accepts_host = False
+        data = next_data(current, guard, session=prepared, host=self.host) if accepts_host else next_data(current, guard, session=prepared)
         if current.get('_continuation_final') or (data and (data.get('_next_transport') == 'bt'
                                                             or data.get('_catalog_next')
                                                             or data.get('_next_recheck'))):
