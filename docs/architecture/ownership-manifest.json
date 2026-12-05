@@ -325,7 +325,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/runtime_paths.py",
-        "line": 175,
+        "line": 177,
         "anchor": "class ProfilePath(os.PathLike):"
       },
       "note": "Explicit concrete root replaces process-global profile and Kodi/home discovery. Verified CE native selector/export ABI remains; no new native binary behavior is claimed."
@@ -673,7 +673,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/ce_installer.py",
-        "line": 125,
+        "line": 220,
         "anchor": "class Installer:"
       },
       "note": "Reviewed responsibility declaration: Signed code update and program rollback, independent from database restore. Not a runtime test result."
@@ -1129,7 +1129,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
-        "line": 270,
+        "line": 319,
         "anchor": "self.prepared_session = from_host(self.host, body.get('account'))"
       },
       "note": "Standard playback captures PreparedSession at request admission and keeps that same session for continuation; a missing session is not replaced by an ambient lookup. Reviewed static responsibility, not device execution evidence."
@@ -1333,7 +1333,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/ce_installer.py",
-        "line": 24,
+        "line": 26,
         "anchor": "MANAGED = OWNED_COMPONENTS - {ENTRY}"
       },
       "note": "The component transaction moves only managed Bobbi components; Kodi retains upstream dependency ownership. Source-tree changes inside vendor code alone cannot satisfy this install path. Static boundary, not installed generation evidence."
@@ -1753,7 +1753,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/owned_playback.py",
-        "line": 526,
+        "line": 533,
         "anchor": "class OwnedNextCoordinator:"
       },
       "note": "Host-owned coordinator tracks and cancels native next-episode summary prefetch and continuation probes, draining before runtime.lease release. Static responsibility declaration, not device proof."
