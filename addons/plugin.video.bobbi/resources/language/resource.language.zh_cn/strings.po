@@ -7350,3 +7350,15 @@ msgstr "其他"
 msgctxt "#91991"
 msgid "Plugin settings are busy · Retry"
 msgstr "插件设置正在使用中 · 重试"
+
+msgctxt "#91992"
+msgid "Checked the first %d directory pages and have not reached the original file yet. Continue bounded verification of later pages?\nChoose No to pick the file from its original directory in My Files."
+msgstr "已核验前 %d 页目录，尚未到达原文件位置。是否继续有限核验后续分页？\n选择「否」可从“我的文件”回原目录选择。"
+
+msgctxt "#91993"
+msgid "Completed this bounded check without reaching the original file yet. Continue verifying later pages?\nChoose No to pick the file from its original directory in My Files."
+msgstr "已完成本轮有限核验，尚未到达原文件位置。是否继续核验后续分页？\n选择「否」可从“我的文件”回原目录选择。"
+
+msgctxt "#91994"
+msgid "Continuing directory page verification; press Back to cancel."
+msgstr "继续核验目录分页；可按返回取消。"

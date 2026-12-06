@@ -7354,3 +7354,15 @@ msgstr "Other"
 msgctxt "#91991"
 msgid "Plugin settings are busy · Retry"
 msgstr ""
+
+msgctxt "#91992"
+msgid "Checked the first %d directory pages and have not reached the original file yet. Continue bounded verification of later pages?\nChoose No to pick the file from its original directory in My Files."
+msgstr "Checked the first %d directory pages and have not reached the original file yet. Continue bounded verification of later pages?\nChoose No to pick the file from its original directory in My Files."
+
+msgctxt "#91993"
+msgid "Completed this bounded check without reaching the original file yet. Continue verifying later pages?\nChoose No to pick the file from its original directory in My Files."
+msgstr "Completed this bounded check without reaching the original file yet. Continue verifying later pages?\nChoose No to pick the file from its original directory in My Files."
+
+msgctxt "#91994"
+msgid "Continuing directory page verification; press Back to cancel."
+msgstr "Continuing directory page verification; press Back to cancel."

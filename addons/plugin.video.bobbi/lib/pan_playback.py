@@ -236,6 +236,21 @@ def _wait_result(action, body, timeout, progress, current, rpc):
 def _prepare_ticket(action, body, request, title, rpc, binding):
     import xbmc
     import xbmcgui
+
+    def _msg(msg_id, zh_text, en_text):
+        try:
+            from bobbi_platform.i18n import tr
+            return tr(msg_id, zh_text, en_text, addon_id='plugin.video.bobbi')
+        except Exception:
+            lang = ''
+            try:
+                lang = str(xbmc.getInfoLabel('System.Language') or '')
+            except Exception:
+                lang = ''
+            if lang.strip().lower().startswith(('en', 'english')):
+                return en_text
+            return zh_text
+
     progress, monitor = xbmcgui.DialogProgress(), xbmc.Monitor()
     progress.create(title, '核验原账号与文件；可按返回取消。')
     try:
@@ -252,18 +267,38 @@ def _prepare_ticket(action, body, request, title, rpc, binding):
                 if not binding.is_current() or monitor.abortRequested():
                     return False
                 pages = reply.get('pages_scanned')
-                prompt = (
-                    '已核验前 %d 页目录，尚未到达原文件位置。是否继续有限核验后续分页？\n选择「否」可从“我的文件”回原目录选择。'
-                    % pages
-                    if type(pages) is int and pages > 0
-                    else '已完成本轮有限核验，尚未到达原文件位置。是否继续核验后续分页？\n选择「否」可从“我的文件”回原目录选择。'
-                )
+                if type(pages) is int and pages > 0:
+                    template = _msg(
+                        91992,
+                        '已核验前 %d 页目录，尚未到达原文件位置。是否继续有限核验后续分页？\n选择「否」可从“我的文件”回原目录选择。',
+                        'Checked the first %d directory pages and have not reached the original file yet. Continue bounded verification of later pages?\nChoose No to pick the file from its original directory in My Files.',
+                    )
+                    try:
+                        prompt = template % pages
+                    except (TypeError, ValueError):
+                        prompt = (
+                            'Checked the first %d directory pages and have not reached the original file yet. Continue bounded verification of later pages?\nChoose No to pick the file from its original directory in My Files.'
+                            % pages
+                        )
+                else:
+                    prompt = _msg(
+                        91993,
+                        '已完成本轮有限核验，尚未到达原文件位置。是否继续核验后续分页？\n选择「否」可从“我的文件”回原目录选择。',
+                        'Completed this bounded check without reaching the original file yet. Continue verifying later pages?\nChoose No to pick the file from its original directory in My Files.',
+                    )
                 if not xbmcgui.Dialog().yesno(title, prompt):
                     return False
                 if not binding.is_current() or monitor.abortRequested():
                     return False
                 progress = xbmcgui.DialogProgress()
-                progress.create(title, '继续核验目录分页；可按返回取消。')
+                progress.create(
+                    title,
+                    _msg(
+                        91994,
+                        '继续核验目录分页；可按返回取消。',
+                        'Continuing directory page verification; press Back to cancel.',
+                    ),
+                )
                 current_body = dict(body, resumable=True, continuation=reply['continuation'])
                 continue
             raise PanError('PAN_REPLY_INVALID')
