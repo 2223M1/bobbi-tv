@@ -637,7 +637,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/playback_authority.py",
-        "line": 72,
+        "line": 74,
         "anchor": "class PlaybackAuthority:"
       },
       "note": "Reviewed responsibility declaration: Playback instance/selection, command ledger, native observation reconciliation. Not a runtime test result."
@@ -673,7 +673,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/ce_installer.py",
-        "line": 220,
+        "line": 239,
         "anchor": "class Installer:"
       },
       "note": "Reviewed responsibility declaration: Signed code update and program rollback, independent from database restore. Not a runtime test result."
@@ -733,7 +733,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/playback_authority.py",
-        "line": 531,
+        "line": 535,
         "anchor": "def _read_playback(self, include_owner=False, recover_command=None, include_start_facts=False):"
       },
       "note": "Read-only projection never refreshes or reconciles windows. Default presentation adds no video IO; explicit startup observation brackets the optional currentvideostream read with typed native identity/intent receipts and reuses profile/account fences. Failure preserves the prior audio/subtitle observation and the existing wire budget. The API's video index may be cached for one second; metadata is not actual output/HDR/transcode proof, and caller timeout does not interrupt native IO. Static responsibility, not device evidence."
