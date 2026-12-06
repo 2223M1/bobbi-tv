@@ -375,7 +375,8 @@ def test_custom_section_1199_back_navigation_consumes_once_and_never_traps_empty
         for cid in ('9701', '9730'):
             backs = [(b.get('condition'), b.text) for b in inc.find(f".//control[@id='{cid}']").findall('onback')]
             assert ('!$PARAM[home_nav] + !$PARAM[video_nav]', '$PARAM[down]') in backs
-            assert ('$PARAM[home_nav] + Window.IsActive(home) + !Window.IsVisible(shutdownmenu)', 'ActivateWindow(ShutdownMenu)') in backs
+            assert ('$PARAM[home_nav] + Window.IsActive(home) + Player.HasMedia + !Window.IsVisible(shutdownmenu)', 'Fullscreen') in backs
+            assert ('$PARAM[home_nav] + Window.IsActive(home) + !Player.HasMedia + !Window.IsVisible(shutdownmenu)', 'ActivateWindow(ShutdownMenu)') in backs
 
 
 def _parse_po_entries(path: Path) -> dict[int, tuple[str, str]]:

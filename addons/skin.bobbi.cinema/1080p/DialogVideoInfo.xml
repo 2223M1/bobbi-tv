@@ -196,8 +196,10 @@
           <param name="target">$INFO[ListItem.FilenameAndPath]</param>
           <param name="condition">String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi.library/) + ListItem.IsFolder</param>
         </include>
-        <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder">RunPlugin("$INFO[ListItem.FilenameAndPath]")</onclick>
-        <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder">Dialog.Close(movieinformation)</onclick>
+        <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder">SetProperty(Bobbi.Detail.Target,"$INFO[ListItem.FilenameAndPath]",home)</onclick>
+        <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder">Dialog.Close(movieinformation,true)</onclick>
+        <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder">RunPlugin("$INFO[Window(Home).Property(Bobbi.Detail.Target)]")</onclick>
+        <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder">ClearProperty(Bobbi.Detail.Target,home)</onclick>
       </control>
       <control type="image">
         <left>26</left><top>19</top><width>28</width><height>28</height>

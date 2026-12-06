@@ -2553,9 +2553,20 @@ class JacktookPLayer(xbmc.Player):
         wake = getattr(self, '_monitor_wake', None)
         if wake is None:
             sleep(1000)
-        else:
-            wake.wait(1.0)
-            wake.clear()
+            return
+        # Pump Kodi's PythonCallbackHandler (makePendingCalls) during active
+        # playback so an anchored SourceSelectWindow receives Back/onAction
+        # promptly while video stays minimized in the background.
+        deadline = monotonic() + 1.0
+        while not wake.is_set():
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                break
+            sleep(1)
+            if wake.wait(min(0.1, remaining)):
+                break
+        wake.clear()
+        sleep(1)
 
     def _record_started_history(self):
         # Keep the legacy history format/save implementation. Only remove its

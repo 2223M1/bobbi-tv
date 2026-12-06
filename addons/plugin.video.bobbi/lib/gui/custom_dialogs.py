@@ -131,6 +131,51 @@ _mock_information = {
 }
 
 
+def _cond_is_true(cond, expr: str) -> bool:
+    val = cond(expr)
+    return isinstance(val, (bool, int)) and bool(val)
+
+
+def _clear_modal_dialogs_for_window() -> bool:
+    """Close transient busy dialogs before activating WindowXML (13001).
+
+    Kodi refuses ActivateWindow(13001) while any modal dialog is active
+    (e.g. DialogBusy shown during search startup or DialogVideoInfo closing).
+    Returns True when no modal dialog remains, or False so the caller falls
+    back to WindowXMLDialog (SourceSelect) instead of silently failing.
+    """
+    import xbmc
+    from lib.utils.kodi.utils import execute_builtin
+
+    cond = getattr(xbmc, 'getCondVisibility', None)
+    if not callable(cond):
+        return True
+    try:
+        has_modal = _cond_is_true(cond, 'System.HasActiveModalDialog')
+        busy = _cond_is_true(cond, 'Window.IsVisible(busydialog) | Window.IsVisible(busydialognocancel)')
+    except Exception:
+        return True
+    if not has_modal and not busy:
+        return True
+
+    with contextlib.suppress(Exception):
+        execute_builtin('Dialog.Close(busydialognocancel,true)')
+        execute_builtin('Dialog.Close(busydialog,true)')
+
+    for _ in range(16):
+        try:
+            if not _cond_is_true(cond, 'System.HasActiveModalDialog'):
+                return True
+        except Exception:
+            return True
+        sleep(25)
+
+    try:
+        return not _cond_is_true(cond, 'System.HasActiveModalDialog')
+    except Exception:
+        return True
+
+
 def source_select(item_info: Dict[str, str], xml_file: str, sources: List[TorrentStream], source_session=None, source_pump=None, *, playback_client=_CAPTURE_PLAYBACK) -> bool:
     guarded = '_next_picker_context' in item_info
     if guarded:
@@ -140,7 +185,10 @@ def source_select(item_info: Dict[str, str], xml_file: str, sources: List[Torren
     if not guarded:
         from lib.native_support import return_anchor_available
         if return_anchor_available():
-            window_cls = SourceSelectWindow
+            if _clear_modal_dialogs_for_window():
+                window_cls = SourceSelectWindow
+            else:
+                kodilog('[CINEMA-SOURCE-SELECT] Active modal dialog persisted; using modal SourceSelect')
     window = window_cls(
         xml_file,
         ADDON_PATH,
@@ -154,7 +202,21 @@ def source_select(item_info: Dict[str, str], xml_file: str, sources: List[Torren
     if guarded:
         picker_note('WINDOW_READY')
     resolved = window.doModal()
+    activation_refused = window_cls is SourceSelectWindow and bool(getattr(window, '_activation_refused', False))
     del window
+    if activation_refused:
+        fallback = SourceSelect(
+            xml_file,
+            ADDON_PATH,
+            item_information=item_info,
+            sources=sources,
+            uncached=sources,
+            playback_client=playback_client,
+        )
+        fallback.source_session = source_session
+        fallback.source_pump = source_pump
+        resolved = fallback.doModal()
+        del fallback
     return resolved
 
 

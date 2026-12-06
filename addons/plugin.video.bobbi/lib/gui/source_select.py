@@ -486,7 +486,7 @@ class SourceSelect(BaseWindow):
                 self._run_progressive_window()
             pending = self._pending_selection
             if pending is None:
-                if getattr(self, 'source_pump', None):
+                if not getattr(self, '_activation_refused', False) and getattr(self, 'source_pump', None):
                     self.source_pump.cancel()
                     self.source_session.cancel()
                 cleanup = getattr(self, '_cleanup_anchored_exit', None)
@@ -1933,6 +1933,8 @@ class SourceSelectWindow(BaseRegularWindow):
         self._anchor_shown = False
         self._anchor_initialized = False
         self._anchor_user_closed = False
+        self._activation_refused = False
+        self._caller_window_id = 10000
         self._source_pause_loop = None
         # Exclude ACTION_PLAYER_STOP so Stop never dismisses an anchored picker.
         self.action_exitkeys_id = {ACTION_PREVIOUS_MENU, ACTION_NAV_BACK}
@@ -2001,6 +2003,12 @@ class SourceSelectWindow(BaseRegularWindow):
         if action_id in self.action_exitkeys_id:
             if not self._anchor_shown or self._is_foreground_window():
                 self._anchor_user_closed = True
+                if self._selection_locked and self._is_foreground_window():
+                    self._release_anchor_token()
+                    target = self._caller_window_id
+                    if not (isinstance(target, int) and 10000 <= target < 13000 and target != 12005):
+                        target = 10000
+                    xbmc.executebuiltin(f'ActivateWindow({target})')
                 self.close()
             elif not self._anchor_window_id and not self._selection_locked:
                 self._anchor_user_closed = True
@@ -2055,10 +2063,16 @@ class SourceSelectWindow(BaseRegularWindow):
         self._source_closed = Event()
         self._source_pause_loop = Event()
         monitor = xbmc.Monitor()
+        show_deadline = None
         if not self._anchor_shown:
             self._source_ready = Event()
             self._auto_select_deadline = monotonic() + 30.0
             self._anchor_shown = True
+            self._activation_refused = False
+            caller_wid = xbmcgui.getCurrentWindowId()
+            if isinstance(caller_wid, int) and 10000 <= caller_wid < 13000 and caller_wid != 12005:
+                self._caller_window_id = caller_wid
+            show_deadline = monotonic() + 1.5
             self.show()
         else:
             if not hasattr(self, '_source_ready'):
@@ -2074,6 +2088,16 @@ class SourceSelectWindow(BaseRegularWindow):
             if (monitor.waitForAbort(0.12)
                     or self._source_closed.is_set()
                     or self._source_pause_loop.is_set()):
+                break
+            if (show_deadline is not None
+                    and not self._source_ready.is_set()
+                    and monotonic() >= show_deadline):
+                kodilog(
+                    '[CINEMA-SOURCE-SELECT] SourceSelectWindow activation refused '
+                    '(onInit did not fire); falling back to modal dialog',
+                    level=xbmc.LOGWARNING,
+                )
+                self._activation_refused = True
                 break
             if (self._source_ready.is_set()
                     and self._anchor_window_id > 0

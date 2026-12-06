@@ -283,6 +283,173 @@ def test_custom_dialogs_source_select_chooses_window_class_by_capability(monkeyp
     assert created[-1][0] == 'dialog'
 
 
+def test_custom_dialogs_source_select_handles_active_modal_dialogs_and_refused_activation(monkeypatch):
+    import sys
+    created = []
+    builtins = []
+    modal_state = {'active': True, 'busy': True}
+
+    def fake_cond(expr):
+        if expr == 'System.HasActiveModalDialog':
+            return modal_state['active']
+        if 'busydialog' in expr:
+            return modal_state['busy']
+        return False
+
+    def fake_exec(cmd, block=False):
+        builtins.append(cmd)
+        if 'busydialog' in cmd and modal_state.get('clear_on_close', True):
+            modal_state['busy'] = False
+            modal_state['active'] = False
+
+    class FakeDialog:
+        def __init__(self, *args, **kwargs):
+            created.append(('dialog', args, kwargs))
+            self.source_session = None
+            self.source_pump = None
+        def doModal(self):
+            created[-1] = ('dialog_modal', self.source_session, self.source_pump)
+            return True
+
+    class FakeWindow:
+        refuse = False
+        def __init__(self, *args, **kwargs):
+            created.append(('window', args, kwargs))
+            self._activation_refused = False
+            self.source_session = None
+            self.source_pump = None
+        def doModal(self):
+            if self.refuse:
+                self._activation_refused = True
+                return False
+            return True
+
+    monkeypatch.setattr(custom_dialogs, 'SourceSelect', FakeDialog)
+    monkeypatch.setattr(custom_dialogs, 'SourceSelectWindow', FakeWindow)
+    monkeypatch.setattr(custom_dialogs, 'sleep', lambda ms: None)
+    monkeypatch.setattr(native_support, 'return_anchor_available', lambda: True)
+    monkeypatch.setattr(sys.modules['xbmc'], 'getCondVisibility', fake_cond, raising=False)
+    monkeypatch.setattr(sys.modules['xbmc'], 'executebuiltin', fake_exec, raising=False)
+
+    # 1. Transient DialogBusy gets force-closed, allowing WindowXML (13001) to open.
+    modal_state.update(active=True, busy=True, clear_on_close=True)
+    assert custom_dialogs.source_select({'title': 'Movie'}, 'source_select.xml', []) is True
+    assert created[-1][0] == 'window'
+    assert 'Dialog.Close(busydialog,true)' in builtins
+
+    # 2. Persistent modal dialog falls back to WindowXMLDialog instead of refusing 13001.
+    modal_state.update(active=True, busy=False, clear_on_close=False)
+    sess, pump = object(), object()
+    assert custom_dialogs.source_select({'title': 'Movie'}, 'source_select.xml', [], source_session=sess, source_pump=pump) is True
+    assert created[-1] == ('dialog_modal', sess, pump)
+
+    # 3. Late activation refusal in SourceSelectWindow falls back to WindowXMLDialog with live session/pump.
+    modal_state.update(active=False, busy=False)
+    FakeWindow.refuse = True
+    assert custom_dialogs.source_select({'title': 'Movie'}, 'source_select.xml', [], source_session=sess, source_pump=pump) is True
+    assert created[-2][0] == 'window'
+    assert created[-1] == ('dialog_modal', sess, pump)
+
+
+def test_source_select_window_exits_on_refused_activation_without_cancelling_session(monkeypatch):
+    import sys
+
+    now = [100.0]
+    class FakeMonitor:
+        def abortRequested(self):
+            return False
+        def waitForAbort(self, delay):
+            now[0] += max(delay, 0.5)
+            return False
+
+    class FakePump:
+        cancelled = 0
+        def cancel(self):
+            self.cancelled += 1
+
+    class FakePlaybackClient:
+        def read_snapshot(self):
+            return {'generation': 1, 'state': 'idle'}
+
+    monkeypatch.setattr(ui, 'monotonic', lambda: now[0])
+    monkeypatch.setattr(sys.modules['xbmc'], 'Monitor', FakeMonitor, raising=False)
+    monkeypatch.setattr('lib.native_support.available', lambda: True)
+
+    session = _FakeSession([])
+    pump = FakePump()
+    win = ui.SourceSelectWindow(
+        'source_select.xml',
+        '/tmp',
+        item_information={'title': 'Movie'},
+        sources=[],
+        uncached=[],
+        playback_client=FakePlaybackClient(),
+    )
+    win.source_session = session
+    win.source_pump = pump
+    # Simulate Kodi refusing ActivateWindow(13001): show() returns without firing onInit().
+    win.show = lambda: None
+
+    assert win.doModal() is False
+    assert win._activation_refused is True
+    assert session.cancelled == 0
+    assert pump.cancelled == 0
+
+
+def test_source_select_window_back_during_background_playback_leaves_13001_to_caller(monkeypatch):
+    import sys
+
+    builtins = []
+    monkeypatch.setattr(sys.modules['xbmc'], 'executebuiltin', lambda cmd, *a: builtins.append(cmd), raising=False)
+    monkeypatch.setattr(ui.xbmcgui, 'getCurrentWindowId', lambda: 13001, raising=False)
+
+    win = ui.SourceSelectWindow(
+        'source_select.xml',
+        '/tmp',
+        item_information={'title': 'Movie'},
+        sources=[],
+        uncached=[],
+    )
+    win._anchor_shown = True
+    win._anchor_window_id = 13001
+    win._caller_window_id = 10025
+    win._selection_locked = True
+    action = SimpleNamespace(getId=lambda: ui.ACTION_NAV_BACK)
+    win.onAction(action)
+    assert win._anchor_user_closed is True
+    assert builtins == ['ActivateWindow(10025)']
+
+
+def test_player_monitor_tick_pumps_kodi_callbacks_while_waiting(monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    import sys
+    from threading import Event
+
+    monkeypatch.setattr(sys.modules['xbmc'], 'Player', type('Player', (), {}))
+    path = Path(__file__).resolve().parents[2] / 'addons/plugin.video.bobbi/lib/native_player.py'
+    spec = importlib.util.spec_from_file_location('return_anchor_native_player', path)
+    native_player = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(native_player)
+
+    sleeps = []
+    now = [100.0]
+    wake = Event()
+
+    def fake_sleep(ms):
+        sleeps.append(ms)
+        now[0] += 0.25
+
+    monkeypatch.setattr(native_player, 'sleep', fake_sleep)
+    monkeypatch.setattr(native_player, 'monotonic', lambda: now[0])
+
+    player = native_player.JacktookPLayer.__new__(native_player.JacktookPLayer)
+    player._monitor_wake = wake
+    wake.wait = lambda timeout=None: False
+    player._wait_monitor_tick()
+    assert len(sleeps) >= 4 and all(ms == 1 for ms in sleeps)
+
+
 class _FakeListItem:
     def __init__(self, label='', **kw):
         self.label = label

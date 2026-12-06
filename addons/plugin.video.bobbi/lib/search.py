@@ -2156,6 +2156,7 @@ def _run_progressive_source_entry(params, query, ids, mode, media_type, tv_data,
         playback_context, preferred, catalog_sources)
     pump.start()
     try:
+        close_busy_dialog()
         initial = [source for _, source in session.snapshot()['entries']]
         return show_source_select(initial, mode, ids, tv_data, query, media_type,
             rescrape, playback_context=playback_context, source_metadata={},

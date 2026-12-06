@@ -249,6 +249,36 @@ def before_glass_help(raw, chinese):
     return raw.replace(reviewed, original)
 
 
+def before_fuse3_back_and_seekbar_and_detail_modal(raw, name):
+    """Reverse only the reviewed Fuse3 Back/SeekBar/DetailVideoInfo modal fixes."""
+    if name == 'DialogSeekBar.xml':
+        prefix = b'<visible>[Window.IsActive(fullscreenvideo) | Window.IsActive(visualisation)] + '
+        assert raw.count(prefix) == 1
+        return raw.replace(prefix, b'<visible>')
+    if name == 'Includes.xml':
+        reviewed = (
+            b'          <onback condition="$PARAM[home_nav] + Window.IsActive(home) + Player.HasMedia + !Window.IsVisible(shutdownmenu)">Fullscreen</onback>\r\n'
+            b'          <onback condition="$PARAM[home_nav] + Window.IsActive(home) + !Player.HasMedia + !Window.IsVisible(shutdownmenu)">ActivateWindow(ShutdownMenu)</onback>'
+        )
+        original = b'          <onback condition="$PARAM[home_nav] + Window.IsActive(home) + !Window.IsVisible(shutdownmenu)">ActivateWindow(ShutdownMenu)</onback>'
+        assert raw.count(reviewed) == 4
+        return raw.replace(reviewed, original)
+    if name == 'DialogVideoInfo.xml':
+        reviewed = (
+            b'        <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder">SetProperty(Bobbi.Detail.Target,"$INFO[ListItem.FilenameAndPath]",home)</onclick>\n'
+            b'        <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder">Dialog.Close(movieinformation,true)</onclick>\n'
+            b'        <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder">RunPlugin("$INFO[Window(Home).Property(Bobbi.Detail.Target)]")</onclick>\n'
+            b'        <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder">ClearProperty(Bobbi.Detail.Target,home)</onclick>'
+        )
+        original = (
+            b'        <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder">RunPlugin("$INFO[ListItem.FilenameAndPath]")</onclick>\n'
+            b'        <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder">Dialog.Close(movieinformation)</onclick>'
+        )
+        assert raw.count(reviewed) == 1
+        return raw.replace(reviewed, original)
+    raise AssertionError(name)
+
+
 def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     skin = ROOT/'addons/skin.bobbi.cinema'
     rows = files(skin)
@@ -358,8 +388,15 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     for name in ('Includes.xml', 'DialogButtonMenu.xml', 'DialogKeyboard.xml'):
         file = '1080p/' + name
         raw = before_glass_skin((skin / file).read_bytes(), name)
+        if name == 'Includes.xml':
+            raw = before_fuse3_back_and_seekbar_and_detail_modal(raw, name)
         if name == 'DialogKeyboard.xml':
             raw = before_optional_voice_key(raw)
+        rows[file] = hashlib.sha256(raw).hexdigest()
+        visual[file] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
+    for name in ('DialogSeekBar.xml', 'DialogVideoInfo.xml'):
+        file = '1080p/' + name
+        raw = before_fuse3_back_and_seekbar_and_detail_modal((skin / file).read_bytes(), name)
         rows[file] = hashlib.sha256(raw).hexdigest()
         visual[file] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     for locale in ('en_gb', 'zh_cn'):

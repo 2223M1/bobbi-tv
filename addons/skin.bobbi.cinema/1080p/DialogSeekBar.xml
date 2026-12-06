@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <window>
   <depth>DepthOSD</depth>
-  <visible>[Player.Seeking | Player.DisplayAfterSeek | Player.Paused | Player.Forwarding | Player.Rewinding | Player.HasPerformedSeek(3) | !String.IsEmpty(Player.SeekNumeric)] + !Window.IsActive(videoosd) + !Window.IsActive(1144) + !Window.IsActive(1145) + !Window.IsActive(1114) + !Window.IsActive(1115) + !Window.IsActive(1116) + !Window.IsActive(osdsubtitlesettings) + !Window.IsActive(osdaudiosettings) + !Window.IsActive(osdvideosettings)</visible>
+  <visible>[Window.IsActive(fullscreenvideo) | Window.IsActive(visualisation)] + [Player.Seeking | Player.DisplayAfterSeek | Player.Paused | Player.Forwarding | Player.Rewinding | Player.HasPerformedSeek(3) | !String.IsEmpty(Player.SeekNumeric)] + !Window.IsActive(videoosd) + !Window.IsActive(1144) + !Window.IsActive(1145) + !Window.IsActive(1114) + !Window.IsActive(1115) + !Window.IsActive(1116) + !Window.IsActive(osdsubtitlesettings) + !Window.IsActive(osdaudiosettings) + !Window.IsActive(osdvideosettings)</visible>
   <include>HudFade</include>
   <controls>
     <include content="OSDScrim"><param name="top">600</param></include>

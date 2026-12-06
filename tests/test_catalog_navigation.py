@@ -82,7 +82,11 @@ def test_detail_navigation_captures_then_closes_then_navigates_without_replacing
 
 def test_detail_nonfolder_and_native_play_paths_remain_unchanged():
     assert selected_actions('981', videos=True, folder=False) == [
-        'RunPlugin("$INFO[ListItem.FilenameAndPath]")', 'Dialog.Close(movieinformation)']
+        'SetProperty(Bobbi.Detail.Target,"$INFO[ListItem.FilenameAndPath]",home)',
+        'Dialog.Close(movieinformation,true)',
+        'RunPlugin("$INFO[Window(Home).Property(Bobbi.Detail.Target)]")',
+        'ClearProperty(Bobbi.Detail.Target,home)',
+    ]
     assert selected_actions('981', videos=False, folder=True, bobbi=False) == ['SendClick(8)']
 
 

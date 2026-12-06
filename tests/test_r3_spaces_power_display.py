@@ -165,11 +165,13 @@ def test_home_short_back_and_fixed_tools_button_contracts():
         nav_list = node.find(".//control[@id='9701']")
         tools = node.find(".//control[@id='9730']")
         assert tools is not None and tools.findtext('onclick') == 'ActivateWindow(ShutdownMenu)'
-        # Fuse3 short-Back on Home main nav only when Home is active and ShutdownMenu is not already visible
-        expected_cond = '$PARAM[home_nav] + Window.IsActive(home) + !Window.IsVisible(shutdownmenu)'
+        # Fuse3 short-Back on Home main nav: return to Fullscreen when media is active, else open ShutdownMenu
+        fullscreen_cond = '$PARAM[home_nav] + Window.IsActive(home) + Player.HasMedia + !Window.IsVisible(shutdownmenu)'
+        shutdown_cond = '$PARAM[home_nav] + Window.IsActive(home) + !Player.HasMedia + !Window.IsVisible(shutdownmenu)'
         for ctrl in (nav_list, tools):
             backs = [(b.get('condition'), b.text) for b in ctrl.findall('onback')]
-            assert (expected_cond, 'ActivateWindow(ShutdownMenu)') in backs
+            assert (fullscreen_cond, 'Fullscreen') in backs
+            assert (shutdown_cond, 'ActivateWindow(ShutdownMenu)') in backs
 
     # VideoOSD and custom_OptionsDialog (1114) yield visibility when ShutdownMenu opens, and 1114 offers Tools & Power
     osd_vis = ET.parse(SKIN / '1080p/VideoOSD.xml').getroot().findtext(".//control[@type='group']/visible")

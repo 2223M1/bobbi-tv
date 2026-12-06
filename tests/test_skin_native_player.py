@@ -235,3 +235,9 @@ def test_native_info_releases_input_on_back_without_waiting_for_an_animation():
     assert 'windowclose' not in events
     [opening] = [a for a, event in zip(animations, events) if event == 'windowopen']
     assert [e.get('type') for e in opening.findall('effect')] == ['fade', 'slide']
+
+
+def test_dialog_seekbar_only_shows_in_fullscreen_playback_or_visualisation():
+    # Paused background playback on Home/menus must never paint DialogSeekBar over the GUI.
+    visible = (document('DialogSeekBar.xml').findtext('visible') or '').strip()
+    assert visible.startswith('[Window.IsActive(fullscreenvideo) | Window.IsActive(visualisation)] + ')
