@@ -589,3 +589,174 @@ def test_normal_upgrade_and_same_guard_restore_keep_owned_86(tmp_path, signing, 
     env.installer.restore_saved(g1_point['name'])
     assert env.drop_86.read_bytes() == gs.UNIT
     assert snapshot.read_bytes() == current_boot_bytes
+
+
+# ---------------------------------------------------------------------------
+# REL-01: Conservative guard snapshot retirement & bounded reload confirmation
+# ---------------------------------------------------------------------------
+
+def test_rel01_late_admin_comment_keeping_same_guard_retains_unit_and_snapshot(
+    tmp_path, signing, ce2209_sources
+):
+    env = _make_ce_storage_env(tmp_path, signing)
+    current_boot_bytes = (ROOT / 'addons' / ce_installer._GLASS_BOOT_REL).read_bytes()
+    pkg_old = _build_package(tmp_path / 'ce2209.zip', signing, 2026102209, '1.0.0', ce2209_sources.boot_bytes)
+    pkg_new = _build_package(tmp_path / 'ce2241.zip', signing, 2026102241, '2.0.0', current_boot_bytes)
+    env.installer.apply(pkg_old)
+    env.installer.apply(pkg_new)
+
+    env.drop_86.parent.mkdir(parents=True, exist_ok=True)
+    env.drop_86.write_bytes(gs.UNIT)
+    snapshot = env.storage / ce_installer._GLASS_OPTIN_DIR_REL / gs.GUARD_HASH / 'ce_glass_boot.py'
+    snapshot.parent.mkdir(parents=True, exist_ok=True)
+    snapshot.write_bytes(current_boot_bytes)
+
+    external_unit = gs.UNIT + b'# local admin override added while restore is pending\n'
+    real_activate = env.host.activate
+
+    def edit_after_plan(versions):
+        real_activate(versions)
+        env.drop_86.write_bytes(external_unit)
+
+    env.host.activate = edit_after_plan
+    point = next(p for p in env.installer.saved_generations()['points'] if p['sequence'] == 2026102209)
+    env.installer.restore_saved(point['name'])
+
+    state = env.installer._read()
+    assert state['phase'] == 'complete'
+    assert state['glass_opt_in']['outcome'] == 'preserved_external'
+    assert state['glass_opt_in']['removed_by_tx'] is False
+    assert env.drop_86.read_bytes() == external_unit
+    assert snapshot.exists() and snapshot.read_bytes() == current_boot_bytes
+    assert env.reload_calls == []
+
+
+def test_rel01_external_change_during_activation_pending_retains_snapshot_on_recover(
+    tmp_path, signing, ce2209_sources
+):
+    env = _make_ce_storage_env(tmp_path, signing)
+    current_boot_bytes = (ROOT / 'addons' / ce_installer._GLASS_BOOT_REL).read_bytes()
+    pkg_old = _build_package(tmp_path / 'ce2209.zip', signing, 2026102209, '1.0.0', ce2209_sources.boot_bytes)
+    pkg_new = _build_package(tmp_path / 'ce2241.zip', signing, 2026102241, '2.0.0', current_boot_bytes)
+    env.installer.apply(pkg_old)
+    env.installer.apply(pkg_new)
+
+    env.drop_86.parent.mkdir(parents=True, exist_ok=True)
+    env.drop_86.write_bytes(gs.UNIT)
+    snapshot = env.storage / ce_installer._GLASS_OPTIN_DIR_REL / gs.GUARD_HASH / 'ce_glass_boot.py'
+    snapshot.parent.mkdir(parents=True, exist_ok=True)
+    snapshot.write_bytes(current_boot_bytes)
+
+    real_activate = env.host.activate
+    env.host.activate = lambda versions: (_ for _ in ()).throw(RuntimeError('activation rpc down'))
+    point = next(p for p in env.installer.saved_generations()['points'] if p['sequence'] == 2026102209)
+    with pytest.raises(RuntimeError, match='activation rpc down'):
+        env.installer.restore_saved(point['name'])
+    assert env.installer._read()['phase'] == 'activation_pending'
+    assert snapshot.exists()
+
+    env.host.activate = real_activate
+    external_unit = gs.UNIT + b'# administrator changed pending unit\n'
+    env.drop_86.write_bytes(external_unit)
+
+    assert env.installer.recover() is True
+    state = env.installer._read()
+    assert state['phase'] == 'complete'
+    assert state['glass_opt_in']['outcome'] == 'preserved_external'
+    assert env.drop_86.read_bytes() == external_unit
+    assert snapshot.exists() and snapshot.read_bytes() == current_boot_bytes
+    assert env.reload_calls == []
+
+
+@pytest.mark.parametrize('failure_mode', ['returns_false', 'raises_runtime', 'raises_timeout'])
+def test_rel01_daemon_reload_failure_retains_snapshot_and_recovers_idempotently(
+    tmp_path, signing, ce2209_sources, failure_mode
+):
+    env = _make_ce_storage_env(tmp_path, signing)
+    current_boot_bytes = (ROOT / 'addons' / ce_installer._GLASS_BOOT_REL).read_bytes()
+    pkg_old = _build_package(tmp_path / 'ce2209.zip', signing, 2026102209, '1.0.0', ce2209_sources.boot_bytes)
+    pkg_new = _build_package(tmp_path / 'ce2241.zip', signing, 2026102241, '2.0.0', current_boot_bytes)
+    env.installer.apply(pkg_old)
+    env.installer.apply(pkg_new)
+
+    env.drop_86.parent.mkdir(parents=True, exist_ok=True)
+    env.drop_86.write_bytes(gs.UNIT)
+    snapshot = env.storage / ce_installer._GLASS_OPTIN_DIR_REL / gs.GUARD_HASH / 'ce_glass_boot.py'
+    snapshot.parent.mkdir(parents=True, exist_ok=True)
+    snapshot.write_bytes(current_boot_bytes)
+
+    def failing_reload(cmd):
+        env.reload_calls.append(tuple(cmd))
+        if failure_mode == 'raises_runtime':
+            raise RuntimeError('systemd dbus busy')
+        if failure_mode == 'raises_timeout':
+            raise TimeoutError('systemctl timed out')
+        return False
+
+    env.host.systemctl_runner = failing_reload
+    point = next(p for p in env.installer.saved_generations()['points'] if p['sequence'] == 2026102209)
+    env.installer.restore_saved(point['name'])
+
+    # Program restore finishes, owned 86 unlinked, but reload is UNCONFIRMED -> snapshot MUST remain!
+    state = env.installer._read()
+    assert state['phase'] == 'complete'
+    assert not env.drop_86.exists()
+    assert state['glass_opt_in']['removed_by_tx'] is True
+    assert state['glass_opt_in']['reload_confirmed'] is False
+    assert state['glass_opt_in']['outcome'] == 'reload_pending'
+    assert snapshot.exists() and snapshot.read_bytes() == current_boot_bytes
+    assert len(env.reload_calls) == 1
+
+    # Re-entering recover while reload still fails performs ONE bounded retry and retains snapshot
+    assert env.installer.recover() is False
+    assert len(env.reload_calls) == 2
+    assert snapshot.exists()
+    assert env.installer._read()['glass_opt_in']['outcome'] == 'reload_pending'
+
+    # Once systemd reload succeeds, recover() confirms reload and cleans up snapshot once
+    env.host.systemctl_runner = lambda cmd: env.reload_calls.append(tuple(cmd)) or True
+    assert env.installer.recover() is True
+    assert len(env.reload_calls) == 3
+    final_state = env.installer._read()
+    assert final_state['glass_opt_in']['reload_confirmed'] is True
+    assert final_state['glass_opt_in']['outcome'] == 'reverted'
+    assert final_state['glass_opt_in'].get('snapshot_cleaned') is True
+    assert not snapshot.exists()
+
+    # Subsequent recover() is strictly idempotent (zero extra reload calls)
+    assert env.installer.recover() is False
+    assert len(env.reload_calls) == 3
+
+
+def test_rel01_new_external_86_before_pending_reload_confirm_preserves_both(
+    tmp_path, signing, ce2209_sources
+):
+    env = _make_ce_storage_env(tmp_path, signing)
+    current_boot_bytes = (ROOT / 'addons' / ce_installer._GLASS_BOOT_REL).read_bytes()
+    pkg_old = _build_package(tmp_path / 'ce2209.zip', signing, 2026102209, '1.0.0', ce2209_sources.boot_bytes)
+    pkg_new = _build_package(tmp_path / 'ce2241.zip', signing, 2026102241, '2.0.0', current_boot_bytes)
+    env.installer.apply(pkg_old)
+    env.installer.apply(pkg_new)
+
+    env.drop_86.parent.mkdir(parents=True, exist_ok=True)
+    env.drop_86.write_bytes(gs.UNIT)
+    snapshot = env.storage / ce_installer._GLASS_OPTIN_DIR_REL / gs.GUARD_HASH / 'ce_glass_boot.py'
+    snapshot.parent.mkdir(parents=True, exist_ok=True)
+    snapshot.write_bytes(current_boot_bytes)
+
+    env.host.systemctl_runner = lambda cmd: env.reload_calls.append(tuple(cmd)) or False
+    point = next(p for p in env.installer.saved_generations()['points'] if p['sequence'] == 2026102209)
+    env.installer.restore_saved(point['name'])
+    assert env.installer._read()['glass_opt_in']['outcome'] == 'reload_pending'
+    assert snapshot.exists()
+
+    # Admin installs a new custom 86 before pending reload confirmation
+    admin_custom = gs.UNIT + b'# recreated by admin\n'
+    env.drop_86.write_bytes(admin_custom)
+    env.host.systemctl_runner = lambda cmd: env.reload_calls.append(tuple(cmd)) or True
+    before_calls = len(env.reload_calls)
+    assert env.installer.recover() is True
+    assert len(env.reload_calls) == before_calls
+    assert env.drop_86.read_bytes() == admin_custom
+    assert snapshot.exists() and snapshot.read_bytes() == current_boot_bytes
+    assert env.installer._read()['glass_opt_in']['outcome'] == 'preserved_external'

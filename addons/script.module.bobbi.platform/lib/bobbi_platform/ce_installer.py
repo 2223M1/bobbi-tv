@@ -105,7 +105,10 @@ def _place_exclusive_bytes(path, content):
 
 def _bounded_daemon_reload(runner=None):
     if runner is not None:
-        return bool(runner(['systemctl', 'daemon-reload']))
+        try:
+            return bool(runner(['systemctl', 'daemon-reload']))
+        except (OSError, ValueError, RuntimeError, TimeoutError, subprocess.SubprocessError):
+            return False
     systemctl = shutil.which('systemctl')
     if not systemctl:
         return False
@@ -120,6 +123,22 @@ def _bounded_daemon_reload(runner=None):
         return proc.returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
+
+
+def _inspect_glass_drop_in(path, expected):
+    """Classify the 86 drop-in conservatively; never confuse unreadable/external with absent."""
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return 'missing'
+    except OSError:
+        return 'unreliable'
+    if not stat.S_ISREG(info.st_mode):
+        return 'special'
+    raw = _read_ordinary_bytes(path, limit=4096)
+    if raw is None:
+        return 'unreliable'
+    return 'owned' if raw == expected else 'external'
 
 
 def program_tree(path):
@@ -306,40 +325,103 @@ class Installer:
         storage = self._storage_root()
         if storage is None:
             return
+        plan = state['glass_opt_in']
         _digest, _kind, expected, _had_snapshot = parsed
         drop = storage / _GLASS_DROP_REL
-        raw = _read_ordinary_bytes(drop, limit=4096)
-        if raw is None or raw != expected:
+        status = _inspect_glass_drop_in(drop, expected)
+        if status == 'owned':
+            _safe_path(drop).unlink()
+            plan['removed_by_tx'] = True
+            plan['reload_confirmed'] = False
+            plan['outcome'] = 'reload_pending'
+            self._write(state)
+            reloaded = _bounded_daemon_reload(getattr(self.host, 'systemctl_runner', None))
+            plan['reload_confirmed'] = reloaded
+            plan['outcome'] = 'reverted' if reloaded else 'reload_pending'
             return
-        _safe_path(drop).unlink()
-        _bounded_daemon_reload(getattr(self.host, 'systemctl_runner', None))
+        if status == 'missing':
+            if plan.get('removed_by_tx') is True:
+                reloaded = _bounded_daemon_reload(getattr(self.host, 'systemctl_runner', None))
+                plan['reload_confirmed'] = reloaded
+                plan['outcome'] = 'reverted' if reloaded else 'reload_pending'
+            else:
+                plan['removed_by_tx'] = False
+                plan['reload_confirmed'] = False
+                plan['outcome'] = 'absent_external'
+            return
+        plan['removed_by_tx'] = False
+        plan['reload_confirmed'] = False
+        plan['outcome'] = 'preserved_' + status
 
     def _cleanup_reverted_glass_snapshot(self, state):
         parsed = self._valid_glass_revert_plan(state)
         if parsed is None:
-            return
+            return False
         storage = self._storage_root()
         if storage is None:
-            return
+            return False
+        plan = state['glass_opt_in']
+        if plan.get('removed_by_tx') is not True or plan.get('reload_confirmed') is not True:
+            return False
         digest, _kind, expected, _had_snapshot = parsed
-        if _read_ordinary_bytes(storage / _GLASS_DROP_REL, limit=4096) == expected:
-            return
+        if _inspect_glass_drop_in(storage / _GLASS_DROP_REL, expected) != 'missing':
+            return False
         snapshot = storage / _GLASS_OPTIN_DIR_REL / digest / 'ce_glass_boot.py'
         raw = _read_ordinary_bytes(snapshot, limit=256 * 1024)
         if raw is None or hashlib.sha256(raw).hexdigest() != digest:
-            return
+            return False
         try:
             _safe_path(snapshot).unlink()
             try:
                 _safe_path(snapshot.parent).rmdir()
             except OSError:
                 pass
+            plan['snapshot_cleaned'] = True
+            self._write(state)
+            return True
         except (OSError, UpdateError):
-            pass
+            return False
+
+    def _glass_reload_pending(self, state):
+        if not isinstance(state, dict) or state.get('phase') != 'complete':
+            return False
+        if self._valid_glass_revert_plan(state) is None:
+            return False
+        plan = state['glass_opt_in']
+        return (plan.get('removed_by_tx') is True
+                and plan.get('reload_confirmed') is not True
+                and plan.get('outcome') == 'reload_pending')
+
+    def _confirm_pending_glass_reload(self, state):
+        parsed = self._valid_glass_revert_plan(state)
+        if parsed is None:
+            return False
+        storage = self._storage_root()
+        if storage is None:
+            return False
+        plan = state['glass_opt_in']
+        _digest, _kind, expected, _had_snapshot = parsed
+        status = _inspect_glass_drop_in(storage / _GLASS_DROP_REL, expected)
+        if status != 'missing':
+            plan['reload_confirmed'] = False
+            plan['outcome'] = 'preserved_' + status
+            self._write(state)
+            return True
+        reloaded = _bounded_daemon_reload(getattr(self.host, 'systemctl_runner', None))
+        if not reloaded:
+            return False
+        plan['reload_confirmed'] = True
+        plan['outcome'] = 'reverted'
+        self._write(state)
+        self._cleanup_reverted_glass_snapshot(state)
+        return True
 
     def _restore_glass_opt_in(self, state):
         parsed = self._valid_glass_revert_plan(state)
         if parsed is None:
+            return
+        plan = state['glass_opt_in']
+        if str(plan.get('outcome', '')).startswith('preserved_'):
             return
         storage = self._storage_root()
         if storage is None:
@@ -349,7 +431,7 @@ class Installer:
             drop = _safe_path(storage / _GLASS_DROP_REL)
         except (OSError, UpdateError):
             return
-        if drop.exists():
+        if drop.exists() or drop.is_symlink():
             return
         snapshot = storage / _GLASS_OPTIN_DIR_REL / digest / 'ce_glass_boot.py'
         if had_snapshot:
@@ -484,6 +566,11 @@ class Installer:
                     self._write(state)
                     self._restore(state)
                 return True
+            if self._glass_reload_pending(state):
+                confirmed = self._confirm_pending_glass_reload(state)
+                from .ce_recovery import clear_preparations
+                clear_preparations(self)
+                return confirmed
             from .ce_recovery import clear_preparations
             clear_preparations(self)
         return False
