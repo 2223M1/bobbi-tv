@@ -2,10 +2,10 @@
   "schema": 1,
   "components": {
     "plugin.video.bobbi": {
-      "addon.xml": "b76b1ad15e6b1f7df9aaf9a89c982f7b2465cc5c5ddd97acaa0b49afd3cbf096",
+      "addon.xml": "be240bf13124735662a83ff0739fb8cf4b49992299b6a042e8580bdea37fd49a",
       "bobbi.py": "a8dac4cd24f31fc641940def2eb8e2d619c7c02e9383fecc2a3648070be051b2",
       "bobbi.select.json": "cfbffb55a9c01049dd335dc17d9d7436656e57896c2608f06bd09dabc627c6b7",
-      "CHANGELOG.md": "1546d5ff0e6d08538858576502a87a54a972f2ab8ca2ac657798912c94f40171",
+      "CHANGELOG.md": "c40941df2f2acd2d421de75c23c2f529a99a829342d38aaa7510b992f5811d76",
       "fanart.png": "65e37420e8595145d77d54cbd42f303aeebaf14b5d13916b39c47c5d00822162",
       "icon.png": "206e58c783f6aa8f2936aafc6494edaecb28d39dcfa1d33f4335b3028109694a",
       "lib/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -286,7 +286,7 @@
       "lib/navigation.py": "87994acbcbafbab8b78cedb35f85eeb0fd293558963d81eb09a72c78aaddb736",
       "lib/pan_playback.py": "bed05ff114ccf1febf2e808d5d1f3454ee37053914254641bbb3a77a355716d7",
       "lib/player.py": "a6104656395a636c0d1a2c52aec4123725571d54106ed71f6688727101ce4bbc",
-      "lib/portable.py": "675be0f42eab1816537ceb6f00c9497a40aec990681ae3d1c7f7a83c76fa7751",
+      "lib/portable.py": "490a6a2293d9f27d2ec85eb8c579f03893c85af520a4c3c8fe86b88a57e5b9d3",
       "lib/portable_runtime.py": "050c1554014f97cc65064eb8c858f54f33964a2ce3fe7be1525b248c2f067ee4",
       "lib/router.py": "0005d23fde8b58c0d16d91f37f6c41a428bdcf7d1b1600198e2502bbddbaab71",
       "lib/search.py": "1e67829e4b52826234179578f738ac69d3be7b4fe7a468c1a00780c3ac27682e",
@@ -313,9 +313,9 @@
       "lib/services/trakt_sync.py": "e24058eafc98c64f59abd5dd8a7284e1078c54305b76dc430ea0476f849fef22",
       "lib/services/webserver.py": "b6e8ae95896015ca5409f9c2993f6e3ddc747d2362bbd85097be35bd4bd02af1",
       "lib/services/widget_refresh.py": "364e7ec3d5689ad84dea4d081e64165391af5202577470d0d7f399f66867b967",
-      "lib/stock_player.py": "f7626b4991b315fb8e826bb1ca7d82d8aad157e6863e34a55a93d4fee524de3b",
+      "lib/stock_player.py": "1e18300ab85fb6b01112e7027d15679cfca067a77c2b98d7348f3a28181d68cd",
       "lib/updater.py": "5ff73ea61071a28aed30fb2bb12d971f275a39e5d31052d4552c99e4760867e6",
-      "lib/utils/clients/utils.py": "24e3a50b55db441d39f928437f9fde092ce4d6927410e87589d0ee9c39b6b385",
+      "lib/utils/clients/utils.py": "253ef0c663a8daba3fca0971378592281efc53f1cf7f6ca44caf1a62c9e5584c",
       "lib/utils/debrid/debrid_utils.py": "f8b12bb922ab1ba4fb474eb6c6f89128b70d0d15a14381752956eba544ede55d",
       "lib/utils/debrid/qrcode_utils.py": "f105d6f37ba48302db1cb3c79580af8180bbaac401569408644c4be164d3bdce",
       "lib/utils/debrid/search_check.py": "2b61679b4eb502543ce85230d02bcdf00e161bd8b2928d937968a05743a12ce9",
@@ -974,7 +974,7 @@
       "resources/white.png": "1b285f3936913e90a0dd6e0e07b8f09b964a4e4b95cca70b1883a576183642fc"
     },
     "script.bobbi.start": {
-      "addon.xml": "9aec880fb71e8319436b9504ad11059ced05811b1536e88176f102ac715c11a0",
+      "addon.xml": "31639a9da8af4671de2954d31ee719a2ac21ac2192028b950889d80035ba8462",
       "default.py": "61a8c8dea81ac2d99b97a3bcf5f5927a61cffdded9bbbcfe1e2a33aafaa57c89",
       "resources/language/resource.language.en_gb/strings.po": "402f393a70e537cfe5c1a5e49e5649351ef75735fd40bd7172788ca97e35a1bc",
       "resources/language/resource.language.zh_cn/strings.po": "b26424b0f8df63894e9eed5d6df3037003c7f62ab17d3007e9690b8bff55859e"
@@ -1161,7 +1161,7 @@
       "resources/settings.xml": "422d302f662b1eca9e872cb663f342cd757d29dd3e24124fa2779486b46a3b3b"
     },
     "script.module.bobbi.platform": {
-      "addon.xml": "0d15a6e498a087bb936282a110a740225409bdf2a45d3c192c1f6533071a2ed5",
+      "addon.xml": "9a7388587270f7f93cbe7b30e21d0fb7f0210d8b07b56e35b10ddc9892a2d06c",
       "lib/bobbi_platform/__init__.py": "691d6a67c49a1ef4a8d8f5e6c5d732f271a4ffbcd755eb4b1da424b87554fb97",
       "lib/bobbi_platform/_vendor/__init__.py": "22e2f9041b74d877917f3bf76e71e521b21368602291a46e4cbc8218c45f233b",
       "lib/bobbi_platform/_vendor/segno/__init__.py": "d6fec9545c9e5f4738f56d74940d4874dfaa78b2bb8180d463035679284995ae",
@@ -1255,7 +1255,7 @@
       "lib/bobbi_platform/pan_ui.py": "ec85cefbf79e2cd645ec20fb4c30feae8300fdd93e13d1e1ed7edbe0bd624ec7",
       "lib/bobbi_platform/pan_xunlei.py": "df11d0e012f44e1aa90d5240854a6ae1eb69d47723e0a2d12fd10dee35b1a899",
       "lib/bobbi_platform/paths.py": "ac030ea45d1aaf9d1eb974fbdef19bc6d82d09f000778405666dc2920b9aaf3c",
-      "lib/bobbi_platform/playback.py": "e547c552cf9369310ded619614e5c4fd1ad9a3485145ce06f593661f3bd4357b",
+      "lib/bobbi_platform/playback.py": "741fadec371723ba6806c1c27a917ab95928ec58d4e737df062ca526b3c30382",
       "lib/bobbi_platform/playback_accounts.py": "50a978792f788265755b0c2ff5b0aaf9baf1490edf1f488b112e155231f2665f",
       "lib/bobbi_platform/playback_client.py": "120f13c058ef6636fe8576dde6b86c94e2b9a99208a10055c4e6ac32dfe5140f",
       "lib/bobbi_platform/power_menu.py": "685b9c310124fa264521b38d804b11dee62dd61f91f830f9ad6472ea291dee86",

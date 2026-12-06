@@ -5,9 +5,122 @@ startup receipt. The caller resolves one user-selected source and attaches its
 identity. Kodi alone owns playback after this submission.
 """
 import hashlib
+import json
 import re
 import threading
 from urllib.parse import urlsplit
+
+
+SUBTITLE_IPC_KEYS = (
+    '_account',
+    'ids',
+    'tv_data',
+    'source_title',
+    'release_title',
+    'showtitle',
+    'title',
+    'mode',
+    'year',
+    '_share',
+    '_torrent',
+)
+
+IPC_BULK_METADATA_KEYS = (
+    'cast',
+    'crew',
+    'catalog_aliases',
+    'videos',
+    'trailers',
+    'images',
+    'translations',
+    'alternative_titles',
+    'keywords',
+    'release_dates',
+    'recommendations',
+    'similar',
+    'reviews',
+)
+
+IPC_COSMETIC_KEYS = (
+    'overview',
+    'description',
+    'plot',
+    'clearart',
+    'keyart',
+    'banner',
+    'landscape',
+    'clearlogo',
+    'genres',
+    'countries',
+    'genre_ids',
+    'stream_subtitles',
+    'pack_seasons',
+    'pack_reason',
+    'episode_title_zh',
+    'episode_title_en',
+    'episode_display_title',
+    'display_title',
+    'display_subtitle',
+    'vote_average',
+    'vote_count',
+    'popularity',
+)
+
+STANDARD_IPC_BUDGET_BYTES = 14336
+
+
+def _ipc_payload_bytes(operation, request_id, data):
+    return len(
+        json.dumps(
+            {
+                'action': 'standard_playback',
+                'body': {
+                    'operation': operation,
+                    'request_id': request_id,
+                    'data': data,
+                },
+            },
+            ensure_ascii=False,
+            separators=(',', ':'),
+            allow_nan=False,
+        ).encode('utf-8')
+    )
+
+
+def compact_subtitle_data(data):
+    """Keep only fields needed by StandardPlayback subtitle discovery."""
+    if not isinstance(data, dict):
+        return {}
+    return {key: data[key] for key in SUBTITLE_IPC_KEYS if key in data}
+
+
+def compact_standard_register_data(data, *, request_id='', max_bytes=STANDARD_IPC_BUDGET_BYTES):
+    """Strip bulky non-playback metadata before local standard_playback IPC."""
+    if not isinstance(data, dict):
+        return {}
+    trimmed = {key: value for key, value in data.items() if key not in IPC_BULK_METADATA_KEYS}
+    if 'description' in trimmed and 'overview' in trimmed:
+        trimmed.pop('overview', None)
+    for prose_key in ('overview', 'description', 'plot'):
+        value = trimmed.get(prose_key)
+        if isinstance(value, str) and len(value) > 512:
+            trimmed[prose_key] = value[:512]
+    req = request_id or str(trimmed.get('request_id') or '')
+    try:
+        size = _ipc_payload_bytes('register', req, trimmed)
+    except (TypeError, ValueError):
+        return trimmed
+    if size <= max_bytes:
+        return trimmed
+    for key in IPC_COSMETIC_KEYS:
+        if key in trimmed:
+            trimmed.pop(key, None)
+            try:
+                if _ipc_payload_bytes('register', req, trimmed) <= max_bytes:
+                    break
+            except (TypeError, ValueError):
+                break
+    return trimmed
 
 
 class UnsupportedPlayback(ValueError):

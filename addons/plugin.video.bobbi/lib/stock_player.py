@@ -1,7 +1,11 @@
 """Single standard handoff, observed by the resident StandardPlayback service."""
 from threading import Event
 from bobbi_platform.kodi import standard_handoff
-from bobbi_platform.playback import selected_identity
+from bobbi_platform.playback import (
+    selected_identity,
+    compact_subtitle_data,
+    compact_standard_register_data,
+)
 _CAPTURE_PREPARED = object()
 _CAPTURE_HOST = object()
 
@@ -51,9 +55,11 @@ class JacktookPLayer:
         else:
             call('standard_playback', dict(operation='select', request_id=request, account=account))
         if not data.get('_pan_file'):
-            call('standard_playback', dict(operation='subtitle_start', request_id=request, data=data))
+            call('standard_playback', dict(operation='subtitle_start', request_id=request,
+                                           data=compact_subtitle_data(data)))
         data = resolve_selected(data, self._cinema_cancel.is_set, session=self.prepared_session)
-        result = call('standard_playback', dict(operation='register', request_id=request, data=data))
+        result = call('standard_playback', dict(operation='register', request_id=request,
+                                                data=compact_standard_register_data(data, request_id=request)))
         if not result.get('accepted'):
             return
         if result.get('subtitles_path'):

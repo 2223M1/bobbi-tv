@@ -41,9 +41,9 @@ def validate_credentials(indexer: str, host: Optional[str], api_key: Optional[st
 def build_jackett_client(settings_getter=None) -> Optional[object]:
     from lib.clients.jackett import Jackett
     setting = settings_getter or get_setting
-    host = str(setting("jackett_host", ""))
-    api_key = str(setting("jackett_apikey", ""))
-    port = str(setting("jackett_port", "9117"))
+    host = str(setting("jackett_host", "") or "")
+    api_key = str(setting("jackett_apikey", "") or "")
+    port = str(setting("jackett_port", "9117") or "9117")
 
     if not validate_credentials(Indexer.JACKETT, host, api_key):
         return None
@@ -54,9 +54,9 @@ def build_jackett_client(settings_getter=None) -> Optional[object]:
 def build_prowlarr_client(settings_getter=None) -> Optional[object]:
     from lib.clients.prowlarr import Prowlarr
     setting = settings_getter or get_setting
-    host = str(setting("prowlarr_host"))
-    api_key = str(setting("prowlarr_apikey"))
-    port = str(setting("prowlarr_port", "9696"))
+    host = str(setting("prowlarr_host", "") or "")
+    api_key = str(setting("prowlarr_apikey", "") or "")
+    port = str(setting("prowlarr_port", "9696") or "9696")
 
     if not validate_credentials(Indexer.PROWLARR, host, api_key):
         return None
@@ -67,8 +67,8 @@ def build_prowlarr_client(settings_getter=None) -> Optional[object]:
 def build_jackgram_client(settings_getter=None) -> Optional[object]:
     from lib.clients.jackgram.client import Jackgram
     setting = settings_getter or get_setting
-    host = str(setting("jackgram_host"))
-    token = str(setting("jackgram_token", ""))
+    host = str(setting("jackgram_host", "") or "")
+    token = str(setting("jackgram_token", "") or "")
 
     if not validate_credentials(Indexer.JACKGRAM, host):
         return None
@@ -79,8 +79,8 @@ def build_zilean_client(settings_getter=None) -> Optional[object]:
     from lib.clients.zilean import Zilean
 
     setting = settings_getter or get_setting
-    timeout = int(setting("zilean_timeout"))
-    host = str(setting("zilean_host"))
+    timeout = int(setting("zilean_timeout", 10) or 10)
+    host = str(setting("zilean_host", "") or "")
 
     if not validate_credentials(Indexer.ZILEAN, host):
         return None
@@ -96,9 +96,9 @@ def build_burst_client(settings_getter=None) -> object:
 def build_easynews_client(settings_getter=None) -> Optional[object]:
     from lib.clients.easynews import Easynews
     setting = settings_getter or get_setting
-    user = str(setting("easynews_user"))
-    password = str(setting("easynews_password"))
-    timeout = int(setting("easynews_timeout"))
+    user = str(setting("easynews_user", "") or "")
+    password = str(setting("easynews_password", "") or "")
+    timeout = int(setting("easynews_timeout", 10) or 10)
 
     if not validate_key(user, Indexer.EASYNEWS) or not validate_key(password, Indexer.EASYNEWS):
         return None

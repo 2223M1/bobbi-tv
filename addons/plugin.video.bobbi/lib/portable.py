@@ -2,13 +2,29 @@
 from uuid import uuid4
 import xbmc
 import xbmcgui
-from bobbi_platform.playback import selected_identity, UnsupportedPlayback
+from bobbi_platform.playback import (
+    selected_identity,
+    UnsupportedPlayback,
+    compact_subtitle_data,
+    compact_standard_register_data,
+)
 from bobbi_platform.kodi import standard_handoff
 from bobbi_platform.onboarding import engine_message
 from bobbi_platform.torrserver import TorrServerClient, TorrServerError, Cancelled, selected_magnet
 from bobbi_platform.runtime import call
 
 SELECTION = 'bobbi.portable_selection'
+
+
+def _share_error_message(error):
+    try:
+        from bobbi_catalog.api import ShareError
+        if isinstance(error, ShareError):
+            from bobbi_core.share_failure import message as share_message
+            return share_message(error.code)
+    except ImportError:
+        pass
+    return None
 
 
 def local_client():
@@ -213,7 +229,8 @@ def manual_modal(window, base_modal):
                     size=source.size, account=window.item_information['_account'],
                     media=media_key((window.item_information.get('ids') or {}).get('tmdb_id'),
                         window.item_information.get('mode'), tv.get('season'), tv.get('episode')))
-            call('standard_playback', dict(operation='subtitle_start', request_id=request_id, data=subtitle_data))
+            call('standard_playback', dict(operation='subtitle_start', request_id=request_id,
+                                           data=compact_subtitle_data(subtitle_data)))
             if provider_files:
                 def provider_current():
                     return still_selected() and call('standard_playback',
@@ -259,7 +276,8 @@ def manual_modal(window, base_modal):
                     data['subtitles_path'] = paths
             if not still_selected():
                 return False
-            accepted = call('standard_playback', dict(operation='register', request_id=request_id, data=data))
+            accepted = call('standard_playback', dict(operation='register', request_id=request_id,
+                                                      data=compact_standard_register_data(data, request_id=request_id)))
             if not accepted.get('accepted'):
                 return False
             if accepted.get('subtitles_path'):
@@ -287,8 +305,8 @@ def manual_modal(window, base_modal):
             window.last_error = engine_message(error.code)
         except UnsupportedPlayback as error:
             window.last_error = str(error)
-        except (ValueError, OSError, RuntimeError):
-            window.last_error = '片源解析失败，请重试或选择其他片源。'
+        except (ValueError, OSError, RuntimeError) as error:
+            window.last_error = _share_error_message(error) or '片源解析失败，请重试或选择其他片源。'
             if handoff is not None and handoff.state == 'submission_unknown':
                 # The command may have reached Kodi. Never retry it or invoke
                 # legacy cancellation that stops another/current video.
