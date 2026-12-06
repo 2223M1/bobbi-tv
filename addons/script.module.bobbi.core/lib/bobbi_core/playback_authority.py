@@ -19,9 +19,11 @@ from bobbi_core.file_evidence import PLAY_ONCE_EVIDENCE
 # New/unknown operations default to observation, never incidental pause/resume.
 _WINDOW_CONTROL_OPERATIONS = (
     'playback_command', 'segment_register', 'segment_action', 'reserve_next_picker',
-    'select', 'bind_file', 'torrent_subtitle_context', 'claim_start', 'resolver_failed',
+    'select', 'bind_file', 'torrent_subtitle_context', 'register_manual_subtitle',
+    'claim_start', 'resolver_failed',
     'cancel', 'register_window', 'begin_window_close', 'close_window',
-    'auto_chinese_subtitle', 'transport_capture', 'transport_stop', 'authorize_next',
+    'auto_chinese_subtitle', 'apply_manual_subtitle', 'transport_capture', 'transport_stop',
+    'authorize_next',
     'manual_next', 'reserve_child', 'consume_next', 'return_to_menu', 'claim_fullscreen',
     'request_fullscreen', 'confirm_fullscreen', 'acquire_pause', 'release_pause',
 )
@@ -94,6 +96,7 @@ class PlaybackAuthority:
         self.next_picker = None
         self.subtitle_pending = None
         self.subtitle_completed = None
+        self.manual_subtitle = None
         self.start_receipt = None
         self.start_receipt_consumed = False
         self.loading_close = None
@@ -156,6 +159,7 @@ class PlaybackAuthority:
             self.account_revocation = None
             return False
         self.continuation = None
+        self.manual_subtitle = None
         request = desired['request_id']
         owner.cancel(owner.boot_id, owner.epoch, request)
         if self.native_epoch == pending['epoch']:
@@ -947,6 +951,7 @@ class PlaybackAuthority:
                 self.reserved_continuation = False
                 self.next_picker = None
                 self.subtitle_pending = None
+                self.manual_subtitle = None
                 self.start_receipt = None
                 self.start_receipt_consumed = False
                 self.loading_close = None
@@ -985,6 +990,47 @@ class PlaybackAuthority:
                 return {'registered': False}
             setter(args[2], owner.desired['file_identity'], metadata)
             return {'registered': True}
+        if operation == 'register_manual_subtitle':
+            from bobbi_core.manual_subtitle import export_to_native_cache
+            if (not owner._current(*args) or self.native_epoch != self.reservation_epoch
+                    or not owner.desired['file_bound'] or not owner.desired['start_claimed']):
+                return {'registered': False, 'reason': 'STALE'}
+            file_identity = message.get('file_identity')
+            if file_identity is not None and file_identity != owner.desired['file_identity']:
+                return {'registered': False, 'reason': 'FILE_IDENTITY_MISMATCH'}
+            if self.subtitle_root is None or self.profile_current() is not True:
+                return {'registered': False, 'reason': 'SUBTITLE_ROOT_UNAVAILABLE'}
+            acct_check = self.accounts.is_current if self.accounts is not None else None
+            exported = export_to_native_cache(
+                message.get('manual_subtitle'),
+                args[2],
+                self.subtitle_root,
+                account_current=acct_check,
+                current=self.profile_current,
+            )
+            if exported is None:
+                return {'registered': False, 'reason': 'SUBTITLE_EXPORT_INVALID'}
+            existing = self.manual_subtitle
+            if (existing is not None and existing['request_id'] == args[2]
+                    and existing['file_identity'] == owner.desired['file_identity']):
+                if existing['sha256'] == exported['sha256']:
+                    return {'registered': True, 'path': existing['path'],
+                            'sha256': existing['sha256'], 'bytes': existing['bytes']}
+                return {'registered': False, 'reason': 'ALREADY_REGISTERED'}
+            self.manual_subtitle = dict(
+                request_id=args[2],
+                file_identity=owner.desired['file_identity'],
+                path=exported['path'],
+                sha256=exported['sha256'],
+                bytes=exported['bytes'],
+                origin=exported['origin'],
+                account_scope=deepcopy(exported['account_scope']),
+                applied=False,
+                result=None,
+                pending=None,
+            )
+            return {'registered': True, 'path': exported['path'],
+                    'sha256': exported['sha256'], 'bytes': exported['bytes']}
         if operation in ('claim_start', 'claim_status'):
             if owner.desired and owner.desired['selection_identity'].startswith('next-picker:'):
                 return {'status': 'UI_ONLY'}
@@ -1047,6 +1093,7 @@ class PlaybackAuthority:
             observed = deepcopy(owner.observed)
             accepted = owner.cancel(*args)
             if accepted:
+                self.manual_subtitle = None
                 if self.fullscreen_attempt and self.fullscreen_attempt['args'] == args and not owner.desired['fullscreen_confirmed']:
                     self._handoff_note(args[2], 'FAIL', 'NATIVE_FULLSCREEN_UNCONFIRMED',
                                        2 if self.fullscreen_attempt['retried'] else 1)
@@ -1106,6 +1153,12 @@ class PlaybackAuthority:
             result = self._auto_chinese_subtitle(args, instance, row, message.get('subtitle_context'))
             self._publish_subtitle_status(args, instance, result,
                                           message.get('subtitle_final_attempt') is True)
+            return result
+        if operation == 'apply_manual_subtitle':
+            result = self._apply_manual_subtitle(args, instance, row)
+            if result.get('status') not in ('NO_MANUAL_SUBTITLE', 'STALE'):
+                self._publish_subtitle_status(args, instance, result,
+                                              message.get('subtitle_final_attempt') is True)
             return result
         if operation in ('transport_capture', 'transport_status', 'transport_stop'):
             from .transport_handoff import dispatch
@@ -1277,6 +1330,10 @@ class PlaybackAuthority:
                 return {'status': 'INTENT_PROTOCOL_UNAVAILABLE'}
         if captured['subtitle_intent'] != captured['subtitle_auto_intent']:
             return {'status': 'MANUAL_PRESERVED'}
+        if (self.manual_subtitle is not None
+                and self.manual_subtitle['request_id'] == args[2]
+                and self.manual_subtitle['file_identity'] == captured.get('file_identity')):
+            return {'status': 'MANUAL_PRESERVED'}
         completed_key = (instance, args[2], captured['subtitle_intent'], self.reservation_epoch)
         if self.subtitle_completed and self.subtitle_completed[0] == completed_key:
             return dict(self.subtitle_completed[1])
@@ -1387,3 +1444,137 @@ class PlaybackAuthority:
                                          candidate=result.get('state') == 'candidate')
             return {'status': 'QUEUED'}
         return {'status': 'CONTROL_UNAVAILABLE'}
+
+    def _apply_manual_subtitle(self, args, instance, row):
+        """Apply one registered explicit pre-selected subtitle once at AV_STARTED.
+
+        Prior saved track/Off settings leave subtitle_intent == subtitle_auto_intent
+        at AV_STARTED and are overridden by this explicit selection. Any manual
+        user Off or track change after start increments subtitle_intent and wins.
+        """
+        import hashlib
+        import os
+        from pathlib import Path
+        import stat
+
+        ms = self.manual_subtitle
+        if ms is None:
+            return {'status': 'NO_MANUAL_SUBTITLE'}
+        if (not row or row['phase'] != 'AV_STARTED' or row['native_instance'] != instance
+                or row['request_id'] != args[2] or ms['request_id'] != args[2]
+                or row.get('file_identity') != ms['file_identity']
+                or self.native_epoch != self.reservation_epoch
+                or not self.owner.owns_instance(*args, instance)):
+            return {'status': 'STALE'}
+        if ms['applied'] is True:
+            return dict(ms['result'])
+        if self.profile_current() is not True or self.subtitle_root is None:
+            ms['applied'] = True
+            ms['result'] = {'status': 'STALE'}
+            return {'status': 'STALE'}
+        if ms['account_scope'] is not None:
+            if self.accounts is None or not self.accounts.is_current(ms['account_scope']):
+                ms['applied'] = True
+                ms['result'] = {'status': 'STALE'}
+                return {'status': 'STALE'}
+        catalog = self.native.subtitles()
+        if not isinstance(catalog, dict) or catalog.get('status') != 'READY':
+            return {'status': 'CATALOG_UNAVAILABLE'}
+        captured = receipt(catalog.get('receipt'))
+        if (not captured or captured['native_instance'] != instance
+                or captured['request_id'] != args[2] or captured['phase'] != 'AV_STARTED'
+                or captured.get('file_identity') != ms['file_identity']
+                or catalog.get('selection_epoch') != self.reservation_epoch):
+            return {'status': 'STALE'}
+        for key in ('subtitle_intent', 'subtitle_auto_intent'):
+            if type(captured.get(key)) is not int or captured[key] < 0:
+                ms['applied'] = True
+                ms['result'] = {'status': 'INTENT_PROTOCOL_UNAVAILABLE'}
+                return dict(ms['result'])
+        # Post-start user manual Off or track change increments subtitle_intent
+        # above subtitle_auto_intent and must win over delayed pre-selected intent.
+        if captured['subtitle_intent'] != captured['subtitle_auto_intent']:
+            ms['applied'] = True
+            ms['result'] = {'status': 'MANUAL_PRESERVED'}
+            return dict(ms['result'])
+        if captured.get('subtitle_file_applied') is True:
+            current = self.refresh()
+            if (not current or current['native_instance'] != instance
+                    or current.get('subtitle_intent') != captured['subtitle_intent']
+                    or current.get('subtitle_auto_intent') != captured['subtitle_auto_intent']
+                    or not self.owner.owns_instance(*args, instance)):
+                return {'status': 'STALE'}
+            if (captured.get('subtitle_file_sha256') == ms['sha256']
+                    and catalog.get('visible') is True):
+                result = {'status': 'MANUAL_SUBTITLE_CONFIRMED', 'subtitle_sha256': ms['sha256']}
+                ms['applied'] = True
+                ms['result'] = result
+                return dict(result)
+            result = {'status': 'CONTROL_NOT_CONFIRMED', 'subtitle_sha256': captured.get('subtitle_file_sha256')}
+            ms['applied'] = True
+            ms['result'] = result
+            return dict(result)
+        pending = ms['pending']
+        if (pending is not None and pending['instance'] == instance
+                and pending['subtitle_intent'] == captured['subtitle_intent']
+                and pending['epoch'] == self.reservation_epoch):
+            if monotonic() - pending['submitted'] < 3.0:
+                return {'status': 'QUEUED'}
+            ms['applied'] = True
+            ms['result'] = {'status': 'CONTROL_NOT_CONFIRMED'}
+            return dict(ms['result'])
+        root = self.subtitle_root + os.sep
+        target = Path(ms['path'])
+        if (not ms['path'].startswith(root)
+                or not re.fullmatch(r'[0-9a-f]{32}\.(?:srt|ass|ssa|vtt)', ms['path'][len(root):])):
+            ms['applied'] = True
+            ms['result'] = {'status': 'SUBTITLE_EXPORT_INVALID'}
+            return dict(ms['result'])
+        try:
+            tinfo = target.lstat()
+            if not stat.S_ISREG(tinfo.st_mode) or tinfo.st_size != ms['bytes']:
+                raise ValueError('size_drift')
+            with target.open('rb') as stream:
+                raw = stream.read(ms['bytes'] + 1)
+            if len(raw) != ms['bytes'] or hashlib.sha256(raw).hexdigest() != ms['sha256']:
+                raise ValueError('digest_drift')
+        except (OSError, ValueError):
+            ms['applied'] = True
+            ms['result'] = {'status': 'SUBTITLE_EXPORT_INVALID'}
+            return dict(ms['result'])
+        current = self.refresh()
+        if (self.profile_current() is not True or not current or current['phase'] != 'AV_STARTED'
+                or current['native_instance'] != instance
+                or current['request_id'] != args[2]
+                or current.get('file_identity') != ms['file_identity']
+                or current.get('subtitle_intent') != captured['subtitle_intent']
+                or current.get('subtitle_auto_intent') != captured['subtitle_auto_intent']
+                or not self.owner.owns_instance(*args, instance)):
+            return {'status': 'STALE'}
+        if ms['account_scope'] is not None and (self.accounts is None or not self.accounts.is_current(ms['account_scope'])):
+            ms['applied'] = True
+            ms['result'] = {'status': 'STALE'}
+            return {'status': 'STALE'}
+        command = dict(
+            path=ms['path'],
+            sha256=ms['sha256'],
+            bytes=ms['bytes'],
+            native_instance=instance,
+            request_id=args[2],
+            selection_epoch=self.reservation_epoch,
+            subtitle_intent=captured['subtitle_intent'],
+            command_id=uuid4().hex,
+        )
+        accepted = self.native.subtitle_file(command)
+        if isinstance(accepted, dict) and accepted.get('queued') is True:
+            ms['pending'] = dict(
+                instance=instance,
+                subtitle_intent=captured['subtitle_intent'],
+                epoch=self.reservation_epoch,
+                command_id=command['command_id'],
+                submitted=monotonic(),
+            )
+            return {'status': 'QUEUED'}
+        ms['applied'] = True
+        ms['result'] = {'status': 'CONTROL_UNAVAILABLE'}
+        return dict(ms['result'])

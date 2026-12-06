@@ -13,10 +13,12 @@ import os
 from pathlib import Path
 import re
 import stat
+import tempfile
 import time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 EXTENSIONS = frozenset({'.srt', '.ass', '.ssa', '.sub', '.vtt', '.txt'})
+NATIVE_TEXT_EXTENSIONS = frozenset({'.srt', '.ass', '.ssa', '.vtt'})
 ORIGINS = frozenset({'local', 'phone_upload'})
 MAX_BYTES = 8 * 1024 * 1024
 MAX_AGE_SECONDS = 600.0
@@ -183,10 +185,83 @@ def handoff_url(url, intent, request_id, now=None, *, account_current=None):
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(cleaned), parts.fragment))
 
 
-def attach(item, intent, context, url, now=None, *, account_current=None):
+def export_to_native_cache(intent, request_id, root, now=None, *, account_current=None, current=lambda: True):
+    """Export one verified manual text subtitle into the native subtitle cache.
+
+    Reuses the exact private-directory, same-volume, read-only, SHA-256-verified
+    boundary required by ``Player.BobiSubtitleFile``. Never guesses stream index
+    or relaxes format/profile/account checks.
+    """
+    if root is None or current() is not True:
+        return None
+    proof = checked(intent, request_id, now, verify_file=True, account_current=account_current)
+    if proof is None:
+        return None
+    extension = Path(proof['path']).suffix.lower()
+    if extension not in NATIVE_TEXT_EXTENSIONS:
+        return None
+    try:
+        from bobbi_core.font_cache import safe_directory
+        directory = safe_directory(root)
+        info = directory.stat()
+        if ((os.name == 'posix' and stat.S_IMODE(info.st_mode) & 0o022)
+                or (hasattr(os, 'getuid') and info.st_uid != os.getuid())):
+            return None
+        with open(proof['path'], 'rb') as source:
+            raw = source.read(MAX_BYTES + 1)
+        if len(raw) != proof['bytes'] or hashlib.sha256(raw).hexdigest() != proof['sha256']:
+            return None
+        target = directory / (proof['sha256'][:32] + extension)
+        if not target.exists() and not target.is_symlink():
+            fd, temporary = tempfile.mkstemp(prefix='.manual-sub-', dir=directory)
+            try:
+                with os.fdopen(fd, 'wb') as stream:
+                    stream.write(raw)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.chmod(temporary, 0o444)
+                if current() is not True:
+                    return None
+                try:
+                    if os.name == 'nt':
+                        os.rename(temporary, target)
+                    else:
+                        os.link(temporary, target)
+                except FileExistsError:
+                    pass  # Identical content publication is re-verified below.
+            finally:
+                if Path(temporary).exists():
+                    if os.name == 'nt':
+                        os.chmod(temporary, 0o600)
+                    Path(temporary).unlink()
+        tinfo = target.lstat()
+        if (not stat.S_ISREG(tinfo.st_mode) or tinfo.st_dev != directory.stat().st_dev
+                or tinfo.st_size != len(raw) or stat.S_IMODE(tinfo.st_mode) & 0o222
+                or (hasattr(os, 'getuid') and tinfo.st_uid != os.getuid())):
+            return None
+        with target.open('rb') as stream:
+            digest = hashlib.sha256(stream.read(len(raw) + 1)).hexdigest()
+        if digest != proof['sha256'] or current() is not True:
+            return None
+        return dict(
+            path=str(target),
+            sha256=digest,
+            bytes=len(raw),
+            origin=proof['origin'],
+            request_id=request_id,
+            account_scope=deepcopy(proof['account_scope']),
+        )
+    except (OSError, ValueError):
+        return None
+
+
+def attach(item, intent, context, url, now=None, *, account_current=None, subtitle_path=None):
     """Attach an explicit manual subtitle ONCE to the final bound media ListItem.
 
     Called only after exact final-file bind/claim on a non-plugin media URL.
+    When ``subtitle_path`` is supplied (the verified native cache copy), it must
+    independently match the proof's byte size and SHA-256 so ListItem and
+    native ``AddSubtitleFile`` share the exact path without duplicate tracks.
     """
     for suffix in PROPERTIES:
         item.setProperty('bobitv.manual_subtitle.' + suffix, '')
@@ -203,7 +278,13 @@ def attach(item, intent, context, url, now=None, *, account_current=None):
     proof = checked(intent, request, now, verify_file=True, account_current=account_current)
     if proof is None:
         return False
-    item.setSubtitles([proof['path']])
+    effective_path = proof['path']
+    if subtitle_path is not None:
+        inspected = _inspect_file(subtitle_path)
+        if inspected is None or inspected != (proof['bytes'], proof['sha256']):
+            return False
+        effective_path = subtitle_path
+    item.setSubtitles([effective_path])
     item.setProperty('bobitv.manual_subtitle.request_id', request)
     item.setProperty('bobitv.manual_subtitle.sha256', proof['sha256'])
     item.setProperty('bobitv.manual_subtitle.origin', proof['origin'])

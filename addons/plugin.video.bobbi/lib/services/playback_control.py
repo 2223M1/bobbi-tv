@@ -248,6 +248,7 @@ class KodiNative:
                   'QUEUED': '正在查找中文字幕',
                   'CANDIDATE_LOADED': '中文字幕已加载',
                   'CONFIRMED': '中文字幕已启用',
+                  'MANUAL_SUBTITLE_CONFIRMED': '已启用手动字幕',
                   'NO_QUALIFIED_CHINESE_SUBTITLE': '未找到匹配中文字幕',
                   'MANUAL_PRESERVED': '字幕已由你手动控制',
                   'SUBTITLE_PROVIDER_AUTH_REQUIRED': '字幕服务尚未登录或配置 · 可手动选择',

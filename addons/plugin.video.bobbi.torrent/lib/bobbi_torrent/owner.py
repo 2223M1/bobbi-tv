@@ -160,11 +160,32 @@ class Owner:
             self._manual_subtitle_consumed = True
             try:
                 from time import time
-                from bobbi_core.manual_subtitle import attach as attach_manual_subtitle
+                from bobbi_core.manual_subtitle import attach as attach_manual_subtitle, checked as checked_manual_subtitle
                 prepared = getattr(self, 'prepared_session', None)
                 acct_check = prepared.account_current if prepared is not None else None
-                attach_manual_subtitle(item, manual_subtitle, context, url, time(),
-                                       account_current=acct_check)
+                now = time()
+                proof = checked_manual_subtitle(
+                    manual_subtitle, request_id, now, verify_file=True, account_current=acct_check,
+                )
+                staged_path = None
+                if proof is not None:
+                    try:
+                        reg = p.call(dict(
+                            {k: context[k] for k in ('boot_id', 'epoch', 'request_id')},
+                            file_identity=identity,
+                            operation='register_manual_subtitle',
+                            manual_subtitle=proof,
+                        ))
+                        if isinstance(reg, dict) and reg.get('registered') is True and reg.get('path'):
+                            staged_path = reg['path']
+                    except (OSError, RuntimeError, ValueError, TypeError):
+                        staged_path = None
+                if not attach_manual_subtitle(
+                    item, manual_subtitle, context, url, now,
+                    account_current=acct_check, subtitle_path=staged_path,
+                ) and staged_path is not None:
+                    attach_manual_subtitle(item, manual_subtitle, context, url, now,
+                                           account_current=acct_check)
             except Exception:
                 pass  # Explicit subtitle attachment failure must not fail video open.
         try:

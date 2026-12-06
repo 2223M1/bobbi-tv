@@ -126,6 +126,10 @@ class JacktookPLayer(xbmc.Player):
         self._cinema_subtitle_manual = False
         self._cinema_subtitle_observed = None
         self._manual_subtitle_consumed = False
+        self._manual_subtitle_pending = False
+        self._manual_subtitle_done = False
+        self._manual_subtitle_attempts = 0
+        self._manual_subtitle_due = 0.0
         self._monitor_wake = Event()
 
     def _activate_playback_session(self):
@@ -470,6 +474,7 @@ class JacktookPLayer(xbmc.Player):
                         )
                         if allowed_sub is not None and 'manual_subtitle=' in updated_url:
                             self._manual_subtitle_consumed = True
+                            self._manual_subtitle_pending = True
                             self._cinema_subtitle_manual = True
                         self.url = updated_url
                     except Exception:
@@ -1072,8 +1077,35 @@ class JacktookPLayer(xbmc.Player):
             if ctx is not None:
                 if not isinstance(ctx, dict) or ctx.get('request_id') != request_id:
                     return
-                if not attach_manual_subtitle(list_item, raw_intent, ctx, url, now, account_current=acct_check):
-                    return
+                staged_path = None
+                registered = False
+                pclient = getattr(self, 'playback_client', None)
+                if pclient is not None and hasattr(pclient, 'call'):
+                    try:
+                        reg = pclient.call(dict(
+                            boot_id=ctx['boot_id'],
+                            epoch=ctx['epoch'],
+                            request_id=request_id,
+                            file_identity=ctx['file_identity'],
+                            operation='register_manual_subtitle',
+                            manual_subtitle=raw_intent,
+                        ))
+                        if isinstance(reg, dict) and reg.get('registered') is True and reg.get('path'):
+                            staged_path = reg['path']
+                            registered = True
+                    except Exception:
+                        staged_path = None
+                        registered = False
+                if not attach_manual_subtitle(
+                    list_item, raw_intent, ctx, url, now,
+                    account_current=acct_check, subtitle_path=staged_path,
+                ):
+                    if staged_path is None or not attach_manual_subtitle(
+                        list_item, raw_intent, ctx, url, now, account_current=acct_check,
+                    ):
+                        return
+                    registered = False
+                self._manual_subtitle_pending = registered
             else:
                 proof = checked_manual_subtitle(raw_intent, request_id, now, account_current=acct_check)
                 if not proof:
@@ -1183,11 +1215,65 @@ class JacktookPLayer(xbmc.Player):
             kodilog("Auto subtitle selection disabled")
             self.showSubtitles(False)
 
+    def check_manual_subtitle(self):
+        """Apply one registered explicit pre-selected subtitle once at AV_STARTED."""
+        if (getattr(self, '_transport_recovery_child', False)
+                or self.data.get('selection_policy') != 'exact'
+                or not getattr(self, '_manual_subtitle_pending', False)
+                or getattr(self, '_manual_subtitle_done', False)):
+            return
+        cancel = getattr(self, '_cinema_cancel', None)
+        if ((cancel is not None and cancel.is_set()) or not self._owns_playback_session()
+                or not self._matches_requested_playback()):
+            return
+        ctx = getattr(self, '_owner_context', None)
+        native_instance = getattr(self, '_native_instance', None)
+        if not isinstance(ctx, dict) or not native_instance:
+            return
+        session = self.playback_session_id
+        now = monotonic()
+        attempts = getattr(self, '_manual_subtitle_attempts', 0)
+        if attempts >= 10 or now < getattr(self, '_manual_subtitle_due', 0.0):
+            return
+        self._manual_subtitle_attempts = attempts + 1
+        self._manual_subtitle_due = now + 0.4
+        try:
+            call = self.playback_client.call
+            result = call(dict(
+                ctx,
+                operation='apply_manual_subtitle',
+                native_instance=native_instance,
+                subtitle_final_attempt=(attempts == 9),
+            ))
+            if (self.playback_session_id != session or not self._owns_playback_session()
+                    or not self._matches_requested_playback()
+                    or getattr(self, '_cinema_cancel', None) is not cancel
+                    or (cancel is not None and cancel.is_set())):
+                return
+            status = result.get('status') if isinstance(result, dict) else None
+            if status in (
+                'MANUAL_SUBTITLE_CONFIRMED',
+                'MANUAL_PRESERVED',
+                'STALE',
+                'NO_MANUAL_SUBTITLE',
+                'CONTROL_NOT_CONFIRMED',
+                'SUBTITLE_EXPORT_INVALID',
+                'CONTROL_UNAVAILABLE',
+                'INTENT_PROTOCOL_UNAVAILABLE',
+            ):
+                self._manual_subtitle_done = True
+                self._manual_subtitle_pending = False
+                kodilog('[ManualSub] Native pre-selected subtitle state: {}'.format(status))
+        except Exception as e:
+            kodilog(f'[ManualSub] Failed to apply pre-selected subtitle: {e}')
+
     def check_cinema_subtitles(self):
         """Bounded startup discovery; foreign streams do not finish the search."""
         if getattr(self, '_transport_recovery_child', False):
             return
         exact = self.data.get('selection_policy') == 'exact'
+        if exact and getattr(self, '_manual_subtitle_pending', False):
+            self.check_manual_subtitle()
         if exact and not subtitle_automation_enabled():
             return
         if ((self.data.get('selection_policy') != 'exact' and xbmc.getSkinDir() != 'skin.bobbi.cinema')
@@ -2345,6 +2431,11 @@ class JacktookPLayer(xbmc.Player):
         self._cinema_subtitle_due = 0.0
         self._cinema_subtitle_manual = False
         self._cinema_subtitle_observed = None
+        self._manual_subtitle_consumed = False
+        self._manual_subtitle_pending = False
+        self._manual_subtitle_done = False
+        self._manual_subtitle_attempts = 0
+        self._manual_subtitle_due = 0.0
         if data.get("selection_policy") != "exact":
             self.PLAYLIST.clear()
         if not (data.get("playnext_context") or data.get("autoplay")):
