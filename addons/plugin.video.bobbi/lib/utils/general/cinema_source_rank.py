@@ -6,7 +6,7 @@ Size is deliberately not a quality score (packs and multi-audio inflate it).
 """
 import re
 
-from lib.utils.general.source_resolution import source_resolution, source_resolution_label
+from lib.utils.general.source_resolution import source_resolution
 from lib.utils.general.release_quality import anime_context, cinema_quality_order, release_filename, release_quality, split_release_name
 from lib.utils.kodi.kodi_formats import video_extensions
 from lib.utils.parsers.title_parser import detect_chinese_subtitle_kind
@@ -20,8 +20,7 @@ ANIME_GROUPS = (("VCB-Studio", 2), ("LoliHouse", 1))
 def chinese_subtitle_preference(source):
     """Explicit format/language evidence; no audio or Multi-Subs inference.
 
-    A supplied URL is not proof of download success. Labels deliberately say
-    pending verification until the selected source is actually inspected/played.
+    Describe the declared track or release tag, never promise playback.
     """
     from bobbi_core.subtitle_projection import source_label
     prepared = source_label(source)
@@ -32,7 +31,7 @@ def chinese_subtitle_preference(source):
             continue
         evidence = {k: track.get(k, '') for k in ('lang', 'language', 'title', 'name')}
         if (track.get('url') or track.get('path')) and detect_chinese_subtitle_kind(stream_subtitles=[evidence]):
-            return 2, '外置中文字幕·待验'
+            return 2, '外挂中文'
     title = str(getattr(source, 'title', '') or '')
     if re.search(r'无中文字幕|无中字|no\s+chinese\s+sub', title, re.I):
         return 0, ''
@@ -47,12 +46,17 @@ def chinese_subtitle_preference(source):
         elif re.search(r'内嵌|内封|embedded|muxed|hard\s?subs?|soft\s?subs?', segment, re.I):
             kinds.append(1)
     preference = max(kinds, default=0)
-    if (not preference and detect_chinese_subtitle_kind(title)
+    language = '' if preference else detect_chinese_subtitle_kind(title)
+    if (language
             and re.search(r'中文字幕|中英字幕|中英双语字幕|简中|繁中|简体字幕|繁体字幕|中字|(?<![a-z])ch[st](?![a-z])', title, re.I)):
-        return 1, '中文字幕文件名标记·待验'
+        return 1, language
     if not preference and re.search(r'(?:-|\[|【)(?:漫迪字幕组|咩瓦译制)(?:\]|】|\.|\s|$)', title):
-        return 1, '字幕组译制标记·待验'
-    return preference, {2: '外置中文字幕标记·待验', 1: '内嵌中文字幕标记·待验', 0: ''}[preference]
+        return 1, '字幕组译制'
+    # A language declaration such as 简繁字幕 is useful on a catalogue card,
+    # but does not specify a track format or confer a ranking bonus.
+    if not preference:
+        return 0, language if '字幕' in title else ''
+    return preference, '外挂中文' if preference == 2 else '内嵌中文'
 
 
 def catalog_identity_matches(source, context):
@@ -168,7 +172,7 @@ def _remake_year_conflict(title, release, context, evidence):
 
 
 def source_preference(source, context=None, *, movie_years=None):
-    """Return an order key and short *claimed* reasons, never a URL or token."""
+    """Keep ranking and auto-pick eligibility separate from visible conflicts."""
     context = context or {}
     title = str(getattr(source, "title", "") or "")
     film = cinema_quality_order(context)
@@ -184,28 +188,22 @@ def source_preference(source, context=None, *, movie_years=None):
     hevc = has(r"hevc|[hx]\s?265|ma10p")
     avc = has(r"avc|[hx]\s?264|hi10p")
     tenbit = has(r"10\s?bits?|hi10p|ma10p|main\s?10")
-    risks = []
-    if resolution_facts.caution:
-        risks.append(resolution_facts.caution)
-    if (has(r"trailer|teaser|sample|preview|cam|camrip|hdcam|telesync|screener")
-            or "预告" in text or (video and video.low)):
-        risks.append("预告/样片/低质标记")
-    if has(r"ai\s?upscale(?:d)?|upscale(?:d)?|interpolat(?:ed|ion)|svp|60fps|120fps") or "补帧" in text:
-        risks.append("放大/高帧率版本需复核")
+    low = (has(r"trailer|teaser|sample|preview|cam|camrip|hdcam|telesync|screener")
+           or "预告" in text or (video and video.low))
+    processed = has(r"ai\s?upscale(?:d)?|upscale(?:d)?|interpolat(?:ed|ion)|svp|60fps|120fps") or "补帧" in text
     # G12B F9 has not passed these decode gates; do not prefer TV-native AV1
     # capability over the capabilities of the external playback device.
-    if resolution == 4320 or has(r"av1|av01|vvc|h\s?266|4320p|8k") or (avc and tenbit and not hevc):
-        risks.append("盒端解码风险")
+    decode_risk = resolution == 4320 or has(r"av1|av01|vvc|h\s?266|4320p|8k") or (avc and tenbit and not hevc)
     size = _number(getattr(source, "size", 0))
-    if context.get("mode") in {"movies", "movie"} and 0 < size < 200 * 1024 * 1024 and not getattr(source, "isPack", False):
-        risks.append("电影体积异常·需核实正片")
+    small = (context.get("mode") in {"movies", "movie"} and 0 < size < 200 * 1024 * 1024
+             and not getattr(source, "isPack", False))
     bt = (getattr(source, "type", "") == "Torrent" and not getattr(source, "debridType", "")
           and not getattr(source, "addedToDebrid", False) and not getattr(source, "isCached", False))
     seeders = _number(getattr(source, "seeders", 0))
     # No seed count is not proof of failure, but cannot outrank a plausible
     # live alternative solely on filename quality. Keep it visible below.
     availability = int(not bt or seeders > 0)
-    group, group_score = "", 0
+    group_score = 0
     known_cloud_anime = (getattr(source, 'bobbiAnimeRelease', False) is True
                          and getattr(source, 'type', '') == 'Direct'
                          and str(getattr(source, 'guid', '')).startswith('bobi:')
@@ -215,26 +213,28 @@ def source_preference(source, context=None, *, movie_years=None):
             # Only release group brackets or end-of-name tags, not film titles.
             escaped = re.escape(name)
             if re.search(r"\[[^\]]*(?<![\w-])" + escaped + r"(?![\w-])[^\]]*\]|-" + escaped + r"(?:\.(?:mkv|mp4))?$", title, re.I):
-                group, group_score = name, priority
+                group_score = priority
                 break
     chinese = int(has(r"chs|cht|sc|tc|chinese|简繁|简体|繁体") or "中字" in text)
     # Codec efficiency is not picture quality: an 8-bit HEVC re-encode must not
     # outrank an equally labelled AVC WEB-DL solely because it says HEVC.
     identity, title_unknown = _title_evidence(title, context)
     year_conflict = False
+    conflict = resolution_facts.caution
     if catalog_identity_matches(source, context):
         # A validated localized filename is as eligible as a matching BT name,
         # not better just because it came from one particular catalogue.
         identity, title_unknown = 2, False
     elif getattr(source, 'catalogIdentity', None):
-        risks.append('目录身份/季集不匹配')
+        conflict = '目录身份/季集不匹配'
     elif (film and context.get('mode') in ('movie', 'movies')
           and not getattr(source, 'preparedResourceId', '')
           and _remake_year_conflict(title, release, context, movie_years)):
         year_conflict = True
-        risks.append('片源年份与所选影片不符')
-    subtitle_score, subtitle_reason = chinese_subtitle_preference(source)
-    prefix = (int(not risks), 0 if year_conflict else min(identity, 2), availability, group_score, resolution)
+        conflict = '片源年份与所选影片不符'
+    risk = bool(conflict or low or processed or decode_risk or small)
+    subtitle_score = chinese_subtitle_preference(source)[0]
+    prefix = (int(not risk), 0 if year_conflict else min(identity, 2), availability, group_score, resolution)
     if video is not None:
         # Ordinary films/episodes: release and HDR evidence before language.
         # A bare codec, container or inflated filesize is not better video.
@@ -247,34 +247,10 @@ def source_preference(source, context=None, *, movie_years=None):
         hdr = has(r"hdr(?:10\+?)?|pq")
         dynamic_range = 2 if dv and not has("hybrid") else 1 if hdr or dv else 0
         key = prefix + (subtitle_score, origin, dynamic_range, int(tenbit), chinese, min(seeders, 1000))
-    if getattr(source, 'shareFailure', '') in ('share_revoked', 'identity_changed'):
-        risks.append('分享已失效 · 可手动重试' if source.shareFailure == 'share_revoked' else '文件已变化 · 可手动重试')
+    failed = getattr(source, 'shareFailure', '') in ('share_revoked', 'identity_changed')
+    if failed:
         key = (-1,) + key[1:]  # Failed shares cannot outrank ordinary candidates.
-    parts = []
-    if group:
-        parts.append(group + " 优先")
-    if subtitle_reason and video is None:
-        parts.append(subtitle_reason)
-    if resolution:
-        parts.append(source_resolution_label(source, resolution_facts, release=release))
-    if video is not None:
-        parts.extend(label for label in (video.origin_label, video.dynamic_label, subtitle_reason) if label)
-    else:
-        if origin:
-            parts.append({4: "REMUX", 3: "蓝光", 2: "WEB-DL", 1: "WEB"}[origin])
-        if dv:
-            parts.append("DV标记·待验")
-        elif hdr:
-            parts.append("HDR标记")
-    if risks:
-        parts = risks
-    elif not availability:
-        parts.append("无已知做种")
-    if title_unknown:
-        parts.append("片名待核对")
-    if resolution_facts.measured:
-        parts.append(resolution_facts.measured)
-    return {"key": key, "reason": " · ".join(parts) or "信息不足", "caution": bool(risks or not availability or title_unknown)}
+    return {"key": key, "reason": conflict, "caution": failed or risk or not availability or title_unknown}
 
 
 def rank_sources(sources, context=None, *, movie_years=None):

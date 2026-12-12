@@ -19,7 +19,10 @@ async function scene(scopes=['playback_read','playback_control'],handlers={}){
 function slider(ui){return ui.element('rows').children[0].children.find(row=>row.type==='range');}
 test('catalog-only permission has no playback tab and read-only does not enable controls',async()=>{
   const old=await boot();assert.equal(old.element('playbackTab').classList.contains('hidden'),true);
-  const ui=await scene(['playback_read']);assert.equal(slider(ui).disabled,true);
+  const ui=await scene(['playback_read'],{playback_presentation:()=>response({...playback,subtitle_status:''})});
+  assert.equal(slider(ui).disabled,true);
+  assert.doesNotMatch(ui.text('rows'),/尚未确认|操作仅提交一次/);
+  assert.match(ui.text('rows'),/字幕一/);
   assert.equal(find(ui.element('rows'),'关闭字幕').disabled,true);
   assert.equal(calls(ui,'playback_command').length,0);
 });

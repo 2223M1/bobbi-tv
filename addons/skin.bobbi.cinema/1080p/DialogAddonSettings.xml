@@ -24,13 +24,15 @@
         <texture colordiffuse="14FFFFFF" border="26">bobbi/glass/row-glass.png</texture>
       </control>
       <control type="label" id="2">
-        <left>48</left><top>44</top><width>364</width><height>52</height>
-        <font>Head34</font><textcolor>text</textcolor><aligny>center</aligny>
+        <left>58</left><top>44</top><width>344</width><height>52</height>
+        <font>Head30</font><textcolor>text</textcolor><aligny>center</aligny>
+        <scroll>true</scroll><scrollspeed>30</scrollspeed>
       </control>
       <control type="grouplist" id="3">
         <left>30</left><top>116</top><width>400</width><height>716</height>
         <orientation>vertical</orientation><itemgap>6</itemgap>
         <usecontrolcoords>true</usecontrolcoords>
+        <include>ListMotion</include>
         <onleft>noop</onleft><onright>5</onright>
         <onup>noop</onup><ondown>20</ondown>
       </control>
@@ -69,8 +71,8 @@
         <onleft>5</onleft><onright>9000</onright><onback>5</onback>
       </control>
       <control type="textbox" id="6">
-        <left>496</left><top>756</top><width>1048</width><height>80</height>
-        <font>CardSub22</font><textcolor>$VAR[BobbiPanelCaption]</textcolor>
+        <left>512</left><top>750</top><width>1012</width><height>96</height>
+        <font>Meta22</font><textcolor>$VAR[BobbiPanelCaption]</textcolor>
         <autoscroll delay="5000" time="2000" repeat="6000">ControlGroup(5).HasFocus</autoscroll>
       </control>
       <control type="grouplist" id="9000">

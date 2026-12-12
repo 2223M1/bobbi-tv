@@ -54,11 +54,11 @@ def source_label(source):
             or value.get('kind') != 'external_chinese_binding'
             or type(value.get('fonts_ready')) is not bool):
         return ''
-    return '外挂中文可用' if value['fonts_ready'] else '外挂中文可用·字体样式待确认'
+    return '外挂中文可用'
 
 
 def source_card_label(source):
-    """Short badge only; the full qualification remains in source_label/reason."""
+    """Describe the bound subtitle without making a claim about font styling."""
     if not source_label(source):
         return ''
     return '外挂中文'

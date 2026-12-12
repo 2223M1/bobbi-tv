@@ -174,7 +174,7 @@
       <viewtype label="海报">wall</viewtype>
       <itemlayout width="275" height="404">
         <control type="group">
-          <left>25</left><top>14</top>
+          <left>25</left><top>17</top>
           <control type="image">
             <width>224</width><height>336</height>
             <texture>bobbi/glass/tile-224x336.png</texture>
@@ -204,7 +204,7 @@
       </itemlayout>
       <focusedlayout width="275" height="404">
         <control type="group">
-          <left>25</left><top>14</top>
+          <left>25</left><top>17</top>
           <control type="group">
             <include content="Lift"><param name="center">112,168</param><param name="zoom">106</param></include>
             <control type="image">
@@ -230,14 +230,31 @@
             </control>
             <control type="image">
               <width>224</width><height>336</height>
+              <texture>bobbi/glass/rim-224x336.png</texture>
+              <visible>!Control.HasFocus(50)</visible>
+            </control>
+            <control type="image">
+              <width>224</width><height>336</height>
               <texture>bobbi/glass/spec-224x336.png</texture>
+              <visible>Control.HasFocus(50)</visible>
+            </control>
+            <control type="image">
+              <left>-5</left><top>-5</top><width>234</width><height>346</height>
+              <texture colordiffuse="E6FFFFFF" border="44">bobbi/glass/ring-card.png</texture>
               <visible>Control.HasFocus(50)</visible>
             </control>
           </control>
           <control type="label">
-            <left>2</left><top>350</top><width>220</width><height>26</height>
+            <left>2</left><top>356</top><width>220</width><height>26</height>
             <label>$INFO[ListItem.Label]</label>
             <font>Card26</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny><scroll>true</scroll>
+            <visible>Control.HasFocus(50)</visible>
+          </control>
+          <control type="label">
+            <left>2</left><top>346</top><width>220</width><height>26</height>
+            <label>$INFO[ListItem.Label]</label>
+            <font>Card26</font><textcolor>D9EBEBF5</textcolor><aligny>center</aligny>
+            <visible>!Control.HasFocus(50)</visible>
           </control>
         </control>
       </focusedlayout>

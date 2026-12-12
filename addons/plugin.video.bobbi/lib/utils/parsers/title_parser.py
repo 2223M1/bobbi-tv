@@ -175,7 +175,7 @@ _TECHNICAL_GROUP_PART = re.compile(
 
 _CHINESE_SUBTITLE_NEGATIVE = re.compile(
     r"(?:无|無|没有|沒有|不含|未含|no|without)\s*[. _-]*"
-    r"(?:chinese|中文|中字|chs|cht|sc|tc)\s*[. _-]*"
+    r"(?:chinese|中文|中字|[简簡]繁|繁[简簡]|[简簡]中|繁中|chs|cht|sc|tc)\s*[. _-]*"
     r"(?:sub(?:title)?s?|字幕)?",
     re.IGNORECASE,
 )
@@ -340,6 +340,9 @@ def detect_chinese_subtitle_kind(
     explicit_subtitle_text = " ".join(subtitle_parts + metadata_parts)
     evidence = " ".join(part for part in (title_text, explicit_subtitle_text) if part)
 
+    # "8 GB" is a file size. Preserve stand-alone [GB], GBK and GB_BIG5 tags.
+    if 'gb' in evidence.lower():
+        evidence = re.sub(r"(?<=\d)\s*gb(?![a-z0-9])", " ", evidence, flags=re.I)
     simple = bool(_CHINESE_SUBTITLE_SIMPLIFIED.search(evidence))
     traditional = bool(_CHINESE_SUBTITLE_TRADITIONAL.search(evidence))
     if _CHINESE_SUBTITLE_BOTH.search(evidence) or (simple and traditional):

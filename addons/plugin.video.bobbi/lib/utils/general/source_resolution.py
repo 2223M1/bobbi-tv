@@ -129,7 +129,7 @@ def source_resolution(source, *, release=None):
                     or bool(fallback.resolution and fallback.resolution != measured))
         conflict = conflict or any(tuple(map(int, m.groups())) != (video['width'], video['height'])
                                    for m in dimension_tags(title))
-        caution = '分辨率标记冲突' if conflict else '非标准尺寸·待核对' if not measured else ''
+        caution = '分辨率标记冲突' if conflict else '非标准尺寸' if not measured else ''
         return ResolutionFacts(measured, dimensions, caution)
     except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
         return fallback

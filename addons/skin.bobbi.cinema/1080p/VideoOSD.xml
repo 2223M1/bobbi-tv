@@ -209,10 +209,10 @@
         <onleft>600</onleft>
         <onright>noop</onright>
         <itemlayout width="256" height="64">
-          <include content="ChipItem"><param name="w">244</param><param name="list">720</param></include>
+          <include content="ChipItem"><param name="w">244</param><param name="labelWidth">162</param><param name="list">720</param></include>
         </itemlayout>
         <focusedlayout width="256" height="64">
-          <include content="ChipItem"><param name="w">244</param><param name="list">720</param><param name="focused">true</param></include>
+          <include content="ChipItem"><param name="w">244</param><param name="labelWidth">162</param><param name="list">720</param><param name="focused">true</param></include>
         </focusedlayout>
         <content>
           <item>

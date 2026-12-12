@@ -13,7 +13,7 @@ import xbmcgui
 from lib.clients.stremio.constants import STREMIO_ADDON_ALIASES_KEY
 from lib.db.cached import cache
 from lib.domain.torrent import TorrentStream
-from lib.cinema.source_presentation import source_site_label
+from lib.cinema.source_presentation import source_site_label, source_status
 from lib.cinema import source_facets, source_filters
 from lib.cinema.source_facets import (
     addon_key as _source_addon_key, filter_label as _source_filter_label,
@@ -229,6 +229,7 @@ class _SourcePicker:
         super().__init__(xml_file, location, item_information=item_information,
                          playback_client=playback_client)
         self._card_fields = _source_card_fields(xml_file, xbmc.getSkinDir())
+        self._has_retry_button = xml_file == 'source_select.xml'
         self.uncached_sources: List[TorrentStream] = uncached or []
         self.position: int = -1
         self.sources: List[TorrentStream] = sources or []
@@ -269,7 +270,6 @@ class _SourcePicker:
         self._source_revision = -1
         self._source_interacted = False
         self._retry_shown = False
-        self.setProperty('source_empty_title', '没有符合条件的片源')
         self._show_filter_status()
         self._auto_select_pending = False  # Manual source selection is product policy.
 
@@ -695,18 +695,17 @@ class _SourcePicker:
         pending = sum(row['state'] not in self.source_session.TERMINAL for row in snapshot['providers'].values())
         self.setProperty('source_loading', 'true' if pending else 'false')
         pump = getattr(self, 'source_pump', None)
-        retryable = bool(pump and pump.retry_candidates())
+        retryable = bool(getattr(self, '_has_retry_button', True) and pump and pump.retry_candidates())
         self._retry_shown = getattr(self, '_retry_shown', False) or (retryable and not pending)
         self.setProperty('source_retry_visible', 'true' if self._retry_shown else 'false')
         self.setProperty('source_retry_label', '正在查询…' if pending else
                          '补查失败来源' if retryable else '查询已完成')
         from lib.cinema.source_presentation import search_status
         summary, error, diagnostic = search_status(snapshot['providers'], bool(self.sources))
-        self.setProperty('source_empty_title', '部分来源查询未完成' if error and not self.sources
-                         else '没有符合条件的片源')
-        self.setProperty('source_empty_hint', '部分来源未查完，可点击“补查失败来源”重试'
-                         if error and not self.sources else
-                         '按上键选择“全部”清晰度，或放宽筛选条件')
+        self._empty_failure = bool(error and not self.sources)
+        self._can_retry = retryable and not pending
+        if not pending and not self.sources:
+            summary = ''  # The empty panel already explains the result.
         if not pending and not getattr(self, '_provider_terminal_logged', False):
             from lib.cinema.source_presentation import provider_diagnostics
             self._provider_terminal_logged = True
@@ -717,10 +716,7 @@ class _SourcePicker:
         if snapshot.get('superseded_count'):
             summary += ' · {} 个同版 BT 已由 115 替代'.format(snapshot['superseded_count'])
         self._base_source_status = summary
-        if getattr(self, '_filter_summary', ''):
-            self._show_filter_status()
-        else:
-            self.setProperty('source_status', summary)
+        self._show_filter_status()
         self.setProperty('source_diagnostics', diagnostic)
         self.setProperty('source_error', error)
         self.setProperty('playback_error', self.last_error)
@@ -766,8 +762,16 @@ class _SourcePicker:
         status = getattr(self, '_base_source_status', '')
         self.setProperty('filter_button_label', '已筛选' if summary else '筛选')
         self.setProperty('source_status', '   ·   '.join(x for x in (('已筛选 · ' + summary) if summary else '', status) if x))
-        self.setProperty('source_empty_hint', '当前筛选：' + summary + '。可在“筛选”中重置。'
-                         if summary else '按上键选择“全部”清晰度，或放宽筛选条件')
+        if getattr(self, '_empty_failure', False):
+            title = '来源查询未完成'
+            hint = '选择“补查失败来源”重试' if self._can_retry else ''
+        elif self.sources or summary:
+            title = '没有符合条件的片源'
+            hint = '可在“筛选”中重置条件' if summary else '按上键选择“全部”清晰度，或放宽筛选条件'
+        else:
+            title, hint = '未找到匹配片源', ''
+        self.setProperty('source_empty_title', title)
+        self.setProperty('source_empty_hint', hint)
 
     def _filtered_rows(self, rows):
         rules = getattr(self, '_filters', {})
@@ -1194,13 +1198,14 @@ class _SourcePicker:
         chinese_subtitle_count = sum(
             1 for source in self.list_sources if _has_chinese_candidate(source)
         )
-        self.setProperty("chinese_subtitle_count", str(chinese_subtitle_count))
+        self.setProperty("chinese_subtitle_count", str(chinese_subtitle_count) if chinese_subtitle_count else "")
         self.setProperty("source_count", str(len(self.list_sources)))
 
-        from lib.utils.general.cinema_source_rank import source_preference
-        if ordered:
-            filename_hint = _tr(91987, '文件名标注：{}')
-            probe_hint = _tr(91988, '文件探测：{}')
+        from bobbi_core.subtitle_projection import source_card_label
+        from lib.clients.catalog_providers import provider_for
+        from lib.utils.general.cinema_source_rank import chinese_subtitle_preference, source_preference
+        filename_hint = _tr(91987, '文件名标注：{}')
+        probe_hint = _tr(91988, '文件探测：{}')
         menu_items = []
         rendered_recommended = None
         for position, source in enumerate(self.list_sources):
@@ -1233,40 +1238,28 @@ class _SourcePicker:
             menu_item.setProperty("codec", info["codec"])
             menu_item.setProperty("audio", info["audio"])
             menu_item.setProperty("hdr_info", info["badges"])
-            badges = info["badges"]
-            if video:
-                badges = ' • '.join(filter(None, (video.origin_label, video.dynamic_label,
-                    *(info[k] for k in ('codec', 'audio', 'edition', 'lang_detail', 'format', 'note')))))
-            menu_item.setProperty("badges_plain", _plain_source_badges(badges))
+            # The template already prints resolution, size and subtitles.
+            # Keep filename HDR claims distinct from measured file properties.
+            dynamic = video.dynamic_label if video else _plain_source_badges(info['hdr'])
+            badges = (video.origin_label if video else info['source'],
+                      filename_hint.format(dynamic) if dynamic else '',
+                      *(info[k] for k in ('edition', 'codec', 'audio', 'lang_detail', 'format', 'note')))
+            menu_item.setProperty("badges_plain", _plain_source_badges(' • '.join(filter(None, badges))))
             release_group = info["release_group"] or ""
-            from bobbi_core.subtitle_projection import source_card_label, source_label
-            chinese_subtitles = detect_chinese_subtitle_kind(
-                source.title,
-                languages=getattr(source, "languages", None),
-                full_languages=getattr(source, "fullLanguages", None),
-                stream_subtitles=getattr(source, "streamSubtitles", None),
-                metadata=getattr(source, "stremioMetadata", None),
-            )
-            menu_item.setProperty("chinese_subtitle_detail", source_label(source) or chinese_subtitles)
-            chinese_subtitles = source_card_label(source) or chinese_subtitles
-            from lib.utils.general.cinema_source_rank import chinese_subtitle_preference
             subtitle_evidence = chinese_subtitle_preference(source)[1]
-            if subtitle_evidence and not source_label(source):
-                chinese_subtitles = subtitle_evidence
-                menu_item.setProperty('chinese_subtitle_detail', subtitle_evidence)
+            if provider_for(source):
+                menu_item.setProperty('source_provenance', '、'.join(source_libraries(source).values()) or source.subindexer)
+            elif not subtitle_evidence:
+                subtitle_evidence = detect_chinese_subtitle_kind(
+                    source.title, stream_subtitles=getattr(source, "streamSubtitles", None),
+                    metadata=getattr(source, "stremioMetadata", None))
+            chinese_subtitles = source_card_label(source) or subtitle_evidence
+            menu_item.setProperty("chinese_subtitle_detail", subtitle_evidence)
             show_group = _show_release_group(context, source)
             menu_item.setProperty("release_group", release_group if show_group else "")
             menu_item.setProperty("show_release_group", "true" if show_group else "false")
             menu_item.setProperty("provider_raw", release_group)
             menu_item.setProperty("chinese_subtitles", chinese_subtitles)
-            from lib.clients.catalog_providers import provider_for
-            if provider_for(source):
-                # A file named bilingual has not established subtitle presence
-                # or synchronization. Keep provenance separate from evidence.
-                chinese_subtitles = subtitle_evidence
-                menu_item.setProperty('chinese_subtitles', subtitle_evidence)
-                menu_item.setProperty('chinese_subtitle_detail', subtitle_evidence or '字幕未验证')
-                menu_item.setProperty('source_provenance', '、'.join(source_libraries(source).values()) or source.subindexer)
             menu_item.setProperty(
                 "has_chinese_subtitles", "true" if chinese_subtitles else "false"
             )
@@ -1295,7 +1288,7 @@ class _SourcePicker:
             display_indexer = source_site_label(indexer_label, source.type)
             stations = getattr(source, 'sourceStations', {}) or {}
             if source.type == 'Torrent' and (stations or source.indexer == 'Jackett'):
-                display_indexer = '、'.join(sorted(set(stations.values()))) or '站点未标'
+                display_indexer = '、'.join(sorted(set(stations.values())))
             library_names = source_libraries(source)
             if library_names:
                 provider_name = '、'.join(library_names.values())
@@ -1303,6 +1296,11 @@ class _SourcePicker:
             type_plain = provider_name if library_names else _provider_display_name(provider_name)
             if not library_names and type_plain == display_indexer == IndexerType.STREMIO_DEBRID:
                 display_indexer = _get_source_indexer_label(source, aliases, hide_unnamed=True)
+            if type_plain == display_indexer:
+                if not library_names and source.type == IndexerType.DIRECT and delivery_key(source) == 'direct':
+                    type_plain = _provider_display_name(IndexerType.DIRECT)
+                if type_plain == display_indexer:
+                    display_indexer = ''
             menu_item.setProperty("type", get_provider_color(provider_name))
             menu_item.setProperty("indexer", get_random_color(display_indexer or indexer_label))
             menu_item.setProperty("source_site", display_indexer)
@@ -1329,38 +1327,20 @@ class _SourcePicker:
             menu_item.setProperty("quality_plain", quality)
             menu_item.setProperty("type_plain", type_plain)
             menu_item.setProperty("languages_plain", ' '.join(languages))
-            # The plugin adapter sets isCached for any URL, including magnets.
-            # It isn't evidence of a cached file at a debrid service.
-            unverified = source.type == IndexerType.STREMIO_DEBRID and not source.debridType
-            raw_status = '' if unverified else get_source_status(source)
-            menu_item.setProperty("status", raw_status)
-            status = _plain_source_label(raw_status)
-            status = {"Download": "待验证片源", "Cached": "服务标记已缓存", "Added": "已提交 · 待就绪"}.get(status, status)
-            if getattr(source, 'shareFailure', '') in ('share_revoked', 'identity_changed'):
-                status = '分享已失效 · 可手动重试' if source.shareFailure == 'share_revoked' else '文件已变化 · 可手动重试'
+            if menu_item.fields is None:
+                plugin_url = source.type == IndexerType.STREMIO_DEBRID and not source.debridType
+                menu_item.setProperty("status", '' if plugin_url else get_source_status(source))
+            status = source_status(source)
             menu_item.setProperty("status_plain", status)
-            from lib.cinema.source_presentation import recommendation_label
-            # Ranking is already complete. Only the eligible recommendation displays
-            # its rationale; other cards still publish their own availability status.
             preference = (source_preference(source, context, movie_years=getattr(self.source_session, 'movie_years', None))
                           if recommended else None)
-            badge = recommendation_label(recommended, preference['caution'] if preference else False, status)
-            menu_item.setProperty("recommendation", badge if recommended else "")
+            recommendation = '推荐' if preference and not preference['caution'] and not status else ''
+            menu_item.setProperty("recommendation", recommendation)
             menu_item.setProperty("recommendation_reason", preference["reason"] if preference else "")
             hint = []
-            if ordered:
-                if facts.dimensions:
-                    hint.append(probe_hint.format(facts.dimensions))
-                tags = [quality] if facts.resolution and not facts.dimensions else []
-                if video.dynamic_label:
-                    tags.append(video.dynamic_label)
-                if tags:
-                    hint.append(filename_hint.format(' / '.join(tags)))
-                if info['note']:
-                    hint.append(_plain_source_badges(info['note']).replace('PROPER', 'PROPER 修订').replace('REPACK', 'REPACK 重封'))
-                if info['audio']:
-                    hint.append(_plain_source_badges(info['audio']))
-            if getattr(source, 'sourceReleaseNote', '') and source_libraries(source):
+            if ordered and facts.dimensions:
+                hint.append(probe_hint.format(facts.dimensions))
+            if getattr(source, 'sourceReleaseNote', '') and library_names:
                 from bobbi_core.library_labels import release_note, visible_name
                 from lib.clients.owned_sources import OwnedFile
                 note = (visible_name(source.sourceReleaseNote) if isinstance(source, OwnedFile)
@@ -1368,7 +1348,7 @@ class _SourcePicker:
                 if note:
                     hint.append(_tr(91878, '来源备注：') + note)
             menu_item.setProperty("version_hint", ' · '.join(hint))
-            menu_item.setProperty("recommendation_status", badge)
+            menu_item.setProperty("recommendation_status", status or recommendation)
             menu_item.setProperty("isPack", str(source.isPack))
             menu_item.flush()
 

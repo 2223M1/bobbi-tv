@@ -191,24 +191,16 @@
           <pagecontrol>70</pagecontrol>
           <include>ListMotion</include>
           <itemlayout height="90" width="585">
-            <control type="image">
-              <left>0</left>
-              <top>0</top>
-              <width>585</width>
-              <height>92</height>
-              <texture colordiffuse="0018181C">am6b/white.png</texture>
-              <include>VisibleFadeEffect</include>
-            </control>
             <control type="label">
               <left>8</left>
               <top>-6</top>
               <width>60</width>
               <height>53</height>
-              <font>font12</font>
+              <font>Meta24</font>
               <align>left</align>
               <aligny>center</aligny>
-              <textcolor>grey</textcolor>
-              <selectedcolor>grey</selectedcolor>
+              <textcolor>text2</textcolor>
+              <selectedcolor>selected</selectedcolor>
               <info>ListItem.ChannelNumberLabel</info>
             </control>
             <control type="label">
@@ -216,8 +208,8 @@
               <top>0</top>
               <width>405</width>
               <height>38</height>
-              <font>font13</font>
-              <textcolor>white</textcolor>
+              <font>Label28</font>
+              <textcolor>text</textcolor>
               <selectedcolor>selected</selectedcolor>
               <align>left</align>
               <aligny>center</aligny>
@@ -228,9 +220,9 @@
               <top>38</top>
               <width>495</width>
               <height>30</height>
-              <font>font12</font>
-              <textcolor>grey</textcolor>
-              <selectedcolor>grey</selectedcolor>
+              <font>Meta24</font>
+              <textcolor>text2</textcolor>
+              <selectedcolor>selected</selectedcolor>
               <align>left</align>
               <aligny>center</aligny>
               <label>$INFO[ListItem.Title]</label>
@@ -241,9 +233,9 @@
               <top>38</top>
               <width>420</width>
               <height>30</height>
-              <font>font12</font>
-              <textcolor>grey</textcolor>
-              <selectedcolor>grey</selectedcolor>
+              <font>Meta24</font>
+              <textcolor>text2</textcolor>
+              <selectedcolor>selected</selectedcolor>
               <align>left</align>
               <aligny>center</aligny>
               <label>$INFO[ListItem.Title]</label>
@@ -287,34 +279,20 @@
             </control>
           </itemlayout>
           <focusedlayout height="90" width="585">
-            <control type="image">
-              <left>0</left>
-              <top>0</top>
-              <width>585</width>
-              <height>92</height>
-              <texture colordiffuse="0018181C">am6b/white.png</texture>
-              <visible>!Control.HasFocus(50)</visible>
-              <include>VisibleFadeEffect</include>
-            </control>
-            <control type="image">
-              <left>0</left>
-              <top>0</top>
-              <width>585</width>
-              <height>92</height>
-              <texture colordiffuse="FF383838">am6b/white.png</texture>
-              <visible>Control.HasFocus(50)</visible>
-              <include>VisibleFadeEffect</include>
-            </control>
+            <include content="PVRRowFocus">
+              <param name="width" value="585" />
+              <param name="height" value="90" />
+            </include>
             <control type="label">
               <left>8</left>
               <top>-6</top>
               <width>60</width>
               <height>53</height>
-              <font>font12</font>
+              <font>Meta24</font>
               <align>left</align>
               <aligny>center</aligny>
-              <textcolor>grey</textcolor>
-              <selectedcolor>grey</selectedcolor>
+              <textcolor>$VAR[PVRRowDetail]</textcolor>
+              <selectedcolor>$VAR[PVRRowSelected]</selectedcolor>
               <info>ListItem.ChannelNumberLabel</info>
             </control>
             <control type="label">
@@ -322,9 +300,9 @@
               <top>0</top>
               <width>405</width>
               <height>38</height>
-              <font>font13</font>
-              <textcolor>white</textcolor>
-              <selectedcolor>selected</selectedcolor>
+              <font>Label28</font>
+              <textcolor>$VAR[PVRRowText]</textcolor>
+              <selectedcolor>$VAR[PVRRowSelected]</selectedcolor>
               <align>left</align>
               <aligny>center</aligny>
               <label>$INFO[ListItem.Label]</label>
@@ -334,9 +312,9 @@
               <top>38</top>
               <width>495</width>
               <height>30</height>
-              <font>font12</font>
-              <textcolor>grey</textcolor>
-              <selectedcolor>grey</selectedcolor>
+              <font>Meta24</font>
+              <textcolor>$VAR[PVRRowDetail]</textcolor>
+              <selectedcolor>$VAR[PVRRowSelected]</selectedcolor>
               <align>left</align>
               <aligny>center</aligny>
               <label>$INFO[ListItem.Title]</label>
@@ -347,9 +325,9 @@
               <top>38</top>
               <width>420</width>
               <height>30</height>
-              <font>font12</font>
-              <textcolor>grey</textcolor>
-              <selectedcolor>grey</selectedcolor>
+              <font>Meta24</font>
+              <textcolor>$VAR[PVRRowDetail]</textcolor>
+              <selectedcolor>$VAR[PVRRowSelected]</selectedcolor>
               <align>left</align>
               <aligny>center</aligny>
               <label>$INFO[ListItem.Title]</label>
@@ -361,7 +339,7 @@
               <top>72</top>
               <width>420</width>
               <height>9</height>
-              <colordiffuse>88FFFFFF</colordiffuse>
+              <colordiffuse>$VAR[PVRRowDetail]</colordiffuse>
               <visible>ListItem.HasEpg</visible>
               <info>ListItem.Progress</info>
               <texturebg border="4,5,4,5">am6b/progress-bg.png</texturebg>

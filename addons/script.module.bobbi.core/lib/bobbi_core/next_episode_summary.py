@@ -181,8 +181,8 @@ def label(summary):
     value = checked({key: summary[key] for key in FIELDS})
     labels = {
         'unavailable': '',
-        'preparing': '正在准备同版下一集',
-        'ready': '同版下一集已就绪 · 播放前仍核验',
+        'preparing': '正在准备下一集',
+        'ready': '同版下一集已就绪',
         'needs_selection': '下一集需手动选源',
         'complete': '已到当前播放序列末尾',
         'error': '下一集准备失败 · 可手动选源',
@@ -190,8 +190,6 @@ def label(summary):
         'auth_required': '下一集来源需重新授权 · 可手动选源',
     }
     text = labels[value['state']]
-    if value['state'] == 'preparing' and value['next_media_ref']:
-        text = '下一集候选已确认 · 播放前仍需检查'
     if text and value['next_media_ref']:
         match = re.search(r':s([0-9]+):e([0-9]+)$', value['next_media_ref'])
         text += ' · S%02dE%02d' % tuple(map(int, match.groups()))

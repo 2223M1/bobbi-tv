@@ -346,19 +346,19 @@ def _login_once(row, dialog, expected):
             if committed:
                 refresh_account_view()
                 if en:
-                    part1 = ('Sign-in saved; you can open "My Files". Folder access and playback are verified on use.'
+                    part1 = ('Open “My Files” to browse.'
                              if 'list_files' in row.get('capabilities', []) else
-                             'Folder browsing still requires provider verification.')
+                             'Folder browsing is unavailable for this provider.')
                     part2 = ('' if 'personal_play' in row.get('capabilities', []) else
-                             ' Direct file playback is not wired into source selection yet.')
+                             ' Original files cannot be played from source selection.')
                     dialog.ok(f'Saved {disp_name} Sign-In', part1 + part2)
                 else:
                     dialog.ok('已保存 ' + NAMES[provider] + ' 登录',
-                              ('登录信息已保存，可打开“我的文件”。目录和播放会在使用时分别验证。'
+                              ('可在“我的文件”浏览目录。'
                                if 'list_files' in row.get('capabilities', []) else
-                               '目录访问仍需接通该网盘的验证流程。') +
+                               '此网盘暂不支持浏览目录。') +
                               ('' if 'personal_play' in row.get('capabilities', []) else
-                               '原文件播放尚未接入当前选源流程，不能据此判断播放可用。'))
+                               '暂不支持在选源页播放原文件。'))
                 return True
         except Exception as error:
             # A UI boundary, not an error dump: unknown failures get only the

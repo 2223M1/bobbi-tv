@@ -252,7 +252,7 @@ def handle(params):
             from lib.clients.tmdb.frontend_metadata import apply
             mode = 'episode' if 'episode' in query else 'movie' if record['kind'] == 'movie' else 'tv'
             apply(item, record.get('tmdb_id'), mode, dict(record, ready=ready_view, **query))
-            item.setProperty('Bobbi.SourceState', '已准备索引 · 播放前复核' if ready_view else '已有文件 · 播放待验证')
+            item.setProperty('Bobbi.SourceState', '已建索引' if ready_view else '已有文件')
             if ready_view:
                 query['view'] = 'ready'
                 item.setProperty('Bobbi.SnapshotPublishedAt', data.get('snapshot_published_at', ''))

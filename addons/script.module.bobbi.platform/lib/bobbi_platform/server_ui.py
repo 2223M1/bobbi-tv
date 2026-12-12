@@ -69,8 +69,8 @@ def add(dialog, store, previous=None):
     if provider == 'emby':
         dialog.ok(_t(None, 'Emby 已连接', 'Emby Connected'), _t(None, '打开“我的片库”即可浏览在线海报、电影和季集，无需扫描。可用的原片直链由 Kodi 播放。', 'Open "My Library" to browse posters, movies, and episodes online without scanning. Direct streams play in Kodi.'))
         return True
-    dialog.ok(_t(None, '服务器已登记 · 待实机验证', 'Server Registered · Experimental'), _t(None, '可立即浏览服务器并播放；需要本地整理时再选择“将此目录加入片库”。\n仅原文件从头直放，历史进度仅供查看，不自动续播；HLS、转码与分卷串联尚未开放。',
-              'Browse and play immediately, or add folders to your indexed library later.\nPlays original files from the start (history is reference-only; HLS, transcoding, and multi-part chaining are not enabled).'))
+    dialog.ok(_t(None, '服务器已登记 · 实验功能', 'Server Registered · Experimental'), _t(None, '可直接浏览服务器。如需在本地整理，请选择“将此目录加入片库”。\n仅支持从头直放原文件，历史进度仅供查看。不支持自动续播、HLS、转码或分卷连播。',
+              'Browse the server directly, or add a folder to your library to organize it locally.\nOriginal files play from the start. You can view past progress, but automatic resume, HLS, transcoding and continuous playback across parts are not supported.'))
     return True
 
 

@@ -70,7 +70,7 @@ def test_tv_previews_12_real_files_then_5_5_2_and_keeps_special_season(tv):
     assert tv.views[0][1].count('修改后描述 Show') == 12
     assert '修改前描述 未设置' in tv.views[0][1]
     assert 'S00E01 · 版本备注 未填写' in tv.views[0][1]
-    assert '操作 保存描述 · 整理状态 待确认建议 → 人工确认' in tv.views[0][1]
+    assert '操作 保存描述 · 整理状态 文件名建议 → 人工确认' in tv.views[0][1]
     assert not any(raw in tv.views[0][1] for raw in ('None', 'confirm', "{'kind'"))
     assert tv.entries == original
     assert [command for body in writes(tv) for command in body['commands']] == [row['command'] for row in original]
@@ -97,7 +97,7 @@ def test_preview_mapping_is_readable_without_changing_values(kind, season, episo
 @pytest.mark.parametrize('action,label,state', [
     ('unbind', '解除绑定', '待匹配'),
     ('ignore', '忽略此项', '已忽略'),
-    ('undo', '撤回上次修改', '待确认建议'),
+    ('undo', '撤回上次修改', '文件名建议'),
 ])
 def test_review_removal_preview_translates_real_before_after_and_preserves_command(tv, action, label, state):
     initial = deepcopy(tv.entries[0]['command'])

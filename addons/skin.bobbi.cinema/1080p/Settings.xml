@@ -11,11 +11,19 @@
       <texture>bobbi/glass/settings-bg.png</texture>
     </control>
 
-    <!-- Top-centered muted slate title -->
+    <!-- Keep the full title with the sidebar. Top navigation occupies y=40..116. -->
     <control type="label">
+      <visible>!Skin.HasSetting(BobbiNavTopBar)</visible>
       <left>0</left><top>62</top><width>1920</width><height>62</height>
       <label>$LOCALIZE[32013]</label>
-      <font>SettingsTitle50</font><textcolor>FF7C8088</textcolor>
+      <font>SettingsTitle50</font><textcolor>page_title</textcolor>
+      <align>center</align><aligny>center</aligny>
+    </control>
+    <control type="label">
+      <visible>Skin.HasSetting(BobbiNavTopBar)</visible>
+      <left>360</left><top>128</top><width>1200</width><height>42</height>
+      <label>$LOCALIZE[32013]</label>
+      <font>Head30</font><textcolor>FF989A9F</textcolor>
       <align>center</align><aligny>center</aligny>
     </control>
 
@@ -150,19 +158,19 @@
         <texture colordiffuse="E6F5F5F7" fallback="bobbi/glass/icons/gear.png">$INFO[Container(9000).ListItem.Icon]</texture>
       </control>
       <control type="label">
-        <left>88</left><top>14</top><width>660</width><height>40</height>
+        <left>88</left><top>10</top><width>660</width><height>48</height>
         <label>$INFO[Container(9000).ListItem.Label]</label>
         <font>Head34</font><textcolor>E6F5F5F7</textcolor><aligny>center</aligny>
       </control>
       <control type="textbox">
-        <left>4</left><top>88</top><width>720</width><height>72</height>
+        <left>0</left><top>88</top><width>748</width><height>72</height>
         <label>$INFO[Container(9000).ListItem.Label2]</label>
-        <font>HeroPlot24</font><textcolor>FF989A9F</textcolor>
+        <font>HeroPlot24</font><textcolor>text2</textcolor>
       </control>
       <control type="label">
-        <left>4</left><top>174</top><width>720</width><height>30</height>
+        <left>0</left><top>174</top><width>748</width><height>32</height>
         <label>$LOCALIZE[32000] $INFO[System.AddonVersion(skin.bobbi.cinema)]   ·   Kodi $INFO[System.BuildVersionShort]</label>
-        <font>CardSub22</font><textcolor>FF767880</textcolor><aligny>center</aligny>
+        <font>Meta22</font><textcolor>FF989A9F</textcolor><aligny>center</aligny>
       </control>
     </control>
 

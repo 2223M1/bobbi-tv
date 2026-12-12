@@ -15,7 +15,7 @@
     <control type="label">
       <left>360</left><top>48</top><width>1200</width><height>64</height>
       <label>$LOCALIZE[10506]</label>
-      <font>SettingsTitle50</font><textcolor>FF7C8088</textcolor>
+      <font>SettingsTitle50</font><textcolor>page_title</textcolor>
       <align>center</align><aligny>center</aligny>
     </control>
 

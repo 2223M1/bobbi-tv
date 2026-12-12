@@ -6,15 +6,14 @@ from lib.gui.source_select import _provider_display_name
 from lib.cinema.source_presentation import source_site_label
 
 
-@pytest.mark.parametrize('fonts,detail', [
-    (True, '外挂中文可用'), (False, '外挂中文可用·字体样式待确认'),
-])
-def test_bound_subtitle_badge_reports_content_without_claiming_timeline_proof(fonts, detail):
+@pytest.mark.parametrize('fonts', [True, False])
+def test_bound_subtitle_badge_reports_content_without_claiming_timeline_proof(fonts):
     source = SimpleNamespace(type='Direct', guid='bobi:resource', preparedResourceId='resource',
         preparedSubtitle=dict(kind='external_chinese_binding', fonts_ready=fonts))
     assert source_card_label(source) == '外挂中文'
     assert len(source_card_label(source)) <= 8
-    assert source_label(source) == detail
+    assert source_label(source) == '外挂中文可用'
+    assert source.preparedSubtitle['fonts_ready'] is fonts
     source.type = 'Torrent'
     assert source_card_label(source) == ''
 

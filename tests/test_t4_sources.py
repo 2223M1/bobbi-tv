@@ -14,6 +14,7 @@ from bobbi_core.library_contract import LibraryError
 from bobbi_platform import t4_ui as ui
 from bobbi_platform.t4_http import resolve_selected
 from bobbi_platform.libraries import Registry
+from test_library_plugin import plugin
 
 BASE = 'https://t4.example.invalid/configs/config.json'
 SAMPLES = Path(__file__).parent / 'fixtures/t4'
@@ -215,6 +216,45 @@ def test_browse_search_and_single_submission_without_raw_endpoint_in_host_ipc(tm
         assert submit[0][0] == 11 and submit[0][2] and submit[0][1].startswith('http://127.0.0.1:')
     finally:
         store.close()
+
+
+@pytest.mark.parametrize('single', [False, True])
+@pytest.mark.parametrize('paged', [False, True])
+def test_episode_line_is_visible_once_and_single_line_keeps_remarks(plugin, tmp_path, monkeypatch, single, paged):
+    from bobbi_platform import paths
+    detail = json.loads(sample('07'))
+    row = detail['list'][0]
+    row['vod_remarks'] = '更新至第 2 集'
+    if single:
+        for key in ('vod_play_from', 'vod_play_url'):
+            row[key] = row[key].split('$$$')[-1]
+    monkeypatch.setattr(ui, 'read', lambda *_: json.dumps(detail).encode())
+    monkeypatch.setattr(paths, 'ProfileBinding', lambda: SimpleNamespace(root=lambda: tmp_path, is_current=lambda: True))
+    src = t4.preview(sample('01'), BASE).source(BASE)
+    store = Registry(plugin.path)
+    try:
+        store.save(src)
+        _, generation = store.source_snapshot(src.id)
+    finally:
+        store.close()
+    scope = src.id, generation, ui._opaque(src.metadata['sites'][0]['key'])
+    with ui.T4TokenStore(tmp_path / 't4-tokens.sqlite3') as tokens:
+        tok = tokens.put_item(*scope, row['vod_id'])
+    params = dict(action='t4_detail', source=src.id, rev=generation, site='0', tok=tok)
+    if paged:
+        monkeypatch.setattr(ui, 'DETAIL_PAGE_SIZE', 1)
+        params.update(pg='2')
+        if not single:
+            params.update(ln='1')
+    plugin.module.execute(17, params)
+    url, item = [(url, item) for url, item, folder in plugin.rows if not folder][-1]
+    assert item.label == item.info['title'] == ('第 2 集' if single else '备用线路 · 第 2 集')
+    note = row['vod_remarks'] if single else ''
+    assert getattr(item, 'label2', '') == item.properties.get('Bobbi.Library.Location', '') == note
+    assert item.info['size'] == -1 and 'duration' not in item.info and 'date' not in item.info
+    with ui.T4TokenStore(tmp_path / 't4-tokens.sqlite3', read_only=True) as tokens:
+        play = tokens.get_play(*scope, parse_qs(urlsplit(url).query)['ptok'][0])
+    assert (play['line_name'], play['episode_id']) == ('备用线路', 'xy:series:001:ep:02:line:B')
 
 
 def test_existing_add_source_entry_previews_origins_and_keeps_old_subscription(tmp_path, monkeypatch):

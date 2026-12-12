@@ -156,8 +156,8 @@ def candidates(ui, monkeypatch):
                         lambda: SimpleNamespace(abortRequested=lambda: ui.cancelled), raising=False)
 
     class ListItem:
-        def __init__(self, *, label):
-            self.label, self.art = label, {}
+        def __init__(self, *, label, label2):
+            self.label, self.label2, self.art = label, label2, {}
             ui.candidate_cards.append(self)
 
         def setArt(self, art):
@@ -229,7 +229,8 @@ def test_personal_manage_search_mapping_and_real_preview_apply(candidates):
     assert result['complete'] and result['saved'] == 1
     assert state.fetches == [('search_multi', dict(query='Show', page=1))]
     assert len(state.candidate_cards) == 1
-    assert 'Original Show' in state.candidate_cards[0].label
+    assert state.candidate_cards[0].label == 'Show'
+    assert state.candidate_cards[0].label2 == '剧集 · 2020 · Original Show'
     assert state.candidate_cards[0].art == {'thumb': 'https://image.tmdb.org/t/p/w185/safe.jpg'}
     saved = state.indexes['A'].item(state.expected, state.files[0]['id'])
     assert saved['mapping'] == dict(kind='tv', title='Show', tmdb_id=123, season=0, episode=1, version=None)

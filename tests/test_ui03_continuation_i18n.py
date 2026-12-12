@@ -20,10 +20,10 @@ for _p in (str(PLATFORM), str(PLUGIN)):
 
 def _run_prepare_ticket(monkeypatch, *, language: str, pages_scanned, user_continue: bool, cancel_second: bool = False):
     source = PLUGIN / 'lib/pan_playback.py'
-    node = next(
+    nodes = [
         n for n in ast.parse(source.read_text(encoding='utf-8')).body
-        if isinstance(n, ast.FunctionDef) and n.name == '_prepare_ticket'
-    )
+        if isinstance(n, ast.FunctionDef) and n.name in ('_msg', '_cancel_hint', '_prepare_ticket')
+    ]
 
     class PanError(Exception):
         pass
@@ -71,7 +71,7 @@ def _run_prepare_ticket(monkeypatch, *, language: str, pages_scanned, user_conti
     monkeypatch.delitem(sys.modules, 'xbmcaddon', raising=False)
 
     ns = {'re': re, 'PanError': PanError, '_wait_result': fake_wait}
-    exec(compile(ast.Module(body=[node], type_ignores=[]), str(source), 'exec'), ns)
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(source), 'exec'), ns)
     ok = ns['_prepare_ticket'](
         'pan_prepare_history_play',
         {'history_id': '0' * 64, 'request_id': request},
@@ -91,9 +91,10 @@ def test_ui03_continuation_prompts_localized_in_english_and_chinese(monkeypatch,
     assert ok_en is True
     assert len(calls_en) == 2 and calls_en[1].get('continuation') == 'c' * 32
     en_yesno = [msg for kind, _, msg in obs_en if kind == 'yesno'][0]
-    en_cont_prog = [msg for kind, _, msg in obs_en if kind == 'progress'][1]
+    en_progress = [msg for kind, _, msg in obs_en if kind == 'progress']
     assert not re.search(r'[\u4e00-\u9fff]', en_yesno), f'CJK leaked in English prompt: {en_yesno!r}'
-    assert not re.search(r'[\u4e00-\u9fff]', en_cont_prog), f'CJK leaked in English progress: {en_cont_prog!r}'
+    assert en_progress == ['Press Back to cancel.'] * 2
+    assert 'Keep looking?' in en_yesno and 'Choose No' in en_yesno and 'My Files' in en_yesno
     if pages is not None:
         assert str(pages) in en_yesno
 
@@ -103,9 +104,9 @@ def test_ui03_continuation_prompts_localized_in_english_and_chinese(monkeypatch,
     assert ok_zh is True
     assert len(calls_zh) == 2 and calls_zh[1].get('continuation') == 'c' * 32
     zh_yesno = [msg for kind, _, msg in obs_zh if kind == 'yesno'][0]
-    zh_cont_prog = [msg for kind, _, msg in obs_zh if kind == 'progress'][1]
-    assert re.search(r'[\u4e00-\u9fff]', zh_yesno)
-    assert re.search(r'[\u4e00-\u9fff]', zh_cont_prog)
+    zh_progress = [msg for kind, _, msg in obs_zh if kind == 'progress']
+    assert zh_progress == ['按返回取消'] * 2
+    assert '继续查找？' in zh_yesno and '选「否」可回到「我的文件」自行选择。' in zh_yesno
     if pages is not None:
         assert str(pages) in zh_yesno
 

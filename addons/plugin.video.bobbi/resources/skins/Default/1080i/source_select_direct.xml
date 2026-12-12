@@ -28,7 +28,7 @@
     <control type="label">
       <left>360</left><top>46</top><width>1200</width><height>64</height>
       <label>选择片源</label>
-      <font>SettingsTitle50</font><textcolor>FF989DA8</textcolor>
+      <font>SettingsTitle50</font><textcolor>FFCED1D8</textcolor>
       <align>center</align><aligny>center</aligny>
     </control>
 
@@ -85,15 +85,16 @@
       </control>
       <control type="label">
         <left>0</left><top>586</top><width>560</width><height>28</height>
-        <label>$INFO[Window().Property(info.display_subtitle)]$INFO[Window().Property(source_status),   ·   ]</label>
-        <font>Card24</font><textcolor>FF8E8E93</textcolor>
+        <label>$INFO[Window().Property(info.display_subtitle),,   ]$INFO[Window().Property(source_status)]</label>
+        <font>Card24</font><textcolor>FFCDD1D8</textcolor>
         <align>center</align><aligny>center</aligny>
         <visible>!String.IsEmpty(Window().Property(info.display_subtitle)) | !String.IsEmpty(Window().Property(source_status))</visible>
       </control>
       <control type="label">
         <left>0</left><top>620</top><width>560</width><height>26</height>
         <label>$INFO[Window().Property(source_count),共 , 个片源]$INFO[Window().Property(chinese_subtitle_count),   ·   中文字幕 , 个]</label>
-        <font>CardSub22</font><textcolor>FF7C7C82</textcolor>
+        <font>CardSub22</font><textcolor>FFB6B6C0</textcolor>
+        <animation effect="slide" end="0,-32" time="0" condition="String.IsEmpty(Window().Property(info.display_subtitle)) + String.IsEmpty(Window().Property(source_status))">Conditional</animation>
         <align>center</align><aligny>center</aligny>
       </control>
       <control type="group">
@@ -126,6 +127,14 @@
         <font>CardSub22</font><textcolor>FFB6B6C0</textcolor><scroll>true</scroll>
         <align>center</align><aligny>center</aligny>
         <visible>String.IsEmpty(Window().Property(playback_error)) + String.IsEmpty(Window().Property(source_error)) + !String.IsEmpty(Window().Property(source_diagnostics))</visible>
+      </control>
+      <!-- Focused release details use the space under the poster. Errors always take priority. -->
+      <control type="textbox">
+        <left>0</left><top>660</top><width>560</width><height>110</height>
+        <animation effect="slide" end="0,68" time="0" condition="String.IsEqual(Window().Property(source_loading),true) | !String.IsEmpty(Window().Property(playback_error)) | !String.IsEmpty(Window().Property(source_error)) | !String.IsEmpty(Window().Property(source_diagnostics))">Conditional</animation>
+        <font>Meta22</font><textcolor>FFCCD0D7</textcolor><align>center</align>
+        <label>$INFO[Container(1000).ListItem.Property(badges_plain)]$INFO[Container(1000).ListItem.Property(release_group),    ]$INFO[Container(1000).ListItem.Property(languages_plain),    ]</label>
+        <visible>Control.HasFocus(1000) + Integer.IsGreater(Container(1000).NumItems,0)</visible>
       </control>
     </control>
 
@@ -240,7 +249,7 @@
         <control type="label">
           <left>0</left><top>48</top><width>900</width><height>32</height>
           <label>$INFO[Window().Property(source_empty_hint)]</label>
-          <font>Card24</font><textcolor>FF8E8E93</textcolor><aligny>center</aligny>
+          <font>Card24</font><textcolor>FFCDD1D8</textcolor><aligny>center</aligny>
         </control>
       </control>
 
@@ -267,30 +276,38 @@
             <left>33</left><top>38</top><width>20</width><height>20</height>
             <texture colordiffuse="F2F5F5F7">bobbi/glass/icons/play.png</texture>
           </control>
-          <!-- Title + optional [4K]/[1080P] outlined badge (never shows [未知]) -->
+          <!-- Reserve space only for a real action or status. -->
           <control type="label">
-            <left>80</left><top>15</top><width>656</width><height>34</height>
+            <left>80</left><top>15</top><width>624</width><height>34</height>
             <label>$INFO[ListItem.Property(title)]</label>
             <font>Label28</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
             <scroll>false</scroll>
+            <visible>!String.IsEmpty(ListItem.Property(recommendation_status))</visible>
           </control>
           <control type="label">
-            <left>80</left><top>50</top><width>656</width><height>26</height>
-            <label>$INFO[ListItem.Property(recommendation_reason),,   ·   ]$INFO[ListItem.Property(version_hint),,   ·   ]$INFO[ListItem.Property(type_plain)]$INFO[ListItem.Property(source_site),   ·   ]$VAR[BobbiQualityBadge,   ·   ]$INFO[ListItem.Property(size),   ·   ]$INFO[ListItem.Property(chinese_subtitles),   ·   ]$INFO[ListItem.Property(seeders),   ·   做种 ]$INFO[ListItem.Property(badges_plain),   ·   ]$INFO[ListItem.Property(languages_plain),   ·   ]</label>
-            <font>CardSub22</font><textcolor>FF989DA8</textcolor><aligny>center</aligny>
+            <left>80</left><top>15</top><width>764</width><height>34</height>
+            <label>$INFO[ListItem.Property(title)]</label>
+            <font>Label28</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
+            <scroll>false</scroll>
+            <visible>String.IsEmpty(ListItem.Property(recommendation_status))</visible>
+          </control>
+          <control type="label">
+            <left>80</left><top>50</top><width>764</width><height>26</height>
+            <label>$INFO[ListItem.Property(recommendation_reason),,   ·   ]$INFO[ListItem.Property(version_hint),,   ·   ]$INFO[ListItem.Property(type_plain)]$INFO[ListItem.Property(source_site),   ·   ]$VAR[BobbiQualityBadge,   ·   ]$INFO[ListItem.Property(size),   ·   ]$INFO[ListItem.Property(chinese_subtitles),   ·   ]$INFO[ListItem.Property(seeders),   ·   做种 ]</label>
+            <font>Meta22</font><textcolor>FFBEC1CA</textcolor><aligny>center</aligny>
             <visible>!String.IsEmpty(ListItem.Property(quality_plain)) + !String.IsEqual(ListItem.Property(quality_plain),未知) + !String.IsEqual(ListItem.Property(quality_plain),n/a) + !String.IsEqual(ListItem.Property(quality_plain),N/A)</visible>
           </control>
           <control type="label">
-            <left>80</left><top>50</top><width>656</width><height>26</height>
-            <label>$INFO[ListItem.Property(recommendation_reason),,   ·   ]$INFO[ListItem.Property(version_hint),,   ·   ]$INFO[ListItem.Property(type_plain)]$INFO[ListItem.Property(source_site),   ·   ]$INFO[ListItem.Property(size),   ·   ]$INFO[ListItem.Property(chinese_subtitles),   ·   ]$INFO[ListItem.Property(seeders),   ·   做种 ]$INFO[ListItem.Property(badges_plain),   ·   ]$INFO[ListItem.Property(languages_plain),   ·   ]</label>
-            <font>CardSub22</font><textcolor>FF989DA8</textcolor><aligny>center</aligny>
+            <left>80</left><top>50</top><width>764</width><height>26</height>
+            <label>$INFO[ListItem.Property(recommendation_reason),,   ·   ]$INFO[ListItem.Property(version_hint),,   ·   ]$INFO[ListItem.Property(type_plain)]$INFO[ListItem.Property(source_site),   ·   ]$INFO[ListItem.Property(size),   ·   ]$INFO[ListItem.Property(chinese_subtitles),   ·   ]$INFO[ListItem.Property(seeders),   ·   做种 ]</label>
+            <font>Meta22</font><textcolor>FFBEC1CA</textcolor><aligny>center</aligny>
             <visible>String.IsEmpty(ListItem.Property(quality_plain)) | String.IsEqual(ListItem.Property(quality_plain),未知) | String.IsEqual(ListItem.Property(quality_plain),n/a) | String.IsEqual(ListItem.Property(quality_plain),N/A)</visible>
           </control>
           <!-- Right native glass accessory: quiet status + chevron -->
           <control type="label">
-            <left>736</left><top>6</top><width>114</width><height>84</height>
+            <left>722</left><top>15</top><width>124</width><height>34</height>
             <label>$INFO[ListItem.Property(recommendation_status)]</label>
-            <font>Card24</font><textcolor>FF989DA8</textcolor>
+            <font>Card24</font><textcolor>FFBEC1CA</textcolor>
             <align>right</align><aligny>center</aligny>
           </control>
           <control type="image">
@@ -335,56 +352,69 @@
             <visible>!Control.HasFocus(1000)</visible>
           </control>
           <control type="label">
-            <left>80</left><top>15</top><width>656</width><height>34</height>
+            <left>80</left><top>15</top><width>624</width><height>34</height>
             <label>$INFO[ListItem.Property(title)]</label>
             <font>Label28</font><textcolor>FF1D1D1F</textcolor><aligny>center</aligny>
-            <scroll>true</scroll><scrollspeed>45</scrollspeed>
-            <visible>Control.HasFocus(1000)</visible>
+            <scroll>true</scroll><scrollspeed>36</scrollspeed>
+            <visible>Control.HasFocus(1000) + !String.IsEmpty(ListItem.Property(recommendation_status))</visible>
           </control>
           <control type="label">
-            <left>80</left><top>15</top><width>656</width><height>34</height>
+            <left>80</left><top>15</top><width>764</width><height>34</height>
+            <label>$INFO[ListItem.Property(title)]</label>
+            <font>Label28</font><textcolor>FF1D1D1F</textcolor><aligny>center</aligny>
+            <scroll>true</scroll><scrollspeed>36</scrollspeed>
+            <visible>Control.HasFocus(1000) + String.IsEmpty(ListItem.Property(recommendation_status))</visible>
+          </control>
+          <control type="label">
+            <left>80</left><top>15</top><width>624</width><height>34</height>
             <label>$INFO[ListItem.Property(title)]</label>
             <font>Label28</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
-            <visible>!Control.HasFocus(1000)</visible>
+            <visible>!Control.HasFocus(1000) + !String.IsEmpty(ListItem.Property(recommendation_status))</visible>
+          </control>
+          <control type="label">
+            <left>80</left><top>15</top><width>764</width><height>34</height>
+            <label>$INFO[ListItem.Property(title)]</label>
+            <font>Label28</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
+            <visible>!Control.HasFocus(1000) + String.IsEmpty(ListItem.Property(recommendation_status))</visible>
           </control>
           <!-- Focused metadata line (expands full technical details cleanly) -->
           <control type="label">
-            <left>80</left><top>50</top><width>656</width><height>26</height>
-            <label>$INFO[ListItem.Property(recommendation_reason),,   ·   ]$INFO[ListItem.Property(version_hint),,   ·   ]$INFO[ListItem.Property(type_plain)]$INFO[ListItem.Property(source_site),   ·   ]$VAR[BobbiQualityBadge,   ·   ]$INFO[ListItem.Property(size),   ·   ]$INFO[ListItem.Property(chinese_subtitles),   ·   ]$INFO[ListItem.Property(seeders),   ·   做种 ]$INFO[ListItem.Property(release_group),   ·   ]$INFO[ListItem.Property(badges_plain),   ·   ]$INFO[ListItem.Property(languages_plain),   ·   ]</label>
-            <font>CardSub22</font><textcolor>FF6E6E73</textcolor><aligny>center</aligny>
-            <scroll>true</scroll><scrollspeed>38</scrollspeed>
+            <left>80</left><top>50</top><width>764</width><height>26</height>
+            <label>$INFO[ListItem.Property(recommendation_reason),,   ·   ]$INFO[ListItem.Property(version_hint),,   ·   ]$INFO[ListItem.Property(type_plain)]$INFO[ListItem.Property(source_site),   ·   ]$VAR[BobbiQualityBadge,   ·   ]$INFO[ListItem.Property(size),   ·   ]$INFO[ListItem.Property(chinese_subtitles),   ·   ]$INFO[ListItem.Property(seeders),   ·   做种 ]</label>
+            <font>Meta22</font><textcolor>FF60616B</textcolor><aligny>center</aligny>
+            <scroll>false</scroll>
             <visible>Control.HasFocus(1000) + !String.IsEmpty(ListItem.Property(quality_plain)) + !String.IsEqual(ListItem.Property(quality_plain),未知) + !String.IsEqual(ListItem.Property(quality_plain),n/a) + !String.IsEqual(ListItem.Property(quality_plain),N/A)</visible>
           </control>
           <control type="label">
-            <left>80</left><top>50</top><width>656</width><height>26</height>
-            <label>$INFO[ListItem.Property(recommendation_reason),,   ·   ]$INFO[ListItem.Property(version_hint),,   ·   ]$INFO[ListItem.Property(type_plain)]$INFO[ListItem.Property(source_site),   ·   ]$INFO[ListItem.Property(size),   ·   ]$INFO[ListItem.Property(chinese_subtitles),   ·   ]$INFO[ListItem.Property(seeders),   ·   做种 ]$INFO[ListItem.Property(release_group),   ·   ]$INFO[ListItem.Property(badges_plain),   ·   ]$INFO[ListItem.Property(languages_plain),   ·   ]</label>
-            <font>CardSub22</font><textcolor>FF6E6E73</textcolor><aligny>center</aligny>
-            <scroll>true</scroll><scrollspeed>38</scrollspeed>
+            <left>80</left><top>50</top><width>764</width><height>26</height>
+            <label>$INFO[ListItem.Property(recommendation_reason),,   ·   ]$INFO[ListItem.Property(version_hint),,   ·   ]$INFO[ListItem.Property(type_plain)]$INFO[ListItem.Property(source_site),   ·   ]$INFO[ListItem.Property(size),   ·   ]$INFO[ListItem.Property(chinese_subtitles),   ·   ]$INFO[ListItem.Property(seeders),   ·   做种 ]</label>
+            <font>Meta22</font><textcolor>FF60616B</textcolor><aligny>center</aligny>
+            <scroll>false</scroll>
             <visible>Control.HasFocus(1000) + [String.IsEmpty(ListItem.Property(quality_plain)) | String.IsEqual(ListItem.Property(quality_plain),未知) | String.IsEqual(ListItem.Property(quality_plain),n/a) | String.IsEqual(ListItem.Property(quality_plain),N/A)]</visible>
           </control>
           <control type="label">
-            <left>80</left><top>50</top><width>656</width><height>26</height>
-            <label>$INFO[ListItem.Property(recommendation_reason),,   ·   ]$INFO[ListItem.Property(version_hint),,   ·   ]$INFO[ListItem.Property(type_plain)]$INFO[ListItem.Property(source_site),   ·   ]$INFO[ListItem.Property(size),   ·   ]$INFO[ListItem.Property(chinese_subtitles),   ·   ]$INFO[ListItem.Property(seeders),   ·   做种 ]$INFO[ListItem.Property(badges_plain),   ·   ]$INFO[ListItem.Property(languages_plain),   ·   ]</label>
-            <font>CardSub22</font><textcolor>FF989DA8</textcolor><aligny>center</aligny>
+            <left>80</left><top>50</top><width>764</width><height>26</height>
+            <label>$INFO[ListItem.Property(recommendation_reason),,   ·   ]$INFO[ListItem.Property(version_hint),,   ·   ]$INFO[ListItem.Property(type_plain)]$INFO[ListItem.Property(source_site),   ·   ]$VAR[BobbiQualityBadge,   ·   ]$INFO[ListItem.Property(size),   ·   ]$INFO[ListItem.Property(chinese_subtitles),   ·   ]$INFO[ListItem.Property(seeders),   ·   做种 ]</label>
+            <font>Meta22</font><textcolor>FFBEC1CA</textcolor><aligny>center</aligny>
             <visible>!Control.HasFocus(1000)</visible>
           </control>
           <control type="label">
-            <left>736</left><top>6</top><width>114</width><height>84</height>
+            <left>722</left><top>15</top><width>124</width><height>34</height>
             <label>$INFO[ListItem.Property(recommendation_status)]</label>
-            <font>Card24</font><textcolor>FF6E6E73</textcolor>
+            <font>Card24</font><textcolor>FF60616B</textcolor>
             <align>right</align><aligny>center</aligny>
             <visible>Control.HasFocus(1000)</visible>
           </control>
           <control type="label">
-            <left>736</left><top>6</top><width>114</width><height>84</height>
+            <left>722</left><top>15</top><width>124</width><height>34</height>
             <label>$INFO[ListItem.Property(recommendation_status)]</label>
-            <font>Card24</font><textcolor>FF989DA8</textcolor>
+            <font>Card24</font><textcolor>FFBEC1CA</textcolor>
             <align>right</align><aligny>center</aligny>
             <visible>!Control.HasFocus(1000)</visible>
           </control>
           <control type="image">
             <left>860</left><top>39</top><width>18</width><height>18</height>
-            <texture colordiffuse="FF6E6E73">bobbi/glass/icons/chevron-right.png</texture>
+            <texture colordiffuse="FF60616B">bobbi/glass/icons/chevron-right.png</texture>
             <visible>Control.HasFocus(1000)</visible>
           </control>
           <control type="image">

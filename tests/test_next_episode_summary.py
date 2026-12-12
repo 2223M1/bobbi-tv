@@ -20,7 +20,8 @@ def episode(number=1, **kw):
 def test_provisional_bt_and_unresolved_cloud_never_promise_ready():
     for fields in ({'_next_transport': 'bt'}, {'_next_recheck': True}, {'_catalog_next': True}):
         value = project(episode(), episode(2, prepared_version_key='a'*64, **fields))
-        assert value['state'] == 'preparing' and '播放前仍需检查' in label(value)
+        assert value['state'] == 'preparing' and value['reason_code'] == 'FINAL_CHECK_REQUIRED'
+        assert label(value) == '正在准备下一集 · S00E02'
         assert value['next_media_ref'] == 'tmdb:tv:123:s0:e2'
 
 
@@ -33,13 +34,15 @@ def test_absence_error_and_selection_are_not_complete():
     assert project(episode())['state'] == 'unavailable'
     assert project(episode(), failed=True)['state'] == 'error'
     assert project(episode(), selection=episode(2))['state'] == 'needs_selection'
-    assert project(episode(), preparing=True)['state'] == 'preparing'
+    pending = project(episode(), preparing=True)
+    assert pending['state'] == 'preparing' and label(pending) == '正在准备下一集'
 
 
 def test_projection_drops_all_source_and_secret_fields():
     current = episode(url='https://secret.example/file', title='private filename', token='SECRET')
     value = project(current, episode(2, prepared_version_key='a'*64, _next_cloud_verified=True))
     assert value['state'] == 'ready'
+    assert label(value) == '同版下一集已就绪 · S00E02'
     assert all(secret not in str(value) for secret in ('secret.example', 'private filename', 'SECRET'))
     with pytest.raises(ValueError):
         checked(dict(value, url='https://injected.example'))
@@ -121,7 +124,7 @@ def test_real_standard_display_changes_once_and_clears_on_callback(product):
     handoff(product, data)
     product.actor.session.current['next_data'] = episode(2, prepared_version_key='a'*64, _next_transport='bt')
     product.actor.tick()
-    assert '播放前仍需检查' in product.state.props['Bobbi.Next.Label']
+    assert product.state.props['Bobbi.Next.Label'] == '正在准备下一集 · S00E02'
     revision = product.state.props['Bobbi.Next.Revision']
     product.state.position += 1
     product.actor.tick()

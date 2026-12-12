@@ -6,6 +6,8 @@ import pytest
 from lib.gui.source_select import SourceSelect, _quality_key, _quality_tabs, _source_quality
 from lib.utils.general import source_resolution as resolution
 from lib.utils.general.cinema_source_rank import source_preference
+from lib.domain.torrent import TorrentStream
+from test_source_incremental_ui import window
 from bobbi_core.ledger import encode
 
 
@@ -21,13 +23,17 @@ def source(title, quality=''):
     ('Film.1440×1080.mkv','1080'),('Film.3840x2160.mkv','4K'),
     ('Film.1080i.1080p.mkv','1080'),('Film.1080i.720p.mkv','未知'),
     ('Film.1080i.1280x720.mkv','未知'),('Film.x1080i2.mkv','未知')])
-def test_reason_and_picker_share_scan_preserving_display(title,label):
-    item=source(title)
+def test_card_and_picker_share_one_scan_preserving_label(window,title,label):
+    item=TorrentStream(**vars(source(title)))
     assert resolution.source_resolution_label(item)==label
     assert _source_quality(item)==label
-    reason=source_preference(item)['reason']
-    if label!='未知':assert label in reason
-    if label!='1080p':assert '1080p' not in reason
+    window.item_information = {'mode': 'movies', 'title': 'Film'}
+    window.sources = [item]
+    window._recommended_key = item.guid
+    window.populate_sources_list()
+    card = window.display_list.items[0]
+    assert card.getProperty('quality_plain') == label
+    assert not any(card.getProperty(f) for f in ('recommendation_reason', 'version_hint'))
 
 
 @pytest.mark.parametrize('title,label', [('Film.1080i.mkv','1080i'),('Film.1920x1080.mkv','1080'),
@@ -105,13 +111,18 @@ def test_exact_catalogue_name_is_not_a_quality_claim(name):
     assert _source_quality(items[0], anime) == _source_quality(items[0]) != '未知'
 
 
-def test_removed_catalogue_name_changes_claims_but_never_the_file_binding():
-    item = prepared('The.4K.Heist.720p.mkv', 1280, 720)
-    ctx = {'mode': 'movies', 'title': 'The 4K Heist'}
-    reason = source_preference(item, ctx)['reason']
-    assert '已备探测1280×720' in reason and '分辨率标记冲突' not in reason
+def test_removed_catalogue_name_changes_claims_but_never_the_file_binding(window):
+    item = TorrentStream(**vars(prepared('The.4K.Heist.720p.mkv', 1280, 720)))
+    ctx = window.item_information = {'mode': 'movies', 'title': 'The 4K Heist', 'ids': {'tmdb_id': 1}}
+    window.sources, window._recommended_key = [item], item.guid
+    window.populate_sources_list()
+    card = window.display_list.items[0]
+    assert card.getProperty('version_hint') == '文件探测：1280×720'
+    assert not card.getProperty('recommendation_reason')
     item.title = 'The.4K.Heist.1080p.mkv'
-    assert '已备探测' not in source_preference(item, ctx)['reason']
+    window.populate_sources_list(incremental=True)
+    assert window.display_list.items[0] is card and not card.getProperty('version_hint')
+    assert card.getProperty('quality_plain') == '1080p'
     assert _source_quality(item, ctx) == '1080p'
 
 
@@ -146,4 +157,4 @@ def test_anime_joined_filename_preserves_bt_group_and_its_separate_order():
     pref = source_preference(item, ctx)
     assert pref['key'][3:5] == (2, 2160)
     assert _source_quality(item, ctx) == '4K'
-    assert '高帧率' in pref['reason'] and vars(item) == before
+    assert pref['caution'] and pref['key'][0] == 0 and vars(item) == before

@@ -34,9 +34,10 @@ def test_reuses_existing_search_shape_without_private_identifiers_and_keeps_rema
     assert calls == [('search_multi', {'query': '作品', 'page': 1})]
     assert len(value['items']) == 3
     assert value['items'][0]['media_kind'] == 'tv'
+    assert not value['items'][0]['basis'] and not value['items'][0]['mismatch']
     assert any(row['media_kind'] == 'movie' and row['tmdb_id'] == 123 for row in value['items'])
     older = next(row for row in value['items'] if row['year'] == 1990)
-    assert older['mismatch'] and '重制版本' in older['basis'] and '类型不同' in older['basis']
+    assert older['mismatch'] and older['basis'] == '年份不同 · 作品类型不同'
     assert set(older) == {'media_kind', 'tmdb_id', 'title', 'original_title', 'year', 'poster_path', 'basis', 'mismatch'}
 
 

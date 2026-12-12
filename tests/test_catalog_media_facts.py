@@ -50,8 +50,8 @@ def test_completed_file_fact_is_visible_and_history_schema_and_bytes_are_unchang
         duration_seconds=100., recorded_at=1700000000, state='matched')
     assert '历史观测时长 0:01:40' in file_description(value)
     text = media_facts_text(value)
-    assert '播放器历史观测时长' in text and '不是探测总时长' in text
-    assert '2023-11-14 22:13:20 UTC' in text and opaque(file) in text
+    assert '上次播放 · 2023-11-14 22:13:20 UTC' in text and '播放器时长：0:01:40' in text
+    assert text.count('0:01:40') == 1 and opaque(file) not in text and '未知' not in text
     assert path.read_bytes() == original and list(scene.index.db.iterdump()) == before
     stored = pickle.loads(original)
     assert set(stored[history.KEY][file['id']]) == history.FIELDS
@@ -72,8 +72,13 @@ def test_every_saved_observation_field_invalidates_duration_and_retains_original
     assert value['media_facts']['observation_key'] == opaque(file)
     assert value['observation_key'] == opaque(replacement)
     assert scene.files.get(file['id']) == original
-    assert '历史时长待重新核验' in file_description(value)
-    assert '当前文件时长未知；旧观察记录为 0:01:40' in media_facts_text(value)
+    detail = media_facts_text(value)
+    assert replacement['name'] in detail and '上次播放' not in detail and '暂无播放信息' not in detail
+    for text in (file_description(value), detail):
+        assert text.count('文件记录已变化，旧播放信息不适用') == 1
+        assert '0:01:40' not in text and '待重新核验' not in text
+    progress = file_description(value, original['position'], original['duration'])
+    assert '历史进度 · 0:25' in progress and '上次播放此文件' not in progress
     # Reserving a new writer is still not a new content observation.
     context = scene.files.begin(replacement)
     assert card(scene, replacement)['media_facts']['state'] == 'verification_required'
@@ -103,9 +108,24 @@ def test_missing_duration_stays_unknown_without_filename_or_candidate_inference(
     value = card(scene, file)
     assert 'media_facts' not in value
     text = media_facts_text(dict(value, runtime=7200, prepared_media_profile={'video': {'height': 2160}}))
-    assert '时长：未知' in text
-    for field in ('分辨率', '编码', 'HDR', '音轨', '字幕'):
-        assert field + '：未知' in text
+    assert file['name'] in text and text.count('暂无播放信息') == 1
+    assert not any(label in text for label in ('播放时长', '播放器时长', '视频：', '选中音轨', '选中字幕', '未知', '2:00:00'))
+
+
+def test_file_details_keep_source_and_notes_without_exposing_private_keys():
+    from bobbi_core.server_description import observed
+    description = observed('plex', '9', title='Server title', year=2024, overview='Summary', ids={'tmdb': '42'})
+    row = dict(file_name='Film.mkv', version_label='导演剪辑', file_size=1024, server_description=description,
+               sources=[dict(name='收藏', id='a'*32)], observation_key='b'*64)
+    text = media_facts_text(row)
+    assert 'Film.mkv' in text and '人工备注：导演剪辑' in text and '1 KiB' in text
+    assert '来源：收藏' in text and '服务器资料：Plex · Server title · 2024 · tmdb=42' in text
+    assert 'Summary' in text and 'a'*32 not in text and 'b'*64 not in text
+    invalid = media_facts_text(dict(row, server_description=dict(description, token='SECRET')))
+    assert '来源：收藏' in invalid and 'SECRET' not in invalid and 'Server title' not in invalid
+    episode = dict(description, item_type='episode', series_title='Series', season=0, episode=2)
+    text = media_facts_text(dict(row, server_description=episode))
+    assert '服务器资料：Plex · 单集 · Series · S00E02 · Server title · 2024 · tmdb=42\nSummary' in text
 
 
 def test_no_history_and_no_adapter_keep_all_media_fields_unknown(scene, tmp_path):
@@ -316,7 +336,7 @@ def test_existing_file_facts_tv_entry_displays_real_history_and_never_starts_pla
         ok=lambda *args: pytest.fail('file facts entry failed')))
     catalog.catalog.manage(dict(catalog.params, mode='file_facts', object_id=file['id']), rpc=rpc)
     assert len(views) == 1 and views[0][0] == '本文件信息与依据'
-    assert '0:02:03' in views[0][1] and '播放器历史观测时长' in views[0][1]
-    assert '分辨率：未知' in views[0][1] and '音轨：未知' in views[0][1]
+    assert '播放器时长：0:02:03' in views[0][1] and '上次播放 · 2023-11-14' in views[0][1]
+    assert all(k not in views[0][1] for k in ('未知', '已移除或未命名来源', '选中音轨', '视频：', opaque(file)))
     assert calls == ['pan_status', 'catalog_describe', 'pan_status']
     assert not catalog.resolved

@@ -27,8 +27,8 @@ def test_movie_filename_beats_numbered_sequel_even_when_sequel_claims_4k(mode):
     right, sequel = row('right'), row('wrong')
     right.title, sequel.title = 'Example.mkv', 'Example.2.2160p.BluRay.REMUX.mkv'
     assert order([sequel, right], ctx) == [right.title, sequel.title]
-    assert '片名待核对' not in source_preference(right, ctx)['reason']
-    assert '片名待核对' in source_preference(sequel, ctx)['reason']
+    assert not source_preference(right, ctx)['caution']
+    assert source_preference(sequel, ctx)['caution']
 
 
 @pytest.mark.parametrize('alias,filename,positive', [
@@ -45,8 +45,8 @@ def test_movie_filename_beats_numbered_sequel_even_when_sequel_claims_4k(mode):
 ])
 def test_movie_name_clue_requires_whole_title_and_recognized_suffix(alias, filename, positive):
     item = row('tag'); item.title = filename
-    reason = source_preference(item, {'mode': 'movies', 'title': alias})['reason']
-    assert ('片名待核对' not in reason) == positive
+    pref = source_preference(item, {'mode': 'movies', 'title': alias})
+    assert (pref['key'][1] == 2) == positive
 
 
 @pytest.mark.parametrize('mode', ['movies', 'tv'])
@@ -173,6 +173,6 @@ def test_picker_shows_filename_evidence_without_turning_movie_name_into_badges(w
     plain, tagged = (cards[s.title] for s in window.sources)
     assert plain['quality_plain'] == '未知' and not plain.get('version_hint')
     assert 'ATMOS' not in plain['badges_plain'] and not plain.get('audio')
-    assert tagged['quality_plain'] == '720p' and '文件名标注：720p' in tagged['version_hint']
-    assert '杜比视界' in tagged['version_hint'] and '探测' not in tagged['version_hint']
+    assert tagged['quality_plain'] == '720p' and not tagged.get('version_hint')
+    assert '文件名标注：杜比视界' in tagged['badges_plain'] and '720p' not in tagged['badges_plain']
     assert all(card['display_title'].startswith('The.4K.Atmos.Heist') for card in cards.values())

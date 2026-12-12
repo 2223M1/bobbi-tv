@@ -141,7 +141,7 @@ test('oversized editor payload is split by complete UTF-8 envelope, not just ite
   for(const request of calls(ui,'catalog_apply'))assert.ok(Buffer.byteLength(JSON.stringify(request.body),'utf8')<=8192);
 });
 
-const candidate={media_kind:'tv',tmdb_id:123,title:'Show',original_title:'Show',year:2020,poster_path:'/poster.jpg',basis:'TMDb 搜索建议，尚未确认',mismatch:false};
+const candidate={media_kind:'tv',tmdb_id:123,title:'Show',original_title:'Show',year:2020,poster_path:'/poster.jpg',basis:'',mismatch:false};
 function episode(index,season=1){return {...row(index),file:{...row(index).file,name:'Show.2020.S'+String(season).padStart(2,'0')+'E'+String(index+1).padStart(2,'0')+'.mkv'},
   state:'proposed',candidates:[{origin:'filename',season,episode:index+1,year:2020}]};}
 async function seasonPlan(size=12,changes={}) {

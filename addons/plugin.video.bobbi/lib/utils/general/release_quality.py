@@ -125,7 +125,7 @@ def release_quality(title):
     elif _DVD(text):
         origin = (1, 'DVD', 'DVD_TV_SAT')
     elif _STRUCTURE(text) or (disc and (_ISO(title) or _COMPLETE(text))) or '原盘' in text or '原盤' in text:
-        origin = (7, '原盘', 'BLURAY_UHD') if disc or 'uhd' in text else (5, '原盘·来源未标', 'BLURAY_UHD')
+        origin = (7 if disc or 'uhd' in text else 5, '原盘', 'BLURAY_UHD')
     elif disc and remux:
         origin = (7, '蓝光 REMUX', 'BLURAY_UHD')
     elif _DISC_RIP(text):
@@ -133,9 +133,9 @@ def release_quality(title):
     elif disc:
         origin = (6, '蓝光发行', 'BLURAY_UHD')
     elif _WEB(text):
-        origin = (2, 'WEB·制式未标', 'WEB_HD')
+        origin = (2, 'WEB', 'WEB_HD')
     elif remux:
-        origin = (5, 'REMUX·来源未标', 'BLURAY_UHD')
+        origin = (5, 'REMUX', 'BLURAY_UHD')
     elif _HDTV(text):
         origin = (2, '电视录制', 'DVD_TV_SAT')
     elif _WEB_RIP_ALIASES(text) or _AMZN(text):
@@ -151,19 +151,19 @@ def release_quality(title):
            else 'HDR' if _HDR(text) else '')
     codec = 'HEVC' if _HEVC(text) else 'H.264' if _AVC(text) else 'AV1' if _AV1(text) else ''
     if _GENERATED(text):
-        dynamic = (0, '转换动态范围·待验')
+        dynamic = (0, '动态范围转换')
     elif _SDR(text):
         dynamic = (0, 'SDR/混合标记' if dv or hdr10 or _HDR(text) else 'SDR')
     elif dv and (_P5(text) or _NO_HDR_BASE(text) or re.search(r'w/o\s*hdr', title, re.I)):
-        dynamic = (2, '杜比视界 P5·无 HDR10 回退' if _P5(text) else '杜比视界·无 HDR10 回退标记')
+        dynamic = (2, '杜比视界 P5（无 HDR10 回退）' if _P5(text) else '杜比视界（无 HDR10 回退）')
     elif dv and (hdr10 or _P7(text) or _P81(text)):
-        dynamic = (4, '杜比视界 + HDR10 底层标记')
+        dynamic = (4, '杜比视界 + HDR10')
     elif hdr10:
         dynamic = (3, hdr)
     elif dv:
-        dynamic = (2, '杜比视界·HDR10 回退未标')
+        dynamic = (2, '杜比视界')
     elif _HDR(text):
-        dynamic = (2, 'HLG' if _HLG(text) else 'HDR 标记')
+        dynamic = (2, 'HLG' if _HLG(text) else 'HDR')
     else:
         dynamic = (0, '')
     low = bool(_LOW(text)) or '枪版' in text or '槍版' in text

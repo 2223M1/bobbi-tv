@@ -36,6 +36,41 @@ test('manage.html and manage.js never use unsafe HTML string sinks', () => {
   assert.equal(fs.existsSync(path.join(ROOT, 'addons/plugin.video.bobbi/resources/web/upload.html')), false);
 });
 
+test('file counts and availability stay readable on cards and in the active filters across a language change', async () => {
+  const keys = ['observed_present', 'observed_absent', 'source_unavailable', 'unverified', 'future_state'];
+  const items = keys.map((availability, index) => ({
+    entity_id: row(index).file.id, entity_kind: 'file', display_title: 'Episode ' + index,
+    review_state: 'proposed', variant_count: index + 1, availability
+  }));
+  const zh = loadPoSessionPayload('resource.language.zh_cn');
+  const en = loadPoSessionPayload('resource.language.en_gb');
+  const ui = await boot({handlers: {
+    '/manage/api/pair': () => response({csrf:'test', ...zh}),
+    '/manage/api/session': () => response({csrf:'test', ...en}),
+    catalog_query: () => response({items, next_cursor:null})
+  }});
+  const checkCards = labels => {
+    const cards = ui.element('rows').children;
+    assert.equal(cards.length, labels.length);
+    labels.forEach((label, index) => assert.ok(text(cards[index]).includes(label)));
+    for (const key of keys) assert.ok(!ui.text('rows').includes(key));
+  };
+  checkCards(['已收录', '来源未发现此文件', '来源暂不可用', '需重新扫描', '状态未知']);
+  assert.match(ui.text('scopeStatus'), /未筛选/);
+  ui.element('availability').value = 'observed_absent';
+  await ui.element('availability').fire('change');
+  assert.match(ui.text('scopeStatus'), /来源未发现此文件/);
+  ui.visibility(false);
+  await flush();
+  await flush();
+  checkCards(['Indexed', 'File Not Found in Source', 'Source Unavailable', 'Rescan Required', 'Unknown status']);
+  assert.match(ui.text('scopeStatus'), /File Not Found in Source/);
+  assert.match(ui.text('rows'), /Files: 1 · Indexed/);
+  assert.match(ui.text('rows'), /Files: 2 · File Not Found in Source/);
+  assert.equal(calls(ui,'catalog_query').length, 2);
+  assert.equal(calls(ui,'catalog_query').at(-1).body.params.query.availability, 'observed_absent');
+});
+
 test('phone web UI renders authoritative English PO strings and survives live ZH -> EN -> ZH switch without losing queued, preview, receipts, or unsaved inputs', async () => {
   const zhPayload = loadPoSessionPayload('resource.language.zh_cn');
   const enPayload = loadPoSessionPayload('resource.language.en_gb');
@@ -66,7 +101,7 @@ test('phone web UI renders authoritative English PO strings and survives live ZH
   // Attach documentElement onto synthetic test document via sync run
   assert.equal(ui.element('itemsTab').textContent, '作品整理');
   assert.equal(ui.element('preview').textContent, '预览全部修改');
-  assert.equal(ui.element('keyword').placeholder, '搜索作品 / 原文件 / 版本备注');
+  assert.equal(ui.element('keyword').placeholder, '片名、文件或备注');
   assert.equal(ui.element('keyword')['aria-label'], '作品关键词');
 
   // 1. Save one committed receipt first so receipts[] is populated
@@ -117,7 +152,7 @@ test('phone web UI renders authoritative English PO strings and survives live ZH
   assert.equal(ui.element('jobsTab').textContent, 'Background Jobs');
   assert.equal(ui.element('preview').textContent, 'Preview All Edits');
   assert.equal(ui.element('apply').textContent, 'Confirm / Continue Batch Submit');
-  assert.equal(ui.element('keyword').placeholder, 'Search works / files / version notes');
+  assert.equal(ui.element('keyword').placeholder, 'Title, file or note');
   assert.equal(ui.element('keyword')['aria-label'], 'Work keyword');
   assert.equal(ui.element('mediaKind')['aria-label'], 'Media type');
   assert.equal(ui.element('mediaKind').children[2].textContent, 'TV Series');

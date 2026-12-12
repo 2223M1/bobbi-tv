@@ -418,13 +418,13 @@
         </control>
         <control type="label">
           <left>52</left><top>0</top><width>130</width><height>64</height>
-          <label>$INFO[ListItem.Label]</label>
+          <label>$VAR[BobbiTopNavLabel]</label>
           <font>Card26</font><textcolor>text2</textcolor><aligny>center</aligny>
           <visible>!$PARAM[focused] | !Control.HasFocus(9701)</visible>
         </control>
         <control type="label">
           <left>52</left><top>0</top><width>130</width><height>64</height>
-          <label>$INFO[ListItem.Label]</label>
+          <label>$VAR[BobbiTopNavLabel]</label>
           <font>Card26</font><textcolor>on_focus</textcolor><aligny>center</aligny>
           <visible>$PARAM[focused] + Control.HasFocus(9701)</visible>
         </control>
@@ -464,7 +464,7 @@
         <control type="label">
           <left>117</left><top>50</top><width>100</width><height>60</height>
           <label>$LOCALIZE[32000]</label>
-          <font>Capsule28</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
+          <font>Button24</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
         </control>
       </control>
       <!-- collapsed Library variant: on-device exact "‹ ( [stack] 我的 )" glass capsule @ (50,50) 164x60 -->
@@ -489,8 +489,8 @@
         </control>
         <control type="label">
           <left>117</left><top>50</top><width>88</width><height>60</height>
-          <label>$LOCALIZE[32005]</label>
-          <font>Capsule28</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
+          <label>$LOCALIZE[32415]</label>
+          <font>Button24</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
         </control>
       </control>
       <!-- expanded panel: on-device TV.app sub-pixel fit (340 x 1010 @ 35,35, continuous r=40.5) -->
@@ -824,8 +824,18 @@
     </definition>
   </include>
 
+  <include name="GameOSDMenuRow">
+    <width>450</width><height>57</height>
+    <font>Label28</font><aligny>center</aligny><textoffsetx>20</textoffsetx>
+    <textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
+    <texturefocus colordiffuse="focus" border="26">bobbi/glass/row-glass.png</texturefocus>
+    <texturenofocus colordiffuse="14FFFFFF" border="26">bobbi/glass/row-glass.png</texturenofocus>
+  </include>
+
   <include name="ChipItem">
     <param name="w">260</param>
+    <!-- Reserve 60 for the icon and 22 at the trailing edge. -->
+    <param name="labelWidth">178</param>
     <param name="h">64</param>
     <param name="list" />
     <param name="focused">false</param>
@@ -860,7 +870,8 @@
             <texture colordiffuse="on_focus">$INFO[ListItem.Icon]</texture>
           </control>
           <control type="label">
-            <left>60</left><top>0</top><width>$PARAM[w]</width><height>$PARAM[h]</height>
+            <left>60</left><top>0</top><width>$PARAM[labelWidth]</width><height>$PARAM[h]</height>
+            <scroll>$PARAM[focused]</scroll>
             <label>$INFO[ListItem.Label][COLOR B31D1D1F]$INFO[ListItem.Label2,  ,][/COLOR]</label>
             <font>Card26</font><textcolor>on_focus</textcolor><aligny>center</aligny>
           </control>
@@ -872,7 +883,8 @@
             <texture colordiffuse="text">$INFO[ListItem.Icon]</texture>
           </control>
           <control type="label">
-            <left>60</left><top>0</top><width>$PARAM[w]</width><height>$PARAM[h]</height>
+            <left>60</left><top>0</top><width>$PARAM[labelWidth]</width><height>$PARAM[h]</height>
+            <scroll>$PARAM[focused]</scroll>
             <label>$INFO[ListItem.Label][COLOR 9CEBEBF5]$INFO[ListItem.Label2,  ,][/COLOR]</label>
             <font>Card26</font><textcolor>text</textcolor><aligny>center</aligny>
           </control>

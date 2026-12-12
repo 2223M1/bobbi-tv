@@ -94,13 +94,17 @@ def search_status(providers, has_results):
     return status, (detail if not has_results else ''), diagnostic
 
 
-def recommendation_label(recommended, caution, status):
-    if status.startswith(('分享已失效', '文件已变化')):
-        return status.split(' · ')[0]
-    if recommended:
-        return '需核实' if caution else '推荐'
-    return {'Download': '待验证', 'Cached': '已标记缓存', 'Added': '待就绪',
-            '待验证片源': '待验证', '服务标记已缓存': '已标记缓存', '已提交 · 待就绪': '待就绪'}.get(status, '')
+def source_status(source):
+    """Only actual share failures and service receipts belong on a card."""
+    failure = {'share_revoked': '分享已失效', 'identity_changed': '文件已变化'}.get(getattr(source, 'shareFailure', ''))
+    if failure:
+        return failure
+    # Some adapters mark any URL as cached, even a magnet.
+    if source.isCached and source.type == 'Debrid':
+        return '已缓存'
+    if source.addedToDebrid and source.debridType:
+        return '已提交'
+    return ''
 
 
 def source_site_label(label, source_type, filter_option=False):

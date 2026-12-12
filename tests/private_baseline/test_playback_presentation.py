@@ -230,6 +230,7 @@ def test_current_manual_subtitle_intent_outranks_delayed_status_cache(scene, pri
     adapter.subtitle_receipt = deepcopy(native.current) if prior_automatic_label else None
     adapter.subtitle_label = '中文字幕已启用'
     native.subtitle_status = adapter.subtitle_status
+    assert view(scene)['subtitle_status'] == ('中文字幕已启用' if prior_automatic_label else '')
     native.current['subtitle_intent'] += 1
     original = native.subtitles
     native.subtitles = lambda: dict(original(), visible=False)

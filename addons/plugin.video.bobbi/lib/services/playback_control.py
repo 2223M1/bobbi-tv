@@ -206,7 +206,7 @@ class KodiNative:
         if (self.subtitle_receipt and captured.get('native_instance') == self.subtitle_receipt.get('native_instance')
                 and captured.get('request_id') == self.subtitle_receipt.get('request_id')):
             return self.subtitle_label
-        return '字幕状态尚未确认'
+        return ''
 
     def publish_playback_presentation(self, captured, view):
         """One resident publisher for the TV and browser's shared projection."""

@@ -10,11 +10,19 @@
       <texture>bobbi/glass/settings-bg.png</texture>
     </control>
 
-    <!-- Top-centered muted slate title -->
+    <!-- Keep the full title with the sidebar. Top navigation occupies y=40..116. -->
     <control type="label">
+      <visible>!Skin.HasSetting(BobbiNavTopBar)</visible>
       <left>0</left><top>62</top><width>1920</width><height>62</height>
       <label>$LOCALIZE[32110]</label>
-      <font>SettingsTitle50</font><textcolor>FF7C8088</textcolor>
+      <font>SettingsTitle50</font><textcolor>page_title</textcolor>
+      <align>center</align><aligny>center</aligny>
+    </control>
+    <control type="label">
+      <visible>Skin.HasSetting(BobbiNavTopBar)</visible>
+      <left>360</left><top>128</top><width>1200</width><height>42</height>
+      <label>$LOCALIZE[32110]</label>
+      <font>Head30</font><textcolor>FF989A9F</textcolor>
       <align>center</align><aligny>center</aligny>
     </control>
 
@@ -31,7 +39,7 @@
       <control type="textbox">
         <left>125</left><top>832</top><width>800</width><height>148</height>
         <label>$VAR[SkinSettingHint]</label>
-        <font>HeroPlot24</font><textcolor>FF989A9F</textcolor>
+        <font>HeroPlot24</font><textcolor>text2</textcolor>
         <align>center</align>
       </control>
     </control>
@@ -56,9 +64,9 @@
       <control type="group" id="9192">
         <width>780</width><height>56</height>
         <control type="label">
-          <left>35</left><top>24</top><width>710</width><height>28</height>
+          <left>32</left><top>18</top><width>716</width><height>36</height>
           <label>$LOCALIZE[32112]</label>
-          <font>SettingsSubhead25</font><textcolor>FF80848D</textcolor><aligny>center</aligny>
+          <font>SettingsSubhead25</font><textcolor>FF989A9F</textcolor><aligny>center</aligny>
         </control>
       </control>
       <control type="radiobutton" id="9105">
@@ -96,9 +104,9 @@
       <control type="group" id="9193">
         <width>780</width><height>56</height>
         <control type="label">
-          <left>35</left><top>24</top><width>710</width><height>28</height>
+          <left>32</left><top>18</top><width>716</width><height>36</height>
           <label>$LOCALIZE[32115]</label>
-          <font>SettingsSubhead25</font><textcolor>FF80848D</textcolor><aligny>center</aligny>
+          <font>SettingsSubhead25</font><textcolor>FF989A9F</textcolor><aligny>center</aligny>
         </control>
       </control>
       <control type="button" id="9108">
@@ -122,9 +130,9 @@
       <control type="group" id="9191">
         <width>780</width><height>56</height>
         <control type="label">
-          <left>35</left><top>24</top><width>710</width><height>28</height>
+          <left>32</left><top>18</top><width>716</width><height>36</height>
           <label>$LOCALIZE[32116]</label>
-          <font>SettingsSubhead25</font><textcolor>FF80848D</textcolor><aligny>center</aligny>
+          <font>SettingsSubhead25</font><textcolor>FF989A9F</textcolor><aligny>center</aligny>
         </control>
       </control>
       <include content="SkinToggle">

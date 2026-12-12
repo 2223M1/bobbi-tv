@@ -124,3 +124,40 @@ def test_native_dialog_buttons_do_not_override_white_focus_with_white_text():
 
 def test_compatibility_does_not_keep_shadow_control_defaults():
     assert not ET.parse(SKIN / 'Includes_Compatibility.xml').findall('default')
+
+
+def test_pvr_menu_is_reachable_with_or_without_motion():
+    root = ET.parse(SKIN / 'Includes_Compatibility.xml')
+    menu = root.find("include[@name='PVRSideBlade']/control")
+    blade = root.find(f"include[@name='{menu.findtext('include')}']")
+    offset = -int(menu.findtext('left'))
+    slides = [a for a in blade.findall("animation[@effect='slide']")
+              if a.text == 'Conditional' and a.get('end') == f'{offset},0']
+    assert len(slides) == 2
+    moving, instant = sorted(slides, key=lambda a: -int(a.get('time')))
+    assert int(moving.get('time')) > 0 and instant.get('time') == '0'
+    setting = 'Skin.HasSetting(BobbiReduceMotion)'
+    assert 'ControlGroup(9000).HasFocus' in moving.get('condition')
+    assert '!' + setting in moving.get('condition')
+    assert instant.get('condition') == moving.get('condition').replace('!' + setting, setting)
+
+
+def test_pvr_rows_fit_their_slot_and_keep_legible_ink_when_focus_leaves_the_list():
+    root = ET.parse(SKIN / 'Includes_Compatibility.xml')
+    active = 'Control.HasFocus(50)'
+    for screen in ('Channels', 'Recordings', 'Search', 'Timers'):
+        listing = ET.parse(SKIN / f'MyPVR{screen}.xml').find(".//control[@type='list'][@id='50']")
+        row = listing.find('focusedlayout')
+        face = row.find('include[@content]')
+        dims = {p.get('name'): p.get('value') for p in face.findall('param')}
+        assert dims == {'width': listing.findtext('width'), 'height': listing.find('itemlayout').get('height')}
+        layers = root.findall(f"include[@name='{face.get('content')}']/definition/control")
+        bright = [c for c in layers if c.find('texture').get('colordiffuse') == 'focus']
+        assert len(bright) == 1 and bright[0].findtext('visible') == active
+        for label in row.findall(".//control[@type='label']"):
+            assert int(label.findtext('left')) + int(label.findtext('width')) <= int(dims['width'])
+            for tag in ('textcolor', 'selectedcolor'):
+                name = label.findtext(tag).removeprefix('$VAR[').removesuffix(']')
+                ink = root.find(f"variable[@name='{name}']")
+                assert ink.findtext(f"value[@condition='{active}']") in ('on_focus', 'B31D1D1F')
+                assert ink.findall('value')[-1].text in ('text', 'text2', 'selected')

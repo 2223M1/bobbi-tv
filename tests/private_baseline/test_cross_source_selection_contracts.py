@@ -49,7 +49,9 @@ def test_filter_keeps_parsed_http_rows_ready_without_rebuilding_unchanged_badges
     window.populate_sources_list(incremental=True, filter_change=True)
     assert window.display_list.items == old[1:]
     assert len(parsed) == 1  # Only the newly promoted recommendation changed.
-    assert old[1].getProperty('recommendation_reason') and not old[2].getProperty('recommendation_reason')
+    assert old[1].getProperty('recommendation_status') == '推荐'
+    assert not old[2].getProperty('recommendation_status')
+    assert all(not card.getProperty('recommendation_reason') for card in old[1:])
 
 
 @pytest.mark.parametrize('eager', [False, True])

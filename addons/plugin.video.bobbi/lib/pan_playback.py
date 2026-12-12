@@ -112,7 +112,7 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
             data['_selection_context'] = owner
         elif reservation is None:
             call('standard_playback', dict(operation='select', request_id=ticket, account=expected))
-        progress.create('正在打开原文件', '核对当前账号和所选文件，可按返回取消。')
+        progress.create('正在打开原文件', _cancel_hint())
         job = {}
         def resolve():
             try:
@@ -233,26 +233,29 @@ def _wait_result(action, body, timeout, progress, current, rpc):
     return job.get('reply', {})
 
 
+def _msg(msg_id, zh_text, en_text):
+    try:
+        from bobbi_platform.i18n import tr
+        return tr(msg_id, zh_text, en_text, addon_id='plugin.video.bobbi')
+    except Exception:
+        try:
+            import xbmc
+            lang = str(xbmc.getInfoLabel('System.Language') or '')
+        except Exception:
+            lang = ''
+        return en_text if lang.strip().lower().startswith('en') else zh_text
+
+
+def _cancel_hint():
+    return _msg(91994, '按返回取消', 'Press Back to cancel.')
+
+
 def _prepare_ticket(action, body, request, title, rpc, binding):
     import xbmc
     import xbmcgui
 
-    def _msg(msg_id, zh_text, en_text):
-        try:
-            from bobbi_platform.i18n import tr
-            return tr(msg_id, zh_text, en_text, addon_id='plugin.video.bobbi')
-        except Exception:
-            lang = ''
-            try:
-                lang = str(xbmc.getInfoLabel('System.Language') or '')
-            except Exception:
-                lang = ''
-            if lang.strip().lower().startswith(('en', 'english')):
-                return en_text
-            return zh_text
-
     progress, monitor = xbmcgui.DialogProgress(), xbmc.Monitor()
-    progress.create(title, '核验原账号与文件；可按返回取消。')
+    progress.create(title, _cancel_hint())
     try:
         current_body = dict(body, resumable=True)
         while True:
@@ -268,37 +271,28 @@ def _prepare_ticket(action, body, request, title, rpc, binding):
                     return False
                 pages = reply.get('pages_scanned')
                 if type(pages) is int and pages > 0:
+                    fallback = 'Original file not found in the first %d pages. Keep looking?\nChoose No to select the file yourself in My Files.'
                     template = _msg(
                         91992,
-                        '已核验前 %d 页目录，尚未到达原文件位置。是否继续有限核验后续分页？\n选择「否」可从“我的文件”回原目录选择。',
-                        'Checked the first %d directory pages and have not reached the original file yet. Continue bounded verification of later pages?\nChoose No to pick the file from its original directory in My Files.',
+                        '已查找前 %d 页，尚未找到原文件。继续查找？\n选「否」可回到「我的文件」自行选择。',
+                        fallback,
                     )
                     try:
                         prompt = template % pages
                     except (TypeError, ValueError):
-                        prompt = (
-                            'Checked the first %d directory pages and have not reached the original file yet. Continue bounded verification of later pages?\nChoose No to pick the file from its original directory in My Files.'
-                            % pages
-                        )
+                        prompt = fallback % pages
                 else:
                     prompt = _msg(
                         91993,
-                        '已完成本轮有限核验，尚未到达原文件位置。是否继续核验后续分页？\n选择「否」可从“我的文件”回原目录选择。',
-                        'Completed this bounded check without reaching the original file yet. Continue verifying later pages?\nChoose No to pick the file from its original directory in My Files.',
+                        '尚未找到原文件。继续查找？\n选「否」可回到「我的文件」自行选择。',
+                        'Original file not found yet. Keep looking?\nChoose No to select the file yourself in My Files.',
                     )
                 if not xbmcgui.Dialog().yesno(title, prompt):
                     return False
                 if not binding.is_current() or monitor.abortRequested():
                     return False
                 progress = xbmcgui.DialogProgress()
-                progress.create(
-                    title,
-                    _msg(
-                        91994,
-                        '继续核验目录分页；可按返回取消。',
-                        'Continuing directory page verification; press Back to cancel.',
-                    ),
-                )
+                progress.create(title, _cancel_hint())
                 current_body = dict(body, resumable=True, continuation=reply['continuation'])
                 continue
             raise PanError('PAN_REPLY_INVALID')
@@ -373,7 +367,7 @@ def resume(params):
         if start_only:
             body['start_only'] = True
         if not _prepare_ticket('pan_prepare_history_play', body, request,
-                '核验后从头播放' if start_only else '继续观看原文件', call, binding):
+                '从头播放' if start_only else '继续观看原文件', call, binding):
             return
         # A previously saved Continue Watching URL can outlive completion.
         # Only actual EOF counts: a manual stop near the credits still resumes.
@@ -502,7 +496,7 @@ def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, 
         body = dict(expected=expected, object_id=identifier, request_id=request, intent='play')
         if single is not None:
             body['single'] = single
-        if not _prepare_ticket('catalog_prepare_play', body, request, '正在核验片库原文件', call, binding):
+        if not _prepare_ticket('catalog_prepare_play', body, request, '正在查找原文件', call, binding):
             return
         reservation = dict(account=expected, owner=owner,
             object_id=identifier, file_ref=history_ref, position=position, versions=versions)
@@ -512,7 +506,7 @@ def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, 
         handed = True
         return opened
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
-        labels = {'CATALOG_RECHECK_INCOMPLETE': '有限检查内未能确认原文件，请从“我的文件”回原目录选择。',
+        labels = {'CATALOG_RECHECK_INCOMPLETE': '尚未找到原文件，请到「我的文件」自行选择。',
                   'CATALOG_SOURCE_UNAVAILABLE': '索引来源暂不可用，原文件与观看记录仍保留。',
                   'PAN_ACCOUNT_CHANGED': '账号已变化，请返回片库重新选择。',
                   'CATALOG_SINGLE_CHANGED': '片库文件或作品关联已变化，请重新搜索后再选择。'}
@@ -530,14 +524,14 @@ def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, 
 
 
 MOUNTED_MESSAGES = {
-    'CATALOG_NETWORK_INCOMPLETE': '网络目录未提供完整的直接子项列表，未推断任何删除；请使用原目录浏览。',
-    'CATALOG_NETWORK_METADATA_REQUIRED': '网络目录缺少文件大小或精确修改时间，不能核验旧观察；请使用原目录浏览。',
+    'CATALOG_NETWORK_INCOMPLETE': '网络目录的文件列表不完整，请回原目录选择。',
+    'CATALOG_NETWORK_METADATA_REQUIRED': '网络目录缺少文件大小或精确修改时间，请回原目录选择。',
     'CATALOG_CURSOR_STALE': '片库已更新，请返回刷新后继续。',
-    'CATALOG_RECHECK_INCOMPLETE': '有限检查内未找到原文件，请回原目录选择。',
-    'CATALOG_SOURCE_UNAVAILABLE': '已登记来源或挂载暂不可用，原有索引已保留。',
-    'CATALOG_AUTHORITY_CHANGED': '来源配置或挂载已变化，请重新选择；不会继承旧文件进度。',
-    'CATALOG_FILE_CHANGED': '原路径的文件或来源观察已变化，请重新扫描后选择。',
-    'CATALOG_SOURCE_UNSUPPORTED': '此来源不符合已登记目录的核验条件；本地目录不跟随符号链接。',
+    'CATALOG_RECHECK_INCOMPLETE': '尚未找到原文件，请回原目录选择。',
+    'CATALOG_SOURCE_UNAVAILABLE': '来源暂不可用，请检查目录或挂载状态。',
+    'CATALOG_AUTHORITY_CHANGED': '来源设置或挂载已变化，请重新选择文件。',
+    'CATALOG_FILE_CHANGED': '文件或来源已变化，请重新扫描后选择。',
+    'CATALOG_SOURCE_UNSUPPORTED': '此目录不支持直接播放，请选择原目录中的文件。本地目录不支持符号链接。',
     'CATALOG_SCAN_BUSY': '已有扫描正在进行，可在扫描进度中查看或取消。',
 }
 
@@ -614,11 +608,11 @@ def mounted(params, handle=None, rpc=None):
         if supplied_rpc is None or params.get('reference_kind') == 'network_path':
             binding, rpc = _profile_rpc(supplied_rpc)
         expected = mounted_for(params, rpc)
-        if not xbmcgui.Dialog().yesno('选择当前文件并从头播放？',
-                '将重新核验当前来源和原文件。旧路径观察与进度仅作历史保留，不继承到当前文件。'):
+        if not xbmcgui.Dialog().yesno('从头播放当前文件？',
+                '旧进度会保留，本次不续播。'):
             return
         window.setProperty('bobbi.portable_selection', request)
-        progress.create('正在核验' + source_label + '原文件', '核对当前来源与文件，可按返回取消。')
+        progress.create('准备从头播放 · ' + source_label, _cancel_hint())
         selection_attempted = True
         selection = _reserve_mounted(request, source_id, object_id, rpc)
         ticket = _wait_result(prefix + 'prepare', dict(request_scope(expected), object_id=object_id,
@@ -667,4 +661,4 @@ def mounted(params, handle=None, rpc=None):
         if store is not None:
             store.close()
     if failure is not None and failure != 'CATALOG_SELECTION_CANCELLED':
-        xbmcgui.Dialog().ok(source_label + '原文件播放', MOUNTED_MESSAGES.get(failure, '本次未确认打开原文件；不会自动换源或重复提交。'))
+        xbmcgui.Dialog().ok('从头播放 · ' + source_label, MOUNTED_MESSAGES.get(failure, '未收到播放确认，请检查播放器状态。'))

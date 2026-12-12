@@ -1740,15 +1740,15 @@ msgid "↑↓ Select   ·   ← → Adjust   ·   Back to close"
 msgstr ""
 
 msgctxt "#32272"
-msgid "Select Episode"
+msgid "Episodes"
 msgstr ""
 
 msgctxt "#32273"
-msgid "Seasons & Episodes"
+msgid "Seasons"
 msgstr ""
 
 msgctxt "#32274"
-msgid "Resume · Pick Source"
+msgid "Resume…"
 msgstr ""
 
 msgctxt "#32275"
@@ -2261,4 +2261,60 @@ msgstr ""
 
 msgctxt "#32409"
 msgid "Full Plot"
+msgstr ""
+
+msgctxt "#32410"
+msgid "Continue"
+msgstr ""
+
+msgctxt "#32411"
+msgid "Catalog"
+msgstr ""
+
+msgctxt "#32412"
+msgid "Views"
+msgstr ""
+
+msgctxt "#32413"
+msgid "Sources"
+msgstr ""
+
+msgctxt "#32414"
+msgid "Servers"
+msgstr ""
+
+msgctxt "#32415"
+msgid "Library"
+msgstr ""
+
+msgctxt "#32416"
+msgid "Pinned"
+msgstr ""
+
+msgctxt "#32417"
+msgid "Music"
+msgstr ""
+
+msgctxt "#32418"
+msgid "Local and network music"
+msgstr ""
+
+msgctxt "#32419"
+msgid "Pictures"
+msgstr ""
+
+msgctxt "#32420"
+msgid "Local and network albums"
+msgstr ""
+
+msgctxt "#32421"
+msgid "Games"
+msgstr ""
+
+msgctxt "#32422"
+msgid "Games and emulators"
+msgstr ""
+
+msgctxt "#32423"
+msgid "Page"
 msgstr ""

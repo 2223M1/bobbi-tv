@@ -147,7 +147,7 @@ def test_real_apply_keeps_file_name_and_source_detail_in_actual_skin_fields(real
     target, item, folder = catalog.rows[0]
     assert not folder and target == catalog.catalog.card_target(row, catalog.account)[0]
     assert item.label == item.properties['Bobbi.Title.zh'] == item.properties['AM6B.Title.zh'] == row['display_title']
-    assert item.label2 == item.properties['Bobbi.Library.Location'] == '已收录 · 播放前核验 · 夸克'
+    assert item.label2 == item.properties['Bobbi.Library.Location'] == '已收录 · 夸克'
     item.tag.setTitle.assert_called_with(row['display_title'])
     item.tag.setOriginalTitle.assert_called_with('')
     assert all(item.properties[key] == '' for key in ('Bobbi.Title.en', 'AM6B.Title.en', 'AM6B.Title.original'))

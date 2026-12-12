@@ -457,7 +457,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_ui.py",
-        "line": 96,
+        "line": 98,
         "anchor": "def review_item(dialog, expected, item, source_id=None, context=None, *, candidate_tools=None):"
       },
       "note": "Candidate adapter is passed through single/group/continued rounds while the original two-value review context, profile binding and receipt workflow remain unchanged. Missing candidate service is reported locally."
@@ -469,7 +469,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_ui.py",
-        "line": 689,
+        "line": 696,
         "anchor": "def manage_scope(expected, dialog=None, context=None, *, phone_launcher=None):"
       },
       "note": "Shared scope menu invokes only the explicit phone launcher; missing capability cannot create a grant. Existing phone launcher and PhoneManagement remain authorization owners."
@@ -493,7 +493,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_ui.py",
-        "line": 520,
+        "line": 527,
         "anchor": "def _open_catalog(expected, **query):"
       },
       "note": "Independent platform entry preserves synchronous ActivateWindow and the sole plugin directory renderer without importing that renderer. Saved legacy management URL compatibility remains."
@@ -553,7 +553,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_server_descriptions.py",
-        "line": 338,
+        "line": 340,
         "anchor": "def test_actual_baseline_reader_writer_scan_undo_transfer_and_upgrade_roundtrip(scene, legacy):"
       },
       "note": "Static mapping to actual baseline reader/writer sequential reopen and manual undo/transfer coverage. The local execution is separately bound; no mixed-version concurrent-writer or device claim."

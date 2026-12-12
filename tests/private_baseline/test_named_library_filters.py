@@ -82,7 +82,7 @@ def test_filter_survives_other_titles_empty_results_profile_change_and_quality_t
     assert window._quality_items['__all__'].getLabel()=='全部 (2)'
     assert window.display_list.items[1].props['type_plain']=='影院甲、影院乙'
     assert window.display_list.items[1].props['source_site']=='115 网盘'
-    assert window.display_list.items[0].props['recommendation_status'] in ('推荐','需核实')
+    assert window.display_list.items[0].props['recommendation_status']=='推荐'
     window._change_filter('quality_tab','4k')
     assert window.list_sources==[]
     assert window._quality_items['4k'].getLabel()=='4K (0)'

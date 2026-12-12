@@ -24,7 +24,7 @@ def size_label(value):
         value /= 1024
 
 
-def file_description(card, position=None, duration=None):
+def _file_details(card):
     pieces = []
     if card.get('version_label'):
         pieces.append('人工备注：' + card['version_label'])
@@ -32,69 +32,74 @@ def file_description(card, position=None, duration=None):
     if size:
         pieces.append(size + '（来源目录记录）')
     facts = _media_facts(card)
+    changed = facts is not None and facts['state'] != 'matched'
+    if changed:
+        pieces.append('文件记录已变化，旧播放信息不适用')
+        facts = None
+    return pieces, facts, changed
+
+
+def file_description(card, position=None, duration=None):
+    pieces, facts, changed = _file_details(card)
     if facts and facts['duration_seconds'] is not None:
-        pieces.append('历史观测时长 ' + _duration(facts['duration_seconds']) if facts['state'] == 'matched'
-                      else '历史时长待重新核验')
+        pieces.append('历史观测时长 ' + _duration(facts['duration_seconds']))
     if position is not None and position > 0:
-        pieces.append('上次播放此文件 · %d:%02d' % (position // 60, position % 60))
+        progress = '历史进度' if changed else '上次播放此文件'
+        pieces.append('%s · %d:%02d' % (progress, position // 60, position % 60))
         if not duration:
             pieces.append('总时长未知')
     return ' · '.join(pieces)
 
 
+def _start_details(observed):
+    lines = ['启动时：%d 条音轨 · %d 条字幕 · 字幕显示%s' % (
+        observed['audio_count'], observed['subtitle_count'], '开启' if observed['subtitle_visible'] else '关闭')]
+
+    def add(label, *values):
+        detail = ' · '.join(filter(None, values))
+        if detail:
+            lines.append(label + '：' + detail)
+
+    video = observed.get('video')
+    if video:
+        dimensions = ('%d × %d' % (video['width'], video['height'])
+                      if video['width'] and video['height'] else None)
+        add('视频', dimensions, video['codec'])
+    audio = observed['audio']
+    if audio:
+        add('选中音轨', audio['codec'], '%d 声道' % audio['channels'] if audio['channels'] else None,
+            audio['language'])
+    subtitle = observed['subtitle']
+    if subtitle:
+        add('选中字幕', subtitle['language'], subtitle['name'],
+            '强制' if subtitle['forced'] else None, '听障' if subtitle['impaired'] else None)
+    return lines
+
+
 def media_facts_text(card):
-    # The catalogue's filename and user version note are not detector output.
-    facts = _media_facts(card)
-    evidence = ['时长：未知（没有此文件的匹配历史观测）']
-    if facts and facts['duration_seconds'] is not None:
-        duration = _duration(facts['duration_seconds'])
-        evidence = [
-            '时长：' + duration if facts['state'] == 'matched' else
-                '当前文件时长未知；旧观察记录为 ' + duration + '，待重新核验。',
-            '依据：播放器历史观测时长，不是探测总时长，也不保证片尾完整。',
-            '历史记录时间：' + datetime.fromtimestamp(facts['recorded_at'], timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC'),
-            '历史文件观察：' + facts['observation_key'],
-            '与当前已保存的完整文件观察匹配；未做实时文件核验。' if facts['state'] == 'matched' else
-                '历史观察与当前目录记录不同；保留原证据，不用于当前文件时长或播放判断。',
-        ]
-    streams = ['音轨：未知', '字幕：未知']
-    video = ['分辨率：未知', '视频编码：未知']
-    if facts and facts['state'] == 'matched' and 'playback_start' in facts:
-        start = facts['playback_start']
-        observed = start['facts']
-        selected_video = observed.get('video')
-        if selected_video is not None:
-            if selected_video['width'] is not None and selected_video['height'] is not None:
-                video[0] = '启动时视频分辨率：%d × %d' % (selected_video['width'], selected_video['height'])
-            if selected_video['codec'] is not None:
-                video[1] = '启动时视频编码：' + selected_video['codec']
-            video.append('依据：该次启动时播放器报告的视频流；不代表显示输出、HDR 或直接播放／转码模式。')
-        audio, subtitle = observed['audio'], observed['subtitle']
-        if audio is not None:
-            fields = [audio['codec'], str(audio['channels']) + ' 声道' if audio['channels'] else None, audio['language']]
-            streams[0] = '启动时选中音轨：' + (' · '.join(filter(None, fields)) or '属性未知')
-        if subtitle is not None:
-            fields = [subtitle['language'], subtitle['name'],
-                      '强制标记' if subtitle['forced'] is True else None,
-                      '听障标记' if subtitle['impaired'] is True else None]
-            streams[1] = '启动时选中字幕：' + (' · '.join(filter(None, fields)) or '属性未知')
-        streams += ['启动时播放器目录：%d 音轨 / %d 字幕；字幕显示设置%s。' % (
-            observed['audio_count'], observed['subtitle_count'], '开启' if observed['subtitle_visible'] else '关闭'),
-            '启动快照时间：' + datetime.fromtimestamp(start['recorded_at'], timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC'),
-            '仅为该次播放启动观察，不是永久选择；不证明字幕内嵌、实际渲染、音频直通或服务器转码。']
-    elif facts and 'playback_start' in facts:
-        streams.append('旧启动观察与当前文件记录不同，音轨和字幕待重新核验。')
-        if 'video' in facts['playback_start']['facts']:
-            video.append('旧启动视频观察与当前文件记录不同，分辨率和视频编码待重新核验。')
-    description = ''
+    # Only matching playback records supply duration and technical details.
+    pieces, facts, changed = _file_details(card)
+    lines = [card.get('file_name') or card.get('display_title'), ' · '.join(pieces)]
+    # A file-only lookup can have memberships without a directory name lookup.
+    sources = [row['name'] for row in card.get('sources') or ()
+               if isinstance(row, dict) and isinstance(row.get('name'), str)
+               and row['name'] not in ('', '已移除或未命名来源')]
+    if sources:
+        lines.append('来源：' + '、'.join(dict.fromkeys(sources)))
     if card.get('server_description') is not None:
         from .server_description import text
         try:
-            description = text(card['server_description'])
+            lines.append(text(card['server_description']))
         except (ValueError, TypeError, KeyError):
             pass
-    return '\n'.join(filter(None, [card.get('file_name') or card.get('display_title'), description,
-        file_description(card), *evidence,
-        *video, 'HDR：未知', *streams,
-        '文件大小来自目录观察，版本备注来自人工整理；均不证明编码、剪辑时间轴或当前可播放性。',
-        '实际播放仍会核验当前账号与原文件，不会自动改用其他版本。']))
+    if facts:
+        start = facts.get('playback_start')
+        timestamp = start['recorded_at'] if start else facts['recorded_at']
+        lines.append('上次播放 · ' + datetime.fromtimestamp(timestamp, timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC'))
+        if facts['duration_seconds'] is not None:
+            lines.append('播放器时长：' + _duration(facts['duration_seconds']))
+        if start:
+            lines.extend(_start_details(start['facts']))
+    elif not changed:
+        lines.append('暂无播放信息')
+    return '\n'.join(filter(None, lines))

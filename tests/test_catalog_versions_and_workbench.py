@@ -129,8 +129,15 @@ def test_private_detail_version_action_preserves_scope_and_filters(catalog, kind
     descriptor = card(kind)
     catalog.page['items'] = [descriptor]
     catalog.catalog.execute(dict(catalog.params, source_id='b'*32, text='work', sort='recent_added'), 17, catalog.rpc)
-    item = catalog.rows[0][1]
-    values = dict(parse_qsl(urlsplit(item.properties['Bobbi.Catalog.Variants']).query))
+    target, item, folder = catalog.rows[0]
+    assert folder
+    if kind == 'episode':
+        assert 'Bobbi.Catalog.Variants' not in item.properties
+        files = target
+    else:
+        files = item.properties['Bobbi.Catalog.Variants']
+        assert files != target and dict(parse_qsl(urlsplit(target).query))['view'] == 'seasons'
+    values = dict(parse_qsl(urlsplit(files).query))
     assert values['view'] == 'files' and values['parent_entity_id'] == descriptor['entity_id']
     assert values['scope'] == catalog.params['scope'] and values['source_id'] == 'b'*32
     assert values['text'] == 'work' and values['sort'] == 'recent_added'
@@ -255,8 +262,17 @@ def test_source_status_never_turns_cancel_request_or_partial_scan_into_completio
     description = catalog_ui.source_status(dict(observation=dict(coverage='partial',
         availability='observed_present', recheck_required=True, latest_state='cancel_requested',
         indexed_count=8, counts=dict(scanned=11, discovered=8, pages=2))))
-    assert '等待后台确认' in description and '仅已提交部分' in description and '11 项 / 发现 8 文件' in description
+    assert '等待后台确认' in description and '部分结果' in description and '11 项 / 发现 8 文件' in description
+    assert '请重新扫描' not in description
     assert '已取消' not in description and '完整扫描' not in description and '挂载已变化' not in description
+
+
+@pytest.mark.parametrize('state', ['none', 'queued', 'running', 'failed', 'interrupted', 'completed'])
+def test_rescan_prompt_is_not_an_instruction_to_restart_an_active_scan(state):
+    label = catalog_ui.source_status(dict(observation=dict(latest_state=state, recheck_required=True)))
+    assert ('请重新扫描' in label) == (state in ('failed', 'interrupted', 'completed'))
+    if state == 'none':
+        assert label == '尚未扫描'
 
 
 @pytest.mark.parametrize('mounted', [False, True])

@@ -9,11 +9,11 @@ FILTER_FIELDS = ('source_id', 'review_state', 'availability', 'media_kind', 'tex
 from bobbi_core.typed_ref import KINDS as TYPED_KINDS, action_prefix, request_scope
 from bobbi_core.server_ref import PROVIDERS as SERVER_PROVIDERS
 FILTER_CHOICES = {
-    'media_kind': ('作品类型', ((None, '全部类型'), ('movie', '电影'), ('tv', '剧集'), ('unknown', '尚未确认作品'))),
+    'media_kind': ('作品类型', ((None, '全部类型'), ('movie', '电影'), ('tv', '剧集'), ('unknown', '未分类'))),
     'review_state': ('整理状态', ((None, '全部状态'), ('unmatched', '待匹配'), ('ambiguous', '身份不明确'),
-        ('proposed', '待确认建议'), ('confirmed', '人工确认'), ('ignored', '已忽略'))),
-    'availability': ('来源观察', ((None, '全部观察状态'), ('observed_present', '已收录 · 播放前核验'),
-        ('observed_absent', '来源未发现此文件'), ('source_unavailable', '来源暂不可用'), ('unverified', '待确认来源'))),
+        ('proposed', '文件名建议'), ('confirmed', '人工确认'), ('ignored', '已忽略'))),
+    'availability': ('来源状态', ((None, '全部来源状态'), ('observed_present', '已收录'),
+        ('observed_absent', '来源未发现此文件'), ('source_unavailable', '来源暂不可用'), ('unverified', '需重新扫描'))),
     'sort': ('排序', (('name', '按名称'), ('recent_added', '最近加入'), ('recent_edited', '最近整理'))),
 }
 
@@ -483,7 +483,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                     section=params.get('section') if mode == 'owned' else None,
                     mode='owned' if mode == 'owned' else None, metadata_key=params.get('metadata_key') if mode == 'owned' else None,
                     **search_fields),
-                      detail=observed or (_tr(91585, '复用已有挂载 · 描述保留，播放时复核') if source.get('available') else
+                      detail=observed or (_tr(91585, '使用已有挂载，保留片库信息') if source.get('available') else
                              _tr(91586, '挂载暂不可用 · 已有作品和任务仍可查看')))
                 if source.get('has_jobs') and not search_fields:
                     entry(source['name'] + _tr(91587, ' · 扫描任务'), route(action='personal_catalog_manage',
@@ -511,7 +511,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                                   'seasons' if owned['media_kind'] == 'tv' else 'files',
                                   parent_entity_id=owned['entity_id'])
                 else:
-                    entry(_tr(91593, '当前片库未确认收录此作品') if owned.get('state') == 'not_indexed' else _tr(91594, '当前来源收录状态未知'),
+                    entry(_tr(91593, '当前片库未收录此作品') if owned.get('state') == 'not_indexed' else _tr(91594, '暂时无法读取片库状态'),
                           route(action='personal_catalog', **scope_params(account)),
                           detail=_tr(91595, '公共作品可继续浏览；可进入片库扫描或整理原文件。'))
                     # Keep the original public page in navigation history.
@@ -537,7 +537,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
             if mode == 'review' and not params.get('view'):
                 category = _tr(91596, '待整理工作台')
                 for state_name, label in (('unmatched', _tr(91597, '未匹配原文件')), ('ambiguous', _tr(91324, '身份不明确')),
-                        ('proposed', _tr(91325, '待确认建议')), ('ignored', _tr(91598, '已忽略原文件'))):
+                        ('proposed', _tr(91325, '文件名建议')), ('ignored', _tr(91598, '已忽略原文件'))):
                     entry(label, route(**base, view='files', review_state=state_name, source_id=params.get('source_id')))
                 entry(_tr(91599, '筛选与排序'), filter_target(account, params, review=True), False)
                 entry(_tr(91600, '当前片库管理与原提交查询'), route(action='personal_catalog_manage', **scope_params(account)), False)
@@ -547,7 +547,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                     (_tr(91336, '最近加入'), dict(view='works', sort='recent_added')),
                     (_tr(91597, '未匹配原文件'), dict(view='files', review_state='unmatched')),
                     (_tr(91324, '身份不明确'), dict(view='files', review_state='ambiguous')),
-                    (_tr(91325, '待确认建议'), dict(view='files', review_state='proposed')),
+                    (_tr(91325, '文件名建议'), dict(view='files', review_state='proposed')),
                     (_tr(91598, '已忽略原文件'), dict(view='files', review_state='ignored'))):
                     entry(label, route(**base, **values, **(dict(mode='review') if values.get('review_state') else {})))
                 entry(_tr(91602, '搜索片库'), route(action='personal_catalog_manage', mode='search',
@@ -605,9 +605,9 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                     except (OSError, ValueError, TypeError):
                         pass
                 progress = file_progress(page['items'], account, history) if type(history) is dict else {}
-                availability = {'observed_present': _tr(91330, '已收录 · 播放前核验'),
+                availability = {'observed_present': _tr(91330, '已收录'),
                     'observed_absent': _tr(91331, '来源未发现此文件'), 'source_unavailable': _tr(91332, '来源暂不可用'),
-                    'unverified': _tr(91333, '待确认来源')}
+                    'unverified': _tr(91333, '需重新扫描')}
                 projections = {}  # One immutable work/season view per directory render.
                 for card in page['items']:
                     target, folder = card_target(card, account, query, revision)
@@ -615,7 +615,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                         target = route(action='personal_catalog_manage', object_id=card['entity_id'],
                                        source_id=query.get('source_id'), **scope_params(account))
                     title = card['display_title']
-                    detail = availability.get(card.get('availability'), _tr(91333, '待确认来源'))
+                    detail = availability.get(card.get('availability'), _tr(91333, '需重新扫描'))
                     if mode == 'review':
                         detail = _review_label(card.get('review_state')) + ' · ' + detail
                     if card['entity_kind'] != 'file':
@@ -641,7 +641,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                         'Bobbi.Catalog.MediaKind': card.get('media_kind', 'unknown'),
                         'Bobbi.Title.zh': title}
                     variants = variants_target(card, account, query)
-                    if variants:
+                    if variants and variants != target:
                         properties['Bobbi.Catalog.Variants'] = variants
                     if card['entity_kind'] in ('file', 'work') and not card.get('supplement'):
                         properties['Bobbi.Catalog.Supplements'] = route(action='personal_catalog', view='supplements',
@@ -773,7 +773,7 @@ def _review_label(state_key):
     mapping = {
         'unmatched': (91323, '待匹配'),
         'ambiguous': (91324, '身份不明确'),
-        'proposed': (91325, '待确认建议'),
+        'proposed': (91325, '文件名建议'),
         'confirmed': (91326, '人工确认'),
         'ignored': (91327, '已忽略'),
     }
@@ -789,22 +789,22 @@ def _filter_choices():
             (None, _tr(91317, '全部类型')),
             ('movie', _tr(91318, '电影')),
             ('tv', _tr(91319, '剧集')),
-            ('unknown', _tr(91320, '尚未确认作品')),
+            ('unknown', _tr(91320, '未分类')),
         )),
         'review_state': (_tr(91321, '整理状态'), (
             (None, _tr(91322, '全部状态')),
             ('unmatched', _tr(91323, '待匹配')),
             ('ambiguous', _tr(91324, '身份不明确')),
-            ('proposed', _tr(91325, '待确认建议')),
+            ('proposed', _tr(91325, '文件名建议')),
             ('confirmed', _tr(91326, '人工确认')),
             ('ignored', _tr(91327, '已忽略')),
         )),
-        'availability': (_tr(91328, '来源观察'), (
-            (None, _tr(91329, '全部观察状态')),
-            ('observed_present', _tr(91330, '已收录 · 播放前核验')),
+        'availability': (_tr(91328, '来源状态'), (
+            (None, _tr(91329, '全部来源状态')),
+            ('observed_present', _tr(91330, '已收录')),
             ('observed_absent', _tr(91331, '来源未发现此文件')),
             ('source_unavailable', _tr(91332, '来源暂不可用')),
-            ('unverified', _tr(91333, '待确认来源')),
+            ('unverified', _tr(91333, '需重新扫描')),
         )),
         'sort': (_tr(91334, '排序'), (
             ('name', _tr(91335, '按名称')),

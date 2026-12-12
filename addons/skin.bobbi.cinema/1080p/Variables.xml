@@ -123,6 +123,11 @@
     <value>bobbi/glass/icons/film-outline.png</value>
   </variable>
   <variable name="ATVAddonIcon">
+    <value condition="ListItem.IsParentFolder">bobbi/glass/icons/folder-outline.png</value>
+    <value condition="[Window.IsActive(music) | Window.IsActive(pictures) | Window.IsActive(games)] + ListItem.IsFolder">bobbi/glass/icons/folder.png</value>
+    <value condition="Window.IsActive(music)">bobbi/glass/icons/waveform.png</value>
+    <value condition="Window.IsActive(pictures)">bobbi/glass/icons/photo.png</value>
+    <value condition="Window.IsActive(games)">bobbi/glass/icons/sparkles.png</value>
     <value condition="String.Contains(ListItem.Label,更新) | String.Contains(ListItem.Label,从库安装) | String.Contains(ListItem.Label,Update) | String.Contains(ListItem.Label,repository)">bobbi/glass/icons/download.png</value>
     <value condition="String.Contains(ListItem.Label,zip) | String.Contains(ListItem.Label,ZIP)">bobbi/glass/icons/archive.png</value>
     <value condition="String.Contains(ListItem.Label,搜索) | String.Contains(ListItem.Label,Search)">bobbi/glass/icons/search.png</value>
@@ -224,6 +229,17 @@
     <value>$LOCALIZE[32271]</value>
   </variable>
 
+  <!-- Only the horizontal tabs need compact names. Keep list labels for all other spaces. -->
+  <variable name="BobbiTopNavLabel">
+    <value condition="String.IsEqual(ListItem.Property(space_key),continue_watching)">$LOCALIZE[32410]</value>
+    <value condition="String.IsEqual(ListItem.Property(space_key),personal_catalog)">$LOCALIZE[32411]</value>
+    <value condition="String.IsEqual(ListItem.Property(space_key),saved_views)">$LOCALIZE[32412]</value>
+    <value condition="String.IsEqual(ListItem.Property(space_key),sources)">$LOCALIZE[32413]</value>
+    <value condition="String.IsEqual(ListItem.Property(space_key),media_servers)">$LOCALIZE[32414]</value>
+    <value condition="String.IsEmpty(ListItem.Property(space_key)) + String.IsEqual(ListItem.Property(section),none) + String.IsEqual(ListItem.Property(disc),focus)">$LOCALIZE[32416]</value>
+    <value>$INFO[ListItem.Label]</value>
+  </variable>
+
   <!-- detail page -->
   <variable name="DetailPrimaryLabel">
     <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Catalog.ActionLabel))">$INFO[ListItem.Property(Bobbi.Catalog.ActionLabel)]</value>
@@ -231,7 +247,7 @@
     <value condition="ListItem.IsFolder">$LOCALIZE[32273]</value>
     <value condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + [Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)]">$LOCALIZE[32274]</value>
     <value condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/)">$LOCALIZE[32275]</value>
-    <value condition="Integer.IsGreater(ListItem.PercentPlayed,0)">$LOCALIZE[32185]</value>
+    <value condition="Integer.IsGreater(ListItem.PercentPlayed,0)">$LOCALIZE[32049]</value>
     <value>$LOCALIZE[32051]</value>
   </variable>
   <variable name="DetailPrimaryIcon">
@@ -252,8 +268,8 @@
     <value>$VAR[TitlePrimary]</value>
   </variable>
   <variable name="CardSubline">
-    <value condition="!String.IsEmpty(ListItem.Episode)">$VAR[SeasonLabel] · $VAR[EpisodeLabel]</value>
-    <value condition="!String.IsEmpty(ListItem.Season)">$VAR[SeasonLabel]$INFO[ListItem.Year,  ·  ]</value>
+    <value condition="!String.IsEmpty(ListItem.Episode) + !String.IsEqual(ListItem.Episode,-1)">$VAR[EpisodeCode]</value>
+    <value condition="!String.IsEmpty(ListItem.Season) + !String.IsEqual(ListItem.Season,-1)">$VAR[SeasonLabel]$INFO[ListItem.Year,  ·  ]</value>
     <value>$VAR[TitleSecondary]</value>
   </variable>
   <variable name="MetaLine">
@@ -262,10 +278,10 @@
   </variable>
 
   <variable name="EpisodeCode">
-    <value condition="String.IsEqual($LOCALIZE[32399],en) + !String.IsEmpty(ListItem.Season) + !String.IsEmpty(ListItem.Episode)">S$INFO[ListItem.Season] · E$INFO[ListItem.Episode]</value>
-    <value condition="String.IsEqual($LOCALIZE[32399],en) + !String.IsEmpty(ListItem.Episode)">Episode $INFO[ListItem.Episode]</value>
-    <value condition="!String.IsEmpty(ListItem.Season) + !String.IsEmpty(ListItem.Episode)">第$INFO[ListItem.Season]季 · 第$INFO[ListItem.Episode]集</value>
-    <value condition="!String.IsEmpty(ListItem.Episode)">第$INFO[ListItem.Episode]集</value>
+    <value condition="String.IsEqual($LOCALIZE[32399],en) + !String.IsEmpty(ListItem.Season) + !String.IsEqual(ListItem.Season,-1) + !String.IsEmpty(ListItem.Episode) + !String.IsEqual(ListItem.Episode,-1)">S$INFO[ListItem.Season] · E$INFO[ListItem.Episode]</value>
+    <value condition="String.IsEqual($LOCALIZE[32399],en) + !String.IsEmpty(ListItem.Episode) + !String.IsEqual(ListItem.Episode,-1)">Episode $INFO[ListItem.Episode]</value>
+    <value condition="!String.IsEmpty(ListItem.Season) + !String.IsEqual(ListItem.Season,-1) + !String.IsEmpty(ListItem.Episode) + !String.IsEqual(ListItem.Episode,-1)">第$INFO[ListItem.Season]季 · 第$INFO[ListItem.Episode]集</value>
+    <value condition="!String.IsEmpty(ListItem.Episode) + !String.IsEqual(ListItem.Episode,-1)">第$INFO[ListItem.Episode]集</value>
   </variable>
 
   <!-- OSD -->

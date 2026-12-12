@@ -12,9 +12,9 @@
     <!-- Top-centered muted slate title + top-right Settings Level frosted pill (1:1 on-device) -->
     <control type="label" id="2"><visible>false</visible></control>
     <control type="label">
-      <left>0</left><top>62</top><width>1920</width><height>62</height>
+      <left>320</left><top>62</top><width>1280</width><height>62</height>
       <label>$VAR[SettingsSectionTitle]</label>
-      <font>SettingsTitle50</font><textcolor>FF7C8088</textcolor>
+      <font>SettingsTitle50</font><textcolor>page_title</textcolor>
       <align>center</align><aligny>center</aligny>
     </control>
     <control type="radiobutton" id="20">
@@ -34,6 +34,7 @@
       <left>80</left><top>189</top><width>340</width><height>560</height>
       <orientation>vertical</orientation><itemgap>8</itemgap>
       <usecontrolcoords>true</usecontrolcoords>
+      <include>ListMotion</include>
       <onleft>noop</onleft><onright>5</onright>
       <onup>noop</onup><ondown>noop</ondown>
     </control>
@@ -47,8 +48,8 @@
 
     <!-- Bottom-left contextual help text (contract 6 autoscroll preserved) -->
     <control type="textbox" id="6">
-      <left>92</left><top>788</top><width>360</width><height>196</height>
-      <font>HeroPlot24</font><textcolor>FF989A9F</textcolor>
+      <left>112</left><top>780</top><width>344</width><height>210</height>
+      <font>HeroPlot24</font><textcolor>text2</textcolor>
       <autoscroll delay="5000" time="2000" repeat="6000">ControlGroup(5).HasFocus</autoscroll>
     </control>
 

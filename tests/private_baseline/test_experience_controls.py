@@ -6,7 +6,7 @@ from bobbi_core.library_labels import bt_station
 from bobbi_core.search_completion import SearchCompletion
 from bobbi_core.source_list_session import SourceListSession
 from bobbi_platform.emby_dynamic import version_labels, menu_account
-from lib.cinema.source_presentation import search_status, recommendation_label
+from lib.cinema.source_presentation import search_status, source_status
 from lib.domain.torrent import TorrentStream
 from lib.utils.parsers.title_parser import parse_title_info
 from test_source_incremental_ui import window
@@ -51,7 +51,8 @@ def test_failures_are_separate_from_av_and_only_attributed_to_known_station():
     states['sharelib']['count']=0
     _,err,note=search_status(states,False)
     assert '共享目录' in err and '上次结果' not in err and not note
-    assert recommendation_label(False,False,'分享已失效 · 可手动重试')=='分享已失效'
+    revoked = TorrentStream(shareFailure='share_revoked')
+    assert source_status(revoked)=='分享已失效'
 
 def test_account_safe_names_and_duplicate_server_versions(monkeypatch):
     from bobbi_platform import emby_dynamic as dy

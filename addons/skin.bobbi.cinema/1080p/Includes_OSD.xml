@@ -43,10 +43,10 @@
           </include>
           <control type="label">
             <top>0</top><width>auto</width><height>32</height>
-            <label>$INFO[Window(Home).Property(Bobbi.Next.Label),·  ,]</label>
-            <font>HeroMeta24</font><textcolor>9CEBEBF5</textcolor><shadowcolor>66000000</shadowcolor>
+            <label>$INFO[Window(Home).Property(Bobbi.Next.Label)]</label>
+            <font>HeroMeta24</font><textcolor>text2</textcolor><shadowcolor>66000000</shadowcolor>
             <aligny>center</aligny>
-            <visible>Player.HasVideo + !String.IsEmpty(Window(Home).Property(Bobbi.Next.Label))</visible>
+            <visible>Player.HasVideo + !Control.IsVisible(9650) + !String.IsEmpty(Window(Home).Property(Bobbi.Next.Label))</visible>
           </control>
         </control>
         <control type="label">

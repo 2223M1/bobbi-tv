@@ -70,16 +70,15 @@ def search(query, media_kind=None, year=None, *, deadline=None, cancelled=lambda
         original = original if isinstance(original, str) and len(original) <= 240 and '://' not in original else ''
         date = raw.get('release_date' if kind == 'movie' else 'first_air_date') or ''
         found_year = int(date[:4]) if re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(date)) else None
-        reasons = ['TMDb 搜索建议，尚未确认']
-        mismatch = False
+        reasons = []
         if year is not None and year != found_year:
-            reasons.append('年份不同或未知，请核对重制版本');mismatch = True
+            reasons.append('缺少上映年份' if found_year is None else '年份不同')
         if media_kind is not None and media_kind != kind:
-            reasons.append('作品类型不同，请核对电影 / 剧集');mismatch = True
+            reasons.append('作品类型不同')
         poster = raw.get('poster_path')
         poster = poster if isinstance(poster, str) and re.fullmatch(r'/[A-Za-z0-9_-]{1,100}\.(?:jpg|png)', poster) else None
         candidates.append(dict(media_kind=kind, tmdb_id=identifier, title=title.strip(), original_title=original,
-            year=found_year, poster_path=poster, basis='；'.join(reasons), mismatch=mismatch))
+            year=found_year, poster_path=poster, basis=' · '.join(reasons), mismatch=bool(reasons)))
     candidates.sort(key=lambda candidate: candidate['mismatch'])
     return dict(items=candidates[:5])
 

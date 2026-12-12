@@ -30,7 +30,7 @@ def test_compact_name_beats_unlabelled_segment(context, filenames):
     for candidate in candidates:
         preference = source_preference(candidate, context)
         assert not preference["caution"]
-        assert "片名待核对" not in preference["reason"]
+        assert preference["key"][1] == 2
 
 
 @pytest.mark.parametrize("with_catalog", [False, True])
@@ -55,7 +55,7 @@ def test_wrong_or_unmarked_word_boundaries_add_no_title_evidence(with_catalog, t
         ctx["catalog_aliases"] = [title]
     result = source_preference(row(filename), ctx)
     assert result["key"][1] == 1
-    assert "片名待核对" in result["reason"]
+    assert result["caution"] and not result["reason"]
 
 
 @pytest.mark.parametrize("title, filename", [

@@ -74,6 +74,76 @@ def test_new_ranked_source_appends_without_reset_and_compensates_native_bind(win
     assert [item.writes for item in old] == writes
 
 
+@pytest.mark.parametrize('template', ['source_select.xml', 'source_select_direct.xml'])
+def test_ordinary_rows_show_one_copy_of_each_fact_and_no_pending_badge(window, template):
+    window._card_fields = ui._source_card_fields(template, 'skin.bobbi.cinema')
+    window.item_information = {'mode': 'movies', 'title': '示例电影'}
+    window.sources = [
+        TorrentStream(guid='a', type='Torrent', title='Sample.1.1080i.mkv', indexer='Fixture', size=5*2**30),
+        TorrentStream(guid='b', type='Direct', title='Sample.3.1080p.mkv', indexer='Fixture'),
+        TorrentStream(guid='c', type='Torrent', indexer='Jackett',
+                      title='Sample.4K.DV.HDR10.BluRay.REMUX.Atmos.REPACK.[简中外挂].mkv'),
+    ]
+    window._recommended_key = 'a'
+    window.populate_sources_list()
+    a, b, c = window.display_list.items
+    for card in (a, b, c):
+        assert not any(card.getProperty(k) for k in
+                       ('recommendation_status', 'status_plain', 'recommendation_reason', 'version_hint'))
+    assert [a.getProperty(k) for k in ('type_plain', 'source_site', 'quality_plain')] == ['BT种子', 'Fixture', '1080i']
+    assert [b.getProperty(k) for k in ('type_plain', 'source_site')] == ['直连资源', 'Fixture']
+    assert not c.getProperty('source_site') and c.getProperty('chinese_subtitles') == '外挂中文'
+    facts = c.getProperty('badges_plain')
+    for word in ('蓝光 REMUX', '文件名标注：杜比视界 + HDR10', 'Atmos', 'REPACK'):
+        assert facts.count(word) == 1
+
+
+@pytest.mark.parametrize('catalog', [False, True])
+def test_chinese_subtitle_tags_filter_and_count_agree_on_size_and_language(window, catalog):
+    from lib.clients.catalog_providers import provider_for
+    from lib.clients.qqdocs_provider import SITE
+    from lib.utils.general.cinema_source_rank import chinese_subtitle_preference
+
+    cases = [('8 GB', ''), ('2.5 GB [CHT]', '繁中'), ('8GB', ''),
+             ('简繁字幕', '简繁'), ('繁簡字幕', '简繁'), ('无简繁字幕', ''), ('双语字幕', '')]
+    if not catalog:
+        cases.extend([('[GB]', '简中'), ('[GBK]', '简中'), ('[GB_BIG5]', '简繁')])
+    window.sources = [
+        TorrentStream(guid=('qqdocs:' if catalog else 'direct:') + f'{i:064x}',
+                      indexer=SITE if catalog else 'Fixture', type='Direct',
+                      title=f'Film.1080p.{tag}.mkv')
+        for i, (tag, _) in enumerate(cases)]
+    assert bool(provider_for(window.sources[0])) == catalog
+    props = {}
+    window.setProperty = props.__setitem__
+    window.populate_sources_list()
+    assert [card.getProperty('chinese_subtitles') for card in window.display_list.items] == [
+        label for _, label in cases]
+    expected = [row for row, (_, label) in zip(window.sources, cases) if label]
+    assert props['chinese_subtitle_count'] == str(len(expected))
+    assert ui.source_facets.select(window.sources, 'chinese_subtitles', None, {}) == expected
+    assert chinese_subtitle_preference(window.sources[3])[0] == 0
+
+
+def test_same_native_card_clears_resolved_failures_and_distinguishes_service_receipts(window):
+    row = TorrentStream(guid='a', type='Direct', indexer='Fixture', title='Film.2026.1080p.mkv')
+    window.sources, window._recommended_key = [row], 'a'
+    window.item_information = {'mode': 'movies', 'title': 'Film'}
+    window.populate_sources_list()
+    card, = window.display_list.items
+    assert card.getProperty('recommendation_status') == '推荐'
+    for failure, label in [('share_revoked', '分享已失效'), ('identity_changed', '文件已变化'), ('', '推荐')]:
+        row.shareFailure = failure
+        window.populate_sources_list(incremental=True)
+        assert window.display_list.items == [card] and card.getProperty('recommendation_status') == label
+        assert not card.getProperty('recommendation_reason')
+    row.type, row.debridType, row.addedToDebrid = 'Debrid', 'RD', True
+    for cached, label in [(False, '已提交'), (True, '已缓存')]:
+        row.isCached = cached
+        window.populate_sources_list(incremental=True)
+        assert card.getProperty('recommendation_status') == card.getProperty('status_plain') == label
+
+
 def test_only_superseded_bt_row_removed_cloud_does_not_rebind_survivors(window):
     bt, keep, cloud = [source(k) for k in ('bt', 'keep', 'cloud')]
     window.sources = [bt, keep]
@@ -102,6 +172,8 @@ def test_explicit_filter_can_rebuild_and_next_publication_is_incremental(window)
 
 def test_filter_and_clear_preserve_target_and_refresh_recommendation(window):
     a, b, c = [source(k) for k in 'abc']
+    for item in (a, b, c):
+        item.size, item.seeders = 2**30, 5
     window.item_information = {'mode': 'movie'}
     window.sources = [a, b, c]
     window._recommended_key = 'a'
@@ -115,8 +187,9 @@ def test_filter_and_clear_preserve_target_and_refresh_recommendation(window):
     assert window.display_list.items == [retained, target]
     assert window.display_list.getSelectedItem() is target
     assert window.display_list.getSelectedPosition() == 1
-    assert retained.getProperty('recommendation_status') != initial_status
-    assert retained.getProperty('recommendation_reason')
+    assert initial_status == ''
+    assert retained.getProperty('recommendation_status') == '推荐'
+    assert not retained.getProperty('recommendation_reason')
 
     window.filter_applied, window.filtered_sources = False, None
     window.populate_sources_list(incremental=True, filter_change=True)

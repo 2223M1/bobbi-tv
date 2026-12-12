@@ -82,6 +82,27 @@ def test_partial_empty_is_not_claimed_to_be_no_resources():
     assert search_status({'sharelib': row}, False)[1] == ''
 
 
+@pytest.mark.parametrize('has_button,can_retry', [(True, True), (True, False), (False, True)])
+def test_failed_empty_query_preserves_detail_and_only_offers_available_actions(
+        window, monkeypatch, has_button, can_retry):
+    from types import SimpleNamespace
+    from lib.gui import source_select as ui
+    monkeypatch.setattr(ui, 'kodilog', lambda *a, **kw: None)
+    props = {}
+    window.setProperty = props.__setitem__
+    window._refresh_frontend_metadata = lambda **kw: None
+    window._source_revision, window.last_error, window._auto_select_pending = -1, '', False
+    window.list_sources, window._filters, window._has_retry_button = [], {}, has_button
+    window.source_pump = SimpleNamespace(retry_candidates=lambda: ['qqdocs'] if can_retry else [])
+    session = window.source_session = SourceListSession({}, lambda rows: rows)
+    session.publish(session.epoch, 'qqdocs', state='FAILED', error='timeout')
+    window._refresh_progressive_sources(force=True)
+    assert not props['source_status'] and props['source_empty_title'] == '来源查询未完成'
+    assert props['source_error']
+    assert ('补查失败来源' in props['source_empty_hint']) == (has_button and can_retry)
+    assert (props['source_retry_visible'] == 'true') == (has_button and can_retry)
+
+
 def test_provider_status_does_not_republish_unchanged_window_metadata(window, monkeypatch):
     from lib.gui import source_select as ui
     monkeypatch.setattr(ui, 'kodilog', lambda *a, **kw: None)

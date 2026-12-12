@@ -5408,7 +5408,7 @@ msgid "Browse All Episodes"
 msgstr ""
 
 msgctxt "#91223"
-msgid "Progress for reference only · Plays from start after re-verification"
+msgid "Progress for reference only · Plays from the beginning"
 msgstr ""
 
 msgctxt "#91224"
@@ -5720,7 +5720,7 @@ msgid "bobbi TV · Library Organizer"
 msgstr ""
 
 msgctxt "#91301"
-msgid "Organizing edits local descriptions only and never alters cloud files. Playback viewing/control requires TV approval. Closing the TV QR window revokes access."
+msgid "Edits stay local. Viewing or controlling playback needs separate TV approval. Closing the TV QR code ends access."
 msgstr ""
 
 msgctxt "#91302"
@@ -5768,7 +5768,7 @@ msgid "End Session"
 msgstr ""
 
 msgctxt "#91313"
-msgid "Search works / files / version notes"
+msgid "Title, file or note"
 msgstr ""
 
 msgctxt "#91314"
@@ -5796,7 +5796,7 @@ msgid "TV Series"
 msgstr ""
 
 msgctxt "#91320"
-msgid "Unconfirmed Works"
+msgid "Uncategorized"
 msgstr ""
 
 msgctxt "#91321"
@@ -5816,7 +5816,7 @@ msgid "Ambiguous"
 msgstr ""
 
 msgctxt "#91325"
-msgid "Proposed"
+msgid "Filename suggestion"
 msgstr ""
 
 msgctxt "#91326"
@@ -5828,15 +5828,15 @@ msgid "Ignored"
 msgstr ""
 
 msgctxt "#91328"
-msgid "Source observation"
+msgid "Source Status"
 msgstr ""
 
 msgctxt "#91329"
-msgid "All Observations"
+msgid "All Source States"
 msgstr ""
 
 msgctxt "#91330"
-msgid "Indexed · Verified Before Play"
+msgid "Indexed"
 msgstr ""
 
 msgctxt "#91331"
@@ -5848,7 +5848,7 @@ msgid "Source Unavailable"
 msgstr ""
 
 msgctxt "#91333"
-msgid "Source Unverified"
+msgid "Rescan Required"
 msgstr ""
 
 msgctxt "#91334"
@@ -5972,7 +5972,7 @@ msgid "Background Jobs · "
 msgstr ""
 
 msgctxt "#91364"
-msgid "Read-only summary pending refresh (open Background Jobs for live scan progress)"
+msgid "See Background Jobs for scan progress."
 msgstr ""
 
 msgctxt "#91365"
@@ -6056,7 +6056,7 @@ msgid "Candidate Search Keyword (sends keyword only)"
 msgstr ""
 
 msgctxt "#91385"
-msgid "Candidate Year (optional; verify remakes)"
+msgid "Year (optional)"
 msgstr ""
 
 msgctxt "#91386"
@@ -6064,7 +6064,7 @@ msgid "Searching public work metadata…"
 msgstr ""
 
 msgctxt "#91387"
-msgid "Results are candidates only; verify year, type, and season/episode."
+msgid "Select a TMDb title"
 msgstr ""
 
 msgctxt "#91388"
@@ -6084,7 +6084,7 @@ msgid "Candidate expired; search again."
 msgstr ""
 
 msgctxt "#91392"
-msgid "Candidate filled; not saved yet. Verify season/episode, queue, and preview."
+msgid "Title details filled in. Preview before saving."
 msgstr ""
 
 msgctxt "#91393"
@@ -6320,7 +6320,7 @@ msgid "Loaded on demand. Candidates are suggestions; edits still require item-by
 msgstr ""
 
 msgctxt "#91451"
-msgid "%s · %d files · %s"
+msgid "%s · Files: %d · %s"
 msgstr ""
 
 msgctxt "#91452"
@@ -6456,7 +6456,7 @@ msgid "Reading current state from TV…"
 msgstr ""
 
 msgctxt "#91485"
-msgid "Source: %s · %s · %s · %s · %s"
+msgid "Source: %s"
 msgstr ""
 
 msgctxt "#91486"
@@ -6464,7 +6464,7 @@ msgid "No works in this scope; adjust or clear filters to view current source."
 msgstr ""
 
 msgctxt "#91487"
-msgid "Works · Page %d · Up to 32/page; click a file to load review details."
+msgid "Library · Page %d"
 msgstr ""
 
 msgctxt "#91488"
@@ -6656,7 +6656,7 @@ msgid " · CD2"
 msgstr ""
 
 msgctxt "#91585"
-msgid "Reuses existing mount · Descriptions kept, verified before play"
+msgid "Uses existing mount and keeps library details"
 msgstr ""
 
 msgctxt "#91586"
@@ -6692,7 +6692,7 @@ msgid "Work Not Indexed in Current Library"
 msgstr ""
 
 msgctxt "#91594"
-msgid "Current Source Indexing Status Unknown"
+msgid "Library status unavailable"
 msgstr ""
 
 msgctxt "#91595"
@@ -6792,7 +6792,7 @@ msgid "Organize File"
 msgstr ""
 
 msgctxt "#91619"
-msgid "Play File from Start"
+msgid "Play from Start"
 msgstr ""
 
 msgctxt "#91620"
@@ -6804,7 +6804,7 @@ msgid "Play File"
 msgstr ""
 
 msgctxt "#91622"
-msgid "Select File Version"
+msgid "Select Version"
 msgstr ""
 
 msgctxt "#91623"
@@ -6816,7 +6816,7 @@ msgid "Select Season"
 msgstr ""
 
 msgctxt "#91625"
-msgid "View Original Files"
+msgid "View Originals"
 msgstr ""
 
 msgctxt "#91626"
@@ -7356,13 +7356,13 @@ msgid "Plugin settings are busy · Retry"
 msgstr ""
 
 msgctxt "#91992"
-msgid "Checked the first %d directory pages and have not reached the original file yet. Continue bounded verification of later pages?\nChoose No to pick the file from its original directory in My Files."
-msgstr "Checked the first %d directory pages and have not reached the original file yet. Continue bounded verification of later pages?\nChoose No to pick the file from its original directory in My Files."
+msgid "Original file not found in the first %d pages. Keep looking?\nChoose No to select the file yourself in My Files."
+msgstr "Original file not found in the first %d pages. Keep looking?\nChoose No to select the file yourself in My Files."
 
 msgctxt "#91993"
-msgid "Completed this bounded check without reaching the original file yet. Continue verifying later pages?\nChoose No to pick the file from its original directory in My Files."
-msgstr "Completed this bounded check without reaching the original file yet. Continue verifying later pages?\nChoose No to pick the file from its original directory in My Files."
+msgid "Original file not found yet. Keep looking?\nChoose No to select the file yourself in My Files."
+msgstr "Original file not found yet. Keep looking?\nChoose No to select the file yourself in My Files."
 
 msgctxt "#91994"
-msgid "Continuing directory page verification; press Back to cancel."
-msgstr "Continuing directory page verification; press Back to cancel."
+msgid "Press Back to cancel."
+msgstr "Press Back to cancel."

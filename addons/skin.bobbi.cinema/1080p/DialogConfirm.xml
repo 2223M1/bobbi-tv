@@ -24,11 +24,12 @@
         <left>48</left><top>40</top><width>664</width><height>48</height>
         <font>Head34</font><textcolor>FFFFFFFF</textcolor>
         <align>center</align><aligny>center</aligny>
+        <scroll>true</scroll><scrollspeed>40</scrollspeed>
       </control>
       <control type="textbox" id="9">
         <left>56</left><top>104</top><width>648</width><height>156</height>
         <font>Plot26</font><textcolor>D9EBEBF5</textcolor>
-        <align>center</align>
+        <align>center</align><aligny>center</aligny>
         <autoscroll delay="5000" time="2000" repeat="6000">true</autoscroll>
       </control>
       <control type="progress" id="20">

@@ -18714,6 +18714,53 @@
       <include>Clock</include>
     </control>
   </include>
+  <include name="PVRSideButton">
+    <font>Label28</font>
+    <textcolor>text</textcolor>
+    <focusedcolor>on_focus</focusedcolor>
+    <texturefocus colordiffuse="focus" border="30,0,30,0">bobbi/glass/capsule-60.png</texturefocus>
+    <height>60</height>
+    <width>375</width>
+    <textoffsetx>20</textoffsetx>
+    <textwidth>300</textwidth>
+    <aligny>center</aligny>
+    <texturenofocus />
+    <pulseonselect>false</pulseonselect>
+  </include>
+  <!-- Kodi retains focusedlayout for the last row while focus is in the blade or scrollbar. -->
+  <variable name="PVRRowText">
+    <value condition="Control.HasFocus(50)">on_focus</value>
+    <value>text</value>
+  </variable>
+  <variable name="PVRRowDetail">
+    <value condition="Control.HasFocus(50)">B31D1D1F</value>
+    <value>text2</value>
+  </variable>
+  <variable name="PVRRowSelected">
+    <value condition="Control.HasFocus(50)">on_focus</value>
+    <value>selected</value>
+  </variable>
+  <include name="PVRRowFocus">
+    <param name="width" />
+    <param name="height" />
+    <definition>
+      <control type="image">
+        <width>$PARAM[width]</width><height>$PARAM[height]</height>
+        <texture colordiffuse="14FFFFFF" border="26">bobbi/glass/row-glass.png</texture>
+        <visible>!Control.HasFocus(50)</visible>
+      </control>
+      <control type="image">
+        <width>$PARAM[width]</width><height>$PARAM[height]</height>
+        <texture colordiffuse="66FFFFFF" border="26">bobbi/glass/row-glass-rim.png</texture>
+        <visible>!Control.HasFocus(50)</visible>
+      </control>
+      <control type="image">
+        <width>$PARAM[width]</width><height>$PARAM[height]</height>
+        <texture colordiffuse="focus" border="26">bobbi/glass/row-glass.png</texture>
+        <visible>Control.HasFocus(50)</visible>
+      </control>
+    </definition>
+  </include>
   <include name="PVRSideBlade">
     <control type="group">
       <left>-375</left>
@@ -18730,16 +18777,16 @@
         <control type="label" id="200">
           <width>375</width>
           <height>53</height>
-          <font>font13</font>
+          <font>Label28</font>
           <label>33063</label>
-          <textcolor>FFF5F5F5</textcolor>
+          <textcolor>text2</textcolor>
           <align>center</align>
           <aligny>center</aligny>
         </control>
         <control type="button" id="100">
           <description>Channels</description>
-          <textwidth>353</textwidth>
-          <include>ButtonCommonValues</include>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
           <label>19019</label>
           <onclick condition="Window.IsActive(TVChannels) | Window.IsActive(RadioChannels)">NextChannelGroup</onclick>
           <onclick condition="String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(TVChannels)</onclick>
@@ -18747,8 +18794,8 @@
         </control>
         <control type="button" id="101">
           <description>TV Guide</description>
-          <textwidth>353</textwidth>
-          <include>ButtonCommonValues</include>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
           <label>22020</label>
           <onclick condition="Window.IsActive(TVGuide) | Window.IsActive(RadioGuide)">NextChannelGroup</onclick>
           <onclick condition="String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(TVGuide)</onclick>
@@ -18756,32 +18803,32 @@
         </control>
         <control type="button" id="102">
           <description>Recordings</description>
-          <textwidth>353</textwidth>
-          <include>ButtonCommonValues</include>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
           <label>19163</label>
           <onclick condition="String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(TVRecordings)</onclick>
           <onclick condition="!String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(RadioRecordings)</onclick>
         </control>
         <control type="button" id="105">
           <description>Timer Rules</description>
-          <textwidth>353</textwidth>
-          <include>ButtonCommonValues</include>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
           <label>19138</label>
           <onclick condition="String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(TVTimerRules)</onclick>
           <onclick condition="!String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(RadioTimerRules)</onclick>
         </control>
         <control type="button" id="103">
           <description>Timers</description>
-          <textwidth>353</textwidth>
-          <include>ButtonCommonValues</include>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
           <label>19040</label>
           <onclick condition="String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(TVTimers)</onclick>
           <onclick condition="!String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(RadioTimers)</onclick>
         </control>
         <control type="button" id="104">
           <description>Search</description>
-          <textwidth>353</textwidth>
-          <include>ButtonCommonValues</include>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
           <label>137</label>
           <onclick condition="String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(TVSearch)</onclick>
           <onclick condition="!String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(RadioSearch)</onclick>
@@ -18789,27 +18836,27 @@
         <control type="label" id="201">
           <width>375</width>
           <height>53</height>
-          <font>font12</font>
+          <font>Meta24</font>
           <label>31006</label>
-          <textcolor>FFF5F5F5</textcolor>
+          <textcolor>text2</textcolor>
           <align>center</align>
           <aligny>center</aligny>
         </control>
         <control type="button" id="28">
           <description>Channel Groups</description>
-          <textwidth>353</textwidth>
-          <include>ButtonCommonValues</include>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
           <label />
         </control>
         <control type="button" id="2">
           <description>View As button</description>
-          <textwidth>353</textwidth>
-          <include>ButtonCommonValues</include>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
           <label />
         </control>
         <control type="button" id="3">
           <description>Sort by button</description>
-          <include>ButtonCommonValues</include>
+          <include>PVRSideButton</include>
           <label>103</label>
         </control>
         <control type="togglebutton" id="4">
@@ -18824,8 +18871,8 @@
         </control>
         <control type="radiobutton" id="31">
           <description>Filter</description>
-          <textwidth>353</textwidth>
-          <include>ButtonCommonValues</include>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
           <label>587</label>
           <selected>Container.Filtered</selected>
           <onclick>right</onclick>
@@ -18834,45 +18881,45 @@
         <control type="label" id="205">
           <width>375</width>
           <height>53</height>
-          <font>font12</font>
+          <font>Meta24</font>
           <label>31026</label>
-          <textcolor>FFF5F5F5</textcolor>
+          <textcolor>text2</textcolor>
           <align>center</align>
           <aligny>center</aligny>
           <visible>Control.IsVisible(5) | Control.IsVisible(6) | Control.IsVisible(7) | Control.IsVisible(8) | Control.IsVisible(10)</visible>
         </control>
         <control type="button" id="10">
           <description>Watched Toggle</description>
-          <textwidth>353</textwidth>
-          <include>ButtonCommonValues</include>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
           <label>20367</label>
           <visible>Window.IsActive(TVRecordings)</visible>
         </control>
         <control type="radiobutton" id="5">
           <description>Group recording items by folder structure</description>
-          <textwidth>353</textwidth>
-          <include>ButtonCommonValues</include>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
           <label>19270</label>
           <visible>Window.IsActive(TVRecordings) | Window.IsActive(RadioRecordings)</visible>
         </control>
         <control type="radiobutton" id="6">
           <description>Show hidden channels</description>
-          <textwidth>353</textwidth>
-          <include>ButtonCommonValues</include>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
           <label>19051</label>
           <visible>Window.IsActive(TVChannels) | Window.IsActive(RadioChannels)</visible>
         </control>
         <control type="radiobutton" id="7">
           <description>Show deleted recordings</description>
-          <textwidth>353</textwidth>
-          <include>ButtonCommonValues</include>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
           <label>19184</label>
           <visible>Window.IsActive(TVRecordings) | Window.IsActive(RadioRecordings)</visible>
         </control>
         <control type="radiobutton" id="8">
           <description>Hide disabled timers</description>
-          <textwidth>353</textwidth>
-          <include>ButtonCommonValues</include>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
           <label>19077</label>
           <visible>Window.IsActive(TVTimers) | Window.IsActive(RadioTimers) | Window.IsActive(TVTimerRules) | Window.IsActive(RadioTimerRules)</visible>
         </control>
@@ -21820,6 +21867,7 @@
   <include name="SideBladeLeft">
     <depth>DepthSideBlade</depth>
     <animation effect="slide" start="0,0" end="375,0" time="180" tween="quadratic" easing="out" condition="[[ControlGroup(9000).HasFocus | Control.HasFocus(9001) | Control.HasFocus(8999)] + ![Window.IsActive(PVRGuideInfo) | Window.IsActive(PVRRadioRDSInfo)]] + !Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
+    <animation effect="slide" start="0,0" end="375,0" time="0" condition="[[ControlGroup(9000).HasFocus | Control.HasFocus(9001) | Control.HasFocus(8999)] + ![Window.IsActive(PVRGuideInfo) | Window.IsActive(PVRRadioRDSInfo)]] + Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
     <animation effect="slide" start="0,0" end="-450,0" time="180" tween="quadratic" easing="out" condition="[ControlGroup(9000).HasFocus | Control.HasFocus(9001)] + !Skin.HasSetting(BobbiReduceMotion)">WindowClose</animation>
     <animation effect="slide" start="0,0" end="-75,0" time="180" tween="quadratic" easing="out" condition="[![ControlGroup(9000).HasFocus | Control.HasFocus(9001)]] + !Skin.HasSetting(BobbiReduceMotion)">WindowClose</animation>
     <animation effect="slide" start="-75,0" end="0,0" time="180" tween="quadratic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowOpen</animation>

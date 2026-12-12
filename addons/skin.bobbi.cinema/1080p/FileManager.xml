@@ -13,7 +13,7 @@
     <control type="label">
       <left>360</left><top>48</top><width>1200</width><height>64</height>
       <label>$LOCALIZE[32345]</label>
-      <font>SettingsTitle50</font><textcolor>FF7C8088</textcolor>
+      <font>SettingsTitle50</font><textcolor>page_title</textcolor>
       <align>center</align><aligny>center</aligny>
     </control>
 
@@ -40,8 +40,8 @@
     </control>
     <control type="label">
       <left>128</left><top>218</top><width>768</width><height>28</height>
-      <font>CardSub22</font><textcolor>FF80848D</textcolor>
-      <label>$INFO[Container(20).NumItems,, 项]   ·   $INFO[Container(20).CurrentPage] / $INFO[Container(20).NumPages] 页</label>
+      <font>Meta22</font><textcolor>text2</textcolor>
+      <label>$LOCALIZE[31025]  $INFO[Container(20).NumItems]   ·   $LOCALIZE[32423]  $INFO[Container(20).CurrentPage] / $INFO[Container(20).NumPages]</label>
     </control>
     <control type="list" id="20">
       <left>128</left><top>260</top><width>766</width><height>696</height>
@@ -84,8 +84,8 @@
     </control>
     <control type="label">
       <left>1024</left><top>218</top><width>768</width><height>28</height>
-      <font>CardSub22</font><textcolor>FF80848D</textcolor>
-      <label>$INFO[Container(21).NumItems,, 项]   ·   $INFO[Container(21).CurrentPage] / $INFO[Container(21).NumPages] 页</label>
+      <font>Meta22</font><textcolor>text2</textcolor>
+      <label>$LOCALIZE[31025]  $INFO[Container(21).NumItems]   ·   $LOCALIZE[32423]  $INFO[Container(21).CurrentPage] / $INFO[Container(21).NumPages]</label>
     </control>
     <control type="list" id="21">
       <left>1024</left><top>260</top><width>766</width><height>696</height>

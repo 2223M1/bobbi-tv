@@ -1,19 +1,344 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>波比 TV · 片库整理</title>
-<style>
-:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#10151d;color:#edf2f8}body{max-width:900px;margin:auto;padding:20px}h1{font-size:1.5rem}h2{font-size:1.15rem}p{color:#aebfd2}button,input,select{font:inherit;padding:10px;border-radius:7px;border:1px solid #41516a;background:#1a2534;color:inherit}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button.primary{background:#235b77}nav,.row{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.card{background:#18202d;padding:16px;border-radius:10px;margin:12px 0;overflow-wrap:anywhere}.card label{display:block;margin:8px 0}.card input,.card select{box-sizing:border-box;max-width:100%;width:100%}.muted{font-size:.88rem;color:#aebfd2}#status{padding:12px;background:#213047;border-radius:8px;white-space:pre-wrap}.error{color:#ffc4ba}.hidden{display:none}pre{white-space:pre-wrap;overflow-wrap:anywhere}small{display:block;color:#aebfd2}a{color:#8bd3fa}
-.card input[type=checkbox]{width:auto;margin-left:8px}summary{cursor:pointer}#planStatus{white-space:pre-wrap;color:#d6e7f7}
-</style><script src="/manage.js" defer></script></head>
-<body><h1 id="pageTitle">波比 TV · 片库整理</h1><p id="pageIntro">片库整理只修改本地描述，不更改云端文件。播放查看与控制需在电视上单独授权。关闭电视上的二维码窗口即撤销手机授权。</p>
-<div id="status" role="status">正在连接当前电视授权…</div>
-<main id="workspace" class="hidden">
-<div id="jobCapsule" class="card muted hidden" role="status" aria-live="polite"></div>
-<nav><button id="itemsTab">作品整理</button><button id="sourcesTab">目录来源</button><button id="jobsTab">后台任务</button><button id="historyTab">继续观看摘要</button><button id="playbackTab" class="hidden">当前播放</button><button id="stremioTab" class="hidden">插件扩展</button><button id="sourceImportTab" class="hidden">导入配置</button><button id="subtitleUploadTab" class="hidden">上传字幕</button><button id="refresh">刷新</button><button id="revoke">结束授权</button></nav>
-<div id="filters" class="row"><input id="keyword" maxlength="160" placeholder="搜索作品 / 原文件 / 版本备注" aria-label="作品关键词"><button id="search">搜索</button><select id="mediaKind" aria-label="作品类型"><option value="">全部类型</option><option value="movie">电影</option><option value="tv">剧集</option><option value="unknown">尚未确认作品</option></select><select id="state" aria-label="整理状态"><option value="">全部状态</option><option value="unmatched">待匹配</option><option value="ambiguous">身份不明确</option><option value="proposed">待确认建议</option><option value="confirmed">人工确认</option><option value="ignored">已忽略</option></select><select id="availability" aria-label="来源观察"><option value="">全部观察状态</option><option value="observed_present">已收录 · 播放前核验</option><option value="observed_absent">来源未发现此文件</option><option value="source_unavailable">来源暂不可用</option><option value="unverified">待确认来源</option></select><select id="sort" aria-label="排序"><option value="name">按名称</option><option value="recent_added">最近加入</option><option value="recent_edited">最近整理</option></select><button id="clearFilters">清除筛选（保留当前来源）</button><button id="clearSource">当前授权全部来源</button><button id="back" disabled>返回作品</button><small id="scopeStatus" aria-live="polite"></small></div>
-<section id="rows" aria-live="polite"></section><div class="row"><button id="previous">上一页</button><button id="next">下一页</button></div>
-<section id="editorRows" class="hidden" aria-live="polite"></section>
-<section id="groupRows"></section>
-<section id="batch" class="card"><h2 id="batchHeading">待提交修改（每轮最多 100 项，每批最多 5 项）</h2><p id="batchIntro" class="muted">先逐项预览，再确认分批提交。版本冲突不会自动覆盖。断网不代表未保存，请核对原提交；结束授权不会撤回已发修改。当前页面保留最近 20 批回执。</p><div id="queue"></div><div id="planStatus" role="status"></div><div class="row"><button id="preview">预览全部修改</button><button id="apply" class="primary" disabled>确认 / 继续分批提交</button><button id="clear">清空本轮编辑</button><button id="cancelPlan" disabled>停止后续批次</button><button id="retry" disabled>核对原提交</button><button id="reviewAgain" disabled>读取当前修订重新核对</button></div><div id="previewRows"><div id="batchPreview"></div><div id="receipts" aria-live="polite"></div></div></section>
-</main><p id="pageFooter" class="muted">无效、过期或账号变更时，请在电视重新打开“手机详细管理”并扫码。播放控制只对本次明确授权的当前实例生效。</p>
-</body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>波比 TV · 片库整理</title>
+  <style>
+  :root {
+    color-scheme: dark;
+    font: 100%/1.5 -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
+    --page: #101114;
+    --surface: #1d1e22;
+    --control: #303137;
+    --hover: #404148;
+    --line: #404147;
+    --field: #16171b;
+    --edge: #777982;
+    --text: #f5f5f7;
+    --muted: #b9bbc3;
+    --disabled: #a1a3aa;
+    --accent: #92c7ff;
+    --danger: #ffaca6;
+    --gutter: clamp(1rem, 4vw, 2.5rem);
+    --inset: clamp(1rem, 2.4vw, 1.5rem);
+    --gap: .625rem;
+    background: var(--page);
+    color: var(--text);
+    accent-color: var(--accent);
+    -webkit-text-size-adjust: 100%;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      color-scheme: light;
+      --page: #f3f4f7;
+      --surface: #fff;
+      --control: #e5e7ec;
+      --hover: #dbdee5;
+      --line: #d4d6dc;
+      --field: #fafafc;
+      --edge: #81848c;
+      --text: #191a1e;
+      --muted: #555860;
+      --disabled: #696b73;
+      --accent: #0754a8;
+      --danger: #a32220;
+    }
+  }
+
+  * { box-sizing: border-box; min-width: 0; }
+  body {
+    max-width: 70rem;
+    margin: auto;
+    padding: clamp(1.5rem, 5vw, 3.5rem) var(--gutter) 3rem;
+    overflow-wrap: anywhere;
+  }
+  h1, h2, h3, p, pre { margin: 0; }
+  h1, h2, h3 { line-height: 1.28; font-weight: 650; text-wrap: pretty; }
+  h1 { font-size: clamp(1.75rem, 4.5vw, 2.5rem); letter-spacing: -.025em; }
+  h2 { font-size: clamp(1.1875rem, 2vw, 1.375rem); letter-spacing: -.015em; }
+  h3 { font-size: 1.0625rem; }
+  p { color: var(--muted); }
+  small, .muted { display: block; font-size: .9375rem; color: var(--muted); }
+  pre, #status, #planStatus { white-space: pre-wrap; }
+  #status, #planStatus, #jobCapsule { font-variant-numeric: tabular-nums; }
+  a { color: var(--accent); }
+  strong { font-weight: 600; color: var(--text); }
+  img { max-width: 100%; height: auto; border-radius: .5rem; }
+  .error { color: var(--danger); }
+  .hidden { display: none !important; }
+
+  /* Keep native controls for the file picker, selection menus and player. */
+  button, input, select, summary {
+    max-width: 100%;
+    min-height: max(44px, 2.875rem);
+    margin: 0;
+    padding: .625rem .875rem;
+    border: 1px solid transparent;
+    border-radius: .8125rem;
+    font: inherit;
+    line-height: 1.35;
+    color: var(--text);
+    scroll-margin-block: 1rem;
+  }
+  input, select {
+    width: 100%;
+    background: var(--field);
+    border-color: var(--edge);
+    font-size: max(16px, 1rem);
+    font-weight: 400;
+  }
+  input::placeholder { color: var(--muted); opacity: 1; }
+  input[type="range"], input[type="file"] {
+    padding: 0;
+    background: transparent;
+    border: 0;
+  }
+  input[type="file"]::file-selector-button {
+    min-height: 44px;
+    margin-right: .75rem;
+    padding: .5rem .875rem;
+    border: 0;
+    border-radius: .8125rem;
+    background: var(--control);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  input[type="checkbox"] {
+    width: 1.375rem;
+    height: 1.375rem;
+    min-height: 0;
+    margin-left: .75rem;
+    vertical-align: middle;
+  }
+  label { display: block; min-height: 44px; font-weight: 500; }
+  label > :not([type="checkbox"]) { display: block; margin-top: .5rem; }
+  label:has(input[type="checkbox"]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+  }
+  button, summary { cursor: pointer; font-weight: 550; touch-action: manipulation; }
+  button { min-width: min(44px, 100%); background: var(--control); white-space: normal; overflow-wrap: anywhere; }
+  button.primary { background: var(--text); color: var(--page); }
+  summary { padding-inline: 0; }
+  summary::marker { color: var(--accent); }
+  details { border-top: 1px solid var(--line); padding-top: .375rem; }
+  details[open] > * + * { margin-top: .875rem; }
+
+  /* The workspace and its tabs can be removed independently by the TV. */
+  #pageIntro { max-width: 72ch; margin-block: .625rem 1.25rem; }
+  #status { font-weight: 500; }
+  #status.error { border-inline-start: 3px solid; padding-inline-start: .75rem; }
+  #jobCapsule { margin-top: .375rem; }
+  #pageFooter { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap) 1rem;
+    margin-block: 1.25rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--line);
+  }
+  nav, .row, .session, .card, .card > section, #groupRows {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap);
+  }
+  nav { flex: 1 1 30rem; }
+  nav button { flex: 1 1 8rem; padding-inline: .625rem; align-self: stretch; }
+  .session { margin-left: auto; }
+  .session button, .filter-tools button { color: var(--accent); background: transparent; }
+  #revoke:enabled { color: var(--danger); }
+  #filters, .card {
+    background: var(--surface);
+    padding: var(--inset);
+    border-radius: 1.25rem;
+  }
+  #filters { margin-bottom: 1.5rem; }
+  .search, .criteria, .batch-actions {
+    display: grid;
+    gap: var(--gap);
+  }
+  .search { grid-template-columns: minmax(0, 1fr) auto; }
+  #filters details { margin-top: .75rem; }
+  html:lang(en) #filters [lang="zh-CN"], html:lang(zh) #filters [lang="en-GB"] { display: none; }
+  .criteria { margin-block: var(--gap); grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+  :lang(zh) .criteria { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.75rem), 1fr)); }
+  .filter-tools { gap: .25rem .5rem; }
+  .filter-tools button { padding-inline: .375rem; font-size: .9375rem; }
+  #back:disabled { display: none; }
+  #scopeStatus:not(:empty) { margin-top: .625rem; }
+  .paging { justify-content: center; margin-top: 1rem; }
+  .paging button { flex: 0 1 11rem; }
+  .paging:has(#previous:disabled + #next:disabled) { display: none; }
+
+  /* Dynamic cards include controls interspersed with headings and receipts. */
+  #rows, #editorRows, #batchPreview, #receipts, #previewRows, #queue {
+    display: grid;
+    gap: .875rem;
+  }
+  .card > :not(button, img), .card > section > :not(button, img), #groupRows > :not(button) { flex: 1 1 100%; }
+  .card :is(p, small, section, div):empty:not([aria-live], [role]), #groupRows:empty { display: none; }
+  .card .card { background: var(--field); border-radius: .875rem; padding: 1rem; }
+  .card > section:not(:empty), .card > h3:not(:first-child) {
+    border-top: 1px solid var(--line);
+    padding-top: 1rem;
+    margin-top: .375rem;
+  }
+  #rows > p { padding-block: 1.5rem; text-align: center; }
+  #groupRows:not(:empty), #batch { margin-top: 1.5rem; }
+  #queue > p, #planStatus { color: var(--text); }
+  #queue:not(:empty), #planStatus:not(:empty) { border-top: 1px solid var(--line); padding-top: .875rem; }
+  .batch-actions { grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
+  @media (min-width: 48rem) {
+    #filters:not(.hidden) + #rows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #rows > :only-child { grid-column: 1 / -1; }
+    #rows > .card { align-content: flex-start; }
+  }
+  @media (max-width: 34rem) {
+    body { padding-top: 1.125rem; }
+    h1 { font-size: clamp(1.5rem, 6.75vw, 1.75rem); }
+    #pageIntro { font-size: .9375rem; margin-block: .5rem .875rem; }
+    .toolbar { margin-block: .875rem; padding-top: .875rem; gap: .375rem; }
+    nav { gap: .5rem; }
+    #filters { margin-bottom: .875rem; }
+    #filters details { padding-top: 0; margin-top: .625rem; }
+    #scopeStatus:not(:empty) { margin-top: .25rem; }
+    .session, .filter-tools { width: 100%; justify-content: space-between; }
+    .row:not(.filter-tools) > button { flex: 1 1 7rem; align-self: stretch; }
+    .filter-tools button { padding-inline: .25rem; }
+    .card > button { flex: 1 1 7rem; align-self: stretch; }
+    .card .card { padding: .875rem; }
+  }
+  @media (max-width: 22rem) {
+    .search { gap: .375rem; }
+    .search > * { padding-inline: .5rem; }
+  }
+
+  :is(button, input, select):disabled {
+    background: var(--surface);
+    border-color: var(--line);
+    color: var(--disabled);
+    opacity: 1;
+    cursor: default;
+  }
+  @media (hover: hover) {
+    button:enabled:hover, summary:hover { background: var(--hover); color: var(--text); }
+  }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+  button:enabled:active, button:enabled:focus-visible, #revoke:enabled:is(:active, :focus-visible) { background: var(--text); color: var(--page); }
+  @media (prefers-reduced-motion: no-preference) {
+    button, summary { transition: background-color .12s ease, color .12s ease; }
+  }
+  @media (forced-colors: active) {
+    :focus-visible { outline-color: Highlight; }
+    button, input, select { border-color: ButtonText; }
+  }
+  </style>
+  <script src="/manage.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1 id="pageTitle">波比 TV · 片库整理</h1>
+    <p id="pageIntro">仅改本地描述，云端文件不变。查看或控制播放需电视单独授权。关闭电视二维码即撤销授权。</p>
+    <div id="status" role="status">正在连接当前电视授权…</div>
+  </header>
+  <main id="workspace" class="hidden">
+    <div id="jobCapsule" class="muted hidden" role="status" aria-live="polite"></div>
+    <div class="toolbar">
+      <nav>
+        <button id="itemsTab">作品整理</button>
+        <button id="sourcesTab">目录来源</button>
+        <button id="jobsTab">后台任务</button>
+        <button id="historyTab">继续观看摘要</button>
+        <button id="playbackTab" class="hidden">当前播放</button>
+        <button id="stremioTab" class="hidden">插件扩展</button>
+        <button id="sourceImportTab" class="hidden">导入配置</button>
+        <button id="subtitleUploadTab" class="hidden">上传字幕</button>
+      </nav>
+      <div class="session">
+        <button id="refresh">刷新</button>
+        <button id="revoke">结束授权</button>
+      </div>
+    </div>
+    <div id="filters" role="search">
+      <div class="search">
+        <input id="keyword" maxlength="160" placeholder="片名、文件或备注" aria-label="作品关键词">
+        <button id="search" class="primary">搜索</button>
+      </div>
+      <details>
+        <summary>
+          <span lang="zh-CN">筛选与排序</span>
+          <span lang="en-GB">Filters and sorting</span>
+        </summary>
+        <div class="criteria">
+          <select id="mediaKind" aria-label="作品类型">
+            <option value="">全部类型</option>
+            <option value="movie">电影</option>
+            <option value="tv">剧集</option>
+            <option value="unknown">未分类</option>
+          </select>
+          <select id="state" aria-label="整理状态">
+            <option value="">全部状态</option>
+            <option value="unmatched">待匹配</option>
+            <option value="ambiguous">身份不明确</option>
+            <option value="proposed">文件名建议</option>
+            <option value="confirmed">人工确认</option>
+            <option value="ignored">已忽略</option>
+          </select>
+          <select id="availability" aria-label="来源状态">
+            <option value="">全部来源状态</option>
+            <option value="observed_present">已收录</option>
+            <option value="observed_absent">来源未发现此文件</option>
+            <option value="source_unavailable">来源暂不可用</option>
+            <option value="unverified">需重新扫描</option>
+          </select>
+          <select id="sort" aria-label="排序">
+            <option value="name">按名称</option>
+            <option value="recent_added">最近加入</option>
+            <option value="recent_edited">最近整理</option>
+          </select>
+        </div>
+        <div class="row filter-tools">
+          <button id="clearFilters">清除筛选（保留当前来源）</button>
+          <button id="clearSource">当前授权全部来源</button>
+        </div>
+      </details>
+      <button id="back" disabled>返回作品</button>
+      <small id="scopeStatus" aria-live="polite"></small>
+    </div>
+    <section id="rows" aria-live="polite"></section>
+    <div class="row paging">
+      <button id="previous">上一页</button>
+      <button id="next">下一页</button>
+    </div>
+    <section id="editorRows" class="hidden" aria-live="polite"></section>
+    <section id="groupRows"></section>
+    <section id="batch" class="card" aria-labelledby="batchHeading">
+      <h2 id="batchHeading">待提交修改（每轮最多 100 项，每批最多 5 项）</h2>
+      <p id="batchIntro" class="muted">先逐项预览，再确认分批提交。版本冲突不会自动覆盖。断网不代表未保存，请核对原提交；结束授权不会撤回已发修改。当前页面保留最近 20 批回执。</p>
+      <div id="queue"></div>
+      <div id="planStatus" role="status"></div>
+      <div class="batch-actions">
+        <button id="preview">预览全部修改</button>
+        <button id="apply" class="primary" disabled>确认 / 继续分批提交</button>
+        <button id="clear">清空本轮编辑</button>
+        <button id="cancelPlan" disabled>停止后续批次</button>
+        <button id="retry" disabled>核对原提交</button>
+        <button id="reviewAgain" disabled>读取当前修订重新核对</button>
+      </div>
+      <div id="previewRows">
+        <div id="batchPreview"></div>
+        <div id="receipts" aria-live="polite"></div>
+      </div>
+    </section>
+  </main>
+  <p id="pageFooter" class="muted">无效、过期或账号变更时，请在电视重新打开“手机详细管理”并扫码。播放控制只对本次明确授权的当前实例生效。</p>
+</body>
+</html>

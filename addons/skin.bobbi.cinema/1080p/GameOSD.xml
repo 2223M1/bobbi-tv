@@ -10,20 +10,16 @@
     <control type="group">
       <visible>!Window.IsActive(GameVideoFilter) + !Window.IsActive(gamestretchmode) + !Window.IsActive(GameVideoRotation) + !Window.IsActive(GameControllers)+ !Window.IsActive(InGameSaves)</visible>
       <control type="image">
-        <description>background image</description>
-        <left>0</left>
-        <top>0</top>
-        <width>510</width>
-        <height>891</height>
-        <texture colordiffuse="FF161616">am6b/white.png</texture>
+        <left>-48</left><top>-48</top><width>606</width><height>987</height>
+        <texture border="64">bobbi/glass/modal-shadow.png</texture>
       </control>
       <control type="image">
-        <description>Dialog Header image</description>
-        <left>60</left>
-        <top>24</top>
-        <width>390</width>
-        <height>60</height>
-        <texture>am6b/header.png</texture>
+        <width>510</width><height>891</height>
+        <texture colordiffuse="$VAR[BobbiMattePanelColor]" border="46">bobbi/glass/modal-glass.png</texture>
+      </control>
+      <control type="image">
+        <width>510</width><height>891</height>
+        <texture colordiffuse="glass_rim" border="46">bobbi/glass/modal-glass-rim.png</texture>
       </control>
       <control type="label">
         <description>header label</description>
@@ -31,12 +27,11 @@
         <top>30</top>
         <width>390</width>
         <height>45</height>
-        <font>font13_title</font>
+        <font>Head34</font>
         <label>$LOCALIZE[35221]</label>
         <align>center</align>
         <aligny>center</aligny>
-        <textcolor>selected</textcolor>
-        <shadowcolor>black</shadowcolor>
+        <textcolor>text</textcolor>
       </control>
       <control type="grouplist" id="1000">
         <description>grouplist for buttons</description>
@@ -47,147 +42,87 @@
         <itemgap>6</itemgap>
         <control type="button" id="1001">
           <description>Resume button</description>
-          <width>450</width>
-          <height>57</height>
-          <font>fontContextMenu</font>
-          <textcolor>grey2</textcolor>
-          <focusedcolor>white</focusedcolor>
-          <texturefocus colordiffuse="FF454545">am6b/white.png</texturefocus>
+          <include>GameOSDMenuRow</include>
           <label>$LOCALIZE[13404]</label>
           <label2>$LOCALIZE[31037]</label2>
           <onclick>Play</onclick>
         </control>
         <control type="button" id="1011">
           <description>Save button</description>
-          <width>450</width>
-          <height>57</height>
-          <font>fontContextMenu</font>
-          <textcolor>grey2</textcolor>
-          <focusedcolor>white</focusedcolor>
-          <texturefocus colordiffuse="FF454545">am6b/white.png</texturefocus>
+          <include>GameOSDMenuRow</include>
           <label>$LOCALIZE[15314]</label>
           <onclick>ActivateWindow(InGameSaves)</onclick>
         </control>
         <control type="button" id="1013">
           <description>Players button</description>
-          <width>450</width>
-          <height>57</height>
-          <font>fontContextMenu</font>
-          <textcolor>grey2</textcolor>
-          <focusedcolor>white</focusedcolor>
-          <texturefocus colordiffuse="FF454545">am6b/white.png</texturefocus>
+          <include>GameOSDMenuRow</include>
           <label>$LOCALIZE[35172]</label>
           <onclick>ActivateWindow(GameAgents)</onclick>
         </control>
         <control type="button" id="1002">
           <description>Reset button</description>
-          <width>450</width>
-          <height>57</height>
-          <font>fontContextMenu</font>
-          <textcolor>grey2</textcolor>
-          <focusedcolor>white</focusedcolor>
-          <texturefocus colordiffuse="FF454545">am6b/white.png</texturefocus>
+          <include>GameOSDMenuRow</include>
           <label>$LOCALIZE[13007]</label>
           <onclick>PlayerControl(Reset)</onclick>
         </control>
         <control type="button" id="1003">
           <description>Stop button</description>
-          <width>450</width>
-          <height>57</height>
-          <font>fontContextMenu</font>
-          <textcolor>grey2</textcolor>
-          <focusedcolor>white</focusedcolor>
-          <texturefocus colordiffuse="FF454545">am6b/white.png</texturefocus>
+          <include>GameOSDMenuRow</include>
           <label>$LOCALIZE[35222]</label>
           <label2>$LOCALIZE[31038]</label2>
           <onclick>Stop</onclick>
         </control>
         <control type="button" id="1004">
           <description>Volume button</description>
-          <width>450</width>
-          <height>57</height>
-          <font>fontContextMenu</font>
-          <textcolor>grey2</textcolor>
-          <focusedcolor>white</focusedcolor>
-          <texturefocus colordiffuse="FF454545">am6b/white.png</texturefocus>
+          <include>GameOSDMenuRow</include>
           <label>13376</label>
           <label2>$LOCALIZE[31041]</label2>
           <onclick>ActivateWindow(GameVolume)</onclick>
         </control>
         <control type="image" id="1005">
           <description>separator image</description>
-          <height>3</height>
-          <texture>am6b/separator.png</texture>
+          <width>450</width><height>1</height>
+          <texture colordiffuse="30FFFFFF">bobbi/white.png</texture>
         </control>
         <control type="button" id="1006">
           <description>Video filter button</description>
-          <width>450</width>
-          <height>57</height>
-          <font>fontContextMenu</font>
           <align>center</align>
-          <textcolor>grey2</textcolor>
-          <focusedcolor>white</focusedcolor>
-          <texturefocus colordiffuse="FF454545">am6b/white.png</texturefocus>
+          <include>GameOSDMenuRow</include>
           <label>$LOCALIZE[230]</label>
           <onclick>ActivateWindow(GameVideoFilter)</onclick>
         </control>
         <control type="button" id="1007">
           <description>Stretch mode button</description>
-          <width>450</width>
-          <height>57</height>
-          <font>fontContextMenu</font>
           <align>center</align>
-          <textcolor>grey2</textcolor>
-          <focusedcolor>white</focusedcolor>
-          <texturefocus colordiffuse="FF454545">am6b/white.png</texturefocus>
+          <include>GameOSDMenuRow</include>
           <label>35233</label>
           <onclick>ActivateWindow(GameStretchMode)</onclick>
         </control>
         <control type="button" id="1008">
           <description>Rotation button</description>
-          <width>450</width>
-          <height>57</height>
-          <font>fontContextMenu</font>
           <align>center</align>
-          <textcolor>grey2</textcolor>
-          <focusedcolor>white</focusedcolor>
-          <texturefocus colordiffuse="FF454545">am6b/white.png</texturefocus>
+          <include>GameOSDMenuRow</include>
           <label>35227</label>
           <onclick>ActivateWindow(GameVideoRotation)</onclick>
         </control>
         <control type="button" id="1009">
           <description>Controller button</description>
-          <width>450</width>
-          <height>57</height>
-          <font>fontContextMenu</font>
           <align>center</align>
-          <textcolor>grey2</textcolor>
-          <focusedcolor>white</focusedcolor>
-          <texturefocus colordiffuse="FF454545">am6b/white.png</texturefocus>
+          <include>GameOSDMenuRow</include>
           <label>$LOCALIZE[35234]</label>
           <onclick>ActivateWindow(gamecontrollers)</onclick>
         </control>
         <control type="button" id="1012">
           <description>Controller port button</description>
-          <width>450</width>
-          <height>57</height>
-          <font>fontContextMenu</font>
           <align>center</align>
-          <textcolor>grey2</textcolor>
-          <focusedcolor>white</focusedcolor>
-          <texturefocus colordiffuse="FF454545">am6b/white.png</texturefocus>
+          <include>GameOSDMenuRow</include>
           <label>$LOCALIZE[35110]</label>
           <onclick>ActivateWindow(GamePorts)</onclick>
         </control>
         <control type="button" id="1010">
           <description>Advanced settings button</description>
-          <width>450</width>
-          <height>57</height>
-          <font>fontContextMenu</font>
           <align>center</align>
-          <textcolor>grey2</textcolor>
-          <focusedcolor>white</focusedcolor>
-          <texturefocus colordiffuse="FF454545">am6b/white.png</texturefocus>
+          <include>GameOSDMenuRow</include>
           <label>$LOCALIZE[35226]</label>
           <onclick>ActivateWindow(GameAdvancedSettings)</onclick>
         </control>

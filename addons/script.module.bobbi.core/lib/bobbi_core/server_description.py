@@ -92,8 +92,13 @@ def effective(candidates, provenance, provider):
 
 def text(value):
     value = checked(value)
-    labels = [value['title'], str(value['year']) if value['year'] else None, value['overview']]
-    labels += ['服务器声明 %s=%s（%s）' % (key, number, value['item_type'])
-               for key, number in value['ids'].items()]
-    labels.append('来源：%s 只读描述；未确认作品匹配，不证明精确内容或续播位置。' % value['provider'])
-    return '\n'.join(label for label in labels if label)
+    kind = {'movie': '电影', 'episode': '单集'}.get(value['item_type'])
+    fields = [value['provider'].capitalize(), kind]
+    if value['item_type'] == 'episode':
+        fields.append(value['series_title'])
+        if value['season'] is not None and value['episode'] is not None:
+            fields.append('S%02dE%02d' % (value['season'], value['episode']))
+    fields.extend((value['title'], str(value['year']) if value['year'] else None))
+    fields.extend('%s=%s' % pair for pair in value['ids'].items())
+    summary = '服务器资料：' + ' · '.join(filter(None, fields))
+    return '\n'.join(filter(None, (summary, value['overview'])))

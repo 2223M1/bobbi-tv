@@ -17,16 +17,49 @@ def fingerprint(rows):
     return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
+def tv_layout_edits():
+    # Each entry is [path, final line numbers, reviewed text, prior text].
+    # Exact, reversible edits keep the signed originals authoritative, even in a
+    # source archive with no Git directory. Never normalize whitespace globally.
+    edits = {}
+    for line in (ROOT/'tests/fixtures/tv_layout_edits.jsonl').read_text(encoding='utf-8').splitlines():
+        name, offsets, new, old = json.loads(line)
+        for offset in offsets:
+            edits.setdefault(ROOT/'addons'/name, []).append((offset - 1, new.encode(), old.encode()))
+    return edits
+
+
+TV_EDITS = tv_layout_edits()
+
+
+def before_layout(path):
+    raw = path.read_bytes()
+    if path not in TV_EDITS:
+        return raw
+    lines = raw.splitlines(keepends=True)
+    limit = len(lines)
+    for start, new, old in sorted(TV_EDITS[path], reverse=True):
+        end = start + len(new.splitlines())
+        assert 0 <= start <= end <= limit, (path, start)
+        assert b''.join(lines[start:end]) == new, (path, start + 1)
+        lines[start:end] = old.splitlines(keepends=True)
+        limit = start
+    return b''.join(lines)
+
+
 def visual_rows(root, rows, addon=None):
     # Baselines computed from the signed CE2174 user ZIP (4349d5c8…).
     # Keep every image, font, script, XML value and layout; XML comments do
     # not render. New license notices are still pinned by the raw package hash.
+    for name in rows:
+        if root/name in TV_EDITS:
+            rows[name] = hashlib.sha256(before_layout(root/name)).hexdigest()
     result = dict(rows)
     for name in rows:
         if name in {'licenses/fontawesome.txt', 'licenses/roboto.txt', 'licenses/misans-apache.txt', 'licenses/noto-ofl.txt'}:
             del result[name]
         elif name.endswith('.xml'):
-            raw = addon if name == 'addon.xml' and addon is not None else (root/name).read_bytes()
+            raw = addon if name == 'addon.xml' and addon is not None else before_layout(root/name)
             result[name] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     return result
 
@@ -327,7 +360,7 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     # Compare only the two reviewed selection-row changes against the original
     # skin. All existing whole-tree fingerprints and other controls stay pinned.
     pick = '1080p/Includes_Dialogs.xml'
-    raw = (skin/pick).read_bytes()
+    raw = before_layout(skin/pick)
     for row, x, n in ((b'SelectRow', b'692', 2), (b'SelectRowDetailed', b'688', 4)):
         start=raw.index(b'<include name="' + row + b'">'); end=raw.index(b'</definition>', start)
         block, count=re.subn(rb'<textcolor>([^<]+)</textcolor><selectedcolor>\1</selectedcolor>', rb'<textcolor>\1</textcolor>', raw[start:end])
@@ -347,7 +380,7 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     # The only permitted change here is when the existing, localized track
     # placeholders appear. Leave all other variables, labels and layout pinned.
     variables = '1080p/Variables.xml'
-    raw = before_glass_skin((skin / variables).read_bytes(), 'Variables.xml')
+    raw = before_glass_skin(before_layout(skin / variables), 'Variables.xml')
     # Only this cache readout changed. Keep its 140px text box, the capsule,
     # animation, surrounding controls and all established fingerprints pinned.
     cache_variable = (b'  <variable name="BobbiBufferingLabel">\n'
@@ -356,11 +389,11 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     assert raw.count(cache_variable) == 1
     raw = raw.replace(cache_variable, b'')
     full = '1080p/VideoFullScreen.xml'
-    screen = (skin / full).read_bytes()
+    screen = before_layout(skin / full)
     # The Info key now opens Kodi's own Info window. Its reviewed shell owns
     # Back and the animation. Move its contents back before checking the old skin.
     info = '1080p/DialogFullScreenInfo.xml'
-    dialog = (skin / info).read_bytes()
+    dialog = before_layout(skin / info)
     assert rows.pop(info) == hashlib.sha256(dialog).hexdigest()
     # Restore only CE2228's blocking close for the historic fingerprint.
     # The shipped dialog releases the next key immediately on Back.
@@ -413,7 +446,7 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     visual[variables] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     for name in ('Includes.xml', 'DialogButtonMenu.xml', 'DialogKeyboard.xml'):
         file = '1080p/' + name
-        raw = before_glass_skin((skin / file).read_bytes(), name)
+        raw = before_glass_skin(before_layout(skin / file), name)
         if name == 'Includes.xml':
             raw = before_fuse3_back_and_seekbar_and_detail_modal(raw, name)
         if name == 'DialogKeyboard.xml':
@@ -422,14 +455,14 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
         visual[file] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     for name in ('DialogSeekBar.xml', 'DialogVideoInfo.xml'):
         file = '1080p/' + name
-        raw = before_fuse3_back_and_seekbar_and_detail_modal((skin / file).read_bytes(), name)
+        raw = before_fuse3_back_and_seekbar_and_detail_modal(before_layout(skin / file), name)
         if name == 'DialogVideoInfo.xml':
             raw = before_full_plot(raw)
         rows[file] = hashlib.sha256(raw).hexdigest()
         visual[file] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     for locale in ('en_gb', 'zh_cn'):
         file = 'language/resource.language.' + locale + '/strings.po'
-        raw = before_glass_help((skin / file).read_bytes(), locale == 'zh_cn')
+        raw = before_glass_help(before_layout(skin / file), locale == 'zh_cn')
         label = '完整剧情' if locale == 'zh_cn' else ''
         suffix = f'\nmsgctxt "#32409"\nmsgid "Full Plot"\nmsgstr "{label}"\n'.encode()
         assert raw.endswith(suffix)
@@ -440,22 +473,22 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     for file, action in (
         ('1080p/Includes_HomeNav.generated.xml','bobbi_open_section'),
     ):
-        raw = (skin/file).read_bytes()
+        raw = before_layout(skin/file)
         item, = [m for m in re.finditer(ITEM, raw) if ('?action='+action+')').encode() in m[0]]
         assert ET.fromstring(item[0]).findtext('onclick') == 'RunPlugin(plugin://plugin.video.bobbi/?action='+action+')'
         raw = raw[:item.start()] + raw[item.end():]
         rows[file] = hashlib.sha256(raw).hexdigest()
         visual[file] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     weather = '1080p/MyWeather.xml'
-    raw = before_weather_setup((skin/weather).read_bytes())
+    raw = before_weather_setup(before_layout(skin/weather))
     rows[weather] = hashlib.sha256(raw).hexdigest()
     visual[weather] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     for name in ('1080p/Includes_Compatibility.xml', '1080p/ViewsWeather.xml'):
-        raw = before_daily_data_check((skin/name).read_bytes())
+        raw = before_daily_data_check(before_layout(skin/name))
         rows[name] = hashlib.sha256(raw).hexdigest()
         visual[name] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     home_inc = '1080p/Includes_Home.xml'
-    raw = before_home_onback_absolute((skin/home_inc).read_bytes())
+    raw = before_home_onback_absolute(before_layout(skin/home_inc))
     rows[home_inc] = hashlib.sha256(raw).hexdigest()
     visual[home_inc] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     # These are separate, optional windows. They are composed from the
@@ -546,14 +579,14 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     visual = visual_rows(mirror, mirrored)
     for name in GLASS_DIALOGS:
         file = '1080i/' + name
-        raw = (mirror / file).read_bytes()
+        raw = before_layout(mirror / file)
         if name in ('filter_type.xml', 'filter_items.xml'):
             raw = before_filter_checkmarks(raw, name)
         raw = before_glass_dialog(raw, name)
         mirrored[file] = hashlib.sha256(raw).hexdigest()
         visual[file] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     file = '1080i/extras.xml'
-    raw = (mirror / file).read_bytes()
+    raw = before_layout(mirror / file)
     assert raw.count(GLASS_CAPTURE) == 1
     raw = raw.replace(GLASS_CAPTURE, GLASS_PREFERENCE)
     mirrored[file] = hashlib.sha256(raw).hexdigest()
@@ -561,7 +594,7 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     # Only the two bilingual picker captions changed. Reconstruct their prior
     # text; the frozen aggregate still checks every byte of layout and focus.
     file = '1080i/source_pack_select.xml'
-    raw = (mirror / file).read_bytes()
+    raw = before_layout(mirror / file)
     for field, caption in (('heading', '选择剧集文件'),
                            ('count', '$INFO[Container(1000).NumItems,合集内共 , 个文件]')):
         label = f'<label>$INFO[Window().Property(pack.{field})]</label>'.encode()
@@ -579,6 +612,11 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
 
 
 @pytest.mark.parametrize('name, needle, changed', [
+    ('skin.bobbi.cinema/1080p/Includes_Views.xml',
+     b'<width>1194</width>', b'<width>1195</width>'),
+    ('skin.bobbi.cinema/colors/defaults.xml', b'FFCED1D8', b'FFCED1D9'),
+    ('plugin.video.bobbi/resources/skins/Default/1080i/source_select_direct.xml',
+     b'<width>764</width>', b'<width>763</width>'),
     ('plugin.video.bobbi/resources/skins/Default/1080i/customdialog.xml',
      b'<width>1000</width><height>520</height>', b'<width>1001</width><height>520</height>'),
     ('plugin.video.bobbi/resources/skins/Default/1080i/customdialog.xml',

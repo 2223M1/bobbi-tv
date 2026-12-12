@@ -87,9 +87,9 @@ def test_video_fence_through_real_start_history_restart_and_readonly_catalog(sce
     assert reopened.get(scene.file['id'])['version'] == 1
     assert reopened.media_facts([scene.file])[scene.file['id']]['playback_start']['facts']['video'] == VIDEO
     text = media_facts_text(card(scene))
-    assert '启动时视频分辨率：1920 × 1080' in text and '启动时视频编码：hevc' in text
-    assert '不代表显示输出、HDR 或直接播放／转码模式' in text and 'HDR：未知' in text
-    assert '启动时选中音轨：aac' in text and '启动时选中字幕：zho' in text
+    assert '启动时：1 条音轨 · 1 条字幕' in text and '视频：1920 × 1080 · hevc' in text
+    assert not any(k in text for k in ('未知', 'HDR', '转码', 'SECRET', opaque(scene.file)))
+    assert '选中音轨：aac' in text and '选中字幕：zho' in text
     assert b'SECRET' not in before and b'currentvideostream' not in before
     assert path.read_bytes() == before and not chain.controls and not chain.publications
 
@@ -247,11 +247,14 @@ def test_missing_metadata_never_inherits_previous_snapshot_or_guesses_filename(s
     assert capture(scene) and scene.files.save(scene.data)
     assert stored_facts(scene)['observation']['facts']['video'] == expected
     text = media_facts_text(card(scene))
-    if expected['width'] is None or expected['height'] is None:
-        assert '分辨率：未知' in text
-    if expected['codec'] is None:
-        assert '视频编码：未知' in text
-    assert '8K' not in text and 'HDR：未知' in text
+    video_lines = [line for line in text.splitlines() if line.startswith('视频：')]
+    if expected['codec']:
+        assert video_lines == ['视频：av1']
+    elif expected['width'] and expected['height']:
+        assert video_lines == ['视频：1920 × 1080']
+    else:
+        assert not video_lines
+    assert '选中音轨：aac' in text and not any(k in text for k in ('8K', 'HDR', '未知', 'hevc'))
 
 
 @pytest.mark.parametrize('video', [None, {}, {'codec': 'hevc'}, dict(VIDEO, extra='SECRET'),
@@ -267,13 +270,17 @@ def test_new_optional_saved_shape_is_strict_without_changing_history_v1(scene, c
 
 
 @pytest.mark.parametrize('field,value', [('size', 99999), ('name', 'Replaced-8K-AV1.mkv'), ('parent', 'other')])
-def test_replaced_same_file_id_never_displays_old_video_as_current(scene, chain, field, value):
+@pytest.mark.parametrize('duration', [100, None])
+def test_replaced_same_file_id_never_displays_old_video_as_current(scene, chain, field, value, duration):
+    scene.data.update(total_time=duration, current_time=0)
     assert capture(scene) and scene.files.save(scene.data)
     replacement = dict(scene.file, **{field: value})
     facts = scene.files.media_facts([replacement])[replacement['id']]
+    assert facts['duration_seconds'] == duration and facts['playback_start']['facts']['video'] == VIDEO
     text = media_facts_text(dict(media_facts=facts, observation_key=opaque(replacement)))
-    assert '分辨率：未知' in text and '视频编码：未知' in text and '待重新核验' in text
-    assert '启动时视频分辨率：1920' not in text and '启动时视频编码：hevc' not in text
+    assert text == '文件记录已变化，旧播放信息不适用'
+    for old in ('0:01:40', '1920 × 1080', 'hevc', 'aac', 'zho', '待重新核验'):
+        assert old not in text
 
 
 def test_late_old_generation_and_sequence_cannot_replace_new_file_video(scene, chain):
@@ -304,7 +311,8 @@ def test_later_sound_change_with_missing_video_never_inherits_old_video(scene, c
     facts = value['media_facts']['playback_start']['facts']
     assert 'video' not in facts and facts['audio']['codec'] == 'flac' and facts['subtitle']['language'] == 'eng'
     text = media_facts_text(value)
-    assert '分辨率：未知' in text and '视频编码：未知' in text
+    assert '选中音轨：flac' in text and '选中字幕：eng' in text
+    assert '视频：' not in text and 'hevc' not in text and '未知' not in text
 
 
 def test_old_audio_only_facts_and_frozen_ed645ee_reader_fallback(scene, chain, monkeypatch):

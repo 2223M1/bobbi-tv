@@ -69,14 +69,6 @@
         <include>ListMotion</include>
         <itemlayout height="60" width="1140">
           <control type="image">
-            <left>0</left>
-            <top>0</top>
-            <width>1140</width>
-            <height>62</height>
-            <texture colordiffuse="0018181C">am6b/white.png</texture>
-            <include>VisibleFadeEffect</include>
-          </control>
-          <control type="image">
             <left>15</left>
             <top>8</top>
             <width>45</width>
@@ -87,22 +79,22 @@
           <control type="label">
             <left>75</left>
             <top>0</top>
-            <width>908</width>
+            <width>750</width>
             <height>60</height>
-            <font>font13</font>
-            <textcolor>grey2</textcolor>
+            <font>Label28</font>
+            <textcolor>text</textcolor>
             <selectedcolor>selected</selectedcolor>
             <align>left</align>
             <aligny>center</aligny>
             <label>$INFO[ListItem.Label,, ]$INFO[ListItem.EpisodeName,(,) ]$INFO[Listitem.Season,,.]$INFO[Listitem.Episode]</label>
           </control>
           <control type="label">
-            <left>338</left>
+            <left>840</left>
             <top>0</top>
-            <width>750</width>
+            <width>248</width>
             <height>60</height>
-            <font>font12</font>
-            <textcolor>grey2</textcolor>
+            <font>Meta24</font>
+            <textcolor>text2</textcolor>
             <selectedcolor>selected</selectedcolor>
             <align>right</align>
             <aligny>center</aligny>
@@ -126,32 +118,10 @@
           </control>
         </itemlayout>
         <focusedlayout height="60" width="1140">
-          <control type="image">
-            <left>0</left>
-            <top>0</top>
-            <width>1140</width>
-            <height>62</height>
-            <texture colordiffuse="FF383838">am6b/white.png</texture>
-            <visible>Control.HasFocus(50)</visible>
-            <include>VisibleFadeEffect</include>
-          </control>
-          <control type="image">
-            <left>0</left>
-            <top>0</top>
-            <width>1140</width>
-            <height>62</height>
-            <texture colordiffuse="0018181C">am6b/white.png</texture>
-            <include>VisibleFadeEffect</include>
-            <visible>!Control.HasFocus(50)</visible>
-          </control>
-          <control type="image">
-            <left>840</left>
-            <top>8</top>
-            <width>300</width>
-            <height>47</height>
-            <texture colordiffuse="FF161616">am6b/white.png</texture>
-            <visible>Control.HasFocus(50) + !String.IsEmpty(ListItem.Date)</visible>
-          </control>
+          <include content="PVRRowFocus">
+            <param name="width" value="1140" />
+            <param name="height" value="60" />
+          </include>
           <control type="image">
             <left>15</left>
             <top>8</top>
@@ -163,23 +133,23 @@
           <control type="label">
             <left>75</left>
             <top>0</top>
-            <width>945</width>
+            <width>750</width>
             <height>60</height>
-            <font>font13</font>
-            <textcolor>white</textcolor>
-            <selectedcolor>selected</selectedcolor>
+            <font>Label28</font>
+            <textcolor>$VAR[PVRRowText]</textcolor>
+            <selectedcolor>$VAR[PVRRowSelected]</selectedcolor>
             <align>left</align>
             <aligny>center</aligny>
             <label>$INFO[ListItem.Label,, ]$INFO[ListItem.EpisodeName,(,) ]$INFO[Listitem.Season,,.]$INFO[Listitem.Episode]</label>
           </control>
           <control type="label">
-            <left>338</left>
+            <left>840</left>
             <top>0</top>
-            <width>750</width>
+            <width>248</width>
             <height>60</height>
-            <font>font12</font>
-            <textcolor>grey2</textcolor>
-            <selectedcolor>selected</selectedcolor>
+            <font>Meta24</font>
+            <textcolor>$VAR[PVRRowDetail]</textcolor>
+            <selectedcolor>$VAR[PVRRowSelected]</selectedcolor>
             <align>right</align>
             <aligny>center</aligny>
             <label>$INFO[ListItem.Date]</label>

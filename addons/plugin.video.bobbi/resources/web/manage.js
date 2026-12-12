@@ -24,12 +24,20 @@
   const LABEL_SPECS = {
     queued:[91353,'排队中'], running:[91354,'扫描中'], completed:[91355,'扫描完成'], failed:[91356,'未完整完成'],
     canceled:[91357,'已取消'], interrupted:[91358,'已中断'], unmatched:[91323,'待匹配'], ambiguous:[91324,'身份不明确'],
-    proposed:[91325,'待确认建议'], confirmed:[91326,'人工确认'], ignored:[91327,'已忽略'], ready:[91359,'可提交'],
+    proposed:[91325,'文件名建议'], confirmed:[91326,'人工确认'], ignored:[91327,'已忽略'], ready:[91359,'可提交'],
     conflict:[91360,'版本冲突，请刷新'], applied:[91361,'已保存'], cancel_requested:[91362,'已请求取消，等待后台确认']
   };
   function labelOf(key) {
     const spec = LABEL_SPECS[key];
     return spec ? t(spec[0], spec[1]) : key;
+  }
+  const AVAILABILITY_OPTIONS = [
+    ['observed_present', 91330, '已收录'], ['observed_absent', 91331, '来源未发现此文件'],
+    ['source_unavailable', 91332, '来源暂不可用'], ['unverified', 91333, '需重新扫描']
+  ];
+  function availabilityLabel(key) {
+    const spec = AVAILABILITY_OPTIONS.find(([value]) => value === key);
+    return spec ? t(spec[1], spec[2]) : bi('状态未知', 'Unknown status');
   }
   let csrf = '', tab = 'items', offset = 0, nextOffset = null, source = null, sourceName = '';
   let pageStarts = [0], pageIndex = 0;
@@ -85,7 +93,7 @@
     document.title = pageTitle;
     const setIfPresent = (id, code, zh) => { const el = byId(id); if (el) el.textContent = t(code, zh); };
     setIfPresent('pageTitle', 91300, '波比 TV · 片库整理');
-    setIfPresent('pageIntro', 91301, '片库整理只修改本地描述，不更改云端文件。播放查看与控制需在电视上单独授权。关闭电视上的二维码窗口即撤销手机授权。');
+    setIfPresent('pageIntro', 91301, '仅改本地描述，云端文件不变。查看或控制播放需电视单独授权。关闭电视二维码即撤销授权。');
     setIfPresent('itemsTab', 91303, '作品整理');
     setIfPresent('sourcesTab', 91304, '目录来源');
     setIfPresent('jobsTab', 91305, '后台任务');
@@ -98,22 +106,20 @@
     setIfPresent('revoke', 91312, '结束授权');
     const kw = byId('keyword');
     if (kw) {
-      kw.placeholder = t(91313, '搜索作品 / 原文件 / 版本备注');
+      kw.placeholder = t(91313, '片名、文件或备注');
       kw.setAttribute('placeholder', kw.placeholder);
       kw.setAttribute('aria-label', t(91314, '作品关键词'));
     }
     setIfPresent('search', 91315, '搜索');
     updateSelectOptions('mediaKind', [91316, '作品类型'], [
-      ['', 91317, '全部类型'], ['movie', 91318, '电影'], ['tv', 91319, '剧集'], ['unknown', 91320, '尚未确认作品']
+      ['', 91317, '全部类型'], ['movie', 91318, '电影'], ['tv', 91319, '剧集'], ['unknown', 91320, '未分类']
     ]);
     updateSelectOptions('state', [91321, '整理状态'], [
       ['', 91322, '全部状态'], ['unmatched', 91323, '待匹配'], ['ambiguous', 91324, '身份不明确'],
-      ['proposed', 91325, '待确认建议'], ['confirmed', 91326, '人工确认'], ['ignored', 91327, '已忽略']
+      ['proposed', 91325, '文件名建议'], ['confirmed', 91326, '人工确认'], ['ignored', 91327, '已忽略']
     ]);
-    updateSelectOptions('availability', [91328, '来源观察'], [
-      ['', 91329, '全部观察状态'], ['observed_present', 91330, '已收录 · 播放前核验'],
-      ['observed_absent', 91331, '来源未发现此文件'], ['source_unavailable', 91332, '来源暂不可用'],
-      ['unverified', 91333, '待确认来源']
+    updateSelectOptions('availability', [91328, '来源状态'], [
+      ['', 91329, '全部来源状态'], ...AVAILABILITY_OPTIONS
     ]);
     updateSelectOptions('sort', [91334, '排序'], [
       ['name', 91335, '按名称'], ['recent_added', 91336, '最近加入'], ['recent_edited', 91337, '最近整理']
@@ -140,7 +146,7 @@
     if (!capsule) return;
     const prefix = t(91363, '后台任务 · ');
     if (!Array.isArray(rows)) {
-      capsule.replaceChildren(node('strong', prefix), node('span', rows ? String(rows) : t(91364, '只读摘要待刷新（点击「后台任务」查看实时扫描进度）')));
+      capsule.replaceChildren(node('span', rows ? prefix + String(rows) : t(91364, '在「后台任务」查看扫描进度。')));
       return;
     }
     const active = rows.filter(r => r && ['queued', 'running'].includes(r.state));
@@ -164,18 +170,18 @@
     const stateVal = byId('state').value || null;
     const availVal = byId('availability').value || null;
     const sortVal = byId('sort').value || 'name';
-    const available = {
-      observed_present: t(91330, '已收录 · 播放前核验'),
-      observed_absent: t(91331, '来源未发现此文件'),
-      source_unavailable: t(91332, '来源暂不可用'),
-      unverified: t(91333, '待确认来源')
-    };
-    const srcText = sourceName || (mountedSource ? bi('本次授权的已登记来源', 'Authorized registered source') : source ? bi('所选目录来源', 'Selected source') : bi('当前账号全部来源', 'All sources in account'));
-    const kindText = ({movie: t(91318, '电影'), tv: t(91319, '剧集'), unknown: t(91320, '尚未确认作品')})[mediaVal] || t(91317, '全部类型');
-    const stateText = stateVal ? labelOf(stateVal) : bi('全部整理状态', 'All review statuses');
-    const availText = available[availVal] || t(91329, '全部观察状态');
+    const srcText = sourceName ? t(91485, '当前来源：%s', sourceName)
+      : mountedSource ? bi('本次授权的已登记来源', 'Authorized registered source')
+      : source ? bi('所选目录来源', 'Selected source') : bi('当前账号全部来源', 'All account sources');
+    const filters = [
+      byId('keyword').value.trim() && bi('关键词搜索', 'Keyword search'),
+      ({movie: t(91318, '电影'), tv: t(91319, '剧集'), unknown: t(91320, '未分类')})[mediaVal],
+      stateVal && labelOf(stateVal),
+      availVal && availabilityLabel(availVal)
+    ].filter(Boolean);
+    if (!filters.length) filters.push(bi('未筛选', 'No filters'));
     const sortText = ({name: t(91335, '按名称'), recent_added: t(91336, '最近加入'), recent_edited: t(91337, '最近整理')})[sortVal] || t(91335, '按名称');
-    byId('scopeStatus').textContent = t(91485, '当前来源：%s · %s · %s · %s · %s', srcText, kindText, stateText, availText, sortText);
+    byId('scopeStatus').textContent = [srcText, ...filters, sortText].join(' · ');
   }
   function previewMapping(value) {
     if (!value) return bi('未设置','Unset');
@@ -482,7 +488,7 @@
     const section=node('section');section.append(bindText(node('h3'),()=>t(91383,'作品候选（优先）')));
     const evidence=(item.candidates||[])[0]||{};
     const query=field(section,()=>t(91384,'候选搜索关键词（仅发送此关键词）'),'text',titleHint(item.file.name));query.maxLength=120;
-    const year=field(section,()=>t(91385,'候选年份（可选，重制版需核对）'),'number',evidence.year);
+    const year=field(section,()=>t(91385,'年份（可选）'),'number',evidence.year);
     const results=node('div'), message=node('p');let selected=null, msgGetter=()=>'';
     liveUpdaters.push(()=>{ message.textContent = msgGetter(); });
     const setMsg = fn => { msgGetter = fn; message.textContent = fn(); };
@@ -496,11 +502,12 @@
         const value=await post('/manage/api',{action:'catalog_candidates',params:{query:query.value.trim(),year:year.value?Number(year.value):null,
           media_kind:fields.kind.value==='custom'?null:fields.kind.value}},{controller});
         if(generation!==candidateGeneration||authorization!==authGeneration||page!==viewGeneration)return;
-        setMsg(()=>(value.items||[]).length?t(91387,'搜索结果只是候选，请核对年份、类型和季集。'):t(91388,'没有找到候选，可修改关键词或使用手动编号。'));
+        setMsg(()=>(value.items||[]).length?t(91387,'选择 TMDb 作品'):t(91388,'没有找到候选，可修改关键词或使用手动编号。'));
         for(const candidate of value.items||[]) {
           const row=node('article',undefined,'card');
-          row.append(bindText(node('p'),()=>(candidate.media_kind==='tv'?t(91319,'剧集'):t(91318,'电影'))+' · '+candidate.title+' · '+(candidate.year||t(91389,'年份未知'))),
-            node('small',(candidate.original_title||'')+' · '+candidate.basis));
+          row.append(bindText(node('p'),()=>[candidate.media_kind==='tv'?t(91319,'剧集'):t(91318,'电影'),candidate.title,candidate.year].filter(Boolean).join(' · ')));
+          const detail=[candidate.basis,candidate.original_title!==candidate.title&&candidate.original_title].filter(Boolean).join(' · ');
+          if(detail)row.append(node('small',detail));
           if(candidate.poster_path&&/^\/[A-Za-z0-9_-]{1,100}\.(jpg|png)$/.test(candidate.poster_path)) {
             const poster=node('img');poster.src='https://image.tmdb.org/t/p/w185'+candidate.poster_path;poster.alt=candidate.title;poster.loading='lazy';poster.referrerPolicy='no-referrer';poster.width=92;row.append(poster);
           }
@@ -508,7 +515,7 @@
             if(page!==viewGeneration||generation!==candidateGeneration)throw new Error(t(91391,'候选已过期，请重新搜索。'));
             selected=candidate;fields.candidate=candidate;fields.kind.value=candidate.media_kind;fields.title.value=candidate.title;fields.tmdb.value=candidate.tmdb_id;
             if(candidate.media_kind==='tv') {fields.season.value=evidence.season==null?'':evidence.season;fields.episode.value=evidence.episode==null?'':evidence.episode;}
-            setMsg(()=>t(91392,'已填入候选，尚未修改记录。请核对季集，再加入修改并预览。'));
+            setMsg(()=>t(91392,'已填入作品信息，请预览后保存。'));
           }));results.append(row);
         }
       } catch(error) {if(generation===candidateGeneration&&page===viewGeneration&&!authClosed)setMsg(()=>t(91393,'候选搜索未完成，可重试或使用手动编号。'));}
@@ -598,10 +605,10 @@
     card.append(bindText(node('p'),()=>t(91418,'%s · 修订 %d',labelOf(item.state),item.revision)));
     if (item.available === false) card.append(bindText(node('p',undefined,'error'),()=>t(91419,'当前来源未发现此文件；本地描述和观看记录仍保留。')));
     for (const hint of item.candidates||[]) {
-      if (hint.origin==='filename') card.append(bindText(node('small',undefined,'muted'),()=>{
+      if (hint.origin==='filename') {
         const parts=[Number.isInteger(hint.year)?String(hint.year):'',Number.isInteger(hint.season)&&Number.isInteger(hint.episode)?'S'+String(hint.season).padStart(2,'0')+'E'+String(hint.episode).padStart(2,'0'):''].filter(Boolean);
-        return parts.length?bi('文件名提示：%s（身份尚未确认）','Filename hint: %s (identity unverified)',parts.join(' · ')):bi('文件名不能确认作品身份。','The filename does not establish identity.');
-      }));
+        if(parts.length)card.append(bindText(node('small',undefined,'muted'),()=>bi('文件名：%s','From filename: %s',parts.join(' · '))));
+      }
       else if(hint.origin==='server' && hint.description) card.append(bindText(node('small',undefined,'muted'),()=>bi('服务器描述：%s','Server description: %s',[hint.description.title,hint.description.year].filter(Boolean).join(' · '))));
     }
     const current=item.mapping||{};
@@ -691,7 +698,7 @@
   }
   function summaryCard(row) {
     const card=node('article',undefined,'card');card.append(node('h2',row.display_title),
-      node('small',t(91451,'%s · %d 个原文件 · %s',labelOf(row.review_state),row.variant_count,row.availability)));
+      node('small',t(91451,'%s · %d 个原文件 · %s',labelOf(row.review_state),row.variant_count,availabilityLabel(row.availability))));
     if(row.entity_kind==='file') {
       const names=(row.sources||[]).map(source=>source.name);
       if(row.source_total>names.length)names.push(bi('等 %d 个来源','and %d sources',row.source_total));
@@ -736,10 +743,10 @@
     if(observation) {
       const state=observation.latest_state, counts=observation.counts||{};
       card.append(node('p',[(state==='none'?bi('尚未扫描','Never scanned'):state==='cancel_requested'?t(91362,'已请求取消，等待后台确认'):labelOf(state)),
-        ({never:bi('未观察范围','Unobserved scope'),partial:bi('仅已提交部分','Committed portion only'),complete:bi('上次完整扫描','Last full scan')})[observation.coverage],
-        bi('已扫描 %d 项 / 发现 %d 文件 · 已收录 %d','Scanned %d / Found %d files · Indexed %d',counts.scanned||0,counts.discovered||0,observation.indexed_count||0)].filter(Boolean).join(' · ')));
+        observation.coverage==='partial'&&bi('部分结果','Partial results'),
+        state!=='none'&&bi('已扫描 %d 项 / 发现 %d 文件 · 已收录 %d','Scanned %d / Found %d files · Indexed %d',counts.scanned||0,counts.discovered||0,observation.indexed_count||0)].filter(Boolean).join(' · ')));
       if(observation.availability==='source_unavailable')card.append(node('small',bi('来源离线，已保存的整理记录保留。','Source offline; saved review records are kept.')));
-      else if(observation.recheck_required)card.append(node('small',bi('观察范围待复核，可重新扫描；播放前仍核验。','Observation scope needs recheck; rescan if needed (verified before play).')));
+      else if(observation.recheck_required&&!['none','queued','running','cancel_requested'].includes(state))card.append(node('small',bi('请重新扫描以更新文件状态。','Rescan to update file status.')));
     }
     card.append(button(t(91459,'查看此来源'),async()=>{source=row.id;sourceName=row.name;tab='items';resetQuery();await load();}));
     card.append(button(t(91460,'重新完整扫描'),async()=>{
@@ -836,12 +843,12 @@
       const editable=permitted&&!pending&&!full;
       const pbControls=[];
       let used=false;
-      const detail=node('p',value.subtitle_status||bi('字幕状态尚未确认','Subtitle status unconfirmed'));
-      card.append(node('h2',t(91307,'当前播放')),node('p',value.audio_status),detail);
+      card.append(node('h2',t(91307,'当前播放')));
+      for(const detail of [value.audio_status,value.subtitle_status])if(detail)card.append(node('p',detail));
       if(!permitted)card.append(node('small',bi('本次只授权查看；如需控制，请在电视重新选择权限。','Read-only permission granted; reopen on TV to enable playback control.')));
       else if(full)card.append(node('small',bi('待核对记录已满。可核对原回执，或移除先前播放记录后再操作。','Pending receipt journal full; check receipts or forget settled ones first.')));
       else if(pending)card.append(node('small',bi('尚有待核对操作。请先核对原回执；刷新不会重发或解除同实例保护。','Pending command unconfirmed; check receipt first. Refresh will not resend.')));
-      const commandStatus=node('p',bi('操作仅提交一次；“已发送”不代表执行成功。','Commands submit once; "sent" does not guarantee execution.'));
+      const commandStatus=node('p');
       async function send(action,params) {
         if(!editable||used||playbackBusy||playbackPending(expected)||generation!==viewGeneration||authClosed)return;
         used=true;playbackBusy=true;pbControls.forEach(control=>control.disabled=true);
@@ -914,7 +921,8 @@
         const choose=button((chapter.name||bi('章节','Chapter'))+' · '+timeLabel(chapter.position_ms),()=>send('seek',{position_ms:chapter.position_ms}));
         choose.disabled=!editable||!value.can_seek;pbControls.push(choose);card.append(choose);
       });}
-      card.append(commandStatus,receiptsPanel);status(()=>bi('已读取当前实例；播放或轨道变化后请刷新。','Loaded current playback; refresh after track or playback changes.'));
+      if(editable)card.append(commandStatus);
+      card.append(receiptsPanel);status(()=>bi('已更新播放状态','Playback status updated'));
     }
     lastRowsRender = renderPlaybackDom;
     renderPlaybackDom();
@@ -1264,7 +1272,7 @@
       };
       lastRowsRender();
       byId('previous').disabled=queryPage===0;byId('next').disabled=nextCursor==null;
-      status(()=>t(91487,'作品检索 · 第 %d 页 · 每页最多 32 项；点击具体文件才读取整理记录。',queryPage+1));return;
+      status(()=>t(91487,'作品 · 第 %d 页',queryPage+1));return;
     }
     const params={offset,limit:5};
     const currentTab=tab;let value;

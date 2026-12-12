@@ -92,7 +92,7 @@ def history_summary(service, expected, offset=0, limit=5, history=None, catalog=
             if card:
                 from bobbi_core.catalog_display import file_description
                 item.update(work_title=card['work_title'], version_label=card['version_label'],
-                    description=file_description(card, item['position'], item['duration']),
+                    description=file_description(card),
                     navigation=dict(view='files', parent_entity_id=card['parent_entity_id']))
         return dict(items=items, next_offset=offset + limit if len(rows) > offset + limit else None)
     return service.accounts.run_if_current(expected, publish)

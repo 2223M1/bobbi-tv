@@ -6,8 +6,8 @@ import time
 from .runtime import call
 
 LABELS = {'queued': '排队中', 'running': '扫描中', 'completed': '扫描完成',
-          'interrupted': '已中断，可重新扫描', 'failed': '未完整完成', 'canceled': '已取消',
-          'unmatched': '待匹配', 'ambiguous': '身份不明确', 'proposed': '待确认建议',
+          'interrupted': '已中断', 'failed': '未完成', 'canceled': '已取消',
+          'unmatched': '待匹配', 'ambiguous': '身份不明确', 'proposed': '文件名建议',
           'confirmed': '人工确认', 'ignored': '已忽略', 'uncertain': '结果待核对',
           'unknown': '状态未知', 'suppressed': '已停止准备'}
 PREPARATION_LABELS = dict(LABELS, running='准备中', completed='准备完成')
@@ -30,14 +30,16 @@ def source_status(source):
         return ''
     state = observation.get('latest_state', 'none')
     counts = observation.get('counts') or {}
-    lines = [{'none': _t(None, '尚未扫描', 'Not scanned'), 'cancel_requested': _t(None, '已请求取消，等待后台确认', 'Cancel requested, awaiting confirmation')}.get(state, _lbl(state)),
-        {'never': _t(None, '未观察范围', 'Scope unobserved'), 'partial': _t(None, '仅已提交部分', 'Partial committed'), 'complete': _t(None, '上次完整扫描', 'Last full scan')}.get(observation.get('coverage'), _t(None, '范围待核对', 'Scope pending')),
-        _t(None, '已扫描 %s 项 / 发现 %s 文件 · 已收录 %s', 'Scanned %s / Found %s files · Indexed %s') % (counts.get('scanned', 0),
-            counts.get('discovered', 0), observation.get('indexed_count', 0))]
+    lines = [{'none': _t(None, '尚未扫描', 'Not scanned'), 'cancel_requested': _t(None, '已请求取消，等待后台确认', 'Cancel requested, awaiting confirmation')}.get(state, _lbl(state))]
+    if observation.get('coverage') == 'partial':
+        lines.append(_t(None, '部分结果', 'Partial results'))
+    if state != 'none':
+        lines.append(_t(None, '已扫描 %s 项 / 发现 %s 文件 · 已收录 %s', 'Scanned %s / Found %s files · Indexed %s') % (
+            counts.get('scanned', 0), counts.get('discovered', 0), observation.get('indexed_count', 0)))
     if observation.get('availability') == 'source_unavailable':
         lines.append(_t(None, '来源离线，保留整理记录', 'Source offline, records kept'))
-    elif observation.get('recheck_required'):
-        lines.append(_t(None, '观察范围待复核，可重新扫描；播放前仍核验', 'Scope needs recheck; re-verified before play'))
+    elif observation.get('recheck_required') and state not in ('none', 'queued', 'running', 'cancel_requested'):
+        lines.append(_t(None, '请重新扫描以更新文件状态', 'Rescan to update file status'))
     return ' · '.join(lines)
 
 
@@ -183,20 +185,25 @@ def choose_candidate(dialog, item, *, candidate_tools=None):
     if not candidates:
         dialog.ok(_t(None, '没有找到候选', 'No Candidates Found'), _t(None, '请修改关键词或使用高级手动编号。', 'Adjust your keywords or use manual TMDb ID entry.'))
         return None
-    labels = [('%s · %s · %s\n%s\n%s' % (_t(None, '剧集', 'TV') if row['media_kind'] == 'tv' else _t(None, '电影', 'Movie'),
-        row['title'], row['year'] or _t(None, '年份未知', 'Unknown year'), row['original_title'], row['basis'])) for row in candidates]
+    heading = _t(None, '选择 TMDb 作品', 'Select a TMDb title')
+    labels = []
+    for row in candidates:
+        kind = _t(None, '剧集', 'TV') if row['media_kind'] == 'tv' else _t(None, '电影', 'Movie')
+        original = row['original_title'] if row['original_title'] != row['title'] else ''
+        detail = ' · '.join(filter(None, (kind, str(row['year'] or ''), row['basis'], original)))
+        labels.append((row['title'], detail))
     # Native detailed select supports the same constrained public poster origin.
     try:
         import xbmcgui
         choices = []
-        for label, row in zip(labels, candidates):
-            choice = xbmcgui.ListItem(label=label)
+        for (label, detail), row in zip(labels, candidates):
+            choice = xbmcgui.ListItem(label=label, label2=detail)
             if row['poster_path']:
                 choice.setArt({'thumb': 'https://image.tmdb.org/t/p/w185' + row['poster_path']})
             choices.append(choice)
-        selected = dialog.select(_t(None, '选择候选（尚未确认作品）', 'Select Candidate (not confirmed yet)'), choices, useDetails=True)
+        selected = dialog.select(heading, choices, useDetails=True)
     except (AttributeError, TypeError):
-        selected = dialog.select(_t(None, '选择候选（尚未确认作品）', 'Select Candidate (not confirmed yet)'), labels)
+        selected = dialog.select(heading, [' · '.join(parts) for parts in labels])
     return candidates[selected] if 0 <= selected < len(candidates) else None
 
 
@@ -753,7 +760,7 @@ def manage(scope_check=None):
             from .library_ui import cd2_mounts, open_library
             mounted = bool(cd2_mounts.discover())
             if dialog.yesno(_t(None, '目录索引支持范围', 'Folder Indexing Support Scope'),
-                    _t(None, '个人网盘作品索引需要原生登录（115 私盘实验接入，待实机验证）。现有 CD2 本机挂载先在“管理片库来源”中登记，随后在“我的作品片库”选择 CD2 来源并扫描。\n普通本机目录可直接索引；SMB / NFS / WebDAV 目录索引为实验功能，需要完整列表与大小/修改时间。原文件浏览保留；已有挂载无需再次扫码。',
+                    _t(None, '个人网盘作品索引需要原生登录，115 私盘索引为实验功能。现有 CD2 本机挂载先在“管理片库来源”中登记，随后在“我的作品片库”选择 CD2 来源并扫描。\n普通本机目录可直接索引；SMB / NFS / WebDAV 目录索引为实验功能，需要完整列表与大小/修改时间。原文件浏览保留；已有挂载无需再次扫码。',
                        'Personal cloud indexing requires native sign-in (115 personal drive experimental). Register existing local CD2 mounts in My Library first, then scan them.\nLocal folders index directly; SMB / NFS / WebDAV indexing is experimental. Direct file browsing remains available.'),
                     yeslabel=(_t(None, '片库与 CD2 索引', 'Library & CD2 Index') if mounted else _t(None, '浏览片库', 'Browse Library')), nolabel=_t(None, '返回', 'Back')):
                 scope_check()
@@ -778,7 +785,7 @@ LABELS_EN = {
     'canceled': 'Cancelled',
     'unmatched': 'Unmatched',
     'ambiguous': 'Ambiguous identity',
-    'proposed': 'Proposed',
+    'proposed': 'Filename suggestion',
     'confirmed': 'Confirmed',
     'ignored': 'Ignored',
     'uncertain': 'Needs verification',

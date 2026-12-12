@@ -96,10 +96,10 @@ def test_real_start_projection_roundtrip_is_one_atomic_history_row_and_readonly_
     assert start['facts']['audio'] == dict(codec='aac', channels=2, language='jpn')
     assert start['facts']['subtitle'] == dict(language='zho', name='简体', forced=False, impaired=True)
     text = media_facts_text(value)
-    assert '启动时选中音轨：aac · 2 声道 · jpn' in text and '启动时选中字幕：zho · 简体' in text
-    assert '不是永久选择' in text and '不证明字幕内嵌' in text
-    for field in ('分辨率', '编码', 'HDR'):
-        assert field + '：未知' in text
+    assert '上次播放 · 2023-11-14 22:13:20 UTC' in text
+    assert '启动时：1 条音轨 · 1 条字幕 · 字幕显示开启' in text
+    assert '选中音轨：aac · 2 声道 · jpn' in text and '选中字幕：zho · 简体 · 听障' in text
+    assert not any(k in text for k in ('视频：', 'HDR', '未知', opaque(scene.file), 'SECRET'))
     assert path.read_bytes() == raw and list(scene.index.db.iterdump()) == before
     assert scene.index.db.execute('PRAGMA user_version').fetchone()[0] == 4
 
@@ -167,7 +167,9 @@ def test_v1_reopen_and_start_without_duration_remain_supported(scene):
     assert capture(scene) and scene.files.save(scene.data)
     value = card(scene)
     assert value['media_facts']['duration_seconds'] is None
-    assert '时长：未知' in media_facts_text(value) and '启动时选中音轨：aac' in media_facts_text(value)
+    text = media_facts_text(value)
+    assert '选中音轨：aac' in text and '上次播放 · ' in text
+    assert '时长' not in text and '暂无播放信息' not in text
 
 
 def test_terminal_retains_start_timestamp_but_later_unknown_session_clears_it(scene):
@@ -224,7 +226,7 @@ def test_replacement_reservation_retains_old_evidence_but_new_report_never_inher
     from bobbi_core.file_media_facts import checked
     value = dict(media_facts=checked(evidence, opaque(replacement)), observation_key=opaque(replacement))
     assert value['media_facts']['state'] == 'verification_required'
-    assert '音轨：未知' in media_facts_text(value) and '启动时选中音轨：aac' not in media_facts_text(value)
+    assert media_facts_text(value) == '文件记录已变化，旧播放信息不适用'
     next_context = scene.files.begin(replacement)
     saved = scene.files.get(scene.file['id'])
     assert saved['file_ref'] == old['file_ref'] and saved['position'] == old['position']

@@ -248,6 +248,8 @@ def test_episode_claims_never_make_series_mapping_or_season_group(scene):
     assert row['server_description']['ids'] == dict(tmdb='987')
     assert row['server_description']['item_type'] == 'episode'
     assert row['server_description']['series_title'] == 'Series title'
+    assert server_description.text(row['server_description']) == (
+        '服务器资料：%s · 单集 · Series title · S02E03 · Episode title · tmdb=987' % scene.provider.capitalize())
 
 
 def test_sqlite_batch_replay_rollback_and_reference_binding(scene):
@@ -308,12 +310,12 @@ def test_source_only_frontend_description_never_enqueues_tmdb(catalog, monkeypat
     monkeypatch.setitem(sys.modules, 'lib.clients.tmdb.frontend_metadata', SimpleNamespace(
         apply=lambda *a, **k: pytest.fail('source claim called TMDB')))
     item = MagicMock()
-    value = server_description.observed('plex', '9', title='Server title', overview='Summary', year=2024,
-                                        ids=dict(tmdb='42'))
+    value = server_description.observed('plex', '9', item_type='movie', title='Server title',
+                                        overview='Summary', year=2024, ids=dict(tmdb='42', imdb='tt1234567'))
     catalog.catalog.decorate(item, dict(server_description=value, metadata_key=None))
     item.getVideoInfoTag().setYear.assert_called_once_with(2024)
     plot = item.getVideoInfoTag().setPlot.call_args.args[0]
-    assert '服务器声明 tmdb=42' in plot and '未确认作品匹配' in plot
+    assert plot == '服务器资料：Plex · 电影 · Server title · 2024 · tmdb=42 · imdb=tt1234567\nSummary'
 
 
 @pytest.fixture(scope='module')

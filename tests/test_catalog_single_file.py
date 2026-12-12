@@ -220,7 +220,8 @@ def test_multi_version_render_keeps_choose_file_label(ui_catalog):
     target, item, folder = ui.rows[0]
     assert folder and dict(parse_qsl(urlsplit(target).query))['view'] == 'files'
     assert item.properties['Bobbi.Catalog.ActionLabel'] == '选择文件版本'
-    manual = dict(parse_qsl(urlsplit(item.properties['Bobbi.Catalog.Variants']).query))
+    assert 'Bobbi.Catalog.Variants' not in item.properties
+    manual = dict(parse_qsl(urlsplit(target).query))
     assert manual['action'] == 'personal_catalog' and manual['view'] == 'files'
 
 

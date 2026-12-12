@@ -30,7 +30,7 @@ def quality_key(value):
 def source_quality(source, context=None):
     value = plain_label(getattr(source, 'quality', '')).strip()
     # A class-derived upstream badge can say "1080p" for a 1080i filename or
-    # dimensions alone. Use the same conservative display as the rank reason.
+    # dimensions alone. Keep the filter label consistent with the source card.
     if (not cinema_quality_order(context or {}) and value.casefold() not in ('', 'n/a', 'unknown', '未知')
             and not re.fullmatch(r'(?:[48]k|(?:4320|2160|1080|720|576|480)[pi]?)', value, re.I)):
         return value

@@ -1741,15 +1741,15 @@ msgid "↑↓ Select   ·   ← → Adjust   ·   Back to close"
 msgstr "↑↓ 选择   ·   ← → 调整   ·   返回 关闭"
 
 msgctxt "#32272"
-msgid "Select Episode"
+msgid "Episodes"
 msgstr "选集"
 
 msgctxt "#32273"
-msgid "Seasons & Episodes"
+msgid "Seasons"
 msgstr "选择季集"
 
 msgctxt "#32274"
-msgid "Resume · Pick Source"
+msgid "Resume…"
 msgstr "继续 · 选片源"
 
 msgctxt "#32275"
@@ -2263,3 +2263,59 @@ msgstr "检查更新、自动更新策略、版本恢复、诊断与系统信息
 msgctxt "#32409"
 msgid "Full Plot"
 msgstr "完整剧情"
+
+msgctxt "#32410"
+msgid "Continue"
+msgstr "最近观看"
+
+msgctxt "#32411"
+msgid "Catalog"
+msgstr "影视海报库"
+
+msgctxt "#32412"
+msgid "Views"
+msgstr "常用视图"
+
+msgctxt "#32413"
+msgid "Sources"
+msgstr "云盘与共享"
+
+msgctxt "#32414"
+msgid "Servers"
+msgstr "媒体服务器"
+
+msgctxt "#32415"
+msgid "Library"
+msgstr "我的"
+
+msgctxt "#32416"
+msgid "Pinned"
+msgstr "已固定插件"
+
+msgctxt "#32417"
+msgid "Music"
+msgstr "音乐"
+
+msgctxt "#32418"
+msgid "Local and network music"
+msgstr "本地与网络音乐"
+
+msgctxt "#32419"
+msgid "Pictures"
+msgstr "图片"
+
+msgctxt "#32420"
+msgid "Local and network albums"
+msgstr "本地与网络相册"
+
+msgctxt "#32421"
+msgid "Games"
+msgstr "游戏"
+
+msgctxt "#32422"
+msgid "Games and emulators"
+msgstr "游戏与模拟器"
+
+msgctxt "#32423"
+msgid "Page"
+msgstr "页码"

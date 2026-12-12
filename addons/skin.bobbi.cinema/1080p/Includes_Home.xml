@@ -127,7 +127,7 @@
           <left>80</left><top>144</top><width>1100</width><height>34</height>
           <label>$PARAM[title]</label>
           <visible>Integer.IsGreater(Container($PARAM[id]).NumItems,0) | Container($PARAM[id]).IsUpdating</visible>
-          <font>RailTitle30</font><textcolor>BFEBEBF5</textcolor><aligny>center</aligny>
+          <font>RailTitle30</font><textcolor>EBF5F5F7</textcolor><aligny>center</aligny>
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
         </control>
         <control type="group">
@@ -223,7 +223,7 @@
           <left>80</left><top>162</top><width>1100</width><height>34</height>
           <label>$PARAM[title]</label>
           <visible>Integer.IsGreater(Container($PARAM[id]).NumItems,0) | Container($PARAM[id]).IsUpdating</visible>
-          <font>RailTitle30</font><textcolor>BFEBEBF5</textcolor><aligny>center</aligny>
+          <font>RailTitle30</font><textcolor>EBF5F5F7</textcolor><aligny>center</aligny>
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
         </control>
         <control type="label">
@@ -457,11 +457,12 @@
   </variable>
   <variable name="HomeWideSubline">
     <value condition="$EXP[BobbiNoArt]">$VAR[LibraryTileHint]</value>
-    <value condition="!String.IsEmpty(ListItem.Episode)">$VAR[SeasonLabel] · $VAR[EpisodeLabel]</value>
-    <value condition="!String.IsEmpty(ListItem.Season)">$VAR[SeasonLabel]$INFO[ListItem.Year,  ·  ]</value>
+    <value condition="!String.IsEmpty(ListItem.Episode) + !String.IsEqual(ListItem.Episode,-1)">$VAR[EpisodeCode]</value>
+    <value condition="!String.IsEmpty(ListItem.Season) + !String.IsEqual(ListItem.Season,-1)">$VAR[SeasonLabel]$INFO[ListItem.Year,  ·  ]</value>
     <value condition="Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)">$LOCALIZE[32185]</value>
     <value condition="!String.IsEmpty(ListItem.Year)">$INFO[ListItem.Year]$INFO[ListItem.Genre, · ]</value>
-    <value>$VAR[CardSubline]</value>
+    <value condition="!String.IsEmpty(ListItem.Genre)">$INFO[ListItem.Genre]</value>
+    <value>$VAR[TitleSecondary]</value>
   </variable>
   <include name="WideCaption">
     <param name="focused">false</param>
@@ -477,13 +478,13 @@
         <left>1</left><top>192</top><width>318</width><height>28</height>
         <label>$VAR[HomeWideTitle]</label>
         <font>Card26</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
-        <scroll>false</scroll>
+        <scroll>!Skin.HasSetting(BobbiReduceMotion)</scroll><scrollspeed>38</scrollspeed>
         <visible>$PARAM[focused]</visible>
       </control>
       <control type="label">
         <left>1</left><top>222</top><width>318</width><height>24</height>
         <label>$VAR[HomeWideSubline]</label>
-        <font>CardSub22</font><textcolor>9CEBEBF5</textcolor><aligny>center</aligny>
+        <font>CardSub22</font><textcolor>text2</textcolor><aligny>center</aligny>
       </control>
     </definition>
   </include>

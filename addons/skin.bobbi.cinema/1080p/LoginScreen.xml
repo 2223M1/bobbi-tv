@@ -27,7 +27,7 @@
       <control type="label">
         <left>67</left><top>0</top><width>100</width><height>60</height>
         <label>$LOCALIZE[32000]</label>
-        <font>Capsule28</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
+        <font>Button24</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
       </control>
     </control>
 
@@ -43,7 +43,7 @@
     <control type="label">
       <left>360</left><top>52</top><width>1200</width><height>64</height>
       <label>$LOCALIZE[31421]</label>
-      <font>SettingsTitle50</font><textcolor>FF7C8088</textcolor>
+      <font>SettingsTitle50</font><textcolor>page_title</textcolor>
       <align>center</align><aligny>center</aligny>
     </control>
 

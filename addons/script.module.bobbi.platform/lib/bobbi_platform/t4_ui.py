@@ -861,10 +861,10 @@ def execute_directory(handle, params, store, item):
                             site_hash,
                             params['tok'],
                             raw_vid,
-                            [(ln_n, ep_i, f_title) for ln_n, ep_i, f_title, _, _, _ in batch_specs],
+                            [(ln_n, ep_i, f_title) for ln_n, ep_i, f_title, _, _ in batch_specs],
                             pinned_tokens=(params['tok'],),
                         )
-                        for (_ln_n, _ep_i, _f_title, disp, lbl2, ep_num), ptok in zip(batch_specs, ptoks):
+                        for (_ln_n, _ep_i, _f_title, disp, ep_num), ptok in zip(batch_specs, ptoks):
                             info = {
                                 'title': disp,
                                 'tvshowtitle': vtitle,
@@ -877,7 +877,7 @@ def execute_directory(handle, params, store, item):
                                 disp,
                                 _route(action='t4_play', source=source.id, rev=generation, site=site_idx_str, ptok=ptok),
                                 False,
-                                label2=lbl2,
+                                label2='' if multi_line else detail.get('remarks', ''),
                                 info=info,
                                 playable=True,
                             )
@@ -902,7 +902,6 @@ def execute_directory(handle, params, store, item):
                                     ep_id,
                                     f'{vtitle} · {clean_ep}',
                                     disp,
-                                    clean_line if multi_line else detail.get('remarks', ''),
                                     idx,
                                 ))
                         _append_episode_batch(batch_specs)
@@ -954,7 +953,6 @@ def execute_directory(handle, params, store, item):
                                 ep_id,
                                 f'{vtitle} · {clean_ep}',
                                 disp,
-                                clean_line if multi_line else detail.get('remarks', ''),
                                 idx,
                             ))
                         _append_episode_batch(batch_specs)

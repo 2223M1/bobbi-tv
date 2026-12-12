@@ -16,7 +16,7 @@
       <control type="image"><left>56</left><top>154</top><width>440</width><height>440</height><texture colordiffuse="FFFFFFFF" border="26">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/row-glass.png</texture></control>
       <control type="image" id="101"><left>68</left><top>166</top><width>416</width><height>416</height><aspectratio>keep</aspectratio></control>
       <control type="label" id="102"><left>552</left><top>184</top><width>640</width><height>56</height><font>Head30</font><textcolor>FFF5F5F7</textcolor></control>
-      <control type="label" id="103"><left>552</left><top>268</top><width>640</width><height>60</height><font>Card26</font><textcolor>D9EBEBF5</textcolor><wrapmultiline>true</wrapmultiline></control>
+      <control type="label" id="103"><left>552</left><top>250</top><width>640</width><height>102</height><font>Card26</font><textcolor>D9EBEBF5</textcolor><wrapmultiline>true</wrapmultiline></control>
       <control type="textbox"><left>552</left><top>362</top><width>640</width><height>150</height><font>Plot26</font><textcolor>9CEBEBF5</textcolor><label>$ADDON[script.module.bobbi.platform 32116]</label></control>
       <control type="button" id="9001">
         <left>552</left><top>540</top><width>640</width><height>66</height><font>Button24</font><label>$ADDON[script.module.bobbi.platform 32003]</label>
