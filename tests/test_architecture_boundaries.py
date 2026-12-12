@@ -40,6 +40,25 @@ def test_no_new_core_environment_or_platform_plugin_dependencies():
         assert all(reason.strip() for entries in debt[layer].values() for reason in entries.values())
 
 
+def test_picker_counts_and_filtering_use_no_gui_database_or_runtime_service():
+    script = '''
+import sys
+from types import SimpleNamespace
+sys.path[:0] = sys.argv[1:3]
+from lib.cinema.source_facets import filtered, counts
+a = SimpleNamespace(type="Stremio", url="https://example.invalid/clip.mp4", languages="English, Spanish")
+b = SimpleNamespace(type="Torrent", languages=["English"])
+rules = {"language": ("language", "English", "English"), "type": ("delivery", "direct", "HTTP")}
+assert filtered([a,b], rules, {}) == [a]
+assert counts([a,b], rules, "type", {}) == (2, {("delivery","bt"):1, ("delivery","direct"):1})
+assert not [name for name in sys.modules if name.startswith(("xbmc", "lib.gui", "lib.db", "lib.services"))]
+'''
+    result = subprocess.run([sys.executable, '-I', '-c', script,
+        str(ROOT / 'addons/plugin.video.bobbi'), str(ROOT / 'addons/script.module.bobbi.core/lib')],
+        capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+
+
 def test_account_value_contract_imports_without_kodi_platform_or_plugin():
     script = '''
 import importlib.abc, sys

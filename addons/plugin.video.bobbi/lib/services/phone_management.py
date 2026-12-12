@@ -1287,15 +1287,15 @@ class PhoneManagement:
                 'total_bytes': args['total_bytes'],
             }), None
 
-        if action == 'subtitle_upload_cancel':
-            if self._staged_subtitle and self._staged_subtitle['upload_id'] == args['upload_id']:
-                self._cleanup_staged_subtitle()
-            self.discard_committed_subtitle()
-            return public_subtitle_upload({'state': 'idle', 'target_id': target_id, 'cancelled': True}), None
-
         staged = self._staged_subtitle
         if staged is None or staged['upload_id'] != args['upload_id']:
             raise PhoneError('UPLOAD_NOT_FOUND', 404)
+
+        if action == 'subtitle_upload_cancel':
+            # handle() owns the same lock for cancel and commit. A late or
+            # mismatched cancel cannot touch another upload or a TV handoff.
+            self._cleanup_staged_subtitle()
+            return public_subtitle_upload({'state': 'idle', 'target_id': target_id, 'cancelled': True}), None
 
         if action == 'subtitle_upload_chunk':
             off = args['offset']

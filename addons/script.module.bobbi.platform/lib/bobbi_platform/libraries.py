@@ -262,7 +262,10 @@ class Registry:
                         next_rev = secrets.token_hex(32)
                     self.db.execute('INSERT OR REPLACE INTO metadata VALUES (?,?)',
                         ('source_revision:' + source.id, next_rev))
-                self.db.execute('INSERT OR REPLACE INTO sources(id, record) VALUES (?,?)', (source.id, raw))
+                # sources() orders by rowid. Editing or activating an existing
+                # source must not move it to the end of the saved list.
+                self.db.execute('INSERT INTO sources(id, record) VALUES (?,?) '
+                                'ON CONFLICT(id) DO UPDATE SET record=excluded.record', (source.id, raw))
         except sqlite3.OperationalError as error:
             if (getattr(error, 'sqlite_errorcode', 0) & 0xff) in (5, 6):
                 raise RegistryBusy('STORAGE_UNAVAILABLE') from None

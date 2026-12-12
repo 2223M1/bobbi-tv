@@ -758,7 +758,7 @@ def test_account_switch_blocks_subtitle_at_source_select_direct_and_bt(tmp_path,
             translation=lambda n: str(n),
             kodilog=lambda *a, **k: None,
         ),
-        'SourceSelect',
+        '_SourcePicker',
     )
     ss = SimpleNamespace(
         prepared_session=prepared,
@@ -900,7 +900,7 @@ def test_source_select_resolve_item_passes_origin_only_for_that_pending_selectio
             uuid4=uuid4,
             set_property=lambda k, v: props.__setitem__(k, v),
         ),
-        'SourceSelect',
+        '_SourcePicker',
     )
     ss = SimpleNamespace(
         _native_owner=True,

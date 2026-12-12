@@ -182,10 +182,41 @@ def test_late_old_terminal_and_progress_cannot_replace_new_session(plugin, emby_
     _stop(local_reporter, new_id, new_data, 123)
     _event(local_reporter, old_id, old_data, 'TERMINAL', 999)
     assert resume.load(env.tmp_path, new_data['_owned_source']) == 123
+    assert env.srv.items[('ua', '1001')]['UserData']['PlaybackPositionTicks'] == 123 * TICKS_PER_SECOND
     assert resume.finish(env.tmp_path, old_data['_owned_source'], old_id, 999 * TICKS_PER_SECOND,
                          3600 * TICKS_PER_SECOND) is False
     assert local_reporter.on_playback_event(dict(event='PROGRESS', request_id=old_id,
         data=old_data, position=999, duration=3600, observed_clock=True)) is False
+
+
+def test_late_cut_terminal_keeps_local_cut_but_not_shared_server_progress(plugin, emby_env, local_reporter):
+    env = emby_env
+    env.srv.media_etags.update(v4k='"a"', v1080='"b"')
+    _, old_id, old_data = _route(plugin, env, 0)
+    _event(local_reporter, old_id, old_data, 'AV_START', 1)
+    _activate(plugin, env.src_b)  # Browse-only revision changes must not create two item owners.
+    _activate(plugin, env.src_a)
+    _, new_id, new_data = _route(plugin, env, 1)
+    assert old_data['_owned_source']['source_generation'] != new_data['_owned_source']['source_generation']
+    _stop(local_reporter, new_id, new_data, 123)
+    _event(local_reporter, old_id, old_data, 'TERMINAL', 200)
+    assert resume.load(env.tmp_path, old_data['_owned_source']) == 200
+    assert resume.load(env.tmp_path, new_data['_owned_source']) == 123
+    assert env.srv.items[('ua', '1001')]['UserData']['PlaybackPositionTicks'] == 123 * TICKS_PER_SECOND
+
+
+def test_offline_old_stop_does_not_replay_when_new_playback_matches_its_baseline(plugin, emby_env, local_reporter):
+    env = emby_env
+    _, old_id, old_data = _route(plugin, env, 0)
+    _event(local_reporter, old_id, old_data, 'AV_START', 10)
+    env.srv.fail_stop_network = True
+    assert local_reporter.on_playback_event(dict(event='TERMINAL', request_id=old_id,
+        data=old_data, position=200, duration=3600, observed_clock=True, reason='STOP'))
+    local_reporter.drain_once(flush_pending=False)
+    _, new_id, new_data = _route(plugin, env, 1)
+    env.srv.fail_stop_network = False
+    _event(local_reporter, new_id, new_data, 'AV_START', 10)
+    assert env.srv.items[('ua', '1001')]['UserData']['PlaybackPositionTicks'] == 10 * TICKS_PER_SECOND
 
 
 def test_unavailable_terminal_clock_preserves_prior_observed_bookmark(plugin, emby_env, local_reporter):

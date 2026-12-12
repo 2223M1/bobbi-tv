@@ -64,8 +64,17 @@ def _scope_key(meta: dict) -> tuple[str, str, str, str]:
     )
 
 
+def _server_progress_key(meta: dict) -> tuple[str, str, str, str]:
+    # UserData belongs to the item, even across cuts and browse revisions.
+    return tuple(meta[key] for key in ('source_id', 'server_id', 'user_id', 'item_id'))
+
+
 class _ShutdownAbort(Exception):
     """Internal marker raised when reporter shutdown begins before or during HTTP."""
+
+
+class _SessionSuperseded(Exception):
+    """A newer playback owns the same Emby UserData."""
 
 
 def _load_emby_client(root: Path, source_id: str, generation: str, *, session_factory=None) -> tuple[Client, dict]:
@@ -983,6 +992,13 @@ class EmbySessionReporter:
                 self._storage_retries.pop(req_id, None)
             elif event_kind == 'AV_START':
                 if sess is None:
+                    progress_key = _server_progress_key(meta)
+                    for previous in self._sessions.values():
+                        if _server_progress_key(previous['meta']) == progress_key:
+                            previous['server_superseded'] = True
+                    for old_req, previous in list(self._pending_stops.items()):
+                        if _server_progress_key(previous['meta']) == progress_key:
+                            self._pending_stops.pop(old_req)
                     version_key = emby_version_resume.selection_key(meta)
                     if version_key is not None:
                         self._version_owners[version_key] = req_id
@@ -1099,11 +1115,17 @@ class EmbySessionReporter:
         with self._lock:
             self._discard_queued_locked()
 
-    def _call_http(self, client, req_id: str, label: str, fn):
+    def _call_http(self, client, req_id: str, label: str, fn, *, pending=None):
         token = (client, req_id, label)
         with self._lock:
             if self._done.is_set():
                 raise _ShutdownAbort()
+            sess = self._sessions.get(req_id)
+            # The retry entry is its own lease. Its session may already have
+            # been evicted while a worker still holds a retry snapshot.
+            if ((pending is not None and self._pending_stops.get(req_id) is not pending)
+                    or (sess is not None and sess.get('server_superseded'))):
+                raise _SessionSuperseded()
             self._inflight.append(token)
         try:
             res = fn()
@@ -1114,6 +1136,8 @@ class EmbySessionReporter:
                 if self._done.is_set():
                     self._record_unknown_locked(req_id, label)
                     raise _ShutdownAbort() from None
+                if pending is not None and self._pending_stops.get(req_id) is not pending:
+                    raise _SessionSuperseded() from None
             raise
         with self._lock:
             if token in self._inflight:
@@ -1121,6 +1145,8 @@ class EmbySessionReporter:
             if self._done.is_set():
                 self._record_unknown_locked(req_id, label)
                 raise _ShutdownAbort()
+            if pending is not None and self._pending_stops.get(req_id) is not pending:
+                raise _SessionSuperseded()
         return res
 
     def _record_unknown_locked(self, req_id: str, path: str) -> None:
@@ -1278,6 +1304,8 @@ class EmbySessionReporter:
         # must not overwrite a later playback of this exact version.
         self._record_local_version(item, sess, pos_ticks)
 
+        if sess.get('server_superseded'):
+            return
         try:
             with client.session.budget(6):
                 if needs_playing_first:
@@ -1327,6 +1355,8 @@ class EmbySessionReporter:
                     self._send_stop_with_readback(client, req_id, sess, meta, stop_body, item['reason'])
         except _ShutdownAbort:
             raise
+        except _SessionSuperseded:
+            return
         except PanError as exc:
             if self._done.is_set():
                 raise _ShutdownAbort() from None
@@ -1356,6 +1386,8 @@ class EmbySessionReporter:
         meta: dict,
         stop_body: dict,
         reason: str,
+        *,
+        pending=None,
     ) -> None:
         self._call_http(
             client,
@@ -1368,6 +1400,7 @@ class EmbySessionReporter:
                 success_statuses=(200, 204),
                 empty_response=True,
             ),
+            pending=pending,
         )
         # Bounded readback verification (R09-03, R09-04): never re-triggers playback.
         try:
@@ -1376,6 +1409,7 @@ class EmbySessionReporter:
                 req_id,
                 f"/Users/{meta['user_id']}/Items/{meta['item_id']}",
                 lambda: client._item(meta['item_id']),
+                pending=pending,
             )
             udata = fresh.get('UserData') if isinstance(fresh, dict) else None
             if reason == 'NATURAL_EOF' and isinstance(udata, dict) and udata.get('Played') is not True:
@@ -1384,6 +1418,7 @@ class EmbySessionReporter:
                     req_id,
                     f"/Users/{meta['user_id']}/PlayedItems/{meta['item_id']}",
                     lambda: client.set_played(meta['item_id'], True),
+                    pending=pending,
                 )
         except _ShutdownAbort:
             raise
@@ -1409,7 +1444,8 @@ class EmbySessionReporter:
             return
         now = self.clock()
         with self._lock:
-            if self._done.is_set() or req_id in self._pending_stops:
+            if (self._done.is_set() or req_id in self._pending_stops
+                    or self._sessions.get(req_id, {}).get('server_superseded')):
                 return
             self._pending_stops[req_id] = {
                 'meta': deepcopy(meta),
@@ -1442,7 +1478,7 @@ class EmbySessionReporter:
                     self._pending_stops.pop(req_id, None)
                 continue
             with self._lock:
-                if skey in self._auth_halted_scopes:
+                if self._pending_stops.get(req_id) is not entry or skey in self._auth_halted_scopes:
                     self._pending_stops.pop(req_id, None)
                     continue
             try:
@@ -1471,6 +1507,7 @@ class EmbySessionReporter:
                         req_id,
                         f"/Users/{meta['user_id']}/Items/{meta['item_id']}",
                         lambda: client._item(meta['item_id']),
+                        pending=entry,
                     )
                     udata = fresh.get('UserData') if isinstance(fresh, dict) else None
                     if (not isinstance(udata, dict)
@@ -1553,13 +1590,17 @@ class EmbySessionReporter:
                                 success_statuses=(200, 204),
                                 empty_response=True,
                             ),
+                            pending=entry,
                         )
                         with self._lock:
                             sess['started_sent'] = True
-                    self._send_stop_with_readback(client, req_id, sess, meta, entry['stop_body'], entry['reason'])
+                    self._send_stop_with_readback(
+                        client, req_id, sess, meta, entry['stop_body'], entry['reason'], pending=entry)
                     self.invalidation.mark_confirmed(meta['source_id'], meta['source_generation'], offline=False)
             except _ShutdownAbort:
                 raise
+            except _SessionSuperseded:
+                continue
             except PanError as exc:
                 if str(exc) == 'PAN_SERVER_UNAUTHORIZED':
                     with self._lock:

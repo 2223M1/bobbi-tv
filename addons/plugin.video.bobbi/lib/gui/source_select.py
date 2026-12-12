@@ -14,10 +14,16 @@ from lib.clients.stremio.constants import STREMIO_ADDON_ALIASES_KEY
 from lib.db.cached import cache
 from lib.domain.torrent import TorrentStream
 from lib.cinema.source_presentation import source_site_label
-from lib.cinema import source_filters
+from lib.cinema import source_facets, source_filters
+from lib.cinema.source_facets import (
+    addon_key as _source_addon_key, filter_label as _source_filter_label,
+    has_chinese_candidate as _has_chinese_candidate, plain_label as _plain_source_label,
+    quality_key as _quality_key, show_release_group as _show_release_group,
+    source_quality as _source_quality,
+)
 from lib.utils.general.release_quality import cinema_quality_order, release_filename, release_quality
 from lib.utils.general.source_resolution import source_resolution, source_resolution_label
-from lib.utils.general.source_platform import source_libraries, source_platform_label
+from lib.utils.general.source_platform import DELIVERY, delivery_key, source_libraries, source_platform_label
 from lib.gui.base_window import (
     ACTION_NAV_BACK,
     ACTION_PREVIOUS_MENU,
@@ -68,7 +74,6 @@ from lib.utils.parsers.title_parser import (
     clean_display_title,
     extract_release_group,
     parse_release_badges,
-    source_has_chinese_subtitles,
 )
 
 THEMES = {
@@ -78,33 +83,6 @@ THEMES = {
     "3": {"card_bg": "FF1B261B", "card_focus": "992D402D", "card_accent": "FF7CFC00"},
     "4": {"card_bg": "FF141414", "card_focus": "992B2510", "card_accent": "FFD4AF37"},
 }
-
-
-def _plain_source_label(value):
-    """Strip Kodi styling tags, not release-group or edition brackets."""
-    return re.sub(r"\[/?(?:COLOR(?:\s+[^\]]+)?|B|I|UPPERCASE|LOWERCASE)\]", "", str(value or ""), flags=re.IGNORECASE)
-
-
-def _quality_key(value):
-    value = _plain_source_label(value).strip().casefold()
-    # Retain stable filter keys while grouping by size, not display scan mode.
-    if value in {'4k', '2160', '2160p', '2160i'}:
-        return '4k'
-    if value in {'1080', '1080p', '1080i'}:
-        return '1080p'
-    if value in {'720', '720p', '720i'}:
-        return '720p'
-    return 'n/a'
-
-
-def _source_quality(source, context=None):
-    value = _plain_source_label(getattr(source, 'quality', '')).strip()
-    # A class-derived upstream badge can say "1080p" for a 1080i filename or
-    # dimensions alone. Use the same conservative display as the rank reason.
-    if (not cinema_quality_order(context or {}) and value.casefold() not in ('', 'n/a', 'unknown', '未知')
-            and not re.fullmatch(r'(?:[48]k|(?:4320|2160|1080|720|576|480)[pi]?)', value, re.I)):
-        return value
-    return source_resolution_label(source, release=release_filename(source.title, context))
 
 
 def _quality_tabs(sources, active=None, context=None):
@@ -163,11 +141,6 @@ class _CardUpdate:
         self.previous.update(self.values)
 
 
-def _has_chinese_candidate(source):
-    from lib.utils.general.cinema_source_rank import chinese_subtitle_preference
-    return source_has_chinese_subtitles(source) or bool(chinese_subtitle_preference(source)[0])
-
-
 def _provider_display_name(value):
     """Translate presentation only, never rewrite the provider or resolver type."""
     plain = _plain_source_label(value)
@@ -191,16 +164,6 @@ def _get_source_indexer_label(source: TorrentStream, aliases: Dict, *, hide_unna
         from bobbi_core.library_labels import visible_name
         return visible_name(source.addonName) or ('' if hide_unnamed else source.indexer)
     return source.indexer
-
-
-def _source_filter_label(source):
-    return source_site_label(source_platform_label(source), source.type, filter_option=True)
-
-
-def _source_addon_key(source):
-    from bobbi_core.library_labels import ref
-    key = getattr(source, 'addonKey', '')
-    return ref('stremio-addon', key) if key else ''
 
 
 def _plain_addon_card(source):
@@ -231,20 +194,10 @@ def _addon_filter_options(sources):
             for key, name in sorted(names.items(), key=lambda p:(p[1].casefold(), p[0]))]
 
 
-def _show_release_group(item_information, source):
-    """User policy: encode groups belong only to BT anime/anime movies.
-
-    Animation is established from existing TMDb genre IDs or explicit anime
-    route context, never inferred from a release filename or indexer name.
-    Cloud/debrid copies are not BT candidates even when their origin is a torrent.
-    """
-    from lib.utils.general.cinema_source_rank import uses_anime_groups
-    return uses_anime_groups(item_information, source)
-
-
-class SourceSelect(BaseWindow):
+class _SourcePicker:
+    """Shared behavior for the two Kodi window types; never copy bound methods."""
     def add_item_information_to_window(self, item_information):
-        BaseWindowMixin.add_item_information_to_window(self, item_information)
+        super().add_item_information_to_window(item_information)
         self._refresh_frontend_metadata(force=True)
 
     def _refresh_frontend_metadata(self, force=False):
@@ -268,8 +221,8 @@ class SourceSelect(BaseWindow):
         uncached: Optional[List[TorrentStream]] = None,
         playback_client=_CAPTURE_PLAYBACK,
     ):
-        BaseWindowMixin.__init__(self, xml_file, location, item_information=item_information,
-                                 playback_client=playback_client)
+        super().__init__(xml_file, location, item_information=item_information,
+                         playback_client=playback_client)
         self._card_fields = _source_card_fields(xml_file, xbmc.getSkinDir())
         self.uncached_sources: List[TorrentStream] = uncached or []
         self.position: int = -1
@@ -287,7 +240,6 @@ class SourceSelect(BaseWindow):
         self.setProperty("resolving", "false")
         self.filtered_sources: Optional[List[TorrentStream]] = None
         self.filter_applied: bool = False
-        self._filter_spec = None
         self.resolved = False
         self._pending_selection = None
         self._restore_position = None
@@ -362,7 +314,7 @@ class SourceSelect(BaseWindow):
             self.setFocus(self.display_list)
         else:
             self.setFocusId(1400 if self.filter_applied else 1300)
-        BaseWindowMixin.onInit(self)
+        super().onInit()
         if hasattr(self, '_source_ready'):
             self._source_ready.set()
         if guard is not None and self.list_sources:
@@ -382,10 +334,8 @@ class SourceSelect(BaseWindow):
             selected_key = _quality_key(saved_quality[1])
         selected_position = keys.index(selected_key) if selected_key in keys else 0
         rebound = False
-        available = self.sources
-        for axis, (kind, value, _) in rules.items():
-            if axis != 'quality':
-                available = self._apply_source_filter(kind, value, sources=available)
+        available = source_facets.filtered(self.sources, rules, getattr(self, 'item_information', {}),
+                                           exclude='quality')
         desired = _quality_tabs(available, active, getattr(self, 'item_information', {}))
         wanted = {key for _, key, _ in desired}
         for position in range(len(keys) - 1, -1, -1):
@@ -422,8 +372,13 @@ class SourceSelect(BaseWindow):
                 from lib.utils.player.next_source_picker import picker_note
                 picker_note('NATIVE_UNAVAILABLE')
                 return False  # An EOF permit cannot downgrade to an unguarded portable UI.
+            if self._uses_return_anchor():
+                # The owner can change between the capability probe and entry.
+                # The caller can reuse the live search in an actual dialog.
+                self._activation_refused = True
+                return False
             from lib.portable import manual_modal
-            return manual_modal(self, lambda: super(SourceSelect, self).doModal())
+            return manual_modal(self, super().doModal)
         # An automatic EOF entry is not a fresh user click. Preserve its CAS
         # snapshot and reject superseded GUI/account intent before first show.
         next_picker = self.item_information.pop('_next_picker_context', None)
@@ -615,7 +570,7 @@ class SourceSelect(BaseWindow):
         pass
 
     def close(self):
-        if hasattr(self, '_source_closed'):
+        if getattr(self, '_source_closed', None) is not None:
             self._source_closed.set()
         super().close()
 
@@ -808,9 +763,6 @@ class SourceSelect(BaseWindow):
 
     def _filtered_rows(self, rows):
         rules = getattr(self, '_filters', {})
-        if not rules:
-            legacy = getattr(self, '_filter_spec', None)
-            return self._apply_source_filter(*legacy, sources=rows) if legacy else list(rows)
         active = rules.get('source')
         if active and active[0] in ('library', 'addon'):
             name = (next((n for row in rows if (n := source_libraries(row).get(active[1]))), None)
@@ -819,9 +771,7 @@ class SourceSelect(BaseWindow):
             if name and name != active[2]:
                 rules['source'] = (active[0], active[1], name)
                 self._filter_summary = source_filters.summary(rules)
-        for kind, value, _ in rules.values():
-            rows = self._apply_source_filter(kind, value, sources=rows)
-        return rows
+        return source_facets.filtered(rows, rules, getattr(self, 'item_information', {}))
 
     def _change_filter(self, kind, value=None, label=None):
         rules = dict(getattr(self, '_filters', {}))
@@ -838,8 +788,8 @@ class SourceSelect(BaseWindow):
             if not rule:
                 return
             rules[source_filters.AXIS[kind]] = rule
+        self._last_filter_menu = source_filters.menu_kind(kind) if kind in source_filters.AXIS else None
         self._filters = rules
-        self._filter_spec = None
         self.filter_applied = bool(rules)
         self.filtered_sources = self._filtered_rows(self.sources) if rules else None
         self._filter_summary = source_filters.summary(rules)
@@ -882,29 +832,15 @@ class SourceSelect(BaseWindow):
         return result
 
     def _facet_counts(self, axis):
-        from collections import Counter
-        from lib.utils.general.source_platform import delivery_key
-        rows = self.sources
-        for other, (kind, value, _) in getattr(self, '_filters', {}).items():
-            if other != axis:
-                rows = self._apply_source_filter(kind, value, sources=rows)
-        counts = Counter()
-        for row in rows:
-            if axis == 'type':
-                counts['delivery', delivery_key(row)] += 1
-            else:
-                counts.update(('library', k) for k in source_libraries(row))
-                counts.update(('station', k) for k in (getattr(row, 'sourceStations', {}) or {}))
-                addon = _source_addon_key(row)
-                counts['indexer', _source_filter_label(row)] += 1
-                if addon:
-                    counts['addon', addon] += 1
-        return len(rows), counts
+        return source_facets.counts(self.sources, getattr(self, '_filters', {}), axis,
+                                    getattr(self, 'item_information', {}))
 
     def _handle_filter_action(self):
         filter_type_popup = FilterTypeWindow("filter_type.xml", ADDON_PATH)
         group_sources = [source for source in self.sources if _show_release_group(getattr(self, "item_information", {}), source)]
-        filter_type_popup.active_kinds = {rule[0] for rule in getattr(self, '_filters', {}).values()}
+        rules = getattr(self, '_filters', {})
+        filter_type_popup.active_kinds = {rule[0] for rule in rules.values()}
+        filter_type_popup.preferred_kind = getattr(self, '_last_filter_menu', None)
         filter_type_popup.allow_release_groups = bool(group_sources)
         filter_type_popup.doModal()
         selected_type = filter_type_popup.selected_type
@@ -915,19 +851,18 @@ class SourceSelect(BaseWindow):
             self._change_filter('reset')
             return
         if selected_type in ('indexer', 'delivery'):
-            from lib.utils.general.source_platform import DELIVERY, delivery_key
             total, counts = self._facet_counts('source' if selected_type == 'indexer' else 'type')
             template = _tr(91872, '当前 {} 条')
             def counted(label, n):
                 return '{} · {}'.format(label, template.format(n))
         if selected_type == 'delivery':
             active = getattr(self, '_filters', {}).get('type')
-            present = {delivery_key(row) for row in self.sources}
-            keys = [k for k in DELIVERY if k in present or (active and active[:2] == ('delivery', k))]
+            selected = (source_filters.ROUTES.get(active[0], active[1]) if active else None)
+            keys = source_facets.delivery_options(self.sources, counts, total, selected)
             items = [counted(_tr(91873, '不限播放方式'), total)] + [
                 counted(_tr(DELIVERY[k][0], DELIVERY[k][1]), counts['delivery', k]) for k in keys]
             popup = FilterWindow("filter_items.xml", ADDON_PATH, filter=items)
-            popup.active_position = keys.index(active[1])+1 if active and active[0]=='delivery' and active[1] in keys else (None if active else 0)
+            popup.active_position = keys.index(selected)+1 if selected in keys else (None if active else 0)
             popup.doModal()
             pos = popup.selected_position
             if pos == 0:
@@ -1001,7 +936,9 @@ class SourceSelect(BaseWindow):
                 return
             # Keep the previous choice available when the next title has zero
             # matches. The first row changes just this dimension.
-            current = active[1] if active and active[0] == selected_type else None
+            current = active[1] if active and (active[0] == selected_type or axis == 'group') else None
+            if current and axis in ('language', 'group'):
+                current = next((v for v in items if v.casefold() == current.casefold()), current)
             if selected_type == 'quality' and active and active[0] == 'quality_tab':
                 current = next((v for v in items if _quality_key(v) == active[1]), active[2])
             if current is not None and current not in items:
@@ -1020,36 +957,8 @@ class SourceSelect(BaseWindow):
                 self._change_filter(selected_type, items[pos-1])
 
     def _apply_source_filter(self, kind, value, sources=None):
-        sources = self.sources if sources is None else sources
-        if kind == 'delivery':
-            from lib.utils.general.source_platform import delivery_key
-            return [s for s in sources if delivery_key(s) == value]
-        if kind == 'library':
-            return [s for s in sources if value in source_libraries(s)]
-        if kind == 'station':
-            return [s for s in sources if value in (getattr(s, 'sourceStations', {}) or {})]
-        if kind == 'addon':
-            return [s for s in sources if _source_addon_key(s) == value]
-        if kind == 'indexer':
-            return [s for s in sources if _source_filter_label(s) == value or (value == '漫迪 MDsub' and s.indexer == value)]
-        if kind == 'quality':
-            return [s for s in sources if _source_quality(s, getattr(self, 'item_information', {})) == value]
-        if kind == 'type':
-            return [s for s in sources if getattr(s, kind) == value]
-        if kind == 'quality_tab':
-            return [s for s in sources if _quality_key(_source_quality(s, getattr(self, 'item_information', {}))) == value]
-        if kind in ('provider', 'release_group'):
-            return [s for s in sources if _show_release_group(getattr(self, 'item_information', {}), s)
-                    and extract_release_group(s.title).casefold() == value.casefold()]
-        if kind == 'language':
-            return [s for s in sources if value in (getattr(s, 'languages', None) or [])
-                    or value in (getattr(s, 'fullLanguages', None) or [])]
-        if kind == 'chinese_subtitles':
-            return [s for s in sources if _has_chinese_candidate(s)]
-        if kind in ('only_torrents', 'only_debrid'):
-            expected = 'Torrent' if kind == 'only_torrents' else 'Debrid'
-            return [s for s in sources if s.type == expected]
-        raise ValueError('Unknown source filter')
+        return source_facets.select(self.sources if sources is None else sources, kind, value,
+                                    getattr(self, 'item_information', {}))
 
     def _source_cursor(self):
         """ControlList binds at row zero before Kodi dispatches our queued selectItem."""
@@ -1314,8 +1223,9 @@ class SourceSelect(BaseWindow):
             if subtitle_evidence and not source_label(source):
                 chinese_subtitles = subtitle_evidence
                 menu_item.setProperty('chinese_subtitle_detail', subtitle_evidence)
-            menu_item.setProperty("release_group", release_group if _show_release_group(getattr(self, "item_information", {}), source) else "")
-            menu_item.setProperty("show_release_group", "true" if _show_release_group(getattr(self, "item_information", {}), source) else "false")
+            show_group = _show_release_group(context, source)
+            menu_item.setProperty("release_group", release_group if show_group else "")
+            menu_item.setProperty("show_release_group", "true" if show_group else "false")
             menu_item.setProperty("provider_raw", release_group)
             menu_item.setProperty("chinese_subtitles", chinese_subtitles)
             from lib.clients.catalog_providers import provider_for
@@ -1329,7 +1239,8 @@ class SourceSelect(BaseWindow):
             menu_item.setProperty(
                 "has_chinese_subtitles", "true" if chinese_subtitles else "false"
             )
-            if source.type in IndexerType.TORRENT:
+            plugin_route = delivery_key(source) if source.type == IndexerType.STREMIO_DEBRID else ''
+            if source.type == IndexerType.TORRENT:
                 if source.addedToDebrid and source.debridType:
                     provider_name = source.debridType
                 else:
@@ -1339,6 +1250,8 @@ class SourceSelect(BaseWindow):
             elif source.type == IndexerType.STREMIO_DEBRID:
                 if source.debridType:
                     provider_name = source.debridType
+                elif plugin_route in ('direct', 'bt'):
+                    provider_name = IndexerType.DIRECT if plugin_route == 'direct' else IndexerType.TORRENT
                 elif source.isCached and not source.infoHash:
                     provider_name = source.type
                 else:
@@ -1368,7 +1281,9 @@ class SourceSelect(BaseWindow):
             menu_item.setProperty("size", bytes_to_human_readable(size) if size > 0 else '')
             menu_item.setProperty("seeders", str(source.seeders) if source.seeders and not source.isCached else '')
             menu_item.setProperty("peers", str(source.peers) if source.peers and not source.isCached else '')
-            menu_item.setProperty("fullLanguages", get_colored_languages(source.fullLanguages))
+            languages = source_filters.language_labels(source, display=True)
+            if menu_item.fields is None:
+                menu_item.setProperty("fullLanguages", get_colored_languages(languages))
             # The primary provider field is intentionally the release/encode
             # group, not the indexer website.  The source site remains available
             # separately as a low-priority diagnostic label.
@@ -1382,9 +1297,13 @@ class SourceSelect(BaseWindow):
             menu_item.setProperty("quality", quality if ordered else source.quality)
             menu_item.setProperty("quality_plain", quality)
             menu_item.setProperty("type_plain", type_plain)
-            menu_item.setProperty("languages_plain", _plain_source_label(get_colored_languages(source.fullLanguages)))
-            menu_item.setProperty("status", get_source_status(source))
-            status = _plain_source_label(get_source_status(source))
+            menu_item.setProperty("languages_plain", ' '.join(languages))
+            # The plugin adapter sets isCached for any URL, including magnets.
+            # It isn't evidence of a cached file at a debrid service.
+            unverified = source.type == IndexerType.STREMIO_DEBRID and not source.debridType
+            raw_status = '' if unverified else get_source_status(source)
+            menu_item.setProperty("status", raw_status)
+            status = _plain_source_label(raw_status)
             status = {"Download": "待验证片源", "Cached": "服务标记已缓存", "Added": "已提交 · 待就绪"}.get(status, status)
             if getattr(source, 'shareFailure', '') in ('share_revoked', 'identity_changed'):
                 status = '分享已失效 · 可手动重试' if source.shareFailure == 'share_revoked' else '文件已变化 · 可手动重试'
@@ -1892,14 +1811,18 @@ class SourceSelect(BaseWindow):
             del resume_window
 
     def _get_all_languages(self):
-        all_languages = set()
+        all_languages = {}
         for s in self.sources:
-            all_languages.update(getattr(s, "languages", []))
-            all_languages.update(getattr(s, "fullLanguages", []))
-        return sorted(all_languages)
+            for name in source_filters.language_labels(s):
+                all_languages.setdefault(name.casefold(), name)
+        return sorted(all_languages.values(), key=str.casefold)
 
 
-class SourceSelectWindow(BaseRegularWindow):
+class SourceSelect(_SourcePicker, BaseWindow):
+    """Stock Kodi and guarded next-episode dialog."""
+
+
+class SourceSelectWindow(_SourcePicker, BaseRegularWindow):
     """Regular WindowXML source picker guarded by Native Host C++ return anchors.
 
     Only constructed when native_support.return_anchor_available() is True.
@@ -1918,8 +1841,7 @@ class SourceSelectWindow(BaseRegularWindow):
         uncached: Optional[List[TorrentStream]] = None,
         playback_client=_CAPTURE_PLAYBACK,
     ):
-        SourceSelect.__init__(
-            self,
+        super().__init__(
             xml_file,
             location,
             item_information=item_information,
@@ -1995,7 +1917,7 @@ class SourceSelectWindow(BaseRegularWindow):
             if hasattr(self, '_source_ready'):
                 self._source_ready.set()
             return
-        SourceSelect.onInit(self)
+        super().onInit()
         self._anchor_initialized = True
 
     def onAction(self, action) -> None:
@@ -2153,8 +2075,3 @@ class SourceSelectWindow(BaseRegularWindow):
         if xbmcgui.Window(10000).getProperty('bobbi.source_anchor.active') != self._anchor_token:
             return False
         return self._anchor_matches(self._read_native_return_anchor(), request_id)
-
-
-for _name, _attr in SourceSelect.__dict__.items():
-    if not _name.startswith('__') and _name not in SourceSelectWindow.__dict__:
-        setattr(SourceSelectWindow, _name, _attr)

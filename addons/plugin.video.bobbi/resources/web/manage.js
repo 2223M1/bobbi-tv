@@ -1113,38 +1113,76 @@
     const progressText=bindText(node('small'),()=>cur.state==='committed'&&cur.file_name?bi('已上传字幕：%s','Uploaded subtitle: %s',cur.file_name):bi('尚未选择字幕文件。','No subtitle file selected yet.'));
     const actions=node('div',undefined,'row');
     let activeSubUploadId=cur.upload_id||null;
+    let upload=null;
+    const open=()=>!authClosed&&page===viewGeneration;
+    const cancelButton=bindText(node('button'),()=>t(91483,'取消上传'));
+    const stopped=()=>bi('已取消字幕上传。','Subtitle upload cancelled.');
+    const refresh=()=>bi('已停止发送。电视状态未确认，请刷新后核对。','Sending stopped. Refresh to check the TV state.');
+    async function withdraw(uploadId) {
+      const result=await rpc('subtitle_upload_cancel',{upload_id:uploadId});
+      if(!open())return;
+      if(result.cancelled!==true||result.state!=='idle')throw new Error(refresh());
+      activeSubUploadId=null;progressText.textContent=stopped();status(stopped);
+    }
+    cancelButton.addEventListener('click',()=>{
+      if(!open())return;
+      if(upload){
+        if(upload.committing||upload.cancelRequested)return;
+        upload.cancelRequested=true;cancelButton.disabled=true;
+        const message=()=>bi('正在取消，等待当前步骤结束…','Cancelling after the current step…');
+        progressText.textContent=message();status(message);
+        return;
+      }
+      return guarded(async()=>{
+        if(activeSubUploadId)await withdraw(activeSubUploadId);
+        else progressText.textContent=bi('当前无进行中的字幕上传。','No active subtitle upload.');
+      });
+    });
     actions.append(button(()=>t(91482,'上传并应用字幕'),async()=>{
+      if(!open())return;
       const chosen=fileInput.files&&fileInput.files[0];
       if(!chosen)throw new Error(bi('请先选择一份字幕文件。','Select a subtitle file first.'));
       if(chosen.size<1||chosen.size>2097152)throw new Error(bi('字幕大小须在 1 B 到 2 MB 之间。','Subtitle size must be between 1 B and 2 MB.'));
-      const rawBuf=new Uint8Array(await chosen.arrayBuffer());
-      const digest=sha256Hex(rawBuf), uploadId=id();
-      activeSubUploadId=uploadId;
-      progressText.textContent=bi('正在初始化字幕上传（共 %d 字节）…','Initializing subtitle upload (%d bytes)…',rawBuf.length);
-      await rpc('subtitle_upload_begin',{
-        upload_id:uploadId,
-        file_name:(chosen.name||'subtitle.srt').slice(0,180),
-        total_bytes:rawBuf.length,
-        sha256:digest,
-        target_id:cur.target_id||undefined
-      });
-      const CHUNK=4096;
-      for(let pos=0;pos<rawBuf.length;pos+=CHUNK) {
-        if(authClosed||page!==viewGeneration)return;
-        const slice=rawBuf.subarray(pos,Math.min(pos+CHUNK,rawBuf.length));
-        await rpc('subtitle_upload_chunk',{upload_id:uploadId,offset:pos,data_b64:bytesToBase64(slice)});
-        progressText.textContent=bi('已上传 %d / %d 字节…','Uploaded %d / %d bytes…',Math.min(pos+CHUNK,rawBuf.length),rawBuf.length);
+      const current={cancelRequested:false,committing:false};upload=current;
+      try {
+        const rawBuf=new Uint8Array(await chosen.arrayBuffer());
+        if(!open())return;
+        if(current.cancelRequested){progressText.textContent=stopped();status(stopped);return;}
+        const digest=sha256Hex(rawBuf), uploadId=id();
+        activeSubUploadId=null;
+        progressText.textContent=bi('正在初始化字幕上传（共 %d 字节）…','Initializing subtitle upload (%d bytes)…',rawBuf.length);
+        const began=await rpc('subtitle_upload_begin',{
+          upload_id:uploadId,
+          file_name:(chosen.name||'subtitle.srt').slice(0,180),
+          total_bytes:rawBuf.length,
+          sha256:digest,
+          target_id:cur.target_id||undefined
+        });
+        if(!open())return;
+        if(began.state!=='receiving'||began.upload_id!==uploadId)throw new Error(refresh());
+        activeSubUploadId=uploadId;
+        const CHUNK=4096;
+        for(let pos=0;pos<rawBuf.length&&!current.cancelRequested;pos+=CHUNK) {
+          const slice=rawBuf.subarray(pos,Math.min(pos+CHUNK,rawBuf.length));
+          await rpc('subtitle_upload_chunk',{upload_id:uploadId,offset:pos,data_b64:bytesToBase64(slice)});
+          if(!open())return;
+          if(!current.cancelRequested)progressText.textContent=bi('已上传 %d / %d 字节…','Uploaded %d / %d bytes…',Math.min(pos+CHUNK,rawBuf.length),rawBuf.length);
+        }
+        if(current.cancelRequested){await withdraw(uploadId);return;}
+        current.committing=true;cancelButton.disabled=true;activeSubUploadId=null;
+        progressText.textContent=bi('已送出应用请求，等待电视确认。','Apply request sent; waiting for TV confirmation.');
+        const committed=await rpc('subtitle_upload_commit',{upload_id:uploadId});
+        if(!open())return;
+        progressText.textContent=bi('字幕已接收：%s（电视正在自动挂载播放）。','Subtitle received: %s (TV mounting playback).',committed.file_name||chosen.name);
+        status(()=>bi('字幕上传完成，电视将对当前片源起播。','Subtitle upload complete; TV starting playback.'));
+      } catch(error) {
+        if(!open())return;
+        if(!current.cancelRequested&&!current.committing)throw error;
+        activeSubUploadId=null;progressText.textContent=refresh();status(refresh,true);
+      } finally {
+        upload=null;cancelButton.disabled=false;
       }
-      const committed=await rpc('subtitle_upload_commit',{upload_id:uploadId});
-      activeSubUploadId=null;
-      progressText.textContent=bi('字幕已接收：%s（电视正在自动挂载播放）。','Subtitle received: %s (TV mounting playback).',committed.file_name||chosen.name);
-      status(()=>bi('字幕上传完成，电视将对当前片源起播。','Subtitle upload complete; TV starting playback.'));
-    }),button(()=>t(91483,'取消上传'),async()=>{
-      if(!activeSubUploadId){progressText.textContent=bi('当前无进行中的字幕上传。','No active subtitle upload.');return;}
-      await rpc('subtitle_upload_cancel',{upload_id:activeSubUploadId});
-      activeSubUploadId=null;progressText.textContent=bi('已取消并清理暂存字幕。','Cancelled and cleaned staged subtitle.');
-      status(()=>bi('已取消字幕上传。','Subtitle upload cancelled.'));
-    }));
+    }),cancelButton);
     card.append(progressText,actions);
     byId('rows').replaceChildren(card);
     status(()=>bi('手机配对字幕上传已就绪。','Paired subtitle upload ready.'));

@@ -6,10 +6,6 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from lib.utils.kodi.utils import (
-    is_youtube_addon_enabled,
-)
-
 _HASH_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _DISPLAY_METADATA_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -226,6 +222,7 @@ def candidate_from_payload(data: Any) -> StremioPlaybackCandidate:
 
 def current_stremio_playback_capabilities() -> Dict[str, Any]:
     """Build Stremio playback capabilities from the current Kodi configuration."""
+    from lib.utils.kodi.utils import is_youtube_addon_enabled
     return {"youtube_available": is_youtube_addon_enabled()}
 
 

@@ -709,7 +709,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/widget_refresh.py",
-        "line": 9,
+        "line": 10,
         "anchor": "class WidgetRefreshService:"
       },
       "note": "Reviewed responsibility declaration: Revisioned projection to Home widgets; no catalog or playback policy authority. Not a runtime test result."

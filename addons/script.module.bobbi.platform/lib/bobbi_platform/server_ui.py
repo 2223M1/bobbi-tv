@@ -93,7 +93,7 @@ def activate_emby_account(dialog, store, source):
     from .pan_ui import _failure, _status
     active, _ = store.emby_binding()
     if active is not None and active.id == source.id:
-        dialog.ok(_t(None, '当前浏览账号', 'Active Browsing Account'), _q(source.name) + _t(None, '已是首页与默认片库的当前浏览账号。', ' is already the active browsing account for Home and My Library.'))
+        dialog.ok(_t(None, '当前浏览账号', 'Active Browsing Account'), _q(source.name) + _t(None, '已是默认片库的当前浏览账号。首页仍汇总各 Emby 连接。', ' is already active for My Library. Home still combines your Emby connections.'))
         return False
     try:
         target, generation = store.source_snapshot(source.id)
@@ -137,7 +137,7 @@ def activate_emby_account(dialog, store, source):
         xbmc.executebuiltin('Container.Refresh')
     except Exception:
         pass
-    dialog.ok(_t(None, '已切换当前浏览账号', 'Switched Active Browsing Account'), _t(None, '首页与默认片库已切换到', 'Home and My Library switched to ') + _q(target.name) + _t(None, '，正在播放的影片不受影响。', '; active playback is unaffected.'))
+    dialog.ok(_t(None, '已切换当前浏览账号', 'Switched Active Browsing Account'), _t(None, '默认片库已切换到', 'My Library switched to ') + _q(target.name) + _t(None, '。首页仍汇总各 Emby 连接，优先加载当前账号。正在播放的影片不受影响。', '. Home still combines your Emby connections and loads this account first. Active playback is unaffected.'))
     return True
 
 

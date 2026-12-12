@@ -29,12 +29,23 @@ DELIVERY = {'115': (91874, '115 网盘'), 'bt': (91875, 'BT 磁力'),
 
 def delivery_key(source):
     kind = getattr(source, 'type', '')
+    if kind == 'Stremio' and getattr(source, 'debridType', ''):
+        return 'debrid'
+    # A plugin URI may be HTTP, a magnet or a delegated player. Its presence
+    # alone does not establish a direct route, much less a cache receipt.
+    if kind == 'Stremio' or (kind == 'Torrent' and getattr(source, 'stremioMetadata', None)
+                            and not getattr(source, 'addedToDebrid', False)):
+        from lib.clients.stremio.playback import classify
+        try:
+            decision = classify(source)
+        except (TypeError, ValueError):
+            return ''
+        return {'direct_http': 'direct', 'torrent_hash': 'bt'}.get(decision.source_class, '')
     if kind == 'Direct':
         return '115' if getattr(source, 'indexer', '') in _115_INDEXERS else 'direct'
     if kind == 'Torrent':
         return 'debrid' if getattr(source, 'addedToDebrid', False) and getattr(source, 'debridType', '') else 'bt'
-    if kind == 'Debrid' or (
-            kind == 'Stremio' and getattr(source, 'debridType', '')):
+    if kind == 'Debrid':
         return 'debrid'
     return ''
 

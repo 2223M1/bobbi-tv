@@ -22,6 +22,92 @@ def _event(kind, position=10.0):
     }
 
 
+@pytest.mark.parametrize(('switch_at', 'same_account'), [
+    ('loader', True), ('readback', True), ('readback', False),
+])
+def test_offline_retry_snapshot_is_fenced_even_after_reporter_session_eviction(tmp_path, switch_at, same_account):
+    calls = []
+    offline = [False]
+    replaying = [False]
+
+    def start_new(stage):
+        if replaying[0] and switch_at == stage:
+            replaying[0] = False
+            event = dict(_event('AV_START'), request_id='new-current')
+            # Same remote library and same item, potentially a different user
+            # on that server. Only the same user's prior progress is superseded.
+            if not same_account:
+                event['data']['_owned_source'].update(source_id='d' * 32, user_id='other-user')
+            assert reporter.on_playback_event(event)
+
+    def request(path, **kwargs):
+        if offline[0]:
+            raise PanError('PAN_NETWORK_ERROR')
+        calls.append((path, kwargs['data']['PositionTicks']))
+
+    def read(_iid):
+        start_new('readback')
+        return {'UserData': {'Played': False, 'PlaybackPositionTicks': 10 * mod.TICKS_PER_SECOND}}
+
+    client = SimpleNamespace(session=SimpleNamespace(
+        budget=lambda *_: nullcontext(), request=request), _item=read)
+
+    def load(*_args):
+        start_new('loader')
+        return client, {}
+
+    hub = mod.EmbyInvalidationHub(tmp_path)
+    reporter = mod.EmbySessionReporter(tmp_path, hub, client_loader=load, start_worker=False)
+    try:
+        first = _event('AV_START')
+        assert reporter.on_playback_event(first)
+        reporter.drain_once(flush_pending=False)
+        offline[0] = True
+        assert reporter.on_playback_event(_event('TERMINAL', 200))
+        reporter.drain_once(flush_pending=False)
+        assert first['request_id'] in reporter._pending_stops
+        for i in range(32):
+            event = dict(_event('AV_START'), request_id=f'unrelated-{i}', observed_clock=False)
+            event['data']['_owned_source']['item_id'] = f'other-{i}'
+            assert reporter.on_playback_event(event)
+        assert first['request_id'] not in reporter._sessions
+        calls.clear()
+        offline[0] = False
+        replaying[0] = True
+        reporter._flush_pending_stops()
+        assert not replaying[0], 'new playback arrived while retry was in flight'
+        assert not reporter._pending_stops
+        assert calls == ([] if same_account else [
+            ('/Sessions/Playing/Stopped', 200 * mod.TICKS_PER_SECOND),
+        ])
+    finally:
+        reporter.close()
+        hub.close()
+
+
+def test_registry_rejects_second_source_for_same_emby_server_and_user(tmp_path):
+    from bobbi_core.library_contract import LibraryError
+    from bobbi_platform.libraries import Registry, Source
+
+    store = Registry(tmp_path / 'libraries.sqlite3')
+    try:
+        def source(letter, user, location):
+            return Source(letter * 32, letter, 'media_server', location, password='tok-' + letter,
+                metadata={'schema': 1, 'provider': 'emby', 'server_id': 'same-server', 'user_id': user})
+
+        a = source('a', 'first-user', 'https://emby.example.test')
+        alias = source('b', 'first-user', 'https://alternate.example.test')
+        b = source('c', 'different-user', a.location)
+        store.save(a, activate_emby=store.emby_binding()[1])
+        with pytest.raises(LibraryError, match='INVALID_SOURCE'):
+            store.save(alias, activate_emby=store.emby_binding()[1])
+        assert store.emby_binding()[0] == a
+        store.save(b, activate_emby=store.emby_binding()[1])
+        assert store.sources() == (a, b)
+    finally:
+        store.close()
+
+
 def test_progress_storage_retry_waits_and_retains_latest_position(tmp_path):
     clock = [100.0]
     blocked = [False]

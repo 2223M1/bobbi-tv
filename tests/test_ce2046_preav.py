@@ -242,7 +242,7 @@ def test_source_window_before_show_has_visible_feedback_and_stops_jobs(monkeypat
         def doModal(self): shown.append(True)
     path = ROOT/'addons/plugin.video.bobbi/lib/gui/source_select.py'
     tree = ast.parse(path.read_text(encoding='utf-8'))
-    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'SourceSelect')
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == '_SourcePicker')
     method = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == 'doModal')
     block = ast.fix_missing_locations(ast.Module(body=[ast.ClassDef(name='SourceSelect',
         bases=[ast.Name(id='Parent', ctx=ast.Load())], keywords=[], body=[method], decorator_list=[])], type_ignores=[]))

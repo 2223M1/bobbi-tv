@@ -2258,3 +2258,7 @@ msgstr ""
 msgctxt "#32408"
 msgid "Check updates, auto-update policy, recovery, diagnostics & system info"
 msgstr ""
+
+msgctxt "#32409"
+msgid "Full Plot"
+msgstr ""

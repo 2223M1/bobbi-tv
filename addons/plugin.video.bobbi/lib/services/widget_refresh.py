@@ -1,4 +1,5 @@
 """One shared, drainable dependency worker; the owner only publishes revisions."""
+from hashlib import sha256
 from queue import Empty, Full, Queue
 from threading import Event, Lock, Thread
 from time import monotonic, time
@@ -296,7 +297,9 @@ class WidgetRefreshService:
                 return
             hub.ensure_ws_listener(sid, gen)
             snap = hub.poll_server_digest(sid, gen)
-            revs.append(f"{sid[:8]}:{snap['revision']}")
+            # A browse switch rotates the local generation even when the
+            # new server's status snapshot has the same remote revision.
+            revs.append(f"{sid}:{gen}:{snap['revision']}")
             prev_rev = self._emby_seen_revisions.get((sid, gen))
             self._emby_seen_revisions[(sid, gen)] = snap['revision']
             if prev_rev is not None and snap['revision'] != prev_rev:
@@ -305,7 +308,7 @@ class WidgetRefreshService:
                     # Synced confirmation happens in emby_dynamic only after directory readback succeeds.
                     self._schedule_container_refresh(sid, gen, snap['revision'], folder)
         if revs:
-            joined = ','.join(revs)
+            joined = sha256(','.join(revs).encode('ascii')).hexdigest()
             self._offer({
                 'emby_server': joined,
                 'emby_resume': joined,

@@ -27,7 +27,7 @@ def test_retry_button_preserves_native_cards_filter_and_focus(window, monkeypatc
     window._source_interacted = False
     window._selection_locked = False
     window.list_sources = []
-    window._filter_spec = ('quality_tab', '1080p') if filtered else None
+    window._filters = {'quality': ('quality_tab', '1080p', '1080')} if filtered else {}
     window.filter_applied = filtered
     session = window.source_session = SourceListSession({}, lambda rows: rows)
     a, b, c = source('a'), source('b'), source('c', '2160p')
@@ -91,7 +91,7 @@ def test_provider_status_does_not_republish_unchanged_window_metadata(window, mo
     window._auto_select_pending = False
     window.list_sources = []
     window.source_pump = None
-    window._filter_spec = None
+    window._filters = {}
     applied = []
     window.add_item_information_to_window = lambda info: applied.append(info.copy())
     session = window.source_session = SourceListSession({}, lambda rows: rows)

@@ -181,7 +181,7 @@
         <label />
         <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
         <texturenofocus>bobbi/glass/hero-play-pill.png</texturenofocus>
-        <onright condition="Integer.IsGreater(Container(9000).NumItems,0) | Control.IsVisible(11) | Control.IsVisible(7) | Control.IsVisible(984) | Control.IsVisible(985)">9000</onright>
+        <onright condition="Integer.IsGreater(Container(9000).NumItems,0) | Control.IsVisible(11) | Control.IsVisible(7) | Control.IsVisible(984) | Control.IsVisible(985) | Control.IsVisible(986)">9000</onright>
         <ondown condition="Integer.IsGreater(Container(50).NumItems,0)">50</ondown>
         <ondown condition="!Integer.IsGreater(Container(50).NumItems,0)">noop</ondown>
         <onup>noop</onup>
@@ -245,6 +245,11 @@
       <include content="TextPill"><param name="id">7</param><param name="label">$LOCALIZE[32174]</param><param name="width">200</param><param name="visible">Integer.IsGreater(ListItem.DBID,0)</param></include>
       <include content="TextPill"><param name="id">14</param><param name="label">$LOCALIZE[32175]</param><param name="width">156</param><param name="visible">Integer.IsGreater(ListItem.DBID,0)</param></include>
       <include content="TextPill"><param name="id">6</param><param name="label">$LOCALIZE[32176]</param><param name="width">200</param><param name="visible">Integer.IsGreater(ListItem.DBID,0)</param></include>
+      <include content="TextPill">
+        <param name="id">986</param><param name="label">$LOCALIZE[32409]</param><param name="width">184</param>
+        <param name="visible">Container(4).HasNext | Container(4).HasPrevious</param>
+        <param name="onclick">RunScript(special://skin/scripts/detail_plot.py)</param>
+      </include>
     </control>
 
     <control type="button" id="8">

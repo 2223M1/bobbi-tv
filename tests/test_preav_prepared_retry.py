@@ -504,7 +504,7 @@ def test_fresh_retry_cas_uses_real_account_generation_lock(tmp_path, monkeypatch
 
 def test_actual_source_selection_passes_frozen_account_only_for_automatic_retry(monkeypatch):
     tree = ast.parse((ROOT/'addons/plugin.video.bobbi/lib/gui/source_select.py').read_text(encoding='utf-8'))
-    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'SourceSelect')
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == '_SourcePicker')
     method = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == '_resolve_item')
     # Annotations are irrelevant to execution and avoid importing the GUI graph.
     for arg in method.args.args: arg.annotation = None

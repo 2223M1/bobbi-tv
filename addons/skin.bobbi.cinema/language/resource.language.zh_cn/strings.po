@@ -2259,3 +2259,7 @@ msgstr "更新与系统"
 msgctxt "#32408"
 msgid "Check updates, auto-update policy, recovery, diagnostics & system info"
 msgstr "检查更新、自动更新策略、版本恢复、诊断与系统信息"
+
+msgctxt "#32409"
+msgid "Full Plot"
+msgstr "完整剧情"

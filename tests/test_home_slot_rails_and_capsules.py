@@ -358,7 +358,7 @@ def test_emby_home_rail_zero_network_when_unconfigured_and_multi_account_isolate
 
     monkeypatch.setattr(emby_dynamic, 'Client', MockClient)
     emby_dynamic.execute_home_rail(13, {'action': 'emby_rail', 'section': 'resume'})
-    assert network_calls == ['srvA01', 'srvB02']
+    assert network_calls == ['srvB02', 'srvA01']
     _, rows, count = added[-1]
     assert count == 2
     url_a, item_a, folder_a = rows[0]
@@ -371,8 +371,8 @@ def test_emby_home_rail_zero_network_when_unconfigured_and_multi_account_isolate
     assert item_a.props['Bobbi.Emby.Authority'] == 'emby_server'
     assert '客厅 Emby' in item_a.label2 and '书房 Emby' in item_b.label2
 
-    # A may be removed while the later source B is still being read. A's already
-    # rendered card must not appear (or write history) in the published directory.
+    # A may be removed while the active source B is being read. The saved
+    # snapshot of A must not appear in the published directory.
     previous_page = MockClient.page_rows
     def delayed_page(self, *args, **kwargs):
         if self.saved['server_id'] == 'srvB02':
@@ -383,6 +383,122 @@ def test_emby_home_rail_zero_network_when_unconfigured_and_multi_account_isolate
     monkeypatch.setattr(MockClient,'page_rows',delayed_page)
     emby_dynamic.execute_home_rail(14, {'section':'resume'})
     assert added[-1][2] == 1 and added[-1][1][0][1].props['Bobbi.Emby.SourceId'] == id_b
+
+
+@pytest.mark.parametrize('section', ['resume', 'recent'])
+def test_emby_home_favors_active_source_without_reordering_or_reusing_routes(tmp_path, monkeypatch, section):
+    from contextlib import nullcontext
+    from urllib.parse import parse_qs, urlsplit
+    from bobbi_platform import emby_dynamic, paths
+    from bobbi_platform.libraries import Registry, Source
+
+    monkeypatch.setattr(paths, 'profile_root', lambda *a: tmp_path)
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _: str(tmp_path)))
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
+        Monitor=lambda: SimpleNamespace(abortRequested=lambda: False), getInfoLabel=lambda _: 'Master user'))
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(ListItem=lambda **_: SimpleNamespace(
+        setLabel2=lambda _: None, setProperty=lambda *_: None, setInfo=lambda *_: None,
+        setContentLookup=lambda _: None, setArt=lambda _: None)))
+    rows, ended, requested = [], [], []
+    monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(
+        setContent=lambda *a: None, addDirectoryItems=lambda _h, items, _n: rows.extend(items),
+        endOfDirectory=lambda _h, **kw: ended.append(kw)))
+
+    store = Registry(tmp_path / 'libraries.sqlite3')
+    ids = [letter * 32 for letter in 'abcdef']
+    try:
+        for i, source_id in enumerate(ids):
+            store.save(Source(source_id, f'Source {i}', 'media_server', 'https://emby.example.test',
+                password=f'token-{i}', metadata={'schema': 1, 'provider': 'emby', 'server_id': 'server',
+                    'user_id': f'user{i}'}), activate_emby=store.emby_binding()[1])
+        assert store.emby_binding()[0].id == ids[5]
+
+        def activate(i):
+            store.save(store.get(ids[i]), activate_emby=store.emby_binding()[1])
+
+        switch_during_read = [False]
+
+        class MockClient:
+            def __init__(self, _, saved):
+                self.index = int(saved['user_id'][-1])
+                assert saved['token'] == f'token-{self.index}'
+                self.session = SimpleNamespace(budget=lambda _: nullcontext())
+
+            def _identity(self, **_kw):
+                requested.append(self.index)
+
+            def page_rows(self, query, page, size, **_kw):
+                assert (query, page) == ('view:' + section, 1)
+                if switch_during_read[0]:
+                    switch_during_read[0] = False
+                    activate(4)
+                return ([dict(Id=f'item{i}', Name=f'Item {i}', Type='Movie', MediaSources=[{'Id': 'cut'}],
+                    UserData={'PlaybackPositionTicks': (self.index + 1) * 10_000_000}) for i in range(size)], size)
+
+        monkeypatch.setattr(emby_dynamic, 'Client', MockClient)
+
+        def read():
+            rows.clear(); ended.clear(); requested.clear()
+            emby_dynamic.execute_home_rail(11, {'section': section})
+            return [parse_qs(urlsplit(target).query) for target, _, _ in rows]
+
+        cards = read()
+        assert requested == [5, 0, 1, 2, 3]
+        assert [c['source'][0] for c in cards] == [sid for sid in ids[:4] + ids[5:] for _ in range(4)]
+        assert [c['id'][0] for c in cards] == ['item0', 'item1', 'item2', 'item3'] * 5
+        assert ended == [dict(succeeded=True, cacheToDisc=False)]
+
+        first_old_generation = cards[0]['revision'][0]
+        activate(0)
+        cards = read()
+        assert requested == [0, 1, 2, 3, 4]
+        assert [c['source'][0] for c in cards] == [sid for sid in ids[:5] for _ in range(4)]
+        assert cards[0]['revision'][0] != first_old_generation
+        assert [c['id'][0] for c in cards] == ['item0', 'item1', 'item2', 'item3'] * 5
+
+        switch_during_read[0] = True
+        assert read() == []
+        assert ended == [dict(succeeded=False, cacheToDisc=False)]
+        cards = read()
+        assert requested == [4, 0, 1, 2, 3]
+        assert [c['source'][0] for c in cards] == [sid for sid in ids[:5] for _ in range(4)]
+        assert [source.id for source in store.sources()] == ids
+    finally:
+        store.close()
+
+
+def test_switch_emby_account_invalidates_both_cached_home_rails_even_at_same_server_revision(tmp_path, monkeypatch):
+    from bobbi_platform.libraries import Registry, Source
+
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
+        getCondVisibility=lambda _: True, getInfoLabel=lambda _: ''))
+    spec = importlib.util.spec_from_file_location('home_rail_widget_refresh',
+        ROOT / 'addons/plugin.video.bobbi/lib/services/widget_refresh.py')
+    refresh = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(refresh)
+    tick = [10.0]
+    monkeypatch.setattr(refresh, 'monotonic', lambda: tick[0])
+    hub = SimpleNamespace(ensure_ws_listener=lambda *_: None, poll_server_digest=lambda *_: {'revision': 0})
+    service = refresh.WidgetRefreshService(host=SimpleNamespace(root=tmp_path, _emby_runtime=lambda: (hub, None)))
+    store = Registry(tmp_path / 'libraries.sqlite3')
+    try:
+        for i in 'ab':
+            store.save(Source(i * 32, i, 'media_server', 'https://emby.example.test', password='tok-' + i,
+                metadata={'schema': 1, 'provider': 'emby', 'server_id': 'server', 'user_id': 'user-' + i}),
+                activate_emby=store.emby_binding()[1])
+        service.refresh_emby_realtime()
+        old = service.mailbox.get_nowait()
+        # B -> A -> B: the provider revision and final account ID remain unchanged.
+        # Any in-flight result during A must still be invalidated when B returns.
+        for i in 'ab':
+            store.save(store.get(i * 32), activate_emby=store.emby_binding()[1])
+        tick[0] += 6
+        service.refresh_emby_realtime()
+        assert not service.mailbox.empty()
+        new = service.mailbox.get_nowait()
+        assert all(new[key] != old[key] for key in ('emby_resume', 'emby_recent'))
+    finally:
+        store.close()
 
 
 def test_osd_next_episode_capsule_and_emby_summary_projection():

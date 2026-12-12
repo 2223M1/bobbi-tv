@@ -11,8 +11,36 @@ AXIS = {'library':'source', 'station':'source', 'addon':'source', 'indexer':'sou
         'provider':'group', 'release_group':'group', 'type':'type', 'only_torrents':'type',
         'only_debrid':'type', 'delivery':'type', 'chinese_subtitles':'subtitle', 'language':'language'}
 FLAGS = {'only_torrents':'仅 BT', 'only_debrid':'仅解限服务', 'chinese_subtitles':'标注中文字幕'}
+ROUTES = {'only_torrents': 'bt', 'only_debrid': 'debrid'}
 TITLES = {'library':'源库', 'station':'BT 站点', 'addon':'来源插件', 'indexer':'来源站点', 'quality':'清晰度', 'quality_tab':'清晰度',
           'provider':'压制组', 'release_group':'压制组', 'type':'片源类型', 'delivery':'播放方式', 'language':'语言'}
+
+
+def menu_kind(kind):
+    """One selectable row per dimension, including persisted tab/shortcut choices."""
+    return {'library':'indexer', 'station':'indexer', 'addon':'indexer',
+            'quality_tab':'quality', 'release_group':'provider',
+            'only_torrents':'delivery', 'only_debrid':'delivery'}.get(kind, kind)
+
+
+def language_labels(source, *, display=False):
+    """Providers send either an array or delimited text; never match substrings."""
+    names = {}
+    for field in ('fullLanguages', 'languages'):
+        values = getattr(source, field, None)
+        if isinstance(values, str):
+            values = (values,)
+        if not isinstance(values, (list, tuple, set)):
+            continue
+        for value in values:
+            if isinstance(value, str):
+                for raw in re.split(r'[,;，、；|]', value):
+                    name = visible_name(raw)
+                    if name:
+                        names.setdefault(name.casefold(), name)
+        if display and names:
+            break
+    return tuple(names.values())
 
 
 def choice(kind, value=None, label=None):

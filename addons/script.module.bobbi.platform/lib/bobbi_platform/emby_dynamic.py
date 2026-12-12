@@ -721,6 +721,7 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
             return
 
         store = registry_factory() if registry_factory is not None else Registry(reg_path, read_only=True, timeout=0.05)
+        active, browse_binding = store.emby_binding()
         emby_sources = []
         for src in store.sources():
             if src.kind == 'media_server' and src.metadata.get('provider') == 'emby' and src.password:
@@ -735,6 +736,11 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
 
         had_emby_source = True
         multi_source = len(emby_sources) > 1
+        source_order = {source.id: index for index, (source, _) in enumerate(emby_sources)}
+        if active is not None:
+            # Reserve the active account's turn before the shared time/row
+            # budget is spent. This affects fetching, not the display order.
+            emby_sources.sort(key=lambda row: row[0].id != active.id)
         query = 'view:resume' if section == 'resume' else 'view:recent'
         per_source_limit = min(PAGE, max(4, PAGE // len(emby_sources)))
         rail_deadline = started + HOME_RAIL_TOTAL_BUDGET_SECONDS
@@ -745,6 +751,9 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
             if _aborted() or not binding.is_current():
                 rows = []
                 media_types = []
+                outcome = 'changed'
+                break
+            if store.emby_binding()[1] != browse_binding:
                 outcome = 'changed'
                 break
             remaining_budget = rail_deadline - time.monotonic()
@@ -815,18 +824,18 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
             if added_for_source:
                 published_sources.append((source, rev, len(rows) - added_for_source, len(rows)))
         # A later slow source may span a profile switch or invalidate an earlier account.
-        if not binding.is_current() or _aborted():
+        if not binding.is_current() or _aborted() or store.emby_binding()[1] != browse_binding:
             outcome = 'changed'
         else:
             live_rows, live_types = [], []
-            for source, rev, lo, hi in published_sources:
+            for source, rev, lo, hi in sorted(published_sources, key=lambda group: source_order[group[0].id]):
                 try:
                     if store.source_snapshot(source.id) == (source, rev):
                         live_rows.extend(rows[lo:hi]); live_types.extend(media_types[lo:hi])
                 except LibraryError:
                     continue
             rows, media_types = live_rows, live_types
-            if not binding.is_current() or _aborted():
+            if not binding.is_current() or _aborted() or store.emby_binding()[1] != browse_binding:
                 outcome = 'changed'
         if outcome != 'changed':
             succeeded = True
