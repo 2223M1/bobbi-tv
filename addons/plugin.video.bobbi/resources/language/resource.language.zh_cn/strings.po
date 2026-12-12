@@ -5600,8 +5600,8 @@ msgid "Allow Phone Management for Current Library?"
 msgstr "允许手机管理当前片库？"
 
 msgctxt "#91272"
-msgid "Use only on a trusted LAN. Anyone scanning can view this library index, organize works, and cancel scans, without playing media or reading cloud logins. Expires in 15 min; closing this QR window revokes access immediately without canceling scans."
-msgstr "仅在可信局域网使用。扫码者可查看所选片库的本地索引、整理作品和取消扫描，不能播放或读取网盘登录。授权最多 15 分钟，关闭此二维码窗口立即撤销；后台扫描不会被取消。"
+msgid "Use a trusted network. Anyone scanning can browse and organize this library and cancel scans, but cannot read cloud credentials. Playback control needs separate approval. Access ends after 15 minutes or when you close the QR window. Scans continue."
+msgstr "仅在可信局域网使用。扫码者可查看所选片库的索引、整理作品和取消扫描，不能读取网盘登录信息。播放控制需另行授权。授权最多 15 分钟，关闭二维码窗口立即撤销。后台扫描会继续。"
 
 msgctxt "#91273"
 msgid "Phone Permissions (This Session Only)"
@@ -5624,8 +5624,8 @@ msgid "Allow Phone Control of Current Playback?"
 msgstr "允许手机控制当前播放？"
 
 msgctxt "#91278"
-msgid "Anyone scanning can view audio/subtitles and seek or switch tracks. Applies only to confirmed playback under this authorized account; unsupported kernels will not expose control. Closing the QR window revokes access immediately."
-msgstr "扫码者可查看当前音轨和字幕，并拖动进度、切换音轨或字幕。仅对当前授权账号的已确认播放生效；旧内核不支持时不会开放控制。关闭二维码窗口立即撤销。"
+msgid "Anyone scanning can view or switch audio and subtitles, toggle subtitles, seek, pause, resume or stop. Only supported controls for confirmed playback on this account are available. Closing the QR window revokes access immediately."
+msgstr "扫码者可查看和切换音轨与字幕，开关字幕，拖动进度，暂停、继续或停止播放。仅限当前授权账号已确认的播放。播放器不支持的操作不可用。关闭二维码窗口立即撤销。"
 
 msgctxt "#91279"
 msgid "Phone Management Temporarily Unavailable"

@@ -5604,7 +5604,7 @@ msgid "Allow Phone Management for Current Library?"
 msgstr ""
 
 msgctxt "#91272"
-msgid "Use only on a trusted LAN. Anyone scanning can view this library index, organize works, and cancel scans, without playing media or reading cloud logins. Expires in 15 min; closing this QR window revokes access immediately without canceling scans."
+msgid "Use a trusted network. Anyone scanning can browse and organize this library and cancel scans, but cannot read cloud credentials. Playback control needs separate approval. Access ends after 15 minutes or when you close the QR window. Scans continue."
 msgstr ""
 
 msgctxt "#91273"
@@ -5628,7 +5628,7 @@ msgid "Allow Phone Control of Current Playback?"
 msgstr ""
 
 msgctxt "#91278"
-msgid "Anyone scanning can view audio/subtitles and seek or switch tracks. Applies only to confirmed playback under this authorized account; unsupported kernels will not expose control. Closing the QR window revokes access immediately."
+msgid "Anyone scanning can view or switch audio and subtitles, toggle subtitles, seek, pause, resume or stop. Only supported controls for confirmed playback on this account are available. Closing the QR window revokes access immediately."
 msgstr ""
 
 msgctxt "#91279"
