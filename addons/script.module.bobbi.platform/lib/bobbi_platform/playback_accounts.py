@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 
 from bobbi_core.library_contract import LibraryError
-from .libraries import Registry
+from .libraries import Registry, RegistryBusy
 from .pan_accounts import PanError, scope
 
 
@@ -34,6 +34,8 @@ class _RegistrySourceAccounts:
             else:
                 source, rev = store.source_snapshot(source_id)
                 matched_gen = rev == generation
+        except RegistryBusy:
+            raise
         except (LibraryError, OSError, ValueError):
             return False
         finally:
@@ -117,11 +119,17 @@ class PlaybackAccounts:
     def require_current(self, expected, authenticated=True):
         return self._owner(expected).require_current(expected, authenticated=authenticated)
 
-    def is_current(self, expected):
+    def probe_current(self, expected):
+        """None means a busy registry, never permission to use a source."""
         try:
             return self._owner(expected).is_current(expected)
+        except RegistryBusy:
+            return None
         except (ValueError, RuntimeError):
             return False
+
+    def is_current(self, expected):
+        return self.probe_current(expected) is True
 
     def run_if_current(self, expected, operation, authenticated=True):
         return self._owner(expected).run_if_current(expected, operation, authenticated=authenticated)

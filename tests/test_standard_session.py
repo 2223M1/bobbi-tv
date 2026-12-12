@@ -1,4 +1,5 @@
 """Product standard lifecycle tests; no native receipt mocks or hardware claims."""
+from contextlib import closing
 from copy import deepcopy
 from threading import Event
 from types import SimpleNamespace
@@ -6,6 +7,9 @@ import time
 
 import pytest
 
+from bobbi_platform.libraries import Registry, vfs_source
+from bobbi_platform.owned_playback import library_source_scope
+from bobbi_platform.playback_accounts import PlaybackAccounts
 from bobbi_platform.standard_session import StandardSession
 
 
@@ -117,6 +121,46 @@ def test_same_account_refresh_is_not_retirement(actor):
     actor.owner.observe(data['request_id'], data['url'], 2, 100)
     actor.owner.tick()
     assert actor.owner.current_request(data['request_id'])
+
+
+@pytest.mark.parametrize('playing,revoke', [(True, False), (True, True), (False, False)],
+                         ids=['unchanged', 'removed', 'stopped'])
+def test_busy_registry_defers_prefetch_until_source_is_rechecked(actor, tmp_path, playing, revoke):
+    owner, calls = actor.owner, []
+    with closing(Registry(tmp_path / 'libraries.sqlite3')) as store:
+        source = vfs_source('Movies', str(tmp_path))
+        store.save(source)
+        _, generation = store.source_snapshot(source.id)
+        actor.account = library_source_scope(source.id, generation)
+        owner.accounts = PlaybackAccounts(owner.accounts, lambda: None, registry_root=tmp_path)
+        owner.next_loader = lambda current, cancelled: calls.append(current['request_id'])
+        data = begin(actor)
+        assert owner.observe(data['request_id'], data['url'], 99, 100)
+        row = owner.current
+        with store.db:
+            store.db.execute('BEGIN EXCLUSIVE')
+            assert owner.current_request(data['request_id']) is False
+            owner.tick(playing=playing)
+            assert owner.current is row
+            if playing:
+                assert row['state'] == 'playing' and not row['cancel'].is_set()
+                assert [event['terminal_reason'] for event in actor.saved] == ['STARTED']
+            else:
+                assert row['state'] == 'retired' and row['cancel'].is_set()
+            assert owner.worker is None and not calls
+            if revoke:
+                store.db.execute('DELETE FROM sources WHERE id=?', (source.id,))
+
+        owner.tick(playing=playing)
+        if revoke or not playing:
+            assert row['state'] == 'retired' and row['cancel'].is_set()
+            assert actor.saved[-1]['terminal_reason'] == 'ACCOUNT_CHANGED'
+            assert owner.worker is None and not calls
+        else:
+            assert owner.current_request(data['request_id'])
+            assert owner.worker is not None
+            owner.worker.join(1)
+            assert calls == [data['request_id']]
 
 
 def test_missing_then_available_same_request_rechecks_with_backoff(actor):

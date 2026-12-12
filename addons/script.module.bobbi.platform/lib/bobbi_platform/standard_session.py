@@ -223,8 +223,15 @@ class StandardSession:
 
     def tick(self, playing=False):
         row = self.current
-        if row and not self.accounts.is_current(row['account']):
-            self.retire('ACCOUNT_CHANGED')
+        if row:
+            probe = getattr(self.accounts, 'probe_current', self.accounts.is_current)
+            current = probe(row['account'])
+            # An AV_START bookmark can briefly lock the source registry. Do
+            # nothing until a fresh check; never defer a stop or EOF decision.
+            if current is None and playing and row['state'] == 'playing':
+                return
+            if not current:
+                self.retire('ACCOUNT_CHANGED')
         if self.worker and not self.worker.is_alive():
             self.worker.join()
             job, self.worker, self.job = self.job, None, None

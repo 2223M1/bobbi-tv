@@ -20,11 +20,26 @@ from bobbi_core.library_contract import (
 
 
 class RegistryBusy(LibraryError):
-    """The attempted edit was rolled back because another SQLite connection was busy."""
+    """A different SQLite connection prevented the read or edit."""
 
 
 class Registry:
     """SQLite serializes local UI edits; removal never contacts the source."""
+    @staticmethod
+    def _storage_error(error):
+        # Older Kodi Python builds lack sqlite_errorcode. Only an actual
+        # SQLite lock can be retried; corrupt or missing storage stays invalid.
+        if isinstance(error, sqlite3.OperationalError):
+            code = getattr(error, 'sqlite_errorcode', None)
+            if code is not None:
+                busy = (code & 0xff) in (5, 6)
+            else:
+                busy = str(error).partition(':')[0].lower() in (
+                    'database is locked', 'database table is locked', 'database schema is locked')
+            if busy:
+                return RegistryBusy('STORAGE_UNAVAILABLE')
+        return LibraryError('STORAGE_UNAVAILABLE')
+
     def __init__(self, path, *, read_only=False, timeout=None):
         self.path = Path(path)
         self.read_only = read_only
@@ -61,10 +76,10 @@ class Registry:
             if self.db is not None:
                 self.db.close()
             raise
-        except (OSError, sqlite3.Error):
+        except (OSError, sqlite3.Error) as error:
             if self.db is not None:
                 self.db.close()
-            raise LibraryError('STORAGE_UNAVAILABLE') from None
+            raise self._storage_error(error) from None
 
     def _schema(self):
         """Validate locally without turning every scope/job read into a writer."""
@@ -110,8 +125,8 @@ class Registry:
     def sources(self):
         try:
             rows = self.db.execute('SELECT id, record FROM sources ORDER BY rowid LIMIT ?', (MAX_SOURCES + 1,)).fetchall()
-        except sqlite3.Error:
-            raise LibraryError('STORAGE_UNAVAILABLE') from None
+        except sqlite3.Error as error:
+            raise self._storage_error(error) from None
         if len(rows) > MAX_SOURCES:
             raise LibraryError('TOO_MANY_SOURCES')
         sources = []
@@ -266,12 +281,8 @@ class Registry:
                 # source must not move it to the end of the saved list.
                 self.db.execute('INSERT INTO sources(id, record) VALUES (?,?) '
                                 'ON CONFLICT(id) DO UPDATE SET record=excluded.record', (source.id, raw))
-        except sqlite3.OperationalError as error:
-            if (getattr(error, 'sqlite_errorcode', 0) & 0xff) in (5, 6):
-                raise RegistryBusy('STORAGE_UNAVAILABLE') from None
-            raise LibraryError('STORAGE_UNAVAILABLE') from None
-        except sqlite3.Error:
-            raise LibraryError('STORAGE_UNAVAILABLE') from None
+        except sqlite3.Error as error:
+            raise self._storage_error(error) from None
 
     @staticmethod
     def _mint_emby_revision(secret_hex, source_id):
@@ -355,8 +366,8 @@ class Registry:
                 return True
             row = self.db.execute('SELECT value FROM metadata WHERE key=?',
                                   ('emby_retained_revisions:' + source.id,)).fetchone()
-        except sqlite3.Error:
-            raise LibraryError('STORAGE_UNAVAILABLE') from None
+        except sqlite3.Error as error:
+            raise self._storage_error(error) from None
         if row is None or not isinstance(row[0], str):
             return False
         try:
@@ -397,8 +408,8 @@ class Registry:
         """
         try:
             return self._source_snapshot(source_id)
-        except sqlite3.Error:
-            raise LibraryError('STORAGE_UNAVAILABLE') from None
+        except sqlite3.Error as error:
+            raise self._storage_error(error) from None
 
     def _source_snapshot(self, source_id):
         source = self.get(source_id)
