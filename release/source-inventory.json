@@ -1301,7 +1301,7 @@
       "resources/language_packs/provenance.json": "ef6c2702fd4fecdd0910a2b058ea5cfe1ee02357d4e8672f24a5873ce0470d98",
       "resources/language_packs/resource.language.zh_cn-11.0.105.zip": "3afd256581ffb40c6439c8f55f00db747459d97b0e664f97b84aab6a81821a9a",
       "resources/renderer/ce-armhf/libbobbi_liquid_glass.so": "412845696b3370d7e190ee4045138cda46855bd6f8d2c7c99a0c7bc9a37c0647",
-      "resources/renderer/glass_assets.json": "108a4d9d256f1f9699ab1aace123afb434abfa933842ce6c6fd4b11b60cc6e94",
+      "resources/renderer/glass_assets.json": "18cd49b29b5dd0b1cde6b926cccd9c3d016976ada3a5173daa62a4f2e94fee90",
       "resources/skins/Default/1080i/account-login.xml": "56e71dc6a915d3216dbcd7e9337ed0e5c80c1660f10c9afc8d98ec9996a9cb45"
     },
     "skin.bobbi.cinema": {
@@ -1337,7 +1337,7 @@
       "1080p/DialogExtendedProgressBar.xml": "2d93068178ca57cb8e4ac9e1231abd7555202f3756c0354bf99f9d7262712745",
       "1080p/DialogFullScreenInfo.xml": "2bb204be718aa1e869de29160bb0e92d7069b279d5e526f21bd7f345944f75b8",
       "1080p/DialogGameControllers.xml": "d6c080512acd149a0b71eda593f5ff2fae31f710b385b45c620c2518fce98c70",
-      "1080p/DialogKeyboard.xml": "db0f91d4b7764e729e7110372e036b12a5421901d9ed7bd199ebed7bd7b6ea14",
+      "1080p/DialogKeyboard.xml": "153819a7af6be8b5c361dade4a09f024934708183d241f01cb45206cfc5c1455",
       "1080p/DialogMediaSource.xml": "bfaa8411e7c74024f671255f278a3ec8797046da678958a2b5c92e4fab18760b",
       "1080p/DialogMusicInfo.xml": "4e692e4f29a751bfe7a8c2d718ffa33374d6b07ae9180921fa9d4eb33016eb3d",
       "1080p/DialogNotification.xml": "2faf83980a086d32b3e848f74660c85e110711e55213929d0e8c9c6ae3e10bc2",
@@ -1379,7 +1379,7 @@
       "1080p/Includes_OSD.xml": "ccccc257c2d48fa4e1171db9e421d91b0c4062d443caad4ef5c7e5af74aac38d",
       "1080p/Includes_Paths.xml": "1897583baf944f98c36f0a874781f35d043f81e949ced5db7bb850313fb9ec89",
       "1080p/Includes_Titles.xml": "f5bb779aaab96754acc14e9a4997509de06996a9a753752c0f311520ef5535b2",
-      "1080p/Includes_Views.xml": "e3f0d5f74738d001d0133c0b13f9b5add5e80fb4c5151cf8b57b8f59ed36cef4",
+      "1080p/Includes_Views.xml": "7ef248e5f7a6f19335a52a528abe81b70f60a7d14aa1e5d912e8d116b51150fc",
       "1080p/IncludesBackgroundBuilding.xml": "444cdbe074552aea53691c225f95583f18d4f019f0eb65c19cecb84a76df4a6b",
       "1080p/IncludesCinema.xml": "556c922cee62beefdcbe9d339782d99a12fc5ddc0d7b2ecd9eeeef9db04f7346",
       "1080p/IncludesCinemaDirectory.xml": "bedbc37caeb52796ebec61f5d17b2450e6c42527e7944bdcf6de8594f8ed37e4",

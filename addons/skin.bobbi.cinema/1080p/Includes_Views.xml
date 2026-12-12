@@ -238,6 +238,13 @@
         <left>1710</left><top>52</top><width>144</width><height>56</height>
         <label>$VAR[DirectoryPosition]</label>
         <font>Card24</font><textcolor>D9EBEBF5</textcolor><align>center</align><aligny>center</aligny>
+        <visible>!Integer.IsGreater(Container.NumItems,9999)</visible>
+      </control>
+      <control type="label">
+        <left>1710</left><top>52</top><width>144</width><height>56</height>
+        <label>$VAR[DirectoryPosition]</label>
+        <font>CardSub22</font><textcolor>D9EBEBF5</textcolor><align>center</align><aligny>center</aligny>
+        <visible>Integer.IsGreater(Container.NumItems,9999)</visible>
       </control>
     </control>
   </include>
@@ -801,6 +808,7 @@
     <value condition="!String.IsEmpty(ListItem.Label2)">$INFO[ListItem.Label2]</value>
   </variable>
   <variable name="DirectoryPosition">
+    <value condition="Integer.IsGreater(Container.CurrentItem,0) + Integer.IsGreater(Container.NumItems,9999)">$INFO[Container.CurrentItem]/$INFO[Container.NumItems]</value>
     <value condition="Integer.IsGreater(Container.CurrentItem,0)">$INFO[Container.CurrentItem] / $INFO[Container.NumItems]</value>
     <value>$LOCALIZE[31025]  $INFO[Container.NumItems]</value>
   </variable>

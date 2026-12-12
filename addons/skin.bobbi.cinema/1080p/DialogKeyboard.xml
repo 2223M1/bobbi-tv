@@ -988,7 +988,7 @@
         <control type="radiobutton" id="310">
           <left>0</left><top>0</top><width>300</width><height>66</height>
           <label>$LOCALIZE[32430]</label>
-          <font>Label28</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
+          <font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
           <textoffsetx>24</textoffsetx><aligny>center</aligny>
           <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
           <texturenofocus colordiffuse="22FFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>
