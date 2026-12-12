@@ -1,18 +1,11 @@
 """In-memory picker rows. Only the indexed player may open these files."""
-from dataclasses import dataclass, field
 import re
 
 from bobbi_core.library_labels import ref, visible_name
 from bobbi_core.search_completion import SearchCompletion, SearchResults
-from lib.domain.torrent import TorrentStream
+from lib.domain.torrent import OwnedFile
 
 LABELS = {'emby': 'Emby', 'jellyfin': 'Jellyfin'}
-
-
-@dataclass
-class OwnedFile(TorrentStream):
-    indexed_params: dict = field(default_factory=dict)
-    match: dict = field(default_factory=dict)
 
 
 def target_for(ids, mode, tv):

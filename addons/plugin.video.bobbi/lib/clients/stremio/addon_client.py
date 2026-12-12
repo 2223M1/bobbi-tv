@@ -10,7 +10,7 @@ from lib.api.stremio.addon_manager import Addon, build_addon_instance_label
 from lib.api.stremio.models import Meta, MetaPreview, Stream
 from lib.clients.base import BaseClient, TorrentStream
 from lib.clients.stremio.helpers import get_addon_by_key, get_addon_display_name
-from lib.clients.stremio.playback import classify, normalize_stream
+from lib.domain.stremio import classify, normalize_stream
 from lib.clients.stremio.protocol import (
     build_resource_url,
     cache_ttl_seconds,

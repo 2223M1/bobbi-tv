@@ -38,6 +38,22 @@ def credential(user):
     return dict(app='os_linux', cookies=dict(UID=user+'_fixture', CID='fixture-cid', SEID='fixture-seid'))
 
 
+def picker_modal(gui_path):
+    tree = ast.parse(gui_path.read_text(encoding='utf-8'))
+    classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
+    dialog = classes['SourceSelect']
+    # Older revisions define doModal directly. Follow the shared picker only
+    # when it is the dialog's first base, never an unrelated window's method.
+    owners = [dialog]
+    if dialog.bases and isinstance(dialog.bases[0], ast.Name) and dialog.bases[0].id == '_SourcePicker':
+        owners.append(classes['_SourcePicker'])
+    for owner in owners:
+        for node in owner.body:
+            if isinstance(node, ast.FunctionDef) and node.name == 'doModal':
+                return owner.name, node
+    raise AssertionError('SourceSelect.doModal not found on the dialog or its shared picker')
+
+
 def run_case(repo, root, transition, modules):
     qq, failure, runtime, Host, AccountManager, ShareError, Client, Binding, SourceListSession, TorrentStream, rank_sources = modules
     root.mkdir()
@@ -131,9 +147,7 @@ def run_case(repo, root, transition, modules):
             # Execute the production GUI controller method; only its widget,
             # resolver window shell, and native snapshot transport are replaced.
             gui_path = repo/'addons/plugin.video.bobbi/lib/gui/source_select.py'
-            tree = ast.parse(gui_path.read_text(encoding='utf-8'))
-            cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name=='SourceSelect')
-            method = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name=='doModal')
+            owner, method = picker_modal(gui_path)
             records = {}
             class ResolverWindow:
                 def __init__(self, *args, source, **kwargs):
@@ -180,10 +194,11 @@ def run_case(repo, root, transition, modules):
             obj._run_progressive_window = window
             with patch.dict(sys.modules, {'lib.native_support':native}):
                 result = namespace['doModal'](obj)
+            assert result is False and 'binding_failure' in records, 'Manual retry must fail and return to the picker'
             fresh = query() if manager.snapshot()['authenticated'] else None
             final = records['after_second_transition']
             expected_keys = sorted([key, bt_key])
-            return dict(transition=transition, source_select_doModal_executed=True, doModal_result=result,
+            return dict(transition=transition, source_select_doModal_executed=True, doModal_owner=owner, doModal_result=result,
                         old_epoch=scope_a['epoch'], intermediate_epoch=scope_b['epoch'], current_epoch=manager.snapshot()['epoch'],
                         host_account_callback_seen=host.account_changes.is_set(), before=before, first_clear=first_clear,
                         **records, fresh_query_failure=fresh.shareFailure if fresh else None,
@@ -229,7 +244,9 @@ def main():
             violations.append(row['transition']+': candidate/focus/isolation control failed')
         observed = (end['failure']=='share_revoked' and not end['recommended']
                     and end['session_scope_epoch']==row['current_epoch'])
-        fixed = not end['failure'] and end['recommended'] and not end['cancelled']
+        fixed = (not end['failure'] and not end['share_state_present'] and end['recommended']
+                 and not end['cancelled'] and end['session_scope_epoch'] == row['current_epoch']
+                 and row['same_account_poll']['state_epoch'] == row['intermediate_epoch'])
         if not (observed if args.expect=='current-bug' else fixed):
             violations.append(row['transition']+': expected '+args.expect+' contract not satisfied')
     paths = ['addons/script.module.bobbi.core/lib/bobbi_core/source_list_session.py',

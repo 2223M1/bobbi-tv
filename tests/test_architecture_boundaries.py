@@ -46,12 +46,16 @@ import sys
 from types import SimpleNamespace
 sys.path[:0] = sys.argv[1:3]
 from lib.cinema.source_facets import filtered, counts
+from lib.utils.general.source_platform import source_libraries
 a = SimpleNamespace(type="Stremio", url="https://example.invalid/clip.mp4", languages="English, Spanish")
 b = SimpleNamespace(type="Torrent", languages=["English"])
 rules = {"language": ("language", "English", "English"), "type": ("delivery", "direct", "HTTP")}
 assert filtered([a,b], rules, {}) == [a]
 assert counts([a,b], rules, "type", {}) == (2, {("delivery","bt"):1, ("delivery","direct"):1})
-assert not [name for name in sys.modules if name.startswith(("xbmc", "lib.gui", "lib.db", "lib.services"))]
+from lib.domain.torrent import TorrentStream
+assert not source_libraries(TorrentStream(type="Direct", indexer="Emby", sourceLibraries={"x":"Spoofed"}))
+assert not [name for name in sys.modules if name.startswith(
+    ("xbmc", "lib.gui", "lib.db", "lib.services", "lib.clients", "lib.utils.player", "bobbi_platform"))]
 '''
     result = subprocess.run([sys.executable, '-I', '-c', script,
         str(ROOT / 'addons/plugin.video.bobbi'), str(ROOT / 'addons/script.module.bobbi.core/lib')],

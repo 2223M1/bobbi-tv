@@ -40,8 +40,11 @@ FONT_MAP = {
 # outline times-circle uses Free's solid circle-xmark at its current codepoint.
 ICONS = {char: char for char in '\uf058\uf01b\uf13e\uf1ab\uf6ff\uf55a\uf0a8\uf0a9'}
 ICONS['\uf05c'] = '\uf057'
-SAFE_SCRIPTS = {'cinema_keyboard.py'}
-SCRIPT_SHA256 = {'cinema_keyboard.py': 'dffa7451cf431bef47970eccb43b0b9eb8c168fd64fe330d887ac88fb52f5a2f'}
+SCRIPT_SHA256 = {
+    'cinema_keyboard.py': 'dffa7451cf431bef47970eccb43b0b9eb8c168fd64fe330d887ac88fb52f5a2f',
+    'detail_plot.py': '4ae5dad687df9fea24c72c065b7b381f0630afb89df1c48e3ebc2a71474f6b4f',
+}
+SAFE_SCRIPTS = frozenset(SCRIPT_SHA256)
 FONT_SUFFIXES = {'.ttf', '.otf', '.woff', '.woff2'}
 ARCHIVES = {'.zip', '.rar', '.db', '.sqlite', '.sqlite3', '.pyc'}
 UNSAFE = re.compile(

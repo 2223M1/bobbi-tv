@@ -2,7 +2,7 @@
 from dataclasses import replace
 from queue import Queue
 import sqlite3
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from types import SimpleNamespace
 
 import pytest
@@ -31,6 +31,8 @@ def accounts(tmp_path):
 def owner_host(accounts):
     """Real queue/tick/deadlines; no runtime socket or unrelated service IO."""
     host = object.__new__(Host)
+    host.lock = Lock()
+    host.owned_tracks = {}
     host.profile_revoked = False
     host.profile_current = lambda: True
     host.stopping = Event()

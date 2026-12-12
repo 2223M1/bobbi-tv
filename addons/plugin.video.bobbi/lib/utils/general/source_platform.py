@@ -35,7 +35,7 @@ def delivery_key(source):
     # alone does not establish a direct route, much less a cache receipt.
     if kind == 'Stremio' or (kind == 'Torrent' and getattr(source, 'stremioMetadata', None)
                             and not getattr(source, 'addedToDebrid', False)):
-        from lib.clients.stremio.playback import classify
+        from lib.domain.stremio import classify
         try:
             decision = classify(source)
         except (TypeError, ValueError):
@@ -56,7 +56,7 @@ def source_libraries(source):
         return {}
     site = getattr(source, 'indexer', '')
     if site in ('Emby', 'Jellyfin'):
-        from lib.clients.owned_sources import OwnedFile
+        from lib.domain.torrent import OwnedFile
         if isinstance(source, OwnedFile):
             return source.sourceLibraries
     if site == '漫迪 MDsub' and getattr(source, 'guid', '').startswith('mdsub:'):

@@ -23,11 +23,11 @@ from lib.clients.stremio.helpers import (
     get_addon_display_name,
     get_selected_stream_addons,
 )
-from lib.clients.stremio.playback import (
+from lib.clients.stremio.playback import current_stremio_playback_capabilities
+from lib.domain.stremio import (
     StremioPlaybackError,
     candidate_from_payload,
     classify,
-    current_stremio_playback_capabilities,
     normalize_stream,
     payload_from_torrent,
     resolve,

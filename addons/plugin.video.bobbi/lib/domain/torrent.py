@@ -71,3 +71,9 @@ class TorrentStream:
     sourceLibraries: Dict[str, str] = field(default_factory=dict)
     sourceStations: Dict[str, str] = field(default_factory=dict)
     sourceReleaseNote: str = ''
+
+
+@dataclass
+class OwnedFile(TorrentStream):
+    indexed_params: dict = field(default_factory=dict)
+    match: dict = field(default_factory=dict)

@@ -19,10 +19,10 @@ from lib.clients.stremio.helpers import (
     get_selected_tv_addons,
     merge_addons_lists,
 )
-from lib.clients.stremio.playback import (
+from lib.clients.stremio.playback import current_stremio_playback_capabilities
+from lib.domain.stremio import (
     canonicalize_stremio_playback_payload,
     classify,
-    current_stremio_playback_capabilities,
     normalize_stream,
     payload_from_torrent,
 )

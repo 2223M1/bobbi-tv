@@ -239,6 +239,30 @@ def before_optional_voice_key(raw):
     return raw.replace(left + key + right, left + right)
 
 
+def before_full_plot(raw):
+    """Undo only the overflow action and its 72px TextPill clipping repair."""
+    pill = (
+        b'      <include content="TextPill">\n'
+        b'        <param name="id">986</param><param name="label">$LOCALIZE[32409]</param><param name="width">184</param>\n'
+        b'        <param name="visible">Container(4).HasNext | Container(4).HasPrevious</param>\n'
+        b'        <param name="onclick">RunScript(special://skin/scripts/detail_plot.py)</param>\n'
+        b'      </include>\n'
+    )
+    changes = [
+        (pill, b''),
+        (b' | Control.IsVisible(986)">9000</onright>', b'">9000</onright>'),
+        (b'<top>621</top><width>1512</width><height>72</height>\n      <usecontrolcoords>true</usecontrolcoords>',
+         b'<top>624</top><width>1512</width><height>66</height>'),
+    ]
+    for button in (985, 984):
+        start = f'<control type="button" id="{button}">\n        '.encode()
+        changes.append((start + b'<top>3</top>', start))
+    for reviewed, original in changes:
+        assert raw.count(reviewed) == 1
+        raw = raw.replace(reviewed, original)
+    return raw
+
+
 def before_glass_help(raw, chinese):
     reviewed = b'msgid "Uses classic surfaces until live glass can be drawn. Turning off restores classic immediately."'
     original = b'msgid "Classic matte finish by default. Turning on explains real-time refraction vs static glass material for this host. Turning off restores classic immediately."'
@@ -298,6 +322,8 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     # CE2209: compare the reviewed card, entry focus and dependency floor byte for
     # byte before projecting them back onto the previous archive's full hashes.
     visual = visual_rows(skin, rows, data)
+    helper = 'scripts/detail_plot.py'
+    assert rows.pop(helper) == visual.pop(helper) == '4ae5dad687df9fea24c72c065b7b381f0630afb89df1c48e3ebc2a71474f6b4f'
     # Compare only the two reviewed selection-row changes against the original
     # skin. All existing whole-tree fingerprints and other controls stay pinned.
     pick = '1080p/Includes_Dialogs.xml'
@@ -397,11 +423,17 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     for name in ('DialogSeekBar.xml', 'DialogVideoInfo.xml'):
         file = '1080p/' + name
         raw = before_fuse3_back_and_seekbar_and_detail_modal((skin / file).read_bytes(), name)
+        if name == 'DialogVideoInfo.xml':
+            raw = before_full_plot(raw)
         rows[file] = hashlib.sha256(raw).hexdigest()
         visual[file] = hashlib.sha256(ET.canonicalize(raw, with_comments=False).encode()).hexdigest()
     for locale in ('en_gb', 'zh_cn'):
         file = 'language/resource.language.' + locale + '/strings.po'
         raw = before_glass_help((skin / file).read_bytes(), locale == 'zh_cn')
+        label = '完整剧情' if locale == 'zh_cn' else ''
+        suffix = f'\nmsgctxt "#32409"\nmsgid "Full Plot"\nmsgstr "{label}"\n'.encode()
+        assert raw.endswith(suffix)
+        raw = raw[:-len(suffix)]
         rows[file] = visual[file] = hashlib.sha256(raw).hexdigest()
     # Project the opt-in section row out of Includes_HomeNav.generated.xml.
     # Settings.xml is pinned directly in the reviewed CE2236 Fuse3xJuku deltas below.
