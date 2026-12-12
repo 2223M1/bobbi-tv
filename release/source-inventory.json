@@ -448,7 +448,7 @@
       "resources/skins/Default/1080i/search_status.xml": "5fd60c63909902782467a2f92c9ac23a28ef77b06332bc4cbeaa33d7f4f94214",
       "resources/skins/Default/1080i/skip_intro.xml": "06d0e9f022304cfc2bec44ceb7e8b8f51fcd8dadf489cb456f5b2380a53b5f6c",
       "resources/skins/Default/1080i/source_pack_select.xml": "22ef77b7dd7de0a80e46af6af84be02af37e294d06b418c3a07949b5d19d5150",
-      "resources/skins/Default/1080i/source_select.xml": "2238a74600e77448cf3467fb30cbb6abb15f76b0b871348645ddbe80e3cab4f0",
+      "resources/skins/Default/1080i/source_select.xml": "1578c61eb355a1ccb385926210087c22e68d6e5d40dc82ec95bd04119e9afbf8",
       "resources/skins/Default/1080i/source_select_direct.xml": "a40610538f68127e25dff4a08e2dab1cd007bd6b2e135f58f53ece1b53b1498a",
       "resources/skins/Default/1080i/terminal-actions.xml": "5b92c502bd29f3ffe6efccb399efe8c06dada703b6a1c499715bd626a4a2e963",
       "resources/skins/Default/media/AddonWindow/black.png": "c506358dd2958a6ae5954ab7b70db816b6fd41d723044770711a36faf1a235f7",
@@ -1301,7 +1301,7 @@
       "resources/language_packs/provenance.json": "ef6c2702fd4fecdd0910a2b058ea5cfe1ee02357d4e8672f24a5873ce0470d98",
       "resources/language_packs/resource.language.zh_cn-11.0.105.zip": "3afd256581ffb40c6439c8f55f00db747459d97b0e664f97b84aab6a81821a9a",
       "resources/renderer/ce-armhf/libbobbi_liquid_glass.so": "412845696b3370d7e190ee4045138cda46855bd6f8d2c7c99a0c7bc9a37c0647",
-      "resources/renderer/glass_assets.json": "18cd49b29b5dd0b1cde6b926cccd9c3d016976ada3a5173daa62a4f2e94fee90",
+      "resources/renderer/glass_assets.json": "ea6b4a6f6592c22601d3463ec816b66882706a637c61eb38f719b358b640fbd3",
       "resources/skins/Default/1080i/account-login.xml": "56e71dc6a915d3216dbcd7e9337ed0e5c80c1660f10c9afc8d98ec9996a9cb45"
     },
     "skin.bobbi.cinema": {

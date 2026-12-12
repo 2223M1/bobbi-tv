@@ -136,8 +136,13 @@ def test_retry_has_native_theme_button_and_remote_navigation():
     xml = ET.parse(root/'addons/plugin.video.bobbi/resources/skins/Default/1080i/source_select.xml')
     button = xml.find('.//control[@id="1500"]')
     assert button.findtext('font') == 'Button24'
-    assert button.findtext('texturefocus') == 'bobbi/pill.png'
-    assert button.findtext('focusedcolor') == 'FF0A0B0E'
+    filters = xml.find('.//control[@id="1400"]')
+    for tag in ('texturefocus', 'texturenofocus'):
+        texture = button.find(tag)
+        assert texture.text == filters.findtext(tag) == 'bobbi/glass/capsule-56.png'
+        assert texture.attrib == filters.find(tag).attrib
+        assert texture.get('border') == '28,0,28,0'
+    assert button.findtext('focusedcolor') == 'FF1D1D1F'
     assert button.findtext('onright') == '1300'
     assert xml.findtext('.//control[@id="1000"]/onleft') == '1500'
     assert xml.findtext('.//control[@id="1300"]/onleft') == '1500'

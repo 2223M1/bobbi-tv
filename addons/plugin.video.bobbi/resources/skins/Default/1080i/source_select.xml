@@ -155,12 +155,12 @@
 
       <!-- Retry Pill (contract id=1500 preserved 100%) -->
       <control type="button" id="1500">
-        <left>652</left><top>166</top><width>192</width><height>54</height>
+        <left>652</left><top>167</top><width>192</width><height>54</height>
         <label>$INFO[Window().Property(source_retry_label)]</label>
-        <font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF0A0B0E</focusedcolor>
+        <font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
         <align>center</align><aligny>center</aligny>
-        <texturefocus colordiffuse="FFFFFFFF" border="27">bobbi/pill.png</texturefocus>
-        <texturenofocus colordiffuse="24FFFFFF" border="27,0,27,0">bobbi/glass/capsule-56.png</texturenofocus>
+        <texturefocus colordiffuse="FFFFFFFF" border="28,0,28,0">bobbi/glass/capsule-56.png</texturefocus>
+        <texturenofocus colordiffuse="1CFFFFFF" border="28,0,28,0">bobbi/glass/capsule-56.png</texturenofocus>
         <visible>String.IsEqual(Window().Property(source_retry_visible),true)</visible>
         <onup>1300</onup><onright>1300</onright><onleft>1300</onleft><ondown>1000</ondown>
       </control>

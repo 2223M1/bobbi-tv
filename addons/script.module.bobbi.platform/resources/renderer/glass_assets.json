@@ -11,7 +11,7 @@
     "script.module.bobbi.core"
   ],
   "materials": {
-    "plugin.video.bobbi/resources/skins/Default/1080i/source_select.xml": "2238a74600e77448cf3467fb30cbb6abb15f76b0b871348645ddbe80e3cab4f0",
+    "plugin.video.bobbi/resources/skins/Default/1080i/source_select.xml": "1578c61eb355a1ccb385926210087c22e68d6e5d40dc82ec95bd04119e9afbf8",
     "plugin.video.bobbi/resources/skins/Default/media/bobbi/glass/cc-pill-208x96.png": "0c38b103a60814de9b466900885425f70c0a0bb0ea270eef86b433815a5f2f28",
     "plugin.video.bobbi/resources/skins/Default/media/bobbi/glass/cc-pill-251x112.png": "61f007bfa9e5696d13ac1d741e82bd0163c4fcff728e9afa7246a9f6a6417df0",
     "plugin.video.bobbi/resources/skins/Default/media/bobbi/glass/cc-power-208x208.png": "1ddbab0d677425456d5db302b1385439cfcfac8607d9f197f6ef17e979749fb2",
