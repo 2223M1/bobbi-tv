@@ -1561,7 +1561,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_server_scope_poll.py",
-        "line": 133,
+        "line": 135,
         "anchor": "def test_metadata_select_late_lock_keeps_real_owner_queue_alive(accounts, monkeypatch):"
       },
       "note": "Static mapping for real SQLite late locks, real Host queue and selected PlaybackAuthority preservation, unknown-not-logout, fresh strong CAS and serial ABA fencing. Not proof of the device incident's unique cause. Post-55b4f9b documentation assertion, absent from that frozen manifest/graph; not execution or device evidence."
