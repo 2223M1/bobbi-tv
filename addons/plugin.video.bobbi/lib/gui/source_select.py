@@ -1291,8 +1291,14 @@ class _SourcePicker:
                 display_indexer = '、'.join(sorted(set(stations.values())))
             library_names = source_libraries(source)
             if library_names:
-                provider_name = '、'.join(library_names.values())
                 display_indexer = source_platform_label(source)
+                names = library_names.values()
+                if display_indexer in ('Emby', 'Jellyfin'):
+                    # Filter choices include the server to disambiguate libraries.
+                    # The source row already displays it once after the library names.
+                    suffix = ' · ' + display_indexer
+                    names = [name[:-len(suffix)] if name.endswith(suffix) else name for name in names]
+                provider_name = '、'.join(names)
             type_plain = provider_name if library_names else _provider_display_name(provider_name)
             if not library_names and type_plain == display_indexer == IndexerType.STREMIO_DEBRID:
                 display_indexer = _get_source_indexer_label(source, aliases, hide_unnamed=True)

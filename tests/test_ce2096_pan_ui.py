@@ -77,7 +77,7 @@ def test_ui_separate_commit_no_cookie_or_authorization_material(ui, tmp_path):
     assert [a for a, b in ui.calls] == ['pan_login_begin', 'pan_login_poll', 'pan_login_commit']
     assert not (tmp_path / 'pan-accounts-v1.json').exists()
     assert not list(tmp_path.glob('bobbi-pan-qr-*'))
-    assert '播放尚未接入' in ui.messages[-1][1]
+    assert ui.messages[-1] == ('已保存 夸克 登录', '可在“我的文件”浏览目录。暂不支持在选源页播放原文件。')
 
 
 def test_return_during_inflight_poll_never_commits_ready_credentials(ui):

@@ -185,11 +185,8 @@
         <textoffsetx>24</textoffsetx><aligny>center</aligny>
         <texturefocus colordiffuse="FFFFFFFF" border="30,0,30,0">bobbi/glass/capsule-60.png</texturefocus>
         <texturenofocus colordiffuse="22FFFFFF" border="30,0,30,0">bobbi/glass/capsule-60.png</texturenofocus>
-        <radioposx>196</radioposx><radiowidth>60</radiowidth><radioheight>34</radioheight>
-        <textureradioonfocus>bobbi/glass/switch-on-focus.png</textureradioonfocus>
-        <textureradioonnofocus>bobbi/glass/switch-on.png</textureradioonnofocus>
-        <textureradioofffocus>bobbi/glass/switch-off-focus.png</textureradioofffocus>
-        <textureradiooffnofocus>bobbi/glass/switch-off.png</textureradiooffnofocus>
+        <radioposx>196</radioposx><radiowidth>60</radiowidth><radioheight>36</radioheight>
+        <include>BobbiToggleTextures</include>
         <onright>23</onright><onleft>23</onleft><onup>19</onup><ondown>9001</ondown>
       </control>
 

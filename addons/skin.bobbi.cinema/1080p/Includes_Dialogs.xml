@@ -1,5 +1,14 @@
 <?xml version='1.0' encoding='utf-8'?>
 <includes>
+  <include name="BobbiToggleTextures">
+    <textureradioonfocus>bobbi/glass/toggle-on.png</textureradioonfocus>
+    <textureradioonnofocus>bobbi/glass/toggle-on.png</textureradioonnofocus>
+    <textureradioofffocus>bobbi/glass/toggle-off-focus.png</textureradioofffocus>
+    <textureradiooffnofocus>bobbi/glass/toggle-off.png</textureradiooffnofocus>
+    <textureradioondisabled colordiffuse="66FFFFFF">bobbi/glass/toggle-on.png</textureradioondisabled>
+    <textureradiooffdisabled colordiffuse="66FFFFFF">bobbi/glass/toggle-off.png</textureradiooffdisabled>
+  </include>
+
   <!-- on-device floating right Liquid Glass sheet (720 container -> 676x1024 floating card @ right=20) -->
   <include name="SideSheet">
     <param name="title" />
@@ -183,13 +192,8 @@
         <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
         <texturenofocus colordiffuse="1CFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>
         <radioposx>$PARAM[radiox]</radioposx>
-        <radiowidth>64</radiowidth><radioheight>36</radioheight>
-        <textureradioonfocus>bobbi/glass/switch-on-focus.png</textureradioonfocus>
-        <textureradioonnofocus>bobbi/glass/switch-on.png</textureradioonnofocus>
-        <textureradioofffocus>bobbi/glass/switch-off-focus.png</textureradioofffocus>
-        <textureradiooffnofocus>bobbi/glass/switch-off.png</textureradiooffnofocus>
-        <textureradioondisabled colordiffuse="66FFFFFF">bobbi/glass/switch-on.png</textureradioondisabled>
-        <textureradiooffdisabled colordiffuse="66FFFFFF">bobbi/glass/switch-off.png</textureradiooffdisabled>
+        <radiowidth>64</radiowidth><radioheight>38</radioheight>
+        <include>BobbiToggleTextures</include>
       </control>
       <control type="spincontrolex" id="9">
         <width>$PARAM[w]</width><height>66</height>
@@ -866,11 +870,8 @@
         <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
         <texturenofocus colordiffuse="1CFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>
         <radioposx>684</radioposx>
-        <radiowidth>64</radiowidth><radioheight>36</radioheight>
-        <textureradioonfocus>bobbi/glass/switch-on-focus.png</textureradioonfocus>
-        <textureradioonnofocus>bobbi/glass/switch-on.png</textureradioonnofocus>
-        <textureradioofffocus>bobbi/glass/switch-off-focus.png</textureradioofffocus>
-        <textureradiooffnofocus>bobbi/glass/switch-off.png</textureradiooffnofocus>
+        <radiowidth>64</radiowidth><radioheight>38</radioheight>
+        <include>BobbiToggleTextures</include>
         <selected>[!$PARAM[invert] + Skin.HasSetting($PARAM[setting])] | [$PARAM[invert] + !Skin.HasSetting($PARAM[setting])]</selected>
         <onclick condition="!$PARAM[glass]">Skin.ToggleSetting($PARAM[setting])</onclick>
         <onclick condition="$PARAM[glass]">RunScript(script.bobbi.setup,liquid_glass)</onclick>

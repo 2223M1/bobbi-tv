@@ -11,7 +11,7 @@
     "script.module.bobbi.core"
   ],
   "materials": {
-    "plugin.video.bobbi/resources/skins/Default/1080i/source_select.xml": "7da83392ac8bd8384b0cd91d47475d8a716f770429105cd4a0cf24f71582e5e6",
+    "plugin.video.bobbi/resources/skins/Default/1080i/source_select.xml": "2238a74600e77448cf3467fb30cbb6abb15f76b0b871348645ddbe80e3cab4f0",
     "plugin.video.bobbi/resources/skins/Default/media/bobbi/glass/cc-pill-208x96.png": "0c38b103a60814de9b466900885425f70c0a0bb0ea270eef86b433815a5f2f28",
     "plugin.video.bobbi/resources/skins/Default/media/bobbi/glass/cc-pill-251x112.png": "61f007bfa9e5696d13ac1d741e82bd0163c4fcff728e9afa7246a9f6a6417df0",
     "plugin.video.bobbi/resources/skins/Default/media/bobbi/glass/cc-power-208x208.png": "1ddbab0d677425456d5db302b1385439cfcfac8607d9f197f6ef17e979749fb2",
@@ -45,8 +45,8 @@
     "skin.bobbi.cinema/1080p/Font.xml": "ed4c81100eaffa640b1b39b658ef1ac8830534cd1cf8802515c2c3ba5a4ca73f",
     "skin.bobbi.cinema/1080p/Home.xml": "e4a20a03b2982f2a7cf0b0e61c6ed9c4ab91cc7a199cdb87da602a16ba5d5cc2",
     "skin.bobbi.cinema/1080p/Includes.xml": "b6f615d804a44e099a9f00d055ec24fd360be6ab1624b1d16dce8ca6e8f940fa",
-    "skin.bobbi.cinema/1080p/Includes_Home.xml": "a0fcaa3b9882e43db631a36aeecfc0696df3bcdc377808c700dab8d4fb08ac42",
-    "skin.bobbi.cinema/1080p/Includes_Views.xml": "87f3e3ff198444429bf52fa191ae21783c24dc546848c97839632f68e238f08a",
+    "skin.bobbi.cinema/1080p/Includes_Home.xml": "9376f48dede9b47a9cd5912acf129d1f1e96f1192ac43ad8618e7bcccfa04279",
+    "skin.bobbi.cinema/1080p/Includes_Views.xml": "e3f0d5f74738d001d0133c0b13f9b5add5e80fb4c5151cf8b57b8f59ed36cef4",
     "skin.bobbi.cinema/fonts/BobbiTV-CCMedium.ttf": "66f0be92e169b502b43e078a796f887f56f98a5daecdb644167d133f4d0ab49d",
     "skin.bobbi.cinema/media/bobbi/glass/cc-pill-208x96.png": "0c38b103a60814de9b466900885425f70c0a0bb0ea270eef86b433815a5f2f28",
     "skin.bobbi.cinema/media/bobbi/glass/cc-pill-251x112.png": "61f007bfa9e5696d13ac1d741e82bd0163c4fcff728e9afa7246a9f6a6417df0",

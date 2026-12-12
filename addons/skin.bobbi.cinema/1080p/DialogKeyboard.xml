@@ -889,7 +889,7 @@
           </include>
           <include content="KbKey">
             <param name="id">303</param><param name="control">radiobutton</param>
-            <width>136</width><label>大写</label><font>Button24</font>
+            <width>136</width><label>$LOCALIZE[32425]</label><font>Button24</font>
             <include>KbModeDot</include>
             <onup condition="Control.IsVisible(162)">162</onup>
             <onup condition="!Control.IsVisible(162) + Control.IsVisible(161)">161</onup>
@@ -897,7 +897,7 @@
           </include>
           <include content="KbKey">
             <param name="id">304</param><param name="control">radiobutton</param>
-            <width>136</width><label>符号</label><font>Button24</font>
+            <width>136</width><label>$LOCALIZE[32426]</label><font>Button24</font>
             <include>KbModeDot</include>
             <onup condition="Control.IsVisible(163)">163</onup>
             <onup condition="!Control.IsVisible(163) + Control.IsVisible(162)">162</onup>
@@ -906,7 +906,7 @@
           </include>
           <include content="KbKey">
             <param name="id">32</param>
-            <width>472</width><label>空格</label><font>Button24</font>
+            <width>472</width><label>$LOCALIZE[32427]</label><font>Button24</font>
             <onup condition="Control.IsVisible(166)">166</onup>
             <onup condition="!Control.IsVisible(166) + Control.IsVisible(165)">165</onup>
             <onup condition="!Control.IsVisible(165) + Control.IsVisible(164)">164</onup>
@@ -972,11 +972,11 @@
         <orientation>vertical</orientation><itemgap>12</itemgap>
         <onleft>8000</onleft><onright>noop</onright><onup>noop</onup><ondown>noop</ondown>
         <include content="KbSideButton">
-          <param name="id">300</param><param name="label">完成</param>
+          <param name="id">300</param><param name="label">$LOCALIZE[32340]</param>
         </include>
-        <include content="KbSideButton"><param name="id">301</param><param name="label">取消</param></include>
+        <include content="KbSideButton"><param name="id">301</param><param name="label">$LOCALIZE[32428]</param></include>
         <include content="KbSideButton">
-          <param name="id">512</param><param name="label">清空</param>
+          <param name="id">512</param><param name="label">$LOCALIZE[32429]</param>
           <onclick condition="!String.IsEmpty(Window(10103).Property(BobbiIME.Owner))">SetProperty(BobbiIME.Clear,1,10103)</onclick>
           <onclick condition="String.IsEmpty(Window(10103).Property(BobbiIME.Owner))">SendClick(10103,308)</onclick>
         </include>
@@ -987,16 +987,13 @@
         </include>
         <control type="radiobutton" id="310">
           <left>0</left><top>0</top><width>300</width><height>66</height>
-          <label>显示密码</label>
+          <label>$LOCALIZE[32430]</label>
           <font>Label28</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
           <textoffsetx>24</textoffsetx><aligny>center</aligny>
           <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
           <texturenofocus colordiffuse="22FFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>
-          <radioposx>212</radioposx><radiowidth>64</radiowidth><radioheight>36</radioheight>
-          <textureradioonfocus>bobbi/glass/switch-on-focus.png</textureradioonfocus>
-          <textureradioonnofocus>bobbi/glass/switch-on.png</textureradioonnofocus>
-          <textureradioofffocus>bobbi/glass/switch-off-focus.png</textureradioofffocus>
-          <textureradiooffnofocus>bobbi/glass/switch-off.png</textureradiooffnofocus>
+          <radioposx>212</radioposx><radiowidth>64</radiowidth><radioheight>38</radioheight>
+          <include>BobbiToggleTextures</include>
           <pulseonselect>false</pulseonselect>
           <onleft>8000</onleft><onright>noop</onright>
         </control>
@@ -1019,6 +1016,6 @@
     <control type="button" id="407"><left>-200</left><top>-200</top><width>1</width><height>1</height><label>$NUMBER[7]</label><visible>false</visible></control>
     <control type="button" id="408"><left>-200</left><top>-200</top><width>1</width><height>1</height><label>$NUMBER[8]</label><visible>false</visible></control>
     <control type="button" id="409"><left>-200</left><top>-200</top><width>1</width><height>1</height><label>$NUMBER[9]</label><visible>false</visible></control>
-    <control type="button" id="308"><left>-200</left><top>-200</top><width>1</width><height>1</height><label>清空</label><visible>false</visible></control>
+    <control type="button" id="308"><left>-200</left><top>-200</top><width>1</width><height>1</height><label>$LOCALIZE[32429]</label><visible>false</visible></control>
   </controls>
 </window>

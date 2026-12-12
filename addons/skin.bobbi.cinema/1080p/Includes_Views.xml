@@ -72,9 +72,15 @@
     <value condition="String.IsEqual($LOCALIZE[32399],en)">$INFO[ListItem.Duration(mins),, min]$INFO[ListItem.Premiered,   ·   ]$INFO[ListItem.Rating,    ★ ]</value>
     <value>$INFO[ListItem.Duration(mins),, 分钟]$INFO[ListItem.Premiered,   ·   ]$INFO[ListItem.Rating,    ★ ]</value>
   </variable>
+  <!-- Kodi 21 reads scroll as a boolean, not a condition. -->
+  <include name="MotionLabelScroll"><scroll>true</scroll></include>
+  <include name="MotionLabelStill"><scroll>false</scroll></include>
+  <include name="MotionLabel">
+    <include condition="!Skin.HasSetting(BobbiReduceMotion)">MotionLabelScroll</include>
+    <include condition="Skin.HasSetting(BobbiReduceMotion)">MotionLabelStill</include>
+  </include>
   <variable name="DetailDuration">
-    <value condition="String.IsEqual($LOCALIZE[32399],en)">$INFO[ListItem.Duration(h'h 'mm'm')]</value>
-    <value>$INFO[ListItem.Duration(h'小时'mm'分')]</value>
+    <value>$INFO[ListItem.Duration(mins),, $LOCALIZE[32431]]</value>
   </variable>
   <expression name="DetailHasFacts">!String.IsEmpty(ListItem.Year) | !String.IsEmpty(ListItem.Genre) | !String.IsEmpty(ListItem.Duration) | !String.IsEmpty(ListItem.Rating) | !String.IsEmpty(ListItem.MPAA) | !String.IsEmpty(ListItem.Property(Bobbi.SeasonName)) | [!String.IsEmpty(ListItem.Season) + !String.IsEqual(ListItem.Season,-1)] | [!String.IsEmpty(ListItem.Episode) + !String.IsEqual(ListItem.Episode,-1)]</expression>
   <expression name="DetailCompact">!$EXP[DetailHasFacts] + !String.IsEqual(ListItem.DBType,episode)</expression>
@@ -218,6 +224,10 @@
     <include>DirectoryToolbar</include>
 
     <!-- Top-right Liquid Glass item counter pill @ right=1840 -->
+    <include>DirectoryCounter</include>
+  </include>
+
+  <include name="DirectoryCounter">
     <control type="group">
       <visible>Integer.IsGreater(Container.NumItems,0) + !Window.IsActive(shutdownmenu)</visible>
       <include>NavFade</include>
@@ -226,7 +236,7 @@
       </include>
       <control type="label">
         <left>1710</left><top>52</top><width>144</width><height>56</height>
-        <label>$INFO[Container.CurrentItem]$INFO[Container.NumItems, / ,]</label>
+        <label>$VAR[DirectoryPosition]</label>
         <font>Card24</font><textcolor>D9EBEBF5</textcolor><align>center</align><aligny>center</aligny>
       </control>
     </control>
@@ -498,11 +508,8 @@
           <textoffsetx>22</textoffsetx><aligny>center</aligny>
           <texturefocus colordiffuse="FFFFFFFF" border="28,0,28,0">bobbi/glass/capsule-56.png</texturefocus>
           <texturenofocus diffuse="bobbi/glass/lg-nav-pill.png" border="28,0,28,0">bobbi/glass/glass-pill-56.png</texturenofocus>
-          <radioposx>86</radioposx><radiowidth>56</radiowidth><radioheight>32</radioheight>
-          <textureradioonfocus>bobbi/glass/switch-on-focus.png</textureradioonfocus>
-          <textureradioonnofocus>bobbi/glass/switch-on.png</textureradioonnofocus>
-          <textureradioofffocus>bobbi/glass/switch-off-focus.png</textureradioofffocus>
-          <textureradiooffnofocus>bobbi/glass/switch-off.png</textureradiooffnofocus>
+          <radioposx>86</radioposx><radiowidth>54</radiowidth><radioheight>32</radioheight>
+          <include>BobbiToggleTextures</include>
           <visible>Control.IsEnabled(19) + ![$EXP[BobbiInLibrary] + $EXP[BobbiLibraryRoot]] + !$EXP[BobbiIsCategoryGrid]</visible>
         </control>
         <!-- Native Addon Check for Updates (id=20) -->
@@ -751,7 +758,7 @@
         <left>78</left><top>5</top><width>1194</width><height>66</height>
         <label>$INFO[ListItem.Label]</label>
         <font>Label28</font><textcolor>FF1D1D1F</textcolor><aligny>center</aligny>
-        <scroll>!Skin.HasSetting(BobbiReduceMotion)</scroll>
+        <include>MotionLabel</include>
         <visible>$PARAM[focused]</visible>
       </control>
       <control type="label">
@@ -793,6 +800,14 @@
     <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Library.Location))">$INFO[ListItem.Property(Bobbi.Library.Location)]</value>
     <value condition="!String.IsEmpty(ListItem.Label2)">$INFO[ListItem.Label2]</value>
   </variable>
+  <variable name="DirectoryPosition">
+    <value condition="Integer.IsGreater(Container.CurrentItem,0)">$INFO[Container.CurrentItem] / $INFO[Container.NumItems]</value>
+    <value>$LOCALIZE[31025]  $INFO[Container.NumItems]</value>
+  </variable>
+  <variable name="DirectoryItemTitle">
+    <value condition="ListItem.IsParentFolder">$LOCALIZE[32424]</value>
+    <value>$INFO[ListItem.Label]</value>
+  </variable>
   <include name="FileRow">
     <param name="focused">false</param>
     <definition>
@@ -823,13 +838,13 @@
       </control>
       <control type="label">
         <left>78</left><top>5</top><width>1194</width><height>66</height>
-        <label>$INFO[ListItem.Label]</label>
+        <label>$VAR[DirectoryItemTitle]</label>
         <font>Label28</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
         <visible>!$PARAM[focused]</visible>
       </control>
       <control type="label">
         <left>78</left><top>5</top><width>1194</width><height>66</height>
-        <label>$INFO[ListItem.Label]</label>
+        <label>$VAR[DirectoryItemTitle]</label>
         <font>Label28</font><textcolor>FF1D1D1F</textcolor><aligny>center</aligny>
         <scroll>true</scroll>
         <visible>$PARAM[focused]</visible>
@@ -1068,7 +1083,7 @@
           </control>
           <control type="label">
             <left>120</left><top>34</top><width>398</width><height>44</height>
-            <label>$INFO[ListItem.Label]</label>
+            <label>$VAR[DirectoryItemTitle]</label>
             <animation effect="slide" end="0,18" time="0" condition="String.IsEmpty(ListItem.Label2)">Conditional</animation>
             <font>Label28</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
           </control>
@@ -1140,14 +1155,14 @@
           </control>
           <control type="label">
             <left>120</left><top>34</top><width>398</width><height>44</height>
-            <label>$INFO[ListItem.Label]</label>
+            <label>$VAR[DirectoryItemTitle]</label>
             <animation effect="slide" end="0,18" time="0" condition="String.IsEmpty(ListItem.Label2)">Conditional</animation>
             <font>Label28</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
             <visible>!Control.HasFocus(50)</visible>
           </control>
           <control type="label">
             <left>120</left><top>34</top><width>398</width><height>44</height>
-            <label>$INFO[ListItem.Label]</label>
+            <label>$VAR[DirectoryItemTitle]</label>
             <animation effect="slide" end="0,18" time="0" condition="String.IsEmpty(ListItem.Label2)">Conditional</animation>
             <font>Label28</font><textcolor>FF1D1D1F</textcolor><aligny>center</aligny><scroll>true</scroll>
             <visible>Control.HasFocus(50)</visible>

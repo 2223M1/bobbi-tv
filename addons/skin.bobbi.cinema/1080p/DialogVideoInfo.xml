@@ -108,7 +108,7 @@
       <control type="label">
         <left>0</left><top>28</top><width>1320</width><height>94</height>
         <label>$VAR[TitlePrimary]</label>
-        <scroll>!Skin.HasSetting(BobbiReduceMotion)</scroll><scrollspeed>48</scrollspeed>
+        <include>MotionLabel</include><scrollspeed>48</scrollspeed>
         <font>Hero76</font><textcolor>FFFFFFFF</textcolor><shadowcolor>40000000</shadowcolor>
         <aligny>center</aligny>
         <visible>String.IsEmpty(ListItem.Art(clearlogo))</visible>

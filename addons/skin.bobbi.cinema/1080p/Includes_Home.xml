@@ -478,7 +478,7 @@
         <left>1</left><top>192</top><width>318</width><height>28</height>
         <label>$VAR[HomeWideTitle]</label>
         <font>Card26</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
-        <scroll>!Skin.HasSetting(BobbiReduceMotion)</scroll><scrollspeed>38</scrollspeed>
+        <include>MotionLabel</include><scrollspeed>38</scrollspeed>
         <visible>$PARAM[focused]</visible>
       </control>
       <control type="label">

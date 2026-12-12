@@ -39,16 +39,23 @@ class AllDebridHelper:
         magnets = (
             torr_available.get("data", {}).get("magnets") or torr_available.get("magnets") or []
         )
-        torr_available_hashes = [
-            m.get("hash") for m in magnets if isinstance(m, dict) and m.get("hash")
-        ]
+        listed = {}
+        for magnet in magnets:
+            if not isinstance(magnet, dict) or not isinstance(magnet.get("hash"), str) or not magnet["hash"]:
+                continue
+            key = magnet["hash"]
+            if magnet.get("ready") is True or ("ready" not in magnet and magnet.get("status") == "Ready"):
+                listed[key] = "ready"
+            else:
+                listed.setdefault(key, "listed")
 
         for res in results:
             debrid_dialog_update(DebridType.AD, total, dialog, lock)
             res.type = IndexerType.DEBRID
             res.debridType = DebridType.AD
             with lock:
-                if res.infoHash in torr_available_hashes:
+                res.debridListState = listed.get(res.infoHash, "")
+                if res.infoHash in listed:
                     res.isCached = True
                     cached_results.append(res)
                 elif res.isCached:

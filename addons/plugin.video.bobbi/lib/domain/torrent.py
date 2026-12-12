@@ -71,6 +71,8 @@ class TorrentStream:
     sourceLibraries: Dict[str, str] = field(default_factory=dict)
     sourceStations: Dict[str, str] = field(default_factory=dict)
     sourceReleaseNote: str = ''
+    # Display only: a cloud-list match can be queued despite the legacy isCached flag.
+    debridListState: str = field(default='', compare=False)
 
 
 @dataclass

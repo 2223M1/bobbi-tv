@@ -2318,3 +2318,35 @@ msgstr ""
 msgctxt "#32423"
 msgid "Page"
 msgstr ""
+
+msgctxt "#32424"
+msgid "Up One Level"
+msgstr ""
+
+msgctxt "#32425"
+msgid "Caps Lock"
+msgstr ""
+
+msgctxt "#32426"
+msgid "Symbols"
+msgstr ""
+
+msgctxt "#32427"
+msgid "Space"
+msgstr ""
+
+msgctxt "#32428"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "#32429"
+msgid "Clear"
+msgstr ""
+
+msgctxt "#32430"
+msgid "Show Password"
+msgstr ""
+
+msgctxt "#32431"
+msgid "min"
+msgstr ""

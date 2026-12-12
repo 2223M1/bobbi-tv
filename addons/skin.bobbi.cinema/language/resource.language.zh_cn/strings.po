@@ -2319,3 +2319,35 @@ msgstr "游戏与模拟器"
 msgctxt "#32423"
 msgid "Page"
 msgstr "页码"
+
+msgctxt "#32424"
+msgid "Up One Level"
+msgstr "返回上一级"
+
+msgctxt "#32425"
+msgid "Caps Lock"
+msgstr "大写"
+
+msgctxt "#32426"
+msgid "Symbols"
+msgstr "符号"
+
+msgctxt "#32427"
+msgid "Space"
+msgstr "空格"
+
+msgctxt "#32428"
+msgid "Cancel"
+msgstr "取消"
+
+msgctxt "#32429"
+msgid "Clear"
+msgstr "清空"
+
+msgctxt "#32430"
+msgid "Show Password"
+msgstr "显示密码"
+
+msgctxt "#32431"
+msgid "min"
+msgstr "分钟"

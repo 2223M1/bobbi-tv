@@ -90,3 +90,21 @@ def test_remark_is_display_only_no_locator_or_quality_promotion(window):
     window.sources=[s];window.populate_sources_list()
     card=window.display_list.items[0].props
     assert '来源备注：'+note in card['version_hint'] and card['quality_plain']!='4K'
+
+
+def test_owned_card_shows_server_once_and_keeps_full_filter_labels_and_note(window):
+    from lib.domain.torrent import OwnedFile
+    from lib.utils.general.source_platform import source_libraries
+
+    for server in ('Emby', 'Jellyfin'):
+        names = {'a'*32: '电影 · ' + server, 'b'*32: '科幻 · ' + server}
+        note = '导演剪辑版，含原版配音和中文字幕。' * 5
+        row = OwnedFile(type='Direct', indexer=server, provider=server, guid='owned:' + server,
+                        title='Film.1080p.mkv', size=4*1024**3, sourceLibraries=dict(names),
+                        sourceReleaseNote=note)
+        window.sources = [row]
+        window.populate_sources_list()
+        card = window.display_list.items[0].props
+        assert (card['type_plain'], card['source_site']) == ('电影、科幻', server)
+        assert card['version_hint'].endswith(note)
+        assert source_libraries(row) == names

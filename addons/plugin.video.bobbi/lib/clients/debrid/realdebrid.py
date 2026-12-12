@@ -42,16 +42,26 @@ class RealDebridHelper:
     ) -> None:
         # Checks if torrents are cached in Real-Debrid.
         torr_available = self.client.get_user_torrent_list()
-        torr_available_hashes = [
-            t.get("hash") for t in torr_available if isinstance(t, dict) and t.get("hash")
-        ]
+        listed = {}
+        for torrent in torr_available:
+            if not isinstance(torrent, dict) or not isinstance(torrent.get("hash"), str) or not torrent["hash"]:
+                continue
+            key = torrent["hash"]
+            status = torrent.get("status")
+            if status == "downloaded":
+                listed[key] = "ready"
+            elif status in ("magnet_error", "error", "virus", "dead"):
+                listed.setdefault(key, "failed")
+            elif key not in listed:
+                listed[key] = status if status in ("queued", "downloading") else "listed"
 
         for res in copy.deepcopy(results):
             debrid_dialog_update("RD", total, dialog, lock)
             res.type = IndexerType.DEBRID
             res.debridType = DebridType.RD
             with lock:
-                if res.infoHash in torr_available_hashes:
+                res.debridListState = listed.get(res.infoHash, "")
+                if res.infoHash in listed:
                     res.isCached = True
                     cached_results.append(res)
                 elif res.isCached:

@@ -273,8 +273,8 @@
     <value>$VAR[TitleSecondary]</value>
   </variable>
   <variable name="MetaLine">
-    <value condition="String.IsEqual($LOCALIZE[32399],en)">$INFO[ListItem.Year]$INFO[ListItem.Genre,  ·  ]$INFO[ListItem.Duration(h'h 'mm'm'),  ·  ]$INFO[ListItem.Property(TotalSeasons),  ·  , Seasons]$INFO[ListItem.Rating,  ·  ★ ]</value>
-    <value>$INFO[ListItem.Year]$INFO[ListItem.Genre,  ·  ]$INFO[ListItem.Duration(h'小时'mm'分'),  ·  ]$INFO[ListItem.Property(TotalSeasons),  ·  共,季]$INFO[ListItem.Rating,  ·  ★ ]</value>
+    <value condition="String.IsEqual($LOCALIZE[32399],en)">$INFO[ListItem.Year]$INFO[ListItem.Genre,  ·  ]$VAR[DetailDuration,  ·  ]$INFO[ListItem.Property(TotalSeasons),  ·  , Seasons]$INFO[ListItem.Rating,  ·  ★ ]</value>
+    <value>$INFO[ListItem.Year]$INFO[ListItem.Genre,  ·  ]$VAR[DetailDuration,  ·  ]$INFO[ListItem.Property(TotalSeasons),  ·  共,季]$INFO[ListItem.Rating,  ·  ★ ]</value>
   </variable>
 
   <variable name="EpisodeCode">

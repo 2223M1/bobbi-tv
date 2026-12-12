@@ -99,9 +99,15 @@ def source_status(source):
     failure = {'share_revoked': '分享已失效', 'identity_changed': '文件已变化'}.get(getattr(source, 'shareFailure', ''))
     if failure:
         return failure
-    # Some adapters mark any URL as cached, even a magnet.
+    # These services include unfinished jobs in their cloud list. The legacy
+    # isCached flag also controls selection, so it can't prove readiness here.
     if source.isCached and source.type == 'Debrid':
-        return '已缓存'
+        if source.debridType not in ('RealDebrid', 'AllDebrid'):
+            return '已缓存'
+        receipt = getattr(source, 'debridListState', '')
+        if receipt:
+            return {'ready': '已缓存', 'queued': '排队中', 'downloading': '下载中',
+                    'failed': '任务失败', 'listed': '已添加'}.get(receipt, '')
     if source.addedToDebrid and source.debridType:
         return '已提交'
     return ''

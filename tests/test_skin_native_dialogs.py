@@ -83,7 +83,9 @@ def test_selected_text_keeps_contrast_when_focus_moves(name):
         ink=label.findtext('selectedcolor')
         assert ink == label.findtext('textcolor')
         focused=label.findtext('visible').startswith('$PARAM[focused]')
-        assert ink in (('on_focus','B31D1D1F') if focused else ('text','9CEBEBF5'))
+        secondary = label.findtext('label') == '$INFO[ListItem.Label2]'
+        expected = ('B31D1D1F' if secondary else 'on_focus') if focused else ('text2' if secondary else 'text')
+        assert ink == expected
 
 
 @pytest.mark.parametrize('filename', ['DialogSettings.xml', 'DialogAddonSettings.xml', 'SettingsCategory.xml'])

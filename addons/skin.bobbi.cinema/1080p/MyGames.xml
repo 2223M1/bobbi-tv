@@ -17,18 +17,7 @@
     <include content="DirectoryToolbar">
       <param name="down" value="50" />
     </include>
-    <control type="group">
-      <visible>Integer.IsGreater(Container(50).NumItems,0) + !Window.IsActive(shutdownmenu)</visible>
-      <include>NavFade</include>
-      <include content="GlassCapsule">
-        <param name="x">1710</param><param name="y">52</param><param name="w">144</param><param name="h">56</param>
-      </include>
-      <control type="label">
-        <left>1710</left><top>52</top><width>144</width><height>56</height>
-        <label>$INFO[Container(50).CurrentItem]$INFO[Container(50).NumItems, / ,]</label>
-        <font>Card24</font><textcolor>D9EBEBF5</textcolor><align>center</align><aligny>center</aligny>
-      </control>
-    </control>
+    <include>DirectoryCounter</include>
     <include>BrowserCardPanel</include>
     <control type="group">
       <visible>Integer.IsEqual(Container(50).NumItems,0)</visible>

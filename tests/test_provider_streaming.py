@@ -373,32 +373,46 @@ def test_picker_logs_one_terminal_provider_snapshot_not_each_refresh(chain):
     presentation(chain)
     tree = ast.parse((LIB/'gui/source_select.py').read_text(encoding='utf-8'))
     assert any(isinstance(n, ast.Import) and any(v.name=='json' for v in n.names) for n in tree.body)
-    method = next(n for n in ast.walk(tree) if isinstance(n,ast.FunctionDef)
-                  and n.name=='_refresh_progressive_sources')
+    picker = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == '_SourcePicker')
+    methods = [n for n in picker.body if isinstance(n, ast.FunctionDef)
+               and n.name in ('_refresh_progressive_sources', '_show_filter_status')]
     def log(value, level):
         assert level == 1  # Visible without enabling full Kodi debug logging.
         chain.logs.append(value)
     from lib.utils.general.release_quality import cinema_quality_order
     namespace = dict(json=json,kodilog=log,xbmc=SimpleNamespace(LOGINFO=1),
                      cinema_quality_order=cinema_quality_order)
-    exec(compile(ast.Module(body=[method],type_ignores=[]),'source_select.py','exec'),namespace)
+    exec(compile(ast.Module(body=methods, type_ignores=[]), 'source_select.py', 'exec'), namespace)
+
+    class Picker(SimpleNamespace):
+        _refresh_progressive_sources = namespace['_refresh_progressive_sources']
+        _show_filter_status = namespace['_show_filter_status']
+
     snapshot = dict(revision=1,content_revision=1,recommended_key=None,metadata={},entries=[],
                     providers={'ShareLib:1':dict(state='RUNNING',count=0)})
     session = SimpleNamespace(TERMINAL={'FAILED','COMPLETE','PARTIAL','TIMEOUT','CANCELLED'},
         focus_key=None,status=lambda:snapshot,snapshot=lambda **k:snapshot)
     properties = {}
-    window = SimpleNamespace(source_session=session,_source_revision=-1,list_sources=[],
+    window = Picker(source_session=session,_source_revision=-1,list_sources=[],
         filter_applied=False,_auto_select_pending=False,_source_interacted=False,last_error='',
         _refresh_frontend_metadata=lambda **k:None,populate_qualities_header=lambda:None,
         populate_sources_list=lambda **kw:None,setProperty=properties.__setitem__)
-    refresh = namespace['_refresh_progressive_sources']
-    refresh(window)
+    window._refresh_progressive_sources()
     assert not chain.logs
+    assert properties['source_status'] == '正在查询 1 个来源'
+    assert properties['source_retry_visible'] == 'false'
     snapshot['revision']=2
     snapshot['providers']['ShareLib:1'].update(state='FAILED',error='ShareLibError')
-    refresh(window)
-    refresh(window,force=True)
-    assert len(chain.logs)==1
+    window.source_pump = SimpleNamespace(retry_candidates=lambda: ('ShareLib:1',))
+    window._refresh_progressive_sources()
+    assert len(chain.logs) == 1
+    assert properties['source_error'] == '共享目录查询失败'
+    assert properties['source_empty_title'] == '来源查询未完成'
+    assert properties['source_retry_visible'] == 'true'
+    assert properties['source_retry_label'] == '补查失败来源'
+    assert properties['source_empty_hint'] == '选择“补查失败来源”重试'
+    window._refresh_progressive_sources(force=True)
+    assert len(chain.logs) == 1
     assert json.loads(chain.logs[0].split('BOBBI-PROVIDERS ',1)[1])[0]['error']=='ShareLibError'
 
 
