@@ -40,8 +40,10 @@ class FilterTypeWindow(BaseWindow):
             item = xbmcgui.ListItem(label=label)
             if kind in marks:
                 item.setProperty('filter_active', 'true')
-                if focus is None or kind == preferred:
+                if focus is None:
                     focus = position
+            if kind == preferred:
+                focus = position
             item.setProperty("type", kind)
             self.list_control.addItem(item)
             position += 1

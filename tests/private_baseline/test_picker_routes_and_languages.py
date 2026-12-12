@@ -118,6 +118,41 @@ def test_back_and_clear_on_zero_hit_axis_leave_the_source_intact(window, tmp_pat
     assert window._preferences.read() == {'source': before['source']}
 
 
+def test_back_reopens_category_then_selecting_exact_scan_narrows_a_broad_tab(window, tmp_path, monkeypatch):
+    from test_source_incremental_ui import source
+    ready(window, tmp_path)
+    interlaced, progressive = source('A', '1080i'), source('B', '1080p')
+    window.sources = [interlaced, progressive, source('C', '720p')]
+    window._change_filter('quality_tab', '1080p')
+    assert len(window.list_sources) == 2
+    assert window._filter_summary == '清晰度：1080'
+    window.quality.selectItem(window._quality_keys.index('720p'))
+    window.populate_qualities_header()
+    assert window.quality.getSelectedItem().getProperty('quality') == '720p'
+    visits = []
+    def choose(menu):
+        visits.append(menu.preferred_kind)
+        menu.selected_type = 'language' if len(visits) == 1 else 'quality'
+    interlaced.fullLanguages = ['French']
+    def pick(values):
+        if len(visits) == 1:
+            values.onAction(SimpleNamespace(getId=lambda:92))
+            assert window._preferences.read()['quality'][0] == 'quality_tab'
+        else:
+            assert values.filter[values.active_position] not in ('1080i', '1080p')
+            values.selected_position = values.filter.index('1080i')
+    monkeypatch.setattr(ui.FilterTypeWindow, 'doModal', choose)
+    monkeypatch.setattr(ui.FilterWindow, 'doModal', pick)
+    window._handle_filter_action()
+    assert visits == ['quality','language']
+    assert window.list_sources == [interlaced]
+    assert window._preferences.read()['quality'][:2] == ('quality','1080i')
+    assert window._filter_summary == '清晰度：1080i'
+    assert window.quality.getSelectedItem().getProperty('quality') == '1080p'
+    window._change_filter('clear_axis', 'quality')
+    assert window.quality.getSelectedItem().getProperty('quality') == '__all__'
+
+
 def test_native_owner_disappears_during_open_falls_back_once_without_losing_results(monkeypatch):
     from lib import native_support, portable
     monkeypatch.setattr(native_support, 'return_anchor_available', lambda:True)

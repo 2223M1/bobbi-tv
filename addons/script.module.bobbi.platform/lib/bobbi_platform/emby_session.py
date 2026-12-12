@@ -578,6 +578,16 @@ class EmbyInvalidationHub:
             return True
         return False
 
+    def retain_ws_listeners(self, active: set[tuple[str, str]]) -> None:
+        """Retire stale browse sockets; playback retains its own credential epoch."""
+        with self._lock:
+            stale = [entry for key, entry in self._ws_workers.items() if key not in active]
+            for stop, _, _ in stale:
+                stop.set()
+        # Keep workers registered until their own finally blocks have exited.
+        for _, _, holder in stale:
+            _close_ws_resources(holder)
+
     def ensure_ws_listener(self, source_id: str, generation: str, *, connect_fn=None, force: bool = False) -> None:
         key = (source_id, generation)
         now = self.clock()
@@ -903,12 +913,13 @@ class EmbySessionReporter:
                 if entry is None or cur_now < entry['due_at']:
                     continue
                 sess = self._sessions.get(req_id)
-                if sess is None or sess.get('sealed'):
+                local_only = entry['item'].get('local_only')
+                if sess is None or (sess.get('sealed') and not local_only):
                     self._storage_retries.pop(req_id, None)
                     continue
                 if entry['item']['event'] == 'PROGRESS':
                     continue  # The coalesced-progress loop below owns its wake.
-                if sess.get('started_sent'):
+                if sess.get('started_sent') and not local_only:
                     self._storage_retries.pop(req_id, None)
                     continue
                 try:
@@ -967,6 +978,10 @@ class EmbySessionReporter:
             if self._done.is_set() or skey in self._auth_halted_scopes:
                 return False
             sess = self._sessions.get(req_id)
+            # A request owns the immutable selection registered at AV_START.
+            # Reject a mismatched event before it can seal the real session.
+            if sess is not None and sess['meta'] != meta:
+                return False
             if sess is not None and sess.get('sealed'):
                 # Progress after Stopped/Terminal is strictly sealed out (REV-09 #4).
                 return False
@@ -1177,12 +1192,18 @@ class EmbySessionReporter:
                     return
                 if req_id not in self._coalesced_progress:
                     self._coalesced_progress[req_id] = item
-            if event_kind == 'AV_START':
-                if sess.get('sealed') or sess.get('started_sent'):
+            if event_kind == 'TERMINAL':
+                if (not item['observed_clock'] and item['reason'] != 'NATURAL_EOF'
+                        or emby_version_resume.key(item['meta']) is None):
                     return
-                if int(item.get('storage_attempts') or 0) >= 8:
-                    return
-            if event_kind in ('AV_START', 'PROGRESS'):
+                # Server reconciliation has its own baseline, TTL and retry
+                # budget. A locked local bookmark must never resend Stopped.
+                item = dict(item, local_only=True)
+            if event_kind == 'AV_START' and (sess.get('sealed') or sess.get('started_sent')):
+                return
+            if event_kind != 'PROGRESS' and int(item.get('storage_attempts') or 0) >= 8:
+                return
+            if event_kind in ('AV_START', 'PROGRESS', 'TERMINAL'):
                 attempts = min(8, int(item.get('storage_attempts') or 0) + 1)
                 retry_item = dict(item, storage_attempts=attempts)
                 backoff = min(1.0, 0.05 * (2 ** (attempts - 1)))
@@ -1209,14 +1230,21 @@ class EmbySessionReporter:
                 if owns_version and sess.get('local_version_begun'):
                     emby_version_resume.finish(self.root, meta, req_id, pos_ticks,
                         seconds_to_ticks(item['duration']), eof=item['reason'] == 'NATURAL_EOF')
-        except LibraryError:
-            pass  # Local storage failure never invents resume or alters server reporting.
+        except LibraryError as exc:
+            if item['event'] == 'TERMINAL' and str(exc) == 'STORAGE_UNAVAILABLE':
+                self._defer_storage_retry(item)
 
     def _process_event(self, item: dict) -> None:
         if self._done.is_set():
             raise _ShutdownAbort()
         req_id = item['request_id']
         event_kind = item['event']
+        if item.get('local_only'):
+            with self._lock:
+                sess = self._sessions.get(req_id)
+            if sess is not None:
+                self._record_local_version(item, sess, seconds_to_ticks(item['position']))
+            return
         if event_kind == 'PROGRESS':
             with self._lock:
                 self._queued_progress_markers.discard(req_id)
@@ -1287,8 +1315,7 @@ class EmbySessionReporter:
             if code == 'PAN_STORAGE_UNAVAILABLE':
                 if event_kind == 'TERMINAL':
                     self._queue_pending_stop(req_id, meta, stop_body, item['reason'], sess.get('baseline_userdata'))
-                else:
-                    self._defer_storage_retry(item)
+                self._defer_storage_retry(item)
                 return
             if code == 'PAN_ACCOUNT_CHANGED':
                 with self._lock:

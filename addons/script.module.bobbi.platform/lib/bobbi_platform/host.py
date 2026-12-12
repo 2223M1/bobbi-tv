@@ -216,16 +216,40 @@ class Host:
                     file_facts=getattr(self.file_history, 'media_facts', None), profile_current=self.check_profile)
             return self.catalog
 
-    def _emby_runtime(self):
+    def _emby_runtime(self, *, playback=True):
         with self.lock:
             if self.stopping.is_set():
                 raise ValueError('RUNTIME_NOT_READY')
             if self.emby_invalidation is None:
-                from .emby_session import EmbyInvalidationHub, EmbySessionReporter
+                from .emby_session import EmbyInvalidationHub
                 self.emby_invalidation = EmbyInvalidationHub(self.root)
+            if playback and self.emby_sessions is None:
+                from .emby_session import EmbySessionReporter
                 self.emby_sessions = EmbySessionReporter(self.root, self.emby_invalidation)
                 self.playback_observers.append(self.emby_sessions.on_playback_event)
             return self.emby_invalidation, self.emby_sessions
+
+    def emby_widget_sources(self):
+        """Worker-only snapshot. Never expose credentials to the widget, even transiently."""
+        path = self.root / 'libraries.sqlite3'
+        sources = ()
+        if path.is_file():
+            from .libraries import Registry
+            store = Registry(path, read_only=True, timeout=0.05)
+            try:
+                sources = tuple((src.id, store.source_snapshot(src.id)[1]) for src in store.sources()
+                                if src.kind == 'media_server' and src.metadata.get('provider') == 'emby'
+                                and src.password)
+            finally:
+                store.close()
+        if self.emby_invalidation is not None:
+            self.emby_invalidation.retain_ws_listeners(set(sources))
+        return sources
+
+    def emby_widget_revision(self, source_id, generation):
+        hub, _ = self._emby_runtime(playback=False)
+        hub.ensure_ws_listener(source_id, generation)
+        return hub.poll_server_digest(source_id, generation)['revision']
 
     def _maybe_attach_emby_observer(self, data):
         if isinstance(data, dict):
@@ -234,8 +258,16 @@ class Host:
                 self._emby_runtime()
 
     def bind_owner(self, dispatch, account_changed=None):
-        self.owner = dispatch  # Called on the native owner thread, never via IPC.
-        self.owner_account_changed = account_changed
+        # A startup reservation belongs to neither adapter. It cannot be
+        # imported into a newly bound player without its selection epoch.
+        with self.lock:
+            pending = getattr(self, '_active_owned_request', None)
+            if pending is not None:
+                if pending in self.owned_tracks:
+                    self.owned_tracks[pending]['cancelled'] = True
+                self._active_owned_request = None
+            self.owner = dispatch  # Only the owner thread binds an adapter.
+            self.owner_account_changed = account_changed
 
     def bind_preparation(self, dispatch):
         self.preparation = dispatch  # An explicit capability, not a guessed endpoint.
@@ -508,6 +540,8 @@ class Host:
             if self.playback_accounts is not None:
                 self.playback_accounts.require_current(body['account'])
             with self.lock:
+                if self.owner is not None:
+                    raise ValueError('OWNED_SELECTION_SUPERSEDED')
                 self._active_owned_request = req_id
                 self.owned_tracks[req_id] = dict(account=dict(body['account']), data=None, cancelled=False)
                 while len(self.owned_tracks) > 32:
@@ -521,7 +555,11 @@ class Host:
             if not entry or not active or entry.get('cancelled'):
                 return {'current': False}
             ok = self.playback_accounts.is_current(entry['account']) if self.playback_accounts else True
-            return {'current': bool(ok)}
+            # Registry IO can span an adapter bind or another selection.
+            with self.lock:
+                current = (ok and self.owner is None and self.owned_tracks.get(req_id) is entry
+                           and self._active_owned_request == req_id and not entry.get('cancelled'))
+            return {'current': bool(current)}
         if action == 'owned_playback_cancel' and set(body) == {'request_id'}:
             req_id = body.get('request_id')
             with self.lock:
@@ -538,7 +576,6 @@ class Host:
                 raise ValueError('OWNED_TRACK_INVALID')
             if self.playback_accounts is not None:
                 self.playback_accounts.require_current(body['account'])
-            self._maybe_attach_emby_observer(body['data'])
             with self.lock:
                 entry = self.owned_tracks.get(req_id)
                 if entry is not None and (entry.get('cancelled') or getattr(self, '_active_owned_request', req_id) != req_id):
@@ -546,6 +583,7 @@ class Host:
                 self.owned_tracks[req_id] = dict(account=dict(body['account']), data=dict(body['data']), cancelled=False)
                 while len(self.owned_tracks) > 32:
                     self.owned_tracks.pop(next(iter(self.owned_tracks)))
+            self._maybe_attach_emby_observer(body['data'])
             return {'tracked': True}
         if action == 'emby_user_state' and set(body) == {'source_scope', 'item_id', 'operation'}:
             from .emby_session import _load_emby_client
@@ -561,7 +599,7 @@ class Host:
                 raise ValueError('EMBY_USER_STATE_INVALID')
             if self.playback_accounts is not None and not self.playback_accounts.is_current(scope_val):
                 raise PanError('PAN_ACCOUNT_CHANGED')
-            hub, _ = self._emby_runtime()
+            hub, _ = self._emby_runtime(playback=False)
             sid, gen = scope_val['source_id'], scope_val['generation']
             client, _ = _load_emby_client(self.root, sid, gen)
             try:
@@ -593,7 +631,7 @@ class Host:
                 or not re.fullmatch(r'[0-9a-f]{64}', gen)
             ):
                 raise ValueError('EMBY_INVALIDATION_INVALID')
-            hub, _ = self._emby_runtime()
+            hub, _ = self._emby_runtime(playback=False)
             if body.get('enable_ws') is True:
                 hub.ensure_ws_listener(sid, gen)
             if body.get('poll_fallback') is True:

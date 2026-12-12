@@ -773,6 +773,9 @@
     recoverPlayback(session);
     const value=await rpc('playback_presentation',{});
     if(authClosed||generation!==viewGeneration)return;
+    renderPlayback(value,generation);
+  }
+  function renderPlayback(value,generation) {
     function renderPlaybackDom() {
       clearLiveUpdaters();
       const card=node('article',undefined,'card');byId('rows').replaceChildren(card);
@@ -861,6 +864,20 @@
           }
           if(generation!==viewGeneration||authClosed)return;
           commandStatus.textContent=playbackResultText(record);status(()=>playbackResultText(record),record.status!=='applied');
+          // A receipt settles this command. Only a fresh TV snapshot can
+          // authorize the next one; never toggle transport locally or resend.
+          if(!playbackUnknown(record)){
+            let fresh;
+            try {fresh=await rpc('playback_presentation',{});}
+            catch(error){
+              if(!authClosed&&generation===viewGeneration)
+                status(()=>playbackResultText(record)+bi('请刷新以读取当前播放状态。',' Refresh to read the current playback state.'),true);
+              return;
+            }
+            if(authClosed||generation!==viewGeneration)return;
+            renderPlayback(fresh,++viewGeneration);
+            status(()=>playbackResultText(record),record.status!=='applied');
+          }
         } catch(error) {
           if(generation===viewGeneration&&!authClosed){commandStatus.textContent=bi('连接中断或结果未知，请刷新核对；不会自动重发。','Connection interrupted or outcome unknown; refresh to check (never auto-resent).');status(()=>commandStatus.textContent,true);}
         } finally {playbackBusy=false;if(!authClosed&&generation===viewGeneration)renderReceipts();}
@@ -1110,7 +1127,11 @@
     const fileLabel=node('label',bi('选择本地字幕文件','Select local subtitle file')), fileInput=node('input');
     fileInput.type='file';fileInput.accept='.srt,.ass,.ssa,.sub,.vtt,.txt';
     fileLabel.append(fileInput);bindLabel(fileLabel,fileInput,()=>bi('选择本地字幕文件','Select local subtitle file'));card.append(fileLabel);
-    const progressText=bindText(node('small'),()=>cur.state==='committed'&&cur.file_name?bi('已上传字幕：%s','Uploaded subtitle: %s',cur.file_name):bi('尚未选择字幕文件。','No subtitle file selected yet.'));
+    const pending=()=>bi('已有字幕等待电视接收，请在电视上确认。','A subtitle is pending. Check the TV.');
+    let handoff=cur.state==='committed',received=handoff?cur.file_name:null;
+    const progressText=bindText(node('small'),()=>handoff
+      ?(received?bi('字幕已接收：%s','Subtitle received: %s',received):pending())
+      :bi('尚未选择字幕文件。','No subtitle file selected yet.'));
     const actions=node('div',undefined,'row');
     let activeSubUploadId=cur.upload_id||null;
     let upload=null;
@@ -1138,7 +1159,7 @@
         else progressText.textContent=bi('当前无进行中的字幕上传。','No active subtitle upload.');
       });
     });
-    actions.append(button(()=>t(91482,'上传并应用字幕'),async()=>{
+    const sendButton=button(()=>t(91482,'上传并应用字幕'),async()=>{
       if(!open())return;
       const chosen=fileInput.files&&fileInput.files[0];
       if(!chosen)throw new Error(bi('请先选择一份字幕文件。','Select a subtitle file first.'));
@@ -1159,7 +1180,7 @@
           target_id:cur.target_id||undefined
         });
         if(!open())return;
-        if(began.state!=='receiving'||began.upload_id!==uploadId)throw new Error(refresh());
+        if(began.state!=='receiving'||began.upload_id!==uploadId||began.target_id!==cur.target_id)throw new Error(refresh());
         activeSubUploadId=uploadId;
         const CHUNK=4096;
         for(let pos=0;pos<rawBuf.length&&!current.cancelRequested;pos+=CHUNK) {
@@ -1173,19 +1194,30 @@
         progressText.textContent=bi('已送出应用请求，等待电视确认。','Apply request sent; waiting for TV confirmation.');
         const committed=await rpc('subtitle_upload_commit',{upload_id:uploadId});
         if(!open())return;
-        progressText.textContent=bi('字幕已接收：%s（电视正在自动挂载播放）。','Subtitle received: %s (TV mounting playback).',committed.file_name||chosen.name);
-        status(()=>bi('字幕上传完成，电视将对当前片源起播。','Subtitle upload complete; TV starting playback.'));
+        if(committed.state!=='committed'||committed.committed!==true||committed.target_id!==cur.target_id)throw new Error(refresh());
+        handoff=true;received=committed.file_name||chosen.name;
+        progressText.textContent=bi('字幕已接收：%s','Subtitle received: %s',received);
+        status(()=>bi('字幕上传完成，请在电视上确认播放和字幕。','Subtitle uploaded. Check playback and subtitles on the TV.'));
       } catch(error) {
         if(!open())return;
+        if(error.code==='SUBTITLE_PENDING'){
+          handoff=true;activeSubUploadId=null;
+          progressText.textContent=pending();status(pending);return;
+        }
         if(!current.cancelRequested&&!current.committing)throw error;
         activeSubUploadId=null;progressText.textContent=refresh();status(refresh,true);
       } finally {
-        upload=null;cancelButton.disabled=false;
+        upload=null;setHandoffControls();
       }
-    }),cancelButton);
+    });
+    function setHandoffControls(){
+      fileInput.disabled=sendButton.disabled=cancelButton.disabled=handoff;
+    }
+    setHandoffControls();
+    actions.append(sendButton,cancelButton);
     card.append(progressText,actions);
     byId('rows').replaceChildren(card);
-    status(()=>bi('手机配对字幕上传已就绪。','Paired subtitle upload ready.'));
+    status(handoff?pending:()=>bi('手机配对字幕上传已就绪。','Paired subtitle upload ready.'));
   }
   function scheduleJobs(reset=false,failed=false) {
     clearTimeout(pollTimer);pollTimer=null;

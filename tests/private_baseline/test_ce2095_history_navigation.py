@@ -1,11 +1,15 @@
 """Local display history never becomes a playback request or a catalog identity."""
 from copy import deepcopy
 import json
+import sys
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+import xbmcgui
 
+from lib.cinema.focus_anchor import opaque
+from lib.db.pickle_db import PickleDatabase as ProfileDatabase
 from lib.utils.views import continue_watching as continuing
 from lib.utils.views import shows
 
@@ -79,6 +83,8 @@ def page(monkeypatch):
     monkeypatch.setattr(continuing, 'setPluginCategory', lambda *a: None)
     monkeypatch.setattr(continuing, 'setContent', lambda *a: None)
     monkeypatch.setattr(continuing, 'translation', str)
+    monkeypatch.setattr(xbmcgui.Window, 'getProperty',
+                        lambda self, key: opaque(state.account) if key == 'Bobbi.Rail.Scope.115' else '')
     return state
 
 
@@ -115,9 +121,156 @@ def test_home_rail_keeps_valid_neighbours_when_expired_accounts_fill_the_first_p
     assert 'Bobbi.Rail.Scope.115)' in page.rows[0][1].getProperty('node.visible')
     assert not page.rows[1][1].getProperty('node.visible')
     del page.history['active'], page.history['local']
+    assert not continuing.has_continue_watching_items()
     page.rows.clear()
     continuing.show_continue_watching({'rail': 'continue_watching'})
     assert [item.getProperty('Bobbi.Resume.State') for _,item,_ in page.rows] == ['empty']
+
+
+def test_idle_metadata_targets_follow_the_visible_account_before_applying_the_limit(page, monkeypatch):
+    from lib.db import pickle_db
+    from lib.services import navigation_warmer
+    other = dict(page.account, account_id='115:' + 'b' * 64)
+    for i in range(11):
+        page.history[str(i)] = watched(identifier=100 + i, minute=20 + i, _account=other)
+    page.history['active'] = watched(identifier=42, _account=page.account)
+    monkeypatch.setattr(pickle_db, 'PickleDatabase', lambda: SimpleNamespace(get_key=lambda _: page.history))
+    assert navigation_warmer.recent_targets() == [('tv', 42, 1)]
+    page.account = other
+    assert navigation_warmer.recent_targets() == [('tv', i, 1) for i in (110, 109, 108)]
+
+
+def test_inactive_history_cannot_fill_home_or_supersede_a_completed_neighbour(page, monkeypatch):
+    other = dict(page.account, account_id='115:'+'b'*64)
+    reads = []
+    def home(self, key):
+        reads.append(key)
+        return opaque(page.account) if key == 'Bobbi.Rail.Scope.115' else ''
+    monkeypatch.setattr(xbmcgui.Window, 'getProperty', home)
+    for i in range(21):
+        page.history[str(i)] = watched(identifier=100+i, minute=20+i, _account=other)
+    page.history['finished'] = dict(watched(identifier=33, minute=15, _account=other), completed=True)
+    page.history['active'] = watched(identifier=33, minute=10, _account=page.account, file_identity='cut-a')
+    page.history['local'] = watched(identifier=33, minute=9, file_identity='cut-l')
+    continuing.show_continue_watching({'rail':'continue_watching'})
+    assert len(page.rows) == 2
+    assert 'Bobbi.Rail.Scope.115)' in page.rows[0][1].getProperty('node.visible')
+    assert not page.rows[1][1].getProperty('node.visible')
+    assert all('finished' not in str(item.menu) for _,item,_ in page.rows)
+    assert reads == ['Bobbi.Rail.Scope.115'] and page.calls == 0
+    page.rows.clear()
+    page.account = other
+    continuing.show_continue_watching({'rail':'continue_watching'})
+    assert len(page.rows) == 20
+    assert all(opaque(other) in item.getProperty('node.visible') for _, item, _ in page.rows)
+
+
+@pytest.fixture
+def profile(page, monkeypatch, tmp_path):
+    from lib.db import pickle_db
+    from lib.utils.general.utils import set_watched_file
+    monkeypatch.setattr(pickle_db, 'PickleDatabase', ProfileDatabase)
+    monkeypatch.setattr(continuing, 'PickleDatabase', lambda: ProfileDatabase(tmp_path))
+    monkeypatch.setattr(continuing, 'notification', Mock())
+    monkeypatch.setattr(continuing, 'executebuiltin', Mock())
+    db = ProfileDatabase(tmp_path)
+    def save(account, percent):
+        row = dict(watched(file_identity='same-cut'), progress=percent, completed=percent == 100)
+        if account:
+            row['_account'] = account
+        assert set_watched_file(row, database=db)
+    save(page.account, 27)
+    save(dict(page.account, account_id='115:' + 'b' * 64), 100)
+    save(None, 42)
+    return SimpleNamespace(db=db, save=save)
+
+
+def test_same_title_writer_preserves_local_and_private_progress_and_last_files_labels(page, profile, monkeypatch):
+    from lib.utils.views import last_files
+    saved = profile.db.get_key('jt:lfh')
+    assert sorted(data['progress'] for data in saved.values()) == [27, 42, 100]
+    local_label = next(key for key, data in saved.items() if '_account' not in data)
+    assert local_label.startswith('[B][COLOR ') and local_label.endswith('[Cached][/COLOR][/B] - 作品')
+    monkeypatch.setattr(last_files, 'pickle_db', profile.db)
+    monkeypatch.setattr(last_files, 'set_pluging_category', lambda *a: None)
+    monkeypatch.setattr(last_files, 'add_last_files_context_menu', lambda data: [])
+    for name in ('make_list_item', 'build_url', 'add_directory_items_batch', 'end_of_directory', 'apply_section_view'):
+        monkeypatch.setattr(last_files, name, getattr(continuing, name))
+    last_files.show_last_files()
+    files = page.rows[1:]  # Clear action
+    assert sorted(json.loads(json.loads(url.split('?', 1)[1])['data'])['progress'] for url, _, _ in files) == [27, 42]
+    assert all(item.label.startswith(local_label + ' ') for _, item, _ in files)
+    assert sum(bool(item.getProperty('node.visible')) for _, item, _ in files) == 1
+
+
+def test_resume_rereads_latest_progress_and_removal_requires_current_owner_and_snapshot(page, profile, monkeypatch):
+    play = Mock()
+    monkeypatch.setitem(sys.modules, 'lib.navigation', SimpleNamespace(play_media=play))
+    def card():
+        page.rows.clear()
+        continuing.show_continue_watching({})
+        url, item, _ = next(row for row in page.rows if row[1].getProperty('node.visible'))
+        command = next(cmd for label, cmd in item.menu if label == '从继续观看中移除')
+        return json.loads(url.split('?', 1)[1]), json.loads(command.split('?', 1)[1][:-1])
+    params, remove = card()
+    active = page.account
+    page.account = dict(active, epoch=active['epoch'] + 1)
+    continuing.open_resume_card(params)
+    play.assert_not_called()
+    continuing.remove_continue_watching_item({'title': next(iter(json.loads(remove['entries'])))})
+    continuing.remove_continue_watching_item(remove)
+    assert len(profile.db.get_key('jt:lfh')) == 3
+    page.account = active
+    profile.save(active, 57)
+    continuing.open_resume_card(params)
+    resumed = json.loads(play.call_args.args[0]['data'])
+    assert resumed['_account'] == active and resumed['progress'] == 57
+    continuing.remove_continue_watching_item(remove)
+    assert len(profile.db.get_key('jt:lfh')) == 3
+    continuing.remove_continue_watching_item(card()[1])
+    assert sorted(data['progress'] for data in profile.db.get_key('jt:lfh').values()) == [42, 100]
+
+
+def test_inactive_files_do_not_occupy_preview_pages_or_receive_links_or_removals(page, monkeypatch, tmp_path):
+    from bobbi_core.file_ref import from_selected
+    from lib.db.file_history import KEY
+    from lib.db import file_history, pickle_db
+    db = ProfileDatabase(tmp_path)
+    monkeypatch.setattr(pickle_db, 'PickleDatabase', ProfileDatabase)
+    monkeypatch.setattr(continuing, 'PickleDatabase', lambda: db)
+    monkeypatch.setattr(continuing, 'executebuiltin', Mock())
+    class Files(file_history.FileHistory):
+        def __init__(self):
+            super().__init__(db)
+    monkeypatch.setattr(file_history, 'FileHistory', Files)
+    active = dict(provider='quark', account_id='quark:' + 'a'*64, epoch=1, authenticated=True)
+    other = dict(active, account_id='quark:' + 'b'*64)
+    monkeypatch.setattr(xbmcgui.Window, 'getProperty',
+                        lambda self, key: opaque(active['account_id']) if key == 'Bobbi.Rail.Account.quark' else '')
+    records = {}
+    for i in range(23):
+        ref = from_selected(other if i < 21 else active,
+            dict(file_id=str(i), name='title.mkv', size=100, directory=False), 'private-parent')
+        records[ref['id']] = dict(version=1, id=ref['id'], file_ref=ref, position=18., duration=100.,
+            completion_reason='STOP', updated_at=1800000000 - i*60, generation=1, sequence=1, session_id='a'*32)
+    assert db.set_key(KEY, records)
+    active_ids = list(records)[-2:]
+    for params, expected in (({'resume_preview': 'true'}, active_ids[:1]), ({}, active_ids)):
+        page.rows.clear()
+        continuing.show_continue_watching(params)
+        assert [json.loads(url.split('?', 1)[1])['history_id'] for url, _, _ in page.rows] == expected
+        assert page.link_calls[-1] == dict(history_ids=expected)
+    command = next(cmd for label, cmd in page.rows[0][1].menu if label == '从继续观看中移除')
+    remove = json.loads(command.split('?', 1)[1][:-1])
+    active, other = other, active
+    continuing.remove_continue_watching_item(remove)
+    assert db.get_key(KEY) == records
+    page.rows.clear()
+    continuing.show_continue_watching({'page': '3'})
+    assert len(page.rows) == 1 and page.link_calls[-1] == dict(history_ids=list(records)[20:21])
+    active = other
+    continuing.remove_continue_watching_item(remove)
+    assert set(db.get_key(KEY)) == set(records) - {active_ids[0]}
 
 
 def test_file_and_title_history_share_snapshot_preview_and_only_opaque_file_routes(page, monkeypatch):
@@ -125,6 +278,8 @@ def test_file_and_title_history_share_snapshot_preview_and_only_opaque_file_rout
     from lib.db.file_history import KEY
     from datetime import datetime
     account = dict(provider='quark', account_id='quark:' + 'd' * 64, epoch=1, authenticated=True)
+    monkeypatch.setattr(xbmcgui.Window, 'getProperty',
+                        lambda self, key: opaque(account['account_id']) if key == 'Bobbi.Rail.Account.quark' else '')
     ref = from_selected(account, dict(file_id='private-file', name='私人视频.mkv', size=100, directory=False), 'private-parent')
     record = dict(version=1, id=ref['id'], file_ref=ref, position=97., duration=100.,
         completion_reason='ERROR', updated_at=datetime(2026, 11, 10).timestamp(),

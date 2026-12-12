@@ -29,6 +29,7 @@ def module_at(name, path):
 def renderer(monkeypatch):
     monkeypatch.syspath_prepend(str(PLUGIN))
     contract = module_at('preview_contract', PLUGIN/'lib/cinema/frontend_contract.py')
+    visibility = module_at('preview_visibility', PLUGIN/'lib/cinema/history_visibility.py')
     calls = SimpleNamespace(rows=[], enriched=[], ended=[], views=[], reads=0)
     state = dict(history={}, failed=False)
     class Database:
@@ -54,6 +55,7 @@ def renderer(monkeypatch):
     functions = [n for n in ast.parse(source.read_text(encoding='utf-8')).body
                  if isinstance(n, ast.FunctionDef)]
     env = dict(json=json, os=os, unquote=unquote, PickleDatabase=Database,
+               visible_history=visibility.visible_history,
                clean_title=contract.clean_title, history_rows=contract.history_rows,
                history_digest=contract.history_digest, progress=contract.progress,
                parse_time=lambda row:row[1].get('timestamp',0), ADDON_HANDLE=1,

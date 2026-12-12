@@ -256,57 +256,47 @@ class WidgetRefreshService:
         """Worker only: bounded Emby WS invalidation check (<=5s) + 25s poll fallback (<=30s)."""
         if not self._profile_current():
             return
-        root = getattr(self.host, 'root', None)
-        emby_rt = getattr(self.host, '_emby_runtime', None)
-        if root is None or not callable(emby_rt):
-            return
-        reg_path = root / 'libraries.sqlite3'
-        if not reg_path.is_file():
-            self._active_emby_sources = set()
+        read_sources = getattr(self.host, 'emby_widget_sources', None)
+        if not callable(read_sources):
             return
         now = monotonic()
         cached_at, emby_sources = self._emby_sources_cache
-        if now - cached_at >= 5.0:
+        if self._active_emby_sources is None or now - cached_at >= 5.0:
             try:
-                from bobbi_platform.libraries import Registry
-                store = Registry(reg_path, read_only=True, timeout=0.05)
-                try:
-                    found = []
-                    for src in store.sources():
-                        if src.kind == 'media_server' and src.metadata.get('provider') == 'emby' and src.password:
-                            _, rev = store.source_snapshot(src.id)
-                            found.append((src.id, rev))
-                    emby_sources = tuple(found)
-                finally:
-                    store.close()
+                emby_sources = read_sources()
                 self._emby_sources_cache = (now, emby_sources)
             except Exception:
                 return
-        self._active_emby_sources = set(emby_sources)
+            active = set(emby_sources)
+            self._active_emby_sources = active
+            self._emby_seen_revisions = {key: rev for key, rev in self._emby_seen_revisions.items()
+                                         if key in active}
         if not emby_sources:
+            # Seed the empty state too: the first add and last removal are
+            # both visible changes even when no active browsing account exists.
+            if self.seed_initial or 'emby_server' in self.observed:
+                self._offer(dict.fromkeys(('emby_server', 'emby_resume', 'emby_recent'), 'ABSENT'))
             return
         on_home = xbmc.getCondVisibility('Window.IsActive(home)') if hasattr(xbmc, 'getCondVisibility') else False
         folder = xbmc.getInfoLabel('Container.FolderPath') if hasattr(xbmc, 'getInfoLabel') else ''
         in_lib, folder_sid, folder_gen = self._parse_library_folder(folder)
         if not on_home and not in_lib:
             return
-        hub, _ = emby_rt()
         revs = []
         for sid, gen in emby_sources:
             if self.stop.is_set():
                 return
-            hub.ensure_ws_listener(sid, gen)
-            snap = hub.poll_server_digest(sid, gen)
+            revision = self.host.emby_widget_revision(sid, gen)
             # A browse switch rotates the local generation even when the
             # new server's status snapshot has the same remote revision.
-            revs.append(f"{sid}:{gen}:{snap['revision']}")
+            revs.append(f"{sid}:{gen}:{revision}")
             prev_rev = self._emby_seen_revisions.get((sid, gen))
-            self._emby_seen_revisions[(sid, gen)] = snap['revision']
-            if prev_rev is not None and snap['revision'] != prev_rev:
+            self._emby_seen_revisions[(sid, gen)] = revision
+            if prev_rev is not None and revision != prev_rev:
                 source_matches = folder_sid == sid if folder_sid else sid in folder
                 if in_lib and source_matches and (not folder_gen or folder_gen == gen):
                     # Synced confirmation happens in emby_dynamic only after directory readback succeeds.
-                    self._schedule_container_refresh(sid, gen, snap['revision'], folder)
+                    self._schedule_container_refresh(sid, gen, revision, folder)
         if revs:
             joined = sha256(','.join(revs).encode('ascii')).hexdigest()
             self._offer({

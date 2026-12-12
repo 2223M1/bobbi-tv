@@ -56,7 +56,7 @@ def test_rail_cards_skips_account_imports_for_local_rows(monkeypatch):
 
     monkeypatch.setattr(builtins, "__import__", guarded_import)
     rows = [("Studio Home 01", {"title": "Studio Home 01", "progress": 25, "mode": "movie"}, ["Studio Home 01"])]
-    out = list(mod._rail_cards(rows))
+    out = list(mod.visible_history(rows))
     assert out == [(rows[0], None)]
 
 

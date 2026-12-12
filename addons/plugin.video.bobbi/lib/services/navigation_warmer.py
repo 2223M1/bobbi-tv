@@ -73,13 +73,14 @@ def focused_target():
 
 
 def recent_targets():
+    from itertools import islice
     from lib.db.pickle_db import PickleDatabase
-    from lib.cinema.frontend_contract import history_rows
-    from lib.cinema.frontend_contract import parse_time
+    from lib.cinema.frontend_contract import history_rows, parse_time
+    from lib.cinema.history_visibility import visible_history
     rows = history_rows(PickleDatabase().get_key('jt:lfh').items(), parse_time)
     found = []
     # Reuse the product's unfinished/dedup rules, not another progress policy.
-    for _, data, _ in rows[:10]:
+    for (_, data, _), _gate in islice(visible_history(rows), 10):
         value = target(data)
         if value and value not in found:
             found.append(value)

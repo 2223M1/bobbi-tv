@@ -4,6 +4,7 @@ import base64
 from hashlib import sha256
 import importlib
 import importlib.util
+from io import BytesIO
 from pathlib import Path
 import sys
 from threading import Event
@@ -53,6 +54,12 @@ def phone(monkeypatch, tmp_path):
     headers.update({'Cookie': cookie.split(';')[0], 'X-Bobbi-CSRF': desc['csrf']})
 
     def command(action, **data):
+        if action == 'multipart':
+            body = (b'--movie\r\nContent-Disposition: form-data; name="file"; filename="Other.srt"\r\n\r\n'
+                    + SUBTITLE + b'\r\n--movie--\r\n')
+            return manager.handle_subtitle_multipart({
+                **headers, 'Content-Type': 'multipart/form-data; boundary=movie',
+                'Content-Length': str(len(body))}, BytesIO(body))[0]
         return manager.handle('/manage/api', headers,
                               pm.encode({'action': 'subtitle_upload_' + action, 'params': data}))[0]
 
@@ -109,6 +116,27 @@ def test_cancel_after_commit_leaves_file_consumable_by_original_target(phone, ca
     assert command('status')['state'] == 'committed'
     assert manager.consume_committed_subtitle(TARGET, 'film-a')['path'] == str(path)
     assert path.read_bytes() == SUBTITLE
+
+
+@pytest.mark.parametrize('first', ['chunked', 'multipart'])
+@pytest.mark.parametrize('second', ['chunked', 'multipart'])
+def test_second_tab_cannot_replace_a_subtitle_waiting_for_tv(phone, first, second):
+    manager, command, stage, error = phone
+    if first == 'chunked':
+        stage(FIRST)
+        command('commit', upload_id=FIRST)
+    else:
+        command('multipart')
+    original = command('status')
+    path = Path(manager.committed_subtitle['path'])
+    with pytest.raises(error, match='^SUBTITLE_PENDING$') as pending:
+        stage(OTHER) if second == 'chunked' else command('multipart')
+    assert pending.value.status == 409
+    assert_missing(command, error, 'cancel', OTHER)
+    assert command('status') == original
+    assert manager.consume_committed_subtitle(TARGET, 'film-a')['path'] == str(path)
+    assert path.read_bytes() == SUBTITLE
+    assert manager.consume_committed_subtitle(TARGET, 'film-a') is None
 
 
 def test_cancel_waiting_on_inflight_commit_does_not_undo_tv_handoff(phone, monkeypatch):

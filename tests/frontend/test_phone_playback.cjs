@@ -196,6 +196,42 @@ const transportPlayback={...playback,transport_protocol:1,can_pause:true,can_res
 const transportButtons=[['暂停播放','user_pause','can_pause'],['继续播放','user_resume','can_resume'],
   ['停止播放','user_stop','can_stop']];
 
+test('pause → resume → stop follows fresh TV state without refreshing or replaying old clicks',async()=>{
+  let state='playing', sequence=2;
+  const ui=await scene(undefined,{
+    playback_presentation:()=>response(state==='stopped'?{available:false}:{
+      ...transportPlayback,transport_state:state,can_pause:state==='playing',can_resume:state==='paused',
+      expected:{...expected,expected_sequence:sequence}}),
+    playback_command:body=>{
+      state={user_pause:'paused',user_resume:'playing',user_stop:'stopped'}[body.params.action];
+      sequence++;
+      return response({command_id:body.params.command_id,status:'applied'});
+    }
+  });
+  const rows=ui.element('rows'),old=find(rows,'暂停播放');
+  await old.fire();
+  assert.match(ui.text('rows'),/已暂停/);
+  assert.equal(find(rows,'继续播放').disabled,false);
+  await old.fire();
+  await find(rows,'继续播放').fire();
+  assert.match(ui.text('rows'),/播放中/);
+  await find(rows,'停止播放').fire();
+  assert.equal(slider(ui),undefined);
+  assert.deepEqual(calls(ui,'playback_command').map(({body:{params:p}})=>[p.action,p.expected.expected_sequence]),
+    [['user_pause',2],['user_resume',3],['user_stop',4]]);
+});
+
+test('applied action with failed state readback stays confirmed and cannot use stale controls',async()=>{
+  const ui=await scene(undefined,{playback_presentation:()=>response(transportPlayback),
+    playback_command:()=>response({status:'applied'})});
+  ui.handlers.playback_presentation=()=>{throw new Error('offline');};
+  await find(ui.element('rows'),'暂停播放').fire();
+  assert.match(ui.text('status'),/已执行.*刷新/);
+  assert.equal(slider(ui).disabled,true);
+  await find(ui.element('rows'),'停止播放').fire();
+  assert.equal(calls(ui,'playback_command').length,1);
+});
+
 test('user transport requires exact protocol and booleans without borrowing seek capability',async()=>{
   for(const protocol of [undefined,null,true,'1',0,2,1.1]){
     const ui=await scene(undefined,{playback_presentation:()=>response({...transportPlayback,transport_protocol:protocol})});

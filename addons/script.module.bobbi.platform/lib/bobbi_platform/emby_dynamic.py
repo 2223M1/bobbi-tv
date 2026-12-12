@@ -736,10 +736,9 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
 
         had_emby_source = True
         multi_source = len(emby_sources) > 1
-        source_order = {source.id: index for index, (source, _) in enumerate(emby_sources)}
         if active is not None:
-            # Reserve the active account's turn before the shared time/row
-            # budget is spent. This affects fetching, not the display order.
+            # Fetch and display the selected account first. The stable sort
+            # preserves the other accounts' order without rewriting the registry.
             emby_sources.sort(key=lambda row: row[0].id != active.id)
         query = 'view:resume' if section == 'resume' else 'view:recent'
         per_source_limit = min(PAGE, max(4, PAGE // len(emby_sources)))
@@ -756,6 +755,13 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
             if store.emby_binding()[1] != browse_binding:
                 outcome = 'changed'
                 break
+            # A previous account's slow response can outlive the removal or
+            # reconfiguration of a non-active source. Never start its old client.
+            try:
+                if store.source_snapshot(source.id) != (source, rev):
+                    continue
+            except LibraryError:
+                continue
             remaining_budget = rail_deadline - time.monotonic()
             if remaining_budget <= 0.25:
                 outcome = 'unavailable'
@@ -771,6 +777,11 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
             try:
                 with client.session.budget(min(HOME_SOURCE_MAX_BUDGET_SECONDS, remaining_budget)):
                     client._identity(user_scoped_read=True)
+                    if _aborted() or not binding.is_current() or store.emby_binding()[1] != browse_binding:
+                        outcome = 'changed'
+                        break
+                    if store.source_snapshot(source.id) != (source, rev):
+                        continue
                     page_rows, _ = client.page_rows(query, 1, PAGE, display=True)
             except (PanError, LibraryError, ValueError, OSError):
                 outcome = 'unavailable'
@@ -828,7 +839,7 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
             outcome = 'changed'
         else:
             live_rows, live_types = [], []
-            for source, rev, lo, hi in sorted(published_sources, key=lambda group: source_order[group[0].id]):
+            for source, rev, lo, hi in published_sources:
                 try:
                     if store.source_snapshot(source.id) == (source, rev):
                         live_rows.extend(rows[lo:hi]); live_types.extend(media_types[lo:hi])

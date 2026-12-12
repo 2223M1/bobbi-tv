@@ -1224,8 +1224,13 @@ class PhoneManagement:
             return None
         return committed
 
+    def _require_subtitle_slot(self):
+        # Both upload transports share a single TV handoff under self.lock.
+        # Only the TV can consume or discard an acknowledged file.
+        if self.committed_subtitle is not None:
+            raise PhoneError('SUBTITLE_PENDING', 409)
+
     def _handle_subtitle_upload(self, action, args):
-        from lib.services.subtitle_server import store_validated_subtitle
         self._live()
         self._account()
         if self._subtitle_dir is None:
@@ -1262,7 +1267,8 @@ class PhoneManagement:
         if action == 'subtitle_upload_begin':
             if args.get('target_id') is not None and args['target_id'] != target_id:
                 raise PhoneError('SUBTITLE_TARGET_CHANGED', 409)
-            self.discard_committed_subtitle()
+            self._require_subtitle_slot()
+            self._cleanup_staged_subtitle()
             self._subtitle_dir.mkdir(parents=True, exist_ok=True)
             part_path = self._subtitle_dir / ('.part-' + args['upload_id'])
             try:
@@ -1346,14 +1352,21 @@ class PhoneManagement:
         actual_sha = sha256(raw_bytes).hexdigest()
         if not hmac.compare_digest(actual_sha, staged['sha256']) or len(raw_bytes) != staged['total_bytes']:
             raise PhoneError('UPLOAD_HASH_MISMATCH', 400)
-        self._account()
+        return self._commit_subtitle(staged['file_name'], raw_bytes)
+
+    def _commit_subtitle(self, filename, raw_bytes):
+        from lib.services.subtitle_server import store_validated_subtitle
         self._live()
+        self._account()
+        self._require_subtitle_slot()
+        target_id = self.expected['target_id']
         try:
-            stored = store_validated_subtitle(self._subtitle_dir, staged['file_name'], raw_bytes)
+            stored = store_validated_subtitle(self._subtitle_dir, filename, raw_bytes)
         except ValueError as exc:
             raise PhoneError(str(exc), 400) from None
         except OSError:
             raise PhoneError('MANAGEMENT_UNAVAILABLE', 503) from None
+        self._cleanup_staged_subtitle()
         self.committed_subtitle = {
             **stored,
             'target_id': target_id,
@@ -1370,40 +1383,18 @@ class PhoneManagement:
 
     def handle_subtitle_multipart(self, headers, rfile):
         """Bounded paired multipart subtitle upload endpoint requiring session Cookie + Origin + CSRF."""
-        from lib.services.subtitle_server import parse_bounded_multipart, store_validated_subtitle
+        from lib.services.subtitle_server import parse_bounded_multipart
         with self.lock:
             self.check_origin(headers)
             self._authorize(headers, csrf=True)
             self._account()
             if 'subtitle_upload' not in self.scopes or self._subtitle_dir is None:
                 raise PhoneError('ACTION_FORBIDDEN')
-            target_id = self.expected['target_id']
         filename, content_or_err = parse_bounded_multipart(headers, rfile)
         if filename is None:
             raise PhoneError('INVALID_SUBTITLE_MULTIPART', 400)
         with self.lock:
-            self._live()
-            self._account()
-            self.discard_committed_subtitle()
-            try:
-                stored = store_validated_subtitle(self._subtitle_dir, filename, content_or_err)
-            except ValueError as exc:
-                raise PhoneError(str(exc), 400) from None
-            except OSError:
-                raise PhoneError('MANAGEMENT_UNAVAILABLE', 503) from None
-            self.committed_subtitle = {
-                **stored,
-                'target_id': target_id,
-                'source_key': self.expected.get('source_key', ''),
-            }
-            return public_subtitle_upload({
-                'state': 'committed',
-                'target_id': target_id,
-                'committed': True,
-                'file_name': stored['file_name'],
-                'byte_length': stored['byte_length'],
-                'sha256': stored['sha256'],
-            }), None
+            return self._commit_subtitle(filename, content_or_err)
 
     def revoke(self):
         # Immediate logical revocation, even while an already-admitted domain

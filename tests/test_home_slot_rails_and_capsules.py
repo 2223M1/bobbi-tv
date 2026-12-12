@@ -361,8 +361,8 @@ def test_emby_home_rail_zero_network_when_unconfigured_and_multi_account_isolate
     assert network_calls == ['srvB02', 'srvA01']
     _, rows, count = added[-1]
     assert count == 2
-    url_a, item_a, folder_a = rows[0]
-    url_b, item_b, folder_b = rows[1]
+    url_b, item_b, folder_b = rows[0]
+    url_a, item_a, folder_a = rows[1]
     assert not folder_a and not folder_b
     assert f'source={id_a}' in url_a and 'resume_mode=resume' in url_a
     assert f'source={id_b}' in url_b and 'resume_mode=resume' in url_b
@@ -386,7 +386,7 @@ def test_emby_home_rail_zero_network_when_unconfigured_and_multi_account_isolate
 
 
 @pytest.mark.parametrize('section', ['resume', 'recent'])
-def test_emby_home_favors_active_source_without_reordering_or_reusing_routes(tmp_path, monkeypatch, section):
+def test_emby_home_shows_active_first_without_reordering_registry_or_reusing_routes(tmp_path, monkeypatch, section):
     from contextlib import nullcontext
     from urllib.parse import parse_qs, urlsplit
     from bobbi_platform import emby_dynamic, paths
@@ -444,11 +444,11 @@ def test_emby_home_favors_active_source_without_reordering_or_reusing_routes(tmp
 
         cards = read()
         assert requested == [5, 0, 1, 2, 3]
-        assert [c['source'][0] for c in cards] == [sid for sid in ids[:4] + ids[5:] for _ in range(4)]
+        assert [c['source'][0] for c in cards] == [sid for sid in ids[5:] + ids[:4] for _ in range(4)]
         assert [c['id'][0] for c in cards] == ['item0', 'item1', 'item2', 'item3'] * 5
         assert ended == [dict(succeeded=True, cacheToDisc=False)]
 
-        first_old_generation = cards[0]['revision'][0]
+        first_old_generation = cards[4]['revision'][0]  # The first card of account A.
         activate(0)
         cards = read()
         assert requested == [0, 1, 2, 3, 4]
@@ -461,13 +461,14 @@ def test_emby_home_favors_active_source_without_reordering_or_reusing_routes(tmp
         assert ended == [dict(succeeded=False, cacheToDisc=False)]
         cards = read()
         assert requested == [4, 0, 1, 2, 3]
-        assert [c['source'][0] for c in cards] == [sid for sid in ids[:5] for _ in range(4)]
+        assert [c['source'][0] for c in cards] == [sid for sid in ids[4:5] + ids[:4] for _ in range(4)]
         assert [source.id for source in store.sources()] == ids
     finally:
         store.close()
 
 
 def test_switch_emby_account_invalidates_both_cached_home_rails_even_at_same_server_revision(tmp_path, monkeypatch):
+    from bobbi_platform.host import Host
     from bobbi_platform.libraries import Registry, Source
 
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
@@ -478,8 +479,9 @@ def test_switch_emby_account_invalidates_both_cached_home_rails_even_at_same_ser
     spec.loader.exec_module(refresh)
     tick = [10.0]
     monkeypatch.setattr(refresh, 'monotonic', lambda: tick[0])
-    hub = SimpleNamespace(ensure_ws_listener=lambda *_: None, poll_server_digest=lambda *_: {'revision': 0})
-    service = refresh.WidgetRefreshService(host=SimpleNamespace(root=tmp_path, _emby_runtime=lambda: (hub, None)))
+    host = Host(tmp_path)
+    monkeypatch.setattr(host, 'emby_widget_revision', lambda *_: 0)
+    service = refresh.WidgetRefreshService(host=host)
     store = Registry(tmp_path / 'libraries.sqlite3')
     try:
         for i in 'ab':
@@ -499,6 +501,7 @@ def test_switch_emby_account_invalidates_both_cached_home_rails_even_at_same_ser
         assert all(new[key] != old[key] for key in ('emby_resume', 'emby_recent'))
     finally:
         store.close()
+        host.close()
 
 
 def test_osd_next_episode_capsule_and_emby_summary_projection():

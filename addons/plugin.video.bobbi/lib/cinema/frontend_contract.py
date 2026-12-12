@@ -144,11 +144,19 @@ def parse_time(item):
     return datetime.min
 
 
+def history_owner_prefix(data):
+    """Use the captured account revision for storage and grouping; local titles have no owner."""
+    return history_digest(data['_account']) + ':' if '_account' in data else ''
+
+
 def history_rows(items, time_key):
     """Deduplicate BEFORE progress filtering, so completed sources stay completed."""
     groups = {}
     for key, data in sorted(reversed(list(items)), key=time_key, reverse=True):
-        identity = history_identity(data, key)
+        try:
+            identity = (history_identity(data, key), history_owner_prefix(data))
+        except (ValueError, TypeError):
+            continue
         if identity not in groups:
             groups[identity] = [key, data, []]
         groups[identity][2].append(key)

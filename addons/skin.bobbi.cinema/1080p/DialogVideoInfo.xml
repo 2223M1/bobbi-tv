@@ -213,14 +213,15 @@
     </control>
 
     <control type="grouplist" id="9000">
-      <left>328</left><top>624</top><width>1512</width><height>66</height>
+      <left>328</left><top>621</top><width>1512</width><height>72</height>
+      <usecontrolcoords>true</usecontrolcoords>
       <orientation>horizontal</orientation><itemgap>14</itemgap>
       <onup>noop</onup>
       <ondown condition="Integer.IsGreater(Container(50).NumItems,0)">50</ondown>
       <ondown condition="!Integer.IsGreater(Container(50).NumItems,0)">noop</ondown>
       <onleft>981</onleft><onright>noop</onright>
       <control type="button" id="985">
-        <width>236</width><height>66</height>
+        <top>3</top><width>236</width><height>66</height>
         <visible>!String.IsEmpty(ListItem.Property(Bobbi.Catalog.Variants))</visible>
         <label>$LOCALIZE[32171]</label><font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
         <align>center</align><aligny>center</aligny>
@@ -231,7 +232,7 @@
         </include>
       </control>
       <control type="button" id="984">
-        <width>248</width><height>66</height>
+        <top>3</top><width>248</width><height>66</height>
         <visible>!String.IsEmpty(ListItem.Property(Bobbi.Relationships))</visible>
         <label>$LOCALIZE[32172]</label><font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
         <align>center</align><aligny>center</aligny>

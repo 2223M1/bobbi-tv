@@ -85,11 +85,16 @@ THEMES = {
 }
 
 
+def _quality_labels():
+    # The persisted keys name a resolution family, not a verified scan mode.
+    return {'4k': '4K', '1080p': '1080', '720p': '720', 'n/a': _tr(91990, '其他')}
+
+
 def _quality_tabs(sources, active=None, context=None):
     from collections import Counter
     counts = Counter(_quality_key(_source_quality(source, context)) for source in sources)
-    return [(_tr(91989, '全部'), '__all__', len(sources))] + [(label, key, counts[key]) for label, key in
-            [('4K', '4k'), ('1080', '1080p'), ('720', '720p'), (_tr(91990, '其他'), 'n/a')] if counts[key] or key == active]
+    return [(_tr(91989, '全部'), '__all__', len(sources))] + [
+        (label, key, counts[key]) for key, label in _quality_labels().items() if counts[key] or key == active]
 
 
 def _plain_source_badges(value):
@@ -253,6 +258,9 @@ class _SourcePicker:
         self._catalog_source = captured.source if captured is not None else None
         self._preferences = source_filters.Preferences.capture(captured)
         self._filters = self._preferences.read() if self._preferences else {}
+        saved = self._filters.get('quality')
+        if saved and saved[0] == 'quality_tab':
+            self._filters['quality'] = (saved[0], saved[1], _quality_labels().get(saved[1], saved[2]))
         self.filter_applied = bool(self._filters)
         if self.filter_applied:
             self.filtered_sources = self._filtered_rows(self.sources)
@@ -320,7 +328,7 @@ class _SourcePicker:
         if guard is not None and self.list_sources:
             picker_note('FIRST_CARDS_BOUND')
 
-    def populate_qualities_header(self):
+    def populate_qualities_header(self, *, align_active=False):
         qualities_list = self.getControl(1300)
         items = getattr(self, '_quality_items', {})
         keys = getattr(self, '_quality_keys', [])
@@ -330,8 +338,8 @@ class _SourcePicker:
         saved_quality = rules.get('quality')
         active = _quality_key(saved_quality[1]) if saved_quality else '__all__'
         self.setProperty('selected_quality', active)
-        if not keys and saved_quality:
-            selected_key = _quality_key(saved_quality[1])
+        if align_active or not keys:
+            selected_key = active
         selected_position = keys.index(selected_key) if selected_key in keys else 0
         rebound = False
         available = source_facets.filtered(self.sources, rules, getattr(self, 'item_information', {}),
@@ -357,7 +365,7 @@ class _SourcePicker:
                 items[key] = list_item
                 keys.append(key)
         self._quality_items, self._quality_keys = items, keys
-        if rebound and keys:
+        if (rebound or align_active) and keys:
             # Kodi queues LABEL_BIND (which selects zero). Queue compensation
             # AFTER it even when a synchronous read still reports the old index.
             # No timer/delayed retry: subsequent user navigation wins normally.
@@ -784,6 +792,8 @@ class _SourcePicker:
         elif kind == 'quality_tab' and value == '__all__':
             rules.pop('quality', None)
         else:
+            if kind == 'quality_tab':
+                label = _quality_labels().get(value, label)
             rule = source_filters.choice(kind, value, label)
             if not rule:
                 return
@@ -802,7 +812,9 @@ class _SourcePicker:
                 notification('筛选仅对本次生效，未能保存到当前用户')
         elif getattr(self, '_preferences', True) is None:
             notification('筛选仅对本次生效，未能保存到当前用户')
-        self.populate_qualities_header()
+        # Only an explicit change of resolution should move an existing cursor.
+        self.populate_qualities_header(align_active=kind in ('reset', 'quality', 'quality_tab')
+                                       or (kind == 'clear_axis' and value == 'quality'))
         # The filter menu is part of this picker interaction. Keep the visible
         # file by identity when narrowing or broadening, even if its rank moves.
         self.populate_sources_list(incremental=True, filter_change=True)
@@ -836,17 +848,23 @@ class _SourcePicker:
                                     getattr(self, 'item_information', {}))
 
     def _handle_filter_action(self):
-        filter_type_popup = FilterTypeWindow("filter_type.xml", ADDON_PATH)
         group_sources = [source for source in self.sources if _show_release_group(getattr(self, "item_information", {}), source)]
         rules = getattr(self, '_filters', {})
-        filter_type_popup.active_kinds = {rule[0] for rule in rules.values()}
-        filter_type_popup.preferred_kind = getattr(self, '_last_filter_menu', None)
-        filter_type_popup.allow_release_groups = bool(group_sources)
-        filter_type_popup.doModal()
-        selected_type = filter_type_popup.selected_type
-        del filter_type_popup
-        if selected_type is None:
-            return  # Back cancels the popup without clearing an existing filter.
+        focus = getattr(self, '_last_filter_menu', None)
+        while True:
+            menu = FilterTypeWindow("filter_type.xml", ADDON_PATH)
+            menu.active_kinds = {rule[0] for rule in rules.values()}
+            menu.preferred_kind = focus
+            menu.allow_release_groups = bool(group_sources)
+            menu.doModal()
+            selected_type = menu.selected_type
+            del menu
+            if selected_type is None or not self._edit_filter(selected_type, group_sources):
+                return
+            focus = selected_type
+
+    def _edit_filter(self, selected_type, group_sources):
+        """Return True only for an explicit Back to the category menu."""
         if selected_type == 'reset':
             self._change_filter('reset')
             return
@@ -865,6 +883,8 @@ class _SourcePicker:
             popup.active_position = keys.index(selected)+1 if selected in keys else (None if active else 0)
             popup.doModal()
             pos = popup.selected_position
+            if pos is None:
+                return getattr(popup, 'go_back', False)
             if pos == 0:
                 self._change_filter('clear_type')
             elif pos is not None and 1 <= pos <= len(keys):
@@ -882,7 +902,7 @@ class _SourcePicker:
             options = [('clear_source', None, _tr(91982, '不限源库'))] + options
             active = getattr(self, '_filters', {}).get('source')
             selected = active[:2] if active else ('clear_source', None)
-            def pick(rows, more=False):
+            def pick(rows, more=False, focus=None):
                 prefix = {'library': _tr(91983, '源库'), 'station': 'BT',
                           'addon': _tr(91984, '来源插件'), 'indexer': _tr(91985, '来源站点')}
                 popup = FilterWindow("filter_items.xml", ADDON_PATH, filter=[
@@ -890,15 +910,25 @@ class _SourcePicker:
                     for kind, key, label in rows]
                     + ([_tr(91986, '其他腾讯文档源库…')] if more else []))
                 popup.active_position = next((i for i, row in enumerate(rows) if row[:2] == selected), None)
+                if focus is not None:
+                    popup.focus_position = focus
                 popup.doModal()
-                return popup.selected_position
-            position = pick(options, bool(others))
-            if position == len(options) and others:
-                options = others
-                position = pick(options)
-            if position is not None and 0 <= position < len(options):
-                self._change_filter(*options[position])
-            return
+                return popup.selected_position, getattr(popup, 'go_back', False)
+            focus = None
+            while True:
+                position, back = pick(options, bool(others), focus)
+                if position is None:
+                    return back
+                rows = options
+                if position == len(options) and others:
+                    position, back = pick(others)
+                    if back:
+                        focus = len(options)
+                        continue
+                    rows = others
+                if position is not None and 0 <= position < len(rows):
+                    self._change_filter(*rows[position])
+                return
 
         def get_unique(attr):
             if attr == 'quality':
@@ -939,22 +969,23 @@ class _SourcePicker:
             current = active[1] if active and (active[0] == selected_type or axis == 'group') else None
             if current and axis in ('language', 'group'):
                 current = next((v for v in items if v.casefold() == current.casefold()), current)
-            if selected_type == 'quality' and active and active[0] == 'quality_tab':
-                current = next((v for v in items if _quality_key(v) == active[1]), active[2])
             if current is not None and current not in items:
                 items.append(current)
-            popup = FilterWindow("filter_items.xml", ADDON_PATH, filter=[_tr(91989, '全部')] + items)
-            popup.active_position = items.index(current)+1 if current is not None else (None if active else 0)
+            labels = [_tr(91989, '全部')]
+            broad = selected_type == 'quality' and active and active[0] == 'quality_tab'
+            if broad:
+                tab = _quality_labels().get(active[1], active[2])
+                labels.append(tab + ' · ' + _tr(91989, '全部'))
+            popup = FilterWindow("filter_items.xml", ADDON_PATH, filter=labels + items)
+            popup.active_position = 1 if broad else items.index(current)+1 if current is not None else 0
             popup.doModal()
             pos = popup.selected_position
+            if pos is None:
+                return getattr(popup, 'go_back', False)
             if pos == 0:
                 self._change_filter('clear_axis', axis)
-            elif pos is not None and 1 <= pos <= len(items):
-                # Keep a saved quality-tab key (including unknown), even when
-                # the only label for it comes from another title.
-                if active and active[0] == 'quality_tab' and items[pos-1] == current:
-                    return
-                self._change_filter(selected_type, items[pos-1])
+            elif len(labels) <= pos < len(labels) + len(items):
+                self._change_filter(selected_type, items[pos-len(labels)])
 
     def _apply_source_filter(self, kind, value, sources=None):
         return source_facets.select(self.sources if sources is None else sources, kind, value,

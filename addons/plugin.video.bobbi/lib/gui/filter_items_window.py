@@ -9,6 +9,14 @@ class FilterWindow(BaseWindow):
         self.filter = filter
         self.selected_filter = None
         self.selected_position = None
+        self.go_back = False
+
+    def onAction(self, action):
+        # BaseWindow consumes Back before handle_action. Distinguish an
+        # intentional step back from Stop or an externally closed dialog.
+        if action.getId() in (9, 10, 92):
+            self.go_back = True
+        super().onAction(action)
 
     def onInit(self):
         self.list_control = self.getControl(2000)
@@ -21,8 +29,9 @@ class FilterWindow(BaseWindow):
                 item.setProperty('filter_active', 'true')
             self.list_control.addItem(item)
 
-        if active is not None and 0 <= active < len(self.filter):
-            self.list_control.selectItem(active)
+        focus = getattr(self, 'focus_position', active)
+        if focus is not None and 0 <= focus < len(self.filter):
+            self.list_control.selectItem(focus)
             self.setFocus(self.list_control)
         else:
             self.set_default_focus(self.list_control, 2000, control_list_reset=True)

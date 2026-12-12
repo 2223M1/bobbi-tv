@@ -977,6 +977,9 @@ def set_watched_file(data, database=None, *, result_sink=None):
 
     data["timestamp"] = datetime.now().strftime("%a, %d %b %Y %I:%M %p")
 
+    if '_account' in data:
+        from lib.cinema.frontend_contract import history_owner_prefix
+        title = history_owner_prefix(data) + title
     return (pickle_db if database is None else database).set_item(key="jt:lfh", subkey=title, value=data)
 
 

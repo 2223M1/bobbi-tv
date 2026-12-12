@@ -1,7 +1,9 @@
 import json
 import os
 
+from lib.cinema.frontend_contract import history_owner_prefix
 from lib.db.pickle_db import PickleDatabase
+from lib.cinema.history_visibility import visible_history
 from lib.utils.general.utils import (
     format_season_episode,
     parse_time,
@@ -34,7 +36,8 @@ def show_last_files():
 
     items = sorted(all_items, key=parse_time, reverse=True)
 
-    for title, data in items:
+    for (key, data), gate in visible_history(items):
+        title = key.removeprefix(history_owner_prefix(data))
         formatted_time = data["timestamp"]
         tv_data = data.get("tv_data", {})
         if tv_data:
@@ -48,6 +51,8 @@ def show_last_files():
             label = f"{title}—{formatted_time}"
 
         list_item = make_list_item(label=label)
+        if gate:
+            list_item.setProperty('node.visible', gate)
         list_item.setArt({"icon": os.path.join(ADDON_PATH, "resources", "img", "magnet.png")})
         list_item.setProperty("IsPlayable", "true")
         list_item.addContextMenuItems(add_last_files_context_menu(data))

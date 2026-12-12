@@ -8,6 +8,7 @@ from xbmcplugin import setContent, setPluginCategory
 
 from lib.db.pickle_db import PickleDatabase
 from lib.cinema.frontend_contract import clean_title, history_rows, history_digest, parse_time, progress
+from lib.cinema.history_visibility import file_owner, owner_visible, visible_history
 from lib.domain.source_types import Indexer, IndexerType
 from lib.utils.kodi.utils import (
     ADDON_HANDLE,
@@ -32,7 +33,7 @@ def _tr(po_id, zh_text):
 
 def has_continue_watching_items():
     try:
-        return bool(_history_snapshot(PickleDatabase())[1])
+        return next(visible_history(_history_snapshot(PickleDatabase())[1]), None) is not None
     except (OSError, ValueError, TypeError, AttributeError):
         # Keep the destination discoverable so it can show its unavailable
         # state. A broken optional history store must not break the root menu.
@@ -45,7 +46,7 @@ def remove_continue_watching_item(params):
         files = FileHistory()
         try:
             current = files.get(params['history_id'])
-            if history_digest(current) == params.get('digest'):
+            if history_digest(current) == params.get('digest') and owner_visible(file_owner(current), {}):
                 files.remove(params['history_id'], current)
         except (OSError, ValueError, TypeError):
             notification(_tr(91215, '本地文件记录暂不可用'))
@@ -55,22 +56,17 @@ def remove_continue_watching_item(params):
         expected = json.loads(params['entries'])
         database = PickleDatabase()
         current = database.get_key('jt:lfh')
-        for key, digest in expected.items():
-            data = current.get(key)
-            if data is not None and history_digest(data) == digest:
+        candidates = ((key, current[key]) for key in expected if isinstance(current.get(key), dict))
+        for (key, data), _ in visible_history(candidates):
+            if history_digest(data) == expected[key]:
                 database.delete_item_if('jt:lfh', key, data, commit=False)
         database.commit()
         executebuiltin('Container.Refresh')
         return
-    title = params.get("title")
-    if title == "__all__":
+    if params.get("title") == "__all__":
         from lib.utils.general.utils import clear_continue_watching_history
         clear_continue_watching_history()
         notification(translation(91001))
-        executebuiltin("Container.Refresh")
-        return
-    if title:
-        PickleDatabase().delete_item(key="jt:lfh", subkey=title)
         executebuiltin("Container.Refresh")
 
 
@@ -136,7 +132,7 @@ def open_resume_card(params):
     if not wanted.startswith('resume:') or len(wanted) != 71:
         return
     try:
-        matches = [data for _, data, _ in _history_snapshot(PickleDatabase())[1]
+        matches = [data for (_, data, _), _ in visible_history(_history_snapshot(PickleDatabase())[1])
                    if resume_key(data) == wanted]
     except (OSError, ValueError, TypeError, AttributeError):
         matches = []
@@ -206,10 +202,7 @@ def _file_item(record, link=None):
     item.setProperty('Bobbi.Resume.State', 'ready')  # Existing navigation availability, not a resume promise.
     item.setProperty('Bobbi.Rail.State', 'ready')
     item.setProperty('Bobbi.CardKey', 'file:' + record['id'])
-    from lib.cinema.focus_anchor import opaque
-    ref = record['file_ref']
-    item.setProperty('node.visible', 'String.IsEqual(Window(Home).Property(Bobbi.Rail.Account.%s),%s)'
-                     % (ref['provider'], opaque(ref['account_id'])))
+    item.setProperty('node.visible', 'String.IsEqual(Window(Home).Property(%s),%s)' % file_owner(record))
     item.setProperty('Bobbi.File.State', display['state'])
     item.setProperty('Bobbi.File.ResumeDetail', display['detail'])
     if start_only:
@@ -237,35 +230,6 @@ def _file_item(record, link=None):
                      **({'start_over': 'true'} if start_only else {})), item, False
 
 
-def _rail_cards(rows):
-    deps = None
-    for row in rows:
-        data = row[1]
-        if '_account' not in data:
-            yield row, None
-            continue
-        account = data['_account']
-        if not isinstance(account, dict):
-            continue
-        if deps is None:
-            from bobbi_core.account_scope import AccountError, validate_snapshot
-            from bobbi_platform.catalog_routes import scope_key
-            from lib.cinema.focus_anchor import opaque
-            deps = (AccountError, validate_snapshot, scope_key, opaque)
-        AccountError, validate_snapshot, scope_key, opaque = deps
-        try:
-            provider = account.get('provider', '115')
-            if 'provider' not in account:
-                token = opaque(validate_snapshot(account, authenticated=True))
-            else:
-                token = scope_key(account)
-                if provider == '115':
-                    provider = '115.personal'
-        except (AccountError, KeyError, ValueError, TypeError):
-            continue  # Never show a card with an unknown owner.
-        yield row, 'String.IsEqual(Window(Home).Property(Bobbi.Rail.Scope.%s),%s)' % (provider, token)
-
-
 def show_continue_watching(params=None):
     if params is None:
         params = {}
@@ -276,7 +240,7 @@ def show_continue_watching(params=None):
     preview = params.get('resume_preview') == 'true'
     rail = params.get('rail') == 'continue_watching'
     per_page = 1 if preview else 20 if rail else 10
-    page = 1 if preview else int(params.get("page", 1))
+    page = 1 if preview else max(1, int(params.get("page", 1)))
 
     try:
         history, filtered_items = _history_snapshot(PickleDatabase())
@@ -290,14 +254,15 @@ def show_continue_watching(params=None):
 
     # Only account-bound cards need a live visibility gate. An expired or
     # malformed owner cannot be displayed and must not displace a neighbour.
-    total = len(filtered_items)
+    from itertools import islice
     start = (page - 1) * per_page
     end = start + per_page
-    if rail:
-        from itertools import islice
-        page_cards = list(islice(_rail_cards(filtered_items), start, end))
-    else:
-        page_cards = [(row, None) for row in filtered_items[start:end]]
+    # Look one visible row ahead only for the paged directory. An inactive
+    # account cannot occupy the preview or produce an empty next page.
+    page_cards = list(islice(visible_history(filtered_items), start, end if preview or rail else end + 1))
+    has_next = len(page_cards) > per_page
+    if has_next:
+        page_cards.pop()
     links = {}
     file_ids = [data['_file_record']['id'] for (_, data, _), _gate in page_cards if '_file_record' in data]
     if file_ids:
@@ -382,7 +347,7 @@ def show_continue_watching(params=None):
 
         directory_items.append((url, list_item, False))
 
-    if not preview and not rail and end < total:
+    if has_next:
         list_item = make_list_item(label=_tr(91255, "下一页"))
         list_item.setProperty("Bobbi.NextPage", "true")
         list_item.setArt({"icon": os.path.join(ADDON_PATH, "resources", "img", "nextpage.png")})

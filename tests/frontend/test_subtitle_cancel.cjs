@@ -10,7 +10,7 @@ async function scene(extra={}){
     subtitle_upload_begin:body=>response({state:'receiving',target_id:target,upload_id:body.params.upload_id,offset:0}),
     subtitle_upload_chunk:body=>response({state:'receiving',target_id:target,upload_id:body.params.upload_id,offset:body.params.offset+4096}),
     subtitle_upload_cancel:()=>response({state:'idle',target_id:target,cancelled:true}),
-    subtitle_upload_commit:()=>response({state:'committed',target_id:target,file_name:'demo.srt'}),
+    subtitle_upload_commit:()=>response({state:'committed',committed:true,target_id:target,file_name:'demo.srt'}),
     ...extra,
   }});
   const rows=ui.element('rows');
@@ -53,8 +53,30 @@ test('Once the commit request is in flight the cancel button cannot report a fal
   assert.equal(cancel.disabled,true);
   assert.match(ui.text('rows'),/已送出应用请求/);
   await cancel.fire();assert.equal(calls(ui,'subtitle_upload_cancel').length,0);
-  pending.resolve(response({state:'committed',target_id:target,file_name:'demo.srt'}));await sending;
-  assert.match(ui.text('status'),/字幕上传完成/);
+  pending.resolve(response({state:'committed',committed:true,target_id:target,file_name:'demo.srt'}));await sending;
+  assert.match(ui.text('status'),/字幕上传完成.*电视上确认/);
+  assert.ok(upload.disabled && cancel.disabled);
+});
+
+test('A second tab cannot replace the subtitle waiting on the TV, even after reopening',async()=>{
+  for(const fresh of [true,false]){
+    const {ui,upload,cancel,file}=await scene(fresh
+      ?{subtitle_upload_status:()=>response({state:'committed',target_id:target,file_name:'first.srt'})}
+      :{subtitle_upload_begin:()=>response({error:'SUBTITLE_PENDING'},409)});
+    await upload.fire();await cancel.fire();await upload.fire();
+    assert.match(ui.text('status'),/已有字幕.*电视/);
+    assert.ok(upload.disabled && cancel.disabled && file.disabled);
+    assert.equal(calls(ui,'subtitle_upload_begin').length,fresh?0:1);
+    for(const op of ['chunk','commit','cancel'])assert.equal(calls(ui,'subtitle_upload_'+op).length,0);
+  }
+});
+
+test('A receipt for another target never confirms this upload or promises playback',async()=>{
+  const {ui,upload}=await scene({subtitle_upload_commit:()=>response({
+    state:'committed',committed:true,target_id:'b'.repeat(32),file_name:'other.srt'})});
+  await upload.fire();
+  assert.match(ui.text('status'),/未确认/);
+  assert.doesNotMatch(ui.text('rows'),/other.srt|正在自动/);
 });
 
 test('A missing reply to begin never sends cancel for an unconfirmed ID or commits',async()=>{
