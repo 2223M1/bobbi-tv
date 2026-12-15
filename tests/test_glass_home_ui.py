@@ -369,10 +369,19 @@ def test_secondary_pages_align_with_glass26_design_system():
         assert not re.search(r'FF(?:8A3D|B27F|D9601A|E50914|E50924)', raw, re.I), name
         assert 'bobbi/glass/' in raw, name
 
-    # Verify x=80..1840 symmetric grid on DirectoryPanel (7-up 256=1792, 4-up 448=1792) & 2-column 6-category Settings Hub
+    # The 450-wide media cell uses an extra 8px of invisible right gutter.
+    # Original 7-up posters and 4-up libraries keep their full 1792px spans.
     views = ET.parse(SKIN / '1080p/Includes_Views.xml').getroot()
     panel = views.find("include[@name='DirectoryPanel']/control[@id='50']")
-    assert (panel.findtext('left'), panel.findtext('width')) == ('64', '1792')
+    assert (panel.findtext('left'), panel.findtext('width')) == ('64', '1800')
+    for layout in ('itemlayout', 'focusedlayout'):
+        widths = {int(cell.get('width')) for cell in panel.findall(layout)}
+        assert {256, 448, 450, 1792} <= widths
+        assert 256 * 7 == 448 * 4 == 1792
+        for step, face in ((256, 224), (448, 416), (450, 410), (1792, 1760)):
+            left = int(panel.findtext('left')) + 16
+            columns = int(panel.findtext('width')) // step
+            assert (left, left + (columns - 1) * step + face) == (80, 1840)
     settings = ET.parse(SKIN / '1080p/Settings.xml').getroot()
     s_cats = settings.find(".//control[@id='9000']")
     s_items = settings.find(".//control[@id='9010']")

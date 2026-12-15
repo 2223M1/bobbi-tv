@@ -959,7 +959,7 @@
   <!-- ===== DirectoryPanel (id=50, aligned x=80..1840) ===== -->
   <include name="DirectoryPanel">
     <control type="panel" id="50">
-      <left>64</left><top>314</top><width>1792</width><height>766</height>
+      <left>64</left><top>314</top><width>1800</width><height>766</height>
       <orientation>vertical</orientation>
       <include>ListMotion</include>
       <preloaditems>2</preloaditems>
@@ -988,10 +988,10 @@
         </control>
       </focusedlayout>
       <!-- Media browsing keeps view 50 and its Kodi folder history. -->
-      <itemlayout width="448" height="344" condition="$EXP[PreviewDirectory]">
+      <itemlayout width="450" height="344" condition="$EXP[PreviewDirectory]">
         <include content="MediaPreviewTile" />
       </itemlayout>
-      <focusedlayout width="448" height="344" condition="$EXP[PreviewDirectory]">
+      <focusedlayout width="450" height="344" condition="$EXP[PreviewDirectory]">
         <include content="MediaPreviewTile"><param name="focused">Control.HasFocus(50)</param><param name="lift">true</param></include>
       </focusedlayout>
       <!-- library folders and files -->
@@ -1295,9 +1295,11 @@
     <param name="focused">false</param>
     <param name="lift">false</param>
     <definition>
-      <!-- The CE library tile, rim and focus ring share an unchanged 416 x 234 face. -->
+      <!-- Map the whole CE library face (art, corners, rim and badges) from
+           416 to 410. This is static sizing, independent of the focus lift. -->
       <control type="group">
-        <left>16</left><top>14</top><width>416</width><height>234</height>
+        <left>13</left><top>12</top><width>416</width><height>234</height>
+        <animation effect="zoom" center="208,117" start="98.56" end="98.56" time="0" condition="true">Conditional</animation>
         <include condition="$PARAM[lift]" content="Lift"><param name="center">208,117</param><param name="zoom">105</param></include>
         <control type="image">
           <left>-48</left><top>-48</top><width>512</width><height>330</height>
@@ -1378,19 +1380,19 @@
         </control>
       </control>
       <control type="label">
-        <left>24</left><top>262</top><width>400</width><height>34</height>
-        <label>$VAR[PreviewTitle]</label><font>Card26</font><textcolor>D9EBEBF5</textcolor>
+        <left>16</left><top>259</top><width>410</width><height>36</height>
+        <label>$VAR[PreviewTitle]</label><font>Label28</font><textcolor>D9EBEBF5</textcolor>
         <align>center</align><aligny>center</aligny><visible>!$PARAM[focused]</visible>
       </control>
       <control type="label">
-        <left>24</left><top>262</top><width>400</width><height>34</height>
-        <label>$VAR[PreviewTitle]</label><font>Card26</font><textcolor>FFFFFFFF</textcolor>
+        <left>16</left><top>259</top><width>410</width><height>36</height>
+        <label>$VAR[PreviewTitle]</label><font>Label28</font><textcolor>FFFFFFFF</textcolor>
         <align>center</align><aligny>center</aligny><visible>$PARAM[focused]</visible>
         <include>MotionLabel</include>
       </control>
       <control type="label">
-        <left>24</left><top>296</top><width>400</width><height>28</height>
-        <label>$VAR[PreviewInfo]</label><font>CardSub22</font><textcolor>AEDEDFEB</textcolor>
+        <left>16</left><top>297</top><width>410</width><height>30</height>
+        <label>$VAR[PreviewInfo]</label><font>Meta24</font><textcolor>BFEBEBF5</textcolor>
         <align>center</align><aligny>center</aligny>
       </control>
     </definition>

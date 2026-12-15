@@ -1306,7 +1306,7 @@
       "resources/language_packs/provenance.json": "ef6c2702fd4fecdd0910a2b058ea5cfe1ee02357d4e8672f24a5873ce0470d98",
       "resources/language_packs/resource.language.zh_cn-11.0.105.zip": "3afd256581ffb40c6439c8f55f00db747459d97b0e664f97b84aab6a81821a9a",
       "resources/renderer/ce-armhf/libbobbi_liquid_glass.so": "412845696b3370d7e190ee4045138cda46855bd6f8d2c7c99a0c7bc9a37c0647",
-      "resources/renderer/glass_assets.json": "c955aac3dfe188bca0141d301d5d52c5f63e759164be56ea725221c446703dff",
+      "resources/renderer/glass_assets.json": "0bad8413d035ed8a8146217f861ffeecadba70373bf3bef018f880ebac22f7ff",
       "resources/skins/Default/1080i/account-login.xml": "56e71dc6a915d3216dbcd7e9337ed0e5c80c1660f10c9afc8d98ec9996a9cb45"
     },
     "skin.bobbi.cinema": {
@@ -1384,7 +1384,7 @@
       "1080p/Includes_OSD.xml": "ccccc257c2d48fa4e1171db9e421d91b0c4062d443caad4ef5c7e5af74aac38d",
       "1080p/Includes_Paths.xml": "1897583baf944f98c36f0a874781f35d043f81e949ced5db7bb850313fb9ec89",
       "1080p/Includes_Titles.xml": "f5bb779aaab96754acc14e9a4997509de06996a9a753752c0f311520ef5535b2",
-      "1080p/Includes_Views.xml": "d9234bd50a2d7d9b56f67fcc22960cd76fbb55c4d6221af2d656b32c38eaaa43",
+      "1080p/Includes_Views.xml": "d0cd659abec62630c6d58e3fb4bfae9a498caa0841441dd81ff5c53e840b0cef",
       "1080p/IncludesBackgroundBuilding.xml": "444cdbe074552aea53691c225f95583f18d4f019f0eb65c19cecb84a76df4a6b",
       "1080p/IncludesCinema.xml": "556c922cee62beefdcbe9d339782d99a12fc5ddc0d7b2ecd9eeeef9db04f7346",
       "1080p/IncludesCinemaDirectory.xml": "bedbc37caeb52796ebec61f5d17b2450e6c42527e7944bdcf6de8594f8ed37e4",

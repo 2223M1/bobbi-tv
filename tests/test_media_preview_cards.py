@@ -48,6 +48,14 @@ def test_artwork_preserves_portrait_and_masks_both_full_size_layers():
             assert (SKIN / 'media' / texture.text).is_file()
     assert template.find(".//include[@content='ArtBadges']") is not None
     assert template.find(".//include[@content='Lift']/param[@name='zoom']").text == '105'
+    scale = template.find(".//animation[@effect='zoom']")
+    assert scale.get('start') == scale.get('end') and scale.get('time') == '0'
+    face = template.find('./definition/control')
+    width = int(face.findtext('width'))
+    rendered = width * float(scale.get('end')) / 100
+    assert round(rendered) == 410 and round(int(face.findtext('left')) + (width-rendered)/2) == 16
+    assert round(450-rendered) == 40 and 344 - 234 * rendered / width >= 100
+    assert all(l.findtext('font') in {'Label28', 'Meta24'} for l in template.findall("./definition/control[@type='label']"))
     assert template.find(".//include[.='MotionLabel']") is not None
     assert any('Bobbi.Library.Location' in n.text for n in VIEWS.find("variable[@name='PreviewInfo']") if n.text)
 
