@@ -1,6 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <includes>
   <variable name="ResultsEmptyTitle">
+    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),unavailable)">$LOCALIZE[31980]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),unindexed)">$LOCALIZE[31972]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),error)">$LOCALIZE[31975]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),empty)">$LOCALIZE[31979]</value>
@@ -8,6 +9,7 @@
     <value>$LOCALIZE[31581]</value>
   </variable>
   <variable name="ResultsEmptyHint">
+    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),unavailable)">$LOCALIZE[31579]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),unindexed)">$LOCALIZE[31973]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),error)">$LOCALIZE[31976]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),empty)">$LOCALIZE[31971]</value>
@@ -15,6 +17,7 @@
     <value>$LOCALIZE[31583]</value>
   </variable>
   <variable name="ResultsEmptyButton">
+    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),unavailable)">$LOCALIZE[31978]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),unindexed)">$LOCALIZE[31974]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),error)">$LOCALIZE[31978]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),empty)">$LOCALIZE[31977]</value>

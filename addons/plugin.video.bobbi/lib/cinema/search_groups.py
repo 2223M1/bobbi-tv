@@ -25,45 +25,6 @@ def route(action, **params):
     return BASE + urlencode(dict(action=action, **params))
 
 
-def finish_results(handle, *, empty_state=''):
-    """Skip Kodi's parent only on this delivery, never on a later focus change."""
-    import xbmc
-    import xbmcplugin
-    from uuid import uuid4
-    setter = getattr(xbmcplugin, 'setProperty', None)
-    ticket = None
-    if handle >= 0 and callable(setter):
-        if empty_state:
-            setter(handle, 'Bobbi.Search.State', empty_state)
-        if getattr(xbmc, 'getSkinDir', lambda: '')() == 'skin.bobbi.cinema':
-            ticket = uuid4().hex
-            setter(handle, 'Bobbi.FirstCard', ticket)
-    xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
-    if not ticket:
-        return
-    try:
-        monitor = xbmc.Monitor()
-        for turn in range(3):
-            if monitor.abortRequested():
-                return
-            if xbmc.getInfoLabel('Container.Property(Bobbi.FirstCard)') == ticket:
-                if xbmc.getCondVisibility(
-                    'Window.IsActive(videos) + !System.HasModalDialog + !Container.IsUpdating + '
-                    'Control.HasFocus(50) + String.IsEqual(Container.Property(Bobbi.FirstCard),' + ticket + ')'
-                ):
-                    if empty_state and xbmc.getCondVisibility('Control.IsVisible(9080)'):
-                        xbmc.executebuiltin('SetFocus(9080)')
-                    elif not empty_state and xbmc.getCondVisibility(
-                            'ListItem.IsParentFolder + Integer.IsGreater(Container(50).NumItems,0)'):
-                        xbmc.executebuiltin('SetFocus(50,1,absolute)')
-                return
-            if turn < 2:
-                xbmc.executebuiltin('noop', True)
-    except RuntimeError:
-        # The user closed the window after Kodi accepted the result.
-        return
-
-
 def registered(store, profile, query, group):
     """Build the same scoped routes that the library uses; never return connection details."""
     from bobbi_platform.emby_dynamic import link, _profile_tag

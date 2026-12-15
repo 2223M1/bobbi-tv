@@ -40,7 +40,7 @@ def show_seasons_details(params):
         from lib.utils.directory_failure import fail_directory
 
         return fail_directory()
-    end_of_directory()
+    end_of_directory(series_title=params.get('tv_name') or '')
     apply_section_view("view.seasons", content_type="seasons")
 
 
@@ -162,7 +162,7 @@ def show_episodes_details(params):
 
         return fail_directory("分集信息暂时无法加载，请稍后重试")
     kodilog(f"[EPISODES] show_episodes_details: added item_count={item_count}")
-    end_of_directory()
+    end_of_directory(series_title=tv_name or '')
     kodilog("[EPISODES] show_episodes_details: end_of_directory called")
     apply_section_view("view.episodes", content_type="episodes")
 

@@ -844,8 +844,17 @@ def is_widget():
     return "jacktook" not in xbmc.getInfoLabel("Container.PluginName")
 
 
-def end_of_directory(cache=True):
-    endOfDirectory(get_addon_handle(), cacheToDisc=not (is_widget() or not cache))
+def end_of_directory(cache=True, *, series_title=None):
+    handle = get_addon_handle()
+    cache_to_disc = not (is_widget() or not cache)
+    if series_title is not None and xbmc.getSkinDir() == 'skin.bobbi.cinema':
+        from lib.utils.kodi.directory_focus import finish_results
+        if series_title:
+            from xbmcplugin import setPluginCategory
+            setPluginCategory(handle, series_title)
+        finish_results(handle, cache_to_disc=cache_to_disc)
+    else:
+        endOfDirectory(handle, cacheToDisc=cache_to_disc)
     from lib.clients.tmdb.frontend_metadata import flush
     flush()
 

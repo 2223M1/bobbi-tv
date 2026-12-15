@@ -2399,3 +2399,7 @@ msgstr "重试"
 msgctxt "#31979"
 msgid "No match in My Library"
 msgstr "我的片库中没有找到"
+
+msgctxt "#31980"
+msgid "Online search is temporarily unavailable"
+msgstr "在线搜索暂时不可用"

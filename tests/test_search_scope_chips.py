@@ -7,6 +7,26 @@ SKIN = Path(__file__).resolve().parents[1] / 'addons/skin.bobbi.cinema'
 WINDOW = SKIN / '1080p/Custom_1196_BobbiSearch.xml'
 
 
+def test_empty_results_offer_the_right_recovery_without_a_new_history_entry():
+    nav = ET.parse(SKIN / '1080p/MyVideoNav.xml')
+    button = nav.find(".//control[@id='9080']")
+    actions = {entry.get('condition'): entry.text for entry in button.findall('onclick')}
+    views = ET.parse(SKIN / '1080p/Includes_Views.xml')
+    for state, action in (
+        ('unavailable', 'Container.Refresh'),
+        ('online', 'section=multi)'),
+        ('error', 'section=personal&again=retry)'),
+        ('empty', 'section=personal&again=edit)'),
+        ('unindexed', 'action=personal_catalog_manage)'),
+    ):
+        condition = f'String.IsEqual(Container.Property(Bobbi.Search.State),{state})'
+        assert actions[condition].endswith(action)
+        for slot in ('Title', 'Hint', 'Button'):
+            var = views.find(f"variable[@name='ResultsEmpty{slot}']")
+            assert any(value.get('condition') == condition for value in var)
+    assert actions['String.IsEmpty(Container.Property(Bobbi.Search.State))'] == 'SetFocus(9701)'
+
+
 def test_search_chips_request_only_the_chosen_scope():
     page = ET.parse(WINDOW)
     field = page.find(".//control[@id='9101']")

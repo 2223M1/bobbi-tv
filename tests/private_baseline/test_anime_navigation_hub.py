@@ -226,12 +226,14 @@ def test_collapsed_production_seasons_keep_specials_and_independent_films(ui, mo
     monkeypatch.setattr(frontend_metadata, 'apply', lambda *a, **k: None)
     monkeypatch.setattr(general, 'set_content_type', lambda *_: None)
     monkeypatch.setattr(ui, 'add_directory_items_batch', rows.extend)
-    monkeypatch.setattr(ui, 'end_of_directory', lambda: None)
+    completed = []
+    monkeypatch.setattr(ui, 'end_of_directory', lambda **kw: completed.append(kw))
     monkeypatch.setattr(ui, 'apply_section_view', lambda *a, **k: None)
     film = ('film:8900', Item('电影'), False)
     monkeypatch.setattr(films, 'directory_entries', lambda ids, **opts: [film])
     metadata = dict(show(), number_of_seasons=1, seasons=[{'season_number': 0}])
     assert episode_order.show_collapsed_seasons(metadata, '测试动画', {'tmdb_id': 1200}, 'tv', 'tv')
+    assert completed == [{'series_title': '测试动画'}]
     assert [row[0]['season'] for row in rows[:2]] == [1, 2]
     assert rows[2][0]['action'] == 'show_episodes_details' and rows[2][0]['season'] == 0
     assert rows[3] is film

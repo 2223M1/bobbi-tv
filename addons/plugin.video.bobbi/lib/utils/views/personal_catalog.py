@@ -535,7 +535,8 @@ def _search_indexes(params, handle, binding, rpc, entry, rows):
     import time
     from bobbi_platform.emby_dynamic import _profile_tag
     from bobbi_platform.pan_accounts import ALL_NAMES as names
-    from lib.cinema.search_groups import finish_results, query_text
+    from lib.cinema.search_groups import query_text
+    from lib.utils.kodi.directory_focus import finish_results
     term = query_text(params.get('text'))
     profile = _profile_tag(binding.root())
     if (not term or params.get('profile', profile) != profile

@@ -132,7 +132,7 @@ def show_collapsed_seasons(metadata, title, ids, mode, media_type, prepared=None
     items.extend(directory_entries(ids, include_cached=True,
         prepared=prepared.get('movies') if prepared is not None else None))
     add_directory_items_batch(items)
-    end_of_directory()
+    end_of_directory(series_title=title or '')
     apply_section_view('view.seasons', content_type='seasons')
     return True
 
@@ -168,5 +168,5 @@ def show_order_episodes(params):
                 rows.append((url, item, False))
     set_content_type('episode')
     add_directory_items_batch(rows)
-    end_of_directory()
+    end_of_directory(series_title=params.get('tv_name') or '')
     apply_section_view('view.episodes', content_type='episodes')

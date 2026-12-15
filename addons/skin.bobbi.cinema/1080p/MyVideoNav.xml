@@ -36,6 +36,7 @@
         <onleft condition="Skin.HasSetting(BobbiNavTopBar)">noop</onleft>
         <onright>noop</onright>
         <ondown>noop</ondown>
+        <onclick condition="String.IsEqual(Container.Property(Bobbi.Search.State),unavailable)">Container.Refresh</onclick>
         <onclick condition="String.IsEqual(Container.Property(Bobbi.Search.State),unindexed)">RunPlugin(plugin://plugin.video.bobbi/?action=personal_catalog_manage)</onclick>
         <onclick condition="String.IsEqual(Container.Property(Bobbi.Search.State),error)">RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=personal&amp;again=retry)</onclick>
         <onclick condition="String.IsEqual(Container.Property(Bobbi.Search.State),empty)">RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=personal&amp;again=edit)</onclick>
