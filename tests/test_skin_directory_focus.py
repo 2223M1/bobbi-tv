@@ -21,6 +21,20 @@ def test_library_active_tab_uses_one_pass_kodi_include_expansion():
             assert default.text or node.find("param[@name='active_cond']") is not None
 
 
+def test_source_reentry_changes_only_the_explicit_folder_target():
+    library = ET.parse(SKIN / 'Custom_1197_BobbiPersonal.xml')
+    panel = library.find(".//control[@id='9207']")
+    click, = panel.findall('onclick')
+    assert 'Container(9207).ListItem.Property(Bobbi.Library.Open)' in click.get('condition')
+    assert '!String.IsEmpty(Window(Home).Property(Bobbi.CardHandled))' in click.get('condition')
+    assert click.text == ('ActivateWindow(Videos,"$INFO[Container(9207).ListItem.Property(Bobbi.Library.Open)]'
+                          '&visit=$INFO[Window(Home).Property(Bobbi.CardHandled)]",return)')
+    for cid in ('9207', '9205'):
+        panel = library.find(f".//control[@id='{cid}']")
+        assert panel.findtext('enable') == f'Integer.IsGreater(Container({cid}).NumItems,0)'
+        assert 'BobbiPersonalTab' in panel.find('animation').get('condition')
+
+
 def enabled(expr, values):
     def group(match):
         return str(enabled(match[1], values))

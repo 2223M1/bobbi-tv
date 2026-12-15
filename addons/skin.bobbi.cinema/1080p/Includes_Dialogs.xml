@@ -1153,7 +1153,7 @@
         <onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup>
         <onup condition="!Skin.HasSetting(BobbiNavTopBar)">noop</onup>
         <ondown>noop</ondown>
-        <enable>[$PARAM[active_cond]] + Integer.IsGreater(Container($PARAM[id]).NumItems,0)</enable>
+        <enable>Integer.IsGreater(Container($PARAM[id]).NumItems,0)</enable>
         <animation effect="slide" start="0,0" end="0,2160" time="0" condition="![$PARAM[active_cond]]">Conditional</animation>
         <itemlayout width="240" height="364">
           <include content="PersonalPosterTile"><param name="grid" value="$PARAM[id]" /></include>

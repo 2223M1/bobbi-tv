@@ -156,7 +156,7 @@
         <onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup>
         <onup condition="!Skin.HasSetting(BobbiNavTopBar)">noop</onup>
         <ondown>noop</ondown>
-        <enable>String.IsEqual(Window(Home).Property(BobbiPersonalTab),favs) + Integer.IsGreater(Container(9205).NumItems,0)</enable>
+        <enable>Integer.IsGreater(Container(9205).NumItems,0)</enable>
         <animation effect="slide" start="0,0" end="0,2160" time="0" condition="!String.IsEqual(Window(Home).Property(BobbiPersonalTab),favs)">Conditional</animation>
         <itemlayout width="240" height="364">
           <include content="PersonalPosterTile"><param name="grid" value="9205" /></include>
@@ -177,7 +177,14 @@
         <onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup>
         <onup condition="!Skin.HasSetting(BobbiNavTopBar)">noop</onup>
         <ondown>noop</ondown>
-        <enable>String.IsEqual(Window(Home).Property(BobbiPersonalTab),sources) + Integer.IsGreater(Container(9207).NumItems,0)</enable>
+        <!-- The sidebar targets this panel directly. A queued tab change can
+             trail Right by one frame. Keep populated cards focusable while
+             the existing slide condition handles the inactive panel. -->
+        <enable>Integer.IsGreater(Container(9207).NumItems,0)</enable>
+        <!-- Kodi reuses the last subdirectory for an identical return URL,
+             including its fallback after a cancelled request. Only explicit
+             source cards start a new visit. Other items use Kodi's provider. -->
+        <onclick condition="!String.IsEmpty(Container(9207).ListItem.Property(Bobbi.Library.Open)) + !String.IsEmpty(Window(Home).Property(Bobbi.CardHandled))">ActivateWindow(Videos,&quot;$INFO[Container(9207).ListItem.Property(Bobbi.Library.Open)]&amp;visit=$INFO[Window(Home).Property(Bobbi.CardHandled)]&quot;,return)</onclick>
         <animation effect="slide" start="0,0" end="0,2160" time="0" condition="!String.IsEqual(Window(Home).Property(BobbiPersonalTab),sources)">Conditional</animation>
         <itemlayout width="480" height="312">
           <include content="PersonalSourceTile" />

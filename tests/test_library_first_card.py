@@ -75,6 +75,29 @@ def test_does_not_move_focus_for_other_skins(grid):
     assert 'Bobbi.FirstCard' not in grid.properties
 
 
+def test_explicit_card_reentry_does_not_reuse_a_cancelled_folder_or_leak_to_children(grid, monkeypatch):
+    grid.addon._dispatch(17, {})
+    rows = grid.plugin.rows
+    url, card, folder = rows[1]
+    assert folder and card.properties['Bobbi.Library.Open'] == url
+    assert all('Bobbi.Library.Open' not in row.properties for _, row, _ in rows[:1] + rows[2:])
+    target = dict(action='browse', source=grid.plugin.source.id)
+    assert grid.addon.route(**target) == url
+    received = []
+    monkeypatch.setattr(grid.addon, 'execute', lambda h, p: received.append((h, p)))
+    for _ in range(3):
+        grid.addon._dispatch(17, dict(target, visit=grid.properties['Bobbi.FirstCard']))
+    assert received == [(17, target)] * 3
+
+
+@pytest.mark.parametrize('fields', [{'visit': 'bad'}, {'visit': 'x'*32},
+                                     {'visit': 'a'*32, 'relative': 'subfolder'}])
+def test_visit_is_only_valid_for_an_explicit_source_card(grid, fields):
+    with pytest.raises(grid.addon.LibraryError, match='INVALID_VALUE'):
+        grid.addon._dispatch(17, dict(action='browse', source=grid.plugin.source.id, **fields))
+    assert not grid.plugin.calls and not grid.properties
+
+
 @pytest.mark.parametrize('step', ['before', 'building', 'rejected'])
 def test_back_abandons_obsolete_list_without_another_publication(grid, monkeypatch, step):
     addon, state = grid.addon, grid.plugin

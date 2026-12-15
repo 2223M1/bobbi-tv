@@ -32,6 +32,14 @@ def _dispatch(handle, params):
     # Only the visible skin may consume this ticket. Waiting for a GUI
     # message after delivery can deadlock Kodi while Back stops this script.
     action = params.get('action', 'root')
+    if action == 'browse' and 'visit' in params:
+        # The skin varies only the window entry URL. Never carry navigation
+        # state into a provider request, pagination, or a playback identity.
+        visit = params['visit']
+        if (set(params) != {'action', 'source', 'visit'} or len(visit) != 32
+                or any(c not in '0123456789abcdef' for c in visit)):
+            raise LibraryError('INVALID_VALUE')
+        params = {'action': action, 'source': params['source']}
     if handle >= 0 and action in _CARD_DIRECTORIES and 'pick' not in params:
         if xbmc.Monitor().abortRequested():
             xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
@@ -146,10 +154,12 @@ def execute(handle, params):
                     favourite, poster = cards.get(source.id, (False, ''))
                     if favourite:
                         label2 = _tr(None, '已收藏', 'Favourite') + ' · ' + label2
-                    row = item(source.name, route(action='browse', source=source.id),
-                                     folder=(source.kind != 'media_server' or
-                                             source.metadata.get('provider') == 'emby'), playable=False,
-                                     label2=label2, properties={'Bobbi.Library.Kind': kind})
+                    folder = source.kind != 'media_server' or source.metadata.get('provider') == 'emby'
+                    target = route(action='browse', source=source.id)
+                    props = {'Bobbi.Library.Kind': kind}
+                    if folder:
+                        props['Bobbi.Library.Open'] = target
+                    row = item(source.name, target, folder=folder, playable=False, label2=label2, properties=props)
                     if poster:
                         row[1].setArt({'thumb': poster, 'poster': poster})
                     rows.append(row)
