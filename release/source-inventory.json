@@ -979,7 +979,7 @@
       "resources/white.png": "1b285f3936913e90a0dd6e0e07b8f09b964a4e4b95cca70b1883a576183642fc"
     },
     "script.bobbi.start": {
-      "addon.xml": "24115f0e122996bbacc7bbcb96cc8d38333474c38c3e564b01791ed391560847",
+      "addon.xml": "0dea1fb114b8286106e8b5d2b4d451d4721705ed242a3eee992bec4ab8952da0",
       "default.py": "61a8c8dea81ac2d99b97a3bcf5f5927a61cffdded9bbbcfe1e2a33aafaa57c89",
       "resources/language/resource.language.en_gb/strings.po": "402f393a70e537cfe5c1a5e49e5649351ef75735fd40bd7172788ca97e35a1bc",
       "resources/language/resource.language.zh_cn/strings.po": "b26424b0f8df63894e9eed5d6df3037003c7f62ab17d3007e9690b8bff55859e"
@@ -1327,7 +1327,7 @@
       "1080p/Custom_1190_TMDB_Info.xml": "60dc8476682badb0b776aa731f3702590b46bb03d6c3913da8852ea3dc28bfe7",
       "1080p/Custom_1195_AM6BStreamingHub.xml": "ced8f4c6eabde9b14e41aa24df8b8e26ef1ea4d4ccf0b7c0f4da0c857114f9a2",
       "1080p/Custom_1196_BobbiSearch.xml": "5e87d87f109036fdc50a4bb529aadc787c95d2cc5a27cbdf8cc0ddcc581ed62f",
-      "1080p/Custom_1197_BobbiPersonal.xml": "c4c6ffb80ae3c3d6d0b2ae161565442c0dc27b4668599ed17a6b9f5c338e918c",
+      "1080p/Custom_1197_BobbiPersonal.xml": "f63a4ae7688226b2861df438c98b4c0f5a4437fc087f3de559e0d42ea0449d31",
       "1080p/Custom_1198_BobbiAnime.xml": "a861a6030df485ba11840ac41fb717821be04bfca46501d9ea7d4c41914995fc",
       "1080p/Custom_1199_HomeSection.xml": "efae8542f8ee1c3b08b5ab95593eee0c8894c8e5c934bed41c4293e72fbfed17",
       "1080p/custom_OptionsDialog.xml": "042fbdbc6fbed8c1047501ff3a1e09ff2e2327e412a293d4363dacbc5e7fa750",
@@ -1446,7 +1446,7 @@
       "1080p/ViewsPVRGuide.xml": "3c95b560d7f14dc17a4e3eb504fb7d755e64dd9234b2de44f14f4c6454c8d197",
       "1080p/ViewsVideoLibrary.xml": "4c025d6364f805e510fa2795bdacaf789a9239a98b3bdb475a5a72714a0fcb3d",
       "1080p/ViewsWeather.xml": "681b3172517185e3662c7d27c9f8040e763f71bb54b46b1d153289092572320a",
-      "addon.xml": "b58575edf45b006c0722e0f7ce4a2f38a63b1b67251bff19a99dfe678c48ede1",
+      "addon.xml": "3d212ecadf201ba316719c2565b91b8db8acca9d4e61c00c884a38da23273b8d",
       "backgrounds/media-overlay.jpg": "c74612b7e5529cbbf0297e304ca70a6839dc986e8024b9e2f7d970b1ac5f192f",
       "backgrounds/settings.jpg": "5a4f0f4d1aead0eec5b2020091f5eeb8081796f6a6d82562487a41e41d34306c",
       "backgrounds/tv.jpg": "57a1216595dafb728cff8373a0d036369a6cfcba0d7c4da38c124aade6f28490",

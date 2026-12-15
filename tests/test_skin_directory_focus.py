@@ -24,10 +24,14 @@ def test_library_active_tab_uses_one_pass_kodi_include_expansion():
 def test_source_reentry_changes_only_the_explicit_folder_target():
     library = ET.parse(SKIN / 'Custom_1197_BobbiPersonal.xml')
     panel = library.find(".//control[@id='9207']")
-    marker, click = panel.findall('onclick')
+    marker, first, click = panel.findall('onclick')
     assert marker.text == 'SetProperty(Bobbi.SourceVisit,true,Home)'
-    assert marker.get('condition') == click.get('condition')
-    assert 'Container(9207).ListItem.Property(Bobbi.Library.Open)' in click.get('condition')
+    card = '!String.IsEmpty(Container(9207).ListItem.Property(Bobbi.Library.Open))'
+    blank = 'String.IsEmpty(Window(Home).Property(Bobbi.CardHandled))'
+    assert marker.get('condition') == card
+    assert first.get('condition') == card + ' + ' + blank
+    assert click.get('condition') == card + ' + !' + blank
+    assert first.text == 'ActivateWindow(Videos,"$INFO[Container(9207).ListItem.Property(Bobbi.Library.Open)]",return)'
     assert click.text == ('ActivateWindow(Videos,"$INFO[Container(9207).ListItem.Property(Bobbi.Library.Open)]'
                           '&visit=$INFO[Window(Home).Property(Bobbi.CardHandled)]",return)')
     for cid in ('9207', '9205'):

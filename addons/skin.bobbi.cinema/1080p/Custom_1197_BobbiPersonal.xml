@@ -187,7 +187,8 @@
              including its fallback after a cancelled request. Only explicit
              source cards start a new visit. Other items use Kodi's provider. -->
         <onclick condition="!String.IsEmpty(Container(9207).ListItem.Property(Bobbi.Library.Open))">SetProperty(Bobbi.SourceVisit,true,Home)</onclick>
-        <onclick condition="!String.IsEmpty(Container(9207).ListItem.Property(Bobbi.Library.Open))">ActivateWindow(Videos,&quot;$INFO[Container(9207).ListItem.Property(Bobbi.Library.Open)]&amp;visit=$INFO[Window(Home).Property(Bobbi.CardHandled)]&quot;,return)</onclick>
+        <onclick condition="!String.IsEmpty(Container(9207).ListItem.Property(Bobbi.Library.Open)) + String.IsEmpty(Window(Home).Property(Bobbi.CardHandled))">ActivateWindow(Videos,&quot;$INFO[Container(9207).ListItem.Property(Bobbi.Library.Open)]&quot;,return)</onclick>
+        <onclick condition="!String.IsEmpty(Container(9207).ListItem.Property(Bobbi.Library.Open)) + !String.IsEmpty(Window(Home).Property(Bobbi.CardHandled))">ActivateWindow(Videos,&quot;$INFO[Container(9207).ListItem.Property(Bobbi.Library.Open)]&amp;visit=$INFO[Window(Home).Property(Bobbi.CardHandled)]&quot;,return)</onclick>
         <animation effect="slide" start="0,0" end="0,2160" time="0" condition="!String.IsEqual(Window(Home).Property(BobbiPersonalTab),sources)">Conditional</animation>
         <itemlayout width="480" height="312">
           <include content="PersonalSourceTile" />
