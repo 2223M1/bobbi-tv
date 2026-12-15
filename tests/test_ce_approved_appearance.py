@@ -370,9 +370,9 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
     setup = b'<import addon="script.bobbi.setup" version="0.1.27" />'
     assert data.count(setup) == 1
     data = data.replace(setup, setup.replace(b'0.1.27', b'0.1.16'))
-    floor = b'<import addon="plugin.video.bobbi" version="0.1.157" />'
+    floor = b'<import addon="plugin.video.bobbi" version="0.1.158" />'
     assert data.count(floor) == 1
-    data = data.replace(floor, floor.replace(b'0.1.157', b'0.1.121'))
+    data = data.replace(floor, floor.replace(b'0.1.158', b'0.1.121'))
     rows['addon.xml'] = hashlib.sha256(data).hexdigest()
     # Both freeze checks still cover the entire original archive, including
     # frame offsets, pixels and padding. Only the two new lookup keys differ.

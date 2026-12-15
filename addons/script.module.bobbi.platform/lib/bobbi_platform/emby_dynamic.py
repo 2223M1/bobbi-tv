@@ -211,6 +211,13 @@ def _content_type(media_types: list[str]) -> str:
     return 'videos'
 
 
+def _publish_rows(plugin, handle, rows, aborted):
+    # Kodi can reject a directory whose owner went away during the request.
+    if aborted() or plugin.addDirectoryItems(handle, rows, len(rows)) is False:
+        return False
+    return not aborted()
+
+
 def execute(handle, params, store, item):
     import xbmc
     import xbmcgui
@@ -222,16 +229,19 @@ def execute(handle, params, store, item):
     play = action == 'emby_play'
     mark = action == 'emby_mark'
     notice_only = action in ('emby_limit_notice', 'emby_jump')
+    browsing = not (play or mark or notice_only)
+    aborted = xbmc.Monitor().abortRequested
     from .optimization import observe
     started, outcome = time.monotonic(), None
     # Terminal callbacks are single-shot in finally; failures stay succeeded=False.
     submitted = False
     succeeded = False
-    confirm_sync = False
     read_revision = None
     root = None
 
     try:
+        if browsing and aborted():
+            return
         root = binding.root()
         profile_tag = _profile_tag(root)
         if 'profile' in params:
@@ -278,7 +288,7 @@ def execute(handle, params, store, item):
         )
 
         def is_current_source() -> bool:
-            if xbmc.Monitor().abortRequested() or not binding.is_current():
+            if aborted() or not binding.is_current():
                 return False
             try:
                 if hasattr(store, 'source_session_snapshot'):
@@ -538,14 +548,8 @@ def execute(handle, params, store, item):
 
         if set(params) - {'action', 'source', 'revision', 'parent', 'page', 'term'}:
             raise PanError('PAN_ROUTE_REJECTED')
-        try:
-            snapshot = runtime.bind_call(root / 'runtime.json')(
-                'emby_invalidation_status', {'source_id': source.id, 'generation': rev}, 1.0)
-            value = snapshot.get('revision') if isinstance(snapshot, dict) else None
-            if type(value) is int and value >= 0:
-                read_revision = value
-        except Exception:
-            pass  # Browsing still works without a running Host; no false acknowledgement.
+        if aborted():
+            return
         parent = params.get('parent', 'root')
         page = int(params.get('page', '1'))
         page_number(page, PAGE)
@@ -562,9 +566,27 @@ def execute(handle, params, store, item):
             if not parent.startswith('folder:'):
                 raise PanError('PAN_ROUTE_REJECTED')
             query = 'folder:' + identifier(parent[7:])
+        if aborted():
+            return
+        try:
+            snapshot = runtime.bind_call(root / 'runtime.json')(
+                'emby_invalidation_status', {'source_id': source.id, 'generation': rev}, 1.0)
+            value = snapshot.get('revision') if isinstance(snapshot, dict) else None
+            if type(value) is int and value >= 0:
+                read_revision = value
+        except Exception:
+            pass  # Browsing still works without a running Host; no false acknowledgement.
+        if aborted():
+            return
+        # The transport polls this script's monitor during DNS, connect and reads.
+        # Keep registry/profile checks at the request and publication boundaries.
+        client.session.cancelled = aborted
         with client.session.budget(15):
             client._identity(user_scoped_read=True)
+            current()
             page_rows, total = client.page_rows(query, page, PAGE, display=True)
+        if aborted():
+            return
         if parent == 'root' and page == 1:
             rows += [item(_t('最近新增', 'Recently Added'), route('emby_page', parent='recent')),
                      item(_t('服务器的继续观看', 'Continue Watching (Server)'), route('emby_page', parent='resume')),
@@ -574,6 +596,8 @@ def execute(handle, params, store, item):
         media_types = []
         account_label = menu_account(store, source)
         for record in page_rows:
+            if aborted():
+                return
             data = projection(record)
             if data is None:
                 continue
@@ -642,13 +666,15 @@ def execute(handle, params, store, item):
         current()
         xbmcplugin.setPluginCategory(handle, source.name + ' · Emby')
         xbmcplugin.setContent(handle, 'videos' if parent == 'root' else _content_type(media_types))
-        xbmcplugin.addDirectoryItems(handle, rows, len(rows))
+        if not _publish_rows(xbmcplugin, handle, rows, aborted):
+            return
         succeeded = True
-        confirm_sync = True
         outcome = 'ok'
     except SelectionChanged:
         outcome = 'changed'
     except (LibraryError, PanError, ValueError, OSError, RuntimeError) as error:
+        if browsing and (aborted() or str(error) == 'PAN_OPERATION_CANCELLED'):
+            return
         outcome = {'PAN_ACCOUNT_CHANGED': 'changed', 'PAN_AUTH_REQUIRED': 'auth',
                    'PAN_SERVER_UNAUTHORIZED': 'auth',
                    'PAN_MEDIA_UNSUPPORTED': 'unsupported', 'PAN_NETWORK_ERROR': 'unavailable'}.get(str(error), 'failed')
@@ -661,10 +687,12 @@ def execute(handle, params, store, item):
             if not submitted:
                 submitted = True
                 xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
-        elif not mark and not notice_only and handle >= 0 and not submitted:
+        elif browsing and handle >= 0 and not submitted:
             submitted = True
             xbmcplugin.endOfDirectory(handle, succeeded=succeeded, cacheToDisc=False)
-            if succeeded and confirm_sync and root is not None and read_revision is not None:
+            if aborted():
+                outcome = None
+            elif succeeded and root is not None and read_revision is not None:
                 try:
                     runtime.bind_call(root / 'runtime.json')(
                         'emby_invalidation_status',
@@ -702,12 +730,11 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
     had_emby_source = False
     binding = ProfileBinding()
 
-    def _aborted() -> bool:
-        return bool(hasattr(xbmc, 'Monitor') and xbmc.Monitor().abortRequested())
+    _aborted = xbmc.Monitor().abortRequested if hasattr(xbmc, 'Monitor') else lambda: False
 
     try:
         section = params.get('section', '')
-        if section not in ('resume', 'recent'):
+        if section not in ('resume', 'recent') or _aborted():
             return
         try:
             root = binding.root()
@@ -724,6 +751,8 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
         active, browse_binding = store.emby_binding()
         emby_sources = []
         for src in store.sources():
+            if _aborted():
+                return
             if src.kind == 'media_server' and src.metadata.get('provider') == 'emby' and src.password:
                 try:
                     snap_src, rev = store.source_snapshot(src.id)
@@ -774,6 +803,7 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
                 'user_id': source.metadata['user_id'],
             }
             client = Client('emby', saved)
+            client.session.cancelled = _aborted
             try:
                 with client.session.budget(min(HOME_SOURCE_MAX_BUDGET_SECONDS, remaining_budget)):
                     client._identity(user_scoped_read=True)
@@ -783,7 +813,10 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
                     if store.source_snapshot(source.id) != (source, rev):
                         continue
                     page_rows, _ = client.page_rows(query, 1, PAGE, display=True)
-            except (PanError, LibraryError, ValueError, OSError):
+            except (PanError, LibraryError, ValueError, OSError) as error:
+                if _aborted() or str(error) == 'PAN_OPERATION_CANCELLED':
+                    outcome = None
+                    return
                 outcome = 'unavailable'
                 continue
 
@@ -801,6 +834,9 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
             poster = poster_factory(root, source.id, rev, store)
             added_for_source = 0
             for record in page_rows:
+                if _aborted():
+                    outcome = None
+                    return
                 if len(rows) >= PAGE or added_for_source >= per_source_limit:
                     break
                 data = projection(record)
@@ -854,10 +890,18 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
         if store is not None and registry_factory is None:
             store.close()
         if handle >= 0:
-            if succeeded:
-                if media_types:
-                    xbmcplugin.setContent(handle, _content_type(media_types))
-                xbmcplugin.addDirectoryItems(handle, rows, len(rows))
-            xbmcplugin.endOfDirectory(handle, succeeded=succeeded, cacheToDisc=False)
-        if had_emby_source and root is not None:
+            published = False
+            try:
+                if succeeded and not _aborted():
+                    if media_types:
+                        xbmcplugin.setContent(handle, _content_type(media_types))
+                    published = _publish_rows(xbmcplugin, handle, rows, _aborted)
+            except RuntimeError:
+                if not _aborted():
+                    raise
+            finally:
+                xbmcplugin.endOfDirectory(handle, succeeded=published, cacheToDisc=False)
+            if succeeded and not published:
+                outcome = None
+        if had_emby_source and root is not None and outcome is not None and not _aborted():
             observe(root, 'emby_browse', outcome, started)

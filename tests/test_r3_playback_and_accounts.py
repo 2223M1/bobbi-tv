@@ -360,7 +360,8 @@ def test_s03_library_root_media_server_filter_and_unknown_kind_rejection(tmp_pat
     categories = []
 
     class FakeListItem:
-        def __init__(self, label=''):
+        def __init__(self, label='', *, offscreen=False):
+            assert offscreen
             self.label = label
             self.label2 = ''
             self.props = {}

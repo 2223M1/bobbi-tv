@@ -7,7 +7,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit, unquote
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 
-from bobbi_core.bounded_http import AttemptHandle, BoundedHTTPHandler, BoundedHTTPSHandler
+from bobbi_core.bounded_http import AttemptCancelled, AttemptHandle, BoundedHTTPHandler, BoundedHTTPSHandler
 from bobbi_core.library_contract import server_location
 from .pan_accounts import PanError
 
@@ -63,6 +63,7 @@ class Session:
         self.provider, self.base = provider, server_location(base)
         self.secret = None if device_id and secret is None else token(secret)
         self.clock, self.deadline, self.operation = clock, None, None
+        self.cancelled = None
         self._active_attempt = None
         def _current_attempt(req):
             if self._active_attempt is not None:
@@ -206,15 +207,17 @@ class Session:
             headers['Content-Type'] = 'application/json'
         prev_attempt = self._active_attempt
         try:
-            with AttemptHandle(deadline=attempt_deadline, clock=self.clock, check=self._check_budget) as attempt:
+            with AttemptHandle(deadline=attempt_deadline, clock=self.clock, check=self._check_budget,
+                               cancelled=self.cancelled) as attempt:
                 self._active_attempt = attempt
+                attempt.check()
                 with self.opener.open(Request(url, data=payload, headers=headers, method=method), timeout=timeout) as reply:
                     if reply.status not in success_statuses or not at_origin(self.base, reply.geturl()):
                         raise PanError('PAN_HTTP_REJECTED')
                     raw = bytearray()
                     reader = getattr(reply, 'read1', reply.read)
                     while True:
-                        self._check_budget()
+                        attempt.check()
                         chunk = reader(min(16384, MAX_REPLY + 1 - len(raw)))
                         if not chunk:
                             break
@@ -253,7 +256,10 @@ class Session:
             code = {401: 'PAN_SERVER_UNAUTHORIZED', 403: 'PAN_SERVER_FORBIDDEN',
                     404: 'PAN_SERVER_NOT_FOUND', 429: 'PAN_RATE_LIMITED'}.get(error.code)
             raise PanError(code if code and self.provider == 'emby' else 'PAN_HTTP_REJECTED') from None
-        except (URLError, OSError):
+        except (URLError, OSError) as error:
+            # urllib can wrap an interrupted connect in URLError.
+            if isinstance(getattr(error, 'reason', error), AttemptCancelled):
+                raise PanError('PAN_OPERATION_CANCELLED') from None
             self._check_budget()
             raise PanError('PAN_NETWORK_ERROR') from None
         except (ValueError, UnicodeError, RecursionError) as error:

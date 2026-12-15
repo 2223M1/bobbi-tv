@@ -885,7 +885,7 @@
     <param name="tab" />
     <param name="grid" />
     <param name="fallback_action">noop</param>
-    <param name="active_cond">String.IsEqual(Window(Home).Property(BobbiPersonalTab),$PARAM[tab])</param>
+    <param name="active_cond">false</param>
     <definition>
       <control type="togglebutton" id="$PARAM[id]">
         <left>0</left><top>0</top>
@@ -901,7 +901,7 @@
         <texturenofocus />
         <alttexturefocus colordiffuse="FFEAEAEB">bobbi/glass/pill-318x70.png</alttexturefocus>
         <alttexturenofocus colordiffuse="1CFFFFFF">bobbi/glass/pill-318x70.png</alttexturenofocus>
-        <usealttexture>$PARAM[active_cond]</usealttexture>
+        <usealttexture>String.IsEqual(Window(Home).Property(BobbiPersonalTab),$PARAM[tab]) | [$PARAM[active_cond]]</usealttexture>
         <pulseonselect>false</pulseonselect>
         <onfocus>SetProperty(BobbiPersonalTab,$PARAM[tab],Home)</onfocus>
         <onright condition="Integer.IsGreater(Container($PARAM[grid]).NumItems,0)">SetFocus($PARAM[grid])</onright>
@@ -1141,7 +1141,7 @@
     <param name="id" />
     <param name="tab" />
     <param name="content" />
-    <param name="active_cond">String.IsEqual(Window(Home).Property(BobbiPersonalTab),$PARAM[tab])</param>
+    <param name="active_cond" />
     <definition>
       <control type="panel" id="$PARAM[id]">
         <left>420</left><top>142</top><width>1440</width><height>938</height>

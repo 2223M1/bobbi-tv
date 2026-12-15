@@ -1,5 +1,18 @@
 <?xml version='1.0' encoding='utf-8'?>
 <timers>
+  <!-- Delivery is one-way. Consume each foreground listing once on the GUI
+       thread, after the busy dialog and item layout have settled. Never move
+       a restored row, a toolbar selection or a later visit to the parent. -->
+  <timer>
+    <name>bobbi_first_card</name>
+    <start>Window.IsActive(videos) + !Container.IsUpdating + !String.IsEmpty(Container.Property(Bobbi.FirstCard)) + !String.IsEqual(Container.Property(Bobbi.FirstCard),Window(Home).Property(Bobbi.CardHandled)) + !System.HasModalDialog + !Window.IsVisible(busydialog) + !Window.IsVisible(busydialognocancel) + !String.IsEmpty(System.CurrentControlID) + [String.StartsWith(Container.FolderPath,plugin://plugin.video.bobbi/) | [String.StartsWith(Container.FolderPath,plugin://plugin.video.bobbi.library/) + String.IsEqual(Container.Property(Bobbi.MediaCards),true)]] + [[Control.IsVisible(50) + Integer.IsGreater(Container(50).NumItems,0) + String.IsEmpty(Container.Property(Bobbi.Search.State))] | [Control.IsVisible(9080) + !String.IsEmpty(Container.Property(Bobbi.Search.State))]]</start>
+    <stop>true</stop>
+    <onstart>SetProperty(Bobbi.CardHandled,$INFO[Container.Property(Bobbi.FirstCard)],home)</onstart>
+    <onstart condition="Control.IsVisible(9080) + !String.IsEmpty(Container.Property(Bobbi.Search.State)) + Control.HasFocus(50)">SetFocus(9080)</onstart>
+    <onstart condition="String.IsEmpty(Container.Property(Bobbi.Search.State)) + ListItem.IsParentFolder + [Control.HasFocus(50) | Control.HasFocus(9080) | [Control.HasFocus(9241) + !String.IsEmpty(Container.Property(Bobbi.SearchTerm))]]">SetFocus(50,1,absolute)</onstart>
+    <onstart condition="String.IsEmpty(Container.Property(Bobbi.Search.State)) + !ListItem.IsParentFolder + Control.HasFocus(9080)">SetFocus(50,0,absolute)</onstart>
+    <onstart condition="String.IsEmpty(Container.Property(Bobbi.Search.State)) + !ListItem.IsParentFolder + Control.HasFocus(9241) + !String.IsEmpty(Container.Property(Bobbi.SearchTerm))">SetFocus(50)</onstart>
+  </timer>
   <!-- auto-hide the OSD after 5 s without input when the skin setting is on -->
   <timer>
     <name>osd_autoclose</name>

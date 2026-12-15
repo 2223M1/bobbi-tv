@@ -1,0 +1,95 @@
+"""Exercise the shipped skin conditions, including busy → result and retry → result."""
+from pathlib import Path
+import re
+import xml.etree.ElementTree as ET
+
+import pytest
+
+SKIN = Path(__file__).resolve().parents[1] / 'addons/skin.bobbi.cinema/1080p'
+TIMER = ET.parse(SKIN / 'Timers.xml').find("./timer[name='bobbi_first_card']")
+
+
+def test_library_active_tab_uses_one_pass_kodi_include_expansion():
+    # Kodi does not expand a second $PARAM embedded in a default parameter value.
+    dialogs = ET.parse(SKIN / 'Includes_Dialogs.xml')
+    row = dialogs.find("include[@name='PersonalNavRow']")
+    assert '$PARAM[tab]' in row.findtext('definition/control/usealttexture')
+    for name in ('PersonalNavRow', 'PersonalPosterPanel'):
+        default = dialogs.find(f"include[@name='{name}']/param[@name='active_cond']")
+        assert '$PARAM[' not in (default.text or '')
+        for node in ET.parse(SKIN / 'Custom_1197_BobbiPersonal.xml').findall(f".//include[@content='{name}']"):
+            assert default.text or node.find("param[@name='active_cond']") is not None
+
+
+def enabled(expr, values):
+    def group(match):
+        return str(enabled(match[1], values))
+
+    while '[' in expr:
+        expr = re.sub(r'\[([^\[\]]+)\]', group, expr)
+    return any(all(not values[token[1:]] if token.startswith('!') else values[token]
+                   for token in clause.split(' + ')) for clause in expr.split(' | '))
+
+
+def frame(*, plugin='bobbi.library', cards=True, count=2, parent=True, focus=50, query=False,
+          state='', visible=True, active=True, modal=False, busy=False, updating=False,
+          ticket='new', handled=''):
+    values = {
+        'True': True, 'False': False,
+        'Window.IsActive(videos)': active, 'Container.IsUpdating': updating,
+        'System.HasModalDialog': modal, 'Window.IsVisible(busydialog)': busy,
+        'Window.IsVisible(busydialognocancel)': busy, 'String.IsEmpty(System.CurrentControlID)': not focus,
+        'String.IsEmpty(Container.Property(Bobbi.FirstCard))': not ticket,
+        'String.IsEqual(Container.Property(Bobbi.FirstCard),Window(Home).Property(Bobbi.CardHandled))': ticket == handled,
+        'String.StartsWith(Container.FolderPath,plugin://plugin.video.bobbi/)': plugin == 'bobbi',
+        'String.StartsWith(Container.FolderPath,plugin://plugin.video.bobbi.library/)': plugin == 'bobbi.library',
+        'String.IsEqual(Container.Property(Bobbi.MediaCards),true)': cards,
+        'String.IsEmpty(Container.Property(Bobbi.Search.State))': not state,
+        'String.IsEmpty(Container.Property(Bobbi.SearchTerm))': not query,
+        'Integer.IsGreater(Container(50).NumItems,0)': count > 0, 'ListItem.IsParentFolder': parent,
+        'Control.IsVisible(50)': visible, 'Control.IsVisible(9080)': visible,
+        **{f'Control.HasFocus({i})': focus == i for i in (50, 9080, 9241)},
+    }
+    assert TIMER.findtext('stop') == 'true'
+    if not enabled(TIMER.findtext('start'), values):
+        return handled, []
+    actions = [node.text for node in TIMER.findall('onstart') if enabled(node.get('condition', 'True'), values)]
+    assert actions.pop(0) == 'SetProperty(Bobbi.CardHandled,$INFO[Container.Property(Bobbi.FirstCard)],home)'
+    return ticket, actions
+
+
+@pytest.mark.parametrize('pending', [
+    dict(busy=True), dict(modal=True), dict(visible=False), dict(focus=None), dict(updating=True),
+    dict(ticket=''), dict(active=False), dict(count=0), dict(cards=False), dict(plugin='bobbi.other'),
+])
+def test_only_the_current_ready_listing_can_skip_the_parent(pending):
+    assert frame(**pending) == ('', [])
+    handled, actions = frame()
+    assert actions == ['SetFocus(50,1,absolute)']
+    # Moving back to the parent on purpose must never bounce the user out.
+    assert frame(handled=handled) == (handled, [])
+
+
+@pytest.mark.parametrize('options,expected', [
+    (dict(parent=False), []), (dict(focus=9701), []), (dict(focus=9241), []),
+    (dict(focus=9241, query=True), ['SetFocus(50,1,absolute)']),
+    (dict(focus=9241, query=True, parent=False), ['SetFocus(50)']),
+    (dict(focus=9080), ['SetFocus(50,1,absolute)']),
+    (dict(focus=9080, parent=False), ['SetFocus(50,0,absolute)']),
+])
+def test_restored_row_toolbar_query_and_retry(options, expected):
+    handled, actions = frame(**options)
+    assert actions == expected
+    assert frame(handled=handled) == ('new', [])
+
+
+@pytest.mark.parametrize('state', ['online', 'empty', 'unindexed', 'error', 'unavailable'])
+def test_retry_only_after_layout_even_with_an_old_parent_still_visible(state):
+    opts = dict(plugin='bobbi', cards=False, state=state)
+    assert frame(**opts, visible=False) == ('', [])
+    assert frame(**opts, busy=True) == ('', [])
+    for count in (0, 1):
+        assert frame(**opts, count=count) == ('new', ['SetFocus(9080)'])
+    assert frame(**opts, handled='new') == ('new', [])
+    assert frame(plugin='bobbi', cards=False, handled='new', ticket='retry', focus=9080) == (
+        'retry', ['SetFocus(50,1,absolute)'])

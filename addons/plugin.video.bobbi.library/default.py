@@ -28,48 +28,17 @@ def _media_cards(handle):
         setter(handle, 'Bobbi.MediaCards', 'true')
 
 
-def _first_card(ticket):
-    # endOfDirectory hands the list to Kodi before its video panel has necessarily
-    # switched directories. Yield at most two GUI turns, without a timer or service.
-    monitor = xbmc.Monitor()
-    for turn in range(3):
-        if monitor.abortRequested():
-            return
-        if xbmc.getInfoLabel('Container.Property(Bobbi.FirstCard)') == ticket:
-            # Never override a restored position, a dialog, or a user's later move
-            # to the parent card. A different request owns a different ticket.
-            # A newly submitted search may still have the query field focused.
-            # Cancel and unchanged terms produce no new directory or ticket.
-            if xbmc.getCondVisibility(
-                'Window.IsActive(videos) + !System.HasModalDialog + !Container.IsUpdating + '
-                '[Control.HasFocus(50) | [Control.HasFocus(9241) + !String.IsEmpty(Container.Property(Bobbi.SearchTerm))]] + '
-                'Integer.IsGreater(Container(50).NumItems,0) + '
-                'String.IsEqual(Container.Property(Bobbi.MediaCards),true) + '
-                'String.IsEqual(Container.Property(Bobbi.FirstCard),' + ticket + ')'
-            ):
-                if xbmc.getCondVisibility('ListItem.IsParentFolder'):
-                    xbmc.executebuiltin('SetFocus(50,1,absolute)')
-                elif xbmc.getCondVisibility('Control.HasFocus(9241)'):
-                    xbmc.executebuiltin('SetFocus(50)')
-            return
-        if turn < 2:
-            xbmc.executebuiltin('noop', True)
-
-
 def _dispatch(handle, params):
-    ticket = None
+    # Only the visible skin may consume this ticket. Waiting for a GUI
+    # message after delivery can deadlock Kodi while Back stops this script.
     action = params.get('action', 'root')
-    if (handle >= 0 and action in _CARD_DIRECTORIES and 'pick' not in params and hasattr(xbmcplugin, 'setProperty')
-            and xbmc.getSkinDir() == 'skin.bobbi.cinema'):
-        ticket = uuid4().hex
-        xbmcplugin.setProperty(handle, 'Bobbi.FirstCard', ticket)
-    execute(handle, params)
-    if ticket:
-        try:
-            _first_card(ticket)
-        except RuntimeError:
-            # The window may have closed after the listing was delivered.
+    if handle >= 0 and action in _CARD_DIRECTORIES and 'pick' not in params:
+        if xbmc.Monitor().abortRequested():
+            xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
             return
+        if hasattr(xbmcplugin, 'setProperty') and xbmc.getSkinDir() == 'skin.bobbi.cinema':
+            xbmcplugin.setProperty(handle, 'Bobbi.FirstCard', uuid4().hex)
+    return execute(handle, params)
 
 
 def _tr(msg_id, zh_text, en_text):
@@ -86,7 +55,7 @@ def route(**values):
 
 
 def item(label, target, folder=True, label2='', properties=None, info=None, *, playable=True, art=None):
-    row = xbmcgui.ListItem(label=label)
+    row = xbmcgui.ListItem(label=label, offscreen=True)
     if label2:
         row.setLabel2(label2)
         # Kodi's native file window reapplies its %D secondary label mask.
@@ -352,10 +321,14 @@ def execute(handle, params):
                 raise LibraryError('INVALID_VALUE') from None
             if offset < 0 or offset >= MAX_DIRECTORY_ITEMS or offset % PAGE_SIZE:
                 raise LibraryError('INVALID_VALUE')
+            aborted = xbmc.Monitor().abortRequested
             if source.kind == 'catalog':
-                listing = ([e for e in source.items if term.strip().casefold() in e.title.casefold()]
+                needle = term.strip().casefold() if searched else ''
+                listing = ([e for e in source.items if needle in e.title.casefold()]
                            if searched else source.items)
                 for entry in listing[offset:offset + PAGE_SIZE]:
+                    if aborted():
+                        break
                     label = entry.title + (' (%d)' % entry.year if entry.year else '')
                     rows.append(item(label, route(action='play', source=source.id, entry=entry.id), False,
                                      info=file_info(entry.size, entry.modified)))
@@ -370,18 +343,20 @@ def execute(handle, params):
                 listing, metadata = listing_with_metadata(path)
                 artwork = getattr(metadata, 'artwork', {})
                 for folder, name in listing[offset:offset + PAGE_SIZE]:
+                    if aborted():
+                        break
                     child = relative + '/' + name if relative else name
                     play_action = 'play_pointer' if name.lower().endswith('.strm') else 'play'
                     rows.append(item(name, route(action='browse' if folder else play_action,
                         source=source.id, relative=child), folder, info=metadata.get(name) if not folder else None,
                         art=artwork.get(name)))
-            if len(listing) > offset + PAGE_SIZE:
+            if not aborted() and len(listing) > offset + PAGE_SIZE:
                 more = dict(params) if searched else dict(action='browse', source=source.id, relative=relative)
                 rows.append(item(_tr(32009, '下一页', 'Next Page'), route(**dict(more, offset=offset + PAGE_SIZE)),
                                  properties={'Bobbi.NextPage': 'true'}))
             if not listing and searched:
                 category = source.name + ' · ' + _tr(None, '没有匹配的影片', 'No matching titles')
-            elif not listing and not widget:
+            elif not listing and not widget and not aborted():
                 xbmcgui.Dialog().ok(
                     _tr(32010, '没有找到视频', 'No Videos Found'),
                     _tr(32011, '目录可能为空或无法读取。请到“管理片库来源”检查连接。',
@@ -396,7 +371,9 @@ def execute(handle, params):
         xbmcplugin.setContent(handle, 'files')
         if rows and not widget:
             _media_cards(handle)
-        xbmcplugin.addDirectoryItems(handle, rows, len(rows))
+        if xbmcplugin.addDirectoryItems(handle, rows, len(rows)) is False:
+            xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
+            return
         xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
     except (LibraryError, OSError, RuntimeError, ValueError):
         if widget:
@@ -418,7 +395,8 @@ if __name__ == '__main__':
         _dispatch(handle, query)
     except (LibraryError, OSError, RuntimeError, ValueError) as error:
         xbmc.log('[bobbi] library operation failed: ' + type(error).__name__, xbmc.LOGWARNING)
-        xbmcgui.Dialog().ok(_tr(32012, '片库暂时不可用', 'Library Temporarily Unavailable'), message(error))
+        if not xbmc.Monitor().abortRequested():
+            xbmcgui.Dialog().ok(_tr(32012, '片库暂时不可用', 'Library Temporarily Unavailable'), message(error))
         # No alternate source or playback retry after an uncertain submission.
         if handle >= 0 and query.get('action') not in ('play', 'play_pointer', 'emby_play', 'emby_mark', 't4_play'):
             xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)

@@ -179,10 +179,17 @@ class Registry:
     def get(self, source_id):
         if not isinstance(source_id, str) or not re.fullmatch('[0-9a-f]{32}', source_id):
             raise LibraryError('SOURCE_NOT_FOUND')
-        for source in self.sources():
-            if source.id == source_id:
-                return source
-        raise LibraryError('SOURCE_NOT_FOUND')
+        # Use the caller's transaction. Snapshot checks must not decode unrelated catalogs.
+        try:
+            row = self.db.execute('SELECT id, record FROM sources WHERE id=?', (source_id,)).fetchone()
+        except sqlite3.Error as error:
+            raise self._storage_error(error) from None
+        if row is None:
+            raise LibraryError('SOURCE_NOT_FOUND')
+        source = self._read(row[1])
+        if row[0] != source_id or source.id != source_id:
+            raise LibraryError('INVALID_SOURCE')
+        return source
 
     def emby_binding(self):
         """The only implicit binding allowed is a single legacy connection.
