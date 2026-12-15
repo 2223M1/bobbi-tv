@@ -422,7 +422,8 @@ def test_cap03_directory_page_10000_limit_notice_and_deep_page_jump(tmp_path, mo
                 Monitor=lambda: SimpleNamespace(abortRequested=lambda: False),
                 executebuiltin=ui.builtins.append,
             ),
-            'xbmcgui': SimpleNamespace(Dialog=lambda: dialog, ListItem=_FakeListItem),
+            'xbmcgui': SimpleNamespace(Dialog=lambda: dialog, ListItem=_FakeListItem,
+                                       Window=lambda _: SimpleNamespace(getProperty=lambda key: '')),
             'xbmcvfs': SimpleNamespace(translatePath=lambda *a: str(tmp_path)),
             'xbmcplugin': SimpleNamespace(
                 setPluginCategory=lambda *a: None,
