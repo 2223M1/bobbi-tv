@@ -23,13 +23,15 @@ def test_first_search_focus_is_scoped_to_the_directory(monkeypatch, state, guard
     delivered, current, calls, turns = {}, {}, [], []
 
     def visible(expr):
+        if 'Window.IsVisible(busydialog)' in expr:
+            return guard != 'dialog'
         if expr == 'Control.IsVisible(9080)':
             return guard != 'hidden'
-        if expr.startswith('ListItem.IsParentFolder'):
-            assert 'Integer.IsGreater(Container(50).NumItems,0)' in expr
+        if expr == 'Integer.IsGreater(Container(50).NumItems,0)':
+            return True
+        if expr == 'ListItem.IsParentFolder':
             return guard not in ('focused_result', 'retry_no_parent')
-        if expr.startswith('Control.HasFocus(9080)'):
-            assert 'Integer.IsGreater(Container(50).NumItems,0)' in expr
+        if expr == 'Control.HasFocus(9080)':
             return guard == 'retry_no_parent'
         assert '[Control.HasFocus(50) | Control.HasFocus(9080)]' in expr
         assert 'Window.IsActive(videos)' in expr and 'Control.HasFocus(50)' in expr
@@ -49,7 +51,7 @@ def test_first_search_focus_is_scoped_to_the_directory(monkeypatch, state, guard
 
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
         getSkinDir=lambda: 'skin.other' if guard == 'other_skin' else 'skin.bobbi.cinema',
-        Monitor=lambda: SimpleNamespace(abortRequested=lambda: guard == 'abort'),
+        Monitor=lambda: SimpleNamespace(abortRequested=lambda: guard == 'abort', waitForAbort=lambda _: False),
         executebuiltin=builtin, getCondVisibility=visible,
         getInfoLabel=lambda _: current.get('Bobbi.FirstCard', '')))
     monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(
@@ -60,6 +62,47 @@ def test_first_search_focus_is_scoped_to_the_directory(monkeypatch, state, guard
     assert ('Bobbi.FirstCard' in delivered) == (guard != 'other_skin')
     assert calls == [(17, {'cacheToDisc': False})] + ([command] if command else [])
     assert len(turns) <= 2
+
+
+@pytest.mark.parametrize('transition,expected_waits,focus', [
+    ('busy', 2, True), ('layout', 2, True), ('late_ticket', 2, True),
+    ('user_dialog', 0, False), ('user_moved', 0, False),
+    ('replaced', 1, False), ('shutdown', 1, False), ('never_ready', 10, False),
+])
+def test_retry_waits_only_for_its_own_pending_view(monkeypatch, transition, expected_waits, focus):
+    delivered, waits, actions = {}, [], []
+
+    def visible(expr):
+        if 'Window.IsVisible(busydialog)' in expr:
+            return transition not in ('user_dialog', 'user_moved')
+        if expr == 'Control.IsVisible(9080)':
+            return transition != 'layout' or len(waits) >= 2
+        assert 'String.IsEqual(Container.Property(Bobbi.FirstCard),' in expr
+        return transition == 'layout' or (transition != 'never_ready' and len(waits) >= 2)
+
+    def current(_):
+        if transition == 'late_ticket' and len(waits) < 2:
+            return ''
+        if transition == 'replaced' and waits:
+            return 'another-directory'
+        return delivered['Bobbi.FirstCard']
+
+    def pause(seconds):
+        waits.append(seconds)
+        return transition == 'shutdown'
+
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
+        getSkinDir=lambda: 'skin.bobbi.cinema',
+        Monitor=lambda: SimpleNamespace(abortRequested=lambda: False, waitForAbort=pause),
+        executebuiltin=lambda cmd, *a: actions.append(cmd),
+        getInfoLabel=current, getCondVisibility=visible))
+    monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(
+        setProperty=lambda h, k, v: delivered.__setitem__(k, v),
+        endOfDirectory=lambda h, **kw: None))
+    finish_results(17, empty_state='error')
+    assert waits == [.025] * expected_waits
+    assert actions.count('noop') <= 2
+    assert [a for a in actions if a != 'noop'] == (['SetFocus(9080)'] if focus else [])
 
 
 @pytest.mark.parametrize('skin,prompted,inline', [

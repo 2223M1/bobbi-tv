@@ -19,28 +19,42 @@ def finish_results(handle, *, empty_state='', cache_to_disc=False):
         return
     try:
         monitor = xbmc.Monitor()
-        for turn in range(3):
+        visible = xbmc.getCondVisibility
+        delivered = False
+        for turn in range(13):
             if monitor.abortRequested():
                 return
             if xbmc.getInfoLabel('Container.Property(Bobbi.FirstCard)') == ticket:
-                if xbmc.getCondVisibility(
+                delivered = True
+                if visible(
                     'Window.IsActive(videos) + !System.HasModalDialog + !Container.IsUpdating + '
                     '[Control.HasFocus(50) | Control.HasFocus(9080)] + '
                     'String.IsEqual(Container.Property(Bobbi.FirstCard),' + ticket + ')'
                 ):
-                    if empty_state and xbmc.getCondVisibility('Control.IsVisible(9080)'):
-                        xbmc.executebuiltin('SetFocus(9080)')
-                    elif not empty_state and xbmc.getCondVisibility(
-                            'ListItem.IsParentFolder + Integer.IsGreater(Container(50).NumItems,0)'):
-                        xbmc.executebuiltin('SetFocus(50,1,absolute)')
-                    elif not empty_state and xbmc.getCondVisibility(
-                            'Control.HasFocus(9080) + Integer.IsGreater(Container(50).NumItems,0)'):
-                        # Refresh can leave focus on the now-hidden retry button.
-                        # With parent entries disabled, the first result is at 0.
-                        xbmc.executebuiltin('SetFocus(50,0,absolute)')
+                    if empty_state:
+                        if visible('Control.IsVisible(9080)'):
+                            xbmc.executebuiltin('SetFocus(9080)')
+                            return
+                    elif visible('Integer.IsGreater(Container(50).NumItems,0)'):
+                        if visible('ListItem.IsParentFolder'):
+                            xbmc.executebuiltin('SetFocus(50,1,absolute)')
+                        elif visible('Control.HasFocus(9080)'):
+                            # A refresh can leave focus on the now-hidden button.
+                            xbmc.executebuiltin('SetFocus(50,0,absolute)')
+                        return
+            elif delivered:
+                return  # another directory took over
+            # Kodi can publish the ticket before removing its busy dialog or
+            # laying out the empty-state button. Never wait on a user's dialog.
+            if (delivered or turn >= 2) and not visible(
+                    'Window.IsActive(videos) + [Window.IsVisible(busydialog) | '
+                    'Window.IsVisible(busydialognocancel) | [!System.HasModalDialog + '
+                    '[Control.HasFocus(50) | Control.HasFocus(9080) | String.IsEmpty(System.CurrentControlID)]]]'):
                 return
             if turn < 2:
                 xbmc.executebuiltin('noop', True)
+            elif turn < 12 and monitor.waitForAbort(.025):
+                return
     except RuntimeError:
         # The user closed the window after Kodi accepted the result.
         return

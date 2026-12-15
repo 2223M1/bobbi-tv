@@ -332,7 +332,7 @@
       "lib/utils/general/source_platform.py": "300561a4aaf921766e417bbe792f077fc8d7480c57764ca4becef379413281d2",
       "lib/utils/general/source_resolution.py": "d5b2f053c7149c8030347cd8c9440e7454d64e424e23eb4dd4064615f9091dd3",
       "lib/utils/general/utils.py": "b6c2c554fb037c3df0cc47c45c80749a0d7d374f9d3ee9f9ec3f9487e5589f00",
-      "lib/utils/kodi/directory_focus.py": "392cbc8ee20a38facfaa26743fc488a521952dc5af3a332f45083e505291756f",
+      "lib/utils/kodi/directory_focus.py": "c020d9067ce3af51d6ad8887c0a8bd2b759c72bb095650c47f1075d31a67af79",
       "lib/utils/kodi/kodi_formats.py": "050471f1f9998a119b72b1f47539fd79b88f2739cb45af953949d22457188920",
       "lib/utils/kodi/last_files_actions.py": "127bd48bc47b9d6c29136fe80a5ea4e4520cbb19d1c1ee8f553631e5c1833de2",
       "lib/utils/kodi/logging.py": "a2405e10c62db30038edebcf0a0b96bd44090586a18618d9c769e81840caf81c",
