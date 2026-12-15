@@ -590,7 +590,7 @@
           <texture>bobbi/glass/shadow-224x336.png</texture>
           <visible>$PARAM[focused]</visible>
         </control>
-        <include content="PosterArt"><param name="w">224</param><param name="h">336</param></include>
+        <include content="PosterArt"><param name="w">224</param><param name="h">336</param><param name="captionwidth">192</param></include>
         <include content="ArtBadges"><param name="w">224</param><param name="h">336</param><param name="barw">192</param><param name="bary">312</param></include>
         <control type="image">
           <left>0</left><top>0</top><width>224</width><height>336</height>

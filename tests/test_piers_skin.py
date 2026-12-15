@@ -53,6 +53,17 @@ def test_poster_fallback_and_focused_captions_do_not_repeat_the_title():
     assert '$EXP[BobbiPosterPlaceholder]' in [v.text for v in poster.iter('visible')]
     wall = ET.parse(xml / 'Includes_Views.xml').find("include[@name='WallCaption']")
     search = ET.parse(xml / 'Custom_1196_BobbiSearch.xml')
+    # A relative right edge is resolved against the window inside Kodi list
+    # layouts, moving the label into a neighbour. Check each concrete width.
+    textbox = poster.find(".//control[@type='textbox']")
+    assert textbox.findtext('width') == '$PARAM[captionwidth]'
+    assert textbox.find('right') is None
+    for view in (search, ET.parse(xml / 'Includes_Views.xml')):
+        cells = view.findall(".//include[@content='PosterArt']")
+        assert cells
+        for cell in cells:
+            caption = cell.findtext("param[@name='captionwidth']", poster.findtext("param[@name='captionwidth']"))
+            assert 2 * int(textbox.findtext('left')) + int(caption) == int(cell.findtext("param[@name='w']"))
     for root, label in ((wall, '$VAR[WallTitle]'), (search, '$VAR[TitlePrimary]')):
         captions = [c for c in root.iter('control') if c.findtext('label') == label]
         assert any('!$EXP[BobbiPosterPlaceholder]' in c.findtext('visible', '') for c in captions)

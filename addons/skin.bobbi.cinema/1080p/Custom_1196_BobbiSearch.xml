@@ -177,7 +177,7 @@
       <itemlayout width="260" height="364">
         <control type="group">
           <left>30</left><top>16</top>
-          <include content="PosterArt"><param name="w">200</param><param name="h">300</param></include>
+          <include content="PosterArt"><param name="w">200</param><param name="h">300</param><param name="captionwidth">168</param></include>
         </control>
       </itemlayout>
       <focusedlayout width="260" height="364">
@@ -190,7 +190,7 @@
               <texture>bobbi/glass/shadow-200x300.png</texture>
               <visible>Control.HasFocus(9300)</visible>
             </control>
-            <include content="PosterArt"><param name="w">200</param><param name="h">300</param></include>
+            <include content="PosterArt"><param name="w">200</param><param name="h">300</param><param name="captionwidth">168</param></include>
             <control type="image">
               <width>200</width><height>300</height>
               <texture>bobbi/glass/spec-200x300.png</texture>
