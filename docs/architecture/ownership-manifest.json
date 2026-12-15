@@ -289,7 +289,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/utils/kodi/utils.py",
-        "line": 207,
+        "line": 178,
         "anchor": "def capture_settings(profile_root, current):"
       },
       "note": "Reads captured profile XML and installed defaults once; getter preserves normalization and rejects revoked profiles without Window/Addon fallback. No new settings store."
@@ -445,7 +445,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/utils/views/personal_catalog.py",
-        "line": 224,
+        "line": 225,
         "anchor": "def manage(params=None, rpc=None):"
       },
       "note": "Entry supplies the existing metadata adapter and a lazy phone launcher per invocation. No global capability registry or duplicate renderer; missing optional capabilities do not prevent browsing/manual review. Static responsibility, not device acceptance."
@@ -649,7 +649,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/phone_management.py",
-        "line": 420,
+        "line": 445,
         "anchor": "class PhoneManagement:"
       },
       "note": "Reviewed responsibility declaration: TV-approved bounded phone grant; command correlation only, not playback truth. Not a runtime test result."
@@ -721,7 +721,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/phone_management.py",
-        "line": 704,
+        "line": 729,
         "anchor": "def handle(self, path, headers, raw):"
       },
       "note": "Reviewed responsibility declaration: Browser action allowlist -> PhoneManagement -> bound Host transport. Not a runtime test result."
@@ -757,7 +757,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_compatibility.py",
-        "line": 216,
+        "line": 218,
         "anchor": "def check_program(userdata, root, expected_digest=None, master_addon_data=None):"
       },
       "note": "Reviewed responsibility declaration: All registered profile schemas versus retained or incoming code, before mutation. Not a runtime test result."

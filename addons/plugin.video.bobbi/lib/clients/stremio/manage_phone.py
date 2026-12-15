@@ -153,17 +153,63 @@ def _review_phone_catalog(dialog, binding, committed, manager=None):
         xbmc.executebuiltin('Container.Refresh')
         return 'saved'
     except (ValueError, OSError, RuntimeError) as exc:
-        dialog.ok(_tr(91288, '配置文件诊断（未修改片库）'), library_ui.message(exc))
+        dialog.ok(_tr(91288, '片库未更改'), library_ui.message(exc))
         return finish('failed')
 
 
+def _review_phone_import(dialog, binding, committed, manager=None):
+    """Use the same TV preview for paired review and the legacy QR-close handoff."""
+    from contextlib import closing
+    import xbmc, xbmcvfs
+    from bobbi_platform import library_ui, t4_ui
+    from lib.services.phone_management import PhoneError
+
+    diag = committed['diagnosis']
+    if diag.get('personal_catalog'):
+        return _review_phone_catalog(dialog, binding, committed, manager)
+
+    def finish(state, write=None):
+        if manager:
+            return manager.finish_import_review(committed['upload_id'], state, write)
+        if write:
+            write()
+        return state
+
+    try:
+        binding.require_current()
+        prepared = t4_ui.prepare_import(dialog, committed.get('raw_bytes'), committed.get('base_url') or '', diag,
+                                        addresses=committed.get('addresses'))
+        if not prepared:
+            return finish('declined' if diag.get('ok') else 'failed')
+        parsed, location, diag, _ = prepared
+        binding.require_current()
+        with closing(library_ui.registry(xbmcvfs.translatePath)) as store:
+            expected = t4_ui.import_snapshot(store, location, parsed)
+            if not t4_ui.confirm_import(dialog, parsed, diag, expected[0]):
+                return finish('declined')
+
+            def write():
+                binding.require_current()
+                store.save(parsed.source(location, expected[0]), expected_snapshot=expected)
+
+            result = finish('saved', write)
+    except PhoneError:
+        raise
+    except (ValueError, OSError, RuntimeError) as exc:
+        dialog.ok(_tr(91288, '片库未更改'), library_ui.message(exc))
+        return finish('failed')
+    if result == 'saved':
+        xbmc.executebuiltin('Container.Refresh')
+        if not manager:
+            dialog.ok(_tr(91299, 'TVBox 站点已保存'), _tr(91550, '打开“我的媒体库”可按站点浏览与搜索。'))
+    return result
+
+
 def source_import_manage_phone(params):
-    """Paired phone chunked upload for TVBox / T4 JSON configs with TV-side final confirmation (R19)."""
-    from urllib.parse import urlsplit
+    """Paired phone upload for TVBox and personal catalogs with TV-side final confirmation."""
     import xbmc
     import xbmcgui
     import xbmcvfs
-    from bobbi_core import t4
     from bobbi_platform import library_ui, server_ui
     from bobbi_platform.paths import ProfileBinding
     from lib.services.phone_management import PhoneError, PhoneManagement, SOURCE_IMPORT_SCOPES
@@ -202,13 +248,13 @@ def source_import_manage_phone(params):
         qr = QRProgressDialog('qr_dialog.xml', ADDON_PATH)
         qr.button_label = _tr(91957, '核对上传')
         def review():
-            committed = manager.review_personal_import()
+            committed = manager.review_import()
             if not committed:
-                if reviewed or manager.committed_import:
+                if reviewed:
                     return False
                 dialog.notification(_tr(91957, '核对上传'), _tr(91958, '等待手机发送文件。'))
                 return True
-            state = _review_phone_catalog(dialog, binding, committed, manager)
+            state = _review_phone_import(dialog, binding, committed, manager)
             reviewed.append(state)
             qr.getControl(12001).setLabel(_tr(91959, '已保存到电视') if state == 'saved' else
                                          _tr(91960, '电视片库未更改'))
@@ -238,15 +284,10 @@ def source_import_manage_phone(params):
     if not committed:
         return 'saved' in reviewed
 
+    result = _review_phone_import(dialog, binding, committed)
     diag = committed['diagnosis']
-    if diag.get('personal_catalog'):
-        return _review_phone_catalog(dialog, binding, committed) == 'saved'
-    if not diag.get('can_save_t4') or not committed.get('raw_bytes'):
-        dialog.ok(
-            _tr(91288, '配置文件诊断（未修改片库）'),
-            diag.get('summary_zh') or _tr(91289, '没有可用的 type-4 站点。'),
-        )
-        if (diag.get('counts') or {}).get('type3', 0) > 0:
+    if result == 'declined' and not diag.get('can_save'):
+        if diag.get('pending_spiders'):
             nxt = dialog.select(
                 _tr(91290, '后续操作建议'),
                 [
@@ -256,6 +297,7 @@ def source_import_manage_phone(params):
                 ],
             )
             if nxt in (1, 2):
+                binding.require_current()
                 store = library_ui.registry(xbmcvfs.translatePath)
                 try:
                     if nxt == 1:
@@ -263,6 +305,7 @@ def source_import_manage_phone(params):
                         if src is not None and dialog.yesno(
                                 _tr(91294, '添加“%s”') % src.name,
                                 _tr(91295, '%s\n仅保存到本机。') % src.location):
+                            binding.require_current()
                             store.save(src)
                             xbmc.executebuiltin('Container.Refresh')
                             return True
@@ -272,31 +315,4 @@ def source_import_manage_phone(params):
                             return True
                 finally:
                     store.close()
-        return False
-
-    binding.require_current()
-    base_url = committed.get('base_url') or ''
-    parsed = t4.preview(committed['raw_bytes'], base_url)
-    origins = sorted({urlsplit(s['api']).scheme + '://' + urlsplit(s['api']).netloc for s in parsed.sites})
-    summary = diag.get('summary_zh') or (_tr(91296, '可用 %d 个站点') % len(parsed.sites))
-    if not dialog.yesno(
-        _tr(91297, '确认导入手机上传的 T4 站点？'),
-        _tr(91298, '%s\n允许按需连接：\n%s') % (summary, '\n'.join(origins)),
-    ):
-        return False
-
-    store = library_ui.registry(xbmcvfs.translatePath)
-    try:
-        previous = (
-            next((s for s in store.sources() if s.kind == 't4' and s.location == base_url), None)
-            if base_url
-            else None
-        )
-        expected = store.source_snapshot(previous.id) if previous else (None, None)
-        binding.require_current()
-        store.save(parsed.source(base_url, previous), expected_snapshot=expected)
-    finally:
-        store.close()
-    xbmc.executebuiltin('Container.Refresh')
-    dialog.ok(_tr(91299, 'T4 站点已保存'), _tr(91550, '打开“我的片库”可按站点浏览与搜索。'))
-    return True
+    return result == 'saved' or 'saved' in reviewed

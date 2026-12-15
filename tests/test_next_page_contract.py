@@ -23,7 +23,7 @@ class Item:
 def test_shared_next_button_preserves_page_and_filters():
     rows=[]
     import os
-    ns=dict(make_list_item=Item,os=os,ADDON_PATH='addon',ADDON_HANDLE=1,
+    ns=dict(make_list_item=Item,os=os,ADDON_PATH='addon',get_addon_handle=lambda: 1,
         addDirectoryItem=lambda h,url,row,isFolder:rows.append((url,row,isFolder)),
         build_url=lambda action,**params:dict(action=action,**params))
     function(PLUGIN/'utils/general/utils.py','add_next_button',ns)('search',page=2,query='动画')

@@ -76,13 +76,13 @@
         </focusedlayout>
         <content>
           <item>
-            <label>$LOCALIZE[32210]</label><icon>bobbi/glass/icons/bubble-captions.png</icon>
-            <property name="hint">$LOCALIZE[32210] · $VAR[SubtitleLabel]</property>
+            <label>$LOCALIZE[31730]</label><icon>bobbi/glass/icons/bubble-captions.png</icon>
+            <property name="hint">$LOCALIZE[31730]$VAR[SubtitleLabel, · ]</property>
             <onclick>ActivateWindow(1144)</onclick>
           </item>
           <item>
-            <label>$LOCALIZE[32211]</label><icon>bobbi/glass/icons/waveform.png</icon>
-            <property name="hint">$LOCALIZE[32211] · $VAR[AudioLangLabel]</property>
+            <label>$LOCALIZE[31731]</label><icon>bobbi/glass/icons/waveform.png</icon>
+            <property name="hint">$LOCALIZE[31731]$VAR[AudioLangLabel, · ]</property>
             <onclick>ActivateWindow(1145)</onclick>
           </item>
         </content>
@@ -105,13 +105,13 @@
         </focusedlayout>
         <content>
           <item>
-            <label>$LOCALIZE[32212]</label><icon>bobbi/glass/icons/pip.png</icon>
-            <property name="hint">$LOCALIZE[32212]</property>
+            <label>$LOCALIZE[31732]</label><icon>bobbi/glass/icons/pip.png</icon>
+            <property name="hint">$LOCALIZE[31732]</property>
             <onclick>ActivateWindow(OSDVideoSettings)</onclick>
           </item>
           <item>
-            <label>$LOCALIZE[32213]</label><icon>bobbi/glass/icons/sliders.png</icon>
-            <property name="hint">$LOCALIZE[32213] · $LOCALIZE[32014]</property>
+            <label>$LOCALIZE[31733]</label><icon>bobbi/glass/icons/sliders.png</icon>
+            <property name="hint">$LOCALIZE[31733] · $LOCALIZE[31534]</property>
             <onclick>ActivateWindow(1114)</onclick>
           </item>
         </content>
@@ -134,7 +134,7 @@
       </control>
       <control type="label">
         <left>560</left><top>864</top><width>800</width><height>32</height>
-        <label>$LOCALIZE[32214]</label>
+        <label>$LOCALIZE[31734]</label>
         <font>CardSub22</font><textcolor>9CEBEBF5</textcolor><align>center</align><aligny>center</aligny>
         <visible>Control.HasFocus(87)</visible>
       </control>
@@ -157,41 +157,41 @@
         </focusedlayout>
         <content>
           <item>
-            <label>$LOCALIZE[32215]</label><icon>bobbi/glass/icons/prev.png</icon>
-            <property name="hint">$LOCALIZE[32216]</property>
+            <label>$LOCALIZE[31735]</label><icon>bobbi/glass/icons/prev.png</icon>
+            <property name="hint">$LOCALIZE[31736]</property>
             <onclick condition="!String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">NotifyAll(bobbi.osd,BobbiTap.chapter_previous.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
             <onclick condition="String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">RunScript(plugin.video.bobbi,bobbi_osd=chapter_previous)</onclick>
           </item>
           <item>
-            <label>$LOCALIZE[32217]</label><icon>bobbi/glass/icons/rewind.png</icon>
+            <label>$LOCALIZE[31737]</label><icon>bobbi/glass/icons/rewind.png</icon>
             <property name="hint">$VAR[BobbiSeekBackHint]</property>
             <property name="unavailable">$VAR[BobbiSeekUnavailable]</property>
             <onclick condition="[Player.SeekEnabled] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">NotifyAll(bobbi.osd,BobbiTap.seek_back.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
             <onclick condition="[Player.SeekEnabled] + String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">RunScript(plugin.video.bobbi,bobbi_osd=seek_back)</onclick>
           </item>
           <item>
-            <label>$LOCALIZE[32051]</label><icon>$VAR[PlayPauseIcon]</icon>
+            <label>$LOCALIZE[31571]</label><icon>$VAR[PlayPauseIcon]</icon>
             <property name="hint">$VAR[BobbiPauseHint]</property>
             <property name="unavailable">$VAR[BobbiPauseUnavailable]</property>
             <onclick condition="[Player.PauseEnabled | Player.Forwarding | Player.Rewinding] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">NotifyAll(bobbi.osd,BobbiTap.toggle_pause.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
             <onclick condition="[Player.PauseEnabled | Player.Forwarding | Player.Rewinding] + String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">RunScript(plugin.video.bobbi,bobbi_osd=toggle_pause)</onclick>
           </item>
           <item>
-            <label>$LOCALIZE[32218]</label><icon>bobbi/glass/icons/fastforward.png</icon>
+            <label>$LOCALIZE[31738]</label><icon>bobbi/glass/icons/fastforward.png</icon>
             <property name="hint">$VAR[BobbiSeekForwardHint]</property>
             <property name="unavailable">$VAR[BobbiSeekUnavailable]</property>
             <onclick condition="[Player.SeekEnabled] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">NotifyAll(bobbi.osd,BobbiTap.seek_forward.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
             <onclick condition="[Player.SeekEnabled] + String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">RunScript(plugin.video.bobbi,bobbi_osd=seek_forward)</onclick>
           </item>
           <item>
-            <label>$LOCALIZE[32219]</label><icon>bobbi/glass/icons/next.png</icon>
-            <property name="hint">$LOCALIZE[32220]</property>
+            <label>$LOCALIZE[31739]</label><icon>bobbi/glass/icons/next.png</icon>
+            <property name="hint">$LOCALIZE[31740]</property>
             <onclick condition="!String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">NotifyAll(bobbi.osd,BobbiTap.chapter_next.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
             <onclick condition="String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">RunScript(plugin.video.bobbi,bobbi_osd=chapter_next)</onclick>
           </item>
           <item>
-            <label>$LOCALIZE[32221]</label><icon>bobbi/glass/icons/stop.png</icon>
-            <property name="hint">$LOCALIZE[32222]</property>
+            <label>$LOCALIZE[31741]</label><icon>bobbi/glass/icons/stop.png</icon>
+            <property name="hint">$LOCALIZE[31742]</property>
             <onclick condition="!String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">NotifyAll(bobbi.osd,BobbiTap.stop.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
             <onclick condition="String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">RunScript(plugin.video.bobbi,bobbi_osd=stop)</onclick>
           </item>
@@ -216,26 +216,26 @@
         </focusedlayout>
         <content>
           <item>
-            <label>$LOCALIZE[32223]</label><icon>bobbi/glass/icons/info.png</icon>
+            <label>$LOCALIZE[31743]</label><icon>bobbi/glass/icons/info.png</icon>
             <onclick>ActivateWindow(playerprocessinfo)</onclick>
           </item>
           <item>
-            <label>$LOCALIZE[32224]</label><icon>bobbi/glass/icons/bookmark.png</icon>
+            <label>$LOCALIZE[31744]</label><icon>bobbi/glass/icons/bookmark.png</icon>
             <onclick>RunScript(plugin.video.bobbi,bobbi_osd=chapters)</onclick>
             <visible>Player.SeekEnabled</visible>
           </item>
           <item>
-            <label>$LOCALIZE[32225]</label><icon>bobbi/glass/icons/sparkles.png</icon>
+            <label>$LOCALIZE[31745]</label><icon>bobbi/glass/icons/sparkles.png</icon>
             <onclick>ActivateWindow(1116)</onclick>
             <visible>$EXP[BobbiSupportsVS10]</visible>
           </item>
           <item>
-            <label>$LOCALIZE[32226]</label><icon>bobbi/glass/icons/clock.png</icon>
+            <label>$LOCALIZE[31746]</label><icon>bobbi/glass/icons/clock.png</icon>
             <onclick>ActivateWindow(1115)</onclick>
             <visible>Player.TempoEnabled | Player.SeekEnabled</visible>
           </item>
           <item>
-            <label>$LOCALIZE[32227]</label><icon>bobbi/glass/icons/search.png</icon>
+            <label>$LOCALIZE[31747]</label><icon>bobbi/glass/icons/search.png</icon>
             <onclick>RunScript(script.bobbi.opensubtitles)</onclick>
             <visible>System.HasAddon(script.bobbi.opensubtitles)</visible>
           </item>

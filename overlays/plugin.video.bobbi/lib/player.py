@@ -16,13 +16,13 @@ class JacktookPLayer:
         self.on_error = on_error
 
     def run(self, data):
-        from lib.utils.kodi.utils import ADDON_HANDLE
+        from lib.utils.kodi.utils import get_addon_handle
         if self._cinema_cancel.is_set():
             return
         if data.get('selection_policy') != 'portable_manual':
             raise RuntimeError('请返回 bobbi 手动选择片源；通用版不接管旧的自动播放请求。')
         identity = selected_identity(data.get('url'))
-        handle = -1 if data.get('direct_playback_handoff') else int(ADDON_HANDLE)
+        handle = -1 if data.get('direct_playback_handoff') else get_addon_handle()
         handoff = standard_handoff(identity, handle, ready=lambda: not self._cinema_cancel.is_set())
         result = handoff.submit(identity, data)
         self._resolution_answered = result['opened']

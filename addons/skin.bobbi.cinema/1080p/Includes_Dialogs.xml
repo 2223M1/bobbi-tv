@@ -856,7 +856,6 @@
     <param name="id" />
     <param name="glass">false</param>
     <param name="setting" />
-    <param name="reload">false</param>
     <param name="label" />
     <param name="hint" />
     <param name="invert">false</param>
@@ -875,7 +874,6 @@
         <selected>[!$PARAM[invert] + Skin.HasSetting($PARAM[setting])] | [$PARAM[invert] + !Skin.HasSetting($PARAM[setting])]</selected>
         <onclick condition="!$PARAM[glass]">Skin.ToggleSetting($PARAM[setting])</onclick>
         <onclick condition="$PARAM[glass]">RunScript(script.bobbi.setup,liquid_glass)</onclick>
-        <onclick condition="$PARAM[reload]">ReloadSkin()</onclick>
       </control>
     </definition>
   </include>

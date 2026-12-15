@@ -5,8 +5,8 @@
   <controls>
     <include>DialogScrim</include>
     <include content="SideSheet">
-      <param name="title">$LOCALIZE[32225]</param>
-      <param name="subtitle">$LOCALIZE[32247] · $INFO[Player.Process(video.source.hdr.type)]   ·   $LOCALIZE[32248]</param>
+      <param name="title">$LOCALIZE[31745]</param>
+      <param name="subtitle">$LOCALIZE[31767] · $INFO[Player.Process(video.source.hdr.type)]   ·   $LOCALIZE[31768]</param>
     </include>
     <control type="list" id="11100">
       <right>48</right><top>184</top><width>624</width><height>820</height>
@@ -21,32 +21,32 @@
       </focusedlayout>
       <content>
         <item>
-          <label>$LOCALIZE[32240]</label><label2>$LOCALIZE[32241]</label2><icon>bobbi/glass/icons/film.png</icon>
+          <label>$LOCALIZE[31760]</label><label2>$LOCALIZE[31761]</label2><icon>bobbi/glass/icons/film.png</icon>
           <onclick>Action(vs10.original)</onclick>
           <onclick>Dialog.Close(1116)</onclick>
           <visible>$EXP[BobbiSupportsVS10]</visible>
         </item>
         <item>
-          <label>$LOCALIZE[32242]</label><label2>$INFO[Player.Process(video.source.hdr.type)] → SDR</label2><icon>bobbi/glass/icons/photo.png</icon>
+          <label>$LOCALIZE[31762]</label><label2>$INFO[Player.Process(video.source.hdr.type)] → SDR</label2><icon>bobbi/glass/icons/photo.png</icon>
           <onclick>Action(vs10.sdr)</onclick>
           <onclick>Dialog.Close(1116)</onclick>
           <visible>$EXP[BobbiSupportsVS10] + [String.Contains(Player.Process(video.source.hdr.type),HDR10) | String.Contains(Player.Process(video.source.hdr.type),Dolby Vision) | String.Contains(Player.Process(video.source.hdr.type),HLG)]</visible>
         </item>
         <item>
-          <label>$LOCALIZE[32243]</label><label2>$INFO[Player.Process(video.source.hdr.type)] → HDR10</label2><icon>bobbi/glass/icons/tv.png</icon>
+          <label>$LOCALIZE[31763]</label><label2>$INFO[Player.Process(video.source.hdr.type)] → HDR10</label2><icon>bobbi/glass/icons/tv.png</icon>
           <onclick>Action(vs10.hdr10)</onclick>
           <onclick>Dialog.Close(1116)</onclick>
           <visible>$EXP[BobbiSupportsVS10] + [String.Contains(Player.Process(video.source.hdr.type),SDR) | String.Contains(Player.Process(video.source.hdr.type),Dolby Vision)]</visible>
         </item>
         <item>
-          <label>$LOCALIZE[32244]</label><label2>$INFO[Player.Process(video.source.hdr.type)] → Dolby Vision</label2><icon>bobbi/glass/icons/sparkles.png</icon>
+          <label>$LOCALIZE[31764]</label><label2>$INFO[Player.Process(video.source.hdr.type)] → Dolby Vision</label2><icon>bobbi/glass/icons/sparkles.png</icon>
           <onclick>Action(vs10.dv)</onclick>
           <onclick>Dialog.Close(1116)</onclick>
           <visible>$EXP[BobbiSupportsVS10] + [String.Contains(Player.Process(video.source.hdr.type),SDR) | String.Contains(Player.Process(video.source.hdr.type),HDR10) | String.Contains(Player.Process(video.source.hdr.type),HLG)]</visible>
         </item>
         <!-- Focusable safe return when VS10 capability is unavailable or source HDR type is unsupported -->
         <item>
-          <label>$LOCALIZE[32246]</label><label2>$LOCALIZE[32145]</label2><icon>bobbi/glass/icons/chevron-left.png</icon>
+          <label>$LOCALIZE[31766]</label><label2>$LOCALIZE[31665]</label2><icon>bobbi/glass/icons/chevron-left.png</icon>
           <onclick>Dialog.Close(1116)</onclick>
           <visible>!$EXP[BobbiSupportsVS10]</visible>
         </item>
@@ -54,7 +54,7 @@
     </control>
     <control type="label">
       <right>48</right><top>280</top><width>624</width><height>80</height>
-      <label>$LOCALIZE[32245]</label>
+      <label>$LOCALIZE[31765]</label>
       <font>Card26</font><textcolor>9CEBEBF5</textcolor><aligny>center</aligny>
       <visible>!$EXP[BobbiSupportsVS10]</visible>
     </control>

@@ -35,7 +35,7 @@
       <onright>noop</onright>
       <include content="PersonalNavRow">
         <param name="id" value="9111" />
-        <param name="label" value="$LOCALIZE[32160]" />
+        <param name="label" value="$LOCALIZE[31680]" />
         <param name="tab" value="resume" />
         <param name="grid" value="9201" />
         <param name="active_cond" value="String.IsEqual(Window(Home).Property(BobbiPersonalTab),resume) | String.IsEmpty(Window(Home).Property(BobbiPersonalTab))" />
@@ -43,21 +43,21 @@
       </include>
       <include content="PersonalNavRow">
         <param name="id" value="9113" />
-        <param name="label" value="$LOCALIZE[32003]" />
+        <param name="label" value="$LOCALIZE[31523]" />
         <param name="tab" value="movies" />
         <param name="grid" value="9201" />
         <param name="fallback_action" value="ActivateWindow(Videos,&quot;plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=movie&amp;page=1&quot;,return)" />
       </include>
       <include content="PersonalNavRow">
         <param name="id" value="9114" />
-        <param name="label" value="$LOCALIZE[32052]" />
+        <param name="label" value="$LOCALIZE[31572]" />
         <param name="tab" value="tv" />
         <param name="grid" value="9201" />
         <param name="fallback_action" value="ActivateWindow(Videos,&quot;plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=tv&amp;page=1&quot;,return)" />
       </include>
       <include content="PersonalNavRow">
         <param name="id" value="9115" />
-        <param name="label" value="$LOCALIZE[32161]" />
+        <param name="label" value="$LOCALIZE[31681]" />
         <param name="tab" value="favs" />
         <param name="grid" value="9205" />
         <param name="fallback_action" value="ActivateWindow(favouritesbrowser)" />
@@ -68,20 +68,20 @@
       </control>
       <control type="label" id="9122">
         <width>318</width><height>32</height>
-        <label>$LOCALIZE[32162]</label>
+        <label>$LOCALIZE[31682]</label>
         <font>NavHead24</font><textcolor>80EBEBF5</textcolor>
         <textoffsetx>16</textoffsetx><aligny>center</aligny>
       </control>
       <include content="PersonalNavRow">
         <param name="id" value="9116" />
-        <param name="label" value="$LOCALIZE[32007]" />
+        <param name="label" value="$LOCALIZE[31527]" />
         <param name="tab" value="catalog" />
         <param name="grid" value="9201" />
         <param name="fallback_action" value="ActivateWindow(Videos,&quot;plugin://plugin.video.bobbi/?action=personal_catalog&quot;,return)" />
       </include>
       <include content="PersonalNavRow">
         <param name="id" value="9117" />
-        <param name="label" value="$LOCALIZE[32009]" />
+        <param name="label" value="$LOCALIZE[31529]" />
         <param name="tab" value="sources" />
         <param name="grid" value="9207" />
         <param name="fallback_action" value="ActivateWindow(Videos,&quot;plugin://plugin.video.bobbi.library/&quot;,return)" />
@@ -92,14 +92,14 @@
       </control>
       <control type="label" id="9124">
         <width>318</width><height>32</height>
-        <label>$LOCALIZE[32163]</label>
+        <label>$LOCALIZE[31683]</label>
         <font>NavHead24</font><textcolor>80EBEBF5</textcolor>
         <textoffsetx>16</textoffsetx><aligny>center</aligny>
       </control>
       <!-- Business operations migrated out of Settings Hub per SETTINGS_IA.md -->
       <control type="button" id="9118">
         <width>318</width><height>64</height>
-        <label>$LOCALIZE[32164]</label>
+        <label>$LOCALIZE[31684]</label>
         <font>Card26</font><textcolor>D6EBEBF5</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
         <textoffsetx>74</textoffsetx><aligny>center</aligny>
         <texturefocus colordiffuse="FFEAEAEB" border="32,0,32,0">bobbi/glass/capsule-64.png</texturefocus>
@@ -108,7 +108,7 @@
       </control>
       <control type="button" id="9119">
         <width>318</width><height>64</height>
-        <label>$LOCALIZE[32166]</label>
+        <label>$LOCALIZE[31686]</label>
         <font>Card26</font><textcolor>D6EBEBF5</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
         <textoffsetx>74</textoffsetx><aligny>center</aligny>
         <texturefocus colordiffuse="FFEAEAEB" border="32,0,32,0">bobbi/glass/capsule-64.png</texturefocus>
@@ -117,7 +117,7 @@
       </control>
       <control type="button" id="9120">
         <width>318</width><height>64</height>
-        <label>$LOCALIZE[32167]</label>
+        <label>$LOCALIZE[31687]</label>
         <font>Card26</font><textcolor>D6EBEBF5</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
         <textoffsetx>74</textoffsetx><aligny>center</aligny>
         <texturefocus colordiffuse="FFEAEAEB" border="32,0,32,0">bobbi/glass/capsule-64.png</texturefocus>

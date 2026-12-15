@@ -5664,15 +5664,15 @@ msgid "Phone Upload Temporarily Unavailable"
 msgstr ""
 
 msgctxt "#91287"
-msgid "Phone Config Upload · Press Back After Upload to Confirm"
+msgid "Phone Upload · Review on TV"
 msgstr ""
 
 msgctxt "#91288"
-msgid "Config Diagnosis (Library Unchanged)"
+msgid "Nothing Saved"
 msgstr ""
 
 msgctxt "#91289"
-msgid "No usable type-4 sites found."
+msgid "No sites are ready to import."
 msgstr ""
 
 msgctxt "#91290"
@@ -5704,7 +5704,7 @@ msgid "Available %d sites"
 msgstr ""
 
 msgctxt "#91297"
-msgid "Import Phone-Uploaded T4 Sites?"
+msgid "Import TVBox Sites from Phone?"
 msgstr ""
 
 msgctxt "#91298"
@@ -5712,7 +5712,7 @@ msgid "%s\nAllow on-demand connections:\n%s"
 msgstr ""
 
 msgctxt "#91299"
-msgid "T4 Sites Saved"
+msgid "TVBox Sites Saved"
 msgstr ""
 
 msgctxt "#91300"
@@ -5724,7 +5724,7 @@ msgid "Edits stay local. Viewing or controlling playback needs separate TV appro
 msgstr ""
 
 msgctxt "#91302"
-msgid "Connecting to current TV session…"
+msgid "Connecting to the TV…"
 msgstr ""
 
 msgctxt "#91303"
@@ -5748,7 +5748,7 @@ msgid "Now Playing"
 msgstr ""
 
 msgctxt "#91308"
-msgid "Add-ons"
+msgid "Stremio Add-ons"
 msgstr ""
 
 msgctxt "#91309"
@@ -5924,7 +5924,7 @@ msgid "Reload Current Revisions"
 msgstr ""
 
 msgctxt "#91352"
-msgid "If invalid, expired, or after an account change, reopen Phone Management on TV and scan again. Playback control applies only to the authorized instance."
+msgid "If access expires or you switch accounts, open Phone Management on your TV and scan the QR code again. You can only control playback authorized for this session."
 msgstr ""
 
 msgctxt "#91353"
@@ -6368,7 +6368,7 @@ msgid "View File Versions"
 msgstr ""
 
 msgctxt "#91463"
-msgid "Playback not covered by this session or kernel unsupported. Operate on TV."
+msgid "Playback is unavailable on this phone. Use the TV instead."
 msgstr ""
 
 msgctxt "#91464"
@@ -6428,15 +6428,15 @@ msgid "Remove Add-on"
 msgstr ""
 
 msgctxt "#91478"
-msgid "Upload TVBox / Xiaoya T4 JSON Config"
+msgid "Upload a Catalog or TVBox Configuration"
 msgstr ""
 
 msgctxt "#91479"
-msgid "Start Chunked Upload & Diagnose"
+msgid "Send to TV"
 msgstr ""
 
 msgctxt "#91480"
-msgid "Cancel Staged Chunks"
+msgid "Withdraw Upload"
 msgstr ""
 
 msgctxt "#91481"
@@ -6896,7 +6896,7 @@ msgid "3. Custom Search Sources (Add / Edit / Delete)"
 msgstr ""
 
 msgctxt "#91645"
-msgid "4. Source Libraries & Servers (URL / T4 / Media Server / Cloud)"
+msgid "4. Source Libraries (TVBox / Servers / Cloud)"
 msgstr ""
 
 msgctxt "#91646"
@@ -7366,3 +7366,43 @@ msgstr "Original file not found yet. Keep looking?\nChoose No to select the file
 msgctxt "#91994"
 msgid "Press Back to cancel."
 msgstr "Press Back to cancel."
+
+msgctxt "#92000"
+msgid "Search Online"
+msgstr ""
+
+msgctxt "#92001"
+msgid "Search My Library"
+msgstr ""
+
+msgctxt "#92002"
+msgid "Search Other Sources"
+msgstr ""
+
+msgctxt "#92003"
+msgid "Cloud drives"
+msgstr ""
+
+msgctxt "#92004"
+msgid "Network folders"
+msgstr ""
+
+msgctxt "#92005"
+msgid "Search remaining libraries"
+msgstr ""
+
+msgctxt "#92006"
+msgid "Some libraries could not be searched"
+msgstr ""
+
+msgctxt "#92007"
+msgid "Library unavailable"
+msgstr ""
+
+msgctxt "#92008"
+msgid "No matching titles"
+msgstr ""
+
+msgctxt "#92009"
+msgid "No titles indexed yet"
+msgstr ""

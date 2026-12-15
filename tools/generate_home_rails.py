@@ -101,8 +101,12 @@ def space_dispatch(space):
         return ('window', 'ActivateWindow(favouritesbrowser)', True)
     if route == 'window_settings' and not params:
         return ('window', 'ActivateWindow(Settings)', True)
+    # The general search space offers online, personal and other sources.
+    # A category shortcut already identifies its scope and can open the keyboard.
+    if route == 'search_prompt' and params == {'section': 'multi'}:
+        return ('window', 'ActivateWindow(1196)', True)
     if (route == 'search_prompt' and set(params) == {'section'}
-            and params['section'] in ('multi', 'tv', 'movie', 'anime_tv', 'anime_movie')):
+            and params['section'] in ('tv', 'movie', 'anime_tv', 'anime_movie')):
         url = 'plugin://plugin.video.bobbi/?' + urlencode([
             ('action', 'bobbi_search_prompt'), ('section', params['section'])
         ])
@@ -172,7 +176,7 @@ def validate(spec, *, root=ROOT):
         if 'label_id' in rail:
             _plain_text(rail['title_en'], 'Rail English title')
             lid = rail['label_id']
-            if type(lid) is not int or not 32000 <= lid <= 32999 or lid in label_ids:
+            if type(lid) is not int or not 31000 <= lid <= 31999 or lid in label_ids:
                 raise ValueError('Invalid or duplicate rail label_id')
             label_ids.add(lid)
         if rail['layout'] not in ('wide', 'poster'):
@@ -200,7 +204,7 @@ def validate(spec, *, root=ROOT):
             _plain_text(space['title'], 'Space title')
             _plain_text(space['title_en'], 'Space English title')
             lid = space['label_id']
-            if type(lid) is not int or not 32000 <= lid <= 32999 or lid in label_ids:
+            if type(lid) is not int or not 31000 <= lid <= 31999 or lid in label_ids:
                 raise ValueError('Invalid or duplicate space label_id')
             label_ids.add(lid)
             icon = space['icon']
@@ -350,7 +354,7 @@ def render(spec, title_source, *, root=ROOT):
             below = below_terms[0] if len(below_terms) == 1 else '[' + ' | '.join(below_terms) + ']'
             for r in rails:
                 _value(up, r['control_id'], f"{below} + $EXP[BobbiSlot_{target_slot}_{r['key']}]")
-        _value(up, 9701)
+        _value(up, 9681)
 
         down = ET.SubElement(doc, 'variable', {'name': 'HomeRailDown'})
         for target_slot in range(2, n_slots + 1):
@@ -398,9 +402,9 @@ def render(spec, title_source, *, root=ROOT):
             for field in ('Property(PercentPlayed)', 'PercentPlayed'):
                 cond = f'{guard} + Integer.IsGreater(Container({i}).ListItem.{field},0)'
                 if localized:
-                    _value(progress, f'$INFO[Container({i}).ListItem.{field}]% $LOCALIZE[32048]',
-                           f'String.IsEqual($LOCALIZE[32399],en) + {cond}')
-                    _value(progress, f'$LOCALIZE[32048] $INFO[Container({i}).ListItem.{field}]%', cond)
+                    _value(progress, f'$INFO[Container({i}).ListItem.{field}]% $LOCALIZE[31568]',
+                           f'String.IsEqual($LOCALIZE[31459],en) + {cond}')
+                    _value(progress, f'$LOCALIZE[31568] $INFO[Container({i}).ListItem.{field}]%', cond)
                 else:
                     _value(progress, f'已看 $INFO[Container({i}).ListItem.{field}]%', cond)
 
@@ -413,9 +417,9 @@ def render(spec, title_source, *, root=ROOT):
             variable.set('name', f'{name}_{i}')
             if not localized:
                 for child in list(variable):
-                    if (child.get('condition') or '').startswith('String.IsEqual($LOCALIZE[32399],en)'):
+                    if (child.get('condition') or '').startswith('String.IsEqual($LOCALIZE[31459],en)'):
                         variable.remove(child)
-                    elif child.text == '$LOCALIZE[32057]':
+                    elif child.text == '$LOCALIZE[31577]':
                         child.text = '特别篇'
             for node in variable.iter():
                 node.attrib = {key: value.replace('ListItem.', f'Container({i}).ListItem.') for key, value in node.attrib.items()}
@@ -571,19 +575,19 @@ def render_hero(spec, *, root=ROOT):
         condition = _current(i) + ' + ' + _has(i) + ' + ' + _no_art(i)
         _value(caption, f'{rtitle}  ·  $INFO[Container({i}).ListItem.Label]', condition)
         if rail['route'] == 'personal_catalog':
-            _value(hint, '$LOCALIZE[32045]' if localized else '按确定打开  ·  网盘与 NAS 在「我的」里添加或管理', condition)
+            _value(hint, '$LOCALIZE[31565]' if localized else '按确定打开  ·  网盘与 NAS 在「我的」里添加或管理', condition)
         elif _is_resume_rail(rail):
             for field in ('Property(PercentPlayed)', 'PercentPlayed'):
                 p_cond = condition + f' + Integer.IsGreater(Container({i}).ListItem.{field},0)'
                 if localized:
-                    _value(hint, f'$LOCALIZE[32046]  ·  $INFO[Container({i}).ListItem.{field}]% $LOCALIZE[32048]',
-                           f'String.IsEqual($LOCALIZE[32399],en) + {p_cond}')
-                    _value(hint, f'$LOCALIZE[32046]  ·  $LOCALIZE[32048] $INFO[Container({i}).ListItem.{field}]%', p_cond)
+                    _value(hint, f'$LOCALIZE[31566]  ·  $INFO[Container({i}).ListItem.{field}]% $LOCALIZE[31568]',
+                           f'String.IsEqual($LOCALIZE[31459],en) + {p_cond}')
+                    _value(hint, f'$LOCALIZE[31566]  ·  $LOCALIZE[31568] $INFO[Container({i}).ListItem.{field}]%', p_cond)
                 else:
                     _value(hint, f'按确定继续播放  ·  已看 $INFO[Container({i}).ListItem.{field}]%', p_cond)
-            _value(hint, '$LOCALIZE[32046]' if localized else '按确定继续播放', condition)
+            _value(hint, '$LOCALIZE[31566]' if localized else '按确定继续播放', condition)
         else:
-            _value(hint, '$LOCALIZE[32047]' if localized else '按确定查看', condition)
+            _value(hint, '$LOCALIZE[31567]' if localized else '按确定查看', condition)
         quiet.append('[' + condition + ']')
     ET.SubElement(doc, 'expression', {'name': 'BobbiHeroQuiet'}).text = ' | '.join(quiet)
 
@@ -598,16 +602,16 @@ def render_hero(spec, *, root=ROOT):
             ep_cond = cond + f' + !String.IsEmpty({item}.Season) + !String.IsEmpty({item}.Episode)'
             if localized:
                 _value(meta_line,
-                       f'$LOCALIZE[32052] · S$INFO[{item}.Season]E$INFO[{item}.Episode]$INFO[{item}.Genre, · ]',
-                       f'String.IsEqual($LOCALIZE[32399],en) + {ep_cond}')
+                       f'$LOCALIZE[31572] · S$INFO[{item}.Season]E$INFO[{item}.Episode]$INFO[{item}.Genre, · ]',
+                       f'String.IsEqual($LOCALIZE[31459],en) + {ep_cond}')
                 _value(meta_line,
-                       f'$LOCALIZE[32052] · 第$INFO[{item}.Season]季第$INFO[{item}.Episode]集$INFO[{item}.Genre, · ]',
+                       f'$LOCALIZE[31572] · 第$INFO[{item}.Season]季第$INFO[{item}.Episode]集$INFO[{item}.Genre, · ]',
                        ep_cond)
                 _value(meta_line,
-                       f'$LOCALIZE[32052]$INFO[{item}.Year, · ]$INFO[{item}.Genre, · ]',
+                       f'$LOCALIZE[31572]$INFO[{item}.Year, · ]$INFO[{item}.Genre, · ]',
                        cond + f' + [String.IsEqual({item}.DBType,tvshow) | !String.IsEmpty({item}.Season)]')
                 _value(meta_line,
-                       f'$LOCALIZE[32053]$INFO[{item}.Year, · ]$INFO[{item}.Genre, · ]',
+                       f'$LOCALIZE[31573]$INFO[{item}.Year, · ]$INFO[{item}.Genre, · ]',
                        cond + f' + [!String.IsEmpty({item}.Year) | !String.IsEmpty({item}.Genre)]')
             else:
                 _value(meta_line,
@@ -625,17 +629,17 @@ def render_hero(spec, *, root=ROOT):
             for field in ('Property(PercentPlayed)', 'PercentPlayed'):
                 p_cond = cond + f' + Integer.IsGreater({item}.{field},0)'
                 if localized:
-                    _value(badge_lbl, f'$INFO[{item}.{field}]% $LOCALIZE[32048]',
-                           f'String.IsEqual($LOCALIZE[32399],en) + {p_cond}')
-                    _value(badge_lbl, f'$LOCALIZE[32048] $INFO[{item}.{field}]%', p_cond)
+                    _value(badge_lbl, f'$INFO[{item}.{field}]% $LOCALIZE[31568]',
+                           f'String.IsEqual($LOCALIZE[31459],en) + {p_cond}')
+                    _value(badge_lbl, f'$LOCALIZE[31568] $INFO[{item}.{field}]%', p_cond)
                 else:
                     _value(badge_lbl, f'已看 $INFO[{item}.{field}]%', p_cond)
 
             for field in ('Property(PercentPlayed)', 'PercentPlayed'):
-                _value(play_lbl, '$LOCALIZE[32049]' if localized else '继续', cond + f' + Integer.IsGreater({item}.{field},0)')
+                _value(play_lbl, '$LOCALIZE[31569]' if localized else '继续', cond + f' + Integer.IsGreater({item}.{field},0)')
             if rail['route'] == 'personal_catalog':
-                _value(play_lbl, '$LOCALIZE[32050]' if localized else '打开', cond + f' + {item}.IsFolder')
-            _value(play_lbl, '$LOCALIZE[32051]' if localized else '播放', cond)
+                _value(play_lbl, '$LOCALIZE[31570]' if localized else '打开', cond + f' + {item}.IsFolder')
+            _value(play_lbl, '$LOCALIZE[31571]' if localized else '播放', cond)
 
     _page_control(doc, rails)
 
@@ -758,7 +762,7 @@ def render_nav(spec, *, root=ROOT):
         cond = f"String.IsEqual(Window(Home).Property(BobbiSection),{sp['key']})"
         _value(sec_lbl, f"$LOCALIZE[{sp['label_id']}]", cond)
         _value(sec_ico, f"bobbi/glass/icons/{sp['icon']}.png", cond)
-    _value(sec_lbl, '$LOCALIZE[32165]', 'String.IsEqual(Window(Home).Property(BobbiSection),library)')
+    _value(sec_lbl, '$LOCALIZE[31685]', 'String.IsEqual(Window(Home).Property(BobbiSection),library)')
     _value(sec_ico, 'bobbi/glass/icons/stack.png', 'String.IsEqual(Window(Home).Property(BobbiSection),library)')
     _value(sec_lbl, f"$LOCALIZE[{home_space['label_id']}]")
     _value(sec_ico, f"bobbi/glass/icons/{home_space['icon']}.png")

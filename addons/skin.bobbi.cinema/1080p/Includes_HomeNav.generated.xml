@@ -473,7 +473,7 @@
   <include name="HomeSpaceItems">
     <content>
       <item>
-        <label>$LOCALIZE[32001]</label>
+        <label>$LOCALIZE[31521]</label>
         <icon>bobbi/glass/icons/house.png</icon>
         <property name="section">home</property>
         <property name="space_key">home</property>
@@ -482,7 +482,7 @@
         <onclick>ActivateWindow(Home)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32002]</label>
+        <label>$LOCALIZE[31522]</label>
         <icon>bobbi/glass/icons/tv.png</icon>
         <property name="section">tv</property>
         <property name="space_key">tv</property>
@@ -493,7 +493,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=tv&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32003]</label>
+        <label>$LOCALIZE[31523]</label>
         <icon>bobbi/glass/icons/film.png</icon>
         <property name="section">movie</property>
         <property name="space_key">movie</property>
@@ -504,7 +504,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=movie&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32004]</label>
+        <label>$LOCALIZE[31524]</label>
         <icon>bobbi/glass/icons/sparkles.png</icon>
         <property name="section">anime</property>
         <property name="space_key">anime</property>
@@ -515,7 +515,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_Current_Quarter",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32005]</label>
+        <label>$LOCALIZE[31525]</label>
         <icon>bobbi/glass/icons/stack.png</icon>
         <property name="section">mine</property>
         <property name="space_key">mine</property>
@@ -525,7 +525,7 @@
         <onclick>ActivateWindow(1197)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32006]</label>
+        <label>$LOCALIZE[31526]</label>
         <icon>bobbi/glass/icons/clock-outline.png</icon>
         <property name="section">continue_watching</property>
         <property name="space_key">continue_watching</property>
@@ -536,7 +536,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=continue_watching_menu",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32007]</label>
+        <label>$LOCALIZE[31527]</label>
         <icon>bobbi/glass/icons/stack-outline.png</icon>
         <property name="section">personal_catalog</property>
         <property name="space_key">personal_catalog</property>
@@ -547,7 +547,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32008]</label>
+        <label>$LOCALIZE[31528]</label>
         <icon>bobbi/glass/icons/bookmark.png</icon>
         <property name="section">saved_views</property>
         <property name="space_key">saved_views</property>
@@ -558,7 +558,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog&amp;mode=views",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32009]</label>
+        <label>$LOCALIZE[31529]</label>
         <icon>bobbi/glass/icons/cloud-outline.png</icon>
         <property name="section">sources</property>
         <property name="space_key">sources</property>
@@ -569,7 +569,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32010]</label>
+        <label>$LOCALIZE[31530]</label>
         <icon>bobbi/glass/icons/drive-outline.png</icon>
         <property name="section">media_servers</property>
         <property name="space_key">media_servers</property>
@@ -580,7 +580,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/?action=root&amp;kind=media_server",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32011]</label>
+        <label>$LOCALIZE[31531]</label>
         <icon>bobbi/glass/icons/heart-outline.png</icon>
         <property name="section">favourites</property>
         <property name="space_key">favourites</property>
@@ -590,16 +590,17 @@
         <onclick>ActivateWindow(favouritesbrowser)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32012]</label>
+        <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_1_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32013]</label>
+        <label>$LOCALIZE[31533]</label>
         <icon>bobbi/glass/icons/gear.png</icon>
         <property name="section">settings</property>
         <property name="space_key">settings</property>
@@ -609,7 +610,7 @@
         <onclick>ActivateWindow(Settings)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32002]</label>
+        <label>$LOCALIZE[31522]</label>
         <icon>bobbi/glass/icons/tv.png</icon>
         <property name="section">tv</property>
         <property name="space_key">tv</property>
@@ -620,7 +621,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=tv&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32003]</label>
+        <label>$LOCALIZE[31523]</label>
         <icon>bobbi/glass/icons/film.png</icon>
         <property name="section">movie</property>
         <property name="space_key">movie</property>
@@ -631,7 +632,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=movie&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32004]</label>
+        <label>$LOCALIZE[31524]</label>
         <icon>bobbi/glass/icons/sparkles.png</icon>
         <property name="section">anime</property>
         <property name="space_key">anime</property>
@@ -642,7 +643,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_Current_Quarter",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32005]</label>
+        <label>$LOCALIZE[31525]</label>
         <icon>bobbi/glass/icons/stack.png</icon>
         <property name="section">mine</property>
         <property name="space_key">mine</property>
@@ -652,7 +653,7 @@
         <onclick>ActivateWindow(1197)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32006]</label>
+        <label>$LOCALIZE[31526]</label>
         <icon>bobbi/glass/icons/clock-outline.png</icon>
         <property name="section">continue_watching</property>
         <property name="space_key">continue_watching</property>
@@ -663,7 +664,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=continue_watching_menu",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32007]</label>
+        <label>$LOCALIZE[31527]</label>
         <icon>bobbi/glass/icons/stack-outline.png</icon>
         <property name="section">personal_catalog</property>
         <property name="space_key">personal_catalog</property>
@@ -674,7 +675,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32008]</label>
+        <label>$LOCALIZE[31528]</label>
         <icon>bobbi/glass/icons/bookmark.png</icon>
         <property name="section">saved_views</property>
         <property name="space_key">saved_views</property>
@@ -685,7 +686,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog&amp;mode=views",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32009]</label>
+        <label>$LOCALIZE[31529]</label>
         <icon>bobbi/glass/icons/cloud-outline.png</icon>
         <property name="section">sources</property>
         <property name="space_key">sources</property>
@@ -696,7 +697,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32010]</label>
+        <label>$LOCALIZE[31530]</label>
         <icon>bobbi/glass/icons/drive-outline.png</icon>
         <property name="section">media_servers</property>
         <property name="space_key">media_servers</property>
@@ -707,7 +708,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/?action=root&amp;kind=media_server",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32011]</label>
+        <label>$LOCALIZE[31531]</label>
         <icon>bobbi/glass/icons/heart-outline.png</icon>
         <property name="section">favourites</property>
         <property name="space_key">favourites</property>
@@ -717,16 +718,17 @@
         <onclick>ActivateWindow(favouritesbrowser)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32012]</label>
+        <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_2_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32013]</label>
+        <label>$LOCALIZE[31533]</label>
         <icon>bobbi/glass/icons/gear.png</icon>
         <property name="section">settings</property>
         <property name="space_key">settings</property>
@@ -736,7 +738,7 @@
         <onclick>ActivateWindow(Settings)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32002]</label>
+        <label>$LOCALIZE[31522]</label>
         <icon>bobbi/glass/icons/tv.png</icon>
         <property name="section">tv</property>
         <property name="space_key">tv</property>
@@ -747,7 +749,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=tv&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32003]</label>
+        <label>$LOCALIZE[31523]</label>
         <icon>bobbi/glass/icons/film.png</icon>
         <property name="section">movie</property>
         <property name="space_key">movie</property>
@@ -758,7 +760,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=movie&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32004]</label>
+        <label>$LOCALIZE[31524]</label>
         <icon>bobbi/glass/icons/sparkles.png</icon>
         <property name="section">anime</property>
         <property name="space_key">anime</property>
@@ -769,7 +771,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_Current_Quarter",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32005]</label>
+        <label>$LOCALIZE[31525]</label>
         <icon>bobbi/glass/icons/stack.png</icon>
         <property name="section">mine</property>
         <property name="space_key">mine</property>
@@ -779,7 +781,7 @@
         <onclick>ActivateWindow(1197)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32006]</label>
+        <label>$LOCALIZE[31526]</label>
         <icon>bobbi/glass/icons/clock-outline.png</icon>
         <property name="section">continue_watching</property>
         <property name="space_key">continue_watching</property>
@@ -790,7 +792,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=continue_watching_menu",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32007]</label>
+        <label>$LOCALIZE[31527]</label>
         <icon>bobbi/glass/icons/stack-outline.png</icon>
         <property name="section">personal_catalog</property>
         <property name="space_key">personal_catalog</property>
@@ -801,7 +803,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32008]</label>
+        <label>$LOCALIZE[31528]</label>
         <icon>bobbi/glass/icons/bookmark.png</icon>
         <property name="section">saved_views</property>
         <property name="space_key">saved_views</property>
@@ -812,7 +814,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog&amp;mode=views",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32009]</label>
+        <label>$LOCALIZE[31529]</label>
         <icon>bobbi/glass/icons/cloud-outline.png</icon>
         <property name="section">sources</property>
         <property name="space_key">sources</property>
@@ -823,7 +825,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32010]</label>
+        <label>$LOCALIZE[31530]</label>
         <icon>bobbi/glass/icons/drive-outline.png</icon>
         <property name="section">media_servers</property>
         <property name="space_key">media_servers</property>
@@ -834,7 +836,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/?action=root&amp;kind=media_server",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32011]</label>
+        <label>$LOCALIZE[31531]</label>
         <icon>bobbi/glass/icons/heart-outline.png</icon>
         <property name="section">favourites</property>
         <property name="space_key">favourites</property>
@@ -844,16 +846,17 @@
         <onclick>ActivateWindow(favouritesbrowser)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32012]</label>
+        <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_3_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32013]</label>
+        <label>$LOCALIZE[31533]</label>
         <icon>bobbi/glass/icons/gear.png</icon>
         <property name="section">settings</property>
         <property name="space_key">settings</property>
@@ -863,7 +866,7 @@
         <onclick>ActivateWindow(Settings)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32002]</label>
+        <label>$LOCALIZE[31522]</label>
         <icon>bobbi/glass/icons/tv.png</icon>
         <property name="section">tv</property>
         <property name="space_key">tv</property>
@@ -874,7 +877,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=tv&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32003]</label>
+        <label>$LOCALIZE[31523]</label>
         <icon>bobbi/glass/icons/film.png</icon>
         <property name="section">movie</property>
         <property name="space_key">movie</property>
@@ -885,7 +888,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=movie&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32004]</label>
+        <label>$LOCALIZE[31524]</label>
         <icon>bobbi/glass/icons/sparkles.png</icon>
         <property name="section">anime</property>
         <property name="space_key">anime</property>
@@ -896,7 +899,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_Current_Quarter",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32005]</label>
+        <label>$LOCALIZE[31525]</label>
         <icon>bobbi/glass/icons/stack.png</icon>
         <property name="section">mine</property>
         <property name="space_key">mine</property>
@@ -906,7 +909,7 @@
         <onclick>ActivateWindow(1197)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32006]</label>
+        <label>$LOCALIZE[31526]</label>
         <icon>bobbi/glass/icons/clock-outline.png</icon>
         <property name="section">continue_watching</property>
         <property name="space_key">continue_watching</property>
@@ -917,7 +920,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=continue_watching_menu",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32007]</label>
+        <label>$LOCALIZE[31527]</label>
         <icon>bobbi/glass/icons/stack-outline.png</icon>
         <property name="section">personal_catalog</property>
         <property name="space_key">personal_catalog</property>
@@ -928,7 +931,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32008]</label>
+        <label>$LOCALIZE[31528]</label>
         <icon>bobbi/glass/icons/bookmark.png</icon>
         <property name="section">saved_views</property>
         <property name="space_key">saved_views</property>
@@ -939,7 +942,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog&amp;mode=views",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32009]</label>
+        <label>$LOCALIZE[31529]</label>
         <icon>bobbi/glass/icons/cloud-outline.png</icon>
         <property name="section">sources</property>
         <property name="space_key">sources</property>
@@ -950,7 +953,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32010]</label>
+        <label>$LOCALIZE[31530]</label>
         <icon>bobbi/glass/icons/drive-outline.png</icon>
         <property name="section">media_servers</property>
         <property name="space_key">media_servers</property>
@@ -961,7 +964,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/?action=root&amp;kind=media_server",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32011]</label>
+        <label>$LOCALIZE[31531]</label>
         <icon>bobbi/glass/icons/heart-outline.png</icon>
         <property name="section">favourites</property>
         <property name="space_key">favourites</property>
@@ -971,16 +974,17 @@
         <onclick>ActivateWindow(favouritesbrowser)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32012]</label>
+        <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_4_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32013]</label>
+        <label>$LOCALIZE[31533]</label>
         <icon>bobbi/glass/icons/gear.png</icon>
         <property name="section">settings</property>
         <property name="space_key">settings</property>
@@ -990,7 +994,7 @@
         <onclick>ActivateWindow(Settings)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32002]</label>
+        <label>$LOCALIZE[31522]</label>
         <icon>bobbi/glass/icons/tv.png</icon>
         <property name="section">tv</property>
         <property name="space_key">tv</property>
@@ -1001,7 +1005,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=tv&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32003]</label>
+        <label>$LOCALIZE[31523]</label>
         <icon>bobbi/glass/icons/film.png</icon>
         <property name="section">movie</property>
         <property name="space_key">movie</property>
@@ -1012,7 +1016,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=movie&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32004]</label>
+        <label>$LOCALIZE[31524]</label>
         <icon>bobbi/glass/icons/sparkles.png</icon>
         <property name="section">anime</property>
         <property name="space_key">anime</property>
@@ -1023,7 +1027,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_Current_Quarter",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32005]</label>
+        <label>$LOCALIZE[31525]</label>
         <icon>bobbi/glass/icons/stack.png</icon>
         <property name="section">mine</property>
         <property name="space_key">mine</property>
@@ -1033,7 +1037,7 @@
         <onclick>ActivateWindow(1197)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32006]</label>
+        <label>$LOCALIZE[31526]</label>
         <icon>bobbi/glass/icons/clock-outline.png</icon>
         <property name="section">continue_watching</property>
         <property name="space_key">continue_watching</property>
@@ -1044,7 +1048,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=continue_watching_menu",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32007]</label>
+        <label>$LOCALIZE[31527]</label>
         <icon>bobbi/glass/icons/stack-outline.png</icon>
         <property name="section">personal_catalog</property>
         <property name="space_key">personal_catalog</property>
@@ -1055,7 +1059,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32008]</label>
+        <label>$LOCALIZE[31528]</label>
         <icon>bobbi/glass/icons/bookmark.png</icon>
         <property name="section">saved_views</property>
         <property name="space_key">saved_views</property>
@@ -1066,7 +1070,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog&amp;mode=views",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32009]</label>
+        <label>$LOCALIZE[31529]</label>
         <icon>bobbi/glass/icons/cloud-outline.png</icon>
         <property name="section">sources</property>
         <property name="space_key">sources</property>
@@ -1077,7 +1081,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32010]</label>
+        <label>$LOCALIZE[31530]</label>
         <icon>bobbi/glass/icons/drive-outline.png</icon>
         <property name="section">media_servers</property>
         <property name="space_key">media_servers</property>
@@ -1088,7 +1092,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/?action=root&amp;kind=media_server",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32011]</label>
+        <label>$LOCALIZE[31531]</label>
         <icon>bobbi/glass/icons/heart-outline.png</icon>
         <property name="section">favourites</property>
         <property name="space_key">favourites</property>
@@ -1098,16 +1102,17 @@
         <onclick>ActivateWindow(favouritesbrowser)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32012]</label>
+        <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_5_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32013]</label>
+        <label>$LOCALIZE[31533]</label>
         <icon>bobbi/glass/icons/gear.png</icon>
         <property name="section">settings</property>
         <property name="space_key">settings</property>
@@ -1117,7 +1122,7 @@
         <onclick>ActivateWindow(Settings)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32002]</label>
+        <label>$LOCALIZE[31522]</label>
         <icon>bobbi/glass/icons/tv.png</icon>
         <property name="section">tv</property>
         <property name="space_key">tv</property>
@@ -1128,7 +1133,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=tv&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32003]</label>
+        <label>$LOCALIZE[31523]</label>
         <icon>bobbi/glass/icons/film.png</icon>
         <property name="section">movie</property>
         <property name="space_key">movie</property>
@@ -1139,7 +1144,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=movie&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32004]</label>
+        <label>$LOCALIZE[31524]</label>
         <icon>bobbi/glass/icons/sparkles.png</icon>
         <property name="section">anime</property>
         <property name="space_key">anime</property>
@@ -1150,7 +1155,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_Current_Quarter",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32005]</label>
+        <label>$LOCALIZE[31525]</label>
         <icon>bobbi/glass/icons/stack.png</icon>
         <property name="section">mine</property>
         <property name="space_key">mine</property>
@@ -1160,7 +1165,7 @@
         <onclick>ActivateWindow(1197)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32006]</label>
+        <label>$LOCALIZE[31526]</label>
         <icon>bobbi/glass/icons/clock-outline.png</icon>
         <property name="section">continue_watching</property>
         <property name="space_key">continue_watching</property>
@@ -1171,7 +1176,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=continue_watching_menu",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32007]</label>
+        <label>$LOCALIZE[31527]</label>
         <icon>bobbi/glass/icons/stack-outline.png</icon>
         <property name="section">personal_catalog</property>
         <property name="space_key">personal_catalog</property>
@@ -1182,7 +1187,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32008]</label>
+        <label>$LOCALIZE[31528]</label>
         <icon>bobbi/glass/icons/bookmark.png</icon>
         <property name="section">saved_views</property>
         <property name="space_key">saved_views</property>
@@ -1193,7 +1198,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog&amp;mode=views",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32009]</label>
+        <label>$LOCALIZE[31529]</label>
         <icon>bobbi/glass/icons/cloud-outline.png</icon>
         <property name="section">sources</property>
         <property name="space_key">sources</property>
@@ -1204,7 +1209,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32010]</label>
+        <label>$LOCALIZE[31530]</label>
         <icon>bobbi/glass/icons/drive-outline.png</icon>
         <property name="section">media_servers</property>
         <property name="space_key">media_servers</property>
@@ -1215,7 +1220,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/?action=root&amp;kind=media_server",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32011]</label>
+        <label>$LOCALIZE[31531]</label>
         <icon>bobbi/glass/icons/heart-outline.png</icon>
         <property name="section">favourites</property>
         <property name="space_key">favourites</property>
@@ -1225,16 +1230,17 @@
         <onclick>ActivateWindow(favouritesbrowser)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32012]</label>
+        <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_6_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32013]</label>
+        <label>$LOCALIZE[31533]</label>
         <icon>bobbi/glass/icons/gear.png</icon>
         <property name="section">settings</property>
         <property name="space_key">settings</property>
@@ -1244,7 +1250,7 @@
         <onclick>ActivateWindow(Settings)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32002]</label>
+        <label>$LOCALIZE[31522]</label>
         <icon>bobbi/glass/icons/tv.png</icon>
         <property name="section">tv</property>
         <property name="space_key">tv</property>
@@ -1255,7 +1261,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=tv&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32003]</label>
+        <label>$LOCALIZE[31523]</label>
         <icon>bobbi/glass/icons/film.png</icon>
         <property name="section">movie</property>
         <property name="space_key">movie</property>
@@ -1266,7 +1272,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=movie&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32004]</label>
+        <label>$LOCALIZE[31524]</label>
         <icon>bobbi/glass/icons/sparkles.png</icon>
         <property name="section">anime</property>
         <property name="space_key">anime</property>
@@ -1277,7 +1283,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_Current_Quarter",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32005]</label>
+        <label>$LOCALIZE[31525]</label>
         <icon>bobbi/glass/icons/stack.png</icon>
         <property name="section">mine</property>
         <property name="space_key">mine</property>
@@ -1287,7 +1293,7 @@
         <onclick>ActivateWindow(1197)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32006]</label>
+        <label>$LOCALIZE[31526]</label>
         <icon>bobbi/glass/icons/clock-outline.png</icon>
         <property name="section">continue_watching</property>
         <property name="space_key">continue_watching</property>
@@ -1298,7 +1304,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=continue_watching_menu",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32007]</label>
+        <label>$LOCALIZE[31527]</label>
         <icon>bobbi/glass/icons/stack-outline.png</icon>
         <property name="section">personal_catalog</property>
         <property name="space_key">personal_catalog</property>
@@ -1309,7 +1315,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32008]</label>
+        <label>$LOCALIZE[31528]</label>
         <icon>bobbi/glass/icons/bookmark.png</icon>
         <property name="section">saved_views</property>
         <property name="space_key">saved_views</property>
@@ -1320,7 +1326,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog&amp;mode=views",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32009]</label>
+        <label>$LOCALIZE[31529]</label>
         <icon>bobbi/glass/icons/cloud-outline.png</icon>
         <property name="section">sources</property>
         <property name="space_key">sources</property>
@@ -1331,7 +1337,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32010]</label>
+        <label>$LOCALIZE[31530]</label>
         <icon>bobbi/glass/icons/drive-outline.png</icon>
         <property name="section">media_servers</property>
         <property name="space_key">media_servers</property>
@@ -1342,7 +1348,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/?action=root&amp;kind=media_server",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32011]</label>
+        <label>$LOCALIZE[31531]</label>
         <icon>bobbi/glass/icons/heart-outline.png</icon>
         <property name="section">favourites</property>
         <property name="space_key">favourites</property>
@@ -1352,16 +1358,17 @@
         <onclick>ActivateWindow(favouritesbrowser)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32012]</label>
+        <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_7_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32013]</label>
+        <label>$LOCALIZE[31533]</label>
         <icon>bobbi/glass/icons/gear.png</icon>
         <property name="section">settings</property>
         <property name="space_key">settings</property>
@@ -1371,7 +1378,7 @@
         <onclick>ActivateWindow(Settings)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32002]</label>
+        <label>$LOCALIZE[31522]</label>
         <icon>bobbi/glass/icons/tv.png</icon>
         <property name="section">tv</property>
         <property name="space_key">tv</property>
@@ -1382,7 +1389,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=tv&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32003]</label>
+        <label>$LOCALIZE[31523]</label>
         <icon>bobbi/glass/icons/film.png</icon>
         <property name="section">movie</property>
         <property name="space_key">movie</property>
@@ -1393,7 +1400,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=movie&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32004]</label>
+        <label>$LOCALIZE[31524]</label>
         <icon>bobbi/glass/icons/sparkles.png</icon>
         <property name="section">anime</property>
         <property name="space_key">anime</property>
@@ -1404,7 +1411,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_Current_Quarter",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32005]</label>
+        <label>$LOCALIZE[31525]</label>
         <icon>bobbi/glass/icons/stack.png</icon>
         <property name="section">mine</property>
         <property name="space_key">mine</property>
@@ -1414,7 +1421,7 @@
         <onclick>ActivateWindow(1197)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32006]</label>
+        <label>$LOCALIZE[31526]</label>
         <icon>bobbi/glass/icons/clock-outline.png</icon>
         <property name="section">continue_watching</property>
         <property name="space_key">continue_watching</property>
@@ -1425,7 +1432,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=continue_watching_menu",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32007]</label>
+        <label>$LOCALIZE[31527]</label>
         <icon>bobbi/glass/icons/stack-outline.png</icon>
         <property name="section">personal_catalog</property>
         <property name="space_key">personal_catalog</property>
@@ -1436,7 +1443,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32008]</label>
+        <label>$LOCALIZE[31528]</label>
         <icon>bobbi/glass/icons/bookmark.png</icon>
         <property name="section">saved_views</property>
         <property name="space_key">saved_views</property>
@@ -1447,7 +1454,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog&amp;mode=views",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32009]</label>
+        <label>$LOCALIZE[31529]</label>
         <icon>bobbi/glass/icons/cloud-outline.png</icon>
         <property name="section">sources</property>
         <property name="space_key">sources</property>
@@ -1458,7 +1465,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32010]</label>
+        <label>$LOCALIZE[31530]</label>
         <icon>bobbi/glass/icons/drive-outline.png</icon>
         <property name="section">media_servers</property>
         <property name="space_key">media_servers</property>
@@ -1469,7 +1476,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/?action=root&amp;kind=media_server",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32011]</label>
+        <label>$LOCALIZE[31531]</label>
         <icon>bobbi/glass/icons/heart-outline.png</icon>
         <property name="section">favourites</property>
         <property name="space_key">favourites</property>
@@ -1479,16 +1486,17 @@
         <onclick>ActivateWindow(favouritesbrowser)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32012]</label>
+        <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_8_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32013]</label>
+        <label>$LOCALIZE[31533]</label>
         <icon>bobbi/glass/icons/gear.png</icon>
         <property name="section">settings</property>
         <property name="space_key">settings</property>
@@ -1498,7 +1506,7 @@
         <onclick>ActivateWindow(Settings)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32002]</label>
+        <label>$LOCALIZE[31522]</label>
         <icon>bobbi/glass/icons/tv.png</icon>
         <property name="section">tv</property>
         <property name="space_key">tv</property>
@@ -1509,7 +1517,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=tv&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32003]</label>
+        <label>$LOCALIZE[31523]</label>
         <icon>bobbi/glass/icons/film.png</icon>
         <property name="section">movie</property>
         <property name="space_key">movie</property>
@@ -1520,7 +1528,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=movie&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32004]</label>
+        <label>$LOCALIZE[31524]</label>
         <icon>bobbi/glass/icons/sparkles.png</icon>
         <property name="section">anime</property>
         <property name="space_key">anime</property>
@@ -1531,7 +1539,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_Current_Quarter",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32005]</label>
+        <label>$LOCALIZE[31525]</label>
         <icon>bobbi/glass/icons/stack.png</icon>
         <property name="section">mine</property>
         <property name="space_key">mine</property>
@@ -1541,7 +1549,7 @@
         <onclick>ActivateWindow(1197)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32006]</label>
+        <label>$LOCALIZE[31526]</label>
         <icon>bobbi/glass/icons/clock-outline.png</icon>
         <property name="section">continue_watching</property>
         <property name="space_key">continue_watching</property>
@@ -1552,7 +1560,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=continue_watching_menu",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32007]</label>
+        <label>$LOCALIZE[31527]</label>
         <icon>bobbi/glass/icons/stack-outline.png</icon>
         <property name="section">personal_catalog</property>
         <property name="space_key">personal_catalog</property>
@@ -1563,7 +1571,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32008]</label>
+        <label>$LOCALIZE[31528]</label>
         <icon>bobbi/glass/icons/bookmark.png</icon>
         <property name="section">saved_views</property>
         <property name="space_key">saved_views</property>
@@ -1574,7 +1582,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog&amp;mode=views",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32009]</label>
+        <label>$LOCALIZE[31529]</label>
         <icon>bobbi/glass/icons/cloud-outline.png</icon>
         <property name="section">sources</property>
         <property name="space_key">sources</property>
@@ -1585,7 +1593,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32010]</label>
+        <label>$LOCALIZE[31530]</label>
         <icon>bobbi/glass/icons/drive-outline.png</icon>
         <property name="section">media_servers</property>
         <property name="space_key">media_servers</property>
@@ -1596,7 +1604,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/?action=root&amp;kind=media_server",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32011]</label>
+        <label>$LOCALIZE[31531]</label>
         <icon>bobbi/glass/icons/heart-outline.png</icon>
         <property name="section">favourites</property>
         <property name="space_key">favourites</property>
@@ -1606,16 +1614,17 @@
         <onclick>ActivateWindow(favouritesbrowser)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32012]</label>
+        <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_9_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32013]</label>
+        <label>$LOCALIZE[31533]</label>
         <icon>bobbi/glass/icons/gear.png</icon>
         <property name="section">settings</property>
         <property name="space_key">settings</property>
@@ -1625,7 +1634,7 @@
         <onclick>ActivateWindow(Settings)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32002]</label>
+        <label>$LOCALIZE[31522]</label>
         <icon>bobbi/glass/icons/tv.png</icon>
         <property name="section">tv</property>
         <property name="space_key">tv</property>
@@ -1636,7 +1645,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=tv&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32003]</label>
+        <label>$LOCALIZE[31523]</label>
         <icon>bobbi/glass/icons/film.png</icon>
         <property name="section">movie</property>
         <property name="space_key">movie</property>
@@ -1647,7 +1656,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=movie&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32004]</label>
+        <label>$LOCALIZE[31524]</label>
         <icon>bobbi/glass/icons/sparkles.png</icon>
         <property name="section">anime</property>
         <property name="space_key">anime</property>
@@ -1658,7 +1667,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_Current_Quarter",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32005]</label>
+        <label>$LOCALIZE[31525]</label>
         <icon>bobbi/glass/icons/stack.png</icon>
         <property name="section">mine</property>
         <property name="space_key">mine</property>
@@ -1668,7 +1677,7 @@
         <onclick>ActivateWindow(1197)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32006]</label>
+        <label>$LOCALIZE[31526]</label>
         <icon>bobbi/glass/icons/clock-outline.png</icon>
         <property name="section">continue_watching</property>
         <property name="space_key">continue_watching</property>
@@ -1679,7 +1688,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=continue_watching_menu",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32007]</label>
+        <label>$LOCALIZE[31527]</label>
         <icon>bobbi/glass/icons/stack-outline.png</icon>
         <property name="section">personal_catalog</property>
         <property name="space_key">personal_catalog</property>
@@ -1690,7 +1699,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32008]</label>
+        <label>$LOCALIZE[31528]</label>
         <icon>bobbi/glass/icons/bookmark.png</icon>
         <property name="section">saved_views</property>
         <property name="space_key">saved_views</property>
@@ -1701,7 +1710,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog&amp;mode=views",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32009]</label>
+        <label>$LOCALIZE[31529]</label>
         <icon>bobbi/glass/icons/cloud-outline.png</icon>
         <property name="section">sources</property>
         <property name="space_key">sources</property>
@@ -1712,7 +1721,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32010]</label>
+        <label>$LOCALIZE[31530]</label>
         <icon>bobbi/glass/icons/drive-outline.png</icon>
         <property name="section">media_servers</property>
         <property name="space_key">media_servers</property>
@@ -1723,7 +1732,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/?action=root&amp;kind=media_server",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32011]</label>
+        <label>$LOCALIZE[31531]</label>
         <icon>bobbi/glass/icons/heart-outline.png</icon>
         <property name="section">favourites</property>
         <property name="space_key">favourites</property>
@@ -1733,16 +1742,17 @@
         <onclick>ActivateWindow(favouritesbrowser)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32012]</label>
+        <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_10_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32013]</label>
+        <label>$LOCALIZE[31533]</label>
         <icon>bobbi/glass/icons/gear.png</icon>
         <property name="section">settings</property>
         <property name="space_key">settings</property>
@@ -1752,7 +1762,7 @@
         <onclick>ActivateWindow(Settings)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32002]</label>
+        <label>$LOCALIZE[31522]</label>
         <icon>bobbi/glass/icons/tv.png</icon>
         <property name="section">tv</property>
         <property name="space_key">tv</property>
@@ -1763,7 +1773,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=tv&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32003]</label>
+        <label>$LOCALIZE[31523]</label>
         <icon>bobbi/glass/icons/film.png</icon>
         <property name="section">movie</property>
         <property name="space_key">movie</property>
@@ -1774,7 +1784,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=movie&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32004]</label>
+        <label>$LOCALIZE[31524]</label>
         <icon>bobbi/glass/icons/sparkles.png</icon>
         <property name="section">anime</property>
         <property name="space_key">anime</property>
@@ -1785,7 +1795,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_Current_Quarter",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32005]</label>
+        <label>$LOCALIZE[31525]</label>
         <icon>bobbi/glass/icons/stack.png</icon>
         <property name="section">mine</property>
         <property name="space_key">mine</property>
@@ -1795,7 +1805,7 @@
         <onclick>ActivateWindow(1197)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32006]</label>
+        <label>$LOCALIZE[31526]</label>
         <icon>bobbi/glass/icons/clock-outline.png</icon>
         <property name="section">continue_watching</property>
         <property name="space_key">continue_watching</property>
@@ -1806,7 +1816,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=continue_watching_menu",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32007]</label>
+        <label>$LOCALIZE[31527]</label>
         <icon>bobbi/glass/icons/stack-outline.png</icon>
         <property name="section">personal_catalog</property>
         <property name="space_key">personal_catalog</property>
@@ -1817,7 +1827,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32008]</label>
+        <label>$LOCALIZE[31528]</label>
         <icon>bobbi/glass/icons/bookmark.png</icon>
         <property name="section">saved_views</property>
         <property name="space_key">saved_views</property>
@@ -1828,7 +1838,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog&amp;mode=views",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32009]</label>
+        <label>$LOCALIZE[31529]</label>
         <icon>bobbi/glass/icons/cloud-outline.png</icon>
         <property name="section">sources</property>
         <property name="space_key">sources</property>
@@ -1839,7 +1849,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32010]</label>
+        <label>$LOCALIZE[31530]</label>
         <icon>bobbi/glass/icons/drive-outline.png</icon>
         <property name="section">media_servers</property>
         <property name="space_key">media_servers</property>
@@ -1850,7 +1860,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/?action=root&amp;kind=media_server",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32011]</label>
+        <label>$LOCALIZE[31531]</label>
         <icon>bobbi/glass/icons/heart-outline.png</icon>
         <property name="section">favourites</property>
         <property name="space_key">favourites</property>
@@ -1860,16 +1870,17 @@
         <onclick>ActivateWindow(favouritesbrowser)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32012]</label>
+        <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_11_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32013]</label>
+        <label>$LOCALIZE[31533]</label>
         <icon>bobbi/glass/icons/gear.png</icon>
         <property name="section">settings</property>
         <property name="space_key">settings</property>
@@ -1879,7 +1890,7 @@
         <onclick>ActivateWindow(Settings)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32002]</label>
+        <label>$LOCALIZE[31522]</label>
         <icon>bobbi/glass/icons/tv.png</icon>
         <property name="section">tv</property>
         <property name="space_key">tv</property>
@@ -1890,7 +1901,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=tv&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32003]</label>
+        <label>$LOCALIZE[31523]</label>
         <icon>bobbi/glass/icons/film.png</icon>
         <property name="section">movie</property>
         <property name="space_key">movie</property>
@@ -1901,7 +1912,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=movie&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32004]</label>
+        <label>$LOCALIZE[31524]</label>
         <icon>bobbi/glass/icons/sparkles.png</icon>
         <property name="section">anime</property>
         <property name="space_key">anime</property>
@@ -1912,7 +1923,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_Current_Quarter",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32005]</label>
+        <label>$LOCALIZE[31525]</label>
         <icon>bobbi/glass/icons/stack.png</icon>
         <property name="section">mine</property>
         <property name="space_key">mine</property>
@@ -1922,7 +1933,7 @@
         <onclick>ActivateWindow(1197)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32006]</label>
+        <label>$LOCALIZE[31526]</label>
         <icon>bobbi/glass/icons/clock-outline.png</icon>
         <property name="section">continue_watching</property>
         <property name="space_key">continue_watching</property>
@@ -1933,7 +1944,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=continue_watching_menu",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32007]</label>
+        <label>$LOCALIZE[31527]</label>
         <icon>bobbi/glass/icons/stack-outline.png</icon>
         <property name="section">personal_catalog</property>
         <property name="space_key">personal_catalog</property>
@@ -1944,7 +1955,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32008]</label>
+        <label>$LOCALIZE[31528]</label>
         <icon>bobbi/glass/icons/bookmark.png</icon>
         <property name="section">saved_views</property>
         <property name="space_key">saved_views</property>
@@ -1955,7 +1966,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog&amp;mode=views",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32009]</label>
+        <label>$LOCALIZE[31529]</label>
         <icon>bobbi/glass/icons/cloud-outline.png</icon>
         <property name="section">sources</property>
         <property name="space_key">sources</property>
@@ -1966,7 +1977,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32010]</label>
+        <label>$LOCALIZE[31530]</label>
         <icon>bobbi/glass/icons/drive-outline.png</icon>
         <property name="section">media_servers</property>
         <property name="space_key">media_servers</property>
@@ -1977,7 +1988,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/?action=root&amp;kind=media_server",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32011]</label>
+        <label>$LOCALIZE[31531]</label>
         <icon>bobbi/glass/icons/heart-outline.png</icon>
         <property name="section">favourites</property>
         <property name="space_key">favourites</property>
@@ -1987,16 +1998,17 @@
         <onclick>ActivateWindow(favouritesbrowser)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32012]</label>
+        <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_12_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32013]</label>
+        <label>$LOCALIZE[31533]</label>
         <icon>bobbi/glass/icons/gear.png</icon>
         <property name="section">settings</property>
         <property name="space_key">settings</property>
@@ -2006,7 +2018,7 @@
         <onclick>ActivateWindow(Settings)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32002]</label>
+        <label>$LOCALIZE[31522]</label>
         <icon>bobbi/glass/icons/tv.png</icon>
         <property name="section">tv</property>
         <property name="space_key">tv</property>
@@ -2017,7 +2029,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=tv&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32003]</label>
+        <label>$LOCALIZE[31523]</label>
         <icon>bobbi/glass/icons/film.png</icon>
         <property name="section">movie</property>
         <property name="space_key">movie</property>
@@ -2028,7 +2040,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=movie&amp;page=1",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32004]</label>
+        <label>$LOCALIZE[31524]</label>
         <icon>bobbi/glass/icons/sparkles.png</icon>
         <property name="section">anime</property>
         <property name="space_key">anime</property>
@@ -2039,7 +2051,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_Current_Quarter",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32005]</label>
+        <label>$LOCALIZE[31525]</label>
         <icon>bobbi/glass/icons/stack.png</icon>
         <property name="section">mine</property>
         <property name="space_key">mine</property>
@@ -2049,7 +2061,7 @@
         <onclick>ActivateWindow(1197)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32006]</label>
+        <label>$LOCALIZE[31526]</label>
         <icon>bobbi/glass/icons/clock-outline.png</icon>
         <property name="section">continue_watching</property>
         <property name="space_key">continue_watching</property>
@@ -2060,7 +2072,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=continue_watching_menu",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32007]</label>
+        <label>$LOCALIZE[31527]</label>
         <icon>bobbi/glass/icons/stack-outline.png</icon>
         <property name="section">personal_catalog</property>
         <property name="space_key">personal_catalog</property>
@@ -2071,7 +2083,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32008]</label>
+        <label>$LOCALIZE[31528]</label>
         <icon>bobbi/glass/icons/bookmark.png</icon>
         <property name="section">saved_views</property>
         <property name="space_key">saved_views</property>
@@ -2082,7 +2094,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=personal_catalog&amp;mode=views",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32009]</label>
+        <label>$LOCALIZE[31529]</label>
         <icon>bobbi/glass/icons/cloud-outline.png</icon>
         <property name="section">sources</property>
         <property name="space_key">sources</property>
@@ -2093,7 +2105,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32010]</label>
+        <label>$LOCALIZE[31530]</label>
         <icon>bobbi/glass/icons/drive-outline.png</icon>
         <property name="section">media_servers</property>
         <property name="space_key">media_servers</property>
@@ -2104,7 +2116,7 @@
         <onclick condition="!Window.IsActive(videos)">ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/?action=root&amp;kind=media_server",return)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32011]</label>
+        <label>$LOCALIZE[31531]</label>
         <icon>bobbi/glass/icons/heart-outline.png</icon>
         <property name="section">favourites</property>
         <property name="space_key">favourites</property>
@@ -2114,16 +2126,17 @@
         <onclick>ActivateWindow(favouritesbrowser)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32012]</label>
+        <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceFallback_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
-        <label>$LOCALIZE[32013]</label>
+        <label>$LOCALIZE[31533]</label>
         <icon>bobbi/glass/icons/gear.png</icon>
         <property name="section">settings</property>
         <property name="space_key">settings</property>
@@ -2151,20 +2164,20 @@
     </content>
   </include>
   <variable name="BobbiSectionLabel">
-    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),tv)">$LOCALIZE[32002]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),movie)">$LOCALIZE[32003]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),anime)">$LOCALIZE[32004]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),mine)">$LOCALIZE[32005]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),continue_watching)">$LOCALIZE[32006]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),personal_catalog)">$LOCALIZE[32007]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),saved_views)">$LOCALIZE[32008]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),sources)">$LOCALIZE[32009]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),media_servers)">$LOCALIZE[32010]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),favourites)">$LOCALIZE[32011]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),search)">$LOCALIZE[32012]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),settings)">$LOCALIZE[32013]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),library)">$LOCALIZE[32165]</value>
-    <value>$LOCALIZE[32001]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),tv)">$LOCALIZE[31522]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),movie)">$LOCALIZE[31523]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),anime)">$LOCALIZE[31524]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),mine)">$LOCALIZE[31525]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),continue_watching)">$LOCALIZE[31526]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),personal_catalog)">$LOCALIZE[31527]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),saved_views)">$LOCALIZE[31528]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),sources)">$LOCALIZE[31529]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),media_servers)">$LOCALIZE[31530]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),favourites)">$LOCALIZE[31531]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),search)">$LOCALIZE[31532]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),settings)">$LOCALIZE[31533]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiSection),library)">$LOCALIZE[31685]</value>
+    <value>$LOCALIZE[31521]</value>
   </variable>
   <variable name="BobbiSectionIcon">
     <value condition="String.IsEqual(Window(Home).Property(BobbiSection),tv)">bobbi/glass/icons/tv.png</value>

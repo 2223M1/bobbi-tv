@@ -31,8 +31,6 @@ from xbmcvfs import (
 from lib.db.cached import cache
 from lib.utils.kodi.logging import kodilog
 
-_URL = sys.argv[0]
-
 MOVIES_TYPE = "movies"
 SHOWS_TYPE = "tvshows"
 SEASONS_TYPE = "seasons"
@@ -62,40 +60,13 @@ JACKTORR_ADDON = _get_jacktorr_addon()
 ADDON = xbmcaddon.Addon()
 
 
-class _AddonHandle:
-    """Dynamically resolves the Kodi plugin handle at call time.
-
-    With ``reuselanguageinvoker=true`` the Python interpreter is reused
-    across plugin invocations, so ``sys.argv[1]`` (set once at module
-    import) becomes stale.  This class resolves ``int(sys.argv[1])``
-    *every time* ``__index__`` is called — Kodi's C extension calls
-    ``__index__`` when it receives this object where an ``int`` is
-    expected (e.g. ``addDirectoryItems``, ``endOfDirectory``).
-
-    Example
-    -------
-    >>> from lib.utils.kodi.utils import ADDON_HANDLE
-    >>> addDirectoryItems(ADDON_HANDLE, items)   # resolves correctly
-    """
-
-    @staticmethod
-    def _resolve():
-        try:
-            return int(sys.argv[1])
-        except (IndexError, ValueError):
-            return 0
-
-    def __index__(self):
-        return self._resolve()
-
-    def __int__(self):
-        return self._resolve()
-
-    def __eq__(self, other):
-        return self._resolve() == int(other)
-
-
-ADDON_HANDLE = _AddonHandle()
+def get_addon_handle() -> int:
+    """Read this invocation's plain int for Kodi, even when Python is reused."""
+    try:
+        return int(sys.argv[1])
+    except (AttributeError, IndexError, TypeError, ValueError):
+        # Scripts and services may import the plugin without a directory handle.
+        return 0
 
 
 ADDON_PATH = ADDON.getAddonInfo("path")
@@ -399,7 +370,9 @@ def logger(message, level=xbmc.LOGINFO):
 
 
 def get_url(**kwargs):
-    return f"{_URL}?{urlencode(kwargs)}"
+    argv = getattr(sys, "argv", None)
+    url = argv[0] if argv else f"plugin://{ADDON_ID}/"
+    return f"{url}?{urlencode(kwargs)}"
 
 
 def set_art(list_item, artwork_url):
@@ -847,7 +820,7 @@ def cancel_playback():
 
 
 def finish_action():
-    setResolvedUrl(ADDON_HANDLE, False, ListItem(offscreen=True))
+    setResolvedUrl(get_addon_handle(), False, ListItem(offscreen=True))
 
 
 def make_list_item(label="", path="", offscreen=True):
@@ -864,15 +837,24 @@ def add_directory_items_batch(items):
         from lib.utils.simkl_indicators import apply_simkl_indicators
 
         apply_simkl_indicators(items)
-        addDirectoryItems(ADDON_HANDLE, items)
+        addDirectoryItems(get_addon_handle(), items)
 
 
 def is_widget():
     return "jacktook" not in xbmc.getInfoLabel("Container.PluginName")
 
 
-def end_of_directory(cache=True):
-    endOfDirectory(ADDON_HANDLE, cacheToDisc=not (is_widget() or not cache))
+def end_of_directory(cache=True, *, series_title=None):
+    handle = get_addon_handle()
+    cache_to_disc = not (is_widget() or not cache)
+    if series_title is not None and xbmc.getSkinDir() == 'skin.bobbi.cinema':
+        from lib.utils.kodi.directory_focus import finish_results
+        if series_title:
+            from xbmcplugin import setPluginCategory
+            setPluginCategory(handle, series_title)
+        finish_results(handle, cache_to_disc=cache_to_disc)
+    else:
+        endOfDirectory(handle, cacheToDisc=cache_to_disc)
     from lib.clients.tmdb.frontend_metadata import flush
     flush()
 

@@ -824,11 +824,20 @@ def _add_next_item(directory_items, action, page, label="下一页", **params):
     directory_items.append((_build_url(action, **params), next_item, True))
 
 
-def _render_directory(data, item_builder, category_label, content_type, next_action=None, page=1, next_params=None, rail=''):
+def _render_directory(data, item_builder, category_label, content_type, next_action=None, page=1, next_params=None,
+                      rail='', prompted=False):
     handle = _plugin_handle()
     xbmcplugin.setContent(handle, content_type)
     xbmcplugin.setPluginCategory(handle, category_label)
+    search = next_action == 'am6b_streaming_search' and not rail and hasattr(xbmcplugin, 'setProperty')
     if data is None:
+        # Retry the current search in place. A second directory here adds a
+        # history entry and Back launches another request for the same title.
+        # Interactive bookmarks without a query still need a query-bearing URL.
+        if search and not prompted and getattr(xbmc, 'getSkinDir', lambda: '')() == 'skin.bobbi.cinema':
+            from lib.utils.kodi.directory_focus import finish_results
+            finish_results(handle, empty_state='unavailable')
+            return True
         # Kodi discards a failed directory and can expose its generic video
         # root. Return an explicitly failed, non-playable retry row instead:
         # transport success here does not mean the provider returned results.
@@ -852,7 +861,11 @@ def _render_directory(data, item_builder, category_label, content_type, next_act
                       else _build_url(retry_action, **retry_params))
             xbmcplugin.addDirectoryItems(handle, [(target, retry, not bool(rail))])
             kodilog("AM6B directory provider unavailable; retry row retained", xbmc.LOGWARNING)
-            xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
+            if search:
+                from lib.utils.kodi.directory_focus import finish_results
+                finish_results(handle)
+            else:
+                xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
         else:
             xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
         return True
@@ -880,7 +893,11 @@ def _render_directory(data, item_builder, category_label, content_type, next_act
     if next_action and total_pages > page and not rail:
         _add_next_item(directory_items, next_action, page, **(next_params or {}))
     xbmcplugin.addDirectoryItems(handle, directory_items)
-    xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
+    if search:
+        from lib.utils.kodi.directory_focus import finish_results
+        finish_results(handle, empty_state='' if directory_items else 'online')
+    else:
+        xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
     from lib.clients.tmdb.frontend_metadata import flush
     flush()
     from lib.clients.tmdb.season_cards import enqueue_directory
@@ -1016,6 +1033,7 @@ def handle_am6b_streaming_search(params):
             next_action="am6b_streaming_search",
             page=page,
             next_params={"section": section, "query": query},
+            prompted=prompted,
         )
         # New Cinema searches open a query-bearing URL from the separate prompt
         # action. Do not refresh an older bookmarked query-less interactive URL.
@@ -1036,6 +1054,7 @@ def handle_am6b_streaming_search(params):
         next_action="am6b_streaming_search",
         page=page,
         next_params={"section": section, "query": query},
+        prompted=prompted,
     )
 
 

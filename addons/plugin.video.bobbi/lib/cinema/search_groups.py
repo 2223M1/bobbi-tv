@@ -37,14 +37,69 @@ def registered(store, profile, query, group):
         elif group == 'sources' and row.kind == 't4':
             current, revision = store.source_snapshot(row.id)
             if current == row:
-                for index, site in enumerate(row.metadata.get('sites', ())):
-                    if site.get('searchable'):
-                        yield row.name + ' · ' + site['name'], link(action='t4_search', source=row.id,
-                            rev=revision, site=str(index), q=query), True
+                searchable = [(i, s) for i, s in enumerate(row.metadata.get('sites', ())) if s.get('searchable')]
+                from bobbi_platform.tvbox_search import searchable_indices
+                count = len(searchable_indices(row.metadata['sites']))
+                if count > 1:
+                    from bobbi_platform.i18n import tr
+                    yield row.name + tr(None, ' · 搜索全部 %d 个站点', ' · Search all %d sites') % count, link(
+                        action='t4_search', source=row.id, rev=revision, site='all', q=query), True
+                for index, site in searchable:
+                    label = site['name'] if row.name == site['name'] else row.name + ' · ' + site['name']
+                    yield label, link(action='t4_search', source=row.id, rev=revision, site=str(index), q=query), True
         elif group == 'sources' and row.kind == 'catalog':
             current, revision = store.source_snapshot(row.id)
             if current == row:
                 yield row.name, link(action='catalog_search', source=row.id, rev=revision, q=query), True
+
+
+def _registered_rows(binding, query, *groups):
+    from bobbi_platform.libraries import Registry
+    root = binding.root()
+    path = root / 'libraries.sqlite3'
+    if path.is_file():
+        with closing(Registry(path, read_only=True, timeout=.2)) as store:
+            for group in groups:
+                yield from registered(store, root, query, group)
+
+
+def choose_destination(query, binding, dialog):
+    """One local chooser. Resolve a third-party route only after explicit selection."""
+    from bobbi_platform.libraries import LibraryError
+    if not query_text(query):
+        return None
+    prefs = Preferences(binding)
+    while binding.is_current():
+        rows = [(_text(91931) + ' · ' + _text(label), local_query(media, query), None)
+                for media, label in [('movies', 91934), ('tvshows', 91935)]]
+        try:
+            targets = list(_registered_rows(binding, query, 'servers', 'sources'))
+            rows.extend((name, target, None) for name, target, _ in targets)
+        except LibraryError:
+            rows.append((_text(91938), None, None))
+        try:
+            for addon in available(_rpc, prefs, search=True):
+                rows.append((addon.get('name') or addon['addonid'], None, addon['addonid']))
+        except PreferencesBusy:
+            rows.append((_text(91991), None, None))
+        if not binding.is_current():
+            return None
+        choice = dialog.select(_text(92002), [row[0] for row in rows])
+        if not 0 <= choice < len(rows) or not binding.is_current():
+            return None
+        _, target, addon = rows[choice]
+        if target:
+            return target
+        if addon:
+            try:
+                url = destination(_rpc, prefs, addon, query)
+            except PreferencesBusy:
+                dialog.notification(_text(92002), _text(91991))
+                continue
+            if url:
+                return url
+            dialog.notification(_text(92002), _text(91891))
+    return None
 
 
 @retry_busy
@@ -105,16 +160,15 @@ def listing(params):
             rows.append((addon.get('name') or addon['addonid'], url, False))
     else:
         if group == 'sources':
-            rows.append((_text(91936), route('personal_catalog', mode='search_scopes', text=query, view='works'), True))
-        path = binding.root()/'libraries.sqlite3'
-        if path.is_file():
-            from bobbi_platform.libraries import Registry, LibraryError
-            try:
-                with closing(Registry(path, read_only=True, timeout=.2)) as store:
-                    rows.extend(registered(store, binding.root(), query, group))
-            except LibraryError:
-                # Keep storage error distinct from a successful, empty discovery.
-                rows.append((_text(91938),route('bobbi_search_groups',group=group,query=query),True))
+            from bobbi_platform.emby_dynamic import _profile_tag
+            rows.append((_text(91936), route('personal_catalog', mode='search_scopes', text=query,
+                         view='works', profile=_profile_tag(binding.root())), True))
+        from bobbi_platform.libraries import LibraryError
+        try:
+            rows.extend(_registered_rows(binding, query, group))
+        except LibraryError:
+            # Keep storage error distinct from a successful, empty discovery.
+            rows.append((_text(91938),route('bobbi_search_groups',group=group,query=query),True))
         if group=='servers' and not rows:
             rows.append((_text(91937),'plugin://plugin.video.bobbi.library/?action=root&kind=media_server',True))
     binding.require_current()

@@ -8,17 +8,17 @@ HOME_RAIL_SPECS = (
     ('popular_movies', 9840, '热门电影', 'poster'),
     ('current_anime', 9850, '当季新番', 'poster'),
     ('anime_movies', 9860, '动漫电影', 'poster'),
-    ('personal_library', 9820, '我的片库', 'wide'),
+    ('personal_library', 9820, '我的媒体库', 'wide'),
 )
 HOME_RAIL_I18N_SPECS = (
-    ('continue_watching', '继续观看', 'Continue Watching', 32030),
-    ('emby_resume', 'Emby 继续观看', 'Emby Continue Watching', 32031),
-    ('emby_recent', 'Emby 最近新增', 'Emby Recently Added', 32032),
-    ('popular_tv', '热门剧集', 'Popular TV Shows', 32033),
-    ('popular_movies', '热门电影', 'Popular Movies', 32034),
-    ('current_anime', '当季新番', 'Seasonal Anime', 32035),
-    ('anime_movies', '动漫电影', 'Anime Movies', 32036),
-    ('personal_library', '我的片库', 'My Library', 32037),
+    ('continue_watching', '继续观看', 'Continue Watching', 31550),
+    ('emby_resume', 'Emby 继续观看', 'Emby Continue Watching', 31551),
+    ('emby_recent', 'Emby 最近新增', 'Emby Recently Added', 31552),
+    ('popular_tv', '热门剧集', 'Popular TV Shows', 31553),
+    ('popular_movies', '热门电影', 'Popular Movies', 31554),
+    ('current_anime', '当季新番', 'Seasonal Anime', 31555),
+    ('anime_movies', '动漫电影', 'Anime Movies', 31556),
+    ('personal_library', '我的媒体库', 'My Library', 31557),
 )
 HOME_RAIL_CONTENT = {
     'continue_watching': 'plugin://plugin.video.bobbi/?action=continue_watching_menu',
@@ -38,19 +38,19 @@ HOME_RAIL_LABEL_IDS = {key: label_id for key, _, _, label_id in HOME_RAIL_I18N_S
 HOME_RAIL_CONTROL_IDS = {key: control_id for key, control_id, _, _ in HOME_RAIL_SPECS}
 
 HOME_SPACE_SPECS = (
-    ('home', 32001, '首页', 'Home', 'house', True, True, 'window', 'ActivateWindow(Home)'),
-    ('tv', 32002, '电视剧', 'TV Shows', 'tv', False, True, 'directory', 'plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&section=tv&page=1'),
-    ('movie', 32003, '电影', 'Movies', 'film', False, True, 'directory', 'plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&section=movie&page=1'),
-    ('anime', 32004, '动漫', 'Anime', 'sparkles', False, True, 'directory', 'plugin://plugin.video.bobbi/?action=search_item&api=tmdb&mode=anime&submode=tv&category=Anime_Current_Quarter'),
-    ('mine', 32005, '我的', 'My Library', 'stack', False, True, 'window', 'ActivateWindow(1197)'),
-    ('continue_watching', 32006, '最近观看', 'Continue Watching', 'clock-outline', False, False, 'directory', 'plugin://plugin.video.bobbi/?action=continue_watching_menu'),
-    ('personal_catalog', 32007, '影视海报库', 'Poster Catalog', 'stack-outline', False, False, 'directory', 'plugin://plugin.video.bobbi/?action=personal_catalog'),
-    ('saved_views', 32008, '常用视图', 'Saved Views', 'bookmark', False, False, 'directory', 'plugin://plugin.video.bobbi/?action=personal_catalog&mode=views'),
-    ('sources', 32009, '云盘与共享源', 'Cloud & Shares', 'cloud-outline', False, False, 'directory', 'plugin://plugin.video.bobbi.library/'),
-    ('media_servers', 32010, '媒体服务器', 'Media Servers', 'drive-outline', False, False, 'directory', 'plugin://plugin.video.bobbi.library/?action=root&kind=media_server'),
-    ('favourites', 32011, 'Kodi 收藏', 'Favourites', 'heart-outline', False, False, 'window', 'ActivateWindow(favouritesbrowser)'),
-    ('search', 32012, '搜索', 'Search', 'search', False, True, 'plugin', 'RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&section=multi")'),
-    ('settings', 32013, '设置', 'Settings', 'gear', False, True, 'window', 'ActivateWindow(Settings)'),
+    ('home', 31521, '首页', 'Home', 'house', True, True, 'window', 'ActivateWindow(Home)'),
+    ('tv', 31522, '电视剧', 'TV Shows', 'tv', False, True, 'directory', 'plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&section=tv&page=1'),
+    ('movie', 31523, '电影', 'Movies', 'film', False, True, 'directory', 'plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&section=movie&page=1'),
+    ('anime', 31524, '动漫', 'Anime', 'sparkles', False, True, 'directory', 'plugin://plugin.video.bobbi/?action=search_item&api=tmdb&mode=anime&submode=tv&category=Anime_Current_Quarter'),
+    ('mine', 31525, '我的媒体库', 'My Library', 'stack', False, True, 'window', 'ActivateWindow(1197)'),
+    ('continue_watching', 31526, '最近观看', 'Continue Watching', 'clock-outline', False, False, 'directory', 'plugin://plugin.video.bobbi/?action=continue_watching_menu'),
+    ('personal_catalog', 31527, '影视海报库', 'Poster Catalog', 'stack-outline', False, False, 'directory', 'plugin://plugin.video.bobbi/?action=personal_catalog'),
+    ('saved_views', 31528, '已保存的视图', 'Saved Views', 'bookmark', False, False, 'directory', 'plugin://plugin.video.bobbi/?action=personal_catalog&mode=views'),
+    ('sources', 31529, '云盘与共享源', 'Cloud & Shares', 'cloud-outline', False, False, 'directory', 'plugin://plugin.video.bobbi.library/'),
+    ('media_servers', 31530, '媒体服务器', 'Media Servers', 'drive-outline', False, False, 'directory', 'plugin://plugin.video.bobbi.library/?action=root&kind=media_server'),
+    ('favourites', 31531, 'Kodi 收藏', 'Favourites', 'heart-outline', False, False, 'window', 'ActivateWindow(favouritesbrowser)'),
+    ('search', 31532, '搜索', 'Search', 'search', False, True, 'window', 'ActivateWindow(1196)'),
+    ('settings', 31533, '设置', 'Settings', 'gear', False, True, 'window', 'ActivateWindow(Settings)'),
 )
 HOME_SPACES = tuple((key, title) for key, _, title, _, _, _, _, _, _ in HOME_SPACE_SPECS)
 HOME_SPACE_KEYS = tuple(key for key, _, _, _, _, _, _, _, _ in HOME_SPACE_SPECS)

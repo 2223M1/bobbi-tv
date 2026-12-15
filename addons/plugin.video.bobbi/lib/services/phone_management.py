@@ -90,6 +90,29 @@ def _page(args):
     return offset, limit
 
 
+def _import_addresses(args):
+    """Optional TV-side connection hints. Validate locally without looking up hosts."""
+    from bobbi_core import t4
+    addresses = {}
+    for field in ('alist_url', 'bridge_url'):
+        value = args.get(field, '')
+        if type(value) is not str or len(value) > 2048 or any(ord(c) < 32 for c in value):
+            raise PhoneError('INVALID_IMPORT_ADDRESS', 400)
+        value = value.strip()
+        if not value:
+            continue
+        if re.match(r'^\d{1,3}(?:\.\d{1,3}){3}(?:[:/]|$)', value):
+            value = 'http://' + value
+        try:
+            address = t4.endpoint(value)
+            if field == 'alist_url' and urlsplit(address).query:
+                raise ValueError()
+        except ValueError:
+            raise PhoneError('INVALID_IMPORT_ADDRESS', 400) from None
+        addresses[field] = address
+    return addresses
+
+
 def parameters(action, args):
     if type(args) is not dict or len(encode(args)) > MAX_BODY:
         raise PhoneError('INVALID_REQUEST', 400)
@@ -131,7 +154,7 @@ def parameters(action, args):
             return {}
         if action == 'source_import_begin':
             if not ({'upload_id', 'file_name', 'total_bytes', 'sha256'} <= set(args) <= {
-                'upload_id', 'file_name', 'total_bytes', 'sha256', 'base_url'
+                'upload_id', 'file_name', 'total_bytes', 'sha256', 'base_url', 'alist_url', 'bridge_url'
             }):
                 raise PhoneError('INVALID_REQUEST', 400)
             uid = _id(args['upload_id'], 32)
@@ -154,6 +177,7 @@ def parameters(action, args):
                 'total_bytes': total,
                 'sha256': digest,
                 'base_url': base_url.strip(),
+                'addresses': _import_addresses(args),
             }
         if action == 'source_import_chunk':
             if set(args) != {'upload_id', 'offset', 'data_b64'}:
@@ -358,7 +382,8 @@ SOURCE_IMPORT_FIELDS = frozenset((
     'state', 'upload_id', 'offset', 'total_bytes', 'cancelled', 'committed', 'awaiting_tv_confirm',
     'diagnosis', 'ok', 'error_code', 'sha256', 'byte_length', 'can_save_t4', 'personal_catalog', 'titles', 'counts',
     'type4', 'type3', 'unsupported_type', 'unsupported_headers', 'invalid', 'lives',
-    'summary_zh', 'type4_names', 'type3_names', 'lives_names', 'unsupported_top_fields',
+    'can_save', 'ready_count', 'pending_count', 'missing_base_count', 'alist_needs_server',
+    'protocols', 't4', 'alist', 'cms', 'app', 'xbpq', 'collection_count',
 ))
 
 
@@ -910,12 +935,15 @@ class PhoneManagement:
             self._committed_import = None
 
     def review_personal_import(self):
+        return self.review_import(personal_only=True)
+
+    def review_import(self, *, personal_only=False):
         """Only the TV claims the preview. Keep its result in this pairing session."""
         with self.lock:
             self._live()
             self._account()
             ci = self.committed_import
-            if not ci or not ci['diagnosis'].get('personal_catalog'):
+            if not ci or (personal_only and not ci['diagnosis'].get('personal_catalog')):
                 return None
             self._committed_import = None
             self._import_review = (ci['upload_id'], 'reviewing')
@@ -982,18 +1010,30 @@ class PhoneManagement:
     def _project_diagnosis(diag: dict) -> dict:
         if diag.get('personal_catalog'):
             return {k:diag[k] for k in ('personal_catalog','ok','error_code','sha256','byte_length','titles')}
+        # Keys, names and even diagnostic text can contain credentials or URLs.
+        # Only fixed protocol labels and aggregate counts cross the pairing boundary.
+        ready = diag.get('importable_sites') or ()
+        protocols = [s.get('protocol', 't4') for s in ready]
+        counts = diag.get('counts') or {}
         return {
             'ok': bool(diag.get('ok')),
             'error_code': diag.get('error_code'),
             'sha256': diag.get('sha256', ''),
             'byte_length': int(diag.get('byte_length') or 0),
             'can_save_t4': bool(diag.get('can_save_t4')),
-            'counts': dict(diag.get('counts') or {}),
-            'summary_zh': str(diag.get('summary_zh') or '')[:900],
-            'type4_names': [str(s.get('name') or s.get('key') or '')[:80] for s in (diag.get('type4_sites') or [])[:24]],
-            'type3_names': [str(s.get('name') or s.get('key') or '')[:80] for s in (diag.get('type3_spiders') or [])[:24]],
-            'lives_names': [str(s.get('name') or '')[:80] for s in (diag.get('lives_subscriptions') or [])[:16]],
-            'unsupported_top_fields': [str(k)[:40] for k in (diag.get('unsupported_top_fields') or [])[:16]],
+            'can_save': bool(diag.get('can_save')),
+            'counts': {k: int(counts.get(k) or 0) for k in
+                       ('type4', 'type3', 'unsupported_type', 'unsupported_headers', 'invalid', 'lives')},
+            'ready_count': len(ready),
+            'collection_count': int(diag.get('collection_count') or 0),
+            'pending_count': len(diag.get('pending_spiders') or ()),
+            'missing_base_count': int(diag.get('missing_base_count') or 0),
+            'alist_needs_server': int(diag.get('alist_needs_server') or 0),
+            'protocols': {
+                't4': protocols.count('t4'), 'alist': protocols.count('alist'),
+                'cms': protocols.count('cms0') + protocols.count('cms1'), 'app': protocols.count('app'),
+                'xbpq': protocols.count('xbpq'),
+            },
         }
 
     def _handle_source_import(self, action, args):
@@ -1021,7 +1061,7 @@ class PhoneManagement:
                     'state': 'committed',
                     'committed': True,
                     'upload_id': ci.get('upload_id'),
-                    'awaiting_tv_confirm': bool(ci.get('raw_bytes')),
+                    'awaiting_tv_confirm': ci['awaiting_tv_confirm'],
                     'diagnosis': self._project_diagnosis(ci['diagnosis']),
                 }
             elif self._import_review:
@@ -1036,7 +1076,7 @@ class PhoneManagement:
                 raise PhoneError('IMPORT_REVIEW_IN_PROGRESS', 409)
             self._import_review = None
             old=self._staged_import
-            if old and all(old[k]==args[k] for k in ('file_name','total_bytes','sha256','base_url')):
+            if old and all(old[k]==args[k] for k in ('file_name','total_bytes','sha256','base_url','addresses')):
                 return public_source_import(dict(state='receiving',upload_id=old['upload_id'],offset=old['offset'],
                                                   total_bytes=old['total_bytes'])),None
             self._cleanup_staged_import()
@@ -1056,6 +1096,7 @@ class PhoneManagement:
                 'total_bytes': args['total_bytes'],
                 'sha256': args['sha256'],
                 'base_url': args['base_url'],
+                'addresses': args['addresses'],
                 'offset': 0,
                 'path': part_path,
                 'started_at': now_ts,
@@ -1158,12 +1199,19 @@ class PhoneManagement:
                       byte_length=len(raw_bytes),titles=count)
         else:
             diag = t4.diagnose_config(raw_bytes, base_url=staged['base_url'])
-            can_save = bool(diag.get('can_save_t4'))
+            can_save = bool(diag.get('can_save'))
+        # A file with relative paths or a pending extension can still be completed on TV.
+        can_complete = diag.get('ok') and (
+            diag.get('missing_base_count') or diag.get('alist_needs_server') or diag.get('pending_spiders')
+            or diag.get('collection_count')
+        )
         self.committed_import = {
             'upload_id':staged['upload_id'],
             'file_name': staged['file_name'],
             'base_url': staged['base_url'],
-            'raw_bytes': raw_bytes if can_save else None,
+            'addresses': staged['addresses'] if can_complete else {},
+            'raw_bytes': raw_bytes if can_save or can_complete else None,
+            'awaiting_tv_confirm': can_save,
             'diagnosis': diag,
         }
         res = {

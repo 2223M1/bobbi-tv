@@ -28,7 +28,7 @@ def _origin(url):
     return u.scheme.lower(), (u.hostname or '').lower(), u.port or (443 if u.scheme.lower() == 'https' else 80)
 
 
-def read(url, deadline, cancelled, *, headers=None, expected_origin=None, ssl_context=None):
+def read(url, deadline, cancelled, *, headers=None, expected_origin=None, ssl_context=None, payload=None):
     def remaining():
         if cancelled():
             raise LibraryError('T4_CANCELLED')
@@ -38,7 +38,7 @@ def read(url, deadline, cancelled, *, headers=None, expected_origin=None, ssl_co
         return min(value, 6)
 
     req_headers = {
-        'Accept': 'application/json',
+        'Accept': 'application/json, application/xml, text/xml, text/html',
         'Accept-Encoding': 'identity',
         'Connection': 'close',
     }
@@ -55,7 +55,11 @@ def read(url, deadline, cancelled, *, headers=None, expected_origin=None, ssl_co
             conn, target = connection(url, remaining)
         bind_connection(conn, attempt)
         try:
-            conn.request('GET', target, headers=req_headers)
+            if payload is None:
+                conn.request('GET', target, headers=req_headers)
+            else:
+                req_headers['Content-Type'] = 'application/json'
+                conn.request('POST', target, body=t4.compact(payload).encode('utf-8'), headers=req_headers)
             reply = conn.getresponse()
             if reply.status in (401, 403):
                 raise LibraryError('T4_AUTH')
@@ -90,6 +94,20 @@ def read(url, deadline, cancelled, *, headers=None, expected_origin=None, ssl_co
 
 
 _DEFAULT_CONNECTION = connection
+
+
+def site_read(site, url, deadline, stop, payload=None, *, reader=read):
+    if _origin(url) != _origin(site['api']):
+        raise LibraryError('T4_URL')
+    options = {}
+    if site.get('headers'):
+        options.update(headers=site['headers'], expected_origin=site['api'])
+    if payload is not None:
+        if site.get('protocol') != 'alist' or url not in (
+                site['api'] + '/api/fs/' + op for op in ('list', 'search', 'get')):
+            raise LibraryError('T4_URL')
+        options['payload'] = payload
+    return reader(url, deadline, stop, **options)
 
 
 def _opaque(value):
@@ -231,12 +249,9 @@ def resolve_selected(
         raise LibraryError('T4_CHANGED')
     end = deadline if deadline is not None else time.monotonic() + 15
     site = sites[0]
-    site_headers = site.get('headers')
-    default_fetch = (
-        (lambda u: read(u, end, cancelled, headers=site_headers, expected_origin=site['api']))
-        if site_headers
-        else (lambda u: read(u, end, cancelled))
-    )
+    def default_fetch(url, payload=None):
+        return site_read(site, url, end, cancelled, payload, reader=read)
+
     client = t4.Client(site, fetch or default_fetch)
     approved = token_store.approved_origins(source.id, generation) if (token_store and generation) else set()
     for name, episodes in client.detail(item_id):

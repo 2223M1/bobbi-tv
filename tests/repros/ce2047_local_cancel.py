@@ -132,7 +132,7 @@ namespace = dict(re=re, uuid4=uuid4, Any=Any, Dict=Dict, Optional=Optional,
     set_property=lambda key, value: props.__setitem__(key, value),
     clear_property=lambda key: props.pop(key, None), close_busy_dialog=lambda: None,
     ACTIVE_PLAYER_SESSION_PROPERTY='bobbi_active_player_session',
-    PLAYNEXT_ACTION_PROPERTY='bobbi_playnext_action', ADDON_HANDLE=1,
+    PLAYNEXT_ACTION_PROPERTY='bobbi_playnext_action', ADDON_HANDLE=1, get_addon_handle=lambda: 1,
     make_listing=lambda data: ListItem(), setResolvedUrl=dispatch,
     notification=lambda *a, **k: events.append('notification'))
 player_path = root / 'addons/plugin.video.bobbi/lib/native_player.py'

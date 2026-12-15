@@ -56,7 +56,7 @@ msgstr "完成"
 
 msgctxt "#32011"
 msgid "Cancelled"
-msgstr "取消"
+msgstr "已取消"
 
 msgctxt "#32012"
 msgid "Sign-in"
@@ -200,7 +200,7 @@ msgstr "2. BT 播放（可选）· %s"
 
 msgctxt "#32047"
 msgid "3. My Library · %s"
-msgstr "3. 我的片库 · %s"
+msgstr "3. 我的媒体库 · %s"
 
 msgctxt "#32048"
 msgid "4. Audio & Subtitles"
@@ -328,7 +328,7 @@ msgstr "核验并保存服务器？"
 
 msgctxt "#32081"
 msgid "My Library"
-msgstr "我的片库"
+msgstr "我的媒体库"
 
 msgctxt "#32082"
 msgid "Add Source"
@@ -336,7 +336,7 @@ msgstr "添加来源"
 
 msgctxt "#32083"
 msgid "Open My Library"
-msgstr "打开我的片库"
+msgstr "打开我的媒体库"
 
 msgctxt "#32084"
 msgid "Library Index & Tasks"
@@ -379,8 +379,8 @@ msgid "Source Library API or JSON URL"
 msgstr "源库接口或片库 JSON 网址"
 
 msgctxt "#32094"
-msgid "Xiaoya / TVBox (T4)"
-msgstr "小雅 / TVBox（T4）"
+msgid "Xiaoya / TVBox (T3 / T4)"
+msgstr "小雅 / TVBox（T3 / T4）"
 
 msgctxt "#32095"
 msgid "About bobbi TV & Release Notes"

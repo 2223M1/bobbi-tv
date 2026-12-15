@@ -89,7 +89,7 @@ def failure_details(runner, error, provider):
         'identity': (32008, '核验登录信息', 'Verifying account identity'),
         'commit': (32009, '保存登录', 'Saving sign-in'),
         'complete': (32010, '完成', 'Completed'),
-        'cancelled': (32011, '取消', 'Cancelled'),
+        'cancelled': (32011, '已取消', 'Cancelled'),
     }
     phase = _tr(*phase_map.get(value['phase'], (32012, '登录', 'Sign-in')))
     receipt = (

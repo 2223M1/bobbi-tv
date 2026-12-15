@@ -14,7 +14,7 @@ def test_settings_heading_fits_between_top_navigation_and_first_row(name):
     capsule = includes.find("include[@name='TopNav']/definition/control/include[@content='GlassCapsule']")
     bottom = sum(int(capsule.findtext(f"param[@name='{key}']")) for key in ('y', 'h'))
     root = ET.parse(SKIN / name)
-    top_mode = 'Skin.HasSetting(BobbiNavTopBar)'
+    top_mode = 'Control.IsEnabled(9731)'
     headings = root.findall("controls/control[@type='label']")
     title = next(node for node in headings if node.findtext('visible') == top_mode)
     sidebar = next(node for node in headings if node.findtext('visible') == '!' + top_mode)

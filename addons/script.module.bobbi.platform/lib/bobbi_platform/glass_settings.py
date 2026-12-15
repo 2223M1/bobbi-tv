@@ -243,12 +243,12 @@ _GLASS_WINDOWS = frozenset((
     10002,  # MyPics
     10025,  # MyVideoNav (DirectoryChrome + Toolbar + SideNav / TopNav)
     10040,  # AddonBrowser
+    10060,  # MyFavourites
     10103,  # DialogKeyboard
     10111,  # DialogButtonMenu (Control Center)
     10123,  # OSDVideoSettings (DialogSettings)
     10124,  # OSDAudioSettings (DialogSettings)
-    10164,  # MyFavourites
-    10220,  # OSDSubtitleSettings (DialogSettings)
+    10159,  # OSDSubtitleSettings (DialogSettings)
     10502,  # MyMusicNav
     10821,  # MyGames
     11114,  # custom_OptionsDialog
@@ -265,10 +265,17 @@ _GLASS_WINDOWS = frozenset((
 ))
 
 
+_SETTINGS_WINDOWS = (10004, 10035)
+_SETTINGS_NAV = 'Control.IsEnabled(9731) | ControlGroup(9700).HasFocus()'
+
+
 def _qualified(surface):
-    if not surface or any(type(value) is not int for value in surface):
+    if not surface or len(surface) not in (2, 3) or any(type(value) is not int for value in surface[:2]):
         return False
-    base, dialog = surface
+    base, dialog = surface[:2]
+    if len(surface) == 3:
+        return (base in _SETTINGS_WINDOWS and dialog in (-1, 0, 9999)
+                and surface[2] == 'navigation')
     if base <= 0 or base == 9999:
         return False
     return (base if dialog in (-1, 0, 9999) else dialog) in _GLASS_WINDOWS
@@ -296,7 +303,15 @@ class RendererWatch:
     @staticmethod
     def _surface(gui):
         try:
-            return gui.getCurrentWindowId(), gui.getCurrentWindowDialogId()
+            base, dialog = gui.getCurrentWindowId(), gui.getCurrentWindowDialogId()
+            # Settings hides the corner pill. Only its visible shared TopBar
+            # draws glass. Give it a distinct identity to discard old frames
+            # on collapse, and never qualify a dialog from the page behind it.
+            if base in _SETTINGS_WINDOWS and dialog in (-1, 0, 9999):
+                import xbmc
+                if xbmc.getCondVisibility(_SETTINGS_NAV) is True:
+                    return base, dialog, 'navigation'
+            return base, dialog
         except (AttributeError, RuntimeError):
             return None
 

@@ -19,7 +19,7 @@ def _layouts(english):
                  HOME_DEFAULT_VISIBLE_SPACE_KEYS.union(extra)))
     return [
         entry('标准', 'Standard', '沿用默认栏目和导航顺序。', 'Use the default row and navigation order.'),
-        entry('片库优先', 'Library first', '继续观看和我的片库排在前面；导航增加影视海报库和媒体服务器。',
+        entry('片库优先', 'Library first', '继续观看和我的媒体库排在前面；导航增加影视海报库和媒体服务器。',
               'Start with Continue Watching and My Library. Add Poster Catalog and Media Servers to navigation.',
               ('continue_watching','personal_library','emby_resume','emby_recent'),
               ('home','personal_catalog','media_servers','mine'), ('personal_catalog','media_servers')),

@@ -55,7 +55,7 @@ def entries(entry, store=None):
     _, snapshot = (store or CatalogViews()).snapshot()
     for record in snapshot['items']:
         target = route(action='personal_catalog', mode='saved', view_id=record['id'])
-        item = entry(record['title'], target, detail=_tr(91230, '首页我的片库视图') if snapshot['active'] == record['id'] else '',
+        item = entry(record['title'], target, detail=_tr(91230, '首页我的媒体库视图') if snapshot['active'] == record['id'] else '',
                      properties={'Bobbi.CardKey': 'catalog-view:' + record['id']})
         item.addContextMenuItems([(_tr(91231, '管理这个常用视图'), 'RunPlugin(' + route(
             action='personal_catalog_manage', mode='view_edit', view_id=record['id']) + ')')])
@@ -121,7 +121,7 @@ def manage(params, rpc, store=None):
             raise ValueError('CATALOG_VIEW_CHANGED')
         actions = ['home', 'rename', 'up', 'down', 'delete']
         choice = dialog.select(row['title'], [
-            _tr(91242, '设为首页我的片库视图'),
+            _tr(91242, '设为首页我的媒体库视图'),
             _tr(91243, '重命名'),
             _tr(91244, '上移'),
             _tr(91245, '下移'),

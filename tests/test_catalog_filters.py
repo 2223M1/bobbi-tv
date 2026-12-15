@@ -53,7 +53,7 @@ def test_filter_native_source_type_state_availability_sort_and_text_reach_real_q
             return index.query(body['expected'], query=body['query'], cursor=body['cursor'], limit=body['limit'])
         return catalog.rpc(action, body)
     monkeypatch.setattr(sys.modules['xbmc'], 'getInfoLabel', lambda _: 'plugin://origin/')
-    dialog_steps(catalog, monkeypatch, ['目录来源', '来源 B', '作品类型', '电影', '整理状态', '人工确认',
+    dialog_steps(catalog, monkeypatch, ['来源', '来源 B', '作品类型', '电影', '整理状态', '人工确认',
         '来源状态', '已收录', '排序', '最近整理', '关键词', '应用筛选'], text='春宵')
     catalog.catalog.manage(params, rpc)
     stable = targets(catalog)
@@ -87,7 +87,7 @@ def test_context_filter_keeps_parent_scope_and_review_mode_but_resets_cursor(cat
             return dict(expected)
         return catalog.rpc(action, body)
     monkeypatch.setattr(sys.modules['xbmc'], 'getInfoLabel', lambda _: 'plugin://origin/')
-    dialog_steps(catalog, monkeypatch, ['清除筛选', '排序', '最近加入', '应用筛选'])
+    dialog_steps(catalog, monkeypatch, ['清除筛选', '排序', '最近添加', '应用筛选'])
     catalog.catalog.manage(params, rpc)
     stable = targets(catalog)
     assert stable['view'] == 'files' and stable['parent_entity_id'] == 'b'*64

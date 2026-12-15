@@ -58,7 +58,7 @@ def renderer(monkeypatch):
                visible_history=visibility.visible_history,
                clean_title=contract.clean_title, history_rows=contract.history_rows,
                history_digest=contract.history_digest, progress=contract.progress,
-               parse_time=lambda row:row[1].get('timestamp',0), ADDON_HANDLE=1,
+               parse_time=lambda row:row[1].get('timestamp',0), get_addon_handle=lambda: 1,
                ADDON_PATH='plugin', make_list_item=Item, translation=str,
                setPluginCategory=lambda *_:None, setContent=lambda *_:None,
                build_url=lambda action,**params:json.dumps(dict(action=action,**params)),
@@ -156,7 +156,7 @@ def test_skin_waits_for_item_bound_empty_state_and_preview_uses_shared_route():
     assert title is not None
     entries=[(n.get('condition'),n.text) for n in title.findall('value')]
     assert entries[0][0]=='Container(9130).IsUpdating'
-    empty=next(condition for condition,text in entries if text=='$LOCALIZE[32334]')
+    empty=next(condition for condition,text in entries if text=='$LOCALIZE[31854]')
     assert 'Bobbi.Resume.State),empty' in empty
-    assert entries[-1][0] is None and entries[-1][1]=='$LOCALIZE[32312]'
+    assert entries[-1][0] is None and entries[-1][1]=='$LOCALIZE[31832]'
     assert 'HubResumeStateTitle' in ET.tostring(root.getroot(),encoding='unicode')

@@ -83,7 +83,7 @@ from lib.utils.kodi.settings_backup import (
     restore_settings_backup as kodi_restore_settings_backup,
 )
 from lib.utils.kodi.utils import (
-    ADDON_HANDLE,
+    get_addon_handle,
     ADDON_PATH,
     ADDON_VERSION,
     CHANGELOG_PATH,
@@ -303,7 +303,7 @@ def choose_view(params):
     label = _translate_view_label(params.get("label", "90712"))
     set_pluging_category(label)
     addDirectoryItem(
-        ADDON_HANDLE,
+        get_addon_handle(),
         build_url(
             "save_view",
             view_key=view_key,
@@ -321,13 +321,13 @@ def choose_view(params):
 def settings_menu(params):
     set_pluging_category(translation(90016))
     addDirectoryItem(
-        ADDON_HANDLE,
+        get_addon_handle(),
         build_url("settings"),
         build_list_item(translation(90742), "settings.png"),
         isFolder=False,
     )
     addDirectoryItem(
-        ADDON_HANDLE,
+        get_addon_handle(),
         build_url("views_menu"),
         build_list_item(translation(90743), "settings.png"),
         isFolder=True,
@@ -350,7 +350,7 @@ def views_menu(params):
     )
     for view_key, content_type, label in view_items:
         addDirectoryItem(
-            ADDON_HANDLE,
+            get_addon_handle(),
             build_url(
                 "choose_view",
                 view_key=view_key,
@@ -361,7 +361,7 @@ def views_menu(params):
             isFolder=True,
         )
     addDirectoryItem(
-        ADDON_HANDLE,
+        get_addon_handle(),
         build_url("reset_views"),
         build_list_item(translation(90725), "settings.png"),
         isFolder=False,
@@ -885,7 +885,7 @@ def _add_torrent_items(torrent_list):
             torrent_li.setInfo("video", {"title": display_title, "plot": display_plot})
         torrent_li.addContextMenuItems(context_menu_items)
         addDirectoryItem(
-            ADDON_HANDLE,
+            get_addon_handle(),
             build_url("torrent_files", info_hash=info_hash),
             torrent_li,
             isFolder=True,
@@ -927,7 +927,7 @@ def torrents(params):
             torrent_li = build_list_item(label, "magnet.png")
             params = {"uncategorized": True} if category is None else {"category": category}
             addDirectoryItem(
-                ADDON_HANDLE, build_url("torrents", **params), torrent_li, isFolder=True
+                get_addon_handle(), build_url("torrents", **params), torrent_li, isFolder=True
             )
     end_of_directory()
     apply_section_view("view.downloads", content_type="files")
@@ -1121,7 +1121,7 @@ def play_url(params):
 
 
 def play_trailer(params):
-    resolve_handle = params.get("resolve") == "1" and int(ADDON_HANDLE) >= 0
+    resolve_handle = params.get("resolve") == "1" and get_addon_handle() >= 0
     if resolve_handle:
         from xbmcplugin import setResolvedUrl
     ids = json.loads(params.get("ids", "{}")) if params.get("ids") else {}
@@ -1160,7 +1160,7 @@ def play_trailer(params):
         if fallback_yt_id and addon_available:
             if resolve_handle:
                 target = f"plugin://plugin.video.youtube/play/?video_id={fallback_yt_id}"
-                setResolvedUrl(ADDON_HANDLE, True, ListItem(label=title or "", path=target))
+                setResolvedUrl(get_addon_handle(), True, ListItem(label=title or "", path=target))
                 return
             execute_builtin(
                 f"PlayMedia(plugin://plugin.video.youtube/play/?video_id={fallback_yt_id})"
@@ -1174,7 +1174,7 @@ def play_trailer(params):
             f"Trailer: unavailable title={title!r} media_type={media_type!r} tmdb_id={tmdb_id!r} yt_id={yt_id!r} youtube_url={youtube_url!r}"
         )
         if resolve_handle:
-            setResolvedUrl(ADDON_HANDLE, False, ListItem(offscreen=True))
+            setResolvedUrl(get_addon_handle(), False, ListItem(offscreen=True))
         notification(translation(90673))
         return
 
@@ -1187,7 +1187,7 @@ def play_trailer(params):
         list_item.setContentLookup(False)
         list_item.setProperty("inputstream", "inputstream.adaptive")
     if resolve_handle:
-        setResolvedUrl(ADDON_HANDLE, True, list_item)
+        setResolvedUrl(get_addon_handle(), True, list_item)
         return
     from xbmc import Player
 
@@ -1219,7 +1219,7 @@ def play_from_pack(params):
 def people_menu(mode):
     set_pluging_category(translation(90078))
     addDirectoryItem(
-        ADDON_HANDLE,
+        get_addon_handle(),
         build_url(
             "search_item",
             mode=mode,
@@ -1231,7 +1231,7 @@ def people_menu(mode):
         isFolder=True,
     )
     addDirectoryItem(
-        ADDON_HANDLE,
+        get_addon_handle(),
         build_url(
             "search_item",
             mode=mode,
@@ -1243,7 +1243,7 @@ def people_menu(mode):
         isFolder=True,
     )
     addDirectoryItem(
-        ADDON_HANDLE,
+        get_addon_handle(),
         build_url(
             "search_item",
             mode=mode,
@@ -1261,7 +1261,7 @@ def people_menu(mode):
 def mdblist_menu(mode):
     set_pluging_category(translation(90372))
     addDirectoryItem(
-        ADDON_HANDLE,
+        get_addon_handle(),
         build_url(
             "search_mdbd_lists",
             mode=mode,
@@ -1271,7 +1271,7 @@ def mdblist_menu(mode):
         isFolder=True,
     )
     addDirectoryItem(
-        ADDON_HANDLE,
+        get_addon_handle(),
         build_url(
             "top_mdbd_lists",
             mode=mode,
@@ -1281,7 +1281,7 @@ def mdblist_menu(mode):
         isFolder=True,
     )
     addDirectoryItem(
-        ADDON_HANDLE,
+        get_addon_handle(),
         build_url(
             "user_mdbd_lists",
             mode=mode,
@@ -1398,13 +1398,13 @@ def download(magnet, type):
 def downloads_menu(params):
     set_pluging_category(translation(90015))
     addDirectoryItem(
-        ADDON_HANDLE,
+        get_addon_handle(),
         build_url("downloads_viewer"),
         build_list_item(translation(90806), "download2.png"),
         isFolder=True,
     )
     addDirectoryItem(
-        ADDON_HANDLE,
+        get_addon_handle(),
         build_url("open_download_manager"),
         build_list_item(translation(90805), "download2.png"),
         isFolder=False,

@@ -760,7 +760,7 @@ def manage(scope_check=None):
             from .library_ui import cd2_mounts, open_library
             mounted = bool(cd2_mounts.discover())
             if dialog.yesno(_t(None, '目录索引支持范围', 'Folder Indexing Support Scope'),
-                    _t(None, '个人网盘作品索引需要原生登录，115 私盘索引为实验功能。现有 CD2 本机挂载先在“管理片库来源”中登记，随后在“我的作品片库”选择 CD2 来源并扫描。\n普通本机目录可直接索引；SMB / NFS / WebDAV 目录索引为实验功能，需要完整列表与大小/修改时间。原文件浏览保留；已有挂载无需再次扫码。',
+                    _t(None, '个人网盘作品索引需要原生登录，115 私盘索引为实验功能。现有 CD2 本机挂载先在“管理片库来源”中登记，随后在“我的媒体库”选择 CD2 来源并扫描。\n普通本机目录可直接索引；SMB / NFS / WebDAV 目录索引为实验功能，需要完整列表与大小/修改时间。原文件浏览保留；已有挂载无需再次扫码。',
                        'Personal cloud indexing requires native sign-in (115 personal drive experimental). Register existing local CD2 mounts in My Library first, then scan them.\nLocal folders index directly; SMB / NFS / WebDAV indexing is experimental. Direct file browsing remains available.'),
                     yeslabel=(_t(None, '片库与 CD2 索引', 'Library & CD2 Index') if mounted else _t(None, '浏览片库', 'Browse Library')), nolabel=_t(None, '返回', 'Back')):
                 scope_check()

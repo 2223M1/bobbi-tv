@@ -24,7 +24,7 @@ msgstr "连接云盘账号、CD2 挂载与局域网共享"
 
 msgctxt "#32003"
 msgid "Personal Cloud Drives"
-msgstr "个人云盘"
+msgstr "我的网盘"
 
 msgctxt "#32004"
 msgid "Browse connected cloud drives or existing CD2 mounts"

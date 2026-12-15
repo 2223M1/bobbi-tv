@@ -67,7 +67,7 @@ def add(dialog, store, previous=None):
         dialog.ok(_t(None, '服务器未保存', 'Server Not Saved'), _failure(error) + '\n' + note)
         return False
     if provider == 'emby':
-        dialog.ok(_t(None, 'Emby 已连接', 'Emby Connected'), _t(None, '打开“我的片库”即可浏览在线海报、电影和季集，无需扫描。可用的原片直链由 Kodi 播放。', 'Open "My Library" to browse posters, movies, and episodes online without scanning. Direct streams play in Kodi.'))
+        dialog.ok(_t(None, 'Emby 已连接', 'Emby Connected'), _t(None, '打开“我的媒体库”即可浏览在线海报、电影和季集，无需扫描。可用的原片直链由 Kodi 播放。', 'Open "My Library" to browse posters, movies, and episodes online without scanning. Direct streams play in Kodi.'))
         return True
     dialog.ok(_t(None, '服务器已登记 · 实验功能', 'Server Registered · Experimental'), _t(None, '可直接浏览服务器。如需在本地整理，请选择“将此目录加入片库”。\n仅支持从头直放原文件，历史进度仅供查看。不支持自动续播、HLS、转码或分卷连播。',
               'Browse the server directly, or add a folder to your library to organize it locally.\nOriginal files play from the start. You can view past progress, but automatic resume, HLS, transcoding and continuous playback across parts are not supported.'))

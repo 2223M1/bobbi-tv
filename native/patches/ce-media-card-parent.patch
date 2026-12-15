@@ -1,0 +1,43 @@
+diff --git a/xbmc/windows/GUIMediaWindow.cpp b/xbmc/windows/GUIMediaWindow.cpp
+--- a/xbmc/windows/GUIMediaWindow.cpp
++++ b/xbmc/windows/GUIMediaWindow.cpp
+@@ -20,6 +20,7 @@
+ #include "Util.h"
+ #include "addons/AddonManager.h"
+ #include "addons/PluginSource.h"
++#include "addons/Skin.h"
+ #include "addons/addoninfo/AddonType.h"
+ #include "application/Application.h"
+ #include "messaging/ApplicationMessenger.h"
+@@ -83,5 +84,25 @@
+ namespace
+ {
++// Keep Kodi's history and empty-list fallback. Only opted-in Bobbi video grids
++// use the Back action in place of the synthetic first tile.
++bool IsBobbiMediaCardDirectory(int windowId, const CURL& url, const CFileItemList& items)
++{
++  if (windowId != WINDOW_VIDEO_NAV || !url.IsProtocol("plugin") ||
++      url.GetHostName() != "plugin.video.bobbi.library" || items.IsEmpty() ||
++      !g_SkinInfo || g_SkinInfo->ID() != "skin.bobbi.cinema" || url.HasOption("pick"))
++    return false;
++
++  const auto& cards = items.GetProperty("Bobbi.MediaCards");
++  if (!cards.isString() || cards.asString() != "true")
++    return false;
++
++  // Never suppress navigation on the source index, management or widget routes.
++  const auto action = url.GetOption("action");
++  return action == "browse" || action == "catalog_search" || action == "emby_page" ||
++         action == "emby_search" || action == "t4_site" || action == "t4_cat" ||
++         action == "t4_search" || action == "t4_detail";
++}
++
+ class CGetDirectoryItems : public IRunnable
+ {
+ public:
+@@ -781,4 +802,4 @@
+-  if (!bHideParent)
++  if (!bHideParent && !IsBobbiMediaCardDirectory(GetID(), pathToUrl, items))
+   {
+     CFileItemPtr pItem(new CFileItem(".."));
+     pItem->SetPath(strParentPath);

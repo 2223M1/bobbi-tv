@@ -23,7 +23,7 @@ def source_platform_label(source):
 
 # The picker groups by the adapter's declared playback route. A filename,
 # link remark or release group cannot establish a transport or an account.
-DELIVERY = {'115': (91874, '115 网盘'), 'bt': (91875, 'BT 磁力'),
+DELIVERY = {'115': (91874, '115 网盘'), 'bt': (91875, 'BT 播放'),
             'direct': (91876, '直连视频'), 'debrid': (91877, '解限服务')}
 
 

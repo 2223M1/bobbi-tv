@@ -11,7 +11,7 @@ from lib.cinema.frontend_contract import clean_title, history_rows, history_dige
 from lib.cinema.history_visibility import file_owner, owner_visible, visible_history
 from lib.domain.source_types import Indexer, IndexerType
 from lib.utils.kodi.utils import (
-    ADDON_HANDLE,
+    get_addon_handle,
     ADDON_PATH,
     add_directory_items_batch,
     apply_section_view,
@@ -234,8 +234,8 @@ def show_continue_watching(params=None):
     if params is None:
         params = {}
 
-    setPluginCategory(ADDON_HANDLE, translation(90200))
-    setContent(ADDON_HANDLE, "videos")
+    setPluginCategory(get_addon_handle(), translation(90200))
+    setContent(get_addon_handle(), "videos")
 
     preview = params.get('resume_preview') == 'true'
     rail = params.get('rail') == 'continue_watching'

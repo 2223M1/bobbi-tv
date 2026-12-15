@@ -134,6 +134,8 @@ def registry_requirements(userdata, master_addon_data=None):
                         sites = record.get('metadata', {}).get('sites', ())
                         if isinstance(sites, list) and any(isinstance(s, dict) and 'headers' in s for s in sites):
                             required.add('t4_headers')
+                        if isinstance(sites, list) and any(isinstance(s, dict) and 'protocol' in s for s in sites):
+                            required.add('tvbox_protocols')
                     elif kind == 'media_server':
                         provider = record['metadata']['provider']
                         if provider == 'emby':

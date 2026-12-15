@@ -31,7 +31,7 @@ def qualified_renderer(tmp_path, monkeypatch):
     monkeypatch.setattr(gs.boot, 'RUNTIME', runtime)
     monkeypatch.setattr(gs, 'coreelec', lambda: True)
     state = SimpleNamespace(properties={}, surface=[10000, 12000],
-                            requested=True, now=100.0,
+                            requested=True, nav=False, now=100.0,
                             stats=runtime / 'stats.json', runtime=runtime)
     monkeypatch.setattr(gs, 'time', SimpleNamespace(monotonic=lambda: state.now))
     window = SimpleNamespace(getProperty=state.properties.get,
@@ -42,7 +42,7 @@ def qualified_renderer(tmp_path, monkeypatch):
         getCurrentWindowDialogId=lambda: state.surface[1])
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
         getSkinDir=lambda: 'skin.bobbi.cinema',
-        getCondVisibility=lambda _: state.requested,
+        getCondVisibility=lambda query: state.nav if query == gs._SETTINGS_NAV else state.requested,
         getInfoLabel=lambda _: 'resource.language.en_gb'))
     monkeypatch.setitem(sys.modules, 'xbmcgui', state.gui)
     state.watch = gs.RendererWatch()
@@ -77,7 +77,41 @@ def qualified_renderer(tmp_path, monkeypatch):
     assert state.properties[DRAW_MODE] == 'classic'
 
 
+@pytest.mark.parametrize('base', [10004, 10035])
+@pytest.mark.parametrize('dialog', [-1, 0, 9999])
+def test_settings_glass_follows_only_visible_navigation(qualified_renderer, base, dialog):
+    s = qualified_renderer
+    s.surface[:] = base, dialog
+    s.publish(9)
+    assert s.tick() == 'classic'
+    s.nav = True
+    s.live()
+    s.nav = False
+    assert s.tick() == 'classic'
+    s.nav = True
+    assert s.tick() == 'probe'
+    s.publish(12)
+    assert s.tick() == 'live'
+    s.surface[1] = 13001
+    assert s.tick() == 'classic'
+    assert not gs._qualified((base, 13001, 'navigation'))
+    assert not gs._qualified((base, dialog, 'other'))
+
+
+def test_favourites_and_subtitle_settings_use_kodi_ids_and_topmost_surface():
+    # WindowIDs.h: WINDOW_FAVOURITES and WINDOW_DIALOG_SUBTITLE_OSD_SETTINGS.
+    for no_dialog in (-1, 0, 9999):
+        assert gs._qualified((10060, no_dialog))
+        assert not gs._qualified((10164, no_dialog))
+    assert gs._qualified((12005, 10159))
+    assert not gs._qualified((10060, 10106))
+    assert not gs._qualified((10060, 10220))
+    assert not gs._qualified((9999, 10159))
+    assert gs._GLASS_WINDOWS.isdisjoint({10164, 10220})
+
+
 @pytest.mark.parametrize('surface', [(10000, 0), (10025, 0), (12003, 0), (12901, 0),
+                                     (10060, 0), (12005, 10159),
                                      (11196, 0), (11197, 0), (11198, 0),
                                      (10000, 12000), (13001, 10111),
                                      (12000, 0), (10111, 0),
@@ -91,6 +125,7 @@ def test_supported_top_window_needs_fresh_advancing_render_evidence(qualified_re
 
 
 @pytest.mark.parametrize('surface', [(10004, 0), (10035, 0), (13001, 0),
+                                     (10164, 0), (10060, 10220), (10060, 10106),
                                      (10106, 0), (65535, 0), (0, 0),
                                      (0, 12000), (-1, 12000), (9999, 10111),
                                      (12000, -2),

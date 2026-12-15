@@ -16,6 +16,7 @@
       <left>0</left><top>580</top><width>1920</width><height>420</height>
       <onup>9701</onup>
       <include>HomeRails</include>
+      <include content="HomeStageOffset"><param name="y">137</param></include>
     </control>
     <control type="label" id="9791">
       <left>-2000</left><top>0</top><width>800</width><height>1</height>
@@ -35,7 +36,7 @@
     </control>
     <control type="label">
       <left>80</left><top>790</top><width>1600</width><height>48</height>
-      <label>$LOCALIZE[32040]</label><font>Card26</font><textcolor>text3</textcolor>
+      <label>$LOCALIZE[31560]</label><font>Card26</font><textcolor>text3</textcolor>
       <visible>$EXP[BobbiHomeUpdating] + !$EXP[BobbiHomeHasItems]</visible>
     </control>
     <!-- name of the row below (kept for scripts/tests; the peek itself is visual) -->
@@ -49,12 +50,12 @@
       <include content="StateBlock">
         <param name="y">640</param>
         <param name="empty">true</param>
-        <param name="emptytitle">$LOCALIZE[32041]</param>
-        <param name="emptyhint">$LOCALIZE[32042]</param>
+        <param name="emptytitle">$LOCALIZE[31561]</param>
+        <param name="emptyhint">$LOCALIZE[31562]</param>
       </include>
       <control type="button" id="9870">
         <left>80</left><top>830</top><width>260</width><height>72</height>
-        <label>$LOCALIZE[32043]</label>
+        <label>$LOCALIZE[31563]</label>
         <font>Button28</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
         <align>center</align><aligny>center</aligny>
         <texturefocus colordiffuse="focus" border="36,0,36,0">bobbi/glass/capsule-72.png</texturefocus>
@@ -68,7 +69,7 @@
       </control>
       <control type="button" id="9871">
         <left>356</left><top>830</top><width>280</width><height>72</height>
-        <label>$LOCALIZE[32044]</label>
+        <label>$LOCALIZE[31564]</label>
         <font>Button28</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
         <align>center</align><aligny>center</aligny>
         <texturefocus colordiffuse="focus" border="36,0,36,0">bobbi/glass/capsule-72.png</texturefocus>
@@ -80,7 +81,7 @@
       </control>
       <control type="button" id="9872">
         <left>652</left><top>830</top><width>260</width><height>72</height>
-        <label>$LOCALIZE[32014]</label>
+        <label>$LOCALIZE[31534]</label>
         <font>Button28</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
         <align>center</align><aligny>center</aligny>
         <animation effect="slide" start="0,0" end="-296,0" time="0" condition="!$EXP[BobbiHomeAnyRailHidden]">Conditional</animation>

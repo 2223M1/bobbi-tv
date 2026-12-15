@@ -2,6 +2,7 @@
 <window id="1196">
   <defaultcontrol always="false">9101</defaultcontrol>
   <menucontrol>9701</menucontrol>
+  <onload>SetProperty(BobbiSection,search,Home)</onload>
   <include>PageOpen</include>
   <controls>
     <include>Canvas</include>
@@ -10,7 +11,7 @@
     <!-- Header @ x=80, y=126 -->
     <control type="label">
       <left>80</left><top>126</top><width>1200</width><height>68</height>
-      <label>$LOCALIZE[32012]</label>
+      <label>$LOCALIZE[31532]</label>
       <font>Hero60</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
     </control>
 
@@ -39,7 +40,7 @@
       </control>
       <control type="button" id="9101">
         <left>0</left><top>0</top><width>1760</width><height>76</height>
-        <label>$LOCALIZE[32168]</label>
+        <label>$LOCALIZE[31688]</label>
         <textoffsetx>78</textoffsetx>
         <font>Label28</font>
         <textcolor>$VAR[BobbiPanelCaption]</textcolor>
@@ -136,24 +137,32 @@
       </focusedlayout>
       <content>
         <item>
-          <label>$LOCALIZE[32169]</label>
+          <label>$LOCALIZE[31689]</label>
           <onclick>RunPlugin(&quot;plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi&quot;)</onclick>
         </item>
         <item>
-          <label>$LOCALIZE[32004]</label>
+          <label>$LOCALIZE[31524]</label>
           <onclick>RunPlugin(&quot;plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=anime_tv&quot;)</onclick>
         </item>
         <item>
-          <label>$LOCALIZE[32002]</label>
+          <label>$LOCALIZE[31522]</label>
           <onclick>RunPlugin(&quot;plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=tv&quot;)</onclick>
         </item>
         <item>
-          <label>$LOCALIZE[32003]</label>
+          <label>$LOCALIZE[31523]</label>
           <onclick>RunPlugin(&quot;plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=movie&quot;)</onclick>
         </item>
         <item>
-          <label>$LOCALIZE[32036]</label>
+          <label>$LOCALIZE[31556]</label>
           <onclick>RunPlugin(&quot;plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=anime_movie&quot;)</onclick>
+        </item>
+        <item>
+          <label>$LOCALIZE[31968]</label>
+          <onclick>RunPlugin(&quot;plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=personal&quot;)</onclick>
+        </item>
+        <item>
+          <label>$LOCALIZE[31969]</label>
+          <onclick>RunPlugin(&quot;plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=other&quot;)</onclick>
         </item>
       </content>
     </control>
@@ -161,7 +170,7 @@
     <!-- premium TV Search Trending Poster Grid (id=9300, 200x300 r=19 @ x=80..1840) -->
     <control type="label">
       <left>80</left><top>412</top><width>600</width><height>36</height>
-      <label>$LOCALIZE[32170]</label>
+      <label>$LOCALIZE[31690]</label>
       <font>RailTitle30</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
     </control>
     <control type="panel" id="9300">
@@ -177,7 +186,7 @@
       <itemlayout width="260" height="364">
         <control type="group">
           <left>30</left><top>16</top>
-          <include content="PosterArt"><param name="w">200</param><param name="h">300</param></include>
+          <include content="PosterArt"><param name="w">200</param><param name="h">300</param><param name="captionwidth">168</param></include>
         </control>
       </itemlayout>
       <focusedlayout width="260" height="364">
@@ -190,7 +199,7 @@
               <texture>bobbi/glass/shadow-200x300.png</texture>
               <visible>Control.HasFocus(9300)</visible>
             </control>
-            <include content="PosterArt"><param name="w">200</param><param name="h">300</param></include>
+            <include content="PosterArt"><param name="w">200</param><param name="h">300</param><param name="captionwidth">168</param></include>
             <control type="image">
               <width>200</width><height>300</height>
               <texture>bobbi/glass/spec-200x300.png</texture>
@@ -207,7 +216,7 @@
             <label>$VAR[TitlePrimary]</label>
             <font>Card24</font><textcolor>FFFFFFFF</textcolor>
             <align>center</align><aligny>center</aligny><scroll>true</scroll>
-            <visible>Control.HasFocus(9300) + !$EXP[BobbiIsRetry]</visible>
+            <visible>Control.HasFocus(9300) + !$EXP[BobbiIsRetry] + !$EXP[BobbiPosterPlaceholder]</visible>
           </control>
         </control>
       </focusedlayout>

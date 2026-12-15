@@ -813,7 +813,7 @@ msgstr "离线查看当前已安装版本的更新记录与说明。"
 
 msgctxt "#30896"
 msgid "Calendar"
-msgstr "追剧日历"
+msgstr "节目日历"
 
 msgctxt "#30897"
 msgid "Use broadcast day adjustment"
@@ -1697,7 +1697,7 @@ msgstr "动漫"
 
 msgctxt "#90010"
 msgid "Live TV"
-msgstr "直播电视"
+msgstr "电视直播"
 
 msgctxt "#90011"
 msgid "Direct Search"
@@ -1737,11 +1737,11 @@ msgstr "最近观看的作品"
 
 msgctxt "#90021"
 msgid "TV Calendar"
-msgstr "剧集播出日历"
+msgstr "剧集日历"
 
 msgctxt "#90024"
 msgid "Trending Recent"
-msgstr "近期热门"
+msgstr "近期趋势"
 
 msgctxt "#90025"
 msgid "Genres"
@@ -1749,7 +1749,7 @@ msgstr "类型分类"
 
 msgctxt "#90026"
 msgid "Calendar"
-msgstr "播出日历"
+msgstr "节目日历"
 
 msgctxt "#90027"
 msgid "Years"
@@ -1757,7 +1757,7 @@ msgstr "按年份"
 
 msgctxt "#90028"
 msgid "Trending"
-msgstr "热门趋势"
+msgstr "趋势"
 
 msgctxt "#90029"
 msgid "Most Watched"
@@ -1785,7 +1785,7 @@ msgstr "观看历史"
 
 msgctxt "#90035"
 msgid "Watchlist"
-msgstr "待看清单"
+msgstr "待看列表"
 
 msgctxt "#90036"
 msgid "Top 10 BoxOffice"
@@ -1801,7 +1801,7 @@ msgstr "近期高人气"
 
 msgctxt "#90039"
 msgid "Airing"
-msgstr "正在热播"
+msgstr "播出中"
 
 msgctxt "#90040"
 msgid "Years"
@@ -1845,11 +1845,11 @@ msgstr "重新查找片源"
 
 msgctxt "#90050"
 msgid "Recommendations"
-msgstr "相关作品推荐"
+msgstr "推荐"
 
 msgctxt "#90051"
 msgid "Similar"
-msgstr "相似作品"
+msgstr "相似"
 
 msgctxt "#90052"
 msgid "Thread Number"
@@ -1909,15 +1909,15 @@ msgstr "按语种"
 
 msgctxt "#90066"
 msgid "Networks"
-msgstr "出品平台与电视网"
+msgstr "电视网"
 
 msgctxt "#90067"
 msgid "Collections"
-msgstr "系列合集"
+msgstr "合集"
 
 msgctxt "#90068"
 msgid "Search for collections:"
-msgstr "搜索系列合集："
+msgstr "搜索合集："
 
 msgctxt "#90069"
 msgid "Main Menu"
@@ -1957,7 +1957,7 @@ msgstr "MDbList 配置"
 
 msgctxt "#90078"
 msgid "People"
-msgstr "演职人员"
+msgstr "人物"
 
 msgctxt "#90079"
 msgid "Popular People"
@@ -2209,7 +2209,7 @@ msgstr "隐藏内置片单（TMDb、Trakt 等），仅在菜单中显示 Stremio
 
 msgctxt "#30903"
 msgid "Select Live TV Addons"
-msgstr "选择直播电视插件"
+msgstr "选择电视直播插件"
 
 msgctxt "#30904"
 msgid "Choose specific Stremio addons for Live TV content"
@@ -2253,7 +2253,7 @@ msgstr "Stremio：Torrentio"
 
 msgctxt "#90154"
 msgid "Trending Recent"
-msgstr "近期热门"
+msgstr "近期趋势"
 
 msgctxt "#90155"
 msgid "Stremio: Filters"
@@ -2733,7 +2733,7 @@ msgstr "Trakt 发现"
 
 msgctxt "#90294"
 msgid "Collection"
-msgstr "个人收藏集"
+msgstr "合集"
 
 msgctxt "#90295"
 msgid "Favorites"
@@ -2741,7 +2741,7 @@ msgstr "喜爱作品"
 
 msgctxt "#90296"
 msgid "Up Next"
-msgstr "待看下一集"
+msgstr "下个播放"
 
 msgctxt "#90297"
 msgid "My Lists"
@@ -2773,7 +2773,7 @@ msgstr "Stremio 目录片单插件"
 
 msgctxt "#90335"
 msgid "Stremio Live TV Addons"
-msgstr "Stremio 直播电视插件"
+msgstr "Stremio 电视直播插件"
 
 msgctxt "#90336"
 msgid "Refresh addons imported from your Stremio account. Custom addons remain unchanged."
@@ -2789,7 +2789,7 @@ msgstr "选择用于展示目录片单的 Stremio 插件；若列表为空，请
 
 msgctxt "#90339"
 msgid "Choose which imported or custom Stremio Live TV addons to use. If none are available yet, log in or add a custom addon first."
-msgstr "选择用于直播电视的 Stremio 插件；若列表为空，请先登录或添加自定义插件。"
+msgstr "选择用于电视直播的 Stremio 插件；若列表为空，请先登录或添加自定义插件。"
 
 msgctxt "#90340"
 msgid "Remove custom Stremio addons you previously added manually."
@@ -2937,23 +2937,23 @@ msgstr "删除文件"
 
 msgctxt "#90376"
 msgid "Search Collections"
-msgstr "搜索系列合集"
+msgstr "搜索合集"
 
 msgctxt "#90377"
 msgid "Popular Collections"
-msgstr "热门系列合集"
+msgstr "热门合集"
 
 msgctxt "#90378"
 msgid "Top Rated Collections"
-msgstr "高分系列合集"
+msgstr "高分合集"
 
 msgctxt "#90379"
 msgid "Recommendations"
-msgstr "相关作品推荐"
+msgstr "推荐"
 
 msgctxt "#90380"
 msgid "Similar"
-msgstr "相似作品"
+msgstr "相似"
 
 msgctxt "#90381"
 msgid "Keyword: %s"
@@ -3069,11 +3069,11 @@ msgstr "Trakt 尚未授权，请先完成登录授权。"
 
 msgctxt "#90409"
 msgid "Added to Trakt Watchlist"
-msgstr "已加入 Trakt 待看清单"
+msgstr "已加入 Trakt 待看列表"
 
 msgctxt "#90410"
 msgid "Error modifying Trakt Watchlist"
-msgstr "更新 Trakt 待看清单失败"
+msgstr "更新 Trakt 待看列表失败"
 
 msgctxt "#90411"
 msgid "Marked as Watched on Trakt"
@@ -3165,19 +3165,19 @@ msgstr "[B]以下数据库已完成重建：[/B][CR][CR]%s"
 
 msgctxt "#90434"
 msgid "Added to Trakt watchlist"
-msgstr "已加入 Trakt 待看清单"
+msgstr "已加入 Trakt 待看列表"
 
 msgctxt "#90435"
 msgid "Failed to add to Trakt watchlist"
-msgstr "加入 Trakt 待看清单失败"
+msgstr "加入 Trakt 待看列表失败"
 
 msgctxt "#90436"
 msgid "Removed from Trakt watchlist"
-msgstr "已从 Trakt 待看清单移除"
+msgstr "已从 Trakt 待看列表移除"
 
 msgctxt "#90437"
 msgid "Failed to remove from Trakt watchlist"
-msgstr "从 Trakt 待看清单移除失败"
+msgstr "从 Trakt 待看列表移除失败"
 
 msgctxt "#90438"
 msgid "Failed to mark as watched on Trakt"
@@ -3645,7 +3645,7 @@ msgstr "局域网地址：\n[COLOR cyan]%s[/COLOR]"
 
 msgctxt "#90558"
 msgid "QR Code Authentication"
-msgstr "扫码登录授权"
+msgstr "扫码登录"
 
 msgctxt "#90559"
 msgid "Kodi 20 or above required. Please update Kodi to use this addon."
@@ -4097,11 +4097,11 @@ msgstr "当前没有可移除的条目"
 
 msgctxt "#90694"
 msgid "Added to %s cloud but still downloading. Please wait before playing."
-msgstr "已加入 %s 云端，正在离线下载中，请稍候再试。"
+msgstr "已提交到 %s，正在离线下载。"
 
 msgctxt "#90695"
 msgid "Torrent Not Ready"
-msgstr "云端离线尚未就绪"
+msgstr "离线下载尚未完成"
 
 msgctxt "#90696"
 msgid "This torrent is still downloading in %s and is not ready yet."
@@ -4121,7 +4121,7 @@ msgstr "取消并等待"
 
 msgctxt "#90712"
 msgid "Views"
-msgstr "视图模式"
+msgstr "视图"
 
 msgctxt "#90713"
 msgid "Set Main View"
@@ -4289,7 +4289,7 @@ msgstr "管理片源来源"
 
 msgctxt "#90756"
 msgid "No sources available"
-msgstr "暂无可用片源来源"
+msgstr "暂无可用来源"
 
 msgctxt "#90179"
 msgid "Stinger Notifications"
@@ -4893,11 +4893,11 @@ msgstr "这将从你的 Nuvio 观看历史中移除该条目，是否继续？"
 
 msgctxt "#91051"
 msgid "Collections"
-msgstr "系列合集"
+msgstr "合集"
 
 msgctxt "#91052"
 msgid "No Nuvio collections available."
-msgstr "暂无 Nuvio 系列合集。"
+msgstr "暂无 Nuvio 合集。"
 
 msgctxt "#91053"
 msgid "Addon not installed"
@@ -5433,7 +5433,7 @@ msgstr "清空继续观看"
 
 msgctxt "#91230"
 msgid "Home My Library View"
-msgstr "首页我的片库视图"
+msgstr "首页我的媒体库视图"
 
 msgctxt "#91231"
 msgid "Manage This Saved View"
@@ -5481,7 +5481,7 @@ msgstr "已保存常用视图"
 
 msgctxt "#91242"
 msgid "Set as Home My Library View"
-msgstr "设为首页我的片库视图"
+msgstr "设为首页我的媒体库视图"
 
 msgctxt "#91243"
 msgid "Rename"
@@ -5521,7 +5521,7 @@ msgstr "删减片段"
 
 msgctxt "#91252"
 msgid "Trailer"
-msgstr "预告"
+msgstr "预告片"
 
 msgctxt "#91253"
 msgid "Other Extra"
@@ -5660,16 +5660,16 @@ msgid "Phone Upload Temporarily Unavailable"
 msgstr "手机上传暂不可用"
 
 msgctxt "#91287"
-msgid "Phone Config Upload · Press Back After Upload to Confirm"
-msgstr "手机上传配置 · 上传完成后按返回确认"
+msgid "Phone Upload · Review on TV"
+msgstr "手机上传 · 在电视核对"
 
 msgctxt "#91288"
-msgid "Config Diagnosis (Library Unchanged)"
-msgstr "配置文件诊断（未修改片库）"
+msgid "Nothing Saved"
+msgstr "片库未更改"
 
 msgctxt "#91289"
-msgid "No usable type-4 sites found."
-msgstr "没有可用的 type-4 站点。"
+msgid "No sites are ready to import."
+msgstr "没有可直接导入的站点。"
 
 msgctxt "#91290"
 msgid "Suggested Next Steps"
@@ -5700,16 +5700,16 @@ msgid "Available %d sites"
 msgstr "可用 %d 个站点"
 
 msgctxt "#91297"
-msgid "Import Phone-Uploaded T4 Sites?"
-msgstr "确认导入手机上传的 T4 站点？"
+msgid "Import TVBox Sites from Phone?"
+msgstr "导入手机发送的 TVBox 站点？"
 
 msgctxt "#91298"
 msgid "%s\nAllow on-demand connections:\n%s"
 msgstr "%s\n允许按需连接：\n%s"
 
 msgctxt "#91299"
-msgid "T4 Sites Saved"
-msgstr "T4 站点已保存"
+msgid "TVBox Sites Saved"
+msgstr "TVBox 站点已保存"
 
 msgctxt "#91300"
 msgid "bobbi TV · Library Organizer"
@@ -5720,8 +5720,8 @@ msgid "Edits stay local. Viewing or controlling playback needs separate TV appro
 msgstr "仅改本地描述，云端文件不变。查看或控制播放需电视单独授权。关闭电视二维码即撤销授权。"
 
 msgctxt "#91302"
-msgid "Connecting to current TV session…"
-msgstr "正在连接当前电视授权…"
+msgid "Connecting to the TV…"
+msgstr "正在连接电视…"
 
 msgctxt "#91303"
 msgid "Organize Works"
@@ -5729,7 +5729,7 @@ msgstr "作品整理"
 
 msgctxt "#91304"
 msgid "Sources"
-msgstr "目录来源"
+msgstr "来源"
 
 msgctxt "#91305"
 msgid "Background Jobs"
@@ -5737,15 +5737,15 @@ msgstr "后台任务"
 
 msgctxt "#91306"
 msgid "Continue Watching"
-msgstr "继续观看摘要"
+msgstr "继续观看"
 
 msgctxt "#91307"
 msgid "Now Playing"
-msgstr "当前播放"
+msgstr "正在播放"
 
 msgctxt "#91308"
-msgid "Add-ons"
-msgstr "插件扩展"
+msgid "Stremio Add-ons"
+msgstr "Stremio 插件源"
 
 msgctxt "#91309"
 msgid "Import Config"
@@ -5857,7 +5857,7 @@ msgstr "按名称"
 
 msgctxt "#91336"
 msgid "Recently Added"
-msgstr "最近加入"
+msgstr "最近添加"
 
 msgctxt "#91337"
 msgid "Recently Edited"
@@ -5920,8 +5920,8 @@ msgid "Reload Current Revisions"
 msgstr "读取当前修订重新核对"
 
 msgctxt "#91352"
-msgid "If invalid, expired, or after an account change, reopen Phone Management on TV and scan again. Playback control applies only to the authorized instance."
-msgstr "无效、过期或账号变更时，请在电视重新打开“手机详细管理”并扫码。播放控制只对本次明确授权的当前实例生效。"
+msgid "If access expires or you switch accounts, open Phone Management on your TV and scan the QR code again. You can only control playback authorized for this session."
+msgstr "授权过期或切换账号后，请在电视上打开「手机详细管理」重新扫码。只能控制本次授权的播放。"
 
 msgctxt "#91353"
 msgid "Queued"
@@ -5937,7 +5937,7 @@ msgstr "扫描完成"
 
 msgctxt "#91356"
 msgid "Incomplete"
-msgstr "未完整完成"
+msgstr "未完成"
 
 msgctxt "#91357"
 msgid "Canceled"
@@ -6364,8 +6364,8 @@ msgid "View File Versions"
 msgstr "查看文件版本"
 
 msgctxt "#91463"
-msgid "Playback not covered by this session or kernel unsupported. Operate on TV."
-msgstr "当前播放不属于本次授权，或内核不支持安全控制。请在电视操作。"
+msgid "Playback is unavailable on this phone. Use the TV instead."
+msgstr "手机无法查看或控制这次播放，请在电视上操作。"
 
 msgctxt "#91464"
 msgid "Playback control unavailable"
@@ -6373,7 +6373,7 @@ msgstr "播放控制不可用"
 
 msgctxt "#91465"
 msgid "Pause"
-msgstr "暂停播放"
+msgstr "暂停"
 
 msgctxt "#91466"
 msgid "Resume"
@@ -6381,7 +6381,7 @@ msgstr "继续播放"
 
 msgctxt "#91467"
 msgid "Stop"
-msgstr "停止播放"
+msgstr "停止"
 
 msgctxt "#91468"
 msgid "Playback progress"
@@ -6424,16 +6424,16 @@ msgid "Remove Add-on"
 msgstr "移除此插件源"
 
 msgctxt "#91478"
-msgid "Upload TVBox / Xiaoya T4 JSON Config"
-msgstr "上传 TVBox / 小雅 T4 JSON 配置文件"
+msgid "Upload a Catalog or TVBox Configuration"
+msgstr "上传片库或 TVBox 配置"
 
 msgctxt "#91479"
-msgid "Start Chunked Upload & Diagnose"
-msgstr "开始分片上传并诊断"
+msgid "Send to TV"
+msgstr "发送到电视"
 
 msgctxt "#91480"
-msgid "Cancel Staged Chunks"
-msgstr "取消暂存分片"
+msgid "Withdraw Upload"
+msgstr "撤回上传"
 
 msgctxt "#91481"
 msgid "Upload External Subtitle (Bound to Selected Source)"
@@ -6513,7 +6513,7 @@ msgstr "电视已确认授权结束，后台任务保持原状态。"
 
 msgctxt "#91550"
 msgid "Open \"My Library\" to browse and search by site."
-msgstr "打开“我的片库”可按站点浏览与搜索。"
+msgstr "打开“我的媒体库”可按站点浏览与搜索。"
 
 msgctxt "#91551"
 msgid "Selected Source"
@@ -6533,7 +6533,7 @@ msgstr "当前账号全部来源"
 
 msgctxt "#91555"
 msgid "Source · %s"
-msgstr "目录来源 · %s"
+msgstr "来源 · %s"
 
 msgctxt "#91556"
 msgid "Keyword · %s"
@@ -6577,7 +6577,7 @@ msgstr "请使用 160 字以内的关键词。当前筛选保留。"
 
 msgctxt "#91566"
 msgid "Select Source"
-msgstr "选择目录来源"
+msgstr "选择来源"
 
 msgctxt "#91567"
 msgid "Select %s"
@@ -6633,7 +6633,7 @@ msgstr "手机管理组件未就绪；未创建授权。电视片库与原文件
 
 msgctxt "#91580"
 msgid "My Library"
-msgstr "我的作品片库"
+msgstr "我的媒体库"
 
 msgctxt "#91581"
 msgid "Saved Views"
@@ -6892,8 +6892,8 @@ msgid "3. Custom Search Sources (Add / Edit / Delete)"
 msgstr "3. 自定义检索源（添加 / 编辑 / 删除 Torznab 或 Stremio 源）"
 
 msgctxt "#91645"
-msgid "4. Source Libraries & Servers (URL / T4 / Media Server / Cloud)"
-msgstr "4. 片源库与聚合源（片源库网址 / T4 / 媒体服 / 网盘）"
+msgid "4. Source Libraries (TVBox / Servers / Cloud)"
+msgstr "4. 片源库与聚合源（TVBox / 媒体服 / 网盘）"
 
 msgctxt "#91646"
 msgid "5. Quick Multi-select Active Scrapers"
@@ -6965,7 +6965,7 @@ msgstr "115 网盘"
 
 msgctxt "#91875"
 msgid "BitTorrent"
-msgstr "BT 磁力"
+msgstr "BT 播放"
 
 msgctxt "#91876"
 msgid "Direct video"
@@ -7362,3 +7362,43 @@ msgstr "尚未找到原文件。继续查找？\n选「否」可回到「我的�
 msgctxt "#91994"
 msgid "Press Back to cancel."
 msgstr "按返回取消"
+
+msgctxt "#92000"
+msgid "Search Online"
+msgstr "在线搜片"
+
+msgctxt "#92001"
+msgid "Search My Library"
+msgstr "搜索我的片库"
+
+msgctxt "#92002"
+msgid "Search Other Sources"
+msgstr "搜索其他来源"
+
+msgctxt "#92003"
+msgid "Cloud drives"
+msgstr "网盘"
+
+msgctxt "#92004"
+msgid "Network folders"
+msgstr "网络目录"
+
+msgctxt "#92005"
+msgid "Search remaining libraries"
+msgstr "继续搜索其余片库"
+
+msgctxt "#92006"
+msgid "Some libraries could not be searched"
+msgstr "部分片库未能读取"
+
+msgctxt "#92007"
+msgid "Library unavailable"
+msgstr "片库暂时无法读取"
+
+msgctxt "#92008"
+msgid "No matching titles"
+msgstr "没有匹配的作品"
+
+msgctxt "#92009"
+msgid "No titles indexed yet"
+msgstr "片库还没有收录作品"

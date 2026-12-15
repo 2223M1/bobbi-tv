@@ -15,7 +15,9 @@ _ROW_IDS = {
     "anime_movies": (91193, "热门动漫电影", "Popular Anime Movies"),
 }
 _SEARCH_HEADING_IDS = {
-    'multi': (91194, '搜索影视', 'Search Movies & TV'),
+    'multi': (92000, '在线搜片', 'Search Online'),
+    'personal': (92001, '搜索我的片库', 'Search My Library'),
+    'other': (92002, '搜索其他来源', 'Search Other Sources'),
     'tv': (91195, '搜索电视剧', 'Search TV Series'),
     'movie': (91196, '搜索电影', 'Search Movies'),
     'anime_tv': (91197, '搜索动漫', 'Search Anime'),
@@ -53,6 +55,26 @@ def is_ui_action():
         return False
 
 
+def _current_search_query(xbmc, binding):
+    """Edit the visible query, including a search opened from another category."""
+    from lib.cinema.search_groups import query_text
+    folder = urlsplit(xbmc.getInfoLabel('Container.FolderPath'))
+    if (folder.scheme, folder.netloc, folder.path) != ('plugin', 'plugin.video.bobbi', '/'):
+        return ''
+    values = parse_qs(folder.query)
+    if binding is None:
+        if (values.get('action') != ['am6b_streaming_search'] or values.get('section') != ['multi']
+                or len(values.get('query', ())) != 1):
+            return ''
+        return query_text(values['query'][0])
+    from bobbi_platform.emby_dynamic import _profile_tag
+    if (values.get('action') != ['personal_catalog'] or values.get('mode') != ['search_scopes']
+            or len(values.get('text', ())) != 1
+            or values.get('profile') != [_profile_tag(binding.root())]):
+        return ''
+    return query_text(values.get('text', [''])[0])
+
+
 def search_prompt(params):
     import xbmc
     section = params.get('section', 'multi')
@@ -60,29 +82,56 @@ def search_prompt(params):
         return
     from lib.utils.kodi.utils import get_property, set_property
     memory_key = 'bobbitv.search.last.' + section
-    previous = get_property(memory_key) or ''
+    # A private query must never reappear in an online prompt or its disk cache.
+    private = section in ('personal', 'other')
+    previous = get_property('bobbitv.search.last.multi' if private else memory_key) or ''
+    binding = None
+    if private:
+        from bobbi_platform.paths import ProfileBinding
+        binding = ProfileBinding()
     initial = params.get('query', previous)
+    again = (section == 'personal' and params.get('again') in ('edit', 'retry')
+             or section == 'multi' and params.get('again') == 'edit')
+    if again:
+        initial = _current_search_query(xbmc, binding)
+        if not initial:
+            return
     if not isinstance(initial, str):
         initial = previous if isinstance(previous, str) else ''
     heading = _tr(*_SEARCH_HEADING_IDS[section])
-    keyboard = xbmc.Keyboard(initial, heading)
-    keyboard.doModal()
-    query = str(keyboard.getText() or '').strip() if keyboard.isConfirmed() else ''
+    if again and params.get('again') == 'retry':
+        query = initial
+    else:
+        keyboard = xbmc.Keyboard(initial, heading)
+        keyboard.doModal()
+        query = str(keyboard.getText() or '').strip() if keyboard.isConfirmed() else ''
     if query:
         import xbmcgui
-        if section == 'multi':
+        if section == 'multi' or private:
             from lib.cinema.search_groups import query_text
             if not query_text(query):
                 xbmcgui.Dialog().ok(heading, _tr(91939, '请输入 1 至 120 个可显示字符。', 'Enter between 1 and 120 printable characters.'))
                 return
-            target = {'action':'bobbi_search_groups', 'query':query}
+        if private and not binding.is_current():
+            return
+        if section == 'other':
+            from lib.cinema.search_groups import choose_destination
+            url = choose_destination(query, binding, xbmcgui.Dialog())
+            if not url:
+                return
+        elif section == 'personal':
+            from bobbi_platform.emby_dynamic import _profile_tag
+            url = 'plugin://plugin.video.bobbi/?' + urlencode(dict(action='personal_catalog',
+                mode='search_scopes', text=query, view='works', profile=_profile_tag(binding.root())))
         else:
-            target = {'action':'am6b_streaming_search', 'section':section, 'query':query, 'page':1}
-        set_property(memory_key, query)
+            url = 'plugin://plugin.video.bobbi/?' + urlencode(dict(action='am6b_streaming_search',
+                section=section, query=query, page=1))
+            set_property(memory_key, query)
+        if private and not binding.is_current():
+            return
         xbmcgui.Window(10000).setProperty('BobbiSection', 'search')
-        url = 'plugin://plugin.video.bobbi/?' + urlencode(target)
         if xbmc.getCondVisibility('Window.IsActive(videos)'):
-            xbmc.executebuiltin('Container.Update("' + url + '")')
+            xbmc.executebuiltin('Container.Update("' + url + '"' + (',replace' if again else '') + ')')
         else:
             xbmc.executebuiltin('ActivateWindow(Videos,"' + url + '",return)')
 

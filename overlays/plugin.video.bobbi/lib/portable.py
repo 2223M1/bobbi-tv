@@ -76,7 +76,7 @@ def queue_selected(window, source, pack_select=False, subtitle_download=False, l
 
 
 def manual_modal(window, base_modal):
-    from lib.utils.kodi.utils import ADDON_HANDLE
+    from lib.utils.kodi.utils import get_addon_handle
     window._auto_select_pending = False
     while not xbmc.Monitor().abortRequested():
         window._selection_locked = False
@@ -118,7 +118,7 @@ def manual_modal(window, base_modal):
             if not still_selected():
                 return False
             # Manual single handoff; no background retry or claim of startup.
-            handle = -1 if window.item_information.get('direct_playback_handoff') else int(ADDON_HANDLE)
+            handle = -1 if window.item_information.get('direct_playback_handoff') else get_addon_handle()
             handoff = standard_handoff(identity, handle, ready=still_selected)
             result = handoff.submit(identity, data)
             if result['opened']:

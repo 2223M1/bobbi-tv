@@ -729,7 +729,7 @@ class TmdbClient(BaseTmdbClient):
             from lib.utils.directory_failure import fail_directory
 
             return fail_directory()
-        end_of_directory()
+        end_of_directory(series_title=(details or {}).get('name') or '')
         _apply_tmdb_view("season")
 
     @staticmethod
@@ -740,7 +740,7 @@ class TmdbClient(BaseTmdbClient):
             from lib.utils.directory_failure import fail_directory
 
             return fail_directory("分集信息暂时无法加载，请稍后重试")
-        end_of_directory()
+        end_of_directory(series_title=tv_name or '')
         _apply_tmdb_view("episode")
 
     @staticmethod

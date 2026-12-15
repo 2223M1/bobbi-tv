@@ -39,7 +39,7 @@ class JacktookPLayer:
         self.on_error = on_error
 
     def run(self, data):
-        from lib.utils.kodi.utils import ADDON_HANDLE
+        from lib.utils.kodi.utils import get_addon_handle
         if self._cinema_cancel.is_set():
             return
         from uuid import uuid4
@@ -65,7 +65,7 @@ class JacktookPLayer:
         if result.get('subtitles_path'):
             data['subtitles_path'] = result['subtitles_path']
         identity = selected_identity(data.get('url'))
-        handle = -1 if data.get('direct_playback_handoff') else int(ADDON_HANDLE)
+        handle = -1 if data.get('direct_playback_handoff') else get_addon_handle()
         handoff = standard_handoff(identity, handle, ready=lambda: not self._cinema_cancel.is_set()
             and call('standard_playback', dict(operation='current', request_id=request)).get('current') is True)
         result = handoff.submit(identity, data)

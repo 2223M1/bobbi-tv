@@ -16,6 +16,60 @@ from bobbi_platform.library_listing import source_presentation, native_listing, 
 
 PAGE_SIZE = 200
 SELECTION = 'bobbi.portable_selection'
+_CARD_DIRECTORIES = frozenset({
+    'root', 'browse', 'catalog_search', 'emby_page', 'emby_search',
+    't4_site', 't4_cat', 't4_search', 't4_detail',
+})
+
+
+def _media_cards(handle):
+    setter = getattr(xbmcplugin, 'setProperty', None)
+    if handle >= 0 and callable(setter):
+        setter(handle, 'Bobbi.MediaCards', 'true')
+
+
+def _first_card(ticket):
+    # endOfDirectory hands the list to Kodi before its video panel has necessarily
+    # switched directories. Yield at most two GUI turns, without a timer or service.
+    monitor = xbmc.Monitor()
+    for turn in range(3):
+        if monitor.abortRequested():
+            return
+        if xbmc.getInfoLabel('Container.Property(Bobbi.FirstCard)') == ticket:
+            # Never override a restored position, a dialog, or a user's later move
+            # to the parent card. A different request owns a different ticket.
+            # A newly submitted search may still have the query field focused.
+            # Cancel and unchanged terms produce no new directory or ticket.
+            if xbmc.getCondVisibility(
+                'Window.IsActive(videos) + !System.HasModalDialog + !Container.IsUpdating + '
+                '[Control.HasFocus(50) | [Control.HasFocus(9241) + !String.IsEmpty(Container.Property(Bobbi.SearchTerm))]] + '
+                'Integer.IsGreater(Container(50).NumItems,0) + '
+                'String.IsEqual(Container.Property(Bobbi.MediaCards),true) + '
+                'String.IsEqual(Container.Property(Bobbi.FirstCard),' + ticket + ')'
+            ):
+                if xbmc.getCondVisibility('ListItem.IsParentFolder'):
+                    xbmc.executebuiltin('SetFocus(50,1,absolute)')
+                elif xbmc.getCondVisibility('Control.HasFocus(9241)'):
+                    xbmc.executebuiltin('SetFocus(50)')
+            return
+        if turn < 2:
+            xbmc.executebuiltin('noop', True)
+
+
+def _dispatch(handle, params):
+    ticket = None
+    action = params.get('action', 'root')
+    if (handle >= 0 and action in _CARD_DIRECTORIES and 'pick' not in params and hasattr(xbmcplugin, 'setProperty')
+            and xbmc.getSkinDir() == 'skin.bobbi.cinema'):
+        ticket = uuid4().hex
+        xbmcplugin.setProperty(handle, 'Bobbi.FirstCard', ticket)
+    execute(handle, params)
+    if ticket:
+        try:
+            _first_card(ticket)
+        except RuntimeError:
+            # The window may have closed after the listing was delivered.
+            return
 
 
 def _tr(msg_id, zh_text, en_text):
@@ -31,7 +85,7 @@ def route(**values):
     return 'plugin://plugin.video.bobbi.library/?' + urlencode(values)
 
 
-def item(label, target, folder=True, label2='', properties=None, info=None, *, playable=True):
+def item(label, target, folder=True, label2='', properties=None, info=None, *, playable=True, art=None):
     row = xbmcgui.ListItem(label=label)
     if label2:
         row.setLabel2(label2)
@@ -45,7 +99,7 @@ def item(label, target, folder=True, label2='', properties=None, info=None, *, p
         # Kodi initializes size to zero. Unknown is -1, not a fabricated 0 B.
         row.setInfo('video', dict({'size': -1}, **(info or {})))
     row.setContentLookup(False)
-    row.setArt({'icon': 'DefaultFolder.png' if folder or not playable else 'DefaultVideo.png'})
+    row.setArt({'icon': 'DefaultFolder.png' if folder or not playable else 'DefaultVideo.png', **(art or {})})
     if not folder:
         # Kodi executes nonfolder, nonplayable plugin items as script actions.
         # A modal menu is not a directory and must not cancel a fake listing.
@@ -130,7 +184,7 @@ def execute(handle, params):
                     if poster:
                         row[1].setArt({'thumb': poster, 'poster': poster})
                     rows.append(row)
-                rows.append(item(_tr(32003, '个人云盘', 'Personal Cloud Drives'), route(action='native_files'), False, playable=False,
+                rows.append(item(_tr(32003, '我的网盘', 'Personal Cloud Drives'), route(action='native_files'), False, playable=False,
                     label2=_tr(32004, '浏览已连接的网盘，或使用已有 CD2 挂载', 'Browse connected cloud drives or existing CD2 mounts'),
                     properties={'Bobbi.Library.Kind': 'native_pan'}))
                 rows.append(item(_tr(32005, '影视海报库', 'Poster Library'), 'plugin://plugin.video.bobbi/?action=personal_catalog',
@@ -178,6 +232,8 @@ def execute(handle, params):
             if action.startswith('emby_') or (action == 'browse' and source.kind == 'media_server'
                                               and source.metadata.get('provider') == 'emby'):
                 from bobbi_platform.emby_dynamic import execute as online
+                if action in ('browse', 'emby_page', 'emby_search'):
+                    _media_cards(handle)
                 return online(handle, params, store, item)
             if action.startswith('t4_') or (action == 'browse' and source.kind == 't4'):
                 from bobbi_platform.t4_ui import execute_directory as t4_directory
@@ -312,11 +368,13 @@ def execute(handle, params):
                 if not xbmcvfs.exists(path):
                     raise LibraryError('SOURCE_UNAVAILABLE')
                 listing, metadata = listing_with_metadata(path)
+                artwork = getattr(metadata, 'artwork', {})
                 for folder, name in listing[offset:offset + PAGE_SIZE]:
                     child = relative + '/' + name if relative else name
                     play_action = 'play_pointer' if name.lower().endswith('.strm') else 'play'
                     rows.append(item(name, route(action='browse' if folder else play_action,
-                        source=source.id, relative=child), folder, info=metadata.get(name) if not folder else None))
+                        source=source.id, relative=child), folder, info=metadata.get(name) if not folder else None,
+                        art=artwork.get(name)))
             if len(listing) > offset + PAGE_SIZE:
                 more = dict(params) if searched else dict(action='browse', source=source.id, relative=relative)
                 rows.append(item(_tr(32009, '下一页', 'Next Page'), route(**dict(more, offset=offset + PAGE_SIZE)),
@@ -336,6 +394,8 @@ def execute(handle, params):
             return
         xbmcplugin.setPluginCategory(handle, category)
         xbmcplugin.setContent(handle, 'files')
+        if rows and not widget:
+            _media_cards(handle)
         xbmcplugin.addDirectoryItems(handle, rows, len(rows))
         xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
     except (LibraryError, OSError, RuntimeError, ValueError):
@@ -355,7 +415,7 @@ if __name__ == '__main__':
     query = {}
     try:
         query = dict(parse_qsl(sys.argv[2].lstrip('?'), keep_blank_values=True, max_num_fields=8))
-        execute(handle, query)
+        _dispatch(handle, query)
     except (LibraryError, OSError, RuntimeError, ValueError) as error:
         xbmc.log('[bobbi] library operation failed: ' + type(error).__name__, xbmc.LOGWARNING)
         xbmcgui.Dialog().ok(_tr(32012, '片库暂时不可用', 'Library Temporarily Unavailable'), message(error))

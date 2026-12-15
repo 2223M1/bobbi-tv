@@ -91,8 +91,8 @@ def test_skin_bilingual_po_has_zero_orphans_and_complete_english_coverage():
     en_po = _parse_po(SKIN / 'language/resource.language.en_gb/strings.po')
     zh_po = _parse_po(SKIN / 'language/resource.language.zh_cn/strings.po')
     assert set(en_po) == set(zh_po)
-    assert 31967 in en_po and 32399 in en_po
-    assert en_po[32399] == 'en' and zh_po[32399] == 'zh'
+    assert 31967 in en_po and 31459 in en_po
+    assert en_po[31459] == 'en' and zh_po[31459] == 'zh'
     # Every active $LOCALIZE[31xxx/32xxx] reference in 1080p/*.xml must exist in both POs
     missing = set()
     for xml_path in (SKIN / '1080p').glob('*.xml'):
@@ -102,10 +102,10 @@ def test_skin_bilingual_po_has_zero_orphans_and_complete_english_coverage():
             if cid not in en_po or cid not in zh_po:
                 missing.add((xml_path.name, cid))
     assert not missing
-    # English PO entries for 32001..32399 must not leak CJK characters
+    # English PO entries for 31000..31999 must not leak CJK characters
     cjk_leaks = [
         (cid, val) for cid, val in en_po.items()
-        if 32001 <= cid <= 32399 and re.search(r'[\u4e00-\u9fff]', val)
+        if 31000 <= cid <= 31999 and re.search(r'[\u4e00-\u9fff]', val)
     ]
     assert not cjk_leaks
 

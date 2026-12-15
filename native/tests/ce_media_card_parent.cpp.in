@@ -1,0 +1,105 @@
+// Compile the original and patched GetDirectory guards against the same inputs.
+#include <cassert>
+#include <string>
+
+constexpr int WINDOW_VIDEO_NAV = 10025;
+struct Skin
+{
+  std::string id = "skin.bobbi.cinema";
+  const std::string& ID() const { return id; }
+};
+Skin* g_SkinInfo{};
+
+struct CURL
+{
+  std::string protocol = "plugin", host = "plugin.video.bobbi.library", action = "browse";
+  bool pick = false;
+  bool IsProtocol(const std::string& value) const { return protocol == value; }
+  const std::string& GetHostName() const { return host; }
+  bool HasOption(const std::string& key) const { return key == "pick" && pick; }
+  std::string GetOption(const std::string& key) const { return key == "action" ? action : ""; }
+};
+
+struct Flag
+{
+  bool text = true;
+  std::string value = "true";
+  bool isString() const { return text; }
+  const std::string& asString() const { return value; }
+};
+
+struct CFileItemList
+{
+  Flag flag;
+  bool empty = false;
+  bool IsEmpty() const { return empty; }
+  const Flag& GetProperty(const std::string& key) const
+  {
+    assert(key == "Bobbi.MediaCards");
+    return flag;
+  }
+};
+
+@HELPER@
+
+int windowId = WINDOW_VIDEO_NAV;
+int GetID() { return windowId; }
+
+bool insertsParent(bool bHideParent, const CURL& pathToUrl, const CFileItemList& items)
+{
+  @GUARD@
+    return true;
+  return false;
+}
+
+int main()
+{
+  Skin skin;
+  g_SkinInfo = &skin;
+  CURL url;
+  CFileItemList entries;
+  const auto check = [&](bool optedIn) {
+    assert(!insertsParent(true, url, entries));
+    assert(insertsParent(false, url, entries) == !(PATCHED && optedIn));
+  };
+  for (auto action : {"browse", "t4_site", "t4_cat", "t4_search", "t4_detail",
+                      "catalog_search", "emby_page", "emby_search"})
+  {
+    url.action = action;
+    check(true);
+    url.pick = true;
+    check(false);
+    url.pick = false;
+    entries.empty = true;
+    check(false);
+    entries.empty = false;
+  }
+  for (auto action : {"", "root", "manage", "home_browse", "native_files", "mounted_jobs",
+                      "mounted_cancel", "t4_line_queue", "t4_play", "emby_mark", "unknown"})
+  {
+    url.action = action;
+    check(false);
+  }
+  url.action = "browse";
+  for (auto flag : {"", "false", "True", "1", "true "})
+  {
+    entries.flag.value = flag;
+    check(false);
+  }
+  entries.flag = {false, "true"};
+  check(false);
+  entries.flag = {};
+  url.host += ".other";
+  check(false);
+  url = {};
+  url.protocol = "https";
+  check(false);
+  url = {};
+  windowId = 10000;
+  check(false);
+  windowId = WINDOW_VIDEO_NAV;
+  skin.id = "skin.estuary";
+  check(false);
+  g_SkinInfo = nullptr;
+  check(false);
+}

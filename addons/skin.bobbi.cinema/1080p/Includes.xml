@@ -92,15 +92,15 @@
     </definition>
   </include>
   <include name="PageOpen">
-    <animation effect="fade" start="0" end="100" time="180" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowOpen</animation>
-    <animation effect="fade" start="100" end="0" time="120" tween="cubic" easing="in" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowClose</animation>
+    <animation effect="fade" start="0" end="100" time="150" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowOpen</animation>
+    <animation effect="fade" start="100" end="0" time="100" tween="cubic" easing="in" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowClose</animation>
   </include>
   <include name="PanelOpen">
     <param name="slide">0,18</param>
     <definition>
       <animation type="WindowOpen" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion)">
         <effect type="fade" start="0" end="100" time="170" tween="cubic" easing="out" />
-        <effect type="slide" start="$PARAM[slide]" end="0,0" time="200" tween="cubic" easing="out" />
+        <effect type="slide" start="$PARAM[slide]" end="0,0" time="165" tween="cubic" easing="out" />
       </animation>
       <animation type="WindowClose" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion)">
         <effect type="fade" start="100" end="0" time="120" tween="cubic" easing="in" />
@@ -125,7 +125,7 @@
     <definition>
       <animation type="WindowOpen" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion)">
         <effect type="fade" start="0" end="100" time="150" tween="cubic" easing="out" />
-        <effect type="zoom" start="97" end="100" center="$PARAM[center]" time="180" tween="cubic" easing="out" />
+        <effect type="zoom" start="97" end="100" center="$PARAM[center]" time="160" tween="cubic" easing="out" />
       </animation>
       <animation type="WindowClose" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion)">
         <effect type="fade" start="100" end="0" time="110" tween="cubic" easing="in" />
@@ -137,13 +137,13 @@
     <include condition="!Skin.HasSetting(BobbiReduceMotion)">MotionArtBlend</include>
     <include condition="Skin.HasSetting(BobbiReduceMotion)">MotionArtStill</include>
   </include>
-  <include name="MotionArtBlend"><fadetime>180</fadetime></include>
+  <include name="MotionArtBlend"><fadetime>140</fadetime></include>
   <include name="MotionArtStill"><fadetime>0</fadetime></include>
   <include name="ListMotion">
     <include condition="!Skin.HasSetting(BobbiReduceMotion)">MotionListTravel</include>
     <include condition="Skin.HasSetting(BobbiReduceMotion)">MotionListStill</include>
   </include>
-  <include name="MotionListTravel"><scrolltime tween="cubic" easing="out">165</scrolltime></include>
+  <include name="MotionListTravel"><scrolltime tween="cubic" easing="out">145</scrolltime></include>
   <include name="MotionListStill"><scrolltime>0</scrolltime></include>
 
   <!-- ===== canvas & backdrop ===== -->
@@ -300,12 +300,12 @@
       <control type="image">
         <left>0</left><top>0</top><width>1</width><height>1</height>
         <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-nav1.png</texture>
-        <visible>$EXP[BobbiGlassCapture] + !$PARAM[skip_nav_barrier] + [Skin.HasSetting(BobbiNavTopBar) | !ControlGroup(9700).HasFocus()]</visible>
+        <visible>$EXP[BobbiGlassCapture] + !$PARAM[skip_nav_barrier] + [Control.IsEnabled(9731) | !ControlGroup(9700).HasFocus()]</visible>
       </control>
       <control type="image">
         <left>0</left><top>0</top><width>1</width><height>1</height>
         <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-sidebar.png</texture>
-        <visible>$EXP[BobbiGlassCapture] + !Skin.HasSetting(BobbiNavTopBar) + ControlGroup(9700).HasFocus()</visible>
+        <visible>$EXP[BobbiGlassCapture] + !Control.IsEnabled(9731) + ControlGroup(9700).HasFocus()</visible>
       </control>
       <include content="SideNav" condition="!Skin.HasSetting(BobbiNavTopBar)">
         <param name="down" value="$PARAM[down]" />
@@ -447,7 +447,7 @@
       </control>
       <!-- collapsed: on-device exact "‹ ( [avatar] 波比TV )" glass capsule @ (50,50) 180x60 -->
       <control type="group">
-        <visible>!ControlGroup(9700).HasFocus() + !$PARAM[library_pill] + !$PARAM[hide_pill]</visible>
+        <visible>!ControlGroup(9700).HasFocus() + !$PARAM[library_pill] + !$PARAM[hide_pill] + !$PARAM[home_nav]</visible>
         <include>NavFade</include>
         <control type="image">
           <left>29</left><top>68</top><width>20</width><height>24</height>
@@ -463,7 +463,32 @@
         </control>
         <control type="label">
           <left>117</left><top>50</top><width>100</width><height>60</height>
-          <label>$LOCALIZE[32000]</label>
+          <label>$LOCALIZE[31520]</label>
+          <font>Button24</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
+        </control>
+      </control>
+      <control type="group">
+        <visible>$PARAM[home_nav] + !ControlGroup(9700).HasFocus() + !$PARAM[hide_pill]</visible>
+        <include>NavFade</include>
+        <control type="image">
+          <left>29</left><top>68</top><width>20</width><height>24</height>
+          <texture colordiffuse="F2F5F5F7">bobbi/glass/icons/chevron-left.png</texture>
+        </control>
+        <control type="image">
+          <left>50</left><top>50</top><width>164</width><height>60</height>
+          <texture diffuse="bobbi/glass/lg-nav-pill.png">bobbi/glass/back-pill-164x60.png</texture>
+        </control>
+        <control type="image">
+          <left>55</left><top>55</top><width>50</width><height>50</height>
+          <texture>bobbi/glass/pill-disc-50.png</texture>
+        </control>
+        <control type="image">
+          <left>64</left><top>64</top><width>32</width><height>32</height>
+          <texture colordiffuse="FFFFFFFF">bobbi/glass/icons/house.png</texture>
+        </control>
+        <control type="label">
+          <left>117</left><top>50</top><width>88</width><height>60</height>
+          <label>$LOCALIZE[31521]</label>
           <font>Button24</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
         </control>
       </control>
@@ -489,7 +514,7 @@
         </control>
         <control type="label">
           <left>117</left><top>50</top><width>88</width><height>60</height>
-          <label>$LOCALIZE[32415]</label>
+          <label>$LOCALIZE[31475]</label>
           <font>Button24</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
         </control>
       </control>
@@ -497,7 +522,7 @@
       <control type="group" id="9700">
         <left>0</left><top>0</top><width>440</width><height>1080</height>
         <animation type="Conditional" condition="!ControlGroup(9700).HasFocus() + !Skin.HasSetting(BobbiReduceMotion)" reversible="true">
-          <effect type="slide" start="0,0" end="-420,0" time="210" tween="cubic" easing="out" />
+          <effect type="slide" start="0,0" end="-420,0" time="180" tween="cubic" easing="out" />
           <effect type="fade" start="100" end="0" time="150" tween="cubic" easing="out" />
         </animation>
         <animation type="Conditional" condition="!ControlGroup(9700).HasFocus() + Skin.HasSetting(BobbiReduceMotion)" reversible="true">
@@ -530,7 +555,7 @@
         </control>
         <control type="label">
           <left>120</left><top>55</top><width>132</width><height>50</height>
-          <label>$LOCALIZE[32000]</label>
+          <label>$LOCALIZE[31520]</label>
           <font>NavUser25</font><textcolor>text</textcolor><aligny>center</aligny>
         </control>
         <control type="label">
@@ -540,7 +565,7 @@
         </control>
         <!-- Scrollable unified space list (Home fixed first; optional spaces addable/hideable/reorderable) -->
         <control type="list" id="9701">
-          <left>45</left><top>126</top><width>320</width><height>804</height>
+          <left>45</left><top>160</top><width>320</width><height>768</height>
           <orientation>vertical</orientation>
           <include>ListMotion</include>
           <onup>noop</onup>
@@ -570,7 +595,7 @@
         <!-- Fixed bottom Tools & Power button (always visible & reachable even if all optional spaces are hidden) -->
         <control type="button" id="9730">
           <left>45</left><top>952</top><width>320</width><height>72</height>
-          <label>$LOCALIZE[32014]</label>
+          <label>$LOCALIZE[31534]</label>
           <font>Nav29</font>
           <textcolor>text</textcolor>
           <focusedcolor>on_focus</focusedcolor>
@@ -645,7 +670,7 @@
         <!-- Fixed Tools & Power capsule on TopNav -->
         <control type="button" id="9730">
           <left>1512</left><top>46</top><width>168</width><height>64</height>
-          <label>$LOCALIZE[32015]</label>
+          <label>$LOCALIZE[31535]</label>
           <font>Card26</font>
           <textcolor>text</textcolor>
           <focusedcolor>on_focus</focusedcolor>
@@ -681,7 +706,9 @@
           <texture colordiffuse="on_focus">bobbi/glass/icons/control-center.png</texture>
           <visible>Control.HasFocus(9730)</visible>
         </control>
-        <control type="group">
+        <!-- Only TopNav instantiates 9731. Settings resolves layout against
+             this loaded group until Kodi reevaluates the include on return. -->
+        <control type="group" id="9731">
           <visible>!Window.IsActive(shutdownmenu)</visible>
           <include>NavFade</include>
           <include content="GlassCapsule">
@@ -991,9 +1018,19 @@
   </include>
 
   <!-- ===== poster card (2:3) used in rails, walls, related rows ===== -->
+  <expression name="BobbiPosterPlaceholder">ListItem.IsParentFolder | [[String.IsEmpty(ListItem.Art(poster)) | String.StartsWith(ListItem.Art(poster),Default)] + [String.IsEmpty(ListItem.Art(tvshow.poster)) | String.StartsWith(ListItem.Art(tvshow.poster),Default)] + [String.IsEmpty(ListItem.Art(season.poster)) | String.StartsWith(ListItem.Art(season.poster),Default)] + [String.IsEmpty(ListItem.Art(thumb)) | String.StartsWith(ListItem.Art(thumb),Default) | String.Contains(ListItem.Art(thumb),DefaultFolder) | String.Contains(ListItem.Art(thumb),DefaultAddon) | String.Contains(ListItem.Art(thumb),DefaultVideo)]]</expression>
+  <variable name="PosterPlaceholderIcon">
+    <value condition="ListItem.IsParentFolder">bobbi/glass/icons/chevron-left.png</value>
+    <value>bobbi/glass/icons/film-outline.png</value>
+  </variable>
+  <variable name="PosterPlaceholderTitle">
+    <value condition="ListItem.IsParentFolder">$LOCALIZE[31484]</value>
+    <value>$VAR[TitlePrimary]</value>
+  </variable>
   <include name="PosterArt">
     <param name="w">232</param>
     <param name="h">348</param>
+    <param name="captionwidth">200</param>
     <param name="art">$VAR[PosterImage]</param>
     <definition>
       <!-- on-device continuous card body + centered frosted badge for retry / missing-art state -->
@@ -1003,7 +1040,7 @@
       </control>
       <control type="group">
         <left>0</left><top>0</top><width>$PARAM[w]</width><height>$PARAM[h]</height>
-        <visible>String.IsEmpty(ListItem.Art(poster)) + String.IsEmpty(ListItem.Art(tvshow.poster)) + String.IsEmpty(ListItem.Art(season.poster)) + [String.IsEmpty(ListItem.Art(thumb)) | String.StartsWith(ListItem.Art(thumb),Default) | String.Contains(ListItem.Art(thumb),DefaultFolder)]</visible>
+        <visible>$EXP[BobbiPosterPlaceholder]</visible>
         <control type="image">
           <left>0</left><top>0</top><width>$PARAM[w]</width><height>$PARAM[h]</height>
           <texture colordiffuse="22FFFFFF">bobbi/glass/glow-$PARAM[w]x$PARAM[h].png</texture>
@@ -1027,26 +1064,26 @@
         <control type="image">
           <left>0</left><top>106</top><width>$PARAM[w]</width><height>30</height>
           <aspectratio align="center" aligny="center">keep</aspectratio>
-          <texture colordiffuse="D9EBEBF5">bobbi/glass/icons/film-outline.png</texture>
+          <texture colordiffuse="D9EBEBF5">$VAR[PosterPlaceholderIcon]</texture>
           <visible>!$EXP[BobbiIsRetry]</visible>
         </control>
         <control type="label">
           <left>0</left><top>170</top><width>$PARAM[w]</width><height>32</height>
-          <label>$LOCALIZE[32058]</label>
+          <label>$LOCALIZE[31578]</label>
           <font>Card26</font><textcolor>FFF5F5F7</textcolor>
           <align>center</align><aligny>center</aligny>
           <visible>$EXP[BobbiIsRetry]</visible>
         </control>
         <control type="label">
           <left>0</left><top>204</top><width>$PARAM[w]</width><height>26</height>
-          <label>$LOCALIZE[32059]</label>
+          <label>$LOCALIZE[31579]</label>
           <font>CardSub22</font><textcolor>9CEBEBF5</textcolor>
           <align>center</align><aligny>center</aligny>
           <visible>$EXP[BobbiIsRetry]</visible>
         </control>
         <control type="textbox">
-          <left>16</left><top>170</top><width>192</width><height>112</height>
-          <label>$VAR[TitlePrimary]</label>
+          <left>16</left><top>170</top><width>$PARAM[captionwidth]</width><height>112</height>
+          <label>$VAR[PosterPlaceholderTitle]</label>
           <font>Card24</font><textcolor>E6F5F5F7</textcolor>
           <align>center</align>
           <visible>!$EXP[BobbiIsRetry]</visible>
@@ -1170,14 +1207,46 @@
   </include>
 
   <!-- ===== state blocks: loading / empty / error ===== -->
+  <!-- TMDbHelper owns the directory and the next action. Keep its offscreen
+       list alive, with container ID 9999, without exposing the source path. -->
+  <include name="BobbiMetadataBridge">
+    <control type="list" id="9999">
+      <left>-1920</left><top>0</top><width>1</width><height>1</height>
+      <orientation>vertical</orientation>
+      <itemlayout width="1" height="1" />
+      <focusedlayout width="1" height="1" />
+      <content target="videos">$INFO[Window(Home).Property(TMDbHelper.Path.Current)]</content>
+    </control>
+    <include content="StateBlock">
+      <param name="y">440</param>
+      <param name="loading">Container(9999).IsUpdating</param>
+      <param name="empty">!Container(9999).IsUpdating + !Integer.IsGreater(Container(9999).NumItems,0)</param>
+    </include>
+    <control type="label">
+      <left>80</left><top>440</top><width>1600</width><height>52</height>
+      <visible>!Container(9999).IsUpdating + Integer.IsGreater(Container(9999).NumItems,0)</visible>
+      <font>Head30</font><textcolor>text</textcolor><aligny>center</aligny>
+      <label>$INFO[Container(9999).NumItems] $LOCALIZE[31025]</label>
+    </control>
+    <control type="button" id="9998">
+      <left>80</left><top>564</top><width>260</width><height>72</height>
+      <label>$LOCALIZE[31666]</label><font>Button28</font>
+      <align>center</align><aligny>center</aligny>
+      <textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
+      <texturefocus colordiffuse="focus" border="36,0,36,0">bobbi/glass/capsule-72.png</texturefocus>
+      <texturenofocus colordiffuse="2EFFFFFF" border="36,0,36,0">bobbi/glass/capsule-72.png</texturenofocus>
+      <onup>noop</onup><ondown>noop</ondown><onleft>noop</onleft><onright>noop</onright>
+      <onclick>Action(Back)</onclick>
+    </control>
+  </include>
   <include name="StateBlock">
     <param name="x">80</param>
     <param name="y">420</param>
     <param name="w">1760</param>
     <param name="loading">false</param>
     <param name="empty">false</param>
-    <param name="emptytitle">$LOCALIZE[32061]</param>
-    <param name="emptyhint">$LOCALIZE[32062]</param>
+    <param name="emptytitle">$LOCALIZE[31581]</param>
+    <param name="emptyhint">$LOCALIZE[31582]</param>
     <definition>
       <control type="group">
         <left>$PARAM[x]</left><top>$PARAM[y]</top><width>$PARAM[w]</width>
@@ -1195,7 +1264,7 @@
           </control>
           <control type="label">
             <left>72</left><top>0</top><width>1200</width><height>52</height>
-            <label>$LOCALIZE[32060]</label><font>Card26</font><textcolor>text2</textcolor><aligny>center</aligny>
+            <label>$LOCALIZE[31580]</label><font>Card26</font><textcolor>text2</textcolor><aligny>center</aligny>
           </control>
         </control>
         <control type="group">

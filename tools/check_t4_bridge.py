@@ -34,23 +34,11 @@ def _require_budget(deadline: float) -> float:
 def probe_t4_site(site: dict, *, fetch_fn=None, media_probe_fn=None, timeout_sec: float = 12.0) -> dict:
     """Validate one type-4 site across home, category, optional search, detail, play, and media under one deadline."""
     deadline = time.monotonic() + float(timeout_sec)
-    site_headers = site.get('headers')
-
-    def default_fetch(url: str) -> bytes:
-        _require_budget(deadline)
-        return t4_http.read(
-            url,
-            deadline,
-            lambda: False,
-            headers=site_headers,
-            expected_origin=site['api'],
-        )
-
-    def run_fetch(url: str) -> bytes:
+    def run_fetch(url: str, payload=None) -> bytes:
         _require_budget(deadline)
         if fetch_fn is not None:
-            return fetch_fn(url)
-        return default_fetch(url)
+            return fetch_fn(url) if payload is None else fetch_fn(url, payload)
+        return t4_http.site_read(site, url, deadline, lambda: False, payload, reader=t4_http.read)
 
     def run_media_probe(url: str, hdrs: dict) -> dict:
         _require_budget(deadline)
@@ -245,7 +233,7 @@ def run_check(
             'live_probes': [],
         }
 
-    can_save = bool(diagnosis.get('can_save_t4'))
+    can_save = bool(diagnosis.get('can_save'))
     if not probe_live:
         return {
             'status': 'IMPORTABLE' if can_save else 'DIAGNOSED',

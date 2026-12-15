@@ -12,7 +12,7 @@
     <!-- Top-centered muted slate title (1:1 on-device Settings > General > About) -->
     <control type="label">
       <left>0</left><top>62</top><width>1920</width><height>62</height>
-      <label>$LOCALIZE[32106]</label>
+      <label>$LOCALIZE[31626]</label>
       <font>SettingsTitle50</font><textcolor>page_title</textcolor>
       <align>center</align><aligny>center</aligny>
     </control>
@@ -90,7 +90,7 @@
     <!-- Bottom-left network management caption -->
     <control type="label">
       <left>112</left><top>840</top><width>328</width><height>32</height>
-      <label>$LOCALIZE[32346]</label>
+      <label>$LOCALIZE[31866]</label>
       <font>Card24</font><textcolor>text2</textcolor><aligny>center</aligny>
     </control>
     <control type="label">
@@ -179,7 +179,7 @@
     </control>
     <control type="label">
       <left>528</left><top>756</top><width>600</width><height>32</height>
-      <label>$LOCALIZE[32347]  ·  $INFO[System.CPUUsage]</label>
+      <label>$LOCALIZE[31867]  ·  $INFO[System.CPUUsage]</label>
       <font>Meta22</font><textcolor>text2</textcolor><aligny>center</aligny>
     </control>
     <control type="progress">
@@ -190,7 +190,7 @@
     </control>
     <control type="label">
       <left>1176</left><top>756</top><width>616</width><height>32</height>
-      <label>$LOCALIZE[32348]  ·  $INFO[system.memory(used)] / $INFO[system.memory(total)] ($INFO[system.memory(used.percent)])</label>
+      <label>$LOCALIZE[31868]  ·  $INFO[system.memory(used)] / $INFO[system.memory(total)] ($INFO[system.memory(used.percent)])</label>
       <font>Meta22</font><textcolor>text2</textcolor><aligny>center</aligny>
     </control>
     <control type="progress">
