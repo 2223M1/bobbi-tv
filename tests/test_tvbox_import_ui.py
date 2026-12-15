@@ -177,6 +177,18 @@ def test_local_alist_replacement_uses_one_address_for_all_affected_folders(local
     assert 'AList × 2' in str(dialog.messages)
 
 
+def test_same_file_reuses_identity_and_revision_without_merging_distinct_files(local):
+    for _ in range(2):
+        assert from_file(local, Dialog(choices=[1], answers=[True]), config(T4))
+        source, = local.sources()
+        snapshot = local.source_snapshot(source.id)
+        if not _:
+            first = snapshot
+        assert snapshot == first
+    assert from_file(local, Dialog(choices=[1], answers=[True]), config(dict(T4, api='https://other.invalid')))
+    assert len(local.sources()) == 2 and local.source_snapshot(source.id) == first
+
+
 @pytest.mark.parametrize('registered', [None, set(), {'one'}, {'unrelated'}])
 def test_bridge_discovers_matching_keys_only_and_keeps_direct_sites(local, monkeypatch, registered):
     calls = []

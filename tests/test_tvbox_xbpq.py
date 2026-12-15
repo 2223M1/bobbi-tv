@@ -39,6 +39,13 @@ def _client(fetch, rules=RULE):
     return t4.Client(site, fetch)
 
 
+def test_missing_home_and_relative_template_offer_base_instead_of_requiring_runtime():
+    doc = _document({k:v for k,v in RULE.items() if k != '主页url'})
+    assert t4.diagnose_config(doc)['missing_base_count'] == 1
+    assert t4.preview(doc, ROOT + '/config.json').sites == t4.preview(_document(RULE)).sites
+    assert not t4.diagnose_config(_document({'分类url':'/broken'}))['missing_base_count']
+
+
 @pytest.mark.parametrize('ext', [RULE, json.dumps(RULE)], ids=['inline', 'json-string'])
 def test_literal_categories_search_multiline_direct_play_and_host_reresolution(tmp_path, ext):
     source = t4.preview(_document(ext)).source('')

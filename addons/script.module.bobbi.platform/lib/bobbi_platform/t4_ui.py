@@ -200,8 +200,10 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None):
             address = classify_t4_url_input(answer)
             if kind == 'bridge_url' and (addresses or {}).get(kind):
                 u = urlsplit(address)
-                if not dialog.yesno(tr(None, '读取手机指定的 T3 服务？', 'Read the T3 service from your phone?'),
-                                    u.scheme + '://' + u.netloc):
+                body = u.scheme + '://' + u.netloc + '\n' + tr(
+                    None, '现在只读取站点列表。\n搜索时会发送站点标识和搜索词。',
+                    'Read the site list now.\nSearches send site IDs and search terms.')
+                if not dialog.yesno(tr(None, '读取手机指定的 T3 服务？', 'Read the T3 service from your phone?'), body):
                     return
             if kind == 'base':
                 base = address
@@ -268,11 +270,11 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None):
         )
         if not action:
             return None
-        if action == 'connect' and dialog.yesno(
+        if action == 'connect' and ((addresses or {}).get('bridge_url') or dialog.yesno(
             tr(None, '连接 T3 服务？', 'Connect to a T3 service?'),
             tr(None, '电视会读取服务的站点列表。\n浏览和搜索时会发送站点标识和搜索词。\n订阅文件留在电视上。',
                'Read the list of sites from this service.\nIt receives site IDs and search terms.\nThe subscription file stays on the TV.'),
-        ):
+        )):
             add_address('bridge_url', tr(None, 'T3 服务地址（留空跳过）', 'T3 service URL (optional)'))
     if not diag.get('can_save'):
         _import_error(dialog, diag)
@@ -280,9 +282,10 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None):
     return t4.preview(raw_bytes, location, **options), location, diag, raw_bytes
 
 
-def import_snapshot(store, location):
-    if location:
-        existing = next((s for s in store.sources() if s.kind == 't4' and s.location == location), None)
+def import_snapshot(store, location, parsed=None):
+    if location or parsed:
+        existing = next((s for s in store.sources() if s.kind == 't4' and s.location == location
+                         and (location or s.metadata['sites'] == parsed.sites)), None)
         if existing:
             return store.source_snapshot(existing.id)
     return None, None
@@ -409,8 +412,8 @@ def add(dialog, vfs, store, previous=None, *, _handoff=None):
         return False
     parsed, location, diag, raw_bytes = prepared
     lives_cnt = diag['counts']['lives']
-    if previous is None and location:
-        expected = import_snapshot(store, location)
+    if previous is None:
+        expected = import_snapshot(store, location, parsed)
         previous = expected[0]
     if not confirm_import(dialog, parsed, diag, previous):
         return False
@@ -469,14 +472,16 @@ def _vod_cards(value, key='list'):
     rows = value.get(key, [])
     if not isinstance(rows, list) or len(rows) > t4.MAX_ROWS:
         raise LibraryError('INVALID_DOCUMENT')
-    out, seen = [], set()
+    out, seen = [], {}
     for row in rows:
         if not isinstance(row, dict):
             raise LibraryError('INVALID_DOCUMENT')
         ident = t4.identifier(row.get('vod_id'))
         if ident in seen:
+            if seen[ident] == row:
+                continue
             raise LibraryError('T4_CHANGED')
-        seen.add(ident)
+        seen[ident] = row
         title = _clean_label(row.get('vod_name'), 240)
         if not title:
             raise LibraryError('INVALID_DOCUMENT')
@@ -554,8 +559,12 @@ def _add_site_results(rows, item, tokens, source, generation, index, data, *, pi
     for name, path in folders:
         token = tokens.put_category(*scope, path, facets=[], name=name)
         keep.append(token)
+        parent = ''
+        if fs and not pinned:
+            parent = path[len(site['extend'].rstrip('/')):].strip('/').rpartition('/')[0]
+        secondary = ' · '.join(x for x in (group, _clean_label(parent, 120)) if x)
         rows.append(item(_clean_label(name), _route(action='t4_cat', **route, cat=token, pg='1'), True,
-                         label2=group or tr(None, '文件夹', 'Folder')))
+                         label2=secondary or tr(None, '文件夹', 'Folder')))
     if cards:
         itoks = tokens.put_item_batch(*scope, [c[1] for c in cards], pinned_tokens=keep)
         if fs:
@@ -609,7 +618,7 @@ def _search_subscription(handle, params, dialog, source, generation, root, item,
                                     label2=localized_message(error) or tr(None, '没有收到有效结果', 'No valid response')))
     if not rows and not retries:
         rows.append(item(tr(None, '没有匹配结果 · 重新搜索', 'No matches · Search again'),
-                         _route(action='t4_search', source=source.id, rev=generation, site='all'), True))
+                         _route(action='t4_search', source=source.id, rev=generation, site='all'), False, playable=False))
     rows.extend(retries)
     require_current()
     xbmcplugin.setPluginCategory(handle, source.name + ' · ' + _clean_label(term))
@@ -671,10 +680,11 @@ def execute_directory(handle, params, store, item):
 
         if action == 'browse' and len(sites) > 1:
             rows = []
-            count = sum(s['searchable'] for s in sites)
+            from .tvbox_search import searchable_indices
+            count = len(searchable_indices(sites))
             if count > 1:
                 rows.append(item(tr(None, '搜索全部 %d 个站点', 'Search all %d sites') % count,
-                                 _route(action='t4_search', source=source.id, rev=generation, site='all'), True,
+                                 _route(action='t4_search', source=source.id, rev=generation, site='all'), False, playable=False,
                                  label2=source.name))
             for idx, s in enumerate(sites):
                 rows.append(item(
@@ -693,6 +703,28 @@ def execute_directory(handle, params, store, item):
             return
 
         site_idx_str = '0' if action == 'browse' else params.get('site', '')
+        if action == 't4_search' and handle < 0:
+            # A keyboard is a command, not a folder. Kodi refreshes the active
+            # folder after playback, so open the same concrete result URL used
+            # by global search instead of re-running the keyboard on each stop.
+            if set(params) != {'action', 'source', 'rev', 'site'}:
+                raise LibraryError('INVALID_VALUE')
+            if site_idx_str == 'all':
+                prompt = tr(None, '搜索此订阅', 'Search this subscription')
+            else:
+                if not re.fullmatch(r'[0-9]{1,3}', site_idx_str) or int(site_idx_str) >= len(sites):
+                    raise LibraryError('INVALID_VALUE')
+                selected_site = sites[int(site_idx_str)]
+                if not selected_site['searchable']:
+                    raise LibraryError('T4_NO_SEARCH')
+                prompt = tr(None, '搜索 %s', 'Search %s') % _clean_label(selected_site['name'], 120)
+            term = dialog.input(prompt).strip()
+            if term:
+                require_current()
+                target = _route(action='t4_search', source=source.id, rev=generation,
+                                site=site_idx_str, q=_text(term, 120))
+                xbmc.executebuiltin('Container.Update("' + target + '")')
+            return
         if action == 't4_search' and site_idx_str == 'all':
             finish(_search_subscription(handle, params, dialog, source, generation, root, item, require_current))
             return
@@ -851,7 +883,7 @@ def execute_directory(handle, params, store, item):
                         rows.append(item(
                             'Search This Site' if en else '搜索本站',
                             _route(action='t4_search', source=source.id, rev=generation, site=site_idx_str),
-                            True,
+                            False, playable=False,
                             label2=(f"Search titles in {site['name']}" if en else f"在「{site['name']}」中搜索影视"),
                         ))
                     cat_tokens = []

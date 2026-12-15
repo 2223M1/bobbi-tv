@@ -184,7 +184,7 @@ def _review_phone_import(dialog, binding, committed, manager=None):
         parsed, location, diag, _ = prepared
         binding.require_current()
         with closing(library_ui.registry(xbmcvfs.translatePath)) as store:
-            expected = t4_ui.import_snapshot(store, location)
+            expected = t4_ui.import_snapshot(store, location, parsed)
             if not t4_ui.confirm_import(dialog, parsed, diag, expected[0]):
                 return finish('declined')
 

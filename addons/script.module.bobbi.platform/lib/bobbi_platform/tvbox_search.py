@@ -22,18 +22,66 @@ def _summary(data, folders):
         more = int(data.get('pagecount') or 1) > 1
     except (ValueError, TypeError, OverflowError):
         more = False
-    reply = {'pagecount': 2 if more or len(cards) + len(dirs) > PAGE_PREVIEW else 1, 'list': [], 'class': []}
-    for row in cards[:PAGE_PREVIEW]:
+    reply = {'list': []}
+    seen = {}
+    for row in cards:
         if not isinstance(row, dict):
             raise LibraryError('INVALID_DOCUMENT')
-        brief = {'vod_id': t4.identifier(row.get('vod_id'))}
+        ident = t4.identifier(row.get('vod_id'))
+        if ident in seen:
+            if seen[ident] == row:
+                continue
+            raise LibraryError('T4_CHANGED')
+        seen[ident] = row
+        if len(seen) > PAGE_PREVIEW:
+            break
+        brief = {'vod_id': ident}
         for key, limit in (('vod_name', 240), ('vod_remarks', 120), ('vod_pic', 8192)):
             v = row.get(key)
             if isinstance(v, str) and not (key == 'vod_pic' and len(v) > limit):
                 brief[key] = v[:limit]
         reply['list'].append(brief)
-    reply['class'] = dirs[:max(0, PAGE_PREVIEW - len(cards))]
+    reply['class'] = dirs[:max(0, PAGE_PREVIEW - len(seen))]
+    reply['pagecount'] = 2 if more or len(seen) + len(dirs) > PAGE_PREVIEW else 1
     return reply
+
+
+def _drive(site):
+    return site['api'], tuple(sorted(site.get('headers', {}).items()))
+
+
+def searchable_indices(sites):
+    """Browsing keeps aliases, searching visits each identical root once."""
+    indices, roots = [], set()
+    for i, site in enumerate(sites):
+        if not site.get('searchable'):
+            continue
+        if site.get('protocol') == 'alist':
+            key = _drive(site), site['extend']
+            if key in roots:
+                continue
+            roots.add(key)
+        indices.append(i)
+    return indices
+
+
+def _ordered(sites, indices, replies):
+    # Search roots can overlap. Only identical absolute paths on the same
+    # drive are aliases. Preserve the first matching site's playback scope.
+    seen = set()
+    for index in indices:
+        data, error = replies.get(index, (None, 'T4_TIMEOUT'))
+        site = sites[index]
+        if data and site.get('protocol') == 'alist':
+            for group, field in (('class', 'type_id'), ('list', 'vod_id')):
+                rows = []
+                for entry in data[group]:
+                    identity = _drive(site), group, entry[field]
+                    if identity not in seen:
+                        rows.append(entry)
+                        seen.add(identity)
+                data[group] = rows
+        yield index, data, error
 
 
 def search(sites, term, fetch, deadline, cancelled):
@@ -41,16 +89,7 @@ def search(sites, term, fetch, deadline, cancelled):
     pending = Queue()
     finished = Queue()
     stop = Event()
-    indices, roots = [], set()
-    for i, site in enumerate(sites):
-        if not site.get('searchable'):
-            continue
-        if site.get('protocol') == 'alist':
-            key = site['api'], site['extend'], tuple(sorted(site.get('headers', {}).items()))
-            if key in roots:
-                continue
-            roots.add(key)
-        indices.append(i)
+    indices = searchable_indices(sites)
     for i in indices:
         pending.put(i)
     end = min(deadline, time.monotonic() + TOTAL_SECONDS)
@@ -92,4 +131,4 @@ def search(sites, term, fetch, deadline, cancelled):
         stop.set()
         for worker in workers:
             worker.join(.1)
-    return [(i, *replies.get(i, (None, 'T4_TIMEOUT'))) for i in indices]
+    return list(_ordered(sites, indices, replies))

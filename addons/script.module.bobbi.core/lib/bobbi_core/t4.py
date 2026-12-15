@@ -302,6 +302,9 @@ def _native_spider(api, ext, common, base, diag, replacements):
     if impl == 'csp_xbpq':
         from .tvbox_xbpq import config
         rule = config(ext, base)
+        if rule is None and not base and config(ext, 'https://base.invalid/') is not None:
+            # Only ask for a base URL if it would actually complete these rules.
+            diag['missing_base_count'] += 1
         if rule is not None:
             url, text, searchable = rule
             attrs = dict(common, searchable=common['searchable'] and searchable)

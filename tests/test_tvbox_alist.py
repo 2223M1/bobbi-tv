@@ -148,6 +148,16 @@ def test_directory_single_file_and_subscription_search(tmp_path, monkeypatch):
         t4_ui.execute_directory(8, dict(action='browse', source=src.id), store, item)
         search, home = params(0), params(1)
         assert not calls and search['site']=='all'
+        assert not rows[0][2]
+        commands = []
+        monkeypatch.setattr(sys.modules['xbmc'], 'executebuiltin', commands.append, raising=False)
+        t4_ui.execute_directory(-1, search, store, item)
+        assert len(commands) == 1 and commands[0].startswith('Container.Update("')
+        result_url = commands[0][len('Container.Update("'):-2]
+        search = {k:v[0] for k,v in parse_qs(urlsplit(result_url).query).items()}
+        assert search['q']=='夜空' and not calls
+        monkeypatch.setitem(sys.modules,'xbmcgui',SimpleNamespace(Dialog=lambda:SimpleNamespace(
+            input=lambda *_: pytest.fail('Reopening a result folder must not prompt again'))))
         rows.clear()
         t4_ui.execute_directory(8, home, store, item)
         assert rows[1][2] and params(1)['action']=='t4_cat'
@@ -195,3 +205,39 @@ def test_subscription_search_collapses_aliased_roots_and_discards_late_results(m
     assert sorted(calls)==['A','慢站'] and exited.is_set()
     assert len(found[1]['list'])==8 and found[1]['pagecount']==2
     assert late==(2,None,'T4_TIMEOUT')
+
+
+def test_overlap_keeps_first_site_and_disambiguates_same_names(tmp_path):
+    spec = dict(CLOUD, ext=[dict(name=n, server=API, startPage=p) for n,p in
+                            [('主目录','/'), ('电影','/Films'), ('副本','/Films')]])
+    source = t4.preview(raw(spec)).source('')
+    sites = source.metadata['sites']
+    assert tvbox_search.searchable_indices(sites) == [0,1]
+    def fetch(site, url, deadline, cancelled, body):
+        return reply(content=[dict(name='shared.mkv',parent='/Films/S',is_dir=False),
+                              dict(name='same', parent='/Films/S1',is_dir=True),
+                              dict(name='same', parent='/Films/S2',is_dir=True)],total=3)
+    (a,one,_),(b,two,_) = tvbox_search.search(sites,'same',fetch,time.monotonic()+3,lambda:False)
+    assert (a,b)==(0,1) and not two['list'] and not two['class']
+    assert len(one['list'])==1 and len(one['class'])==2
+    rows = []
+    with T4TokenStore(tmp_path/'tokens.sqlite3') as db:
+        t4_ui._add_site_results(rows,lambda name,url,folder,label2: (name,label2,url),
+                                 db,source,'a'*64,a,one,grouped=True)
+    assert [row[1] for row in rows] == ['主目录 · Films/S1','主目录 · Films/S2','主目录 · Films/S']
+    assert all('site=0' in r[2] and '/Films' not in r[2] for r in rows)
+
+
+def test_identical_results_collapse_but_disagreeing_ids_are_rejected():
+    a = {'vod_id': 1,'vod_name': 'a'}
+    b = dict(a,vod_id=2)
+    data = {'list':[a]*10+[b]}
+    summary = tvbox_search._summary(data,False)
+    assert summary['pagecount'] == 1
+    assert t4_ui._vod_cards(data) == t4_ui._vod_cards(summary)
+    assert [c[1] for c in t4_ui._vod_cards(data)] == ['1','2']
+    data['list'].append(dict(a,vod_name='different'))
+    with pytest.raises(LibraryError,match='T4_CHANGED'):
+        t4_ui._vod_cards(data)
+    with pytest.raises(LibraryError,match='T4_CHANGED'):
+        tvbox_search._summary(data,False)

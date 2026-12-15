@@ -65,12 +65,14 @@ def test_only_tv_can_connect_and_persist_phone_addresses(import_server, rpc, mon
     def confirm(title, body):
         assert 'private-' not in title + body
         prompts.append(body)
-        if body == 'https://bridge.invalid':
+        if body.startswith('https://bridge.invalid\n'):
+            assert '搜索词' in body or 'search terms' in body
             return approve
         return True
 
     def discover(url, *args):
-        assert connect and approve and 'https://bridge.invalid' in prompts
+        assert connect and approve and len(prompts) == 1
+        assert prompts[0].startswith('https://bridge.invalid\n')
         requests.append(url)
         return b'{"sites":["custom"]}'
 
