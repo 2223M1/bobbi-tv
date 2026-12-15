@@ -445,7 +445,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/utils/views/personal_catalog.py",
-        "line": 224,
+        "line": 225,
         "anchor": "def manage(params=None, rpc=None):"
       },
       "note": "Entry supplies the existing metadata adapter and a lazy phone launcher per invocation. No global capability registry or duplicate renderer; missing optional capabilities do not prevent browsing/manual review. Static responsibility, not device acceptance."

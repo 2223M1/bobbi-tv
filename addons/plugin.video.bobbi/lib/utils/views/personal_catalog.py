@@ -204,11 +204,12 @@ def origin_is_current(params, expected, origin, rpc):
     return xbmc.getInfoLabel('Container.FolderPath') == origin
 
 
-def _profile_rpc(rpc=None):
+def _profile_rpc(rpc=None, *, binding=None):
     """Capture profile/runtime once, before directory IO or modal interaction."""
     from bobbi_platform.paths import ProfileBinding
     from bobbi_platform.runtime import bind_call
-    binding = ProfileBinding()
+    if binding is None:
+        binding = ProfileBinding()
     supplied = rpc is not None
     transport = rpc if supplied else bind_call(binding.root() / 'runtime.json')
 
@@ -550,6 +551,15 @@ def _search_indexes(params, handle, binding, rpc, entry, rows):
     query = dict(view='works', text=term, sort='name')
     monitor = xbmc.Monitor()
     category = _tr(92001, '搜索我的片库') + ' · ' + term
+    try:
+        _, rpc = _profile_rpc(rpc, binding=binding)
+    except _READ_ERRORS:
+        # The local service may still be starting. Keep the same query and a
+        # usable retry button, without falling through to Kodi's video root.
+        binding.require_current()
+        xbmcplugin.setPluginCategory(handle, category)
+        xbmcplugin.setContent(handle, 'videos')
+        return finish_results(handle, empty_state='error')
     start = time.monotonic()
     failed = []
     candidates = []
@@ -705,9 +715,10 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
             xbmcplugin.addDirectoryItems(handle, rows, len(rows))
             xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
             return
-        binding, rpc = _profile_rpc(rpc)
         if mode == 'search_scopes':
-            return _search_indexes(params, handle, binding, rpc, entry, rows)
+            from bobbi_platform.paths import ProfileBinding
+            return _search_indexes(params, handle, ProfileBinding(), rpc, entry, rows)
+        binding, rpc = _profile_rpc(rpc)
         if (rail and not params.get('provider') and not params.get('source')) or mode == 'saved':
             from lib.utils.views.catalog_saved_views import current, resolve
             saved = current(params.get('view_id') if mode == 'saved' else None)
@@ -729,7 +740,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
         if not mounted and not params.get('provider') and len(accounts) == 1 and not mounts:
             params = dict(params, provider=accounts[0]['provider'], scope=scope_key(accounts[0]))
         if not mounted and not params.get('provider'):
-            if not rail:
+            if not rail and mode != 'index_sources':
                 entry(_tr(91581, '常用视图'), route(action='personal_catalog', mode='views'))
             for account in accounts:
                 entry(NAMES.get(account['provider'], account['provider']), route(
@@ -754,7 +765,8 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                 entry(_tr(91589, '添加或管理个人网盘'), route(action='personal_catalog_manage'), False,
                       _tr(91590, '原有 CD2、NAS 和本机视频仍可从原目录浏览'))
             entry(_tr(91591, '浏览原文件与已有挂载'), 'plugin://plugin.video.bobbi.library/')
-            entry(_tr(91592, '已有聚合片库'), route(action='bobbi_library'))
+            if mode != 'index_sources':
+                entry(_tr(91592, '已有聚合片库'), route(action='bobbi_library'))
         else:
             account = mounted_for(params, rpc) if mounted else account_for(params, accounts)
             if mode == 'owned':
@@ -896,6 +908,9 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
             from lib.cinema.frontend_contract import apply_rail_state
             apply_rail_state(rows, state, revision=revision, scope=presentation_scope)
         xbmcplugin.addDirectoryItems(handle, rows, len(rows))
+        if mode == 'index_sources':
+            from lib.utils.kodi.directory_focus import finish_results
+            return finish_results(handle)
         xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
     except (ValueError, OSError, RuntimeError, KeyError, TypeError) as error:
         saved_error = str(error).startswith(('CATALOG_VIEW_', 'CATALOG_PARENT_'))

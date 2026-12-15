@@ -264,6 +264,36 @@ def test_no_results_describes_the_reason_without_management_or_fake_cards(librar
         assert len({key for key, _ in probes}) == len(probes)
 
 
+def test_manage_empty_indexes_keeps_the_mount_alongside_the_only_cloud_account(library):
+    library.cloud()
+    path = library.mount()
+    assert not library.render()
+    assert library.properties['Bobbi.Search.State'] == 'unindexed'
+    library.queries.clear()
+    rows = library.render(dict(mode='index_sources'))
+    assert rows[0][0]['provider'] == '115'
+    assert rows[1][0]['source'] == path['source_id']
+    assert all(r[2] for r in rows)
+    assert any(url == 'plugin://plugin.video.bobbi.library/' for url, _, _ in library.ui.rows)
+    assert not library.queries
+
+
+@pytest.mark.parametrize('bad_registration', [None, 'not-json'])
+def test_search_can_retry_a_missing_or_unready_local_service(library, monkeypatch, tmp_path, bad_registration):
+    from bobbi_platform import paths
+    from bobbi_platform.emby_dynamic import _profile_tag
+    binding = paths.ProfileBinding(lambda key: tmp_path / key)
+    monkeypatch.setattr(paths, 'ProfileBinding', lambda: binding)
+    if bad_registration:
+        binding.root().mkdir(parents=True, exist_ok=True)
+        (binding.root() / 'runtime.json').write_text(bad_registration, encoding='utf-8')
+    library.ui.catalog.execute(dict(SEARCH, profile=_profile_tag(binding.root())), 17)
+    assert library.properties['Bobbi.Search.State'] == 'error'
+    assert not library.ui.rows and TERM in library.ui.category
+    assert library.ui.ended[-1][1].get('succeeded', True)
+    assert not library.ui.ended[-1][1]['cacheToDisc']
+
+
 def test_missing_container_setter_notifies_without_fake_rows(library, monkeypatch):
     monkeypatch.delattr(sys.modules['xbmcplugin'], 'setProperty')
     assert not library.render()

@@ -55,15 +55,21 @@ def is_ui_action():
         return False
 
 
-def _current_library_query(xbmc, binding):
-    """Read only the visible profile's own search. Never persist a private term."""
-    from bobbi_platform.emby_dynamic import _profile_tag
+def _current_search_query(xbmc, binding):
+    """Edit the visible query, including a search opened from another category."""
     from lib.cinema.search_groups import query_text
     folder = urlsplit(xbmc.getInfoLabel('Container.FolderPath'))
     if (folder.scheme, folder.netloc, folder.path) != ('plugin', 'plugin.video.bobbi', '/'):
         return ''
     values = parse_qs(folder.query)
+    if binding is None:
+        if (values.get('action') != ['am6b_streaming_search'] or values.get('section') != ['multi']
+                or len(values.get('query', ())) != 1):
+            return ''
+        return query_text(values['query'][0])
+    from bobbi_platform.emby_dynamic import _profile_tag
     if (values.get('action') != ['personal_catalog'] or values.get('mode') != ['search_scopes']
+            or len(values.get('text', ())) != 1
             or values.get('profile') != [_profile_tag(binding.root())]):
         return ''
     return query_text(values.get('text', [''])[0])
@@ -84,9 +90,10 @@ def search_prompt(params):
         from bobbi_platform.paths import ProfileBinding
         binding = ProfileBinding()
     initial = params.get('query', previous)
-    again = section == 'personal' and params.get('again') in ('edit', 'retry')
+    again = (section == 'personal' and params.get('again') in ('edit', 'retry')
+             or section == 'multi' and params.get('again') == 'edit')
     if again:
-        initial = _current_library_query(xbmc, binding)
+        initial = _current_search_query(xbmc, binding)
         if not initial:
             return
     if not isinstance(initial, str):

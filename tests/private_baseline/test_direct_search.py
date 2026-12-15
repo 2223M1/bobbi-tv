@@ -175,6 +175,23 @@ def test_library_edit_or_retry_uses_visible_term_and_replaces_only_current_direc
     ui.dialog.select.assert_not_called()
 
 
+def test_cross_category_edit_uses_current_online_query_instead_of_unrelated_history(ui):
+    ui.videos = True
+    ui.folder = groups.route('am6b_streaming_search', section='multi', query=TERM, page=2)
+    ui.term = 'New name'
+    cinema_ui.search_prompt({'section':'multi', 'again':'edit'})
+    assert ui.prompts[0][0] == TERM
+    _, params = opened(ui, replace=True)
+    assert params == dict(action='am6b_streaming_search', section='multi', query=ui.term, page='1')
+    assert ui.history == {PUBLIC: ui.term}
+
+
+def test_again_edit_never_copies_private_text_into_online_prompt(ui):
+    ui.folder = private_folder(ui)
+    cinema_ui.search_prompt({'section':'multi', 'again':'edit'})
+    assert not ui.prompts and not ui.commands and ui.history == {PUBLIC: 'Online title'}
+
+
 def test_cancelling_private_edit_does_not_navigate_or_overwrite_public_term(ui):
     ui.folder = private_folder(ui)
     ui.confirmed = False

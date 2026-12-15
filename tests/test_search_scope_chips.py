@@ -14,10 +14,10 @@ def test_empty_results_offer_the_right_recovery_without_a_new_history_entry():
     views = ET.parse(SKIN / '1080p/Includes_Views.xml')
     for state, action in (
         ('unavailable', 'Container.Refresh'),
-        ('online', 'section=multi)'),
+        ('online', 'section=multi&again=edit)'),
         ('error', 'section=personal&again=retry)'),
         ('empty', 'section=personal&again=edit)'),
-        ('unindexed', 'action=personal_catalog_manage)'),
+        ('unindexed', 'Container.Update("plugin://plugin.video.bobbi/?action=personal_catalog&mode=index_sources")'),
     ):
         condition = f'String.IsEqual(Container.Property(Bobbi.Search.State),{state})'
         assert actions[condition].endswith(action)
