@@ -46,7 +46,7 @@ def episode(path):
 
 
 def _listing(site, fetch, query):
-    from .t4 import MAX_ROWS
+    from .t4 import MAX_ROWS, image_url
     page = query.get('pg', 1)
     search = 'wd' in query
     base = _inside(site, query.get('t', site['extend']))
@@ -76,9 +76,16 @@ def _listing(site, fetch, query):
             continue
         seen.add(path)
         if row['is_dir']:
-            folders.append(dict(type_id=path, type_name=name))
+            entry = dict(type_id=path, type_name=name)
+            folders.append(entry)
         elif name.lower().endswith(MEDIA):
-            videos.append(dict(vod_id=path, vod_name=name, vod_remarks=_relative(site, parent) if search else ''))
+            entry = dict(vod_id=path, vod_name=name, vod_remarks=_relative(site, parent) if search else '')
+            videos.append(entry)
+        else:
+            continue
+        thumb = image_url(row.get('thumb'), site['api'])
+        if thumb:
+            entry['thumb'] = thumb
     return {'class': folders, 'list': videos, 'page': page,
             'pagecount': max(page, (total + PAGE_SIZE - 1) // PAGE_SIZE)}
 

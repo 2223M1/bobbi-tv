@@ -5,7 +5,6 @@ from urllib.parse import urlencode, urlsplit
 from bobbi_core import t4
 from bobbi_core.library_contract import LibraryError, MAX_CATALOG_BYTES, _text
 from bobbi_core.playback_request import SelectionChanged
-from bobbi_core.source_endpoint import endpoint
 from .i18n import is_english, tr
 from .source_media_http import localized_message
 from .t4_http import _opaque, read, selection, selection_with_play_token, selection_with_token
@@ -31,13 +30,24 @@ def _clean_label(value, limit=240, fallback=''):
     )
 
 
-def _safe_poster(raw_pic) -> str:
-    if not isinstance(raw_pic, str) or not raw_pic.strip():
-        return ''
-    try:
-        return endpoint(raw_pic.strip())
-    except LibraryError:
-        return ''
+def _media_cards(plugin, handle):
+    setter = getattr(plugin, 'setProperty', None)
+    if handle >= 0 and callable(setter):
+        setter(handle, 'Bobbi.MediaCards', 'true')
+
+
+def _folder_art(entry, row, api):
+    thumb = t4.image_url(row.get('thumb'), api) or t4.image_url(row.get('type_pic'), api)
+    if thumb:
+        entry[1].setArt({'thumb': thumb})
+
+
+def _episode_mark(label):
+    # Episode order may differ from its number (specials, reverse-sorted or
+    # partial seasons). A positional index must never become an episode label.
+    match = re.match(r'(?i)^(?:(?:第\s*)?(\d{1,4})\s*[集话期]|(?:S\d+)?E(?:P(?:ISODE)?)?\s*(\d{1,4})'
+                     r'(?=\s|[·:：-]|$)|(\d{1,3})$)', label.strip())
+    return match.group(match.lastindex).zfill(2) if match else ''
 
 
 def _pick(dialog, title, entries):
@@ -468,7 +478,7 @@ def _rows(value, key, id_key, label_key):
     return out
 
 
-def _vod_cards(value, key='list'):
+def _vod_cards(value, key='list', *, api=''):
     rows = value.get(key, [])
     if not isinstance(rows, list) or len(rows) > t4.MAX_ROWS:
         raise LibraryError('INVALID_DOCUMENT')
@@ -486,8 +496,7 @@ def _vod_cards(value, key='list'):
         if not title:
             raise LibraryError('INVALID_DOCUMENT')
         remarks = _clean_label(row.get('vod_remarks'), 120)
-        poster = _safe_poster(row.get('vod_pic'))
-        out.append((title, ident, remarks, poster))
+        out.append((title, ident, remarks, t4.card_art(row, api)))
     return out
 
 
@@ -551,12 +560,12 @@ def _add_site_results(rows, item, tokens, source, generation, index, data, *, pi
     site = source.metadata['sites'][index]
     fs = site.get('protocol') == 'alist'
     folders = _rows(data, 'class', 'type_id', 'type_name') if fs else []
-    cards = _vod_cards(data)
+    cards = _vod_cards(data, api=site['api'])
     scope = (source.id, generation, _opaque(site['key']))
     route = dict(source=source.id, rev=generation, site=str(index))
     group = _clean_label(site['name'], 120) if grouped else ''
     keep = list(pinned)
-    for name, path in folders:
+    for pos, (name, path) in enumerate(folders):
         token = tokens.put_category(*scope, path, facets=[], name=name)
         keep.append(token)
         parent = ''
@@ -565,20 +574,26 @@ def _add_site_results(rows, item, tokens, source, generation, index, data, *, pi
         secondary = ' · '.join(x for x in (group, _clean_label(parent, 120)) if x)
         rows.append(item(_clean_label(name), _route(action='t4_cat', **route, cat=token, pg='1'), True,
                          label2=secondary or tr(None, '文件夹', 'Folder')))
+        _folder_art(rows[-1], data['class'][pos], site['api'])
     if cards:
         itoks = tokens.put_item_batch(*scope, [c[1] for c in cards], pinned_tokens=keep)
         if fs:
             from bobbi_core.tvbox_alist import LINE, episode
             entries = [(tok, vid, LINE, episode(vid), title) for (title, vid, _, _), tok in zip(cards, itoks)]
             itoks = tokens.put_file_batch(*scope, entries, pinned_tokens=keep)
-        for (title, _, remarks, poster), token in zip(cards, itoks):
+        for (title, _, remarks, art), token in zip(cards, itoks):
             secondary = ' · '.join(x for x in (group, remarks) if x)
             target = _route(action='t4_play', **route, ptok=token) if fs else _route(action='t4_detail', **route, tok=token)
             entry = item(title, target, not fs, label2=secondary or (_clean_label(site['name']) if fs else ''))
+            if not fs and not art and remarks and len(remarks) <= 12:
+                setter = getattr(entry[1], 'setProperty', None)
+                if callable(setter):
+                    setter('Bobbi.Preview.Mark', remarks)
+                    setter('Bobbi.Preview.Origin', group or _clean_label(site['name']))
             if not fs:
                 entry[1].setInfo('video', {'title': title, 'mediatype': 'tvshow'})
-                if poster:
-                    entry[1].setArt({'poster': poster, 'thumb': poster})
+            if art:
+                entry[1].setArt(art)
             rows.append(entry)
 
 
@@ -612,7 +627,8 @@ def _search_subscription(handle, params, dialog, source, generation, root, item,
                     error = 'INVALID_DOCUMENT'
                 else:
                     if data['pagecount'] > 1:
-                        rows.append(item(tr(None, '查看更多 · ', 'More from ') + label, target, True))
+                        rows.append(item(tr(None, '查看更多 · ', 'More from ') + label, target, True,
+                                         properties={'Bobbi.NextPage': 'true'}))
             if error:
                 retries.append(item(tr(None, '重试 · ', 'Retry · ') + label, target, True,
                                     label2=localized_message(error) or tr(None, '没有收到有效结果', 'No valid response')))
@@ -623,6 +639,7 @@ def _search_subscription(handle, params, dialog, source, generation, root, item,
     require_current()
     xbmcplugin.setPluginCategory(handle, source.name + ' · ' + _clean_label(term))
     xbmcplugin.setContent(handle, 'files')
+    _media_cards(xbmcplugin, handle)
     xbmcplugin.addDirectoryItems(handle, rows, len(rows))
     return True
 
@@ -698,6 +715,7 @@ def execute_directory(handle, params, store, item):
             require_current()
             xbmcplugin.setPluginCategory(handle, source.name)
             xbmcplugin.setContent(handle, 'files')
+            _media_cards(xbmcplugin, handle)
             xbmcplugin.addDirectoryItems(handle, rows, len(rows))
             finish(True)
             return
@@ -868,6 +886,7 @@ def execute_directory(handle, params, store, item):
         content = 'videos'
         category_label = site['name'] if source.name == site['name'] else f"{source.name} · {site['name']}"
         filesystem = site.get('protocol') == 'alist'
+        media_cards = 'pick' not in params
 
         try:
             with T4TokenStore(root / 't4-tokens.sqlite3') as tstore:
@@ -887,7 +906,8 @@ def execute_directory(handle, params, store, item):
                             label2=(f"Search titles in {site['name']}" if en else f"在「{site['name']}」中搜索影视"),
                         ))
                     cat_tokens = []
-                    for cname, cid in ([] if filesystem else _rows(home, 'class', 'type_id', 'type_name')):
+                    categories = [] if filesystem else _rows(home, 'class', 'type_id', 'type_name')
+                    for pos, (cname, cid) in enumerate(categories):
                         facets = list(_filter_options(home, cid))
                         ctok = tstore.put_category(
                             source.id,
@@ -904,6 +924,7 @@ def execute_directory(handle, params, store, item):
                             True,
                             label2=('Category · Filterable' if facets else 'Category') if en else ('分类 · 可筛选' if facets else '分类'),
                         ))
+                        _folder_art(rows[-1], home['class'][pos], site['api'])
                     _add_site_results(rows, item, tstore, source, generation, site_idx, home, pinned=cat_tokens)
                     if filesystem and home.get('pagecount', 1) > 1:
                         root_tok = tstore.put_category(*token_scope, site['extend'], facets=[], name=site['name'])
@@ -1104,7 +1125,8 @@ def execute_directory(handle, params, store, item):
                     detail = client.detail_record(raw_vid)
                     vtitle = _clean_label(detail['title'], 240, site['name'])
                     plot = _clean_label(detail.get('plot', ''), 4096)
-                    poster = detail.get('poster', '')
+                    series_art = {k: detail[k] for k in ('poster', 'thumb', 'landscape') if detail.get(k)}
+                    episode_thumbs = detail.get('episode_thumbs', {})
                     lines = detail['lines']
                     queueable = {name for name,episodes in lines if len(episodes)>1}
                     total_eps = sum(len(eps) for _, eps in lines)
@@ -1142,10 +1164,18 @@ def execute_directory(handle, params, store, item):
                             if _ln_n in queueable and callable(menu):
                                 queue=_route(action='t4_line_queue',source=source.id,rev=generation,site=site_idx_str,ptok=ptok)
                                 menu([('Play this line from here' if en else '从本集起连播这条线路','RunPlugin('+queue+')')])
-                            if poster:
-                                li_row[1].setArt({'poster': poster, 'thumb': poster})
+                            art = dict(series_art)
+                            thumbs = episode_thumbs.get(_ln_n)
+                            if thumbs and thumbs[ep_num - 1]:
+                                art['thumb'] = thumbs[ep_num - 1]
+                            mark = _episode_mark(lines_by_name[_ln_n][ep_num - 1][0]) if not art else ''
+                            if mark and hasattr(li_row[1], 'setProperty'):
+                                li_row[1].setProperty('Bobbi.Preview.Episode', mark)
+                            if art:
+                                li_row[1].setArt(art)
                             rows.append(li_row)
 
+                    lines_by_name = dict(lines)
                     if 'ln' not in params and 'pg' not in params and total_eps <= DETAIL_PAGE_SIZE:
                         content = 'episodes'
                         batch_specs = []
@@ -1182,6 +1212,8 @@ def execute_directory(handle, params, store, item):
                                 True,
                                 label2=f'Paginated ({DETAIL_PAGE_SIZE} eps/page)' if en else f'分页选集（每页 {DETAIL_PAGE_SIZE} 集）',
                             ))
+                            if series_art:
+                                rows[-1][1].setArt(series_art)
                     else:
                         content = 'episodes'
                         if 'ln' in params:
@@ -1243,6 +1275,7 @@ def execute_directory(handle, params, store, item):
                 raise
             # Same-generation expired directory token provides an explicit refresh path back to site home (A08-03).
             content = 'files'
+            media_cards = False
             rows = [
                 item(
                     'Page Token Expired · Return to Site Home to Refresh' if en else '页面令牌已过期 · 返回站点首页刷新',
@@ -1256,6 +1289,8 @@ def execute_directory(handle, params, store, item):
         require_current()
         xbmcplugin.setPluginCategory(handle, category_label)
         xbmcplugin.setContent(handle, content)
+        if media_cards:
+            _media_cards(xbmcplugin, handle)
         xbmcplugin.addDirectoryItems(handle, rows, len(rows))
         finish(True)
     except SelectionChanged:

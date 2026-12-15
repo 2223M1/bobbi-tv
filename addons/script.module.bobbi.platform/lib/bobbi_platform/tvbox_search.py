@@ -12,7 +12,7 @@ TOTAL_SECONDS = 8.0
 PAGE_PREVIEW = 8
 
 
-def _summary(data, folders):
+def _summary(data, folders, api=''):
     """Don't pin entire two-megabyte replies while slower sites are still reading."""
     cards = data.get('list')
     dirs = data.get('class', []) if folders else []
@@ -36,10 +36,12 @@ def _summary(data, folders):
         if len(seen) > PAGE_PREVIEW:
             break
         brief = {'vod_id': ident}
-        for key, limit in (('vod_name', 240), ('vod_remarks', 120), ('vod_pic', 8192)):
+        for key, limit in (('vod_name', 240), ('vod_remarks', 120)):
             v = row.get(key)
-            if isinstance(v, str) and not (key == 'vod_pic' and len(v) > limit):
+            if isinstance(v, str):
                 brief[key] = v[:limit]
+        for key, url in t4.card_art(row, api).items():
+            brief['vod_pic' if key == 'poster' else key] = url
         reply['list'].append(brief)
     reply['class'] = dirs[:max(0, PAGE_PREVIEW - len(seen))]
     reply['pagecount'] = 2 if more or len(seen) + len(dirs) > PAGE_PREVIEW else 1
@@ -106,7 +108,7 @@ def search(sites, term, fetch, deadline, cancelled):
             site = sites[index]
             try:
                 client = t4.Client(site, lambda u, body=None: fetch(site, u, end, expired, body))
-                data = _summary(client.search(term, 1), site.get('protocol') == 'alist')
+                data = _summary(client.search(term, 1), site.get('protocol') == 'alist', site['api'])
                 finished.put((index, data, ''))
             except (ValueError, OSError, RuntimeError, TypeError) as exc:
                 finished.put((index, None, getattr(exc, 'code', 'T4_NETWORK')))

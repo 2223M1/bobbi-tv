@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 import hashlib
 import json
 import re
-from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlunsplit
 from uuid import uuid4
 
 from .source_endpoint import endpoint as source_endpoint
@@ -104,6 +104,54 @@ def document(raw, *, config=False):
 
 def endpoint(url):
     return source_endpoint(url, 'T4_URL')
+
+
+def image_url(value, base=''):
+    """Kodi may cache artwork URLs. Only pass public image parameters, never signed links."""
+    if not isinstance(value, str) or not value.strip():
+        return ''
+    try:
+        value = _text(value.strip(), 8192)
+        if base and value.startswith('/'):
+            value = urljoin(base, value)
+        url = endpoint(value)
+        parts = urlsplit(url)
+        path = unquote(parts.path)
+        if (not path or any(c in path for c in ('|', '?', '#', '\\', '\r', '\n'))
+                or _SENSITIVE_HEADER_VALUE_RE.search(path)):
+            return ''
+        if parts.query and not all(re.fullmatch(
+                r'(?:(?:w|h|width|height|quality|q|v)=[0-9]{1,12}|(?:format|fit)=[a-zA-Z]{1,12})', arg)
+                for arg in parts.query.split('&')):
+            return ''
+        return url
+    except ValueError:
+        return ''
+
+
+def card_art(row, base=''):
+    """Keep the portrait and wide images separate, with a native thumbnail fallback."""
+    poster = image_url(row.get('vod_pic'), base)
+    wide = image_url(row.get('vod_pic_slide'), base) or image_url(row.get('landscape'), base)
+    thumb = image_url(row.get('vod_pic_thumb'), base) or image_url(row.get('thumb'), base)
+    return {k: v for k, v in (('poster', poster), ('landscape', wide), ('thumb', thumb or wide or poster)) if v}
+
+
+def _episode_images(row, lines, base):
+    """Optional vod_play_pic groups must align exactly with the provider's lines and episodes."""
+    raw = row.get('vod_play_pic')
+    if not isinstance(raw, str) or not raw:
+        return {}
+    groups = raw.split('$$$', len(lines))
+    if len(groups) != len(lines):
+        return {}
+    images = {}
+    for (name, episodes), group in zip(lines, groups):
+        pics = group.split('#', len(episodes))
+        if len(pics) == len(episodes):
+            images[name] = [image_url(pic.removeprefix(label + '$'), base)
+                            for pic, (label, _) in zip(pics, episodes)]
+    return images
 
 
 def compact(value):
@@ -616,15 +664,14 @@ class Client:
                 seen.add(ident)
                 episodes.append((_text(label, 240), _text(ident, 8192)))
             lines.append((_text(name, 120), episodes))
-        pic = str(row.get('vod_pic') or '').strip()
-        try:
-            pic = endpoint(pic) if pic else ''
-        except LibraryError:
-            pic = ''
+        art = card_art(row, self.site['api'])
         return dict(
             vod_id=item_id,
             title=_text(row.get('vod_name') or item_id, 240),
-            poster=pic,
+            poster=art.get('poster', ''),
+            landscape=art.get('landscape', ''),
+            thumb=art.get('thumb', ''),
+            episode_thumbs=_episode_images(row, lines, self.site['api']),
             remarks=str(row.get('vod_remarks') or '').strip()[:120],
             year=str(row.get('vod_year') or '').strip()[:16],
             type_name=str(row.get('type_name') or '').strip()[:80],

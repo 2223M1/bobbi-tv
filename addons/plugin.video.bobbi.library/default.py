@@ -31,7 +31,7 @@ def route(**values):
     return 'plugin://plugin.video.bobbi.library/?' + urlencode(values)
 
 
-def item(label, target, folder=True, label2='', properties=None, info=None, *, playable=True):
+def item(label, target, folder=True, label2='', properties=None, info=None, *, playable=True, art=None):
     row = xbmcgui.ListItem(label=label)
     if label2:
         row.setLabel2(label2)
@@ -45,7 +45,7 @@ def item(label, target, folder=True, label2='', properties=None, info=None, *, p
         # Kodi initializes size to zero. Unknown is -1, not a fabricated 0 B.
         row.setInfo('video', dict({'size': -1}, **(info or {})))
     row.setContentLookup(False)
-    row.setArt({'icon': 'DefaultFolder.png' if folder or not playable else 'DefaultVideo.png'})
+    row.setArt({'icon': 'DefaultFolder.png' if folder or not playable else 'DefaultVideo.png', **(art or {})})
     if not folder:
         # Kodi executes nonfolder, nonplayable plugin items as script actions.
         # A modal menu is not a directory and must not cancel a fake listing.
@@ -312,11 +312,13 @@ def execute(handle, params):
                 if not xbmcvfs.exists(path):
                     raise LibraryError('SOURCE_UNAVAILABLE')
                 listing, metadata = listing_with_metadata(path)
+                artwork = getattr(metadata, 'artwork', {})
                 for folder, name in listing[offset:offset + PAGE_SIZE]:
                     child = relative + '/' + name if relative else name
                     play_action = 'play_pointer' if name.lower().endswith('.strm') else 'play'
                     rows.append(item(name, route(action='browse' if folder else play_action,
-                        source=source.id, relative=child), folder, info=metadata.get(name) if not folder else None))
+                        source=source.id, relative=child), folder, info=metadata.get(name) if not folder else None,
+                        art=artwork.get(name)))
             if len(listing) > offset + PAGE_SIZE:
                 more = dict(params) if searched else dict(action='browse', source=source.id, relative=relative)
                 rows.append(item(_tr(32009, '下一页', 'Next Page'), route(**dict(more, offset=offset + PAGE_SIZE)),

@@ -1,9 +1,66 @@
 """Presentation-only library metadata; never fetch media or expose credentials."""
 from datetime import datetime
 import os
+import stat
 from urllib.parse import unquote, urlsplit
 
 from .libraries import LibraryError, MAX_DIRECTORY_ITEMS, directory_items
+
+
+class _LocalMetadata(dict):
+    """Keep artwork out of file_info and preserve the (listing, metadata) interface."""
+    def __init__(self):
+        super().__init__()
+        self.artwork = {}
+
+
+_ART_EXTENSIONS = ('.jpg', '.png', '.webp')
+
+
+def _ordinary_file(info):
+    return stat.S_ISREG(info.st_mode) and not (
+        getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _local_art_root(path):
+    """Check ancestors once per listing, without resolving symlinks or junctions."""
+    text = path.decode('utf-8') if isinstance(path, bytes) else path
+    if (not os.path.isabs(text) or text.startswith(('//', '\\\\')) or '://' in text
+            or any(c in text for c in ('|', '?', '\r', '\n')) or '..' in text.replace('\\', '/').split('/')):
+        return ''
+    current = os.path.normpath(path)
+    ancestors = []
+    while os.path.dirname(current) != current:
+        ancestors.append(current)
+        current = os.path.dirname(current)
+    try:
+        for parent in reversed(ancestors):
+            info = os.lstat(parent)
+            if not stat.S_ISDIR(info.st_mode) or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                return ''
+    except OSError:
+        return ''
+    return text
+
+
+def _local_artwork(root, listing, images):
+    def find(stem):
+        for ext in _ART_EXTENSIONS:
+            name = images.get((stem + ext).casefold())
+            if name:
+                return os.path.join(root, name)
+        return ''
+
+    art = {}
+    for folder, name in listing:
+        stem = name if folder else os.path.splitext(name)[0]
+        cover, poster = find(stem), find(stem + '-poster')
+        thumb, wide = find(stem + '-thumb'), find(stem + '-fanart')
+        if cover or poster or thumb or wide:
+            fields = {'poster': poster or cover, 'thumb': thumb or cover or poster or wide,
+                      'fanart': wide, 'landscape': wide}
+            art[name] = {key: value for key, value in fields.items() if value}
+    return art
 
 
 def source_presentation(source):
@@ -74,7 +131,7 @@ def native_listing(response, path):
 
 def local_listing(path):
     """Local sources need not be registered for Kodi's remote-files API."""
-    dirs, files, metadata = [], [], {}
+    dirs, files, metadata, images = [], [], _LocalMetadata(), {}
     # Embedded CE Python can use an ASCII filesystem codec. Kodi paths and
     # cloud filenames are UTF-8; a bytes scan avoids surrogate-escaped names
     # and also lets users enter a Chinese-named child directory. Windows keeps
@@ -94,8 +151,18 @@ def local_listing(path):
             (dirs if folder else files).append(name)
             if not folder:
                 try:
-                    stat = entry.stat()
-                    metadata[name] = file_info(stat.st_size, datetime.fromtimestamp(stat.st_mtime).isoformat())
+                    image = name.lower().endswith(_ART_EXTENSIONS)
+                    info = entry.stat(follow_symlinks=False) if image else entry.stat()
+                    metadata[name] = file_info(info.st_size, datetime.fromtimestamp(info.st_mtime).isoformat())
+                    if (image and _ordinary_file(info) and not any(c in name for c in '/\\:|?')
+                            and name.isprintable()):
+                        key = name.casefold()
+                        images[key] = name if key not in images else None
                 except OSError:
                     pass
-    return directory_items(dirs, files, pointers=True), metadata
+    listing = directory_items(dirs, files, pointers=True)
+    if images:
+        root = _local_art_root(scan_path)
+        if root:
+            metadata.artwork = _local_artwork(root, listing, images)
+    return listing, metadata

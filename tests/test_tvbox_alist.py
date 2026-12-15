@@ -119,24 +119,32 @@ def test_paging_guest_search_and_line_validation():
 
 
 def test_directory_single_file_and_subscription_search(tmp_path, monkeypatch):
-    rows, calls = [], []
+    rows, calls, properties = [], [], []
+    poster = 'https://img.invalid/poster.jpg'
+    wide = 'https://img.invalid/landscape.webp'
+    thumb = 'https://img.invalid/still.jpg?w=480'
+
     def request(url, *args, **kw):
         calls.append(url)
         if url.startswith(API):
             assert kw['payload'].get('path', kw['payload'].get('parent')) == '/Movie'
-            return reply(content=[dict(name=FILE, is_dir=False),dict(name='2026', is_dir=True)], total=2)
+            return reply(content=[dict(name=FILE, is_dir=False, thumb=thumb),
+                                  dict(name='2026', is_dir=True, thumb='/directory.jpg')], total=2)
         if 'slow.invalid' in url:
             raise LibraryError('T4_TIMEOUT')
-        return t4.compact({'list':[dict(vod_id='secret-id', vod_name='夜空')]}).encode()
+        return t4.compact({'list':[dict(vod_id='secret-id', vod_name='夜空', vod_pic=poster,
+                                         vod_pic_slide=wide, vod_pic_thumb=thumb)]}).encode()
 
     def item(label, url, folder, label2='', **kwargs):
-        return url, SimpleNamespace(label=label, label2=label2, setInfo=lambda *a:None), folder
+        art = {}
+        return url, SimpleNamespace(label=label, label2=label2, setInfo=lambda *a:None,
+                                    art=art, setArt=art.update), folder
 
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Monitor=lambda: SimpleNamespace(abortRequested=lambda:False)))
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda:SimpleNamespace(input=lambda *_:'夜空')))
     monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(setPluginCategory=lambda *a:None,
         setContent=lambda *a:None, addDirectoryItems=lambda h, entries, n: rows.extend(entries),
-        endOfDirectory=lambda *a, **kw:None))
+        endOfDirectory=lambda *a, **kw:None, setProperty=lambda *a: properties.append(a)))
     monkeypatch.setattr(paths, 'ProfileBinding', lambda: SimpleNamespace(root=lambda:tmp_path, is_current=lambda:True))
     monkeypatch.setattr(source_library_ui, 'operation', lambda f:f(time.monotonic()+5,lambda:False))
     monkeypatch.setattr(t4_ui, 'read', request)
@@ -162,14 +170,22 @@ def test_directory_single_file_and_subscription_search(tmp_path, monkeypatch):
         t4_ui.execute_directory(8, home, store, item)
         assert rows[1][2] and params(1)['action']=='t4_cat'
         assert not rows[2][2] and params(2)['action']=='t4_play'
+        assert calls == [API + '/api/fs/list']
+        assert rows[1][1].art == {'thumb': API + '/directory.jpg'}
+        assert rows[2][1].art == {'thumb': thumb}
         rows.clear()
         calls.clear()
         t4_ui.execute_directory(8, search, store, item)
         assert len(calls)==3
         assert [params(i)['site'] for i in range(len(rows))]==['0','0','2','3']
         assert rows[1][1].label2=='影视' and rows[2][1].label2=='测试频道'
+        assert rows[0][1].art == {'thumb': API + '/directory.jpg'}
+        assert rows[1][1].art == {'thumb': thumb}
+        assert rows[2][1].art == {'poster': poster, 'landscape': wide, 'thumb': thumb}
+        assert properties == [(8, 'Bobbi.MediaCards', 'true')] * 3
         assert params(3)['q']=='夜空' and params(3)['action']=='t4_search'
-        assert all('secret-id' not in u and '/Movie' not in u and API not in u for u,_,_ in rows)
+        assert all('secret-id' not in u and '/Movie' not in u and API not in u and 'img.invalid' not in u
+                   for u,_,_ in rows)
         play = params(1)
         with T4TokenStore(tmp_path / 't4-tokens.sqlite3', read_only=True) as tokens:
             choice=t4_http.selection_with_play_token(src.metadata['sites'][0],play['ptok'])
@@ -241,3 +257,87 @@ def test_identical_results_collapse_but_disagreeing_ids_are_rejected():
         t4_ui._vod_cards(data)
     with pytest.raises(LibraryError,match='T4_CHANGED'):
         tvbox_search._summary(data,False)
+
+
+@pytest.mark.parametrize('unsafe', [
+    'file:///tmp/a.png', 'plugin://untrusted/a.png', 'http://public.invalid/cover.jpg',
+    'http://127.0.0.1/cover.jpg', 'https://user:password@img.invalid/a.jpg',
+    'https://img.invalid/a.jpg?sign=private', '/thumb?access_token=private', '/thumb?X-Amz-Signature=private',
+    '/thumb%3Ftoken=private', '/thumb%7CCookie=private', '/thumb|Authorization=private',
+    '/thumb.jpg#private', 123, {'url': '/image.png'},
+])
+def test_unsafe_art_is_missing_and_does_not_hide_cards(unsafe):
+    site = t4.preview(raw(CLOUD)).sites[0]
+    folder = dict(name='2026', is_dir=True, thumb=unsafe, sign='private')
+    video = dict(name=FILE, is_dir=False, thumb=unsafe, raw_url='https://private.invalid/stream')
+    calls = []
+    data = t4.Client(site, lambda url, body: calls.append(url) or reply(
+        content=[folder, video], total=2)).category('/Movie', 1)
+    assert calls == [API + '/api/fs/list']
+    assert 'thumb' not in data['class'][0] and 'thumb' not in data['list'][0] and 'private' not in str(data)
+    card = dict(vod_id='7', vod_name='Demo', vod_pic=unsafe, vod_pic_thumb=unsafe, vod_pic_slide=unsafe)
+    summary = tvbox_search._summary({'list': [card]}, False, T4['api'])
+    assert summary['list'] == [{'vod_id': '7', 'vod_name': 'Demo'}]
+    assert t4_ui._vod_cards({'list': [card]}, api=T4['api']) == [('Demo', '7', '', {})]
+
+
+def test_tvbox_artwork_for_browse_categories_search_episode_and_filter_views(tmp_path, monkeypatch):
+    poster = 'https://img.invalid/poster.jpg'
+    wide = 'https://img.invalid/wide.jpg'
+    card = dict(vod_id='7', vod_name='Demo', vod_pic=poster, vod_pic_slide=wide)
+    data = {'class': [{'type_id': '1', 'type_name': 'Series', 'type_pic': '/folder.jpg'}],
+            'filters': {'1': [{'key': 'year', 'name': 'Year', 'value': [{'n': '2026', 'v': '2026'}]}]},
+            'list': [card]}
+    detail = dict(card, vod_play_from='A$$$B', vod_play_url='One$a#Two$b#Three$c$$$Four$d',
+                  vod_play_pic='/one.jpg#/missing.jpg?sig=private#Three$/three.jpg$$$/four.jpg')
+    rows, calls, properties = [], [], []
+
+    def read(url, *args, **kwargs):
+        calls.append(url)
+        return t4.compact({'list': [detail]} if 'ids' in parse_qs(urlsplit(url).query) else data).encode()
+
+    def item(label, url, folder, **kwargs):
+        art = {}
+        return url, SimpleNamespace(setInfo=lambda *_: None, setArt=art.update, art=art), folder
+
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Monitor=lambda: SimpleNamespace(abortRequested=lambda:False)))
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=object))
+    monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(
+        setPluginCategory=lambda *_: None, setContent=lambda *_: None, endOfDirectory=lambda *a, **kw: None,
+        addDirectoryItems=lambda _, entries, n: rows.extend(entries), setProperty=lambda *a: properties.append(a)))
+    monkeypatch.setattr(paths, 'ProfileBinding', lambda: SimpleNamespace(root=lambda: tmp_path, is_current=lambda: True))
+    monkeypatch.setattr(t4_ui, 'read', read)
+
+    def show(params, media=True):
+        rows.clear()
+        properties.clear()
+        calls.clear()
+        t4_ui.execute_directory(5, params, store, item)
+        assert properties == ([(5, 'Bobbi.MediaCards', 'true')] if media else [])
+        assert len(calls) == int(media)
+        assert all('private' not in url and '.jpg' not in url for url, _, _ in rows)
+        return [{k: v[0] for k, v in parse_qs(urlsplit(url).query).items()} for url, _, _ in rows]
+
+    with closing(Registry(tmp_path / 'libraries.sqlite3')) as store:
+        src = t4.preview(raw(T4)).source('')
+        store.save(src)
+        search, category, episodes = show(dict(action='browse', source=src.id))
+        fallback = {'poster': poster, 'thumb': wide, 'landscape': wide}
+        assert rows[1][1].art == {'thumb': 'https://tv.invalid/folder.jpg'} and rows[2][1].art == fallback
+        show(dict(search, q='Demo'))
+        assert rows[0][1].art == fallback
+        picker, _ = show(category)
+        assert rows[1][1].art == fallback
+        choice, = show(picker, False)
+        show(choice, False)
+        show(episodes)
+        assert [r.art['thumb'] for _, r, _ in rows] == [
+            'https://tv.invalid/one.jpg', wide, 'https://tv.invalid/three.jpg', 'https://tv.invalid/four.jpg']
+        assert all(r.art['poster'] == poster and r.art['landscape'] == wide for _, r, _ in rows)
+        monkeypatch.setattr(t4_ui, 'DETAIL_PAGE_SIZE', 2)
+        line, _ = show(episodes)
+        assert rows[0][1].art == fallback
+        _, _, next_page = show(line)
+        show(next_page)
+        assert rows[0][1].art['thumb'] == 'https://tv.invalid/three.jpg'
+        assert 'private' not in str(rows)

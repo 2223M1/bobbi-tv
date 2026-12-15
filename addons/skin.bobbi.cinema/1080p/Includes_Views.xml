@@ -42,12 +42,16 @@
     <value>$INFO[ListItem.Label]</value>
   </variable>
   <variable name="LibraryHeading">
+    <value condition="$EXP[PreviewLibrary] + !String.IsEmpty(Container.PluginCategory)">$INFO[Container.PluginCategory]</value>
     <value condition="String.Contains(Container.FolderPath,kind=media_server)">$LOCALIZE[32010]</value>
     <value condition="$EXP[BobbiLibraryRoot]">$LOCALIZE[32009]</value>
     <value condition="!String.IsEmpty(Container.FolderName)">$INFO[Container.FolderName]</value>
     <value>$INFO[Container.PluginCategory]</value>
   </variable>
   <variable name="LibraryPath">
+    <value condition="$EXP[PreviewLibrary] + ListItem.IsParentFolder">$LOCALIZE[32424]</value>
+    <value condition="$EXP[PreviewServerIndex] + $EXP[BobbiIsManage]">$VAR[BobbiLibraryLocation]</value>
+    <value condition="$EXP[PreviewLibrary] + !String.IsEmpty(ListItem.Label)">$INFO[ListItem.Label]$VAR[PreviewInfo,   ·   ]</value>
     <value condition="$EXP[BobbiLibraryRoot]">$LOCALIZE[32204]</value>
     <value>$INFO[Container.PluginCategory]</value>
   </variable>
@@ -97,6 +101,13 @@
       <left>0</left><top>0</top><width>1920</width><height>1080</height>
       <texture>bobbi/glass/stage-ambient.png</texture>
     </control>
+    <control type="image">
+      <left>0</left><top>0</top><width>1920</width><height>1080</height>
+      <aspectratio>scale</aspectratio>
+      <texture background="true" colordiffuse="68FFFFFF">$VAR[FanartImage]</texture>
+      <visible>$EXP[PreviewLibrary] + !ListItem.IsParentFolder + [!String.IsEmpty(ListItem.Art(fanart)) | !String.IsEmpty(ListItem.Art(landscape))]</visible>
+      <include>ArtFade</include>
+    </control>
     <!-- Full-bleed crossfading artwork (zero x=520 seam, Default*.png & category icons strictly excluded) -->
     <control type="group">
       <visible>!Container.Content(episodes) + !$EXP[BobbiInLibrary] + !$EXP[BobbiIsRetry] + !$EXP[BobbiIsCategoryGrid]</visible>
@@ -129,6 +140,12 @@
       <texture>bobbi/glass/scrim-bottom.png</texture>
     </control>
 
+    <!-- Keep the episode synopsis available while navigating with the remote. -->
+    <control type="textbox">
+      <left>82</left><top>244</top><width>1590</width><height>58</height>
+      <label>$INFO[ListItem.Plot]</label><font>Meta22</font><textcolor>text2</textcolor>
+      <visible>$EXP[PreviewDirectory] + Container.Content(episodes) + !ListItem.IsParentFolder + !String.IsEmpty(ListItem.Plot)</visible>
+    </control>
     <!-- Stage Typography @ x=80 -->
     <control type="group">
       <left>80</left><top>116</top>
@@ -955,10 +972,10 @@
       <onright>noop</onright>
       <viewtype label="$LOCALIZE[32000]">wall</viewtype>
       <!-- library root: 4-up 416x234 premium TV "Channels & Apps" cards + below-card captions -->
-      <itemlayout width="448" height="328" condition="$EXP[BobbiInLibrary] + $EXP[BobbiLibraryRoot]">
+      <itemlayout width="448" height="328" condition="$EXP[BobbiInLibrary] + $EXP[BobbiLibraryRoot] + !$EXP[PreviewServerIndex]">
         <control type="group"><left>16</left><top>14</top><include content="LibraryTile" /></control>
       </itemlayout>
-      <focusedlayout width="448" height="328" condition="$EXP[BobbiInLibrary] + $EXP[BobbiLibraryRoot]">
+      <focusedlayout width="448" height="328" condition="$EXP[BobbiInLibrary] + $EXP[BobbiLibraryRoot] + !$EXP[PreviewServerIndex]">
         <control type="group">
           <left>16</left><top>14</top>
           <include content="Lift"><param name="center">208,117</param><param name="zoom">105</param></include>
@@ -969,6 +986,13 @@
           </control>
           <include content="LibraryTile"><param name="focused">Control.HasFocus(50)</param></include>
         </control>
+      </focusedlayout>
+      <!-- Media browsing keeps view 50 and its Kodi folder history. -->
+      <itemlayout width="448" height="344" condition="$EXP[PreviewDirectory]">
+        <include content="MediaPreviewTile" />
+      </itemlayout>
+      <focusedlayout width="448" height="344" condition="$EXP[PreviewDirectory]">
+        <include content="MediaPreviewTile"><param name="focused">Control.HasFocus(50)</param><param name="lift">true</param></include>
       </focusedlayout>
       <!-- library folders and files -->
       <itemlayout width="1792" height="78" condition="$EXP[BobbiInLibrary]">
@@ -1195,5 +1219,180 @@
         </control>
       </focusedlayout>
     </control>
+  </include>
+  <!-- Choose the layout from the directory, never the currently focused item. -->
+  <expression name="PreviewPeople">Container.Content(directors) | Container.Content(actors) | String.Contains(Container.FolderPath,action=bobbi_relationships)</expression>
+  <expression name="PreviewServerIndex">$EXP[BobbiInLibrary] + $EXP[BobbiLibraryRoot] + String.Contains(Container.FolderPath,kind=media_server)</expression>
+  <expression name="PreviewLibrary">$EXP[PreviewServerIndex] | [$EXP[BobbiInLibrary] + !$EXP[BobbiLibraryRoot] + !String.Contains(Container.FolderPath,pick=) + [String.IsEqual(Container.Property(Bobbi.MediaCards),true) | String.Contains(Container.FolderPath,action=browse) | String.Contains(Container.FolderPath,action=catalog_search) | String.Contains(Container.FolderPath,action=emby_page) | String.Contains(Container.FolderPath,action=mounted_) | Container.Content(movies) | Container.Content(tvshows) | Container.Content(seasons) | Container.Content(videos) | Container.Content(episodes)]]</expression>
+  <expression name="PreviewDirectory">$EXP[PreviewLibrary] | $EXP[PreviewPeople] | [Window.IsActive(videos) + [Container.Content(episodes) | Container.Content(musicvideos) | [Container.Content(files) + !String.StartsWith(Container.FolderPath,plugin://) + !String.IsEmpty(Container.FolderPath)]]]</expression>
+  <expression name="PreviewIsSearch">String.Contains(ListItem.FolderPath,action=t4_search) + !String.Contains(ListItem.FolderPath,q=) | String.Contains(ListItem.FolderPath,action=emby_search)</expression>
+  <expression name="PreviewPlayable">String.IsEqual(ListItem.Property(IsPlayable),true) | [!ListItem.IsFolder + !String.IsEqual(ListItem.Property(IsPlayable),false) + !ListItem.IsParentFolder + !$EXP[PreviewIsSearch]]</expression>
+  <expression name="PreviewPortrait">!ListItem.IsParentFolder + !String.IsEmpty(ListItem.Art(poster)) + !String.StartsWith(ListItem.Art(poster),Default) + String.IsEmpty(ListItem.Art(landscape)) + String.IsEmpty(ListItem.Art(fanart)) + [String.IsEmpty(ListItem.Art(thumb)) | String.IsEqual(ListItem.Art(thumb),ListItem.Art(poster))]</expression>
+  <expression name="PreviewHasArt">!ListItem.IsParentFolder + !$EXP[PreviewIsSearch] + !$EXP[BobbiIsMore] + !$EXP[BobbiIsRetry] + [[!String.IsEmpty(ListItem.Art(poster)) + !String.StartsWith(ListItem.Art(poster),Default)] | [!String.IsEmpty(ListItem.Art(landscape)) + !String.StartsWith(ListItem.Art(landscape),Default)] | [!String.IsEmpty(ListItem.Art(thumb)) + !String.StartsWith(ListItem.Art(thumb),Default)] | [!String.IsEmpty(ListItem.Art(fanart)) + !String.StartsWith(ListItem.Art(fanart),Default)]]</expression>
+  <expression name="PreviewHasNumber">!String.IsEmpty(ListItem.Property(Bobbi.Preview.Episode)) | [!$EXP[BobbiInLibrary] + String.IsEqual(ListItem.DBType,episode) + Integer.IsGreater(ListItem.Episode,0)]</expression>
+  <variable name="PreviewNumber">
+    <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Preview.Episode))">$INFO[ListItem.Property(Bobbi.Preview.Episode)]</value>
+    <value>$INFO[ListItem.Episode]</value>
+  </variable>
+  <variable name="PreviewMark">
+    <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Preview.Mark))">$INFO[ListItem.Property(Bobbi.Preview.Mark)]</value>
+    <value condition="$EXP[PreviewPlayable] + String.EndsWith(ListItem.Label,.mkv)">MKV</value>
+    <value condition="$EXP[PreviewPlayable] + String.EndsWith(ListItem.Label,.mp4)">MP4</value>
+    <value condition="$EXP[PreviewPlayable] + String.EndsWith(ListItem.Label,.mov)">MOV</value>
+    <value condition="$EXP[PreviewPlayable] + String.EndsWith(ListItem.Label,.m4v)">M4V</value>
+    <value condition="$EXP[PreviewPlayable] + String.EndsWith(ListItem.Label,.strm)">STRM</value>
+    <value condition="$EXP[PreviewPlayable] + String.EndsWith(ListItem.Label,.m3u8)">HLS</value>
+  </variable>
+  <expression name="PreviewHasMark">!String.IsEmpty(ListItem.Property(Bobbi.Preview.Mark)) | [$EXP[PreviewPlayable] + [String.EndsWith(ListItem.Label,.mkv) | String.EndsWith(ListItem.Label,.mp4) | String.EndsWith(ListItem.Label,.mov) | String.EndsWith(ListItem.Label,.m4v) | String.EndsWith(ListItem.Label,.strm) | String.EndsWith(ListItem.Label,.m3u8)]]</expression>
+  <variable name="PreviewArtwork">
+    <value condition="ListItem.IsParentFolder | $EXP[PreviewIsSearch] | $EXP[BobbiIsMore] | $EXP[BobbiIsRetry]"></value>
+    <value condition="$EXP[PreviewPortrait]">$INFO[ListItem.Art(poster)]</value>
+    <value condition="Container.Content(episodes) + !String.IsEmpty(ListItem.Art(thumb)) + !String.StartsWith(ListItem.Art(thumb),Default)">$INFO[ListItem.Art(thumb)]</value>
+    <value condition="!String.IsEmpty(ListItem.Art(landscape)) + !String.StartsWith(ListItem.Art(landscape),Default)">$INFO[ListItem.Art(landscape)]</value>
+    <value>$VAR[LandscapeImage]</value>
+  </variable>
+  <variable name="PreviewSymbol">
+    <value condition="ListItem.IsParentFolder | String.IsEqual(ListItem.Property(Bobbi.PrevPage),true)">bobbi/glass/icons/chevron-left.png</value>
+    <value condition="$EXP[BobbiIsManage]">bobbi/glass/icons/plus.png</value>
+    <value condition="$EXP[PreviewServerIndex]">bobbi/glass/icons/drive-outline.png</value>
+    <value condition="$EXP[PreviewIsSearch]">bobbi/glass/icons/search.png</value>
+    <value condition="$EXP[BobbiIsMore]">bobbi/glass/icons/chevron-right.png</value>
+    <value condition="$EXP[BobbiIsRetry] | String.Contains(ListItem.FolderPath,action=t4_search) + String.Contains(ListItem.FolderPath,q=)">bobbi/glass/icons/refresh.png</value>
+    <value condition="String.Contains(ListItem.FolderPath,pick=)">bobbi/glass/icons/sliders.png</value>
+    <value condition="$EXP[PreviewPeople]">bobbi/glass/icons/person.png</value>
+    <value condition="$EXP[PreviewPlayable]">bobbi/glass/icons/play.png</value>
+    <value condition="String.IsEqual(ListItem.DBType,tvshow) | String.Contains(ListItem.FolderPath,action=t4_detail)">bobbi/glass/icons/tv-outline.png</value>
+    <value condition="String.Contains(ListItem.FolderPath,action=t4_site)">bobbi/glass/icons/stack-outline.png</value>
+    <value>$VAR[FileRowIcon]</value>
+  </variable>
+  <variable name="PreviewTint">
+    <value condition="ListItem.IsParentFolder">343C465C</value>
+    <value condition="$EXP[BobbiIsManage]">404B5264</value>
+    <value condition="$EXP[PreviewIsSearch]">C23E82CC</value>
+    <value condition="$EXP[PreviewPeople]">A3966081</value>
+    <value condition="$EXP[PreviewPlayable]">CC7656CB</value>
+    <value condition="String.IsEqual(ListItem.DBType,tvshow) | String.Contains(ListItem.FolderPath,action=t4_detail)">C1278E9B</value>
+    <value condition="String.Contains(ListItem.FolderPath,action=t4_site)">C03C70B0</value>
+    <value>BD347E9F</value>
+  </variable>
+  <variable name="PreviewTitle">
+    <value condition="!$EXP[BobbiInLibrary] + Container.Content(episodes) + String.IsEqual(ListItem.DBType,episode)">$VAR[EpisodeRowTitle]</value>
+    <value>$VAR[DirectoryItemTitle]</value>
+  </variable>
+  <variable name="PreviewInfo">
+    <value condition="ListItem.IsParentFolder"></value>
+    <value condition="$EXP[PreviewServerIndex] + $EXP[BobbiIsManage]">Emby · Jellyfin · Plex</value>
+    <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Preview.Origin))">$INFO[ListItem.Property(Bobbi.Preview.Origin)]</value>
+    <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Library.Location))">$INFO[ListItem.Property(Bobbi.Library.Location)]</value>
+    <value condition="$EXP[PreviewPeople] + Integer.IsGreater(ListItem.Appearances,0) + String.IsEqual($LOCALIZE[32399],en)">$INFO[ListItem.Appearances,, titles]</value>
+    <value condition="$EXP[PreviewPeople] + Integer.IsGreater(ListItem.Appearances,0)">$INFO[ListItem.Appearances,, 部作品]</value>
+    <value condition="Container.Content(episodes) + !String.IsEmpty(ListItem.Duration)">$VAR[EpisodeMeta]</value>
+    <value condition="!String.IsEmpty(ListItem.Label2) + !String.StartsWith(ListItem.Label2,-1.)">$INFO[ListItem.Label2]</value>
+    <value condition="!String.IsEmpty(ListItem.Year)">$VAR[YearGenre]</value>
+    <value condition="!ListItem.IsFolder + !String.IsEmpty(ListItem.Size) + !String.StartsWith(ListItem.Size,-)">$VAR[FileRowMeta]</value>
+  </variable>
+  <include name="MediaPreviewTile">
+    <param name="focused">false</param>
+    <param name="lift">false</param>
+    <definition>
+      <!-- The CE library tile, rim and focus ring share an unchanged 416 x 234 face. -->
+      <control type="group">
+        <left>16</left><top>14</top><width>416</width><height>234</height>
+        <include condition="$PARAM[lift]" content="Lift"><param name="center">208,117</param><param name="zoom">105</param></include>
+        <control type="image">
+          <left>-48</left><top>-48</top><width>512</width><height>330</height>
+          <texture>bobbi/glass/shadow-416x234.png</texture>
+          <visible>$PARAM[focused]</visible>
+        </control>
+        <control type="image">
+          <width>416</width><height>234</height>
+          <texture>bobbi/glass/tile-416x234.png</texture>
+        </control>
+        <control type="image">
+          <width>416</width><height>234</height>
+          <texture colordiffuse="$VAR[PreviewTint]">bobbi/glass/glow-416x234.png</texture>
+        </control>
+        <control type="image">
+          <left>172</left><top>81</top><width>72</width><height>72</height>
+          <texture colordiffuse="F2F5F5F7">$VAR[PreviewSymbol]</texture>
+          <visible>!$EXP[PreviewHasMark] + !$EXP[PreviewHasNumber]</visible>
+        </control>
+        <control type="label">
+          <left>24</left><top>66</top><width>368</width><height>102</height>
+          <font>Display72</font><label>$VAR[PreviewNumber]</label>
+          <textcolor>F5FFFFFF</textcolor><align>center</align><aligny>center</aligny>
+          <visible>$EXP[PreviewHasNumber] + !$EXP[PreviewHasArt]</visible>
+        </control>
+        <control type="label">
+          <left>26</left><top>76</top><width>364</width><height>82</height>
+          <font>Head40</font><label>$VAR[PreviewMark]</label>
+          <textcolor>F5FFFFFF</textcolor><align>center</align><aligny>center</aligny>
+          <visible>$EXP[PreviewHasMark] + !$EXP[PreviewHasNumber] + !$EXP[PreviewHasArt]</visible>
+        </control>
+        <control type="image">
+          <width>416</width><height>234</height>
+          <aspectratio scalediffuse="false">scale</aspectratio>
+          <texture background="true" diffuse="bobbi/glass/mask-416x234.png">$VAR[PreviewArtwork]</texture>
+          <visible>!$EXP[PreviewPortrait]</visible>
+          <include>ArtFade</include>
+        </control>
+        <control type="group">
+          <visible>$EXP[PreviewPortrait]</visible>
+          <control type="image">
+            <width>416</width><height>234</height>
+            <aspectratio scalediffuse="false">scale</aspectratio>
+            <texture background="true" colordiffuse="FF62647B" diffuse="bobbi/glass/mask-416x234.png">$VAR[PreviewArtwork]</texture>
+          </control>
+          <control type="image">
+            <width>416</width><height>234</height>
+            <aspectratio scalediffuse="false">keep</aspectratio>
+            <texture background="true" diffuse="bobbi/glass/mask-416x234.png">$VAR[PreviewArtwork]</texture>
+          </control>
+        </control>
+        <control type="group">
+          <visible>[$EXP[PreviewHasArt] | $EXP[PreviewHasNumber] | $EXP[PreviewHasMark]] + !ListItem.IsPlaying + !ListItem.IsParentFolder</visible>
+          <control type="image">
+            <left>358</left><top>16</top><width>42</width><height>42</height>
+            <texture colordiffuse="A010131C">bobbi/glass/circle-128.png</texture>
+          </control>
+          <control type="image">
+            <left>369</left><top>27</top><width>20</width><height>20</height>
+            <texture colordiffuse="FFFFFFFF">$VAR[PreviewSymbol]</texture>
+          </control>
+        </control>
+        <include content="ArtBadges"><param name="w">416</param><param name="h">234</param><param name="barw">384</param><param name="bary">210</param></include>
+        <control type="image">
+          <width>416</width><height>234</height>
+          <texture>bobbi/glass/spec-416x234.png</texture>
+          <visible>$PARAM[focused]</visible>
+        </control>
+        <control type="image">
+          <width>416</width><height>234</height>
+          <texture>bobbi/glass/rim-416x234.png</texture>
+          <visible>!$PARAM[focused]</visible>
+        </control>
+        <control type="image">
+          <left>-6</left><top>-6</top><width>428</width><height>246</height>
+          <texture colordiffuse="F2FFFFFF" border="44">bobbi/glass/ring-card.png</texture>
+          <visible>$PARAM[focused]</visible>
+        </control>
+      </control>
+      <control type="label">
+        <left>24</left><top>262</top><width>400</width><height>34</height>
+        <label>$VAR[PreviewTitle]</label><font>Card26</font><textcolor>D9EBEBF5</textcolor>
+        <align>center</align><aligny>center</aligny><visible>!$PARAM[focused]</visible>
+      </control>
+      <control type="label">
+        <left>24</left><top>262</top><width>400</width><height>34</height>
+        <label>$VAR[PreviewTitle]</label><font>Card26</font><textcolor>FFFFFFFF</textcolor>
+        <align>center</align><aligny>center</aligny><visible>$PARAM[focused]</visible>
+        <include>MotionLabel</include>
+      </control>
+      <control type="label">
+        <left>24</left><top>296</top><width>400</width><height>28</height>
+        <label>$VAR[PreviewInfo]</label><font>CardSub22</font><textcolor>AEDEDFEB</textcolor>
+        <align>center</align><aligny>center</aligny>
+      </control>
+    </definition>
   </include>
 </includes>
