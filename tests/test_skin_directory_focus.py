@@ -24,15 +24,35 @@ def test_library_active_tab_uses_one_pass_kodi_include_expansion():
 def test_source_reentry_changes_only_the_explicit_folder_target():
     library = ET.parse(SKIN / 'Custom_1197_BobbiPersonal.xml')
     panel = library.find(".//control[@id='9207']")
-    click, = panel.findall('onclick')
+    marker, click = panel.findall('onclick')
+    assert marker.text == 'SetProperty(Bobbi.SourceVisit,true,Home)'
+    assert marker.get('condition') == click.get('condition')
     assert 'Container(9207).ListItem.Property(Bobbi.Library.Open)' in click.get('condition')
-    assert '!String.IsEmpty(Window(Home).Property(Bobbi.CardHandled))' in click.get('condition')
     assert click.text == ('ActivateWindow(Videos,"$INFO[Container(9207).ListItem.Property(Bobbi.Library.Open)]'
                           '&visit=$INFO[Window(Home).Property(Bobbi.CardHandled)]",return)')
     for cid in ('9207', '9205'):
         panel = library.find(f".//control[@id='{cid}']")
         assert panel.findtext('enable') == f'Integer.IsGreater(Container({cid}).NumItems,0)'
         assert 'BobbiPersonalTab' in panel.find('animation').get('condition')
+
+
+def test_native_video_root_is_only_left_once_after_an_explicit_cancelled_card():
+    timer = ET.parse(SKIN / 'Timers.xml').find("./timer[name='bobbi_cancelled_source']")
+    conditions = {
+        'Window.IsTopMost(videos)': True, 'Window.Previous(11197)': True,
+        'String.IsEqual(Window(Home).Property(Bobbi.SourceVisit),true)': True,
+        'System.HasModalDialog': False, 'Container.IsUpdating': False,
+        'Control.HasFocus(50)': True, 'Integer.IsGreater(Container(50).NumItems,0)': True,
+        'String.IsEmpty(Container.FolderPath)': True,
+        'String.IsEmpty(Container.Property(Bobbi.FirstCard))': True,
+    }
+    assert enabled(timer.findtext('start'), conditions)
+    for key, value in conditions.items():
+        assert not enabled(timer.findtext('start'), {**conditions, key: not value})
+    clear = 'ClearProperty(Bobbi.SourceVisit,Home)'
+    assert [a.text for a in timer.findall('onstart')] == [clear, 'Action(Back)']
+    assert clear in [a.text for a in ET.parse(SKIN / 'Custom_1197_BobbiPersonal.xml').findall('onload')]
+    assert clear in [a.text for a in ET.parse(SKIN / 'MyVideoNav.xml').findall('onunload')]
 
 
 @pytest.mark.parametrize('grid', [9201, 9205, 9207])

@@ -2,6 +2,7 @@
 <window id="1197">
   <defaultcontrol always="false">9100</defaultcontrol>
   <onload>SetProperty(BobbiSection,mine,Home)</onload>
+  <onload>ClearProperty(Bobbi.SourceVisit,Home)</onload>
   <onunload>ClearProperty(Bobbi.PendingGrid,Home)</onunload>
   <onload condition="String.IsEmpty(Window(Home).Property(BobbiPersonalTab))">SetProperty(BobbiPersonalTab,resume,Home)</onload>
   <include>PageOpen</include>
@@ -185,7 +186,8 @@
         <!-- Kodi reuses the last subdirectory for an identical return URL,
              including its fallback after a cancelled request. Only explicit
              source cards start a new visit. Other items use Kodi's provider. -->
-        <onclick condition="!String.IsEmpty(Container(9207).ListItem.Property(Bobbi.Library.Open)) + !String.IsEmpty(Window(Home).Property(Bobbi.CardHandled))">ActivateWindow(Videos,&quot;$INFO[Container(9207).ListItem.Property(Bobbi.Library.Open)]&amp;visit=$INFO[Window(Home).Property(Bobbi.CardHandled)]&quot;,return)</onclick>
+        <onclick condition="!String.IsEmpty(Container(9207).ListItem.Property(Bobbi.Library.Open))">SetProperty(Bobbi.SourceVisit,true,Home)</onclick>
+        <onclick condition="!String.IsEmpty(Container(9207).ListItem.Property(Bobbi.Library.Open))">ActivateWindow(Videos,&quot;$INFO[Container(9207).ListItem.Property(Bobbi.Library.Open)]&amp;visit=$INFO[Window(Home).Property(Bobbi.CardHandled)]&quot;,return)</onclick>
         <animation effect="slide" start="0,0" end="0,2160" time="0" condition="!String.IsEqual(Window(Home).Property(BobbiPersonalTab),sources)">Conditional</animation>
         <itemlayout width="480" height="312">
           <include content="PersonalSourceTile" />

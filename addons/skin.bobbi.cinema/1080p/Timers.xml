@@ -24,6 +24,15 @@
     <onstart condition="String.IsEqual(Window(Home).Property(Bobbi.PendingGrid),9207) + Integer.IsGreater(Container(9207).NumItems,0) + Control.IsEnabled(9207)">SetFocus(9207)</onstart>
     <onstart>ClearProperty(Bobbi.PendingGrid,Home)</onstart>
   </timer>
+  <!-- A cancelled provider can send Kodi to the native video root. Only
+       leave that root if this window was opened by a personal source card. -->
+  <timer>
+    <name>bobbi_cancelled_source</name>
+    <start>Window.IsTopMost(videos) + Window.Previous(11197) + String.IsEqual(Window(Home).Property(Bobbi.SourceVisit),true) + !System.HasModalDialog + !Container.IsUpdating + Control.HasFocus(50) + Integer.IsGreater(Container(50).NumItems,0) + String.IsEmpty(Container.FolderPath) + String.IsEmpty(Container.Property(Bobbi.FirstCard))</start>
+    <stop>true</stop>
+    <onstart>ClearProperty(Bobbi.SourceVisit,Home)</onstart>
+    <onstart>Action(Back)</onstart>
+  </timer>
   <!-- auto-hide the OSD after 5 s without input when the skin setting is on -->
   <timer>
     <name>osd_autoclose</name>

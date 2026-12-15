@@ -2,10 +2,10 @@
   "schema": 1,
   "components": {
     "plugin.video.bobbi": {
-      "addon.xml": "d1885c27ce3bdaa65bc42c8d619e70ff9691d3ab13ab36c73ba6dd30b7eae4fc",
+      "addon.xml": "f7f4d41a3a887864e8110a07b5694075b1df8d42f031e83f3c78fd5c5df84476",
       "bobbi.py": "a8dac4cd24f31fc641940def2eb8e2d619c7c02e9383fecc2a3648070be051b2",
       "bobbi.select.json": "cfbffb55a9c01049dd335dc17d9d7436656e57896c2608f06bd09dabc627c6b7",
-      "CHANGELOG.md": "57f263048ba65d4ad91019fe6ccda0d51ee373c9aa370e3efcdadbed3213d741",
+      "CHANGELOG.md": "cc8af5a8ae337eb450aa01d2488a5066c72a26a4be0e34a301769b173220589d",
       "fanart.png": "65e37420e8595145d77d54cbd42f303aeebaf14b5d13916b39c47c5d00822162",
       "icon.png": "206e58c783f6aa8f2936aafc6494edaecb28d39dcfa1d33f4335b3028109694a",
       "lib/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -979,7 +979,7 @@
       "resources/white.png": "1b285f3936913e90a0dd6e0e07b8f09b964a4e4b95cca70b1883a576183642fc"
     },
     "script.bobbi.start": {
-      "addon.xml": "e14f8780376a27fca2f7dac01a9294c08a71c6e5f45b1bb584a742aadd318c15",
+      "addon.xml": "24115f0e122996bbacc7bbcb96cc8d38333474c38c3e564b01791ed391560847",
       "default.py": "61a8c8dea81ac2d99b97a3bcf5f5927a61cffdded9bbbcfe1e2a33aafaa57c89",
       "resources/language/resource.language.en_gb/strings.po": "402f393a70e537cfe5c1a5e49e5649351ef75735fd40bd7172788ca97e35a1bc",
       "resources/language/resource.language.zh_cn/strings.po": "b26424b0f8df63894e9eed5d6df3037003c7f62ab17d3007e9690b8bff55859e"
@@ -1327,7 +1327,7 @@
       "1080p/Custom_1190_TMDB_Info.xml": "60dc8476682badb0b776aa731f3702590b46bb03d6c3913da8852ea3dc28bfe7",
       "1080p/Custom_1195_AM6BStreamingHub.xml": "ced8f4c6eabde9b14e41aa24df8b8e26ef1ea4d4ccf0b7c0f4da0c857114f9a2",
       "1080p/Custom_1196_BobbiSearch.xml": "5e87d87f109036fdc50a4bb529aadc787c95d2cc5a27cbdf8cc0ddcc581ed62f",
-      "1080p/Custom_1197_BobbiPersonal.xml": "ecbea523e64be0669159defdbfbec0f9b9e465854166c37d52afede2ee3cc5d9",
+      "1080p/Custom_1197_BobbiPersonal.xml": "c4c6ffb80ae3c3d6d0b2ae161565442c0dc27b4668599ed17a6b9f5c338e918c",
       "1080p/Custom_1198_BobbiAnime.xml": "a861a6030df485ba11840ac41fb717821be04bfca46501d9ea7d4c41914995fc",
       "1080p/Custom_1199_HomeSection.xml": "efae8542f8ee1c3b08b5ab95593eee0c8894c8e5c934bed41c4293e72fbfed17",
       "1080p/custom_OptionsDialog.xml": "042fbdbc6fbed8c1047501ff3a1e09ff2e2327e412a293d4363dacbc5e7fa750",
@@ -1413,7 +1413,7 @@
       "1080p/MyPVRRecordings.xml": "15122ab4fa6e4a01aa16bc314d84ac3b61dcd0316511fdf0b5a9bd0739da6f9b",
       "1080p/MyPVRSearch.xml": "dbf79edf74ea2e8ee80ef8de4cb47d2bd33eefadc3865cb1d7338ff17d806a03",
       "1080p/MyPVRTimers.xml": "387c39e0d127dd8a3ca4764ad829d844a937b1c38db0099ae3acf3a44738eb5f",
-      "1080p/MyVideoNav.xml": "bf30a16a7e6965013ef5d8f1ba23486a8653eb7b6a2e465bb1a379b300ecb188",
+      "1080p/MyVideoNav.xml": "67db743cd384fad60811881aac5041f9f667ee98729dc509616169b8835e636c",
       "1080p/MyWeather.xml": "11698b8168a8222d19f6322413fe7884d7956d48f949dec05d2d921eec47590d",
       "1080p/PlayerControls.xml": "98414fad4186f3fc29e84e828abe7cf09ad4bcff1512e232f707ef0bb2ca5320",
       "1080p/Pointer.xml": "11b5dc7070797bcac7200a4ae5c1ad0bb22e1f623573dda11fa80da8c487f940",
@@ -1433,7 +1433,7 @@
       "1080p/SmartPlaylistEditor.xml": "42d94a8a07d236881a722c06091d4eb457f5bf0f532cfbabbd6c018e6790f749",
       "1080p/SmartPlaylistRule.xml": "4145f2c09c454f9ab8c068eea3fe5b0afb58f0ef94c2bc88d66441256a43d0c0",
       "1080p/Startup.xml": "3b705c750c5e2c7d865a39bcf5780259803c6488148e3b372eddb695247c134e",
-      "1080p/Timers.xml": "bf5031eee41018b8edc5dd75b95c08ffdf4ce3bbbd6004c8525fae730934fecf",
+      "1080p/Timers.xml": "1372344d02c7049bab28f2b8384dddd2c6a8e20e3745cde670de2b7f45370d12",
       "1080p/Variables.xml": "64376bb70518f84cb654ad1a88e7f9d965b4b4d8fbe6315768cafb7700db7eb0",
       "1080p/VideoFullScreen.xml": "0e1cfaa76ae01a0dd8a14955dbc4c1f288b63f2ebd665b04b8eafdbd7111543f",
       "1080p/VideoOSD.xml": "f5e007449a1e590cb0c830a80a7f72a4a9af83ec6b02c30e5bdfd90e6c32d641",
@@ -1446,7 +1446,7 @@
       "1080p/ViewsPVRGuide.xml": "3c95b560d7f14dc17a4e3eb504fb7d755e64dd9234b2de44f14f4c6454c8d197",
       "1080p/ViewsVideoLibrary.xml": "4c025d6364f805e510fa2795bdacaf789a9239a98b3bdb475a5a72714a0fcb3d",
       "1080p/ViewsWeather.xml": "681b3172517185e3662c7d27c9f8040e763f71bb54b46b1d153289092572320a",
-      "addon.xml": "fe6f8a2595bc8bb53f1e49e4061b5b1e3977eb11b92916d74e9175983018c90f",
+      "addon.xml": "b58575edf45b006c0722e0f7ce4a2f38a63b1b67251bff19a99dfe678c48ede1",
       "backgrounds/media-overlay.jpg": "c74612b7e5529cbbf0297e304ca70a6839dc986e8024b9e2f7d970b1ac5f192f",
       "backgrounds/settings.jpg": "5a4f0f4d1aead0eec5b2020091f5eeb8081796f6a6d82562487a41e41d34306c",
       "backgrounds/tv.jpg": "57a1216595dafb728cff8373a0d036369a6cfcba0d7c4da38c124aade6f28490",
