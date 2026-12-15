@@ -13,14 +13,14 @@
 
     <!-- Keep the full title with the sidebar. Top navigation occupies y=40..116. -->
     <control type="label">
-      <visible>!Skin.HasSetting(BobbiNavTopBar)</visible>
+      <visible>!Control.IsEnabled(9731)</visible>
       <left>0</left><top>62</top><width>1920</width><height>62</height>
       <label>$LOCALIZE[31533]</label>
       <font>SettingsTitle50</font><textcolor>page_title</textcolor>
       <align>center</align><aligny>center</aligny>
     </control>
     <control type="label">
-      <visible>Skin.HasSetting(BobbiNavTopBar)</visible>
+      <visible>Control.IsEnabled(9731)</visible>
       <left>360</left><top>128</top><width>1200</width><height>42</height>
       <label>$LOCALIZE[31533]</label>
       <font>Head30</font><textcolor>FF989A9F</textcolor>
@@ -32,11 +32,11 @@
       <left>120</left><top>182</top><width>440</width><height>480</height>
       <orientation>vertical</orientation>
       <include>ListMotion</include>
-      <onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup>
-      <onup condition="!Skin.HasSetting(BobbiNavTopBar)">noop</onup>
+      <onup condition="Control.IsEnabled(9731)">9701</onup>
+      <onup condition="!Control.IsEnabled(9731)">noop</onup>
       <ondown>noop</ondown>
-      <onleft condition="!Skin.HasSetting(BobbiNavTopBar)">9701</onleft>
-      <onleft condition="Skin.HasSetting(BobbiNavTopBar)">noop</onleft>
+      <onleft condition="!Control.IsEnabled(9731)">9701</onleft>
+      <onleft condition="Control.IsEnabled(9731)">noop</onleft>
       <onright>9010</onright>
       <onclick>SetFocus(9010)</onclick>
       <itemlayout width="440" height="78">
@@ -179,8 +179,8 @@
       <left>1036</left><top>182</top><width>828</width><height>720</height>
       <orientation>vertical</orientation>
       <include>ListMotion</include>
-      <onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup>
-      <onup condition="!Skin.HasSetting(BobbiNavTopBar)">noop</onup>
+      <onup condition="Control.IsEnabled(9731)">9701</onup>
+      <onup condition="!Control.IsEnabled(9731)">noop</onup>
       <ondown>noop</ondown>
       <onleft>9000</onleft>
       <onright>noop</onright>
@@ -250,7 +250,6 @@
           <label>$LOCALIZE[31464]</label>
           <property name="Bobbi.Value">$VAR[BobbiNavStyleLabel]</property>
           <onclick>Skin.ToggleSetting(BobbiNavTopBar)</onclick>
-          <onclick>ReloadSkin()</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),appearance_home)</visible>
         </item>
         <item>
@@ -310,7 +309,6 @@
           <label>$LOCALIZE[31631]</label>
           <property name="Bobbi.Value">$VAR[BobbiReduceMotionLabel]</property>
           <onclick>Skin.ToggleSetting(BobbiReduceMotion)</onclick>
-          <onclick>ReloadSkin()</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),language_display)</visible>
         </item>
         <item>

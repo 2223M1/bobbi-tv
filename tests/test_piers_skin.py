@@ -43,6 +43,41 @@ def test_generator_rejects_plugin_string_range(group):
         rails.validate(spec)
 
 
+def test_poster_fallback_and_focused_captions_do_not_repeat_the_title():
+    xml = SKIN / '1080p'
+    includes = ET.parse(xml / 'Includes.xml')
+    poster = includes.find("include[@name='PosterArt']")
+    assert poster.findtext(".//control[@type='textbox']/label") == '$VAR[PosterPlaceholderTitle]'
+    assert includes.findtext("variable[@name='PosterPlaceholderTitle']/value[@condition='ListItem.IsParentFolder']") == '$LOCALIZE[31484]'
+    assert includes.findtext("variable[@name='PosterPlaceholderIcon']/value[@condition='ListItem.IsParentFolder']").endswith('/chevron-left.png')
+    assert '$EXP[BobbiPosterPlaceholder]' in [v.text for v in poster.iter('visible')]
+    wall = ET.parse(xml / 'Includes_Views.xml').find("include[@name='WallCaption']")
+    search = ET.parse(xml / 'Custom_1196_BobbiSearch.xml')
+    for root, label in ((wall, '$VAR[WallTitle]'), (search, '$VAR[TitlePrimary]')):
+        captions = [c for c in root.iter('control') if c.findtext('label') == label]
+        assert any('!$EXP[BobbiPosterPlaceholder]' in c.findtext('visible', '') for c in captions)
+
+
+def test_settings_change_does_not_reload_and_revert_or_steal_focus():
+    xml = SKIN / '1080p'
+    includes = ET.parse(xml / 'Includes.xml')
+    assert includes.find("include[@name='TopNav']//control[@id='9731']") is not None
+    assert includes.find("include[@name='SideNav']//control[@id='9731']") is None
+    toggle = ET.parse(xml / 'Includes_Dialogs.xml').find("include[@name='SkinToggle']")
+    assert 'Skin.ToggleSetting($PARAM[setting])' in [n.text for n in toggle.iter('onclick')]
+    assert not any('ReloadSkin' in n.text for n in toggle.iter('onclick'))
+    for filename in ('Settings.xml', 'SkinSettings.xml'):
+        settings = ET.parse(xml / filename)
+        actions = [n.text for n in settings.iter('onclick')]
+        assert 'Skin.ToggleSetting(BobbiNavTopBar)' in actions
+        assert not any('ReloadSkin' in action for action in actions)
+        group = settings.find(".//control[@id='9000']")
+        assert group.findtext("onup[@condition='Control.IsEnabled(9731)']") == '9701'
+        assert group.findtext("onleft[@condition='!Control.IsEnabled(9731)']") == '9701'
+    assert 'Skin.ToggleSetting(BobbiReduceMotion)' in [
+        n.text for n in ET.parse(xml / 'Settings.xml').iter('onclick')]
+
+
 def test_home_actions_use_same_selected_item_and_reachable_exit():
     home = rails.expanded_home(ROOT, (ROOT / rails.OUTPUT).read_bytes())
     group = home.find(".//control[@id='9680']")

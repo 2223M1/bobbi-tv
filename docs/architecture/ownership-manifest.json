@@ -289,7 +289,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/utils/kodi/utils.py",
-        "line": 207,
+        "line": 178,
         "anchor": "def capture_settings(profile_root, current):"
       },
       "note": "Reads captured profile XML and installed defaults once; getter preserves normalization and rejects revoked profiles without Window/Addon fallback. No new settings store."

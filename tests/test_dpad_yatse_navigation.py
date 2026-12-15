@@ -152,8 +152,8 @@ def test_fuse3_juku_settings_hub_zero_scroll_six_categories_and_setup_submenus(m
     for cid in ('9000', '9010'):
         ctrl = root.find(f".//control[@id='{cid}']")
         assert [(e.get('condition'), e.text) for e in ctrl.findall('onup')] == [
-            ('Skin.HasSetting(BobbiNavTopBar)', '9701'),
-            ('!Skin.HasSetting(BobbiNavTopBar)', 'noop'),
+            ('Control.IsEnabled(9731)', '9701'),
+            ('!Control.IsEnabled(9731)', 'noop'),
         ]
 
     # Right column exposes Phone QR, Accounts, Search Sources, Quick Playback Prefs, More Media & single plugin settings

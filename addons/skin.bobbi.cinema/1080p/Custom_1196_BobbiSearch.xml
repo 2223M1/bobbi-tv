@@ -207,7 +207,7 @@
             <label>$VAR[TitlePrimary]</label>
             <font>Card24</font><textcolor>FFFFFFFF</textcolor>
             <align>center</align><aligny>center</aligny><scroll>true</scroll>
-            <visible>Control.HasFocus(9300) + !$EXP[BobbiIsRetry]</visible>
+            <visible>Control.HasFocus(9300) + !$EXP[BobbiIsRetry] + !$EXP[BobbiPosterPlaceholder]</visible>
           </control>
         </control>
       </focusedlayout>

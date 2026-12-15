@@ -12,14 +12,14 @@
 
     <!-- Keep the full title with the sidebar. Top navigation occupies y=40..116. -->
     <control type="label">
-      <visible>!Skin.HasSetting(BobbiNavTopBar)</visible>
+      <visible>!Control.IsEnabled(9731)</visible>
       <left>0</left><top>62</top><width>1920</width><height>62</height>
       <label>$LOCALIZE[31630]</label>
       <font>SettingsTitle50</font><textcolor>page_title</textcolor>
       <align>center</align><aligny>center</aligny>
     </control>
     <control type="label">
-      <visible>Skin.HasSetting(BobbiNavTopBar)</visible>
+      <visible>Control.IsEnabled(9731)</visible>
       <left>360</left><top>128</top><width>1200</width><height>42</height>
       <label>$LOCALIZE[31630]</label>
       <font>Head30</font><textcolor>FF989A9F</textcolor>
@@ -49,15 +49,14 @@
       <left>1060</left><top>189</top><width>780</width><height>840</height>
       <orientation>vertical</orientation><itemgap>14</itemgap>
       <include>ListMotion</include>
-      <onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup>
-      <onup condition="!Skin.HasSetting(BobbiNavTopBar)">noop</onup>
+      <onup condition="Control.IsEnabled(9731)">9701</onup>
+      <onup condition="!Control.IsEnabled(9731)">noop</onup>
       <ondown>noop</ondown>
-      <onleft condition="!Skin.HasSetting(BobbiNavTopBar)">9701</onleft>
-      <onleft condition="Skin.HasSetting(BobbiNavTopBar)">noop</onleft>
+      <onleft condition="!Control.IsEnabled(9731)">9701</onleft>
+      <onleft condition="Control.IsEnabled(9731)">noop</onleft>
       <onright>noop</onright>
       <include content="SkinToggle">
         <param name="id">9101</param><param name="setting">BobbiReduceMotion</param>
-        <param name="reload">true</param>
         <param name="label">$LOCALIZE[31631]</param>
         <param name="hint">$LOCALIZE[31645]</param>
       </include>
@@ -81,7 +80,6 @@
         <include>BobbiToggleTextures</include>
         <selected>Skin.HasSetting(BobbiNavTopBar)</selected>
         <onclick>Skin.ToggleSetting(BobbiNavTopBar)</onclick>
-        <onclick>ReloadSkin()</onclick>
       </control>
       <include content="SkinToggle">
         <param name="id">9106</param><param name="setting">BobbiLiquidGlassEnabled</param>

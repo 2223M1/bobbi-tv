@@ -1200,7 +1200,7 @@ msgid "Back Key Stops Playback Directly"
 msgstr ""
 
 msgctxt "#31640"
-msgid "Default is a collapsible left Liquid Glass sidebar. Turning this on switches to a centered top glass capsule and reloads the skin."
+msgid "Switch between the sidebar and the top navigation bar. The new layout applies when you leave this page."
 msgstr ""
 
 msgctxt "#31641"

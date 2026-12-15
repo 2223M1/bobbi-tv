@@ -266,7 +266,7 @@ _GLASS_WINDOWS = frozenset((
 
 
 _SETTINGS_WINDOWS = (10004, 10035)
-_SETTINGS_NAV = 'Skin.HasSetting(BobbiNavTopBar) | ControlGroup(9700).HasFocus()'
+_SETTINGS_NAV = 'Control.IsEnabled(9731) | ControlGroup(9700).HasFocus()'
 
 
 def _qualified(surface):

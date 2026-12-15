@@ -16,7 +16,7 @@ def test_settings_shortcuts_focus_existing_controls_without_toggling_and_name_fu
     # Fuse 3 x Juku Settings Hub: direct toggles with live status values + zero 4x duplicate plugin settings
     nav_row, = [r for r in rows if 'Skin.ToggleSetting(BobbiNavTopBar)' in [c.text for c in r.findall('onclick')]]
     assert nav_row.findtext("property[@name='Bobbi.Value']") == '$VAR[BobbiNavStyleLabel]'
-    assert [c.text for c in nav_row.findall('onclick')] == ['Skin.ToggleSetting(BobbiNavTopBar)', 'ReloadSkin()']
+    assert [c.text for c in nav_row.findall('onclick')] == ['Skin.ToggleSetting(BobbiNavTopBar)']
     glass_row, = [r for r in rows if r.findtext('onclick') == 'RunScript(script.bobbi.setup,liquid_glass)']
     assert glass_row.findtext("property[@name='Bobbi.Value']") == '$VAR[BobbiGlassSettingsState]'
     osd_row, = [r for r in rows if r.findtext('onclick') == 'Skin.ToggleSetting(OSDAutoClose)']

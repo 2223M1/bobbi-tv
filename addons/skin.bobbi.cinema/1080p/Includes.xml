@@ -300,12 +300,12 @@
       <control type="image">
         <left>0</left><top>0</top><width>1</width><height>1</height>
         <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-nav1.png</texture>
-        <visible>$EXP[BobbiGlassCapture] + !$PARAM[skip_nav_barrier] + [Skin.HasSetting(BobbiNavTopBar) | !ControlGroup(9700).HasFocus()]</visible>
+        <visible>$EXP[BobbiGlassCapture] + !$PARAM[skip_nav_barrier] + [Control.IsEnabled(9731) | !ControlGroup(9700).HasFocus()]</visible>
       </control>
       <control type="image">
         <left>0</left><top>0</top><width>1</width><height>1</height>
         <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-sidebar.png</texture>
-        <visible>$EXP[BobbiGlassCapture] + !Skin.HasSetting(BobbiNavTopBar) + ControlGroup(9700).HasFocus()</visible>
+        <visible>$EXP[BobbiGlassCapture] + !Control.IsEnabled(9731) + ControlGroup(9700).HasFocus()</visible>
       </control>
       <include content="SideNav" condition="!Skin.HasSetting(BobbiNavTopBar)">
         <param name="down" value="$PARAM[down]" />
@@ -706,7 +706,9 @@
           <texture colordiffuse="on_focus">bobbi/glass/icons/control-center.png</texture>
           <visible>Control.HasFocus(9730)</visible>
         </control>
-        <control type="group">
+        <!-- Only TopNav instantiates 9731. Settings resolves layout against
+             this loaded group until Kodi reevaluates the include on return. -->
+        <control type="group" id="9731">
           <visible>!Window.IsActive(shutdownmenu)</visible>
           <include>NavFade</include>
           <include content="GlassCapsule">
@@ -1016,6 +1018,15 @@
   </include>
 
   <!-- ===== poster card (2:3) used in rails, walls, related rows ===== -->
+  <expression name="BobbiPosterPlaceholder">ListItem.IsParentFolder | [[String.IsEmpty(ListItem.Art(poster)) | String.StartsWith(ListItem.Art(poster),Default)] + [String.IsEmpty(ListItem.Art(tvshow.poster)) | String.StartsWith(ListItem.Art(tvshow.poster),Default)] + [String.IsEmpty(ListItem.Art(season.poster)) | String.StartsWith(ListItem.Art(season.poster),Default)] + [String.IsEmpty(ListItem.Art(thumb)) | String.StartsWith(ListItem.Art(thumb),Default) | String.Contains(ListItem.Art(thumb),DefaultFolder) | String.Contains(ListItem.Art(thumb),DefaultAddon) | String.Contains(ListItem.Art(thumb),DefaultVideo)]]</expression>
+  <variable name="PosterPlaceholderIcon">
+    <value condition="ListItem.IsParentFolder">bobbi/glass/icons/chevron-left.png</value>
+    <value>bobbi/glass/icons/film-outline.png</value>
+  </variable>
+  <variable name="PosterPlaceholderTitle">
+    <value condition="ListItem.IsParentFolder">$LOCALIZE[31484]</value>
+    <value>$VAR[TitlePrimary]</value>
+  </variable>
   <include name="PosterArt">
     <param name="w">232</param>
     <param name="h">348</param>
@@ -1028,7 +1039,7 @@
       </control>
       <control type="group">
         <left>0</left><top>0</top><width>$PARAM[w]</width><height>$PARAM[h]</height>
-        <visible>String.IsEmpty(ListItem.Art(poster)) + String.IsEmpty(ListItem.Art(tvshow.poster)) + String.IsEmpty(ListItem.Art(season.poster)) + [String.IsEmpty(ListItem.Art(thumb)) | String.StartsWith(ListItem.Art(thumb),Default) | String.Contains(ListItem.Art(thumb),DefaultFolder)]</visible>
+        <visible>$EXP[BobbiPosterPlaceholder]</visible>
         <control type="image">
           <left>0</left><top>0</top><width>$PARAM[w]</width><height>$PARAM[h]</height>
           <texture colordiffuse="22FFFFFF">bobbi/glass/glow-$PARAM[w]x$PARAM[h].png</texture>
@@ -1052,7 +1063,7 @@
         <control type="image">
           <left>0</left><top>106</top><width>$PARAM[w]</width><height>30</height>
           <aspectratio align="center" aligny="center">keep</aspectratio>
-          <texture colordiffuse="D9EBEBF5">bobbi/glass/icons/film-outline.png</texture>
+          <texture colordiffuse="D9EBEBF5">$VAR[PosterPlaceholderIcon]</texture>
           <visible>!$EXP[BobbiIsRetry]</visible>
         </control>
         <control type="label">
@@ -1070,8 +1081,8 @@
           <visible>$EXP[BobbiIsRetry]</visible>
         </control>
         <control type="textbox">
-          <left>16</left><top>170</top><width>192</width><height>112</height>
-          <label>$VAR[TitlePrimary]</label>
+          <left>16</left><top>170</top><right>16</right><height>112</height>
+          <label>$VAR[PosterPlaceholderTitle]</label>
           <font>Card24</font><textcolor>E6F5F5F7</textcolor>
           <align>center</align>
           <visible>!$EXP[BobbiIsRetry]</visible>

@@ -1201,8 +1201,8 @@ msgid "Back Key Stops Playback Directly"
 msgstr "返回键直接停止播放"
 
 msgctxt "#31640"
-msgid "Default is a collapsible left Liquid Glass sidebar. Turning this on switches to a centered top glass capsule and reloads the skin."
-msgstr "默认为左侧可收起液态玻璃侧栏，浏览内容时收起为左上角胶囊。开启后改为顶部居中的玻璃胶囊导航；切换后界面会重新载入。"
+msgid "Switch between the sidebar and the top navigation bar. The new layout applies when you leave this page."
+msgstr "开启后使用顶部导航，关闭后使用左侧栏。离开此页后生效。"
 
 msgctxt "#31641"
 msgid "Uses classic surfaces until live glass can be drawn. Turning off restores classic immediately."

@@ -175,7 +175,7 @@
         <visible>!$EXP[BobbiInLibrary] + [Container.Content(movies) | Container.Content(tvshows) | Container.Content(sets) | Container.Content(videos)] + !$EXP[BobbiIsRetry] + !$EXP[BobbiIsMore] + !String.IsEmpty(ListItem.Label)</visible>
         <control type="label">
           <left>0</left><top>24</top><width>1320</width><height>66</height>
-          <label>$VAR[TitlePrimary]</label>
+          <label>$VAR[PosterPlaceholderTitle]</label>
           <font>Hero60</font><textcolor>FFFFFFFF</textcolor><shadowcolor>40000000</shadowcolor>
           <aligny>center</aligny>
         </control>
@@ -615,6 +615,7 @@
         <control type="label">
           <left>12</left><top>362</top><width>232</width><height>26</height>
           <label>$VAR[WallTitle]</label>
+          <visible>!$EXP[BobbiPosterPlaceholder] | [Container.Content(seasons) + String.IsEqual(ListItem.DBType,season)]</visible>
           <font>Card24</font><textcolor>$PARAM[color]</textcolor>
           <align>center</align><aligny>center</aligny>
           <scroll>$PARAM[focused]</scroll>
@@ -622,6 +623,7 @@
         <control type="label">
           <left>12</left><top>390</top><width>232</width><height>24</height>
           <label>$VAR[WallSubline]</label>
+          <animation effect="slide" start="0,0" end="0,-28" time="0" condition="$EXP[BobbiPosterPlaceholder] + ![Container.Content(seasons) + String.IsEqual(ListItem.DBType,season)]">Conditional</animation>
           <font>CardSub22</font><textcolor>text2</textcolor>
           <align>center</align><aligny>center</aligny>
         </control>
