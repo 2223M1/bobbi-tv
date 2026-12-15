@@ -252,6 +252,8 @@ class Preview:
     unsupported_headers: int = 0
     header_rejected_keys: list = field(default_factory=list, repr=False)
     title: str = field(default='', repr=False)
+    # Keyboard suggestion only. Never a saved site, diagnosis field or network probe.
+    alist_https_hint: str = field(default='', repr=False, compare=False)
 
     def source(self, location, previous=None):
         if not self.sites:
@@ -296,8 +298,14 @@ def _base_url(value, base, diag):
 def _alist_entries(ext):
     if isinstance(ext, str):
         text = ext.strip()
-        if text.startswith(('[', '{')):
-            ext = _json(text.encode('utf-8'))
+        if text.startswith(('[', '{', '/*', '//')):
+            # Some exporters wrap the same annotated drive list in a JSON string.
+            try:
+                ext = _annotated_config(text.encode('utf-8'))
+            except LibraryError:
+                if text.startswith('/'):
+                    return ()  # e.g. a protocol-relative external rule, still eligible for a bridge
+                raise
         elif text.startswith(('https://', 'http://')) and not urlsplit(text).path.lower().endswith(('.json', '.txt', '.js', '.py')):
             ext = {'server': text}
     if isinstance(ext, dict):
@@ -305,6 +313,18 @@ def _alist_entries(ext):
     if not isinstance(ext, list) or len(ext) > MAX_SITES + 1:
         return ()
     return [v for v in ext if isinstance(v, dict) and v.get('type') != 'global' and v.get('server')]
+
+
+def _alist_https_hint(server):
+    """Only suggest an origin. Never echo private paths or infer another host."""
+    match = re.fullmatch(r'http://([a-z0-9.-]+)(?::([0-9]{1,5}))?', server, re.ASCII | re.I)
+    if not match:
+        return ''
+    host, port = match.groups()
+    try:
+        return endpoint('https://' + host.lower() + (':' + port if port and port != '80' else ''))
+    except LibraryError:
+        return ''
 
 
 def _alist_sites(ext, common, base, diag, replacements):
@@ -532,8 +552,9 @@ def _parse(raw, base, bridge_url, alist_url, diag, bridge_keys):
                 diag['type4_sites'].append(dict(key=key, name=name, origin=f'{u.scheme}://{u.netloc}',
                                                searchable=site['searchable'], has_headers=bool(site.get('headers'))))
     if len(replacements) == 1 and not alist_url:
-        names = next(iter(replacements.values()))
+        server, names = next(iter(replacements.items()))
         diag.update(alist_needs_server=len(names), alist_names=names[:12])
+        result.alist_https_hint = _alist_https_hint(server)
     elif len(replacements) > 1 and alist_url:
         raise LibraryError('T4_CONFIG')
     return result

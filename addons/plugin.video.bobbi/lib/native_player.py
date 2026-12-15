@@ -28,7 +28,7 @@ from lib.utils.general.utils import (
 )
 from lib.utils.kodi.settings import subtitle_automation_enabled
 from lib.utils.kodi.utils import (
-    ADDON_HANDLE,
+    get_addon_handle,
     PLAYLIST,
     action_url_run,
     build_url,
@@ -558,7 +558,7 @@ class JacktookPLayer(xbmc.Player):
                 if self._cinema_cancel.is_set():
                     return
                 self._resolution_answered = True
-                setResolvedUrl(ADDON_HANDLE, True, list_item)
+                setResolvedUrl(get_addon_handle(), True, list_item)
                 kodilog("[PLAYER] play_video: calling setResolvedUrl only", level=xbmc.LOGINFO)
             self.monitor()
             kodilog("[PLAYER] play_video: monitor() returned")
@@ -3371,12 +3371,12 @@ class JacktookPLayer(xbmc.Player):
                 kodilog('[PLAYER] scoped cancel unavailable; no unowned Stop fallback', level=xbmc.LOGERROR)
             if not self._resolution_answered and not self.data.get("direct_playback_handoff"):
                 self._resolution_answered = True
-                setResolvedUrl(ADDON_HANDLE, False, ListItem(offscreen=True))
+                setResolvedUrl(get_addon_handle(), False, ListItem(offscreen=True))
             self._cleanup_playback_session()
             return
         self._cleanup_playback_session()
         try:
-            setResolvedUrl(ADDON_HANDLE, False, ListItem(offscreen=True))
+            setResolvedUrl(get_addon_handle(), False, ListItem(offscreen=True))
         except Exception as e:
             kodilog(
                 f"setResolvedUrl failed in cancel_playback (expected when using direct play): {e}"

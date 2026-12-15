@@ -54,25 +54,25 @@
   <!-- Home rail declarations and shared selectors are statically generated. -->
   <!-- 我的 hub: the newest resume item, read from the hidden 继续观看 list (container 9130) -->
   <variable name="HubResumeHeading">
-    <value condition="String.IsEqual(Container(9130).ListItem.Property(Bobbi.File.State),start_only)">$LOCALIZE[32331]</value>
-    <value>$LOCALIZE[32332]</value>
+    <value condition="String.IsEqual(Container(9130).ListItem.Property(Bobbi.File.State),start_only)">$LOCALIZE[31851]</value>
+    <value>$LOCALIZE[31852]</value>
   </variable>
   <variable name="HubResumeAction">
-    <value condition="String.IsEqual(Container(9130).ListItem.Property(Bobbi.File.State),start_only)">$LOCALIZE[32333]</value>
-    <value condition="String.IsEqual($LOCALIZE[32399],en)">$INFO[Container(9130).ListItem.Property(PercentPlayed)]% $LOCALIZE[32048]   ·   $LOCALIZE[32046]</value>
-    <value>$LOCALIZE[32048] $INFO[Container(9130).ListItem.Property(PercentPlayed)]%   ·   $LOCALIZE[32046]</value>
+    <value condition="String.IsEqual(Container(9130).ListItem.Property(Bobbi.File.State),start_only)">$LOCALIZE[31853]</value>
+    <value condition="String.IsEqual($LOCALIZE[31459],en)">$INFO[Container(9130).ListItem.Property(PercentPlayed)]% $LOCALIZE[31568]   ·   $LOCALIZE[31566]</value>
+    <value>$LOCALIZE[31568] $INFO[Container(9130).ListItem.Property(PercentPlayed)]%   ·   $LOCALIZE[31566]</value>
   </variable>
   <variable name="HubResumeStateTitle">
-    <value condition="Container(9130).IsUpdating">$LOCALIZE[32312]</value>
-    <value condition="String.IsEqual(Container(9130).ListItem.Property(Bobbi.Resume.State),empty)">$LOCALIZE[32334]</value>
-    <value condition="String.IsEqual(Container(9130).ListItem.Property(Bobbi.Resume.State),error)">$LOCALIZE[32335]</value>
-    <value>$LOCALIZE[32312]</value>
+    <value condition="Container(9130).IsUpdating">$LOCALIZE[31832]</value>
+    <value condition="String.IsEqual(Container(9130).ListItem.Property(Bobbi.Resume.State),empty)">$LOCALIZE[31854]</value>
+    <value condition="String.IsEqual(Container(9130).ListItem.Property(Bobbi.Resume.State),error)">$LOCALIZE[31855]</value>
+    <value>$LOCALIZE[31832]</value>
   </variable>
   <variable name="HubResumeStateDescription">
-    <value condition="Container(9130).IsUpdating">$LOCALIZE[32336]</value>
-    <value condition="String.IsEqual(Container(9130).ListItem.Property(Bobbi.Resume.State),empty)">$LOCALIZE[32337]</value>
-    <value condition="String.IsEqual(Container(9130).ListItem.Property(Bobbi.Resume.State),error)">$LOCALIZE[32338]</value>
-    <value>$LOCALIZE[32339]</value>
+    <value condition="Container(9130).IsUpdating">$LOCALIZE[31856]</value>
+    <value condition="String.IsEqual(Container(9130).ListItem.Property(Bobbi.Resume.State),empty)">$LOCALIZE[31857]</value>
+    <value condition="String.IsEqual(Container(9130).ListItem.Property(Bobbi.Resume.State),error)">$LOCALIZE[31858]</value>
+    <value>$LOCALIZE[31859]</value>
   </variable>
   <variable name="HubResumeArt">
     <value condition="!String.IsEmpty(Container(9130).ListItem.Art(thumb))">$INFO[Container(9130).ListItem.Art(thumb)]</value>
@@ -80,14 +80,14 @@
     <value>$INFO[Container(9130).ListItem.Art(landscape)]</value>
   </variable>
   <variable name="HubResumeTitle">
-    <value condition="String.IsEqual($LOCALIZE[32399],en) + !String.IsEmpty(Container(9130).ListItem.Property(Bobbi.Title.en))">$INFO[Container(9130).ListItem.Property(Bobbi.Title.en)]</value>
+    <value condition="String.IsEqual($LOCALIZE[31459],en) + !String.IsEmpty(Container(9130).ListItem.Property(Bobbi.Title.en))">$INFO[Container(9130).ListItem.Property(Bobbi.Title.en)]</value>
     <value condition="!String.IsEmpty(Container(9130).ListItem.Property(Bobbi.Title.zh))">$INFO[Container(9130).ListItem.Property(Bobbi.Title.zh)]</value>
     <value condition="!String.IsEmpty(Container(9130).ListItem.TVShowTitle)">$INFO[Container(9130).ListItem.TVShowTitle]</value>
     <value condition="!String.IsEmpty(Container(9130).ListItem.Title)">$INFO[Container(9130).ListItem.Title]</value>
     <value>$INFO[Container(9130).ListItem.Label]</value>
   </variable>
   <variable name="HubResumeSubline">
-    <value condition="String.IsEqual($LOCALIZE[32399],en) + !String.IsEmpty(Container(9130).ListItem.Season) + !String.IsEmpty(Container(9130).ListItem.Episode)">S$INFO[Container(9130).ListItem.Season] · E$INFO[Container(9130).ListItem.Episode]$INFO[Container(9130).ListItem.Year,   ·   ]</value>
+    <value condition="String.IsEqual($LOCALIZE[31459],en) + !String.IsEmpty(Container(9130).ListItem.Season) + !String.IsEmpty(Container(9130).ListItem.Episode)">S$INFO[Container(9130).ListItem.Season] · E$INFO[Container(9130).ListItem.Episode]$INFO[Container(9130).ListItem.Year,   ·   ]</value>
     <value condition="!String.IsEmpty(Container(9130).ListItem.Season) + !String.IsEmpty(Container(9130).ListItem.Episode)">第$INFO[Container(9130).ListItem.Season]季 · 第$INFO[Container(9130).ListItem.Episode]集$INFO[Container(9130).ListItem.Year,   ·   ]</value>
     <value condition="!String.IsEmpty(Container(9130).ListItem.Year)">$INFO[Container(9130).ListItem.Year]$INFO[Container(9130).ListItem.Genre,   ·   ]</value>
     <value>$INFO[Container(9130).ListItem.Label2]</value>
@@ -100,7 +100,7 @@
   <include name="HomeRailMotion">
     <param name="id" />
     <definition>
-      <animation effect="slide" start="0,0" end="0,425" time="205" tween="cubic" easing="out" reversible="true" condition="!String.IsEqual(Control.GetLabel(9791),$PARAM[id]) + !Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
+      <animation effect="slide" start="0,0" end="0,425" time="170" tween="cubic" easing="out" reversible="true" condition="!String.IsEqual(Control.GetLabel(9791),$PARAM[id]) + !Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
       <animation effect="slide" start="0,0" end="0,425" time="0" reversible="true" condition="!String.IsEqual(Control.GetLabel(9791),$PARAM[id]) + Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
       <animation effect="slide" start="0,0" end="0,-2160" time="0" reversible="true" condition="String.IsEqual(Control.GetLabel(9792),$PARAM[id])">Conditional</animation>
     </definition>
@@ -134,7 +134,7 @@
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
           <control type="label">
             <left>1240</left><top>144</top><width>600</width><height>34</height>
-            <label>$LOCALIZE[32054]</label><font>CardSub22</font><textcolor>text3</textcolor>
+            <label>$LOCALIZE[31574]</label><font>CardSub22</font><textcolor>text3</textcolor>
             <align>right</align><aligny>center</aligny>
             <visible>String.IsEqual(Container($PARAM[id]).ListItem.Property(Bobbi.Rail.State),stale) | [Container($PARAM[id]).IsUpdating + String.IsEqual(Container($PARAM[id]).ListItem.Property(Bobbi.Rail.State),ready)]</visible>
           </control>
@@ -228,7 +228,7 @@
         </control>
         <control type="label">
           <left>80</left><top>240</top><width>1600</width><height>48</height>
-          <label>$LOCALIZE[32055]</label>
+          <label>$LOCALIZE[31575]</label>
           <font>Card26</font><textcolor>text3</textcolor><aligny>center</aligny>
           <visible>Container($PARAM[id]).IsUpdating + Integer.IsEqual(Container($PARAM[id]).NumItems,0)</visible>
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
@@ -459,7 +459,7 @@
     <value condition="$EXP[BobbiNoArt]">$VAR[LibraryTileHint]</value>
     <value condition="!String.IsEmpty(ListItem.Episode) + !String.IsEqual(ListItem.Episode,-1)">$VAR[EpisodeCode]</value>
     <value condition="!String.IsEmpty(ListItem.Season) + !String.IsEqual(ListItem.Season,-1)">$VAR[SeasonLabel]$INFO[ListItem.Year,  ·  ]</value>
-    <value condition="Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)">$LOCALIZE[32185]</value>
+    <value condition="Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)">$LOCALIZE[31705]</value>
     <value condition="!String.IsEmpty(ListItem.Year)">$INFO[ListItem.Year]$INFO[ListItem.Genre, · ]</value>
     <value condition="!String.IsEmpty(ListItem.Genre)">$INFO[ListItem.Genre]</value>
     <value>$VAR[TitleSecondary]</value>
@@ -569,13 +569,13 @@
         </control>
         <control type="label">
           <left>0</left><top>$PARAM[label_y]</top><width>$PARAM[w]</width><height>32</height>
-          <label>$LOCALIZE[32056]</label>
+          <label>$LOCALIZE[31576]</label>
           <font>Card24</font><textcolor>BFEBEBF5</textcolor><align>center</align><aligny>center</aligny>
           <visible>!$PARAM[focused]</visible>
         </control>
         <control type="label">
           <left>0</left><top>$PARAM[label_y]</top><width>$PARAM[w]</width><height>32</height>
-          <label>$LOCALIZE[32056]</label>
+          <label>$LOCALIZE[31576]</label>
           <font>Card24</font><textcolor>FFFFFFFF</textcolor><align>center</align><aligny>center</aligny>
           <visible>$PARAM[focused]</visible>
         </control>
@@ -594,20 +594,20 @@
     <value>bobbi/glass/icons/film-outline.png</value>
   </variable>
   <variable name="LibraryTileTitle">
-    <value condition="ListItem.IsParentFolder">$LOCALIZE[32424]</value>
-    <value condition="$EXP[BobbiIsManage]">$LOCALIZE[32180]</value>
-    <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),native_pan) | String.Contains(ListItem.Label,原生网盘)">$LOCALIZE[32181]</value>
-    <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),personal_catalog) | String.Contains(ListItem.Label,作品片库)">$LOCALIZE[32007]</value>
+    <value condition="ListItem.IsParentFolder">$LOCALIZE[31484]</value>
+    <value condition="$EXP[BobbiIsManage]">$LOCALIZE[31700]</value>
+    <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),native_pan) | String.Contains(ListItem.Label,原生网盘)">$LOCALIZE[31701]</value>
+    <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),personal_catalog) | String.Contains(ListItem.Label,作品片库)">$LOCALIZE[31527]</value>
     <value>$INFO[ListItem.Label]</value>
   </variable>
   <variable name="LibraryTileHint">
-    <value condition="$EXP[BobbiIsManage]">$LOCALIZE[32182]</value>
+    <value condition="$EXP[BobbiIsManage]">$LOCALIZE[31702]</value>
     <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Library.Location)) | !String.IsEmpty(ListItem.Label2)">$VAR[BobbiLibraryLocation]</value>
     <value condition="ListItem.IsParentFolder"></value>
-    <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),native_pan)">$LOCALIZE[32183]</value>
-    <value condition="ListItem.IsFolder">$LOCALIZE[32184]</value>
-    <value condition="Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)">$LOCALIZE[32185]</value>
-    <value>$LOCALIZE[32051]</value>
+    <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),native_pan)">$LOCALIZE[31703]</value>
+    <value condition="ListItem.IsFolder">$LOCALIZE[31704]</value>
+    <value condition="Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)">$LOCALIZE[31705]</value>
+    <value>$LOCALIZE[31571]</value>
   </variable>
   <!-- on-device [TV-MA]-style outlined metadata badge (shared with detail page) -->
   <include name="StageChip">
@@ -778,6 +778,56 @@
   </include>
 
   <!-- ===== stage: on-device full-bleed hero (1:1 aligned to glass_home_hero.jpg) ===== -->
+  <!-- Only move the foreground. The already decoded full-screen art and its
+       capture barrier stay fixed as focus crosses the hero/rail boundary. -->
+  <expression name="HomeStageOpen">ControlGroup(9680).HasFocus() | ControlGroup(9700).HasFocus()</expression>
+  <include name="HomeStageOffset">
+    <param name="y" />
+    <definition>
+      <animation effect="slide" start="0,0" end="0,$PARAM[y]" time="180" tween="cubic" easing="out" reversible="true" condition="$EXP[HomeStageOpen] + !Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
+      <animation effect="slide" start="0,0" end="0,$PARAM[y]" time="0" reversible="false" condition="$EXP[HomeStageOpen] + Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
+    </definition>
+  </include>
+  <include name="HeroRoundAction">
+    <param name="id" /><param name="x" /><param name="icon" /><param name="action" />
+    <param name="prev" /><param name="next" /><param name="label" />
+    <definition>
+      <control type="group">
+        <left>$PARAM[x]</left><top>574</top><width>66</width><height>66</height>
+        <control type="image">
+          <width>66</width><height>66</height>
+          <texture diffuse="bobbi/glass/lg-pill.png">bobbi/glass/hero-circle-66.png</texture>
+          <visible>!Control.HasFocus($PARAM[id]) + $EXP[BobbiGlassCapture]</visible>
+        </control>
+        <control type="image">
+          <width>66</width><height>66</height>
+          <texture>bobbi/glass/hero-circle-66.png</texture>
+          <visible>!Control.HasFocus($PARAM[id]) + !$EXP[BobbiGlassCapture]</visible>
+        </control>
+        <control type="button" id="$PARAM[id]">
+          <width>66</width><height>66</height>
+          <texturefocus colordiffuse="focus">bobbi/glass/circle-128.png</texturefocus>
+          <texturenofocus>-</texturenofocus>
+          <label>$PARAM[label]</label><textcolor>00FFFFFF</textcolor><focusedcolor>00FFFFFF</focusedcolor>
+          <include content="Lift"><param name="zoom">106</param></include>
+          <onleft>$PARAM[prev]</onleft><onright>$PARAM[next]</onright><onup>9701</onup>
+          <ondown>SetFocus($VAR[HomeContentFocus])</ondown><onback>9701</onback>
+          <onclick>SetFocus($VAR[HomeContentFocus])</onclick>
+          <onclick>Action($PARAM[action])</onclick>
+        </control>
+        <control type="image">
+          <left>16</left><top>16</top><width>34</width><height>34</height>
+          <texture colordiffuse="F5FFFFFF">bobbi/glass/icons/$PARAM[icon].png</texture>
+          <visible>!Control.HasFocus($PARAM[id])</visible>
+        </control>
+        <control type="image">
+          <left>16</left><top>16</top><width>34</width><height>34</height>
+          <texture colordiffuse="on_focus">bobbi/glass/icons/$PARAM[icon].png</texture>
+          <visible>Control.HasFocus($PARAM[id])</visible>
+        </control>
+      </control>
+    </definition>
+  </include>
   <include name="HomeStage">
     <control type="group" id="9600">
       <!-- graphite ambient so an art-less moment is never flat black -->
@@ -805,7 +855,8 @@
         <texture>bobbi/glass/scrim-bottom.png</texture>
       </control>
       <include>LGBarrierHero</include>
-      <!-- ClearLogo first (baseline y=404, 60 px above metadata row) -->
+      <control type="group">
+        <include content="HomeStageOffset"><param name="y">80</param></include>
       <control type="image">
         <left>80</left><top>204</top><width>600</width><height>200</height>
         <aspectratio align="left" aligny="bottom">keep</aspectratio>
@@ -813,7 +864,7 @@
         <include>ArtFade</include>
         <visible>$EXP[BobbiHeroHasLogo] + !$EXP[BobbiHeroQuiet]</visible>
       </control>
-      <!-- large title fallback (cap_h ~69 px @ y=335..404, matching 'Severance') -->
+
       <control type="label">
         <left>80</left><top>314</top><width>1100</width><height>110</height>
         <label>$VAR[StageTitlePrimary]</label>
@@ -835,7 +886,9 @@
         <visible>$EXP[BobbiHeroQuiet]</visible>
       </control>
       <!-- Metadata + Synopsis (exact relative spacing to [▶ Play] & Dots Pill & Cards) -->
+      </control>
       <control type="group">
+        <include content="HomeStageOffset"><param name="y">52</param></include>
         <visible>!$EXP[BobbiHeroQuiet] + $EXP[BobbiHomeHasItems]</visible>
         <!-- Leading 36x36 channel avatar disc + Meta text + [TV-MA]-style outlined badge -->
         <control type="image">
@@ -862,53 +915,80 @@
             <visible>!String.IsEmpty(Control.GetLabel(9623))</visible>
           </control>
         </control>
-        <!-- Single-line crisp synopsis (35 px above [▶ Play], matching Severance) -->
+        <control type="textbox">
+          <left>81</left><top>512</top><width>556</width><height>72</height>
+          <font>HeroPlot24</font><textcolor>D9EBEBF5</textcolor>
+          <label>$VAR[StagePlot]</label><visible>$EXP[HomeStageOpen]</visible>
+        </control>
         <control type="label">
           <left>81</left><top>512</top><width>760</width><height>32</height>
           <label>$VAR[StagePlot]</label>
+          <visible>!$EXP[HomeStageOpen]</visible>
           <font>HeroPlot24</font><textcolor>D9EBEBF5</textcolor><aligny>center</aligny>
           <scroll>false</scroll>
         </control>
       </control>
-      <!-- Action Buttons Row: [ ▶ 播放/继续 ] (234x74 @ 75,570) + (✓) (66x66 @ 324,574) + (ⓘ) (66x66 @ 413,574) + › (@ 513,594) -->
-      <control type="group">
+      <!-- Actions dispatch to the existing current item, without copying a URL,
+           credentials, resume points or a separate playback implementation. -->
+      <control type="group" id="9680">
         <visible>$EXP[BobbiHomeHasItems]</visible>
-        <control type="image">
+        <include content="HomeStageOffset"><param name="y">132</param></include>
+        <control type="button" id="9681">
           <left>75</left><top>570</top><width>234</width><height>74</height>
-          <texture>bobbi/glass/hero-play-pill.png</texture>
+          <label>$VAR[HeroPlayLabel]</label><font>HeroPlay29</font>
+          <textcolor>00FFFFFF</textcolor><focusedcolor>00FFFFFF</focusedcolor>
+          <texturefocus>bobbi/glass/hero-play-pill.png</texturefocus>
+          <texturenofocus colordiffuse="EBFFFFFF">bobbi/glass/hero-play-pill.png</texturenofocus>
+          <include content="Lift"><param name="zoom">104</param></include>
+          <onleft>9701</onleft><onright>9682</onright><onup>9701</onup><onback>9701</onback>
+          <ondown>SetFocus($VAR[HomeContentFocus])</ondown>
+          <onclick>SetFocus($VAR[HomeContentFocus])</onclick><onclick>Action(Select)</onclick>
         </control>
-        <control type="image">
-          <left>142</left><top>593</top><width>28</width><height>28</height>
-          <texture colordiffuse="FF0D0D0F">bobbi/glass/icons/play.png</texture>
+        <!-- Centre the glyph and the measured translation as one unit. -->
+        <control type="grouplist">
+          <left>75</left><top>570</top><width>234</width><height>74</height>
+          <orientation>horizontal</orientation><align>center</align><itemgap>12</itemgap>
+          <control type="image">
+            <width>28</width><height>74</height><aspectratio>keep</aspectratio>
+            <texture colordiffuse="FF0D0D0F">bobbi/glass/icons/play.png</texture>
+          </control>
+          <control type="label">
+            <width min="1" max="170">auto</width><height>74</height>
+            <label>$VAR[HeroPlayLabel]</label><font>HeroPlay29</font>
+            <aligny>center</aligny><textcolor>FF0D0D0F</textcolor>
+          </control>
         </control>
-        <control type="label">
-          <left>184</left><top>570</top><width>100</width><height>74</height>
-          <label>$VAR[HeroPlayLabel]</label>
-          <font>HeroPlay29</font><textcolor>FF0D0D0F</textcolor><aligny>center</aligny>
-        </control>
-        <control type="image">
-          <left>324</left><top>574</top><width>66</width><height>66</height>
-          <texture diffuse="bobbi/glass/lg-pill.png">bobbi/glass/hero-circle-66.png</texture>
-        </control>
-        <control type="image">
-          <left>343</left><top>593</top><width>28</width><height>28</height>
-          <texture colordiffuse="F5FFFFFF">bobbi/glass/icons/checkmark.png</texture>
-        </control>
-        <control type="image">
-          <left>413</left><top>574</top><width>66</width><height>66</height>
-          <texture diffuse="bobbi/glass/lg-pill.png">bobbi/glass/hero-circle-66.png</texture>
-        </control>
-        <control type="image">
-          <left>429</left><top>590</top><width>34</width><height>34</height>
-          <texture colordiffuse="F5FFFFFF">bobbi/glass/icons/info.png</texture>
+        <include content="HeroRoundAction">
+          <param name="id">9682</param><param name="x">324</param>
+          <param name="prev">9681</param><param name="next">9683</param>
+          <param name="icon">list-bullet</param><param name="label">$LOCALIZE[31733]</param>
+          <param name="action">ContextMenu</param>
+        </include>
+        <include content="HeroRoundAction">
+          <param name="id">9683</param><param name="x">413</param>
+          <param name="prev">9682</param><param name="next">9684</param>
+          <param name="icon">info</param><param name="label">$LOCALIZE[19033]</param>
+          <param name="action">Info</param>
+        </include>
+        <control type="button" id="9684">
+          <left>493</left><top>574</top><width>66</width><height>66</height>
+          <label>$LOCALIZE[31739]</label><textcolor>00FFFFFF</textcolor><focusedcolor>00FFFFFF</focusedcolor>
+          <texturefocus colordiffuse="B0444950">bobbi/glass/circle-128.png</texturefocus>
+          <texturenofocus>-</texturenofocus>
+          <onleft>9683</onleft><onright>noop</onright><onup>9701</onup><onback>9701</onback>
+          <ondown>SetFocus($VAR[HomeContentFocus])</ondown>
+          <onclick>SetFocus($VAR[HomeContentFocus])</onclick><onclick>Action(Right)</onclick>
+          <onclick>SetFocus(9681)</onclick>
         </control>
         <control type="image">
           <left>513</left><top>594</top><width>26</width><height>26</height>
           <texture colordiffuse="F5FFFFFF">bobbi/glass/icons/chevron-right.png</texture>
         </control>
       </control>
-      <!-- Animated Page-Indicator Dots Pill centered at (857, 687) 206x28 -->
-      <include>HomeDotsIndicator</include>
+      <control type="group">
+        <include content="HomeStageOffset"><param name="y">166</param></include>
+        <include>HomeDotsIndicator</include>
+      </control>
     </control>
   </include>
 </includes>

@@ -401,3 +401,27 @@ msgstr ""
 msgctxt "#32098"
 msgid "Kodi Video Sources"
 msgstr ""
+
+msgctxt "#32099"
+msgid "Interface sound volume"
+msgstr ""
+
+msgctxt "#32100"
+msgid "Mute"
+msgstr ""
+
+msgctxt "#32101"
+msgid "Navigation and alerts only. Music and video volume stays the same."
+msgstr ""
+
+msgctxt "#32102"
+msgid "Left or right to adjust. OK to save. Back to cancel."
+msgstr ""
+
+msgctxt "#32103"
+msgid "Could not verify the volume. Check GUI sounds under System → Audio in Kodi."
+msgstr ""
+
+msgctxt "#32104"
+msgid "GUI sounds are off or no sound theme is selected. Open Kodi audio settings?"
+msgstr ""

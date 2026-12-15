@@ -17,28 +17,50 @@ def fingerprint(rows):
     return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
-def tv_layout_edits():
+def tv_layout_edits(filename):
     # Each entry is [path, final line numbers, reviewed text, prior text].
     # Exact, reversible edits keep the signed originals authoritative, even in a
     # source archive with no Git directory. Never normalize whitespace globally.
     edits = {}
-    for line in (ROOT/'tests/fixtures/tv_layout_edits.jsonl').read_text(encoding='utf-8').splitlines():
+    for line in (ROOT/'tests/fixtures'/filename).read_text(encoding='utf-8').splitlines():
         name, offsets, new, old = json.loads(line)
         for offset in offsets:
             edits.setdefault(ROOT/'addons'/name, []).append((offset - 1, new.encode(), old.encode()))
     return edits
 
 
-TV_EDITS = tv_layout_edits()
+TV_EDITS = tv_layout_edits('tv_layout_edits.jsonl')
+TV27_EDITS = tv_layout_edits('tv27_layout_edits.jsonl')
+SKIN = ROOT/'addons/skin.bobbi.cinema'
+
+
+def before_skin_numbering(raw):
+    # Reverse only the two previously unused skin ranges. Keep plugin strings,
+    # script identifiers, window numbers and unrelated localized labels intact.
+    def restore(match):
+        number = int(match[0])
+        if 31520 <= number <= 31899:
+            return str(number + 480).encode()
+        if 31440 <= number <= 31499:
+            return str(number + 940).encode()
+        return match[0]
+    return re.sub(rb'(?:(?<=\$LOCALIZE\[)|(?<=msgctxt "#))31\d{3}', restore, raw)
 
 
 def before_layout(path):
     raw = path.read_bytes()
-    if path not in TV_EDITS:
+    if SKIN in path.parents and path.suffix in ('.xml', '.po'):
+        raw = before_skin_numbering(raw)
+        raw = before_edits(path, raw, TV27_EDITS)
+    return before_edits(path, raw, TV_EDITS)
+
+
+def before_edits(path, raw, edits):
+    if path not in edits:
         return raw
     lines = raw.splitlines(keepends=True)
     limit = len(lines)
-    for start, new, old in sorted(TV_EDITS[path], reverse=True):
+    for start, new, old in sorted(edits[path], reverse=True):
         end = start + len(new.splitlines())
         assert 0 <= start <= end <= limit, (path, start)
         assert b''.join(lines[start:end]) == new, (path, start + 1)
@@ -52,7 +74,7 @@ def visual_rows(root, rows, addon=None):
     # Keep every image, font, script, XML value and layout; XML comments do
     # not render. New license notices are still pinned by the raw package hash.
     for name in rows:
-        if root/name in TV_EDITS:
+        if root/name in TV_EDITS or (root == SKIN and name != 'addon.xml' and name.endswith(('.xml', '.po'))):
             rows[name] = hashlib.sha256(before_layout(root/name)).hexdigest()
     result = dict(rows)
     for name in rows:
@@ -345,9 +367,12 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
                           rb'\g<1>0.1.34\g<2>', (skin/'addon.xml').read_bytes(), count=1)
     assert count == 1
     # Only the declared dependency floor changes with the newly required routes/strings.
-    floor = b'<import addon="plugin.video.bobbi" version="0.1.129" />'
+    setup = b'<import addon="script.bobbi.setup" version="0.1.27" />'
+    assert data.count(setup) == 1
+    data = data.replace(setup, setup.replace(b'0.1.27', b'0.1.16'))
+    floor = b'<import addon="plugin.video.bobbi" version="0.1.156" />'
     assert data.count(floor) == 1
-    data = data.replace(floor, floor.replace(b'0.1.129', b'0.1.121'))
+    data = data.replace(floor, floor.replace(b'0.1.156', b'0.1.121'))
     rows['addon.xml'] = hashlib.sha256(data).hexdigest()
     # Both freeze checks still cover the entire original archive, including
     # frame offsets, pixels and padding. Only the two new lookup keys differ.

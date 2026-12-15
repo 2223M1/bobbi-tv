@@ -26,7 +26,7 @@
       </control>
       <control type="label">
         <left>67</left><top>0</top><width>100</width><height>60</height>
-        <label>$LOCALIZE[32000]</label>
+        <label>$LOCALIZE[31520]</label>
         <font>Button24</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
       </control>
     </control>

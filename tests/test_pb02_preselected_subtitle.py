@@ -227,7 +227,7 @@ def _make_real_play_video_player(monkeypatch, *, client, prepared_session=None, 
         json_dumps=json.dumps,
         monotonic=lambda: 10.0,
         xbmc=SimpleNamespace(LOGINFO=1, LOGWARNING=2, LOGDEBUG=0, getSkinDir=lambda: 'skin.bobbi.cinema'),
-        ADDON_HANDLE=7,
+        get_addon_handle=lambda: 7,
         setResolvedUrl=lambda handle, ok, item: resolved_calls.append((handle, ok, item)),
         close_busy_dialog=lambda: None,
         kodilog=lambda *a, **k: None,
@@ -1297,7 +1297,7 @@ def _make_runtime_subtitle_player(monkeypatch, *, client, prepared_session=None,
         'monotonic': [100.0],
         'setResolvedUrl': lambda *a, **k: None,
         'close_busy_dialog': lambda: None,
-        'ADDON_HANDLE': 7,
+        'get_addon_handle': lambda: 7,
     }
     clock = ns['monotonic']
     ns['monotonic'] = lambda: clock[0]

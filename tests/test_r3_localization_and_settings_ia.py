@@ -356,7 +356,7 @@ def test_continue_watching_tr_format_guard_on_translated_strings(monkeypatch):
         99999: "Broken %d %s",
     }
     kodi_utils_stub = types.ModuleType("lib.utils.kodi.utils")
-    kodi_utils_stub.ADDON_HANDLE = 1
+    kodi_utils_stub.get_addon_handle = lambda: 1
     kodi_utils_stub.ADDON_PATH = str(BOBBI)
     kodi_utils_stub.add_directory_items_batch = lambda *a: None
     kodi_utils_stub.apply_section_view = lambda *a, **kw: None

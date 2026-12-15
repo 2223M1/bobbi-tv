@@ -31,7 +31,7 @@ def qualified_renderer(tmp_path, monkeypatch):
     monkeypatch.setattr(gs.boot, 'RUNTIME', runtime)
     monkeypatch.setattr(gs, 'coreelec', lambda: True)
     state = SimpleNamespace(properties={}, surface=[10000, 12000],
-                            requested=True, now=100.0,
+                            requested=True, nav=False, now=100.0,
                             stats=runtime / 'stats.json', runtime=runtime)
     monkeypatch.setattr(gs, 'time', SimpleNamespace(monotonic=lambda: state.now))
     window = SimpleNamespace(getProperty=state.properties.get,
@@ -42,7 +42,7 @@ def qualified_renderer(tmp_path, monkeypatch):
         getCurrentWindowDialogId=lambda: state.surface[1])
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
         getSkinDir=lambda: 'skin.bobbi.cinema',
-        getCondVisibility=lambda _: state.requested,
+        getCondVisibility=lambda query: state.nav if query == gs._SETTINGS_NAV else state.requested,
         getInfoLabel=lambda _: 'resource.language.en_gb'))
     monkeypatch.setitem(sys.modules, 'xbmcgui', state.gui)
     state.watch = gs.RendererWatch()
@@ -75,6 +75,27 @@ def qualified_renderer(tmp_path, monkeypatch):
     yield state
     state.watch.close()
     assert state.properties[DRAW_MODE] == 'classic'
+
+
+@pytest.mark.parametrize('base', [10004, 10035])
+@pytest.mark.parametrize('dialog', [-1, 0, 9999])
+def test_settings_glass_follows_only_visible_navigation(qualified_renderer, base, dialog):
+    s = qualified_renderer
+    s.surface[:] = base, dialog
+    s.publish(9)
+    assert s.tick() == 'classic'
+    s.nav = True
+    s.live()
+    s.nav = False
+    assert s.tick() == 'classic'
+    s.nav = True
+    assert s.tick() == 'probe'
+    s.publish(12)
+    assert s.tick() == 'live'
+    s.surface[1] = 13001
+    assert s.tick() == 'classic'
+    assert not gs._qualified((base, 13001, 'navigation'))
+    assert not gs._qualified((base, dialog, 'other'))
 
 
 def test_favourites_and_subtitle_settings_use_kodi_ids_and_topmost_surface():

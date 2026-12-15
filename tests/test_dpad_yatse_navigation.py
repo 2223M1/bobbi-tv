@@ -68,8 +68,8 @@ def test_directory_toolbar_flattens_sort_and_search_and_gates_sort_direction_on_
 
     sort_dir = toolbar.find("control[@id='4']")
     assert sort_dir.get('type') == 'togglebutton'
-    assert sort_dir.findtext('label') == '$LOCALIZE[32382]'
-    assert sort_dir.findtext('altlabel') == '$LOCALIZE[32383]'
+    assert sort_dir.findtext('label') == '$LOCALIZE[31442]'
+    assert sort_dir.findtext('altlabel') == '$LOCALIZE[31443]'
     vis = sort_dir.findtext('visible') or ''
     assert 'Control.IsEnabled(3)' in vis
     assert 'Control.IsEnabled(4)' in vis
@@ -77,7 +77,7 @@ def test_directory_toolbar_flattens_sort_and_search_and_gates_sort_direction_on_
 
     search_btn = toolbar.find("control[@id='9052']")
     assert search_btn.get('type') == 'button'
-    assert search_btn.findtext('label') == '$LOCALIZE[32012]'
+    assert search_btn.findtext('label') == '$LOCALIZE[31532]'
 
     assert [(e.get('condition'), e.text) for e in toolbar.findall('onup')] == [
         ('Skin.HasSetting(BobbiNavTopBar)', '9701'),

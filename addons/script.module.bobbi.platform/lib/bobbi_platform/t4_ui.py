@@ -257,9 +257,11 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None):
         return None
     options = {}
 
-    def add_address(kind, prompt):
+    def add_address(kind, prompt, *, suggestion=''):
         nonlocal location, diag
-        answer = (addresses or {}).get(kind) or dialog.input(prompt)
+        answer = (addresses or {}).get(kind)
+        if not answer:
+            answer = dialog.input(prompt, defaultt=suggestion) if suggestion else dialog.input(prompt)
         if not answer or not answer.strip():
             return
         updated = dict(options)
@@ -326,8 +328,12 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None):
             return None
         return prepare_import(dialog, child, chosen, checked, addresses=addresses)
     if diag.get('alist_needs_server'):
-        add_address('alist_url', tr(None, '为 %d 个无法直连的目录填写 AList / OpenList 地址（内网 IP 或 HTTPS，留空跳过）',
-                                    'AList / OpenList URL for %d unreachable folders (LAN IP or HTTPS, optional)') % diag['alist_needs_server'])
+        hint = '' if (addresses or {}).get('alist_url') else t4.preview(raw_bytes, location).alist_https_hint
+        prompt = (tr(None, 'AList / OpenList · %d 个目录。仅在信任且支持 HTTPS 时确认，可改内网 IP 或留空跳过',
+                     'AList / OpenList · %d folders. Confirm only if trusted and HTTPS works, edit or clear to skip.')
+                  if hint else tr(None, '为 %d 个无法直连的目录填写 AList / OpenList 地址（内网 IP 或 HTTPS，留空跳过）',
+                                  'AList / OpenList URL for %d unreachable folders (LAN IP or HTTPS, optional)'))
+        add_address('alist_url', prompt % diag['alist_needs_server'], suggestion=hint)
     pending = len(diag.get('pending_spiders') or ())
     if pending:
         ready = len(diag.get('importable_sites') or ())

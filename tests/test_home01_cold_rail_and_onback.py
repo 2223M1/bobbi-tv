@@ -34,7 +34,7 @@ def test_rail_cards_skips_account_imports_for_local_rows(monkeypatch):
         sys.modules,
         "lib.utils.kodi.utils",
         SimpleNamespace(
-            ADDON_HANDLE=1,
+            get_addon_handle=lambda: 1,
             ADDON_PATH="",
             add_directory_items_batch=lambda *_: None,
             apply_section_view=lambda *_: None,

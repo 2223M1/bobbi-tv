@@ -225,6 +225,8 @@ def main():
     if sys.argv[1:] == ['liquid_glass_status']:
         from bobbi_platform.glass_settings import sync_runtime_property
         sync_runtime_property()
+        from bobbi_platform.ui_sounds import sync_volume_label
+        sync_volume_label()
         try:
             from bobbi_platform.ce_update_notice import sync_update_properties
             sync_update_properties()
@@ -232,6 +234,10 @@ def main():
             pass
         return
     dialog = xbmcgui.Dialog()
+    if sys.argv[1:] == ['ui_sound_volume']:
+        from bobbi_platform.ui_sounds import show_volume
+        show_volume(dialog)
+        return
     if sys.argv[1:] == ['check_updates']:
         run_check_updates(dialog)
         return
@@ -349,6 +355,7 @@ def main():
         rows = steps(capabilities, config['library_root'], helper, library_count)
         if xbmc.getSkinDir() == 'skin.bobbi.cinema':
             rows.insert(0, ('home_layout', _tr(32073, '首页布局', 'Home layout')))
+        rows.append(('ui_sound_volume', _tr(32099, '界面音效音量', 'Interface sound volume')))
         choice = dialog.select(_tr(32035, '影院设置', 'Cinema Setup'), [label for _, label in rows])
         if choice < 0:
             return
@@ -356,6 +363,9 @@ def main():
         if action == 'home_layout':
             from bobbi_platform.home_layout_presets import show_home_layout
             show_home_layout(dialog)
+        elif action == 'ui_sound_volume':
+            from bobbi_platform.ui_sounds import show_volume
+            show_volume(dialog)
         elif action == 'check':
             capabilities = probe(rpc, system)
             dialog.ok(_tr(32036, '播放器检查', 'Player Check'), summary(capabilities))

@@ -127,7 +127,7 @@
           <param name="face" value="bobbi/glass/cc-pill-208x96.png" /><param name="optics" value="bobbi/glass/lg-cc-pill.png" />
         </include>
         <include content="CCActionContent">
-          <param name="id" value="9012" /><param name="title" value="$LOCALIZE[32146]" /><param name="subtitle" value="$VAR[CCReturnSubtitle]" />
+          <param name="id" value="9012" /><param name="title" value="$LOCALIZE[31666]" /><param name="subtitle" value="$VAR[CCReturnSubtitle]" />
           <param name="glyph" value="house" /><param name="x" value="28" /><param name="y" value="28" /><param name="size" value="39" />
         </include>
       </control>
@@ -157,7 +157,7 @@
           <param name="face" value="bobbi/glass/cc-pill-208x96.png" /><param name="optics" value="bobbi/glass/lg-cc-pill.png" />
         </include>
         <include content="CCActionContent">
-          <param name="id" value="9013" /><param name="title" value="$LOCALIZE[32141]" /><param name="subtitle" value="$LOCALIZE[32149]" />
+          <param name="id" value="9013" /><param name="title" value="$LOCALIZE[31661]" /><param name="subtitle" value="$LOCALIZE[31669]" />
           <param name="glyph" value="refresh" /><param name="x" value="25" /><param name="y" value="25" /><param name="size" value="46" />
         </include>
       </control>
@@ -187,7 +187,7 @@
           <param name="face" value="bobbi/glass/cc-pill-208x96.png" /><param name="optics" value="bobbi/glass/lg-cc-pill.png" />
         </include>
         <include content="CCActionContent">
-          <param name="id" value="9011" /><param name="title" value="$LOCALIZE[32143]" /><param name="subtitle" value="$LOCALIZE[32000]" />
+          <param name="id" value="9011" /><param name="title" value="$LOCALIZE[31663]" /><param name="subtitle" value="$LOCALIZE[31520]" />
           <param name="glyph" value="tv-outline" /><param name="x" value="25" /><param name="y" value="25" /><param name="size" value="47" />
         </include>
       </control>
@@ -219,7 +219,7 @@
           <param name="face" value="bobbi/glass/cc-pill-208x96.png" /><param name="optics" value="bobbi/glass/lg-cc-pill.png" />
         </include>
         <include content="CCActionContent">
-          <param name="id" value="9014" /><param name="title" value="$LOCALIZE[32106]" /><param name="subtitle" value="$LOCALIZE[32150]" />
+          <param name="id" value="9014" /><param name="title" value="$LOCALIZE[31626]" /><param name="subtitle" value="$LOCALIZE[31670]" />
           <param name="glyph" value="cpu" /><param name="x" value="28" /><param name="y" value="28" /><param name="size" value="39" />
         </include>
       </control>
@@ -250,7 +250,7 @@
           <param name="face" value="bobbi/glass/cc-pill-208x96.png" /><param name="optics" value="bobbi/glass/lg-cc-pill.png" />
         </include>
         <include content="CCActionContent">
-          <param name="id" value="9015" /><param name="title" value="$LOCALIZE[32144]" /><param name="subtitle" value="$LOCALIZE[32151]" />
+          <param name="id" value="9015" /><param name="title" value="$LOCALIZE[31664]" /><param name="subtitle" value="$LOCALIZE[31671]" />
           <param name="glyph" value="list-bullet" /><param name="x" value="18" /><param name="y" value="18" /><param name="size" value="60" />
         </include>
       </control>
@@ -278,7 +278,7 @@
           <param name="face" value="bobbi/glass/cc-pill-208x96.png" /><param name="optics" value="bobbi/glass/lg-cc-pill.png" />
         </include>
         <include content="CCActionContent">
-          <param name="id" value="9016" /><param name="title" value="$LOCALIZE[32142]" /><param name="subtitle" value="$LOCALIZE[32152]" />
+          <param name="id" value="9016" /><param name="title" value="$LOCALIZE[31662]" /><param name="subtitle" value="$LOCALIZE[31672]" />
           <param name="glyph" value="power" /><param name="x" value="28" /><param name="y" value="28" /><param name="size" value="40" />
         </include>
       </control>

@@ -184,7 +184,7 @@ def _load_portable_with_real_ipc_limit(monkeypatch):
     monkeypatch.setitem(sys.modules, 'xbmc', xbmc)
     monkeypatch.setitem(sys.modules, 'xbmcgui', gui)
     utils = ModuleType('lib.utils.kodi.utils')
-    utils.ADDON_HANDLE = -1
+    utils.get_addon_handle = lambda: -1
     monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', utils)
 
     spec = importlib.util.spec_from_file_location(
@@ -333,7 +333,7 @@ def test_stock_player_compacts_large_cast_before_16kb_ipc(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / 'addons/plugin.video.bobbi'))
     monkeypatch.syspath_prepend(str(ROOT / 'addons/script.module.bobbi.core/lib'))
     utils = ModuleType('lib.utils.kodi.utils')
-    utils.ADDON_HANDLE = -1
+    utils.get_addon_handle = lambda: -1
     monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', utils)
 
     spec = importlib.util.spec_from_file_location(

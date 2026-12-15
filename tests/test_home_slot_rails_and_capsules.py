@@ -148,7 +148,7 @@ def test_slot_reordering_hiding_corrupt_fallback_and_all_hidden_recovery():
     st['focused'] = 9810
     assert _eval_var(hero_tree, 'HomeNextRail', expressions, st) == '9815'
     assert _eval_var(rails_tree, 'HomeRailDown', expressions, st) == '9815'
-    assert _eval_var(rails_tree, 'HomeRailUp', expressions, st) == '9701'
+    assert _eval_var(rails_tree, 'HomeRailUp', expressions, st) == '9681'
 
     # 2. Custom slot order: swap Slot 1 = personal_library (9820), Slot 2 = emby_resume (9815), Slot 8 = continue_watching (9810)
     custom_strings = {
@@ -197,7 +197,7 @@ def test_slot_reordering_hiding_corrupt_fallback_and_all_hidden_recovery():
     home_xml = ET.parse(ROOT / 'addons/skin.bobbi.cinema/1080p/Home.xml').getroot()
     reset_btn = home_xml.find(".//control[@id='9871']")
     assert reset_btn is not None
-    assert reset_btn.findtext('label') == '$LOCALIZE[32044]'
+    assert reset_btn.findtext('label') == '$LOCALIZE[31564]'
     assert reset_btn.findtext('onclick') == 'RunScript(script.bobbi.setup,home_rails_reset)'
 
 

@@ -18,12 +18,12 @@
       <include content="StateBlock">
         <param name="y">420</param>
         <param name="empty">true</param>
-        <param name="emptytitle">$LOCALIZE[32061]</param>
-        <param name="emptyhint">$LOCALIZE[32063]</param>
+        <param name="emptytitle">$LOCALIZE[31581]</param>
+        <param name="emptyhint">$LOCALIZE[31583]</param>
       </include>
       <control type="button" id="9080">
         <left>80</left><top>520</top><width>280</width><height>66</height>
-        <label>$LOCALIZE[32064]</label>
+        <label>$LOCALIZE[31584]</label>
         <font>Button24</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
         <align>center</align><aligny>center</aligny>
         <texturefocus colordiffuse="focus" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>

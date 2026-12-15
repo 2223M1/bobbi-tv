@@ -22,14 +22,14 @@ def labels(component):
 
 
 @pytest.mark.parametrize('word,items', [
-    ('我的媒体库', [(SKIN, 32005), (SKIN, 32037), (PLATFORM, 32081), (VIDEO, 91580)]),
-    ('我的网盘', [(LIBRARY, 32003), (SKIN, 32181)]),
-    ('电视直播', [(VIDEO, 90010), (SKIN, 32266)]),
-    ('合集', [(VIDEO, 90067), (VIDEO, 91051), (SKIN, 32192)]),
-    ('播放速度', [(SKIN, 32226), (SKIN, 32281)]),
-    ('继续观看', [(SKIN, 32030), (VIDEO, 91306)]),
-    ('停止', [(SKIN, 32221), (VIDEO, 91467)]),
-    ('暂停', [(SKIN, 32288), (VIDEO, 91465)]),
+    ('我的媒体库', [(SKIN, 31525), (SKIN, 31557), (PLATFORM, 32081), (VIDEO, 91580)]),
+    ('我的网盘', [(LIBRARY, 32003), (SKIN, 31701)]),
+    ('电视直播', [(VIDEO, 90010), (SKIN, 31786)]),
+    ('合集', [(VIDEO, 90067), (VIDEO, 91051), (SKIN, 31712)]),
+    ('播放速度', [(SKIN, 31746), (SKIN, 31801)]),
+    ('继续观看', [(SKIN, 31550), (VIDEO, 91306)]),
+    ('停止', [(SKIN, 31741), (VIDEO, 91467)]),
+    ('暂停', [(SKIN, 31808), (VIDEO, 91465)]),
     ('BT 播放', [(PLATFORM, 32060), (VIDEO, 91875)]),
 ])
 def test_same_action_has_one_tv_and_phone_name(word, items):
@@ -73,7 +73,7 @@ def test_resolution_is_a_class_not_the_padded_decoder_surface():
 def test_track_hints_omit_the_separator_when_there_is_no_stream():
     osd = ET.parse(SKIN / '1080p/VideoOSD.xml')
     hints = [p.text for p in osd.findall(".//property[@name='hint']")]
-    assert '$LOCALIZE[32211]$VAR[AudioLangLabel, · ]' in hints
-    assert '$LOCALIZE[32210]$VAR[SubtitleLabel, · ]' in hints
+    assert '$LOCALIZE[31731]$VAR[AudioLangLabel, · ]' in hints
+    assert '$LOCALIZE[31730]$VAR[SubtitleLabel, · ]' in hints
     values = ET.parse(SKIN / '1080p/Variables.xml').find("variable[@name='AudioLangLabel']")
     assert all(' · $VAR[AudioCodecLabel]' not in v.text for v in values)

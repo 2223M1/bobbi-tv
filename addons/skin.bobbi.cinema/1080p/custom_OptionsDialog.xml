@@ -7,7 +7,7 @@
     <control type="group">
       <visible>!Window.IsVisible(shutdownmenu)</visible>
       <include content="SideSheet">
-        <param name="title">$LOCALIZE[32213]</param>
+        <param name="title">$LOCALIZE[31733]</param>
         <param name="subtitle">$VAR[PlayerTitle]</param>
       </include>
       <control type="list" id="9100">
@@ -23,45 +23,45 @@
         </focusedlayout>
         <content>
           <item>
-            <label>$LOCALIZE[32014]</label><label2>$LOCALIZE[32236]</label2><icon>bobbi/glass/icons/control-center.png</icon>
+            <label>$LOCALIZE[31534]</label><label2>$LOCALIZE[31756]</label2><icon>bobbi/glass/icons/control-center.png</icon>
             <onclick>ActivateWindow(ShutdownMenu)</onclick>
           </item>
           <item>
-            <label>$LOCALIZE[32225]</label><label2>$VAR[VS10Label]</label2><icon>bobbi/glass/icons/sparkles.png</icon>
+            <label>$LOCALIZE[31745]</label><label2>$VAR[VS10Label]</label2><icon>bobbi/glass/icons/sparkles.png</icon>
             <onclick>ActivateWindow(1116)</onclick>
             <visible>$EXP[BobbiSupportsVS10]</visible>
           </item>
           <item>
-            <label>$LOCALIZE[32226]</label><label2>$VAR[TempoLabel]</label2><icon>bobbi/glass/icons/clock.png</icon>
+            <label>$LOCALIZE[31746]</label><label2>$VAR[TempoLabel]</label2><icon>bobbi/glass/icons/clock.png</icon>
             <onclick>ActivateWindow(1115)</onclick>
             <visible>Player.TempoEnabled | Player.SeekEnabled</visible>
           </item>
           <item>
-            <label>$LOCALIZE[32224]</label><label2>$LOCALIZE[32228]</label2><icon>bobbi/glass/icons/bookmark.png</icon>
+            <label>$LOCALIZE[31744]</label><label2>$LOCALIZE[31748]</label2><icon>bobbi/glass/icons/bookmark.png</icon>
             <onclick>RunScript(plugin.video.bobbi,bobbi_osd=chapters)</onclick>
             <visible>Player.SeekEnabled</visible>
           </item>
           <item>
-            <label>$LOCALIZE[32229]</label><label2>$VAR[ResolutionLabel]$INFO[VideoPlayer.VideoCodec,  ·  ]  ·  $VAR[HDRLabel]</label2><icon>bobbi/glass/icons/info.png</icon>
+            <label>$LOCALIZE[31749]</label><label2>$VAR[ResolutionLabel]$INFO[VideoPlayer.VideoCodec,  ·  ]  ·  $VAR[HDRLabel]</label2><icon>bobbi/glass/icons/info.png</icon>
             <onclick>ActivateWindow(playerprocessinfo)</onclick>
           </item>
           <item>
-            <label>$LOCALIZE[32230]</label><label2>3D LUT / ICC</label2><icon>bobbi/glass/icons/photo.png</icon>
+            <label>$LOCALIZE[31750]</label><label2>3D LUT / ICC</label2><icon>bobbi/glass/icons/photo.png</icon>
             <onclick>ActivateWindow(osdcmssettings)</onclick>
             <visible>System.HasCMS</visible>
           </item>
           <item>
-            <label>$LOCALIZE[32231]</label><label2>$LOCALIZE[32232]</label2><icon>bobbi/glass/icons/film.png</icon>
+            <label>$LOCALIZE[31751]</label><label2>$LOCALIZE[31752]</label2><icon>bobbi/glass/icons/film.png</icon>
             <onclick>PlayerControl(ShowVideoMenu)</onclick>
             <visible>VideoPlayer.HasMenu</visible>
           </item>
           <item>
-            <label>$LOCALIZE[32233]</label><label2>$INFO[VideoPlayer.StereoscopicMode]</label2><icon>bobbi/glass/icons/tv.png</icon>
+            <label>$LOCALIZE[31753]</label><label2>$INFO[VideoPlayer.StereoscopicMode]</label2><icon>bobbi/glass/icons/tv.png</icon>
             <onclick>StereoMode</onclick>
             <visible>VideoPlayer.IsStereoscopic</visible>
           </item>
           <item>
-            <label>$LOCALIZE[32234]</label><label2>$LOCALIZE[32235]</label2><icon>bobbi/glass/icons/cpu.png</icon>
+            <label>$LOCALIZE[31754]</label><label2>$LOCALIZE[31755]</label2><icon>bobbi/glass/icons/cpu.png</icon>
             <onclick>PlayerDebug</onclick>
             <onclick>Dialog.Close(1114)</onclick>
           </item>

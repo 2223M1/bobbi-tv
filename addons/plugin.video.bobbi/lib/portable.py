@@ -180,7 +180,7 @@ def _provider_file(window, source, force_picker, current):
 
 
 def manual_modal(window, base_modal):
-    from lib.utils.kodi.utils import ADDON_HANDLE
+    from lib.utils.kodi.utils import get_addon_handle
     window._auto_select_pending = False
     while not xbmc.Monitor().abortRequested():
         window._selection_locked = False
@@ -286,7 +286,7 @@ def manual_modal(window, base_modal):
                 return (still_selected() and call('standard_playback',
                     dict(operation='current', request_id=request_id)).get('current') is True)
             # Manual single handoff; no background retry or claim of startup.
-            handle = -1 if window.item_information.get('direct_playback_handoff') else int(ADDON_HANDLE)
+            handle = -1 if window.item_information.get('direct_playback_handoff') else get_addon_handle()
             handoff = standard_handoff(identity, handle, ready=ready)
             result = handoff.submit(identity, data)
             if result['opened']:

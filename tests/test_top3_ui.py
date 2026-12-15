@@ -24,7 +24,7 @@ def test_settings_shortcuts_focus_existing_controls_without_toggling_and_name_fu
     assert any(r.findtext('onclick') == 'ActivateWindow(SkinSettings)' for r in rows)
     general = [r for r in rows if r.findtext('onclick') == 'Addon.OpenSettings(plugin.video.bobbi)']
     assert len(general) == 1
-    assert general[0].findtext("property[@name='Bobbi.Value']") == '$LOCALIZE[32400]'
+    assert general[0].findtext("property[@name='Bobbi.Value']") == '$LOCALIZE[31460]'
 
 
 def test_stale_shared_rows_fail_check_and_rebuild_without_overwriting_window_navigation(tmp_path):

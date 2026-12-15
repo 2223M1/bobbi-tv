@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from bobbi_core import t4
 from bobbi_core.library_contract import LibraryError
 from bobbi_platform import i18n, paths, source_library_ui, t4_ui
 from bobbi_platform.libraries import Registry
@@ -40,7 +41,7 @@ class Dialog:
         self.messages.extend([title, *options])
         return next(self.choices)
 
-    def input(self, label):
+    def input(self, label, defaultt=''):
         self.messages.append(label)
         return next(self.inputs)
 
@@ -59,6 +60,10 @@ class Dialog:
 
 @pytest.fixture
 def local(monkeypatch, tmp_path):
+    # The baseline Kodi mock returns a truthy mock for an unspecified abort state.
+    # Model a running TV explicitly. The two shutdown tests override this monitor.
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
+        Monitor=lambda: SimpleNamespace(abortRequested=lambda: False)))
     monkeypatch.setattr(i18n, 'current_locale', lambda: 'zh_cn')
     monkeypatch.setattr(paths, 'ProfileBinding', lambda: SimpleNamespace(require_current=lambda: None))
     monkeypatch.setattr(source_library_ui, 'operation', lambda task: task(10**12, lambda: False))
@@ -175,6 +180,88 @@ def test_local_alist_replacement_uses_one_address_for_all_affected_folders(local
     assert all(s['protocol'] == 'alist' for s in sites)
     assert 'old.invalid' not in str(dialog.messages)
     assert 'AList × 2' in str(dialog.messages)
+
+
+@pytest.mark.parametrize('approve', [False, True])
+def test_alist_https_keyboard_candidate_needs_explicit_tv_review(local, approve):
+    drives = [dict(name=f'Group {i}', server='http://files.invalid:5678/', startPage=f'/set/{i % 10}')
+              for i in range(11)]
+    raw = config(dict(ALIST, ext=drives), *(dict(SPIDER, key=f'custom-{i}') for i in range(49)))
+    dialog = Dialog(choices=[1, 0], answers=[approve])
+    inputs = []
+
+    def accept_hint(prompt, defaultt):
+        assert 'HTTPS' in prompt and '11' in prompt
+        inputs.append(defaultt)
+        return defaultt
+
+    dialog.input = accept_hint
+    assert not t4.preview(raw).sites and not t4.diagnose_config(raw)['can_save']
+    assert 'files.invalid' not in str(t4.diagnose_config(raw)) + repr(t4.preview(raw))
+    assert from_file(local, dialog, raw) is approve
+    assert inputs == ['https://files.invalid:5678']
+    assert 'https://files.invalid:5678' in str(dialog.messages)
+    assert '49 个站点需要 T3 服务' in dialog.messages
+    if not approve:
+        assert not local.sources()
+        return
+    saved, = local.sources()
+    t4.validate_saved(saved)
+    assert [s['name'] for s in saved.metadata['sites']] == [d['name'] for d in drives]
+    assert [s['extend'] for s in saved.metadata['sites']] == [d['startPage'] for d in drives]
+    assert {s['api'] for s in saved.metadata['sites']} == set(inputs)
+    assert 'http://' not in str(saved.metadata)
+
+
+@pytest.mark.parametrize('answer', ['', 'http://files.invalid'])
+def test_cleared_or_unsafe_alist_address_does_not_install_the_suggestion(local, answer):
+    dialog = Dialog(choices=[1, 0], inputs=[answer], answers=[True])
+    assert from_file(local, dialog, config(T4, ALIST))
+    saved, = local.sources()
+    assert [site['key'] for site in saved.metadata['sites']] == ['direct']
+    assert 'old.invalid' not in str(dialog.messages)
+
+
+@pytest.mark.parametrize('server,expected', [
+    ('http://Files.invalid:80', 'https://files.invalid'),
+    ('http://files.invalid', 'https://files.invalid'),
+    ('https://files.invalid', ''),
+    ('http://192.168.2.3:5244', ''),
+    ('http://files.invalid/private-value', ''),
+    ('http://files.invalid?token=private-value', ''),
+    ('http://user:secret@files.invalid', ''),
+    ('http://files.invalid#private-value', ''),
+    ('http://127.0.0.1:9000', ''),
+    ('http://localhost', ''),
+    ('http://files.invalid:0', ''),
+    ('http://files.invalid:65536', ''),
+    ('http://bad host', ''),
+])
+def test_alist_candidate_only_contains_a_valid_origin(server, expected):
+    raw = config(dict(ALIST, ext=dict(server=server)))
+    assert t4.preview(raw).alist_https_hint == expected
+    assert 'private-value' not in str(t4.diagnose_config(raw))
+
+
+def test_alist_multiple_blocked_origins_cannot_share_an_https_candidate_or_mapping():
+    raw = config(dict(ALIST, ext=[dict(server='http://one.invalid'), dict(server='http://two.invalid')]))
+    assert not t4.preview(raw).alist_https_hint
+    assert not t4.diagnose_config(raw, alist_url='https://mapped.invalid')['ok']
+
+
+def test_annotated_inline_alist_string_remains_declarative(local):
+    encoded = '/* guest */ [{"server":"https://guest.invalid","startPage":"/Films",}, // note\n]'
+    dialog = Dialog(choices=[1, 0], answers=[True])
+    assert from_file(local, dialog, config(dict(ALIST, ext=encoded), SPIDER))
+    saved, = local.sources()
+    site, = saved.metadata['sites']
+    assert (site['api'], site['extend']) == ('https://guest.invalid', '/Films')
+    assert not t4.preview(config(dict(ALIST, ext='[{"server":"https://x.invalid","server":"https://y.invalid"}]'))).sites
+    assert not t4.preview(config(dict(ALIST, ext='/* comment */ doSomething()'))).sites
+    external = config(dict(ALIST, ext='//remote.invalid/private-list.json'))
+    assert not t4.preview(external).sites
+    bridged, = t4.preview(external, bridge_url='https://bridge.invalid', bridge_keys=['drives']).sites
+    assert bridged['protocol'] == 't3bridge' and 'remote.invalid' not in str(bridged)
 
 
 def test_same_file_reuses_identity_and_revision_without_merging_distinct_files(local):

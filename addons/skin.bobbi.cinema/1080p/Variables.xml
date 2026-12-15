@@ -40,42 +40,42 @@
   <expression name="BobbiSectionWide">String.IsEqual(Window(Home).Property(BobbiSection),tv)</expression>
   <variable name="BobbiGlassShortState">
     <value condition="!String.IsEmpty(Window(Home).Property(Bobbi.Glass.StateLabel))">$INFO[Window(Home).Property(Bobbi.Glass.StateLabel)]</value>
-    <value>$LOCALIZE[32130]</value>
+    <value>$LOCALIZE[31650]</value>
   </variable>
   <variable name="BobbiGlassSettingsState">
-    <value condition="Skin.HasSetting(BobbiLiquidGlassEnabled) + String.IsEqual(Window(Home).Property(Bobbi.Glass.Observer),service)">$LOCALIZE[32129]</value>
+    <value condition="Skin.HasSetting(BobbiLiquidGlassEnabled) + String.IsEqual(Window(Home).Property(Bobbi.Glass.Observer),service)">$LOCALIZE[31649]</value>
     <value>$VAR[BobbiGlassShortState]</value>
   </variable>
   <variable name="BobbiNavStyleLabel">
-    <value condition="Skin.HasSetting(BobbiNavTopBar)">$LOCALIZE[32403]</value>
-    <value>$LOCALIZE[32402]</value>
+    <value condition="Skin.HasSetting(BobbiNavTopBar)">$LOCALIZE[31463]</value>
+    <value>$LOCALIZE[31462]</value>
   </variable>
   <variable name="BobbiOSDAutoCloseLabel">
-    <value condition="Skin.HasSetting(OSDAutoClose)">$LOCALIZE[32129]</value>
-    <value>$LOCALIZE[32401]</value>
+    <value condition="Skin.HasSetting(OSDAutoClose)">$LOCALIZE[31649]</value>
+    <value>$LOCALIZE[31461]</value>
   </variable>
   <variable name="BobbiBackStopLabel">
-    <value condition="Skin.HasSetting(backstopplay)">$LOCALIZE[32129]</value>
-    <value>$LOCALIZE[32401]</value>
+    <value condition="Skin.HasSetting(backstopplay)">$LOCALIZE[31649]</value>
+    <value>$LOCALIZE[31461]</value>
   </variable>
   <variable name="BobbiReduceMotionLabel">
-    <value condition="Skin.HasSetting(BobbiReduceMotion)">$LOCALIZE[32129]</value>
-    <value>$LOCALIZE[32401]</value>
+    <value condition="Skin.HasSetting(BobbiReduceMotion)">$LOCALIZE[31649]</value>
+    <value>$LOCALIZE[31461]</value>
   </variable>
   <variable name="CCPowerPrimaryLabel">
-    <value condition="System.CanPowerDown">$LOCALIZE[32140]</value>
-    <value condition="System.ShowExitButton">$LOCALIZE[32142]</value>
-    <value>$LOCALIZE[32145]</value>
+    <value condition="System.CanPowerDown">$LOCALIZE[31660]</value>
+    <value condition="System.ShowExitButton">$LOCALIZE[31662]</value>
+    <value>$LOCALIZE[31665]</value>
   </variable>
   <variable name="CCReturnSubtitle">
-    <value condition="Player.HasMedia">$LOCALIZE[32147]</value>
-    <value>$LOCALIZE[32148]</value>
+    <value condition="Player.HasMedia">$LOCALIZE[31667]</value>
+    <value>$LOCALIZE[31668]</value>
   </variable>
   <variable name="CCOrbCaption">
-    <value condition="Control.HasFocus(9021)">$LOCALIZE[32153]</value>
-    <value condition="Control.HasFocus(9022)">$LOCALIZE[32154]</value>
-    <value condition="Control.HasFocus(9023)">$LOCALIZE[32155]</value>
-    <value condition="Control.HasFocus(9024)">$LOCALIZE[32156]</value>
+    <value condition="Control.HasFocus(9021)">$LOCALIZE[31673]</value>
+    <value condition="Control.HasFocus(9022)">$LOCALIZE[31674]</value>
+    <value condition="Control.HasFocus(9023)">$LOCALIZE[31675]</value>
+    <value condition="Control.HasFocus(9024)">$LOCALIZE[31676]</value>
   </variable>
   <variable name="VideoContentFocus">
     <value condition="Integer.IsGreater(Container(50).NumItems,0)">50</value>
@@ -166,7 +166,7 @@
   </variable>
 
   <variable name="TitleZH">
-    <value condition="String.IsEqual($LOCALIZE[32399],en) + !String.IsEmpty(ListItem.Property(AM6B.Title.en))">$INFO[ListItem.Property(AM6B.Title.en)]</value>
+    <value condition="String.IsEqual($LOCALIZE[31459],en) + !String.IsEmpty(ListItem.Property(AM6B.Title.en))">$INFO[ListItem.Property(AM6B.Title.en)]</value>
     <value condition="!String.IsEmpty(ListItem.Property(AM6B.Title.zh))">$INFO[ListItem.Property(AM6B.Title.zh)]</value>
     <value condition="!String.IsEmpty(ListItem.Title)">$INFO[ListItem.Title]</value>
     <value>$INFO[ListItem.Label]</value>
@@ -184,71 +184,71 @@
   </variable>
 
   <variable name="StreamLang">
-    <value condition="String.IsEqual(ListItem.Label,chi)">$LOCALIZE[32250]</value>
-    <value condition="String.IsEqual(ListItem.Label,zho)">$LOCALIZE[32250]</value>
-    <value condition="String.IsEqual(ListItem.Label,chs)">$LOCALIZE[32251]</value>
-    <value condition="String.IsEqual(ListItem.Label,cht)">$LOCALIZE[32252]</value>
-    <value condition="String.IsEqual(ListItem.Label,eng)">$LOCALIZE[32253]</value>
-    <value condition="String.IsEqual(ListItem.Label,jpn)">$LOCALIZE[32254]</value>
-    <value condition="String.IsEqual(ListItem.Label,kor)">$LOCALIZE[32255]</value>
-    <value condition="String.IsEqual(ListItem.Label,fre)">$LOCALIZE[32256]</value>
-    <value condition="String.IsEqual(ListItem.Label,fra)">$LOCALIZE[32256]</value>
-    <value condition="String.IsEqual(ListItem.Label,ger)">$LOCALIZE[32257]</value>
-    <value condition="String.IsEqual(ListItem.Label,deu)">$LOCALIZE[32257]</value>
-    <value condition="String.IsEqual(ListItem.Label,spa)">$LOCALIZE[32258]</value>
-    <value condition="String.IsEqual(ListItem.Label,ita)">$LOCALIZE[32259]</value>
-    <value condition="String.IsEqual(ListItem.Label,rus)">$LOCALIZE[32260]</value>
-    <value condition="String.IsEqual(ListItem.Label,tha)">$LOCALIZE[32261]</value>
-    <value condition="String.IsEqual(ListItem.Label,por)">$LOCALIZE[32262]</value>
-    <value condition="String.IsEqual(ListItem.Label,und)">$LOCALIZE[32263]</value>
-    <value condition="String.IsEqual(ListItem.Label,UND)">$LOCALIZE[32263]</value>
+    <value condition="String.IsEqual(ListItem.Label,chi)">$LOCALIZE[31770]</value>
+    <value condition="String.IsEqual(ListItem.Label,zho)">$LOCALIZE[31770]</value>
+    <value condition="String.IsEqual(ListItem.Label,chs)">$LOCALIZE[31771]</value>
+    <value condition="String.IsEqual(ListItem.Label,cht)">$LOCALIZE[31772]</value>
+    <value condition="String.IsEqual(ListItem.Label,eng)">$LOCALIZE[31773]</value>
+    <value condition="String.IsEqual(ListItem.Label,jpn)">$LOCALIZE[31774]</value>
+    <value condition="String.IsEqual(ListItem.Label,kor)">$LOCALIZE[31775]</value>
+    <value condition="String.IsEqual(ListItem.Label,fre)">$LOCALIZE[31776]</value>
+    <value condition="String.IsEqual(ListItem.Label,fra)">$LOCALIZE[31776]</value>
+    <value condition="String.IsEqual(ListItem.Label,ger)">$LOCALIZE[31777]</value>
+    <value condition="String.IsEqual(ListItem.Label,deu)">$LOCALIZE[31777]</value>
+    <value condition="String.IsEqual(ListItem.Label,spa)">$LOCALIZE[31778]</value>
+    <value condition="String.IsEqual(ListItem.Label,ita)">$LOCALIZE[31779]</value>
+    <value condition="String.IsEqual(ListItem.Label,rus)">$LOCALIZE[31780]</value>
+    <value condition="String.IsEqual(ListItem.Label,tha)">$LOCALIZE[31781]</value>
+    <value condition="String.IsEqual(ListItem.Label,por)">$LOCALIZE[31782]</value>
+    <value condition="String.IsEqual(ListItem.Label,und)">$LOCALIZE[31783]</value>
+    <value condition="String.IsEqual(ListItem.Label,UND)">$LOCALIZE[31783]</value>
     <value>$INFO[ListItem.Label]</value>
   </variable>
   <variable name="SkinSettingHint">
-    <value condition="Control.HasFocus(9105)">$LOCALIZE[32120]</value>
-    <value condition="Control.HasFocus(9106)">$LOCALIZE[32121]</value>
-    <value condition="Control.HasFocus(9107)">$LOCALIZE[32122]</value>
-    <value condition="Control.HasFocus(9108)">$LOCALIZE[32123]</value>
-    <value condition="Control.HasFocus(9109)">$LOCALIZE[32124]</value>
-    <value condition="Control.HasFocus(9101)">$LOCALIZE[32125]</value>
-    <value condition="Control.HasFocus(9102)">$LOCALIZE[32126]</value>
-    <value condition="Control.HasFocus(9103)">$LOCALIZE[32127]</value>
-    <value condition="Control.HasFocus(9104)">$LOCALIZE[32128]</value>
+    <value condition="Control.HasFocus(9105)">$LOCALIZE[31640]</value>
+    <value condition="Control.HasFocus(9106)">$LOCALIZE[31641]</value>
+    <value condition="Control.HasFocus(9107)">$LOCALIZE[31642]</value>
+    <value condition="Control.HasFocus(9108)">$LOCALIZE[31643]</value>
+    <value condition="Control.HasFocus(9109)">$LOCALIZE[31644]</value>
+    <value condition="Control.HasFocus(9101)">$LOCALIZE[31645]</value>
+    <value condition="Control.HasFocus(9102)">$LOCALIZE[31646]</value>
+    <value condition="Control.HasFocus(9103)">$LOCALIZE[31647]</value>
+    <value condition="Control.HasFocus(9104)">$LOCALIZE[31648]</value>
   </variable>
   <variable name="SettingsSectionTitle">
-    <value condition="Window.IsActive(playersettings)">$LOCALIZE[32264]</value>
-    <value condition="Window.IsActive(mediasettings)">$LOCALIZE[32265]</value>
-    <value condition="Window.IsActive(pvrsettings)">$LOCALIZE[32266]</value>
-    <value condition="Window.IsActive(servicesettings)">$LOCALIZE[32267]</value>
-    <value condition="Window.IsActive(interfacesettings)">$LOCALIZE[32268]</value>
-    <value condition="Window.IsActive(systemsettings)">$LOCALIZE[32269]</value>
-    <value>$LOCALIZE[32013]</value>
+    <value condition="Window.IsActive(playersettings)">$LOCALIZE[31784]</value>
+    <value condition="Window.IsActive(mediasettings)">$LOCALIZE[31785]</value>
+    <value condition="Window.IsActive(pvrsettings)">$LOCALIZE[31786]</value>
+    <value condition="Window.IsActive(servicesettings)">$LOCALIZE[31787]</value>
+    <value condition="Window.IsActive(interfacesettings)">$LOCALIZE[31788]</value>
+    <value condition="Window.IsActive(systemsettings)">$LOCALIZE[31789]</value>
+    <value>$LOCALIZE[31533]</value>
   </variable>
   <variable name="SettingsSheetContext">
-    <value condition="Player.HasVideo + [Window.IsActive(osdaudiosettings) | Window.IsActive(osdsubtitlesettings) | Window.IsActive(osdvideosettings)]">$VAR[PlayerTitle]   ·   $LOCALIZE[32270]</value>
-    <value>$LOCALIZE[32271]</value>
+    <value condition="Player.HasVideo + [Window.IsActive(osdaudiosettings) | Window.IsActive(osdsubtitlesettings) | Window.IsActive(osdvideosettings)]">$VAR[PlayerTitle]   ·   $LOCALIZE[31790]</value>
+    <value>$LOCALIZE[31791]</value>
   </variable>
 
   <!-- Only the horizontal tabs need compact names. Keep list labels for all other spaces. -->
   <variable name="BobbiTopNavLabel">
-    <value condition="String.IsEqual(ListItem.Property(space_key),continue_watching)">$LOCALIZE[32410]</value>
-    <value condition="String.IsEqual(ListItem.Property(space_key),personal_catalog)">$LOCALIZE[32411]</value>
-    <value condition="String.IsEqual(ListItem.Property(space_key),saved_views)">$LOCALIZE[32412]</value>
-    <value condition="String.IsEqual(ListItem.Property(space_key),sources)">$LOCALIZE[32413]</value>
-    <value condition="String.IsEqual(ListItem.Property(space_key),media_servers)">$LOCALIZE[32414]</value>
-    <value condition="String.IsEmpty(ListItem.Property(space_key)) + String.IsEqual(ListItem.Property(section),none) + String.IsEqual(ListItem.Property(disc),focus)">$LOCALIZE[32416]</value>
+    <value condition="String.IsEqual(ListItem.Property(space_key),continue_watching)">$LOCALIZE[31470]</value>
+    <value condition="String.IsEqual(ListItem.Property(space_key),personal_catalog)">$LOCALIZE[31471]</value>
+    <value condition="String.IsEqual(ListItem.Property(space_key),saved_views)">$LOCALIZE[31472]</value>
+    <value condition="String.IsEqual(ListItem.Property(space_key),sources)">$LOCALIZE[31473]</value>
+    <value condition="String.IsEqual(ListItem.Property(space_key),media_servers)">$LOCALIZE[31474]</value>
+    <value condition="String.IsEmpty(ListItem.Property(space_key)) + String.IsEqual(ListItem.Property(section),none) + String.IsEqual(ListItem.Property(disc),focus)">$LOCALIZE[31476]</value>
     <value>$INFO[ListItem.Label]</value>
   </variable>
 
   <!-- detail page -->
   <variable name="DetailPrimaryLabel">
     <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Catalog.ActionLabel))">$INFO[ListItem.Property(Bobbi.Catalog.ActionLabel)]</value>
-    <value condition="ListItem.IsFolder + String.IsEqual(ListItem.DBType,season)">$LOCALIZE[32272]</value>
-    <value condition="ListItem.IsFolder">$LOCALIZE[32273]</value>
-    <value condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + [Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)]">$LOCALIZE[32274]</value>
-    <value condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/)">$LOCALIZE[32275]</value>
-    <value condition="Integer.IsGreater(ListItem.PercentPlayed,0)">$LOCALIZE[32049]</value>
-    <value>$LOCALIZE[32051]</value>
+    <value condition="ListItem.IsFolder + String.IsEqual(ListItem.DBType,season)">$LOCALIZE[31792]</value>
+    <value condition="ListItem.IsFolder">$LOCALIZE[31793]</value>
+    <value condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + [Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)]">$LOCALIZE[31794]</value>
+    <value condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/)">$LOCALIZE[31795]</value>
+    <value condition="Integer.IsGreater(ListItem.PercentPlayed,0)">$LOCALIZE[31569]</value>
+    <value>$LOCALIZE[31571]</value>
   </variable>
   <variable name="DetailPrimaryIcon">
     <value condition="ListItem.IsFolder">bobbi/glass/icons/stack.png</value>
@@ -256,11 +256,11 @@
     <value>bobbi/glass/icons/play.png</value>
   </variable>
   <variable name="DetailKicker">
-    <value condition="String.IsEqual(ListItem.Property(Bobbi.Catalog.MediaKind),unknown)">$LOCALIZE[32276]</value>
-    <value condition="String.IsEqual(ListItem.DBType,movie)">$LOCALIZE[32053]</value>
-    <value condition="String.IsEqual(ListItem.DBType,tvshow)">$LOCALIZE[32052]</value>
-    <value condition="String.IsEqual(ListItem.DBType,season)">$LOCALIZE[32277]</value>
-    <value condition="String.IsEqual(ListItem.DBType,episode)">$LOCALIZE[32278]</value>
+    <value condition="String.IsEqual(ListItem.Property(Bobbi.Catalog.MediaKind),unknown)">$LOCALIZE[31796]</value>
+    <value condition="String.IsEqual(ListItem.DBType,movie)">$LOCALIZE[31573]</value>
+    <value condition="String.IsEqual(ListItem.DBType,tvshow)">$LOCALIZE[31572]</value>
+    <value condition="String.IsEqual(ListItem.DBType,season)">$LOCALIZE[31797]</value>
+    <value condition="String.IsEqual(ListItem.DBType,episode)">$LOCALIZE[31798]</value>
   </variable>
 
   <!-- wide-card captions -->
@@ -273,13 +273,13 @@
     <value>$VAR[TitleSecondary]</value>
   </variable>
   <variable name="MetaLine">
-    <value condition="String.IsEqual($LOCALIZE[32399],en)">$INFO[ListItem.Year]$INFO[ListItem.Genre,  ·  ]$VAR[DetailDuration,  ·  ]$INFO[ListItem.Property(TotalSeasons),  ·  , Seasons]$INFO[ListItem.Rating,  ·  ★ ]</value>
+    <value condition="String.IsEqual($LOCALIZE[31459],en)">$INFO[ListItem.Year]$INFO[ListItem.Genre,  ·  ]$VAR[DetailDuration,  ·  ]$INFO[ListItem.Property(TotalSeasons),  ·  , Seasons]$INFO[ListItem.Rating,  ·  ★ ]</value>
     <value>$INFO[ListItem.Year]$INFO[ListItem.Genre,  ·  ]$VAR[DetailDuration,  ·  ]$INFO[ListItem.Property(TotalSeasons),  ·  共,季]$INFO[ListItem.Rating,  ·  ★ ]</value>
   </variable>
 
   <variable name="EpisodeCode">
-    <value condition="String.IsEqual($LOCALIZE[32399],en) + !String.IsEmpty(ListItem.Season) + !String.IsEqual(ListItem.Season,-1) + !String.IsEmpty(ListItem.Episode) + !String.IsEqual(ListItem.Episode,-1)">S$INFO[ListItem.Season] · E$INFO[ListItem.Episode]</value>
-    <value condition="String.IsEqual($LOCALIZE[32399],en) + !String.IsEmpty(ListItem.Episode) + !String.IsEqual(ListItem.Episode,-1)">Episode $INFO[ListItem.Episode]</value>
+    <value condition="String.IsEqual($LOCALIZE[31459],en) + !String.IsEmpty(ListItem.Season) + !String.IsEqual(ListItem.Season,-1) + !String.IsEmpty(ListItem.Episode) + !String.IsEqual(ListItem.Episode,-1)">S$INFO[ListItem.Season] · E$INFO[ListItem.Episode]</value>
+    <value condition="String.IsEqual($LOCALIZE[31459],en) + !String.IsEmpty(ListItem.Episode) + !String.IsEqual(ListItem.Episode,-1)">Episode $INFO[ListItem.Episode]</value>
     <value condition="!String.IsEmpty(ListItem.Season) + !String.IsEqual(ListItem.Season,-1) + !String.IsEmpty(ListItem.Episode) + !String.IsEqual(ListItem.Episode,-1)">第$INFO[ListItem.Season]季 · 第$INFO[ListItem.Episode]集</value>
     <value condition="!String.IsEmpty(ListItem.Episode) + !String.IsEqual(ListItem.Episode,-1)">第$INFO[ListItem.Episode]集</value>
   </variable>
@@ -300,8 +300,8 @@
     <value>$INFO[Player.Filename]</value>
   </variable>
   <variable name="PlayerEpisodeNumber">
-    <value condition="String.IsEqual($LOCALIZE[32399],en) + !String.IsEmpty(VideoPlayer.Season) + !String.IsEqual(VideoPlayer.Season,-1)">S$INFO[VideoPlayer.Season] E$INFO[VideoPlayer.Episode]</value>
-    <value condition="String.IsEqual($LOCALIZE[32399],en)">Episode $INFO[VideoPlayer.Episode]</value>
+    <value condition="String.IsEqual($LOCALIZE[31459],en) + !String.IsEmpty(VideoPlayer.Season) + !String.IsEqual(VideoPlayer.Season,-1)">S$INFO[VideoPlayer.Season] E$INFO[VideoPlayer.Episode]</value>
+    <value condition="String.IsEqual($LOCALIZE[31459],en)">Episode $INFO[VideoPlayer.Episode]</value>
     <value condition="!String.IsEmpty(VideoPlayer.Season) + !String.IsEqual(VideoPlayer.Season,-1)">第$INFO[VideoPlayer.Season]季 第$INFO[VideoPlayer.Episode]集</value>
     <value>第$INFO[VideoPlayer.Episode]集</value>
   </variable>
@@ -313,7 +313,7 @@
     <value>$INFO[VideoPlayer.Year]</value>
   </variable>
   <variable name="HDRLabel">
-    <value condition="String.IsEqual(Player.Process(video.source.hdr.type),dolbyvision)">$LOCALIZE[32279]</value>
+    <value condition="String.IsEqual(Player.Process(video.source.hdr.type),dolbyvision)">$LOCALIZE[31799]</value>
     <value condition="String.IsEqual(Player.Process(video.source.hdr.type),hdr10)">HDR10</value>
     <value condition="String.StartsWith(Player.Process(video.source.hdr.type),hdr10)">HDR10+</value>
     <value condition="String.IsEqual(Player.Process(video.source.hdr.type),hlg)">HLG</value>
@@ -332,26 +332,26 @@
     <value>$INFO[VideoPlayer.AudioCodec]$INFO[VideoPlayer.AudioChannels, · ,ch]</value>
   </variable>
   <variable name="TempoLabel">
-    <value condition="Player.Paused">$LOCALIZE[32280]</value>
+    <value condition="Player.Paused">$LOCALIZE[31800]</value>
     <value condition="String.IsEmpty(Player.PlaySpeed) | String.IsEqual(Player.PlaySpeed,1.00) | String.IsEqual(Player.PlaySpeed,1)">1.0×</value>
     <value>$INFO[Player.PlaySpeed]×</value>
   </variable>
   <variable name="TempoModeLabel">
-    <value condition="Player.TempoEnabled">$LOCALIZE[32281]</value>
-    <value>$LOCALIZE[32282]</value>
+    <value condition="Player.TempoEnabled">$LOCALIZE[31801]</value>
+    <value>$LOCALIZE[31802]</value>
   </variable>
   <variable name="TempoNavigationHint">
-    <value condition="Player.Paused">$LOCALIZE[32283]</value>
-    <value condition="Player.TempoEnabled">$LOCALIZE[32284]</value>
-    <value>$LOCALIZE[32285]</value>
+    <value condition="Player.Paused">$LOCALIZE[31803]</value>
+    <value condition="Player.TempoEnabled">$LOCALIZE[31804]</value>
+    <value>$LOCALIZE[31805]</value>
   </variable>
   <variable name="TempoStatusHint">
-    <value condition="Player.TempoEnabled">$LOCALIZE[32286]</value>
-    <value>$LOCALIZE[32287]</value>
+    <value condition="Player.TempoEnabled">$LOCALIZE[31806]</value>
+    <value>$LOCALIZE[31807]</value>
   </variable>
   <variable name="VS10Label">
-    <value condition="String.IsEqual(Player.Process(video.source.hdr.type.raw),2) | String.IsEmpty(Player.Process(video.source.hdr.type))">$LOCALIZE[32145]</value>
-    <value>$LOCALIZE[32247] $INFO[Player.Process(video.source.hdr.type)]</value>
+    <value condition="String.IsEqual(Player.Process(video.source.hdr.type.raw),2) | String.IsEmpty(Player.Process(video.source.hdr.type))">$LOCALIZE[31665]</value>
+    <value>$LOCALIZE[31767] $INFO[Player.Process(video.source.hdr.type)]</value>
   </variable>
   <variable name="SeekStateIcon">
     <value condition="Player.Forwarding">bobbi/glass/icons/fastforward.png</value>
@@ -360,12 +360,12 @@
     <value>bobbi/glass/icons/play.png</value>
   </variable>
   <variable name="SeekStateLabel">
-    <value condition="String.IsEqual($LOCALIZE[32399],en) + !String.IsEmpty(Player.SeekNumeric)">Jump to $INFO[Player.SeekNumeric]</value>
+    <value condition="String.IsEqual($LOCALIZE[31459],en) + !String.IsEmpty(Player.SeekNumeric)">Jump to $INFO[Player.SeekNumeric]</value>
     <value condition="!String.IsEmpty(Player.SeekNumeric)">跳转到 $INFO[Player.SeekNumeric]</value>
-    <value condition="Player.Forwarding">$LOCALIZE[32218] $INFO[Player.PlaySpeed]×</value>
-    <value condition="Player.Rewinding">$LOCALIZE[32217] $INFO[Player.PlaySpeed]×</value>
+    <value condition="Player.Forwarding">$LOCALIZE[31738] $INFO[Player.PlaySpeed]×</value>
+    <value condition="Player.Rewinding">$LOCALIZE[31737] $INFO[Player.PlaySpeed]×</value>
     <value condition="Player.Seeking">$INFO[Player.SeekStepSize]</value>
-    <value condition="Player.Paused">$LOCALIZE[32280]</value>
+    <value condition="Player.Paused">$LOCALIZE[31800]</value>
     <value>$VAR[PlayerTitle]</value>
   </variable>
   <variable name="SeekTimeLabel">
@@ -377,8 +377,8 @@
     <value condition="Control.HasFocus(710)">$INFO[Container(710).ListItem.Property(hint)]</value>
   </variable>
   <variable name="PlayPauseHint">
-    <value condition="Player.Paused">$LOCALIZE[32185]</value>
-    <value>$LOCALIZE[32288]</value>
+    <value condition="Player.Paused">$LOCALIZE[31705]</value>
+    <value>$LOCALIZE[31808]</value>
   </variable>
   <variable name="BobbiSeekUnavailable">
     <value condition="Player.SeekEnabled">false</value>
@@ -389,16 +389,16 @@
     <value>true</value>
   </variable>
   <variable name="BobbiSeekBackHint">
-    <value condition="Player.SeekEnabled">$LOCALIZE[32289]</value>
-    <value>$LOCALIZE[32291]</value>
+    <value condition="Player.SeekEnabled">$LOCALIZE[31809]</value>
+    <value>$LOCALIZE[31811]</value>
   </variable>
   <variable name="BobbiSeekForwardHint">
-    <value condition="Player.SeekEnabled">$LOCALIZE[32290]</value>
-    <value>$LOCALIZE[32291]</value>
+    <value condition="Player.SeekEnabled">$LOCALIZE[31810]</value>
+    <value>$LOCALIZE[31811]</value>
   </variable>
   <variable name="BobbiPauseHint">
     <value condition="Player.PauseEnabled | Player.Forwarding | Player.Rewinding">$VAR[PlayPauseHint]</value>
-    <value>$LOCALIZE[32292]</value>
+    <value>$LOCALIZE[31812]</value>
   </variable>
   <variable name="BobbiNextStreamPanel">
     <value condition="!String.IsEmpty(Window(Home).Property(Bobbi.OSD.NextStreamPanel))">$INFO[Window(Home).Property(Bobbi.OSD.NextStreamPanel)]</value>
@@ -408,24 +408,24 @@
     <value condition="!String.IsEmpty(Window(Home).Property(Bobbi.OSD.StreamPanel)) + !String.StartsWith(Window(Home).Property(Bobbi.OSD.StreamPanel),opening)">$INFO[Window(Home).Property(Bobbi.OSD.StreamPanel)]</value>
   </variable>
   <variable name="BobbiStreamPlaceholder">
-    <value condition="Container(2021).IsUpdating | String.IsEmpty(Window(Home).Property(Bobbi.OSD.StreamPanel)) | !String.IsEqual(Window(Home).Property(Bobbi.OSD.StreamPanelRead),Window(Home).Property(Bobbi.OSD.StreamPanel))">$LOCALIZE[32293]</value>
-    <value condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.FailedStreamPanel),Window(Home).Property(Bobbi.OSD.StreamPanel))">$LOCALIZE[32294]</value>
-    <value condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.EmptyStreamPanel),Window(Home).Property(Bobbi.OSD.StreamPanel))">$LOCALIZE[32295]</value>
-    <value>$LOCALIZE[32293]</value>
+    <value condition="Container(2021).IsUpdating | String.IsEmpty(Window(Home).Property(Bobbi.OSD.StreamPanel)) | !String.IsEqual(Window(Home).Property(Bobbi.OSD.StreamPanelRead),Window(Home).Property(Bobbi.OSD.StreamPanel))">$LOCALIZE[31813]</value>
+    <value condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.FailedStreamPanel),Window(Home).Property(Bobbi.OSD.StreamPanel))">$LOCALIZE[31814]</value>
+    <value condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.EmptyStreamPanel),Window(Home).Property(Bobbi.OSD.StreamPanel))">$LOCALIZE[31815]</value>
+    <value>$LOCALIZE[31813]</value>
   </variable>
   <variable name="PlayPauseIcon">
     <value condition="Player.Paused | Player.Forwarding | Player.Rewinding">bobbi/glass/icons/play.png</value>
     <value>bobbi/glass/icons/pause.png</value>
   </variable>
   <variable name="OSDFocusHint">
-    <value condition="Control.HasFocus(601)">$LOCALIZE[32216]</value>
-    <value condition="Control.HasFocus(602)">$LOCALIZE[32289]</value>
-    <value condition="Control.HasFocus(603) + Player.Paused">$LOCALIZE[32185]</value>
-    <value condition="Control.HasFocus(603)">$LOCALIZE[32288]</value>
-    <value condition="Control.HasFocus(604)">$LOCALIZE[32290]</value>
-    <value condition="Control.HasFocus(605)">$LOCALIZE[32220]</value>
-    <value condition="Control.HasFocus(606)">$LOCALIZE[32222]</value>
-    <value>$LOCALIZE[32062]</value>
+    <value condition="Control.HasFocus(601)">$LOCALIZE[31736]</value>
+    <value condition="Control.HasFocus(602)">$LOCALIZE[31809]</value>
+    <value condition="Control.HasFocus(603) + Player.Paused">$LOCALIZE[31705]</value>
+    <value condition="Control.HasFocus(603)">$LOCALIZE[31808]</value>
+    <value condition="Control.HasFocus(604)">$LOCALIZE[31810]</value>
+    <value condition="Control.HasFocus(605)">$LOCALIZE[31740]</value>
+    <value condition="Control.HasFocus(606)">$LOCALIZE[31742]</value>
+    <value>$LOCALIZE[31582]</value>
   </variable>
   <variable name="OSDChipHint">
     <value condition="Control.HasFocus(701)">$VAR[SubtitleLabel]</value>
@@ -433,10 +433,10 @@
   </variable>
   <variable name="AudioCodecLabel">
     <value condition="String.StartsWith(VideoPlayer.AudioCodec,aac)">AAC</value>
-    <value condition="String.IsEqual(VideoPlayer.AudioCodec,eac3) + String.Contains(VideoPlayer.AudioLanguage,atmos)">$LOCALIZE[32296]</value>
-    <value condition="String.IsEqual(VideoPlayer.AudioCodec,eac3)">$LOCALIZE[32297]</value>
-    <value condition="String.IsEqual(VideoPlayer.AudioCodec,ac3)">$LOCALIZE[32298]</value>
-    <value condition="String.StartsWith(VideoPlayer.AudioCodec,truehd)">$LOCALIZE[32299]</value>
+    <value condition="String.IsEqual(VideoPlayer.AudioCodec,eac3) + String.Contains(VideoPlayer.AudioLanguage,atmos)">$LOCALIZE[31816]</value>
+    <value condition="String.IsEqual(VideoPlayer.AudioCodec,eac3)">$LOCALIZE[31817]</value>
+    <value condition="String.IsEqual(VideoPlayer.AudioCodec,ac3)">$LOCALIZE[31818]</value>
+    <value condition="String.StartsWith(VideoPlayer.AudioCodec,truehd)">$LOCALIZE[31819]</value>
     <value condition="String.IsEqual(VideoPlayer.AudioCodec,dtshd_ma)">DTS-HD MA</value>
     <value condition="String.IsEqual(VideoPlayer.AudioCodec,dtshd_hra)">DTS-HD HR</value>
     <value condition="String.IsEqual(VideoPlayer.AudioCodec,dtsx) | String.IsEqual(VideoPlayer.AudioCodec,dtshd_ma_x)">DTS:X</value>
@@ -448,23 +448,23 @@
     <value>$INFO[VideoPlayer.AudioCodec]</value>
   </variable>
   <variable name="AudioLangLabel">
-    <value condition="String.IsEqual(VideoPlayer.AudioLanguage,chi) | String.IsEqual(VideoPlayer.AudioLanguage,zho) | String.IsEqual(VideoPlayer.AudioLanguage,Chinese)">$LOCALIZE[32250]$VAR[AudioCodecLabel, · ]</value>
-    <value condition="String.IsEqual(VideoPlayer.AudioLanguage,eng) | String.IsEqual(VideoPlayer.AudioLanguage,English)">$LOCALIZE[32253]$VAR[AudioCodecLabel, · ]</value>
-    <value condition="String.IsEqual(VideoPlayer.AudioLanguage,jpn) | String.IsEqual(VideoPlayer.AudioLanguage,Japanese)">$LOCALIZE[32254]$VAR[AudioCodecLabel, · ]</value>
-    <value condition="String.IsEqual(VideoPlayer.AudioLanguage,kor) | String.IsEqual(VideoPlayer.AudioLanguage,Korean)">$LOCALIZE[32255]$VAR[AudioCodecLabel, · ]</value>
+    <value condition="String.IsEqual(VideoPlayer.AudioLanguage,chi) | String.IsEqual(VideoPlayer.AudioLanguage,zho) | String.IsEqual(VideoPlayer.AudioLanguage,Chinese)">$LOCALIZE[31770]$VAR[AudioCodecLabel, · ]</value>
+    <value condition="String.IsEqual(VideoPlayer.AudioLanguage,eng) | String.IsEqual(VideoPlayer.AudioLanguage,English)">$LOCALIZE[31773]$VAR[AudioCodecLabel, · ]</value>
+    <value condition="String.IsEqual(VideoPlayer.AudioLanguage,jpn) | String.IsEqual(VideoPlayer.AudioLanguage,Japanese)">$LOCALIZE[31774]$VAR[AudioCodecLabel, · ]</value>
+    <value condition="String.IsEqual(VideoPlayer.AudioLanguage,kor) | String.IsEqual(VideoPlayer.AudioLanguage,Korean)">$LOCALIZE[31775]$VAR[AudioCodecLabel, · ]</value>
     <value condition="!String.IsEmpty(VideoPlayer.AudioLanguage)">$INFO[VideoPlayer.AudioLanguage]$VAR[AudioCodecLabel, · ]</value>
     <value>$VAR[AudioCodecLabel]</value>
   </variable>
   <variable name="SubtitleToggleLabel">
-    <value condition="VideoPlayer.SubtitlesEnabled">$LOCALIZE[32300]</value>
-    <value condition="VideoPlayer.HasSubtitles">$LOCALIZE[32301]</value>
+    <value condition="VideoPlayer.SubtitlesEnabled">$LOCALIZE[31820]</value>
+    <value condition="VideoPlayer.HasSubtitles">$LOCALIZE[31821]</value>
   </variable>
   <variable name="SubtitleLabel">
-    <value condition="!VideoPlayer.SubtitlesEnabled">$LOCALIZE[32302]</value>
+    <value condition="!VideoPlayer.SubtitlesEnabled">$LOCALIZE[31822]</value>
     <value condition="!String.IsEmpty(VideoPlayer.SubtitlesName)">$INFO[VideoPlayer.SubtitlesName]</value>
     <value condition="!String.IsEmpty(VideoPlayer.SubtitlesLanguage)">$INFO[VideoPlayer.SubtitlesLanguage]</value>
-    <value condition="VideoPlayer.HasSubtitles">$LOCALIZE[32303]</value>
-    <value>$LOCALIZE[32304]</value>
+    <value condition="VideoPlayer.HasSubtitles">$LOCALIZE[31823]</value>
+    <value>$LOCALIZE[31824]</value>
   </variable>
   <variable name="BobbiSourceHDR">
     <value condition="!String.IsEmpty(Player.Process(video.source.additional.hdr.type)) + !String.IsEqual(Player.Process(video.source.hdr.type),Player.Process(video.source.additional.hdr.type))">$INFO[Player.Process(video.source.hdr.type)]$INFO[Player.Process(video.source.additional.hdr.type),  +  ,]</value>
@@ -480,16 +480,16 @@
     <value>plugin://plugin.video.bobbi/?action=continue_watching_menu</value>
   </variable>
   <variable name="PersonalPosterLabel">
-    <value condition="String.IsEqual(ListItem.Label,Clear Titles)">$LOCALIZE[32310]</value>
-    <value condition="String.IsEqual($LOCALIZE[32399],en) + !String.IsEmpty(ListItem.Property(Bobbi.Title.en))">$INFO[ListItem.Property(Bobbi.Title.en)]</value>
+    <value condition="String.IsEqual(ListItem.Label,Clear Titles)">$LOCALIZE[31830]</value>
+    <value condition="String.IsEqual($LOCALIZE[31459],en) + !String.IsEmpty(ListItem.Property(Bobbi.Title.en))">$INFO[ListItem.Property(Bobbi.Title.en)]</value>
     <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Title.zh))">$INFO[ListItem.Property(Bobbi.Title.zh)]</value>
     <value condition="!String.IsEmpty(ListItem.TVShowTitle)">$INFO[ListItem.TVShowTitle]</value>
     <value condition="!String.IsEmpty(ListItem.Title)">$INFO[ListItem.Title]</value>
     <value>$INFO[ListItem.Label]</value>
   </variable>
   <variable name="PersonalPosterSub">
-    <value condition="String.IsEqual(ListItem.Label,Clear Titles)">$LOCALIZE[32311]</value>
-    <value condition="String.IsEqual($LOCALIZE[32399],en) + !String.IsEmpty(ListItem.Season) + !String.IsEmpty(ListItem.Episode)">S$INFO[ListItem.Season] · E$INFO[ListItem.Episode]</value>
+    <value condition="String.IsEqual(ListItem.Label,Clear Titles)">$LOCALIZE[31831]</value>
+    <value condition="String.IsEqual($LOCALIZE[31459],en) + !String.IsEmpty(ListItem.Season) + !String.IsEmpty(ListItem.Episode)">S$INFO[ListItem.Season] · E$INFO[ListItem.Episode]</value>
     <value condition="!String.IsEmpty(ListItem.Season) + !String.IsEmpty(ListItem.Episode)">第$INFO[ListItem.Season]季 · 第$INFO[ListItem.Episode]集</value>
     <value condition="!String.IsEmpty(ListItem.Label2)">$INFO[ListItem.Label2]</value>
     <value condition="!String.IsEmpty(ListItem.Year)">$INFO[ListItem.Year]$INFO[ListItem.Genre, · ]</value>
@@ -504,26 +504,26 @@
     <value>bobbi/glass/icons/clock-outline.png</value>
   </variable>
   <variable name="PersonalEmptyTitle">
-    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),history) + Container(9201).IsUpdating">$LOCALIZE[32312]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),history)">$LOCALIZE[32313]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),movies) + Container(9201).IsUpdating">$LOCALIZE[32314]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),movies)">$LOCALIZE[32315]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),tv) + Container(9201).IsUpdating">$LOCALIZE[32316]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),tv)">$LOCALIZE[32317]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),favs) + Container(9205).IsUpdating">$LOCALIZE[32318]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),favs)">$LOCALIZE[32319]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),catalog) + Container(9201).IsUpdating">$LOCALIZE[32320]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),catalog)">$LOCALIZE[32321]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),sources)">$LOCALIZE[32322]</value>
-    <value>$LOCALIZE[32323]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),history) + Container(9201).IsUpdating">$LOCALIZE[31832]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),history)">$LOCALIZE[31833]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),movies) + Container(9201).IsUpdating">$LOCALIZE[31834]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),movies)">$LOCALIZE[31835]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),tv) + Container(9201).IsUpdating">$LOCALIZE[31836]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),tv)">$LOCALIZE[31837]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),favs) + Container(9205).IsUpdating">$LOCALIZE[31838]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),favs)">$LOCALIZE[31839]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),catalog) + Container(9201).IsUpdating">$LOCALIZE[31840]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),catalog)">$LOCALIZE[31841]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),sources)">$LOCALIZE[31842]</value>
+    <value>$LOCALIZE[31843]</value>
   </variable>
   <variable name="PersonalEmptySub">
-    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),history)">$LOCALIZE[32324]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),movies)">$LOCALIZE[32325]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),tv)">$LOCALIZE[32326]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),favs)">$LOCALIZE[32327]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),catalog)">$LOCALIZE[32328]</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),sources)">$LOCALIZE[32329]</value>
-    <value>$LOCALIZE[32330]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),history)">$LOCALIZE[31844]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),movies)">$LOCALIZE[31845]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),tv)">$LOCALIZE[31846]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),favs)">$LOCALIZE[31847]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),catalog)">$LOCALIZE[31848]</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiPersonalTab),sources)">$LOCALIZE[31849]</value>
+    <value>$LOCALIZE[31850]</value>
   </variable>
 </includes>

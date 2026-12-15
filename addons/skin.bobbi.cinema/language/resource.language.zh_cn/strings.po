@@ -812,1407 +812,1407 @@ msgctxt "#31967"
 msgid "Settings / VS10"
 msgstr "设置 / VS10"
 
-msgctxt "#32000"
+msgctxt "#31520"
 msgid "Bobbi TV"
 msgstr "波比TV"
 
-msgctxt "#32001"
+msgctxt "#31521"
 msgid "Home"
 msgstr "首页"
 
-msgctxt "#32002"
+msgctxt "#31522"
 msgid "TV Shows"
 msgstr "电视剧"
 
-msgctxt "#32003"
+msgctxt "#31523"
 msgid "Movies"
 msgstr "电影"
 
-msgctxt "#32004"
+msgctxt "#31524"
 msgid "Anime"
 msgstr "动漫"
 
-msgctxt "#32005"
+msgctxt "#31525"
 msgid "My Library"
 msgstr "我的媒体库"
 
-msgctxt "#32006"
+msgctxt "#31526"
 msgid "Continue Watching"
 msgstr "最近观看"
 
-msgctxt "#32007"
+msgctxt "#31527"
 msgid "Poster Catalog"
 msgstr "影视海报库"
 
-msgctxt "#32008"
+msgctxt "#31528"
 msgid "Saved Views"
 msgstr "已保存的视图"
 
-msgctxt "#32009"
+msgctxt "#31529"
 msgid "Cloud & Shares"
 msgstr "云盘与共享源"
 
-msgctxt "#32010"
+msgctxt "#31530"
 msgid "Media Servers"
 msgstr "媒体服务器"
 
-msgctxt "#32011"
+msgctxt "#31531"
 msgid "Favourites"
 msgstr "Kodi 收藏"
 
-msgctxt "#32012"
+msgctxt "#31532"
 msgid "Search"
 msgstr "搜索"
 
-msgctxt "#32013"
+msgctxt "#31533"
 msgid "Settings"
 msgstr "设置"
 
-msgctxt "#32014"
+msgctxt "#31534"
 msgid "Tools & Power"
 msgstr "控制中心"
 
-msgctxt "#32015"
+msgctxt "#31535"
 msgid "Tools"
 msgstr "工具"
 
-msgctxt "#32030"
+msgctxt "#31550"
 msgid "Continue Watching"
 msgstr "继续观看"
 
-msgctxt "#32031"
+msgctxt "#31551"
 msgid "Emby Continue Watching"
 msgstr "Emby 继续观看"
 
-msgctxt "#32032"
+msgctxt "#31552"
 msgid "Emby Recently Added"
 msgstr "Emby 最近新增"
 
-msgctxt "#32033"
+msgctxt "#31553"
 msgid "Popular TV Shows"
 msgstr "热门剧集"
 
-msgctxt "#32034"
+msgctxt "#31554"
 msgid "Popular Movies"
 msgstr "热门电影"
 
-msgctxt "#32035"
+msgctxt "#31555"
 msgid "Seasonal Anime"
 msgstr "当季新番"
 
-msgctxt "#32036"
+msgctxt "#31556"
 msgid "Anime Movies"
 msgstr "动漫电影"
 
-msgctxt "#32037"
+msgctxt "#31557"
 msgid "My Library"
 msgstr "我的媒体库"
 
-msgctxt "#32040"
+msgctxt "#31560"
 msgid "Loading catalog…"
 msgstr "正在加载片单…"
 
-msgctxt "#32041"
+msgctxt "#31561"
 msgid "Catalog temporarily unavailable"
 msgstr "片单暂时无法加载"
 
-msgctxt "#32042"
+msgctxt "#31562"
 msgid "Open My Library or Tools to configure accounts, cloud shares, or spaces"
 msgstr "首次使用请到「我的」配置影院；网盘与 NAS 也在「我的」里添加"
 
-msgctxt "#32043"
+msgctxt "#31563"
 msgid "Open My Library"
 msgstr "打开我的媒体库"
 
-msgctxt "#32044"
+msgctxt "#31564"
 msgid "Reset Default Rails"
 msgstr "恢复默认栏目"
 
-msgctxt "#32045"
+msgctxt "#31565"
 msgid "Select to open  ·  Add or manage cloud & NAS in My Library"
 msgstr "按确定打开  ·  网盘与 NAS 在「我的」里添加或管理"
 
-msgctxt "#32046"
+msgctxt "#31566"
 msgid "Select to resume"
 msgstr "按确定继续播放"
 
-msgctxt "#32047"
+msgctxt "#31567"
 msgid "Select to view"
 msgstr "按确定查看"
 
-msgctxt "#32048"
+msgctxt "#31568"
 msgid "Watched"
 msgstr "已看"
 
-msgctxt "#32049"
+msgctxt "#31569"
 msgid "Resume"
 msgstr "继续"
 
-msgctxt "#32050"
+msgctxt "#31570"
 msgid "Open"
 msgstr "打开"
 
-msgctxt "#32051"
+msgctxt "#31571"
 msgid "Play"
 msgstr "播放"
 
-msgctxt "#32052"
+msgctxt "#31572"
 msgid "Series"
 msgstr "剧集"
 
-msgctxt "#32053"
+msgctxt "#31573"
 msgid "Movie"
 msgstr "电影"
 
-msgctxt "#32054"
+msgctxt "#31574"
 msgid "Showing cached list · Browse normally"
 msgstr "保留上次片单 · 可继续浏览"
 
-msgctxt "#32055"
+msgctxt "#31575"
 msgid "Loading watch history…"
 msgstr "正在读取观看记录…"
 
-msgctxt "#32056"
+msgctxt "#31576"
 msgid "View More"
 msgstr "查看更多"
 
-msgctxt "#32057"
+msgctxt "#31577"
 msgid "Specials"
 msgstr "特别篇"
 
-msgctxt "#32058"
+msgctxt "#31578"
 msgid "Load Failed"
 msgstr "加载失败"
 
-msgctxt "#32059"
+msgctxt "#31579"
 msgid "Press OK to reload"
 msgstr "按确定重试"
 
-msgctxt "#32060"
+msgctxt "#31580"
 msgid "Loading…"
 msgstr "正在加载"
 
-msgctxt "#32061"
+msgctxt "#31581"
 msgid "Nothing here yet"
 msgstr "这里还没有内容"
 
-msgctxt "#32062"
+msgctxt "#31582"
 msgid "Press Back to return"
 msgstr "按返回键回到上一页"
 
-msgctxt "#32063"
+msgctxt "#31583"
 msgid "Press Back to return, or Left to switch spaces"
 msgstr "按 返回 回到上一页，或按 左 切换栏目"
 
-msgctxt "#32064"
+msgctxt "#31584"
 msgid "Switch Space / Back"
 msgstr "切换空间 / 返回"
 
-msgctxt "#32070"
+msgctxt "#31590"
 msgid "Interface & Language"
 msgstr "界面与语言"
 
-msgctxt "#32071"
+msgctxt "#31591"
 msgid "UI language, display fit, motion & Liquid Glass"
 msgstr "界面语言、显示适配、动效与液态玻璃外观"
 
-msgctxt "#32072"
+msgctxt "#31592"
 msgid "Home & Navigation"
 msgstr "首页与导航"
 
-msgctxt "#32073"
+msgctxt "#31593"
 msgid "Sidebar spaces, home rails & navigation bar"
 msgstr "主页空间管理、首页栏目顺序与导航形态"
 
-msgctxt "#32074"
+msgctxt "#31594"
 msgid "Playback & Subtitles"
 msgstr "播放与字幕"
 
-msgctxt "#32075"
+msgctxt "#31595"
 msgid "Playback defaults, audio/subtitle preferences & HDR/SDR"
 msgstr "默认播放行为、音轨字幕偏好与 HDR/SDR 输出"
 
-msgctxt "#32076"
+msgctxt "#31596"
 msgid "Content & Source Preferences"
 msgstr "内容与来源偏好"
 
-msgctxt "#32077"
+msgctxt "#31597"
 msgid "Metadata language, poster/rating display & source filters"
 msgstr "元数据语言、海报评分展示与选源筛选策略"
 
-msgctxt "#32078"
+msgctxt "#31598"
 msgid "Network & Devices"
 msgstr "网络与设备"
 
-msgctxt "#32079"
+msgctxt "#31599"
 msgid "Remote control services, LAN shares, backends & pairing"
 msgstr "Kodi 遥控服务、局域网共享、播放后台与设备连接"
 
-msgctxt "#32080"
+msgctxt "#31600"
 msgid "System & Maintenance"
 msgstr "系统维护"
 
-msgctxt "#32081"
+msgctxt "#31601"
 msgid "Updates & recovery, cache & backup, add-ons, diagnostics & system"
 msgstr "检查更新与恢复、缓存与备份、插件管理、诊断与系统"
 
-msgctxt "#32082"
+msgctxt "#31602"
 msgid "UI Language & Region"
 msgstr "界面语言与区域"
 
-msgctxt "#32083"
+msgctxt "#31603"
 msgid "Display Fit & Overscan Check"
 msgstr "显示适配与过扫描检查"
 
-msgctxt "#32084"
+msgctxt "#31604"
 msgid "Appearance & Liquid Glass"
 msgstr "外观与液态玻璃"
 
-msgctxt "#32085"
+msgctxt "#31605"
 msgid "Skin, Fonts & Screensaver"
 msgstr "界面、字体与屏保"
 
-msgctxt "#32086"
+msgctxt "#31606"
 msgid "Manage Sidebar Spaces"
 msgstr "主页空间管理"
 
-msgctxt "#32087"
+msgctxt "#31607"
 msgid "Manage Home Rails"
 msgstr "首页栏目显隐与顺序"
 
-msgctxt "#32088"
+msgctxt "#31608"
 msgid "Navigation Bar & Motion"
 msgstr "导航样式与动效"
 
-msgctxt "#32089"
+msgctxt "#31609"
 msgid "Cinema Home & Widget Preferences"
 msgstr "影院首页与列表偏好"
 
-msgctxt "#32090"
+msgctxt "#31610"
 msgid "Cinema Playback & Subtitles"
 msgstr "影院播放与字幕偏好"
 
-msgctxt "#32091"
+msgctxt "#31611"
 msgid "Kodi Player & Track Defaults"
 msgstr "播放器、音轨与字幕默认语言"
 
-msgctxt "#32092"
+msgctxt "#31612"
 msgid "OSD & Dolby Vision VS10"
 msgstr "控制栏与杜比视界 VS10 偏好"
 
-msgctxt "#32093"
+msgctxt "#31613"
 msgid "Original Audio & Chinese Subtitle Guide"
 msgstr "原声与中文字幕快速设置引导"
 
-msgctxt "#32094"
+msgctxt "#31614"
 msgid "Metadata, Artwork & Source Filters"
 msgstr "元数据语言、海报与选源筛选偏好"
 
-msgctxt "#32095"
+msgctxt "#31615"
 msgid "Kodi Media & Scraper Preferences"
 msgstr "媒体库与刮削偏好"
 
-msgctxt "#32096"
+msgctxt "#31616"
 msgid "Open Accounts & Sources Hub"
 msgstr "前往账号与来源中心"
 
-msgctxt "#32097"
+msgctxt "#31617"
 msgid "Remote Control, Yatse & LAN Services"
 msgstr "网页遥控、Yatse 与局域网服务"
 
-msgctxt "#32098"
+msgctxt "#31618"
 msgid "BT Playback Engine & Helper Pairing"
 msgstr "BT 播放后台与助手配对"
 
-msgctxt "#32099"
+msgctxt "#31619"
 msgid "Cloud Direct & Transport Parameters"
 msgstr "网盘直连与传输参数"
 
-msgctxt "#32100"
+msgctxt "#31620"
 msgid "Devices & Phone Sessions"
 msgstr "设备与手机会话管理"
 
-msgctxt "#32101"
+msgctxt "#31621"
 msgid "Updates, Recovery & Storage Cleanup"
 msgstr "检查更新、版本恢复与存储清理"
 
-msgctxt "#32102"
+msgctxt "#31622"
 msgid "Cache, Backup & Release Notes"
 msgstr "缓存管理、配置备份与版本说明"
 
-msgctxt "#32103"
+msgctxt "#31623"
 msgid "Diagnostics & Player Check"
 msgstr "运行诊断与播放器检查"
 
-msgctxt "#32104"
+msgctxt "#31624"
 msgid "Installed Add-ons & Repositories"
 msgstr "已安装插件与仓库管理"
 
-msgctxt "#32105"
+msgctxt "#31625"
 msgid "System Display, Audio Output & Input"
 msgstr "系统显示、音频输出与输入设备"
 
-msgctxt "#32106"
+msgctxt "#31626"
 msgid "System Information"
 msgstr "系统信息"
 
-msgctxt "#32107"
+msgctxt "#31627"
 msgid "Live TV & PVR Settings"
 msgstr "电视直播 / PVR 设置"
 
-msgctxt "#32110"
+msgctxt "#31630"
 msgid "Appearance & Interaction"
 msgstr "外观与交互"
 
-msgctxt "#32111"
+msgctxt "#31631"
 msgid "Reduce Motion"
 msgstr "减少动效"
 
-msgctxt "#32112"
+msgctxt "#31632"
 msgid "Navigation & Liquid Glass"
 msgstr "导航与液态玻璃"
 
-msgctxt "#32113"
+msgctxt "#31633"
 msgid "Top Capsule Navigation"
 msgstr "顶部胶囊导航"
 
-msgctxt "#32114"
+msgctxt "#31634"
 msgid "Liquid Glass"
 msgstr "液态玻璃"
 
-msgctxt "#32115"
+msgctxt "#31635"
 msgid "Spaces & Home Rails"
 msgstr "主页空间与栏目"
 
-msgctxt "#32116"
+msgctxt "#31636"
 msgid "Playback & OSD"
 msgstr "播放与控制栏"
 
-msgctxt "#32117"
+msgctxt "#31637"
 msgid "Auto-Hide OSD Controls"
 msgstr "控制栏自动隐藏"
 
-msgctxt "#32118"
+msgctxt "#31638"
 msgid "Auto HDR/DV to SDR on SDR TVs"
 msgstr "非 HDR 电视自动转 SDR"
 
-msgctxt "#32119"
+msgctxt "#31639"
 msgid "Back Key Stops Playback Directly"
 msgstr "返回键直接停止播放"
 
-msgctxt "#32120"
+msgctxt "#31640"
 msgid "Default is a collapsible left Liquid Glass sidebar. Turning this on switches to a centered top glass capsule and reloads the skin."
 msgstr "默认为左侧可收起液态玻璃侧栏，浏览内容时收起为左上角胶囊。开启后改为顶部居中的玻璃胶囊导航；切换后界面会重新载入。"
 
-msgctxt "#32121"
+msgctxt "#31641"
 msgid "Uses classic surfaces until live glass can be drawn. Turning off restores classic immediately."
 msgstr "只有实时玻璃可以绘制时才使用折射效果；不可用或关闭时使用经典外观。"
 
-msgctxt "#32122"
+msgctxt "#31642"
 msgid "Reorder or show/hide the 8 Home rails. Saved in current profile skin settings without rewriting skin XML; recovery actions stay reachable if all rails are hidden."
 msgstr "自定义首页各栏目的显示、隐藏与上下顺序。设置保存在当前皮肤配置中，不修改安装目录文件；全部隐藏时仍保留恢复入口。"
 
-msgctxt "#32123"
+msgctxt "#31643"
 msgid "Add, hide, or reorder navigation spaces across both SideNav and TopNav. Home stays fixed first, and Tools & Power remains reachable even if all optional spaces are hidden."
 msgstr "自定义左侧栏与顶栏的空间增减与顺序。首页固定在第一位；即使隐藏全部可选空间，工具与电源仍始终可达。"
 
-msgctxt "#32124"
+msgctxt "#31644"
 msgid "Inspect live GUI resolution, HDMI output mode, Skin Zoom, and TV Just Scan overscan guidance without automatically modifying calibration."
 msgstr "查看当前界面分辨率、HDMI 输出、缩放与电视「点对点 / Just Scan」过扫描排查说明，不自动改动系统校准。"
 
-msgctxt "#32125"
+msgctxt "#31645"
 msgid "Disable focus zoom, panel slide-in, and page fade transitions while keeping focus capsules and active state badges intact."
 msgstr "关闭焦点放大、面板滑入和页面淡入。焦点胶囊、已选状态标记和正在播放标记保持不变。"
 
-msgctxt "#32126"
+msgctxt "#31646"
 msgid "Hide OSD after 5 seconds of inactivity during playback; stays open while subtitle, audio, or settings sheets are visible."
 msgstr "播放时控制栏5秒无操作后自动收起；字幕、音轨面板和设置打开时不会收起。"
 
-msgctxt "#32127"
+msgctxt "#31647"
 msgid "Automatically apply VS10 to SDR conversion for HDR, HLG, and Dolby Vision media when connected to an SDR display."
 msgstr "电视不支持 HDR 时，自动对 HDR、HLG 和杜比视界片源执行 VS10 → SDR 转换。"
 
-msgctxt "#32128"
+msgctxt "#31648"
 msgid "Applies only to remotes mapped to the confirm-stop bridge. On Yatse and standard keymaps, Back dismisses the OSD while Stop ends playback."
 msgstr "仅对配置了“返回确认”键位的遥控器生效。Yatse 与默认键位下，返回键只收起控制栏，停止请用控制栏上的停止键。"
 
-msgctxt "#32129"
+msgctxt "#31649"
 msgid "On"
 msgstr "开启"
 
-msgctxt "#32130"
+msgctxt "#31650"
 msgid "Classic"
 msgstr "经典"
 
-msgctxt "#32140"
+msgctxt "#31660"
 msgid "Shut Down"
 msgstr "关闭主机"
 
-msgctxt "#32141"
+msgctxt "#31661"
 msgid "Restart"
 msgstr "重启主机"
 
-msgctxt "#32142"
+msgctxt "#31662"
 msgid "Quit Kodi"
 msgstr "退出 Kodi"
 
-msgctxt "#32143"
+msgctxt "#31663"
 msgid "Reload UI"
 msgstr "重载界面"
 
-msgctxt "#32144"
+msgctxt "#31664"
 msgid "Edit Spaces"
 msgstr "编辑空间"
 
-msgctxt "#32145"
+msgctxt "#31665"
 msgid "Unavailable"
 msgstr "不可用"
 
-msgctxt "#32146"
+msgctxt "#31666"
 msgid "Return"
 msgstr "返回"
 
-msgctxt "#32147"
+msgctxt "#31667"
 msgid "Back to Video"
 msgstr "返回播放"
 
-msgctxt "#32148"
+msgctxt "#31668"
 msgid "Close Panel"
 msgstr "关闭面板"
 
-msgctxt "#32149"
+msgctxt "#31669"
 msgid "Host System"
 msgstr "主机系统"
 
-msgctxt "#32150"
+msgctxt "#31670"
 msgid "Hardware & Net"
 msgstr "硬件与网络"
 
-msgctxt "#32151"
+msgctxt "#31671"
 msgid "Add / Reorder"
 msgstr "增减与排序"
 
-msgctxt "#32152"
+msgctxt "#31672"
 msgid "Exit App"
 msgstr "退出应用"
 
-msgctxt "#32153"
+msgctxt "#31673"
 msgid "Appearance & Liquid Glass"
 msgstr "外观与液态玻璃"
 
-msgctxt "#32154"
+msgctxt "#31674"
 msgid "Accounts & Sources Hub"
 msgstr "账号与来源中心"
 
-msgctxt "#32155"
+msgctxt "#31675"
 msgid "Settings"
 msgstr "设置"
 
-msgctxt "#32156"
+msgctxt "#31676"
 msgid "Search"
 msgstr "搜索"
 
-msgctxt "#32160"
+msgctxt "#31680"
 msgid "Recently Watched"
 msgstr "最近观看"
 
-msgctxt "#32161"
+msgctxt "#31681"
 msgid "My Favourites"
 msgstr "我的收藏"
 
-msgctxt "#32162"
+msgctxt "#31682"
 msgid "Cloud & Libraries"
 msgstr "云盘与媒体库"
 
-msgctxt "#32163"
+msgctxt "#31683"
 msgid "Accounts & Tools"
 msgstr "管理与工具"
 
-msgctxt "#32164"
+msgctxt "#31684"
 msgid "Accounts & Sources"
 msgstr "账号与来源中心"
 
-msgctxt "#32165"
+msgctxt "#31685"
 msgid "Library"
 msgstr "资料库"
 
-msgctxt "#32166"
+msgctxt "#31686"
 msgid "System File Manager"
 msgstr "系统文件管理"
 
-msgctxt "#32167"
+msgctxt "#31687"
 msgid "Setup Guide & Check"
 msgstr "向导与诊断"
 
-msgctxt "#32168"
+msgctxt "#31688"
 msgid "Enter title to search movies, shows, anime & cast"
 msgstr "输入片名，搜索电影、剧集、动漫与演员"
 
-msgctxt "#32169"
+msgctxt "#31689"
 msgid "All Titles"
 msgstr "全部影视"
 
-msgctxt "#32170"
+msgctxt "#31690"
 msgid "Trending Now"
 msgstr "热门浏览"
 
-msgctxt "#32171"
+msgctxt "#31691"
 msgid "Select File Version"
 msgstr "选择文件版本"
 
-msgctxt "#32172"
+msgctxt "#31692"
 msgid "Series & Cast Works"
 msgstr "系列与演职作品"
 
-msgctxt "#32173"
+msgctxt "#31693"
 msgid "Trailer"
 msgstr "预告片"
 
-msgctxt "#32174"
+msgctxt "#31694"
 msgid "My Rating"
 msgstr "我的评分"
 
-msgctxt "#32175"
+msgctxt "#31695"
 msgid "Versions"
 msgstr "版本"
 
-msgctxt "#32176"
+msgctxt "#31696"
 msgid "Refresh Info"
 msgstr "刷新资料"
 
-msgctxt "#32177"
+msgctxt "#31697"
 msgid "Cast & Crew"
 msgstr "演职人员"
 
-msgctxt "#32178"
+msgctxt "#31698"
 msgid "Director"
 msgstr "导演"
 
-msgctxt "#32179"
+msgctxt "#31699"
 msgid "Cast"
 msgstr "主演"
 
-msgctxt "#32180"
+msgctxt "#31700"
 msgid "Add & Manage Sources"
 msgstr "添加与管理来源"
 
-msgctxt "#32181"
+msgctxt "#31701"
 msgid "Personal Cloud"
 msgstr "我的网盘"
 
-msgctxt "#32182"
+msgctxt "#31702"
 msgid "Cloud accounts · CD2 mounts · LAN shares"
 msgstr "连接云盘账号 · CD2 挂载 · 局域网共享"
 
-msgctxt "#32183"
+msgctxt "#31703"
 msgid "Browse cloud files"
 msgstr "浏览网盘文件"
 
-msgctxt "#32184"
+msgctxt "#31704"
 msgid "Open media folder"
 msgstr "打开媒体目录"
 
-msgctxt "#32185"
+msgctxt "#31705"
 msgid "Resume Playback"
 msgstr "继续播放"
 
-msgctxt "#32186"
+msgctxt "#31706"
 msgid "+ Add Source"
 msgstr "+ 添加来源"
 
-msgctxt "#32187"
+msgctxt "#31707"
 msgid "Filter"
 msgstr "筛选"
 
-msgctxt "#32188"
+msgctxt "#31708"
 msgid "Check Updates"
 msgstr "检查更新"
 
-msgctxt "#32189"
+msgctxt "#31709"
 msgid "Years"
 msgstr "年代"
 
-msgctxt "#32190"
+msgctxt "#31710"
 msgid "Genres"
 msgstr "类型"
 
-msgctxt "#32191"
+msgctxt "#31711"
 msgid "Regions & Languages"
 msgstr "地区与语言"
 
-msgctxt "#32192"
+msgctxt "#31712"
 msgid "Collections"
 msgstr "合集"
 
-msgctxt "#32193"
+msgctxt "#31713"
 msgid "Networks"
 msgstr "电视网"
 
-msgctxt "#32194"
+msgctxt "#31714"
 msgid "Trending"
 msgstr "趋势"
 
-msgctxt "#32195"
+msgctxt "#31715"
 msgid "Airing Today"
 msgstr "今日播出"
 
-msgctxt "#32196"
+msgctxt "#31716"
 msgid "Popular"
 msgstr "院线热映"
 
-msgctxt "#32197"
+msgctxt "#31717"
 msgid "Next 7 Days"
 msgstr "未来七日播出"
 
-msgctxt "#32198"
+msgctxt "#31718"
 msgid "Popular Anime"
 msgstr "热门番剧"
 
-msgctxt "#32199"
+msgctxt "#31719"
 msgid "Top Rated Anime"
 msgstr "高分动漫"
 
-msgctxt "#32200"
+msgctxt "#31720"
 msgid "Anime Archive"
 msgstr "往季动画"
 
-msgctxt "#32201"
+msgctxt "#31721"
 msgid "Media & Libraries"
 msgstr "媒体与片库"
 
-msgctxt "#32202"
+msgctxt "#31722"
 msgid "Seasons"
 msgstr "剧集   ·   选择季"
 
-msgctxt "#32203"
+msgctxt "#31723"
 msgid "Episodes"
 msgstr "剧集列表"
 
-msgctxt "#32204"
+msgctxt "#31724"
 msgid "Poster Catalog   ·   Personal Cloud   ·   Local Mounts & LAN Shares"
 msgstr "影视海报库   ·   个人云盘   ·   本地挂载与局域网共享"
 
-msgctxt "#32205"
+msgctxt "#31725"
 msgid "Catalog temporarily failed to load — select a card below to retry"
 msgstr "片单暂时未能读取，选中下方卡片按确认即可重新加载"
 
-msgctxt "#32210"
+msgctxt "#31730"
 msgid "Subtitles"
 msgstr "字幕"
 
-msgctxt "#32211"
+msgctxt "#31731"
 msgid "Audio"
 msgstr "音轨"
 
-msgctxt "#32212"
+msgctxt "#31732"
 msgid "Video"
 msgstr "画面"
 
-msgctxt "#32213"
+msgctxt "#31733"
 msgid "More"
 msgstr "更多"
 
-msgctxt "#32214"
+msgctxt "#31734"
 msgid "OK Enter jump time   ·   ↓ Controls"
 msgstr "确认 输入时间跳转   ·   ↓ 控制栏"
 
-msgctxt "#32215"
+msgctxt "#31735"
 msgid "Previous"
 msgstr "上一个"
 
-msgctxt "#32216"
+msgctxt "#31736"
 msgid "Previous chapter / previous queue item"
 msgstr "上一章 / 播放队列上一项"
 
-msgctxt "#32217"
+msgctxt "#31737"
 msgid "Rewind"
 msgstr "后退"
 
-msgctxt "#32218"
+msgctxt "#31738"
 msgid "Forward"
 msgstr "前进"
 
-msgctxt "#32219"
+msgctxt "#31739"
 msgid "Next"
 msgstr "下一个"
 
-msgctxt "#32220"
+msgctxt "#31740"
 msgid "Next chapter / next queue item (not next episode)"
 msgstr "下一章 / 播放队列下一项（不代表同版下一集）"
 
-msgctxt "#32221"
+msgctxt "#31741"
 msgid "Stop"
 msgstr "停止"
 
-msgctxt "#32222"
+msgctxt "#31742"
 msgid "Stop playback and return"
 msgstr "停止播放并返回"
 
-msgctxt "#32223"
+msgctxt "#31743"
 msgid "Signal & Codec"
 msgstr "信号与编码"
 
-msgctxt "#32224"
+msgctxt "#31744"
 msgid "Chapters & Bookmarks"
 msgstr "书签与章节"
 
-msgctxt "#32225"
+msgctxt "#31745"
 msgid "Dolby Vision VS10"
 msgstr "杜比视界 VS10"
 
-msgctxt "#32226"
+msgctxt "#31746"
 msgid "Play Speed"
 msgstr "播放速度"
 
-msgctxt "#32227"
+msgctxt "#31747"
 msgid "Find Subtitles"
 msgstr "找中文字幕"
 
-msgctxt "#32228"
+msgctxt "#31748"
 msgid "Chapter selection & bookmarks"
 msgstr "选择章节或添加书签"
 
-msgctxt "#32229"
+msgctxt "#31749"
 msgid "Signal Info"
 msgstr "信号信息"
 
-msgctxt "#32230"
+msgctxt "#31750"
 msgid "Color Management"
 msgstr "色彩管理"
 
-msgctxt "#32231"
+msgctxt "#31751"
 msgid "Disc Menu"
 msgstr "光盘菜单"
 
-msgctxt "#32232"
+msgctxt "#31752"
 msgid "Blu-ray / DVD disc menu"
 msgstr "蓝光 / DVD 原盘"
 
-msgctxt "#32233"
+msgctxt "#31753"
 msgid "3D Mode"
 msgstr "3D 模式"
 
-msgctxt "#32234"
+msgctxt "#31754"
 msgid "Debug Overlay"
 msgstr "调试叠加层"
 
-msgctxt "#32235"
+msgctxt "#31755"
 msgid "Live decoder, frame drops & A/V sync"
 msgstr "实时解码、丢帧与音视频同步"
 
-msgctxt "#32236"
+msgctxt "#31756"
 msgid "Control Center · Settings · Spaces · Power"
 msgstr "控制中心 · 设置 · 空间 · 电源"
 
-msgctxt "#32237"
+msgctxt "#31757"
 msgid "Subtitle Settings"
 msgstr "字幕设置"
 
-msgctxt "#32238"
+msgctxt "#31758"
 msgid "Audio Settings"
 msgstr "音频设置"
 
-msgctxt "#32239"
+msgctxt "#31759"
 msgid "[COLOR ok]✓[/COLOR] Current track   ·   ↑↓ Select   ·   OK Apply"
 msgstr "[COLOR ok]✓[/COLOR] 当前轨道   ·   ↑↓ 选择   ·   确认 应用"
 
-msgctxt "#32240"
+msgctxt "#31760"
 msgid "Keep Original Format"
 msgstr "保持片源格式"
 
-msgctxt "#32241"
+msgctxt "#31761"
 msgid "No conversion"
 msgstr "不做转换"
 
-msgctxt "#32242"
+msgctxt "#31762"
 msgid "Convert to SDR"
 msgstr "转为 SDR"
 
-msgctxt "#32243"
+msgctxt "#31763"
 msgid "Convert to HDR10"
 msgstr "转为 HDR10"
 
-msgctxt "#32244"
+msgctxt "#31764"
 msgid "Convert to Dolby Vision"
 msgstr "转为杜比视界"
 
-msgctxt "#32245"
+msgctxt "#31765"
 msgid "VS10 conversion is unavailable for the current player or source"
 msgstr "当前环境或片源不支持 VS10 转换"
 
-msgctxt "#32246"
+msgctxt "#31766"
 msgid "Return to Playback"
 msgstr "返回播放"
 
-msgctxt "#32247"
+msgctxt "#31767"
 msgid "Source"
 msgstr "片源"
 
-msgctxt "#32248"
+msgctxt "#31768"
 msgid "Select output format"
 msgstr "选择输出格式"
 
-msgctxt "#32250"
+msgctxt "#31770"
 msgid "Chinese"
 msgstr "中文"
 
-msgctxt "#32251"
+msgctxt "#31771"
 msgid "Simplified Chinese"
 msgstr "简体中文"
 
-msgctxt "#32252"
+msgctxt "#31772"
 msgid "Traditional Chinese"
 msgstr "繁体中文"
 
-msgctxt "#32253"
+msgctxt "#31773"
 msgid "English"
 msgstr "英语"
 
-msgctxt "#32254"
+msgctxt "#31774"
 msgid "Japanese"
 msgstr "日语"
 
-msgctxt "#32255"
+msgctxt "#31775"
 msgid "Korean"
 msgstr "韩语"
 
-msgctxt "#32256"
+msgctxt "#31776"
 msgid "French"
 msgstr "法语"
 
-msgctxt "#32257"
+msgctxt "#31777"
 msgid "German"
 msgstr "德语"
 
-msgctxt "#32258"
+msgctxt "#31778"
 msgid "Spanish"
 msgstr "西班牙语"
 
-msgctxt "#32259"
+msgctxt "#31779"
 msgid "Italian"
 msgstr "意大利语"
 
-msgctxt "#32260"
+msgctxt "#31780"
 msgid "Russian"
 msgstr "俄语"
 
-msgctxt "#32261"
+msgctxt "#31781"
 msgid "Thai"
 msgstr "泰语"
 
-msgctxt "#32262"
+msgctxt "#31782"
 msgid "Portuguese"
 msgstr "葡萄牙语"
 
-msgctxt "#32263"
+msgctxt "#31783"
 msgid "Unlabeled"
 msgstr "未标注"
 
-msgctxt "#32264"
+msgctxt "#31784"
 msgid "Player"
 msgstr "播放器"
 
-msgctxt "#32265"
+msgctxt "#31785"
 msgid "Media"
 msgstr "媒体"
 
-msgctxt "#32266"
+msgctxt "#31786"
 msgid "Live TV"
 msgstr "电视直播"
 
-msgctxt "#32267"
+msgctxt "#31787"
 msgid "Services"
 msgstr "服务"
 
-msgctxt "#32268"
+msgctxt "#31788"
 msgid "Interface"
 msgstr "界面"
 
-msgctxt "#32269"
+msgctxt "#31789"
 msgid "System"
 msgstr "系统"
 
-msgctxt "#32270"
+msgctxt "#31790"
 msgid "Changes apply immediately · Back to close"
 msgstr "调整立即生效，返回 收起"
 
-msgctxt "#32271"
+msgctxt "#31791"
 msgid "↑↓ Select   ·   ← → Adjust   ·   Back to close"
 msgstr "↑↓ 选择   ·   ← → 调整   ·   返回 关闭"
 
-msgctxt "#32272"
+msgctxt "#31792"
 msgid "Episodes"
 msgstr "选集"
 
-msgctxt "#32273"
+msgctxt "#31793"
 msgid "Seasons"
 msgstr "选择季集"
 
-msgctxt "#32274"
+msgctxt "#31794"
 msgid "Resume…"
 msgstr "继续 · 选片源"
 
-msgctxt "#32275"
+msgctxt "#31795"
 msgid "Pick Source"
 msgstr "选择片源"
 
-msgctxt "#32276"
+msgctxt "#31796"
 msgid "Raw File"
 msgstr "原文件"
 
-msgctxt "#32277"
+msgctxt "#31797"
 msgid "Series · Season"
 msgstr "剧集 · 季"
 
-msgctxt "#32278"
+msgctxt "#31798"
 msgid "Series · Episode"
 msgstr "剧集 · 单集"
 
-msgctxt "#32279"
+msgctxt "#31799"
 msgid "Dolby Vision"
 msgstr "杜比视界"
 
-msgctxt "#32280"
+msgctxt "#31800"
 msgid "Paused"
 msgstr "已暂停"
 
-msgctxt "#32281"
+msgctxt "#31801"
 msgid "Playback Speed"
 msgstr "播放速度"
 
-msgctxt "#32282"
+msgctxt "#31802"
 msgid "Fast Forward / Rewind"
 msgstr "快进 / 快退"
 
-msgctxt "#32283"
+msgctxt "#31803"
 msgid "Paused   ·   Press OK to resume before changing speed"
 msgstr "已暂停   ·   按确认继续播放后再调速"
 
-msgctxt "#32284"
+msgctxt "#31804"
 msgid "← Slower   ·   → Faster   ·   OK Normal speed"
 msgstr "← 减速   ·   → 加速   ·   确认 恢复正常播放"
 
-msgctxt "#32285"
+msgctxt "#31805"
 msgid "← Rewind   ·   → Fast Forward   ·   OK Normal speed"
 msgstr "← 快退   ·   → 快进   ·   确认 恢复正常播放"
 
-msgctxt "#32286"
+msgctxt "#31806"
 msgid "Back closes panel and keeps current speed"
 msgstr "返回关闭菜单，保留当前速度"
 
-msgctxt "#32287"
+msgctxt "#31807"
 msgid "Audible tempo is unsupported by current player[CR]Use FF / Rewind to seek; Back when done"
 msgstr "当前播放器不支持有声倍速[CR]快进 / 快退用于定位；返回 完成"
 
-msgctxt "#32288"
+msgctxt "#31808"
 msgid "Pause"
 msgstr "暂停"
 
-msgctxt "#32289"
+msgctxt "#31809"
 msgid "Back 10s"
 msgstr "后退 10 秒"
 
-msgctxt "#32290"
+msgctxt "#31810"
 msgid "Forward 30s"
 msgstr "前进 30 秒"
 
-msgctxt "#32291"
+msgctxt "#31811"
 msgid "Seeking unavailable for current stream"
 msgstr "当前播放源不支持跳转"
 
-msgctxt "#32292"
+msgctxt "#31812"
 msgid "Pause unavailable for current stream"
 msgstr "当前播放源不支持暂停"
 
-msgctxt "#32293"
+msgctxt "#31813"
 msgid "Reading tracks…"
 msgstr "正在读取轨道…"
 
-msgctxt "#32294"
+msgctxt "#31814"
 msgid "Tracks temporarily unavailable — reopen panel to retry"
 msgstr "暂时无法读取轨道，请重新打开"
 
-msgctxt "#32295"
+msgctxt "#31815"
 msgid "No selectable tracks"
 msgstr "没有可选择的轨道"
 
-msgctxt "#32296"
+msgctxt "#31816"
 msgid "Dolby Atmos"
 msgstr "杜比全景声"
 
-msgctxt "#32297"
+msgctxt "#31817"
 msgid "Dolby Digital+"
 msgstr "杜比数字+"
 
-msgctxt "#32298"
+msgctxt "#31818"
 msgid "Dolby Digital"
 msgstr "杜比数字"
 
-msgctxt "#32299"
+msgctxt "#31819"
 msgid "Dolby TrueHD"
 msgstr "杜比 TrueHD"
 
-msgctxt "#32300"
+msgctxt "#31820"
 msgid "Hide Subtitles"
 msgstr "关闭字幕"
 
-msgctxt "#32301"
+msgctxt "#31821"
 msgid "Show Subtitles"
 msgstr "打开字幕"
 
-msgctxt "#32302"
+msgctxt "#31822"
 msgid "Subtitles Off"
 msgstr "字幕已关闭"
 
-msgctxt "#32303"
+msgctxt "#31823"
 msgid "Subtitles On"
 msgstr "字幕已开启"
 
-msgctxt "#32304"
+msgctxt "#31824"
 msgid "No Subtitles"
 msgstr "无字幕"
 
-msgctxt "#32310"
+msgctxt "#31830"
 msgid "Clear Watch History"
 msgstr "清空观看历史"
 
-msgctxt "#32311"
+msgctxt "#31831"
 msgid "Remove all recent watch history entries"
 msgstr "移除全部最近观看记录"
 
-msgctxt "#32312"
+msgctxt "#31832"
 msgid "Loading watch history"
 msgstr "正在读取观看历史"
 
-msgctxt "#32313"
+msgctxt "#31833"
 msgid "No watch history yet"
 msgstr "暂无观看历史"
 
-msgctxt "#32314"
+msgctxt "#31834"
 msgid "Loading movie library"
 msgstr "正在读取电影片库"
 
-msgctxt "#32315"
+msgctxt "#31835"
 msgid "No movies in library yet"
 msgstr "还没有加入片库的电影"
 
-msgctxt "#32316"
+msgctxt "#31836"
 msgid "Loading TV library"
 msgstr "正在读取剧集片库"
 
-msgctxt "#32317"
+msgctxt "#31837"
 msgid "No TV shows in library yet"
 msgstr "还没有加入片库的剧集"
 
-msgctxt "#32318"
+msgctxt "#31838"
 msgid "Loading favourites"
 msgstr "正在读取收藏"
 
-msgctxt "#32319"
+msgctxt "#31839"
 msgid "No favourites yet"
 msgstr "还没有收藏内容"
 
-msgctxt "#32320"
+msgctxt "#31840"
 msgid "Loading poster catalog"
 msgstr "正在读取作品片库"
 
-msgctxt "#32321"
+msgctxt "#31841"
 msgid "Poster catalog not indexed yet"
 msgstr "尚未索引作品片库"
 
-msgctxt "#32322"
+msgctxt "#31842"
 msgid "Loading library sources"
 msgstr "正在读取片库来源"
 
-msgctxt "#32323"
+msgctxt "#31843"
 msgid "No items"
 msgstr "暂无内容"
 
-msgctxt "#32324"
+msgctxt "#31844"
 msgid "Recently watched movies and episodes appear here in chronological order."
 msgstr "最近播放过的影片与剧集会按时间展示在这里。"
 
-msgctxt "#32325"
+msgctxt "#31845"
 msgid "Movies added from the detail page appear here as a poster wall."
 msgstr "在影片详情页加入片库后，会以海报墙展示在这里。"
 
-msgctxt "#32326"
+msgctxt "#31846"
 msgid "TV shows added from the detail page appear here as a poster wall."
 msgstr "在剧集详情页加入片库后，会以海报墙展示在这里。"
 
-msgctxt "#32327"
+msgctxt "#31847"
 msgid "Open the context menu on any title or folder to add it to Favourites."
 msgstr "在任意影片或目录上按菜单键即可加入收藏。"
 
-msgctxt "#32328"
+msgctxt "#31848"
 msgid "Connect cloud drives or media libraries to browse indexed works here."
 msgstr "连接原生网盘或媒体库后，已索引作品会展示在这里。"
 
-msgctxt "#32329"
+msgctxt "#31849"
 msgid "Manage cloud drives, NAS shares, and media servers from Accounts & Sources."
 msgstr "可在左侧或账号与来源中心管理网盘、NAS 与媒体服务器。"
 
-msgctxt "#32330"
+msgctxt "#31850"
 msgid "Select a category on the left to browse."
 msgstr "请从左侧分类浏览。"
 
-msgctxt "#32331"
+msgctxt "#31851"
 msgid "Watch History"
 msgstr "观看记录"
 
-msgctxt "#32332"
+msgctxt "#31852"
 msgid "Up Next"
 msgstr "下个播放"
 
-msgctxt "#32333"
+msgctxt "#31853"
 msgid "History entry · Play from start only"
 msgstr "历史进度 · 仅从头播放"
 
-msgctxt "#32334"
+msgctxt "#31854"
 msgid "Nothing in progress yet"
 msgstr "还没有在看的影片"
 
-msgctxt "#32335"
+msgctxt "#31855"
 msgid "Watch history temporarily unavailable"
 msgstr "暂时无法读取观看记录"
 
-msgctxt "#32336"
+msgctxt "#31856"
 msgid "Syncing with Home; you can use the left menu anytime."
 msgstr "正在与首页同步；你可以先使用左侧菜单。"
 
-msgctxt "#32337"
+msgctxt "#31857"
 msgid "Pick a title from Home to start; unfinished titles stay here."
 msgstr "从首页片单选一部开始；未看完的影院影片会留在这里。"
 
-msgctxt "#32338"
+msgctxt "#31858"
 msgid "History was not cleared; retry from Continue Watching on the left."
 msgstr "观看记录未被清除；请从左侧“最近观看”重试。"
 
-msgctxt "#32339"
+msgctxt "#31859"
 msgid "Open Continue Watching on the left to view or retry."
 msgstr "你可以从左侧“最近观看”查看或重试。"
 
-msgctxt "#32340"
+msgctxt "#31860"
 msgid "Done"
 msgstr "完成"
 
-msgctxt "#32341"
+msgctxt "#31861"
 msgid "Backspace"
 msgstr "退格"
 
-msgctxt "#32342"
+msgctxt "#31862"
 msgid "Add-ons"
 msgstr "插件"
 
-msgctxt "#32343"
+msgctxt "#31863"
 msgid "Installed add-ons, tools & repositories"
 msgstr "已安装插件、扩展工具与仓库管理"
 
-msgctxt "#32344"
+msgctxt "#31864"
 msgid "Saved titles, shows & shortcuts"
 msgstr "收藏夹里的影片、剧集与常用入口"
 
-msgctxt "#32345"
+msgctxt "#31865"
 msgid "File Manager"
 msgstr "文件管理"
 
-msgctxt "#32346"
+msgctxt "#31866"
 msgid "Web Management URL"
 msgstr "手机网页管理地址"
 
-msgctxt "#32347"
+msgctxt "#31867"
 msgid "CPU"
 msgstr "处理器"
 
-msgctxt "#32348"
+msgctxt "#31868"
 msgid "Memory"
 msgstr "内存"
 
-msgctxt "#32349"
+msgctxt "#31869"
 msgid "Video Decoding"
 msgstr "视频解码"
 
-msgctxt "#32350"
+msgctxt "#31870"
 msgid "Frame Rate"
 msgstr "帧率"
 
-msgctxt "#32351"
+msgctxt "#31871"
 msgid "Codec"
 msgstr "编码"
 
-msgctxt "#32352"
+msgctxt "#31872"
 msgid "Pixel Format"
 msgstr "像素格式"
 
-msgctxt "#32353"
+msgctxt "#31873"
 msgid "Aspect Ratio"
 msgstr "画面比例"
 
-msgctxt "#32354"
+msgctxt "#31874"
 msgid "Live Bitrate"
 msgstr "实时码率"
 
-msgctxt "#32355"
+msgctxt "#31875"
 msgid "Decode Queue"
 msgstr "解码队列"
 
-msgctxt "#32356"
+msgctxt "#31876"
 msgid "HDR & Dolby Vision"
 msgstr "HDR 与杜比视界"
 
-msgctxt "#32357"
+msgctxt "#31877"
 msgid "Source Format"
 msgstr "片源类型"
 
-msgctxt "#32358"
+msgctxt "#31878"
 msgid "Output Format"
 msgstr "输出类型"
 
-msgctxt "#32359"
+msgctxt "#31879"
 msgid "L1 Luminance"
 msgstr "L1 亮度"
 
-msgctxt "#32360"
+msgctxt "#31880"
 msgid "L5 Active Area"
 msgstr "L5 黑边"
 
-msgctxt "#32361"
+msgctxt "#31881"
 msgid "Mastering Luminance"
 msgstr "母版亮度"
 
-msgctxt "#32362"
+msgctxt "#31882"
 msgid "EOTF / Gamut"
 msgstr "EOTF / 色域"
 
-msgctxt "#32363"
+msgctxt "#31883"
 msgid "Audio & Subtitles"
 msgstr "音频与字幕"
 
-msgctxt "#32364"
+msgctxt "#31884"
 msgid "Audio Codec"
 msgstr "音频编码"
 
-msgctxt "#32365"
+msgctxt "#31885"
 msgid "Sample Format"
 msgstr "采样规格"
 
-msgctxt "#32366"
+msgctxt "#31886"
 msgid "Audio Decoder"
 msgstr "音频解码器"
 
-msgctxt "#32367"
+msgctxt "#31887"
 msgid "Current Subtitle"
 msgstr "当前字幕"
 
-msgctxt "#32368"
+msgctxt "#31888"
 msgid "Output & System"
 msgstr "输出与系统"
 
-msgctxt "#32369"
+msgctxt "#31889"
 msgid "Display Mode"
 msgstr "显示模式"
 
-msgctxt "#32370"
+msgctxt "#31890"
 msgid "Render FPS"
 msgstr "渲染帧率"
 
-msgctxt "#32371"
+msgctxt "#31891"
 msgid "Buffer Level"
 msgstr "缓冲水位"
 
-msgctxt "#32372"
+msgctxt "#31892"
 msgid "Add Bookmark"
 msgstr "在此添加书签"
 
-msgctxt "#32373"
+msgctxt "#31893"
 msgid "Clear Bookmarks"
 msgstr "清空书签"
 
-msgctxt "#32374"
+msgctxt "#31894"
 msgid "Episode Bookmarks"
 msgstr "剧集书签"
 
-msgctxt "#32375"
+msgctxt "#31895"
 msgid "No bookmarks yet — select Add Bookmark below to save the current timestamp"
 msgstr "暂无书签 — 选择下方「添加书签」记录当前画面时间点"
 
-msgctxt "#32380"
+msgctxt "#31440"
 msgid "Check for bobbi TV Updates"
 msgstr "立即检查波比 TV 更新"
 
-msgctxt "#32381"
+msgctxt "#31441"
 msgid "Automatic Updates"
 msgstr "自动更新设置"
 
-msgctxt "#32382"
+msgctxt "#31442"
 msgid "Sort: Desc"
 msgstr "降序"
 
-msgctxt "#32383"
+msgctxt "#31443"
 msgid "Sort: Asc"
 msgstr "升序"
 
-msgctxt "#32384"
+msgctxt "#31444"
 msgid "Accounts & Sources"
 msgstr "账号与片源"
 
-msgctxt "#32385"
+msgctxt "#31445"
 msgid "Cloud drives, media servers, phone QR setup, search sources & transfer"
 msgstr "网盘与媒体服务器、手机扫码管理、搜索源与传输加速"
 
-msgctxt "#32386"
+msgctxt "#31446"
 msgid "Appearance & Home"
 msgstr "外观与首页"
 
-msgctxt "#32387"
+msgctxt "#31447"
 msgid "Home layout, main menu, home rails, Liquid Glass & navigation style"
 msgstr "首页布局与栏目、主菜单导航、液态玻璃与导航栏样式"
 
-msgctxt "#32388"
+msgctxt "#31448"
 msgid "Playback & A/V"
 msgstr "播放与音画"
 
-msgctxt "#32389"
+msgctxt "#31449"
 msgid "Resume, skip intro, auto subtitles, OSD controls & A/V output"
 msgstr "续播与跳过片头、自动字幕、控制栏行为与音画输出"
 
-msgctxt "#32390"
+msgctxt "#31450"
 msgid "Interface & Display"
 msgstr "界面与显示"
 
-msgctxt "#32391"
+msgctxt "#31451"
 msgid "UI language, TV display fit, motion & Kodi media library"
 msgstr "界面语言、电视画面适配、减弱动效与媒体库设置"
 
-msgctxt "#32392"
+msgctxt "#31452"
 msgid "Add-ons & Tools"
 msgstr "插件与工具"
 
-msgctxt "#32393"
+msgctxt "#31453"
 msgid "Video add-ons, repositories, Yatse remote, file manager & Kodi media"
 msgstr "视频插件、插件仓库、Yatse 遥控、文件管理与更多媒体"
 
-msgctxt "#32394"
+msgctxt "#31454"
 msgid "Phone QR Setup & Management"
 msgstr "手机扫码管理"
 
-msgctxt "#32395"
+msgctxt "#31455"
 msgid "Search & Scraper Sources"
 msgstr "片库与搜索源管理"
 
-msgctxt "#32396"
+msgctxt "#31456"
 msgid "Quick Playback Preferences"
 msgstr "常用播放偏好"
 
-msgctxt "#32397"
+msgctxt "#31457"
 msgid "More Kodi Media & Tools"
 msgstr "更多 Kodi 媒体与工具"
 
-msgctxt "#32398"
+msgctxt "#31458"
 msgid "About bobbi TV & Release Notes"
 msgstr "关于波比 TV 与更新日志"
 
-msgctxt "#32399"
+msgctxt "#31459"
 msgid "en"
 msgstr "zh"
 
@@ -2224,130 +2224,130 @@ msgctxt "#31299"
 msgid "Refreshing"
 msgstr "正在刷新"
 
-msgctxt "#32400"
+msgctxt "#31460"
 msgid "All add-on settings"
 msgstr "打开插件总设置"
 
-msgctxt "#32401"
+msgctxt "#31461"
 msgid "Off"
 msgstr "关闭"
 
-msgctxt "#32402"
+msgctxt "#31462"
 msgid "Sidebar"
 msgstr "左侧栏"
 
-msgctxt "#32403"
+msgctxt "#31463"
 msgid "Top Bar"
 msgstr "顶部胶囊"
 
-msgctxt "#32404"
+msgctxt "#31464"
 msgid "Navigation Bar Style"
 msgstr "导航栏样式"
 
-msgctxt "#32405"
+msgctxt "#31465"
 msgid "More Appearance & Interaction"
 msgstr "更多外观与交互选项"
 
-msgctxt "#32406"
+msgctxt "#31466"
 msgid "bobbi Core Add-on Settings"
 msgstr "波比核心插件高级设置"
 
-msgctxt "#32407"
+msgctxt "#31467"
 msgid "Updates & System"
 msgstr "更新与系统"
 
-msgctxt "#32408"
+msgctxt "#31468"
 msgid "Check updates, auto-update policy, recovery, diagnostics & system info"
 msgstr "检查更新、自动更新策略、版本恢复、诊断与系统信息"
 
-msgctxt "#32409"
+msgctxt "#31469"
 msgid "Full Plot"
 msgstr "完整剧情"
 
-msgctxt "#32410"
+msgctxt "#31470"
 msgid "Continue"
 msgstr "最近观看"
 
-msgctxt "#32411"
+msgctxt "#31471"
 msgid "Catalog"
 msgstr "影视海报库"
 
-msgctxt "#32412"
+msgctxt "#31472"
 msgid "Views"
 msgstr "视图"
 
-msgctxt "#32413"
+msgctxt "#31473"
 msgid "Sources"
 msgstr "来源"
 
-msgctxt "#32414"
+msgctxt "#31474"
 msgid "Servers"
 msgstr "媒体服务器"
 
-msgctxt "#32415"
+msgctxt "#31475"
 msgid "Library"
 msgstr "资料库"
 
-msgctxt "#32416"
+msgctxt "#31476"
 msgid "Pinned"
 msgstr "已固定插件"
 
-msgctxt "#32417"
+msgctxt "#31477"
 msgid "Music"
 msgstr "音乐"
 
-msgctxt "#32418"
+msgctxt "#31478"
 msgid "Local and network music"
 msgstr "本地与网络音乐"
 
-msgctxt "#32419"
+msgctxt "#31479"
 msgid "Pictures"
 msgstr "图片"
 
-msgctxt "#32420"
+msgctxt "#31480"
 msgid "Local and network albums"
 msgstr "本地与网络相册"
 
-msgctxt "#32421"
+msgctxt "#31481"
 msgid "Games"
 msgstr "游戏"
 
-msgctxt "#32422"
+msgctxt "#31482"
 msgid "Games and emulators"
 msgstr "游戏与模拟器"
 
-msgctxt "#32423"
+msgctxt "#31483"
 msgid "Page"
 msgstr "页"
 
-msgctxt "#32424"
+msgctxt "#31484"
 msgid "Up One Level"
 msgstr "返回上一级"
 
-msgctxt "#32425"
+msgctxt "#31485"
 msgid "Caps Lock"
 msgstr "大写"
 
-msgctxt "#32426"
+msgctxt "#31486"
 msgid "Symbols"
 msgstr "符号"
 
-msgctxt "#32427"
+msgctxt "#31487"
 msgid "Space"
 msgstr "空格"
 
-msgctxt "#32428"
+msgctxt "#31488"
 msgid "Cancel"
 msgstr "取消"
 
-msgctxt "#32429"
+msgctxt "#31489"
 msgid "Clear"
 msgstr "清空"
 
-msgctxt "#32430"
+msgctxt "#31490"
 msgid "Show Password"
 msgstr "显示密码"
 
-msgctxt "#32431"
+msgctxt "#31491"
 msgid "min"
 msgstr "分钟"

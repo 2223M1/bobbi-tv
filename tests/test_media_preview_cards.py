@@ -79,11 +79,11 @@ def test_library_and_programme_transforms_reset_when_leaving_the_page():
     links = VIEWS.find(".//control[@id='9250']")
     assert 'action=emby_' in VIEWS.findtext("expression[@name='ShelfServer']")
     assert 'LibraryShelfWall' not in VIEWS.findtext("expression[@name='ShelfServer']")
-    assert '$LOCALIZE[32010]' in VIEWS.findtext("variable[@name='DirKicker']/value[@condition='$EXP[ShelfServer]']")
+    assert '$LOCALIZE[31530]' in VIEWS.findtext("variable[@name='DirKicker']/value[@condition='$EXP[ShelfServer]']")
     tile = VIEWS.find("include[@name='ShelfPoster']")
     assert tile.find(".//include[@content='WallTile']") is not None
     assert tile.find(".//control[@type='textbox']") is None  # PosterArt already draws the title.
-    assert [n.text for n in tile.iter('label')] == ['$LOCALIZE[32424]']
+    assert [n.text for n in tile.iter('label')] == ['$LOCALIZE[31484]']
     artwork = tile.find(".//animation[@effect='zoom']")
     sx, sy = (float(s) / 100 for s in artwork.get('end').split(','))
     assert round(224 * sx * .8) == 200 and round(336 * sy) == 300

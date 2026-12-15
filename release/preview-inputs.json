@@ -127,6 +127,7 @@
       "lib/bobbi_platform/torrserver.py",
       "lib/bobbi_platform/transport_preferences.py",
       "lib/bobbi_platform/tvbox_search.py",
+      "lib/bobbi_platform/ui_sounds.py",
       "lib/bobbi_platform/updates.py",
       "lib/bobbi_platform/upstream_addons.py",
       "lib/bobbi_platform/version_notes.py",
@@ -150,6 +151,7 @@
       "resources/language/resource.language.en_gb/strings.po",
       "resources/language/resource.language.zh_cn/strings.po",
       "resources/skins/Default/1080i/tmdb-attribution.xml",
+      "resources/skins/Default/1080i/ui-sound-volume.xml",
       "resources/tmdb-logo.png",
       "resources/tmdb-logo.svg",
       "resources/white.png"

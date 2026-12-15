@@ -74,7 +74,7 @@ def test_rail_navigation_skips_every_combination_of_empty_and_loading_rows(avail
         # Updating rows with existing items stay usable; rows with no items don't.
         for updating in ((), empty, RAILS):
             state = dict(populated=populated, focus=focus, updating=updating)
-            assert destination('HomeRailUp', **state) == (previous[-1] if previous else 9701)
+            assert destination('HomeRailUp', **state) == (previous[-1] if previous else 9681)
             assert destination('HomeRailDown', **state) == (following[0] if following else focus)
 
 
@@ -122,7 +122,7 @@ def test_home_empty_state_is_not_loading_and_offers_a_real_destination():
 def test_wide_resume_rail_explains_initial_loading_without_hiding_cached_items():
     root = document('Includes_Home.xml').find("include[@name='HomeRailWide']")
     label = next(node for node in root.iter('control')
-                 if node.findtext('label') == '$LOCALIZE[32055]')
+                 if node.findtext('label') == '$LOCALIZE[31575]')
     assert label.findtext('visible') == (
         'Container($PARAM[id]).IsUpdating + Integer.IsEqual(Container($PARAM[id]).NumItems,0)')
 
@@ -157,7 +157,7 @@ def test_home_rails_share_one_viewport_without_empty_group_scroll_slots():
         assert hidden is not None and hidden.text == 'Conditional'
         assert hidden.attrib == dict(effect='slide', start='0,0', end='0,2160', time='0',
             condition='!String.IsEqual(Control.GetLabel(9791),$PARAM[id])')
-    loading = root.find(".//control[label='$LOCALIZE[32040]']")
+    loading = root.find(".//control[label='$LOCALIZE[31560]']")
     assert loading.findtext('visible') == '$EXP[BobbiHomeUpdating] + !$EXP[BobbiHomeHasItems]'
 
 
@@ -215,7 +215,7 @@ def test_six_rail_navigation_also_covers_personal_library_and_real_recovery_card
     populated = tuple(rail for rail, ready in zip(EXPANDED_RAILS, available) if ready)
     for focus in populated:
         index = populated.index(focus)
-        assert destination('HomeRailUp', populated=populated, focus=focus) == (populated[index-1] if index else 9701)
+        assert destination('HomeRailUp', populated=populated, focus=focus) == (populated[index-1] if index else 9681)
         assert destination('HomeRailDown', populated=populated, focus=focus) == (populated[index+1] if index+1<len(populated) else focus)
     expected = populated[0] if populated else 9870
     assert destination('HomeContentFocus', populated=populated) == expected

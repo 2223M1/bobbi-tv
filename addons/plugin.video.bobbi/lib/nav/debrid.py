@@ -31,7 +31,7 @@ from lib.utils.general.utils import (
     set_pluging_category,
 )
 from lib.utils.kodi.utils import (
-    ADDON_HANDLE,
+    get_addon_handle,
     action_url_run,
     apply_section_view,
     build_url,
@@ -109,7 +109,7 @@ def cloud_details(params):
         return
 
     addDirectoryItem(
-        ADDON_HANDLE,
+        get_addon_handle(),
         build_url(downloads_action),
         build_list_item("Downloads", "download.png"),
         isFolder=True,
@@ -128,14 +128,14 @@ def cloud(params):
         if info_action:
             torrent_li.addContextMenuItems([("Account Info", action_url_run(info_action))])
         addDirectoryItem(
-            ADDON_HANDLE,
+            get_addon_handle(),
             build_url("cloud_details", debrid_name=debrid),
             torrent_li,
             isFolder=True,
         )
 
     addDirectoryItem(
-        ADDON_HANDLE,
+        get_addon_handle(),
         build_url("list_webdav"),
         build_list_item("Webdav", "download.png"),
         isFolder=True,
@@ -193,14 +193,14 @@ def _personal_downloads(provider, params):
         item.setProperty("IsPlayable", "true")
         item.addContextMenuItems([(translation(90791), action_url_run("download_cloud_file",
             cloud_row=ref, filename=name, mode="movie", debrid_type=provider))])
-        addDirectoryItem(ADDON_HANDLE, build_url("play_media", data={
+        addDirectoryItem(get_addon_handle(), build_url("play_media", data={
             "title": name, "mode": "movie", "type": IndexerType.DEBRID,
             "debrid_type": provider, "_debrid_cloud_row": ref, "selection_policy": "exact",
         }), item, isFolder=False)
     if provider == DebridType.RD and rows:
         more = build_list_item("下一页", "next.png")
         more.setProperty("Bobbi.NextPage", "true")
-        addDirectoryItem(ADDON_HANDLE, build_url("get_rd_downloads", page=page + 1), more, isFolder=True)
+        addDirectoryItem(get_addon_handle(), build_url("get_rd_downloads", page=page + 1), more, isFolder=True)
     end_of_directory(cache=False)
     apply_section_view("view.downloads", content_type="files")
 

@@ -401,3 +401,27 @@ msgstr "游戏源"
 msgctxt "#32098"
 msgid "Kodi Video Sources"
 msgstr "Kodi 视频源"
+
+msgctxt "#32099"
+msgid "Interface sound volume"
+msgstr "界面音效音量"
+
+msgctxt "#32100"
+msgid "Mute"
+msgstr "静音"
+
+msgctxt "#32101"
+msgid "Navigation and alerts only. Music and video volume stays the same."
+msgstr "仅调节界面提示音，不影响音乐和视频音量。"
+
+msgctxt "#32102"
+msgid "Left or right to adjust. OK to save. Back to cancel."
+msgstr "左右键调整，确定保存，返回取消。"
+
+msgctxt "#32103"
+msgid "Could not verify the volume. Check GUI sounds under System → Audio in Kodi."
+msgstr "无法确认音量。请在 Kodi 的“系统 → 音频”中检查界面音效。"
+
+msgctxt "#32104"
+msgid "GUI sounds are off or no sound theme is selected. Open Kodi audio settings?"
+msgstr "Kodi 已关闭界面音效或未选择音效包。要打开系统音频设置吗？"

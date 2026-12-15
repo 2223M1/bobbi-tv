@@ -42,7 +42,7 @@ def picker(monkeypatch):
     monkeypatch.setitem(sys.modules, 'xbmc', xbmc)
     monkeypatch.setitem(sys.modules, 'xbmcgui', gui)
     utils = ModuleType('lib.utils.kodi.utils')
-    utils.ADDON_HANDLE = 17
+    utils.get_addon_handle = lambda: 17
     monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', utils)
     spec = importlib.util.spec_from_file_location('_bobbi_portable_picker_test',
         ROOT / 'addons/plugin.video.bobbi/lib/portable.py')
@@ -114,7 +114,7 @@ def picker(monkeypatch):
 @pytest.mark.parametrize('handle', [17, -1])
 def test_one_stock_handoff_preserves_exact_chosen_object_identity(picker, handle, monkeypatch):
     chosen = source()
-    picker.utils.ADDON_HANDLE = handle
+    picker.utils.get_addon_handle = lambda: handle
     window = picker.window([chosen])
     original_import = builtins.__import__
     def guarded_import(name, *args, **kwargs):

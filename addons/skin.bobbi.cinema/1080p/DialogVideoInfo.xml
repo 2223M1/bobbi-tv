@@ -46,7 +46,7 @@
       </control>
       <control type="label">
         <left>117</left><top>50</top><width>100</width><height>60</height>
-        <label>$LOCALIZE[32000]</label>
+        <label>$LOCALIZE[31520]</label>
         <font>Button24</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
       </control>
     </control>
@@ -168,7 +168,7 @@
       <control type="label">
         <animation effect="slide" end="0,-88" time="0" condition="$EXP[DetailCompact]">Conditional</animation>
         <left>2</left><top>404</top><width>1200</width><height>28</height>
-        <label>$INFO[ListItem.Director,[COLOR 9CEBEBF5]$LOCALIZE[32178]  [/COLOR]]$INFO[ListItem.Cast,     [COLOR 9CEBEBF5]$LOCALIZE[32179]  [/COLOR]]</label>
+        <label>$INFO[ListItem.Director,[COLOR 9CEBEBF5]$LOCALIZE[31698]  [/COLOR]]$INFO[ListItem.Cast,     [COLOR 9CEBEBF5]$LOCALIZE[31699]  [/COLOR]]</label>
         <font>Meta22</font><textcolor>D9EBEBF5</textcolor>
       </control>
       <control type="label">
@@ -241,7 +241,7 @@
       <control type="button" id="985">
         <top>3</top><width>236</width><height>66</height>
         <visible>!String.IsEmpty(ListItem.Property(Bobbi.Catalog.Variants))</visible>
-        <label>$LOCALIZE[32171]</label><font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
+        <label>$LOCALIZE[31691]</label><font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
         <align>center</align><aligny>center</aligny>
         <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
         <texturenofocus diffuse="bobbi/glass/lg-pill.png" border="33,0,33,0">bobbi/glass/glass-pill-66.png</texturenofocus>
@@ -252,7 +252,7 @@
       <control type="button" id="984">
         <top>3</top><width>248</width><height>66</height>
         <visible>!String.IsEmpty(ListItem.Property(Bobbi.Relationships))</visible>
-        <label>$LOCALIZE[32172]</label><font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
+        <label>$LOCALIZE[31692]</label><font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
         <align>center</align><aligny>center</aligny>
         <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
         <texturenofocus diffuse="bobbi/glass/lg-pill.png" border="33,0,33,0">bobbi/glass/glass-pill-66.png</texturenofocus>
@@ -260,12 +260,12 @@
           <param name="target">$INFO[ListItem.Property(Bobbi.Relationships)]</param>
         </include>
       </control>
-      <include content="TextPill"><param name="id">11</param><param name="label">$LOCALIZE[32173]</param><param name="width">184</param><param name="visible">!String.IsEmpty(ListItem.Trailer)</param></include>
-      <include content="TextPill"><param name="id">7</param><param name="label">$LOCALIZE[32174]</param><param name="width">200</param><param name="visible">Integer.IsGreater(ListItem.DBID,0)</param></include>
-      <include content="TextPill"><param name="id">14</param><param name="label">$LOCALIZE[32175]</param><param name="width">156</param><param name="visible">Integer.IsGreater(ListItem.DBID,0)</param></include>
-      <include content="TextPill"><param name="id">6</param><param name="label">$LOCALIZE[32176]</param><param name="width">200</param><param name="visible">Integer.IsGreater(ListItem.DBID,0)</param></include>
+      <include content="TextPill"><param name="id">11</param><param name="label">$LOCALIZE[31693]</param><param name="width">184</param><param name="visible">!String.IsEmpty(ListItem.Trailer)</param></include>
+      <include content="TextPill"><param name="id">7</param><param name="label">$LOCALIZE[31694]</param><param name="width">200</param><param name="visible">Integer.IsGreater(ListItem.DBID,0)</param></include>
+      <include content="TextPill"><param name="id">14</param><param name="label">$LOCALIZE[31695]</param><param name="width">156</param><param name="visible">Integer.IsGreater(ListItem.DBID,0)</param></include>
+      <include content="TextPill"><param name="id">6</param><param name="label">$LOCALIZE[31696]</param><param name="width">200</param><param name="visible">Integer.IsGreater(ListItem.DBID,0)</param></include>
       <include content="TextPill">
-        <param name="id">986</param><param name="label">$LOCALIZE[32409]</param><param name="width">184</param>
+        <param name="id">986</param><param name="label">$LOCALIZE[31469]</param><param name="width">184</param>
         <param name="visible">Container(4).HasNext | Container(4).HasPrevious</param>
         <param name="onclick">RunScript(special://skin/scripts/detail_plot.py)</param>
       </include>
@@ -282,7 +282,7 @@
       <visible>Integer.IsGreater(Container(50).NumItems,0)</visible>
       <control type="label">
         <left>80</left><top>720</top><width>800</width><height>34</height>
-        <label>$LOCALIZE[32177]</label>
+        <label>$LOCALIZE[31697]</label>
         <font>RailTitle30</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
       </control>
       <control type="panel" id="50">

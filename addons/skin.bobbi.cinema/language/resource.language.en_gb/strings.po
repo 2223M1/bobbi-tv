@@ -811,1407 +811,1407 @@ msgctxt "#31967"
 msgid "Settings / VS10"
 msgstr ""
 
-msgctxt "#32000"
+msgctxt "#31520"
 msgid "Bobbi TV"
 msgstr ""
 
-msgctxt "#32001"
+msgctxt "#31521"
 msgid "Home"
 msgstr ""
 
-msgctxt "#32002"
+msgctxt "#31522"
 msgid "TV Shows"
 msgstr ""
 
-msgctxt "#32003"
+msgctxt "#31523"
 msgid "Movies"
 msgstr ""
 
-msgctxt "#32004"
+msgctxt "#31524"
 msgid "Anime"
 msgstr ""
 
-msgctxt "#32005"
+msgctxt "#31525"
 msgid "My Library"
 msgstr ""
 
-msgctxt "#32006"
+msgctxt "#31526"
 msgid "Continue Watching"
 msgstr ""
 
-msgctxt "#32007"
+msgctxt "#31527"
 msgid "Poster Catalog"
 msgstr ""
 
-msgctxt "#32008"
+msgctxt "#31528"
 msgid "Saved Views"
 msgstr ""
 
-msgctxt "#32009"
+msgctxt "#31529"
 msgid "Cloud & Shares"
 msgstr ""
 
-msgctxt "#32010"
+msgctxt "#31530"
 msgid "Media Servers"
 msgstr ""
 
-msgctxt "#32011"
+msgctxt "#31531"
 msgid "Favourites"
 msgstr ""
 
-msgctxt "#32012"
+msgctxt "#31532"
 msgid "Search"
 msgstr ""
 
-msgctxt "#32013"
+msgctxt "#31533"
 msgid "Settings"
 msgstr ""
 
-msgctxt "#32014"
+msgctxt "#31534"
 msgid "Tools & Power"
 msgstr ""
 
-msgctxt "#32015"
+msgctxt "#31535"
 msgid "Tools"
 msgstr ""
 
-msgctxt "#32030"
+msgctxt "#31550"
 msgid "Continue Watching"
 msgstr ""
 
-msgctxt "#32031"
+msgctxt "#31551"
 msgid "Emby Continue Watching"
 msgstr ""
 
-msgctxt "#32032"
+msgctxt "#31552"
 msgid "Emby Recently Added"
 msgstr ""
 
-msgctxt "#32033"
+msgctxt "#31553"
 msgid "Popular TV Shows"
 msgstr ""
 
-msgctxt "#32034"
+msgctxt "#31554"
 msgid "Popular Movies"
 msgstr ""
 
-msgctxt "#32035"
+msgctxt "#31555"
 msgid "Seasonal Anime"
 msgstr ""
 
-msgctxt "#32036"
+msgctxt "#31556"
 msgid "Anime Movies"
 msgstr ""
 
-msgctxt "#32037"
+msgctxt "#31557"
 msgid "My Library"
 msgstr ""
 
-msgctxt "#32040"
+msgctxt "#31560"
 msgid "Loading catalog…"
 msgstr ""
 
-msgctxt "#32041"
+msgctxt "#31561"
 msgid "Catalog temporarily unavailable"
 msgstr ""
 
-msgctxt "#32042"
+msgctxt "#31562"
 msgid "Open My Library or Tools to configure accounts, cloud shares, or spaces"
 msgstr ""
 
-msgctxt "#32043"
+msgctxt "#31563"
 msgid "Open My Library"
 msgstr ""
 
-msgctxt "#32044"
+msgctxt "#31564"
 msgid "Reset Default Rails"
 msgstr ""
 
-msgctxt "#32045"
+msgctxt "#31565"
 msgid "Select to open  ·  Add or manage cloud & NAS in My Library"
 msgstr ""
 
-msgctxt "#32046"
+msgctxt "#31566"
 msgid "Select to resume"
 msgstr ""
 
-msgctxt "#32047"
+msgctxt "#31567"
 msgid "Select to view"
 msgstr ""
 
-msgctxt "#32048"
+msgctxt "#31568"
 msgid "Watched"
 msgstr ""
 
-msgctxt "#32049"
+msgctxt "#31569"
 msgid "Resume"
 msgstr ""
 
-msgctxt "#32050"
+msgctxt "#31570"
 msgid "Open"
 msgstr ""
 
-msgctxt "#32051"
+msgctxt "#31571"
 msgid "Play"
 msgstr ""
 
-msgctxt "#32052"
+msgctxt "#31572"
 msgid "Series"
 msgstr ""
 
-msgctxt "#32053"
+msgctxt "#31573"
 msgid "Movie"
 msgstr ""
 
-msgctxt "#32054"
+msgctxt "#31574"
 msgid "Showing cached list · Browse normally"
 msgstr ""
 
-msgctxt "#32055"
+msgctxt "#31575"
 msgid "Loading watch history…"
 msgstr ""
 
-msgctxt "#32056"
+msgctxt "#31576"
 msgid "View More"
 msgstr ""
 
-msgctxt "#32057"
+msgctxt "#31577"
 msgid "Specials"
 msgstr ""
 
-msgctxt "#32058"
+msgctxt "#31578"
 msgid "Load Failed"
 msgstr ""
 
-msgctxt "#32059"
+msgctxt "#31579"
 msgid "Press OK to reload"
 msgstr ""
 
-msgctxt "#32060"
+msgctxt "#31580"
 msgid "Loading…"
 msgstr ""
 
-msgctxt "#32061"
+msgctxt "#31581"
 msgid "Nothing here yet"
 msgstr ""
 
-msgctxt "#32062"
+msgctxt "#31582"
 msgid "Press Back to return"
 msgstr ""
 
-msgctxt "#32063"
+msgctxt "#31583"
 msgid "Press Back to return, or Left to switch spaces"
 msgstr ""
 
-msgctxt "#32064"
+msgctxt "#31584"
 msgid "Switch Space / Back"
 msgstr ""
 
-msgctxt "#32070"
+msgctxt "#31590"
 msgid "Interface & Language"
 msgstr ""
 
-msgctxt "#32071"
+msgctxt "#31591"
 msgid "UI language, display fit, motion & Liquid Glass"
 msgstr ""
 
-msgctxt "#32072"
+msgctxt "#31592"
 msgid "Home & Navigation"
 msgstr ""
 
-msgctxt "#32073"
+msgctxt "#31593"
 msgid "Sidebar spaces, home rails & navigation bar"
 msgstr ""
 
-msgctxt "#32074"
+msgctxt "#31594"
 msgid "Playback & Subtitles"
 msgstr ""
 
-msgctxt "#32075"
+msgctxt "#31595"
 msgid "Playback defaults, audio/subtitle preferences & HDR/SDR"
 msgstr ""
 
-msgctxt "#32076"
+msgctxt "#31596"
 msgid "Content & Source Preferences"
 msgstr ""
 
-msgctxt "#32077"
+msgctxt "#31597"
 msgid "Metadata language, poster/rating display & source filters"
 msgstr ""
 
-msgctxt "#32078"
+msgctxt "#31598"
 msgid "Network & Devices"
 msgstr ""
 
-msgctxt "#32079"
+msgctxt "#31599"
 msgid "Remote control services, LAN shares, backends & pairing"
 msgstr ""
 
-msgctxt "#32080"
+msgctxt "#31600"
 msgid "System & Maintenance"
 msgstr ""
 
-msgctxt "#32081"
+msgctxt "#31601"
 msgid "Updates & recovery, cache & backup, add-ons, diagnostics & system"
 msgstr ""
 
-msgctxt "#32082"
+msgctxt "#31602"
 msgid "UI Language & Region"
 msgstr ""
 
-msgctxt "#32083"
+msgctxt "#31603"
 msgid "Display Fit & Overscan Check"
 msgstr ""
 
-msgctxt "#32084"
+msgctxt "#31604"
 msgid "Appearance & Liquid Glass"
 msgstr ""
 
-msgctxt "#32085"
+msgctxt "#31605"
 msgid "Skin, Fonts & Screensaver"
 msgstr ""
 
-msgctxt "#32086"
+msgctxt "#31606"
 msgid "Manage Sidebar Spaces"
 msgstr ""
 
-msgctxt "#32087"
+msgctxt "#31607"
 msgid "Manage Home Rails"
 msgstr ""
 
-msgctxt "#32088"
+msgctxt "#31608"
 msgid "Navigation Bar & Motion"
 msgstr ""
 
-msgctxt "#32089"
+msgctxt "#31609"
 msgid "Cinema Home & Widget Preferences"
 msgstr ""
 
-msgctxt "#32090"
+msgctxt "#31610"
 msgid "Cinema Playback & Subtitles"
 msgstr ""
 
-msgctxt "#32091"
+msgctxt "#31611"
 msgid "Kodi Player & Track Defaults"
 msgstr ""
 
-msgctxt "#32092"
+msgctxt "#31612"
 msgid "OSD & Dolby Vision VS10"
 msgstr ""
 
-msgctxt "#32093"
+msgctxt "#31613"
 msgid "Original Audio & Chinese Subtitle Guide"
 msgstr ""
 
-msgctxt "#32094"
+msgctxt "#31614"
 msgid "Metadata, Artwork & Source Filters"
 msgstr ""
 
-msgctxt "#32095"
+msgctxt "#31615"
 msgid "Kodi Media & Scraper Preferences"
 msgstr ""
 
-msgctxt "#32096"
+msgctxt "#31616"
 msgid "Open Accounts & Sources Hub"
 msgstr ""
 
-msgctxt "#32097"
+msgctxt "#31617"
 msgid "Remote Control, Yatse & LAN Services"
 msgstr ""
 
-msgctxt "#32098"
+msgctxt "#31618"
 msgid "BT Playback Engine & Helper Pairing"
 msgstr ""
 
-msgctxt "#32099"
+msgctxt "#31619"
 msgid "Cloud Direct & Transport Parameters"
 msgstr ""
 
-msgctxt "#32100"
+msgctxt "#31620"
 msgid "Devices & Phone Sessions"
 msgstr ""
 
-msgctxt "#32101"
+msgctxt "#31621"
 msgid "Updates, Recovery & Storage Cleanup"
 msgstr ""
 
-msgctxt "#32102"
+msgctxt "#31622"
 msgid "Cache, Backup & Release Notes"
 msgstr ""
 
-msgctxt "#32103"
+msgctxt "#31623"
 msgid "Diagnostics & Player Check"
 msgstr ""
 
-msgctxt "#32104"
+msgctxt "#31624"
 msgid "Installed Add-ons & Repositories"
 msgstr ""
 
-msgctxt "#32105"
+msgctxt "#31625"
 msgid "System Display, Audio Output & Input"
 msgstr ""
 
-msgctxt "#32106"
+msgctxt "#31626"
 msgid "System Information"
 msgstr ""
 
-msgctxt "#32107"
+msgctxt "#31627"
 msgid "Live TV & PVR Settings"
 msgstr ""
 
-msgctxt "#32110"
+msgctxt "#31630"
 msgid "Appearance & Interaction"
 msgstr ""
 
-msgctxt "#32111"
+msgctxt "#31631"
 msgid "Reduce Motion"
 msgstr ""
 
-msgctxt "#32112"
+msgctxt "#31632"
 msgid "Navigation & Liquid Glass"
 msgstr ""
 
-msgctxt "#32113"
+msgctxt "#31633"
 msgid "Top Capsule Navigation"
 msgstr ""
 
-msgctxt "#32114"
+msgctxt "#31634"
 msgid "Liquid Glass"
 msgstr ""
 
-msgctxt "#32115"
+msgctxt "#31635"
 msgid "Spaces & Home Rails"
 msgstr ""
 
-msgctxt "#32116"
+msgctxt "#31636"
 msgid "Playback & OSD"
 msgstr ""
 
-msgctxt "#32117"
+msgctxt "#31637"
 msgid "Auto-Hide OSD Controls"
 msgstr ""
 
-msgctxt "#32118"
+msgctxt "#31638"
 msgid "Auto HDR/DV to SDR on SDR TVs"
 msgstr ""
 
-msgctxt "#32119"
+msgctxt "#31639"
 msgid "Back Key Stops Playback Directly"
 msgstr ""
 
-msgctxt "#32120"
+msgctxt "#31640"
 msgid "Default is a collapsible left Liquid Glass sidebar. Turning this on switches to a centered top glass capsule and reloads the skin."
 msgstr ""
 
-msgctxt "#32121"
+msgctxt "#31641"
 msgid "Uses classic surfaces until live glass can be drawn. Turning off restores classic immediately."
 msgstr ""
 
-msgctxt "#32122"
+msgctxt "#31642"
 msgid "Reorder or show/hide the 8 Home rails. Saved in current profile skin settings without rewriting skin XML; recovery actions stay reachable if all rails are hidden."
 msgstr ""
 
-msgctxt "#32123"
+msgctxt "#31643"
 msgid "Add, hide, or reorder navigation spaces across both SideNav and TopNav. Home stays fixed first, and Tools & Power remains reachable even if all optional spaces are hidden."
 msgstr ""
 
-msgctxt "#32124"
+msgctxt "#31644"
 msgid "Inspect live GUI resolution, HDMI output mode, Skin Zoom, and TV Just Scan overscan guidance without automatically modifying calibration."
 msgstr ""
 
-msgctxt "#32125"
+msgctxt "#31645"
 msgid "Disable focus zoom, panel slide-in, and page fade transitions while keeping focus capsules and active state badges intact."
 msgstr ""
 
-msgctxt "#32126"
+msgctxt "#31646"
 msgid "Hide OSD after 5 seconds of inactivity during playback; stays open while subtitle, audio, or settings sheets are visible."
 msgstr ""
 
-msgctxt "#32127"
+msgctxt "#31647"
 msgid "Automatically apply VS10 to SDR conversion for HDR, HLG, and Dolby Vision media when connected to an SDR display."
 msgstr ""
 
-msgctxt "#32128"
+msgctxt "#31648"
 msgid "Applies only to remotes mapped to the confirm-stop bridge. On Yatse and standard keymaps, Back dismisses the OSD while Stop ends playback."
 msgstr ""
 
-msgctxt "#32129"
+msgctxt "#31649"
 msgid "On"
 msgstr ""
 
-msgctxt "#32130"
+msgctxt "#31650"
 msgid "Classic"
 msgstr ""
 
-msgctxt "#32140"
+msgctxt "#31660"
 msgid "Shut Down"
 msgstr ""
 
-msgctxt "#32141"
+msgctxt "#31661"
 msgid "Restart"
 msgstr ""
 
-msgctxt "#32142"
+msgctxt "#31662"
 msgid "Quit Kodi"
 msgstr ""
 
-msgctxt "#32143"
+msgctxt "#31663"
 msgid "Reload UI"
 msgstr ""
 
-msgctxt "#32144"
+msgctxt "#31664"
 msgid "Edit Spaces"
 msgstr ""
 
-msgctxt "#32145"
+msgctxt "#31665"
 msgid "Unavailable"
 msgstr ""
 
-msgctxt "#32146"
+msgctxt "#31666"
 msgid "Return"
 msgstr ""
 
-msgctxt "#32147"
+msgctxt "#31667"
 msgid "Back to Video"
 msgstr ""
 
-msgctxt "#32148"
+msgctxt "#31668"
 msgid "Close Panel"
 msgstr ""
 
-msgctxt "#32149"
+msgctxt "#31669"
 msgid "Host System"
 msgstr ""
 
-msgctxt "#32150"
+msgctxt "#31670"
 msgid "Hardware & Net"
 msgstr ""
 
-msgctxt "#32151"
+msgctxt "#31671"
 msgid "Add / Reorder"
 msgstr ""
 
-msgctxt "#32152"
+msgctxt "#31672"
 msgid "Exit App"
 msgstr ""
 
-msgctxt "#32153"
+msgctxt "#31673"
 msgid "Appearance & Liquid Glass"
 msgstr ""
 
-msgctxt "#32154"
+msgctxt "#31674"
 msgid "Accounts & Sources Hub"
 msgstr ""
 
-msgctxt "#32155"
+msgctxt "#31675"
 msgid "Settings"
 msgstr ""
 
-msgctxt "#32156"
+msgctxt "#31676"
 msgid "Search"
 msgstr ""
 
-msgctxt "#32160"
+msgctxt "#31680"
 msgid "Recently Watched"
 msgstr ""
 
-msgctxt "#32161"
+msgctxt "#31681"
 msgid "My Favourites"
 msgstr ""
 
-msgctxt "#32162"
+msgctxt "#31682"
 msgid "Cloud & Libraries"
 msgstr ""
 
-msgctxt "#32163"
+msgctxt "#31683"
 msgid "Accounts & Tools"
 msgstr ""
 
-msgctxt "#32164"
+msgctxt "#31684"
 msgid "Accounts & Sources"
 msgstr ""
 
-msgctxt "#32165"
+msgctxt "#31685"
 msgid "Library"
 msgstr ""
 
-msgctxt "#32166"
+msgctxt "#31686"
 msgid "System File Manager"
 msgstr ""
 
-msgctxt "#32167"
+msgctxt "#31687"
 msgid "Setup Guide & Check"
 msgstr ""
 
-msgctxt "#32168"
+msgctxt "#31688"
 msgid "Enter title to search movies, shows, anime & cast"
 msgstr ""
 
-msgctxt "#32169"
+msgctxt "#31689"
 msgid "All Titles"
 msgstr ""
 
-msgctxt "#32170"
+msgctxt "#31690"
 msgid "Trending Now"
 msgstr ""
 
-msgctxt "#32171"
+msgctxt "#31691"
 msgid "Select File Version"
 msgstr ""
 
-msgctxt "#32172"
+msgctxt "#31692"
 msgid "Series & Cast Works"
 msgstr ""
 
-msgctxt "#32173"
+msgctxt "#31693"
 msgid "Trailer"
 msgstr ""
 
-msgctxt "#32174"
+msgctxt "#31694"
 msgid "My Rating"
 msgstr ""
 
-msgctxt "#32175"
+msgctxt "#31695"
 msgid "Versions"
 msgstr ""
 
-msgctxt "#32176"
+msgctxt "#31696"
 msgid "Refresh Info"
 msgstr ""
 
-msgctxt "#32177"
+msgctxt "#31697"
 msgid "Cast & Crew"
 msgstr ""
 
-msgctxt "#32178"
+msgctxt "#31698"
 msgid "Director"
 msgstr ""
 
-msgctxt "#32179"
+msgctxt "#31699"
 msgid "Cast"
 msgstr ""
 
-msgctxt "#32180"
+msgctxt "#31700"
 msgid "Add & Manage Sources"
 msgstr ""
 
-msgctxt "#32181"
+msgctxt "#31701"
 msgid "Personal Cloud"
 msgstr ""
 
-msgctxt "#32182"
+msgctxt "#31702"
 msgid "Cloud accounts · CD2 mounts · LAN shares"
 msgstr ""
 
-msgctxt "#32183"
+msgctxt "#31703"
 msgid "Browse cloud files"
 msgstr ""
 
-msgctxt "#32184"
+msgctxt "#31704"
 msgid "Open media folder"
 msgstr ""
 
-msgctxt "#32185"
+msgctxt "#31705"
 msgid "Resume Playback"
 msgstr ""
 
-msgctxt "#32186"
+msgctxt "#31706"
 msgid "+ Add Source"
 msgstr ""
 
-msgctxt "#32187"
+msgctxt "#31707"
 msgid "Filter"
 msgstr ""
 
-msgctxt "#32188"
+msgctxt "#31708"
 msgid "Check Updates"
 msgstr ""
 
-msgctxt "#32189"
+msgctxt "#31709"
 msgid "Years"
 msgstr ""
 
-msgctxt "#32190"
+msgctxt "#31710"
 msgid "Genres"
 msgstr ""
 
-msgctxt "#32191"
+msgctxt "#31711"
 msgid "Regions & Languages"
 msgstr ""
 
-msgctxt "#32192"
+msgctxt "#31712"
 msgid "Collections"
 msgstr ""
 
-msgctxt "#32193"
+msgctxt "#31713"
 msgid "Networks"
 msgstr ""
 
-msgctxt "#32194"
+msgctxt "#31714"
 msgid "Trending"
 msgstr ""
 
-msgctxt "#32195"
+msgctxt "#31715"
 msgid "Airing Today"
 msgstr ""
 
-msgctxt "#32196"
+msgctxt "#31716"
 msgid "Popular"
 msgstr ""
 
-msgctxt "#32197"
+msgctxt "#31717"
 msgid "Next 7 Days"
 msgstr ""
 
-msgctxt "#32198"
+msgctxt "#31718"
 msgid "Popular Anime"
 msgstr ""
 
-msgctxt "#32199"
+msgctxt "#31719"
 msgid "Top Rated Anime"
 msgstr ""
 
-msgctxt "#32200"
+msgctxt "#31720"
 msgid "Anime Archive"
 msgstr ""
 
-msgctxt "#32201"
+msgctxt "#31721"
 msgid "Media & Libraries"
 msgstr ""
 
-msgctxt "#32202"
+msgctxt "#31722"
 msgid "Seasons"
 msgstr ""
 
-msgctxt "#32203"
+msgctxt "#31723"
 msgid "Episodes"
 msgstr ""
 
-msgctxt "#32204"
+msgctxt "#31724"
 msgid "Poster Catalog   ·   Personal Cloud   ·   Local Mounts & LAN Shares"
 msgstr ""
 
-msgctxt "#32205"
+msgctxt "#31725"
 msgid "Catalog temporarily failed to load — select a card below to retry"
 msgstr ""
 
-msgctxt "#32210"
+msgctxt "#31730"
 msgid "Subtitles"
 msgstr ""
 
-msgctxt "#32211"
+msgctxt "#31731"
 msgid "Audio"
 msgstr ""
 
-msgctxt "#32212"
+msgctxt "#31732"
 msgid "Video"
 msgstr ""
 
-msgctxt "#32213"
+msgctxt "#31733"
 msgid "More"
 msgstr ""
 
-msgctxt "#32214"
+msgctxt "#31734"
 msgid "OK Enter jump time   ·   ↓ Controls"
 msgstr ""
 
-msgctxt "#32215"
+msgctxt "#31735"
 msgid "Previous"
 msgstr ""
 
-msgctxt "#32216"
+msgctxt "#31736"
 msgid "Previous chapter / previous queue item"
 msgstr ""
 
-msgctxt "#32217"
+msgctxt "#31737"
 msgid "Rewind"
 msgstr ""
 
-msgctxt "#32218"
+msgctxt "#31738"
 msgid "Forward"
 msgstr ""
 
-msgctxt "#32219"
+msgctxt "#31739"
 msgid "Next"
 msgstr ""
 
-msgctxt "#32220"
+msgctxt "#31740"
 msgid "Next chapter / next queue item (not next episode)"
 msgstr ""
 
-msgctxt "#32221"
+msgctxt "#31741"
 msgid "Stop"
 msgstr ""
 
-msgctxt "#32222"
+msgctxt "#31742"
 msgid "Stop playback and return"
 msgstr ""
 
-msgctxt "#32223"
+msgctxt "#31743"
 msgid "Signal & Codec"
 msgstr ""
 
-msgctxt "#32224"
+msgctxt "#31744"
 msgid "Chapters & Bookmarks"
 msgstr ""
 
-msgctxt "#32225"
+msgctxt "#31745"
 msgid "Dolby Vision VS10"
 msgstr ""
 
-msgctxt "#32226"
+msgctxt "#31746"
 msgid "Play Speed"
 msgstr ""
 
-msgctxt "#32227"
+msgctxt "#31747"
 msgid "Find Subtitles"
 msgstr ""
 
-msgctxt "#32228"
+msgctxt "#31748"
 msgid "Chapter selection & bookmarks"
 msgstr ""
 
-msgctxt "#32229"
+msgctxt "#31749"
 msgid "Signal Info"
 msgstr ""
 
-msgctxt "#32230"
+msgctxt "#31750"
 msgid "Color Management"
 msgstr ""
 
-msgctxt "#32231"
+msgctxt "#31751"
 msgid "Disc Menu"
 msgstr ""
 
-msgctxt "#32232"
+msgctxt "#31752"
 msgid "Blu-ray / DVD disc menu"
 msgstr ""
 
-msgctxt "#32233"
+msgctxt "#31753"
 msgid "3D Mode"
 msgstr ""
 
-msgctxt "#32234"
+msgctxt "#31754"
 msgid "Debug Overlay"
 msgstr ""
 
-msgctxt "#32235"
+msgctxt "#31755"
 msgid "Live decoder, frame drops & A/V sync"
 msgstr ""
 
-msgctxt "#32236"
+msgctxt "#31756"
 msgid "Control Center · Settings · Spaces · Power"
 msgstr ""
 
-msgctxt "#32237"
+msgctxt "#31757"
 msgid "Subtitle Settings"
 msgstr ""
 
-msgctxt "#32238"
+msgctxt "#31758"
 msgid "Audio Settings"
 msgstr ""
 
-msgctxt "#32239"
+msgctxt "#31759"
 msgid "[COLOR ok]✓[/COLOR] Current track   ·   ↑↓ Select   ·   OK Apply"
 msgstr ""
 
-msgctxt "#32240"
+msgctxt "#31760"
 msgid "Keep Original Format"
 msgstr ""
 
-msgctxt "#32241"
+msgctxt "#31761"
 msgid "No conversion"
 msgstr ""
 
-msgctxt "#32242"
+msgctxt "#31762"
 msgid "Convert to SDR"
 msgstr ""
 
-msgctxt "#32243"
+msgctxt "#31763"
 msgid "Convert to HDR10"
 msgstr ""
 
-msgctxt "#32244"
+msgctxt "#31764"
 msgid "Convert to Dolby Vision"
 msgstr ""
 
-msgctxt "#32245"
+msgctxt "#31765"
 msgid "VS10 conversion is unavailable for the current player or source"
 msgstr ""
 
-msgctxt "#32246"
+msgctxt "#31766"
 msgid "Return to Playback"
 msgstr ""
 
-msgctxt "#32247"
+msgctxt "#31767"
 msgid "Source"
 msgstr ""
 
-msgctxt "#32248"
+msgctxt "#31768"
 msgid "Select output format"
 msgstr ""
 
-msgctxt "#32250"
+msgctxt "#31770"
 msgid "Chinese"
 msgstr ""
 
-msgctxt "#32251"
+msgctxt "#31771"
 msgid "Simplified Chinese"
 msgstr ""
 
-msgctxt "#32252"
+msgctxt "#31772"
 msgid "Traditional Chinese"
 msgstr ""
 
-msgctxt "#32253"
+msgctxt "#31773"
 msgid "English"
 msgstr ""
 
-msgctxt "#32254"
+msgctxt "#31774"
 msgid "Japanese"
 msgstr ""
 
-msgctxt "#32255"
+msgctxt "#31775"
 msgid "Korean"
 msgstr ""
 
-msgctxt "#32256"
+msgctxt "#31776"
 msgid "French"
 msgstr ""
 
-msgctxt "#32257"
+msgctxt "#31777"
 msgid "German"
 msgstr ""
 
-msgctxt "#32258"
+msgctxt "#31778"
 msgid "Spanish"
 msgstr ""
 
-msgctxt "#32259"
+msgctxt "#31779"
 msgid "Italian"
 msgstr ""
 
-msgctxt "#32260"
+msgctxt "#31780"
 msgid "Russian"
 msgstr ""
 
-msgctxt "#32261"
+msgctxt "#31781"
 msgid "Thai"
 msgstr ""
 
-msgctxt "#32262"
+msgctxt "#31782"
 msgid "Portuguese"
 msgstr ""
 
-msgctxt "#32263"
+msgctxt "#31783"
 msgid "Unlabeled"
 msgstr ""
 
-msgctxt "#32264"
+msgctxt "#31784"
 msgid "Player"
 msgstr ""
 
-msgctxt "#32265"
+msgctxt "#31785"
 msgid "Media"
 msgstr ""
 
-msgctxt "#32266"
+msgctxt "#31786"
 msgid "Live TV"
 msgstr ""
 
-msgctxt "#32267"
+msgctxt "#31787"
 msgid "Services"
 msgstr ""
 
-msgctxt "#32268"
+msgctxt "#31788"
 msgid "Interface"
 msgstr ""
 
-msgctxt "#32269"
+msgctxt "#31789"
 msgid "System"
 msgstr ""
 
-msgctxt "#32270"
+msgctxt "#31790"
 msgid "Changes apply immediately · Back to close"
 msgstr ""
 
-msgctxt "#32271"
+msgctxt "#31791"
 msgid "↑↓ Select   ·   ← → Adjust   ·   Back to close"
 msgstr ""
 
-msgctxt "#32272"
+msgctxt "#31792"
 msgid "Episodes"
 msgstr ""
 
-msgctxt "#32273"
+msgctxt "#31793"
 msgid "Seasons"
 msgstr ""
 
-msgctxt "#32274"
+msgctxt "#31794"
 msgid "Resume…"
 msgstr ""
 
-msgctxt "#32275"
+msgctxt "#31795"
 msgid "Pick Source"
 msgstr ""
 
-msgctxt "#32276"
+msgctxt "#31796"
 msgid "Raw File"
 msgstr ""
 
-msgctxt "#32277"
+msgctxt "#31797"
 msgid "Series · Season"
 msgstr ""
 
-msgctxt "#32278"
+msgctxt "#31798"
 msgid "Series · Episode"
 msgstr ""
 
-msgctxt "#32279"
+msgctxt "#31799"
 msgid "Dolby Vision"
 msgstr ""
 
-msgctxt "#32280"
+msgctxt "#31800"
 msgid "Paused"
 msgstr ""
 
-msgctxt "#32281"
+msgctxt "#31801"
 msgid "Playback Speed"
 msgstr ""
 
-msgctxt "#32282"
+msgctxt "#31802"
 msgid "Fast Forward / Rewind"
 msgstr ""
 
-msgctxt "#32283"
+msgctxt "#31803"
 msgid "Paused   ·   Press OK to resume before changing speed"
 msgstr ""
 
-msgctxt "#32284"
+msgctxt "#31804"
 msgid "← Slower   ·   → Faster   ·   OK Normal speed"
 msgstr ""
 
-msgctxt "#32285"
+msgctxt "#31805"
 msgid "← Rewind   ·   → Fast Forward   ·   OK Normal speed"
 msgstr ""
 
-msgctxt "#32286"
+msgctxt "#31806"
 msgid "Back closes panel and keeps current speed"
 msgstr ""
 
-msgctxt "#32287"
+msgctxt "#31807"
 msgid "Audible tempo is unsupported by current player[CR]Use FF / Rewind to seek; Back when done"
 msgstr ""
 
-msgctxt "#32288"
+msgctxt "#31808"
 msgid "Pause"
 msgstr ""
 
-msgctxt "#32289"
+msgctxt "#31809"
 msgid "Back 10s"
 msgstr ""
 
-msgctxt "#32290"
+msgctxt "#31810"
 msgid "Forward 30s"
 msgstr ""
 
-msgctxt "#32291"
+msgctxt "#31811"
 msgid "Seeking unavailable for current stream"
 msgstr ""
 
-msgctxt "#32292"
+msgctxt "#31812"
 msgid "Pause unavailable for current stream"
 msgstr ""
 
-msgctxt "#32293"
+msgctxt "#31813"
 msgid "Reading tracks…"
 msgstr ""
 
-msgctxt "#32294"
+msgctxt "#31814"
 msgid "Tracks temporarily unavailable — reopen panel to retry"
 msgstr ""
 
-msgctxt "#32295"
+msgctxt "#31815"
 msgid "No selectable tracks"
 msgstr ""
 
-msgctxt "#32296"
+msgctxt "#31816"
 msgid "Dolby Atmos"
 msgstr ""
 
-msgctxt "#32297"
+msgctxt "#31817"
 msgid "Dolby Digital+"
 msgstr ""
 
-msgctxt "#32298"
+msgctxt "#31818"
 msgid "Dolby Digital"
 msgstr ""
 
-msgctxt "#32299"
+msgctxt "#31819"
 msgid "Dolby TrueHD"
 msgstr ""
 
-msgctxt "#32300"
+msgctxt "#31820"
 msgid "Hide Subtitles"
 msgstr ""
 
-msgctxt "#32301"
+msgctxt "#31821"
 msgid "Show Subtitles"
 msgstr ""
 
-msgctxt "#32302"
+msgctxt "#31822"
 msgid "Subtitles Off"
 msgstr ""
 
-msgctxt "#32303"
+msgctxt "#31823"
 msgid "Subtitles On"
 msgstr ""
 
-msgctxt "#32304"
+msgctxt "#31824"
 msgid "No Subtitles"
 msgstr ""
 
-msgctxt "#32310"
+msgctxt "#31830"
 msgid "Clear Watch History"
 msgstr ""
 
-msgctxt "#32311"
+msgctxt "#31831"
 msgid "Remove all recent watch history entries"
 msgstr ""
 
-msgctxt "#32312"
+msgctxt "#31832"
 msgid "Loading watch history"
 msgstr ""
 
-msgctxt "#32313"
+msgctxt "#31833"
 msgid "No watch history yet"
 msgstr ""
 
-msgctxt "#32314"
+msgctxt "#31834"
 msgid "Loading movie library"
 msgstr ""
 
-msgctxt "#32315"
+msgctxt "#31835"
 msgid "No movies in library yet"
 msgstr ""
 
-msgctxt "#32316"
+msgctxt "#31836"
 msgid "Loading TV library"
 msgstr ""
 
-msgctxt "#32317"
+msgctxt "#31837"
 msgid "No TV shows in library yet"
 msgstr ""
 
-msgctxt "#32318"
+msgctxt "#31838"
 msgid "Loading favourites"
 msgstr ""
 
-msgctxt "#32319"
+msgctxt "#31839"
 msgid "No favourites yet"
 msgstr ""
 
-msgctxt "#32320"
+msgctxt "#31840"
 msgid "Loading poster catalog"
 msgstr ""
 
-msgctxt "#32321"
+msgctxt "#31841"
 msgid "Poster catalog not indexed yet"
 msgstr ""
 
-msgctxt "#32322"
+msgctxt "#31842"
 msgid "Loading library sources"
 msgstr ""
 
-msgctxt "#32323"
+msgctxt "#31843"
 msgid "No items"
 msgstr ""
 
-msgctxt "#32324"
+msgctxt "#31844"
 msgid "Recently watched movies and episodes appear here in chronological order."
 msgstr ""
 
-msgctxt "#32325"
+msgctxt "#31845"
 msgid "Movies added from the detail page appear here as a poster wall."
 msgstr ""
 
-msgctxt "#32326"
+msgctxt "#31846"
 msgid "TV shows added from the detail page appear here as a poster wall."
 msgstr ""
 
-msgctxt "#32327"
+msgctxt "#31847"
 msgid "Open the context menu on any title or folder to add it to Favourites."
 msgstr ""
 
-msgctxt "#32328"
+msgctxt "#31848"
 msgid "Connect cloud drives or media libraries to browse indexed works here."
 msgstr ""
 
-msgctxt "#32329"
+msgctxt "#31849"
 msgid "Manage cloud drives, NAS shares, and media servers from Accounts & Sources."
 msgstr ""
 
-msgctxt "#32330"
+msgctxt "#31850"
 msgid "Select a category on the left to browse."
 msgstr ""
 
-msgctxt "#32331"
+msgctxt "#31851"
 msgid "Watch History"
 msgstr ""
 
-msgctxt "#32332"
+msgctxt "#31852"
 msgid "Up Next"
 msgstr ""
 
-msgctxt "#32333"
+msgctxt "#31853"
 msgid "History entry · Play from start only"
 msgstr ""
 
-msgctxt "#32334"
+msgctxt "#31854"
 msgid "Nothing in progress yet"
 msgstr ""
 
-msgctxt "#32335"
+msgctxt "#31855"
 msgid "Watch history temporarily unavailable"
 msgstr ""
 
-msgctxt "#32336"
+msgctxt "#31856"
 msgid "Syncing with Home; you can use the left menu anytime."
 msgstr ""
 
-msgctxt "#32337"
+msgctxt "#31857"
 msgid "Pick a title from Home to start; unfinished titles stay here."
 msgstr ""
 
-msgctxt "#32338"
+msgctxt "#31858"
 msgid "History was not cleared; retry from Continue Watching on the left."
 msgstr ""
 
-msgctxt "#32339"
+msgctxt "#31859"
 msgid "Open Continue Watching on the left to view or retry."
 msgstr ""
 
-msgctxt "#32340"
+msgctxt "#31860"
 msgid "Done"
 msgstr ""
 
-msgctxt "#32341"
+msgctxt "#31861"
 msgid "Backspace"
 msgstr ""
 
-msgctxt "#32342"
+msgctxt "#31862"
 msgid "Add-ons"
 msgstr ""
 
-msgctxt "#32343"
+msgctxt "#31863"
 msgid "Installed add-ons, tools & repositories"
 msgstr ""
 
-msgctxt "#32344"
+msgctxt "#31864"
 msgid "Saved titles, shows & shortcuts"
 msgstr ""
 
-msgctxt "#32345"
+msgctxt "#31865"
 msgid "File Manager"
 msgstr ""
 
-msgctxt "#32346"
+msgctxt "#31866"
 msgid "Web Management URL"
 msgstr ""
 
-msgctxt "#32347"
+msgctxt "#31867"
 msgid "CPU"
 msgstr ""
 
-msgctxt "#32348"
+msgctxt "#31868"
 msgid "Memory"
 msgstr ""
 
-msgctxt "#32349"
+msgctxt "#31869"
 msgid "Video Decoding"
 msgstr ""
 
-msgctxt "#32350"
+msgctxt "#31870"
 msgid "Frame Rate"
 msgstr ""
 
-msgctxt "#32351"
+msgctxt "#31871"
 msgid "Codec"
 msgstr ""
 
-msgctxt "#32352"
+msgctxt "#31872"
 msgid "Pixel Format"
 msgstr ""
 
-msgctxt "#32353"
+msgctxt "#31873"
 msgid "Aspect Ratio"
 msgstr ""
 
-msgctxt "#32354"
+msgctxt "#31874"
 msgid "Live Bitrate"
 msgstr ""
 
-msgctxt "#32355"
+msgctxt "#31875"
 msgid "Decode Queue"
 msgstr ""
 
-msgctxt "#32356"
+msgctxt "#31876"
 msgid "HDR & Dolby Vision"
 msgstr ""
 
-msgctxt "#32357"
+msgctxt "#31877"
 msgid "Source Format"
 msgstr ""
 
-msgctxt "#32358"
+msgctxt "#31878"
 msgid "Output Format"
 msgstr ""
 
-msgctxt "#32359"
+msgctxt "#31879"
 msgid "L1 Luminance"
 msgstr ""
 
-msgctxt "#32360"
+msgctxt "#31880"
 msgid "L5 Active Area"
 msgstr ""
 
-msgctxt "#32361"
+msgctxt "#31881"
 msgid "Mastering Luminance"
 msgstr ""
 
-msgctxt "#32362"
+msgctxt "#31882"
 msgid "EOTF / Gamut"
 msgstr ""
 
-msgctxt "#32363"
+msgctxt "#31883"
 msgid "Audio & Subtitles"
 msgstr ""
 
-msgctxt "#32364"
+msgctxt "#31884"
 msgid "Audio Codec"
 msgstr ""
 
-msgctxt "#32365"
+msgctxt "#31885"
 msgid "Sample Format"
 msgstr ""
 
-msgctxt "#32366"
+msgctxt "#31886"
 msgid "Audio Decoder"
 msgstr ""
 
-msgctxt "#32367"
+msgctxt "#31887"
 msgid "Current Subtitle"
 msgstr ""
 
-msgctxt "#32368"
+msgctxt "#31888"
 msgid "Output & System"
 msgstr ""
 
-msgctxt "#32369"
+msgctxt "#31889"
 msgid "Display Mode"
 msgstr ""
 
-msgctxt "#32370"
+msgctxt "#31890"
 msgid "Render FPS"
 msgstr ""
 
-msgctxt "#32371"
+msgctxt "#31891"
 msgid "Buffer Level"
 msgstr ""
 
-msgctxt "#32372"
+msgctxt "#31892"
 msgid "Add Bookmark"
 msgstr ""
 
-msgctxt "#32373"
+msgctxt "#31893"
 msgid "Clear Bookmarks"
 msgstr ""
 
-msgctxt "#32374"
+msgctxt "#31894"
 msgid "Episode Bookmarks"
 msgstr ""
 
-msgctxt "#32375"
+msgctxt "#31895"
 msgid "No bookmarks yet — select Add Bookmark below to save the current timestamp"
 msgstr ""
 
-msgctxt "#32380"
+msgctxt "#31440"
 msgid "Check for bobbi TV Updates"
 msgstr ""
 
-msgctxt "#32381"
+msgctxt "#31441"
 msgid "Automatic Updates"
 msgstr ""
 
-msgctxt "#32382"
+msgctxt "#31442"
 msgid "Sort: Desc"
 msgstr ""
 
-msgctxt "#32383"
+msgctxt "#31443"
 msgid "Sort: Asc"
 msgstr ""
 
-msgctxt "#32384"
+msgctxt "#31444"
 msgid "Accounts & Sources"
 msgstr ""
 
-msgctxt "#32385"
+msgctxt "#31445"
 msgid "Cloud drives, media servers, phone QR setup, search sources & transfer"
 msgstr ""
 
-msgctxt "#32386"
+msgctxt "#31446"
 msgid "Appearance & Home"
 msgstr ""
 
-msgctxt "#32387"
+msgctxt "#31447"
 msgid "Home layout, main menu, home rails, Liquid Glass & navigation style"
 msgstr ""
 
-msgctxt "#32388"
+msgctxt "#31448"
 msgid "Playback & A/V"
 msgstr ""
 
-msgctxt "#32389"
+msgctxt "#31449"
 msgid "Resume, skip intro, auto subtitles, OSD controls & A/V output"
 msgstr ""
 
-msgctxt "#32390"
+msgctxt "#31450"
 msgid "Interface & Display"
 msgstr ""
 
-msgctxt "#32391"
+msgctxt "#31451"
 msgid "UI language, TV display fit, motion & Kodi media library"
 msgstr ""
 
-msgctxt "#32392"
+msgctxt "#31452"
 msgid "Add-ons & Tools"
 msgstr ""
 
-msgctxt "#32393"
+msgctxt "#31453"
 msgid "Video add-ons, repositories, Yatse remote, file manager & Kodi media"
 msgstr ""
 
-msgctxt "#32394"
+msgctxt "#31454"
 msgid "Phone QR Setup & Management"
 msgstr ""
 
-msgctxt "#32395"
+msgctxt "#31455"
 msgid "Search & Scraper Sources"
 msgstr ""
 
-msgctxt "#32396"
+msgctxt "#31456"
 msgid "Quick Playback Preferences"
 msgstr ""
 
-msgctxt "#32397"
+msgctxt "#31457"
 msgid "More Kodi Media & Tools"
 msgstr ""
 
-msgctxt "#32398"
+msgctxt "#31458"
 msgid "About bobbi TV & Release Notes"
 msgstr ""
 
-msgctxt "#32399"
+msgctxt "#31459"
 msgid "en"
 msgstr ""
 
@@ -2223,130 +2223,130 @@ msgctxt "#31299"
 msgid "Refreshing"
 msgstr ""
 
-msgctxt "#32400"
+msgctxt "#31460"
 msgid "All add-on settings"
 msgstr ""
 
-msgctxt "#32401"
+msgctxt "#31461"
 msgid "Off"
 msgstr ""
 
-msgctxt "#32402"
+msgctxt "#31462"
 msgid "Sidebar"
 msgstr ""
 
-msgctxt "#32403"
+msgctxt "#31463"
 msgid "Top Bar"
 msgstr ""
 
-msgctxt "#32404"
+msgctxt "#31464"
 msgid "Navigation Bar Style"
 msgstr ""
 
-msgctxt "#32405"
+msgctxt "#31465"
 msgid "More Appearance & Interaction"
 msgstr ""
 
-msgctxt "#32406"
+msgctxt "#31466"
 msgid "bobbi Core Add-on Settings"
 msgstr ""
 
-msgctxt "#32407"
+msgctxt "#31467"
 msgid "Updates & System"
 msgstr ""
 
-msgctxt "#32408"
+msgctxt "#31468"
 msgid "Check updates, auto-update policy, recovery, diagnostics & system info"
 msgstr ""
 
-msgctxt "#32409"
+msgctxt "#31469"
 msgid "Full Plot"
 msgstr ""
 
-msgctxt "#32410"
+msgctxt "#31470"
 msgid "Continue"
 msgstr ""
 
-msgctxt "#32411"
+msgctxt "#31471"
 msgid "Catalog"
 msgstr ""
 
-msgctxt "#32412"
+msgctxt "#31472"
 msgid "Views"
 msgstr ""
 
-msgctxt "#32413"
+msgctxt "#31473"
 msgid "Sources"
 msgstr ""
 
-msgctxt "#32414"
+msgctxt "#31474"
 msgid "Servers"
 msgstr ""
 
-msgctxt "#32415"
+msgctxt "#31475"
 msgid "Library"
 msgstr ""
 
-msgctxt "#32416"
+msgctxt "#31476"
 msgid "Pinned"
 msgstr ""
 
-msgctxt "#32417"
+msgctxt "#31477"
 msgid "Music"
 msgstr ""
 
-msgctxt "#32418"
+msgctxt "#31478"
 msgid "Local and network music"
 msgstr ""
 
-msgctxt "#32419"
+msgctxt "#31479"
 msgid "Pictures"
 msgstr ""
 
-msgctxt "#32420"
+msgctxt "#31480"
 msgid "Local and network albums"
 msgstr ""
 
-msgctxt "#32421"
+msgctxt "#31481"
 msgid "Games"
 msgstr ""
 
-msgctxt "#32422"
+msgctxt "#31482"
 msgid "Games and emulators"
 msgstr ""
 
-msgctxt "#32423"
+msgctxt "#31483"
 msgid "Page"
 msgstr ""
 
-msgctxt "#32424"
+msgctxt "#31484"
 msgid "Up One Level"
 msgstr ""
 
-msgctxt "#32425"
+msgctxt "#31485"
 msgid "Caps Lock"
 msgstr ""
 
-msgctxt "#32426"
+msgctxt "#31486"
 msgid "Symbols"
 msgstr ""
 
-msgctxt "#32427"
+msgctxt "#31487"
 msgid "Space"
 msgstr ""
 
-msgctxt "#32428"
+msgctxt "#31488"
 msgid "Cancel"
 msgstr ""
 
-msgctxt "#32429"
+msgctxt "#31489"
 msgid "Clear"
 msgstr ""
 
-msgctxt "#32430"
+msgctxt "#31490"
 msgid "Show Password"
 msgstr ""
 
-msgctxt "#32431"
+msgctxt "#31491"
 msgid "min"
 msgstr ""

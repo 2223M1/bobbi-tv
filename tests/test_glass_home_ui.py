@@ -57,7 +57,7 @@ def test_home_and_navigation_carry_no_brand_artwork(name):
         text = ET.tostring(node, encoding='unicode')
         assert 'logo-bobbi' not in text and 'Kodi' not in text
     sidenav = ET.tostring(includes.find("include[@name='SideNav']"), encoding='unicode')
-    assert '<label>$LOCALIZE[32000]</label>' in sidenav
+    assert '<label>$LOCALIZE[31520]</label>' in sidenav
     assert '$VAR[BobbiTimeAMPM]' in sidenav
     assert 'bobbi/glass/avatar-disc.png' in sidenav
     assert 'bobbi/glass/icon-disc-44.png' in ET.tostring(includes.find("include[@name='SideNavSpaceRow']"), encoding='unicode')
@@ -295,7 +295,10 @@ def test_tvapp_card_grid_on_card_progress_bar_and_caption_typography():
     # Hero stage buttons, [TV-MA]-style outlined badge, animated dots pill, and top-left back pill
     stage = ET.tostring(home_inc.find("include[@name='HomeStage']"), encoding='unicode')
     assert 'bobbi/glass/hero-play-pill.png' in stage
-    assert 'bobbi/glass/hero-circle-66.png' in stage
+    assert stage.count('content="HeroRoundAction"') == 2
+    round_action = home_inc.find("include[@name='HeroRoundAction']")
+    assert sum(n.text == 'bobbi/glass/hero-circle-66.png' for n in round_action.iter('texture')) == 2
+    assert any(n.get('diffuse') == 'bobbi/glass/lg-pill.png' for n in round_action.iter('texture'))
     assert 'bobbi/glass/badge-outline-26.png' in stage
     assert 'HomeDotsIndicator' in stage
     dots = ET.tostring(home_inc.find("include[@name='HomeDotsIndicator']"), encoding='unicode')
@@ -629,12 +632,12 @@ def test_control_center_action_label_pairs_share_weight_in_both_focus_states():
         cy=int(args['y'])+(max(yy)+1+min(yy))*size/(2*h)
         assert abs(cx-48)<=1 and abs(cy-48)<=1 and abs(bh-34)<=1 and bw<=48
     assert rows == {
-        '9012': ('$LOCALIZE[32146]', '$VAR[CCReturnSubtitle]'),
-        '9013': ('$LOCALIZE[32141]', '$LOCALIZE[32149]'),
-        '9011': ('$LOCALIZE[32143]', '$LOCALIZE[32000]'),
-        '9014': ('$LOCALIZE[32106]', '$LOCALIZE[32150]'),
-        '9015': ('$LOCALIZE[32144]', '$LOCALIZE[32151]'),
-        '9016': ('$LOCALIZE[32142]', '$LOCALIZE[32152]'),
+        '9012': ('$LOCALIZE[31666]', '$VAR[CCReturnSubtitle]'),
+        '9013': ('$LOCALIZE[31661]', '$LOCALIZE[31669]'),
+        '9011': ('$LOCALIZE[31663]', '$LOCALIZE[31520]'),
+        '9014': ('$LOCALIZE[31626]', '$LOCALIZE[31670]'),
+        '9015': ('$LOCALIZE[31664]', '$LOCALIZE[31671]'),
+        '9016': ('$LOCALIZE[31662]', '$LOCALIZE[31672]'),
     }
     labels = template.findall("control[@type='label']")
     assert len(labels)==4

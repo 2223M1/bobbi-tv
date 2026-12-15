@@ -8,8 +8,8 @@
     <include>Canvas</include>
     <include>BobbiBrowseCanvas</include>
     <include content="DirectoryIntro">
-      <param name="title">$LOCALIZE[32342]</param>
-      <param name="subtitle">$LOCALIZE[32343]</param>
+      <param name="title">$LOCALIZE[31862]</param>
+      <param name="subtitle">$LOCALIZE[31863]</param>
     </include>
     <include content="DirectoryToolbar">
       <param name="has_updates" value="true" />
@@ -22,8 +22,8 @@
       <include content="StateBlock">
         <param name="y">400</param>
         <param name="empty">true</param>
-        <param name="emptytitle">$LOCALIZE[32061]</param>
-        <param name="emptyhint">$LOCALIZE[32063]</param>
+        <param name="emptytitle">$LOCALIZE[31581]</param>
+        <param name="emptyhint">$LOCALIZE[31583]</param>
       </include>
     </control>
     <include content="TopBar">

@@ -1,0 +1,63 @@
+"""Exercise the installed skin dictionaries and the generated Home focus graph."""
+import json
+from pathlib import Path
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SKIN = ROOT / 'addons/skin.bobbi.cinema'
+sys.path.insert(0, str(ROOT / 'tools'))
+import generate_home_rails as rails
+
+
+def test_skin_strings_are_in_kodi_skin_range_in_both_locales():
+    ids = None
+    for locale in ('zh_cn', 'en_gb'):
+        path = SKIN / 'language' / ('resource.language.' + locale) / 'strings.po'
+        keys = re.findall(r'^msgctxt "#(\d+)"', path.read_text('utf-8'), re.M)
+        assert len(keys) == len(set(keys))
+        current = set(map(int, keys))
+        # 14076 is the existing translation for a Kodi system label.
+        assert all(31000 <= key <= 31999 for key in current - {14076})
+        if ids is not None:
+            assert current == ids
+        ids = current
+    for path in SKIN.rglob('*.xml'):
+        # $ADDON references use the add-on's own dictionary.
+        for key in re.findall(r'\$LOCALIZE\[(3[12]\d{3})\b', path.read_text('utf-8')):
+            assert int(key) in ids, (path, key)
+    spec = json.loads((ROOT / 'ui/rails/home_rails.json').read_text('utf-8'))
+    for row in spec['rails'] + spec['spaces']:
+        assert row['label_id'] in ids
+    assert ET.parse(SKIN / 'addon.xml').find("requires/import[@addon='xbmc.gui']").get('version') == '5.17.0'
+
+
+@pytest.mark.parametrize('group', ['rails', 'spaces'])
+def test_generator_rejects_plugin_string_range(group):
+    spec = json.loads((ROOT / 'ui/rails/home_rails.json').read_text('utf-8'))
+    spec[group][0]['label_id'] = 32000
+    with pytest.raises(ValueError, match='label_id'):
+        rails.validate(spec)
+
+
+def test_home_actions_use_same_selected_item_and_reachable_exit():
+    home = rails.expanded_home(ROOT, (ROOT / rails.OUTPUT).read_bytes())
+    group = home.find(".//control[@id='9680']")
+    assert group.findtext('visible') == '$EXP[BobbiHomeHasItems]'
+    focus = 'SetFocus($VAR[HomeContentFocus])'
+    for i, action in enumerate(('Select', 'ContextMenu', 'Info', 'Right'), 9681):
+        button = group.find(f".//control[@id='{i}']")
+        assert button.findtext('onleft') == ('9701' if i == 9681 else str(i - 1))
+        assert button.findtext('onright') == ('noop' if i == 9684 else str(i + 1))
+        assert button.findtext('onup') == button.findtext('onback') == '9701'
+        assert button.findtext('ondown') == focus
+        assert [x.text for x in button.findall('onclick')] == [
+            focus, f'Action({action})'] + (['SetFocus(9681)'] if i == 9684 else [])
+    assert group.findtext(".//control[@id='9684']/label") == '$LOCALIZE[31739]'
+    motion = [node for node in home.iter('animation') if 'HomeStageOpen' in node.get('condition', '')]
+    assert {node.get('time') for node in motion} == {'180', '0'}
+    assert all(('!Skin.HasSetting(BobbiReduceMotion)' in node.get('condition')) ==
+               (node.get('time') == '180') for node in motion)

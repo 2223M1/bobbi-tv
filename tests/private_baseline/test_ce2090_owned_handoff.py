@@ -171,7 +171,7 @@ def boundary_case(monkeypatch, tmp_path, variant, change, kind='natural'):
         clear_property=lambda key: props.pop(key, None),
         kodilog=lambda message, **kw: events.append(message), notification=lambda *a, **kw: None,
         close_busy_dialog=lambda: None, close_all_dialog=lambda: None,
-        make_listing=lambda data: Item(), setResolvedUrl=resolved, ADDON_HANDLE=1,
+        make_listing=lambda data: Item(), setResolvedUrl=resolved, get_addon_handle=lambda: 1,
         ListItem=Item, ACTIVE_PLAYER_SESSION_PROPERTY='active', PLAYNEXT_ACTION_PROPERTY='next',
     )
     Player = player_type(env, baseline=variant == 'baseline')

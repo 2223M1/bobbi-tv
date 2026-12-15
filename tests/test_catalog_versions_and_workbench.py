@@ -156,7 +156,7 @@ def test_private_detail_version_action_preserves_scope_and_filters(catalog, kind
     assert action_row.findtext('orientation') == 'horizontal'
     button = action_row.find("control[@id='985']")
     assert button is not None and action_row.findall('control')[0] is button
-    assert button.findtext('label') == '$LOCALIZE[32171]'
+    assert button.findtext('label') == '$LOCALIZE[31691]'
     assert 'Bobbi.Catalog.Variants' in button.findtext('visible')
     navigation = button.find("include[@content='DetailFolderNavigation']")
     assert navigation.findtext("param[@name='target']") == '$INFO[ListItem.Property(Bobbi.Catalog.Variants)]'
@@ -336,8 +336,8 @@ def test_unknown_type_kicker_is_private_property_driven_and_preserves_public_ski
     tree = ET.parse(ROOT/'addons/skin.bobbi.cinema/1080p/Variables.xml')
     rows = tree.find("variable[@name='DetailKicker']").findall('value')
     assert rows[0].attrib['condition'] == 'String.IsEqual(ListItem.Property(Bobbi.Catalog.MediaKind),unknown)'
-    assert rows[0].text == '$LOCALIZE[32276]'
-    assert [row.text for row in rows[1:]] == ['$LOCALIZE[32053]', '$LOCALIZE[32052]', '$LOCALIZE[32277]', '$LOCALIZE[32278]']
+    assert rows[0].text == '$LOCALIZE[31796]'
+    assert [row.text for row in rows[1:]] == ['$LOCALIZE[31573]', '$LOCALIZE[31572]', '$LOCALIZE[31797]', '$LOCALIZE[31798]']
     assert all('ListItem.DBType' in row.attrib['condition'] for row in rows[1:])
 
 

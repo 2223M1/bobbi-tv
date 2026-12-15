@@ -11,8 +11,8 @@
       <texture>bobbi/glass/stage-ambient.png</texture>
     </control>
     <include content="DirectoryIntro">
-      <param name="title">$LOCALIZE[32419]</param>
-      <param name="subtitle">$LOCALIZE[32420]</param>
+      <param name="title">$LOCALIZE[31479]</param>
+      <param name="subtitle">$LOCALIZE[31480]</param>
     </include>
     <include content="DirectoryToolbar">
       <param name="down" value="50" />

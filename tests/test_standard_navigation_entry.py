@@ -98,7 +98,7 @@ def entry(request, tmp_path, monkeypatch):
     monkeypatch.setattr(prepared_sessions, 'capture', lambda *a, **kw: pytest.fail('Ordinary media needs no prepared capture'))
     monkeypatch.setitem(sys.modules, 'lib.native_support', SimpleNamespace(
         available=lambda: pytest.fail('Adapter must not be rediscovered')))
-    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(ADDON_HANDLE=17))
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(get_addon_handle=lambda: 17))
     monkeypatch.setitem(sys.modules, 'lib.search', SimpleNamespace(
         run_search_entry=lambda *a, **kw: pytest.fail('Standard failure must not reopen another entry')))
     class NativePlayer:
