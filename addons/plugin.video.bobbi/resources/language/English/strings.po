@@ -5724,7 +5724,7 @@ msgid "Edits stay local. Viewing or controlling playback needs separate TV appro
 msgstr ""
 
 msgctxt "#91302"
-msgid "Connecting to current TV session…"
+msgid "Connecting to the TV…"
 msgstr ""
 
 msgctxt "#91303"
@@ -5748,7 +5748,7 @@ msgid "Now Playing"
 msgstr ""
 
 msgctxt "#91308"
-msgid "Add-ons"
+msgid "Stremio Add-ons"
 msgstr ""
 
 msgctxt "#91309"
@@ -5924,7 +5924,7 @@ msgid "Reload Current Revisions"
 msgstr ""
 
 msgctxt "#91352"
-msgid "If invalid, expired, or after an account change, reopen Phone Management on TV and scan again. Playback control applies only to the authorized instance."
+msgid "If access expires or you switch accounts, open Phone Management on your TV and scan the QR code again. You can only control playback authorized for this session."
 msgstr ""
 
 msgctxt "#91353"
@@ -6368,7 +6368,7 @@ msgid "View File Versions"
 msgstr ""
 
 msgctxt "#91463"
-msgid "Playback not covered by this session or kernel unsupported. Operate on TV."
+msgid "Playback is unavailable on this phone. Use the TV instead."
 msgstr ""
 
 msgctxt "#91464"

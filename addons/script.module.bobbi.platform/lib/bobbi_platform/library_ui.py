@@ -18,7 +18,7 @@ ERRORS = {
     'INVALID_DOCUMENT': '无法读取片库文件，请选择 bobbi-library-v1 格式的 JSON 文件。',
     'DUPLICATE_ITEM': '片库文件中有重复条目，请修正后重新导入。',
     'CATALOG_TOO_LARGE': '片库文件过大；每份最多 2 MB、2000 个条目。',
-    'SOURCE_NOT_FOUND': '此连接已移除或变更，请返回“我的片库”刷新。',
+    'SOURCE_NOT_FOUND': '此连接已移除或变更，请返回“我的媒体库”刷新。',
     'SOURCE_UNAVAILABLE': '无法打开目录，请检查网络、账号及共享权限。',
     'DIRECTORY_TOO_LARGE': '目录条目过多，请把连接指向更具体的子目录。',
     'TOO_MANY_SOURCES': '已达到 32 个连接上限，请移除不再使用的连接。',
@@ -264,9 +264,9 @@ def edit_source(dialog, vfs, store, previous):
     store.save(source,expected_snapshot=observed)
     dialog.ok(
         tr(None, '已保存', 'Saved'),
-        (tr(None, '可到“我的片库”选片。', 'Open "My Library" to browse titles.')
+        (tr(None, '可到“我的媒体库”选片。', 'Open "My Library" to browse titles.')
          if source.kind == 'catalog' else
-         tr(None, '请选择“检查连接”，或到“我的片库”选片。', 'Choose "Check Connection" or open "My Library" to browse.')),
+         tr(None, '请选择“检查连接”，或到“我的媒体库”选片。', 'Choose "Check Connection" or open "My Library" to browse.')),
     )
     return True
 
@@ -339,7 +339,7 @@ def add_source(dialog, vfs, store, *, source_store=None, _handoff=None):
     store.save(source)
     dialog.ok(
         tr(None, '来源已保存', 'Source Saved'),
-        tr(None, '到“我的片库”打开此来源即可选片。尚未检查连接。',
+        tr(None, '到“我的媒体库”打开此来源即可选片。尚未检查连接。',
            'Open this source in "My Library" to browse. Connection has not been checked yet.'),
     )
     return True
@@ -371,7 +371,7 @@ def check_source(dialog, vfs, source):
     else:
         dialog.ok(
             tr(None, '连接成功', 'Connection Successful'),
-            (tr(None, '找到 %d 个文件夹或视频，可以到“我的片库”选片。',
+            (tr(None, '找到 %d 个文件夹或视频，可以到“我的媒体库”选片。',
                 'Found %d folders or videos. Open "My Library" to browse.')
              % len(rows)),
         )
@@ -429,10 +429,10 @@ def manage_outcome(legacy_root=''):
                 source_rows.append(source.name + suffix + (tr(None, ' · 已收藏', ' · Favourite') if fav else ''))
             online_rows = ([('Source Library · ' if en else '源库 · ') + online.name] if online else [])
             choice = dialog.select(
-                tr(32081, '我的片库', 'My Library'),
+                tr(32081, '我的媒体库', 'My Library'),
                 [
                     ('+ Add Source' if en else '＋ 添加来源'),
-                    tr(32083, '打开我的片库', 'Open My Library'),
+                    tr(32083, '打开我的媒体库', 'Open My Library'),
                 ]
                 + source_rows
                 + online_rows

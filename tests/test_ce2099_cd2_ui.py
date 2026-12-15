@@ -152,7 +152,7 @@ def test_index_explains_supported_cd2_and_preserves_file_access(ui, mounted, lab
     assert ui.opened == ['library']
     _, message, buttons = ui.prompts[0]
     assert '个人网盘作品索引需要原生登录' in message and '115 私盘索引为实验功能' in message
-    assert '管理片库来源' in message and '我的作品片库' in message
+    assert '管理片库来源' in message and '我的媒体库' in message
     assert 'CD2 / WebDAV / SMB / NFS / 本机目录暂不支持此索引' not in message
     assert '普通本机目录可直接索引' in message
     assert 'SMB / NFS / WebDAV 目录索引为实验功能，需要完整列表与大小/修改时间' in message

@@ -100,7 +100,7 @@ def add(dialog, store, previous=None, *, source_store=None):
             store.save(imported)
             dialog.ok(
                 tr(None, '片库已导入', 'Catalog Imported'),
-                (tr(None, '共 %d 个视频，可到“我的片库”打开。', '%d videos imported; open them in "My Library".')
+                (tr(None, '共 %d 个视频，可到“我的媒体库”打开。', '%d videos imported; open them in "My Library".')
                  % len(imported.items)),
             )
         else:

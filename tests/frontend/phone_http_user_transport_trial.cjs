@@ -46,20 +46,20 @@ function sameInstance(one,two){
 }
 (async()=>{
   const ui=await boot({hash:'#'+code,transport});await ready(ui);await ui.click('playbackTab');
-  assert.equal(control(ui,'暂停播放').disabled,false);assert.equal(control(ui,'继续播放').disabled,true);
-  await settle(ui,control(ui,'暂停播放').fire());assert.match(ui.text('status'),/原生播放器已执行/);
+  assert.equal(control(ui,'暂停').disabled,false);assert.equal(control(ui,'继续播放').disabled,true);
+  await settle(ui,control(ui,'暂停').fire());assert.match(ui.text('status'),/原生播放器已执行/);
   await ui.click('refresh');assert.match(ui.text('rows'),/已暂停/);
-  assert.equal(control(ui,'暂停播放').disabled,true);assert.equal(control(ui,'继续播放').disabled,false);
+  assert.equal(control(ui,'暂停').disabled,true);assert.equal(control(ui,'继续播放').disabled,false);
   await settle(ui,control(ui,'继续播放').fire());assert.match(ui.text('status'),/原生播放器已执行/);
   await ui.click('refresh');assert.match(ui.text('rows'),/播放中/);
-  const stop=control(ui,'停止播放');assert.equal(stop.disabled,false);
+  const stop=control(ui,'停止');assert.equal(stop.disabled,false);
   await settle(ui,stop.fire());await stop.fire();assert.match(ui.text('status'),/不会自动重发/);
   assert.deepEqual(commands.map(row=>row.action),['user_pause','user_resume','user_stop']);
   assert.equal(new Set(commands.map(row=>row.command_id)).size,3);
   for(const command of commands){assert.deepEqual(command.params,{});sameInstance(command.expected,commands[0].expected);}
   const original=commands[2],priorReceipts=receipts.length;
   const reloaded=await boot({hash:'',transport});await ready(reloaded);await reloaded.click('playbackTab');
-  assert.match(reloaded.text('rows'),/停止播放/);
+  assert.match(reloaded.text('rows'),/停止（播放归属待核对）/);
   assert.ok(reloaded.text('rows').includes(original.command_id));
   const review=control(reloaded,'核对这次播放操作');
   await settle(reloaded,review.fire());await reloaded.click('refresh');

@@ -289,14 +289,26 @@
     <value condition="Integer.IsGreater(Player.CacheLevel,0)">$LOCALIZE[439] $INFO[Player.CacheLevel,,%]</value>
     <value>$LOCALIZE[15107]</value>
   </variable>
+  <!-- Some directory players send a composed show + episode title. Keep the
+       provider's episode name and number together, without repeating the show. -->
+  <expression name="PlayerComposedEpisode">!String.IsEmpty(VideoPlayer.TVShowTitle) + String.StartsWith(VideoPlayer.Title,VideoPlayer.TVShowTitle) + !String.IsEqual(VideoPlayer.Title,VideoPlayer.TVShowTitle) + String.Contains(VideoPlayer.Title,·)</expression>
+  <expression name="PlayerHasEpisode">!String.IsEmpty(VideoPlayer.TVShowTitle) + !String.IsEmpty(VideoPlayer.Episode) + !String.IsEqual(VideoPlayer.Episode,-1)</expression>
   <variable name="PlayerTitle">
+    <value condition="$EXP[PlayerComposedEpisode]">$INFO[VideoPlayer.Title]</value>
     <value condition="!String.IsEmpty(VideoPlayer.TVShowTitle)">$INFO[VideoPlayer.TVShowTitle]</value>
     <value condition="!String.IsEmpty(VideoPlayer.Title)">$INFO[VideoPlayer.Title]</value>
     <value>$INFO[Player.Filename]</value>
   </variable>
+  <variable name="PlayerEpisodeNumber">
+    <value condition="String.IsEqual($LOCALIZE[32399],en) + !String.IsEmpty(VideoPlayer.Season) + !String.IsEqual(VideoPlayer.Season,-1)">S$INFO[VideoPlayer.Season] E$INFO[VideoPlayer.Episode]</value>
+    <value condition="String.IsEqual($LOCALIZE[32399],en)">Episode $INFO[VideoPlayer.Episode]</value>
+    <value condition="!String.IsEmpty(VideoPlayer.Season) + !String.IsEqual(VideoPlayer.Season,-1)">第$INFO[VideoPlayer.Season]季 第$INFO[VideoPlayer.Episode]集</value>
+    <value>第$INFO[VideoPlayer.Episode]集</value>
+  </variable>
   <variable name="PlayerSubtitle">
-    <value condition="String.IsEqual($LOCALIZE[32399],en) + !String.IsEmpty(VideoPlayer.TVShowTitle) + !String.IsEmpty(VideoPlayer.Episode)">S$INFO[VideoPlayer.Season] E$INFO[VideoPlayer.Episode]$INFO[VideoPlayer.Title,  ·  ]</value>
-    <value condition="!String.IsEmpty(VideoPlayer.TVShowTitle) + !String.IsEmpty(VideoPlayer.Episode)">第$INFO[VideoPlayer.Season]季 第$INFO[VideoPlayer.Episode]集$INFO[VideoPlayer.Title,  ·  ]</value>
+    <value condition="$EXP[PlayerComposedEpisode]">$INFO[VideoPlayer.Year]</value>
+    <value condition="$EXP[PlayerHasEpisode] + String.IsEqual(VideoPlayer.Title,VideoPlayer.TVShowTitle)">$VAR[PlayerEpisodeNumber]</value>
+    <value condition="$EXP[PlayerHasEpisode]">$VAR[PlayerEpisodeNumber]$INFO[VideoPlayer.Title,  ·  ]</value>
     <value condition="!String.IsEmpty(VideoPlayer.OriginalTitle) + !String.IsEqual(VideoPlayer.OriginalTitle,VideoPlayer.Title)">$INFO[VideoPlayer.OriginalTitle]$INFO[VideoPlayer.Year,  ·  ]</value>
     <value>$INFO[VideoPlayer.Year]</value>
   </variable>
@@ -309,6 +321,7 @@
     <value>SDR</value>
   </variable>
   <variable name="ResolutionLabel">
+    <value condition="Integer.IsGreater(Player.Process(videowidth),0) + Integer.IsGreater(Player.Process(videoheight),0)">$INFO[Player.Process(videowidth)]×$INFO[Player.Process(videoheight)]</value>
     <value condition="String.IsEqual(VideoPlayer.VideoResolution,4K)">4K</value>
     <value condition="!String.IsEmpty(VideoPlayer.VideoResolution)">$INFO[VideoPlayer.VideoResolution]P</value>
   </variable>

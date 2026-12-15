@@ -44,7 +44,7 @@ test('lost connection does not replay an old action after refresh',async()=>{
 });
 test('capability missing does not render a global seek fallback',async()=>{
   const ui=await scene(undefined,{playback_presentation:()=>response({available:false})});
-  assert.equal(slider(ui),undefined);assert.match(ui.text('rows'),/内核不支持安全控制/);
+  assert.equal(slider(ui),undefined);assert.match(ui.text('rows'),/手机无法查看或控制这次播放/);
   assert.equal(calls(ui,'playback_command').length,0);
 });
 
@@ -196,8 +196,8 @@ test('late playback presentation cannot overwrite the next catalog page',async()
 
 const transportPlayback={...playback,transport_protocol:1,can_pause:true,can_resume:true,can_stop:true,
   transport_state:'playing'};
-const transportButtons=[['暂停播放','user_pause','can_pause'],['继续播放','user_resume','can_resume'],
-  ['停止播放','user_stop','can_stop']];
+const transportButtons=[['暂停','user_pause','can_pause'],['继续播放','user_resume','can_resume'],
+  ['停止','user_stop','can_stop']];
 
 test('pause → resume → stop follows fresh TV state without refreshing or replaying old clicks',async()=>{
   let state='playing', sequence=2;
@@ -211,14 +211,14 @@ test('pause → resume → stop follows fresh TV state without refreshing or rep
       return response({command_id:body.params.command_id,status:'applied'});
     }
   });
-  const rows=ui.element('rows'),old=find(rows,'暂停播放');
+  const rows=ui.element('rows'),old=find(rows,'暂停');
   await old.fire();
   assert.match(ui.text('rows'),/已暂停/);
   assert.equal(find(rows,'继续播放').disabled,false);
   await old.fire();
   await find(rows,'继续播放').fire();
   assert.match(ui.text('rows'),/播放中/);
-  await find(rows,'停止播放').fire();
+  await find(rows,'停止').fire();
   assert.equal(slider(ui),undefined);
   assert.deepEqual(calls(ui,'playback_command').map(({body:{params:p}})=>[p.action,p.expected.expected_sequence]),
     [['user_pause',2],['user_resume',3],['user_stop',4]]);
@@ -228,10 +228,10 @@ test('applied action with failed state readback stays confirmed and cannot use s
   const ui=await scene(undefined,{playback_presentation:()=>response(transportPlayback),
     playback_command:()=>response({status:'applied'})});
   ui.handlers.playback_presentation=()=>{throw new Error('offline');};
-  await find(ui.element('rows'),'暂停播放').fire();
+  await find(ui.element('rows'),'暂停').fire();
   assert.match(ui.text('status'),/已执行.*刷新/);
   assert.equal(slider(ui).disabled,true);
-  await find(ui.element('rows'),'停止播放').fire();
+  await find(ui.element('rows'),'停止').fire();
   assert.equal(calls(ui,'playback_command').length,1);
 });
 
@@ -285,7 +285,7 @@ for(const [label,action,capability] of transportButtons){
 test('user transport unknown locks every action after refresh without rebinding to a newer sequence',async()=>{
   const ui=await scene(undefined,{playback_presentation:()=>response(transportPlayback),
     playback_command:()=>{throw new Error('lost pause response');},playback_receipt:()=>response({status:'unknown'})});
-  await find(ui.element('rows'),'暂停播放').fire();const command=calls(ui,'playback_command')[0].body.params;
+  await find(ui.element('rows'),'暂停').fire();const command=calls(ui,'playback_command')[0].body.params;
   ui.handlers.playback_presentation=()=>response({...transportPlayback,transport_state:'paused',
     expected:{...expected,expected_sequence:9,user_intent:1}});
   await ui.click('refresh');await find(ui.element('rows'),'核对这次播放操作').fire();
@@ -298,13 +298,13 @@ test('user transport unknown locks every action after refresh without rebinding 
 test('lost stop response remains recoverable after reload with no active presentation and never resends',async()=>{
   const first=await scene(undefined,{playback_presentation:()=>response(transportPlayback),
     playback_command:()=>{throw new Error('stop applied but response lost');}});
-  await find(first.element('rows'),'停止播放').fire();const command=calls(first,'playback_command')[0].body.params;
+  await find(first.element('rows'),'停止').fire();const command=calls(first,'playback_command')[0].body.params;
   let saved={command,status:'unknown'};
   const reloaded=await scene(undefined,{'/manage/api/session':()=>response({playback_operations:[saved]}),
     playback_presentation:()=>response({available:false}),playback_receipt:()=>{
       saved={...saved,status:'applied'};return response({command_id:command.command_id,status:'applied'});}});
   assert.ok(find(reloaded.element('rows'),'核对这次播放操作'));
-  assert.match(reloaded.text('rows'),/停止播放/);
+  assert.match(reloaded.text('rows'),/停止（播放归属待核对）/);
   await find(reloaded.element('rows'),'核对这次播放操作').fire();await reloaded.click('refresh');
   assert.deepEqual(calls(reloaded,'playback_receipt')[0].body.params,{expected:command.expected,command_id:command.command_id});
   assert.equal(calls(reloaded,'playback_command').length,0);assert.match(reloaded.text('rows'),/原生播放器已执行/);

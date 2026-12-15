@@ -8,7 +8,7 @@ HOME_RAIL_SPECS = (
     ('popular_movies', 9840, '热门电影', 'poster'),
     ('current_anime', 9850, '当季新番', 'poster'),
     ('anime_movies', 9860, '动漫电影', 'poster'),
-    ('personal_library', 9820, '我的片库', 'wide'),
+    ('personal_library', 9820, '我的媒体库', 'wide'),
 )
 HOME_RAIL_I18N_SPECS = (
     ('continue_watching', '继续观看', 'Continue Watching', 32030),
@@ -18,7 +18,7 @@ HOME_RAIL_I18N_SPECS = (
     ('popular_movies', '热门电影', 'Popular Movies', 32034),
     ('current_anime', '当季新番', 'Seasonal Anime', 32035),
     ('anime_movies', '动漫电影', 'Anime Movies', 32036),
-    ('personal_library', '我的片库', 'My Library', 32037),
+    ('personal_library', '我的媒体库', 'My Library', 32037),
 )
 HOME_RAIL_CONTENT = {
     'continue_watching': 'plugin://plugin.video.bobbi/?action=continue_watching_menu',
@@ -42,10 +42,10 @@ HOME_SPACE_SPECS = (
     ('tv', 32002, '电视剧', 'TV Shows', 'tv', False, True, 'directory', 'plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&section=tv&page=1'),
     ('movie', 32003, '电影', 'Movies', 'film', False, True, 'directory', 'plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&section=movie&page=1'),
     ('anime', 32004, '动漫', 'Anime', 'sparkles', False, True, 'directory', 'plugin://plugin.video.bobbi/?action=search_item&api=tmdb&mode=anime&submode=tv&category=Anime_Current_Quarter'),
-    ('mine', 32005, '我的', 'My Library', 'stack', False, True, 'window', 'ActivateWindow(1197)'),
+    ('mine', 32005, '我的媒体库', 'My Library', 'stack', False, True, 'window', 'ActivateWindow(1197)'),
     ('continue_watching', 32006, '最近观看', 'Continue Watching', 'clock-outline', False, False, 'directory', 'plugin://plugin.video.bobbi/?action=continue_watching_menu'),
     ('personal_catalog', 32007, '影视海报库', 'Poster Catalog', 'stack-outline', False, False, 'directory', 'plugin://plugin.video.bobbi/?action=personal_catalog'),
-    ('saved_views', 32008, '常用视图', 'Saved Views', 'bookmark', False, False, 'directory', 'plugin://plugin.video.bobbi/?action=personal_catalog&mode=views'),
+    ('saved_views', 32008, '已保存的视图', 'Saved Views', 'bookmark', False, False, 'directory', 'plugin://plugin.video.bobbi/?action=personal_catalog&mode=views'),
     ('sources', 32009, '云盘与共享源', 'Cloud & Shares', 'cloud-outline', False, False, 'directory', 'plugin://plugin.video.bobbi.library/'),
     ('media_servers', 32010, '媒体服务器', 'Media Servers', 'drive-outline', False, False, 'directory', 'plugin://plugin.video.bobbi.library/?action=root&kind=media_server'),
     ('favourites', 32011, 'Kodi 收藏', 'Favourites', 'heart-outline', False, False, 'window', 'ActivateWindow(favouritesbrowser)'),

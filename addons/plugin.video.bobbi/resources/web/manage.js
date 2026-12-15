@@ -28,7 +28,7 @@
   }
   if(typeof window!=='undefined')window.addEventListener('pagehide',()=>clearImportAddresses?.());
   const LABEL_SPECS = {
-    queued:[91353,'排队中'], running:[91354,'扫描中'], completed:[91355,'扫描完成'], failed:[91356,'未完整完成'],
+    queued:[91353,'排队中'], running:[91354,'扫描中'], completed:[91355,'扫描完成'], failed:[91356,'未完成'],
     canceled:[91357,'已取消'], interrupted:[91358,'已中断'], unmatched:[91323,'待匹配'], ambiguous:[91324,'身份不明确'],
     proposed:[91325,'文件名建议'], confirmed:[91326,'人工确认'], ignored:[91327,'已忽略'], ready:[91359,'可提交'],
     conflict:[91360,'版本冲突，请刷新'], applied:[91361,'已保存'], cancel_requested:[91362,'已请求取消，等待后台确认']
@@ -60,7 +60,7 @@
   let supplementParent=null;
   const FILTER_INPUTS=['keyword','state','mediaKind','availability','sort'];
   const requests = new Set(), receipts = [];
-  let statusSpec = () => t(91302, '正在连接当前电视授权…'), statusIsError = false;
+  let statusSpec = () => t(91302, '正在连接电视…'), statusIsError = false;
   function node(tag, text, className) {
     const value = document.createElement(tag);
     if (text !== undefined) value.textContent = String(text);
@@ -101,11 +101,11 @@
     setIfPresent('pageTitle', 91300, '波比 TV · 片库整理');
     setIfPresent('pageIntro', 91301, '仅改本地描述，云端文件不变。查看或控制播放需电视单独授权。关闭电视二维码即撤销授权。');
     setIfPresent('itemsTab', 91303, '作品整理');
-    setIfPresent('sourcesTab', 91304, '目录来源');
+    setIfPresent('sourcesTab', 91304, '来源');
     setIfPresent('jobsTab', 91305, '后台任务');
-    setIfPresent('historyTab', 91306, '继续观看摘要');
-    setIfPresent('playbackTab', 91307, '当前播放');
-    setIfPresent('stremioTab', 91308, '插件扩展');
+    setIfPresent('historyTab', 91306, '继续观看');
+    setIfPresent('playbackTab', 91307, '正在播放');
+    setIfPresent('stremioTab', 91308, 'Stremio 插件源');
     setIfPresent('sourceImportTab', 91309, '导入配置');
     setIfPresent('subtitleUploadTab', 91310, '上传字幕');
     setIfPresent('refresh', 91311, '刷新');
@@ -128,7 +128,7 @@
       ['', 91329, '全部来源状态'], ...AVAILABILITY_OPTIONS
     ]);
     updateSelectOptions('sort', [91334, '排序'], [
-      ['name', 91335, '按名称'], ['recent_added', 91336, '最近加入'], ['recent_edited', 91337, '最近整理']
+      ['name', 91335, '按名称'], ['recent_added', 91336, '最近添加'], ['recent_edited', 91337, '最近整理']
     ]);
     setIfPresent('clearFilters', 91338, '清除筛选（保留当前来源）');
     const cs = byId('clearSource');
@@ -144,7 +144,7 @@
     setIfPresent('cancelPlan', 91349, '停止后续批次');
     setIfPresent('retry', 91350, '核对原提交');
     setIfPresent('reviewAgain', 91351, '读取当前修订重新核对');
-    setIfPresent('pageFooter', 91352, '无效、过期或账号变更时，请在电视重新打开“手机详细管理”并扫码。播放控制只对本次明确授权的当前实例生效。');
+    setIfPresent('pageFooter', 91352, '授权过期或切换账号后，请在电视上打开「手机详细管理」重新扫码。只能控制本次授权的播放。');
     if(grantedScopes.includes('source_import')) {
       document.title=byId('pageTitle').textContent=bi('波比 TV · 手机导入','bobbi TV · Phone Import');
       byId('pageIntro').textContent=bi('在手机选择文件，在电视核对并保存。','Choose a file on your phone, then review and save it on TV.');
@@ -183,7 +183,7 @@
     const sortVal = byId('sort').value || 'name';
     const srcText = sourceName ? t(91485, '当前来源：%s', sourceName)
       : mountedSource ? bi('本次授权的已登记来源', 'Authorized registered source')
-      : source ? bi('所选目录来源', 'Selected source') : bi('当前账号全部来源', 'All account sources');
+      : source ? bi('所选来源', 'Selected source') : bi('当前账号全部来源', 'All account sources');
     const filters = [
       byId('keyword').value.trim() && bi('关键词搜索', 'Keyword search'),
       ({movie: t(91318, '电影'), tv: t(91319, '剧集'), unknown: t(91320, '未分类')})[mediaVal],
@@ -191,7 +191,7 @@
       availVal && availabilityLabel(availVal)
     ].filter(Boolean);
     if (!filters.length) filters.push(bi('未筛选', 'No filters'));
-    const sortText = ({name: t(91335, '按名称'), recent_added: t(91336, '最近加入'), recent_edited: t(91337, '最近整理')})[sortVal] || t(91335, '按名称');
+    const sortText = ({name: t(91335, '按名称'), recent_added: t(91336, '最近添加'), recent_edited: t(91337, '最近整理')})[sortVal] || t(91335, '按名称');
     byId('scopeStatus').textContent = [srcText, ...filters, sortText].join(' · ');
   }
   function previewMapping(value) {
@@ -775,7 +775,7 @@
     const card=node('article',undefined,'card');card.append(node('h2',row.work_title||row.name));
     function clock(seconds) {const value=Math.max(0,Math.floor(seconds));return Math.floor(value/60)+':'+String(value%60).padStart(2,'0');}
     card.append(node('p',t(91461,'已观看 %s%s',clock(row.position),row.duration==null?bi(' · 总时长未知',' · Duration unknown'):' / '+clock(row.duration))));
-    card.append(node('small',row.start_only?bi('历史进度仅供查看；请在电视选择从头播放，不自动续播。','History progress is read-only; start from beginning on TV.'):bi('仅展示当前账号的继续观看摘要，请在电视选择续播。','Read-only Continue Watching summary for current account; resume on TV.')));
+    card.append(node('small',row.start_only?bi('历史进度仅供查看；请在电视选择从头播放，不自动续播。','History progress is read-only; start from beginning on TV.'):bi('这里只显示当前账号的观看进度。请在电视上继续观看。','View progress for this account here. Resume playback on your TV.')));
     if(row.description)card.append(node('small',row.description));
     if(row.navigation&&row.navigation.view==='files') {
       const open=button(t(91462,'查看文件版本'),async()=>{
@@ -812,7 +812,7 @@
           const label=({
             seek:bi('跳转播放位置','Seek position'),audio_stream:bi('选择音轨','Select audio track'),
             manual_subtitle_stream:bi('选择字幕','Select subtitle'),subtitle_visible:bi('切换字幕显示','Toggle subtitles'),
-            user_pause:t(91465,'暂停播放'),user_resume:t(91466,'继续播放'),user_stop:t(91467,'停止播放')
+            user_pause:t(91465,'暂停'),user_resume:t(91466,'继续播放'),user_stop:t(91467,'停止')
           })[record.command.action];
           const identified=value.available===true&&value.expected;
           const current=identified&&samePlayback(record.command.expected,value.expected);
@@ -853,18 +853,18 @@
         }
       }
       renderReceipts();
-      if(!value.available){card.append(node('p',t(91463,'当前播放不属于本次授权，或内核不支持安全控制。请在电视操作。')),receiptsPanel);status(()=>t(91464,'播放控制不可用'));return;}
+      if(!value.available){card.append(node('p',t(91463,'手机无法查看或控制这次播放，请在电视上操作。')),receiptsPanel);status(()=>t(91464,'播放控制不可用'));return;}
       const expected=frozen(JSON.parse(JSON.stringify(value.expected)));
       const permitted=grantedScopes.includes('playback_control');
       const pending=playbackPending(expected), full=playbackOperations.filter(playbackUnknown).length>=8;
       const editable=permitted&&!pending&&!full;
       const pbControls=[];
       let used=false;
-      card.append(node('h2',t(91307,'当前播放')));
+      card.append(node('h2',t(91307,'正在播放')));
       for(const detail of [value.audio_status,value.subtitle_status])if(detail)card.append(node('p',detail));
       if(!permitted)card.append(node('small',bi('本次只授权查看；如需控制，请在电视重新选择权限。','Read-only permission granted; reopen on TV to enable playback control.')));
       else if(full)card.append(node('small',bi('待核对记录已满。可核对原回执，或移除先前播放记录后再操作。','Pending receipt journal full; check receipts or forget settled ones first.')));
-      else if(pending)card.append(node('small',bi('尚有待核对操作。请先核对原回执；刷新不会重发或解除同实例保护。','Pending command unconfirmed; check receipt first. Refresh will not resend.')));
+      else if(pending)card.append(node('small',bi('请先核对上次操作。刷新不会重发，确认结果前无法再次控制这次播放。','Check the previous action before using playback controls again. Refreshing won’t resend it.')));
       const commandStatus=node('p');
       async function send(action,params) {
         if(!editable||used||playbackBusy||playbackPending(expected)||generation!==viewGeneration||authClosed)return;
@@ -909,8 +909,8 @@
       const transportReady=value.transport_protocol===1;
       card.append(node('p',transportReady?({paused:bi('已暂停','Paused'),playing:bi('播放中','Playing')})[value.transport_state]||bi('播放状态未确认','Transport state unconfirmed'):
         bi('内核尚未提供安全的暂停、继续和停止控制。','Kernel does not expose safe pause/resume/stop controls.')));
-      for(const [label,action,capability] of [[t(91465,'暂停播放'),'user_pause','can_pause'],
-        [t(91466,'继续播放'),'user_resume','can_resume'],[t(91467,'停止播放'),'user_stop','can_stop']]){
+      for(const [label,action,capability] of [[t(91465,'暂停'),'user_pause','can_pause'],
+        [t(91466,'继续播放'),'user_resume','can_resume'],[t(91467,'停止'),'user_stop','can_stop']]){
         const supported=transportReady&&value[capability]===true;
         const control=button(label,()=>{if(supported)return send(action,{});});
         control.disabled=!editable||!supported;pbControls.push(control);card.append(control);

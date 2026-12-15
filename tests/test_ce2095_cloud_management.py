@@ -40,7 +40,7 @@ def test_default_layer_hides_transport_and_keeps_quick_actions(ui, monkeypatch):
     assert labels[:5] == [
         '115 分享播放 · 未登录',
         '115 提前存片（CD2） · 未设置（可选）',
-        '我的片库 · 多网盘 / NAS',
+        '我的媒体库 · 多网盘 / NAS',
         '详细管理',
         '刷新状态',
     ]

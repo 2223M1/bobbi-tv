@@ -100,6 +100,16 @@ test('phone web UI renders authoritative English PO strings and survives live ZH
 
   // Attach documentElement onto synthetic test document via sync run
   assert.equal(ui.element('itemsTab').textContent, '作品整理');
+  const fallback = await boot();
+  const html = fs.readFileSync(path.join(ROOT, 'addons/plugin.video.bobbi/resources/web/manage.html'), 'utf8');
+  for (const [id, label] of Object.entries({sourcesTab:'来源', historyTab:'继续观看',
+    playbackTab:'正在播放', stremioTab:'Stremio 插件源'})) {
+    assert.equal(ui.element(id).textContent, label);
+    assert.equal(fallback.element(id).textContent, label);
+    assert.match(html, new RegExp('<button id="' + id + '"[^>]*>' + label + '</button>'));
+  }
+  assert.equal(ui.element('sort').children[1].textContent, '最近添加');
+  assert.equal(fallback.element('sort').children[1].textContent, '最近添加');
   assert.equal(ui.element('preview').textContent, '预览全部修改');
   assert.equal(ui.element('keyword').placeholder, '片名、文件或备注');
   assert.equal(ui.element('keyword')['aria-label'], '作品关键词');
@@ -149,6 +159,10 @@ test('phone web UI renders authoritative English PO strings and survives live ZH
   assert.equal(ui.element('pageTitle').textContent, 'bobbi TV · Library Organizer');
   assert.equal(ui.element('itemsTab').textContent, 'Organize Works');
   assert.equal(ui.element('sourcesTab').textContent, 'Sources');
+  assert.equal(ui.element('historyTab').textContent, 'Continue Watching');
+  assert.equal(ui.element('playbackTab').textContent, 'Now Playing');
+  assert.equal(ui.element('stremioTab').textContent, 'Stremio Add-ons');
+  assert.equal(ui.element('sort').children[1].textContent, 'Recently Added');
   assert.equal(ui.element('jobsTab').textContent, 'Background Jobs');
   assert.equal(ui.element('preview').textContent, 'Preview All Edits');
   assert.equal(ui.element('apply').textContent, 'Confirm / Continue Batch Submit');

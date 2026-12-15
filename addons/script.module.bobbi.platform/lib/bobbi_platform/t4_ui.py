@@ -493,7 +493,7 @@ def add(dialog, vfs, store, previous=None, *, _handoff=None):
     store.save(parsed.source(location, previous), expected_snapshot=expected)
     dialog.ok(
         'TVBox Sites Saved' if en else 'TVBox 站点已保存',
-        'Open "My Library" to browse and search by site.' if en else '打开“我的片库”可按站点浏览与搜索。',
+        'Open "My Library" to browse and search by site.' if en else '打开“我的媒体库”可按站点浏览与搜索。',
     )
     if lives_cnt > 0:
         export_root = binding.root() / 'exports' if hasattr(binding, 'root') else store.path.parent / 'exports'
@@ -1359,10 +1359,10 @@ def execute_directory(handle, params, store, item):
             media_cards = False
             rows = [
                 item(
-                    'Page Token Expired · Return to Site Home to Refresh' if en else '页面令牌已过期 · 返回站点首页刷新',
+                    'Return to Site Home' if en else '返回站点首页',
                     _route(action='t4_site', source=source.id, rev=generation, site=site_idx_str),
                     True,
-                    label2='Fetch fresh directory tokens' if en else '重新获取最新目录令牌',
+                    label2='This page has expired. Reopen the directory.' if en else '页面已过期，请重新打开目录',
                     properties={'Bobbi.ExpiredRefresh': 'true'},
                 )
             ]

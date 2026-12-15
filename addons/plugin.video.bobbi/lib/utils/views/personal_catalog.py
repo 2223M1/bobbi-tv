@@ -14,7 +14,7 @@ FILTER_CHOICES = {
         ('proposed', '文件名建议'), ('confirmed', '人工确认'), ('ignored', '已忽略'))),
     'availability': ('来源状态', ((None, '全部来源状态'), ('observed_present', '已收录'),
         ('observed_absent', '来源未发现此文件'), ('source_unavailable', '来源暂不可用'), ('unverified', '需重新扫描'))),
-    'sort': ('排序', (('name', '按名称'), ('recent_added', '最近加入'), ('recent_edited', '最近整理'))),
+    'sort': ('排序', (('name', '按名称'), ('recent_added', '最近添加'), ('recent_edited', '最近整理'))),
 }
 
 
@@ -52,7 +52,7 @@ def filters(dialog, params, expected, origin, rpc, scope_check=None):
         labels = []
         for key in fields:
             if key == 'source_id':
-                labels.append(_tr(91555, '目录来源 · %s') % source_name)
+                labels.append(_tr(91555, '来源 · %s') % source_name)
             elif key == 'text':
                 labels.append(_tr(91556, '关键词 · %s') % (selected.get('text') or _tr(91557, '全部作品 / 原文件 / 版本备注')))
             else:
@@ -101,7 +101,7 @@ def filters(dialog, params, expected, origin, rpc, scope_check=None):
             continue
         else:
             options = _filter_choices()[key][1]
-        chosen = dialog.select(_tr(91566, '选择目录来源') if key == 'source_id' else (_tr(91567, '选择%s') % _filter_choices()[key][0]),
+        chosen = dialog.select(_tr(91566, '选择来源') if key == 'source_id' else (_tr(91567, '选择%s') % _filter_choices()[key][0]),
                                [label for _, label in options])
         scope_check()
         if 0 <= chosen < len(options):
@@ -404,7 +404,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
     import xbmcplugin
     from bobbi_platform.pan_accounts import ALL_NAMES as NAMES, scope
     handle = int(sys.argv[1]) if handle is None else handle
-    rows, category, content = [], _tr(91580, '我的作品片库'), 'videos'
+    rows, category, content = [], _tr(91580, '我的媒体库'), 'videos'
     mode = params.get('mode', '')
     rail = mode == 'rail'
     state, revision, presentation_scope = 'ready', '', 'local-profile'
@@ -544,7 +544,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
             elif not params.get('view') and mode != 'rail' and not params.get('search'):
                 for label, values in (
                     (_tr(91601, '全部作品'), dict(view='works', sort='name')),
-                    (_tr(91336, '最近加入'), dict(view='works', sort='recent_added')),
+                    (_tr(91336, '最近添加'), dict(view='works', sort='recent_added')),
                     (_tr(91597, '未匹配原文件'), dict(view='files', review_state='unmatched')),
                     (_tr(91324, '身份不明确'), dict(view='files', review_state='ambiguous')),
                     (_tr(91325, '文件名建议'), dict(view='files', review_state='proposed')),
@@ -808,7 +808,7 @@ def _filter_choices():
         )),
         'sort': (_tr(91334, '排序'), (
             ('name', _tr(91335, '按名称')),
-            ('recent_added', _tr(91336, '最近加入')),
+            ('recent_added', _tr(91336, '最近添加')),
             ('recent_edited', _tr(91337, '最近整理')),
         )),
     }

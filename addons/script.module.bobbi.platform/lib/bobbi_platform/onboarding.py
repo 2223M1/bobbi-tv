@@ -89,7 +89,7 @@ def steps(capabilities, library_root='', helper_state='not_paired', library_coun
     return [
         ('check', _tr(32045, '1. 检查播放器 · %s', '1. Player · %s') % check_state),
         ('helper', _tr(32046, '2. BT 播放（可选）· %s', '2. BT (Optional) · %s') % helper_label),
-        ('library', _tr(32047, '3. 我的片库 · %s', '3. My Library · %s') % library_label),
+        ('library', _tr(32047, '3. 我的媒体库 · %s', '3. My Library · %s') % library_label),
         ('language', _tr(32048, '4. 原声与中文字幕', '4. Audio & Subtitles')),
         ('test', _tr(32049, '5. 选择视频试播', '5. Test Playback')),
         ('cloud', _tr(32050, '网盘账号与 CD2', 'Cloud Accounts & CD2')),

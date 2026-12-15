@@ -110,7 +110,7 @@ msgstr "选择一个菜单，按“上”设置开机默认选择项"
 
 msgctxt "#31020"
 msgid "Game saves"
-msgstr "游戏存储"
+msgstr "游戏存档"
 
 msgctxt "#31021"
 msgid "Movie title format"
@@ -122,7 +122,7 @@ msgstr "播放速度"
 
 msgctxt "#31023"
 msgid "Playing"
-msgstr "播放"
+msgstr "正在播放"
 
 msgctxt "#31024"
 msgid "Page"
@@ -130,11 +130,11 @@ msgstr "页"
 
 msgctxt "#31025"
 msgid "Items"
-msgstr "项目"
+msgstr "项"
 
 msgctxt "#31026"
 msgid "Misc options"
-msgstr "其他选项"
+msgstr "杂项选项"
 
 msgctxt "#31027"
 msgid "Location"
@@ -178,11 +178,11 @@ msgstr "仅使用原始标题"
 
 msgctxt "#31037"
 msgid "Select + X"
-msgstr "选择+X"
+msgstr "Select + X"
 
 msgctxt "#31038"
 msgid "Select + Start"
-msgstr "选择+开始"
+msgstr "Select + 开始"
 
 msgctxt "#31039"
 msgid "Actions"
@@ -194,11 +194,11 @@ msgstr "正在播放"
 
 msgctxt "#31041"
 msgid "Select + Right Stick"
-msgstr "选择 + 右摇杆"
+msgstr "Select + 右摇杆"
 
 msgctxt "#31042"
 msgid "PLAYING"
-msgstr "播放"
+msgstr "正在播放"
 
 msgctxt "#31043"
 msgid "PAUSED"
@@ -666,7 +666,7 @@ msgstr "[B]资料库设置[/B][CR][CR]设置资料库/文件视图如何显示�
 
 msgctxt "#31432"
 msgid "[B]PVR SETTINGS[/B][CR][CR]Configure how the channels & guide are managed  · Configure how Live TV and recordings are managed"
-msgstr "[B]PVR 设置[/B][CR][CR]设置频道和指南管理方式 · 设置直播电视和录像管理方式"
+msgstr "[B]PVR 设置[/B][CR][CR]设置频道和指南管理方式 · 设置电视直播和录像管理方式"
 
 msgctxt "#31433"
 msgid "[B]ADD-ONS SETTINGS[/B][CR][CR]Configure your installed add-ons · Browse for and install add-ons from kodi.tv"
@@ -734,7 +734,7 @@ msgstr "每日预报"
 
 msgctxt "#31905"
 msgid "Forecast"
-msgstr "天气预报"
+msgstr "预报"
 
 msgctxt "#31910"
 msgid "Maps"
@@ -834,7 +834,7 @@ msgstr "动漫"
 
 msgctxt "#32005"
 msgid "My Library"
-msgstr "我的"
+msgstr "我的媒体库"
 
 msgctxt "#32006"
 msgid "Continue Watching"
@@ -846,7 +846,7 @@ msgstr "影视海报库"
 
 msgctxt "#32008"
 msgid "Saved Views"
-msgstr "常用视图"
+msgstr "已保存的视图"
 
 msgctxt "#32009"
 msgid "Cloud & Shares"
@@ -870,7 +870,7 @@ msgstr "设置"
 
 msgctxt "#32014"
 msgid "Tools & Power"
-msgstr "工具与电源"
+msgstr "控制中心"
 
 msgctxt "#32015"
 msgid "Tools"
@@ -906,7 +906,7 @@ msgstr "动漫电影"
 
 msgctxt "#32037"
 msgid "My Library"
-msgstr "我的片库"
+msgstr "我的媒体库"
 
 msgctxt "#32040"
 msgid "Loading catalog…"
@@ -922,7 +922,7 @@ msgstr "首次使用请到「我的」配置影院；网盘与 NAS 也在「我�
 
 msgctxt "#32043"
 msgid "Open My Library"
-msgstr "打开我的"
+msgstr "打开我的媒体库"
 
 msgctxt "#32044"
 msgid "Reset Default Rails"
@@ -986,11 +986,11 @@ msgstr "加载失败"
 
 msgctxt "#32059"
 msgid "Press OK to reload"
-msgstr "按确认重新加载"
+msgstr "按确定重试"
 
 msgctxt "#32060"
 msgid "Loading…"
-msgstr "正在加载…"
+msgstr "正在加载"
 
 msgctxt "#32061"
 msgid "Nothing here yet"
@@ -998,7 +998,7 @@ msgstr "这里还没有内容"
 
 msgctxt "#32062"
 msgid "Press Back to return"
-msgstr "按 返回 键回到上一页"
+msgstr "按返回键回到上一页"
 
 msgctxt "#32063"
 msgid "Press Back to return, or Left to switch spaces"
@@ -1158,7 +1158,7 @@ msgstr "系统信息"
 
 msgctxt "#32107"
 msgid "Live TV & PVR Settings"
-msgstr "直播电视 / PVR 设置"
+msgstr "电视直播 / PVR 设置"
 
 msgctxt "#32110"
 msgid "Appearance & Interaction"
@@ -1334,7 +1334,7 @@ msgstr "账号与来源中心"
 
 msgctxt "#32165"
 msgid "Library"
-msgstr "片库"
+msgstr "资料库"
 
 msgctxt "#32166"
 msgid "System File Manager"
@@ -1398,7 +1398,7 @@ msgstr "添加与管理来源"
 
 msgctxt "#32181"
 msgid "Personal Cloud"
-msgstr "个人云盘"
+msgstr "我的网盘"
 
 msgctxt "#32182"
 msgid "Cloud accounts · CD2 mounts · LAN shares"
@@ -1442,15 +1442,15 @@ msgstr "地区与语言"
 
 msgctxt "#32192"
 msgid "Collections"
-msgstr "系列合集"
+msgstr "合集"
 
 msgctxt "#32193"
 msgid "Networks"
-msgstr "播出平台"
+msgstr "电视网"
 
 msgctxt "#32194"
 msgid "Trending"
-msgstr "近期热门"
+msgstr "趋势"
 
 msgctxt "#32195"
 msgid "Airing Today"
@@ -1554,7 +1554,7 @@ msgstr "信号与编码"
 
 msgctxt "#32224"
 msgid "Chapters & Bookmarks"
-msgstr "章节书签"
+msgstr "书签与章节"
 
 msgctxt "#32225"
 msgid "Dolby Vision VS10"
@@ -1570,7 +1570,7 @@ msgstr "找中文字幕"
 
 msgctxt "#32228"
 msgid "Chapter selection & bookmarks"
-msgstr "章节选择与播放书签"
+msgstr "选择章节或添加书签"
 
 msgctxt "#32229"
 msgid "Signal Info"
@@ -1718,7 +1718,7 @@ msgstr "媒体"
 
 msgctxt "#32266"
 msgid "Live TV"
-msgstr "直播电视"
+msgstr "电视直播"
 
 msgctxt "#32267"
 msgid "Services"
@@ -1778,7 +1778,7 @@ msgstr "已暂停"
 
 msgctxt "#32281"
 msgid "Playback Speed"
-msgstr "播放倍速"
+msgstr "播放速度"
 
 msgctxt "#32282"
 msgid "Fast Forward / Rewind"
@@ -1962,7 +1962,7 @@ msgstr "观看记录"
 
 msgctxt "#32332"
 msgid "Up Next"
-msgstr "接着看"
+msgstr "下个播放"
 
 msgctxt "#32333"
 msgid "History entry · Play from start only"
@@ -2122,7 +2122,7 @@ msgstr "缓冲水位"
 
 msgctxt "#32372"
 msgid "Add Bookmark"
-msgstr "添加书签"
+msgstr "在此添加书签"
 
 msgctxt "#32373"
 msgid "Clear Bookmarks"
@@ -2194,7 +2194,7 @@ msgstr "视频插件、插件仓库、Yatse 遥控、文件管理与更多媒体
 
 msgctxt "#32394"
 msgid "Phone QR Setup & Management"
-msgstr "手机扫码连接与管理"
+msgstr "手机扫码管理"
 
 msgctxt "#32395"
 msgid "Search & Scraper Sources"
@@ -2274,11 +2274,11 @@ msgstr "影视海报库"
 
 msgctxt "#32412"
 msgid "Views"
-msgstr "常用视图"
+msgstr "视图"
 
 msgctxt "#32413"
 msgid "Sources"
-msgstr "云盘与共享"
+msgstr "来源"
 
 msgctxt "#32414"
 msgid "Servers"
@@ -2286,7 +2286,7 @@ msgstr "媒体服务器"
 
 msgctxt "#32415"
 msgid "Library"
-msgstr "我的"
+msgstr "资料库"
 
 msgctxt "#32416"
 msgid "Pinned"
@@ -2318,7 +2318,7 @@ msgstr "游戏与模拟器"
 
 msgctxt "#32423"
 msgid "Page"
-msgstr "页码"
+msgstr "页"
 
 msgctxt "#32424"
 msgid "Up One Level"

@@ -100,7 +100,7 @@ def test_root_lists_sources_without_network_or_credentials(plugin):
     assert plugin.rows[1][1].properties['Bobbi.Library.Kind'] == 'smb'
     assert plugin.rows[1][1].label2 == 'SMB · nas.example'
     assert plugin.rows[1][1].properties['Bobbi.Library.Location'] == 'SMB · nas.example'
-    assert plugin.rows[2][1].label == '个人云盘'
+    assert plugin.rows[2][1].label == '我的网盘'
     assert dict(parse_qsl(urlsplit(plugin.rows[2][0]).query)) == {'action': 'native_files'}
     assert plugin.rows[2][1].properties['Bobbi.Library.Kind'] == 'native_pan'
     assert plugin.rows[3][1].label == '影视海报库'

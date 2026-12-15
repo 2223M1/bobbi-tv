@@ -184,7 +184,7 @@ def execute(handle, params):
                     if poster:
                         row[1].setArt({'thumb': poster, 'poster': poster})
                     rows.append(row)
-                rows.append(item(_tr(32003, '个人云盘', 'Personal Cloud Drives'), route(action='native_files'), False, playable=False,
+                rows.append(item(_tr(32003, '我的网盘', 'Personal Cloud Drives'), route(action='native_files'), False, playable=False,
                     label2=_tr(32004, '浏览已连接的网盘，或使用已有 CD2 挂载', 'Browse connected cloud drives or existing CD2 mounts'),
                     properties={'Bobbi.Library.Kind': 'native_pan'}))
                 rows.append(item(_tr(32005, '影视海报库', 'Poster Library'), 'plugin://plugin.video.bobbi/?action=personal_catalog',

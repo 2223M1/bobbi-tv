@@ -299,5 +299,5 @@ def test_public_holdings_overlay_keeps_discovery_target_and_uses_one_batch(datab
     annotate([(item, 'tmdb:movie:10')], rpc)
     assert len(calls) == 1 and props['Bobbi.Catalog.OwnedCount'] == '2'
     assert 'parent_entity_id=' + 'a'*64 in props['Bobbi.Catalog.Owned']
-    assert menu[0][0] == '我的片库 · 2 个文件'
+    assert menu[0][0] == '我的媒体库 · 2 个文件'
     assert 'play' not in props['Bobbi.Catalog.Owned']

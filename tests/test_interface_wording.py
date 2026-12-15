@@ -1,0 +1,65 @@
+"""Visible labels that identify the same action across TV, phone and Kodi menus."""
+import json
+from pathlib import Path
+import re
+from xml.etree import ElementTree as ET
+
+import pytest
+
+
+ADDONS = Path(__file__).resolve().parents[1] / 'addons'
+SKIN = ADDONS / 'skin.bobbi.cinema'
+VIDEO = ADDONS / 'plugin.video.bobbi'
+LIBRARY = ADDONS / 'plugin.video.bobbi.library'
+PLATFORM = ADDONS / 'script.module.bobbi.platform'
+
+
+def labels(component):
+    root = component if component == SKIN else component / 'resources'
+    text = (root / 'language/resource.language.zh_cn/strings.po').read_text(encoding='utf-8')
+    return {int(key): json.loads(value) for key, value in
+            re.findall(r'(?m)^msgctxt "#(\d+)"\nmsgid ".*"\nmsgstr (".*")$', text)}
+
+
+@pytest.mark.parametrize('word,items', [
+    ('我的媒体库', [(SKIN, 32005), (SKIN, 32037), (PLATFORM, 32081), (VIDEO, 91580)]),
+    ('我的网盘', [(LIBRARY, 32003), (SKIN, 32181)]),
+    ('电视直播', [(VIDEO, 90010), (SKIN, 32266)]),
+    ('合集', [(VIDEO, 90067), (VIDEO, 91051), (SKIN, 32192)]),
+    ('播放速度', [(SKIN, 32226), (SKIN, 32281)]),
+    ('继续观看', [(SKIN, 32030), (VIDEO, 91306)]),
+    ('停止', [(SKIN, 32221), (VIDEO, 91467)]),
+    ('暂停', [(SKIN, 32288), (VIDEO, 91465)]),
+    ('BT 播放', [(PLATFORM, 32060), (VIDEO, 91875)]),
+])
+def test_same_action_has_one_tv_and_phone_name(word, items):
+    assert {labels(component)[key] for component, key in items} == {word}
+
+
+def test_actions_and_status_are_distinct_and_service_name_is_preserved():
+    ui = labels(VIDEO)
+    assert ui[90558] == '扫码登录'
+    assert labels(PLATFORM)[32006] == '等待手机确认'
+    assert labels(PLATFORM)[32011] == '已取消'
+    assert ui[90694] % 'Test' == '已提交到 Test，正在离线下载。'
+    assert '下载' in ui[90695] and '未完成' in ui[90695]
+    assert ui[90633] == '影评'  # A movie review is not a confirmation prompt.
+
+
+def test_player_metadata_has_a_seasonless_path_and_shows_composed_titles_once():
+    doc = ET.parse(SKIN / '1080p/Variables.xml')
+    for name in ('PlayerTitle', 'PlayerSubtitle'):
+        node = doc.find(f"variable[@name='{name}']/value")
+        assert node.get('condition') == '$EXP[PlayerComposedEpisode]'
+        assert ('VideoPlayer.Title' in node.text) == (name == 'PlayerTitle')
+    numbers = doc.findall("variable[@name='PlayerEpisodeNumber']/value")
+    assert len(numbers) == 4
+    for node in numbers:
+        if 'VideoPlayer.Season' in node.text:
+            assert '!String.IsEmpty(VideoPlayer.Season)' in node.get('condition')
+            assert '!String.IsEqual(VideoPlayer.Season,-1)' in node.get('condition')
+    assert [numbers[i].text for i in (1, 3)] == [
+        'Episode $INFO[VideoPlayer.Episode]', '第$INFO[VideoPlayer.Episode]集']
+    resolution = doc.find("variable[@name='ResolutionLabel']/value")
+    assert resolution.text == '$INFO[Player.Process(videowidth)]×$INFO[Player.Process(videoheight)]'
+    assert resolution.get('condition').count('Integer.IsGreater(') == 2
