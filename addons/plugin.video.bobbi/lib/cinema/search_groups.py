@@ -37,10 +37,14 @@ def registered(store, profile, query, group):
         elif group == 'sources' and row.kind == 't4':
             current, revision = store.source_snapshot(row.id)
             if current == row:
-                for index, site in enumerate(row.metadata.get('sites', ())):
-                    if site.get('searchable'):
-                        yield row.name + ' · ' + site['name'], link(action='t4_search', source=row.id,
-                            rev=revision, site=str(index), q=query), True
+                searchable = [(i, s) for i, s in enumerate(row.metadata.get('sites', ())) if s.get('searchable')]
+                if len(searchable) > 1:
+                    from bobbi_platform.i18n import tr
+                    yield row.name + tr(None, ' · 搜索全部 %d 个站点', ' · Search all %d sites') % len(searchable), link(
+                        action='t4_search', source=row.id, rev=revision, site='all', q=query), True
+                for index, site in searchable:
+                    label = site['name'] if row.name == site['name'] else row.name + ' · ' + site['name']
+                    yield label, link(action='t4_search', source=row.id, rev=revision, site=str(index), q=query), True
         elif group == 'sources' and row.kind == 'catalog':
             current, revision = store.source_snapshot(row.id)
             if current == row:

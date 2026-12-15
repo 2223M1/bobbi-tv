@@ -1,4 +1,4 @@
-"""TVBox type-4 adapter with native Kodi directory navigation and persistent opaque tokens."""
+"""TVBox import and native Kodi directory navigation with persistent opaque tokens."""
 import re
 from urllib.parse import urlencode, urlsplit
 
@@ -7,7 +7,7 @@ from bobbi_core.library_contract import LibraryError, MAX_CATALOG_BYTES, _text
 from bobbi_core.playback_request import SelectionChanged
 from bobbi_core.source_endpoint import endpoint
 from .i18n import is_english, tr
-from .source_media_http import MESSAGES, localized_message
+from .source_media_http import localized_message
 from .t4_http import _opaque, read, selection, selection_with_play_token, selection_with_token
 from .t4_tokens import T4TokenStore
 
@@ -53,7 +53,7 @@ def export_probed_lives_playlist(raw_config: bytes, export_dir, *, index: int = 
     from pathlib import Path
     import time
 
-    doc = t4.document(raw_config)
+    doc = t4.document(raw_config, config=True)
     lives = doc.get('lives')
     if not isinstance(lives, list) or not (0 <= index < len(lives)) or not isinstance(lives[index], dict):
         raise LibraryError('INVALID_DOCUMENT')
@@ -125,7 +125,7 @@ def offer_lives_export(dialog, raw_bytes: bytes, diag: dict, export_dir, *, oper
          f'检测到 {lives_cnt} 个直播入口（仅代表入口数，非频道数）。是否探测格式并导出独立 M3U8 文件（不自动修改 PVR 设置）？'),
     ):
         return None
-    idx = 0
+    idx = lives_subs[0].get('index', 0)
     if len(lives_subs) > 1:
         picked = _pick(
             dialog,
@@ -134,7 +134,7 @@ def offer_lives_export(dialog, raw_bytes: bytes, diag: dict, export_dir, *, oper
         )
         if picked is None:
             return None
-        idx = picked
+        idx = lives_subs[picked].get('index', picked)
     if operation_fn is not None:
         exported = operation_fn(
             lambda end, stop: export_probed_lives_playlist(
@@ -172,6 +172,167 @@ def classify_t4_url_input(raw_location: str) -> str:
     return t4.endpoint(trimmed)
 
 
+def _import_error(dialog, diag):
+    message = localized_message(diag.get('error_code')) or localized_message('T4_CONFIG')
+    dialog.ok(tr(None, '未导入 TVBox 站点', 'No TVBox Sites Imported'), message)
+
+
+def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None):
+    """Only an explicitly selected T3 service is contacted during preview."""
+    from .source_library_ui import operation
+    if not diag.get('ok'):
+        _import_error(dialog, diag)
+        return None
+    options = {}
+
+    def add_address(kind, prompt):
+        nonlocal location, diag
+        answer = (addresses or {}).get(kind) or dialog.input(prompt)
+        if not answer or not answer.strip():
+            return
+        updated = dict(options)
+        base = location
+        try:
+            # A remote keyboard often supplies a bare LAN IPv4 address and port.
+            # The normal endpoint policy still decides whether HTTP is allowed.
+            if kind != 'base' and re.match(r'^\d{1,3}(?:\.\d{1,3}){3}(?:[:/]|$)', answer.strip()):
+                answer = 'http://' + answer.strip()
+            address = classify_t4_url_input(answer)
+            if kind == 'bridge_url' and (addresses or {}).get(kind):
+                u = urlsplit(address)
+                if not dialog.yesno(tr(None, '读取手机指定的 T3 服务？', 'Read the T3 service from your phone?'),
+                                    u.scheme + '://' + u.netloc):
+                    return
+            if kind == 'base':
+                base = address
+            else:
+                updated[kind] = address
+            if kind == 'bridge_url':
+                try:
+                    registered = operation(lambda end, stop: t4.bridge_keys(address, lambda url: read(url, end, stop)))
+                except (ValueError, OSError, RuntimeError):
+                    dialog.ok(tr(None, '无法读取 T3 服务', 'Cannot read the T3 service'),
+                              tr(None, '请检查服务地址和连接。仍可导入其他站点。',
+                                 'Check the service address and connection. You can still import other sites.'))
+                    return
+                if registered is None:
+                    return
+                updated['bridge_keys'] = registered
+            checked = t4.diagnose_config(raw_bytes, base, **updated)
+            if not checked.get('ok'):
+                raise LibraryError(checked.get('error_code'))
+            if kind == 'bridge_url' and not any(s['protocol'] == 't3bridge' for s in checked['importable_sites']):
+                dialog.ok(tr(None, '没有匹配的站点', 'No matching sites'),
+                          tr(None, '请确认 T3 服务已安装同一份订阅。', 'Check that the T3 service has the same subscription.'))
+                return
+            if kind == 'alist_url' and not any(s['protocol'] == 'alist' for s in checked['importable_sites']):
+                raise LibraryError('T4_URL')
+        except LibraryError as exc:
+            dialog.ok(tr(None, '未使用这个地址', 'Address Not Used'),
+                      localized_message(exc.code) or localized_message('T4_URL'))
+            return
+        location, diag = base, checked
+        options.update(updated)
+
+    if not location and diag.get('missing_base_count'):
+        add_address('base', tr(None, '%d 个站点使用相对地址。输入原配置的完整网址，留空跳过',
+                               '%d relative sites · Enter the original config URL or leave blank') % diag['missing_base_count'])
+    if diag.get('collection_count'):
+        options = [(_clean_label(name) + ' · ' + urlsplit(url).netloc, url)
+                   for name, url in t4.collection(raw_bytes, location)]
+        chosen = _pick(dialog, tr(None, '选择要读取的订阅', 'Choose one subscription to open'), options)
+        if not chosen:
+            return None
+        child = operation(lambda end, stop: read(chosen, end, stop))
+        if not child:
+            return None
+        checked = t4.diagnose_config(child, chosen)
+        if checked.get('collection_count'):
+            _import_error(dialog, {'error_code': 'T4_CONFIG'})
+            return None
+        return prepare_import(dialog, child, chosen, checked, addresses=addresses)
+    if diag.get('alist_needs_server'):
+        add_address('alist_url', tr(None, '为 %d 个无法直连的目录填写 AList / OpenList 地址（内网 IP 或 HTTPS，留空跳过）',
+                                    'AList / OpenList URL for %d unreachable folders (LAN IP or HTTPS, optional)') % diag['alist_needs_server'])
+    pending = len(diag.get('pending_spiders') or ())
+    if pending:
+        ready = len(diag.get('importable_sites') or ())
+        action = _pick(
+            dialog,
+            tr(None, '%d 个站点需要 T3 服务', 'Sites needing a T3 service · %d') % pending,
+            [
+                (tr(None, '仅导入可直接使用的 %d 个站点', 'Import the %d ready sites only') % ready
+                 if ready else tr(None, '暂不导入', 'Skip for now'), 'skip'),
+                (tr(None, '连接已运行的 T3 服务', 'Connect an existing T3 service'), 'connect'),
+            ],
+        )
+        if not action:
+            return None
+        if action == 'connect' and dialog.yesno(
+            tr(None, '连接 T3 服务？', 'Connect to a T3 service?'),
+            tr(None, '电视会读取服务的站点列表。\n浏览和搜索时会发送站点标识和搜索词。\n订阅文件留在电视上。',
+               'Read the list of sites from this service.\nIt receives site IDs and search terms.\nThe subscription file stays on the TV.'),
+        ):
+            add_address('bridge_url', tr(None, 'T3 服务地址（留空跳过）', 'T3 service URL (optional)'))
+    if not diag.get('can_save'):
+        _import_error(dialog, diag)
+        return None
+    return t4.preview(raw_bytes, location, **options), location, diag, raw_bytes
+
+
+def import_snapshot(store, location):
+    if location:
+        existing = next((s for s in store.sources() if s.kind == 't4' and s.location == location), None)
+        if existing:
+            return store.source_snapshot(existing.id)
+    return None, None
+
+
+def confirm_import(dialog, parsed, diag, previous=None):
+    """Only validated origins and counts belong in the TV authorization dialog."""
+    try:
+        from xbmc import Monitor
+        aborted = Monitor().abortRequested
+    except (ImportError, AttributeError):
+        aborted = lambda: False
+    protocols = [site.get('protocol', 't4') for site in parsed.sites]
+    labels = (
+        ('T4', ('t4',)), ('AList', ('alist',)),
+        (tr(None, '采集站', 'CMS'), ('cms0', 'cms1')), ('App', ('app',)), ('XBPQ', ('xbpq',)),
+        (tr(None, 'T3 服务', 'T3 service'), ('t3bridge',)),
+    )
+    summary = ' · '.join('%s × %d' % (label, count) for label, keys in labels
+                         if (count := sum(protocols.count(key) for key in keys)))
+    lines = [summary]
+    pending = len(diag.get('pending_spiders') or ())
+    if pending:
+        lines.append(tr(None, '另有 %d 个站点需要 T3 服务，暂不导入。', '%d other sites need a T3 service and will be skipped.') % pending)
+    skipped = parsed.invalid + parsed.unsupported + parsed.unsupported_headers - pending
+    if skipped > 0:
+        lines.append(tr(None, '跳过 %d 个不兼容的站点。', 'Skipping %d incompatible sites.') % skipped)
+    removed = set()
+    if previous:
+        removed = {s['key'] for s in previous.metadata['sites']} - {s['key'] for s in parsed.sites}
+        if removed:
+            lines.append(tr(None, '更新后将移除原有的 %d 个站点。', 'Updating will remove %d existing sites.') % len(removed))
+    if 't3bridge' in protocols:
+        lines.append(tr(None, 'T3 服务会收到站点标识和搜索词。', 'T3 receives site IDs and search terms.'))
+    origins = {u.scheme + '://' + u.netloc for u in (urlsplit(s['api']) for s in parsed.sites)}
+    title = (tr(None, '更新为 %d 个 TVBox 站点？', 'Update TVBox sites · %d') if previous
+             else tr(None, '导入 %d 个 TVBox 站点？', 'Import TVBox sites · %d')) % len(parsed.sites)
+    origin_lines = sorted(origins)
+    if len(origins) == 1:
+        origin_lines = [tr(None, '允许连接 %s？', 'Allow access to %s?') % origin_lines[0]]
+    details = [summary, *origin_lines, *lines[1:]]
+    body = '\n'.join(details)
+    if (len(origins) > 1 or len(details) > 3 or max(map(len, details)) > 52) and hasattr(dialog, 'textviewer'):
+        dialog.textviewer(tr(None, '核对 TVBox 站点与地址', 'Review TVBox sites and addresses'), body)
+        prompt = tr(None, '允许连接刚才列出的地址？', 'Allow access to the addresses shown?')
+        body = '\n'.join([summary, prompt] + ([tr(None, '将移除原有的 %d 个站点。', 'Sites to remove: %d') % len(removed)] if removed else []))
+    # During shutdown Kodi can close a modal with its default button selected.
+    return not aborted() and dialog.yesno(title, body) and not aborted()
+
+
 def add(dialog, vfs, store, previous=None, *, _handoff=None):
     from .paths import ProfileBinding
     from .source_library_ui import operation
@@ -180,11 +341,11 @@ def add(dialog, vfs, store, previous=None, *, _handoff=None):
     expected = store.source_snapshot(previous.id) if previous else (None, None)
     method = _pick(
         dialog,
-        tr(32094, '小雅 / TVBox（T4）', 'Xiaoya / TVBox (T4)'),
+        tr(32094, '小雅 / TVBox（T3 / T4）', 'Xiaoya / TVBox (T3 / T4)'),
         [
             ('Enter Subscription URL (supports Yatse paste)' if en else '输入订阅网址（支持 Yatse 粘贴）', 'url'),
             ('Select Local / USB / Shared JSON File' if en else '选择本机 / U盘 / 共享 JSON 文件', 'file'),
-            ('Upload Config via Phone QR (chunked large-file support)' if en else '手机扫码上传配置文件（支持大文件分片）', 'phone'),
+            ('Upload Config via Phone QR' if en else '手机扫码上传配置文件', 'phone'),
             ('Connect Native WebDAV / AList or Emby Server Instead' if en else '改连原生 WebDAV / AList 或 Emby 媒体服', 'native_handoff'),
         ],
     )
@@ -218,20 +379,19 @@ def add(dialog, vfs, store, previous=None, *, _handoff=None):
             return bool(server_ui.add(dialog, store))
         return False
     if method == 'url':
-        location = dialog.input('Enter T4 Config URL (saved locally only)' if en else '输入 T4 配置网址（仅本机保存）')
+        location = dialog.input('Enter TVBox Config URL (saved locally only)' if en else '输入 TVBox 配置网址（仅本机保存）')
         if not location:
             return False
         location = classify_t4_url_input(location)
         if previous is None:
-            previous = next((s for s in store.sources() if s.kind == 't4' and s.location == location), None)
-            if previous:
-                expected = store.source_snapshot(previous.id)
+            expected = import_snapshot(store, location)
+            previous = expected[0]
         raw_bytes = operation(lambda end, stop: read(location, end, stop))
         if raw_bytes is None:
             return False
     else:
         location = ''
-        path = dialog.browse(1, 'Select T4 Config File' if en else '选择 T4 配置文件', 'files', mask='.json')
+        path = dialog.browse(1, 'Select TVBox Config File' if en else '选择 TVBox 配置文件', 'files', mask='.json')
         if not path:
             return False
         fh = vfs.File(path)
@@ -240,37 +400,24 @@ def add(dialog, vfs, store, previous=None, *, _handoff=None):
         finally:
             fh.close()
     diag = t4.diagnose_config(raw_bytes, location)
-    parsed = t4.preview(raw_bytes, location)
-    if en:
-        summary = diag.get('summary_en') or (
-            'Usable %d · Unsupported type %d · Invalid %d' % (len(parsed.sites), parsed.unsupported, parsed.invalid)
-        )
-    else:
-        summary = diag.get('summary_zh') or (
-            '可用 %d 个 · 不支持的类型 %d 个 · 无效 %d 个' % (len(parsed.sites), parsed.unsupported, parsed.invalid)
-        )
     lives_cnt = (diag.get('counts') or {}).get('lives', 0)
-    if not parsed.sites:
-        dialog.ok(
-            'T4 Sites Not Imported' if en else '未导入 T4 站点',
-            summary + '\n' + (localized_message('T4_NO_SITES') or MESSAGES['T4_NO_SITES']),
-        )
-        if lives_cnt > 0:
+    prepared = None if diag.get('live_only') else prepare_import(dialog, raw_bytes, location, diag)
+    if not prepared:
+        if diag.get('ok') and lives_cnt > 0:
             export_root = binding.root() / 'exports' if hasattr(binding, 'root') else store.path.parent / 'exports'
             offer_lives_export(dialog, raw_bytes, diag, export_root, operation_fn=operation)
         return False
-    # Show the actual origins (never path/query credentials), including explicitly
-    # opt-in third-party site origins declared by a local or remote config.
-    origins = sorted({urlsplit(s['api']).scheme + '://' + urlsplit(s['api']).netloc for s in parsed.sites})
-    if not dialog.yesno(
-        'Import T4 Sites?' if en else '确认导入 T4 站点？',
-        summary + ('\nAllow on-demand connections to:\n' if en else '\n允许按需连接：\n') + '\n'.join(origins),
-    ):
+    parsed, location, diag, raw_bytes = prepared
+    lives_cnt = diag['counts']['lives']
+    if previous is None and location:
+        expected = import_snapshot(store, location)
+        previous = expected[0]
+    if not confirm_import(dialog, parsed, diag, previous):
         return False
     binding.require_current()
     store.save(parsed.source(location, previous), expected_snapshot=expected)
     dialog.ok(
-        'T4 Sites Saved' if en else 'T4 站点已保存',
+        'TVBox Sites Saved' if en else 'TVBox 站点已保存',
         'Open "My Library" to browse and search by site.' if en else '打开“我的片库”可按站点浏览与搜索。',
     )
     if lives_cnt > 0:
@@ -292,7 +439,7 @@ def manage(dialog, vfs, store, source, *, _handoff=None):
     if action == 'edit':
         return add(dialog, vfs, store, source, _handoff=_handoff)
     if action == 'remove' and dialog.yesno(
-        'Remove T4 Source?' if en else '移除 T4 来源？',
+        'Remove TVBox Source?' if en else '移除 TVBox 来源？',
         'Remote config and media are untouched.' if en else '不会修改远端配置或媒体。',
     ):
         if store.get(source.id) != source:
@@ -352,11 +499,9 @@ def _filter_options(home, category):
             yield spec['name'], spec['key'], values
 
 
-def _fetch_site_url(site, url, end, stop):
-    site_headers = site.get('headers')
-    if site_headers:
-        return read(url, end, stop, headers=site_headers, expected_origin=site['api'])
-    return read(url, end, stop)
+def _fetch_site_url(site, url, end, stop, payload=None):
+    from .t4_http import site_read
+    return site_read(site, url, end, stop, payload, reader=read)
 
 
 def _positive_int(raw_val: str, maximum: int) -> int:
@@ -394,6 +539,83 @@ def queue_selection(tokens, scope, anchor_key, detail, anchor, desired, fallback
             return tokens.put_play_batch(*scope, anchor['item_token'], anchor['vod_id'],
                                          [entry], pinned_tokens=(anchor_key,))[0]
     raise LibraryError('T4_CHANGED')
+
+
+def _add_site_results(rows, item, tokens, source, generation, index, data, *, pinned=(), grouped=False):
+    """Publish one site's rows. Paths and remote IDs never enter a Kodi route."""
+    site = source.metadata['sites'][index]
+    fs = site.get('protocol') == 'alist'
+    folders = _rows(data, 'class', 'type_id', 'type_name') if fs else []
+    cards = _vod_cards(data)
+    scope = (source.id, generation, _opaque(site['key']))
+    route = dict(source=source.id, rev=generation, site=str(index))
+    group = _clean_label(site['name'], 120) if grouped else ''
+    keep = list(pinned)
+    for name, path in folders:
+        token = tokens.put_category(*scope, path, facets=[], name=name)
+        keep.append(token)
+        rows.append(item(_clean_label(name), _route(action='t4_cat', **route, cat=token, pg='1'), True,
+                         label2=group or tr(None, '文件夹', 'Folder')))
+    if cards:
+        itoks = tokens.put_item_batch(*scope, [c[1] for c in cards], pinned_tokens=keep)
+        if fs:
+            from bobbi_core.tvbox_alist import LINE, episode
+            entries = [(tok, vid, LINE, episode(vid), title) for (title, vid, _, _), tok in zip(cards, itoks)]
+            itoks = tokens.put_file_batch(*scope, entries, pinned_tokens=keep)
+        for (title, _, remarks, poster), token in zip(cards, itoks):
+            secondary = ' · '.join(x for x in (group, remarks) if x)
+            target = _route(action='t4_play', **route, ptok=token) if fs else _route(action='t4_detail', **route, tok=token)
+            entry = item(title, target, not fs, label2=secondary or (_clean_label(site['name']) if fs else ''))
+            if not fs:
+                entry[1].setInfo('video', {'title': title, 'mediatype': 'tvshow'})
+                if poster:
+                    entry[1].setArt({'poster': poster, 'thumb': poster})
+            rows.append(entry)
+
+
+def _search_subscription(handle, params, dialog, source, generation, root, item, require_current):
+    import xbmcplugin
+    from .source_library_ui import operation
+    from .tvbox_search import search
+    if set(params) - {'action', 'source', 'rev', 'q', 'site'}:
+        raise LibraryError('INVALID_VALUE')
+    term = (params.get('q') or dialog.input(tr(None, '搜索此订阅', 'Search this subscription'))).strip()
+    if not term:
+        return False
+    _text(term, 120)
+    sites = source.metadata['sites']
+    require_current()
+    replies = operation(lambda deadline, stop: search(sites, term, _fetch_site_url, deadline, stop))
+    if replies is None:
+        return False
+    require_current()
+    rows, retries = [], []
+    with T4TokenStore(root / 't4-tokens.sqlite3') as tokens:
+        for index, data, error in replies:
+            label = _clean_label(sites[index]['name'], 120)
+            target = _route(action='t4_search', source=source.id, rev=generation, site=str(index), q=term)
+            if data is not None:
+                try:
+                    _add_site_results(rows, item, tokens, source, generation, index, data, grouped=True)
+                except LibraryError as exc:
+                    if exc.code not in ('INVALID_DOCUMENT', 'INVALID_VALUE', 'T4_CHANGED'):
+                        raise
+                    error = 'INVALID_DOCUMENT'
+                else:
+                    if data['pagecount'] > 1:
+                        rows.append(item(tr(None, '查看更多 · ', 'More from ') + label, target, True))
+            if error:
+                retries.append(item(tr(None, '重试 · ', 'Retry · ') + label, target, True,
+                                    label2=localized_message(error) or tr(None, '没有收到有效结果', 'No valid response')))
+    if not rows and not retries:
+        rows.append(item(tr(None, '没有匹配结果 · 重新搜索', 'No matches · Search again'),
+                         _route(action='t4_search', source=source.id, rev=generation, site='all'), True))
+    rows.extend(retries)
+    require_current()
+    xbmcplugin.setPluginCategory(handle, source.name + ' · ' + _clean_label(term))
+    xbmcplugin.setContent(handle, 'files')
+    xbmcplugin.addDirectoryItems(handle, rows, len(rows))
+    return True
 
 
 def execute_directory(handle, params, store, item):
@@ -449,12 +671,19 @@ def execute_directory(handle, params, store, item):
 
         if action == 'browse' and len(sites) > 1:
             rows = []
+            count = sum(s['searchable'] for s in sites)
+            if count > 1:
+                rows.append(item(tr(None, '搜索全部 %d 个站点', 'Search all %d sites') % count,
+                                 _route(action='t4_search', source=source.id, rev=generation, site='all'), True,
+                                 label2=source.name))
             for idx, s in enumerate(sites):
                 rows.append(item(
                     _clean_label(s['name'], 120, f'Site {idx + 1}' if en else f'站点 {idx + 1}'),
                     _route(action='t4_site', source=source.id, rev=generation, site=str(idx)),
                     True,
-                    label2=('Searchable' if s.get('searchable') else 'Categories') if en else ('支持搜索' if s.get('searchable') else '分类浏览'),
+                    label2={'cms0': 'CMS · XML', 'cms1': 'CMS · JSON', 'alist': 'AList / OpenList',
+                            'app': 'AppYs', 'xbpq': 'XBPQ', 't3bridge': tr(None, 'T3 服务', 'T3 service')}.get(s.get('protocol'), 'T4')
+                    + (' · ' + tr(None, '支持搜索', 'Searchable') if s.get('searchable') else ''),
                 ))
             require_current()
             xbmcplugin.setPluginCategory(handle, source.name)
@@ -464,16 +693,19 @@ def execute_directory(handle, params, store, item):
             return
 
         site_idx_str = '0' if action == 'browse' else params.get('site', '')
+        if action == 't4_search' and site_idx_str == 'all':
+            finish(_search_subscription(handle, params, dialog, source, generation, root, item, require_current))
+            return
         if not re.fullmatch(r'[0-9]{1,3}', site_idx_str) or int(site_idx_str) >= len(sites):
             raise LibraryError('INVALID_VALUE')
         site_idx = int(site_idx_str)
         site = sites[site_idx]
         site_hash = _opaque(site['key'])
 
-        def fetch(url):
+        def fetch(url, payload=None):
             require_current()
             end = time.monotonic() + 12.0
-            raw = _fetch_site_url(site, url, end, lambda: not is_current())
+            raw = _fetch_site_url(site, url, end, lambda: not is_current(), payload)
             require_current()
             return raw
 
@@ -602,36 +834,19 @@ def execute_directory(handle, params, store, item):
 
         rows = []
         content = 'videos'
-        category_label = f"{source.name} · {site['name']}"
-
-        def _render_cards(tstore, cards, *, pinned=()):
-            if not cards:
-                return
-            itoks = tstore.put_item_batch(
-                source.id,
-                generation,
-                site_hash,
-                [vid for _, vid, _, _ in cards],
-                pinned_tokens=pinned,
-            )
-            for (vtitle, _vid, remarks, poster), itok in zip(cards, itoks):
-                li_row = item(
-                    vtitle,
-                    _route(action='t4_detail', source=source.id, rev=generation, site=site_idx_str, tok=itok),
-                    True,
-                    label2=remarks,
-                )
-                li_row[1].setInfo('video', {'title': vtitle, 'mediatype': 'tvshow'})
-                if poster:
-                    li_row[1].setArt({'poster': poster, 'thumb': poster})
-                rows.append(li_row)
+        category_label = site['name'] if source.name == site['name'] else f"{source.name} · {site['name']}"
+        filesystem = site.get('protocol') == 'alist'
 
         try:
             with T4TokenStore(root / 't4-tokens.sqlite3') as tstore:
                 if action in ('browse', 't4_site'):
                     if action == 't4_site' and set(params) != {'action', 'source', 'rev', 'site'}:
                         raise LibraryError('INVALID_VALUE')
-                    home = client.home()
+                    if filesystem:
+                        content = 'files'
+                        home = client.category(site['extend'], 1)
+                    else:
+                        home = client.home()
                     if site.get('searchable'):
                         rows.append(item(
                             'Search This Site' if en else '搜索本站',
@@ -640,7 +855,7 @@ def execute_directory(handle, params, store, item):
                             label2=(f"Search titles in {site['name']}" if en else f"在「{site['name']}」中搜索影视"),
                         ))
                     cat_tokens = []
-                    for cname, cid in _rows(home, 'class', 'type_id', 'type_name'):
+                    for cname, cid in ([] if filesystem else _rows(home, 'class', 'type_id', 'type_name')):
                         facets = list(_filter_options(home, cid))
                         ctok = tstore.put_category(
                             source.id,
@@ -657,7 +872,13 @@ def execute_directory(handle, params, store, item):
                             True,
                             label2=('Category · Filterable' if facets else 'Category') if en else ('分类 · 可筛选' if facets else '分类'),
                         ))
-                    _render_cards(tstore, _vod_cards(home, 'list'), pinned=tuple(cat_tokens))
+                    _add_site_results(rows, item, tstore, source, generation, site_idx, home, pinned=cat_tokens)
+                    if filesystem and home.get('pagecount', 1) > 1:
+                        root_tok = tstore.put_category(*token_scope, site['extend'], facets=[], name=site['name'])
+                        rows.append(item('Next Page' if en else '下一页',
+                                         _route(action='t4_cat', source=source.id, rev=generation,
+                                                site=site_idx_str, cat=root_tok, pg='2'), True,
+                                         properties={'Bobbi.NextPage': 'true'}))
 
                 elif action in ('t4_cat', 't4_search'):
                     if action == 't4_search':
@@ -671,7 +892,9 @@ def execute_directory(handle, params, store, item):
                                 return
                         data = client.search(term, page)
                         category_label += (f' · Search: {term}' if en else f' · 搜索：{term}')
-                        _render_cards(tstore, _vod_cards(data, 'list'))
+                        if filesystem:
+                            content = 'files'
+                        _add_site_results(rows, item, tstore, source, generation, site_idx, data)
                         try:
                             last_pg = int(data.get('pagecount', page))
                         except (TypeError, ValueError):
@@ -780,6 +1003,8 @@ def execute_directory(handle, params, store, item):
                         else:
                             page = _positive_int(params.get('pg', '1'), 10000)
                             data = client.category(raw_cat, page, active_filters or None)
+                            if filesystem:
+                                content = 'files'
                             if cat_meta['name']:
                                 category_label += f" · {_clean_label(cat_meta['name'], 80)}"
                             if facets:
@@ -810,7 +1035,7 @@ def execute_directory(handle, params, store, item):
                                     label2='Filter this category' if en else '按条件过滤当前分类',
                                     properties={'Bobbi.FilterEntry': 'true'},
                                 ))
-                            _render_cards(tstore, _vod_cards(data, 'list'), pinned=pinned)
+                            _add_site_results(rows, item, tstore, source, generation, site_idx, data, pinned=pinned)
                             try:
                                 last_pg = int(data.get('pagecount', page))
                             except (TypeError, ValueError):

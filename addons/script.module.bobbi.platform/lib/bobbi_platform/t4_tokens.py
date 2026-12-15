@@ -546,15 +546,26 @@ class T4TokenStore:
         self._validate_vod_id(vod_id)
         if not isinstance(entries, list) or len(entries) > MAX_BATCH_TOKENS:
             raise LibraryError('T4_LIMIT')
+        return self.put_file_batch(source_id, generation, site_hash,
+            [(item_token, vod_id, *entry) for entry in entries], pinned_tokens=pinned_tokens)
+
+    def put_file_batch(self, source_id, generation, site_hash, entries, *, pinned_tokens=()):
+        """A folder page can have a distinct item and playback identity for every file."""
+        if self.read_only or self.db is None:
+            raise LibraryError('STORAGE_UNAVAILABLE')
+        self._check_scope(source_id, generation, site_hash)
+        if not isinstance(entries, list) or len(entries) > MAX_BATCH_TOKENS:
+            raise LibraryError('T4_LIMIT')
         if not entries:
             return []
         salt = self._salt()
         out_tokens: list[str] = []
         rows_to_insert = []
-        all_pinned = (item_token, *pinned_tokens)
+        all_pinned = {*pinned_tokens, *(entry[0] for entry in entries)}
         with self.db:
             self._touch_in_tx(source_id, generation, site_hash, all_pinned)
-            for raw_line, raw_ep, ep_title in entries:
+            for item_token, vod_id, raw_line, raw_ep, ep_title in entries:
+                self._validate_vod_id(vod_id)
                 payload, ident_key = self._build_play_record(
                     source_id,
                     generation,

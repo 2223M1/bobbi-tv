@@ -802,10 +802,10 @@
   </variable>
   <variable name="FileRowMeta">
     <value condition="$EXP[BobbiIsMore]">继续加载</value>
-    <value condition="!String.IsEmpty(ListItem.Size) + !String.IsEmpty(ListItem.Date)">$INFO[ListItem.Size]   ·   $INFO[ListItem.Date]</value>
-    <value condition="!String.IsEmpty(ListItem.Size)">$INFO[ListItem.Size]</value>
     <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Library.Location))">$INFO[ListItem.Property(Bobbi.Library.Location)]</value>
-    <value condition="!String.IsEmpty(ListItem.Label2)">$INFO[ListItem.Label2]</value>
+    <value condition="!String.StartsWith(ListItem.Size,-) + !String.IsEmpty(ListItem.Size) + !String.IsEmpty(ListItem.Date)">$INFO[ListItem.Size]   ·   $INFO[ListItem.Date]</value>
+    <value condition="!String.StartsWith(ListItem.Size,-) + !String.IsEmpty(ListItem.Size)">$INFO[ListItem.Size]</value>
+    <value condition="!String.StartsWith(ListItem.Label2,-1.) + !String.IsEmpty(ListItem.Label2)">$INFO[ListItem.Label2]</value>
   </variable>
   <variable name="DirectoryPosition">
     <value condition="Integer.IsGreater(Container.CurrentItem,0) + Integer.IsGreater(Container.NumItems,9999)">$INFO[Container.CurrentItem]/$INFO[Container.NumItems]</value>

@@ -263,7 +263,7 @@ def test_existing_add_source_entry_previews_origins_and_keeps_old_subscription(t
     outcomes, confirmations = [], []
     data = [sample('02')]
     def choose(heading, options):
-        return options.index('小雅 / TVBox（T4）') if heading == '添加来源' else 0
+        return options.index('小雅 / TVBox（T3 / T4）') if heading == '添加来源' else 0
     def confirm(heading, body):
         confirmations.append(body)
         return True

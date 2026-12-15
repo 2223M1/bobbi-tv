@@ -284,7 +284,7 @@ def add_source(dialog, vfs, store, *, source_store=None, _handoff=None):
         entries.append(('cd2', tr(32101, '已有 CD2 网盘（无需扫码）', 'Existing CD2 Mount (No QR Needed)')))
     entries.append(('source_library', tr(32102, '源库网址', 'Source Library URL')))
     entries.append(('media_server', tr(32103, '媒体服务器 · Plex / Jellyfin / Emby', 'Media Server · Plex / Jellyfin / Emby')))
-    entries.append(('t4', tr(32094, '小雅 / TVBox（T4）', 'Xiaoya / TVBox (T4)')))
+    entries.append(('t4', tr(32094, '小雅 / TVBox（T3 / T4）', 'Xiaoya / TVBox (T3 / T4)')))
     entries.append(('share_code',tr(None,'通过 WebDAV 分享码导入','Import a WebDAV catalog code')))
     entries.append(('phone_catalog',tr(None,'从手机发送片库或配置','Send a catalog or configuration from a phone')))
     choice = dialog.select(tr(32082, '添加来源', 'Add Source'), [label for _, label in entries])
@@ -422,7 +422,7 @@ def manage_outcome(legacy_root=''):
                     else:
                         suffix = ' · 媒体服务器 · 当前浏览' if is_act else ' · 媒体服务器'
                 elif source.kind == 't4':
-                    suffix = ' · T4 Sites' if en else ' · T4 站点'
+                    suffix = ' · TVBox'
                 else:
                     suffix = ' · Direct Catalog' if en else ' · 直链片库'
                 fav = cards.get(source.id, (False, ''))[0]

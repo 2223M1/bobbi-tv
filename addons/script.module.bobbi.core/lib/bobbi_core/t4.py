@@ -1,4 +1,4 @@
-"""Data-only TVBox type-4 subscriptions. Never load a spider, rule or executable."""
+"""TVBox configuration and directory contract. Subscriptions are data, never executable."""
 import base64
 from dataclasses import dataclass, field
 import hashlib
@@ -41,10 +41,52 @@ _SENSITIVE_HEADER_VALUE_RE = re.compile(
 )
 
 
-def document(raw):
+def _annotated_config(raw):
+    """Accept comments and a final comma in subscriptions only. Leave JSON strings intact."""
+    buf = bytearray(raw)
+    index, last, before, quoted = 0, -1, 0, False
+    while index < len(buf):
+        ch = buf[index]
+        if quoted:
+            if ch == 92:  # escaped byte
+                index += 1
+            elif ch == 34:
+                quoted, last = False, index
+        elif ch == 34:
+            quoted = True
+        elif ch == 47 and buf[index:index + 2] in (b'//', b'/*'):
+            end = index + 2
+            if buf[index + 1] == 47:
+                while end < len(buf) and buf[end] not in b'\r\n':
+                    end += 1
+            else:
+                close = buf.find(b'*/', end)
+                if close < 0:
+                    raise LibraryError('INVALID_DOCUMENT')
+                end = close + 2
+            buf[index:end] = b' ' * (end - index)
+            index = end
+            continue
+        elif ch not in b' \r\n\t':
+            if ch in b']}' and last >= 0 and buf[last] == 44 and before not in b'[{,':
+                buf[last] = 32
+            before, last = (buf[last] if last >= 0 else 0), index
+        index += 1
+    return _json(bytes(buf))
+
+
+def document(raw, *, config=False):
     if not isinstance(raw, bytes) or len(raw) > MAX_CATALOG_BYTES:
         raise LibraryError('T4_LIMIT')
-    value = _json(raw)
+    try:
+        value = _json(raw)
+    except LibraryError:
+        if not config:
+            raise
+        value = _annotated_config(raw)
+    if config and isinstance(value, list) and value and all(
+            isinstance(row, dict) and {'key', 'type', 'api'} <= row.keys() for row in value):
+        value = {'sites': value}
     stack, count = [(value, 0)], 0
     while stack:
         obj, depth = stack.pop()
@@ -113,22 +155,44 @@ def validate_headers(raw_headers, *, allowed_hosts=()):
     return cleaned
 
 
-def _site(key, name, api, extend, searchable, headers=None):
+def _site(key, name, api, extend, searchable, headers=None, protocol='t4'):
     _text(key, 128)
     _text(name, 120)
     api = endpoint(api)
+    parts = urlsplit(api)
+    if protocol not in ('t4', 'alist', 'app', 'cms0', 'cms1', 't3bridge', 'xbpq'):
+        raise LibraryError('INVALID_SOURCE')
+    if protocol == 'alist':
+        from .tvbox_alist import directory
+        if parts.query or directory(extend) != extend or api.endswith('/'):
+            raise LibraryError('INVALID_SOURCE')
+    elif protocol == 'app':
+        from .tvbox_app import supports
+        if not supports(api) or extend:
+            raise LibraryError('INVALID_SOURCE')
+    elif protocol == 'xbpq':
+        from .tvbox_xbpq import validate
+        if not validate(api, extend) and searchable:
+            raise LibraryError('INVALID_SOURCE')
+    elif protocol != 't4' and extend:
+        raise LibraryError('INVALID_SOURCE')
+    reserved = OPS | {'site'} if protocol == 't3bridge' else OPS
+    if protocol in ('cms0', 'cms1'):
+        reserved = OPS - {'ac'}
     try:
-        if any(k in OPS for k, _ in parse_qsl(urlsplit(api).query, max_num_fields=128)):
+        if any(k.lower() in reserved for k, _ in parse_qsl(parts.query, keep_blank_values=True, max_num_fields=128)):
             raise ValueError()
     except ValueError:
         raise LibraryError('T4_URL') from None
-    _text(extend, 8192, True)
+    _text(extend, 16384 if protocol == 'xbpq' else 8192, True)
     if type(searchable) is not bool:
         raise LibraryError('INVALID_DOCUMENT')
-    cleaned_headers = validate_headers(headers, allowed_hosts=(urlsplit(api).netloc,))
+    cleaned_headers = validate_headers(headers, allowed_hosts=(parts.netloc,))
     out = dict(key=key, name=name, api=api, extend=extend, searchable=searchable)
     if cleaned_headers:
         out['headers'] = cleaned_headers
+    if protocol != 't4':
+        out['protocol'] = protocol
     return out
 
 
@@ -138,303 +202,327 @@ class Preview:
     unsupported: int = 0
     invalid: int = 0
     unsupported_headers: int = 0
-    header_rejected_keys: list = field(default_factory=list)
+    header_rejected_keys: list = field(default_factory=list, repr=False)
+    title: str = field(default='', repr=False)
 
     def source(self, location, previous=None):
         if not self.sites:
             if self.unsupported_headers > 0 and self.unsupported == 0 and self.invalid == 0:
                 raise LibraryError('T4_HEADERS')
             raise LibraryError('T4_NO_SITES')
-        return Source(previous.id if previous else uuid4().hex, previous.name if previous else self.sites[0]['name'],
+        return Source(previous.id if previous else uuid4().hex,
+                      previous.name if previous else self.title or self.sites[0]['name'],
                       't4', location=location, metadata={'sites': self.sites})
 
 
-def _extract_site_header_field(row: dict):
-    has_h1 = 'header' in row
-    has_h2 = 'headers' in row
-    if has_h1 and has_h2:
+def _extract_site_header_field(row):
+    if 'header' in row and 'headers' in row:
         raise LibraryError('T4_HEADERS')
-    if has_h1:
-        return row['header']
-    if has_h2:
-        return row['headers']
-    return None
+    return row.get('header', row.get('headers'))
 
 
-def preview(raw, location=''):
-    if location:
-        endpoint(location)
-    data = document(raw)
+def _spider(row, api, jar, base):
+    # The diagnosis can be displayed by the phone. Don't return any scripts,
+    # extension values, URL paths, query strings or credentials.
+    kind = ('csp_jar' if api.startswith('csp_') else 'remote_js' if '.js' in api.lower()
+            or 'drpy' in api.lower() else 'python' if '.py' in api.lower() else 'custom_spider')
+    value = str(row.get('jar') or jar or '').split(';', 1)[0].strip()
+    hint = (row['key'] + ' ' + api).lower()
+    native = next((h for h in ('alist', 'webdav', 'emby') if h in hint), None)
+    if 'xiaoya' in hint or 'openlist' in hint:
+        native = 'alist'
+    return dict(key=row['key'], name=row.get('name') or row['key'], spider_kind=kind,
+                has_site_jar=bool(row.get('jar')), relative_jar_missing_base=bool(value and '://' not in value and not base),
+                searchable=row.get('searchable', 1) not in (0, '0'), native_hint=native)
+
+
+def _base_url(value, base, diag):
+    url = _text(value, 8192).strip()
+    if not base and not urlsplit(url).scheme and not url.startswith('csp_'):
+        diag['missing_base_count'] += 1
+    if url.lower().startswith('csp_') or urlsplit(url).path.lower().endswith(('.js', '.py', '.jar', '.dex')):
+        raise LibraryError('T4_URL')
+    return endpoint(urljoin(base, url) if base else url)
+
+
+def _alist_entries(ext):
+    if isinstance(ext, str):
+        text = ext.strip()
+        if text.startswith(('[', '{')):
+            ext = _json(text.encode('utf-8'))
+        elif text.startswith(('https://', 'http://')) and not urlsplit(text).path.lower().endswith(('.json', '.txt', '.js', '.py')):
+            ext = {'server': text}
+    if isinstance(ext, dict):
+        ext = [ext] if 'server' in ext else ext.get('drives')
+    if not isinstance(ext, list) or len(ext) > MAX_SITES + 1:
+        return ()
+    return [v for v in ext if isinstance(v, dict) and v.get('type') != 'global' and v.get('server')]
+
+
+def _alist_sites(ext, common, base, diag, replacements):
+    from .tvbox_alist import directory
+    entries = _alist_entries(ext)
+    result = []
+    for entry in entries:
+        try:
+            server = _text(entry['server'], 8192).strip()
+            if any(entry.get(k) for k in ('username', 'password', 'token', 'authorization', 'headers', 'header')):
+                raise LibraryError('T4_HEADERS')
+            root = directory(entry.get('startPage') or entry.get('path') or '/')
+            label = _text(entry.get('name') or common['name'], 120)
+            if '://' in label or _SENSITIVE_HEADER_VALUE_RE.search(label):
+                label = common['name'][:110] + ' · ' + str(len(result) + 1)
+            try:
+                api = _base_url(server, base, diag)
+            except LibraryError:
+                parsed = urlsplit(server)
+                if not (parsed.scheme == 'http' and parsed.hostname and not parsed.username and
+                        not parsed.password and not parsed.query and not parsed.fragment):
+                    raise
+                replacements.setdefault(server.rstrip('/'), []).append(label)
+                if not diag.get('_alist_url'):
+                    continue
+                api = diag['_alist_url']
+            api = api.rstrip('/')
+            key = common['key']
+            if len(entries) > 1:
+                # Site identity follows the configured root, never the display order.
+                key = 'alist:' + hashlib.sha256(compact([key, api, root, label]).encode()).hexdigest()
+            result.append(_site(key, label, api, root, common['searchable'] and
+                                entry.get('search', True) not in (False, '0'), common['headers'], 'alist'))
+        except (ValueError, UnicodeError):
+            diag['invalid_alist_entries'] += 1
+    return result
+
+
+def _native_spider(api, ext, common, base, diag, replacements):
+    impl = api.lower()
+    if impl in ('csp_alistsh', 'csp_alist', 'csp_openlist', 'csp_xiaoya'):
+        return _alist_sites(ext, common, base, diag, replacements)
+    if impl == 'csp_xbpq':
+        from .tvbox_xbpq import config
+        rule = config(ext, base)
+        if rule is not None:
+            url, text, searchable = rule
+            attrs = dict(common, searchable=common['searchable'] and searchable)
+            return [_site(**attrs, api=url, extend=text, protocol='xbpq')]
+        return []
+    if impl in ('csp_appys', 'csp_appysv2', 'csp_maccms', 'csp_cms') and isinstance(ext, str):
+        from .tvbox_app import supports
+        try:
+            url = _base_url(ext, base, diag)
+        except ValueError:
+            return []
+        path = urlsplit(url).path.lower().rstrip('/')
+        if path.endswith(('/provide/vod', '/provide/vod/at/xml', '/provide/vod/at/json')):
+            xml = path.endswith('/at/xml') or ('at', 'xml') in parse_qsl(urlsplit(url).query, max_num_fields=128)
+            return [_site(**common, api=url, extend='', protocol='cms0' if xml else 'cms1')]
+        if impl in ('csp_appys', 'csp_appysv2') and supports(url):
+            return [_site(**common, api=url, extend='', protocol='app')]
+    return []
+
+
+def _empty_diagnosis():
+    return dict(ok=False, can_save=False, can_save_t4=False, missing_base_count=0,
+                collection_count=0,
+                alist_needs_server=0, invalid_alist_entries=0, alist_names=[],
+                counts=dict(type4=0, type3=0, unsupported_type=0, unsupported_headers=0, invalid=0, lives=0),
+                type4_sites=[], importable_sites=[], type3_spiders=[], pending_spiders=[],
+                unsupported_type_sites=[], unsupported_header_sites=[], lives_subscriptions=[],
+                unsupported_top_fields=[])
+
+
+def _bridge_site_keys(values):
+    if not isinstance(values, list) or len(values) > MAX_SITES:
+        raise LibraryError('T4_CONFIG')
+    keys = {_text(key, 128) for key in values}
+    if len(keys) != len(values):
+        raise LibraryError('T4_DUPLICATE')
+    return sorted(keys)
+
+
+def bridge_keys(address, fetch):
+    site = _site('list', 'list', address, '', False, protocol='t3bridge')
+    u = urlsplit(site['api'])
+    if any(k.lower() == 'bobbi' for k, _ in parse_qsl(u.query, keep_blank_values=True)):
+        raise LibraryError('T4_URL')
+    url = urlunsplit((u.scheme, u.netloc, u.path, (u.query + '&' if u.query else '') + 'bobbi=sites', ''))
+    return _bridge_site_keys(document(fetch(url)).get('sites'))
+
+
+def collection(raw, location=''):
+    """A TVBox depot is a menu, never an instruction to fetch all its subscriptions."""
+    data = document(raw, config=True)
+    links = data.get('urls')
+    if 'sites' in data or not isinstance(links, list) or not 1 <= len(links) <= MAX_SITES:
+        raise LibraryError('T4_CONFIG')
+    options = []
+    for entry in links:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            url = _base_url(entry.get('url'), location, {'missing_base_count': 0})
+            name = _text(entry.get('name') or urlsplit(url).hostname, 120)
+        except ValueError:
+            continue
+        if '://' in name or _SENSITIVE_HEADER_VALUE_RE.search(name):
+            name = urlsplit(url).hostname
+        options.append((name, url))
+    return options
+
+
+def _parse(raw, base, bridge_url, alist_url, diag, bridge_keys):
+    base = endpoint(base.strip()) if base else ''
+    bridge = endpoint(bridge_url.strip()) if bridge_url else ''
+    registered = _bridge_site_keys(bridge_keys) if bridge else ()
+    if alist_url:
+        diag['_alist_url'] = endpoint(alist_url.strip())
+    data = document(raw, config=True)
+    diag['unsupported_top_fields'] = sorted(k for k in UNSUPPORTED_TOP_FIELDS if data.get(k))
+    lives = data.get('lives')
+    if isinstance(lives, list):
+        for idx, entry in enumerate(lives[:128]):
+            if not isinstance(entry, dict):
+                continue
+            scheme = str(entry.get('url') or '').strip().partition(':')[0].lower()
+            diag['lives_subscriptions'].append(dict(index=idx,
+                name=str(entry.get('name') or f'live_{idx + 1}')[:80],
+                live_type=entry.get('type') if type(entry.get('type')) is int else None,
+                scheme=scheme if scheme in ('http', 'https') else 'unsupported',
+                has_epg=bool(entry.get('epg')), has_custom_ua=bool(entry.get('ua') or entry.get('header'))))
     rows = data.get('sites')
+    if 'sites' not in data and data.get('urls'):
+        entries = collection(raw, base)
+        diag['collection_count'] = len(entries)
+        if not base:
+            diag['missing_base_count'] = sum(1 for row in data['urls'] if isinstance(row, dict)
+                and isinstance(row.get('url'), str) and row['url'].strip()
+                and not re.match(r'^[A-Za-z][A-Za-z0-9+.-]*:', row['url'].strip()))
+        if entries or diag['missing_base_count']:
+            return Preview([])
+        raise LibraryError('T4_CONFIG')
+    if rows is None and {'key', 'api', 'type'} <= data.keys():
+        rows = [data]
+    if 'sites' not in data and rows is None and diag['lives_subscriptions']:
+        rows = []
     if not isinstance(rows, list) or len(rows) > MAX_SITES:
         raise LibraryError('T4_CONFIG')
-    result, seen = Preview([]), set()
+    diag['live_only'] = not rows and bool(diag['lives_subscriptions'])
+    result, seen, keys, replacements = Preview([]), set(), set(), {}
     for row in rows:
         if not isinstance(row, dict) or not isinstance(row.get('key'), str) or not row['key'].strip():
             result.invalid += 1
             continue
-        key = row['key']
+        key = row['key'].strip()
         if key in seen:
             raise LibraryError('T4_DUPLICATE')
         seen.add(key)
-        if type(row.get('type')) is not int or row['type'] != 4:
-            result.unsupported += 1
-            continue
+        typ = row.get('type')
         try:
-            raw_url = _text(row.get('api'), 8192)
+            name = _text(row.get('name') or key, 120)
+            if '://' in name or _SENSITIVE_HEADER_VALUE_RE.search(name):
+                name = 'TVBox · ' + str(len(seen))
+            _text(key, 128)
+            if type(typ) is not int or typ not in (0, 1, 3, 4):
+                diag['unsupported_type_sites'].append(dict(key=key, name=name, site_type=typ if type(typ) is int else None))
+                result.unsupported += 1
+                continue
+            common = dict(key=key, name=name, searchable=row.get('searchable', 1) not in (0, '0'),
+                          headers=_extract_site_header_field(row))
             ext = row.get('ext', '')
-            raw_hdr = _extract_site_header_field(row)
-            site = _site(
-                key,
-                row.get('name'),
-                urljoin(location, raw_url) if location else raw_url,
-                ext if isinstance(ext, str) else compact(ext),
-                row.get('searchable', 1) != 0,
-                headers=raw_hdr,
-            )
-            # No implicit authority for a configuration to activate a new LAN target.
-            # Import confirms each site origin; parsing itself never contacts any.
-            result.sites.append(site)
+            api = _text(row.get('api'), 8192).strip()
+            if typ in (0, 1, 3):
+                from .tvbox_cms import reject_parser
+                reject_parser(row)
+            if typ == 3:
+                info = _spider(dict(row, name=name), api, data.get('spider'), base)
+                diag['type3_spiders'].append(info)
+                sites = _native_spider(api, ext, common, base, diag, replacements)
+                if not sites:
+                    if key not in registered:
+                        diag['pending_spiders'].append(info)
+                        result.unsupported += 1
+                        continue
+                    # No credentials or executable configuration cross this boundary.
+                    sites = [_site(key, name, bridge, '', common['searchable'], protocol='t3bridge')]
+            elif typ == 4:
+                sites = [_site(**common, api=_base_url(api, base, diag),
+                               extend=ext if isinstance(ext, str) else compact(ext))]
+            else:
+                url = _base_url(api, base, diag)
+                u = urlsplit(url)
+                if u.path.lower().rstrip('/').endswith('/at/xml') or ('at', 'xml') in parse_qsl(u.query, max_num_fields=128):
+                    typ = 0
+                sites = [_site(**common, api=url, extend='', protocol='cms' + str(typ))]
         except LibraryError as exc:
             if exc.code == 'T4_HEADERS':
                 result.unsupported_headers += 1
                 result.header_rejected_keys.append(key[:80])
+                diag['unsupported_header_sites'].append(dict(key=key[:80], reason=exc.code))
             else:
                 result.invalid += 1
-        except ValueError:
+            continue
+        except (ValueError, UnicodeError):
             result.invalid += 1
+            continue
+        for site in sites:
+            if site['key'] in keys:
+                raise LibraryError('T4_DUPLICATE')
+            if len(keys) >= MAX_SITES:
+                raise LibraryError('T4_LIMIT')
+            keys.add(site['key'])
+            if not result.sites and site.get('protocol') == 'alist' and len(sites) > 1:
+                result.title = name
+            result.sites.append(site)
+            diag['importable_sites'].append(dict(key=site['key'], name=site['name'],
+                                                 protocol=site.get('protocol', 't4'), searchable=site['searchable']))
+            if typ == 4:
+                u = urlsplit(site['api'])
+                diag['type4_sites'].append(dict(key=key, name=name, origin=f'{u.scheme}://{u.netloc}',
+                                               searchable=site['searchable'], has_headers=bool(site.get('headers'))))
+    if len(replacements) == 1 and not alist_url:
+        names = next(iter(replacements.values()))
+        diag.update(alist_needs_server=len(names), alist_names=names[:12])
+    elif len(replacements) > 1 and alist_url:
+        raise LibraryError('T4_CONFIG')
     return result
 
 
-def diagnose_config(raw: bytes, base_url: str = '') -> dict:
-    """Pure, network-free structural diagnosis for TVBox / T4 JSON configurations (REV-12)."""
+def preview(raw, location='', *, bridge_url='', alist_url='', bridge_keys=None):
+    return _parse(raw, location, bridge_url, alist_url, _empty_diagnosis(), bridge_keys)
+
+
+def diagnose_config(raw: bytes, base_url: str = '', *, bridge_url='', alist_url='', bridge_keys=None) -> dict:
+    """Use the same parser as the save path. Never fetch a site or run its code."""
     if not isinstance(raw, (bytes, bytearray)):
         raise TypeError('raw bytes required')
-    raw_bytes = bytes(raw)
-    digest = hashlib.sha256(raw_bytes).hexdigest()
-    size = len(raw_bytes)
-    if base_url:
-        try:
-            base_url = endpoint(base_url.strip())
-        except LibraryError as exc:
-            return dict(
-                ok=False,
-                error_code=exc.code,
-                sha256=digest,
-                byte_length=size,
-                can_save_t4=False,
-                counts=dict(type4=0, type3=0, unsupported_type=0, unsupported_headers=0, invalid=0, lives=0),
-                type4_sites=[],
-                type3_spiders=[],
-                unsupported_type_sites=[],
-                unsupported_header_sites=[],
-                lives_subscriptions=[],
-                unsupported_top_fields=[],
-                summary_zh='订阅地址不受支持：远程请用 HTTPS，局域网可用私有 IP 的 HTTP 地址。',
-            )
+    diag = _empty_diagnosis()
+    diag.update(sha256=hashlib.sha256(raw).hexdigest(), byte_length=len(raw))
     try:
-        data = document(raw_bytes)
+        result = _parse(bytes(raw), base_url, bridge_url, alist_url, diag, bridge_keys)
     except LibraryError as exc:
-        msg = (
-            '配置文件超过 2 MB 大小或嵌套深度上限。'
-            if exc.code == 'T4_LIMIT'
-            else '不是合法的标准 UTF-8 JSON 对象（不支持加密壳、注释或网页内容）。'
-        )
-        return dict(
-            ok=False,
-            error_code=exc.code,
-            sha256=digest,
-            byte_length=size,
-            can_save_t4=False,
-            counts=dict(type4=0, type3=0, unsupported_type=0, unsupported_headers=0, invalid=0, lives=0),
-            type4_sites=[],
-            type3_spiders=[],
-            unsupported_type_sites=[],
-            unsupported_header_sites=[],
-            lives_subscriptions=[],
-            unsupported_top_fields=[],
-            summary_zh=msg,
-        )
-
-    top_unsupported = sorted(k for k in UNSUPPORTED_TOP_FIELDS if k in data and data.get(k))
-    top_spider_jar = data.get('spider') if isinstance(data.get('spider'), str) else ''
-
-    lives_rows = data.get('lives')
-    lives_out = []
-    if isinstance(lives_rows, list):
-        for idx, lrow in enumerate(lives_rows[:128]):
-            if not isinstance(lrow, dict):
-                continue
-            lname = str(lrow.get('name') or f'live_{idx + 1}')[:80]
-            lurl = str(lrow.get('url') or '').strip()
-            lscheme = urlsplit(lurl).scheme.lower() if lurl else ''
-            lives_out.append(dict(
-                name=lname,
-                live_type=lrow.get('type') if type(lrow.get('type')) is int else None,
-                scheme=lscheme if lscheme in ('http', 'https') else 'unsupported',
-                has_epg=bool(lrow.get('epg')),
-                has_custom_ua=bool(lrow.get('ua') or lrow.get('header')),
-            ))
-
-    rows = data.get('sites')
-    if not isinstance(rows, list) or len(rows) > MAX_SITES:
-        return dict(
-            ok=False,
-            error_code='T4_CONFIG',
-            sha256=digest,
-            byte_length=size,
-            can_save_t4=False,
-            counts=dict(type4=0, type3=0, unsupported_type=0, unsupported_headers=0, invalid=0, lives=len(lives_out)),
-            type4_sites=[],
-            type3_spiders=[],
-            unsupported_type_sites=[],
-            unsupported_header_sites=[],
-            lives_subscriptions=lives_out,
-            unsupported_top_fields=top_unsupported,
-            summary_zh='缺少有效的 sites 列表（不支持多仓 urls 递归索引或超过 128 站上限）。',
-        )
-
-    type4_sites = []
-    type3_spiders = []
-    unsupported_type_sites = []
-    unsupported_header_sites = []
-    invalid_count = 0
-    seen_keys = set()
-
-    for row in rows:
-        if not isinstance(row, dict) or not isinstance(row.get('key'), str) or not row['key'].strip():
-            invalid_count += 1
-            continue
-        key = row['key'].strip()[:128]
-        name = str(row.get('name') or key).strip()[:120]
-        if key in seen_keys:
-            return dict(
-                ok=False,
-                error_code='T4_DUPLICATE',
-                sha256=digest,
-                byte_length=size,
-                can_save_t4=False,
-                counts=dict(
-                    type4=len(type4_sites),
-                    type3=len(type3_spiders),
-                    unsupported_type=len(unsupported_type_sites),
-                    unsupported_headers=len(unsupported_header_sites),
-                    invalid=invalid_count,
-                    lives=len(lives_out),
-                ),
-                type4_sites=type4_sites,
-                type3_spiders=type3_spiders,
-                unsupported_type_sites=unsupported_type_sites,
-                unsupported_header_sites=unsupported_header_sites,
-                lives_subscriptions=lives_out,
-                unsupported_top_fields=top_unsupported,
-                summary_zh=f'配置中存在重复站点标识：{key}，未保存任何配置。',
-            )
-        seen_keys.add(key)
-        stype = row.get('type')
-        searchable = row.get('searchable', 1) != 0
-        if type(stype) is int and stype == 3:
-            api_val = str(row.get('api') or '').strip()[:240]
-            api_low = api_val.lower()
-            key_low = key.lower()
-            if api_val.startswith('csp_'):
-                spider_kind = 'csp_jar'
-            elif '.js' in api_low or 'drpy' in api_low:
-                spider_kind = 'remote_js'
-            else:
-                spider_kind = 'custom_spider'
-            jar_val = str(row.get('jar') or top_spider_jar or '').strip()
-            jar_clean = jar_val.split(';', 1)[0].strip()
-            rel_jar = bool(jar_clean and '://' not in jar_clean and not base_url)
-            hint = None
-            if 'alist' in key_low or 'alist' in api_low or 'xiaoya' in key_low or 'xiaoya' in jar_clean.lower():
-                hint = 'alist'
-            elif 'webdav' in key_low or 'webdav' in api_low:
-                hint = 'webdav'
-            elif 'emby' in key_low or 'emby' in api_low:
-                hint = 'emby'
-            type3_spiders.append(dict(
-                key=key,
-                name=name,
-                api=api_val,
-                spider_kind=spider_kind,
-                has_site_jar=bool(row.get('jar')),
-                relative_jar_missing_base=rel_jar,
-                searchable=searchable,
-                native_hint=hint,
-            ))
-            continue
-        if type(stype) is not int or stype != 4:
-            unsupported_type_sites.append(dict(key=key, name=name, site_type=stype))
-            continue
-        try:
-            raw_url = _text(row.get('api'), 8192)
-            ext = row.get('ext', '')
-            resolved_url = urljoin(base_url, raw_url) if base_url else raw_url
-            raw_hdr = _extract_site_header_field(row)
-            site = _site(
-                key,
-                row.get('name'),
-                resolved_url,
-                ext if isinstance(ext, str) else compact(ext),
-                searchable,
-                headers=raw_hdr,
-            )
-            parsed_u = urlsplit(site['api'])
-            type4_sites.append(dict(
-                key=site['key'],
-                name=site['name'],
-                origin=f'{parsed_u.scheme}://{parsed_u.netloc}',
-                searchable=site['searchable'],
-                has_headers=bool(site.get('headers')),
-            ))
-        except LibraryError as exc:
-            if exc.code == 'T4_HEADERS':
-                unsupported_header_sites.append(dict(key=key, name=name, reason='T4_HEADERS'))
-            else:
-                invalid_count += 1
-        except ValueError:
-            invalid_count += 1
-
-    counts = dict(
-        type4=len(type4_sites),
-        type3=len(type3_spiders),
-        unsupported_type=len(unsupported_type_sites),
-        unsupported_headers=len(unsupported_header_sites),
-        invalid=invalid_count,
-        lives=len(lives_out),
-    )
-    can_save = counts['type4'] > 0
-    parts = [f"可用 T4 站点 {counts['type4']} 个"]
-    if counts['type3']:
-        rel_cnt = sum(1 for s in type3_spiders if s['relative_jar_missing_base'])
-        extra_rel = f'（其中 {rel_cnt} 个引用相对 JAR 且缺少订阅基址）' if rel_cnt else ''
-        parts.append(f"传统 type-3 Spider 站点 {counts['type3']} 个{extra_rel}")
-    if counts['unsupported_headers']:
-        parts.append(f"请求头受限站点 {counts['unsupported_headers']} 个")
-    if counts['unsupported_type']:
-        parts.append(f"其他不支持 type 站点 {counts['unsupported_type']} 个")
-    if counts['invalid']:
-        parts.append(f"无效站点 {counts['invalid']} 个")
+        diag.update(error_code=exc.code, importable_sites=[], type4_sites=[], pending_spiders=[],
+                    summary_zh={'T4_CONFIG': '缺少有效的站点列表或站点数量超过上限。',
+                                'T4_DUPLICATE': '站点标识重复，请检查配置。',
+                                'T4_LIMIT': '配置大小、层级或站点数量超过上限。',
+                                'T4_URL': '请使用 HTTPS 或局域网地址。'}.get(exc.code, '请选择有效的 TVBox JSON 配置。'))
+        return diag
+    finally:
+        diag.pop('_alist_url', None)
+    counts = dict(type4=len(diag['type4_sites']), type3=len(diag['type3_spiders']),
+                  unsupported_type=len(diag['unsupported_type_sites']),
+                  unsupported_headers=result.unsupported_headers, invalid=result.invalid, lives=len(diag['lives_subscriptions']))
+    code = 'T4_HEADERS' if result.unsupported_headers and not result.unsupported and not result.invalid else 'T4_NO_SITES'
+    parts = [f'可导入 {len(result.sites)} 项']
+    if diag['pending_spiders']:
+        parts.append(f"需 T3 服务 {len(diag['pending_spiders'])} 项")
     if counts['lives']:
         parts.append(f"直播订阅 {counts['lives']} 项")
-    tail = '可导入受支持的 T4 站点。' if can_save else '当前无直接可用的 type-4 站点，未写入片库配置；type-3 Spider 需通过外部 T4 桥接服务或改连原生 AList/WebDAV/Emby。'
-
-    return dict(
-        ok=True,
-        error_code=None if can_save else ('T4_HEADERS' if counts['unsupported_headers'] and not counts['type3'] else 'T4_NO_SITES'),
-        sha256=digest,
-        byte_length=size,
-        can_save_t4=can_save,
-        counts=counts,
-        type4_sites=type4_sites,
-        type3_spiders=type3_spiders,
-        unsupported_type_sites=unsupported_type_sites,
-        unsupported_header_sites=unsupported_header_sites,
-        lives_subscriptions=lives_out,
-        unsupported_top_fields=top_unsupported,
-        summary_zh='，'.join(parts) + '。' + tail,
-    )
+    if result.invalid or result.unsupported_headers or counts['unsupported_type']:
+        parts.append(f"已跳过 {result.invalid + result.unsupported_headers + counts['unsupported_type']} 项")
+    diag.update(ok=True, error_code=None if result.sites else code,
+                counts=counts, can_save=bool(result.sites), can_save_t4=bool(counts['type4']), summary_zh=' · '.join(parts))
+    return diag
 
 
 def validate_saved(source):
@@ -445,12 +533,13 @@ def validate_saved(source):
         raise LibraryError('INVALID_SOURCE')
     seen = set()
     for s in source.metadata['sites']:
-        if not isinstance(s, dict) or set(s) not in (
+        if not isinstance(s, dict) or set(s) - {'protocol'} not in (
             {'key', 'name', 'api', 'extend', 'searchable'},
             {'key', 'name', 'api', 'extend', 'searchable', 'headers'},
         ):
             raise LibraryError('INVALID_SOURCE')
-        _site(**s)
+        if _site(**s) != s:
+            raise LibraryError('INVALID_SOURCE')
         if s['key'] in seen:
             raise LibraryError('T4_DUPLICATE')
         seen.add(s['key'])
@@ -467,6 +556,23 @@ class Client:
         self.site, self.fetch = site, fetch
 
     def _call(self, **query):
+        protocol = self.site.get('protocol', 't4')
+        if protocol == 'xbpq':
+            from . import tvbox_xbpq
+            return tvbox_xbpq.call(self.site, self.fetch, query)
+        if protocol in ('cms0', 'cms1'):
+            from . import tvbox_cms
+            return tvbox_cms.call(self.site, self.fetch, query)
+        if protocol == 'app':
+            from . import tvbox_app
+            return tvbox_app.call(self.site, self.fetch, query)
+        if protocol == 'alist':
+            from . import tvbox_alist
+            return tvbox_alist.call(self.site, self.fetch, query)
+        if protocol == 't3bridge':
+            query['site'] = self.site['key']
+        elif protocol != 't4':
+            raise LibraryError('INVALID_SOURCE')
         api = self.site['api']
         if self.site['extend']:
             query['extend'] = self.site['extend']

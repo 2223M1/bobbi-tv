@@ -45,11 +45,13 @@ def test_diagnose_config_classifies_type3_spiders_relative_jar_and_lives_without
     diag = t4.diagnose_config(raw)
     assert diag['ok'] is True
     assert diag['can_save_t4'] is False
-    assert diag['error_code'] == 'T4_NO_SITES'
+    assert diag['can_save'] and diag['error_code'] is None
+    assert [s['protocol'] for s in diag['importable_sites']] == ['alist', 'cms0']
+    assert [s['key'] for s in diag['pending_spiders']] == ['DrpyJS']
     assert diag['counts'] == {
         'type4': 0,
         'type3': 2,
-        'unsupported_type': 1,
+        'unsupported_type': 0,
         'unsupported_headers': 0,
         'invalid': 0,
         'lives': 2,

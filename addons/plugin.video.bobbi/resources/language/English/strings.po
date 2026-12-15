@@ -5664,15 +5664,15 @@ msgid "Phone Upload Temporarily Unavailable"
 msgstr ""
 
 msgctxt "#91287"
-msgid "Phone Config Upload · Press Back After Upload to Confirm"
+msgid "Phone Upload · Review on TV"
 msgstr ""
 
 msgctxt "#91288"
-msgid "Config Diagnosis (Library Unchanged)"
+msgid "Nothing Saved"
 msgstr ""
 
 msgctxt "#91289"
-msgid "No usable type-4 sites found."
+msgid "No sites are ready to import."
 msgstr ""
 
 msgctxt "#91290"
@@ -5704,7 +5704,7 @@ msgid "Available %d sites"
 msgstr ""
 
 msgctxt "#91297"
-msgid "Import Phone-Uploaded T4 Sites?"
+msgid "Import TVBox Sites from Phone?"
 msgstr ""
 
 msgctxt "#91298"
@@ -5712,7 +5712,7 @@ msgid "%s\nAllow on-demand connections:\n%s"
 msgstr ""
 
 msgctxt "#91299"
-msgid "T4 Sites Saved"
+msgid "TVBox Sites Saved"
 msgstr ""
 
 msgctxt "#91300"
@@ -6428,15 +6428,15 @@ msgid "Remove Add-on"
 msgstr ""
 
 msgctxt "#91478"
-msgid "Upload TVBox / Xiaoya T4 JSON Config"
+msgid "Upload a Catalog or TVBox Configuration"
 msgstr ""
 
 msgctxt "#91479"
-msgid "Start Chunked Upload & Diagnose"
+msgid "Send to TV"
 msgstr ""
 
 msgctxt "#91480"
-msgid "Cancel Staged Chunks"
+msgid "Withdraw Upload"
 msgstr ""
 
 msgctxt "#91481"
@@ -6896,7 +6896,7 @@ msgid "3. Custom Search Sources (Add / Edit / Delete)"
 msgstr ""
 
 msgctxt "#91645"
-msgid "4. Source Libraries & Servers (URL / T4 / Media Server / Cloud)"
+msgid "4. Source Libraries (TVBox / Servers / Cloud)"
 msgstr ""
 
 msgctxt "#91646"

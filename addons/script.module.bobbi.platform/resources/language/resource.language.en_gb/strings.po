@@ -379,7 +379,7 @@ msgid "Source Library API or JSON URL"
 msgstr ""
 
 msgctxt "#32094"
-msgid "Xiaoya / TVBox (T4)"
+msgid "Xiaoya / TVBox (T3 / T4)"
 msgstr ""
 
 msgctxt "#32095"

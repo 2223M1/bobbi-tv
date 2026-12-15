@@ -126,6 +126,7 @@
       "lib/bobbi_platform/t4_ui.py",
       "lib/bobbi_platform/torrserver.py",
       "lib/bobbi_platform/transport_preferences.py",
+      "lib/bobbi_platform/tvbox_search.py",
       "lib/bobbi_platform/updates.py",
       "lib/bobbi_platform/upstream_addons.py",
       "lib/bobbi_platform/version_notes.py",
@@ -311,6 +312,10 @@
       "lib/bobbi_core/torrent_subtitles.py",
       "lib/bobbi_core/transport_handoff.py",
       "lib/bobbi_core/tv_ended_window.py",
+      "lib/bobbi_core/tvbox_alist.py",
+      "lib/bobbi_core/tvbox_app.py",
+      "lib/bobbi_core/tvbox_cms.py",
+      "lib/bobbi_core/tvbox_xbpq.py",
       "lib/bobbi_core/typed_ref.py",
       "lib/bobbi_core/video_context.py",
       "resources/cinema/episode-mappings.json"

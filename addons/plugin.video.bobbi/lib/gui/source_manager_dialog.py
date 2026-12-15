@@ -591,10 +591,10 @@ def _manage_custom_sources(dialog, *, profile_root=None) -> str:
 
 def _manage_libraries_jump(dialog) -> str:
     choice = dialog.select(
-        _t(91645, "片源库与聚合源（片源库网址 / T4 / 媒体服 / 网盘）", "4. Source Libraries & Servers (URL / T4 / Media Server / Cloud)"),
+        _t(91645, "片源库与聚合源（TVBox / 媒体服 / 网盘）", "4. Source Libraries (TVBox / Servers / Cloud)"),
         [
             _t(None, "片源库网址管理", "Source Library URLs"),
-            _t(None, "聚合源（T4）与本地网络片库", "T4 Aggregated Sources & Network Libraries"),
+            _t(None, "TVBox（T3 / T4）与本地网络片库", "TVBox (T3 / T4) & Network Libraries"),
             _t(None, "账号与片源中心（网盘 / 媒体服 / 服务）", "Accounts & Sources Center (Cloud / Servers / Services)"),
         ],
     )
@@ -634,7 +634,7 @@ def open_unified_sources_hub(dialog=None, *, profile_root=None, discover_fn=None
                 _t(91642, "1. 默认源管理（启用 / 移除 / 恢复默认源）", "1. Default Sources (Toggle / Remove / Restore)"),
                 _t(91643, "2. Jackett 子站点管理（按站点开关 / 移除失效源）", "2. Jackett Sub-Indexers (Toggle / Disable Sites)"),
                 _t(91644, "3. 自定义检索源（添加 / 编辑 / 删除 Torznab 或 Stremio 源）", "3. Custom Search Sources (Add / Edit / Delete)"),
-                _t(91645, "4. 片源库与聚合源（片源库网址 / T4 / 媒体服 / 网盘）", "4. Source Libraries & Servers (URL / T4 / Media Server / Cloud)"),
+                _t(91645, "4. 片源库与聚合源（TVBox / 媒体服 / 网盘）", "4. Source Libraries (TVBox / Servers / Cloud)"),
                 _t(91646, "5. 快速多选已启用插件源", "5. Quick Multi-select Active Scrapers"),
             ],
         )

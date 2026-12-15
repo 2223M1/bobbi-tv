@@ -379,8 +379,8 @@ msgid "Source Library API or JSON URL"
 msgstr "源库接口或片库 JSON 网址"
 
 msgctxt "#32094"
-msgid "Xiaoya / TVBox (T4)"
-msgstr "小雅 / TVBox（T4）"
+msgid "Xiaoya / TVBox (T3 / T4)"
+msgstr "小雅 / TVBox（T3 / T4）"
 
 msgctxt "#32095"
 msgid "About bobbi TV & Release Notes"
