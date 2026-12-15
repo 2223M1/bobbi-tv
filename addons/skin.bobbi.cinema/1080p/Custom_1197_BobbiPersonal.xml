@@ -3,6 +3,7 @@
   <defaultcontrol always="false">9100</defaultcontrol>
   <onload>SetProperty(BobbiSection,mine,Home)</onload>
   <onload>ClearProperty(Bobbi.SourceVisit,Home)</onload>
+  <onload>ClearProperty(Bobbi.EmbyVisit,Home)</onload>
   <onunload>ClearProperty(Bobbi.PendingGrid,Home)</onunload>
   <onload condition="String.IsEmpty(Window(Home).Property(BobbiPersonalTab))">SetProperty(BobbiPersonalTab,resume,Home)</onload>
   <include>PageOpen</include>
@@ -187,6 +188,7 @@
              including its fallback after a cancelled request. Only explicit
              source cards start a new visit. Other items use Kodi's provider. -->
         <onclick condition="!String.IsEmpty(Container(9207).ListItem.Property(Bobbi.Library.Open))">SetProperty(Bobbi.SourceVisit,true,Home)</onclick>
+        <onclick condition="!String.IsEmpty(Container(9207).ListItem.Property(Bobbi.Library.Open)) + String.IsEqual(Container(9207).ListItem.Property(Bobbi.Library.Kind),media_server)">SetProperty(Bobbi.EmbyVisit,true,Home)</onclick>
         <onclick condition="!String.IsEmpty(Container(9207).ListItem.Property(Bobbi.Library.Open)) + String.IsEmpty(Window(Home).Property(Bobbi.CardHandled))">ActivateWindow(Videos,&quot;$INFO[Container(9207).ListItem.Property(Bobbi.Library.Open)]&quot;,return)</onclick>
         <onclick condition="!String.IsEmpty(Container(9207).ListItem.Property(Bobbi.Library.Open)) + !String.IsEmpty(Window(Home).Property(Bobbi.CardHandled))">ActivateWindow(Videos,&quot;$INFO[Container(9207).ListItem.Property(Bobbi.Library.Open)]&amp;visit=$INFO[Window(Home).Property(Bobbi.CardHandled)]&quot;,return)</onclick>
         <animation effect="slide" start="0,0" end="0,2160" time="0" condition="!String.IsEqual(Window(Home).Property(BobbiPersonalTab),sources)">Conditional</animation>

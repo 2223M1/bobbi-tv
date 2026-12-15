@@ -1,9 +1,27 @@
 <?xml version='1.0' encoding='utf-8'?>
 <window>
+  <defaultcontrol always="true">6101</defaultcontrol>
+  <onunload>ClearProperty(Bobbi.CancelRead,Home)</onunload>
   <coordinates><left>836</left><top>880</top></coordinates>
   <animation effect="fade" start="0" end="100" time="200" delay="350" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowOpen</animation>
   <animation effect="fade" start="100" end="0" time="120" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowClose</animation>
   <controls>
+    <!-- Keep Kodi's busy dialog modal until the directory worker has actually
+         released its handle. Native cancellation closes it before joining. -->
+    <control type="button" id="6101">
+      <left>0</left><top>0</top><width>1</width><height>1</height>
+      <texturefocus>-</texturefocus><texturenofocus>-</texturenofocus>
+      <label></label>
+      <onback condition="Window.IsActive(videos) + !Player.HasMedia + [String.IsEqual(Window(Home).Property(Bobbi.EmbyVisit),true) | [String.StartsWith(Container.FolderPath,plugin://plugin.video.bobbi.library/) + String.Contains(Container.FolderPath,action=emby_page)]]">SetProperty(Bobbi.CancelRead,true,Home)</onback>
+      <onback condition="Window.IsActive(videos) + !Player.HasMedia + [String.IsEqual(Window(Home).Property(Bobbi.EmbyVisit),true) | [String.StartsWith(Container.FolderPath,plugin://plugin.video.bobbi.library/) + String.Contains(Container.FolderPath,action=emby_page)]]">6102</onback>
+    </control>
+    <control type="button" id="6102">
+      <left>0</left><top>0</top><width>1</width><height>1</height>
+      <texturefocus>-</texturefocus><texturenofocus>-</texturenofocus>
+      <label></label>
+      <onback condition="Window.IsActive(videos) + !Player.HasMedia + [String.IsEqual(Window(Home).Property(Bobbi.EmbyVisit),true) | [String.StartsWith(Container.FolderPath,plugin://plugin.video.bobbi.library/) + String.Contains(Container.FolderPath,action=emby_page)]]">SetProperty(Bobbi.CancelRead,true,Home)</onback>
+      <onback condition="Window.IsActive(videos) + !Player.HasMedia + [String.IsEqual(Window(Home).Property(Bobbi.EmbyVisit),true) | [String.StartsWith(Container.FolderPath,plugin://plugin.video.bobbi.library/) + String.Contains(Container.FolderPath,action=emby_page)]]">6101</onback>
+    </control>
     <control type="image">
       <left>-36</left><top>-36</top><width>320</width><height>144</height>
       <texture border="64">bobbi/glass/modal-shadow.png</texture>

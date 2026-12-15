@@ -211,7 +211,7 @@ def _content_type(media_types: list[str]) -> str:
     return 'videos'
 
 
-def _directory_cancelled(plugin, handle, stopped, clock=time.monotonic):
+def _directory_cancelled(plugin, handle, stopped, clock=time.monotonic, *, window=None):
     """Check Kodi's directory cancellation flag while a foreground read is pending.
 
     On Back, Kodi can mark the directory cancelled long before it stops the
@@ -229,7 +229,8 @@ def _directory_cancelled(plugin, handle, stopped, clock=time.monotonic):
         if now >= next_check:
             next_check = now + 0.05
             try:
-                cancelled = plugin.addDirectoryItems(handle, [], 0) is False
+                cancelled = ((window is not None and window.getProperty('Bobbi.CancelRead') == 'true')
+                             or plugin.addDirectoryItems(handle, [], 0) is False)
             except RuntimeError:
                 cancelled = True  # the listing handle has gone away
         return cancelled
@@ -257,7 +258,8 @@ def execute(handle, params, store, item):
     notice_only = action in ('emby_limit_notice', 'emby_jump')
     browsing = not (play or mark or notice_only)
     stopped = xbmc.Monitor().abortRequested
-    aborted = _directory_cancelled(xbmcplugin, handle, stopped) if browsing and handle >= 0 else stopped
+    aborted = (_directory_cancelled(xbmcplugin, handle, stopped, window=xbmcgui.Window(10000))
+               if browsing and handle >= 0 else stopped)
     from .optimization import observe
     started, outcome = time.monotonic(), None
     # Terminal callbacks are single-shot in finally; failures stay succeeded=False.

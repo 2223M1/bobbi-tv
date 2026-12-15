@@ -149,6 +149,33 @@ def test_directory_checks_are_bounded_and_stop_at_first_rejection():
     assert attempts == [0.0, 0.05]
 
 
+def test_busy_back_before_network_never_acknowledges_or_opens_an_error(plugin, directory):
+    plugin.props['Bobbi.CancelRead'] = 'true'
+    directory.visit()
+    assert_cancelled(plugin, directory)
+    assert not plugin.aborted and not directory.status and not directory.requests
+
+
+def test_busy_back_during_socket_read_is_sticky_and_does_not_touch_the_completed_handle():
+    now = [0.0]
+    pending = {'Bobbi.CancelRead': ''}
+    checks = []
+    def post(handle, rows, count):
+        assert handle == 17 and not rows and count == 0
+        checks.append(now[0])
+        return True
+    cancelled = emby_dynamic._directory_cancelled(
+        SimpleNamespace(addDirectoryItems=post), 17, lambda: False, lambda: now[0],
+        window=SimpleNamespace(getProperty=pending.get))
+    assert not cancelled()
+    pending['Bobbi.CancelRead'] = 'true'
+    now[0] += .06
+    assert cancelled()
+    pending.clear()
+    now[0] += 1
+    assert cancelled() and checks == [0.0]
+
+
 def test_stop_after_directory_completion_suppresses_late_ack(plugin, directory, monkeypatch):
     end = plugin.module.xbmcplugin.endOfDirectory
 

@@ -24,11 +24,13 @@ def test_library_active_tab_uses_one_pass_kodi_include_expansion():
 def test_source_reentry_changes_only_the_explicit_folder_target():
     library = ET.parse(SKIN / 'Custom_1197_BobbiPersonal.xml')
     panel = library.find(".//control[@id='9207']")
-    marker, first, click = panel.findall('onclick')
+    marker, emby, first, click = panel.findall('onclick')
     assert marker.text == 'SetProperty(Bobbi.SourceVisit,true,Home)'
     card = '!String.IsEmpty(Container(9207).ListItem.Property(Bobbi.Library.Open))'
     blank = 'String.IsEmpty(Window(Home).Property(Bobbi.CardHandled))'
     assert marker.get('condition') == card
+    assert emby.get('condition') == card + ' + String.IsEqual(Container(9207).ListItem.Property(Bobbi.Library.Kind),media_server)'
+    assert emby.text == 'SetProperty(Bobbi.EmbyVisit,true,Home)'
     assert first.get('condition') == card + ' + ' + blank
     assert click.get('condition') == card + ' + !' + blank
     assert first.text == 'ActivateWindow(Videos,"$INFO[Container(9207).ListItem.Property(Bobbi.Library.Open)]",return)'
@@ -43,7 +45,7 @@ def test_source_reentry_changes_only_the_explicit_folder_target():
 def test_native_video_root_is_only_left_once_after_an_explicit_cancelled_card():
     timer = ET.parse(SKIN / 'Timers.xml').find("./timer[name='bobbi_cancelled_source']")
     conditions = {
-        'Window.IsTopMost(videos)': True, 'Window.Previous(11197)': True,
+        'Window.IsActive(videos)': True, 'Window.Previous(11197)': True,
         'String.IsEqual(Window(Home).Property(Bobbi.SourceVisit),true)': True,
         'System.HasModalDialog': False, 'Container.IsUpdating': False,
         'Control.HasFocus(50)': True, 'Integer.IsGreater(Container(50).NumItems,0)': True,
@@ -57,6 +59,28 @@ def test_native_video_root_is_only_left_once_after_an_explicit_cancelled_card():
     assert [a.text for a in timer.findall('onstart')] == [clear, 'Action(Back)']
     assert clear in [a.text for a in ET.parse(SKIN / 'Custom_1197_BobbiPersonal.xml').findall('onload')]
     assert clear in [a.text for a in ET.parse(SKIN / 'MyVideoNav.xml').findall('onunload')]
+
+
+def test_busy_back_stays_in_dialog_while_emby_cancels_and_does_not_capture_other_windows():
+    dialog = ET.parse(SKIN / 'DialogBusy.xml')
+    assert dialog.findtext('defaultcontrol') == '6101'
+    assert dialog.findtext('onunload') == 'ClearProperty(Bobbi.CancelRead,Home)'
+    for current, other in [('6101','6102'), ('6102','6101')]:
+        button = dialog.find(f"controls/control[@id='{current}']")
+        signal, move = button.findall('onback')
+        assert signal.text == 'SetProperty(Bobbi.CancelRead,true,Home)'
+        # Only moving to another focusable control consumes ACTION_NAV_BACK.
+        assert move.text == other and move.get('condition') == signal.get('condition')
+        flags = {'True': True, 'False': False, 'Window.IsActive(videos)': True, 'Player.HasMedia': False,
+                 'String.IsEqual(Window(Home).Property(Bobbi.EmbyVisit),true)': False,
+                 'String.StartsWith(Container.FolderPath,plugin://plugin.video.bobbi.library/)': False,
+                 'String.Contains(Container.FolderPath,action=emby_page)': False}
+        expr = signal.get('condition')
+        assert not enabled(expr, flags)
+        flags['String.IsEqual(Window(Home).Property(Bobbi.EmbyVisit),true)'] = True
+        assert enabled(expr, flags)
+        assert not enabled(expr, {**flags, 'Window.IsActive(videos)': False})
+        assert not enabled(expr, {**flags, 'Player.HasMedia': True})
 
 
 @pytest.mark.parametrize('grid', [9201, 9205, 9207])

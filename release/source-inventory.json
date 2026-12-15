@@ -2,10 +2,10 @@
   "schema": 1,
   "components": {
     "plugin.video.bobbi": {
-      "addon.xml": "f7f4d41a3a887864e8110a07b5694075b1df8d42f031e83f3c78fd5c5df84476",
+      "addon.xml": "cd0eb4ac558a560de9a5d0335eefc20d8f4f47fa1273460a9d4d0b7bc48c1187",
       "bobbi.py": "a8dac4cd24f31fc641940def2eb8e2d619c7c02e9383fecc2a3648070be051b2",
       "bobbi.select.json": "cfbffb55a9c01049dd335dc17d9d7436656e57896c2608f06bd09dabc627c6b7",
-      "CHANGELOG.md": "cc8af5a8ae337eb450aa01d2488a5066c72a26a4be0e34a301769b173220589d",
+      "CHANGELOG.md": "66b9131307b2d5f11270943b0c6c1d789a1434a02a2f20b27e5de3a88d5eedf8",
       "fanart.png": "65e37420e8595145d77d54cbd42f303aeebaf14b5d13916b39c47c5d00822162",
       "icon.png": "206e58c783f6aa8f2936aafc6494edaecb28d39dcfa1d33f4335b3028109694a",
       "lib/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -918,7 +918,7 @@
       "service.py": "b2798840e40a8cf4985b094484a909ee1716ba48f2b6e6b066fe72ffd78168d6"
     },
     "plugin.video.bobbi.library": {
-      "addon.xml": "ca62a892943ebc4ab094f2a321150973223894352aabb8b38deff2b0a24a6afd",
+      "addon.xml": "f1a329cef856efbeb9febcab5027a1ee7a5fde52c92920c6d9b37485e80313cc",
       "default.py": "c5c855c4f6df34c0835f6977f9e97aaafe2d479ea91a8bf089abf6f20cccf340",
       "resources/language/resource.language.en_gb/strings.po": "91052a8b66c9673bbbd6dd04c2bea53cf38a7731c63a3b815cd8ebfee03c5934",
       "resources/language/resource.language.zh_cn/strings.po": "b4e336a1176730829e293f8406c805490ae8cab97146aad775a3a9e68dd2ce84"
@@ -979,7 +979,7 @@
       "resources/white.png": "1b285f3936913e90a0dd6e0e07b8f09b964a4e4b95cca70b1883a576183642fc"
     },
     "script.bobbi.start": {
-      "addon.xml": "0dea1fb114b8286106e8b5d2b4d451d4721705ed242a3eee992bec4ab8952da0",
+      "addon.xml": "3e18a1382cb17d28e40a33771f5ed16d139aefac818e73f687f689f24ef2ac6d",
       "default.py": "61a8c8dea81ac2d99b97a3bcf5f5927a61cffdded9bbbcfe1e2a33aafaa57c89",
       "resources/language/resource.language.en_gb/strings.po": "402f393a70e537cfe5c1a5e49e5649351ef75735fd40bd7172788ca97e35a1bc",
       "resources/language/resource.language.zh_cn/strings.po": "b26424b0f8df63894e9eed5d6df3037003c7f62ab17d3007e9690b8bff55859e"
@@ -1170,7 +1170,7 @@
       "resources/settings.xml": "422d302f662b1eca9e872cb663f342cd757d29dd3e24124fa2779486b46a3b3b"
     },
     "script.module.bobbi.platform": {
-      "addon.xml": "4fef8a01fb5a5a7792d3e4328edda6f24771c387fe30a6e22cfb5c5d20339e45",
+      "addon.xml": "9c82f9ee83bf818e7220ec604ec1bf1e8a3ecde8c4b9275d836a161f82fd9b06",
       "lib/bobbi_platform/__init__.py": "691d6a67c49a1ef4a8d8f5e6c5d732f271a4ffbcd755eb4b1da424b87554fb97",
       "lib/bobbi_platform/_vendor/__init__.py": "22e2f9041b74d877917f3bf76e71e521b21368602291a46e4cbc8218c45f233b",
       "lib/bobbi_platform/_vendor/segno/__init__.py": "d6fec9545c9e5f4738f56d74940d4874dfaa78b2bb8180d463035679284995ae",
@@ -1211,7 +1211,7 @@
       "lib/bobbi_platform/diagnostics_ui.py": "5c34251a8b453ce9156dacba8746cd670cd42013e4bee720c1b88e9971fae68c",
       "lib/bobbi_platform/downloads.py": "323ff7ef3ba0ea5831fbfa0871fbeaf17da99fe0c4a5b1c8e3f05f4084984c8a",
       "lib/bobbi_platform/emby_artwork.py": "a3df0c077efb5ca9d8e2ebfbec6b74b9a58c38e87e58e98b7c1063cf3c270c5a",
-      "lib/bobbi_platform/emby_dynamic.py": "a94cf3f98a702b3ad917b7938398cbae96619283dac6e5913e6e5dec314e7917",
+      "lib/bobbi_platform/emby_dynamic.py": "f2d8be635f6d357bad5b6082eb1e09a500e32e5bafbc99523d7c9cf177c4e72b",
       "lib/bobbi_platform/emby_session.py": "2a5e3931919f4870181d4dd85bae5d450fd5ea8b3b1c2401ffab3a0e753d7fff",
       "lib/bobbi_platform/emby_version_resume.py": "896a68b81139369056a29526c3d15f6586f41663059ce1e302fffaa2faa93c3b",
       "lib/bobbi_platform/environment.py": "5d5bc2397500dc3eebe94c1c1e382f98fa05d5a15ac4df3a471d7a65ce8012ba",
@@ -1327,7 +1327,7 @@
       "1080p/Custom_1190_TMDB_Info.xml": "60dc8476682badb0b776aa731f3702590b46bb03d6c3913da8852ea3dc28bfe7",
       "1080p/Custom_1195_AM6BStreamingHub.xml": "ced8f4c6eabde9b14e41aa24df8b8e26ef1ea4d4ccf0b7c0f4da0c857114f9a2",
       "1080p/Custom_1196_BobbiSearch.xml": "5e87d87f109036fdc50a4bb529aadc787c95d2cc5a27cbdf8cc0ddcc581ed62f",
-      "1080p/Custom_1197_BobbiPersonal.xml": "f63a4ae7688226b2861df438c98b4c0f5a4437fc087f3de559e0d42ea0449d31",
+      "1080p/Custom_1197_BobbiPersonal.xml": "c1a06199873fb75333e311327957b5b7bc6422a8efef15631a4cb077b69f1ace",
       "1080p/Custom_1198_BobbiAnime.xml": "a861a6030df485ba11840ac41fb717821be04bfca46501d9ea7d4c41914995fc",
       "1080p/Custom_1199_HomeSection.xml": "efae8542f8ee1c3b08b5ab95593eee0c8894c8e5c934bed41c4293e72fbfed17",
       "1080p/custom_OptionsDialog.xml": "042fbdbc6fbed8c1047501ff3a1e09ff2e2327e412a293d4363dacbc5e7fa750",
@@ -1337,7 +1337,7 @@
       "1080p/Defaults.xml": "c60b324ceffe299a472acaf103de9067dfffdbb972950b8ac5dde4db294d718e",
       "1080p/DialogAddonInfo.xml": "6a966125915ebfa7e5d374557bee6d8fd86cb795cd29482626c9ad97160a4d98",
       "1080p/DialogAddonSettings.xml": "82dc4c0335ec343a874873cc58a411a3983c4f41f720b745c6832b93f90c2270",
-      "1080p/DialogBusy.xml": "ae7525472bf2a92ae14a3057061075aea63d6c522ef32223a8160376f8e93457",
+      "1080p/DialogBusy.xml": "38611c4888472ed8bd2a7cabae43cdbd60a25b354e522c9bcdfe302de493723e",
       "1080p/DialogButtonMenu.xml": "6fc2c203127eb10d585dd0175495c2ac2c8557ac620f0b50ac7c59a2d6699ea2",
       "1080p/DialogColorPicker.xml": "24c4289160f0fa7157405fd90effb70098aa0c54da75488ee95c3cc9342a2a7d",
       "1080p/DialogConfirm.xml": "0d6d81b65946cb2f58bbca542f26c3d9ec250fd5bff1e05a0a2948b3fcbe6180",
@@ -1413,7 +1413,7 @@
       "1080p/MyPVRRecordings.xml": "15122ab4fa6e4a01aa16bc314d84ac3b61dcd0316511fdf0b5a9bd0739da6f9b",
       "1080p/MyPVRSearch.xml": "dbf79edf74ea2e8ee80ef8de4cb47d2bd33eefadc3865cb1d7338ff17d806a03",
       "1080p/MyPVRTimers.xml": "387c39e0d127dd8a3ca4764ad829d844a937b1c38db0099ae3acf3a44738eb5f",
-      "1080p/MyVideoNav.xml": "67db743cd384fad60811881aac5041f9f667ee98729dc509616169b8835e636c",
+      "1080p/MyVideoNav.xml": "0e83ba366734b00a58c721ce7306c5cacad928596c2b9d5091d75fada8d4a544",
       "1080p/MyWeather.xml": "11698b8168a8222d19f6322413fe7884d7956d48f949dec05d2d921eec47590d",
       "1080p/PlayerControls.xml": "98414fad4186f3fc29e84e828abe7cf09ad4bcff1512e232f707ef0bb2ca5320",
       "1080p/Pointer.xml": "11b5dc7070797bcac7200a4ae5c1ad0bb22e1f623573dda11fa80da8c487f940",
@@ -1433,7 +1433,7 @@
       "1080p/SmartPlaylistEditor.xml": "42d94a8a07d236881a722c06091d4eb457f5bf0f532cfbabbd6c018e6790f749",
       "1080p/SmartPlaylistRule.xml": "4145f2c09c454f9ab8c068eea3fe5b0afb58f0ef94c2bc88d66441256a43d0c0",
       "1080p/Startup.xml": "3b705c750c5e2c7d865a39bcf5780259803c6488148e3b372eddb695247c134e",
-      "1080p/Timers.xml": "1372344d02c7049bab28f2b8384dddd2c6a8e20e3745cde670de2b7f45370d12",
+      "1080p/Timers.xml": "ec8cc84ec7ca03fa34fdf39bb61dbe370a47c5ae7e38e50ef3b37cbdf3c0f278",
       "1080p/Variables.xml": "64376bb70518f84cb654ad1a88e7f9d965b4b4d8fbe6315768cafb7700db7eb0",
       "1080p/VideoFullScreen.xml": "0e1cfaa76ae01a0dd8a14955dbc4c1f288b63f2ebd665b04b8eafdbd7111543f",
       "1080p/VideoOSD.xml": "f5e007449a1e590cb0c830a80a7f72a4a9af83ec6b02c30e5bdfd90e6c32d641",
@@ -1446,7 +1446,7 @@
       "1080p/ViewsPVRGuide.xml": "3c95b560d7f14dc17a4e3eb504fb7d755e64dd9234b2de44f14f4c6454c8d197",
       "1080p/ViewsVideoLibrary.xml": "4c025d6364f805e510fa2795bdacaf789a9239a98b3bdb475a5a72714a0fcb3d",
       "1080p/ViewsWeather.xml": "681b3172517185e3662c7d27c9f8040e763f71bb54b46b1d153289092572320a",
-      "addon.xml": "3d212ecadf201ba316719c2565b91b8db8acca9d4e61c00c884a38da23273b8d",
+      "addon.xml": "1af5dba9f9d2288ed0ff09eb9e2693b4b17fb07d396448144252cdd8003b7ae3",
       "backgrounds/media-overlay.jpg": "c74612b7e5529cbbf0297e304ca70a6839dc986e8024b9e2f7d970b1ac5f192f",
       "backgrounds/settings.jpg": "5a4f0f4d1aead0eec5b2020091f5eeb8081796f6a6d82562487a41e41d34306c",
       "backgrounds/tv.jpg": "57a1216595dafb728cff8373a0d036369a6cfcba0d7c4da38c124aade6f28490",
