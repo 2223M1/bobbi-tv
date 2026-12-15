@@ -60,6 +60,20 @@ def test_player_metadata_has_a_seasonless_path_and_shows_composed_titles_once():
             assert '!String.IsEqual(VideoPlayer.Season,-1)' in node.get('condition')
     assert [numbers[i].text for i in (1, 3)] == [
         'Episode $INFO[VideoPlayer.Episode]', '第$INFO[VideoPlayer.Episode]集']
-    resolution = doc.find("variable[@name='ResolutionLabel']/value")
-    assert resolution.text == '$INFO[Player.Process(videowidth)]×$INFO[Player.Process(videoheight)]'
-    assert resolution.get('condition').count('Integer.IsGreater(') == 2
+
+
+def test_resolution_is_a_class_not_the_padded_decoder_surface():
+    values = ET.parse(SKIN / '1080p/Variables.xml').findall("variable[@name='ResolutionLabel']/value")
+    by_input = {key: node.text for node in values
+                for key in re.findall(r'VideoPlayer\.VideoResolution,([0-9K]+)\)', node.get('condition'))}
+    assert by_input == {'480': 'SD', '540': 'SD', '576': 'SD', '720': 'HD', '1080': 'Full HD',
+                        '4K': '$INFO[VideoPlayer.VideoResolution]', '8K': '$INFO[VideoPlayer.VideoResolution]'}
+
+
+def test_track_hints_omit_the_separator_when_there_is_no_stream():
+    osd = ET.parse(SKIN / '1080p/VideoOSD.xml')
+    hints = [p.text for p in osd.findall(".//property[@name='hint']")]
+    assert '$LOCALIZE[32211]$VAR[AudioLangLabel, · ]' in hints
+    assert '$LOCALIZE[32210]$VAR[SubtitleLabel, · ]' in hints
+    values = ET.parse(SKIN / '1080p/Variables.xml').find("variable[@name='AudioLangLabel']")
+    assert all(' · $VAR[AudioCodecLabel]' not in v.text for v in values)

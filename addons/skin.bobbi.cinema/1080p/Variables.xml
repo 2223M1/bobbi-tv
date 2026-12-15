@@ -321,9 +321,11 @@
     <value>SDR</value>
   </variable>
   <variable name="ResolutionLabel">
-    <value condition="Integer.IsGreater(Player.Process(videowidth),0) + Integer.IsGreater(Player.Process(videoheight),0)">$INFO[Player.Process(videowidth)]×$INFO[Player.Process(videoheight)]</value>
-    <value condition="String.IsEqual(VideoPlayer.VideoResolution,4K)">4K</value>
-    <value condition="!String.IsEmpty(VideoPlayer.VideoResolution)">$INFO[VideoPlayer.VideoResolution]P</value>
+    <!-- Kodi reports resolution classes. Decoder surfaces can include alignment padding. -->
+    <value condition="String.IsEqual(VideoPlayer.VideoResolution,480) | String.IsEqual(VideoPlayer.VideoResolution,540) | String.IsEqual(VideoPlayer.VideoResolution,576)">SD</value>
+    <value condition="String.IsEqual(VideoPlayer.VideoResolution,720)">HD</value>
+    <value condition="String.IsEqual(VideoPlayer.VideoResolution,1080)">Full HD</value>
+    <value condition="String.IsEqual(VideoPlayer.VideoResolution,4K) | String.IsEqual(VideoPlayer.VideoResolution,8K)">$INFO[VideoPlayer.VideoResolution]</value>
   </variable>
   <variable name="AudioLabel">
     <value condition="!String.IsEmpty(VideoPlayer.AudioLanguage)">$INFO[VideoPlayer.AudioLanguage]$INFO[VideoPlayer.AudioCodec, · ]$INFO[VideoPlayer.AudioChannels, · ,ch]</value>
@@ -446,11 +448,11 @@
     <value>$INFO[VideoPlayer.AudioCodec]</value>
   </variable>
   <variable name="AudioLangLabel">
-    <value condition="String.IsEqual(VideoPlayer.AudioLanguage,chi) | String.IsEqual(VideoPlayer.AudioLanguage,zho) | String.IsEqual(VideoPlayer.AudioLanguage,Chinese)">$LOCALIZE[32250] · $VAR[AudioCodecLabel]</value>
-    <value condition="String.IsEqual(VideoPlayer.AudioLanguage,eng) | String.IsEqual(VideoPlayer.AudioLanguage,English)">$LOCALIZE[32253] · $VAR[AudioCodecLabel]</value>
-    <value condition="String.IsEqual(VideoPlayer.AudioLanguage,jpn) | String.IsEqual(VideoPlayer.AudioLanguage,Japanese)">$LOCALIZE[32254] · $VAR[AudioCodecLabel]</value>
-    <value condition="String.IsEqual(VideoPlayer.AudioLanguage,kor) | String.IsEqual(VideoPlayer.AudioLanguage,Korean)">$LOCALIZE[32255] · $VAR[AudioCodecLabel]</value>
-    <value condition="!String.IsEmpty(VideoPlayer.AudioLanguage)">$INFO[VideoPlayer.AudioLanguage] · $VAR[AudioCodecLabel]</value>
+    <value condition="String.IsEqual(VideoPlayer.AudioLanguage,chi) | String.IsEqual(VideoPlayer.AudioLanguage,zho) | String.IsEqual(VideoPlayer.AudioLanguage,Chinese)">$LOCALIZE[32250]$VAR[AudioCodecLabel, · ]</value>
+    <value condition="String.IsEqual(VideoPlayer.AudioLanguage,eng) | String.IsEqual(VideoPlayer.AudioLanguage,English)">$LOCALIZE[32253]$VAR[AudioCodecLabel, · ]</value>
+    <value condition="String.IsEqual(VideoPlayer.AudioLanguage,jpn) | String.IsEqual(VideoPlayer.AudioLanguage,Japanese)">$LOCALIZE[32254]$VAR[AudioCodecLabel, · ]</value>
+    <value condition="String.IsEqual(VideoPlayer.AudioLanguage,kor) | String.IsEqual(VideoPlayer.AudioLanguage,Korean)">$LOCALIZE[32255]$VAR[AudioCodecLabel, · ]</value>
+    <value condition="!String.IsEmpty(VideoPlayer.AudioLanguage)">$INFO[VideoPlayer.AudioLanguage]$VAR[AudioCodecLabel, · ]</value>
     <value>$VAR[AudioCodecLabel]</value>
   </variable>
   <variable name="SubtitleToggleLabel">

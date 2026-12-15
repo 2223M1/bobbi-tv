@@ -77,12 +77,12 @@
         <content>
           <item>
             <label>$LOCALIZE[32210]</label><icon>bobbi/glass/icons/bubble-captions.png</icon>
-            <property name="hint">$LOCALIZE[32210] · $VAR[SubtitleLabel]</property>
+            <property name="hint">$LOCALIZE[32210]$VAR[SubtitleLabel, · ]</property>
             <onclick>ActivateWindow(1144)</onclick>
           </item>
           <item>
             <label>$LOCALIZE[32211]</label><icon>bobbi/glass/icons/waveform.png</icon>
-            <property name="hint">$LOCALIZE[32211] · $VAR[AudioLangLabel]</property>
+            <property name="hint">$LOCALIZE[32211]$VAR[AudioLangLabel, · ]</property>
             <onclick>ActivateWindow(1145)</onclick>
           </item>
         </content>
