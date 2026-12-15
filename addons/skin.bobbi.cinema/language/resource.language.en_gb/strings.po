@@ -1344,11 +1344,19 @@ msgid "Setup Guide & Check"
 msgstr ""
 
 msgctxt "#31688"
-msgid "Enter title to search movies, shows, anime & cast"
+msgid "Enter a title to search online for movies, TV shows and anime"
 msgstr ""
 
 msgctxt "#31689"
-msgid "All Titles"
+msgid "Search Online"
+msgstr ""
+
+msgctxt "#31968"
+msgid "My Library"
+msgstr ""
+
+msgctxt "#31969"
+msgid "Other Sources"
 msgstr ""
 
 msgctxt "#31690"
@@ -2349,4 +2357,44 @@ msgstr ""
 
 msgctxt "#31491"
 msgid "min"
+msgstr ""
+
+msgctxt "#31970"
+msgid "No matching titles"
+msgstr ""
+
+msgctxt "#31971"
+msgid "Try a shorter title or change the search location."
+msgstr ""
+
+msgctxt "#31972"
+msgid "No titles indexed yet"
+msgstr ""
+
+msgctxt "#31973"
+msgid "Add a folder and scan it to find your own videos here."
+msgstr ""
+
+msgctxt "#31974"
+msgid "Manage Library"
+msgstr ""
+
+msgctxt "#31975"
+msgid "Library unavailable"
+msgstr ""
+
+msgctxt "#31976"
+msgid "Try again or check your sources in My Library."
+msgstr ""
+
+msgctxt "#31977"
+msgid "Search Again"
+msgstr ""
+
+msgctxt "#31978"
+msgid "Retry"
+msgstr ""
+
+msgctxt "#31979"
+msgid "No match in My Library"
 msgstr ""

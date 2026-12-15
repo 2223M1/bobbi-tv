@@ -1,6 +1,28 @@
 <?xml version='1.0' encoding='utf-8'?>
 <includes>
+  <variable name="ResultsEmptyTitle">
+    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),unindexed)">$LOCALIZE[31972]</value>
+    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),error)">$LOCALIZE[31975]</value>
+    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),empty)">$LOCALIZE[31979]</value>
+    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),online)">$LOCALIZE[31970]</value>
+    <value>$LOCALIZE[31581]</value>
+  </variable>
+  <variable name="ResultsEmptyHint">
+    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),unindexed)">$LOCALIZE[31973]</value>
+    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),error)">$LOCALIZE[31976]</value>
+    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),empty)">$LOCALIZE[31971]</value>
+    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),online)">$LOCALIZE[31971]</value>
+    <value>$LOCALIZE[31583]</value>
+  </variable>
+  <variable name="ResultsEmptyButton">
+    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),unindexed)">$LOCALIZE[31974]</value>
+    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),error)">$LOCALIZE[31978]</value>
+    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),empty)">$LOCALIZE[31977]</value>
+    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),online)">$LOCALIZE[31977]</value>
+    <value>$LOCALIZE[31584]</value>
+  </variable>
   <variable name="DirHeading">
+    <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Search.Source))">$INFO[ListItem.Property(Bobbi.Search.Source)]</value>
     <value condition="Container.Content(episodes) + !String.IsEmpty(ListItem.TVShowTitle)">$INFO[ListItem.TVShowTitle]</value>
     <value condition="Container.Content(seasons) + !String.IsEmpty(ListItem.TVShowTitle)">$INFO[ListItem.TVShowTitle]</value>
     <value condition="[Container.Content(seasons) | Container.Content(episodes)] + !String.IsEmpty(Container.FolderName)">$INFO[Container.FolderName]</value>
@@ -62,6 +84,7 @@
     <value>$INFO[ListItem.Genre]</value>
   </variable>
   <variable name="WallSubline">
+    <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Search.Source))">$INFO[ListItem.Property(Bobbi.Search.Source)]</value>
     <value condition="Container.Content(seasons) + String.IsEqual($LOCALIZE[31459],en)">$INFO[ListItem.Year]$INFO[ListItem.Property(Bobbi.EpisodeCount),    Episodes: ]</value>
     <value condition="Container.Content(seasons)">$INFO[ListItem.Year]$INFO[ListItem.Property(Bobbi.EpisodeCount),    共 , 集]</value>
     <value condition="!String.IsEmpty(ListItem.Episode) + !String.IsEqual(ListItem.Episode,-1)">$VAR[EpisodeCode]</value>
@@ -172,7 +195,7 @@
 
       <!-- Storefront Spotlight Title when focused on a real movie / show poster -->
       <control type="group">
-        <visible>!$EXP[BobbiInLibrary] + [Container.Content(movies) | Container.Content(tvshows) | Container.Content(sets) | Container.Content(videos)] + !$EXP[BobbiIsRetry] + !$EXP[BobbiIsMore] + !String.IsEmpty(ListItem.Label)</visible>
+        <visible>!$EXP[BobbiInLibrary] + [Container.Content(movies) | Container.Content(tvshows) | Container.Content(sets) | Container.Content(videos)] + !$EXP[BobbiIsRetry] + !$EXP[BobbiIsMore] + !String.IsEmpty(ListItem.Label) + String.IsEmpty(Container.Property(Bobbi.Search.State))</visible>
         <control type="label">
           <left>0</left><top>24</top><width>1320</width><height>66</height>
           <label>$VAR[PosterPlaceholderTitle]</label>
@@ -208,7 +231,7 @@
 
       <!-- Generic Section Heading (Seasons, Episodes, Category Grids, Folders, or Retry State) -->
       <control type="group">
-        <visible>!$EXP[BobbiInLibrary] + ![[Container.Content(movies) | Container.Content(tvshows) | Container.Content(sets) | Container.Content(videos)] + !$EXP[BobbiIsRetry] + !$EXP[BobbiIsMore] + !String.IsEmpty(ListItem.Label)]</visible>
+        <visible>!$EXP[BobbiInLibrary] + ![[Container.Content(movies) | Container.Content(tvshows) | Container.Content(sets) | Container.Content(videos)] + !$EXP[BobbiIsRetry] + !$EXP[BobbiIsMore] + !String.IsEmpty(ListItem.Label) + String.IsEmpty(Container.Property(Bobbi.Search.State))]</visible>
         <control type="label">
           <left>0</left><top>24</top><width>1360</width><height>66</height>
           <label>$VAR[DirHeading]</label>
@@ -605,13 +628,13 @@
       </control>
     </definition>
   </include>
-  <!-- premium TV on-device Poster Caption: clean borderless posters at rest; centered caption on focus (never on retry cards) -->
+  <!-- Keep library labels visible side by side, even when another copy has focus. -->
   <include name="WallCaption">
     <param name="focused">false</param>
     <param name="color">FFFFFFFF</param>
     <definition>
       <control type="group">
-        <visible>$PARAM[focused] + !$EXP[BobbiIsRetry]</visible>
+        <visible>[$PARAM[focused] | !String.IsEmpty(ListItem.Property(Bobbi.Search.Source))] + !$EXP[BobbiIsRetry]</visible>
         <control type="label">
           <left>12</left><top>362</top><width>232</width><height>26</height>
           <label>$VAR[WallTitle]</label>

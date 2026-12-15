@@ -852,7 +852,11 @@ def _render_directory(data, item_builder, category_label, content_type, next_act
                       else _build_url(retry_action, **retry_params))
             xbmcplugin.addDirectoryItems(handle, [(target, retry, not bool(rail))])
             kodilog("AM6B directory provider unavailable; retry row retained", xbmc.LOGWARNING)
-            xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
+            if retry_action == 'am6b_streaming_search' and not rail and hasattr(xbmcplugin, 'setProperty'):
+                from lib.cinema.search_groups import finish_results
+                finish_results(handle)
+            else:
+                xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
         else:
             xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
         return True
@@ -880,7 +884,11 @@ def _render_directory(data, item_builder, category_label, content_type, next_act
     if next_action and total_pages > page and not rail:
         _add_next_item(directory_items, next_action, page, **(next_params or {}))
     xbmcplugin.addDirectoryItems(handle, directory_items)
-    xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
+    if next_action == 'am6b_streaming_search' and not rail and hasattr(xbmcplugin, 'setProperty'):
+        from lib.cinema.search_groups import finish_results
+        finish_results(handle, empty_state='' if directory_items else 'online')
+    else:
+        xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
     from lib.clients.tmdb.frontend_metadata import flush
     flush()
     from lib.clients.tmdb.season_cards import enqueue_directory

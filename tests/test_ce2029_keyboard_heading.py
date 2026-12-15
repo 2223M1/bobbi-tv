@@ -9,7 +9,7 @@ import pytest
 ROOT=Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize('section,heading', [('multi','搜索影视'),('tv','搜索电视剧'),
+@pytest.mark.parametrize('section,heading', [('multi','在线搜片'),('tv','搜索电视剧'),
     ('movie','搜索电影'),('anime_tv','搜索动漫'),('anime_movie','搜索动漫电影')])
 def test_product_search_passes_nonempty_heading_and_cancel_does_not_navigate(monkeypatch,section,heading):
     calls=[]

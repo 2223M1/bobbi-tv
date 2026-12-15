@@ -1345,12 +1345,20 @@ msgid "Setup Guide & Check"
 msgstr "向导与诊断"
 
 msgctxt "#31688"
-msgid "Enter title to search movies, shows, anime & cast"
-msgstr "输入片名，搜索电影、剧集、动漫与演员"
+msgid "Enter a title to search online for movies, TV shows and anime"
+msgstr "输入片名，在线搜索电影、剧集与动漫"
 
 msgctxt "#31689"
-msgid "All Titles"
-msgstr "全部影视"
+msgid "Search Online"
+msgstr "在线搜片"
+
+msgctxt "#31968"
+msgid "My Library"
+msgstr "我的片库"
+
+msgctxt "#31969"
+msgid "Other Sources"
+msgstr "其他来源"
 
 msgctxt "#31690"
 msgid "Trending Now"
@@ -2351,3 +2359,43 @@ msgstr "显示密码"
 msgctxt "#31491"
 msgid "min"
 msgstr "分钟"
+
+msgctxt "#31970"
+msgid "No matching titles"
+msgstr "没有匹配的作品"
+
+msgctxt "#31971"
+msgid "Try a shorter title or change the search location."
+msgstr "试试更短的片名，或返回选择其他来源。"
+
+msgctxt "#31972"
+msgid "No titles indexed yet"
+msgstr "片库还没有收录作品"
+
+msgctxt "#31973"
+msgid "Add a folder and scan it to find your own videos here."
+msgstr "在片库中添加目录并扫描后，就能在这里搜到自己的影片。"
+
+msgctxt "#31974"
+msgid "Manage Library"
+msgstr "管理片库"
+
+msgctxt "#31975"
+msgid "Library unavailable"
+msgstr "片库暂时无法读取"
+
+msgctxt "#31976"
+msgid "Try again or check your sources in My Library."
+msgstr "请重试，或返回我的片库检查来源。"
+
+msgctxt "#31977"
+msgid "Search Again"
+msgstr "重新搜索"
+
+msgctxt "#31978"
+msgid "Retry"
+msgstr "重试"
+
+msgctxt "#31979"
+msgid "No match in My Library"
+msgstr "我的片库中没有找到"

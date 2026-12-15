@@ -49,7 +49,7 @@ HOME_SPACE_SPECS = (
     ('sources', 31529, '云盘与共享源', 'Cloud & Shares', 'cloud-outline', False, False, 'directory', 'plugin://plugin.video.bobbi.library/'),
     ('media_servers', 31530, '媒体服务器', 'Media Servers', 'drive-outline', False, False, 'directory', 'plugin://plugin.video.bobbi.library/?action=root&kind=media_server'),
     ('favourites', 31531, 'Kodi 收藏', 'Favourites', 'heart-outline', False, False, 'window', 'ActivateWindow(favouritesbrowser)'),
-    ('search', 31532, '搜索', 'Search', 'search', False, True, 'plugin', 'RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&section=multi")'),
+    ('search', 31532, '搜索', 'Search', 'search', False, True, 'window', 'ActivateWindow(1196)'),
     ('settings', 31533, '设置', 'Settings', 'gear', False, True, 'window', 'ActivateWindow(Settings)'),
 )
 HOME_SPACES = tuple((key, title) for key, _, title, _, _, _, _, _, _ in HOME_SPACE_SPECS)

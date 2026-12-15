@@ -58,4 +58,4 @@ def test_native_keyboard_result_requires_done_and_keeps_return(monkeypatch, acti
     url = calls[0][len(prefix):-len(suffix)]
     assert urlsplit(url).netloc == 'plugin.video.bobbi'
     assert parse_qs(urlsplit(url).query) == {
-        'action': ['bobbi_search_groups'], 'query': [SECOND_CHOICE]}
+        'action': ['am6b_streaming_search'], 'query': [SECOND_CHOICE], 'section': ['multi'], 'page': ['1']}

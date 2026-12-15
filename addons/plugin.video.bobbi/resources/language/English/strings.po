@@ -7366,3 +7366,43 @@ msgstr "Original file not found yet. Keep looking?\nChoose No to select the file
 msgctxt "#91994"
 msgid "Press Back to cancel."
 msgstr "Press Back to cancel."
+
+msgctxt "#92000"
+msgid "Search Online"
+msgstr ""
+
+msgctxt "#92001"
+msgid "Search My Library"
+msgstr ""
+
+msgctxt "#92002"
+msgid "Search Other Sources"
+msgstr ""
+
+msgctxt "#92003"
+msgid "Cloud drives"
+msgstr ""
+
+msgctxt "#92004"
+msgid "Network folders"
+msgstr ""
+
+msgctxt "#92005"
+msgid "Search remaining libraries"
+msgstr ""
+
+msgctxt "#92006"
+msgid "Some libraries could not be searched"
+msgstr ""
+
+msgctxt "#92007"
+msgid "Library unavailable"
+msgstr ""
+
+msgctxt "#92008"
+msgid "No matching titles"
+msgstr ""
+
+msgctxt "#92009"
+msgid "No titles indexed yet"
+msgstr ""

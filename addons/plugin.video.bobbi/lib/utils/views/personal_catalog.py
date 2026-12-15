@@ -398,6 +398,271 @@ def file_size(value):
     return size_label(value)
 
 
+def _append_page(entry, account, query, page, mode, source_name=''):
+    """All entry points use the same scope-bound actions, history and file identity."""
+    from bobbi_platform.pan_accounts import ALL_NAMES as NAMES
+    revision = page.get('projection_revision', '')
+    rail = mode == 'rail'
+    mounted = account.get('reference_kind') in TYPED_KINDS
+    presentation_scope = scope_key(account)
+    history = {}
+    if not mounted and any(row.get('entity_kind') == 'file' for row in page['items']):
+        from lib.db.file_history import FileHistory, KEY
+        try:
+            history = FileHistory().database.get_key_checked(KEY) or {}
+        except (OSError, ValueError, TypeError):
+            pass
+    progress = file_progress(page['items'], account, history) if type(history) is dict else {}
+    availability = {'observed_present': _tr(91330, '已收录'),
+        'observed_absent': _tr(91331, '来源未发现此文件'), 'source_unavailable': _tr(91332, '来源暂不可用'),
+        'unverified': _tr(91333, '需重新扫描')}
+    projections = {}  # One immutable work/season view per directory render.
+    for card in page['items']:
+        target, folder = card_target(card, account, query, revision)
+        if mode == 'review' and card['entity_kind'] == 'file':
+            target = route(action='personal_catalog_manage', object_id=card['entity_id'],
+                           source_id=query.get('source_id'), **scope_params(account))
+        title = card['display_title']
+        detail = availability.get(card.get('availability'), _tr(91333, '需重新扫描'))
+        if mode == 'review':
+            detail = _review_label(card.get('review_state')) + ' · ' + detail
+        if card['entity_kind'] != 'file':
+            detail += _tr(91608, ' · %d 个文件版本') % card.get('variant_count', 0)
+        else:
+            detail += ' · ' + ({'local_path': _tr(91609, '本地'), 'network_path': _tr(91610, '网络目录（实验）')}.get(account.get('reference_kind'), 'CD2') + _tr(91611, ' · 从头播放，不继承旧路径进度') if mounted else
+                              NAMES.get(account['provider'], account['provider']))
+            from bobbi_core.server_ref import resumable
+            if not mounted and account['provider'] != 'emby' and not resumable(account):
+                detail += _tr(91612, ' · 从头播放，历史进度仅供查看')
+            from bobbi_core.catalog_display import file_description
+            descriptions = [file_description(card)]
+            sources = card.get('sources') or []
+            descriptions.extend(row['name'] for row in sources)
+            if card.get('source_total', 0) > len(sources):
+                descriptions.append(_tr(91613, '等 %d 个来源') % card['source_total'])
+            detail += ''.join(' · ' + value for value in descriptions if value)
+            if card.get('truncated'):
+                detail += _tr(91614, ' · 显示已截短，原记录保留')
+        properties = {'Bobbi.CardKey': 'catalog:' + presentation_scope + ':' + card['entity_id'],
+            'Bobbi.File.State': card.get('availability', 'unverified'),
+            'Bobbi.Review.State': card.get('review_state', ''),
+            'Bobbi.Catalog.MediaKind': card.get('media_kind', 'unknown'),
+            'Bobbi.Title.zh': title}
+        variants = variants_target(card, account, query)
+        if variants and variants != target:
+            properties['Bobbi.Catalog.Variants'] = variants
+        if card['entity_kind'] in ('file', 'work') and not card.get('supplement'):
+            properties['Bobbi.Catalog.Supplements'] = route(action='personal_catalog', view='supplements',
+                parent_entity_id=card['entity_id'], **scope_params(account))
+        if card.get('supplement'):
+            from lib.utils.views.catalog_supplement_ui import supplement_label
+            supplement = card['supplement']
+            detail += _tr(91615, ' · %s：%s') % (supplement_label(supplement['kind']), supplement['title'])
+            if supplement.get('state') != 'confirmed':
+                detail += _tr(91616, ' · 主作品或版本已变化，请核对关联')
+        if rail and not mounted:
+            properties['node.visible'] = ('String.IsEqual(Window(Home).Property(Bobbi.Rail.Scope.%s),%s)'
+                % ('115.personal' if account['provider'] == '115' else account['provider'], presentation_scope))
+        if card['entity_id'] in progress:
+            properties['PercentPlayed'] = progress[card['entity_id']]
+            detail += _tr(91617, ' · 本文件已观看 %d%%') % progress[card['entity_id']]
+        properties['Bobbi.Catalog.ActionLabel'] = (
+            _tr(91618, '整理原文件') if mode == 'review' and card['entity_kind'] == 'file' else
+            _tr(91621, '播放本文件') if not folder and card['entity_kind'] != 'file' else
+            (_tr(91619, '从头播放本文件') if mounted else
+             _tr(91621, '播放本文件') if account.get('provider') == 'emby' else
+             _tr(91619, '从头播放本文件') if account.get('provider') in SERVER_PROVIDERS else
+             _tr(91620, '继续播放本文件') if card['entity_id'] in progress else _tr(91621, '播放本文件'))
+            if card['entity_kind'] == 'file' else
+            _tr(91622, '选择文件版本') if card['entity_kind'] == 'episode' or card.get('media_kind') == 'movie' else
+            _tr(91623, '选择分集') if card['entity_kind'] == 'season' else
+            _tr(91624, '选择季集') if card.get('media_kind') == 'tv' else _tr(91625, '查看原文件'))
+        if source_name:
+            properties['Bobbi.Search.Source'] = source_name
+            detail = source_name + ' · ' + detail
+        item = entry(title, target, folder, detail, properties)
+        info = dict(title=title, mediatype={'work': {'tv': 'tvshow', 'movie': 'movie'}.get(
+            card.get('media_kind'), 'video'), 'season': 'season', 'episode': 'episode'}.get(card['entity_kind'], 'video'))
+        for field in ('season', 'episode', 'year'):
+            if type(card.get(field)) is int:
+                info[field] = card[field]
+        item.setInfo('video', info)
+        try:
+            decorate(item, card, projections)
+        except (ImportError, AttributeError, ValueError, TypeError, KeyError, RuntimeError):
+            pass  # Missing public metadata cannot hide a real local file.
+        if card['entity_kind'] == 'file' and hasattr(item, 'addContextMenuItems'):
+            item.addContextMenuItems([(_tr(91626, '整理这个原文件'), 'RunPlugin(' + route(
+                action='personal_catalog_manage', object_id=card['entity_id'],
+                source_id=query.get('source_id'), **scope_params(account)) + ')'),
+                (_tr(91627, '查看文件与媒体信息'), 'RunPlugin(' + route(action='personal_catalog_manage',
+                    mode='file_facts', object_id=card['entity_id'], **scope_params(account)) + ')'),
+                (_tr(91628, '整理补充内容关联'), 'RunPlugin(' + route(action='personal_catalog_manage',
+                    mode='supplement', object_id=card['entity_id'], **scope_params(account)) + ')')])
+        elif variants and hasattr(item, 'addContextMenuItems'):
+            item.addContextMenuItems([(_tr(91622, '选择文件版本'), 'ActivateWindow(Videos,"' + variants + '",return)')])
+        if properties.get('Bobbi.Catalog.Supplements') and hasattr(item, 'addContextMenuItems'):
+            item.addContextMenuItems([(_tr(91629, '我的补充内容'), 'ActivateWindow(Videos,"' + properties['Bobbi.Catalog.Supplements'] + '",return)')])
+        if not rail and hasattr(item, 'addContextMenuItems'):
+            item.addContextMenuItems([(_tr(91599, '筛选与排序'), 'RunPlugin(' + filter_target(
+                account, query, review=mode == 'review') + ')'),
+                (_tr(91562, '保存为常用视图'), 'RunPlugin(' + route(action='personal_catalog_manage',
+                    mode='view_save', **scope_params(account), **query) + ')')])
+
+
+def _flush_metadata():
+    try:
+        from lib.clients.tmdb.frontend_metadata import flush
+        flush()
+    except (ImportError, AttributeError, ValueError, RuntimeError):
+        pass
+
+
+_READ_ERRORS = (OSError, RuntimeError, ValueError, TypeError, KeyError)
+
+
+def _accounts(rpc):
+    from bobbi_platform.pan_accounts import scope
+    return [scope(row['account'], authenticated=True) for row in rpc('pan_status', {})['providers']
+            if 'provider' in row['account'] and row['account'].get('authenticated')]
+
+
+def _search_indexes(params, handle, binding, rpc, entry, rows):
+    """Search existing indexes only. Do not enumerate a drive or invoke an external search."""
+    import xbmc
+    import xbmcgui
+    import xbmcplugin
+    import time
+    from bobbi_platform.emby_dynamic import _profile_tag
+    from bobbi_platform.pan_accounts import ALL_NAMES as names
+    from lib.cinema.search_groups import finish_results, query_text
+    term = query_text(params.get('text'))
+    profile = _profile_tag(binding.root())
+    if (not term or params.get('profile', profile) != profile
+            or params.get('view', 'works') != 'works'
+            or any(key in params for key in ('provider', 'source', 'scope', 'namespace', 'reference_kind',
+                                              'cursor', 'parent_entity_id', 'source_id'))):
+        raise ValueError('CATALOG_QUERY_INVALID')
+    offset = int(params.get('offset', '0'))
+    if not 0 <= offset <= 10000 or (offset and not params.get('profile')):
+        raise ValueError('CATALOG_QUERY_INVALID')
+    query = dict(view='works', text=term, sort='name')
+    monitor = xbmc.Monitor()
+    category = _tr(92001, '搜索我的片库') + ' · ' + term
+    start = time.monotonic()
+    failed = []
+    candidates = []
+    try:
+        for account in _accounts(rpc):
+            candidates.append((names.get(account['provider'], account['provider']), account))
+    except _READ_ERRORS:
+        failed.append(_tr(92003, '网盘'))
+    for kind, label in (('mounted_path', 'CD2'), ('local_path', _tr(91609, '本地')),
+                        ('network_path', _tr(92004, '网络目录'))):
+        try:
+            for source in rpc(action_prefix(kind) + 'sources', {})['items']:
+                name = source.get('name') or label
+                try:
+                    account = mounted_for(dict(source=source['id'], reference_kind=kind), rpc)
+                except _READ_ERRORS:
+                    failed.append(name)
+                    continue
+                candidates.append((name, account))
+        except _READ_ERRORS:
+            failed.append(label)
+
+    # Bound the number of scopes per interaction. Continuations are bound to
+    # this profile and the ordered list, and never silently skip a changed root.
+    partitions = [scope_key(account) for _, account in candidates]
+    def identity(start_at, seen, incomplete):
+        values = [partitions, term, profile, start_at, seen, incomplete]
+        return hashlib.sha256(json.dumps(values).encode()).hexdigest()
+    prior = bool(offset and params.get('seen') == '1')
+    prior_failure = bool(offset and params.get('incomplete') == '1')
+    if offset and (offset >= len(candidates) or params.get('partition') != identity(offset, prior, prior_failure)):
+        raise ValueError('CATALOG_AUTHORITY_CHANGED')
+    results, populated, following = [], prior, None
+    for index, (name, account) in enumerate(candidates[offset:], offset):
+        if monitor.abortRequested():
+            return xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
+        if index > offset and (index - offset >= 8 or time.monotonic() - start >= 5):
+            following = index
+            break
+        try:
+            page = query_page(rpc, account, query=query, cursor=None, limit=12)
+            if page['items']:
+                results.append((name, account, page))
+            elif not results and not populated:
+                # Distinguish no matching titles from a library with no works.
+                populated = bool(query_page(rpc, account, query=dict(view='works', sort='name'),
+                                            cursor=None, limit=1)['items'])
+        except _READ_ERRORS:
+            failed.append(name)
+
+    pages, more = [], []
+    for name, account, page in results:
+        first = len(rows)
+        try:
+            _append_page(entry, account, query, page, 'search_scopes', source_name=name)
+        except _READ_ERRORS:
+            del rows[first:]
+            failed.append(name)
+            continue
+        pages.append((name, account, rows[first:], page.get('next_cursor')))
+        del rows[first:]
+    if pages:
+        _flush_metadata()
+
+    # Revalidate after the last slow read. A changed account or mount cannot
+    # publish stale artwork, captions, history or a cursor from its old scope.
+    current = []
+    if any('provider' in account for _, account, _, _ in pages):
+        try:
+            current = _accounts(rpc)
+        except _READ_ERRORS:
+            pass
+    for name, account, items, cursor in pages:
+        try:
+            bound = scope_params(account)
+            if 'source' in bound:
+                mounted_for(bound, rpc)
+            else:
+                account_for(bound, current)
+        except _READ_ERRORS:
+            failed.append(name)
+            continue
+        rows.extend(items)
+        if cursor:
+            more.append((name, route(action='personal_catalog', cursor=cursor, **bound, **query)))
+    for name, target in more:
+        entry(name + ' · ' + _tr(91255, '下一页'), target, properties={'Bobbi.NextPage':'true'})
+    incomplete = prior_failure or bool(failed)
+    if following is not None:
+        seen = populated or bool(rows)
+        entry(_tr(92005, '继续搜索其余片库'), route(action='personal_catalog', mode='search_scopes',
+            view='works', text=term, profile=profile, partition=identity(following, seen, incomplete),
+            offset=following, seen=int(seen), incomplete=int(incomplete)),
+            properties={'Bobbi.NextPage':'true'})
+    binding.require_current()
+    if monitor.abortRequested():
+        return xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
+    xbmcplugin.setPluginCategory(handle, category)
+    xbmcplugin.setContent(handle, 'videos')
+    if failed:
+        # Never pass exception bodies, credentials or remote paths to Kodi.
+        xbmcgui.Dialog().notification(_tr(92006, '部分片库未能读取') if rows else _tr(92007, '片库暂时无法读取'),
+                                      '、'.join(dict.fromkeys(failed))[:90])
+    state = ''
+    if rows:
+        xbmcplugin.addDirectoryItems(handle, rows, len(rows))
+    else:
+        state = 'error' if incomplete else 'empty' if populated else 'unindexed'
+        if not hasattr(xbmcplugin, 'setProperty') and not incomplete:
+            xbmcgui.Dialog().notification(category, _tr(92008, '没有匹配的作品') if state == 'empty'
+                                          else _tr(92009, '片库还没有收录作品'))
+    finish_results(handle, empty_state=state)
+
+
 def execute(params, handle=None, rpc=None, rail_cache=None):
     import xbmc
     import xbmcgui
@@ -440,6 +705,8 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
             xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
             return
         binding, rpc = _profile_rpc(rpc)
+        if mode == 'search_scopes':
+            return _search_indexes(params, handle, binding, rpc, entry, rows)
         if (rail and not params.get('provider') and not params.get('source')) or mode == 'saved':
             from lib.utils.views.catalog_saved_views import current, resolve
             saved = current(params.get('view_id') if mode == 'saved' else None)
@@ -461,31 +728,23 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
         if not mounted and not params.get('provider') and len(accounts) == 1 and not mounts:
             params = dict(params, provider=accounts[0]['provider'], scope=scope_key(accounts[0]))
         if not mounted and not params.get('provider'):
-            search_fields = {}
-            if mode == 'search_scopes':
-                from lib.cinema.search_groups import query_text
-                term = query_text(params.get('text'))
-                if not term:
-                    raise ValueError('CATALOG_QUERY_INVALID')
-                search_fields = dict(text=term, view='works')
-            if not rail and not search_fields:
+            if not rail:
                 entry(_tr(91581, '常用视图'), route(action='personal_catalog', mode='views'))
             for account in accounts:
                 entry(NAMES.get(account['provider'], account['provider']), route(
                     action='personal_catalog', provider=account['provider'], scope=scope_key(account),
                     mode='owned' if mode == 'owned' else None, metadata_key=params.get('metadata_key') if mode == 'owned' else None,
-                    section=params.get('section') if mode == 'owned' else None, **search_fields))
+                    section=params.get('section') if mode == 'owned' else None))
             for source in mounts:
                 from bobbi_platform.catalog_ui import source_status
                 observed = source_status(source)
                 entry(source['name'] + {'local_path': _tr(91582, ' · 本地'), 'network_path': _tr(91583, ' · 网络目录（实验）')}.get(source.get('reference_kind'), _tr(91584, ' · CD2')), route(action='personal_catalog', source=source['id'],
                     reference_kind=source.get('reference_kind') if source.get('reference_kind') != 'mounted_path' else None,
                     section=params.get('section') if mode == 'owned' else None,
-                    mode='owned' if mode == 'owned' else None, metadata_key=params.get('metadata_key') if mode == 'owned' else None,
-                    **search_fields),
+                    mode='owned' if mode == 'owned' else None, metadata_key=params.get('metadata_key') if mode == 'owned' else None),
                       detail=observed or (_tr(91585, '使用已有挂载，保留片库信息') if source.get('available') else
                              _tr(91586, '挂载暂不可用 · 已有作品和任务仍可查看')))
-                if source.get('has_jobs') and not search_fields:
+                if source.get('has_jobs'):
                     entry(source['name'] + _tr(91587, ' · 扫描任务'), route(action='personal_catalog_manage',
                         source=source['id'], mode='jobs', reference_kind=source.get('reference_kind') if source.get('reference_kind') != 'mounted_path' else None),
                         False, _tr(91588, '直接查看或取消，无需读取挂载目录'))
@@ -597,106 +856,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                     except (OSError, ValueError, RuntimeError):
                         pass  # A cache write cannot discard a fresh directory.
                 revision = page.get('projection_revision', '')
-                history = {}
-                if not mounted and any(row.get('entity_kind') == 'file' for row in page['items']):
-                    from lib.db.file_history import FileHistory, KEY
-                    try:
-                        history = FileHistory().database.get_key_checked(KEY) or {}
-                    except (OSError, ValueError, TypeError):
-                        pass
-                progress = file_progress(page['items'], account, history) if type(history) is dict else {}
-                availability = {'observed_present': _tr(91330, '已收录'),
-                    'observed_absent': _tr(91331, '来源未发现此文件'), 'source_unavailable': _tr(91332, '来源暂不可用'),
-                    'unverified': _tr(91333, '需重新扫描')}
-                projections = {}  # One immutable work/season view per directory render.
-                for card in page['items']:
-                    target, folder = card_target(card, account, query, revision)
-                    if mode == 'review' and card['entity_kind'] == 'file':
-                        target = route(action='personal_catalog_manage', object_id=card['entity_id'],
-                                       source_id=query.get('source_id'), **scope_params(account))
-                    title = card['display_title']
-                    detail = availability.get(card.get('availability'), _tr(91333, '需重新扫描'))
-                    if mode == 'review':
-                        detail = _review_label(card.get('review_state')) + ' · ' + detail
-                    if card['entity_kind'] != 'file':
-                        detail += _tr(91608, ' · %d 个文件版本') % card.get('variant_count', 0)
-                    else:
-                        detail += ' · ' + ({'local_path': _tr(91609, '本地'), 'network_path': _tr(91610, '网络目录（实验）')}.get(account.get('reference_kind'), 'CD2') + _tr(91611, ' · 从头播放，不继承旧路径进度') if mounted else
-                                          NAMES.get(account['provider'], account['provider']))
-                        from bobbi_core.server_ref import resumable
-                        if not mounted and account['provider'] != 'emby' and not resumable(account):
-                            detail += _tr(91612, ' · 从头播放，历史进度仅供查看')
-                        from bobbi_core.catalog_display import file_description
-                        descriptions = [file_description(card)]
-                        sources = card.get('sources') or []
-                        descriptions.extend(row['name'] for row in sources)
-                        if card.get('source_total', 0) > len(sources):
-                            descriptions.append(_tr(91613, '等 %d 个来源') % card['source_total'])
-                        detail += ''.join(' · ' + value for value in descriptions if value)
-                        if card.get('truncated'):
-                            detail += _tr(91614, ' · 显示已截短，原记录保留')
-                    properties = {'Bobbi.CardKey': 'catalog:' + scope_key(account) + ':' + card['entity_id'],
-                        'Bobbi.File.State': card.get('availability', 'unverified'),
-                        'Bobbi.Review.State': card.get('review_state', ''),
-                        'Bobbi.Catalog.MediaKind': card.get('media_kind', 'unknown'),
-                        'Bobbi.Title.zh': title}
-                    variants = variants_target(card, account, query)
-                    if variants and variants != target:
-                        properties['Bobbi.Catalog.Variants'] = variants
-                    if card['entity_kind'] in ('file', 'work') and not card.get('supplement'):
-                        properties['Bobbi.Catalog.Supplements'] = route(action='personal_catalog', view='supplements',
-                            parent_entity_id=card['entity_id'], **scope_params(account))
-                    if card.get('supplement'):
-                        from lib.utils.views.catalog_supplement_ui import supplement_label
-                        supplement = card['supplement']
-                        detail += _tr(91615, ' · %s：%s') % (supplement_label(supplement['kind']), supplement['title'])
-                        if supplement.get('state') != 'confirmed':
-                            detail += _tr(91616, ' · 主作品或版本已变化，请核对关联')
-                    if rail and not mounted:
-                        properties['node.visible'] = ('String.IsEqual(Window(Home).Property(Bobbi.Rail.Scope.%s),%s)'
-                            % ('115.personal' if account['provider'] == '115' else account['provider'], presentation_scope))
-                    if card['entity_id'] in progress:
-                        properties['PercentPlayed'] = progress[card['entity_id']]
-                        detail += _tr(91617, ' · 本文件已观看 %d%%') % progress[card['entity_id']]
-                    properties['Bobbi.Catalog.ActionLabel'] = (
-                        _tr(91618, '整理原文件') if mode == 'review' and card['entity_kind'] == 'file' else
-                        _tr(91621, '播放本文件') if not folder and card['entity_kind'] != 'file' else
-                        (_tr(91619, '从头播放本文件') if mounted else
-                         _tr(91621, '播放本文件') if account.get('provider') == 'emby' else
-                         _tr(91619, '从头播放本文件') if account.get('provider') in SERVER_PROVIDERS else
-                         _tr(91620, '继续播放本文件') if card['entity_id'] in progress else _tr(91621, '播放本文件'))
-                        if card['entity_kind'] == 'file' else
-                        _tr(91622, '选择文件版本') if card['entity_kind'] == 'episode' or card.get('media_kind') == 'movie' else
-                        _tr(91623, '选择分集') if card['entity_kind'] == 'season' else
-                        _tr(91624, '选择季集') if card.get('media_kind') == 'tv' else _tr(91625, '查看原文件'))
-                    item = entry(title, target, folder, detail, properties)
-                    info = dict(title=title, mediatype={'work': {'tv': 'tvshow', 'movie': 'movie'}.get(
-                        card.get('media_kind'), 'video'), 'season': 'season', 'episode': 'episode'}.get(card['entity_kind'], 'video'))
-                    for field in ('season', 'episode', 'year'):
-                        if type(card.get(field)) is int:
-                            info[field] = card[field]
-                    item.setInfo('video', info)
-                    try:
-                        decorate(item, card, projections)
-                    except (ImportError, AttributeError, ValueError, TypeError, KeyError, RuntimeError):
-                        pass  # Missing public metadata cannot hide a real local file.
-                    if card['entity_kind'] == 'file' and hasattr(item, 'addContextMenuItems'):
-                        item.addContextMenuItems([(_tr(91626, '整理这个原文件'), 'RunPlugin(' + route(
-                            action='personal_catalog_manage', object_id=card['entity_id'],
-                            source_id=query.get('source_id'), **scope_params(account)) + ')'),
-                            (_tr(91627, '查看文件与媒体信息'), 'RunPlugin(' + route(action='personal_catalog_manage',
-                                mode='file_facts', object_id=card['entity_id'], **scope_params(account)) + ')'),
-                            (_tr(91628, '整理补充内容关联'), 'RunPlugin(' + route(action='personal_catalog_manage',
-                                mode='supplement', object_id=card['entity_id'], **scope_params(account)) + ')')])
-                    elif variants and hasattr(item, 'addContextMenuItems'):
-                        item.addContextMenuItems([(_tr(91622, '选择文件版本'), 'ActivateWindow(Videos,"' + variants + '",return)')])
-                    if properties.get('Bobbi.Catalog.Supplements') and hasattr(item, 'addContextMenuItems'):
-                        item.addContextMenuItems([(_tr(91629, '我的补充内容'), 'ActivateWindow(Videos,"' + properties['Bobbi.Catalog.Supplements'] + '",return)')])
-                    if not rail and hasattr(item, 'addContextMenuItems'):
-                        item.addContextMenuItems([(_tr(91599, '筛选与排序'), 'RunPlugin(' + filter_target(
-                            account, query, review=mode == 'review') + ')'),
-                            (_tr(91562, '保存为常用视图'), 'RunPlugin(' + route(action='personal_catalog_manage',
-                                mode='view_save', **scope_params(account), **query) + ')')])
+                _append_page(entry, account, query, page, mode)
                 if page.get('next_cursor') and mode != 'rail':
                     entry(_tr(91255, '下一页'), route(**base, **query, cursor=page['next_cursor']),
                           properties={'Bobbi.NextPage': 'true'})
@@ -713,11 +873,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                     if not rail and not query.get('parent_entity_id'):
                         entry(_tr(91562, '保存为常用视图'), route(action='personal_catalog_manage', mode='view_save',
                             **scope_params(account), **query), False)
-                try:
-                    from lib.clients.tmdb.frontend_metadata import flush
-                    flush()
-                except (ImportError, AttributeError, ValueError, RuntimeError):
-                    pass
+                _flush_metadata()
         if mounted:
             # Re-read the fixed local namespace after IO; an edited root cannot
             # publish a stale page or silently turn it into the replacement root.

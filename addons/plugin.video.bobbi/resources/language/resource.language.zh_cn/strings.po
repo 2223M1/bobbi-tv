@@ -7362,3 +7362,43 @@ msgstr "尚未找到原文件。继续查找？\n选「否」可回到「我的�
 msgctxt "#91994"
 msgid "Press Back to cancel."
 msgstr "按返回取消"
+
+msgctxt "#92000"
+msgid "Search Online"
+msgstr "在线搜片"
+
+msgctxt "#92001"
+msgid "Search My Library"
+msgstr "搜索我的片库"
+
+msgctxt "#92002"
+msgid "Search Other Sources"
+msgstr "搜索其他来源"
+
+msgctxt "#92003"
+msgid "Cloud drives"
+msgstr "网盘"
+
+msgctxt "#92004"
+msgid "Network folders"
+msgstr "网络目录"
+
+msgctxt "#92005"
+msgid "Search remaining libraries"
+msgstr "继续搜索其余片库"
+
+msgctxt "#92006"
+msgid "Some libraries could not be searched"
+msgstr "部分片库未能读取"
+
+msgctxt "#92007"
+msgid "Library unavailable"
+msgstr "片库暂时无法读取"
+
+msgctxt "#92008"
+msgid "No matching titles"
+msgstr "没有匹配的作品"
+
+msgctxt "#92009"
+msgid "No titles indexed yet"
+msgstr "片库还没有收录作品"

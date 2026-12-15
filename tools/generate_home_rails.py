@@ -101,8 +101,12 @@ def space_dispatch(space):
         return ('window', 'ActivateWindow(favouritesbrowser)', True)
     if route == 'window_settings' and not params:
         return ('window', 'ActivateWindow(Settings)', True)
+    # The general search space offers online, personal and other sources.
+    # A category shortcut already identifies its scope and can open the keyboard.
+    if route == 'search_prompt' and params == {'section': 'multi'}:
+        return ('window', 'ActivateWindow(1196)', True)
     if (route == 'search_prompt' and set(params) == {'section'}
-            and params['section'] in ('multi', 'tv', 'movie', 'anime_tv', 'anime_movie')):
+            and params['section'] in ('tv', 'movie', 'anime_tv', 'anime_movie')):
         url = 'plugin://plugin.video.bobbi/?' + urlencode([
             ('action', 'bobbi_search_prompt'), ('section', params['section'])
         ])

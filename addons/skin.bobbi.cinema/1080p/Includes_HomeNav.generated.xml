@@ -592,11 +592,12 @@
       <item>
         <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_1_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
         <label>$LOCALIZE[31533]</label>
@@ -719,11 +720,12 @@
       <item>
         <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_2_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
         <label>$LOCALIZE[31533]</label>
@@ -846,11 +848,12 @@
       <item>
         <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_3_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
         <label>$LOCALIZE[31533]</label>
@@ -973,11 +976,12 @@
       <item>
         <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_4_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
         <label>$LOCALIZE[31533]</label>
@@ -1100,11 +1104,12 @@
       <item>
         <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_5_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
         <label>$LOCALIZE[31533]</label>
@@ -1227,11 +1232,12 @@
       <item>
         <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_6_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
         <label>$LOCALIZE[31533]</label>
@@ -1354,11 +1360,12 @@
       <item>
         <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_7_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
         <label>$LOCALIZE[31533]</label>
@@ -1481,11 +1488,12 @@
       <item>
         <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_8_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
         <label>$LOCALIZE[31533]</label>
@@ -1608,11 +1616,12 @@
       <item>
         <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_9_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
         <label>$LOCALIZE[31533]</label>
@@ -1735,11 +1744,12 @@
       <item>
         <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_10_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
         <label>$LOCALIZE[31533]</label>
@@ -1862,11 +1872,12 @@
       <item>
         <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_11_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
         <label>$LOCALIZE[31533]</label>
@@ -1989,11 +2000,12 @@
       <item>
         <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceSlot_12_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
         <label>$LOCALIZE[31533]</label>
@@ -2116,11 +2128,12 @@
       <item>
         <label>$LOCALIZE[31532]</label>
         <icon>bobbi/glass/icons/search.png</icon>
-        <property name="section">none</property>
+        <property name="section">search</property>
         <property name="space_key">search</property>
         <property name="disc">none</property>
         <visible>$EXP[BobbiSpaceFallback_search]</visible>
-        <onclick>RunPlugin("plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi")</onclick>
+        <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+        <onclick>ActivateWindow(1196)</onclick>
       </item>
       <item>
         <label>$LOCALIZE[31533]</label>

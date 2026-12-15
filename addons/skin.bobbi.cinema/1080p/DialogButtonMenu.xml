@@ -406,7 +406,7 @@
           <onleft>9023</onleft><onright>noop</onright>
           <onclick>Dialog.Close(shutdownmenu)</onclick>
           <onclick condition="Window.IsVisible(1114)">Dialog.Close(1114)</onclick>
-          <onclick>RunPlugin(&quot;plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi&quot;)</onclick>
+          <onclick>ActivateWindow(1196)</onclick>
         </control>
         <include content="CCIdleFace">
           <param name="id" value="9024" /><param name="width" value="96" /><param name="height" value="96" />
