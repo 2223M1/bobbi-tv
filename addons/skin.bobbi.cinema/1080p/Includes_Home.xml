@@ -314,13 +314,13 @@
     <control type="image">
       <left>76</left><top>84</top><width>40</width><height>40</height>
       <texture colordiffuse="text3">bobbi/glass/icons/film.png</texture>
-      <visible>String.IsEmpty(ListItem.Art(poster)) + String.IsEmpty(ListItem.Art(tvshow.poster)) + String.IsEmpty(ListItem.Art(season.poster)) + String.IsEmpty(ListItem.Art(thumb))</visible>
+      <visible>$EXP[BobbiPosterPlaceholder]</visible>
     </control>
     <control type="textbox">
       <left>14</left><top>136</top><width>164</width><height>130</height>
       <label>$VAR[TitlePrimary]</label>
       <font>Card24</font><textcolor>text2</textcolor><align>center</align>
-      <visible>String.IsEmpty(ListItem.Art(poster)) + String.IsEmpty(ListItem.Art(tvshow.poster)) + String.IsEmpty(ListItem.Art(season.poster)) + String.IsEmpty(ListItem.Art(thumb))</visible>
+      <visible>$EXP[BobbiPosterPlaceholder]</visible>
     </control>
     <control type="image">
       <width>192</width><height>288</height>

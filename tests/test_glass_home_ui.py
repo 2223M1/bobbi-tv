@@ -545,7 +545,8 @@ def test_classic_browse_canvas_reuses_settings_without_tinting_media():
         if any(n.text == 'BobbiBrowseCanvas' or n.get('content') == 'BobbiBrowseCanvas' for n in root.iter('include')):
             pages.add(path.stem)
     assert pages == {'Custom_1195_AM6BStreamingHub','Custom_1196_BobbiSearch','Custom_1197_BobbiPersonal',
-                     'Custom_1198_BobbiAnime','Custom_1199_HomeSection','AddonBrowser','MyFavourites'}
+                     'Custom_1198_BobbiAnime','Custom_1199_HomeSection','AddonBrowser','MyFavourites',
+                     'custom_1111_TMDbHelper','Custom_1190_TMDB_Info'}
     mine = ET.parse(folder/'Custom_1197_BobbiPersonal.xml').find("controls/include[@content='BobbiBrowseCanvas']")
     assert {p.get('name'):p.text for p in mine} == {'liquid':'bobbi/white.png','tint':'FF1A1A1B'}
 

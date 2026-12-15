@@ -43,6 +43,23 @@ def test_generator_rejects_plugin_string_range(group):
         rails.validate(spec)
 
 
+def test_metadata_windows_keep_the_helper_contract_with_a_real_loading_and_empty_state():
+    xml = SKIN / '1080p'
+    for filename in ('custom_1111_TMDbHelper.xml', 'Custom_1190_TMDB_Info.xml'):
+        root = ET.parse(xml / filename)
+        assert root.findtext("defaultcontrol") == '9998'
+        assert [item.text for item in root.findall("controls/include")] == [
+            'BobbiBrowseCanvas', 'BobbiMetadataBridge']
+    view = ET.parse(xml / 'Includes.xml').find("include[@name='BobbiMetadataBridge']")
+    hidden = view.find("control[@id='9999']")
+    assert int(hidden.findtext('left')) + int(hidden.findtext('width')) < 0
+    assert hidden.findtext("content[@target='videos']") == '$INFO[Window(Home).Property(TMDbHelper.Path.Current)]'
+    status = view.find("include[@content='StateBlock']")
+    assert view.findtext("control[@id='9998']/onclick") == 'Action(Back)'
+    assert status.findtext("param[@name='loading']") == 'Container(9999).IsUpdating'
+    assert '!Container(9999).IsUpdating' in status.findtext("param[@name='empty']")
+
+
 def test_poster_fallback_and_focused_captions_do_not_repeat_the_title():
     xml = SKIN / '1080p'
     includes = ET.parse(xml / 'Includes.xml')
@@ -51,7 +68,11 @@ def test_poster_fallback_and_focused_captions_do_not_repeat_the_title():
     assert includes.findtext("variable[@name='PosterPlaceholderTitle']/value[@condition='ListItem.IsParentFolder']") == '$LOCALIZE[31484]'
     assert includes.findtext("variable[@name='PosterPlaceholderIcon']/value[@condition='ListItem.IsParentFolder']").endswith('/chevron-left.png')
     assert '$EXP[BobbiPosterPlaceholder]' in [v.text for v in poster.iter('visible')]
+    home = ET.parse(xml / 'Includes_Home.xml').find("include[@name='ATVPoster']")
+    assert [v.text for v in home.iter('visible')].count('$EXP[BobbiPosterPlaceholder]') == 2
     wall = ET.parse(xml / 'Includes_Views.xml').find("include[@name='WallCaption']")
+    position = ET.parse(xml / 'Includes_Views.xml').find("variable[@name='DirectoryPosition']")
+    assert position.findall('value')[-1].text == '$INFO[Container.NumItems] $LOCALIZE[31025]'
     search = ET.parse(xml / 'Custom_1196_BobbiSearch.xml')
     # A relative right edge is resolved against the window inside Kodi list
     # layouts, moving the label into a neighbour. Check each concrete width.

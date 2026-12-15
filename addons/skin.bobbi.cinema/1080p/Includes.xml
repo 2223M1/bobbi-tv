@@ -1207,6 +1207,38 @@
   </include>
 
   <!-- ===== state blocks: loading / empty / error ===== -->
+  <!-- TMDbHelper owns the directory and the next action. Keep its offscreen
+       list alive, with container ID 9999, without exposing the source path. -->
+  <include name="BobbiMetadataBridge">
+    <control type="list" id="9999">
+      <left>-1920</left><top>0</top><width>1</width><height>1</height>
+      <orientation>vertical</orientation>
+      <itemlayout width="1" height="1" />
+      <focusedlayout width="1" height="1" />
+      <content target="videos">$INFO[Window(Home).Property(TMDbHelper.Path.Current)]</content>
+    </control>
+    <include content="StateBlock">
+      <param name="y">440</param>
+      <param name="loading">Container(9999).IsUpdating</param>
+      <param name="empty">!Container(9999).IsUpdating + !Integer.IsGreater(Container(9999).NumItems,0)</param>
+    </include>
+    <control type="label">
+      <left>80</left><top>440</top><width>1600</width><height>52</height>
+      <visible>!Container(9999).IsUpdating + Integer.IsGreater(Container(9999).NumItems,0)</visible>
+      <font>Head30</font><textcolor>text</textcolor><aligny>center</aligny>
+      <label>$INFO[Container(9999).NumItems] $LOCALIZE[31025]</label>
+    </control>
+    <control type="button" id="9998">
+      <left>80</left><top>564</top><width>260</width><height>72</height>
+      <label>$LOCALIZE[31666]</label><font>Button28</font>
+      <align>center</align><aligny>center</aligny>
+      <textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
+      <texturefocus colordiffuse="focus" border="36,0,36,0">bobbi/glass/capsule-72.png</texturefocus>
+      <texturenofocus colordiffuse="2EFFFFFF" border="36,0,36,0">bobbi/glass/capsule-72.png</texturenofocus>
+      <onup>noop</onup><ondown>noop</ondown><onleft>noop</onleft><onright>noop</onright>
+      <onclick>Action(Back)</onclick>
+    </control>
+  </include>
   <include name="StateBlock">
     <param name="x">80</param>
     <param name="y">420</param>

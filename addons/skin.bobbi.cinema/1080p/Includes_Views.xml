@@ -846,7 +846,7 @@
   <variable name="DirectoryPosition">
     <value condition="Integer.IsGreater(Container.CurrentItem,0) + Integer.IsGreater(Container.NumItems,9999)">$INFO[Container.CurrentItem]/$INFO[Container.NumItems]</value>
     <value condition="Integer.IsGreater(Container.CurrentItem,0)">$INFO[Container.CurrentItem] / $INFO[Container.NumItems]</value>
-    <value>$LOCALIZE[31025]  $INFO[Container.NumItems]</value>
+    <value>$INFO[Container.NumItems] $LOCALIZE[31025]</value>
   </variable>
   <variable name="DirectoryItemTitle">
     <value condition="ListItem.IsParentFolder">$LOCALIZE[31484]</value>
