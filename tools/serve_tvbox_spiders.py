@@ -11,13 +11,17 @@ import os
 from pathlib import Path
 import re
 import secrets
+from socket import timeout as SocketTimeout
 import sys
 from threading import BoundedSemaphore, Lock
+from time import monotonic
 from urllib.parse import parse_qsl
 
 
 MAX_BYTES = 2 * 1024 * 1024
 MAX_REQUESTS = 4
+_BUSY_TIMEOUT = 0.02
+_BUSY_HEADER_LIMIT = 16 * 1024
 _ADAPTER = re.compile(r'[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*:[a-zA-Z_]\w*')
 _LAN = tuple(map(ipaddress.ip_network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
 
@@ -187,16 +191,42 @@ class SpiderServer(ThreadingHTTPServer):
     def process_request(self, request, client_address):
         if not self._slots.acquire(blocking=False):
             # No extra worker or unbounded application queue for excess connections.
-            request.settimeout(0.1)
-            request.sendall(b'HTTP/1.0 503 Service Unavailable\r\nCache-Control: no-store\r\n'
-                            b'Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{}')
-            self.shutdown_request(request)
+            self._reject_busy(request)
             return
         try:
             super().process_request(request, client_address)
         except BaseException:
             self._slots.release()
             raise
+
+    def _reject_busy(self, request):
+        # Closing a socket with unread GET headers can reset the connection on
+        # Windows before the client reads the 503. Bound the entire drain, even
+        # if a peer sends just one byte at a time on this accept thread.
+        deadline = monotonic() + _BUSY_TIMEOUT
+        remaining = _BUSY_HEADER_LIMIT
+        tail = b''
+        try:
+            while remaining:
+                budget = deadline - monotonic()
+                if budget <= 0:
+                    break
+                request.settimeout(budget)
+                try:
+                    chunk = request.recv(min(4096, remaining))
+                except SocketTimeout:
+                    break
+                if not chunk or b'\r\n\r\n' in tail + chunk:
+                    break
+                tail = (tail + chunk)[-3:]
+                remaining -= len(chunk)
+            request.settimeout(_BUSY_TIMEOUT)
+            request.sendall(b'HTTP/1.0 503 Service Unavailable\r\nCache-Control: no-store\r\n'
+                            b'Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{}')
+        except OSError:
+            pass  # Client disconnected while the server was at capacity.
+        finally:
+            self.shutdown_request(request)  # TCPServer half-closes writes first.
 
     def process_request_thread(self, request, client_address):
         try:

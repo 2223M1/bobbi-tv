@@ -105,7 +105,14 @@
       <left>0</left><top>0</top><width>1920</width><height>1080</height>
       <aspectratio>scale</aspectratio>
       <texture background="true" colordiffuse="68FFFFFF">$VAR[FanartImage]</texture>
-      <visible>$EXP[PreviewLibrary] + !ListItem.IsParentFolder + [!String.IsEmpty(ListItem.Art(fanart)) | !String.IsEmpty(ListItem.Art(landscape))]</visible>
+      <visible>$EXP[PreviewLibrary] + !$EXP[PreviewShow] + !$EXP[PreviewSearch] + !ListItem.IsParentFolder + [!String.IsEmpty(ListItem.Art(fanart)) | !String.IsEmpty(ListItem.Art(landscape))] + !$EXP[LibraryShelf]</visible>
+      <include>ArtFade</include>
+    </control>
+    <control type="image">
+      <left>0</left><top>0</top><width>1920</width><height>1080</height>
+      <aspectratio>scale</aspectratio>
+      <texture background="true" colordiffuse="C8FFFFFF">$VAR[PreviewShowBackground]</texture>
+      <visible>$EXP[PreviewShow]</visible>
       <include>ArtFade</include>
     </control>
     <!-- Full-bleed crossfading artwork (zero x=520 seam, Default*.png & category icons strictly excluded) -->
@@ -144,11 +151,12 @@
     <control type="textbox">
       <left>82</left><top>244</top><width>1590</width><height>58</height>
       <label>$INFO[ListItem.Plot]</label><font>Meta22</font><textcolor>text2</textcolor>
-      <visible>$EXP[PreviewDirectory] + Container.Content(episodes) + !ListItem.IsParentFolder + !String.IsEmpty(ListItem.Plot)</visible>
+      <visible>$EXP[PreviewDirectory] + !$EXP[PreviewShow] + Container.Content(episodes) + !ListItem.IsParentFolder + !String.IsEmpty(ListItem.Plot)</visible>
     </control>
     <!-- Stage Typography @ x=80 -->
     <control type="group">
       <left>80</left><top>116</top>
+      <visible>!$EXP[PreviewShow] + !$EXP[PreviewSearch] + !$EXP[LibraryShelf]</visible>
       <control type="label">
         <left>2</left><top>0</top><width>1200</width><height>26</height>
         <label>$VAR[DirKicker]</label>
@@ -239,6 +247,8 @@
 
     <!-- Top-right on-device Liquid Glass Directory Toolbar -->
     <include>DirectoryToolbar</include>
+    <include>PreviewPageControls</include>
+    <include>LibraryShelfNavigation</include>
 
     <!-- Top-right Liquid Glass item counter pill @ right=1840 -->
     <include>DirectoryCounter</include>
@@ -246,7 +256,7 @@
 
   <include name="DirectoryCounter">
     <control type="group">
-      <visible>Integer.IsGreater(Container.NumItems,0) + !Window.IsActive(shutdownmenu)</visible>
+      <visible>Integer.IsGreater(Container.NumItems,0) + !Window.IsActive(shutdownmenu) + !$EXP[PreviewShow] + !$EXP[PreviewSearch] + !$EXP[LibraryShelf]</visible>
       <include>NavFade</include>
       <include content="GlassCapsule">
         <param name="x">1710</param><param name="y">52</param><param name="w">144</param><param name="h">56</param>
@@ -474,7 +484,7 @@
     <definition>
       <control type="grouplist" id="9050">
         <left>574</left><top>52</top><width>1122</width><height>56</height>
-        <visible>!Window.IsActive(shutdownmenu)</visible>
+        <visible>!Window.IsActive(shutdownmenu) + !$EXP[PreviewShow] + !$EXP[PreviewSearch] + !$EXP[LibraryShelf]</visible>
         <include>NavFade</include>
         <orientation>horizontal</orientation>
         <align>right</align>
@@ -960,17 +970,35 @@
   <include name="DirectoryPanel">
     <control type="panel" id="50">
       <left>64</left><top>314</top><width>1800</width><height>766</height>
+      <animation effect="slide" start="0,0" end="0,290" time="1" condition="$EXP[PreviewShow]">Conditional</animation>
+      <animation effect="zoom" center="1880,0" start="100" end="80" time="1" condition="$EXP[LibraryShelf]">Conditional</animation>
+      <animation effect="slide" start="0,0" end="0,-46" time="1" condition="$EXP[LibraryShelf]">Conditional</animation>
+      <onleft condition="$EXP[LibraryShelf] + $EXP[ShelfServer]">9252</onleft>
+      <onleft condition="$EXP[LibraryShelf] + !$EXP[ShelfServer]">9251</onleft>
+      <onup condition="$EXP[LibraryShelf]">9701</onup>
+      <onup condition="$EXP[PreviewSearch]">9241</onup>
+      <onup condition="$EXP[PreviewShowPlay]">9242</onup>
+      <onup condition="$EXP[PreviewShow] + !$EXP[PreviewShowPlay]">9701</onup>
       <orientation>vertical</orientation>
       <include>ListMotion</include>
       <preloaditems>2</preloaditems>
       <onup condition="Control.IsVisible(9040)">9040</onup>
       <onup condition="!Control.IsVisible(9040) + Control.IsVisible(9050)">9050</onup>
-      <onup condition="!Control.IsVisible(9040) + !Control.IsVisible(9050) + Skin.HasSetting(BobbiNavTopBar)">9701</onup>
-      <onup condition="!Control.IsVisible(9040) + !Control.IsVisible(9050) + !Skin.HasSetting(BobbiNavTopBar)">noop</onup>
-      <onleft condition="!Skin.HasSetting(BobbiNavTopBar)">9701</onleft>
-      <onleft condition="Skin.HasSetting(BobbiNavTopBar)">noop</onleft>
+      <onup condition="!$EXP[LibraryShelf] + !$EXP[PreviewSearch] + !$EXP[PreviewShow] + !Control.IsVisible(9040) + !Control.IsVisible(9050) + Skin.HasSetting(BobbiNavTopBar)">9701</onup>
+      <onup condition="!$EXP[LibraryShelf] + !$EXP[PreviewSearch] + !$EXP[PreviewShow] + !Control.IsVisible(9040) + !Control.IsVisible(9050) + !Skin.HasSetting(BobbiNavTopBar)">noop</onup>
+      <onleft condition="!$EXP[LibraryShelf] + !Skin.HasSetting(BobbiNavTopBar)">9701</onleft>
+      <onleft condition="!$EXP[LibraryShelf] + Skin.HasSetting(BobbiNavTopBar)">noop</onleft>
       <onright>noop</onright>
       <viewtype label="$LOCALIZE[32000]">wall</viewtype>
+      <itemlayout width="300" height="380" condition="$EXP[LibraryShelfWall]">
+        <include content="ShelfPoster" />
+      </itemlayout>
+      <focusedlayout width="300" height="380" condition="$EXP[LibraryShelfWall]">
+        <control type="group">
+          <include content="Lift"><param name="center">146,192</param><param name="zoom">106</param></include>
+          <include content="ShelfPoster"><param name="focused">Control.HasFocus(50)</param></include>
+        </control>
+      </focusedlayout>
       <!-- library root: 4-up 416x234 premium TV "Channels & Apps" cards + below-card captions -->
       <itemlayout width="448" height="328" condition="$EXP[BobbiInLibrary] + $EXP[BobbiLibraryRoot] + !$EXP[PreviewServerIndex]">
         <control type="group"><left>16</left><top>14</top><include content="LibraryTile" /></control>
@@ -986,6 +1014,13 @@
           </control>
           <include content="LibraryTile"><param name="focused">Control.HasFocus(50)</param></include>
         </control>
+      </focusedlayout>
+      <!-- The taller shelf keeps the focused row visible below the programme hero. -->
+      <itemlayout width="450" height="410" condition="$EXP[PreviewShow]">
+        <include content="MediaPreviewTile" />
+      </itemlayout>
+      <focusedlayout width="450" height="410" condition="$EXP[PreviewShow]">
+        <include content="MediaPreviewTile"><param name="focused">Control.HasFocus(50)</param><param name="lift">true</param></include>
       </focusedlayout>
       <!-- Media browsing keeps view 50 and its Kodi folder history. -->
       <itemlayout width="450" height="344" condition="$EXP[PreviewDirectory]">
@@ -1394,6 +1429,222 @@
         <left>16</left><top>297</top><width>410</width><height>30</height>
         <label>$VAR[PreviewInfo]</label><font>Meta24</font><textcolor>BFEBEBF5</textcolor>
         <align>center</align><aligny>center</aligny>
+      </control>
+    </definition>
+  </include>
+  <expression name="PreviewSearch">$EXP[PreviewLibrary] + !String.IsEmpty(Container.Property(Bobbi.SearchTerm))</expression>
+  <expression name="PreviewShow">$EXP[PreviewLibrary] + !String.IsEmpty(Container.Property(Bobbi.ShowTitle))</expression>
+  <expression name="PreviewShowPlay">$EXP[PreviewShow] + String.IsEqual(Container(50).ListItem.Property(IsPlayable),true) + !Container(50).ListItem.IsParentFolder</expression>
+  <variable name="PreviewResultsLabel">
+    <value condition="String.IsEqual($LOCALIZE[32399],en)">Search Results</value>
+    <value>搜索结果</value>
+  </variable>
+  <variable name="PreviewSetLabel">
+    <value condition="Container.Content(episodes) + String.IsEqual($LOCALIZE[32399],en)">Episodes</value>
+    <value condition="Container.Content(episodes)">剧集</value>
+    <value condition="String.IsEqual($LOCALIZE[32399],en)">Ways to Watch</value>
+    <value>观看方式</value>
+  </variable>
+  <variable name="PreviewAction">
+    <value condition="String.IsEqual($LOCALIZE[32399],en)">Play</value>
+    <value>播放</value>
+  </variable>
+  <variable name="PreviewShowBackground">
+    <value condition="!String.IsEmpty(Container.Property(Bobbi.ShowArt)) + !String.IsEqual(Container.Property(Bobbi.ShowArt),Container.Property(Bobbi.ShowPoster))">$INFO[Container.Property(Bobbi.ShowArt)]</value>
+    <value condition="!String.IsEmpty(Container(50).ListItem.Art(landscape))">$INFO[Container(50).ListItem.Art(landscape)]</value>
+    <value condition="!String.IsEmpty(Container(50).ListItem.Art(thumb)) + !String.IsEqual(Container(50).ListItem.Art(thumb),Container.Property(Bobbi.ShowPoster))">$INFO[Container(50).ListItem.Art(thumb)]</value>
+    <value>$INFO[Container.Property(Bobbi.ShowPoster)]</value>
+  </variable>
+  <include name="PreviewPageControls">
+    <!-- Search is a destination with an editable query, not a global search shortcut. -->
+    <control type="group">
+      <visible>$EXP[PreviewSearch] + !Window.IsActive(shutdownmenu)</visible>
+      <control type="image">
+        <left>420</left><top>130</top><width>1080</width><height>76</height>
+        <texture border="38,0,38,0" colordiffuse="classic_control">bobbi/glass/capsule-76.png</texture>
+        <visible>!Control.HasFocus(9241) + !$EXP[BobbiGlassCapture]</visible>
+      </control>
+      <control type="image">
+        <left>420</left><top>130</top><width>1080</width><height>76</height>
+        <texture border="38,0,38,0" diffuse="bobbi/glass/lg-nav-pill.png">bobbi/glass/glass-pill-76.png</texture>
+        <visible>!Control.HasFocus(9241) + $EXP[BobbiGlassCapture]</visible>
+      </control>
+      <control type="button" id="9241">
+        <left>420</left><top>130</top><width>1080</width><height>76</height>
+        <font>Label30</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
+        <label>$INFO[Container.Property(Bobbi.SearchTerm)]</label>
+        <align>left</align><textoffsetx>82</textoffsetx><aligny>center</aligny>
+        <texturefocus border="38,0,38,0" colordiffuse="focus">bobbi/glass/capsule-76.png</texturefocus>
+        <texturenofocus>-</texturenofocus>
+        <onleft>9701</onleft><onup>9701</onup><onright>noop</onright>
+        <ondown>50</ondown><onback>50</onback>
+        <onclick>RunPlugin(&quot;plugin://plugin.video.bobbi.library/?action=t4_search&amp;edit=1&amp;source=$INFO[Container.Property(Bobbi.SearchSource)]&amp;rev=$INFO[Container.Property(Bobbi.SearchRev)]&amp;site=$INFO[Container.Property(Bobbi.SearchSite)]&quot;)</onclick>
+      </control>
+      <control type="image">
+        <left>452</left><top>151</top><width>34</width><height>34</height>
+        <texture colordiffuse="text2">bobbi/glass/icons/search.png</texture>
+        <visible>!Control.HasFocus(9241)</visible>
+      </control>
+      <control type="image">
+        <left>452</left><top>151</top><width>34</width><height>34</height>
+        <texture colordiffuse="on_focus">bobbi/glass/icons/search.png</texture>
+        <visible>Control.HasFocus(9241)</visible>
+      </control>
+      <control type="label">
+        <left>80</left><top>244</top><width>460</width><height>58</height>
+        <font>Head40</font><label>$VAR[PreviewResultsLabel]</label>
+        <textcolor>text</textcolor><aligny>center</aligny>
+      </control>
+      <control type="label">
+        <left>556</left><top>252</top><width>1284</width><height>44</height>
+        <font>Meta24</font><label>$INFO[Container.Property(Bobbi.SearchScope)]$INFO[Container.NumItems,   ·   ]</label>
+        <textcolor>text2</textcolor><align>right</align><aligny>center</aligny>
+      </control>
+    </control>
+    <!-- The show page keeps the programme and its main action above the episode shelf. -->
+    <control type="group">
+      <visible>$EXP[PreviewShow] + !Window.IsActive(shutdownmenu)</visible>
+      <control type="label">
+        <left>82</left><top>151</top><width>1220</width><height>38</height>
+        <font>Meta24</font><textcolor>text2</textcolor><label>$INFO[Container.Property(Bobbi.ShowSource)]</label>
+      </control>
+      <control type="label">
+        <left>80</left><top>192</top><width>1470</width><height>87</height>
+        <font>Hero76</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
+        <label>$INFO[Container.Property(Bobbi.ShowTitle)]</label>
+      </control>
+      <control type="label">
+        <left>82</left><top>287</top><width>1220</width><height>36</height>
+        <font>Meta24</font><textcolor>text2</textcolor><label>$INFO[Container.Property(Bobbi.ShowFacts)]</label>
+      </control>
+      <control type="textbox">
+        <left>82</left><top>333</top><width>1000</width><height>78</height>
+        <font>Body26</font><textcolor>text</textcolor><label>$INFO[Container.Property(Bobbi.ShowSummary)]</label>
+      </control>
+      <control type="button" id="9242">
+        <left>80</left><top>427</top><width>490</width><height>76</height>
+        <visible>$EXP[PreviewShowPlay]</visible>
+        <font>Button28</font><textcolor>on_focus</textcolor><focusedcolor>on_focus</focusedcolor><align>center</align><aligny>center</aligny>
+        <label>$VAR[PreviewAction]$INFO[Container(50).ListItem.Label,   ·   ]</label>
+        <texturefocus colordiffuse="FFFFFFFF" border="38,0,38,0">bobbi/glass/capsule-76.png</texturefocus>
+        <texturenofocus colordiffuse="DEFFFFFF" border="38,0,38,0">bobbi/glass/capsule-76.png</texturenofocus>
+        <include content="Lift"><param name="zoom">104</param></include>
+        <onleft>9701</onleft><onright>noop</onright><onup>9701</onup>
+        <ondown>50</ondown><onback>50</onback>
+        <onclick>SetFocus(50)</onclick><onclick>Action(Select)</onclick>
+      </control>
+      <control type="label">
+        <left>80</left><top>555</top><width>1560</width><height>55</height>
+        <font>Head34</font><textcolor>text</textcolor><label>$VAR[PreviewSetLabel]</label>
+      </control>
+    </control>
+  </include>
+  <expression name="LibraryShelfWall">$EXP[BobbiInLibrary] + !$EXP[PreviewSearch] + !$EXP[PreviewShow] + !String.Contains(Container.FolderPath,pick=) + [Container.Content(movies) | Container.Content(tvshows) | Container.Content(seasons)]</expression>
+  <expression name="LibraryShelf">$EXP[BobbiInLibrary] + [$EXP[BobbiLibraryRoot] | $EXP[LibraryShelfWall]]</expression>
+  <expression name="ShelfServer">$EXP[PreviewServerIndex] | [$EXP[LibraryShelfWall] + String.Contains(Container.FolderPath,action=emby_)]</expression>
+  <variable name="ShelfTitle">
+    <value condition="String.IsEqual($LOCALIZE[32399],en)">Library</value>
+    <value>资料库</value>
+  </variable>
+  <variable name="ShelfSelection">
+    <value condition="$EXP[PreviewServerIndex]">$LOCALIZE[32010]</value>
+    <value condition="$EXP[BobbiLibraryRoot]">$LOCALIZE[32009]</value>
+    <value>$INFO[Container.PluginCategory]</value>
+  </variable>
+  <include name="ShelfLink">
+    <param name="id" /><param name="label" /><param name="action" />
+    <definition>
+      <control type="button" id="$PARAM[id]">
+        <width>320</width><height>72</height>
+        <font>Label28</font><align>left</align><aligny>center</aligny><textoffsetx>26</textoffsetx>
+        <textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
+        <label>$PARAM[label]</label>
+        <texturefocus colordiffuse="focus">bobbi/glass/pill-320x72.png</texturefocus>
+        <texturenofocus>-</texturenofocus>
+        <onclick>$PARAM[action]</onclick>
+      </control>
+    </definition>
+  </include>
+  <include name="LibraryShelfNavigation">
+    <control type="group">
+      <visible>$EXP[LibraryShelf] + !Window.IsActive(shutdownmenu)</visible>
+      <control type="label">
+        <left>80</left><top>144</top><width>314</width><height>54</height>
+        <label>$VAR[ShelfTitle]</label><font>Head40</font><textcolor>text</textcolor><aligny>center</aligny>
+      </control>
+      <control type="label">
+        <left>440</left><top>144</top><width>1360</width><height>54</height>
+        <label>$VAR[ShelfSelection]</label><font>Head34</font><textcolor>text</textcolor><aligny>center</aligny>
+      </control>
+      <control type="image">
+        <left>66</left><top>222</top><width>320</width><height>72</height>
+        <texture colordiffuse="2EFFFFFF">bobbi/glass/pill-320x72.png</texture>
+        <animation effect="slide" start="0,0" end="0,80" time="1" condition="$EXP[ShelfServer]">Conditional</animation>
+      </control>
+      <control type="grouplist" id="9250">
+        <left>66</left><top>222</top><width>320</width><height>396</height><itemgap>8</itemgap>
+        <orientation>vertical</orientation>
+        <onup>9701</onup><ondown>noop</ondown><onleft>9701</onleft>
+        <onright>50</onright><onback>50</onback>
+        <include content="ShelfLink">
+          <param name="id">9251</param><param name="label">$LOCALIZE[32009]</param>
+          <param name="action">Container.Update(&quot;plugin://plugin.video.bobbi.library/?action=root&quot;)</param>
+        </include>
+        <include content="ShelfLink">
+          <param name="id">9252</param><param name="label">$LOCALIZE[32010]</param>
+          <param name="action">Container.Update(&quot;plugin://plugin.video.bobbi.library/?action=root&amp;kind=media_server&quot;)</param>
+        </include>
+        <include content="ShelfLink">
+          <param name="id">9253</param><param name="label">$LOCALIZE[32012]</param>
+          <param name="action">RunPlugin(&quot;plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi&quot;)</param>
+        </include>
+        <include content="ShelfLink">
+          <param name="id">9254</param><param name="label">$LOCALIZE[32180]</param>
+          <param name="action">RunPlugin(&quot;plugin://plugin.video.bobbi.library/?action=manage&quot;)</param>
+        </include>
+      </control>
+      <control type="label">
+        <left>440</left><top>875</top><width>1400</width><height>50</height>
+        <label>$VAR[DirectoryItemTitle]</label><font>Head34</font><textcolor>text</textcolor><aligny>center</aligny>
+        <visible>!ListItem.IsParentFolder</visible>
+      </control>
+      <control type="label">
+        <left>440</left><top>927</top><width>1400</width><height>42</height>
+        <label>$VAR[BobbiLibraryLocation]</label><font>Meta24</font><textcolor>text2</textcolor>
+        <visible>!ListItem.IsParentFolder</visible>
+      </control>
+    </control>
+  </include>
+  <include name="ShelfPoster">
+    <param name="focused">false</param>
+    <definition>
+      <control type="group">
+        <left>18</left><top>10</top>
+        <control type="group">
+          <visible>!ListItem.IsParentFolder</visible>
+          <include content="WallTile"><param name="focused">$PARAM[focused]</param></include>
+        </control>
+        <control type="group">
+          <visible>ListItem.IsParentFolder</visible>
+          <left>16</left><top>14</top>
+          <control type="image">
+            <width>224</width><height>336</height>
+            <texture>bobbi/glass/tile-224x336.png</texture>
+          </control>
+          <control type="image">
+            <left>85</left><top>108</top><width>54</width><height>54</height>
+            <texture colordiffuse="text">bobbi/glass/icons/chevron-left.png</texture>
+          </control>
+          <control type="label">
+            <top>182</top><width>224</width><height>42</height>
+            <font>Card24</font><textcolor>text</textcolor><label>$LOCALIZE[32424]</label><align>center</align>
+          </control>
+          <control type="image">
+            <left>-5</left><top>-5</top><width>234</width><height>346</height>
+            <texture colordiffuse="E6FFFFFF" border="44">bobbi/glass/ring-card.png</texture>
+            <visible>$PARAM[focused]</visible>
+          </control>
+        </control>
       </control>
     </definition>
   </include>

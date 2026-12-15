@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "platform": "coreelec-amlogic-ng.arm-21",
+  "base_commit": "e0614d7a6713369bbcfe42152223f1cdaec3dbf1",
+  "source": "xbmc/windows/GUIMediaWindow.cpp",
+  "source_sha256": "828a559d437d79eccb8f94090a051e6c1b3807bd5f6af90f9dd4b5107bd114e7",
+  "patches": [
+    {
+      "file": "ce-media-card-parent.patch",
+      "sha256": "6087f47091fcc66a49860734e2e66a42f60aaf98e6845b62f474d2212aec0b56",
+      "scope": "Use Back for parent navigation in explicitly marked Bobbi video-library grids"
+    }
+  ]
+}

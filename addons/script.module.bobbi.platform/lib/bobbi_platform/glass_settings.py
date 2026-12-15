@@ -243,12 +243,12 @@ _GLASS_WINDOWS = frozenset((
     10002,  # MyPics
     10025,  # MyVideoNav (DirectoryChrome + Toolbar + SideNav / TopNav)
     10040,  # AddonBrowser
+    10060,  # MyFavourites
     10103,  # DialogKeyboard
     10111,  # DialogButtonMenu (Control Center)
     10123,  # OSDVideoSettings (DialogSettings)
     10124,  # OSDAudioSettings (DialogSettings)
-    10164,  # MyFavourites
-    10220,  # OSDSubtitleSettings (DialogSettings)
+    10159,  # OSDSubtitleSettings (DialogSettings)
     10502,  # MyMusicNav
     10821,  # MyGames
     11114,  # custom_OptionsDialog

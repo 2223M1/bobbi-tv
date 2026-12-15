@@ -585,6 +585,7 @@
 
   <!-- ===== library source tile (云盘 / NAS / 影视海报库) modeled 1:1 on premium TV "Channels & Apps" 16:9 cards ===== -->
   <variable name="LibraryTileIcon">
+    <value condition="ListItem.IsParentFolder">bobbi/glass/icons/chevron-left.png</value>
     <value condition="$EXP[BobbiIsManage]">bobbi/glass/icons/plus.png</value>
     <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),personal_catalog) | String.Contains(ListItem.Label,海报库) | String.Contains(ListItem.Label,作品片库)">bobbi/glass/icons/stack-outline.png</value>
     <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),native_pan) | String.Contains(ListItem.Label,网盘) | String.Contains(ListItem.Label,云) | String.Contains(ListItem.Label,115) | String.Contains(ListItem.Label,WebDAV)">bobbi/glass/icons/cloud-outline.png</value>
@@ -593,6 +594,7 @@
     <value>bobbi/glass/icons/film-outline.png</value>
   </variable>
   <variable name="LibraryTileTitle">
+    <value condition="ListItem.IsParentFolder">$LOCALIZE[32424]</value>
     <value condition="$EXP[BobbiIsManage]">$LOCALIZE[32180]</value>
     <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),native_pan) | String.Contains(ListItem.Label,原生网盘)">$LOCALIZE[32181]</value>
     <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),personal_catalog) | String.Contains(ListItem.Label,作品片库)">$LOCALIZE[32007]</value>
@@ -601,6 +603,7 @@
   <variable name="LibraryTileHint">
     <value condition="$EXP[BobbiIsManage]">$LOCALIZE[32182]</value>
     <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Library.Location)) | !String.IsEmpty(ListItem.Label2)">$VAR[BobbiLibraryLocation]</value>
+    <value condition="ListItem.IsParentFolder"></value>
     <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),native_pan)">$LOCALIZE[32183]</value>
     <value condition="ListItem.IsFolder">$LOCALIZE[32184]</value>
     <value condition="Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)">$LOCALIZE[32185]</value>

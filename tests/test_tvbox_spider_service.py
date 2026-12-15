@@ -4,6 +4,7 @@ from http.client import HTTPConnection
 import importlib.util
 import json
 from pathlib import Path
+import socket
 import sys
 from threading import Barrier, Event, Thread
 import time
@@ -192,6 +193,44 @@ def test_server_caps_handlers_before_dispatch_and_recovers(bridge, monkeypatch, 
         assert all(req.result(timeout=2)[0] == 200 for req in requests)
     assert _request(bridge, 'bobbi=sites')[0] == 200
     assert capsys.readouterr() == ('', '')
+
+
+@pytest.mark.parametrize('case', ['split', 'idle', 'trickle', 'oversize'])
+def test_busy_response_drains_only_bounded_headers_before_half_close(case, monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(service, 'monotonic', lambda: clock[0])
+    events = []
+
+    class Peer:
+        def settimeout(self, budget):
+            assert 0 < budget <= 0.02
+
+        def recv(self, n):
+            events.append('read')
+            assert len(events) <= 4
+            if case == 'idle':
+                raise socket.timeout()
+            if case == 'trickle':
+                clock[0] += 0.011
+                return b'x'
+            if case == 'oversize':
+                return b'x' * n
+            return (b'GET / HTTP/1.1\r\nHost: example\r\n\r', b'\n')[len(events) - 1]
+
+        def sendall(self, reply):
+            assert reply.startswith(b'HTTP/1.0 503 ') and reply.endswith(b'\r\n\r\n{}')
+            events.append('sent')
+
+        def shutdown(self, direction):
+            assert direction == socket.SHUT_WR
+            events.append('write-end')
+
+        def close(self):
+            events.append('closed')
+
+    service.SpiderServer.__new__(service.SpiderServer)._reject_busy(Peer())
+    count = {'idle': 1, 'split': 2, 'trickle': 2, 'oversize': 4}[case]
+    assert events == ['read'] * count + ['sent', 'write-end', 'closed']
 
 
 def test_bridge_authentication_query_limits_and_error_redaction(bridge, capsys):

@@ -1,6 +1,7 @@
 """TVBox import and native Kodi directory navigation with persistent opaque tokens."""
+from html import unescape
 import re
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from bobbi_core import t4
 from bobbi_core.library_contract import LibraryError, MAX_CATALOG_BYTES, _text
@@ -34,6 +35,67 @@ def _media_cards(plugin, handle):
     setter = getattr(plugin, 'setProperty', None)
     if handle >= 0 and callable(setter):
         setter(handle, 'Bobbi.MediaCards', 'true')
+
+
+def _search_properties(plugin, handle, source, generation, site, term):
+    """Only opaque IDs go into the skin's edit command. The labels are for display."""
+    setter = getattr(plugin, 'setProperty', None)
+    if (handle < 0 or not callable(setter) or not re.fullmatch('[0-9a-f]{32}', source.id)
+            or not re.fullmatch('[0-9a-f]{64}', generation) or not re.fullmatch('all|[0-9]{1,3}', site)):
+        return
+    scope = source.name if site == 'all' else source.metadata['sites'][int(site)]['name']
+    setter(handle, 'Bobbi.SearchTerm', _clean_label(term, 120))
+    setter(handle, 'Bobbi.SearchScope', _clean_label(scope, 120))
+    setter(handle, 'Bobbi.SearchSource', source.id)
+    setter(handle, 'Bobbi.SearchRev', generation)
+    setter(handle, 'Bobbi.SearchSite', site)
+
+
+def _show_text(value, limit):
+    """Provider descriptions may contain markup and embedded resource URLs."""
+    if not isinstance(value, str):
+        return ''
+    text = unescape(value[:4096])
+    text = re.sub(r'(?is)<(script|style)\b[^>]*>.*?(?:</\1\s*>|\Z)', ' ', text)
+    text = re.sub(r'(?i)<[^>]*>|\[/?(?:CR|B|I|COLOR(?: [^]]*)?)\]', ' ', text)
+    text = re.sub(r'(?i)\b[a-z][a-z0-9+.-]*://\S+', '', text)
+    return _clean_label(' '.join(text.split()), limit)
+
+
+def _show_properties(plugin, handle, site, detail, title, plot):
+    setter = getattr(plugin, 'setProperty', None)
+    if handle < 0 or not callable(setter):
+        return
+    facts = [_show_text(detail.get(k), 120) for k in ('year', 'type_name', 'remarks')]
+    poster = t4.image_url(detail.get('poster'))
+    art = t4.image_url(detail.get('landscape')) or poster
+    setter(handle, 'Bobbi.ShowTitle', title)
+    setter(handle, 'Bobbi.ShowSummary', plot)
+    setter(handle, 'Bobbi.ShowSource', _show_text(site['name'], 120))
+    setter(handle, 'Bobbi.ShowFacts', ' · '.join(v for v in facts if v))
+    setter(handle, 'Bobbi.ShowArt', art)
+    setter(handle, 'Bobbi.ShowPoster', poster)
+
+
+def _current_search(folder, source_id, generation, site):
+    """Read the existing term only from the matching concrete result directory."""
+    if (not isinstance(folder, str) or not folder.startswith(BASE_ROUTE) or len(folder) > 8192
+            or '#' in folder or re.search(r'%(?![0-9A-Fa-f]{2})', folder)):
+        return ''
+    try:
+        pairs = parse_qsl(folder[len(BASE_ROUTE):], keep_blank_values=True, strict_parsing=True,
+                          max_num_fields=6, errors='strict')
+        values = dict(pairs)
+        if len(values) != len(pairs):
+            return ''
+        if 'pg' in values and site != 'all':
+            _positive_int(values.pop('pg'), 10000)
+        term = _text(values.pop('q', ''), 120).strip()
+        if values == dict(action='t4_search', source=source_id, rev=generation, site=site):
+            return term
+    except ValueError:
+        pass
+    return ''
 
 
 def _folder_art(entry, row, api):
@@ -634,12 +696,14 @@ def _search_subscription(handle, params, dialog, source, generation, root, item,
                                     label2=localized_message(error) or tr(None, '没有收到有效结果', 'No valid response')))
     if not rows and not retries:
         rows.append(item(tr(None, '没有匹配结果 · 重新搜索', 'No matches · Search again'),
-                         _route(action='t4_search', source=source.id, rev=generation, site='all'), False, playable=False))
+                         _route(action='t4_search', source=source.id, rev=generation, site='all', edit='1'),
+                         False, playable=False))
     rows.extend(retries)
     require_current()
     xbmcplugin.setPluginCategory(handle, source.name + ' · ' + _clean_label(term))
     xbmcplugin.setContent(handle, 'files')
     _media_cards(xbmcplugin, handle)
+    _search_properties(xbmcplugin, handle, source, generation, 'all', term)
     xbmcplugin.addDirectoryItems(handle, rows, len(rows))
     return True
 
@@ -725,7 +789,11 @@ def execute_directory(handle, params, store, item):
             # A keyboard is a command, not a folder. Kodi refreshes the active
             # folder after playback, so open the same concrete result URL used
             # by global search instead of re-running the keyboard on each stop.
-            if set(params) != {'action', 'source', 'rev', 'site'}:
+            edit = params.get('edit') == '1'
+            allowed = {'action', 'source', 'rev', 'site'}
+            if edit:
+                allowed.add('edit')
+            if set(params) != allowed:
                 raise LibraryError('INVALID_VALUE')
             if site_idx_str == 'all':
                 prompt = tr(None, '搜索此订阅', 'Search this subscription')
@@ -736,7 +804,16 @@ def execute_directory(handle, params, store, item):
                 if not selected_site['searchable']:
                     raise LibraryError('T4_NO_SEARCH')
                 prompt = tr(None, '搜索 %s', 'Search %s') % _clean_label(selected_site['name'], 120)
-            term = dialog.input(prompt).strip()
+            if edit:
+                origin = xbmc.getInfoLabel('Container.FolderPath')
+                previous = _current_search(origin, source.id, generation, site_idx_str)
+                if not previous:
+                    return
+                term = (dialog.input(prompt, defaultt=previous) or '').strip()
+                if term == previous or xbmc.getInfoLabel('Container.FolderPath') != origin:
+                    return
+            else:
+                term = (dialog.input(prompt) or '').strip()
             if term:
                 require_current()
                 target = _route(action='t4_search', source=source.id, rev=generation,
@@ -944,10 +1021,14 @@ def execute_directory(handle, params, store, item):
                             if not term:
                                 return
                         data = client.search(term, page)
-                        category_label += (f' · Search: {term}' if en else f' · 搜索：{term}')
+                        category_label += (' · Search: ' if en else ' · 搜索：') + _clean_label(term, 120)
                         if filesystem:
                             content = 'files'
                         _add_site_results(rows, item, tstore, source, generation, site_idx, data)
+                        if not rows and page == 1:
+                            rows.append(item(tr(None, '没有匹配结果 · 重新搜索', 'No matches · Search again'),
+                                             _route(action='t4_search', source=source.id, rev=generation,
+                                                    site=site_idx_str, edit='1'), False, playable=False))
                         try:
                             last_pg = int(data.get('pagecount', page))
                         except (TypeError, ValueError):
@@ -1123,8 +1204,8 @@ def execute_directory(handle, params, store, item):
                         raise LibraryError('INVALID_VALUE')
                     raw_vid = tstore.get_item(source.id, generation, site_hash, params['tok'])
                     detail = client.detail_record(raw_vid)
-                    vtitle = _clean_label(detail['title'], 240, site['name'])
-                    plot = _clean_label(detail.get('plot', ''), 4096)
+                    vtitle = _show_text(detail['title'], 240) or _show_text(site['name'], 120)
+                    plot = _show_text(detail.get('plot', ''), 4096)
                     series_art = {k: detail[k] for k in ('poster', 'thumb', 'landscape') if detail.get(k)}
                     episode_thumbs = detail.get('episode_thumbs', {})
                     lines = detail['lines']
@@ -1156,7 +1237,7 @@ def execute_directory(handle, params, store, item):
                                 disp,
                                 _route(action='t4_play', source=source.id, rev=generation, site=site_idx_str, ptok=ptok),
                                 False,
-                                label2='' if multi_line else detail.get('remarks', ''),
+                                label2='' if multi_line else _show_text(detail.get('remarks'), 120),
                                 info=info,
                                 playable=True,
                             )
@@ -1291,6 +1372,10 @@ def execute_directory(handle, params, store, item):
         xbmcplugin.setContent(handle, content)
         if media_cards:
             _media_cards(xbmcplugin, handle)
+        if action == 't4_search':
+            _search_properties(xbmcplugin, handle, source, generation, site_idx_str, term)
+        elif action == 't4_detail' and media_cards:
+            _show_properties(xbmcplugin, handle, site, detail, vtitle, plot)
         xbmcplugin.addDirectoryItems(handle, rows, len(rows))
         finish(True)
     except SelectionChanged:

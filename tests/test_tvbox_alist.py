@@ -182,7 +182,10 @@ def test_directory_single_file_and_subscription_search(tmp_path, monkeypatch):
         assert rows[0][1].art == {'thumb': API + '/directory.jpg'}
         assert rows[1][1].art == {'thumb': thumb}
         assert rows[2][1].art == {'poster': poster, 'landscape': wide, 'thumb': thumb}
-        assert properties == [(8, 'Bobbi.MediaCards', 'true')] * 3
+        assert properties[:3] == [(8, 'Bobbi.MediaCards', 'true')] * 3
+        assert {k: v for _, k, v in properties[3:]} == {
+            'Bobbi.SearchTerm': '夜空', 'Bobbi.SearchScope': '家庭影院',
+            'Bobbi.SearchSource': src.id, 'Bobbi.SearchRev': search['rev'], 'Bobbi.SearchSite': 'all'}
         assert params(3)['q']=='夜空' and params(3)['action']=='t4_search'
         assert all('secret-id' not in u and '/Movie' not in u and API not in u and 'img.invalid' not in u
                    for u,_,_ in rows)
@@ -289,6 +292,8 @@ def test_tvbox_artwork_for_browse_categories_search_episode_and_filter_views(tmp
             'filters': {'1': [{'key': 'year', 'name': 'Year', 'value': [{'n': '2026', 'v': '2026'}]}]},
             'list': [card]}
     detail = dict(card, vod_play_from='A$$$B', vod_play_url='One$a#Two$b#Three$c$$$Four$d',
+                  vod_year='2026', type_name='Drama', vod_remarks='[B]Final[/B]',
+                  vod_content='<p>One &amp; two</p><script>private</script><br>Three<img src="private">',
                   vod_play_pic='/one.jpg#/missing.jpg?sig=private#Three$/three.jpg$$$/four.jpg')
     rows, calls, properties = [], [], []
 
@@ -313,7 +318,15 @@ def test_tvbox_artwork_for_browse_categories_search_episode_and_filter_views(tmp
         properties.clear()
         calls.clear()
         t4_ui.execute_directory(5, params, store, item)
-        assert properties == ([(5, 'Bobbi.MediaCards', 'true')] if media else [])
+        expected = {'Bobbi.MediaCards': 'true'} if media else {}
+        if params['action'] == 't4_search':
+            expected.update({'Bobbi.SearchTerm': 'Demo ［B］', 'Bobbi.SearchScope': T4['name'],
+                             'Bobbi.SearchSource': src.id, 'Bobbi.SearchRev': params['rev'], 'Bobbi.SearchSite': '0'})
+        elif params['action'] == 't4_detail':
+            expected.update({'Bobbi.ShowTitle': 'Demo', 'Bobbi.ShowSummary': 'One & two Three',
+                             'Bobbi.ShowSource': T4['name'], 'Bobbi.ShowFacts': '2026 · Drama · Final',
+                             'Bobbi.ShowArt': wide, 'Bobbi.ShowPoster': poster})
+        assert {k: v for h, k, v in properties if h == 5} == expected
         assert len(calls) == int(media)
         assert all('private' not in url and '.jpg' not in url for url, _, _ in rows)
         return [{k: v[0] for k, v in parse_qs(urlsplit(url).query).items()} for url, _, _ in rows]
@@ -324,7 +337,7 @@ def test_tvbox_artwork_for_browse_categories_search_episode_and_filter_views(tmp
         search, category, episodes = show(dict(action='browse', source=src.id))
         fallback = {'poster': poster, 'thumb': wide, 'landscape': wide}
         assert rows[1][1].art == {'thumb': 'https://tv.invalid/folder.jpg'} and rows[2][1].art == fallback
-        show(dict(search, q='Demo'))
+        show(dict(search, q='Demo [B]'))
         assert rows[0][1].art == fallback
         picker, _ = show(category)
         assert rows[1][1].art == fallback
@@ -341,3 +354,74 @@ def test_tvbox_artwork_for_browse_categories_search_episode_and_filter_views(tmp
         show(next_page)
         assert rows[0][1].art['thumb'] == 'https://tv.invalid/three.jpg'
         assert 'private' not in str(rows)
+
+
+@pytest.mark.parametrize('site', ['all', '1'])
+def test_edit_search_prefills_current_scope_and_returns_to_results(tmp_path, monkeypatch, site):
+    commands, prompts = [], []
+    term = '星空 + 夜 & 1'
+    new_term = '月色 " ) , RunPlugin(test) & ? # +'
+    answers = iter(['', term, '  ' + term + ' ', new_term])
+
+    def ask(prompt, defaultt):
+        prompts.append((prompt, defaultt))
+        return next(answers)
+
+    with closing(Registry(tmp_path / 'libraries.sqlite3')) as store:
+        source = t4.preview(raw(T4, LATE)).source('')
+        store.save(source)
+        revision = store.source_snapshot(source.id)[1]
+        params = dict(action='t4_search', source=source.id, rev=revision, site=site)
+        current = t4_ui._route(**params, q=term, **({'pg': '3'} if site != 'all' else {}))
+        monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
+            Monitor=lambda: SimpleNamespace(abortRequested=lambda: False),
+            executebuiltin=commands.append, getInfoLabel=lambda key: current if key == 'Container.FolderPath' else ''))
+        monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: SimpleNamespace(input=ask)))
+        monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace())
+        monkeypatch.setattr(paths, 'ProfileBinding', lambda: SimpleNamespace(root=lambda: tmp_path, is_current=lambda: True))
+        monkeypatch.setattr(t4_ui, 'read', lambda *_: pytest.fail('Editing must not contact the site'))
+
+        def edit():
+            t4_ui.execute_directory(-1, dict(params, edit='1'), store, pytest.fail)
+
+        for _ in range(3):
+            edit()
+            assert not commands
+        edit()
+        assert [default for _, default in prompts] == [term] * 4
+        if site != 'all':
+            assert LATE['name'] in prompts[0][0]
+        assert commands == ['Container.Update("' + t4_ui._route(**params, q=new_term) + '")']
+        assert new_term not in commands[0] and ',replace' not in commands[0] and '&pg=' not in commands[0]
+        commands.clear()
+        prompts.clear()
+        for bad in (current.replace('plugin.video.bobbi.library', 'foreign'),
+                    current.replace(revision, 'a' * 64), current.replace(source.id, 'b' * 32),
+                    current.replace('t4_search', 't4_site'), current.replace('site=' + site, 'site=0'),
+                    current + '&q=other', current + '&extra=1', current + '#fragment',
+                    t4_ui._route(**params), t4_ui._route(**params, q='bad\nquery')):
+            monkeypatch.setattr(sys.modules['xbmc'], 'getInfoLabel',
+                                lambda key: bad if key == 'Container.FolderPath' else '')
+            edit()
+        assert not prompts and not commands
+        changed = iter([current, current + '&pg=2'])
+        monkeypatch.setattr(sys.modules['xbmc'], 'getInfoLabel',
+                            lambda key: next(changed) if key == 'Container.FolderPath' else '')
+        answers = iter([new_term])
+        edit()
+        assert not commands
+        for extra in ({'q': 'injected'}, {'edit': 'yes'}, {'url': 'other'}):
+            with pytest.raises(LibraryError, match='INVALID_VALUE'):
+                t4_ui.execute_directory(-1, {**params, 'edit': '1', **extra}, store, pytest.fail)
+
+
+def test_show_header_uses_poster_fallback_and_rejects_signed_art():
+    props = {}
+    plugin = SimpleNamespace(setProperty=lambda _, key, value: props.update({key:value}))
+    poster = 'https://img.invalid/poster.jpg'
+    detail = dict(poster=poster, landscape='https://img.invalid/slide.jpg?token=private')
+    t4_ui._show_properties(plugin, 1, T4, detail, 'Title', '')
+    assert props['Bobbi.ShowArt'] == props['Bobbi.ShowPoster'] == poster
+    assert props['Bobbi.ShowFacts'] == props['Bobbi.ShowSummary'] == ''
+    t4_ui._show_properties(plugin, 1, T4, dict(poster=poster + '?sig=private'), 'Title', '')
+    assert props['Bobbi.ShowArt'] == props['Bobbi.ShowPoster'] == ''

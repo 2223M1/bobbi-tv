@@ -77,7 +77,20 @@ def qualified_renderer(tmp_path, monkeypatch):
     assert state.properties[DRAW_MODE] == 'classic'
 
 
+def test_favourites_and_subtitle_settings_use_kodi_ids_and_topmost_surface():
+    # WindowIDs.h: WINDOW_FAVOURITES and WINDOW_DIALOG_SUBTITLE_OSD_SETTINGS.
+    for no_dialog in (-1, 0, 9999):
+        assert gs._qualified((10060, no_dialog))
+        assert not gs._qualified((10164, no_dialog))
+    assert gs._qualified((12005, 10159))
+    assert not gs._qualified((10060, 10106))
+    assert not gs._qualified((10060, 10220))
+    assert not gs._qualified((9999, 10159))
+    assert gs._GLASS_WINDOWS.isdisjoint({10164, 10220})
+
+
 @pytest.mark.parametrize('surface', [(10000, 0), (10025, 0), (12003, 0), (12901, 0),
+                                     (10060, 0), (12005, 10159),
                                      (11196, 0), (11197, 0), (11198, 0),
                                      (10000, 12000), (13001, 10111),
                                      (12000, 0), (10111, 0),
@@ -91,6 +104,7 @@ def test_supported_top_window_needs_fresh_advancing_render_evidence(qualified_re
 
 
 @pytest.mark.parametrize('surface', [(10004, 0), (10035, 0), (13001, 0),
+                                     (10164, 0), (10060, 10220), (10060, 10106),
                                      (10106, 0), (65535, 0), (0, 0),
                                      (0, 12000), (-1, 12000), (9999, 10111),
                                      (12000, -2),

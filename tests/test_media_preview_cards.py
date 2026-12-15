@@ -21,7 +21,9 @@ def test_media_layout_is_stable_across_focus_and_keeps_existing_view():
         index = conditions.index('$EXP[PreviewDirectory]')
         assert index < conditions.index('$EXP[BobbiInLibrary]')
         assert conditions[-1] is None
-        assert 'PreviewServerIndex' in conditions[0]
+        assert conditions[0] == '$EXP[LibraryShelfWall]'
+        assert 'PreviewServerIndex' in conditions[1]
+        assert conditions[2] == '$EXP[PreviewShow]' and index == 3
         grid = layouts[index]
         assert grid.find("include[@content='MediaPreviewTile']") is not None
         assert int(panel.findtext('width')) == 4 * int(grid.get('width'))
@@ -34,6 +36,53 @@ def test_media_layout_is_stable_across_focus_and_keeps_existing_view():
         assert keyword in library
     people = VIEWS.findtext("expression[@name='PreviewPeople']")
     assert 'Container.Content(directors)' in people and 'action=bobbi_relationships' in people
+
+
+def test_programme_page_returns_to_the_selected_episode_and_search_stays_scoped():
+    panel = VIEWS.find("include[@name='DirectoryPanel']/control[@id='50']")
+    directions = {n.get('condition'): n.text for n in panel.findall('onup')}
+    assert directions['$EXP[PreviewSearch]'] == '9241'
+    assert directions['$EXP[PreviewShowPlay]'] == '9242'
+    query = VIEWS.find(".//control[@id='9241']")
+    play = VIEWS.find(".//control[@id='9242']")
+    for button in (query, play):
+        assert button.findtext('onback') == button.findtext('ondown') == '50'
+        assert button.find('texturefocus').get('border') == '38,0,38,0'
+    assert 'Bobbi.SearchTerm' in query.findtext('label')
+    for key in ('action=t4_search&edit=1', 'Bobbi.SearchSource', 'Bobbi.SearchRev', 'Bobbi.SearchSite'):
+        assert key in query.findtext('onclick')
+    assert 'Container(50).ListItem.Label' in play.findtext('label')
+    assert play.findall('onclick') and [n.text for n in play.findall('onclick')] == ['SetFocus(50)', 'Action(Select)']
+    assert 'IsPlayable' in VIEWS.findtext("expression[@name='PreviewShowPlay']")
+    faces = [n for n in VIEWS.findall(".//control[@type='image']") if 'Control.HasFocus(9241)' in n.findtext('visible', '') and n.findtext('width') == '1080']
+    assert len(faces) == 2
+    classic, glass = faces
+    assert '!$EXP[BobbiGlassCapture]' in classic.findtext('visible')
+    assert classic.find('texture').get('colordiffuse') == 'classic_control'
+    assert glass.findtext('visible').endswith(' + $EXP[BobbiGlassCapture]')
+    assert glass.find('texture').get('diffuse') == 'bobbi/glass/lg-nav-pill.png'
+
+
+def test_library_and_programme_transforms_reset_when_leaving_the_page():
+    panel = VIEWS.find("include[@name='DirectoryPanel']/control[@id='50']")
+    transforms = [(n.get('condition'), n.get('start'), n.get('end')) for n in panel.findall('animation')]
+    assert transforms == [('$EXP[PreviewShow]', '0,0', '0,290'),
+                          ('$EXP[LibraryShelf]', '100', '80'), ('$EXP[LibraryShelf]', '0,0', '0,-46')]
+    assert all(int(n.get('time')) > 0 for n in panel.findall('animation'))
+    for kind in ('itemlayout', 'focusedlayout'):
+        assert int(panel.findtext('width')) == 6 * int(panel.find(kind).get('width'))
+    links = VIEWS.find(".//control[@id='9250']")
+    assert 'action=emby_' in VIEWS.findtext("expression[@name='ShelfServer']")
+    tile = VIEWS.find("include[@name='ShelfPoster']")
+    assert tile.find(".//include[@content='WallTile']") is not None
+    assert tile.find(".//control[@type='textbox']") is None  # PosterArt already draws the title.
+    assert [n.text for n in tile.iter('label')] == ['$LOCALIZE[32424]']
+    assert links.findtext('onright') == links.findtext('onback') == '50'
+    assert {n.text for n in links.findall(".//param[@name='id']")} == {'9251', '9252', '9253', '9254'}
+    assert {n.text for n in panel.findall('onleft') if '$EXP[LibraryShelf] +' in n.get('condition', '') and not n.get('condition').startswith('!')} == {'9251', '9252'}
+    home = ET.parse(SKIN / '1080p/Includes_Home.xml')
+    for name in ('LibraryTileIcon', 'LibraryTileTitle', 'LibraryTileHint'):
+        assert home.find(f"variable[@name='{name}']/value[@condition='ListItem.IsParentFolder']") is not None
 
 
 def test_artwork_preserves_portrait_and_masks_both_full_size_layers():
