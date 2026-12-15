@@ -13,6 +13,17 @@
     <onstart condition="String.IsEmpty(Container.Property(Bobbi.Search.State)) + !ListItem.IsParentFolder + Control.HasFocus(9080)">SetFocus(50,0,absolute)</onstart>
     <onstart condition="String.IsEmpty(Container.Property(Bobbi.Search.State)) + !ListItem.IsParentFolder + Control.HasFocus(9241) + !String.IsEmpty(Container.Property(Bobbi.SearchTerm))">SetFocus(50)</onstart>
   </timer>
+  <!-- Keep a single Right/OK while Kodi builds a shelf. The row drops it
+       on blur, so a late reply cannot take over another tab or window. -->
+  <timer>
+    <name>bobbi_personal_grid</name>
+    <start>Window.IsActive(11197) + !String.IsEmpty(Window(Home).Property(Bobbi.PendingGrid)) + !System.HasModalDialog + [[String.IsEqual(Window(Home).Property(Bobbi.PendingGrid),9201) + !Container(9201).IsUpdating + [Control.IsEnabled(9201) | !Integer.IsGreater(Container(9201).NumItems,0)]] | [String.IsEqual(Window(Home).Property(Bobbi.PendingGrid),9205) + !Container(9205).IsUpdating + [Control.IsEnabled(9205) | !Integer.IsGreater(Container(9205).NumItems,0)]] | [String.IsEqual(Window(Home).Property(Bobbi.PendingGrid),9207) + !Container(9207).IsUpdating + [Control.IsEnabled(9207) | !Integer.IsGreater(Container(9207).NumItems,0)]]]</start>
+    <stop>true</stop>
+    <onstart condition="String.IsEqual(Window(Home).Property(Bobbi.PendingGrid),9201) + Integer.IsGreater(Container(9201).NumItems,0) + Control.IsEnabled(9201)">SetFocus(9201)</onstart>
+    <onstart condition="String.IsEqual(Window(Home).Property(Bobbi.PendingGrid),9205) + Integer.IsGreater(Container(9205).NumItems,0) + Control.IsEnabled(9205)">SetFocus(9205)</onstart>
+    <onstart condition="String.IsEqual(Window(Home).Property(Bobbi.PendingGrid),9207) + Integer.IsGreater(Container(9207).NumItems,0) + Control.IsEnabled(9207)">SetFocus(9207)</onstart>
+    <onstart>ClearProperty(Bobbi.PendingGrid,Home)</onstart>
+  </timer>
   <!-- auto-hide the OSD after 5 s without input when the skin setting is on -->
   <timer>
     <name>osd_autoclose</name>

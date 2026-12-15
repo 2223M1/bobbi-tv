@@ -211,6 +211,32 @@ def _content_type(media_types: list[str]) -> str:
     return 'videos'
 
 
+def _directory_cancelled(plugin, handle, stopped, clock=time.monotonic):
+    """Check Kodi's directory cancellation flag while a foreground read is pending.
+
+    On Back, Kodi can mark the directory cancelled long before it stops the
+    Python invoker. An empty batch returns that flag without creating a row.
+    Only probe before any real rows are posted, never after endOfDirectory.
+    """
+    next_check = 0.0
+    cancelled = False
+
+    def check():
+        nonlocal next_check, cancelled
+        if cancelled or stopped():
+            return True
+        now = clock()
+        if now >= next_check:
+            next_check = now + 0.05
+            try:
+                cancelled = plugin.addDirectoryItems(handle, [], 0) is False
+            except RuntimeError:
+                cancelled = True  # the listing handle has gone away
+        return cancelled
+
+    return check
+
+
 def _publish_rows(plugin, handle, rows, aborted):
     # Kodi can reject a directory whose owner went away during the request.
     if aborted() or plugin.addDirectoryItems(handle, rows, len(rows)) is False:
@@ -230,7 +256,8 @@ def execute(handle, params, store, item):
     mark = action == 'emby_mark'
     notice_only = action in ('emby_limit_notice', 'emby_jump')
     browsing = not (play or mark or notice_only)
-    aborted = xbmc.Monitor().abortRequested
+    stopped = xbmc.Monitor().abortRequested
+    aborted = _directory_cancelled(xbmcplugin, handle, stopped) if browsing and handle >= 0 else stopped
     from .optimization import observe
     started, outcome = time.monotonic(), None
     # Terminal callbacks are single-shot in finally; failures stay succeeded=False.
@@ -666,7 +693,7 @@ def execute(handle, params, store, item):
         current()
         xbmcplugin.setPluginCategory(handle, source.name + ' · Emby')
         xbmcplugin.setContent(handle, 'videos' if parent == 'root' else _content_type(media_types))
-        if not _publish_rows(xbmcplugin, handle, rows, aborted):
+        if not _publish_rows(xbmcplugin, handle, rows, stopped):
             return
         succeeded = True
         outcome = 'ok'
@@ -690,7 +717,7 @@ def execute(handle, params, store, item):
         elif browsing and handle >= 0 and not submitted:
             submitted = True
             xbmcplugin.endOfDirectory(handle, succeeded=succeeded, cacheToDisc=False)
-            if aborted():
+            if stopped():
                 outcome = None
             elif succeeded and root is not None and read_revision is not None:
                 try:

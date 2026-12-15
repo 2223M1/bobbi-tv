@@ -69,9 +69,16 @@ def test_personal_page_direction_keys_reach_header_card_and_right_column():
     # A numeric skin variable used as an action does not navigate in Kodi.
     # Right always uses the same destination as OK when the row has cards.
     populated = 'Integer.IsGreater(Container($PARAM[grid]).NumItems,0)'
+    ready = populated + ' + Control.IsEnabled($PARAM[grid])'
+    pending = ('[' + populated + ' + !Control.IsEnabled($PARAM[grid])] | '
+               '[!' + populated + ' + Container($PARAM[grid]).IsUpdating]')
+    empty = '!' + populated + ' + !Container($PARAM[grid]).IsUpdating'
     assert [(n.get('condition'), n.text) for n in row.findall('onright')] == [
-        (populated, row.find(f"onclick[@condition='{populated}']").text), ('!' + populated, 'noop')]
+        (ready, row.find(f"onclick[@condition='{ready}']").text),
+        (pending, row.find(f"onclick[@condition='{pending}']").text), (empty, 'noop')]
     assert row.find('onright').text == 'SetFocus($PARAM[grid])'
+    assert row.find(f"onright[@condition='{pending}']").text == 'SetProperty(Bobbi.PendingGrid,$PARAM[grid],Home)'
+    assert row.find(f"onclick[@condition='{empty}']").text == '$PARAM[fallback_action]'
     for cid in ('9205', '9207'):
         assert node(cid).findtext('onleft') == '9100'
         assert [(n.get('condition'), n.text) for n in node(cid).findall('onup')] == top_up

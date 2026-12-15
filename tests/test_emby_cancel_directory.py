@@ -109,6 +109,8 @@ def test_kodi_rejection_or_abort_at_publication_never_confirms(plugin, directory
     counts = []
 
     def publish(handle, rows, count):
+        if not rows:
+            return True
         counts.append(count)
         plugin.aborted = result != 'reject'
         if result == 'lost_handle':
@@ -119,6 +121,32 @@ def test_kodi_rejection_or_abort_at_publication_never_confirms(plugin, directory
     directory.visit(home)
     assert_cancelled(plugin, directory)
     assert counts == [3]
+
+
+def test_cancelled_directory_without_monitor_notification_skips_network(plugin, directory, monkeypatch):
+    calls = []
+    def rejected(handle, rows, count):
+        calls.append((handle, rows, count))
+        return False
+    monkeypatch.setattr(plugin.module.xbmcplugin, 'addDirectoryItems', rejected)
+    directory.visit()
+    assert_cancelled(plugin, directory)
+    assert not plugin.aborted and not directory.status and not directory.requests
+    assert calls == [(17, [], 0)]
+
+
+def test_directory_checks_are_bounded_and_stop_at_first_rejection():
+    now, attempts = [0.0], []
+    def post(handle, rows, count):
+        assert not rows and count == 0
+        attempts.append(now[0])
+        return len(attempts) < 2
+    cancelled = emby_dynamic._directory_cancelled(
+        SimpleNamespace(addDirectoryItems=post), 17, lambda: False, lambda: now[0])
+    for i in range(200):
+        now[0] = i / 1000
+        assert cancelled() == (i >= 50)
+    assert attempts == [0.0, 0.05]
 
 
 def test_stop_after_directory_completion_suppresses_late_ack(plugin, directory, monkeypatch):

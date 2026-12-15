@@ -35,6 +35,33 @@ def test_source_reentry_changes_only_the_explicit_folder_target():
         assert 'BobbiPersonalTab' in panel.find('animation').get('condition')
 
 
+@pytest.mark.parametrize('grid', [9201, 9205, 9207])
+def test_pending_right_is_cancelled_on_blur_and_runs_only_when_layout_is_ready(grid):
+    timer = ET.parse(SKIN / 'Timers.xml').find("./timer[name='bobbi_personal_grid']")
+    clear = 'ClearProperty(Bobbi.PendingGrid,Home)'
+    row = ET.parse(SKIN / 'Includes_Dialogs.xml').find("include[@name='PersonalNavRow']/definition/control")
+    assert row.findtext('onunfocus') == clear
+    assert ET.parse(SKIN / 'Custom_1197_BobbiPersonal.xml').findtext('onunload') == clear
+    def simulate(pending, count, updating, ready):
+        values = {'True': True, 'False': False, 'Window.IsActive(11197)': True,
+                  'System.HasModalDialog': False, 'String.IsEmpty(Window(Home).Property(Bobbi.PendingGrid))': not pending}
+        for i in (9201, 9205, 9207):
+            values.update({
+                f'String.IsEqual(Window(Home).Property(Bobbi.PendingGrid),{i})': pending == i,
+                f'Container({i}).IsUpdating': updating,
+                f'Control.IsEnabled({i})': ready,
+                f'Integer.IsGreater(Container({i}).NumItems,0)': count > 0,
+            })
+        if not enabled(timer.findtext('start'), values):
+            return []
+        return [a.text for a in timer.findall('onstart') if enabled(a.get('condition', 'True'), values)]
+    assert simulate(grid, 0, True, False) == []
+    assert simulate(grid, 5, False, False) == []
+    assert simulate(None, 5, False, True) == []
+    assert simulate(grid, 0, False, False) == [clear]
+    assert simulate(grid, 5, False, True) == [f'SetFocus({grid})', clear]
+
+
 def enabled(expr, values):
     def group(match):
         return str(enabled(match[1], values))

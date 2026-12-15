@@ -2,6 +2,7 @@
 <window id="1197">
   <defaultcontrol always="false">9100</defaultcontrol>
   <onload>SetProperty(BobbiSection,mine,Home)</onload>
+  <onunload>ClearProperty(Bobbi.PendingGrid,Home)</onunload>
   <onload condition="String.IsEmpty(Window(Home).Property(BobbiPersonalTab))">SetProperty(BobbiPersonalTab,resume,Home)</onload>
   <include>PageOpen</include>
   <controls>

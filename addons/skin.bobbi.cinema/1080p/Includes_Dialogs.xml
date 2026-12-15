@@ -904,10 +904,13 @@
         <usealttexture>String.IsEqual(Window(Home).Property(BobbiPersonalTab),$PARAM[tab]) | [$PARAM[active_cond]]</usealttexture>
         <pulseonselect>false</pulseonselect>
         <onfocus>SetProperty(BobbiPersonalTab,$PARAM[tab],Home)</onfocus>
-        <onright condition="Integer.IsGreater(Container($PARAM[grid]).NumItems,0)">SetFocus($PARAM[grid])</onright>
-        <onright condition="!Integer.IsGreater(Container($PARAM[grid]).NumItems,0)">noop</onright>
-        <onclick condition="Integer.IsGreater(Container($PARAM[grid]).NumItems,0)">SetFocus($PARAM[grid])</onclick>
-        <onclick condition="!Integer.IsGreater(Container($PARAM[grid]).NumItems,0)">$PARAM[fallback_action]</onclick>
+        <onunfocus>ClearProperty(Bobbi.PendingGrid,Home)</onunfocus>
+        <onright condition="Integer.IsGreater(Container($PARAM[grid]).NumItems,0) + Control.IsEnabled($PARAM[grid])">SetFocus($PARAM[grid])</onright>
+        <onright condition="[Integer.IsGreater(Container($PARAM[grid]).NumItems,0) + !Control.IsEnabled($PARAM[grid])] | [!Integer.IsGreater(Container($PARAM[grid]).NumItems,0) + Container($PARAM[grid]).IsUpdating]">SetProperty(Bobbi.PendingGrid,$PARAM[grid],Home)</onright>
+        <onright condition="!Integer.IsGreater(Container($PARAM[grid]).NumItems,0) + !Container($PARAM[grid]).IsUpdating">noop</onright>
+        <onclick condition="Integer.IsGreater(Container($PARAM[grid]).NumItems,0) + Control.IsEnabled($PARAM[grid])">SetFocus($PARAM[grid])</onclick>
+        <onclick condition="[Integer.IsGreater(Container($PARAM[grid]).NumItems,0) + !Control.IsEnabled($PARAM[grid])] | [!Integer.IsGreater(Container($PARAM[grid]).NumItems,0) + Container($PARAM[grid]).IsUpdating]">SetProperty(Bobbi.PendingGrid,$PARAM[grid],Home)</onclick>
+        <onclick condition="!Integer.IsGreater(Container($PARAM[grid]).NumItems,0) + !Container($PARAM[grid]).IsUpdating">$PARAM[fallback_action]</onclick>
       </control>
     </definition>
   </include>
