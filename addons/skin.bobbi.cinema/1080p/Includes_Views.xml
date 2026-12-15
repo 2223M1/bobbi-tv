@@ -31,6 +31,8 @@
   </variable>
   <variable name="DirKicker">
     <value condition="$EXP[BobbiInLibrary] + $EXP[BobbiLibraryRoot]">$LOCALIZE[32201]</value>
+    <value condition="$EXP[ShelfServer] + String.IsEqual($LOCALIZE[32399],en)">$LOCALIZE[32010]   ·   $INFO[Container.NumItems,, items]</value>
+    <value condition="$EXP[ShelfServer]">$LOCALIZE[32010]   ·   $INFO[Container.NumItems,, 项]</value>
     <value condition="String.IsEqual($LOCALIZE[32399],en) + $EXP[BobbiInLibrary]">$LOCALIZE[32009]   ·   $INFO[Container.NumItems,, items]</value>
     <value condition="$EXP[BobbiInLibrary]">$LOCALIZE[32009]   ·   $INFO[Container.NumItems,, 项]</value>
     <value condition="Container.Content(seasons)">$LOCALIZE[32202]</value>
@@ -152,6 +154,11 @@
       <left>82</left><top>244</top><width>1590</width><height>58</height>
       <label>$INFO[ListItem.Plot]</label><font>Meta22</font><textcolor>text2</textcolor>
       <visible>$EXP[PreviewDirectory] + !$EXP[PreviewShow] + Container.Content(episodes) + !ListItem.IsParentFolder + !String.IsEmpty(ListItem.Plot)</visible>
+    </control>
+    <control type="image">
+      <width>1920</width><height>1080</height>
+      <texture colordiffuse="FF1A1A1A">bobbi/white.png</texture>
+      <visible>$EXP[LibraryShelf]</visible>
     </control>
     <!-- Stage Typography @ x=80 -->
     <control type="group">
@@ -970,9 +977,13 @@
   <include name="DirectoryPanel">
     <control type="panel" id="50">
       <left>64</left><top>314</top><width>1800</width><height>766</height>
-      <animation effect="slide" start="0,0" end="0,290" time="1" condition="$EXP[PreviewShow]">Conditional</animation>
-      <animation effect="zoom" center="1880,0" start="100" end="80" time="1" condition="$EXP[LibraryShelf]">Conditional</animation>
-      <animation effect="slide" start="0,0" end="0,-46" time="1" condition="$EXP[LibraryShelf]">Conditional</animation>
+      <animation effect="slide" start="0,0" end="0,290" time="0" reversible="false" condition="$EXP[PreviewShow]">Conditional</animation>
+      <!-- Preserve two logical rows in Kodi. The wall uses a 240 x 365 pitch, the
+           nested poster transform cancels the panel aspect change for all artwork. -->
+      <animation effect="zoom" center="1880,0" start="100" end="80" time="0" reversible="false" condition="$EXP[LibraryShelf] + !$EXP[LibraryShelfWall]">Conditional</animation>
+      <animation effect="slide" start="0,0" end="0,-102" time="0" reversible="false" condition="$EXP[LibraryShelf] + !$EXP[LibraryShelfWall]">Conditional</animation>
+      <animation effect="zoom" center="1875,0" start="100,100" end="80,100" time="0" reversible="false" condition="$EXP[LibraryShelfWall]">Conditional</animation>
+      <animation effect="slide" start="0,0" end="0,-174" time="0" reversible="false" condition="$EXP[LibraryShelfWall]">Conditional</animation>
       <onleft condition="$EXP[LibraryShelf] + $EXP[ShelfServer]">9252</onleft>
       <onleft condition="$EXP[LibraryShelf] + !$EXP[ShelfServer]">9251</onleft>
       <onup condition="$EXP[LibraryShelf]">9701</onup>
@@ -990,12 +1001,12 @@
       <onleft condition="!$EXP[LibraryShelf] + Skin.HasSetting(BobbiNavTopBar)">noop</onleft>
       <onright>noop</onright>
       <viewtype label="$LOCALIZE[32000]">wall</viewtype>
-      <itemlayout width="300" height="380" condition="$EXP[LibraryShelfWall]">
+      <itemlayout width="300" height="365" condition="$EXP[LibraryShelfWall]">
         <include content="ShelfPoster" />
       </itemlayout>
-      <focusedlayout width="300" height="380" condition="$EXP[LibraryShelfWall]">
+      <focusedlayout width="300" height="365" condition="$EXP[LibraryShelfWall]">
         <control type="group">
-          <include content="Lift"><param name="center">146,192</param><param name="zoom">106</param></include>
+          <include content="Lift"><param name="center">141,170</param><param name="zoom">106</param></include>
           <include content="ShelfPoster"><param name="focused">Control.HasFocus(50)</param></include>
         </control>
       </focusedlayout>
@@ -1541,48 +1552,56 @@
   </include>
   <expression name="LibraryShelfWall">$EXP[BobbiInLibrary] + !$EXP[PreviewSearch] + !$EXP[PreviewShow] + !String.Contains(Container.FolderPath,pick=) + [Container.Content(movies) | Container.Content(tvshows) | Container.Content(seasons)]</expression>
   <expression name="LibraryShelf">$EXP[BobbiInLibrary] + [$EXP[BobbiLibraryRoot] | $EXP[LibraryShelfWall]]</expression>
-  <expression name="ShelfServer">$EXP[PreviewServerIndex] | [$EXP[LibraryShelfWall] + String.Contains(Container.FolderPath,action=emby_)]</expression>
-  <variable name="ShelfTitle">
-    <value condition="String.IsEqual($LOCALIZE[32399],en)">Library</value>
-    <value>资料库</value>
-  </variable>
+  <expression name="ShelfServer">$EXP[PreviewServerIndex] | [$EXP[BobbiInLibrary] + String.Contains(Container.FolderPath,action=emby_)]</expression>
   <variable name="ShelfSelection">
     <value condition="$EXP[PreviewServerIndex]">$LOCALIZE[32010]</value>
     <value condition="$EXP[BobbiLibraryRoot]">$LOCALIZE[32009]</value>
     <value>$INFO[Container.PluginCategory]</value>
+  </variable>
+  <variable name="ShelfManage">
+    <value condition="String.IsEqual($LOCALIZE[32399],en)">Sources</value>
+    <value>管理来源</value>
   </variable>
   <include name="ShelfLink">
     <param name="id" /><param name="label" /><param name="action" />
     <definition>
       <control type="button" id="$PARAM[id]">
         <width>320</width><height>72</height>
-        <font>Label28</font><align>left</align><aligny>center</aligny><textoffsetx>26</textoffsetx>
+        <font>Label28</font><align>left</align><aligny>center</aligny><textoffsetx>64</textoffsetx>
         <textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
         <label>$PARAM[label]</label>
-        <texturefocus colordiffuse="focus">bobbi/glass/pill-320x72.png</texturefocus>
+        <texturefocus colordiffuse="FFE9E9E9" border="36,0,36,0">bobbi/glass/capsule-72.png</texturefocus>
         <texturenofocus>-</texturenofocus>
         <onclick>$PARAM[action]</onclick>
+      </control>
+    </definition>
+  </include>
+  <!-- Keep the buttons direct children of the grouplist for native d-pad routing. -->
+  <include name="ShelfGlyph">
+    <param name="id" /><param name="y" /><param name="icon" />
+    <definition>
+      <control type="image">
+        <left>66</left><top>$PARAM[y]</top><width>28</width><height>28</height>
+        <texture colordiffuse="text">bobbi/glass/icons/$PARAM[icon].png</texture>
+        <visible>!Control.HasFocus($PARAM[id])</visible>
+      </control>
+      <control type="image">
+        <left>66</left><top>$PARAM[y]</top><width>28</width><height>28</height>
+        <texture colordiffuse="on_focus">bobbi/glass/icons/$PARAM[icon].png</texture>
+        <visible>Control.HasFocus($PARAM[id])</visible>
       </control>
     </definition>
   </include>
   <include name="LibraryShelfNavigation">
     <control type="group">
       <visible>$EXP[LibraryShelf] + !Window.IsActive(shutdownmenu)</visible>
-      <control type="label">
-        <left>80</left><top>144</top><width>314</width><height>54</height>
-        <label>$VAR[ShelfTitle]</label><font>Head40</font><textcolor>text</textcolor><aligny>center</aligny>
-      </control>
-      <control type="label">
-        <left>440</left><top>144</top><width>1360</width><height>54</height>
-        <label>$VAR[ShelfSelection]</label><font>Head34</font><textcolor>text</textcolor><aligny>center</aligny>
-      </control>
       <control type="image">
-        <left>66</left><top>222</top><width>320</width><height>72</height>
+        <left>45</left><top>160</top><width>320</width><height>72</height>
         <texture colordiffuse="2EFFFFFF">bobbi/glass/pill-320x72.png</texture>
-        <animation effect="slide" start="0,0" end="0,80" time="1" condition="$EXP[ShelfServer]">Conditional</animation>
+        <animation effect="slide" start="0,0" end="0,75" time="0" reversible="false" condition="$EXP[ShelfServer]">Conditional</animation>
       </control>
       <control type="grouplist" id="9250">
-        <left>66</left><top>222</top><width>320</width><height>396</height><itemgap>8</itemgap>
+        <left>45</left><top>160</top><width>320</width><height>396</height><itemgap>3</itemgap>
         <orientation>vertical</orientation>
         <onup>9701</onup><ondown>noop</ondown><onleft>9701</onleft>
         <onright>50</onright><onback>50</onback>
@@ -1599,19 +1618,27 @@
           <param name="action">RunPlugin(&quot;plugin://plugin.video.bobbi/?action=bobbi_search_prompt&amp;section=multi&quot;)</param>
         </include>
         <include content="ShelfLink">
-          <param name="id">9254</param><param name="label">$LOCALIZE[32180]</param>
+          <param name="id">9254</param><param name="label">$VAR[ShelfManage]</param>
           <param name="action">RunPlugin(&quot;plugin://plugin.video.bobbi.library/?action=manage&quot;)</param>
         </include>
+      </control>
+      <include content="ShelfGlyph"><param name="id">9251</param><param name="y">182</param><param name="icon">cloud-outline</param></include>
+      <include content="ShelfGlyph"><param name="id">9252</param><param name="y">257</param><param name="icon">drive-outline</param></include>
+      <include content="ShelfGlyph"><param name="id">9253</param><param name="y">332</param><param name="icon">search</param></include>
+      <include content="ShelfGlyph"><param name="id">9254</param><param name="y">407</param><param name="icon">plus</param></include>
+      <control type="image">
+        <left>395</left><top>855</top><width>1525</width><height>225</height>
+        <texture colordiffuse="FF1A1A1A">bobbi/white.png</texture>
       </control>
       <control type="label">
         <left>440</left><top>875</top><width>1400</width><height>50</height>
         <label>$VAR[DirectoryItemTitle]</label><font>Head34</font><textcolor>text</textcolor><aligny>center</aligny>
-        <visible>!ListItem.IsParentFolder</visible>
+        <visible>Control.HasFocus(50) + !ListItem.IsParentFolder</visible>
       </control>
       <control type="label">
         <left>440</left><top>927</top><width>1400</width><height>42</height>
-        <label>$VAR[BobbiLibraryLocation]</label><font>Meta24</font><textcolor>text2</textcolor>
-        <visible>!ListItem.IsParentFolder</visible>
+        <label>$VAR[ShelfSelection]$VAR[BobbiLibraryLocation,   ·   ]</label><font>Meta24</font><textcolor>text2</textcolor>
+        <visible>Control.HasFocus(50) + !ListItem.IsParentFolder</visible>
       </control>
     </control>
   </include>
@@ -1619,7 +1646,8 @@
     <param name="focused">false</param>
     <definition>
       <control type="group">
-        <left>18</left><top>10</top>
+        <left>-2</left><top>8</top>
+        <animation effect="zoom" center="0,0" start="111.607,89.286" end="111.607,89.286" time="0" condition="true">Conditional</animation>
         <control type="group">
           <visible>!ListItem.IsParentFolder</visible>
           <include content="WallTile"><param name="focused">$PARAM[focused]</param></include>

@@ -1306,7 +1306,7 @@
       "resources/language_packs/provenance.json": "ef6c2702fd4fecdd0910a2b058ea5cfe1ee02357d4e8672f24a5873ce0470d98",
       "resources/language_packs/resource.language.zh_cn-11.0.105.zip": "3afd256581ffb40c6439c8f55f00db747459d97b0e664f97b84aab6a81821a9a",
       "resources/renderer/ce-armhf/libbobbi_liquid_glass.so": "412845696b3370d7e190ee4045138cda46855bd6f8d2c7c99a0c7bc9a37c0647",
-      "resources/renderer/glass_assets.json": "33d49cb7cafd7fc8ccef03c58f5008a968a99d75e2e5f174c9aff00faceb7139",
+      "resources/renderer/glass_assets.json": "792f6da8af922d26f5c5ce0bd290e20a6d76e86dc2f775db8114e3c75ab9c4ef",
       "resources/skins/Default/1080i/account-login.xml": "56e71dc6a915d3216dbcd7e9337ed0e5c80c1660f10c9afc8d98ec9996a9cb45"
     },
     "skin.bobbi.cinema": {
@@ -1384,7 +1384,7 @@
       "1080p/Includes_OSD.xml": "ccccc257c2d48fa4e1171db9e421d91b0c4062d443caad4ef5c7e5af74aac38d",
       "1080p/Includes_Paths.xml": "1897583baf944f98c36f0a874781f35d043f81e949ced5db7bb850313fb9ec89",
       "1080p/Includes_Titles.xml": "f5bb779aaab96754acc14e9a4997509de06996a9a753752c0f311520ef5535b2",
-      "1080p/Includes_Views.xml": "77030ac347026dfc2b5f46f243abf550060a838e3ce5a2f0236753ce36e6cbfa",
+      "1080p/Includes_Views.xml": "8f61f4aa99fc648d4d9df26d5263eccf913cdd1e738a7d8c25109ae1db24d7d8",
       "1080p/IncludesBackgroundBuilding.xml": "444cdbe074552aea53691c225f95583f18d4f019f0eb65c19cecb84a76df4a6b",
       "1080p/IncludesCinema.xml": "556c922cee62beefdcbe9d339782d99a12fc5ddc0d7b2ecd9eeeef9db04f7346",
       "1080p/IncludesCinemaDirectory.xml": "bedbc37caeb52796ebec61f5d17b2450e6c42527e7944bdcf6de8594f8ed37e4",
@@ -1410,7 +1410,7 @@
       "1080p/MyPVRRecordings.xml": "15122ab4fa6e4a01aa16bc314d84ac3b61dcd0316511fdf0b5a9bd0739da6f9b",
       "1080p/MyPVRSearch.xml": "dbf79edf74ea2e8ee80ef8de4cb47d2bd33eefadc3865cb1d7338ff17d806a03",
       "1080p/MyPVRTimers.xml": "387c39e0d127dd8a3ca4764ad829d844a937b1c38db0099ae3acf3a44738eb5f",
-      "1080p/MyVideoNav.xml": "6f5d96454c5f7a43ee3d7b5488408e57a2c995e42b243a1ee157393370ce9848",
+      "1080p/MyVideoNav.xml": "e5721395dbdc158eda6c23dfb635f3b5d016eaeda798d4b0212d94a4a043bc57",
       "1080p/MyWeather.xml": "11698b8168a8222d19f6322413fe7884d7956d48f949dec05d2d921eec47590d",
       "1080p/PlayerControls.xml": "98414fad4186f3fc29e84e828abe7cf09ad4bcff1512e232f707ef0bb2ca5320",
       "1080p/Pointer.xml": "11b5dc7070797bcac7200a4ae5c1ad0bb22e1f623573dda11fa80da8c487f940",

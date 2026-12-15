@@ -43,6 +43,7 @@
     <include content="TopBar">
       <param name="down" value="SetFocus($VAR[VideoContentFocus])" />
       <param name="video_nav" value="true" />
+      <param name="library_pill" value="$EXP[LibraryShelf]" />
       <param name="skip_nav_barrier" value="true" />
     </include>
   </controls>

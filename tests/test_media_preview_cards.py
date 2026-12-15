@@ -66,17 +66,37 @@ def test_programme_page_returns_to_the_selected_episode_and_search_stays_scoped(
 def test_library_and_programme_transforms_reset_when_leaving_the_page():
     panel = VIEWS.find("include[@name='DirectoryPanel']/control[@id='50']")
     transforms = [(n.get('condition'), n.get('start'), n.get('end')) for n in panel.findall('animation')]
+    source_grid = '$EXP[LibraryShelf] + !$EXP[LibraryShelfWall]'
     assert transforms == [('$EXP[PreviewShow]', '0,0', '0,290'),
-                          ('$EXP[LibraryShelf]', '100', '80'), ('$EXP[LibraryShelf]', '0,0', '0,-46')]
-    assert all(int(n.get('time')) > 0 for n in panel.findall('animation'))
+                          (source_grid, '100', '80'), (source_grid, '0,0', '0,-102'),
+                          ('$EXP[LibraryShelfWall]', '100,100', '80,100'),
+                          ('$EXP[LibraryShelfWall]', '0,0', '0,-174')]
+    assert all(n.get('time') == '0' and n.get('reversible') == 'false' for n in panel.findall('animation'))
     for kind in ('itemlayout', 'focusedlayout'):
         assert int(panel.findtext('width')) == 6 * int(panel.find(kind).get('width'))
+        assert int(panel.findtext('height')) // int(panel.find(kind).get('height')) == 2
+        assert int(panel.find(kind).get('height')) == 365
     links = VIEWS.find(".//control[@id='9250']")
     assert 'action=emby_' in VIEWS.findtext("expression[@name='ShelfServer']")
+    assert 'LibraryShelfWall' not in VIEWS.findtext("expression[@name='ShelfServer']")
+    assert '$LOCALIZE[32010]' in VIEWS.findtext("variable[@name='DirKicker']/value[@condition='$EXP[ShelfServer]']")
     tile = VIEWS.find("include[@name='ShelfPoster']")
     assert tile.find(".//include[@content='WallTile']") is not None
     assert tile.find(".//control[@type='textbox']") is None  # PosterArt already draws the title.
     assert [n.text for n in tile.iter('label')] == ['$LOCALIZE[32424]']
+    artwork = tile.find(".//animation[@effect='zoom']")
+    sx, sy = (float(s) / 100 for s in artwork.get('end').split(','))
+    assert round(224 * sx * .8) == 200 and round(336 * sy) == 300
+    assert abs(sx * .8 - sy) < .00001
+    assert links.findtext('left') == '45' and links.findtext('top') == '160'
+    glyphs = VIEWS.findall(".//include[@content='ShelfGlyph']")
+    assert len(glyphs) == 4
+    assert VIEWS.find("include[@name='ShelfLink']/definition/control").get('type') == 'button'
+    for i, glyph in enumerate(glyphs):
+        assert glyph.findtext("param[@name='id']") == str(9251+i)
+        assert glyph.findtext("param[@name='y']") == str(160 + i*75 + 22)
+        assert (SKIN / 'media/bobbi/glass/icons' / (glyph.findtext("param[@name='icon']") + '.png')).is_file()
+    assert VIEWS.find(".//texture[@colordiffuse='FF1A1A1A']").text == 'bobbi/white.png'
     assert links.findtext('onright') == links.findtext('onback') == '50'
     assert {n.text for n in links.findall(".//param[@name='id']")} == {'9251', '9252', '9253', '9254'}
     assert {n.text for n in panel.findall('onleft') if '$EXP[LibraryShelf] +' in n.get('condition', '') and not n.get('condition').startswith('!')} == {'9251', '9252'}
