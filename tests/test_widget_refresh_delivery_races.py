@@ -70,7 +70,9 @@ def test_directory_readback_cannot_confirm_invalidation_arriving_during_fetch(tm
             return [], 0
     monkeypatch.setattr(emby_dynamic, 'Client', Client)
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Monitor=lambda: SimpleNamespace(abortRequested=lambda: False)))
-    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: SimpleNamespace(ok=lambda *_: None)))
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(
+        Dialog=lambda: SimpleNamespace(ok=lambda *_: None),
+        Window=lambda _: SimpleNamespace(getProperty=lambda key: '')))
     finished = []
     monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(
         setPluginCategory=lambda *_: None, setContent=lambda *_: None,
