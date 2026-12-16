@@ -924,11 +924,11 @@ msgid "Add Source"
 msgstr ""
 
 msgctxt "#31564"
-msgid "Reset Default Rails"
+msgid "Reset Home Rows"
 msgstr ""
 
 msgctxt "#31565"
-msgid "Select to open  ·  Add or manage cloud & NAS in Library"
+msgid "Manage cloud drives and shared folders in Library."
 msgstr ""
 
 msgctxt "#31566"
@@ -1992,11 +1992,11 @@ msgid "Titles you start watching appear here."
 msgstr ""
 
 msgctxt "#31858"
-msgid "Couldn’t clear watch history. Try again."
+msgid "Select Watch History to try again."
 msgstr ""
 
 msgctxt "#31859"
-msgid "Open Continue Watching on the left to view or retry."
+msgid "Select Watch History to view your titles."
 msgstr ""
 
 msgctxt "#31860"
@@ -2272,7 +2272,7 @@ msgid "Full Plot"
 msgstr ""
 
 msgctxt "#31470"
-msgid "Continue"
+msgid "Continue Watching"
 msgstr ""
 
 msgctxt "#31471"

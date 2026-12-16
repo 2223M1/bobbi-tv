@@ -102,7 +102,7 @@ def manage_home_rails(dialog, get_bool, get_string, set_bool, set_string, reset_
             rows.append(f'{idx}. {disp_title}  ·  {state_lbl}')
         rows.append('Restore Default Order & Show All' if english else '恢复默认顺序与全部显示')
         rows.append('Save & Apply' if english else '完成并保存')
-        pick = dialog.select('Home Rails Order & Visibility' if english else '主页栏目显隐与顺序', rows)
+        pick = dialog.select('Edit Home Rows' if english else '编辑主页栏目', rows)
         if pick < 0:
             break
         if pick == len(order):
@@ -117,13 +117,13 @@ def manage_home_rails(dialog, get_bool, get_string, set_bool, set_string, reset_
             chosen_key = order[pick]
             chosen_title = rail_title(chosen_key, english=english) if use_meta_titles else titles[chosen_key]
             if english:
-                vis_action = 'Show Rail' if chosen_key in hidden else 'Hide Rail'
+                vis_action = 'Show Row' if chosen_key in hidden else 'Hide Row'
                 ops = [(vis_action, 'toggle')]
                 if pick > 0:
                     ops.append(('Move Up', 'up'))
                 if pick + 1 < len(order):
                     ops.append(('Move Down', 'down'))
-                ops.append(('Back to Rails List', 'back'))
+                ops.append(('Back to Home Rows', 'back'))
             else:
                 vis_action = '设为显示' if chosen_key in hidden else '设为隐藏'
                 ops = [(vis_action, 'toggle')]
@@ -185,7 +185,7 @@ def reset_home_rails(dialog=None):
         return False
     if dialog is not None and hasattr(dialog, 'notification'):
         if is_english_ui(xbmc.getInfoLabel):
-            dialog.notification('Bobbi TV', 'Default home rails restored')
+            dialog.notification('Bobbi TV', 'Home rows reset')
         else:
             dialog.notification('波比 TV', '已恢复主页默认栏目')
     return True
@@ -293,9 +293,9 @@ def manage_home_spaces(dialog, get_bool, get_string, set_bool, set_string, reset
             else:
                 state_lbl = '显示中' if key in visible else '未启用'
             rows.append(f'{idx}. {titles[key]}  ·  {state_lbl}')
-        rows.append('Restore Default Spaces & Order' if english else '恢复默认空间与顺序')
+        rows.append('Reset Sidebar' if english else '恢复默认边栏')
         rows.append('Save & Apply' if english else '完成并保存')
-        pick = dialog.select('Manage Navigation Spaces' if english else '导航栏空间管理（增减与排序）', rows)
+        pick = dialog.select('Edit Sidebar' if english else '编辑边栏', rows)
         if pick < 0:
             break
         if pick == len(order):
@@ -309,9 +309,9 @@ def manage_home_spaces(dialog, get_bool, get_string, set_bool, set_string, reset
         if 0 <= pick < n_fixed:
             if hasattr(dialog, 'ok'):
                 if english:
-                    dialog.ok('Pinned Space', 'Home is always pinned first so you never lose your primary entry point.')
+                    dialog.ok('Pinned Item', 'Home is always pinned first so you never lose your primary entry point.')
                 else:
-                    dialog.ok('固定空间', '“主页”固定在第一位显示，不可隐藏或移动，确保始终可返回主页。')
+                    dialog.ok('固定项目', '“主页”固定在第一位显示，不可隐藏或移动，确保始终可返回主页。')
             continue
         if n_fixed <= pick < len(order):
             chosen_key = order[pick]
@@ -324,7 +324,7 @@ def manage_home_spaces(dialog, get_bool, get_string, set_bool, set_string, reset
                     ops.append(('Move Up', 'up'))
                 if pick + 1 < len(order):
                     ops.append(('Move Down', 'down'))
-                ops.append(('Back to Spaces List', 'back'))
+                ops.append(('Back to Sidebar', 'back'))
             else:
                 vis_action = '从导航栏隐藏' if is_vis else '添加到导航栏'
                 ops = [(vis_action, 'toggle')]
@@ -386,7 +386,7 @@ def reset_home_spaces(dialog=None):
         return False
     if dialog is not None and hasattr(dialog, 'notification'):
         if is_english_ui(xbmc.getInfoLabel):
-            dialog.notification('Bobbi TV', 'Default navigation spaces restored')
+            dialog.notification('Bobbi TV', 'Sidebar reset')
         else:
             dialog.notification('波比 TV', '已恢复默认导航空间')
     return True

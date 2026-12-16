@@ -925,12 +925,12 @@ msgid "Add Source"
 msgstr "添加来源"
 
 msgctxt "#31564"
-msgid "Reset Default Rails"
+msgid "Reset Home Rows"
 msgstr "恢复默认栏目"
 
 msgctxt "#31565"
-msgid "Select to open  ·  Add or manage cloud & NAS in Library"
-msgstr "按确定打开  ·  网盘与 NAS 在「我的」里添加或管理"
+msgid "Manage cloud drives and shared folders in Library."
+msgstr "在资料库中添加或管理网盘和共享文件夹。"
 
 msgctxt "#31566"
 msgid "Select to resume"
@@ -1993,12 +1993,12 @@ msgid "Titles you start watching appear here."
 msgstr "开始观看的影片会显示在这里。"
 
 msgctxt "#31858"
-msgid "Couldn’t clear watch history. Try again."
-msgstr "无法清除观看历史，请重试。"
+msgid "Select Watch History to try again."
+msgstr "选择“观看历史”以重试。"
 
 msgctxt "#31859"
-msgid "Open Continue Watching on the left to view or retry."
-msgstr "你可以从左侧“最近观看”查看或重试。"
+msgid "Select Watch History to view your titles."
+msgstr "选择“观看历史”查看影片。"
 
 msgctxt "#31860"
 msgid "Done"
@@ -2273,8 +2273,8 @@ msgid "Full Plot"
 msgstr "完整剧情"
 
 msgctxt "#31470"
-msgid "Continue"
-msgstr "最近观看"
+msgid "Continue Watching"
+msgstr "继续观看"
 
 msgctxt "#31471"
 msgid "Catalog"

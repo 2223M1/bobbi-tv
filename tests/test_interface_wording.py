@@ -77,3 +77,13 @@ def test_track_hints_omit_the_separator_when_there_is_no_stream():
     assert '$LOCALIZE[31730]$VAR[SubtitleLabel, · ]' in hints
     values = ET.parse(SKIN / '1080p/Variables.xml').find("variable[@name='AudioLangLabel']")
     assert all(' · $VAR[AudioCodecLabel]' not in v.text for v in values)
+
+
+def test_home_and_library_navigation_use_the_same_visible_destinations():
+    skin = labels(SKIN)
+    assert [skin[n] for n in (31532, 31521, 31522, 31523, 31525)] == [
+        '搜索', '主页', '电视节目', '电影', '资料库']
+    assert skin[31470] == skin[31526] == skin[31550] == '继续观看'
+    assert skin[31563] == '添加来源'
+    assert skin[31525] in skin[31565]
+    assert all(skin[31680] in skin[n] and '清除' not in skin[n] for n in (31858, 31859))
