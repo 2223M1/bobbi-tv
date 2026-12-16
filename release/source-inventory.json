@@ -918,7 +918,7 @@
       "service.py": "b2798840e40a8cf4985b094484a909ee1716ba48f2b6e6b066fe72ffd78168d6"
     },
     "plugin.video.bobbi.library": {
-      "addon.xml": "f1a329cef856efbeb9febcab5027a1ee7a5fde52c92920c6d9b37485e80313cc",
+      "addon.xml": "b5a8d55eceec996aba5bd90abf272becc10ffc62a640f679421f96bd0c64fb42",
       "default.py": "c5c855c4f6df34c0835f6977f9e97aaafe2d479ea91a8bf089abf6f20cccf340",
       "resources/language/resource.language.en_gb/strings.po": "91052a8b66c9673bbbd6dd04c2bea53cf38a7731c63a3b815cd8ebfee03c5934",
       "resources/language/resource.language.zh_cn/strings.po": "b4e336a1176730829e293f8406c805490ae8cab97146aad775a3a9e68dd2ce84"
