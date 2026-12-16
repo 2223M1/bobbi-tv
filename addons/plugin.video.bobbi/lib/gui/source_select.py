@@ -606,20 +606,19 @@ class _SourcePicker:
 
     def _eligible_for_auto_play(self, source, context):
         """Only independently bound personal files can skip manual selection."""
-        from lib.domain.torrent import OwnedFile, catalog_identity_matches
+        from lib.domain.torrent import OwnedFile
         from lib.utils.general.cinema_source_rank import automatic_filename_matches, source_preference
-        from lib.utils.general.release_quality import release_filename
-        from lib.utils.general.source_resolution import source_resolution
 
         if source.type != 'Direct' or source.isPack or source.shareFailure:
             return False
-        if not catalog_identity_matches(source, context) or source_preference(source, context)['caution']:
-            return False
         session = self.source_session
-        if not automatic_filename_matches(source, context, getattr(session, 'movie_years', None)):
+        years = getattr(session, 'movie_years', None)
+        preference = source_preference(source, context, movie_years=years)
+        if not preference['catalog_match'] or preference['caution']:
             return False
-        facts = source_resolution(source, release=release_filename(source.title, context))
-        if not facts.resolution or facts.resolution != session.auto_quality:
+        if not preference['resolution'] or preference['resolution'] != session.auto_quality:
+            return False
+        if not automatic_filename_matches(source, context, years):
             return False
 
         if isinstance(source, OwnedFile):
@@ -629,7 +628,7 @@ class _SourcePicker:
                 return False
             target = target_for(context['ids'], context['mode'], context.get('tv_data', {}))
             return source.match.get('target') == target
-        return bool(facts.measured and session.auto_prepared)
+        return bool(preference['measured'] and session.auto_prepared)
 
     def _unique_auto_play_choice(self):
         snapshot = self.source_session.snapshot(full=True, pin_focus=False)
@@ -637,8 +636,9 @@ class _SourcePicker:
         rows = [source for _, source in snapshot['entries']]
         if self.filter_applied:
             rows = self._filtered_rows(rows)
-        choices = [row for row in rows if self._eligible_for_auto_play(row, context)]
-        return choices[0] if len(choices) == 1 else None
+        choices = (row for row in rows if self._eligible_for_auto_play(row, context))
+        first = next(choices, None)
+        return first if next(choices, None) is None else None
 
     def _auto_play_still_allowed(self, selected, key):
         session = self.source_session

@@ -56,6 +56,25 @@ def test_explicit_detail_play_uses_captured_settings_only(entry_filters, monkeyp
     assert observed == ([(True, 2160)] if case == 'enabled' else [(False, None)])
 
 
+def test_auto_play_reuses_rank_evidence(window, monkeypatch):
+    from unittest.mock import Mock
+    from lib.domain import torrent
+    from lib.utils.general import cinema_source_rank, source_resolution
+
+    source = owned('a')
+    window.source_session = SimpleNamespace(auto_quality=1080, indexed_transport=True)
+    context = dict(mode='movies', query='Fixture', ids=dict(tmdb_id=42))
+    identity = Mock(wraps=torrent.catalog_identity_matches)
+    resolution = Mock(wraps=source_resolution.source_resolution)
+    for module in (cinema_source_rank, torrent):
+        monkeypatch.setattr(module, 'catalog_identity_matches', identity)
+    for module in (cinema_source_rank, source_resolution):
+        monkeypatch.setattr(module, 'source_resolution', resolution)
+    assert window._eligible_for_auto_play(source, context)
+    identity.assert_called_once_with(source, context)
+    resolution.assert_called_once()
+
+
 def owned(file_id):
     def call(*a, **kw):
         return dict(scope='scope', truncated=False, items=[dict(file=file_id, name='Fixture 1080p.mkv',
@@ -174,6 +193,11 @@ def test_prepared_file_requires_current_account_and_bound_probe(prepared, window
     ('tv', 'Fixture.S01E02-E03.1080p.mkv', False, False),
     ('tv', 'Fixture.S01E02.S01E03.1080p.mkv', False, False),
     ('tv', 'Fixture.S01E02.1080p.mkv', False, True),
+    ('tv', 'Fixture.S01E02.Extras.1080p.mkv', False, False),
+    ('tv', 'Fixture.S01E02.花絮.1080p.mkv', False, False),
+    ('tv', 'Fixture.S01E02.1080p.Behind.the.Scenes.mkv', False, False),
+    ('movies', 'Fixture.2024.1080p.預告片.mkv', False, False),
+    ('movies', 'Fixture.2024.1080p.样片.mkv', False, False),
     ('tv', 'Alias.S001E0002.1080p.mkv', False, True),
     ('tv', 'Fixture.S02E03.1080p.mkv', True, True),
     ('tv', 'Fixture.S02E04.1080p.mkv', True, False),

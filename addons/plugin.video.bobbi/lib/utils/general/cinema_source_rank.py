@@ -247,7 +247,8 @@ def source_preference(source, context=None, *, movie_years=None, raw_hash=None):
     avc = has(r"avc|[hx]\s?264|hi10p")
     tenbit = has(r"10\s?bits?|hi10p|ma10p|main\s?10")
     low = (has(r"trailer|teaser|sample|preview|cam|camrip|hdcam|telesync|screener")
-           or "预告" in text or (video and video.low))
+           or any(marker in text for marker in ('预告', '預告', '样片', '樣片', '先导片', '先導片'))
+           or (video and video.low))
     processed = has(r"ai\s?upscale(?:d)?|upscale(?:d)?|interpolat(?:ed|ion)|svp|60fps|120fps") or "补帧" in text
     # G12B F9 has not passed these decode gates; do not prefer TV-native AV1
     # capability over the capabilities of the external playback device.
@@ -276,16 +277,13 @@ def source_preference(source, context=None, *, movie_years=None, raw_hash=None):
     chinese = int(has(r"chs|cht|sc|tc|chinese|简繁|简体|繁体") or "中字" in text)
     # Codec efficiency is not picture quality: an 8-bit HEVC re-encode must not
     # outrank an equally labelled AVC WEB-DL solely because it says HEVC.
-    identity, title_unknown = _title_evidence(title, context)
+    catalog_match = catalog_identity_matches(source, context)
+    identity, title_unknown = (2, False) if catalog_match else _title_evidence(title, context)
     year_conflict = False
     conflict = resolution_facts.caution
-    if catalog_identity_matches(source, context):
-        # A validated localized filename is as eligible as a matching BT name,
-        # not better just because it came from one particular catalogue.
-        identity, title_unknown = 2, False
-    elif getattr(source, 'catalogIdentity', None):
+    if not catalog_match and getattr(source, 'catalogIdentity', None):
         conflict = '目录身份/季集不匹配'
-    elif (film and context.get('mode') in ('movie', 'movies')
+    elif (not catalog_match and film and context.get('mode') in ('movie', 'movies')
           and not getattr(source, 'preparedResourceId', '')
           and _remake_year_conflict(title, release, context, movie_years)):
         year_conflict = True
@@ -314,7 +312,9 @@ def source_preference(source, context=None, *, movie_years=None, raw_hash=None):
     failed = getattr(source, 'shareFailure', '') in ('share_revoked', 'identity_changed')
     if failed or bad_locator:
         key = (-1,) + key[1:]  # Failed shares and conflicting magnets always rank last.
-    return {"key": key, "reason": conflict, "caution": failed or risk or not availability or title_unknown}
+    return dict(key=key, reason=conflict, catalog_match=catalog_match,
+                resolution=resolution, measured=resolution_facts.measured,
+                caution=failed or risk or not availability or title_unknown)
 
 
 def rank_sources(sources, context=None, *, movie_years=None):
