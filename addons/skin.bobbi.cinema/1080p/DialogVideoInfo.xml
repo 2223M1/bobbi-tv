@@ -238,6 +238,17 @@
       <ondown condition="Integer.IsGreater(Container(50).NumItems,0)">50</ondown>
       <ondown condition="!Integer.IsGreater(Container(50).NumItems,0)">noop</ondown>
       <onleft>981</onleft><onright>noop</onright>
+      <control type="button" id="985">
+        <top>3</top><width>236</width><height>66</height>
+        <visible>!String.IsEmpty(ListItem.Property(Bobbi.Catalog.Variants))</visible>
+        <label>$LOCALIZE[31691]</label><font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
+        <align>center</align><aligny>center</aligny>
+        <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
+        <texturenofocus colordiffuse="$VAR[BobbiGlassFloating]" diffuse="bobbi/glass/lg-pill.png" border="33,0,33,0">bobbi/glass/glass-pill-66.png</texturenofocus>
+        <include content="DetailFolderNavigation">
+          <param name="target">$INFO[ListItem.Property(Bobbi.Catalog.Variants)]</param>
+        </include>
+      </control>
       <control type="button" id="987">
         <top>3</top><width>208</width><height>66</height>
         <visible>$EXP[BobbiDetailPlayable]</visible>
@@ -249,17 +260,6 @@
         <onclick>Dialog.Close(movieinformation,true)</onclick>
         <onclick>RunPlugin("$INFO[Window(Home).Property(Bobbi.Detail.Target)]")</onclick>
         <onclick>ClearProperty(Bobbi.Detail.Target,home)</onclick>
-      </control>
-      <control type="button" id="985">
-        <top>3</top><width>236</width><height>66</height>
-        <visible>!String.IsEmpty(ListItem.Property(Bobbi.Catalog.Variants))</visible>
-        <label>$LOCALIZE[31691]</label><font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
-        <align>center</align><aligny>center</aligny>
-        <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
-        <texturenofocus colordiffuse="$VAR[BobbiGlassFloating]" diffuse="bobbi/glass/lg-pill.png" border="33,0,33,0">bobbi/glass/glass-pill-66.png</texturenofocus>
-        <include content="DetailFolderNavigation">
-          <param name="target">$INFO[ListItem.Property(Bobbi.Catalog.Variants)]</param>
-        </include>
       </control>
       <control type="button" id="984">
         <top>3</top><width>248</width><height>66</height>

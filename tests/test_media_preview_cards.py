@@ -58,7 +58,11 @@ def test_programme_page_returns_to_the_selected_episode_and_search_stays_scoped(
     assert len(faces) == 2
     classic, glass = faces
     assert '!$EXP[BobbiGlassCapture]' in classic.findtext('visible')
-    assert classic.find('texture').get('colordiffuse') == 'classic_control'
+    assert classic.find('texture').get('colordiffuse') == '$VAR[BobbiSearchFieldSurface]'
+    surface = ET.parse(SKIN / '1080p/Variables.xml').find(
+        "variable[@name='BobbiSearchFieldSurface']")
+    assert surface[0].get('condition') == '$EXP[BobbiGlassBuiltin]'
+    assert surface[1].text == 'classic_control'
     assert glass.findtext('visible').endswith(' + $EXP[BobbiGlassCapture]')
     assert glass.find('texture').get('diffuse') == 'bobbi/glass/lg-nav-pill.png'
 

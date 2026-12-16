@@ -53,3 +53,17 @@ def test_first_run_actions_stay_visible_with_sidebar_and_optional_reset():
             visible.append((pos, pos + int(node.findtext('width'))))
         assert visible[0][0] > 375 and visible[-1][1] + visible[0][0] == 1920
         assert all(b[0] - a[1] >= 16 for a, b in zip(visible, visible[1:]))
+
+
+def test_sidebar_add_source_is_not_hidden_by_history_or_sign_in_cards():
+    nav = ET.parse(SKIN / 'Includes.xml').find("include[@name='SideNav']")
+    button = nav.find(".//control[@id='9732']")
+    group = next(g for g in nav.iter('control') if button in g)
+    assert group.findtext('visible') == '$PARAM[home_nav] + Integer.IsLess(Container(9701).NumItems,9)'
+    assert button.findtext('onclick') == 'RunScript(script.bobbi.setup,add_source)'
+    assert button.findtext('onup') == '9701' and button.findtext('ondown') == '9730'
+    assert 238 + 8 * 78 <= int(group.findtext('top')) <= 940 - int(group.findtext('height'))
+    for ident, direction, other in [('9701', 'ondown', '9730'), ('9730', 'onup', '9701')]:
+        items = nav.find(".//control[@id='%s']" % ident).findall(direction)
+        assert [(x.get('condition'), x.text) for x in items] == [
+            ('!Control.IsVisible(9732)', other), ('Control.IsVisible(9732)', '9732')]

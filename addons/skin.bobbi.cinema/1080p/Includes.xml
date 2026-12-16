@@ -608,7 +608,8 @@
           <include>ListMotion</include>
           <onup condition="Control.IsVisible(9705)">9705</onup>
           <onup condition="!Control.IsVisible(9705)">noop</onup>
-          <ondown>9730</ondown>
+          <ondown condition="!Control.IsVisible(9732)">9730</ondown>
+          <ondown condition="Control.IsVisible(9732)">9732</ondown>
           <onleft>noop</onleft>
           <onright>$PARAM[down]</onright>
           <onback condition="$PARAM[home_nav] + Window.IsActive(home) + Player.HasMedia + !Window.IsVisible(shutdownmenu)">Fullscreen</onback>
@@ -626,6 +627,32 @@
           </focusedlayout>
           <include>HomeSpaceItems</include>
         </control>
+        <!-- Empty-history and signed-out recovery cards also count as rows.
+             Keep source setup independent of that count on the default sidebar. -->
+        <control type="group">
+          <visible>$PARAM[home_nav] + Integer.IsLess(Container(9701).NumItems,9)</visible>
+          <left>45</left><top>864</top><width>320</width><height>72</height>
+          <control type="button" id="9732">
+            <width>320</width><height>72</height><label>$LOCALIZE[31563]</label>
+            <font>Nav29</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
+            <textoffsetx>75</textoffsetx><aligny>center</aligny>
+            <texturefocus colordiffuse="FFF6F5F4">bobbi/glass/pill-320x72.png</texturefocus>
+            <texturenofocus>-</texturenofocus>
+            <onup>9701</onup><ondown>9730</ondown><onleft>noop</onleft>
+            <onright>$PARAM[down]</onright><onback>9701</onback>
+            <onclick>RunScript(script.bobbi.setup,add_source)</onclick>
+          </control>
+          <control type="image">
+            <left>23</left><top>23</top><width>26</width><height>26</height>
+            <texture colordiffuse="text">bobbi/glass/icons/plus.png</texture>
+            <visible>!Control.HasFocus(9732)</visible>
+          </control>
+          <control type="image">
+            <left>23</left><top>23</top><width>26</width><height>26</height>
+            <texture colordiffuse="on_focus">bobbi/glass/icons/plus.png</texture>
+            <visible>Control.HasFocus(9732)</visible>
+          </control>
+        </control>
         <!-- Hairline divider above fixed Tools & Power footer -->
         <control type="image">
           <left>65</left><top>940</top><width>280</width><height>1</height>
@@ -642,7 +669,8 @@
           <aligny>center</aligny>
           <texturefocus colordiffuse="FFF6F5F4">bobbi/glass/pill-320x72.png</texturefocus>
           <texturenofocus>-</texturenofocus>
-          <onup>9701</onup>
+          <onup condition="!Control.IsVisible(9732)">9701</onup>
+          <onup condition="Control.IsVisible(9732)">9732</onup>
           <ondown>noop</ondown>
           <onleft>noop</onleft>
           <onright>$PARAM[down]</onright>
