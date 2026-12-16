@@ -753,61 +753,43 @@ class TraktAuthentication(TraktBase):
         notification(translation(90386), time=3000)
 
 
-class TraktMovies(TraktBase):
-    def trakt_movies_trending(self, page_no):
-        set_pluging_category(translation(90028))
-        string = f"trakt_movies_trending_{page_no}_pagination_v2"
-        params = {
-            "path": "movies/trending",
-            "params": {"limit": 20},
+class _MediaLists(TraktBase):
+    """Shared Trakt request shapes. Navigation owns the displayed category."""
+
+    def _chart(self, page_no, key, route, **filters):
+        cache_key = f"trakt_{self.mode}_{key}{page_no}_pagination_v2"
+        return lists_cache_object(self.get_trakt, cache_key, {
+            "path": f"{self.media_type}/{route}",
+            "params": {"limit": 20, **filters},
             "page_no": page_no,
             "return_pagination": True,
-        }
-        return lists_cache_object(self.get_trakt, string, params)
+        })
 
-    def trakt_movies_trending_recent(self, page_no):
-        set_pluging_category(translation(90024))
-        current_year = get_datetime().year
-        years = f"{current_year - 1!s}-{current_year!s}"
-        string = f"trakt_movies_trending_recent_{page_no}_pagination_v2"
-        params = {
-            "path": "movies/trending",
-            "params": {"limit": 20, "years": years},
+    def trending(self, page_no):
+        return self._chart(page_no, "trending_", "trending")
+
+    def trending_recent(self, page_no):
+        year = get_datetime().year
+        return self._chart(page_no, "trending_recent_", "trending", years=f"{year - 1}-{year}")
+
+    def most_watched(self, page_no):
+        return self._chart(page_no, "most_watched_", "watched/daily")
+
+    def most_favorited(self, page_no):
+        # The existing movie cache has no separator before its page number.
+        key = "most_favorited" if self.mode == "movies" else "most_favorited_"
+        return self._chart(page_no, key, "favorited/daily")
+
+    def trakt_collection(self, page_no):
+        return self.get_trakt({
+            "path": f"sync/collection/{self.media_type}",
+            "params": {"limit": 20, "extended": "full"},
             "page_no": page_no,
+            "with_auth": True,
             "return_pagination": True,
-        }
-        return lists_cache_object(self.get_trakt, string, params)
-
-    def trakt_movies_top10_boxoffice(self):
-        set_pluging_category(translation(90036))
-        string = "trakt_movies_top10_boxoffice"
-        params = {"path": "movies/boxoffice", "pagination": False}
-        return lists_cache_object(self.get_trakt, string, params)
-
-    def trakt_movies_most_watched(self, page_no):
-        set_pluging_category(translation(90029))
-        string = f"trakt_movies_most_watched_{page_no}_pagination_v2"
-        params = {
-            "path": "movies/watched/daily",
-            "params": {"limit": 20},
-            "page_no": page_no,
-            "return_pagination": True,
-        }
-        return lists_cache_object(self.get_trakt, string, params)
-
-    def trakt_movies_most_favorited(self, page_no):
-        set_pluging_category(translation(90030))
-        string = f"trakt_movies_most_favorited{page_no}_pagination_v2"
-        params = {
-            "path": "movies/favorited/daily",
-            "params": {"limit": 20},
-            "page_no": page_no,
-            "return_pagination": True,
-        }
-        return lists_cache_object(self.get_trakt, string, params)
+        })
 
     def trakt_recommendations(self, media_type):
-        set_pluging_category(translation(90033))
         string = f"trakt_recommendations_{media_type}"
         params = {
             "path": "/recommendations/%s",
@@ -820,6 +802,19 @@ class TraktMovies(TraktBase):
             },
             "pagination": False,
         }
+        return lists_cache_object(self.get_trakt, string, params)
+
+
+class TraktMovies(_MediaLists):
+    mode, media_type = "movies", "movies"
+    trakt_movies_trending = _MediaLists.trending
+    trakt_movies_trending_recent = _MediaLists.trending_recent
+    trakt_movies_most_watched = _MediaLists.most_watched
+    trakt_movies_most_favorited = _MediaLists.most_favorited
+
+    def trakt_movies_top10_boxoffice(self):
+        string = "trakt_movies_top10_boxoffice"
+        params = {"path": "movies/boxoffice", "pagination": False}
         return lists_cache_object(self.get_trakt, string, params)
 
     def get_watched_movies(self):
@@ -833,7 +828,6 @@ class TraktMovies(TraktBase):
         return result if isinstance(result, list) else None
 
     def trakt_movies_progress(self):
-        set_pluging_category(translation(90200))
         try:
             result = TraktScrobble().trakt_get_playback_progress("movies")
             return result if isinstance(result, list) else None
@@ -842,80 +836,13 @@ class TraktMovies(TraktBase):
         except Exception:
             return None
 
-    def trakt_collection(self, page_no):
-        set_pluging_category(translation(90294))
-        params = {
-            "path": "sync/collection/movies",
-            "params": {"limit": 20, "extended": "full"},
-            "page_no": page_no,
-            "with_auth": True,
-            "return_pagination": True,
-        }
-        return self.get_trakt(params)
 
-
-class TraktTV(TraktBase):
-    def trakt_tv_trending(self, page_no):
-        set_pluging_category(translation(90028))
-        string = f"trakt_tv_trending_{page_no}_pagination_v2"
-        params = {
-            "path": "shows/trending",
-            "params": {"limit": 20},
-            "page_no": page_no,
-            "return_pagination": True,
-        }
-        return lists_cache_object(self.get_trakt, string, params)
-
-    def trakt_tv_trending_recent(self, page_no):
-        set_pluging_category(translation(90024))
-        current_year = get_datetime().year
-        years = f"{current_year - 1!s}-{current_year!s}"
-        string = f"trakt_tv_trending_recent_{page_no}_pagination_v2"
-        params = {
-            "path": "shows/trending",
-            "params": {"limit": 20, "years": years},
-            "page_no": page_no,
-            "return_pagination": True,
-        }
-        return lists_cache_object(self.get_trakt, string, params)
-
-    def trakt_tv_most_watched(self, page_no):
-        set_pluging_category(translation(90029))
-        string = f"trakt_tv_most_watched_{page_no}_pagination_v2"
-        params = {
-            "path": "shows/watched/daily",
-            "params": {"limit": 20},
-            "page_no": page_no,
-            "return_pagination": True,
-        }
-        return lists_cache_object(self.get_trakt, string, params)
-
-    def trakt_tv_most_favorited(self, page_no):
-        set_pluging_category(translation(90030))
-        string = f"trakt_tv_most_favorited_{page_no}_pagination_v2"
-        params = {
-            "path": "shows/favorited/daily",
-            "params": {"limit": 20},
-            "page_no": page_no,
-            "return_pagination": True,
-        }
-        return lists_cache_object(self.get_trakt, string, params)
-
-    def trakt_recommendations(self, media_type):
-        set_pluging_category(translation(90033))
-        string = f"trakt_recommendations_{media_type}"
-        params = {
-            "path": "/recommendations/%s",
-            "path_insert": media_type,
-            "with_auth": True,
-            "params": {
-                "limit": 50,
-                "ignore_collected": "true",
-                "ignore_watchlisted": "true",
-            },
-            "pagination": False,
-        }
-        return lists_cache_object(self.get_trakt, string, params)
+class TraktTV(_MediaLists):
+    mode, media_type = "tv", "shows"
+    trakt_tv_trending = _MediaLists.trending
+    trakt_tv_trending_recent = _MediaLists.trending_recent
+    trakt_tv_most_watched = _MediaLists.most_watched
+    trakt_tv_most_favorited = _MediaLists.most_favorited
 
     def get_watched_shows(self):
         params = {
@@ -1123,17 +1050,6 @@ class TraktTV(TraktBase):
         progress_items = TraktScrobble().trakt_get_playback_progress("episodes")
         hidden_items = self.trakt_get_hidden_items("progress_watched")
         return self._build_up_next_entries(watched_shows, progress_items, hidden_items=hidden_items)
-
-    def trakt_collection(self, page_no):
-        set_pluging_category(translation(90294))
-        params = {
-            "path": "sync/collection/shows",
-            "params": {"limit": 20, "extended": "full"},
-            "page_no": page_no,
-            "with_auth": True,
-            "return_pagination": True,
-        }
-        return self.get_trakt(params)
 
 
 class TraktAnime(TraktBase):

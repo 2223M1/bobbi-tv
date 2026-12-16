@@ -19,6 +19,7 @@ from lib.utils.general.utils import (
     add_next_button,
     execute_thread_pool,
     set_content_type,
+    set_pluging_category,
     set_media_infoTag,
     truncate_text,
 )
@@ -435,83 +436,61 @@ class TraktClient:
     @staticmethod
     def handle_trakt_query(query, category, mode, page, submode, api, params=None):
         set_content_type(mode)
-        params = params or {}
-        handlers = {
-            "movies": lambda q, m, p: TraktClient.handle_trakt_movie_query(q, m, p, params),
-            "tv": lambda q, m, p: TraktClient.handle_trakt_show_query(q, m, p, params),
-            "anime": lambda q, m, p: TraktClient.handle_trakt_anime_query(category, p, submode),
-        }
-        handler = handlers.get(mode)
-        if handler:
-            return handler(query, mode, page)
+        if mode == "anime":
+            return TraktClient.handle_trakt_anime_query(category, page, submode)
+        if mode == "movies":
+            return TraktClient.handle_trakt_movie_query(query, mode, page, params)
+        if mode == "tv":
+            return TraktClient.handle_trakt_show_query(query, mode, page, params)
 
     @staticmethod
     def handle_trakt_movie_query(query, mode, page, params=None):
-        params = params or {}
-        query_handlers = {
-            Trakt.TRENDING: lambda: TraktMovies().trakt_movies_trending(page),
-            Trakt.TOP10: lambda: TraktMovies().trakt_movies_top10_boxoffice(),
-            Trakt.WATCHED: lambda: TraktMovies().trakt_movies_most_watched(page),
-            Trakt.WATCHED_HISTORY: lambda: TraktLists().trakt_watched_history(mode, page),
-            Trakt.FAVORITED: lambda: TraktMovies().trakt_movies_most_favorited(page),
-            Trakt.RECOMENDATIONS: lambda: TraktMovies().trakt_recommendations("movies"),
-            Trakt.FAVORITES: lambda: TraktLists().trakt_favorites(mode),
-            Trakt.MY_LISTS: lambda: TraktLists().trakt_get_lists("my_lists"),
-            Trakt.LIKED_LISTS: lambda: TraktLists().trakt_get_lists("liked_lists"),
-            Trakt.SEARCH_LISTS: lambda: TraktClient._search_trakt_lists(params, page),
-            Trakt.ACCOUNT_INFO: TraktClient.get_account_info,
-        }
-
-        list_handlers = {
-            Trakt.TRENDING_LISTS: lambda: TraktLists().trakt_trending_popular_lists(
-                list_type="trending", page_no=page
-            ),
-            Trakt.POPULAR_LISTS: lambda: TraktLists().trakt_trending_popular_lists(
-                list_type="popular", page_no=page
-            ),
-            Trakt.WATCHLIST: lambda: TraktLists().trakt_watchlist(mode),
-            Trakt.COLLECTION: lambda: TraktMovies().trakt_collection(page),
-            Trakt.MOVIES_PROGRESS: lambda: TraktMovies().trakt_movies_progress(),
-        }
-
-        if query in query_handlers:
-            return query_handlers[query]()
-        elif query in list_handlers:
-            return list_handlers[query]()
+        if query == Trakt.TOP10:
+            set_pluging_category(translation(90036))
+            return TraktMovies().trakt_movies_top10_boxoffice()
+        if query == Trakt.MOVIES_PROGRESS:
+            set_pluging_category(translation(90200))
+            return TraktMovies().trakt_movies_progress()
+        return TraktClient._media_query(TraktMovies, query, mode, page, params)
 
     @staticmethod
     def handle_trakt_show_query(query, mode, page, params=None):
-        params = params or {}
-        query_handlers = {
-            Trakt.TRENDING: lambda: TraktTV().trakt_tv_trending(page),
-            Trakt.WATCHED: lambda: TraktTV().trakt_tv_most_watched(page),
+        if query == Trakt.CALENDAR:
+            return TraktClient.handle_calendar_request()
+        if query == Trakt.UP_NEXT:
+            return TraktTV().trakt_up_next()
+        return TraktClient._media_query(TraktTV, query, mode, page, params)
+
+    @staticmethod
+    def _media_query(media, query, mode, page, params):
+        charts = {
+            Trakt.TRENDING: (90028, lambda: media().trending(page)),
+            Trakt.WATCHED: (90029, lambda: media().most_watched(page)),
+            Trakt.FAVORITED: (90030, lambda: media().most_favorited(page)),
+            Trakt.COLLECTION: (90294, lambda: media().trakt_collection(page)),
+        }
+        if query in charts:
+            label, fetch = charts[query]
+            set_pluging_category(translation(label))
+            return fetch()
+        if query == Trakt.RECOMENDATIONS:
+            set_pluging_category(translation(90033))
+            return media().trakt_recommendations(media.media_type)
+        handlers = {
             Trakt.WATCHED_HISTORY: lambda: TraktLists().trakt_watched_history(mode, page),
-            Trakt.FAVORITED: lambda: TraktTV().trakt_tv_most_favorited(page),
-            Trakt.RECOMENDATIONS: lambda: TraktTV().trakt_recommendations("shows"),
             Trakt.FAVORITES: lambda: TraktLists().trakt_favorites(mode),
             Trakt.MY_LISTS: lambda: TraktLists().trakt_get_lists("my_lists"),
             Trakt.LIKED_LISTS: lambda: TraktLists().trakt_get_lists("liked_lists"),
-            Trakt.SEARCH_LISTS: lambda: TraktClient._search_trakt_lists(params, page),
+            Trakt.SEARCH_LISTS: lambda: TraktClient._search_trakt_lists(params or {}, page),
             Trakt.ACCOUNT_INFO: TraktClient.get_account_info,
-        }
-
-        list_handlers = {
             Trakt.TRENDING_LISTS: lambda: TraktLists().trakt_trending_popular_lists(
-                list_type="trending", page_no=page
-            ),
+                list_type="trending", page_no=page),
             Trakt.POPULAR_LISTS: lambda: TraktLists().trakt_trending_popular_lists(
-                list_type="popular", page_no=page
-            ),
+                list_type="popular", page_no=page),
             Trakt.WATCHLIST: lambda: TraktLists().trakt_watchlist(mode),
-            Trakt.COLLECTION: lambda: TraktTV().trakt_collection(page),
-            Trakt.CALENDAR: lambda: TraktClient.handle_calendar_request(),
-            Trakt.UP_NEXT: lambda: TraktTV().trakt_up_next(),
         }
-
-        if query in query_handlers:
-            return query_handlers[query]()
-        elif query in list_handlers:
-            return list_handlers[query]()
+        if query in handlers:
+            return handlers[query]()
 
     @staticmethod
     def handle_trakt_anime_query(query, page, submode="tv"):
