@@ -1,7 +1,9 @@
 """Emby as an online Kodi directory. No scanner, history writer or player owner."""
+from dataclasses import dataclass
 from hashlib import sha256
+from secrets import token_hex
 import re
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode
 import time
 
 from bobbi_core.library_contract import LibraryError
@@ -261,12 +263,45 @@ def _connection(source):
     }
 
 
+# A reused Kodi invoker runs serially. Keep at most the visible display
+# projection, never a client, credential, Kodi object or raw server response.
+@dataclass
+class _VisiblePage:
+    scope: tuple
+    route: dict
+    cards: list
+    total: int
+    targets: dict
+    expires: float
+    restore: str = ''
+    restore_until: float = 0
+
+
+_visible_page = None
+_FOCUS = 'Bobbi.Emby.FolderTicket'
+
+
+def _page_scope(binding, source, revision, read_revision):
+    from .runtime import _registration
+    if read_revision is None:
+        return None
+    try:
+        token = _registration(binding.root() / 'runtime.json')['token']
+        return (binding.root(), binding.root('plugin.video.bobbi'), sha256(token.encode()).digest(),
+                source.id, revision, source.metadata['server_id'], source.metadata['user_id'], read_revision)
+    except (OSError, ValueError, KeyError, RuntimeError):
+        return None
+
+
 def execute(handle, params, store, item):
     import xbmc
     import xbmcgui
     import xbmcplugin
     from . import runtime
     binding, dialog = ProfileBinding(), xbmcgui.Dialog()
+    global _visible_page
+    previous, _visible_page = _visible_page, None
+    request = dict(params)
     action = params['action']
     play = action == 'emby_play'
     mark = action == 'emby_mark'
@@ -294,6 +329,9 @@ def execute(handle, params, store, item):
     submitted = False
     succeeded = False
     read_revision = None
+    scope = None
+    restoring = False
+    focus = ''
     root = None
 
     try:
@@ -619,16 +657,25 @@ def execute(handle, params, store, item):
             query = 'folder:' + identifier(parent[7:])
         if aborted():
             return
-        try:
-            snapshot = runtime.bind_call(root / 'runtime.json')(
-                'emby_invalidation_status', {'source_id': source.id, 'generation': rev}, 1.0)
-            value = snapshot.get('revision') if isinstance(snapshot, dict) else None
-            if type(value) is int and value >= 0:
-                read_revision = value
-        except Exception:
-            pass  # Browsing still works without a running Host; no false acknowledgement.
+
+        def directory_revision():
+            try:
+                snapshot = runtime.bind_call(root / 'runtime.json')(
+                    'emby_invalidation_status', {'source_id': source.id, 'generation': rev}, 1.0)
+                value = snapshot.get('revision') if isinstance(snapshot, dict) else None
+                if type(value) is int and value >= 0:
+                    return value
+            except Exception:
+                pass  # Live browsing still works without a Host.
+            return None
+
+        read_revision = directory_revision()
         if aborted():
             return
+        if window is not None and parent != 'search' and params.get('revision', rev) == rev:
+            scope = _page_scope(binding, source, rev, read_revision)
+            if previous and scope == previous.scope and time.monotonic() < previous.expires:
+                focus = xbmc.getInfoLabel(f'ListItem.Property({_FOCUS})')
         # The transport polls this script's monitor during DNS, connect and reads.
         # Keep registry/profile checks at the request and publication boundaries.
         client.session.cancelled = aborted
@@ -639,7 +686,33 @@ def execute(handle, params, store, item):
             if cancelled_at_boundary():
                 return
             current()
-            page_rows, total = client.page_rows(query, page, PAGE, display=True)
+            # Kodi reopens the parent on a failed child listing. Only the very
+            # next invocation may restore it, and only under the same focus.
+            restoring = bool(focus and previous.restore == focus and previous.route == request
+                             and time.monotonic() < previous.restore_until)
+            if restoring and directory_revision() != read_revision:
+                if cancelled_at_boundary():
+                    return
+                current()
+                restoring = False
+                scope = read_revision = None  # Do not acknowledge across invalidation.
+            if restoring:
+                cards, total = previous.cards, previous.total
+            else:
+                page_rows, total = client.page_rows(query, page, PAGE, display=True)
+        if not restoring:
+            cards = []
+            for record in page_rows:
+                if aborted():
+                    return
+                data = projection(record)
+                if data is not None:
+                    # Only a bounded primary tag can be used by poster_factory.
+                    tag = data[-1]
+                    if not isinstance(tag, str) or len(tag) > 128:
+                        data = (*data[:-1], None)
+                    playback = _card_playback(record, data, source, rev, profile_tag)
+                    cards.append((data, playback, record.get('Type') in ('Series', 'Season')))
         if aborted():
             return
         if parent == 'root' and page == 1:
@@ -650,15 +723,12 @@ def execute(handle, params, store, item):
         poster = poster_factory(root, source.id, rev, store)
         media_types = []
         account_label = menu_account(store, source)
-        for record in page_rows:
+        for data, playback, markable in cards:
             if aborted():
                 return
-            data = projection(record)
-            if data is None:
-                continue
             ident, title, folder, info, tag = data
             media_types.append(info.get('mediatype', 'video'))
-            target, status, props, can_resume, played_flag, fav_flag = _card_playback(record, data, source, rev, profile_tag)
+            target, status, props, can_resume, played_flag, fav_flag = playback
             label2_parts = ([_t('已收藏', 'Favorite')] if fav_flag else []) + ([status] if status else [])
             row = item(title, target, folder, label2=' · '.join(label2_parts), properties=props or None)
             row[1].setInfo('video', info)
@@ -669,7 +739,7 @@ def execute(handle, params, store, item):
                 ctx = []
                 if can_resume:
                     ctx.append((_t('从头播放', 'Play from Start'), f'PlayMedia({route("emby_play", id=ident, resume_mode="start_over")})'))
-                if not folder or record.get('Type') in ('Series', 'Season'):
+                if not folder or markable:
                     ctx.append((
                         (_t(f'标记 {account_label} 未看', f'Mark Unwatched for {account_label}') if played_flag else
                          _t(f'标记 {account_label} 已看', f'Mark Watched for {account_label}')) if account_label else
@@ -718,13 +788,27 @@ def execute(handle, params, store, item):
                         properties={'Bobbi.LimitNotice': 'true'},
                     )
                 )
+        targets = {}
+        if scope:
+            for url, card, folder in rows:
+                if folder:
+                    ticket = token_hex(16)
+                    card.setProperty(_FOCUS, ticket)
+                    targets[ticket] = dict(parse_qsl(url.partition('?')[2]))
         if cancelled_at_boundary():
             return
         current()
         xbmcplugin.setPluginCategory(handle, source.name + ' · Emby')
         xbmcplugin.setContent(handle, 'videos' if parent == 'root' else _content_type(media_types))
+        if restoring and (not binding.is_current() or not _same_source(store, source, rev)
+                          or _page_scope(binding, source, rev, read_revision) != scope
+                          or xbmc.getInfoLabel(f'ListItem.Property({_FOCUS})') != focus):
+            return
         if not _publish_rows(xbmcplugin, handle, rows, dismissed):
             return
+        if targets:
+            _visible_page = _VisiblePage(scope, request, cards, total, targets,
+                                         previous.expires if restoring else time.monotonic() + 30)
         succeeded = True
         outcome = 'ok'
     except SelectionChanged:
@@ -752,10 +836,18 @@ def execute(handle, params, store, item):
                 xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
         elif browsing and handle >= 0 and not submitted:
             submitted = True
+            if not succeeded and focus and not previous.restore and previous.targets.get(focus) == request:
+                try:
+                    if not stopped() and window.getProperty('Bobbi.CancelRead') == 'true':
+                        previous.restore = focus
+                        previous.restore_until = min(previous.expires, time.monotonic() + 1)
+                        _visible_page = previous
+                except RuntimeError:
+                    pass  # The window can disappear before the terminal callback.
             xbmcplugin.endOfDirectory(handle, succeeded=succeeded, cacheToDisc=False)
             if dismissed():
                 outcome = None
-            elif succeeded and root is not None and read_revision is not None:
+            elif succeeded and not restoring and root is not None and read_revision is not None:
                 try:
                     runtime.bind_call(root / 'runtime.json')(
                         'emby_invalidation_status',

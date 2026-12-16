@@ -403,3 +403,109 @@ def test_busy_back_on_final_callbacks_never_shows_error_or_acknowledges(
     assert not plugin.calls and not plugin.aborted
     assert len(plugin.ended) == 1 and plugin.ended[0][1]['succeeded'] is (stage == 'end')
     assert not any(record.get('confirm') for record in directory.status)
+
+
+@pytest.fixture
+def folder_pair(plugin, directory, monkeypatch):
+    from urllib.parse import parse_qsl, urlsplit
+    registration = {'token': 'a' * 64}
+    monkeypatch.setattr(runtime, '_registration', lambda _: registration)
+    parent = dict(directory.search, action='emby_page', parent='folder:show',
+                  profile=emby_dynamic._profile_tag(plugin.path.parent))
+    reads = []
+    def page_rows(client, query, *args, **kwargs):
+        reads.append(query)
+        if query == 'folder:season':
+            plugin.props['Bobbi.CancelRead'] = 'true'
+        return [dict(Type='Season', Name='Season 1', Id='season',
+                     MediaSources=[{'Path': 'https://private', 'Id': 'raw'}])], 1
+
+    def open_page(params):
+        plugin.rows.clear()
+        plugin.module.execute(17, params)
+
+    monkeypatch.setattr(emby_dynamic.Client, 'page_rows', page_rows)
+    open_page(parent)
+    target, item, folder = plugin.rows[0]
+    assert folder
+    for key, value in item.properties.items():
+        plugin.info_labels[f'ListItem.Property({key})'] = value
+    child = dict(parse_qsl(urlsplit(target).query))
+    open_page(child)
+    assert not plugin.rows and not plugin.ended[-1][1]['succeeded']
+    plugin.props.clear()
+    return SimpleNamespace(parent=parent, child=child, reads=reads, open=open_page, registration=registration)
+
+
+def test_cancel_restores_only_the_visible_parent_once(plugin, directory, folder_pair):
+    pair = folder_pair
+    assert all(secret not in repr(emby_dynamic._visible_page)
+               for secret in ('https://private', 'fixture-token', 'a' * 64))
+    pair.open(pair.parent)
+    assert pair.reads == ['folder:show', 'folder:season']
+    assert plugin.rows[0][1].label == 'Season 1' and plugin.rows[0][2]
+    assert plugin.ended[-1][1] == dict(succeeded=True, cacheToDisc=False)
+    assert directory.requests == ['/System/Info/Public', '/Users/u'] * 3
+    assert sum(bool(body.get('confirm')) for body in directory.status) == 1
+    pair.open(pair.parent)
+    assert pair.reads[-1] == 'folder:show' and len(pair.reads) == 3
+
+
+@pytest.mark.parametrize('change', ['focus', 'host', 'page', 'revision', 'child', 'elapsed'])
+def test_parent_recovery_rechecks_scope_and_expires(plugin, directory, folder_pair, monkeypatch, change):
+    pair = folder_pair
+    request = pair.parent
+    if change == 'focus':
+        plugin.info_labels.clear()
+    elif change == 'host':
+        pair.registration['token'] = 'b' * 64
+    elif change == 'page':
+        request = dict(request, page='2')
+    elif change == 'revision':
+        monkeypatch.setattr(runtime, 'bind_call', lambda _: lambda *a: {'revision': 8})
+    elif change == 'child':
+        request = pair.child
+    elif change == 'elapsed':
+        now = emby_dynamic.time.monotonic()
+        monkeypatch.setattr(emby_dynamic.time, 'monotonic', lambda: now + 2)
+    pair.open(request)
+    assert len(pair.reads) == 3
+    plugin.props.clear()
+    pair.open(pair.parent)
+    assert len(pair.reads) == 4
+
+
+@pytest.mark.parametrize('change', ['profile', 'account', 'auth', 'back', 'host', 'focus'])
+def test_parent_recovery_never_publishes_after_a_switch(plugin, directory, folder_pair, monkeypatch, change):
+    pair = folder_pair
+    def on_identity():
+        if change == 'auth':
+            raise PanError('PAN_SERVER_UNAUTHORIZED')
+        if change == 'back':
+            plugin.props['Bobbi.CancelRead'] = 'true'
+        elif change == 'account':
+            store = Registry(plugin.path)
+            try:
+                store.remove(pair.parent['source'])
+            finally:
+                store.close()
+        elif change == 'profile':
+            monkeypatch.setattr(emby_dynamic.ProfileBinding, 'is_current', lambda self: False)
+        elif change == 'host':
+            pair.registration['token'] = 'b' * 64
+        elif change == 'focus':
+            plugin.info_labels.clear()
+    directory.on_identity = on_identity
+    pair.open(pair.parent)
+    assert not plugin.rows and not plugin.ended[-1][1]['succeeded']
+    assert sum(bool(body.get('confirm')) for body in directory.status) == 1
+    if change == 'auth':
+        assert [kind for kind, _ in plugin.calls] == ['dialog']
+
+
+def test_parent_invalidated_during_identity_requires_live_read(directory, folder_pair, monkeypatch):
+    def invalidate():
+        monkeypatch.setattr(runtime, 'bind_call', lambda _: lambda *a: {'revision': 8})
+    directory.on_identity = invalidate
+    folder_pair.open(folder_pair.parent)
+    assert folder_pair.reads == ['folder:show', 'folder:season', 'folder:show']
