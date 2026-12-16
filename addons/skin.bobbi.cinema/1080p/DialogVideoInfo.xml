@@ -244,7 +244,7 @@
         <label>$LOCALIZE[31795]</label><font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
         <align>center</align><aligny>center</aligny>
         <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
-        <texturenofocus diffuse="bobbi/glass/lg-pill.png" border="33,0,33,0">bobbi/glass/glass-pill-66.png</texturenofocus>
+        <texturenofocus colordiffuse="$VAR[BobbiGlassFloating]" diffuse="bobbi/glass/lg-pill.png" border="33,0,33,0">bobbi/glass/glass-pill-66.png</texturenofocus>
         <onclick>SetProperty(Bobbi.Detail.Target,"$INFO[ListItem.FilenameAndPath]",home)</onclick>
         <onclick>Dialog.Close(movieinformation,true)</onclick>
         <onclick>RunPlugin("$INFO[Window(Home).Property(Bobbi.Detail.Target)]")</onclick>
@@ -256,7 +256,7 @@
         <label>$LOCALIZE[31691]</label><font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
         <align>center</align><aligny>center</aligny>
         <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
-        <texturenofocus diffuse="bobbi/glass/lg-pill.png" border="33,0,33,0">bobbi/glass/glass-pill-66.png</texturenofocus>
+        <texturenofocus colordiffuse="$VAR[BobbiGlassFloating]" diffuse="bobbi/glass/lg-pill.png" border="33,0,33,0">bobbi/glass/glass-pill-66.png</texturenofocus>
         <include content="DetailFolderNavigation">
           <param name="target">$INFO[ListItem.Property(Bobbi.Catalog.Variants)]</param>
         </include>
@@ -267,7 +267,7 @@
         <label>$LOCALIZE[31692]</label><font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
         <align>center</align><aligny>center</aligny>
         <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
-        <texturenofocus diffuse="bobbi/glass/lg-pill.png" border="33,0,33,0">bobbi/glass/glass-pill-66.png</texturenofocus>
+        <texturenofocus colordiffuse="$VAR[BobbiGlassFloating]" diffuse="bobbi/glass/lg-pill.png" border="33,0,33,0">bobbi/glass/glass-pill-66.png</texturenofocus>
         <include content="DetailFolderNavigation">
           <param name="target">$INFO[ListItem.Property(Bobbi.Relationships)]</param>
         </include>

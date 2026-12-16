@@ -126,6 +126,7 @@
         <control type="label">
           <left>80</left><top>144</top><width>1100</width><height>34</height>
           <label>$PARAM[title]</label>
+          <include>HomeSidebarInset</include>
           <visible>Integer.IsGreater(Container($PARAM[id]).NumItems,0) | Container($PARAM[id]).IsUpdating</visible>
           <font>RailTitle30</font><textcolor>EBF5F5F7</textcolor><aligny>center</aligny>
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
@@ -222,6 +223,7 @@
         <control type="label">
           <left>80</left><top>162</top><width>1100</width><height>34</height>
           <label>$PARAM[title]</label>
+          <include>HomeSidebarInset</include>
           <visible>Integer.IsGreater(Container($PARAM[id]).NumItems,0) | Container($PARAM[id]).IsUpdating</visible>
           <font>RailTitle30</font><textcolor>EBF5F5F7</textcolor><aligny>center</aligny>
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
@@ -742,7 +744,7 @@
         <visible>Integer.IsEqual(Control.GetLabel(9795),$PARAM[count])</visible>
         <control type="image">
           <left>-15</left><top>0</top><width>$PARAM[width]</width><height>28</height>
-          <texture diffuse="bobbi/glass/lg-pill.png" border="14,0,14,0">bobbi/glass/dots-pill-bg.png</texture>
+          <texture colordiffuse="$VAR[BobbiGlassFloating]" diffuse="bobbi/glass/lg-pill.png" border="14,0,14,0">bobbi/glass/dots-pill-bg.png</texture>
         </control>
       </control>
     </definition>
@@ -806,7 +808,7 @@
         </control>
         <control type="image">
           <width>66</width><height>66</height>
-          <texture>bobbi/glass/hero-circle-66.png</texture>
+          <texture colordiffuse="$VAR[BobbiGlassFloating]">bobbi/glass/hero-circle-66.png</texture>
           <visible>!Control.HasFocus($PARAM[id]) + !$EXP[BobbiGlassCapture]</visible>
         </control>
         <control type="button" id="$PARAM[id]">

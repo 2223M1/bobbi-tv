@@ -511,7 +511,8 @@ def test_classic_sheets_lighten_scrims_without_changing_liquid_defaults():
     values = ET.parse(SKIN/'1080p/Variables.xml')
     def branches(name):
         return [(v.get('condition'),palette.get(v.text,v.text)) for v in values.find(f"variable[@name='{name}']")]
-    assert branches('BobbiSheetScrim') == [(mode, '59191B20'), (None, '66000000')]
+    assert branches('BobbiSheetScrim') == [('$EXP[BobbiGlassBuiltin]', '59000000'),
+                                           (mode, '59191B20'), (None, '66000000')]
     assert branches('BobbiPanelCaption') == [(mode, 'E6EBEBF5'), (None, '9CEBEBF5')]
     assert branches('BobbiPanelHint') == [(mode, 'DCEBEBF5'), (None, '73EBEBF5')]
     scrim = ET.parse(SKIN/'1080p/Includes.xml').find("include[@name='DialogScrim']")
@@ -666,7 +667,7 @@ def test_plugin_dialogs_use_the_classic_panel_colour_without_requiring_bobbi_ski
     covered = set()
     mode = '!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)'
     v = ET.parse(SKIN/'1080p/Variables.xml').find("variable[@name='BobbiMattePanelColor']")
-    assert [(n.get('condition'), n.text) for n in v] == [(None, 'classic_panel')]
+    assert [(n.get('condition'), n.text) for n in v] == [('$EXP[BobbiGlassBuiltin]', 'D52A2A2D'), (None, 'classic_panel')]
     for path in (MIRROR.parents[2] / '1080i').glob('*.xml'):
         controls = list(ET.parse(path).iter('control'))
         faces = [c for c in controls if c.findtext('texture') == 'bobbi/glass/modal-glass.png']

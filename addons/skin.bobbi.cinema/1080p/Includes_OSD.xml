@@ -139,7 +139,7 @@
         <width>$PARAM[w]</width><height>76</height>
         <control type="image">
           <left>0</left><top>5</top><width>$PARAM[w]</width><height>$PARAM[h]</height>
-          <texture colordiffuse="1CFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texture>
+          <texture colordiffuse="$VAR[BobbiGlassAction]" border="33,0,33,0">bobbi/glass/capsule-66.png</texture>
           <visible>!$PARAM[focused] | !Control.HasFocus($PARAM[list])</visible>
         </control>
         <control type="image">

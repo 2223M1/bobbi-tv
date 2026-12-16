@@ -2,7 +2,27 @@
 <includes>
   <expression name="BobbiGlassEnabled">[Skin.HasSetting(BobbiLiquidGlassEnabled) | Skin.HasSetting(BobbiLiquidGlassAuto)]</expression>
   <expression name="BobbiGlassCapture">[$EXP[BobbiGlassEnabled] + [String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live) | String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),probe)]]</expression>
+  <!-- Static translucent surfaces when real-time capture is unavailable.
+       The foreground focus glyphs stay opaque. Do not tint content artwork. -->
+  <expression name="BobbiGlassBuiltin">$EXP[BobbiGlassEnabled] + !$EXP[BobbiGlassCapture]</expression>
+  <variable name="BobbiGlassSidebar">
+    <value condition="$EXP[BobbiGlassBuiltin]">AE737478</value>
+    <value>FFFFFFFF</value>
+  </variable>
+  <variable name="BobbiGlassFloating">
+    <value condition="$EXP[BobbiGlassBuiltin]">A6606066</value>
+    <value>FFFFFFFF</value>
+  </variable>
+  <variable name="BobbiGlassControls">
+    <value condition="$EXP[BobbiGlassBuiltin]">BD77787E</value>
+    <value>FFFFFFFF</value>
+  </variable>
+  <variable name="BobbiGlassAction">
+    <value condition="$EXP[BobbiGlassBuiltin]">9526282D</value>
+    <value>1CFFFFFF</value>
+  </variable>
   <variable name="BobbiMattePanelColor">
+    <value condition="$EXP[BobbiGlassBuiltin]">D52A2A2D</value>
     <value>classic_panel</value>
   </variable>
   <variable name="BobbiSidebarClockColor">
@@ -10,22 +30,27 @@
     <value>8AEBEBF5</value>
   </variable>
   <variable name="BobbiControlSurface">
+    <value condition="$EXP[BobbiGlassBuiltin]">BB44444A</value>
     <value condition="!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)">classic_control</value>
     <value>surface_hi</value>
   </variable>
   <variable name="BobbiSearchFieldSurface">
+    <value condition="$EXP[BobbiGlassBuiltin]">40EBEBF5</value>
     <value condition="!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)">classic_control</value>
     <value>22FFFFFF</value>
   </variable>
   <variable name="BobbiSearchFilterSurface">
+    <value condition="$EXP[BobbiGlassBuiltin]">30EBEBF5</value>
     <value condition="!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)">classic_control</value>
     <value>20FFFFFF</value>
   </variable>
   <variable name="BobbiTopIconSurface">
+    <value condition="$EXP[BobbiGlassBuiltin]">99303034</value>
     <value condition="!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)">classic_control</value>
     <value>glass</value>
   </variable>
   <variable name="BobbiSheetScrim">
+    <value condition="$EXP[BobbiGlassBuiltin]">59000000</value>
     <value condition="!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)">classic_scrim</value>
     <value>66000000</value>
   </variable>
