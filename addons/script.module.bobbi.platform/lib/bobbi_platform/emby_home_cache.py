@@ -1,12 +1,15 @@
 """Two bounded, profile-private display snapshots shared by Kodi plugin invokers."""
+from contextlib import closing
 import hmac
 import json
 import os
 import re
+import secrets
 import tempfile
 
 from bobbi_core.library_contract import LibraryError
 from bobbi_core.server_ref import identifier
+from .instance_lock import InstanceLock
 from .runtime import _registration
 
 TTL = 25.0
@@ -65,7 +68,13 @@ class HomeCache:
         self.revision = revision
         self.scope = json.dumps([str(root), str(profile.root('plugin.video.bobbi')), rail, revision, binding,
                                  [(s.id, rev) for s, rev in sources]]).encode()
-        self.key = _key(root, self.scope)
+        try:
+            self.key = _key(root, self.scope)
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+            # The window's widget revision is still authoritative without a host.
+            self.key = None
+        self.lock_path = root / (rail + '.lock')
+        self.ticket = None
         self.sources = sources
         self.binding = binding
         self.profile = profile
@@ -75,11 +84,31 @@ class HomeCache:
         try:
             return ((self.expires is None or now < self.expires)
                     and self.window.getProperty(self.prop) == self.revision
-                    and self.key == _key(self.path.parent, self.scope))
-        except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+                    and (self.key is None or self.key == _key(self.path.parent, self.scope)))
+        except (AttributeError, OSError, ValueError, TypeError, KeyError, RuntimeError):
             return False
 
     def read(self, now):
+        if self.key is None:
+            return None
+        # A miss reserves the next write before network and Kodi callbacks.
+        # Invokers share neither a Python lock nor necessarily a unique clock
+        # tick. Byte zero belongs to InstanceLock on Windows.
+        try:
+            with closing(InstanceLock(self.lock_path)) as lock:
+                lock.acquire()
+                pages = self._read(now)
+                if pages is None:
+                    ticket = secrets.token_hex(16).encode('ascii')
+                    os.lseek(lock.fd, 1, os.SEEK_SET)
+                    if os.write(lock.fd, ticket) == len(ticket):
+                        self.ticket = ticket
+                return pages
+        except (OSError, ValueError):
+            # Lock contention never delays listing or grants write permission.
+            return self._read(now)
+
+    def _read(self, now):
         try:
             if self.path.is_symlink() or not self.path.is_file():
                 return None
@@ -97,16 +126,16 @@ class HomeCache:
             pass
         return None
 
-    def write(self, started, partial, pages, store, stopped):
+    def write(self, created, partial, pages, store, stopped):
         # No Kodi handle probes after endOfDirectory. A switch during
         # publication invalidates even a successfully submitted listing.
         try:
-            if (self.path.is_symlink() or stopped() or not self.profile.is_current()
+            if (self.ticket is None or self.path.is_symlink() or stopped() or not self.profile.is_current()
                     or store.emby_binding()[1] != self.binding
                     or any(store.source_snapshot(s.id) != (s, rev) for s, rev in self.sources)):
                 return
             clean = {i: [_card(row) for row in page] for i, page in pages.items()}
-            text = json.dumps([started, partial, clean], ensure_ascii=False, separators=(',', ':'))
+            text = json.dumps([created, partial, clean], ensure_ascii=False, separators=(',', ':'))
             if _PRIVATE.search(text) or any(s.password in text for s, _ in self.sources):
                 return
             body = text.encode('utf-8')
@@ -116,8 +145,15 @@ class HomeCache:
             try:
                 with os.fdopen(fd, 'wb') as stream:
                     stream.write(hmac.digest(self.key, body, 'sha256') + body)
-                if not stopped() and self.profile.is_current() and self.current(started):
-                    os.replace(temp, self.path)
+                if stopped() or not self.profile.is_current() or not self.current(created):
+                    return
+                # Compare and replace under the same short lease. A nested
+                # refresh of this rail can supersede us during endOfDirectory.
+                with closing(InstanceLock(self.lock_path)) as lock:
+                    lock.acquire()
+                    os.lseek(lock.fd, 1, os.SEEK_SET)
+                    if os.read(lock.fd, len(self.ticket)) == self.ticket:
+                        os.replace(temp, self.path)
             finally:
                 if os.path.exists(temp):
                     os.unlink(temp)

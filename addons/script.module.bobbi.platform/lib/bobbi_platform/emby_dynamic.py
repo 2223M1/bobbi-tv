@@ -851,18 +851,23 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
         # Only skin requests carry the revision maintained by WidgetRefresh.
         # A direct listing or a host without runtime registration stays live.
         rail = 'emby_' + section
-        if params.get('rail') == rail:
+        if 'rail' in params:
+            if params['rail'] != rail:
+                outcome = 'changed'
+                return
             from .emby_home_cache import HomeCache
             try:
                 cache = HomeCache(binding, xbmcgui.Window(10000), rail, params.get('revision', ''),
                                   browse_binding, emby_sources)
             except (AttributeError, OSError, ValueError, TypeError, KeyError, RuntimeError):
-                pass
-            if cache is not None:
-                if not cache.current(time.monotonic()):
-                    outcome = 'changed'
-                    return
-                cached = cache.read(time.monotonic())
+                outcome = 'changed'
+                return
+            if not cache.current(time.monotonic()):
+                outcome = 'changed'
+                return
+            if not current():
+                return
+            cached = cache.read(time.monotonic())
 
         for index, (source, rev) in enumerate(emby_sources):
             if len(rows) >= PAGE:
@@ -953,36 +958,45 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
                     li.setArt({'icon': 'DefaultFolder.png' if folder else 'DefaultVideo.png'})
                 rows.append((target, li, folder))
                 added_for_source += 1
-                if cache is not None and cached is None:
+                if cache is not None and cache.ticket is not None:
                     pages.setdefault(index, []).append(record)
             if added_for_source:
                 published_sources.append((source, rev, len(rows) - added_for_source, len(rows)))
         # A later slow source may span a profile switch or invalidate an earlier account.
         if not current():
             return
-        live_rows, live_types = [], []
+        # setContent itself can reenter Kodi. Finish all handle probes before
+        # that callback, then revalidate each source and the widget ownership.
+        if handle >= 0 and media_types:
+            try:
+                xbmcplugin.setContent(handle, _content_type(media_types))
+            except RuntimeError:
+                outcome = None
+                return
+        live_rows = []
         for source, rev, lo, hi in published_sources:
             try:
                 if store.source_snapshot(source.id) == (source, rev):
                     live_rows.extend(rows[lo:hi])
-                    live_types.extend(media_types[lo:hi])
             except LibraryError:
                 continue
         if len(live_rows) != len(rows):
             pages.clear()
-        rows, media_types = live_rows, live_types
-        if cache is not None and not cache.current(time.monotonic()):
+        rows = live_rows
+        # A slow failed sibling must not consume a successful page's entire
+        # partial TTL. Timestamp the assembled listing before publication.
+        assembled = time.monotonic()
+        if ((cache is not None and not cache.current(assembled))
+                or not binding.is_current() or store.emby_binding()[1] != browse_binding):
             outcome = 'changed'
             return
-        succeeded = current()
+        succeeded = True
     finally:
         try:
             if handle >= 0:
                 published = False
                 try:
                     if succeeded and not stopped():
-                        if media_types:
-                            xbmcplugin.setContent(handle, _content_type(media_types))
                         published = _publish_rows(xbmcplugin, handle, rows, stopped)
                 except RuntimeError:
                     if not stopped():
@@ -990,7 +1004,7 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
                 finally:
                     xbmcplugin.endOfDirectory(handle, succeeded=published, cacheToDisc=False)
                 if published and pages:
-                    cache.write(started, outcome != 'ok', pages, store, stopped)
+                    cache.write(assembled, outcome != 'ok', pages, store, stopped)
                 if succeeded and not published:
                     outcome = None
         finally:

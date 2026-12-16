@@ -13,7 +13,7 @@ from test_library_plugin import plugin
 
 @pytest.fixture
 def home(plugin, monkeypatch):
-    state = SimpleNamespace(now=100., calls=[], slow=set(), title='Movie', on_page=lambda: None)
+    state = SimpleNamespace(now=100., calls=[], slow=set(), title='Movie', delay=.1, on_page=lambda: None)
     monkeypatch.setattr(emby_dynamic, 'time', SimpleNamespace(monotonic=lambda: state.now))
 
     def save(user):
@@ -26,7 +26,7 @@ def home(plugin, monkeypatch):
     def request(session, path, **kwargs):
         user = session.secret[-1]
         state.calls.append((user, path))
-        state.now += (session.deadline - state.now if user in state.slow else .1)
+        state.now += (session.deadline - state.now if user in state.slow else state.delay)
         session._check_budget()
         if path == '/System/Info/Public':
             return {'Id': 'server'}
@@ -249,6 +249,103 @@ def test_multiple_stalled_accounts_leave_time_for_last_source(home, plugin):
     home.slow.update('eabc')
     assert home.visit() == (7, 5.1, 1)
     assert plugin.rows[0][1].properties['Bobbi.Emby.SourceId'] == 'd' * 32
+    assert home.visit() == (0, 0., 1)
     home.now += emby_home_cache.PARTIAL_TTL
     home.slow.add('d')
     assert home.visit() == (5, 6., 0)
+
+
+@pytest.mark.parametrize('change', ['removed', 'account', 'revision', 'no_runtime_revision'])
+def test_set_content_may_revoke_rows_before_submission(home, plugin, monkeypatch, change):
+    home.save('b')
+    assert home.visit() == (6, .6, 2)
+    if change == 'no_runtime_revision':
+        (plugin.path.parent / 'runtime.json').unlink()
+
+    def revoke(*_):
+        if change == 'removed':
+            with closing(Registry(plugin.path)) as store:
+                store.remove('a' * 32)
+        elif change == 'account':
+            home.save('a')
+        else:
+            plugin.props['Bobbi.Rail.Revision.emby_resume'] = '2'
+
+    monkeypatch.setattr(plugin.module.xbmcplugin, 'setContent', revoke)
+    home.visit()
+    if change != 'no_runtime_revision':
+        assert not home.calls
+    if change == 'removed':
+        assert [row[1].properties['Bobbi.Emby.SourceId'] for row in plugin.rows] == ['b' * 32]
+    else:
+        assert not plugin.rows and not plugin.ended[0][1]['succeeded']
+
+
+def test_stale_widget_request_with_no_runtime_does_not_start_read(home, plugin):
+    (plugin.path.parent / 'runtime.json').unlink()
+    plugin.props['Bobbi.Rail.Revision.emby_resume'] = '2'
+    emby_dynamic.execute_home_rail(17, dict(section='resume', rail='emby_resume', revision='1'))
+    assert not home.calls and not plugin.rows
+    assert plugin.ended == [((17,), dict(succeeded=False, cacheToDisc=False))]
+
+
+@pytest.mark.parametrize('delay', [0., .1])
+def test_nested_same_revision_refresh_wins_even_on_same_timestamp(home, plugin, monkeypatch, delay):
+    home.delay = delay
+    params = dict(section='resume', rail='emby_resume', revision='1')
+    plugin.props['Bobbi.Rail.Revision.emby_resume'] = '1'
+    end = plugin.module.xbmcplugin.endOfDirectory
+
+    def finish(handle, **kw):
+        end(handle, **kw)
+        if handle == 17:
+            home.title = 'Newer'
+            emby_dynamic.execute_home_rail(18, params)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(plugin.module.xbmcplugin, 'endOfDirectory', finish)
+        emby_dynamic.execute_home_rail(17, params)
+    assert [row[1].label for row in plugin.rows] == ['Movie', 'Newer']
+    assert [args for args, _ in plugin.ended] == [(17,), (18,)]
+    assert home.visit() == (0, 0., 1)
+    assert plugin.rows[0][1].label == 'Newer'
+
+
+def test_cache_contention_is_nonblocking_and_per_rail(home):
+    with closing(emby_home_cache.InstanceLock(home.file.with_suffix('.lock'))) as lock:
+        lock.acquire()
+        assert home.visit() == (3, .3, 1)
+        assert not home.file.exists()
+        assert home.visit('recent') == (3, .3, 1)
+        assert home.visit('recent') == (0, 0., 1)
+    assert home.visit() == (3, .3, 1)
+    assert home.visit() == (0, 0., 1)
+
+
+def test_no_cache_lock_or_late_handle_probes_during_kodi_calls(home, plugin, monkeypatch):
+    add = plugin.module.xbmcplugin.addDirectoryItems
+    end = plugin.module.xbmcplugin.endOfDirectory
+    events = []
+
+    def check(event):
+        with closing(emby_home_cache.InstanceLock(home.file.with_suffix('.lock'))) as lock:
+            lock.acquire()
+        events.append(event)
+
+    def post(handle, rows, count):
+        check('post' if rows else 'probe')
+        return add(handle, rows, count)
+
+    def finish(*args, **kwargs):
+        check('end')
+        home.now += emby_home_cache.TTL
+        return end(*args, **kwargs)
+
+    home.on_page = lambda: check('page')
+    monkeypatch.setattr(plugin.module.xbmcplugin, 'addDirectoryItems', post)
+    monkeypatch.setattr(plugin.module.xbmcplugin, 'setContent', lambda *_: check('content'))
+    monkeypatch.setattr(plugin.module.xbmcplugin, 'endOfDirectory', finish)
+    home.visit()
+    assert events[-3:] == ['content', 'post', 'end']
+    # Publication delays cannot prolong a snapshot's lifetime.
+    assert home.visit()[0] == 3
