@@ -1219,7 +1219,7 @@
       "lib/bobbi_platform/emby_session.py": "2a5e3931919f4870181d4dd85bae5d450fd5ea8b3b1c2401ffab3a0e753d7fff",
       "lib/bobbi_platform/emby_version_resume.py": "896a68b81139369056a29526c3d15f6586f41663059ce1e302fffaa2faa93c3b",
       "lib/bobbi_platform/environment.py": "5d5bc2397500dc3eebe94c1c1e382f98fa05d5a15ac4df3a471d7a65ce8012ba",
-      "lib/bobbi_platform/glass_settings.py": "3997d82d5153d6220145f7943c5a6d76ec7a8db2154eda42361348f5bc364d53",
+      "lib/bobbi_platform/glass_settings.py": "6dc8a41a050038c058a89bb9418f42ae55cd3e51f079ec5c57de3816db4f7574",
       "lib/bobbi_platform/home_layout_presets.py": "e3ba83cea5f9a639cb4bb5d113b49e5cd5a73315655850d9a678c657e6bf550d",
       "lib/bobbi_platform/home_preferences.py": "299336c463f9c27b9641ab5c961e096beda63ccec7c9d725c164a1198307004f",
       "lib/bobbi_platform/home_rails_meta.py": "409508e426d6f86fe061c77af084733e7445bd1ec073609f75684011d8329b00",
@@ -1320,7 +1320,7 @@
       "resources/renderer/ce-armhf/libbobbi_liquid_glass.so": "412845696b3370d7e190ee4045138cda46855bd6f8d2c7c99a0c7bc9a37c0647",
       "resources/renderer/glass_assets.json": "c22251e34b7358789fa46b9350639b50e2777e985a66f89d534e327379f85efd",
       "resources/skins/Default/1080i/account-login.xml": "56e71dc6a915d3216dbcd7e9337ed0e5c80c1660f10c9afc8d98ec9996a9cb45",
-      "resources/skins/Default/1080i/source-picker.xml": "e0dbea032748ea4149c929a5ddd89289c45a2f7b219d5076f32f0a9591e88358"
+      "resources/skins/Default/1080i/source-picker.xml": "c5bad03e46d80f2d9adb1f6d5d82f0a27949a73d59ee9b93aaf62378f8855201"
     },
     "skin.bobbi.cinema": {
       "1080p/AddonBrowser.xml": "50237eac4e89d7cc4f075d26ec5322773eb1ab1cd525609b1afb0beb179ed3c6",

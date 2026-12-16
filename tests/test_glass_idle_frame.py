@@ -200,3 +200,14 @@ def test_new_observer_cannot_promote_an_expired_positive_sample(renderer):
     assert s.tick() == 'probe'
     s.publish(13)
     assert s.tick() == 'live'
+
+
+def test_expired_idle_frame_needs_a_renderer_that_is_still_present(renderer):
+    renderer.live()
+    renderer.let_sample_expire()
+    maps = gs.HostOptics.proc_root / str(os.getpid()) / 'maps'
+    maps.write_text('')
+    assert renderer.tick() == 'classic'
+    assert renderer.properties['Bobbi.Glass.State'] == 'classic'
+    assert not renderer.properties['Bobbi.Glass.LiveSurface']
+    assert renderer.requested

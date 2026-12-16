@@ -357,6 +357,7 @@ class RendererWatch:
     def __init__(self):
         self.fresh = _fresh_profile()
         self.process = None
+        self.next_idle_check = 0.0
         self.ce = coreelec()
         self.last_swaps = None
         self.advancing = False
@@ -480,6 +481,18 @@ class RendererWatch:
                 opted_in=True, is_coreelec=True, host_available=False,
                 owned_86_present=False, runtime_dir=boot.RUNTIME,
                 process=self.process, max_stats_age_sec=4)
+            # A stationary GUI can keep its last frame, but never a missing renderer.
+            # Recheck only while relying on expired statistics, not on every draw.
+            if self.frame and sample['detail'] == 'STATS_EXPIRED':
+                now = time.monotonic()
+                if now >= self.next_idle_check:
+                    self.next_idle_check = now + 4.0
+                    self.process = None
+                    if not self._mapped():
+                        observing = False
+                        return
+            else:
+                self.next_idle_check = 0.0
             # Reading stats can span a dialog change. Only qualify the current window.
             surface = self._surface(xbmcgui)
             mode, status = self._surface_status(sample, surface)
