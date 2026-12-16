@@ -279,3 +279,42 @@ def test_home_rejection_does_not_cancel_sibling_or_probe_after_publish(plugin, d
     assert sent == [(18, 3)] and len(directory.requests) == 3
     assert plugin.ended == [((17,), dict(succeeded=False, cacheToDisc=False)),
                             ((18,), dict(succeeded=True, cacheToDisc=False))]
+
+
+@pytest.mark.parametrize('home', [False, True])
+def test_handle_vanishes_at_publish_before_monitor_stops(plugin, directory, monkeypatch, home):
+    from bobbi_platform import optimization
+    observed, submitted = [], []
+    def post(handle, rows, count):
+        assert not submitted, 'no further probes after publication'
+        if rows:
+            submitted.append(count)
+            raise RuntimeError('listing handle closed')
+        return True
+    monkeypatch.setattr(plugin.module.xbmcplugin, 'addDirectoryItems', post)
+    monkeypatch.setattr(optimization, 'observe', lambda *args: observed.append(args))
+    directory.visit(home)
+    assert_cancelled(plugin, directory)
+    assert submitted == [3] and not plugin.aborted and not observed
+
+
+@pytest.mark.parametrize('step', ['identity', 'last_card'])
+def test_foreground_back_inside_poll_interval_prevents_new_page_or_publication(
+        plugin, directory, monkeypatch, step):
+    check, original = emby_dynamic._directory_cancelled, emby_dynamic.projection
+    def stop():
+        plugin.props['Bobbi.CancelRead'] = 'true'
+    def render(row):
+        if row['Id'] == '2':
+            stop()
+        return original(row)
+    monkeypatch.setattr(emby_dynamic, '_directory_cancelled',
+                        lambda *a, **kw: check(*a, clock=lambda: 0, **kw))
+    if step == 'identity':
+        directory.on_identity = stop
+    else:
+        monkeypatch.setattr(emby_dynamic, 'projection', render)
+    directory.visit()
+    assert_cancelled(plugin, directory)
+    assert len(directory.requests) == (2 if step == 'identity' else 3)
+    assert not plugin.aborted

@@ -221,12 +221,12 @@ def _directory_cancelled(plugin, handle, stopped, clock=time.monotonic, *, windo
     next_check = 0.0
     cancelled = False
 
-    def check():
+    def check(*, boundary=False):
         nonlocal next_check, cancelled
         if cancelled or stopped():
             return True
         now = clock()
-        if now >= next_check:
+        if boundary or now >= next_check:
             next_check = now + 0.05
             try:
                 cancelled = ((window is not None and window.getProperty('Bobbi.CancelRead') == 'true')
@@ -240,9 +240,15 @@ def _directory_cancelled(plugin, handle, stopped, clock=time.monotonic, *, windo
 
 def _publish_rows(plugin, handle, rows, aborted):
     # Kodi can reject a directory whose owner went away during the request.
-    if aborted() or plugin.addDirectoryItems(handle, rows, len(rows)) is False:
+    if aborted():
         return False
-    return not aborted()
+    try:
+        accepted = plugin.addDirectoryItems(handle, rows, len(rows))
+    except RuntimeError:
+        # A closed listing can raise before Monitor signals shutdown. Never
+        # probe again after attempting the non-empty submission.
+        return False
+    return accepted is not False and not aborted()
 
 
 def execute(handle, params, store, item):
@@ -612,6 +618,10 @@ def execute(handle, params, store, item):
         client.session.cancelled = aborted
         with client.session.budget(15):
             client._identity(user_scoped_read=True)
+            # The socket poll is throttled. Back can arrive between two very
+            # fast requests, or while assembling the final card.
+            if handle >= 0 and aborted(boundary=True):
+                return
             current()
             page_rows, total = client.page_rows(query, page, PAGE, display=True)
         if aborted():
@@ -692,6 +702,8 @@ def execute(handle, params, store, item):
                         properties={'Bobbi.LimitNotice': 'true'},
                     )
                 )
+        if handle >= 0 and aborted(boundary=True):
+            return
         current()
         xbmcplugin.setPluginCategory(handle, source.name + ' · Emby')
         xbmcplugin.setContent(handle, 'videos' if parent == 'root' else _content_type(media_types))
