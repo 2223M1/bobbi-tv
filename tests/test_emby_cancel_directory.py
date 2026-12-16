@@ -215,18 +215,40 @@ def test_real_auth_error_remains_visible(plugin, directory):
     assert len(directory.status) == 1 and not directory.status[0].get('confirm')
 
 
-def test_back_while_preparing_error_suppresses_late_dialog(plugin, directory, monkeypatch):
-    def unauthorized():
-        raise PanError('PAN_SERVER_UNAUTHORIZED')
+@pytest.mark.parametrize('kind', ['auth', 'generic'])
+@pytest.mark.parametrize('cancel', ['handle', 'back', 'shutdown'])
+def test_cancel_during_error_message_skips_dialog_and_observation(
+        plugin, directory, monkeypatch, kind, cancel):
+    from bobbi_platform import optimization, pan_ui
 
-    def prepare_message(error):
-        plugin.props['Bobbi.CancelRead'] = 'true'
-        return 'Unauthorized'
+    observed = []
+    check = emby_dynamic._directory_cancelled
+    monkeypatch.setattr(emby_dynamic, '_directory_cancelled',
+                        lambda *a, **kw: check(*a, clock=lambda: 0, **kw))
+    monkeypatch.setattr(optimization, 'observe', lambda *args: observed.append(args))
 
-    directory.on_identity = unauthorized
-    monkeypatch.setattr('bobbi_platform.pan_ui._failure', prepare_message)
+    def fail():
+        if kind == 'auth':
+            raise PanError('PAN_SERVER_UNAUTHORIZED')
+        raise ValueError('malformed reply')
+
+    def prepare_message(*args):
+        if cancel == 'handle':
+            monkeypatch.setattr(plugin.module.xbmcplugin, 'addDirectoryItems', lambda *a: False)
+        elif cancel == 'back':
+            plugin.props['Bobbi.CancelRead'] = 'true'
+        else:
+            plugin.aborted = True
+        return 'Error'
+
+    directory.on_identity = fail
+    if kind == 'auth':
+        monkeypatch.setattr(pan_ui, '_failure', prepare_message)
+    else:
+        monkeypatch.setattr(emby_dynamic, '_t', prepare_message)
     directory.visit()
     assert_cancelled(plugin, directory)
+    assert not observed
 
 
 @pytest.mark.parametrize('wrapped', [False, True])

@@ -277,6 +277,9 @@ def execute(handle, params, store, item):
     aborted = (_directory_cancelled(xbmcplugin, handle, stopped, window=window)
                if window is not None else stopped)
 
+    def cancelled_at_boundary():
+        return aborted(boundary=True) if window is not None else stopped()
+
     def dismissed():
         # The directory handle cannot be queried after publication. Back may
         # arrive inside the submit/end callbacks before Monitor observes it.
@@ -633,7 +636,7 @@ def execute(handle, params, store, item):
             client._identity(user_scoped_read=True)
             # The socket poll is throttled. Back can arrive between two very
             # fast requests, or while assembling the final card.
-            if handle >= 0 and aborted(boundary=True):
+            if cancelled_at_boundary():
                 return
             current()
             page_rows, total = client.page_rows(query, page, PAGE, display=True)
@@ -715,7 +718,7 @@ def execute(handle, params, store, item):
                         properties={'Bobbi.LimitNotice': 'true'},
                     )
                 )
-        if handle >= 0 and aborted(boundary=True):
+        if cancelled_at_boundary():
             return
         current()
         xbmcplugin.setPluginCategory(handle, source.name + ' · Emby')
@@ -729,18 +732,19 @@ def execute(handle, params, store, item):
     except (LibraryError, PanError, ValueError, OSError, RuntimeError) as error:
         if browsing and (dismissed() or aborted() or str(error) == 'PAN_OPERATION_CANCELLED'):
             return
-        outcome = {'PAN_ACCOUNT_CHANGED': 'changed', 'PAN_AUTH_REQUIRED': 'auth',
-                   'PAN_SERVER_UNAUTHORIZED': 'auth',
-                   'PAN_MEDIA_UNSUPPORTED': 'unsupported', 'PAN_NETWORK_ERROR': 'unavailable'}.get(str(error), 'failed')
         if isinstance(error, PanError):
             # Loading the error UI imports the cloud providers on a cold invoker.
             from .pan_ui import _failure
             message = _failure(error)
-            if browsing and (dismissed() or aborted()):
-                return
-            dialog.ok('Emby', message)
         else:
-            dialog.ok('Emby', _t('连接、账号或所选内容已变化，请返回片库重试。', 'Connection, account, or selected item changed; return to library and retry.'))
+            message = _t('连接、账号或所选内容已变化，请返回片库重试。',
+                         'Connection, account, or selected item changed; return to library and retry.')
+        if browsing and cancelled_at_boundary():
+            return
+        outcome = {'PAN_ACCOUNT_CHANGED': 'changed', 'PAN_AUTH_REQUIRED': 'auth',
+                   'PAN_SERVER_UNAUTHORIZED': 'auth',
+                   'PAN_MEDIA_UNSUPPORTED': 'unsupported', 'PAN_NETWORK_ERROR': 'unavailable'}.get(str(error), 'failed')
+        dialog.ok('Emby', message)
     finally:
         if play:
             if not submitted:
