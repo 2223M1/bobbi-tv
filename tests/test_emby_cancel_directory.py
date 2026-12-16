@@ -35,7 +35,7 @@ def directory(plugin, monkeypatch):
         if path == '/Users/u':
             state.on_identity()
             return {'Id': 'u'}
-        assert path == '/Users/u/Items'
+        assert path in ('/Users/u/Items', '/Users/u/Items/Resume')
         rows = [dict(Id=str(i), Type='Movie', Name='Movie %s' % i) for i in range(3)]
         return dict(Items=rows, TotalRecordCount=len(rows))
 
@@ -226,3 +226,56 @@ def test_cancel_interrupts_active_socket_and_prevents_next_open(wrapped):
             session.request('/System/Info/Public')
     assert len(calls) == len(shutdowns) == 1
     assert session._active_attempt is None
+
+
+@pytest.mark.parametrize('section', ['resume', 'recent'])
+@pytest.mark.parametrize('when', ['entry', 'identity', 'projection'])
+def test_home_cancellation_belongs_to_the_rail_not_the_invoker(plugin, directory, monkeypatch, section, when):
+    from bobbi_platform import optimization
+    now, probes, observed, projected = [0.0], [], [], []
+    check, project = emby_dynamic._directory_cancelled, emby_dynamic.projection
+    def with_clock(*args, **kwargs):
+        return check(*args, clock=lambda: now[0], **kwargs)
+    def expire():
+        now[0] += .06
+    def post(handle, rows, count):
+        assert not plugin.ended and not rows and not count
+        probes.append(handle)
+        return when != 'entry' and now[0] == 0
+    def render(row):
+        projected.append(row)
+        expire()
+        return project(row)
+    monkeypatch.setattr(emby_dynamic, '_directory_cancelled', with_clock)
+    monkeypatch.setattr(emby_dynamic, 'projection', render)
+    monkeypatch.setattr(plugin.module.xbmcplugin, 'addDirectoryItems', post)
+    monkeypatch.setattr(optimization, 'observe', lambda *args: observed.append(args))
+    if when == 'identity':
+        directory.on_identity = expire
+    # The foreground Back property must never cancel an unrelated Home rail.
+    plugin.props['Bobbi.CancelRead'] = 'true'
+    emby_dynamic.execute_home_rail(17, {'section': section})
+    assert_cancelled(plugin, directory)
+    assert not plugin.aborted and not observed
+    assert probes == ([17] if when == 'entry' else [17, 17])
+    assert len(directory.requests) == {'entry': 0, 'identity': 2, 'projection': 3}[when]
+    assert len(projected) == int(when == 'projection')
+
+
+def test_home_rejection_does_not_cancel_sibling_or_probe_after_publish(plugin, directory, monkeypatch):
+    sent, probes = [], []
+    def post(handle, rows, count):
+        assert not any(args[0] == handle for args, _ in plugin.ended)
+        assert not sent
+        if not rows:
+            probes.append(handle)
+            return handle != 17
+        sent.append((handle, count))
+        return True
+    monkeypatch.setattr(plugin.module.xbmcplugin, 'addDirectoryItems', post)
+    emby_dynamic.execute_home_rail(17, {'section': 'resume'})
+    emby_dynamic.execute_home_rail(18, {'section': 'recent'})
+    assert probes[0] == 17 and set(probes[1:]) == {18}
+    assert sent == [(18, 3)] and len(directory.requests) == 3
+    assert plugin.ended == [((17,), dict(succeeded=False, cacheToDisc=False)),
+                            ((18,), dict(succeeded=True, cacheToDisc=False))]

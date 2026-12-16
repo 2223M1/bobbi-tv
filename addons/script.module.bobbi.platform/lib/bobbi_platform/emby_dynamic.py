@@ -759,11 +759,11 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
     had_emby_source = False
     binding = ProfileBinding()
 
-    _aborted = xbmc.Monitor().abortRequested if hasattr(xbmc, 'Monitor') else lambda: False
+    stopped = xbmc.Monitor().abortRequested if hasattr(xbmc, 'Monitor') else lambda: False
 
     try:
         section = params.get('section', '')
-        if section not in ('resume', 'recent') or _aborted():
+        if section not in ('resume', 'recent') or stopped():
             return
         try:
             root = binding.root()
@@ -780,7 +780,7 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
         active, browse_binding = store.emby_binding()
         emby_sources = []
         for src in store.sources():
-            if _aborted():
+            if stopped():
                 return
             if src.kind == 'media_server' and src.metadata.get('provider') == 'emby' and src.password:
                 try:
@@ -793,6 +793,20 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
             return
 
         had_emby_source = True
+        # Each Home widget owns its handle. A foreground Back belongs to another
+        # listing, and the monitor can remain live after Kodi drops this widget.
+        cancelled = _directory_cancelled(xbmcplugin, handle, stopped) if handle >= 0 else stopped
+
+        def current():
+            nonlocal outcome
+            if cancelled():
+                outcome = None
+                return False
+            if not binding.is_current() or store.emby_binding()[1] != browse_binding:
+                outcome = 'changed'
+                return False
+            return True
+
         multi_source = len(emby_sources) > 1
         if active is not None:
             # Fetch and display the selected account first. The stable sort
@@ -805,14 +819,8 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
         for source, rev in emby_sources:
             if len(rows) >= PAGE:
                 break
-            if _aborted() or not binding.is_current():
-                rows = []
-                media_types = []
-                outcome = 'changed'
-                break
-            if store.emby_binding()[1] != browse_binding:
-                outcome = 'changed'
-                break
+            if not current():
+                return
             # A previous account's slow response can outlive the removal or
             # reconfiguration of a non-active source. Never start its old client.
             try:
@@ -832,28 +840,24 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
                 'user_id': source.metadata['user_id'],
             }
             client = Client('emby', saved)
-            client.session.cancelled = _aborted
+            client.session.cancelled = cancelled
             try:
                 with client.session.budget(min(HOME_SOURCE_MAX_BUDGET_SECONDS, remaining_budget)):
                     client._identity(user_scoped_read=True)
-                    if _aborted() or not binding.is_current() or store.emby_binding()[1] != browse_binding:
-                        outcome = 'changed'
-                        break
+                    if not current():
+                        return
                     if store.source_snapshot(source.id) != (source, rev):
                         continue
                     page_rows, _ = client.page_rows(query, 1, PAGE, display=True)
             except (PanError, LibraryError, ValueError, OSError) as error:
-                if _aborted() or str(error) == 'PAN_OPERATION_CANCELLED':
+                if cancelled() or str(error) == 'PAN_OPERATION_CANCELLED':
                     outcome = None
                     return
                 outcome = 'unavailable'
                 continue
 
-            if _aborted() or not binding.is_current():
-                rows = []
-                media_types = []
-                outcome = 'changed'
-                break
+            if not current():
+                return
             try:
                 if store.source_snapshot(source.id) != (source, rev):
                     continue
@@ -863,7 +867,7 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
             poster = poster_factory(root, source.id, rev, store)
             added_for_source = 0
             for record in page_rows:
-                if _aborted():
+                if cancelled():
                     outcome = None
                     return
                 if len(rows) >= PAGE or added_for_source >= per_source_limit:
@@ -900,37 +904,34 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
             if added_for_source:
                 published_sources.append((source, rev, len(rows) - added_for_source, len(rows)))
         # A later slow source may span a profile switch or invalidate an earlier account.
-        if not binding.is_current() or _aborted() or store.emby_binding()[1] != browse_binding:
-            outcome = 'changed'
-        else:
-            live_rows, live_types = [], []
-            for source, rev, lo, hi in published_sources:
-                try:
-                    if store.source_snapshot(source.id) == (source, rev):
-                        live_rows.extend(rows[lo:hi]); live_types.extend(media_types[lo:hi])
-                except LibraryError:
-                    continue
-            rows, media_types = live_rows, live_types
-            if not binding.is_current() or _aborted() or store.emby_binding()[1] != browse_binding:
-                outcome = 'changed'
-        if outcome != 'changed':
-            succeeded = True
+        if not current():
+            return
+        live_rows, live_types = [], []
+        for source, rev, lo, hi in published_sources:
+            try:
+                if store.source_snapshot(source.id) == (source, rev):
+                    live_rows.extend(rows[lo:hi])
+                    live_types.extend(media_types[lo:hi])
+            except LibraryError:
+                continue
+        rows, media_types = live_rows, live_types
+        succeeded = current()
     finally:
         if store is not None and registry_factory is None:
             store.close()
         if handle >= 0:
             published = False
             try:
-                if succeeded and not _aborted():
+                if succeeded and not stopped():
                     if media_types:
                         xbmcplugin.setContent(handle, _content_type(media_types))
-                    published = _publish_rows(xbmcplugin, handle, rows, _aborted)
+                    published = _publish_rows(xbmcplugin, handle, rows, stopped)
             except RuntimeError:
-                if not _aborted():
+                if not stopped():
                     raise
             finally:
                 xbmcplugin.endOfDirectory(handle, succeeded=published, cacheToDisc=False)
             if succeeded and not published:
                 outcome = None
-        if had_emby_source and root is not None and outcome is not None and not _aborted():
+        if had_emby_source and root is not None and outcome is not None and not stopped():
             observe(root, 'emby_browse', outcome, started)

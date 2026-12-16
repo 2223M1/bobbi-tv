@@ -237,9 +237,16 @@ def test_home_rail_directory_ends_once_across_all_six_scenarios(tmp_path, monkey
         endOfDirectory=lambda *a, **kw: calls.append(('end', a, kw)),
     ))
 
-    def run_case(section='recent'):
+    def run_case(section='recent', *, probes=False):
         calls.clear()
         emby_dynamic.execute_home_rail(101, {'section': section})
+        if probes:
+            # Empty, throttled handle checks precede the one actual submission.
+            assert calls[0] == ('add', (101, [], 0))
+            assert calls[-1][0] == 'end'
+            publication = -2 if calls[-1][2]['succeeded'] else -1
+            assert all(call == ('add', (101, [], 0)) for call in calls[:publication])
+            return calls[publication:]
         return list(calls)
 
     net_hits = []
@@ -304,19 +311,19 @@ def test_home_rail_directory_ends_once_across_all_six_scenarios(tmp_path, monkey
     monkeypatch.setattr(emby_dynamic, 'Client', FakeClient)
 
     # 4. Valid Emby
-    res = run_case()
+    res = run_case(probes=True)
     assert [c[0] for c in res] == ['add', 'end'] and res[-1][2]['succeeded'] is True
     assert len(res[0][1][1]) == 1
 
     # 5. Connection failure -> single end, empty rows
     mode[0] = 'fail'
-    res = run_case()
+    res = run_case(probes=True)
     assert [c[0] for c in res] == ['add', 'end'] and res[-1][2]['succeeded'] is True
     assert res[0][1][1] == []
 
     # 6. Profile switch mid-fetch -> single end with succeeded=False, zero leaked items
     mode[0] = 'switch_profile'
-    res = run_case()
+    res = run_case(probes=True)
     assert [c[0] for c in res] == ['end'] and res[-1][2]['succeeded'] is False
 
     # 7. Uncaught failure inside registry factory -> single end with succeeded=False (never overwritten as True)
