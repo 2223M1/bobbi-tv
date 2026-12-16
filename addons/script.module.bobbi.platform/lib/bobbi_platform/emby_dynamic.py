@@ -266,7 +266,6 @@ def execute(handle, params, store, item):
     import xbmcgui
     import xbmcplugin
     from . import runtime
-    from .pan_ui import _failure
     binding, dialog = ProfileBinding(), xbmcgui.Dialog()
     action = params['action']
     play = action == 'emby_play'
@@ -734,7 +733,12 @@ def execute(handle, params, store, item):
                    'PAN_SERVER_UNAUTHORIZED': 'auth',
                    'PAN_MEDIA_UNSUPPORTED': 'unsupported', 'PAN_NETWORK_ERROR': 'unavailable'}.get(str(error), 'failed')
         if isinstance(error, PanError):
-            dialog.ok('Emby', _failure(error))
+            # Loading the error UI imports the cloud providers on a cold invoker.
+            from .pan_ui import _failure
+            message = _failure(error)
+            if browsing and (dismissed() or aborted()):
+                return
+            dialog.ok('Emby', message)
         else:
             dialog.ok('Emby', _t('连接、账号或所选内容已变化，请返回片库重试。', 'Connection, account, or selected item changed; return to library and retry.'))
     finally:

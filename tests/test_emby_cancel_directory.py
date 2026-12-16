@@ -1,4 +1,5 @@
 """Kodi directory cancellation with a temporary registry and synthetic transport."""
+import sys
 from types import SimpleNamespace
 from urllib.error import URLError
 
@@ -156,6 +157,19 @@ def test_busy_back_before_network_never_acknowledges_or_opens_an_error(plugin, d
     assert not plugin.aborted and not directory.status and not directory.requests
 
 
+def test_cancel_then_reopen_directory_skips_cloud_provider_ui(plugin, directory, monkeypatch):
+    monkeypatch.setitem(sys.modules, 'bobbi_platform.pan_ui', None)
+    plugin.props['Bobbi.CancelRead'] = 'true'
+    directory.visit()
+    assert_cancelled(plugin, directory)
+    plugin.props.clear()
+    directory.visit()
+    assert len(plugin.rows) == 3
+    assert plugin.ended[1:] == [((17,), dict(succeeded=True, cacheToDisc=False))]
+    assert len(directory.status) == 2 and directory.status[1]['confirm'] is True
+    assert directory.status[1]['expected_revision'] == 7
+
+
 def test_busy_back_during_socket_read_is_sticky_and_does_not_touch_the_completed_handle():
     now = [0.0]
     pending = {'Bobbi.CancelRead': ''}
@@ -199,6 +213,20 @@ def test_real_auth_error_remains_visible(plugin, directory):
     assert [kind for kind, _ in plugin.calls] == ['dialog']
     assert plugin.ended == [((17,), dict(succeeded=False, cacheToDisc=False))]
     assert len(directory.status) == 1 and not directory.status[0].get('confirm')
+
+
+def test_back_while_preparing_error_suppresses_late_dialog(plugin, directory, monkeypatch):
+    def unauthorized():
+        raise PanError('PAN_SERVER_UNAUTHORIZED')
+
+    def prepare_message(error):
+        plugin.props['Bobbi.CancelRead'] = 'true'
+        return 'Unauthorized'
+
+    directory.on_identity = unauthorized
+    monkeypatch.setattr('bobbi_platform.pan_ui._failure', prepare_message)
+    directory.visit()
+    assert_cancelled(plugin, directory)
 
 
 @pytest.mark.parametrize('wrapped', [False, True])
