@@ -382,92 +382,109 @@ class RendererWatch:
         except (AttributeError, RuntimeError):
             return None
 
+    def _enable_default(self, xbmc, window):
+        from .i18n import current_locale
+        binding, self.fresh = self.fresh, None
+        if _requested(xbmc) or _has(xbmc, DISABLED):
+            return
+
+        def same_profile():
+            return binding.is_current() and xbmc.getSkinDir() == SKIN
+
+        if same_profile():
+            xbmc.executebuiltin('Skin.SetBool(' + AUTO + ')', True)
+            if _has(xbmc, AUTO) and same_profile():
+                _publish_status(window, _builtin_glass(current_locale() != 'en_gb'))
+
+    def _mapped(self):
+        if self.process is None:
+            self.process = glass_host.renderer_process(
+                HostOptics.proc_root, os.getpid(), boot.RUNTIME, HostOptics.storage)
+        if self.process[0] is None or self.process[1] is None:
+            self.process = None  # Retry a transient /proc failure on the next poll.
+            return False
+        return self.process[1] is True
+
+    def _frame_status(self, status, surface, now):
+        """Only advancing renderer samples on the same surface can prove live glass."""
+        mode = _draw_mode(status)
+        swaps = status.get('total_swaps')
+        stamp = status.get('sample')
+        detail = status['detail']
+        if surface != self.probe_window or detail == 'MODE_DISABLED':
+            self.probe_window, self.probe_since, self.probe_blocked = surface, None, False
+        if detail == 'MODE_DISABLED':
+            self.disabled, self.resume_until = True, 0.0
+        elif self.disabled and status.get('control_on'):
+            # Switching the private mode back on is permission to
+            # paint one safe Kodi face, never proof of a live draw.
+            self.disabled, self.resume_until = False, now + 4.0
+            # Only a later frame can prove that playback has resumed.
+            self.last_swaps, self.advancing = swaps, False
+            mode, status = 'probe', _awaiting_next_frame(status)
+            self.frame = ((surface, stamp, mode, status)
+                          if stamp and surface is not None else None)
+        if (detail == 'STATS_EXPIRED' and stamp and surface is not None
+                and self.frame and self.frame[:2] == (surface, stamp)):
+            # No eglSwapBuffers while the Kodi GUI is stationary.
+            # Retain exactly the sample observed fresh on this
+            # surface; neither the clock nor a query grants live.
+            mode, status = self.frame[2:]
+        elif (status.get('control_on') and now < self.resume_until
+              and detail in ('STATS_EXPIRED','RENDERER_RUNTIME_DISABLED')):
+            mode = 'probe'
+            status = _awaiting_next_frame(status)
+        elif mode in ('probe', 'live'):
+            self.disabled, self.resume_until = False, 0.0
+            # Only an unchanged, already observed frame may retain
+            # progress without an increment on this same surface.
+            if not self.frame or self.frame[:2] != (surface, stamp):
+                self.advancing = (self.last_swaps is not None and swaps > self.last_swaps
+                                  and (not self.frame or self.frame[0] == surface))
+            self.last_swaps = swaps
+            if mode == 'live' and not self.advancing:
+                mode = 'probe'
+                status = _awaiting_next_frame(status)
+            self.frame = (surface, stamp, mode, status) if stamp and surface is not None else None
+        elif detail != 'MODE_DISABLED':
+            self.disabled, self.resume_until = False, 0.0
+        return mode, status
+
+    def _surface_status(self, surface):
+        status = glass_host.inspect_runtime_status(
+            opted_in=True, is_coreelec=True, host_available=False,
+            owned_86_present=False, runtime_dir=boot.RUNTIME,
+            process=self.process, max_stats_age_sec=4)
+        now = time.monotonic()
+        mode, status = self._frame_status(status, surface, now)
+        if not _qualified(surface) or self.probe_blocked:
+            return 'classic', _classic_surface(status)
+        if mode == 'probe':
+            if self.probe_since is None:
+                self.probe_since = now
+            elif now - self.probe_since >= 4:
+                self.probe_blocked = True
+                return 'classic', _classic_surface(status)
+        elif mode == 'live':
+            self.probe_since = None
+        return mode, status
+
     def tick(self):
         import xbmc
         import xbmcgui
         window = xbmcgui.Window(10000)
-        mode = 'classic'
-        observing = False
-        surface = None
+        mode, surface, observing = 'classic', None, False
         try:
-            cinema = (self.ce or self.fresh is not None) and xbmc.getSkinDir() == SKIN
-            if cinema and self.fresh is not None:
-                binding, self.fresh = self.fresh, None
-                if (not _requested(xbmc) and not _has(xbmc, DISABLED)
-                        and binding.is_current() and xbmc.getSkinDir() == SKIN):
-                    xbmc.executebuiltin('Skin.SetBool(' + AUTO + ')', True)
-                    if _has(xbmc, AUTO) and binding.is_current() and xbmc.getSkinDir() == SKIN:
-                        from .i18n import current_locale
-                        _publish_status(window, _builtin_glass(current_locale() != 'en_gb'))
-            if self.ce and cinema and _requested(xbmc):
-                if self.process is None:
-                    self.process = glass_host.renderer_process(
-                        HostOptics.proc_root, os.getpid(), boot.RUNTIME, HostOptics.storage)
-                if self.process[1] is True and self.process[0] is not None:
-                    observing = True
-                    status = glass_host.inspect_runtime_status(
-                        opted_in=True, is_coreelec=True, host_available=False,
-                        owned_86_present=False, runtime_dir=boot.RUNTIME,
-                        process=self.process, max_stats_age_sec=4)
-                    mode = _draw_mode(status)
-                    swaps = status.get('total_swaps')
-                    surface = self._surface(xbmcgui)
-                    stamp = status.get('sample')
-                    detail = status['detail']
-                    now = time.monotonic()
-                    if surface != self.probe_window or detail == 'MODE_DISABLED':
-                        self.probe_window, self.probe_since, self.probe_blocked = surface, None, False
-                    if detail == 'MODE_DISABLED':
-                        self.disabled, self.resume_until = True, 0.0
-                    elif self.disabled and status.get('control_on'):
-                        # Switching the private mode back on is permission to
-                        # paint one safe Kodi face, never proof of a live draw.
-                        self.disabled, self.resume_until = False, now + 4.0
-                        # Baseline the validated counter before arming. The
-                        # first new positive frame can then prove progress;
-                        # neither the previous live sample nor mode=1 can.
-                        self.last_swaps, self.advancing = swaps, False
-                        mode, status = 'probe', _awaiting_next_frame(status)
-                        self.frame = ((surface, stamp, mode, status)
-                                      if stamp and surface is not None else None)
-                    if (detail == 'STATS_EXPIRED' and stamp and surface is not None
-                            and self.frame and self.frame[:2] == (surface, stamp)):
-                        # No eglSwapBuffers while the Kodi GUI is stationary.
-                        # Retain exactly the sample observed fresh on this
-                        # surface; neither the clock nor a query grants live.
-                        mode, status = self.frame[2:]
-                    elif (status.get('control_on') and now < self.resume_until
-                          and detail in ('STATS_EXPIRED','RENDERER_RUNTIME_DISABLED')):
-                        mode = 'probe'
-                        status = _awaiting_next_frame(status)
-                    elif mode in ('probe', 'live'):
-                        self.disabled, self.resume_until = False, 0.0
-                        # Only an unchanged, already observed frame may retain
-                        # progress without an increment on this same surface.
-                        if not self.frame or self.frame[:2] != (surface, stamp):
-                            self.advancing = (self.last_swaps is not None and swaps > self.last_swaps
-                                              and (not self.frame or self.frame[0] == surface))
-                        self.last_swaps = swaps
-                        if mode == 'live' and not self.advancing:
-                            mode = 'probe'
-                            status = _awaiting_next_frame(status)
-                        self.frame = (surface, stamp, mode, status) if stamp and surface is not None else None
-                    else:
-                        if detail != 'MODE_DISABLED':
-                            self.disabled, self.resume_until = False, 0.0
-                    if not _qualified(surface) or self.probe_blocked:
-                        mode, status = 'classic', _classic_surface(status)
-                    elif mode == 'probe':
-                        if self.probe_since is None:
-                            self.probe_since = now
-                        elif now - self.probe_since >= 4:
-                            self.probe_blocked = True
-                            mode, status = 'classic', _classic_surface(status)
-                    elif mode == 'live':
-                        self.probe_since = None
-                    _publish_status(window, status)
-                elif self.process[1] is None or self.process[0] is None:
-                    self.process = None  # Transient /proc failure; retry on next poll.
+            if (not self.ce and self.fresh is None) or xbmc.getSkinDir() != SKIN:
+                return
+            if self.fresh is not None:
+                self._enable_default(xbmc, window)
+            if not self.ce or not _requested(xbmc) or not self._mapped():
+                return
+            observing = True
+            surface = self._surface(xbmcgui)
+            mode, status = self._surface_status(surface)
+            _publish_status(window, status)
         finally:
             if mode == 'classic':
                 self.last_swaps, self.advancing, self.frame = None, False, None
@@ -513,16 +530,21 @@ def _observed_status(status, gui, window):
     return status
 
 
+def _runtime_status(host, locale, opted_in=None):
+    host = host if host is not None else HostOptics(_is_master_profile())
+    options = {'cjk': locale != 'en_gb'}
+    if opted_in is not None:
+        options['opted_in'] = opted_in
+    try:
+        return host.runtime_status(**options)
+    except TypeError:
+        return host.runtime_status()  # Legacy hosts take no arguments.
+
+
 def sync_runtime_property(host=None, *, opted_in=None):
     """Evaluate 7-state Liquid Glass status and publish Window(Home) properties."""
     from .i18n import current_locale
-    use_cjk = current_locale() != 'en_gb'
-    active_host = host if host is not None else HostOptics(_is_master_profile())
-    try:
-        st = (active_host.runtime_status(cjk=use_cjk) if opted_in is None
-              else active_host.runtime_status(opted_in=opted_in, cjk=use_cjk))
-    except TypeError:
-        st = active_host.runtime_status()
+    st = _runtime_status(host, current_locale(), opted_in)
     try:
         import xbmcgui
         window = xbmcgui.Window(10000)
@@ -552,11 +574,7 @@ def runtime_summary_line(host=None):
     """Return localized single-line Liquid Glass status summary for diagnostics."""
     from .i18n import current_locale
     loc = current_locale()
-    active_host = host if host is not None else HostOptics(_is_master_profile())
-    try:
-        st = active_host.runtime_status(cjk=(loc != 'en_gb'))
-    except TypeError:
-        st = active_host.runtime_status()
+    st = _runtime_status(host, loc)
     if st['state'] in ('live_active', 'loaded_unverified', 'status_unconfirmed'):
         try:
             import xbmcgui
