@@ -59,10 +59,6 @@ class SourceListSession:
         with self.lock:
             if epoch != self.epoch or self.cancelled or (self.confirmed and not self._collect_siblings):
                 return False
-            if self.confirmed:
-                # Keep the captured row immutable. Other results will be visible
-                # if this resolver fails and the same picker reopens.
-                copies = [pair for pair in copies if pair[1] != self.confirmed]
             if self.providers.get(provider, {}).get('state') in self.TERMINAL:
                 return False  # A timed-out producer cannot revive its subscription.
             if len(self.entries.keys() | {key for _, key, _ in copies}) > self.capacity:
@@ -71,7 +67,13 @@ class SourceListSession:
             for choice, key, source in copies:
                 changed |= key not in self.entries
                 retained = self.entries.setdefault(key, source)
-                if retained is not source:
+                if key == self.confirmed:
+                    # Only a stricter requirement can survive a same-key replay.
+                    # Apply it on reopen, without mutating the current capture.
+                    if not getattr(source, 'requiresCatalogEpisodeProof', False):
+                        continue
+                    self._strict_on_reopen = key
+                elif retained is not source:
                     changed |= merge_candidate(retained, source)
                 if choice != key:
                     # The strictest episode requirement applies to every spelling
@@ -79,16 +81,19 @@ class SourceListSession:
                     group = self._claims.setdefault(choice, set())
                     group.add(key)
                     if choice in self._strict_choices:
-                        if not getattr(retained, 'requiresCatalogEpisodeProof', False):
+                        if key != self.confirmed and not getattr(retained, 'requiresCatalogEpisodeProof', False):
                             retained.requiresCatalogEpisodeProof = True
                             changed = True
-                    elif getattr(retained, 'requiresCatalogEpisodeProof', False):
+                    elif getattr(source, 'requiresCatalogEpisodeProof', False):
                         self._strict_choices.add(choice)
                         for sibling in group:
-                            if sibling != self.confirmed:
-                                self.entries[sibling].requiresCatalogEpisodeProof = True
-                            else:
+                            if sibling == self.confirmed:
                                 self._strict_on_reopen = sibling
+                            elif not getattr(self.entries[sibling], 'requiresCatalogEpisodeProof', False):
+                                self.entries[sibling].requiresCatalogEpisodeProof = True
+                                changed = True
+                if key == self.confirmed:
+                    continue
                 libraries = getattr(source, 'sourceLibraries', None)
                 if (libraries and retained is not source and source.type == 'Direct'
                         and source.indexer == retained.indexer and source.guid == retained.guid
@@ -108,7 +113,8 @@ class SourceListSession:
             if changed:
                 self._content_changed()
             if copies:
-                self._provider_keys.setdefault(provider, set()).update(key for _, key, _ in copies)
+                self._provider_keys.setdefault(provider, set()).update(
+                    key for _, key, _ in copies if key != self.confirmed)
             previous_completion = self.providers.get(provider, {}).get('completion')
             self.providers[provider] = dict(state=state, error=str(error)[:120],
                                            count=len(self._provider_keys.get(provider, ())))

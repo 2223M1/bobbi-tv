@@ -1060,6 +1060,13 @@ def _process_search_results(
     return replace_rows(receipt_source, bypassed_streams + post_results)
 
 
+def explicit_cinema_play(params):
+    # Check the original action before a metadata continuation rebuilds it.
+    return (params.get('bobbi_play') == '1'
+            and str(params.get('force_select', False)).lower() in ('false', '0')
+            and not params.get('rescrape') and not params.get('autoplay_context'))
+
+
 def run_search_entry(params: dict, catalog_sources=None, *, playback_client=_CAPTURE_PLAYBACK):
     mode = params.get('mode', '')
     media_type = params.get('media_type', '')
@@ -1083,9 +1090,7 @@ def run_search_entry(params: dict, catalog_sources=None, *, playback_client=_CAP
         # Only the explicit Cinema detail Play button requests a shortcut.
         # Preserve manual selection on poster clicks, retries and other skins.
         params = dict(params, skip_cancel_on_back=True, force_select=True,
-            _cinema_play=(params.get('bobbi_play') == '1'
-                and str(params.get('force_select', False)).lower() in ('false', '0')
-                and not params.get('rescrape') and not params.get('autoplay_context')))
+            _cinema_play=explicit_cinema_play(params))
     else:
         params = dict(params, _cinema_play=False)
     # Cinema must compare the shared pool on every ordinary Play request;
@@ -1916,9 +1921,20 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
                     and not (playback_context or {}).get('playnext_context') else None)
     if (params.get('_cinema_play') is True and owned_target and not preferred and not catalog_sources
             and setting('auto_play', False) is True):
-        session.auto_quality = {'4k': 2160, '1080p': 1080, '720p': 720, '480p': 480}.get(
-            str(setting('auto_play_quality', '')).lower())
+        quality = str(setting('auto_play_quality', '')).lower()
+        session.auto_quality = {'4k': 2160, '1080p': 1080, '720p': 720, '480p': 480}.get(quality)
         session.auto_prepared = prepared_session
+
+        def auto_play_current():
+            # The picker may have been open for 30 seconds. Re-read this
+            # profile's opt-in once, without changing its search snapshot.
+            try:
+                fresh = capture_settings(query_root, current)
+                return (fresh('auto_play', False) is True
+                        and str(fresh('auto_play_quality', '')).lower() == quality)
+            except (OSError, ValueError, RuntimeError, SyntaxError, TypeError):
+                return False
+        session.auto_play_current = auto_play_current
     if owned_target and binding is not None:
         from bobbi_platform.playback_client import capture_transport
         session.indexed_transport = capture_transport(binding=binding)

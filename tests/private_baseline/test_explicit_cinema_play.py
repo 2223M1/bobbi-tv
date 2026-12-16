@@ -14,7 +14,7 @@ from test_source_incremental_ui import window
 from test_cinema_prepared_index_resolve import prepared
 
 
-@pytest.mark.parametrize('case', ['enabled', 'poster', 'forced', 'disabled', 'non_ui'])
+@pytest.mark.parametrize('case', ['enabled', 'poster', 'forced', 'disabled', 'non_ui', 'rescrape', 'autoplay_context'])
 @pytest.mark.parametrize('mode', ['movies', 'tv'])
 def test_explicit_detail_play_uses_captured_settings_only(entry_filters, monkeypatch, case, mode):
     from bobbi_platform import playback_client
@@ -42,6 +42,8 @@ def test_explicit_detail_play_uses_captured_settings_only(entry_filters, monkeyp
         params['bobbi_play'] = '1'
     if case == 'forced':
         params['force_select'] = 'True'
+    if case in ('rescrape', 'autoplay_context'):
+        params[case] = '1'
     if mode == 'movies':
         monkeypatch.setattr(catalog, '_ensure_tmdb_key', lambda: None)
         monkeypatch.setitem(catalog._GLOBAL_OPEN_DETAIL_MEM, 'am6b_open_detail_en_v1|movies|42',
@@ -64,7 +66,8 @@ def owned(file_id):
 
 @pytest.mark.parametrize('case', ['eligible', 'multiple', 'partial', 'pending', 'timeout', 'hand',
                                    'back', 'non_native', 'quality', 'wrong', 'risk', 'generic',
-                                   'stale', 'filtered', 'failed', 'profile'])
+                                   'stale', 'filtered', 'failed', 'profile', 'post_hand', 'post_back',
+                                   'post_profile', 'post_disabled', 'post_reopened'])
 def test_automatic_choice_is_single_exact_and_revocable(window, monkeypatch, case):
     from bobbi_core import share_failure
     monkeypatch.setattr(share_failure, 'account_scope', lambda **kw: None)
@@ -73,6 +76,22 @@ def test_automatic_choice_is_single_exact_and_revocable(window, monkeypatch, cas
     session.auto_quality = 2160 if case == 'quality' else 1080
     session.auto_prepared = None
     session.indexed_transport = (object(), None, None)
+    if case.startswith('post_'):
+        capture = session.capture
+        def interrupt(*args, **kw):
+            captured = capture(*args, **kw)
+            if case == 'post_hand':
+                window.handle_action(3, 1000)
+            elif case == 'post_back':
+                window._source_closed.set()
+            elif case == 'post_profile':
+                window.source_pump.scope_current = lambda: False
+            elif case == 'post_disabled':
+                session.auto_play_current = lambda: False
+            elif case == 'post_reopened':
+                session.reopen()
+            return captured
+        monkeypatch.setattr(session, 'capture', interrupt)
     window.source_pump = SimpleNamespace(scope_current=lambda: case != 'profile')
     window._auto_select_pending = True
     window._auto_select_deadline = 0 if case == 'timeout' else float('inf')
@@ -141,3 +160,137 @@ def test_prepared_file_requires_current_account_and_bound_probe(prepared, window
     window._resolve_item = lambda source, **kw: selected.append(source)
     window._maybe_auto_select()
     assert selected == ([first] if case == 'current' else [])
+
+
+@pytest.mark.parametrize('mode,filename,ordered,eligible', [
+    ('tv', 'Fixture.S02E03.1080p.mkv', False, False),
+    ('tv', 'Fixture.S01E03.1080p.mkv', False, False),
+    ('tv', 'Fixture.S01E02-E03.1080p.mkv', False, False),
+    ('tv', 'Fixture.S01E02.S01E03.1080p.mkv', False, False),
+    ('tv', 'Fixture.S01E02.1080p.mkv', False, True),
+    ('tv', 'Alias.S001E0002.1080p.mkv', False, True),
+    ('tv', 'Fixture.S02E03.1080p.mkv', True, True),
+    ('tv', 'Fixture.S02E04.1080p.mkv', True, False),
+    ('tv', 'Fixture.S01E02.1080p.mkv', True, False),
+    ('tv', 'Other.S01E02.1080p.mkv', False, False),
+    ('tv', 'Fixture.1080p.mkv', False, False),
+    ('movies', 'Fixture.1980.1080p.mkv', False, False),
+    ('movies', 'Fixture.2024.1080p.mkv', False, True),
+    ('movies', 'Alias.2023.UHD.2160p.mkv', False, True),
+    ('movies', 'Alias.UHD.1080p.mkv', False, True),
+    ('movies', 'Other.2024.1080p.mkv', False, False),
+    ('movies', 'Fixture.2024.S01E02.1080p.mkv', False, False),
+    ('movies', 'Fixture.1920x1080.mkv', False, True),
+    ('movies', 'Fixture.1080p.'.ljust(160, 'x'), False, False),
+    ('movies', 'Fixture.2024.1980.1080p.mkv', False, False),
+])
+def test_filename_disagreement_cannot_auto_handoff(window, monkeypatch, mode, filename, ordered, eligible):
+    from bobbi_core import share_failure
+    from bobbi_core.movie_years import MovieYears
+    monkeypatch.setattr(share_failure, 'account_scope', lambda **kw: None)
+    tv = dict(season=1, episode=2) if mode == 'tv' else {}
+    ctx = window.item_information = dict(mode=mode, query='Fixture', ids=dict(tmdb_id='42'), tv_data=tv)
+    target = owned_sources.target_for(ctx['ids'], mode, tv)
+    def call(*a, **kw):
+        return dict(scope='scope', truncated=False, items=[dict(file='one', name=filename,
+                    libraries={'1'*32: 'Library'}, version='version-a', size=2**30, stamp='stamp')])
+    pool = window.source_session = SourceListSession(ctx, lambda rows: rank_sources(rows, ctx))
+    pool.indexed_transport = (SimpleNamespace(is_current=lambda: True), None, call)
+    pool.auto_quality = 2160 if '2160p' in filename else 1080
+    pool.movie_years = MovieYears(42, 2024, (2023, 2024))
+    metadata = dict(catalog_aliases=['Fixture', 'Alias'])
+    if ordered:
+        metadata['release_order'] = dict(season=2, episode=3, catalog_season=1, catalog_episode=2,
+                                         order_digest='a'*64, provider_group='b'*24)
+    pool.set_metadata(metadata)
+    rows = owned_sources.candidates(pool.indexed_transport, 'emby', target)
+    pool.publish(pool.epoch, 'owned-emby:1', rows)
+    window.source_pump = SimpleNamespace(scope_current=lambda: True)
+    window._auto_select_pending = window._native_owner = True
+    window._selection_locked = window._source_interacted = False
+    window._source_closed = Event()
+    window._pending_selection = None
+    window.list_sources = list(rows)
+    window._maybe_auto_select()
+    assert bool(pool.confirmed) is eligible
+    if eligible:
+        assert window._pending_selection == (rows[0], {})
+    else:
+        assert window._pending_selection is None
+        assert pool.capture(pool.epoch, pool.key(rows[0])) == rows[0]
+
+
+@pytest.mark.parametrize('mode', ['tv', 'movies'])
+@pytest.mark.parametrize('change', ['unchanged', 'disable', 'quality'])
+def test_detail_through_real_search_and_native_picker(entry_filters, monkeypatch, mode, change):
+    from bobbi_core import share_failure
+    from bobbi_core.movie_years import MovieYears
+    from bobbi_platform import playback_client, prepared_sessions
+    from lib import search, native_support, pan_playback
+    from lib.clients import cinema_ui, mdsub_provider
+    from lib.clients.tmdb import anime_fast_catalog as catalog, frontend_metadata, movie_years
+    from lib.clients.tmdb.utils import utils as tmdb
+    from lib.gui.source_select import SourceSelect
+    entry_filters.write('A', dict(auto_play=True, auto_play_quality='1080p'))
+    monkeypatch.setattr(cinema_ui, 'is_ui_action', lambda: True)
+    monkeypatch.setattr(search.xbmc, 'getSkinDir', lambda: 'skin.bobbi.cinema')
+    monkeypatch.setattr(search, 'get_setting', lambda k, default=None: default)
+    monkeypatch.setattr(search, 'close_busy_dialog', lambda: None)
+    monkeypatch.setattr(search, 'set_content_type', lambda *a: None)
+    monkeypatch.setattr(search, 'set_watched_title', lambda *a, **kw: None)
+    monkeypatch.setattr(search, 'reconcile_source_selection', lambda **kw: None)
+    monkeypatch.setattr(search, '_build_search_cache_scope', lambda *a: 'fixture')
+    monkeypatch.setattr(search, '_build_title_fallback_queries', lambda *a, **kw: ['Fixture'])
+    monkeypatch.setattr(search, 'build_media_metadata', lambda *a, **kw: {})
+    monkeypatch.setattr(search, '_submit_search_tasks_managed', lambda *a, **kw: None)
+    monkeypatch.setattr(search, '_infer_tmdb_year', lambda *a, **kw: 2024)
+    monkeypatch.setattr(search, '_movie_catalog_context', lambda *a: dict(
+        tmdb_id=42, aliases=['Fixture'], evidence=MovieYears(42, 2024, (2024,))) if mode == 'movies' else None)
+    monkeypatch.setattr(movie_years, 'cached_movie_years', lambda *a: None)
+    monkeypatch.setattr(frontend_metadata, 'source_window', lambda *a: {})
+    monkeypatch.setattr(tmdb, 'get_tmdb_media_details', lambda *a: dict(id=42, title='Fixture', name='Fixture'))
+    monkeypatch.setattr(mdsub_provider, 'find_sources', lambda *a: [])
+    monkeypatch.setattr(share_failure, 'account_scope', lambda **kw: None)
+    monkeypatch.setattr(prepared_sessions, 'capture', lambda *a, **kw: None)
+    monkeypatch.setattr(native_support, 'available', lambda: True)
+    monkeypatch.setattr(native_support, 'return_anchor_available', lambda: False)
+    monkeypatch.setattr(owned_sources, 'registered_providers', lambda *a: ('emby',))
+    def call(action, body, **kw):
+        assert action == 'catalog_picker_variants'
+        marker = '2024' if mode == 'movies' else 'S01E02'
+        return dict(scope='scope', truncated=False, items=[dict(file='one', name=f'Fixture.{marker}.1080p.mkv',
+                    libraries={'1'*32: 'Library'}, version='version-a', size=2**30, stamp='stamp')])
+    client = SimpleNamespace(read_snapshot=lambda: {'intent': 'fixture'})
+    monkeypatch.setattr(playback_client, 'capture', lambda: client)
+    monkeypatch.setattr(playback_client, 'capture_transport', lambda binding: (binding, client, call))
+    selected = []
+    monkeypatch.setattr(pan_playback, 'indexed', lambda params, **kw: selected.append((params, kw)) or True)
+    def tick(self):
+        self.source_pump.thread.join(3)
+        assert not self.source_pump.thread.is_alive()
+        pool = self.source_session
+        assert pool.providers and all(row['state'] == 'COMPLETE' for row in pool.providers.values()), pool.providers
+        self.list_sources = [row for _, row in pool.snapshot()['entries']]
+        self._source_closed = Event()
+        if change != 'unchanged':
+            entry_filters.write('A', dict(auto_play=change != 'disable',
+                                          auto_play_quality='4K' if change == 'quality' else '1080p'))
+        self._maybe_auto_select()
+    monkeypatch.setattr(SourceSelect, '_run_progressive_window', tick)
+    if mode == 'movies':
+        monkeypatch.setattr(catalog, '_ensure_tmdb_key', lambda: None)
+        monkeypatch.setitem(catalog._GLOBAL_OPEN_DETAIL_MEM, 'am6b_open_detail_en_v1|movies|42',
+                            {'id': 42, 'title': 'Fixture', 'external_ids': {}})
+        assert catalog.handle_am6b_open_item(dict(mode=mode, id='42', bobbi_play='1'))
+    else:
+        from lib import navigation
+        navigation.search(dict(mode=mode, bobbi_play='1', query='Fixture', ids=json.dumps({'tmdb_id': 42}),
+                               tv_data=json.dumps({'season': 1, 'episode': 2})))
+    if change != 'unchanged':
+        assert not selected
+        return
+    assert len(selected) == 1
+    params, options = selected[0]
+    assert params == dict(scope='scope', object_id='one', provider='emby')
+    assert options['single']['picker_match']['stamp'] == 'stamp'
+    assert options['playback_adapter'] == 'native'

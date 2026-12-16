@@ -96,7 +96,8 @@ def test_strict_proof_survives_different_titles_and_stale_keys(reverse):
     assert not good.requiresCatalogEpisodeProof
 
 
-def test_confirmed_claim_is_immutable_and_reopen_applies_stricter_evidence():
+@pytest.mark.parametrize('same_title', [False, True])
+def test_confirmed_claim_is_immutable_and_reopen_applies_stricter_evidence(same_title):
     ctx = dict(mode='tv', query='Fixture')
     pool = SourceListSession(ctx, lambda rows: rank_sources(rows, ctx), limit=1, capacity=2)
     good = TorrentStream(type='Torrent', infoHash='a'*40, title='Fixture S01E01', seeders=5)
@@ -104,11 +105,17 @@ def test_confirmed_claim_is_immutable_and_reopen_applies_stricter_evidence():
     key = pool.key(good)
     captured = pool.capture(pool.epoch, key, collect_siblings=True)
     late = deepcopy(good)
-    late.title, late.requiresCatalogEpisodeProof = 'Other S01E01', True
+    if not same_title:
+        late.title = 'Other S01E01'
+    late.requiresCatalogEpisodeProof = True
     pool.publish(pool.epoch, 'late', [late])
     assert not pool.entries[key].requiresCatalogEpisodeProof
     pool.reopen()
+    assert pool.entries[key].requiresCatalogEpisodeProof
     late.title = 'Extra S01E01'
+    if same_title:
+        pool.publish(pool.epoch, 'sibling', [deepcopy(late)])
+        late.title = 'One more S01E01'
     pool.publish(pool.epoch, 'overflow', [late])
     assert pool.providers['overflow']['error'] == 'CANDIDATE_CAPACITY_EXCEEDED'
     assert pool.capture(pool.epoch, key).requiresCatalogEpisodeProof

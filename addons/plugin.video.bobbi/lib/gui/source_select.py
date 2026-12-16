@@ -607,19 +607,22 @@ class _SourcePicker:
     def _automatic_file(self, source, context):
         """Only independently bound personal files can skip manual selection."""
         from lib.domain.torrent import OwnedFile, catalog_identity_matches
-        from lib.utils.general.cinema_source_rank import source_preference
+        from lib.utils.general.cinema_source_rank import automatic_filename_matches, source_preference
         from lib.utils.general.release_quality import release_filename
         from lib.utils.general.source_resolution import source_resolution
         if (source.type != 'Direct' or source.isPack or source.shareFailure
                 or not catalog_identity_matches(source, context)
-                or source_preference(source, context)['caution']):
+                or source_preference(source, context)['caution']
+                or not automatic_filename_matches(source, context, getattr(self.source_session, 'movie_years', None))):
             return False
         facts = source_resolution(source, release=release_filename(source.title, context))
         if not facts.resolution or facts.resolution != self.source_session.auto_quality:
             return False
         if isinstance(source, OwnedFile):
             from lib.clients.owned_sources import target_for
-            return bool(getattr(self.source_session, 'indexed_transport', None)
+            # The catalogue projects at most 160 name characters. A clipped
+            # suffix may hide a conflicting year or a second episode marker.
+            return bool(len(source.title) < 160 and getattr(self.source_session, 'indexed_transport', None)
                         and source.match.get('target') == target_for(
                             context['ids'], context['mode'], context.get('tv_data', {})))
         # A measured profile is bound to a qualified file, version and TMDb
@@ -652,18 +655,27 @@ class _SourcePicker:
         if len(choices) != 1:
             return
         source = choices[0]
-        if source.preparedResourceId:
-            session = self.source_session.auto_prepared
-            if not session.account_current(session.account):
-                return
         if self._source_interacted or self._source_closed.is_set():
             return
         key = self.source_session.key(source)
         selected = self.source_session.capture(self.source_session.epoch, key)
         if selected is None:
             return
-        self.position = next((i for i, row in enumerate(self.list_sources)
-                              if self.source_session.key(row) == key), 0)
+        position = next((i for i, row in enumerate(self.list_sources)
+                         if self.source_session.key(row) == key), 0)
+        # Capture and the account check can yield to Kodi callbacks. Honour
+        # Back, a cursor move or a revoked opt-in right up to the handoff.
+        prepared = self.source_session.auto_prepared if selected.preparedResourceId else None
+        current = getattr(self.source_session, 'auto_play_current', None)
+        if ((selected.preparedResourceId and (not prepared or not prepared.account_current(prepared.account)))
+                or (current is not None and not current())
+                or not self.source_pump.scope_current() or self.source_session.cancelled
+                or self.source_session.confirmed != key
+                or self._source_interacted or self._source_closed.is_set() or self._selection_locked):
+            if self.source_session.confirmed == key:
+                self.source_session.reopen()
+            return
+        self.position = position
         self._resolve_item(selected, pack_select=False)
         if not self._selection_locked:
             self.source_session.reopen()

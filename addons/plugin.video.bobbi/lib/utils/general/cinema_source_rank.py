@@ -138,6 +138,57 @@ def _title_evidence(title, context):
     return 1, True
 
 
+def automatic_filename_matches(source, context, movie_years):
+    """Check the actual name independently of the requested catalogue target.
+
+    A confirmed mapping may still name the wrong file. Contradictions and
+    ambiguous episodes block only the shortcut, never a manual selection.
+    """
+    from bobbi_core.candidate_titles import matches
+    from bobbi_core.filename_semantics import parse_filename
+    title = source.title
+    if not isinstance(title, str) or not 0 < len(title) <= 4096:
+        return False
+    try:
+        parsed = parse_filename(title)
+        pairs = parsed.episode_pairs()
+    except ValueError:
+        return False
+    aliases = context.get('catalog_aliases') or [
+        context[k] for k in ('title', 'original_title', 'query') if context.get(k)]
+    if context.get('mode') == 'movies':
+        from bobbi_core.movie_identity import declared_years
+        from bobbi_core.movie_years import accepted_years
+        from bobbi_core.resolution import dimension_tags
+        identifier = str(context['ids']['tmdb_id'])
+        stem, dot, extension = title.rpartition('.')
+        name = stem if dot + extension.lower() in _VIDEO_SUFFIXES else title
+        for dimension in reversed(list(dimension_tags(name))):
+            name = name[:dimension.start()] + ' ' + name[dimension.end():]
+        if (pairs or not re.fullmatch('[1-9][0-9]{0,11}', identifier)
+                or not matches(name, aliases, 'movies')):
+            return False
+        declared = declared_years(title, aliases)
+        return not declared or (len(declared) == 1 and declared.issubset(
+            accepted_years(movie_years, int(identifier), None)))
+
+    catalog = context.get('tv_data') or {}
+    order = context.get('release_order')
+    if order and any(order.get('catalog_' + field) != catalog.get(field)
+                     for field in ('season', 'episode')):
+        return False
+    target = order or catalog
+    season, episode = target.get('season'), target.get('episode')
+    if pairs != {(season, episode)}:
+        return False
+    if any(int(marker['episode']) != episode for marker in parsed.explicit):
+        return False
+    # Prepared releases may be identified by a qualified manifest alone.
+    if not aliases:
+        return bool(source.preparedResourceId)
+    return matches(title, aliases, 'tv', release_season=season)
+
+
 def _remake_year_conflict(title, release, context, evidence):
     # A leading four-digit field after the known film title can identify a
     # namesake. Later restoration years, absent tags and dimensions cannot.
