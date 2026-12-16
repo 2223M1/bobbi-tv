@@ -271,7 +271,7 @@ class _SourcePicker:
         self._source_interacted = False
         self._retry_shown = False
         self._show_filter_status()
-        self._auto_select_pending = False  # Manual source selection is product policy.
+        self._auto_select_pending = self.item_information.get('auto_select_sources') is True
 
     def onInit(self) -> None:
         guard = getattr(self, '_next_picker_guard', None)
@@ -604,53 +604,68 @@ class _SourcePicker:
         finally:
             self.close()
 
-    def _maybe_auto_select(self):
-        """One automatic choice through the same exact-selection authority.
+    def _automatic_file(self, source, context):
+        """Only independently bound personal files can skip manual selection."""
+        from lib.domain.torrent import OwnedFile, catalog_identity_matches
+        from lib.utils.general.cinema_source_rank import source_preference
+        from lib.utils.general.release_quality import release_filename
+        from lib.utils.general.source_resolution import source_resolution
+        if (source.type != 'Direct' or source.isPack or source.shareFailure
+                or not catalog_identity_matches(source, context)
+                or source_preference(source, context)['caution']):
+            return False
+        facts = source_resolution(source, release=release_filename(source.title, context))
+        if not facts.resolution or facts.resolution != self.source_session.auto_quality:
+            return False
+        if isinstance(source, OwnedFile):
+            from lib.clients.owned_sources import target_for
+            return bool(getattr(self.source_session, 'indexed_transport', None)
+                        and source.match.get('target') == target_for(
+                            context['ids'], context['mode'], context.get('tv_data', {})))
+        # A measured profile is bound to a qualified file, version and TMDb
+        # identity. The normal resolver still verifies the live file/account.
+        return bool(facts.measured and self.source_session.auto_prepared)
 
-        Wait for all providers (at most 30 s), so a fast local result does not
-        preempt Tencent/BT. Any user input takes over. Only a verified identical
-        prepared file may replace a pre-AV failed BT transport; no other release
-        is tried automatically. All remaining errors return to the normal picker.
-        """
+    def _maybe_auto_select(self):
+        """One explicit Play request. Any interaction returns control to the picker."""
         if (not self._auto_select_pending or self._source_interacted
                 or self._selection_locked or self._source_closed.is_set()):
             return
         status = self.source_session.status()
-        if status['cancelled'] or status['confirmed']:
-            self._auto_select_pending = False
-            return
         pending = any(row['state'] not in self.source_session.TERMINAL
                       for row in status['providers'].values())
         if pending and monotonic() < self._auto_select_deadline:
             return
         self._auto_select_pending = False
-        if pending:
-            self.source_pump.cancel()
-        # A manual cursor position must not change the automatic recommendation.
-        snapshot = self.source_session.snapshot(full=True,
-            pin_focus=not cinema_quality_order(getattr(self, 'item_information', {})))
-        from lib.utils.general.cinema_source_rank import source_preference
-        context = dict(self.item_information, **snapshot['metadata'])
-        allowed = (set(self.source_session.key(s) for s in self._filtered_rows([s for _, s in snapshot['entries']]))
-                   if getattr(self, 'filter_applied', False) else None)
-        choice = next(((key, source) for key, source in snapshot['entries']
-                       if (allowed is None or key in allowed) and not source_preference(source, context,
-                           movie_years=getattr(self.source_session, 'movie_years', None))['caution']), None)
-        if choice is None:
-            self.last_error = '暂无可自动选择的可靠片源，请手动选择或重试'
-            self.setProperty('playback_error', self.last_error)
+        self._source_revision = -1  # Clear the automatic-selection hint on fallback.
+        if (not self._native_owner or status['cancelled'] or status['confirmed']
+                or not self.source_pump.scope_current()
+                or not getattr(self.source_session, 'auto_quality', None)
+                or any(row['state'] != 'COMPLETE' for row in status['providers'].values())):
             return
-        key, source = choice
+        snapshot = self.source_session.snapshot(full=True, pin_focus=False)
+        context = dict(self.item_information, **snapshot['metadata'])
+        rows = [source for _, source in snapshot['entries']]
+        if self.filter_applied:
+            rows = self._filtered_rows(rows)
+        choices = [row for row in rows if self._automatic_file(row, context)]
+        if len(choices) != 1:
+            return
+        source = choices[0]
+        if source.preparedResourceId:
+            session = self.source_session.auto_prepared
+            if not session.account_current(session.account):
+                return
+        if self._source_interacted or self._source_closed.is_set():
+            return
+        key = self.source_session.key(source)
         selected = self.source_session.capture(self.source_session.epoch, key)
         if selected is None:
             return
         self.position = next((i for i, row in enumerate(self.list_sources)
                               if self.source_session.key(row) == key), 0)
-        kodilog('AM6B unified autoplay: candidate=' + key + '; pool=' + str(len(snapshot['entries'])))
         self._resolve_item(selected, pack_select=False)
-        if self._selection_locked:
-            self.source_pump.cancel()
-        else:
+        if not self._selection_locked:
             self.source_session.reopen()
 
     def _refresh_progressive_sources(self, capture_focus=True, force=False):
@@ -711,10 +726,10 @@ class _SourcePicker:
             self._provider_terminal_logged = True
             kodilog('BOBBI-PROVIDERS ' + json.dumps(provider_diagnostics(snapshot['providers']),
                                                   ensure_ascii=True, sort_keys=True), level=xbmc.LOGINFO)
-        if self._auto_select_pending and not self._source_interacted:
+        if self._auto_select_pending and not self._source_interacted and pending:
             summary = '正在自动选源，操作列表可改为手选'
         if snapshot.get('superseded_count'):
-            summary += ' · {} 个同版 BT 已由 115 替代'.format(snapshot['superseded_count'])
+            summary += ' · {} 个重复或不匹配的结果已隐藏'.format(snapshot['superseded_count'])
         self._base_source_status = summary
         self._show_filter_status()
         self.setProperty('source_diagnostics', diagnostic)
@@ -726,6 +741,8 @@ class _SourcePicker:
         if action_id in (1, 2, 3, 4, 5, 6, 159, 160) or 100 <= action_id <= 109:
             self._cursor_after_bind = None
         self._source_interacted = True
+        if getattr(self, '_auto_select_pending', False):
+            self._source_revision = -1
         self._auto_select_pending = False
         # Native dialog callbacks may yield while a popup is open. Retain its
         # cards/focus; producers may publish, but the window loop must not redraw.

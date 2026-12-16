@@ -9,7 +9,7 @@ from threading import RLock
 from uuid import uuid4
 import time
 
-from bobbi_core.source_candidates import candidate_key, merge_candidate
+from bobbi_core.source_candidates import discovery_keys, merge_candidate
 
 
 class SourceListSession:
@@ -23,6 +23,8 @@ class SourceListSession:
         self.rank, self.limit, self.capacity = rank, limit, capacity
         self.lock = RLock()
         self.entries, self.providers = {}, {}
+        self._retain_titles = media.get('mode') in ('movies', 'movie', 'tv', 'anime')
+        self._claims, self._strict_choices = {}, set()
         self._provider_keys = {}  # Unique accepted candidates, not HTTP response counts.
         self.revision = 0
         self.content_revision = 0
@@ -32,13 +34,17 @@ class SourceListSession:
         self.focus_position = 0
         self.confirmed = None
         self._collect_siblings = False
+        self._strict_on_reopen = None
         self.metadata = {}
         self.share_scope = None
         self.share_scope_polled = 0
         self.share_reader = share_reader
 
     def key(self, source):
-        return candidate_key(source, self.media)
+        return self._keys(source)[1]
+
+    def _keys(self, source):
+        return discovery_keys(source, self.media, retain_titles=self._retain_titles)
 
     def publish(self, epoch, provider, sources=(), state='COMPLETE', error='', completion=None):
         from bobbi_core.share_failure import valid_card_state
@@ -49,24 +55,40 @@ class SourceListSession:
             from bobbi_core.search_completion import SearchCompletion
             if not isinstance(completion, SearchCompletion):
                 raise ValueError('Explicit provider completion receipt required')
-        copies = [(self.key(source), deepcopy(source)) for source in sources]
+        copies = [(*self._keys(source), deepcopy(source)) for source in sources]
         with self.lock:
             if epoch != self.epoch or self.cancelled or (self.confirmed and not self._collect_siblings):
                 return False
             if self.confirmed:
                 # Keep the captured row immutable. Other results will be visible
                 # if this resolver fails and the same picker reopens.
-                copies = [pair for pair in copies if pair[0] != self.confirmed]
+                copies = [pair for pair in copies if pair[1] != self.confirmed]
             if self.providers.get(provider, {}).get('state') in self.TERMINAL:
                 return False  # A timed-out producer cannot revive its subscription.
-            if len(self.entries.keys() | {key for key, _ in copies}) > self.capacity:
+            if len(self.entries.keys() | {key for _, key, _ in copies}) > self.capacity:
                 copies, state, error = [], 'FAILED', 'CANDIDATE_CAPACITY_EXCEEDED'
             changed = False
-            for key, source in copies:
+            for choice, key, source in copies:
                 changed |= key not in self.entries
                 retained = self.entries.setdefault(key, source)
                 if retained is not source:
                     changed |= merge_candidate(retained, source)
+                if choice != key:
+                    # The strictest episode requirement applies to every spelling
+                    # of this exact file. Never mutate an in-flight capture.
+                    group = self._claims.setdefault(choice, set())
+                    group.add(key)
+                    if choice in self._strict_choices:
+                        if not getattr(retained, 'requiresCatalogEpisodeProof', False):
+                            retained.requiresCatalogEpisodeProof = True
+                            changed = True
+                    elif getattr(retained, 'requiresCatalogEpisodeProof', False):
+                        self._strict_choices.add(choice)
+                        for sibling in group:
+                            if sibling != self.confirmed:
+                                self.entries[sibling].requiresCatalogEpisodeProof = True
+                            else:
+                                self._strict_on_reopen = sibling
                 libraries = getattr(source, 'sourceLibraries', None)
                 if (libraries and retained is not source and source.type == 'Direct'
                         and source.indexer == retained.indexer and source.guid == retained.guid
@@ -86,7 +108,7 @@ class SourceListSession:
             if changed:
                 self._content_changed()
             if copies:
-                self._provider_keys.setdefault(provider, set()).update(key for key, _ in copies)
+                self._provider_keys.setdefault(provider, set()).update(key for _, key, _ in copies)
             previous_completion = self.providers.get(provider, {}).get('completion')
             self.providers[provider] = dict(state=state, error=str(error)[:120],
                                            count=len(self._provider_keys.get(provider, ())))
@@ -177,6 +199,10 @@ class SourceListSession:
     def reopen(self):
         with self.lock:
             if not self.cancelled:
+                if self._strict_on_reopen:
+                    self.entries[self._strict_on_reopen].requiresCatalogEpisodeProof = True
+                    self._strict_on_reopen = None
+                    self._content_changed()
                 self.confirmed = None
                 self._collect_siblings = False
                 self.revision += 1

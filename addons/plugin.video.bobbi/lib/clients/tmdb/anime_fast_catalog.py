@@ -766,7 +766,8 @@ def handle_am6b_open_item(params):
     try:
         source_title = _preferred_source_title(metadata, mode, fallback_title)
         if mode == "movies":
-            TmdbClient._show_tmdb_movie(metadata, mode, source_title, tmdb_id)
+            play = params.get('bobbi_play') == '1' and str(params.get('force_select', False)).lower() in ('false', '0')
+            TmdbClient._show_tmdb_movie(metadata, mode, source_title, tmdb_id, explicit_play=play)
         else:
             TmdbClient._show_tmdb_shows(metadata, mode, source_title, tmdb_id, media_type)
     except Exception as error:

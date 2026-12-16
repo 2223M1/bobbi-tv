@@ -3,18 +3,13 @@
 Pure candidate projection: no network, cloud tasks, file deletion or playback.
 Uncertain equivalence stays separate. A cloud error must not silently start BT.
 """
-import base64
 import json
 import re
 import unicodedata
-from urllib.parse import parse_qsl, urlsplit
 
-from bobbi_core.source_candidates import playback_choices
+from bobbi_core.source_candidates import _INVALID_LOCATOR, _normalized_btih, playback_choices, raw_bt_hash
 from lib.domain.torrent import catalog_identity_matches
 from lib.utils.parsers.resolution import resolution_class
-
-
-_INVALID_LOCATOR = re.compile(r'[\x00-\x20\x7f\s]')
 
 
 def _positive_bytes(value):
@@ -25,61 +20,6 @@ def _positive_bytes(value):
     if isinstance(value, str) and re.fullmatch(r'[0-9]{1,16}', value):
         return int(value)
     return 0  # Never treat rounded GB labels/floats as exact bytes.
-
-
-def _normalized_btih(value):
-    """Representation equality only; never rewrite the source or its identity."""
-    if isinstance(value, str) and re.fullmatch(r'[0-9a-fA-F]{40}', value):
-        return value.lower()
-    if isinstance(value, str) and re.fullmatch(r'[A-Za-z2-7]{32}', value):
-        return base64.b32decode(value.upper()).hex()
-    return ''
-
-
-def _bt_evidence(source):
-    value = getattr(source, 'infoHash', '')
-    normalized = _normalized_btih(value)
-    if value not in ('', None) and not normalized:
-        return '', True
-    locator = getattr(source, 'url', '')
-    if locator is None:
-        locator = ''
-    if not isinstance(locator, str):
-        return '', True
-    # URL parsers may strip leading C0 controls/spaces, or embedded CR/LF/TAB.
-    # Reject these before scheme dispatch so a disguised conflicting magnet
-    # cannot enter the less-specific name/byte equality path.
-    if len(locator) > 16384 or _INVALID_LOCATOR.search(locator):
-        return '', True
-    if not locator.lower().startswith('magnet:'):
-        return normalized, False
-    # A contradictory/malformed magnet may not be hidden even by the separate
-    # exact-name/bytes fallback. Bound parsing and require every BTIH to agree.
-    try:
-        parts = urlsplit(locator)
-        if parts.netloc or parts.path or parts.fragment:
-            return '', True
-        fields = parse_qsl(parts.query, keep_blank_values=True, max_num_fields=64)
-        hashes = [_normalized_btih(item[9:]) for key, item in fields
-                  if key.lower() == 'xt' and item.lower().startswith('urn:btih:')]
-    except ValueError:
-        return '', True
-    if not normalized or not hashes or any(item != normalized for item in hashes):
-        return '', True
-    return normalized, False
-
-
-def _raw_bt_hash(source):
-    """None excludes unsafe/non-raw rows. An empty hash permits only file evidence."""
-    kind = getattr(source, 'type', '')
-    if (kind not in ('Torrent', 'Stremio') or getattr(source, 'debridType', '')
-            or getattr(source, 'addedToDebrid', False) or getattr(source, 'isCached', False)):
-        return None
-    btih, invalid = _bt_evidence(source)
-    locator = getattr(source, 'url', '') or ''
-    if invalid or (kind == 'Stremio' and (not btih or (locator and not locator.startswith('magnet:?')))):
-        return None
-    return btih
 
 
 def _is_115_copy(source, context):
@@ -169,7 +109,7 @@ def _release_key(source, btih, choices):
     return None
 
 
-def project_releases(sources, context=None):
+def project_releases(sources, context=None, *, evidence=None):
     """Project verified 115 copies and equivalent raw BT encodings in one pass.
 
     A matching swarm or release name and size cannot prove that a different
@@ -179,7 +119,7 @@ def project_releases(sources, context=None):
     hashes, files = _cloud_evidence(sources, context)
     result, seen = [], {}
     for source in sources:
-        btih = _raw_bt_hash(source)
+        btih = raw_bt_hash(source) if evidence is None else evidence[id(source)]
         if btih is None or not isinstance(getattr(source, 'stremioMetadata', {}), dict):
             result.append(source)
             continue

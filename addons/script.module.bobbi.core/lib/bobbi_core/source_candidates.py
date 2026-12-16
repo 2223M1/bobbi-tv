@@ -3,7 +3,69 @@ import base64
 import hashlib
 import json
 import re
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
+
+
+_INVALID_LOCATOR = re.compile(r'[\x00-\x20\x7f\s]')
+
+
+def _normalized_btih(value):
+    """Representation equality only; never rewrite the source or its identity."""
+    if isinstance(value, str) and re.fullmatch(r'[0-9a-fA-F]{40}', value):
+        return value.lower()
+    if isinstance(value, str) and re.fullmatch(r'[A-Za-z2-7]{32}', value):
+        return base64.b32decode(value.upper()).hex()
+    return ''
+
+
+def bt_evidence(source):
+    value = getattr(source, 'infoHash', '')
+    normalized = _normalized_btih(value)
+    if value not in ('', None) and not normalized:
+        return '', True
+    locator = getattr(source, 'url', '')
+    if locator is None:
+        locator = ''
+    if not isinstance(locator, str):
+        return '', True
+    # URL parsers may strip leading C0 controls/spaces, or embedded CR/LF/TAB.
+    # Reject these before scheme dispatch so a disguised conflicting magnet
+    # cannot enter the less-specific name/byte equality path.
+    if len(locator) > 16384 or _INVALID_LOCATOR.search(locator):
+        return '', True
+    if not locator.lower().startswith('magnet:'):
+        return normalized, False
+    # A contradictory/malformed magnet may not be hidden even by the separate
+    # exact-name/bytes fallback. Bound parsing and require every BTIH to agree.
+    try:
+        parts = urlsplit(locator)
+        if parts.netloc or parts.path or parts.fragment:
+            return '', True
+        fields = parse_qsl(parts.query, keep_blank_values=True, max_num_fields=64)
+        hashes = [_normalized_btih(item[9:]) for key, item in fields
+                  if key.lower() == 'xt' and item.lower().startswith('urn:btih:')]
+    except ValueError:
+        return '', True
+    if not normalized or not hashes or any(item != normalized for item in hashes):
+        return '', True
+    return normalized, False
+
+
+def is_raw_bt(source):
+    return (getattr(source, 'type', '') in ('Torrent', 'Stremio')
+            and not getattr(source, 'debridType', '') and not getattr(source, 'preparedResourceId', '')
+            and not getattr(source, 'addedToDebrid', False) and not getattr(source, 'isCached', False))
+
+
+def raw_bt_hash(source):
+    """None excludes unsafe/non-raw rows. An empty hash permits only file evidence."""
+    if not is_raw_bt(source):
+        return None
+    btih, invalid = bt_evidence(source)
+    locator = getattr(source, 'url', '') or ''
+    if invalid or (source.type == 'Stremio' and (not btih or (locator and not locator.startswith('magnet:?')))):
+        return None
+    return btih
 
 
 def digest(value):
@@ -79,6 +141,24 @@ def candidate_key(source, media_json="{}"):
     return digest(json.dumps(identity, sort_keys=True, separators=(',', ':'), ensure_ascii=False))
 
 
+def discovery_keys(source, media_json="{}", *, retain_titles=False):
+    """A playback choice can have multiple, mutually inconsistent claims.
+
+    A stale key must never capture a different locator when the winning title
+    changes. Keep claims separate within the same bounded candidate budget.
+    """
+    choice = candidate_key(source, media_json)
+    if not is_raw_bt(source) or not getattr(source, 'infoHash', ''):
+        return choice, choice
+    key = choice
+    if not raw_bt_hash(source):
+        # Isolate conflicting locators without losing stricter proof requirements.
+        key = digest(choice + '\0invalid\0' + str(getattr(source, 'url', '')))
+    if retain_titles:
+        key = digest(key + '\0' + str(getattr(source, 'title', '')))
+    return choice, key
+
+
 def merge_candidate(retained, incoming):
     """Keep the first locator and the strictest evidence required for this choice."""
     from .library_labels import merge_stations
@@ -90,12 +170,12 @@ def merge_candidate(retained, incoming):
     return changed
 
 
-def distinct_candidates(rows):
+def distinct_candidates(rows, *, retain_titles=False):
     """Merge into the first row in the caller-owned batch. Keep unknowns separate."""
-    result, seen = [], {}
+    result, seen, groups = [], {}, {}
     for row in rows:
         try:
-            key = candidate_key(row)
+            choice, key = discovery_keys(row, retain_titles=retain_titles)
         except (ValueError, TypeError, AttributeError):
             result.append(row)
             continue
@@ -104,4 +184,10 @@ def distinct_candidates(rows):
         else:
             seen[key] = row
             result.append(row)
+            if key != choice:
+                groups.setdefault(choice, []).append(row)
+    for group in groups.values():
+        if any(getattr(row, 'requiresCatalogEpisodeProof', False) for row in group):
+            for row in group:
+                row.requiresCatalogEpisodeProof = True
     return result

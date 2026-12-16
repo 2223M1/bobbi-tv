@@ -674,14 +674,17 @@ class TmdbClient(BaseTmdbClient):
             notification(translation(90401))
 
     @staticmethod
-    def _show_tmdb_movie(tmdb_obj, mode, title, tmdb_id):
+    def _show_tmdb_movie(tmdb_obj, mode, title, tmdb_id, *, explicit_play=False):
         mode = "movies" if mode == "multi" else mode
         ids = {"tmdb_id": tmdb_id}
         ids["imdb_id"] = tmdb_obj.get("external_ids", {}).get("imdb_id", "")
 
         from lib.search import run_search_entry
 
-        run_search_entry({"query": title, "mode": mode, "ids": json.dumps(ids)})
+        params = {"query": title, "mode": mode, "ids": json.dumps(ids)}
+        if explicit_play:
+            params['bobbi_play'] = '1'
+        run_search_entry(params)
 
     @staticmethod
     def _show_tmdb_shows(tmdb_obj, mode, title, tmdb_id, media_type):

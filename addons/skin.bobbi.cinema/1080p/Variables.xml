@@ -242,7 +242,15 @@
   </variable>
 
   <!-- detail page -->
+  <!-- Keep explicit playback separate from poster navigation and manual source selection. -->
+  <expression name="BobbiDetailPlayable">String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder + [String.Contains(ListItem.FilenameAndPath,action=am6b_open_streaming_item&amp;) | String.Contains(ListItem.FilenameAndPath,action=search&amp;)] + String.IsEmpty(ListItem.Property(Bobbi.Catalog.ActionLabel))</expression>
+  <variable name="BobbiDetailPlayPath">
+    <value condition="$EXP[BobbiDetailPlayable]">$INFO[ListItem.FilenameAndPath]&amp;bobbi_play=1</value>
+    <value>$INFO[ListItem.FilenameAndPath]</value>
+  </variable>
   <variable name="DetailPrimaryLabel">
+    <value condition="$EXP[BobbiDetailPlayable] + [Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)]">$LOCALIZE[31569]</value>
+    <value condition="$EXP[BobbiDetailPlayable]">$LOCALIZE[31571]</value>
     <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Catalog.ActionLabel))">$INFO[ListItem.Property(Bobbi.Catalog.ActionLabel)]</value>
     <value condition="ListItem.IsFolder + String.IsEqual(ListItem.DBType,season)">$LOCALIZE[31792]</value>
     <value condition="ListItem.IsFolder">$LOCALIZE[31793]</value>

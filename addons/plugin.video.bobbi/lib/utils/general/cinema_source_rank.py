@@ -6,6 +6,7 @@ Size is deliberately not a quality score (packs and multi-audio inflate it).
 """
 import re
 
+from bobbi_core.source_candidates import is_raw_bt, raw_bt_hash
 from lib.domain.torrent import catalog_identity_matches
 from lib.utils.general.source_resolution import source_resolution
 from lib.utils.general.release_quality import anime_context, cinema_quality_order, release_filename, release_quality, split_release_name
@@ -73,7 +74,7 @@ def _number(value):
         return 0
 
 
-_MOVIE_TAG = re.compile(r'(?:19\d\d|20\d\d|2160p?|1080[pi]|720p|480p|[48]k|fhd|full hd|'
+_MOVIE_TAG = re.compile(r'(?:19\d\d|20\d\d|2160p?|1080[pi]|720p|480p|[48]k|uhd|fhd|full hd|'
                         r'(?:480|640|720|1080|1280|1920|2048|2160) (?:stereo|surround|\d+kb)|'
                         r'blu ray|bluray|bd|bdrip|web|remux|hevc)(?: |$)')
 _VIDEO_SUFFIXES = frozenset(ext for ext in video_extensions if not ext[1:].isdigit())
@@ -129,7 +130,7 @@ def _title_evidence(title, context):
         return 1, True
     stripped = re.sub(r"\[[^\]]*\]", " ", title)
     segments = [normalized(segment) for segment in re.split(r"[/|()]", stripped)]
-    suffix = r"(?:19\d\d|20\d\d|2160p?|1080[pi]|720p|480p|4k|blu|bluray|bd|bdrip|web|remux|hevc|s\d+(?:e\d+)?|\d+)(?:\b|\s)"
+    suffix = r"(?:19\d\d|20\d\d|2160p?|1080[pi]|720p|480p|4k|uhd|blu|bluray|bd|bdrip|web|remux|hevc|s\d+(?:e\d+)?|\d+)(?:\b|\s)"
     for alias in aliases:
         for segment in segments:
             if segment == alias or (segment.startswith(alias + " ") and re.match(suffix, segment[len(alias)+1:])):
@@ -155,7 +156,7 @@ def _remake_year_conflict(title, release, context, evidence):
     return bool(years and marked not in years and declared_years(release, ()) == {marked})
 
 
-def source_preference(source, context=None, *, movie_years=None):
+def source_preference(source, context=None, *, movie_years=None, raw_hash=None):
     """Keep ranking and auto-pick eligibility separate from visible conflicts."""
     context = context or {}
     title = str(getattr(source, "title", "") or "")
@@ -216,6 +217,10 @@ def source_preference(source, context=None, *, movie_years=None):
           and _remake_year_conflict(title, release, context, movie_years)):
         year_conflict = True
         conflict = '片源年份与所选影片不符'
+    bad_locator = (is_raw_bt(source) and bool(getattr(source, 'infoHash', ''))
+                   and not (raw_bt_hash(source) if raw_hash is None else raw_hash))
+    if bad_locator:
+        conflict = '磁力链接与资源标识不符'
     risk = bool(conflict or low or processed or decode_risk or small)
     subtitle_score = chinese_subtitle_preference(source)[0]
     prefix = (int(not risk), 0 if year_conflict else min(identity, 2), availability, group_score, resolution)
@@ -232,13 +237,19 @@ def source_preference(source, context=None, *, movie_years=None):
         dynamic_range = 2 if dv and not has("hybrid") else 1 if hdr or dv else 0
         key = prefix + (subtitle_score, origin, dynamic_range, int(tenbit), chinese, min(seeders, 1000))
     failed = getattr(source, 'shareFailure', '') in ('share_revoked', 'identity_changed')
-    if failed:
-        key = (-1,) + key[1:]  # Failed shares cannot outrank ordinary candidates.
+    if failed or bad_locator:
+        key = (-1,) + key[1:]  # Failed shares and conflicting magnets always rank last.
     return {"key": key, "reason": conflict, "caution": failed or risk or not availability or title_unknown}
 
 
 def rank_sources(sources, context=None, *, movie_years=None):
     """Prefer exact 115 copies, then stable-sort the remaining release objects."""
     from lib.utils.general.cinema_source_dedupe import project_releases
-    sources = project_releases(sources, context)
-    return sorted(sources, key=lambda source: source_preference(source, context, movie_years=movie_years)["key"], reverse=True)
+    sources = list(sources)
+    evidence = {id(row): raw_bt_hash(row) for row in sources}
+    # Choose the best matching whole row before coalescing a swarm. Never
+    # splice the preferred title onto another provider's locator or file.
+    def preference(row):
+        return source_preference(row, context, movie_years=movie_years,
+                                 raw_hash=evidence[id(row)] or '')['key']
+    return project_releases(sorted(sources, key=preference, reverse=True), context, evidence=evidence)

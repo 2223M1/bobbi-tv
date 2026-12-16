@@ -237,7 +237,7 @@ def test_late_cloud_copy_cannot_replace_a_specific_file_or_subtitle(by_hash):
 
 
 def test_rank_parses_each_raw_magnet_once_and_keeps_contradictions(monkeypatch):
-    from lib.utils.general import cinema_source_dedupe as dedupe
+    from bobbi_core import source_candidates as dedupe
     seen, parse = [], dedupe.parse_qsl
     def counted(*args, **kwargs):
         seen.append(args[0])

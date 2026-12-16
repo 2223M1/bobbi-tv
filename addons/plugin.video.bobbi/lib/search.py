@@ -1080,10 +1080,14 @@ def run_search_entry(params: dict, catalog_sources=None, *, playback_client=_CAP
     from lib.clients.cinema_ui import is_ui_action
     ui_action = is_ui_action()
     if ui_action:
-        # Choosing a work is not consent to choose a source. Keep the shared
-        # picker open until an explicit source click, including the Cinema skin.
-        # Exact next-episode continuation has its own owner-bound entry path.
-        params = dict(params, skip_cancel_on_back=True, force_select=True)
+        # Only the explicit Cinema detail Play button requests a shortcut.
+        # Preserve manual selection on poster clicks, retries and other skins.
+        params = dict(params, skip_cancel_on_back=True, force_select=True,
+            _cinema_play=(params.get('bobbi_play') == '1'
+                and str(params.get('force_select', False)).lower() in ('false', '0')
+                and not params.get('rescrape') and not params.get('autoplay_context')))
+    else:
+        params = dict(params, _cinema_play=False)
     # Cinema must compare the shared pool on every ordinary Play request;
     # an old single-source quick-play entry would bypass new providers.
     if not ui_action and xbmc.getSkinDir() != 'skin.bobbi.cinema' and _handle_super_quick_play(params, playback_client=playback_client):
@@ -1910,6 +1914,11 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
     from lib.clients import owned_sources
     owned_target = (owned_sources.target_for(ids, mode, tv_data) if local_catalogs
                     and not (playback_context or {}).get('playnext_context') else None)
+    if (params.get('_cinema_play') is True and owned_target and not preferred and not catalog_sources
+            and setting('auto_play', False) is True):
+        session.auto_quality = {'4k': 2160, '1080p': 1080, '720p': 720, '480p': 480}.get(
+            str(setting('auto_play_quality', '')).lower())
+        session.auto_prepared = prepared_session
     if owned_target and binding is not None:
         from bobbi_platform.playback_client import capture_transport
         session.indexed_transport = capture_transport(binding=binding)
@@ -2052,13 +2061,13 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
         # The progressive path no longer reads/writes an aggregate full-search
         # cache. Healthy providers survive sibling failure and only missing or
         # expired scopes repeat IO. Exact-file catalogs own their locator cache.
-        manager.result_cache = ProviderResultCache(backend, scope,
+        manager.result_cache = ProviderResultCache(backend, scope, retain_titles=True,
             hours=min(.5, float(setting('cache_expiration', 24))) if setting('cache_enabled') else 0,
             refresh=rescrape, cacheable=lambda key: key in (Indexer.JACKETT, 'animegarden'))
         # URLs already bind site, query and every season/year parameter. Share
         # identical broad-title requests across episodes/callers; identity
         # filtering still runs independently for the requested work/episode.
-        manager.query_result_cache = ProviderResultCache(backend, configuration + ':queries-v3',
+        manager.query_result_cache = ProviderResultCache(backend, configuration + ':queries-v3', retain_titles=True,
             hours=min(.5, float(setting('cache_expiration', 24))) if setting('cache_enabled') else 0, refresh=rescrape)
         details = {}
         if ids.get('tmdb_id') and mode in ('tv', 'movies'):
@@ -2164,7 +2173,7 @@ def _run_progressive_source_entry(params, query, ids, mode, media_type, tv_data,
         return show_source_select(initial, mode, ids, tv_data, query, media_type,
             rescrape, playback_context=playback_context, source_metadata={},
             source_session=session, source_pump=pump, playback_client=playback_client,
-            auto_select_sources=str(params.get('force_select', False)).lower() not in ('true', '1'))
+            auto_select_sources=bool(getattr(session, 'auto_quality', None)))
     finally:
         pump.cancel()
 

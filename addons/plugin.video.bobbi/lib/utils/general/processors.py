@@ -19,7 +19,7 @@ def explicit_episode_conflict(title, season, episode):
     # episode numbers remain unknown here; file-level mapping owns that proof.
     from lib.utils.parsers.pack_parser import detect_pack_scope
     title = str(title or '')
-    normalized = re.sub(r'(?i)(?<![a-z0-9])(\d{1,2})x(\d{1,3})(?!\d)',
+    normalized = re.sub(r'(?i)(?<![a-z0-9])(\d{1,2})x0*(\d{1,3})(?!\d)',
                         r'S\1E\2', title)
     normalized = re.sub(r'(?i)\b(?:season|saison)\s*0*(\d{1,2})\s*(?:episode|ep)\s*0*(\d{1,3})\b',
                         r'S\1E\2', normalized)
@@ -27,8 +27,8 @@ def explicit_episode_conflict(title, season, episode):
     if finished_seasons and int(season) not in {int(n) for n in finished_seasons}:
         return True
     scopes = list(re.finditer(
-        r'(?i)(?<![a-z0-9])s(\d{1,2})[ ._-]*e(\d{1,3})'
-        r'(?:\s*[-–~]\s*(?:s(\d{1,2})\s*)?e?(\d{1,3})(?![a-z0-9]))?'
+        r'(?i)(?<![a-z0-9])s0*(\d{1,2})[ ._-]*e0*(\d{1,3})'
+        r'(?:\s*[-–~]\s*(?:s0*(\d{1,2})\s*)?e?0*(\d{1,3})(?![a-z0-9]))?'
         r'(?!\d)', normalized))
     if not scopes:
         from bobbi_core.pack_parser import scoped_episode_span
@@ -205,7 +205,7 @@ class PreProcessBuilder(BaseProcessBuilder):
 
     def remove_duplicates(self) -> "PreProcessBuilder":
         from bobbi_core.source_candidates import distinct_candidates
-        self.results = distinct_candidates(self.results)
+        self.results = distinct_candidates(self.results, retain_titles=bool(self.context))
         return self
 
     def filter_season_packs(self, season_num: int) -> List[TorrentStream]:
@@ -233,16 +233,12 @@ class PreProcessBuilder(BaseProcessBuilder):
             kodilog("Including season packs in filtering")
             season_pack_results = self.filter_season_packs(season_num)
 
-        episode_fill = f"{int(episode_num):02}"
-        season_fill = f"{int(season_num):02}"
-        str_season = str(int(season_num))
+        # Match the pack parser's bounded integer fields, never a prefix
+        # of another episode (E01 in E010) or a display dimension.
+        season, episode = int(season_num), int(episode_num)
         patterns = [
-            rf"S{season_fill}E{episode_fill}",  # SXXEXX format
-            rf"S{str_season}E{episode_fill}",  # SXEXX format (non-padded season)
-            rf"{season_fill}x{episode_fill}",  # XXxXX format (zero-padded)
-            rf"{str_season}x{episode_fill}",  # XxXX format (non-padded season)
-            rf"\.S{season_fill}E{episode_fill}",  # .SXXEXX format
-            rf"\sS{season_fill}E{episode_fill}\s",  # season and episode surrounded by spaces
+            rf"(?<![a-z0-9])S0*{season}[ ._-]*E0*{episode}(?!\d)",
+            rf"(?<![a-z0-9])(?:{season:02}|{season})x0*{episode}(?!\d)",
             r"Cap\.",  # match "Cap."
         ]
         if episode_name:

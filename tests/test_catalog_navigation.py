@@ -80,9 +80,20 @@ def test_detail_navigation_captures_then_closes_then_navigates_without_replacing
     assert not captured and executed[-1] == 'ClearProperty(Bobbi.Detail.Target,home)'
 
 
-def test_detail_nonfolder_and_native_play_paths_remain_unchanged():
-    assert selected_actions('981', videos=True, folder=False) == [
+def test_detail_nonfolder_play_preserves_native_and_manual_routes():
+    paths = ET.parse(SKIN/'Variables.xml').find("variable[@name='BobbiDetailPlayPath']")
+    assert [(node.get('condition'), node.text) for node in paths] == [
+        ('$EXP[BobbiDetailPlayable]', '$INFO[ListItem.FilenameAndPath]&bobbi_play=1'),
+        (None, '$INFO[ListItem.FilenameAndPath]')]
+    manual = ET.parse(SKIN/'DialogVideoInfo.xml').find(".//control[@id='987']")
+    assert manual.findtext('visible') == '$EXP[BobbiDetailPlayable]'
+    assert [n.text for n in manual.findall('onclick')] == [
         'SetProperty(Bobbi.Detail.Target,"$INFO[ListItem.FilenameAndPath]",home)',
+        'Dialog.Close(movieinformation,true)',
+        'RunPlugin("$INFO[Window(Home).Property(Bobbi.Detail.Target)]")',
+        'ClearProperty(Bobbi.Detail.Target,home)']
+    assert selected_actions('981', videos=True, folder=False) == [
+        'SetProperty(Bobbi.Detail.Target,"$VAR[BobbiDetailPlayPath]",home)',
         'Dialog.Close(movieinformation,true)',
         'RunPlugin("$INFO[Window(Home).Property(Bobbi.Detail.Target)]")',
         'ClearProperty(Bobbi.Detail.Target,home)',

@@ -207,7 +207,6 @@ class Jackett(BaseClient):
                 return SearchResults([], batch.completion)
             parser = cls(host=base_url, apikey=apikey, port="", notification=lambda *a, **k: None, session=sess)
             merged = []
-            seen_streams = {}
             parse_failures = 0
             for response in batch:
                 parsed = parser.parse_response(response)
@@ -216,19 +215,9 @@ class Jackett(BaseClient):
                     continue
                 for row in parsed:
                     row.provider = f"{name} · {row.provider}" if row.provider and row.provider != name else name
-                    dedup_key = (
-                        str(getattr(row, "infoHash", "") or "").strip().lower()
-                        or str(getattr(row, "guid", "") or "").strip()
-                        or str(getattr(row, "url", "") or "").strip()
-                        or None
-                    )
-                    if not dedup_key or dedup_key not in seen_streams:
-                        if dedup_key:
-                            seen_streams[dedup_key] = row
-                        merged.append(row)
-                    else:
-                        from bobbi_core.library_labels import merge_stations
-                        merge_stations(seen_streams[dedup_key], row)
+                    merged.append(row)
+            from bobbi_core.source_candidates import distinct_candidates
+            merged = distinct_candidates(merged, retain_titles=True)
             completion = batch.completion.with_parse_failures(parse_failures) if parse_failures else batch.completion
             return SearchResults(merged, completion)
         except requests.Timeout:

@@ -190,7 +190,7 @@
         <label />
         <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
         <texturenofocus>bobbi/glass/hero-play-pill.png</texturenofocus>
-        <onright condition="Integer.IsGreater(Container(9000).NumItems,0) | Control.IsVisible(11) | Control.IsVisible(7) | Control.IsVisible(984) | Control.IsVisible(985) | Control.IsVisible(986)">9000</onright>
+        <onright condition="Integer.IsGreater(Container(9000).NumItems,0) | Control.IsVisible(11) | Control.IsVisible(7) | Control.IsVisible(984) | Control.IsVisible(985) | Control.IsVisible(986) | Control.IsVisible(987)">9000</onright>
         <ondown condition="Integer.IsGreater(Container(50).NumItems,0)">50</ondown>
         <ondown condition="!Integer.IsGreater(Container(50).NumItems,0)">noop</ondown>
         <onup>noop</onup>
@@ -205,7 +205,7 @@
           <param name="target">$INFO[ListItem.FilenameAndPath]</param>
           <param name="condition">String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi.library/) + ListItem.IsFolder</param>
         </include>
-        <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder">SetProperty(Bobbi.Detail.Target,"$INFO[ListItem.FilenameAndPath]",home)</onclick>
+        <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder">SetProperty(Bobbi.Detail.Target,"$VAR[BobbiDetailPlayPath]",home)</onclick>
         <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder">Dialog.Close(movieinformation,true)</onclick>
         <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder">RunPlugin("$INFO[Window(Home).Property(Bobbi.Detail.Target)]")</onclick>
         <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder">ClearProperty(Bobbi.Detail.Target,home)</onclick>
@@ -238,6 +238,18 @@
       <ondown condition="Integer.IsGreater(Container(50).NumItems,0)">50</ondown>
       <ondown condition="!Integer.IsGreater(Container(50).NumItems,0)">noop</ondown>
       <onleft>981</onleft><onright>noop</onright>
+      <control type="button" id="987">
+        <top>3</top><width>208</width><height>66</height>
+        <visible>$EXP[BobbiDetailPlayable]</visible>
+        <label>$LOCALIZE[31795]</label><font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
+        <align>center</align><aligny>center</aligny>
+        <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
+        <texturenofocus diffuse="bobbi/glass/lg-pill.png" border="33,0,33,0">bobbi/glass/glass-pill-66.png</texturenofocus>
+        <onclick>SetProperty(Bobbi.Detail.Target,"$INFO[ListItem.FilenameAndPath]",home)</onclick>
+        <onclick>Dialog.Close(movieinformation,true)</onclick>
+        <onclick>RunPlugin("$INFO[Window(Home).Property(Bobbi.Detail.Target)]")</onclick>
+        <onclick>ClearProperty(Bobbi.Detail.Target,home)</onclick>
+      </control>
       <control type="button" id="985">
         <top>3</top><width>236</width><height>66</height>
         <visible>!String.IsEmpty(ListItem.Property(Bobbi.Catalog.Variants))</visible>

@@ -20,11 +20,12 @@ class ProviderResultCache:
     PARTIAL_SECONDS = 1800
     LANES = 4
 
-    def __init__(self, backend, scope, hours=0, refresh=False, cacheable=None):
+    def __init__(self, backend, scope, hours=0, refresh=False, cacheable=None, *, retain_titles=False):
         self.backend, self.scope = backend, str(scope)
         value = float(hours)
         self.hours = max(0, min(168, value)) if math.isfinite(value) else 0
         self.refresh = bool(refresh)
+        self.retain_titles = retain_titles
         self.cacheable = cacheable or (lambda key: True)
 
     def resume_cached_queries(self):
@@ -66,10 +67,10 @@ class ProviderResultCache:
         self.backend.set(target, value, ttl)
 
     @staticmethod
-    def _merge(old, new):
+    def _merge(old, new, *, retain_titles=False):
         from itertools import chain
         from .source_candidates import distinct_candidates
-        return distinct_candidates(chain(old, new))
+        return distinct_candidates(chain(old, new), retain_titles=retain_titles)
 
     def get(self, provider, name):
         if not self.hours or self.refresh or not self.cacheable(provider):
@@ -79,7 +80,7 @@ class ProviderResultCache:
             success = self._read(key, token)
             partial = self._read(key + ':partial', token)
             if partial is not None:
-                rows = self._merge(success or [], partial)
+                rows = self._merge(success or [], partial, retain_titles=self.retain_titles)
                 return SearchResults(rows[:self.MAX_ROWS], replace(partial.completion,
                     truncated=partial.completion.truncated + int(len(rows) > self.MAX_ROWS),
                     snapshot_age=max(partial.completion.snapshot_age,
@@ -103,7 +104,7 @@ class ProviderResultCache:
                 key += ':partial'
                 old = self._read(key, token)
                 if old is not None:
-                    rows = self._merge(old, rows)
+                    rows = self._merge(old, rows, retain_titles=self.retain_titles)
                     completion = replace(completion, snapshot_age=max(
                         old.completion.snapshot_age, completion.snapshot_age))
                 # Repeated failed refreshes cannot renew old rows indefinitely.

@@ -250,9 +250,6 @@ def find_sources(ids, mode, anime_queries, deadline, cancelled, query_cache=None
         cached_completion.snapshot_age + math.ceil(monotonic() - observed_at)
         if cached_completion.planned else 0))
     completion = cached_completion.combine(completion)
-    # Exact swarm equality only: different encodes/subtitle editions, groups,
-    # repacks, single episodes and packs remain distinct for manual selection.
-    unique = {}
-    for row in rows:
-        unique.setdefault(row.infoHash, row)
-    return SearchResults(unique.values(), completion)
+    # Alias pages may disagree about the work or episode for a swarm.
+    from bobbi_core.source_candidates import distinct_candidates
+    return SearchResults(distinct_candidates(rows, retain_titles=True), completion)
