@@ -66,6 +66,9 @@ def test_source_check_never_reads_local_key_and_cannot_be_signed(tmp_path, monke
     assert len(manifest['source']['build_tool_sha256']) == 64
     from check_repository import compare
     assert compare(first, second) > 0
+    for name in ('manifest.json', 'application-input.json'):
+        raw = (first / name).read_bytes()
+        assert raw.endswith(b'\n') and b'\r' not in raw, name
     with zipfile.ZipFile(first / manifest['components'][0]['file']) as archive:
         assert not any(name.endswith('tmdb-project.json') for name in archive.namelist())
     assert json.loads((first / 'application-input.json').read_text())['included'] is False

@@ -182,17 +182,14 @@ def build(destination, *, source_check=False):
     # Kodi's checksum file is a change detector, not a security signature.
     (destination / 'addons.xml.md5').write_text(hashlib.md5(raw).hexdigest(), encoding='ascii')
     (destination / 'addons.xml.sha256').write_text(hashlib.sha256(raw).hexdigest(), encoding='ascii')
-    # Unlike source inventories, this file is regenerated on Linux CI too.
-    # Explicit LF prevents Windows text translation changing its bytes.
-    with (destination / 'manifest.json').open('w', encoding='utf-8', newline='\n') as stream:
-        stream.write(json.dumps(manifest, indent=2) + '\n')
     application = dict(component=LOCAL_RESOURCE[0], resource=LOCAL_RESOURCE[1], account_state=False)
     if source_check:
         application.update(included=False, mode='source-check')
     else:
         application['sha256'] = hashlib.sha256(local_resource).hexdigest()
-    (destination / 'application-input.json').write_text(
-        json.dumps(application, indent=2) + '\n', encoding='utf-8')
+    # Identical UTF-8 and LF bytes on Windows and Linux, including the input receipt.
+    for name, value in (('manifest.json', manifest), ('application-input.json', application)):
+        (destination / name).write_bytes((json.dumps(value, indent=2) + '\n').encode('utf-8'))
     return manifest
 
 
