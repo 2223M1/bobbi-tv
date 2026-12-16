@@ -604,84 +604,97 @@ class _SourcePicker:
         finally:
             self.close()
 
-    def _automatic_file(self, source, context):
+    def _eligible_for_auto_play(self, source, context):
         """Only independently bound personal files can skip manual selection."""
         from lib.domain.torrent import OwnedFile, catalog_identity_matches
         from lib.utils.general.cinema_source_rank import automatic_filename_matches, source_preference
         from lib.utils.general.release_quality import release_filename
         from lib.utils.general.source_resolution import source_resolution
-        if (source.type != 'Direct' or source.isPack or source.shareFailure
-                or not catalog_identity_matches(source, context)
-                or source_preference(source, context)['caution']
-                or not automatic_filename_matches(source, context, getattr(self.source_session, 'movie_years', None))):
+
+        if source.type != 'Direct' or source.isPack or source.shareFailure:
+            return False
+        if not catalog_identity_matches(source, context) or source_preference(source, context)['caution']:
+            return False
+        session = self.source_session
+        if not automatic_filename_matches(source, context, getattr(session, 'movie_years', None)):
             return False
         facts = source_resolution(source, release=release_filename(source.title, context))
-        if not facts.resolution or facts.resolution != self.source_session.auto_quality:
+        if not facts.resolution or facts.resolution != session.auto_quality:
             return False
+
         if isinstance(source, OwnedFile):
             from lib.clients.owned_sources import target_for
-            # The catalogue projects at most 160 name characters. A clipped
-            # suffix may hide a conflicting year or a second episode marker.
-            return bool(len(source.title) < 160 and getattr(self.source_session, 'indexed_transport', None)
-                        and source.match.get('target') == target_for(
-                            context['ids'], context['mode'], context.get('tv_data', {})))
-        # A measured profile is bound to a qualified file, version and TMDb
-        # identity. The normal resolver still verifies the live file/account.
-        return bool(facts.measured and self.source_session.auto_prepared)
+            # The catalogue clips filenames at 160 characters.
+            if len(source.title) >= 160 or not getattr(session, 'indexed_transport', None):
+                return False
+            target = target_for(context['ids'], context['mode'], context.get('tv_data', {}))
+            return source.match.get('target') == target
+        return bool(facts.measured and session.auto_prepared)
 
-    def _maybe_auto_select(self):
-        """One explicit Play request. Any interaction returns control to the picker."""
-        if (not self._auto_select_pending or self._source_interacted
-                or self._selection_locked or self._source_closed.is_set()):
-            return
-        status = self.source_session.status()
-        pending = any(row['state'] not in self.source_session.TERMINAL
-                      for row in status['providers'].values())
-        if pending and monotonic() < self._auto_select_deadline:
-            return
-        self._auto_select_pending = False
-        self._source_revision = -1  # Clear the automatic-selection hint on fallback.
-        if (not self._native_owner or status['cancelled'] or status['confirmed']
-                or not self.source_pump.scope_current()
-                or not getattr(self.source_session, 'auto_quality', None)
-                or any(row['state'] != 'COMPLETE' for row in status['providers'].values())):
-            return
+    def _unique_auto_play_choice(self):
         snapshot = self.source_session.snapshot(full=True, pin_focus=False)
         context = dict(self.item_information, **snapshot['metadata'])
         rows = [source for _, source in snapshot['entries']]
         if self.filter_applied:
             rows = self._filtered_rows(rows)
-        choices = [row for row in rows if self._automatic_file(row, context)]
-        if len(choices) != 1:
+        choices = [row for row in rows if self._eligible_for_auto_play(row, context)]
+        return choices[0] if len(choices) == 1 else None
+
+    def _auto_play_still_allowed(self, selected, key):
+        session = self.source_session
+        try:
+            if selected.preparedResourceId:
+                prepared = session.auto_prepared
+                if not prepared or not prepared.account_current(prepared.account):
+                    return False
+            current = getattr(session, 'auto_play_current', None)
+            if current is not None and not current():
+                return False
+            if not self.source_pump.scope_current():
+                return False
+        except (OSError, RuntimeError, ValueError, TypeError):
+            return False
+        # Account and settings checks may have yielded to a Back or cursor action.
+        return (not session.cancelled and session.confirmed == key
+                and not self._source_interacted and not self._source_closed.is_set()
+                and not self._selection_locked)
+
+    def _maybe_auto_select(self):
+        """Try once after a complete search. Any user action keeps the picker manual."""
+        if (not self._auto_select_pending or self._source_interacted
+                or self._selection_locked or self._source_closed.is_set()):
             return
-        source = choices[0]
-        if self._source_interacted or self._source_closed.is_set():
+        session = self.source_session
+        status = session.status()
+        providers = status['providers'].values()
+        pending = any(row['state'] not in session.TERMINAL for row in providers)
+        if pending and monotonic() < self._auto_select_deadline:
             return
-        key = self.source_session.key(source)
-        selected = self.source_session.capture(self.source_session.epoch, key)
+        self._auto_select_pending = False
+        self._source_revision = -1  # Clear the automatic-selection hint on fallback.
+        if not self._native_owner or status['cancelled'] or status['confirmed']:
+            return
+        if not self.source_pump.scope_current() or not getattr(session, 'auto_quality', None):
+            return
+        if any(row['state'] != 'COMPLETE' for row in providers):
+            return
+
+        source = self._unique_auto_play_choice()
+        if source is None or self._source_interacted or self._source_closed.is_set():
+            return
+        key = session.key(source)
+        selected = session.capture(session.epoch, key)
         if selected is None:
             return
-        position = next((i for i, row in enumerate(self.list_sources)
-                         if self.source_session.key(row) == key), 0)
-        # Capture and the account check can yield to Kodi callbacks. Honour
-        # Back, a cursor move or a revoked opt-in right up to the handoff.
-        prepared = self.source_session.auto_prepared if selected.preparedResourceId else None
-        current = getattr(self.source_session, 'auto_play_current', None)
-        try:
-            valid = ((not selected.preparedResourceId or (prepared and prepared.account_current(prepared.account)))
-                     and (current is None or current()) and self.source_pump.scope_current())
-        except (OSError, RuntimeError, ValueError, TypeError):
-            valid = False
-        if (not valid or self.source_session.cancelled
-                or self.source_session.confirmed != key
-                or self._source_interacted or self._source_closed.is_set() or self._selection_locked):
-            if self.source_session.confirmed == key:
-                self.source_session.reopen()
+        position = next((i for i, row in enumerate(self.list_sources) if session.key(row) == key), 0)
+        if not self._auto_play_still_allowed(selected, key):
+            if session.confirmed == key:
+                session.reopen()
             return
         self.position = position
         self._resolve_item(selected, pack_select=False)
         if not self._selection_locked:
-            self.source_session.reopen()
+            session.reopen()
 
     def _refresh_progressive_sources(self, capture_focus=True, force=False):
         # A metadata worker can finish after the final provider revision.

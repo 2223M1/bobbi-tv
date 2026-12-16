@@ -47,7 +47,6 @@ class SourceListSession:
         return discovery_keys(source, self.media, retain_titles=self._retain_titles)
 
     def publish(self, epoch, provider, sources=(), state='COMPLETE', error='', completion=None):
-        from bobbi_core.share_failure import valid_card_state
         if state not in self.TERMINAL | {'PENDING', 'RUNNING'}:
             raise ValueError('Explicit provider lifecycle required')
         if completion is not None:
@@ -65,51 +64,9 @@ class SourceListSession:
                 copies, state, error = [], 'FAILED', 'CANDIDATE_CAPACITY_EXCEEDED'
             changed = False
             for choice, key, source in copies:
-                changed |= key not in self.entries
-                retained = self.entries.setdefault(key, source)
-                if key == self.confirmed:
-                    # Only a stricter requirement can survive a same-key replay.
-                    # Apply it on reopen, without mutating the current capture.
-                    if not getattr(source, 'requiresCatalogEpisodeProof', False):
-                        continue
-                    self._strict_on_reopen = key
-                elif retained is not source:
-                    changed |= merge_candidate(retained, source)
-                if choice != key:
-                    # The strictest episode requirement applies to every spelling
-                    # of this exact file. Never mutate an in-flight capture.
-                    group = self._claims.setdefault(choice, set())
-                    group.add(key)
-                    if choice in self._strict_choices:
-                        if key != self.confirmed and not getattr(retained, 'requiresCatalogEpisodeProof', False):
-                            retained.requiresCatalogEpisodeProof = True
-                            changed = True
-                    elif getattr(source, 'requiresCatalogEpisodeProof', False):
-                        self._strict_choices.add(choice)
-                        for sibling in group:
-                            if sibling == self.confirmed:
-                                self._strict_on_reopen = sibling
-                            elif not getattr(self.entries[sibling], 'requiresCatalogEpisodeProof', False):
-                                self.entries[sibling].requiresCatalogEpisodeProof = True
-                                changed = True
-                if key == self.confirmed:
-                    continue
-                libraries = getattr(source, 'sourceLibraries', None)
-                if (libraries and retained is not source and source.type == 'Direct'
-                        and source.indexer == retained.indexer and source.guid == retained.guid
-                        and source.guid.startswith('sharelib:') and source.url == retained.url
-                        and libraries != getattr(retained, 'sourceLibraries', {})):
-                    # The final search batch includes all claims in this captured catalogue.
-                    retained.sourceLibraries, retained.subindexer = libraries, source.subindexer
-                    changed = True
-                share_state = getattr(source, 'shareState', {})
-                if valid_card_state(share_state):
-                    changed |= self._merge_share_state(retained, source, share_state)
-                elif not getattr(retained, 'shareState', {}) and getattr(source, 'shareFailure', '') in ('share_revoked', 'identity_changed'):
-                    changed |= (getattr(retained, 'shareFailure', '') != source.shareFailure
-                                or getattr(retained, 'verifiedShareFile', False) is not False)
-                    retained.shareFailure = source.shareFailure
-                    retained.verifiedShareFile = False
+                if key != self.confirmed:
+                    changed |= self._merge_row(key, source)
+                changed |= self._propagate_episode_proof(choice, key, source)
             if changed:
                 self._content_changed()
             if copies:
@@ -128,6 +85,64 @@ class SourceListSession:
             from bobbi_core.search_trace import observe_providers
             observe_providers(self.epoch, self.providers)
             return True
+
+    def _require_episode_proof(self, key):
+        if key == self.confirmed:
+            # The running resolver owns an immutable copy until the picker reopens.
+            self._strict_on_reopen = key
+            return False
+        row = self.entries[key]
+        if getattr(row, 'requiresCatalogEpisodeProof', False):
+            return False
+        row.requiresCatalogEpisodeProof = True
+        return True
+
+    def _propagate_episode_proof(self, choice, key, source):
+        """All names for one file inherit the strictest episode check."""
+        required = bool(getattr(source, 'requiresCatalogEpisodeProof', False))
+        if key == self.confirmed and not required:
+            return False
+        if choice == key:
+            return required and self._require_episode_proof(key)
+
+        group = self._claims.setdefault(choice, set())
+        group.add(key)
+        if choice in self._strict_choices:
+            return self._require_episode_proof(key)
+        if not required:
+            return False
+
+        # Only the first strict claim needs to visit previously published cards.
+        self._strict_choices.add(choice)
+        changed = False
+        for sibling in group:
+            changed |= self._require_episode_proof(sibling)
+        return changed
+
+    def _merge_row(self, key, source):
+        from bobbi_core.share_failure import valid_card_state
+        changed = key not in self.entries
+        retained = self.entries.setdefault(key, source)
+        if retained is not source:
+            changed |= merge_candidate(retained, source)
+
+        libraries = getattr(source, 'sourceLibraries', None)
+        if (libraries and retained is not source and source.type == 'Direct'
+                and source.indexer == retained.indexer and source.guid == retained.guid
+                and source.guid.startswith('sharelib:') and source.url == retained.url
+                and libraries != getattr(retained, 'sourceLibraries', {})):
+            # The final search batch includes all claims in this captured catalogue.
+            retained.sourceLibraries, retained.subindexer = libraries, source.subindexer
+            changed = True
+        share_state = getattr(source, 'shareState', {})
+        if valid_card_state(share_state):
+            changed |= self._merge_share_state(retained, source, share_state)
+        elif not getattr(retained, 'shareState', {}) and getattr(source, 'shareFailure', '') in ('share_revoked', 'identity_changed'):
+            changed |= (getattr(retained, 'shareFailure', '') != source.shareFailure
+                        or getattr(retained, 'verifiedShareFile', False) is not False)
+            retained.shareFailure = source.shareFailure
+            retained.verifiedShareFile = False
+        return changed
 
     def _content_changed(self):
         # Called under the session lock. Lifecycle text alone never invalidates

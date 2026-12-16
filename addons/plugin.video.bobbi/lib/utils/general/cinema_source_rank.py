@@ -147,12 +147,7 @@ _MOVIE_SUPPLEMENT = re.compile(
 
 
 def automatic_filename_matches(source, context, movie_years):
-    """Check the actual name independently of the requested catalogue target.
-
-    A confirmed mapping may still name the wrong file. Contradictions and
-    ambiguous episodes block only the shortcut, never a manual selection.
-    """
-    from bobbi_core.candidate_titles import matches
+    """Check the filename separately from the catalogue mapping before automatic playback."""
     from bobbi_core.filename_semantics import parse_filename
     title = source.title
     if not isinstance(title, str) or not 0 < len(title) <= 4096:
@@ -165,33 +160,45 @@ def automatic_filename_matches(source, context, movie_years):
     aliases = context.get('catalog_aliases') or [
         context[k] for k in ('title', 'original_title', 'query') if context.get(k)]
     if context.get('mode') == 'movies':
-        from bobbi_core.movie_identity import declared_years
-        from bobbi_core.movie_years import accepted_years
-        from bobbi_core.pack_parser import detect_pack_scope, release_season_markers
-        from bobbi_core.resolution import dimension_tags
-        # Protect a literal film name such as "Episode 50". Explicit
-        # season/episode pairs still veto the complete filename below.
-        prefix, release = split_release_name(title, dict(catalog_aliases=aliases))
-        if (any(marker.end() > len(prefix) for marker in parsed.explicit)
-                or release_season_markers(release) or detect_pack_scope(release)['is_pack']
-                or _MOVIE_SUPPLEMENT.search(release)):
-            return False
-        identifier = str(context['ids']['tmdb_id'])
-        stem, dot, extension = title.rpartition('.')
-        name = stem if dot + extension.lower() in _VIDEO_SUFFIXES else title
-        for dimension in reversed(list(dimension_tags(name))):
-            name = name[:dimension.start()] + ' ' + name[dimension.end():]
-        if (pairs or not re.fullmatch('[1-9][0-9]{0,11}', identifier)
-                or not matches(name, aliases, 'movies')):
-            return False
-        declared = declared_years(title, aliases)
-        return not declared or (len(declared) == 1 and declared.issubset(
-            accepted_years(movie_years, int(identifier), None)))
+        return not pairs and _movie_filename_matches(parsed, aliases, context, movie_years)
+    return _episode_filename_matches(parsed, pairs, aliases, context, source)
 
+
+def _movie_filename_matches(parsed, aliases, context, movie_years):
+    from bobbi_core.candidate_titles import matches
+    from bobbi_core.movie_identity import declared_years
+    from bobbi_core.movie_years import accepted_years
+    from bobbi_core.pack_parser import detect_pack_scope, release_season_markers
+    from bobbi_core.resolution import dimension_tags
+
+    # Check suffixes separately so a film named "Episode 50" remains eligible.
+    title = parsed.text
+    prefix, release = split_release_name(title, dict(catalog_aliases=aliases))
+    if any(marker.end() > len(prefix) for marker in parsed.explicit):
+        return False
+    if (release_season_markers(release) or detect_pack_scope(release)['is_pack']
+            or _MOVIE_SUPPLEMENT.search(release)):
+        return False
+
+    stem, dot, extension = title.rpartition('.')
+    name = stem if dot + extension.lower() in _VIDEO_SUFFIXES else title
+    for dimension in reversed(list(dimension_tags(name))):
+        name = name[:dimension.start()] + ' ' + name[dimension.end():]
+    identifier = str(context['ids']['tmdb_id'])
+    if not re.fullmatch('[1-9][0-9]{0,11}', identifier) or not matches(name, aliases, 'movies'):
+        return False
+    declared = declared_years(title, aliases)
+    if not declared:
+        return True
+    return len(declared) == 1 and declared.issubset(accepted_years(movie_years, int(identifier), None))
+
+
+def _episode_filename_matches(parsed, pairs, aliases, context, source):
+    from bobbi_core.candidate_titles import matches
     catalog = context.get('tv_data') or {}
     order = context.get('release_order')
-    if order and any(order.get('catalog_' + field) != catalog.get(field)
-                     for field in ('season', 'episode')):
+    if order and (order.get('catalog_season') != catalog.get('season')
+                  or order.get('catalog_episode') != catalog.get('episode')):
         return False
     target = order or catalog
     season, episode = target.get('season'), target.get('episode')
@@ -199,10 +206,9 @@ def automatic_filename_matches(source, context, movie_years):
         return False
     if any(int(marker['episode']) != episode for marker in parsed.explicit):
         return False
-    # Prepared releases may be identified by a qualified manifest alone.
     if not aliases:
         return bool(source.preparedResourceId)
-    return matches(title, aliases, 'tv', release_season=season)
+    return matches(parsed.text, aliases, 'tv', release_season=season)
 
 
 def _remake_year_conflict(title, release, context, evidence):
@@ -284,8 +290,10 @@ def source_preference(source, context=None, *, movie_years=None, raw_hash=None):
           and _remake_year_conflict(title, release, context, movie_years)):
         year_conflict = True
         conflict = '片源年份与所选影片不符'
-    bad_locator = (is_raw_bt(source) and bool(getattr(source, 'infoHash', ''))
-                   and not (raw_bt_hash(source) if raw_hash is None else raw_hash))
+    bad_locator = False
+    if is_raw_bt(source) and getattr(source, 'infoHash', ''):
+        verified_hash = raw_bt_hash(source) if raw_hash is None else raw_hash
+        bad_locator = not verified_hash
     if bad_locator:
         conflict = '磁力链接与资源标识不符'
     risk = bool(conflict or low or processed or decode_risk or small)
@@ -310,13 +318,14 @@ def source_preference(source, context=None, *, movie_years=None, raw_hash=None):
 
 
 def rank_sources(sources, context=None, *, movie_years=None):
-    """Prefer exact 115 copies, then stable-sort the remaining release objects."""
+    """Rank whole rows before merging equivalent releases."""
     from lib.utils.general.cinema_source_dedupe import project_releases
     sources = list(sources)
     evidence = {id(row): raw_bt_hash(row) for row in sources}
-    # Choose the best matching whole row before coalescing a swarm. Never
-    # splice the preferred title onto another provider's locator or file.
+
     def preference(row):
         return source_preference(row, context, movie_years=movie_years,
                                  raw_hash=evidence[id(row)] or '')['key']
-    return project_releases(sorted(sources, key=preference, reverse=True), context, evidence=evidence)
+
+    ranked = sorted(sources, key=preference, reverse=True)
+    return project_releases(ranked, context, evidence=evidence)
