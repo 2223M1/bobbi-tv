@@ -50,12 +50,15 @@ def test_return_original_skin_respects_playback_at_final_action(entry, monkeypat
 
 
 def test_add_then_open_library_does_not_queue_a_second_refresh(context):
-    context.selections = [0, 0, 1]
+    # Select the intended SMB flow even when optional sources change the menu order.
+    steps = iter(['添加来源', '添加文件夹', '家庭共享', '打开我的媒体库'])
+    context.dialog.select = lambda title, labels: labels.index(next(steps))
     context.inputs = ['nas.local/Movies', 'My NAS', '']
     context.confirmations = [True]
     assert library_ui.manage() is True
     assert context.builtins == ['ActivateWindow(Videos,plugin://plugin.video.bobbi.library/,return)']
     assert len(context.store.sources()) == 1
+    assert context.store.sources()[0].location == 'smb://nas.local/Movies/'
 
 
 def test_migrate_then_open_library_does_not_queue_a_second_refresh(context):
