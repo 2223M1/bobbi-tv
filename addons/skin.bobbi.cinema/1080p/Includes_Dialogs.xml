@@ -871,7 +871,7 @@
         <radioposx>684</radioposx>
         <radiowidth>64</radiowidth><radioheight>38</radioheight>
         <include>BobbiToggleTextures</include>
-        <selected>[!$PARAM[invert] + Skin.HasSetting($PARAM[setting])] | [$PARAM[invert] + !Skin.HasSetting($PARAM[setting])]</selected>
+        <selected>[$PARAM[glass] + $EXP[BobbiGlassEnabled]] | [!$PARAM[glass] + [[!$PARAM[invert] + Skin.HasSetting($PARAM[setting])] | [$PARAM[invert] + !Skin.HasSetting($PARAM[setting])]]]</selected>
         <onclick condition="!$PARAM[glass]">Skin.ToggleSetting($PARAM[setting])</onclick>
         <onclick condition="$PARAM[glass]">RunScript(script.bobbi.setup,liquid_glass)</onclick>
       </control>

@@ -1,10 +1,11 @@
-"""Liquid Glass is an explicit skin preference; no installer/startup side effects."""
+"""Default Cinema optics are independent of explicit CE launcher consent."""
 import hashlib
 import os
 from pathlib import Path
 import stat
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 
 from . import ce_glass_boot as boot, ce_glass_host as glass_host
 from .ce_update_notice import coreelec
@@ -32,6 +33,9 @@ from .home_preferences import (
 from .paths import ProfileBinding
 
 SETTING = 'BobbiLiquidGlassEnabled'
+AUTO = 'BobbiLiquidGlassAuto'
+DISABLED = 'BobbiLiquidGlassDisabled'
+SKIN = 'skin.bobbi.cinema'
 GUARD_HASH = 'c4bcf36c5b3b6c78b6b4ce6459ae6112ff4d7eac50db9ac73956825e271131a1'
 CE2240_HASH = '7af6146ab37682a6391e40640eef7a44621bd397bc03a2fb63c2b04294356f54'
 PRE_R10_HASH = '5aa0da92b88ea36cb033f3750712d1179af1e59bd8eb773b10a9b301ebf3c605'
@@ -66,6 +70,40 @@ PREVIOUS_UNIT = OLD_UNITS[CE2185_HASH]
 
 def _previous(path):
     return any(_matches(path, unit) for unit in OLD_UNITS.values())
+
+
+def _has(xbmc, key):
+    return xbmc.getCondVisibility('Skin.HasSetting(' + key + ')')
+
+
+def _requested(xbmc):
+    return _has(xbmc, SETTING) or _has(xbmc, AUTO)
+
+
+def _fresh_profile():
+    """Snapshot before switching skins. Kodi can materialize false on first use.
+
+    A legacy false on disk is indistinguishable from an explicit opt-out.
+    Preserve it, as well as unreadable profiles. Never edit Kodi's XML.
+    """
+    try:
+        binding = ProfileBinding()
+        path = binding.root().parent / SKIN / 'settings.xml'
+        _ordinary(path)
+        try:
+            size = path.stat().st_size
+        except FileNotFoundError:
+            return binding
+        if not 0 < size <= 256 * 1024:
+            return None
+        root = ET.parse(path).getroot()
+        known = {key.casefold() for key in (SETTING, AUTO, DISABLED)}
+        if root.tag == 'settings' and not any(
+                row.get('id', '').casefold() in known for row in root.iter('setting')):
+            return binding
+    except (ImportError, AttributeError, RuntimeError, OSError, ET.ParseError, ValueError, LookupError):
+        pass
+    return None
 
 
 def _ordinary(path):
@@ -187,13 +225,14 @@ class HostOptics:
                 break
 
     def runtime_status(self, *, opted_in=None, now=None, pid=None, cjk=None):
+        automatic = False
         if opted_in is not None:
             user_on = bool(opted_in)
         else:
             try:
                 import xbmc
-                user_on = (xbmc.getSkinDir() == 'skin.bobbi.cinema'
-                           and xbmc.getCondVisibility('Skin.HasSetting(' + SETTING + ')'))
+                user_on = xbmc.getSkinDir() == SKIN and _requested(xbmc)
+                automatic = user_on and not _has(xbmc, SETTING)
             except (ImportError, AttributeError):
                 user_on = boot.opted_in(self.storage / '.kodi/userdata')
         if cjk is None:
@@ -202,13 +241,20 @@ class HostOptics:
         else:
             use_cjk = bool(cjk)
         is_ce = coreelec()
-        check_host = user_on and is_ce
+        # Automatic appearance can use a mapped renderer. It never arms a
+        # launcher or claims that an old drop-in is pending a restart.
+        check_host = user_on and is_ce and not automatic
         owned_86 = check_host and self.drop.exists() and (_matches(self.drop, UNIT) or _previous(self.drop))
-        return glass_host.inspect_runtime_status(
+        status = glass_host.inspect_runtime_status(
             opted_in=user_on, is_coreelec=is_ce, host_available=check_host and self.available(),
             owned_86_present=owned_86, storage=self.storage, runtime_dir=boot.RUNTIME,
             proc_root=self.proc_root, pid=pid, now=now, cjk=use_cjk,
         )
+        if automatic and status['detail'] in ('NON_COREELEC', 'HOST_UNQUALIFIED_OR_CONFLICT'):
+            zh, en = '内置玻璃外观（非实时）', 'Built-in glass (non-live)'
+            return dict(status, state='classic', detail='BUILTIN_GLASS',
+                        label=zh if use_cjk else en, label_zh=zh, label_en=en)
+        return status
 
 
 def _is_master_profile():
@@ -290,6 +336,7 @@ def _classic_surface(status):
 class RendererWatch:
     """Service-owned observer: no signing/asset scans on the playback tick."""
     def __init__(self):
+        self.fresh = _fresh_profile()
         self.process = None
         self.ce = coreelec()
         self.last_swaps = None
@@ -322,8 +369,13 @@ class RendererWatch:
         mode = 'classic'
         observing = False
         try:
-            if (self.ce and xbmc.getSkinDir() == 'skin.bobbi.cinema'
-                    and xbmc.getCondVisibility('Skin.HasSetting(' + SETTING + ')')):
+            cinema = (self.ce or self.fresh is not None) and xbmc.getSkinDir() == SKIN
+            if cinema and self.fresh is not None:
+                binding, self.fresh = self.fresh, None
+                if (not _requested(xbmc) and not _has(xbmc, DISABLED)
+                        and binding.is_current() and xbmc.getSkinDir() == SKIN):
+                    xbmc.executebuiltin('Skin.SetBool(' + AUTO + ')', True)
+            if self.ce and cinema and _requested(xbmc):
                 if self.process is None:
                     self.process = glass_host.renderer_process(
                         HostOptics.proc_root, os.getpid(), boot.RUNTIME, HostOptics.storage)
@@ -494,7 +546,7 @@ def refresh_owned():
         pass
 
 
-def toggle(dialog, host, enabled, apply, current):
+def toggle(dialog, host, enabled, apply, current, *, apply_automatic=None):
     if not current():
         return
     if enabled():
@@ -502,9 +554,15 @@ def toggle(dialog, host, enabled, apply, current):
         host.disable()
         return
     mode = host.mode()
+    if mode != 'stock' and apply_automatic is not None:
+        apply = apply_automatic
+    _confirm_enable(dialog, host, mode, apply, lambda: current() and not enabled())
+
+
+def _confirm_enable(dialog, host, mode, apply, current):
     if not dialog.yesno(*glass_host.toggle_dialog_copy(mode)):
         return
-    if not current() or enabled() or host.mode() != mode:
+    if not current() or host.mode() != mode or not current():
         return
     if mode == 'stock':
         host.enable()
@@ -514,18 +572,57 @@ def toggle(dialog, host, enabled, apply, current):
         host.disable()
 
 
+def _automatic_action(dialog, host, current):
+    """Keep the CE opt-in reachable without first turning off the appearance."""
+    from .i18n import current_locale
+    try:
+        offer = host.master and coreelec() and not host.mapped() and host.available()
+    except (OSError, ValueError, RuntimeError):
+        offer = False
+    if not current():
+        return None
+    if not offer:
+        return 'off'
+    title, options = (
+        ('Liquid Glass', ['Enable live refraction (restart required)', 'Turn off Liquid Glass'])
+        if current_locale() == 'en_gb' else
+        ('液态玻璃', ['启用实时折射（需重启）', '关闭液态玻璃']))
+    return {0: 'stock', 1: 'off'}.get(dialog.select(title, options))
+
+
 def show(dialog):
     import xbmc
-    from .paths import profile_root
     binding = ProfileBinding()
-    host = HostOptics(profile_root() == Path('/storage/.kodi/userdata/addon_data/script.module.bobbi.platform'))
+    host = HostOptics(_is_master_profile())
+
     def current():
-        return (binding.is_current() and xbmc.getSkinDir() == 'skin.bobbi.cinema'
+        return (binding.is_current() and xbmc.getSkinDir() == SKIN
                 and xbmc.getCondVisibility('Window.IsActive(skinsettings) | Window.IsActive(settings)'))
-    enabled_fn = lambda: xbmc.getCondVisibility('Skin.HasSetting(' + SETTING + ')')
-    toggle(dialog, host, enabled_fn,
-           lambda on: xbmc.executebuiltin(('Skin.SetBool(' if on else 'Skin.Reset(') + SETTING + ')', True), current)
+
+    def apply(on, *, automatic=False):
+        # Record an explicit off even on hosts that omit reset flags on save.
+        # Only a confirmed CE startup change writes the boot guard's flag.
+        for key, value in ((SETTING, on and not automatic), (AUTO, automatic), (DISABLED, not on)):
+            if current() and bool(_has(xbmc, key)) != value:
+                xbmc.executebuiltin(('Skin.SetBool(' if value else 'Skin.Reset(') + key + ')', True)
+
+    def still_auto():
+        return current() and _has(xbmc, AUTO) and not _has(xbmc, SETTING)
+
+    if not current():
+        return
+    if still_auto():
+        action = _automatic_action(dialog, host, still_auto)
+        if action == 'stock' and still_auto():
+            _confirm_enable(dialog, host, 'stock', apply, still_auto)
+        elif action == 'off' and still_auto():
+            apply(False)
+    else:
+        toggle(dialog, host, lambda: _requested(xbmc), apply, current,
+               apply_automatic=lambda on: apply(on, automatic=True))
+    if not current():
+        return
     try:
-        sync_runtime_property(host, opted_in=bool(enabled_fn()))
+        sync_runtime_property(host)
     except Exception:
         pass

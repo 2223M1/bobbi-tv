@@ -68,13 +68,13 @@ RUNTIME_LABELS = {
 TOGGLE_PROMPTS_ZH = {
     'stock': '这台 CoreELEC 支持实时折射。将为 Kodi 添加可撤销的启动项，不更换内核、不自动重启。重启盒子后生效；关闭此开关会移除该启动项。',
     'live': '本机已加载实时渲染器。现在启用液态玻璃？不会修改系统启动项。',
-    'material': '当前设备无法实时绘制玻璃，将继续使用经典外观。是否保留偏好，以便支持实时玻璃时自动使用？',
+    'material': '当前使用内置玻璃外观，不使用实时折射。实时渲染器可用时会自动切换。现在开启吗？',
 }
 
 TOGGLE_PROMPTS_EN = {
     'stock': 'This CoreELEC host supports live refraction. A revocable Kodi startup drop-in will be configured without replacing the kernel or restarting automatically. Restart to activate; turning this off removes the drop-in.',
     'live': 'Live renderer is already loaded in this process. Enable Liquid Glass now without modifying startup drop-ins?',
-    'material': 'This device will keep its classic appearance. Remember your preference and use live glass when it becomes available?',
+    'material': 'Use the built-in glass appearance without live refraction? Live glass will take over when available.',
 }
 
 

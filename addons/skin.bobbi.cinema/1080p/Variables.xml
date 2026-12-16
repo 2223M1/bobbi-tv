@@ -1,6 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <includes>
-  <expression name="BobbiGlassCapture">[Skin.HasSetting(BobbiLiquidGlassEnabled) + [String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live) | String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),probe)]]</expression>
+  <expression name="BobbiGlassEnabled">[Skin.HasSetting(BobbiLiquidGlassEnabled) | Skin.HasSetting(BobbiLiquidGlassAuto)]</expression>
+  <expression name="BobbiGlassCapture">[$EXP[BobbiGlassEnabled] + [String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live) | String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),probe)]]</expression>
   <variable name="BobbiMattePanelColor">
     <value>classic_panel</value>
   </variable>
@@ -43,7 +44,7 @@
     <value>$LOCALIZE[31650]</value>
   </variable>
   <variable name="BobbiGlassSettingsState">
-    <value condition="Skin.HasSetting(BobbiLiquidGlassEnabled) + String.IsEqual(Window(Home).Property(Bobbi.Glass.Observer),service)">$LOCALIZE[31649]</value>
+    <value condition="$EXP[BobbiGlassEnabled] + !String.IsEqual(Window(Home).Property(Bobbi.Glass.State),pending_restart)">$LOCALIZE[31649]</value>
     <value>$VAR[BobbiGlassShortState]</value>
   </variable>
   <variable name="BobbiNavStyleLabel">

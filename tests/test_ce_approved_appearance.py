@@ -48,9 +48,34 @@ def before_skin_numbering(raw):
     return re.sub(rb'(?:(?<=\$LOCALIZE\[)|(?<=msgctxt "#))31\d{3}', restore, raw)
 
 
+def before_automatic_glass(path, raw):
+    # Restore only the reviewed default preference and toggle. The original
+    # capture gate still pins the live/probe evidence and every other byte.
+    if path == SKIN / '1080p/Variables.xml':
+        changes = (
+            (b'  <expression name="BobbiGlassEnabled">[Skin.HasSetting(BobbiLiquidGlassEnabled) | '
+             b'Skin.HasSetting(BobbiLiquidGlassAuto)]</expression>\n', b''),
+            (b'<expression name="BobbiGlassCapture">[$EXP[BobbiGlassEnabled] + ',
+             b'<expression name="BobbiGlassCapture">[Skin.HasSetting(BobbiLiquidGlassEnabled) + '),
+            (b'$EXP[BobbiGlassEnabled] + !String.IsEqual(Window(Home).Property(Bobbi.Glass.State),pending_restart)',
+             b'Skin.HasSetting(BobbiLiquidGlassEnabled) + String.IsEqual(Window(Home).Property(Bobbi.Glass.Observer),service)'),
+        )
+    elif path == SKIN / '1080p/Includes_Dialogs.xml':
+        old = (b'[!$PARAM[invert] + Skin.HasSetting($PARAM[setting])] | '
+               b'[$PARAM[invert] + !Skin.HasSetting($PARAM[setting])]')
+        changes = ((b'[$PARAM[glass] + $EXP[BobbiGlassEnabled]] | [!$PARAM[glass] + [' + old + b']]', old),)
+    else:
+        return raw
+    for new, previous in changes:
+        assert raw.count(new) == 1
+        raw = raw.replace(new, previous)
+    return raw
+
+
 def before_layout(path):
     raw = path.read_bytes()
     if SKIN in path.parents and path.suffix in ('.xml', '.po'):
+        raw = before_automatic_glass(path, raw)
         raw = before_edits(path, raw, SIDEBAR_EDITS)
         raw = before_skin_numbering(raw)
         raw = before_edits(path, raw, TV27_EDITS)
@@ -658,6 +683,8 @@ def test_stable_uses_approved_opt_in_skin_and_plugin_dialogs():
      b'<onleft>noop</onleft><onright>9000</onright>', b'<onleft>9000</onleft><onright>9000</onright>'),
     ('skin.bobbi.cinema/1080p/Includes_Dialogs.xml',
      b'bobbi/glass/glass-modal.png', b'bobbi/glass/modal-glass.png'),
+    ('skin.bobbi.cinema/1080p/Variables.xml',
+     b'Skin.HasSetting(BobbiLiquidGlassAuto)', b'true'),
 ])
 def test_glass_projection_rejects_unreviewed_layout_focus_material_or_capture(monkeypatch, name, needle, changed):
     target = ROOT / 'addons' / name
