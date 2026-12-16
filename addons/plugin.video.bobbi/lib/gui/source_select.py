@@ -667,9 +667,12 @@ class _SourcePicker:
         # Back, a cursor move or a revoked opt-in right up to the handoff.
         prepared = self.source_session.auto_prepared if selected.preparedResourceId else None
         current = getattr(self.source_session, 'auto_play_current', None)
-        if ((selected.preparedResourceId and (not prepared or not prepared.account_current(prepared.account)))
-                or (current is not None and not current())
-                or not self.source_pump.scope_current() or self.source_session.cancelled
+        try:
+            valid = ((not selected.preparedResourceId or (prepared and prepared.account_current(prepared.account)))
+                     and (current is None or current()) and self.source_pump.scope_current())
+        except (OSError, RuntimeError, ValueError, TypeError):
+            valid = False
+        if (not valid or self.source_session.cancelled
                 or self.source_session.confirmed != key
                 or self._source_interacted or self._source_closed.is_set() or self._selection_locked):
             if self.source_session.confirmed == key:

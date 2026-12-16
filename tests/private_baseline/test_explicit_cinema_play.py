@@ -129,7 +129,7 @@ def test_automatic_choice_is_single_exact_and_revocable(window, monkeypatch, cas
         assert session.capture(session.epoch, session.key(first)) == first
 
 
-@pytest.mark.parametrize('case', ['current', 'changed', 'unmeasured', 'unbound'])
+@pytest.mark.parametrize('case', ['current', 'changed', 'unmeasured', 'unbound', 'account_error'])
 def test_prepared_file_requires_current_account_and_bound_probe(prepared, window, monkeypatch, case):
     from bobbi_core import share_failure
     from lib.cinema.prepared_index import document
@@ -149,7 +149,11 @@ def test_prepared_file_requires_current_account_and_bound_probe(prepared, window
     ctx = window.item_information = dict(mode='tv', ids=dict(tmdb_id=1), tv_data=dict(season=1, episode=1))
     pool = window.source_session = SourceListSession(ctx, lambda rows: rank_sources(rows, ctx))
     pool.auto_quality = 1080
-    pool.auto_prepared = SimpleNamespace(account='account', account_current=lambda account: case != 'changed')
+    def account_current(account):
+        if case == 'account_error':
+            raise RuntimeError('Account unavailable')
+        return case != 'changed'
+    pool.auto_prepared = SimpleNamespace(account='account', account_current=account_current)
     pool.publish(pool.epoch, '115-local-index', [first])
     window.source_pump = SimpleNamespace(scope_current=lambda: True)
     window._auto_select_pending = window._native_owner = True
@@ -160,6 +164,8 @@ def test_prepared_file_requires_current_account_and_bound_probe(prepared, window
     window._resolve_item = lambda source, **kw: selected.append(source)
     window._maybe_auto_select()
     assert selected == ([first] if case == 'current' else [])
+    assert pool.confirmed is None
+    assert pool.capture(pool.epoch, pool.key(first)) == first
 
 
 @pytest.mark.parametrize('mode,filename,ordered,eligible', [
@@ -220,9 +226,14 @@ def test_filename_disagreement_cannot_auto_handoff(window, monkeypatch, mode, fi
         assert pool.capture(pool.epoch, pool.key(rows[0])) == rows[0]
 
 
-@pytest.mark.parametrize('mode', ['tv', 'movies'])
-@pytest.mark.parametrize('change', ['unchanged', 'disable', 'quality'])
-def test_detail_through_real_search_and_native_picker(entry_filters, monkeypatch, mode, change):
+@pytest.mark.parametrize('mode,change,extra', [
+    (mode, change, '') for mode in ('tv', 'movies') for change in ('unchanged', 'disable', 'quality')
+] + [('movies', 'unchanged', marker) for marker in (
+    'Episode.03.WEB-DL', 'E03-E09', 'S01.Complete.WEB-DL', 'S01E03', 'Trailer',
+    'Behind.the.Scenes', 'Featurette', 'Making-Of', '幕后花絮', '第03集', 'Season.1',
+    'S00.Complete.WEB-DL', 'S01.Complete.DD5.1.x264',
+)])
+def test_detail_through_real_search_and_native_picker(entry_filters, monkeypatch, mode, change, extra):
     from bobbi_core import share_failure
     from bobbi_core.movie_years import MovieYears
     from bobbi_platform import playback_client, prepared_sessions
@@ -258,6 +269,8 @@ def test_detail_through_real_search_and_native_picker(entry_filters, monkeypatch
     def call(action, body, **kw):
         assert action == 'catalog_picker_variants'
         marker = '2024' if mode == 'movies' else 'S01E02'
+        if extra:
+            marker += '.' + extra
         return dict(scope='scope', truncated=False, items=[dict(file='one', name=f'Fixture.{marker}.1080p.mkv',
                     libraries={'1'*32: 'Library'}, version='version-a', size=2**30, stamp='stamp')])
     client = SimpleNamespace(read_snapshot=lambda: {'intent': 'fixture'})
@@ -276,6 +289,10 @@ def test_detail_through_real_search_and_native_picker(entry_filters, monkeypatch
             entry_filters.write('A', dict(auto_play=change != 'disable',
                                           auto_play_quality='4K' if change == 'quality' else '1080p'))
         self._maybe_auto_select()
+        if extra:
+            assert pool.confirmed is None and self._pending_selection is None
+            assert len(self.list_sources) == 1
+            assert pool.inspect(pool.epoch, pool.key(self.list_sources[0])) == self.list_sources[0]
     monkeypatch.setattr(SourceSelect, '_run_progressive_window', tick)
     if mode == 'movies':
         monkeypatch.setattr(catalog, '_ensure_tmdb_key', lambda: None)
@@ -286,7 +303,7 @@ def test_detail_through_real_search_and_native_picker(entry_filters, monkeypatch
         from lib import navigation
         navigation.search(dict(mode=mode, bobbi_play='1', query='Fixture', ids=json.dumps({'tmdb_id': 42}),
                                tv_data=json.dumps({'season': 1, 'episode': 2})))
-    if change != 'unchanged':
+    if change != 'unchanged' or extra:
         assert not selected
         return
     assert len(selected) == 1
@@ -294,3 +311,12 @@ def test_detail_through_real_search_and_native_picker(entry_filters, monkeypatch
     assert params == dict(scope='scope', object_id='one', provider='emby')
     assert options['single']['picker_match']['stamp'] == 'stamp'
     assert options['playback_adapter'] == 'native'
+
+
+@pytest.mark.parametrize('title', ['Episode 50', 'Behind the Scenes', 'The Interview', 'Featurette'])
+def test_literal_film_title_is_not_a_supplement_marker(title):
+    from bobbi_core.movie_years import MovieYears
+    from lib.utils.general.cinema_source_rank import automatic_filename_matches
+    ctx = dict(mode='movies', ids={'tmdb_id': 42}, catalog_aliases=[title])
+    source = TorrentStream(title=title.replace(' ', '.') + '.2024.1080p.mkv')
+    assert automatic_filename_matches(source, ctx, MovieYears(42, 2024, (2024,)))

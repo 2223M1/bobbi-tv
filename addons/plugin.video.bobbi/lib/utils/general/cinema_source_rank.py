@@ -138,6 +138,14 @@ def _title_evidence(title, context):
     return 1, True
 
 
+_MOVIE_SUPPLEMENT = re.compile(
+    r'(?<![a-z0-9])(?:behind[ ._-]*the[ ._-]*scenes?|making[ ._-]*of|featurettes?|'
+    r'(?:deleted|extended)[ ._-]+scenes?|special[ ._-]+features?|interviews?|extras?|'
+    r'bonus|trailers?|teasers?|outtakes?|bloopers?|(?:season[ ._-]*|s)0+)(?![a-z0-9])'
+    r'|花絮|特典|幕后制作|幕後製作|删减片段|刪減片段|第\s*[0-9一二三四五六七八九十百]+\s*[集话話]',
+    re.I)
+
+
 def automatic_filename_matches(source, context, movie_years):
     """Check the actual name independently of the requested catalogue target.
 
@@ -159,7 +167,15 @@ def automatic_filename_matches(source, context, movie_years):
     if context.get('mode') == 'movies':
         from bobbi_core.movie_identity import declared_years
         from bobbi_core.movie_years import accepted_years
+        from bobbi_core.pack_parser import detect_pack_scope, release_season_markers
         from bobbi_core.resolution import dimension_tags
+        # Protect a literal film name such as "Episode 50". Explicit
+        # season/episode pairs still veto the complete filename below.
+        prefix, release = split_release_name(title, dict(catalog_aliases=aliases))
+        if (any(marker.end() > len(prefix) for marker in parsed.explicit)
+                or release_season_markers(release) or detect_pack_scope(release)['is_pack']
+                or _MOVIE_SUPPLEMENT.search(release)):
+            return False
         identifier = str(context['ids']['tmdb_id'])
         stem, dot, extension = title.rpartition('.')
         name = stem if dot + extension.lower() in _VIDEO_SUFFIXES else title
