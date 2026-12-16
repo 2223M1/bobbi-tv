@@ -72,6 +72,7 @@ def qualified_renderer(tmp_path, monkeypatch):
 
     state.publish, state.tick, state.live = publish, tick, live
     state.query = lambda: gs.sync_runtime_property(SimpleNamespace(runtime_status=status))
+    state.summary = lambda: gs.runtime_summary_line(SimpleNamespace(runtime_status=status))
     yield state
     state.watch.close()
     assert state.properties[DRAW_MODE] == 'classic'
@@ -211,6 +212,38 @@ def test_one_off_query_cannot_self_promote_first_positive_sample(qualified_rende
     queried = s.query()
     assert s.properties[DRAW_MODE] == 'probe'
     assert queried['state'] != 'live_active'
+
+
+def test_diagnostics_and_settings_require_progress_on_current_surface(qualified_renderer):
+    s = qualified_renderer
+    s.publish(10)
+    for _ in range(2):
+        assert s.tick() == 'probe'
+        assert s.query()['state'] == 'loaded_unverified'
+        assert 'Live glass active' not in s.summary()
+    s.publish(11)
+    assert s.tick() == 'live'
+    assert 'Live glass active' in s.summary()
+    s.surface[1] = 10111
+    assert 'Live glass active' not in s.summary()
+    assert s.query()['state'] != 'live_active'
+    s.publish(12)
+    assert s.tick() == 'probe'
+    s.publish(13)
+    assert s.tick() == 'live'
+
+
+def test_same_counter_cannot_upgrade_new_positive_stats(qualified_renderer):
+    s = qualified_renderer
+    s.publish(10, glass_quads_last_frame=0)
+    assert s.tick() == 'probe'
+    s.publish(11, glass_quads_last_frame=0)
+    assert s.tick() == 'probe'
+    s.publish(11)
+    assert s.tick() == 'probe'
+    assert s.query()['state'] != 'live_active'
+    s.publish(12)
+    assert s.tick() == 'live'
 
 
 def test_probe_timeout_locks_the_surface_until_reentry(qualified_renderer):

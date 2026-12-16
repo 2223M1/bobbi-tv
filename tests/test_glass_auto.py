@@ -57,19 +57,27 @@ def kodi(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize('ce', [False, True])
-def test_fresh_profile_defaults_once_without_host_changes(kodi, monkeypatch, ce):
+@pytest.mark.parametrize('snapshot', [None, ('bobbiliquidglassenabled', 'bobbiliquidglassauto'),
+                                      (AUTO,), (OFF, AUTO, gs.SETTING)])
+def test_fresh_profile_defaults_once_without_host_changes(kodi, monkeypatch, ce, snapshot):
     kodi.ce = ce
+    if snapshot:
+        kodi.pref.write_text('<settings>' + ''.join(
+            f'<setting id="{key}" type="bool">false</setting>' for key in snapshot) + '</settings>')
     monkeypatch.setattr(gs.glass_host, 'renderer_process', lambda *_: (123, False, None))
     watch = gs.RendererWatch()
+    assert gs.sync_runtime_property()['state'] == 'off'
     watch.tick()
     watch.tick()
     assert kodi.events == ['Skin.SetBool(BobbiLiquidGlassAuto)']
     assert kodi.props['Bobbi.Glass.DrawMode'] == 'classic'
+    assert kodi.props['Bobbi.Glass.State'] == 'classic'
+    assert kodi.props['Bobbi.Glass.StateLabel'] == 'Built-in glass (non-live)'
     status = gs.sync_runtime_property()
     assert status['state'] == 'classic' and status['detail'] == 'BUILTIN_GLASS'
     assert status['label'] == 'Built-in glass (non-live)'
     assert not gs.boot.opted_in(kodi.profile)
-    assert not kodi.pref.exists()
+    assert kodi.pref.exists() == bool(snapshot)
 
 
 def test_auto_waits_for_skin_and_distinguishes_new_false_from_legacy_false(kodi):
@@ -119,6 +127,15 @@ def test_default_uses_only_mapped_renderer_with_advancing_frames(kodi, tmp_path,
     '<settings><setting id="BobbiLiquidGlassEnabled">true</setting></settings>',
     '<settings><setting id="BobbiLiquidGlassDisabled">true</setting></settings>',
     '<settings><setting id="BobbiLiquidGlassAuto">true</setting></settings>',
+    '<settings><setting id="BobbiLiquidGlassAuto">false</setting>'
+    '<setting id="BobbiLiquidGlassDisabled">true</setting></settings>',
+    '<settings><setting id="BobbiLiquidGlassAuto">false</setting>'
+    '<setting id="BobbiLiquidGlassEnabled">true</setting></settings>',
+    '<settings><setting id="BobbiLiquidGlassAuto">false</setting>'
+    '<setting id="bobbiliquidglassauto">false</setting></settings>',
+    '<settings><setting id="BobbiLiquidGlassAuto">False</setting></settings>',
+    '<settings><setting id="BobbiLiquidGlassAuto">false</setting>'
+    '<setting id="BobbiLiquidGlassDisabled">0</setting></settings>',
     '<settings>', '<bad/>', pytest.param('x' * (256 * 1024 + 1), id='oversize'),
 ])
 def test_persisted_or_unreadable_choice_is_never_reinitialized(kodi, xml):

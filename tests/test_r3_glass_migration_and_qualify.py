@@ -681,13 +681,20 @@ def test_show_window_guard_and_all_seven_runtime_status_states(tmp_path, monkeyp
     assert st_zh['state'] == 'loaded_unverified'
     assert home_props[(10000, 'Bobbi.Glass.DrawMode')] == 'probe'
     assert home_props[(10000, 'Bobbi.Glass.StateLabel')] == '已加载，等待绘制验证'
-    assert gs.runtime_summary_line(stub_host) == '液态玻璃 · 实时玻璃已生效'
+    assert gs.runtime_summary_line(stub_host) == '液态玻璃 · 已加载，等待绘制验证'
 
     active_lang['val'] = 'resource.language.en_gb'
-    home_props[(10000, 'Bobbi.Glass.DrawMode')] = 'live'  # Verified by RendererWatch.
+    home_props[(10000, 'Bobbi.Glass.DrawMode')] = 'live'
+    assert gs.sync_runtime_property(stub_host)['state'] == 'loaded_unverified'
+    # A service observation on the same window is required in addition to mode.
+    home_props[(10000, 'Bobbi.Glass.Observer')] = 'service'
+    home_props[(10000, 'Bobbi.Glass.DrawMode')] = 'live'
+    home_props[(10000, 'Bobbi.Glass.LiveSurface')] = '(10000, 12000)'
+    home_props[(10000, 'Bobbi.Glass.State')] = 'live_active'
+    home_props[(10000, 'Bobbi.Glass.StateLabel')] = 'Live glass active'
     st_en = gs.sync_runtime_property(stub_host)
     assert st_en['state'] == 'live_active'
-    assert home_props[(10000, 'Bobbi.Glass.StateLabel')] == 'Live glass active'
+    assert st_en['label'] == 'Live glass active'
     assert gs.runtime_summary_line(stub_host) == 'Liquid Glass · Live glass active'
 
     vars_xml = ET.parse(ROOT / 'addons/skin.bobbi.cinema/1080p/Variables.xml').getroot()

@@ -83,8 +83,8 @@ def _requested(xbmc):
 def _fresh_profile():
     """Snapshot before switching skins. Kodi can materialize false on first use.
 
-    A legacy false on disk is indistinguishable from an explicit opt-out.
-    Preserve it, as well as unreadable profiles. Never edit Kodi's XML.
+    Kodi can persist Auto=false alongside Enabled=false before service startup.
+    A legacy Enabled=false alone remains an opt-out. Never edit Kodi's XML.
     """
     try:
         binding = ProfileBinding()
@@ -97,9 +97,18 @@ def _fresh_profile():
         if not 0 < size <= 256 * 1024:
             return None
         root = ET.parse(path).getroot()
+        if root.tag != 'settings':
+            return None
         known = {key.casefold() for key in (SETTING, AUTO, DISABLED)}
-        if root.tag == 'settings' and not any(
-                row.get('id', '').casefold() in known for row in root.iter('setting')):
+        seen = set()
+        for row in root.iter('setting'):
+            key = row.get('id', '').casefold()
+            if key not in known:
+                continue
+            if key in seen or row.text != 'false' or len(row):
+                return None
+            seen.add(key)
+        if not seen or AUTO.casefold() in seen:
             return binding
     except (ImportError, AttributeError, RuntimeError, OSError, ET.ParseError, ValueError, LookupError):
         pass
@@ -251,10 +260,21 @@ class HostOptics:
             proc_root=self.proc_root, pid=pid, now=now, cjk=use_cjk,
         )
         if automatic and status['detail'] in ('NON_COREELEC', 'HOST_UNQUALIFIED_OR_CONFLICT'):
-            zh, en = '内置玻璃外观（非实时）', 'Built-in glass (non-live)'
-            return dict(status, state='classic', detail='BUILTIN_GLASS',
-                        label=zh if use_cjk else en, label_zh=zh, label_en=en)
+            return dict(status, **_builtin_glass(use_cjk))
         return status
+
+
+def _builtin_glass(use_cjk):
+    zh, en = '内置玻璃外观（非实时）', 'Built-in glass (non-live)'
+    return dict(state='classic', detail='BUILTIN_GLASS',
+                label=zh if use_cjk else en, label_zh=zh, label_en=en)
+
+
+def _publish_status(window, status):
+    for key, value in (('Bobbi.Glass.State', status['state']),
+                       ('Bobbi.Glass.StateLabel', status['label'])):
+        if window.getProperty(key) != value:
+            window.setProperty(key, value)
 
 
 def _is_master_profile():
@@ -270,7 +290,7 @@ def _draw_mode(status):
         return 'live'
     # Arm capture while drawing the normal Kodi face. Requiring a glass quad
     # before allowing this first pass would deadlock a working renderer.
-    return 'probe' if status.get('detail') == 'AWAITING_GLASS_DRAW' else 'classic'
+    return 'probe' if status.get('detail') in ('AWAITING_GLASS_DRAW', 'AWAITING_NEXT_FRAME') else 'classic'
 
 
 def _publish_draw_mode(window, mode):
@@ -368,6 +388,7 @@ class RendererWatch:
         window = xbmcgui.Window(10000)
         mode = 'classic'
         observing = False
+        surface = None
         try:
             cinema = (self.ce or self.fresh is not None) and xbmc.getSkinDir() == SKIN
             if cinema and self.fresh is not None:
@@ -375,6 +396,9 @@ class RendererWatch:
                 if (not _requested(xbmc) and not _has(xbmc, DISABLED)
                         and binding.is_current() and xbmc.getSkinDir() == SKIN):
                     xbmc.executebuiltin('Skin.SetBool(' + AUTO + ')', True)
+                    if _has(xbmc, AUTO) and binding.is_current() and xbmc.getSkinDir() == SKIN:
+                        from .i18n import current_locale
+                        _publish_status(window, _builtin_glass(current_locale() != 'en_gb'))
             if self.ce and cinema and _requested(xbmc):
                 if self.process is None:
                     self.process = glass_host.renderer_process(
@@ -418,12 +442,11 @@ class RendererWatch:
                         status = _awaiting_next_frame(status)
                     elif mode in ('probe', 'live'):
                         self.disabled, self.resume_until = False, 0.0
-                        if self.frame and self.frame[0] != surface and self.frame[1] == stamp:
-                            self.advancing = False  # Fresh but drawn on the previous window.
-                        if self.last_swaps is None or swaps < self.last_swaps:
-                            self.advancing = False
-                        elif swaps > self.last_swaps:
-                            self.advancing = True
+                        # Only an unchanged, already observed frame may retain
+                        # progress without an increment on this same surface.
+                        if not self.frame or self.frame[:2] != (surface, stamp):
+                            self.advancing = (self.last_swaps is not None and swaps > self.last_swaps
+                                              and (not self.frame or self.frame[0] == surface))
                         self.last_swaps = swaps
                         if mode == 'live' and not self.advancing:
                             mode = 'probe'
@@ -442,10 +465,7 @@ class RendererWatch:
                             mode, status = 'classic', _classic_surface(status)
                     elif mode == 'live':
                         self.probe_since = None
-                    for key, value in (('Bobbi.Glass.State', status['state']),
-                                       ('Bobbi.Glass.StateLabel', status['label'])):
-                        if window.getProperty(key) != value:
-                            window.setProperty(key, value)
+                    _publish_status(window, status)
                 elif self.process[1] is None or self.process[0] is None:
                     self.process = None  # Transient /proc failure; retry on next poll.
         finally:
@@ -458,12 +478,16 @@ class RendererWatch:
             owner = 'service' if observing else ''
             if (window.getProperty('Bobbi.Glass.Observer') or '') != owner:
                 window.setProperty('Bobbi.Glass.Observer', owner)
+            live_surface = str(surface) if mode == 'live' else ''
+            if (window.getProperty('Bobbi.Glass.LiveSurface') or '') != live_surface:
+                window.setProperty('Bobbi.Glass.LiveSurface', live_surface)
             _publish_draw_mode(window, mode)
 
     def close(self):
         import xbmcgui
         window = xbmcgui.Window(10000)
         window.setProperty('Bobbi.Glass.Observer', '')
+        window.setProperty('Bobbi.Glass.LiveSurface', '')
         _publish_draw_mode(window, 'classic')
 
 
@@ -471,6 +495,22 @@ def _awaiting_next_frame(status):
     zh, en = glass_host.RUNTIME_LABELS['loaded_unverified']
     return dict(status, state='loaded_unverified', detail='AWAITING_NEXT_FRAME',
                 label=zh if status['label'] == status['label_zh'] else en, label_zh=zh, label_en=en)
+
+
+def _observed_status(status, gui, window):
+    """A single heartbeat cannot confirm progress on the current surface."""
+    if status['state'] not in ('live_active', 'loaded_unverified', 'status_unconfirmed'):
+        return status
+    surface = RendererWatch._surface(gui)
+    if not _qualified(surface):
+        return _classic_surface(status)
+    if status['state'] == 'live_active' and not (
+            window.getProperty('Bobbi.Glass.Observer') == 'service'
+            and window.getProperty('Bobbi.Glass.DrawMode') == 'live'
+            and window.getProperty('Bobbi.Glass.State') == 'live_active'
+            and window.getProperty('Bobbi.Glass.LiveSurface') == str(surface)):
+        return _awaiting_next_frame(status)
+    return status
 
 
 def sync_runtime_property(host=None, *, opted_in=None):
@@ -486,28 +526,25 @@ def sync_runtime_property(host=None, *, opted_in=None):
     try:
         import xbmcgui
         window = xbmcgui.Window(10000)
-        if (st['state'] in ('live_active', 'loaded_unverified', 'status_unconfirmed')
-                and not _qualified(RendererWatch._surface(xbmcgui))):
-            st = _classic_surface(st)
+        st = _observed_status(st, xbmcgui, window)
         if (window.getProperty('Bobbi.Glass.Observer') == 'service'
                 and st['detail'] in ('STATS_EXPIRED','AWAITING_GLASS_DRAW',
-                                     'LIVE_RENDERING_CONFIRMED','RENDERER_RUNTIME_DISABLED')):
+                                     'LIVE_RENDERING_CONFIRMED','RENDERER_RUNTIME_DISABLED',
+                                     'AWAITING_NEXT_FRAME')):
             # The owner can compare observations on this surface; this
             # one-off query cannot. Explicit mode=0 and user-off still win.
             if (window.getProperty('Bobbi.Glass.DrawMode') == 'classic'
                     and window.getProperty('Bobbi.Glass.State') == 'fallback_unavailable'
                     and st['detail'] != 'RENDERER_RUNTIME_DISABLED'):
                 return _classic_surface(st)
-            return st
-        mode = _draw_mode(st)
-        if mode == 'live' and window.getProperty('Bobbi.Glass.DrawMode') != 'live':
-            # A one-off settings query cannot prove progress between frames.
-            st, mode = _awaiting_next_frame(st), 'probe'
-        window.setProperty('Bobbi.Glass.State', str(st['state']))
-        window.setProperty('Bobbi.Glass.StateLabel', str(st['label']))
-        _publish_draw_mode(window, mode)
+            if (st['detail'] != 'AWAITING_NEXT_FRAME'
+                    or window.getProperty('Bobbi.Glass.DrawMode') != 'live'):
+                return st
+        _publish_status(window, st)
+        _publish_draw_mode(window, _draw_mode(st))
     except (ImportError, AttributeError, RuntimeError):
-        pass
+        if st['state'] == 'live_active':
+            return _awaiting_next_frame(st)
     return st
 
 
@@ -523,10 +560,8 @@ def runtime_summary_line(host=None):
     if st['state'] in ('live_active', 'loaded_unverified', 'status_unconfirmed'):
         try:
             import xbmcgui
-            surface = RendererWatch._surface(xbmcgui)
-        except ImportError:
-            surface = None
-        if not _qualified(surface):
+            st = _observed_status(st, xbmcgui, xbmcgui.Window(10000))
+        except (ImportError, AttributeError, RuntimeError):
             st = _classic_surface(st)
     prefix = 'Liquid Glass · ' if loc == 'en_gb' else '液态玻璃 · '
     return prefix + str(st['label'])
