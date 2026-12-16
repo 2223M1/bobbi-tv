@@ -450,11 +450,7 @@ class RendererWatch:
             self.disabled, self.resume_until = False, 0.0
         return mode, status
 
-    def _surface_status(self, surface):
-        status = glass_host.inspect_runtime_status(
-            opted_in=True, is_coreelec=True, host_available=False,
-            owned_86_present=False, runtime_dir=boot.RUNTIME,
-            process=self.process, max_stats_age_sec=4)
+    def _surface_status(self, status, surface):
         now = time.monotonic()
         mode, status = self._frame_status(status, surface, now)
         if not _qualified(surface) or self.probe_blocked:
@@ -482,8 +478,13 @@ class RendererWatch:
             if not self.ce or not _requested(xbmc) or not self._mapped():
                 return
             observing = True
+            sample = glass_host.inspect_runtime_status(
+                opted_in=True, is_coreelec=True, host_available=False,
+                owned_86_present=False, runtime_dir=boot.RUNTIME,
+                process=self.process, max_stats_age_sec=4)
+            # Reading stats can span a dialog change. Only qualify the current window.
             surface = self._surface(xbmcgui)
-            mode, status = self._surface_status(surface)
+            mode, status = self._surface_status(sample, surface)
             _publish_status(window, status)
         finally:
             if mode == 'classic':

@@ -330,3 +330,21 @@ def test_resume_does_not_promote_an_unobserved_pre_disable_positive_sample(quali
     assert s.tick() == 'probe'
     s.publish(14)
     assert s.tick() == 'live'
+
+
+def test_switch_during_renderer_read_cannot_publish_live_for_previous_window(qualified_renderer, monkeypatch):
+    s = qualified_renderer
+    s.surface[:] = 10000, 0
+    s.publish(10)
+    assert s.tick() == 'probe'
+    inspect = gs.glass_host.inspect_runtime_status
+
+    def open_dialog(**kwargs):
+        result = inspect(**kwargs)
+        s.surface[:] = 13001, 0
+        return result
+
+    monkeypatch.setattr(gs.glass_host, 'inspect_runtime_status', open_dialog)
+    s.publish(11)
+    assert s.tick() == 'classic'
+    assert not s.properties.get('Bobbi.Glass.LiveSurface')

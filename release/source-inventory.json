@@ -1219,7 +1219,7 @@
       "lib/bobbi_platform/emby_session.py": "2a5e3931919f4870181d4dd85bae5d450fd5ea8b3b1c2401ffab3a0e753d7fff",
       "lib/bobbi_platform/emby_version_resume.py": "896a68b81139369056a29526c3d15f6586f41663059ce1e302fffaa2faa93c3b",
       "lib/bobbi_platform/environment.py": "5d5bc2397500dc3eebe94c1c1e382f98fa05d5a15ac4df3a471d7a65ce8012ba",
-      "lib/bobbi_platform/glass_settings.py": "0690dd51702261b9b55da748c237c9dfec77ed0ac0b95fc0a38808dc1f8aee23",
+      "lib/bobbi_platform/glass_settings.py": "30728630d81c555660111be8d4b1aebd080824aac9da57f9545b6952cd7ae19e",
       "lib/bobbi_platform/home_layout_presets.py": "e3ba83cea5f9a639cb4bb5d113b49e5cd5a73315655850d9a678c657e6bf550d",
       "lib/bobbi_platform/home_preferences.py": "299336c463f9c27b9641ab5c961e096beda63ccec7c9d725c164a1198307004f",
       "lib/bobbi_platform/home_rails_meta.py": "409508e426d6f86fe061c77af084733e7445bd1ec073609f75684011d8329b00",
