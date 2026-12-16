@@ -44,7 +44,7 @@ def find_sources(ids, mode, season, episode, year, aliases, release_order,
     import json
     from bobbi_core.sharelib_catalog import search, fields, verified
     from bobbi_catalog.identity import media_key
-    from lib.domain.torrent import TorrentStream
+    from lib.domain.torrent import TorrentStream, catalog_identity
     from lib.utils.general.processors import PreProcessBuilder
     from lib.utils.kodi.utils import kodilog
     spec = dict(tmdb_id=ids['tmdb_id'], mode=mode, season=season, episode=episode,
@@ -58,8 +58,7 @@ def find_sources(ids, mode, season, episode, year, aliases, release_order,
         sources = []
         for row in rows:
             source = TorrentStream(**fields(row))
-            source.catalogIdentity = dict(tmdb_id=str(ids['tmdb_id']), mode=mode,
-                                          season=season, episode=episode)
+            source.catalogIdentity = catalog_identity(ids['tmdb_id'], mode, season, episode)
             # Metadata age is never proof of file readability or account scope.
             source.verifiedShareFile = verified(row)
             sources.append(source)

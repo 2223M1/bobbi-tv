@@ -35,7 +35,7 @@ def find_sources(ids, mode, season, episode, year, aliases, release_order, deadl
     from bobbi_catalog.catalog import search
     from bobbi_catalog.api import Client
     from bobbi_catalog.identity import media_key
-    from lib.domain.torrent import TorrentStream
+    from lib.domain.torrent import TorrentStream, catalog_identity
     from lib.utils.general.processors import PreProcessBuilder
     from lib.utils.kodi.utils import kodilog
     import json
@@ -53,8 +53,7 @@ def find_sources(ids, mode, season, episode, year, aliases, release_order, deadl
         share_reader=context.reader,
         diagnostic=lambda value: kodilog('AM6B QQdocs search: ' + json.dumps(value, sort_keys=True)))]
     for source in sources:
-        source.catalogIdentity = dict(tmdb_id=str(ids['tmdb_id']), mode=mode,
-                                      season=season, episode=episode)
+        source.catalogIdentity = catalog_identity(ids['tmdb_id'], mode, season, episode)
     PreProcessBuilder(sources).extract_codec_hdr().filter_by_quality()
     return sources
 

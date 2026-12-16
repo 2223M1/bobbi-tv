@@ -142,6 +142,7 @@ def _load_legacy_index(path=None):
 def find_sources(data, tmdb_id, mode, season=None, episode=None):
     if not tmdb_id:
         return []
+    from lib.domain.torrent import catalog_identity
     kind = 'tv' if mode in {'tv', 'anime', 'episode'} else 'movie'
     results = []
     for title in data.get('titles', []):
@@ -149,8 +150,7 @@ def find_sources(data, tmdb_id, mode, season=None, episode=None):
             continue
         for source in title['sources']:
             if kind == 'movie' or (str(source.get('season')) == str(season) and str(source.get('episode')) == str(episode)):
-                identity = dict(tmdb_id=str(tmdb_id), mode='movies' if kind == 'movie' else 'tv',
-                                season=season, episode=episode)
+                identity = catalog_identity(tmdb_id, 'movies' if kind == 'movie' else 'tv', season, episode)
                 results.append(to_source(data, source, identity))
     return results
 
@@ -213,8 +213,8 @@ def handle(params):
                     'genre_ids': [16] if title.get('anime') else [],
                     'tv_data': {'season': int(season), 'episode': int(episode)} if season and episode else {}})
             # Sidecars remain associated with each exact selected file.
-            identity = dict(tmdb_id=str(title.get('tmdb_id', '')), mode=info['mode'],
-                            season=season, episode=episode)
+            from lib.domain.torrent import catalog_identity
+            identity = catalog_identity(info['ids']['tmdb_id'], info['mode'], season, episode)
             sources = [to_source(data, entry, identity) for entry in entries]
             import xbmc
             if xbmc.getSkinDir() != 'skin.bobbi.cinema':

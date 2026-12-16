@@ -3,7 +3,7 @@ import re
 
 from bobbi_core.library_labels import ref, visible_name
 from bobbi_core.search_completion import SearchCompletion, SearchResults
-from lib.domain.torrent import OwnedFile
+from lib.domain.torrent import OwnedFile, catalog_identity
 
 LABELS = {'emby': 'Emby', 'jellyfin': 'Jellyfin'}
 
@@ -38,9 +38,9 @@ def registered_providers(binding):
 def candidates(transport, provider, target):
     page = transport[2]('catalog_picker_variants', dict(provider=provider, target=target), timeout=2)
     rows = []
-    identity = dict(tmdb_id=target['key'].rsplit(':', 1)[1],
-                    mode='tv' if target['episode'] is not None else 'movies',
-                    season=target['season'], episode=target['episode'])
+    identity = catalog_identity(target['key'].rsplit(':', 1)[1],
+                                'tv' if target['episode'] is not None else 'movies',
+                                target['season'], target['episode'])
     for record in page['items']:
         params = dict(provider=provider, scope=page['scope'], object_id=record['file'])
         labels = {ref('owned:' + provider, k): (visible_name(v) or '片库 ' + k[:8]) + ' · ' + LABELS[provider]

@@ -2,6 +2,28 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List
 
 
+def catalog_identity(tmdb_id, mode, season, episode):
+    """Picker metadata only. Providers still validate the account and exact file."""
+    return dict(tmdb_id=str(tmdb_id), mode=mode, season=season, episode=episode)
+
+
+def catalog_identity_matches(source, context):
+    """Equal evidence for all catalogues, bound to this exact media request."""
+    identity = getattr(source, 'catalogIdentity', None)
+    if not isinstance(identity, dict) or not identity:
+        return False
+    requested = (context.get('ids') or {}).get('tmdb_id')
+    if not requested or str(identity.get('tmdb_id')) != str(requested):
+        return False
+    if identity.get('mode') != context.get('mode'):
+        return False
+    if context.get('mode') == 'tv':
+        tv = context.get('tv_data') or {}
+        return all(tv.get(k) is not None and str(identity.get(k)) == str(tv[k])
+                   for k in ('season', 'episode'))
+    return context.get('mode') == 'movies'
+
+
 @dataclass
 class TorrentStream:
     # Identification

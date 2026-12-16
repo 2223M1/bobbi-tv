@@ -6,6 +6,7 @@ Size is deliberately not a quality score (packs and multi-audio inflate it).
 """
 import re
 
+from lib.domain.torrent import catalog_identity_matches
 from lib.utils.general.source_resolution import source_resolution
 from lib.utils.general.release_quality import anime_context, cinema_quality_order, release_filename, release_quality, split_release_name
 from lib.utils.kodi.kodi_formats import video_extensions
@@ -57,23 +58,6 @@ def chinese_subtitle_preference(source):
     if not preference:
         return 0, language if '字幕' in title else ''
     return preference, '外挂中文' if preference == 2 else '内嵌中文'
-
-
-def catalog_identity_matches(source, context):
-    """Equal evidence for all catalogues, bound to this exact media request."""
-    identity = getattr(source, 'catalogIdentity', None)
-    if not isinstance(identity, dict) or not identity:
-        return False
-    requested = (context.get('ids') or {}).get('tmdb_id')
-    if not requested or str(identity.get('tmdb_id')) != str(requested):
-        return False
-    if identity.get('mode') != context.get('mode'):
-        return False
-    if context.get('mode') == 'tv':
-        tv = context.get('tv_data') or {}
-        return all(tv.get(k) is not None and str(identity.get(k)) == str(tv[k])
-                   for k in ('season', 'episode'))
-    return context.get('mode') == 'movies'
 
 
 def uses_anime_groups(context, source):
