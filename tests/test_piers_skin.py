@@ -123,7 +123,15 @@ def test_home_actions_use_same_selected_item_and_reachable_exit():
         assert button.findtext('ondown') == focus
         assert [x.text for x in button.findall('onclick')] == [
             focus, f'Action({action})'] + (['SetFocus(9681)'] if i == 9684 else [])
-    assert group.findtext(".//control[@id='9684']/label") == '$LOCALIZE[31739]'
+    for ident, word in [(9682, 31733), (9683, 31033), (9684, 31739)]:
+        button = group.find(f".//control[@id='{ident}']")
+        assert button.findtext('label') == f'$LOCALIZE[{word}]'
+        hint = group.find(f".//control[label='$INFO[Control.GetLabel({ident})]']")
+        assert hint.get('type') == 'label'
+        assert hint.findtext('visible') == f'Control.HasFocus({ident})'
+        assert int(hint.findtext('top')) > 640
+        assert int(hint.findtext('top')) + int(hint.findtext('height')) <= 710
+        assert button.find('texturefocus').get('colordiffuse') == 'focus'
     motion = [node for node in home.iter('animation') if 'HomeStageOpen' in node.get('condition', '')]
     assert {node.get('time') for node in motion} == {'180', '0'}
     assert all(('!Skin.HasSetting(BobbiReduceMotion)' in node.get('condition')) ==

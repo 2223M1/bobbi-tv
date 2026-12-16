@@ -1318,7 +1318,7 @@
       "resources/language_packs/provenance.json": "ef6c2702fd4fecdd0910a2b058ea5cfe1ee02357d4e8672f24a5873ce0470d98",
       "resources/language_packs/resource.language.zh_cn-11.0.105.zip": "3afd256581ffb40c6439c8f55f00db747459d97b0e664f97b84aab6a81821a9a",
       "resources/renderer/ce-armhf/libbobbi_liquid_glass.so": "412845696b3370d7e190ee4045138cda46855bd6f8d2c7c99a0c7bc9a37c0647",
-      "resources/renderer/glass_assets.json": "c22251e34b7358789fa46b9350639b50e2777e985a66f89d534e327379f85efd",
+      "resources/renderer/glass_assets.json": "f67e2d1b9588591544f9d3172f51611a396873b08531056a759c552feb56178b",
       "resources/skins/Default/1080i/account-login.xml": "56e71dc6a915d3216dbcd7e9337ed0e5c80c1660f10c9afc8d98ec9996a9cb45",
       "resources/skins/Default/1080i/source-picker.xml": "c5bad03e46d80f2d9adb1f6d5d82f0a27949a73d59ee9b93aaf62378f8855201"
     },
@@ -1390,7 +1390,7 @@
       "1080p/Includes_Compatibility.xml": "44e26fad114c1cbd4e3a29a40ea995b8f52e8e3a43f28732cba3acf662791be1",
       "1080p/Includes_CustomSection.xml": "6cfd4e33e8270d1bbf09bd22ebc6352833eaafd3e0e04644918592654a5f23d9",
       "1080p/Includes_Dialogs.xml": "e4eddf076a0abe2560a967e159464fee6c5167524e1b80a792b229c63efe2c48",
-      "1080p/Includes_Home.xml": "c4e3698905bf73600ee983977337d9f739bd3ecd108144d541f0d2ac5234e6aa",
+      "1080p/Includes_Home.xml": "aeadd47290125b9622dead6a2e7cdbec77ced631e040f9570bbc40db2357446d",
       "1080p/Includes_HomeHero.generated.xml": "7c0c799dbc856a61f30dd62f58a43e516aa1d3a4eae03230523499ec06c00123",
       "1080p/Includes_HomeNav.generated.xml": "8681e8b1582167c02396bfe2f64d6ada11bb2230b4f6a6b7eb5f0529cf035d08",
       "1080p/Includes_HomeRails.generated.xml": "14438d9932f7886e0e82a0cd45a23493844aaf48867f83dd2f2e399841eac590",
