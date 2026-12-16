@@ -90,10 +90,16 @@ class HomeCache:
         self.profile = profile
         self.expires = None
 
+    def matches_revision(self):
+        try:
+            return self.window.getProperty(self.prop) == self.revision
+        except (AttributeError, RuntimeError):
+            return False
+
     def current(self, now):
         try:
             return ((self.expires is None or now < self.expires)
-                    and self.window.getProperty(self.prop) == self.revision
+                    and self.matches_revision()
                     and (self.key is None or self.key == _key(self.path.parent, self.scope)))
         except (AttributeError, OSError, ValueError, TypeError, KeyError, RuntimeError):
             return False

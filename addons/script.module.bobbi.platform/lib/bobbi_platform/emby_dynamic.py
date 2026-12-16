@@ -897,7 +897,8 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
             if cancelled():
                 outcome = None
                 return False
-            if not binding.is_current() or store.emby_binding()[1] != browse_binding:
+            if ((cache is not None and not cache.matches_revision())
+                    or not binding.is_current() or store.emby_binding()[1] != browse_binding):
                 outcome = 'changed'
                 return False
             return True
@@ -939,7 +940,7 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
                 # Storage errors must reach the partial-result handler.
                 if store.source_snapshot(source.id) != (source, revision):
                     return []  # Only this source changed.
-                records, _ = client.page_rows(query, 1, PAGE, display=True)
+                records, _ = client.page_rows(query, 1, per_source_limit, display=True)
                 return records
 
         for index, (source, rev) in enumerate(emby_sources):

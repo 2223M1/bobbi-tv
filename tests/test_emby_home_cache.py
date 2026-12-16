@@ -13,7 +13,7 @@ from test_library_plugin import plugin
 
 @pytest.fixture
 def home(plugin, monkeypatch):
-    state = SimpleNamespace(now=100., calls=[], slow=set(), title='Movie', delay=.1, on_page=lambda: None)
+    state = SimpleNamespace(now=100., calls=[], limits=[], slow=set(), title='Movie', delay=.1, on_page=lambda: None)
     monkeypatch.setattr(emby_dynamic, 'time', SimpleNamespace(monotonic=lambda: state.now))
 
     def save(user):
@@ -33,6 +33,7 @@ def home(plugin, monkeypatch):
         if path == '/Users/' + user:
             return {'Id': user}
         assert path in ('/Users/' + user + '/Items', '/Users/' + user + '/Items/Resume')
+        state.limits.append(kwargs['query']['Limit'])
         state.on_page()
         item = dict(Id='m1', Type='Movie', Name=state.title, RunTimeTicks=1000_000_000,
                     UserData={'PlaybackPositionTicks': 500_000_000, 'Played': False},
@@ -83,6 +84,24 @@ def test_home_cold_warm_and_refresh(home, plugin, section):
     plugin.props['Bobbi.Rail.Revision.emby_' + section] = '2'
     assert home.visit(section) == cold
     assert plugin.rows[0][1].label == 'Changed'
+
+
+@pytest.mark.parametrize('accounts, limit', [(1, 20), (2, 10), (3, 6), (6, 4)])
+def test_rail_requests_only_its_share_of_each_account(home, accounts, limit):
+    for user in 'bcdef'[:accounts-1]:
+        home.save(user)
+    assert home.visit()[2] == accounts
+    assert home.limits == [limit] * accounts
+    assert home.visit() == (0, 0., accounts)
+
+
+def test_replaced_rail_skips_remaining_accounts_and_cache(home, plugin):
+    home.save('b')
+    home.on_page = lambda: plugin.props.update({'Bobbi.Rail.Revision.emby_resume': '2'})
+    assert home.visit() == (3, .3, 0)
+    assert not plugin.ended[0][1]['succeeded']
+    assert not home.file.exists()
+    assert home.visit() == (6, .6, 2)
 
 
 def test_home_slow_active_and_fast_second(home, plugin):
