@@ -348,3 +348,14 @@ def test_switch_during_renderer_read_cannot_publish_live_for_previous_window(qua
     s.publish(11)
     assert s.tick() == 'classic'
     assert not s.properties.get('Bobbi.Glass.LiveSurface')
+
+
+def test_stopping_observer_clears_live_claim_and_restores_classic(qualified_renderer):
+    state = qualified_renderer
+    state.surface[:] = 10000, 0
+    state.live()
+    state.watch.close()
+    assert state.properties[DRAW_MODE] == 'classic'
+    assert state.properties['Bobbi.Glass.State'] == 'classic'
+    assert state.properties['Bobbi.Glass.StateLabel'] == 'Classic appearance'
+    assert not state.properties['Bobbi.Glass.LiveSurface']

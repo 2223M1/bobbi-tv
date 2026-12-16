@@ -5,28 +5,33 @@ import xml.etree.ElementTree as ET
 SKIN = Path(__file__).resolve().parents[1] / 'addons/skin.bobbi.cinema/1080p'
 
 
-def test_stock_glass_uses_surfaces_without_claiming_native_capture():
-    variables = ET.parse(SKIN / 'Variables.xml')
-    builtin = variables.find("expression[@name='BobbiGlassBuiltin']")
-    assert builtin.text == '$EXP[BobbiGlassEnabled] + !$EXP[BobbiGlassCapture]'
-    for name in ('BobbiGlassFloating', 'BobbiGlassControls', 'BobbiGlassSidebar'):
-        values = variables.find("variable[@name='%s']" % name)
-        assert values[0].get('condition') == '$EXP[BobbiGlassBuiltin]'
-        assert 128 <= int(values[0].text[:2], 16) <= 210
-        assert values[-1].text == 'FFFFFFFF'  # original texture for live capture or explicit off
-    assert variables.find("variable[@name='BobbiSheetScrim']/value").text == '59000000'
-    assert variables.find("variable[@name='BobbiMattePanelColor']/value").text.startswith('D5')
+def test_missing_renderer_uses_the_same_textures_as_glass_off():
+    # The automatic preference must never recolor a failed or unavailable surface.
+    textures = {
+        'Includes.xml': ['sidebar-classic.png', 'back-pill-164x60.png', 'back-pill-180x60.png', 'glass-pill-56.png'],
+        'Includes_Home.xml': ['hero-circle-66.png', 'dots-pill-bg.png'],
+        'DialogVideoInfo.xml': ['glass-pill-66.png'],
+    }
+    for filename, assets in textures.items():
+        tree = ET.parse(SKIN / filename)
+        for asset in assets:
+            faces = [n for n in tree.iter() if n.text == 'bobbi/glass/' + asset]
+            assert faces and all('colordiffuse' not in face.attrib for face in faces), asset
 
-
-def test_static_glass_floats_on_navigation_and_controls_only():
     includes = ET.parse(SKIN / 'Includes.xml')
+    assert includes.find("include[@name='CCIdleFace']//texture").attrib == {}
+    osd = ET.parse(SKIN / 'Includes_OSD.xml')
+    assert osd.find(".//texture[.='bobbi/glass/capsule-66.png']").get('colordiffuse') == '1CFFFFFF'
+
+
+def test_original_colors_and_content_are_preserved():
+    variables = ET.parse(SKIN / 'Variables.xml')
+    assert variables.find("expression[@name='BobbiGlassBuiltin']") is None
+    for name in ('ControlSurface', 'SearchFieldSurface', 'SearchFilterSurface'):
+        surface = variables.find(f"variable[@name='Bobbi{name}']")
+        assert surface[0].text == 'classic_control'
+        assert surface[0].get('condition') == '!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)'
     home = ET.parse(SKIN / 'Includes_Home.xml')
-    assert any(t.text.endswith('/sidebar-classic.png') and t.get('colordiffuse') == '$VAR[BobbiGlassSidebar]'
-               for t in includes.iter('texture') if t.text)
-    assert includes.find("include[@name='CCIdleFace']//texture").get('colordiffuse') == '$VAR[BobbiGlassControls]'
-    for name in ('HeroRoundAction', 'HomePageTrack'):
-        assert any(t.get('colordiffuse') == '$VAR[BobbiGlassFloating]' for t in
-                   home.find("include[@name='%s']" % name).iter('texture'))
     for name in ('WideArt', 'ATVPoster'):
         art = home.find("include[@name='%s']" % name)
         assert art is not None and 'BobbiGlass' not in ET.tostring(art, encoding='unicode')

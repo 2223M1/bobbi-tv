@@ -254,20 +254,17 @@ class HostOptics:
         # launcher or claims that an old drop-in is pending a restart.
         check_host = user_on and is_ce and not automatic
         owned_86 = check_host and self.drop.exists() and (_matches(self.drop, UNIT) or _previous(self.drop))
-        status = glass_host.inspect_runtime_status(
+        return glass_host.inspect_runtime_status(
             opted_in=user_on, is_coreelec=is_ce, host_available=check_host and self.available(),
             owned_86_present=owned_86, storage=self.storage, runtime_dir=boot.RUNTIME,
             proc_root=self.proc_root, pid=pid, now=now, cjk=use_cjk,
         )
-        if automatic and status['detail'] in ('NON_COREELEC', 'HOST_UNQUALIFIED_OR_CONFLICT'):
-            return dict(status, **_builtin_glass(use_cjk))
-        return status
 
 
-def _builtin_glass(use_cjk):
-    zh, en = '内置玻璃外观（非实时）', 'Built-in glass (non-live)'
-    return dict(state='classic', detail='BUILTIN_GLASS',
-                label=zh if use_cjk else en, label_zh=zh, label_en=en)
+def _publish_classic(window):
+    from .i18n import current_locale
+    zh, en = glass_host.RUNTIME_LABELS['classic']
+    _publish_status(window, {'state': 'classic', 'label': en if current_locale() == 'en_gb' else zh})
 
 
 def _publish_status(window, status):
@@ -297,6 +294,8 @@ def _publish_draw_mode(window, mode):
     key = 'Bobbi.Glass.DrawMode'
     if window.getProperty(key) != mode:
         window.setProperty(key, mode)
+    if mode == 'classic' and window.getProperty('Bobbi.Glass.State') == 'live_active':
+        _publish_classic(window)
 
 
 # A mapped renderer can tint an unverified Python WindowXMLDialog before it has
@@ -383,7 +382,6 @@ class RendererWatch:
             return None
 
     def _enable_default(self, xbmc, window):
-        from .i18n import current_locale
         binding, self.fresh = self.fresh, None
         if _requested(xbmc) or _has(xbmc, DISABLED):
             return
@@ -394,7 +392,7 @@ class RendererWatch:
         if same_profile():
             xbmc.executebuiltin('Skin.SetBool(' + AUTO + ')', True)
             if _has(xbmc, AUTO) and same_profile():
-                _publish_status(window, _builtin_glass(current_locale() != 'en_gb'))
+                _publish_classic(window)
 
     def _mapped(self):
         if self.process is None:

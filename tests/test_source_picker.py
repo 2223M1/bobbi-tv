@@ -127,7 +127,7 @@ def test_picker_geometry_and_reduced_motion():
     right = page.find(".//control[@id='9810']")
     assert right.findtext('onleft') == '9800' and left.findtext('onright') == '9810'
     sidebar, = (node for node in page.iter('texture') if node.text == 'bobbi/glass/sidebar-classic.png')
-    assert sidebar.get('colordiffuse') == '$VAR[BobbiGlassSidebar]'
+    assert sidebar.get('colordiffuse') is None
     assert any(n.text == '$VAR[BobbiTimeAMPM]' for n in page.iter('label'))
     assert left.findtext('width') == '320'
     assert left.find('itemlayout').get('height') == '78'

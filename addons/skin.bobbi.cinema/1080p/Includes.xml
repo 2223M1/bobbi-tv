@@ -263,7 +263,7 @@
     <definition>
       <control type="image">
         <left>0</left><top>0</top><width>$PARAM[width]</width><height>$PARAM[height]</height>
-        <texture colordiffuse="$VAR[BobbiGlassControls]">$PARAM[face]</texture>
+        <texture>$PARAM[face]</texture>
         <visible>!Control.HasFocus($PARAM[id]) + !$EXP[BobbiGlassCapture]</visible>
       </control>
       <control type="image">
@@ -334,7 +334,7 @@
     <definition>
       <control type="image">
         <left>$PARAM[x]</left><top>$PARAM[y]</top><width>$PARAM[w]</width><height>$PARAM[h]</height>
-        <texture colordiffuse="$VAR[BobbiGlassFloating]" diffuse="bobbi/glass/lg-nav-pill.png" border="28,0,28,0">bobbi/glass/glass-pill-56.png</texture>
+        <texture diffuse="bobbi/glass/lg-nav-pill.png" border="28,0,28,0">bobbi/glass/glass-pill-56.png</texture>
         <visible>$PARAM[visible]</visible>
       </control>
     </definition>
@@ -464,7 +464,7 @@
         </control>
         <control type="image">
           <left>50</left><top>50</top><width>180</width><height>60</height>
-          <texture colordiffuse="$VAR[BobbiGlassFloating]" diffuse="bobbi/glass/lg-nav-pill.png">bobbi/glass/back-pill-180x60.png</texture>
+          <texture diffuse="bobbi/glass/lg-nav-pill.png">bobbi/glass/back-pill-180x60.png</texture>
         </control>
         <control type="image">
           <left>55</left><top>55</top><width>50</width><height>50</height>
@@ -485,7 +485,7 @@
         </control>
         <control type="image">
           <left>50</left><top>50</top><width>164</width><height>60</height>
-          <texture colordiffuse="$VAR[BobbiGlassFloating]" diffuse="bobbi/glass/lg-nav-pill.png">bobbi/glass/back-pill-164x60.png</texture>
+          <texture diffuse="bobbi/glass/lg-nav-pill.png">bobbi/glass/back-pill-164x60.png</texture>
         </control>
         <control type="image">
           <left>55</left><top>55</top><width>50</width><height>50</height>
@@ -511,7 +511,7 @@
         </control>
         <control type="image">
           <left>50</left><top>50</top><width>164</width><height>60</height>
-          <texture colordiffuse="$VAR[BobbiGlassFloating]" diffuse="bobbi/glass/lg-nav-pill.png">bobbi/glass/back-pill-164x60.png</texture>
+          <texture diffuse="bobbi/glass/lg-nav-pill.png">bobbi/glass/back-pill-164x60.png</texture>
         </control>
         <control type="image">
           <left>55</left><top>55</top><width>50</width><height>50</height>
@@ -549,7 +549,7 @@
         </control>
         <control type="image">
           <left>35</left><top>35</top><width>340</width><height>1010</height>
-          <texture colordiffuse="$VAR[BobbiGlassSidebar]" diffuse="bobbi/glass/lg-sidebar.png">bobbi/glass/sidebar-classic.png</texture>
+          <texture diffuse="bobbi/glass/lg-sidebar.png">bobbi/glass/sidebar-classic.png</texture>
           <visible>!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)</visible>
         </control>
         <control type="image">

@@ -72,10 +72,10 @@ def test_fresh_profile_defaults_once_without_host_changes(kodi, monkeypatch, ce,
     assert kodi.events == ['Skin.SetBool(BobbiLiquidGlassAuto)']
     assert kodi.props['Bobbi.Glass.DrawMode'] == 'classic'
     assert kodi.props['Bobbi.Glass.State'] == 'classic'
-    assert kodi.props['Bobbi.Glass.StateLabel'] == 'Built-in glass (non-live)'
+    assert kodi.props['Bobbi.Glass.StateLabel'] == 'Classic appearance'
     status = gs.sync_runtime_property()
-    assert status['state'] == 'classic' and status['detail'] == 'BUILTIN_GLASS'
-    assert status['label'] == 'Built-in glass (non-live)'
+    assert status['detail'] == ('HOST_UNQUALIFIED_OR_CONFLICT' if ce else 'NON_COREELEC')
+    assert 'classic appearance' in status['label'].lower()
     assert not gs.boot.opted_in(kodi.profile)
     assert kodi.pref.exists() == bool(snapshot)
 
@@ -219,5 +219,9 @@ def test_skin_uses_automatic_preference_but_capture_still_needs_probe_or_live():
                        ' | String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),probe)]]')
     toggle = ET.parse(folder / 'Includes_Dialogs.xml').find("include[@name='SkinToggle']/definition/control")
     assert '[$PARAM[glass] + $EXP[BobbiGlassEnabled]]' in toggle.findtext('selected')
-    status = variables.find("variable[@name='BobbiGlassSettingsState']/value")
-    assert '$EXP[BobbiGlassEnabled]' in status.get('condition') and status.text == '$LOCALIZE[31649]'
+    status = variables.find("variable[@name='BobbiGlassSettingsState']")
+    assert status[0].get('condition') == '!$EXP[BobbiGlassEnabled]'
+    assert status[0].text == '$LOCALIZE[31461]'
+    assert status[-1].text == '$LOCALIZE[31650]'  # Classic until verified.
+    live, = [v for v in status if v.text == '$LOCALIZE[31649]']
+    assert all(token in live.get('condition') for token in ('Observer),service', 'DrawMode),live', 'State),live_active'))
