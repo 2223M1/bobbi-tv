@@ -1318,7 +1318,7 @@
       "resources/language_packs/provenance.json": "ef6c2702fd4fecdd0910a2b058ea5cfe1ee02357d4e8672f24a5873ce0470d98",
       "resources/language_packs/resource.language.zh_cn-11.0.105.zip": "3afd256581ffb40c6439c8f55f00db747459d97b0e664f97b84aab6a81821a9a",
       "resources/renderer/ce-armhf/libbobbi_liquid_glass.so": "412845696b3370d7e190ee4045138cda46855bd6f8d2c7c99a0c7bc9a37c0647",
-      "resources/renderer/glass_assets.json": "17c1ca210ec4fbc0b87a08220317197211f43779219efee3dd657b0436c019b0",
+      "resources/renderer/glass_assets.json": "53acc7834d9233927e9d9a04797c92e76004c085d7df5e26df5252629a98abcf",
       "resources/skins/Default/1080i/account-login.xml": "56e71dc6a915d3216dbcd7e9337ed0e5c80c1660f10c9afc8d98ec9996a9cb45",
       "resources/skins/Default/1080i/source-picker.xml": "3eb328a4d57a0f4bb808a08fd2c3092095f3f9e13aec6f797bbd37432208b60a"
     },
@@ -1384,7 +1384,7 @@
       "1080p/FileManager.xml": "7a6e1066339376b2a1106f4360667a5a2ffbe961d9f7ebbfebe22b91e753774d",
       "1080p/Font.xml": "ed4c81100eaffa640b1b39b658ef1ac8830534cd1cf8802515c2c3ba5a4ca73f",
       "1080p/GameOSD.xml": "4e73de2d1e286e431b1699e0ce3a0304258d593acadbd446c693506c5b9a7862",
-      "1080p/Home.xml": "7b950e10cff8890233c7bc3a7abb3e7d01fe7e07f1e91cc2423a0d799dfea7e4",
+      "1080p/Home.xml": "136173aacef26f3b8013c898b7a78c364ac99cf26d4559b8d27200ac793fb360",
       "1080p/Includes.xml": "4740bfde577744eda279b0a4b0e3a80f64d01b97ccc0dde44c66ae1ef5fa9033",
       "1080p/Includes_BobbiGlass.xml": "aa5ad4ab0cda9b2a99284ef6eb906d8aa4a688a1df56508b7c4b6194e2cb22e7",
       "1080p/Includes_Compatibility.xml": "44e26fad114c1cbd4e3a29a40ea995b8f52e8e3a43f28732cba3acf662791be1",

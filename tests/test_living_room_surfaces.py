@@ -33,3 +33,23 @@ def test_static_glass_floats_on_navigation_and_controls_only():
     for name in ('HomeRail', 'HomeRailWide'):
         heading = home.find("include[@name='%s']//control[@type='label']" % name)
         assert heading.findtext('include') == 'HomeSidebarInset'
+
+
+def test_first_run_actions_stay_visible_with_sidebar_and_optional_reset():
+    home = ET.parse(SKIN / 'Home.xml')
+    group = next(g for g in home.iter('control') if g.find("control[@id='9870']") is not None)
+    for node in group.findall('control'):
+        assert int(node.findtext('left')) > 375
+    for hidden in [False, True]:
+        visible = []
+        for ident in ('9870', '9871', '9872'):
+            if ident == '9871' and not hidden:
+                continue
+            node = group.find("control[@id='%s']" % ident)
+            pos = int(node.findtext('left'))
+            for anim in node.findall('animation'):
+                if anim.get('condition') == ('' if hidden else '!') + '$EXP[BobbiHomeAnyRailHidden]':
+                    pos += int(anim.get('end').split(',')[0])
+            visible.append((pos, pos + int(node.findtext('width'))))
+        assert visible[0][0] > 375 and visible[-1][1] + visible[0][0] == 1920
+        assert all(b[0] - a[1] >= 16 for a, b in zip(visible, visible[1:]))

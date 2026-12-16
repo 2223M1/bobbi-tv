@@ -35,7 +35,8 @@
       <left>-2000</left><width>80</width><height>1</height><label>$VAR[BobbiPageCount]</label>
     </control>
     <control type="label">
-      <left>80</left><top>790</top><width>1600</width><height>48</height>
+      <left>410</left><top>512</top><width>1100</width><height>48</height>
+      <align>center</align><aligny>center</aligny>
       <label>$LOCALIZE[31560]</label><font>Card26</font><textcolor>text3</textcolor>
       <visible>$EXP[BobbiHomeUpdating] + !$EXP[BobbiHomeHasItems]</visible>
     </control>
@@ -47,14 +48,26 @@
     <!-- offline / all catalogue rails empty or hidden -->
     <control type="group">
       <visible>!$EXP[BobbiHomeUpdating] + !$EXP[BobbiHomeHasItems]</visible>
-      <include content="StateBlock">
-        <param name="y">640</param>
-        <param name="empty">true</param>
-        <param name="emptytitle">$LOCALIZE[31561]</param>
-        <param name="emptyhint">$LOCALIZE[31562]</param>
-      </include>
+      <!-- Keep the first action and its explanation clear of the open sidebar. -->
+      <control type="image">
+        <left>906</left><top>298</top><width>108</width><height>108</height>
+        <texture colordiffuse="E0F5F5F7">bobbi/glass/icons/tv-outline.png</texture>
+        <aspectratio>keep</aspectratio>
+      </control>
+      <control type="label">
+        <left>460</left><top>422</top><width>1000</width><height>80</height>
+        <label>$LOCALIZE[31561]</label>
+        <font>Hero60</font><textcolor>text</textcolor><align>center</align><aligny>center</aligny>
+      </control>
+      <control type="label">
+        <left>410</left><top>509</top><width>1100</width><height>54</height>
+        <label>$LOCALIZE[31562]</label>
+        <font>Card26</font><textcolor>text2</textcolor><align>center</align><aligny>center</aligny>
+      </control>
       <control type="button" id="9870">
-        <left>80</left><top>830</top><width>260</width><height>72</height>
+        <left>692</left><top>610</top>
+        <animation effect="slide" start="0,0" end="-148,0" time="0" condition="$EXP[BobbiHomeAnyRailHidden]">Conditional</animation>
+        <width>260</width><height>72</height>
         <label>$LOCALIZE[31563]</label>
         <font>Button28</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
         <align>center</align><aligny>center</aligny>
@@ -68,7 +81,9 @@
         <onclick>RunScript(script.bobbi.setup,add_source)</onclick>
       </control>
       <control type="button" id="9871">
-        <left>356</left><top>830</top><width>280</width><height>72</height>
+        <left>968</left><top>610</top>
+        <animation effect="slide" start="0,0" end="-148,0" time="0" condition="$EXP[BobbiHomeAnyRailHidden]">Conditional</animation>
+        <width>280</width><height>72</height>
         <label>$LOCALIZE[31564]</label>
         <font>Button28</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
         <align>center</align><aligny>center</aligny>
@@ -80,7 +95,9 @@
         <onclick>RunScript(script.bobbi.setup,home_rails_reset)</onclick>
       </control>
       <control type="button" id="9872">
-        <left>652</left><top>830</top><width>260</width><height>72</height>
+        <left>1264</left><top>610</top>
+        <animation effect="slide" start="0,0" end="-148,0" time="0" condition="$EXP[BobbiHomeAnyRailHidden]">Conditional</animation>
+        <width>260</width><height>72</height>
         <label>$LOCALIZE[31525]</label>
         <font>Button28</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
         <align>center</align><aligny>center</aligny>
