@@ -1501,7 +1501,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/playback_request.py",
-        "line": 327,
+        "line": 310,
         "anchor": "class Client:"
       },
       "note": "The Client carries one injected transport through nested reads, claim receipt reconciliation and continuations. It owns no selection state and needs no optional PreparedSession or cloud account. Post-55b4f9b documentation assertion, absent from that frozen manifest/graph; not execution or device evidence."

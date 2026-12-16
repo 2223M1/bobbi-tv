@@ -1,5 +1,4 @@
 """Thin request adapter. Local IPC never grants rights through window properties."""
-import hashlib
 from copy import deepcopy
 import json
 import re
@@ -8,23 +7,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 from .playback_ipc import call
-
-
-def digest(value):
-    return hashlib.sha256(value.encode('utf-8')).hexdigest()
-
-
-def source_identity(source):
-    info_hash = getattr(source, 'infoHash', '')
-    if isinstance(info_hash, str) and re.fullmatch('[0-9a-fA-F]{40}', info_hash):
-        return 'bt:' + info_hash.lower()
-    prepared = getattr(source, 'preparedResourceId', '')
-    if isinstance(prepared, str) and prepared:
-        return 'prepared:' + digest(prepared)
-    url = getattr(source, 'url', '') or getattr(source, 'guid', '')
-    if not isinstance(url, str) or not url:
-        raise ValueError('片源缺少稳定身份，未启动未知资源')
-    return 'transport:' + digest(url)
+from .source_candidates import digest, source_identity
 
 
 class SelectionChanged(RuntimeError):

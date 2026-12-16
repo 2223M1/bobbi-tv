@@ -290,6 +290,7 @@
       "lib/bobbi_core/sharelib_catalog.py",
       "lib/bobbi_core/sharelib_refresh.py",
       "lib/bobbi_core/sharelib_snapshot.py",
+      "lib/bobbi_core/source_candidates.py",
       "lib/bobbi_core/source_endpoint.py",
       "lib/bobbi_core/source_intake.py",
       "lib/bobbi_core/source_intent.py",

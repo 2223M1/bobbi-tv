@@ -4,16 +4,12 @@ Workers publish copies. Only the existing window loop renders snapshots. A
 visible card is identified by a stable key, never by an old list ordinal.
 """
 from copy import deepcopy
-import base64
-from hashlib import sha256
 import json
-import re
 from threading import RLock
 from uuid import uuid4
-from urllib.parse import urlsplit
 import time
 
-from bobbi_core.playback_request import source_identity
+from bobbi_core.source_candidates import candidate_key, merge_candidate
 
 
 class SourceListSession:
@@ -42,53 +38,7 @@ class SourceListSession:
         self.share_reader = share_reader
 
     def key(self, source):
-        metadata = getattr(source, 'stremioMetadata', {}) or {}
-        if not isinstance(metadata, dict):
-            metadata = {}
-        # Without a verified BT/cloud exact-file mapping these stay separate.
-        # Identical URLs or paths never establish cross-transport equivalence.
-        info_hash = getattr(source, 'infoHash', '')
-        release = ('bt:' + base64.b32decode(info_hash.upper()).hex()
-                   if isinstance(info_hash, str) and re.fullmatch('[a-zA-Z2-7]{32}', info_hash)
-                   else source_identity(source))
-        if (release.startswith('transport:') and getattr(source, 'indexer', '') == 'Jackett'
-                and getattr(source, 'type', '') == 'Torrent'):
-            # Jackett's encrypted download URL rotates between queries. Its
-            # site-scoped RSS permalink remains the same release; titles do not.
-            guid, provider = getattr(source, 'guid', ''), getattr(source, 'provider', '')
-            try:
-                locator = (urlsplit(guid) if isinstance(guid, str) and len(guid) <= 8192
-                           and not any(ord(char) <= 32 or ord(char) == 127 for char in guid) else None)
-                if (isinstance(provider, str) and provider and locator
-                        and locator.scheme in ('http', 'https') and locator.hostname
-                        and not locator.username and not locator.password
-                        and (locator.path not in ('', '/') or locator.query)):
-                    release = 'indexer-guid:' + sha256((provider + '\0' + guid).encode()).hexdigest()
-            except ValueError:
-                pass  # Unknown identity retains its original transport card.
-        identity = dict(media=self.media, release=release,
-                        transport=(getattr(source, 'preparedResourceId', '') or
-                                   getattr(source, 'debridType', '') or 'unprepared'),
-                        file_index=metadata.get('fileIdx'), file_path=metadata.get('filename'))
-        # A swarm/file can be offered with different subtitle attachments or
-        # playback hints. Preserve that choice before preprocessing and the
-        # progressive pool coalesce it; rank_sources cannot recover a lost row.
-        # Names, descriptions, display size and provider-specific extras are
-        # not playback choices. A torrent also ignores metadata.url in favour
-        # of its source locator; short-lived display copies must not split it.
-        playback_metadata = {name: metadata[name] for name in (
-            'ytId', 'externalUrl', 'videoHash', 'subtitles', 'sources', 'trackers',
-            'fileMustInclude', 'nzbUrl', 'archiveUrls', 'servers',
-            'behaviorHints', 'proxyHeaders', 'proxy_headers', 'headers',
-            '_invalid_file_index') if metadata.get(name)}
-        payload = dict(metadata=playback_metadata,
-                       subtitles=getattr(source, 'streamSubtitles', []) or [],
-                       local_subtitles=getattr(source, 'localSubtitles', []) or [],
-                       prepared_subtitle=getattr(source, 'preparedSubtitle', {}) or {})
-        if any(payload.values()):
-            identity['payload'] = payload
-        return sha256(json.dumps(identity, sort_keys=True, separators=(',', ':'),
-                                 ensure_ascii=False).encode('utf-8')).hexdigest()
+        return candidate_key(source, self.media)
 
     def publish(self, epoch, provider, sources=(), state='COMPLETE', error='', completion=None):
         from bobbi_core.share_failure import valid_card_state
@@ -115,9 +65,8 @@ class SourceListSession:
             for key, source in copies:
                 changed |= key not in self.entries
                 retained = self.entries.setdefault(key, source)
-                if retained is not source and getattr(source, 'sourceStations', None):
-                    from bobbi_core.library_labels import merge_stations
-                    changed |= merge_stations(retained, source)
+                if retained is not source:
+                    changed |= merge_candidate(retained, source)
                 libraries = getattr(source, 'sourceLibraries', None)
                 if (libraries and retained is not source and source.type == 'Direct'
                         and source.indexer == retained.indexer and source.guid == retained.guid
@@ -134,9 +83,6 @@ class SourceListSession:
                                 or getattr(retained, 'verifiedShareFile', False) is not False)
                     retained.shareFailure = source.shareFailure
                     retained.verifiedShareFile = False
-                if getattr(source, 'requiresCatalogEpisodeProof', False):
-                    changed |= getattr(retained, 'requiresCatalogEpisodeProof', False) is not True
-                    retained.requiresCatalogEpisodeProof = True
             if changed:
                 self._content_changed()
             if copies:

@@ -67,23 +67,9 @@ class ProviderResultCache:
 
     @staticmethod
     def _merge(old, new):
-        # The same identity boundary as the picker: never dedup on title,
-        # quality, group or a guessed equivalence between BT and cloud files.
-        from .source_list_session import SourceListSession
-        identity = SourceListSession({}, lambda rows: rows)
-        rows, seen = [], {}
-        for row in list(old) + list(new):
-            try:
-                key = identity.key(row)
-            except (ValueError, TypeError, AttributeError):
-                key = None  # Uncertain identity must not erase another source.
-            if key is None or key not in seen:
-                rows.append(row)
-                seen[key] = row
-            else:
-                from .library_labels import merge_stations
-                merge_stations(seen[key], row)
-        return rows
+        from itertools import chain
+        from .source_candidates import distinct_candidates
+        return distinct_candidates(chain(old, new))
 
     def get(self, provider, name):
         if not self.hours or self.refresh or not self.cacheable(provider):

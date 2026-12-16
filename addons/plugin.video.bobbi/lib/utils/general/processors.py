@@ -204,26 +204,8 @@ class PreProcessBuilder(BaseProcessBuilder):
         self.context = recommendation_context
 
     def remove_duplicates(self) -> "PreProcessBuilder":
-        from bobbi_core.source_list_session import SourceListSession
-        identity = SourceListSession({}, lambda rows: rows)
-        seen_values = set()
-        unique_results: List[TorrentStream] = []
-        retained = {}
-        for res in self.results:
-            try:
-                key = identity.key(res)
-            except (ValueError, TypeError, AttributeError):
-                key = None
-            if key is None or key not in seen_values:
-                unique_results.append(res)
-                seen_values.add(key)
-                retained[key] = res
-            elif key:
-                from bobbi_core.library_labels import merge_stations
-                merge_stations(retained[key], res)
-                if getattr(res, 'requiresCatalogEpisodeProof', False):
-                    retained[key].requiresCatalogEpisodeProof = True
-        self.results = unique_results
+        from bobbi_core.source_candidates import distinct_candidates
+        self.results = distinct_candidates(self.results)
         return self
 
     def filter_season_packs(self, season_num: int) -> List[TorrentStream]:

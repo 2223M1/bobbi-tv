@@ -164,3 +164,42 @@ def test_current_catalogue_converter_hides_only_verified_exact_bt_copy(
     assert len(ranked) == expected
     if expected == 1:
         assert ranked == [cloud]
+
+
+@pytest.mark.parametrize('strict_first', [False, True])
+def test_partial_cache_and_session_keep_the_stricter_episode_requirement(strict_first):
+    from copy import deepcopy
+    from bobbi_core.provider_cache import ProviderResultCache
+    from bobbi_core.search_completion import SearchCompletion, SearchResults
+
+    first, later = [TorrentStream(type='Torrent', infoHash='d' * 40, title=name,
+                                 sourceStations={name: name}, requiresCatalogEpisodeProof=strict)
+                    for name, strict in [('first', strict_first), ('later', not strict_first)]]
+    values = {}
+    store = SimpleNamespace(get=values.get, set=lambda key, value, ttl: values.__setitem__(key, value))
+    cache = ProviderResultCache(store, 'account-a', hours=1)
+    cache.put('provider', 'query', [first])
+    partial = SearchCompletion(planned=2, succeeded=1, timed_out=1)
+    cache.put('provider', 'query', SearchResults([later], partial))
+    cached = cache.get('provider', 'query')
+    assert not cached.completion.complete and ProviderResultCache(store, 'account-b', hours=1).get('provider', 'query') is None
+    filtered = PreProcessBuilder(deepcopy([first, later])).remove_duplicates().get_results()
+    session = SourceListSession({}, lambda rows: rows)
+    session.publish(session.epoch, 'a', [first])
+    key = session.key(first)
+    session.focus(key, 0)
+    old = session.snapshot()
+    session.publish(session.epoch, 'b', [later])
+    assert session.content_revision > old['content_revision'] and session.focus_key == key
+    for rows in [cached, filtered, [row for _, row in session.snapshot()['entries']]]:
+        assert len(rows) == 1 and rows[0].title == 'first'
+        assert rows[0].sourceStations == {'first': 'first', 'later': 'later'}
+        assert rows[0].requiresCatalogEpisodeProof is True
+    assert first.requiresCatalogEpisodeProof is strict_first and first.sourceStations == {'first': 'first'}
+
+
+def test_missing_candidate_keys_do_not_erase_unidentified_rows():
+    from bobbi_core.provider_cache import ProviderResultCache
+    a, b = TorrentStream(title='first'), TorrentStream(title='second')
+    assert PreProcessBuilder([a, b]).remove_duplicates().get_results() == [a, b]
+    assert ProviderResultCache._merge([a], [b]) == [a, b]
