@@ -418,8 +418,13 @@ def test_real_provider_and_coordinator_keep_receipt_and_focus(tmp_path, monkeypa
         check.source, check.share_reader = source, None
         return check
     monkeypatch.setattr(provider, '_query_cancelled', cancelled)
+    # Exercise the real, Kodi-independent row and its catalogue identity contract.
+    row_spec = importlib.util.spec_from_file_location(
+        'lib.domain.torrent', module_path.parents[1] / 'domain/torrent.py')
+    domain = importlib.util.module_from_spec(row_spec)
+    monkeypatch.setitem(sys.modules, row_spec.name, domain)
+    row_spec.loader.exec_module(domain)
     modules = {
-        'lib.domain.torrent': dict(TorrentStream=lambda **kw: SimpleNamespace(**kw)),
         'lib.utils.kodi.utils': dict(kodilog=lambda value: None),
     }
     class Builder:
@@ -457,6 +462,9 @@ def test_real_provider_and_coordinator_keep_receipt_and_focus(tmp_path, monkeypa
     assert state['completion']['failed'] == 1
     assert len(session.entries) == 1 and session.focus_position == 4
     assert session.focus_key == next(iter(session.entries))
+    selected = session.entries[session.focus_key]
+    assert isinstance(selected, domain.TorrentStream)
+    assert selected.catalogIdentity == dict(tmdb_id='101', mode='movies', season=None, episode=None)
 
 
 def test_account_verification_epoch_not_cookie():
