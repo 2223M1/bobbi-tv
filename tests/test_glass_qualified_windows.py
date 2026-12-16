@@ -359,3 +359,55 @@ def test_stopping_observer_clears_live_claim_and_restores_classic(qualified_rend
     assert state.properties['Bobbi.Glass.State'] == 'classic'
     assert state.properties['Bobbi.Glass.StateLabel'] == 'Classic appearance'
     assert not state.properties['Bobbi.Glass.LiveSurface']
+
+
+@pytest.mark.parametrize('initially_mapped', [True, False])
+def test_mapping_loss_and_recovery_require_new_proof(qualified_renderer, initially_mapped):
+    s = qualified_renderer
+    maps = gs.HostOptics.proc_root / str(os.getpid()) / 'maps'
+    original = maps.read_bytes()
+    if initially_mapped:
+        s.live()
+    maps.write_bytes(b'')
+    s.now += 4.1
+    s.publish(12)
+    assert s.tick() == 'classic'
+    assert not s.properties.get('Bobbi.Glass.Observer')
+    assert not s.properties.get('Bobbi.Glass.LiveSurface')
+    assert s.properties.get('Bobbi.Glass.State') != 'live_active'
+    maps.write_bytes(original)
+    # Limit /proc and library reads even when the renderer is absent.
+    s.now += 0.25
+    assert s.tick() == 'classic'
+    s.now += 4
+    s.publish(13)
+    assert s.tick() == 'probe'
+    assert s.tick() == 'probe'
+    s.publish(14)
+    assert s.tick() == 'live'
+    assert s.requested
+
+
+def test_heartbeat_outage_during_probe_does_not_consume_recovery_time(qualified_renderer):
+    s = qualified_renderer
+    s.publish(10, glass_quads_last_frame=0)
+    assert s.tick() == 'probe'
+    s.stats.unlink()
+    assert s.tick() == 'classic'
+    s.now += 5
+    s.publish(11)
+    assert s.tick() == 'probe'
+    s.publish(12)
+    assert s.tick() == 'live'
+
+
+def test_query_detecting_a_window_change_revokes_previous_evidence(qualified_renderer):
+    s = qualified_renderer
+    s.live()
+    s.surface[1] = 13001
+    assert s.query()['state'] != 'live_active'
+    assert not s.properties.get('Bobbi.Glass.LiveSurface')
+    s.surface[1] = 12000
+    assert s.tick() == 'probe'
+    s.publish(12)
+    assert s.tick() == 'live'

@@ -290,7 +290,10 @@ def _draw_mode(status):
     return 'probe' if status.get('detail') in ('AWAITING_GLASS_DRAW', 'AWAITING_NEXT_FRAME') else 'classic'
 
 
-def _publish_draw_mode(window, mode):
+def _publish_draw_mode(window, mode, surface=None):
+    live_surface = str(surface) if mode == 'live' else ''
+    if (window.getProperty('Bobbi.Glass.LiveSurface') or '') != live_surface:
+        window.setProperty('Bobbi.Glass.LiveSurface', live_surface)
     key = 'Bobbi.Glass.DrawMode'
     if window.getProperty(key) != mode:
         window.setProperty(key, mode)
@@ -357,14 +360,12 @@ class RendererWatch:
     def __init__(self):
         self.fresh = _fresh_profile()
         self.process = None
-        self.next_idle_check = 0.0
+        self.next_map_check = 0.0
         self.ce = coreelec()
-        self.last_swaps = None
-        self.advancing = False
-        self.frame = None
+        self._clear_frame()
         self.disabled = False
         self.resume_until = 0.0
-        self.probe_window = self.probe_since = None
+        self.probe_window = None
         self.probe_blocked = False
 
     @staticmethod
@@ -395,8 +396,15 @@ class RendererWatch:
             if _has(xbmc, AUTO) and same_profile():
                 _publish_classic(window)
 
+    def _clear_frame(self):
+        self.last_swaps, self.advancing, self.frame = None, False, None
+        self.probe_since = None
+
     def _mapped(self):
-        if self.process is None:
+        # Bound both positive and negative results, including while stats advance.
+        now = time.monotonic()
+        if self.process is None or now >= self.next_map_check:
+            self.next_map_check = now + 4.0
             self.process = glass_host.renderer_process(
                 HostOptics.proc_root, os.getpid(), boot.RUNTIME, HostOptics.storage)
         if self.process[0] is None or self.process[1] is None:
@@ -481,42 +489,29 @@ class RendererWatch:
                 opted_in=True, is_coreelec=True, host_available=False,
                 owned_86_present=False, runtime_dir=boot.RUNTIME,
                 process=self.process, max_stats_age_sec=4)
-            # A stationary GUI can keep its last frame, but never a missing renderer.
-            # Recheck only while relying on expired statistics, not on every draw.
-            if self.frame and sample['detail'] == 'STATS_EXPIRED':
-                now = time.monotonic()
-                if now >= self.next_idle_check:
-                    self.next_idle_check = now + 4.0
-                    self.process = None
-                    if not self._mapped():
-                        observing = False
-                        return
-            else:
-                self.next_idle_check = 0.0
+            # A settings query can revoke a surface between service polls.
+            if self.frame and self.frame[2] == 'live' and not window.getProperty('Bobbi.Glass.LiveSurface'):
+                self._clear_frame()
             # Reading stats can span a dialog change. Only qualify the current window.
             surface = self._surface(xbmcgui)
             mode, status = self._surface_status(sample, surface)
             _publish_status(window, status)
         finally:
             if mode == 'classic':
-                self.last_swaps, self.advancing, self.frame = None, False, None
+                self._clear_frame()
             if not observing:
                 self.disabled, self.resume_until = False, 0.0
-                self.probe_window = self.probe_since = None
+                self.probe_window = None
                 self.probe_blocked = False
             owner = 'service' if observing else ''
             if (window.getProperty('Bobbi.Glass.Observer') or '') != owner:
                 window.setProperty('Bobbi.Glass.Observer', owner)
-            live_surface = str(surface) if mode == 'live' else ''
-            if (window.getProperty('Bobbi.Glass.LiveSurface') or '') != live_surface:
-                window.setProperty('Bobbi.Glass.LiveSurface', live_surface)
-            _publish_draw_mode(window, mode)
+            _publish_draw_mode(window, mode, surface)
 
     def close(self):
         import xbmcgui
         window = xbmcgui.Window(10000)
         window.setProperty('Bobbi.Glass.Observer', '')
-        window.setProperty('Bobbi.Glass.LiveSurface', '')
         _publish_draw_mode(window, 'classic')
 
 

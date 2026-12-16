@@ -481,6 +481,8 @@ def _is_renderer_mapped(maps_path: Path, runtime_dir: Path, storage: Path) -> bo
         return None
     local_share = storage / '.local/share'
     for line in lines:
+        if 'libbobbi_liquid_glass.so' not in line:
+            continue
         fields = line.split(maxsplit=5)
         if len(fields) != 6 or 'x' not in fields[1]:
             continue
