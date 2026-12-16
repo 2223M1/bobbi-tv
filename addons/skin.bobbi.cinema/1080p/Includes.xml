@@ -613,7 +613,7 @@
           <onleft>noop</onleft>
           <onright>$PARAM[down]</onright>
           <onback condition="$PARAM[home_nav] + Window.IsActive(home) + Player.HasMedia + !Window.IsVisible(shutdownmenu)">Fullscreen</onback>
-          <onback condition="$PARAM[home_nav] + Window.IsActive(home) + !Player.HasMedia + !Window.IsVisible(shutdownmenu)">ActivateWindow(ShutdownMenu)</onback>
+          <onback condition="$PARAM[home_nav] + Window.IsActive(home) + !Player.HasMedia + !Window.IsVisible(shutdownmenu)">noop</onback>
           <onback condition="$PARAM[video_nav] + Integer.IsGreater(Container(50).NumItems,0)">50</onback>
           <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + Control.IsVisible(9040)">9040</onback>
           <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + !Control.IsVisible(9040) + Control.IsVisible(9050)">9050</onback>
@@ -675,7 +675,7 @@
           <onleft>noop</onleft>
           <onright>$PARAM[down]</onright>
           <onback condition="$PARAM[home_nav] + Window.IsActive(home) + Player.HasMedia + !Window.IsVisible(shutdownmenu)">Fullscreen</onback>
-          <onback condition="$PARAM[home_nav] + Window.IsActive(home) + !Player.HasMedia + !Window.IsVisible(shutdownmenu)">ActivateWindow(ShutdownMenu)</onback>
+          <onback condition="$PARAM[home_nav] + Window.IsActive(home) + !Player.HasMedia + !Window.IsVisible(shutdownmenu)">noop</onback>
           <onback condition="$PARAM[video_nav] + Integer.IsGreater(Container(50).NumItems,0)">50</onback>
           <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + Control.IsVisible(9040)">9040</onback>
           <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + !Control.IsVisible(9040) + Control.IsVisible(9050)">9050</onback>
@@ -720,7 +720,7 @@
           <onright>9730</onright>
           <onleft>noop</onleft>
           <onback condition="$PARAM[home_nav] + Window.IsActive(home) + Player.HasMedia + !Window.IsVisible(shutdownmenu)">Fullscreen</onback>
-          <onback condition="$PARAM[home_nav] + Window.IsActive(home) + !Player.HasMedia + !Window.IsVisible(shutdownmenu)">ActivateWindow(ShutdownMenu)</onback>
+          <onback condition="$PARAM[home_nav] + Window.IsActive(home) + !Player.HasMedia + !Window.IsVisible(shutdownmenu)">noop</onback>
           <onback condition="$PARAM[video_nav] + Integer.IsGreater(Container(50).NumItems,0)">50</onback>
           <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + Control.IsVisible(9040)">9040</onback>
           <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + !Control.IsVisible(9040) + Control.IsVisible(9050)">9050</onback>
@@ -750,7 +750,7 @@
           <onup>noop</onup>
           <ondown>$PARAM[down]</ondown>
           <onback condition="$PARAM[home_nav] + Window.IsActive(home) + Player.HasMedia + !Window.IsVisible(shutdownmenu)">Fullscreen</onback>
-          <onback condition="$PARAM[home_nav] + Window.IsActive(home) + !Player.HasMedia + !Window.IsVisible(shutdownmenu)">ActivateWindow(ShutdownMenu)</onback>
+          <onback condition="$PARAM[home_nav] + Window.IsActive(home) + !Player.HasMedia + !Window.IsVisible(shutdownmenu)">noop</onback>
           <onback condition="$PARAM[video_nav] + Integer.IsGreater(Container(50).NumItems,0)">50</onback>
           <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + Control.IsVisible(9040)">9040</onback>
           <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + !Control.IsVisible(9040) + Control.IsVisible(9050)">9050</onback>

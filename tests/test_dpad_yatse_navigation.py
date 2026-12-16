@@ -366,7 +366,7 @@ def test_custom_section_1199_back_navigation_consumes_once_and_never_traps_empty
     assert _model_kodi_onmove(nav_onups, 9151, {9151, 9701}, has_parent=False, top_bar=True)['navigation_target'] == 9701
     assert _model_kodi_onmove(nav_onlefts, 9151, {9151, 9701}, has_parent=False, top_bar=True)['navigation_target'] == 0
 
-    # TopBar on 1199 returns pure integer 9100 on Back in both SideNav and TopNav (leaving Home ShutdownMenu intact).
+    # TopBar on 1199 returns pure integer 9100 on Back in both SideNav and TopNav (Home consumes extra Back presses).
     topbar = window.find("controls/include[@content='TopBar']")
     assert topbar is not None
     assert topbar.find("param[@name='down']").get('value') == '9100'
@@ -376,7 +376,7 @@ def test_custom_section_1199_back_navigation_consumes_once_and_never_traps_empty
             backs = [(b.get('condition'), b.text) for b in inc.find(f".//control[@id='{cid}']").findall('onback')]
             assert ('!$PARAM[home_nav] + !$PARAM[video_nav]', '$PARAM[down]') in backs
             assert ('$PARAM[home_nav] + Window.IsActive(home) + Player.HasMedia + !Window.IsVisible(shutdownmenu)', 'Fullscreen') in backs
-            assert ('$PARAM[home_nav] + Window.IsActive(home) + !Player.HasMedia + !Window.IsVisible(shutdownmenu)', 'ActivateWindow(ShutdownMenu)') in backs
+            assert ('$PARAM[home_nav] + Window.IsActive(home) + !Player.HasMedia + !Window.IsVisible(shutdownmenu)', 'noop') in backs
 
 
 def _parse_po_entries(path: Path) -> dict[int, tuple[str, str]]:
