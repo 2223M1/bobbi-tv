@@ -928,8 +928,9 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
                 client._identity(user_scoped_read=True)
                 if not current():
                     return None  # Abandon the entire widget.
-                if not _same_source(store, source, revision):
-                    return []  # Only this source was removed.
+                # Storage errors must reach the partial-result handler.
+                if store.source_snapshot(source.id) != (source, revision):
+                    return []  # Only this source changed.
                 records, _ = client.page_rows(query, 1, PAGE, display=True)
                 return records
 

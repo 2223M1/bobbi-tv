@@ -349,3 +349,23 @@ def test_no_cache_lock_or_late_handle_probes_during_kodi_calls(home, plugin, mon
     assert events[-3:] == ['content', 'post', 'end']
     # Publication delays cannot prolong a snapshot's lifetime.
     assert home.visit()[0] == 3
+
+
+@pytest.mark.parametrize('section', ['resume', 'recent'])
+def test_registry_error_during_identity_uses_short_partial_ttl(home, monkeypatch, section):
+    home.save('b')
+    snapshot = Registry.source_snapshot
+    failed = False
+
+    def transient(store, source_id):
+        nonlocal failed
+        if not failed and home.calls and home.calls[-1] == ('a', '/Users/a'):
+            failed = True
+            raise LibraryError('STORAGE_UNAVAILABLE')
+        return snapshot(store, source_id)
+
+    monkeypatch.setattr(Registry, 'source_snapshot', transient)
+    assert home.visit(section) == (5, .5, 1)
+    assert failed and home.visit(section) == (0, 0., 1)
+    home.now += emby_home_cache.PARTIAL_TTL + .01
+    assert home.visit(section) == (6, .6, 2)
