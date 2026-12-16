@@ -251,6 +251,16 @@ def _publish_rows(plugin, handle, rows, aborted):
     return accepted is not False and not aborted()
 
 
+def _connection(source):
+    return {
+        'provider': 'emby',
+        'location': source.location,
+        'token': source.password,
+        'server_id': source.metadata['server_id'],
+        'user_id': source.metadata['user_id'],
+    }
+
+
 def execute(handle, params, store, item):
     import xbmc
     import xbmcgui
@@ -318,13 +328,7 @@ def execute(handle, params, store, item):
         ):
             raise PanError('PAN_ACCOUNT_CHANGED')
 
-        saved = {
-            'provider': 'emby',
-            'location': source.location,
-            'token': source.password,
-            'server_id': source.metadata['server_id'],
-            'user_id': source.metadata['user_id'],
-        }
+        saved = _connection(source)
         emby_scope = emby_source_scope(
             source_id=source.id,
             generation=rev,
@@ -769,6 +773,66 @@ def _home_source_budget(remaining, count, index):
     return min(HOME_RAIL_TOTAL_BUDGET_SECONDS / 4, remaining / (count - index))
 
 
+def _home_sources(store, stopped):
+    active, binding = store.emby_binding()
+    sources = []
+    for source in store.sources():
+        if stopped():
+            break
+        if source.kind != 'media_server' or source.metadata.get('provider') != 'emby' or not source.password:
+            continue
+        try:
+            sources.append(store.source_snapshot(source.id))
+        except LibraryError:
+            continue
+    if active is not None:
+        sources.sort(key=lambda row: row[0].id != active.id)  # Stable, active account first.
+    return sources, binding
+
+
+def _same_source(store, source, revision):
+    try:
+        return store.source_snapshot(source.id) == (source, revision)
+    except LibraryError:
+        return False
+
+
+def _home_card(record, data, source, revision, profile_tag, poster, *, resume, multi_source):
+    import xbmcgui
+    ident, title, folder, info, tag = data
+    target, status, props, *_ = _card_playback(
+        record, data, source, revision, profile_tag, resume_on_open=resume)
+    item = xbmcgui.ListItem(label=title, offscreen=True)
+    detail = ' · '.join(part for part in (source.name if multi_source else '', status) if part)
+    if detail:
+        item.setLabel2(detail)
+    for key, value in props.items():
+        item.setProperty(key, value)
+    if not folder:
+        item.setProperty('IsPlayable', 'true')
+    item.setInfo('video', info if folder else {'size': -1, **info})
+    item.setContentLookup(False)
+    art = poster(ident, tag) if tag else ''
+    if art:
+        artwork = {'poster': art, 'thumb': art}
+        if resume:
+            artwork['landscape'] = art
+    else:
+        artwork = {'icon': 'DefaultFolder.png' if folder else 'DefaultVideo.png'}
+    item.setArt(artwork)
+    return (target, item, folder), info.get('mediatype', 'video')
+
+
+def _finish_home(plugin, handle, rows, succeeded, stopped):
+    # No cancellation probes after submission, even if the handle is lost.
+    published = False
+    try:
+        published = succeeded and _publish_rows(plugin, handle, rows, stopped)
+        return published
+    finally:
+        plugin.endOfDirectory(handle, succeeded=published, cacheToDisc=False)
+
+
 def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> None:
     """Populate Home Emby rails (`emby_resume` / `emby_recent`) with a single directory exit."""
     import xbmc
@@ -786,8 +850,8 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
     rows = []
     media_types = []
     published_sources = []
-    had_emby_source = False
-    cache = cached = None
+    emby_sources = []
+    cache = cached_pages = None
     pages = {}
 
     stopped = xbmc.Monitor().abortRequested if hasattr(xbmc, 'Monitor') else lambda: False
@@ -809,22 +873,13 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
             return
 
         store = registry_factory() if registry_factory is not None else Registry(reg_path, read_only=True, timeout=0.05)
-        active, browse_binding = store.emby_binding()
-        emby_sources = []
-        for src in store.sources():
-            if stopped():
-                return
-            if src.kind == 'media_server' and src.metadata.get('provider') == 'emby' and src.password:
-                try:
-                    snap_src, rev = store.source_snapshot(src.id)
-                    emby_sources.append((snap_src, rev))
-                except LibraryError:
-                    continue
+        emby_sources, browse_binding = _home_sources(store, stopped)
+        if stopped():
+            return
         if not emby_sources:
             succeeded = True
             return
 
-        had_emby_source = True
         # Each Home widget owns its handle. A foreground Back belongs to another
         # listing, and the monitor can remain live after Kodi drops this widget.
         cancelled = _directory_cancelled(xbmcplugin, handle, stopped) if handle >= 0 else stopped
@@ -840,11 +895,7 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
             return True
 
         multi_source = len(emby_sources) > 1
-        if active is not None:
-            # Fetch and display the selected account first. The stable sort
-            # preserves the other accounts' order without rewriting the registry.
-            emby_sources.sort(key=lambda row: row[0].id != active.id)
-        query = 'view:resume' if section == 'resume' else 'view:recent'
+        query = 'view:' + section
         per_source_limit = min(PAGE, max(4, PAGE // len(emby_sources)))
         rail_deadline = started + HOME_RAIL_TOTAL_BUDGET_SECONDS
 
@@ -862,12 +913,25 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
             except (AttributeError, OSError, ValueError, TypeError, KeyError, RuntimeError):
                 outcome = 'changed'
                 return
-            if not cache.current(time.monotonic()):
+            now = time.monotonic()
+            if not cache.current(now):
                 outcome = 'changed'
                 return
             if not current():
                 return
-            cached = cache.read(time.monotonic())
+            cached_pages = cache.read(now)
+
+        def fetch_page(source, revision, budget):
+            client = Client('emby', _connection(source))
+            client.session.cancelled = cancelled
+            with client.session.budget(budget):
+                client._identity(user_scoped_read=True)
+                if not current():
+                    return None  # Abandon the entire widget.
+                if not _same_source(store, source, revision):
+                    return []  # Only this source was removed.
+                records, _ = client.page_rows(query, 1, PAGE, display=True)
+                return records
 
         for index, (source, rev) in enumerate(emby_sources):
             if len(rows) >= PAGE:
@@ -876,36 +940,18 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
                 return
             # A previous account's slow response can outlive the removal or
             # reconfiguration of a non-active source. Never start its old client.
-            try:
-                if store.source_snapshot(source.id) != (source, rev):
-                    continue
-            except LibraryError:
+            if not _same_source(store, source, rev):
                 continue
-            if cached is not None:
-                page_rows = cached.get(str(index), [])
+            if cached_pages is not None:
+                page_rows = cached_pages.get(str(index), [])
             else:
-                remaining_budget = rail_deadline - time.monotonic()
-                if remaining_budget <= 0.25:
+                remaining = rail_deadline - time.monotonic()
+                if remaining <= 0.25:
                     outcome = 'unavailable'
                     break
-                source_budget = _home_source_budget(remaining_budget, len(emby_sources), index)
-                saved = {
-                    'provider': 'emby',
-                    'location': source.location,
-                    'token': source.password,
-                    'server_id': source.metadata['server_id'],
-                    'user_id': source.metadata['user_id'],
-                }
+                budget = _home_source_budget(remaining, len(emby_sources), index)
                 try:
-                    client = Client('emby', saved)
-                    client.session.cancelled = cancelled
-                    with client.session.budget(source_budget):
-                        client._identity(user_scoped_read=True)
-                        if not current():
-                            return
-                        if store.source_snapshot(source.id) != (source, rev):
-                            continue
-                        page_rows, _ = client.page_rows(query, 1, PAGE, display=True)
+                    page_rows = fetch_page(source, rev, budget)
                 except (PanError, LibraryError, ValueError, OSError) as error:
                     if cancelled() or str(error) == 'PAN_OPERATION_CANCELLED':
                         outcome = None
@@ -913,55 +959,30 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
                     outcome = 'unavailable'
                     continue
 
-            if not current():
+            if page_rows is None or not current():
                 return
-            try:
-                if store.source_snapshot(source.id) != (source, rev):
-                    continue
-            except LibraryError:
+            if not _same_source(store, source, rev):
                 continue
 
             poster = poster_factory(root, source.id, rev, store)
-            added_for_source = 0
+            start = len(rows)
             for record in page_rows:
                 if cancelled():
                     outcome = None
                     return
-                if len(rows) >= PAGE or added_for_source >= per_source_limit:
+                if len(rows) >= PAGE or len(rows) - start >= per_source_limit:
                     break
                 data = projection(record)
                 if data is None:
                     continue
-                ident, title, folder, info, tag = data
-                media_types.append(info.get('mediatype', 'video'))
-                target, status, props, _, _, _ = _card_playback(record, data, source, rev, profile_tag,
-                    resume_on_open=section == 'resume')
-                li = xbmcgui.ListItem(label=title, offscreen=True)
-                sub_parts = ([source.name] if multi_source else []) + ([status] if status else [])
-                if sub_parts:
-                    li.setLabel2(' · '.join(sub_parts))
-                for k, v in props.items():
-                    li.setProperty(k, v)
-                if not folder:
-                    li.setProperty('IsPlayable', 'true')
-                    li.setInfo('video', dict({'size': -1}, **info))
-                else:
-                    li.setInfo('video', info)
-                li.setContentLookup(False)
-                art = poster(ident, tag) if tag else ''
-                if art:
-                    art_map = {'poster': art, 'thumb': art}
-                    if section == 'resume':
-                        art_map['landscape'] = art
-                    li.setArt(art_map)
-                else:
-                    li.setArt({'icon': 'DefaultFolder.png' if folder else 'DefaultVideo.png'})
-                rows.append((target, li, folder))
-                added_for_source += 1
+                row, media_type = _home_card(record, data, source, rev, profile_tag, poster,
+                                             resume=section == 'resume', multi_source=multi_source)
+                rows.append(row)
+                media_types.append(media_type)
                 if cache is not None and cache.ticket is not None:
                     pages.setdefault(index, []).append(record)
-            if added_for_source:
-                published_sources.append((source, rev, len(rows) - added_for_source, len(rows)))
+            if len(rows) > start:
+                published_sources.append((source, rev, start, len(rows)))
         # A later slow source may span a profile switch or invalidate an earlier account.
         if not current():
             return
@@ -975,11 +996,8 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
                 return
         live_rows = []
         for source, rev, lo, hi in published_sources:
-            try:
-                if store.source_snapshot(source.id) == (source, rev):
-                    live_rows.extend(rows[lo:hi])
-            except LibraryError:
-                continue
+            if _same_source(store, source, rev):
+                live_rows.extend(rows[lo:hi])
         if len(live_rows) != len(rows):
             pages.clear()
         rows = live_rows
@@ -994,15 +1012,7 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
     finally:
         try:
             if handle >= 0:
-                published = False
-                try:
-                    if succeeded and not stopped():
-                        published = _publish_rows(xbmcplugin, handle, rows, stopped)
-                except RuntimeError:
-                    if not stopped():
-                        raise
-                finally:
-                    xbmcplugin.endOfDirectory(handle, succeeded=published, cacheToDisc=False)
+                published = _finish_home(xbmcplugin, handle, rows, succeeded, stopped)
                 if published and pages:
                     cache.write(assembled, outcome != 'ok', pages, store, stopped)
                 if succeeded and not published:
@@ -1010,5 +1020,5 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
         finally:
             if store is not None and registry_factory is None:
                 store.close()
-        if had_emby_source and root is not None and outcome is not None and not stopped():
+        if emby_sources and outcome is not None and not stopped():
             observe(root, 'emby_browse', outcome, started)

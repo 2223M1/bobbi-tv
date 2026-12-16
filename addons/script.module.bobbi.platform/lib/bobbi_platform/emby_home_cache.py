@@ -15,6 +15,7 @@ from .runtime import _registration
 TTL = 25.0
 PARTIAL_TTL = 5.0
 MAX_BYTES = 128 * 1024
+MAC_BYTES = 32  # SHA-256
 _PRIVATE = re.compile(r'(?i)://|[/\\]{2}|%2f%2f|(?:api[_-]?key|token|authorization|password)\s*[:=]')
 
 
@@ -55,6 +56,15 @@ def _card(record):
     if isinstance(versions, list) and len(versions) == 1 and isinstance(versions[0], dict):
         card['MediaSources'] = [{'Id': identifier(versions[0].get('Id'))}]
     return card
+
+
+def _cache_body(created, partial, pages, sources):
+    clean = {index: [_card(row) for row in rows] for index, rows in pages.items()}
+    text = json.dumps([created, partial, clean], ensure_ascii=False, separators=(',', ':'))
+    if _PRIVATE.search(text) or any(source.password in text for source, _ in sources):
+        return None
+    body = text.encode('utf-8')
+    return body if len(body) + MAC_BYTES <= MAX_BYTES else None
 
 
 class HomeCache:
@@ -114,7 +124,7 @@ class HomeCache:
                 return None
             with self.path.open('rb') as stream:
                 raw = stream.read(MAX_BYTES + 1)
-            mac, body = raw[:32], raw[32:]
+            mac, body = raw[:MAC_BYTES], raw[MAC_BYTES:]
             if len(raw) > MAX_BYTES or not hmac.compare_digest(mac, hmac.digest(self.key, body, 'sha256')):
                 return None
             created, partial, pages = json.loads(body)
@@ -134,12 +144,8 @@ class HomeCache:
                     or store.emby_binding()[1] != self.binding
                     or any(store.source_snapshot(s.id) != (s, rev) for s, rev in self.sources)):
                 return
-            clean = {i: [_card(row) for row in page] for i, page in pages.items()}
-            text = json.dumps([created, partial, clean], ensure_ascii=False, separators=(',', ':'))
-            if _PRIVATE.search(text) or any(s.password in text for s, _ in self.sources):
-                return
-            body = text.encode('utf-8')
-            if len(body) + 32 > MAX_BYTES:
+            body = _cache_body(created, partial, pages, self.sources)
+            if body is None:
                 return
             fd, temp = tempfile.mkstemp(dir=self.path.parent, prefix='.emby-home-')
             try:
