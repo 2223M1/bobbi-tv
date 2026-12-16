@@ -1,0 +1,125 @@
+"""Two bounded, profile-private display snapshots shared by Kodi plugin invokers."""
+import hmac
+import json
+import os
+import re
+import tempfile
+
+from bobbi_core.library_contract import LibraryError
+from bobbi_core.server_ref import identifier
+from .runtime import _registration
+
+TTL = 25.0
+PARTIAL_TTL = 5.0
+MAX_BYTES = 128 * 1024
+_PRIVATE = re.compile(r'(?i)://|[/\\]{2}|%2f%2f|(?:api[_-]?key|token|authorization|password)\s*[:=]')
+
+
+def _key(root, scope):
+    # A service restart invalidates even a same-path profile with reset widget
+    # counters. No runtime token, source key, route or remote address is saved.
+    token = _registration(root / 'runtime.json')['token']
+    if not re.fullmatch('[a-f0-9]{64}', token):
+        raise ValueError
+    return hmac.digest(bytes.fromhex(token), b'bobbi/home/emby/v1\0' + scope, 'sha256')
+
+
+def _card(record):
+    # Never serialize server objects wholesale, especially MediaSources, which
+    # can contain authenticated streams, filenames and embedded HTTP headers.
+    card = {k: record[k] for k in ('ProductionYear', 'IndexNumber', 'ParentIndexNumber', 'RunTimeTicks')
+            if type(record.get(k)) is int and 0 <= record[k] < 2**63}
+    if record['Type'] not in ('Movie', 'Episode') or record.get('IsFolder') is True:
+        raise ValueError
+    card.update(Id=identifier(record['Id']), Type=record['Type'])
+    for key, limit in (('Name', 512), ('SeriesName', 512), ('Overview', 4096)):
+        if isinstance(record.get(key), str):
+            if key == 'Overview' and _PRIVATE.search(record[key][:limit]):
+                continue
+            card[key] = record[key][:limit]
+    if isinstance(record.get('Genres'), list):
+        card['Genres'] = [s[:80] for s in record['Genres'][:16] if isinstance(s, str)]
+    data = record.get('UserData')
+    if isinstance(data, dict):
+        card['UserData'] = {k: data[k] for k in ('IsFavorite', 'Played') if type(data.get(k)) is bool}
+        ticks = data.get('PlaybackPositionTicks')
+        if type(ticks) is int and 0 < ticks < 2**63:
+            card['UserData']['PlaybackPositionTicks'] = ticks
+    tags = record.get('ImageTags')
+    if isinstance(tags, dict) and tags.get('Primary'):
+        card['ImageTags'] = {'Primary': identifier(tags['Primary'])}
+    versions = record.get('MediaSources')
+    if isinstance(versions, list) and len(versions) == 1 and isinstance(versions[0], dict):
+        card['MediaSources'] = [{'Id': identifier(versions[0].get('Id'))}]
+    return card
+
+
+class HomeCache:
+    """A cache miss always falls back to the normal authenticated page read."""
+
+    def __init__(self, profile, window, rail, revision, binding, sources):
+        root = profile.root()
+        self.path = root / (rail + '.cache')
+        self.window = window
+        self.prop = 'Bobbi.Rail.Revision.' + rail
+        self.revision = revision
+        self.scope = json.dumps([str(root), str(profile.root('plugin.video.bobbi')), rail, revision, binding,
+                                 [(s.id, rev) for s, rev in sources]]).encode()
+        self.key = _key(root, self.scope)
+        self.sources = sources
+        self.binding = binding
+        self.profile = profile
+        self.expires = None
+
+    def current(self, now):
+        try:
+            return ((self.expires is None or now < self.expires)
+                    and self.window.getProperty(self.prop) == self.revision
+                    and self.key == _key(self.path.parent, self.scope))
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+            return False
+
+    def read(self, now):
+        try:
+            if self.path.is_symlink() or not self.path.is_file():
+                return None
+            with self.path.open('rb') as stream:
+                raw = stream.read(MAX_BYTES + 1)
+            mac, body = raw[:32], raw[32:]
+            if len(raw) > MAX_BYTES or not hmac.compare_digest(mac, hmac.digest(self.key, body, 'sha256')):
+                return None
+            created, partial, pages = json.loads(body)
+            expires = created + (PARTIAL_TTL if partial else TTL)
+            if created <= now < expires:
+                self.expires = expires
+                return pages
+        except (OSError, ValueError, TypeError, RecursionError):
+            pass
+        return None
+
+    def write(self, started, partial, pages, store, stopped):
+        # No Kodi handle probes after endOfDirectory. A switch during
+        # publication invalidates even a successfully submitted listing.
+        try:
+            if (self.path.is_symlink() or stopped() or not self.profile.is_current()
+                    or store.emby_binding()[1] != self.binding
+                    or any(store.source_snapshot(s.id) != (s, rev) for s, rev in self.sources)):
+                return
+            clean = {i: [_card(row) for row in page] for i, page in pages.items()}
+            text = json.dumps([started, partial, clean], ensure_ascii=False, separators=(',', ':'))
+            if _PRIVATE.search(text) or any(s.password in text for s, _ in self.sources):
+                return
+            body = text.encode('utf-8')
+            if len(body) + 32 > MAX_BYTES:
+                return
+            fd, temp = tempfile.mkstemp(dir=self.path.parent, prefix='.emby-home-')
+            try:
+                with os.fdopen(fd, 'wb') as stream:
+                    stream.write(hmac.digest(self.key, body, 'sha256') + body)
+                if not stopped() and self.profile.is_current() and self.current(started):
+                    os.replace(temp, self.path)
+            finally:
+                if os.path.exists(temp):
+                    os.unlink(temp)
+        except (LibraryError, OSError, ValueError, TypeError, KeyError):
+            pass

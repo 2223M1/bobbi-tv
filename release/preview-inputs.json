@@ -44,6 +44,7 @@
       "lib/bobbi_platform/downloads.py",
       "lib/bobbi_platform/emby_artwork.py",
       "lib/bobbi_platform/emby_dynamic.py",
+      "lib/bobbi_platform/emby_home_cache.py",
       "lib/bobbi_platform/emby_session.py",
       "lib/bobbi_platform/emby_version_resume.py",
       "lib/bobbi_platform/environment.py",

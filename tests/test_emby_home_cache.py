@@ -1,0 +1,254 @@
+"""Home skin routes against a real temporary Registry and a simulated Emby clock."""
+from contextlib import closing, nullcontext
+import json
+from types import SimpleNamespace
+from urllib.parse import parse_qsl, urlsplit
+
+import pytest
+
+from bobbi_platform import emby_dynamic, emby_home_cache, server_http
+from bobbi_platform.libraries import LibraryError, Registry, Source
+from test_library_plugin import plugin
+
+
+@pytest.fixture
+def home(plugin, monkeypatch):
+    state = SimpleNamespace(now=100., calls=[], slow=set(), title='Movie', on_page=lambda: None)
+    monkeypatch.setattr(emby_dynamic, 'time', SimpleNamespace(monotonic=lambda: state.now))
+
+    def save(user):
+        with closing(Registry(plugin.path)) as store:
+            store.save(Source(user * 32, 'Local ' + user, 'media_server', 'https://private.example.test',
+                       password='private-key-' + user,
+                       metadata=dict(schema=1, provider='emby', server_id='server', user_id=user)),
+                       activate_emby=store.emby_binding()[1])
+
+    def request(session, path, **kwargs):
+        user = session.secret[-1]
+        state.calls.append((user, path))
+        state.now += (session.deadline - state.now if user in state.slow else .1)
+        session._check_budget()
+        if path == '/System/Info/Public':
+            return {'Id': 'server'}
+        if path == '/Users/' + user:
+            return {'Id': user}
+        assert path in ('/Users/' + user + '/Items', '/Users/' + user + '/Items/Resume')
+        state.on_page()
+        item = dict(Id='m1', Type='Movie', Name=state.title, RunTimeTicks=1000_000_000,
+                    UserData={'PlaybackPositionTicks': 500_000_000, 'Played': False},
+                    ImageTags={'Primary': 'art1'}, Overview='https://private.example.test/movie',
+                    MediaSources=[dict(Id='secret-cut', Path='file:///private', AccessToken=session.secret)])
+        return dict(Items=[item], TotalRecordCount=1)
+
+    client = emby_dynamic.Client
+
+    def mock_client(provider, saved):
+        session = server_http.Session(provider, saved['location'], saved['token'], clock=lambda: state.now)
+        return client(provider, saved, session=session)
+
+    monkeypatch.setattr(emby_dynamic, 'Client', mock_client)
+    monkeypatch.setattr(server_http.Session, 'request', request)
+
+    def visit(section='resume'):
+        rail = 'emby_' + section
+        rev = plugin.props.setdefault('Bobbi.Rail.Revision.' + rail, '1')
+        plugin.rows.clear()
+        plugin.ended.clear()
+        state.calls.clear()
+        before = state.now
+        emby_dynamic.execute_home_rail(17, dict(action='emby_rail', section=section, rail=rail, revision=rev))
+        assert len(plugin.ended) == 1 and not plugin.ended[0][1]['cacheToDisc']
+        return len(state.calls), round(state.now - before, 3), len(plugin.rows)
+
+    save('a')
+    state.visit = visit
+    state.save = save
+    state.file = plugin.path.parent / 'emby_resume.cache'
+    (plugin.path.parent / 'runtime.json').write_text(json.dumps(dict(port=12345, token='f' * 64)))
+    return state
+
+
+@pytest.mark.parametrize('section', ['resume', 'recent'])
+def test_home_cold_warm_and_refresh(home, plugin, section):
+    cold = home.visit(section)
+    old_url = plugin.rows[0][0]
+    warm = home.visit(section)
+    print(section, 'cold/warm', cold, warm)
+    assert cold == (3, .3, 1)
+    assert warm == (0, 0., 1)
+    assert plugin.rows[0][0] == old_url
+    assert ('resume_mode=resume' in old_url) == (section == 'resume')
+    assert plugin.rows[0][1].properties['PercentPlayed'] == '50'
+    home.title = 'Changed'
+    plugin.props['Bobbi.Rail.Revision.emby_' + section] = '2'
+    assert home.visit(section) == cold
+    assert plugin.rows[0][1].label == 'Changed'
+
+
+def test_home_slow_active_and_fast_second(home, plugin):
+    home.save('b')
+    home.slow.add('b')
+    cold = home.visit()
+    warm = home.visit()
+    print('slow/fast cold/warm', cold, warm)
+    assert cold[0] == 4 and cold[1] <= 1.8 and cold[2] == 1
+    assert warm == (0, 0., 1)
+    assert plugin.rows[0][1].properties['Bobbi.Emby.SourceId'] == 'a' * 32
+
+    home.now += emby_home_cache.PARTIAL_TTL
+    home.slow.clear()
+    assert home.visit() == (6, .6, 2)
+
+
+def test_home_rail_cache_isolated_scoped_and_bounded(home, plugin):
+    assert home.visit() == (3, .3, 1)
+    raw = home.file.read_bytes()
+    assert 0 < len(raw) <= emby_home_cache.MAX_BYTES
+    for secret in (b'private-key', b'private.example', b'file:', b'://', b'plugin:', b'f' * 64,
+                   b'AccessToken', b'Path', b'Overview', b'a' * 32):
+        assert secret not in raw
+    home.title = 'Recent'
+    assert home.visit('recent') == (3, .3, 1)
+    assert home.visit() == (0, 0., 1)
+    assert plugin.rows[0][1].label == 'Movie'
+    assert home.visit('recent') == (0, 0., 1)
+    assert plugin.rows[0][1].label == 'Recent'
+    assert home.file.read_bytes() == raw  # Reads cannot extend the TTL.
+    home.now += emby_home_cache.TTL
+    home.slow.add('a')
+    assert home.visit() == (1, 4.5, 0)
+    home.slow.clear()
+    assert home.visit() == (3, .3, 1)
+
+
+@pytest.mark.parametrize('fault', ['tamper', 'oversize', 'future', 'restart', 'different_profile'])
+def test_untrusted_or_stale_cache_reloads(home, plugin, monkeypatch, fault):
+    home.visit()
+    if fault == 'tamper':
+        home.file.write_bytes(home.file.read_bytes().replace(b'Movie', b'Wrong'))
+    elif fault == 'oversize':
+        home.file.write_bytes(b'x' * (emby_home_cache.MAX_BYTES + 1))
+    elif fault == 'future':
+        home.now -= 10
+    elif fault == 'restart':
+        (plugin.path.parent / 'runtime.json').write_text(json.dumps(dict(port=12345, token='e' * 64)))
+    else:
+        monkeypatch.setattr(plugin.module.xbmcvfs, 'translatePath',
+            lambda path: str(plugin.path.parent / 'other' if path.endswith('plugin.video.bobbi') else plugin.path.parent))
+    home.title = 'Fresh'
+    assert home.visit() == (3, .3, 1)
+    assert plugin.rows[0][1].label == 'Fresh'
+
+
+def test_account_aba_and_remove_recreate_bypass_cache(home, plugin):
+    home.save('b')
+    assert home.visit() == (6, .6, 2)
+    first = [r[0] for r in plugin.rows]
+    assert home.visit() == (0, 0., 2)
+    home.save('a')
+    home.save('b')
+    assert home.visit() == (6, .6, 2)
+    assert all(previous != row[0] for previous, row in zip(first, plugin.rows))
+    with closing(Registry(plugin.path)) as store:
+        store.remove('a' * 32)
+        store.remove('b' * 32)
+    assert home.visit() == (0, 0., 0)
+    home.save('a')
+    home.save('b')
+    assert home.visit() == (6, .6, 2)
+
+
+@pytest.mark.parametrize('event', ['remove', 'revision', 'cancel', 'profile', 'expired'])
+def test_cache_hit_revoked_before_publication(home, plugin, monkeypatch, event):
+    home.visit()
+    project = emby_dynamic.projection
+
+    def revoke(record):
+        if event == 'remove':
+            with closing(Registry(plugin.path)) as store:
+                store.remove('a' * 32)
+        elif event == 'revision':
+            plugin.props['Bobbi.Rail.Revision.emby_resume'] = '2'
+        elif event == 'cancel':
+            plugin.aborted = True
+        elif event == 'profile':
+            monkeypatch.setattr(plugin.module.xbmcvfs, 'translatePath', lambda _: str(plugin.path.parent / 'other'))
+        else:
+            home.now += emby_home_cache.TTL
+        return project(record)
+
+    monkeypatch.setattr(emby_dynamic, 'projection', revoke)
+    home.visit()
+    assert home.calls == [] and plugin.rows == []
+    assert not plugin.ended[0][1]['succeeded']
+
+
+@pytest.mark.parametrize('event', ['rejected', 'switched', 'late_revocation', 'io_error', 'credential', 'url'])
+def test_failed_publication_or_unsafe_data_never_seeds_cache(home, plugin, monkeypatch, event):
+    if event == 'rejected':
+        monkeypatch.setattr(plugin.module.xbmcplugin, 'addDirectoryItems', lambda h, rows, n: not rows)
+    elif event == 'switched':
+        home.on_page = lambda: plugin.props.update({'Bobbi.Rail.Revision.emby_resume': '2'})
+    elif event == 'late_revocation':
+        end = plugin.module.xbmcplugin.endOfDirectory
+
+        def finish(*args, **kwargs):
+            end(*args, **kwargs)
+            with closing(Registry(plugin.path)) as store:
+                store.remove('a' * 32)
+        monkeypatch.setattr(plugin.module.xbmcplugin, 'endOfDirectory', finish)
+    elif event == 'io_error':
+        def failed(*args):
+            raise OSError
+        monkeypatch.setattr(emby_home_cache.os, 'replace', failed)
+    elif event == 'credential':
+        home.title = 'private-key-a'
+    else:
+        home.title = 'https://private.example.test/path'
+    home.visit()
+    assert plugin.ended[0][1]['succeeded'] == (event not in ('rejected', 'switched'))
+    assert not home.file.exists()
+    assert not list(home.file.parent.glob('.emby-home-*'))
+
+
+def test_no_runtime_registration_uses_live_listing(home, plugin):
+    home.visit()
+    (plugin.path.parent / 'runtime.json').unlink()
+    home.title = 'Updated'
+    assert home.visit() == (3, .3, 1)
+    assert plugin.rows[0][1].label == 'Updated'
+
+
+@pytest.mark.parametrize('revoked', [True, False])
+def test_cached_card_has_no_playback_authority(home, plugin, monkeypatch, revoked):
+    from bobbi_platform.pan_accounts import PanError
+
+    home.visit()
+    assert home.visit() == (0, 0., 1)
+    params = dict(parse_qsl(urlsplit(plugin.rows[0][0]).query))
+    assert params['action'] == 'emby_play' and params['resume_mode'] == 'resume'
+    if revoked:
+        with closing(Registry(plugin.path)) as store:
+            store.remove('a' * 32)
+
+    def deny(session, path, **_):
+        home.calls.append(path)
+        raise PanError('PAN_SERVER_UNAUTHORIZED')
+
+    monkeypatch.setattr(server_http.Session, 'request', deny)
+    monkeypatch.setattr(emby_dynamic, 'reserve_playback', lambda *args, **kwargs: nullcontext())
+    with pytest.raises(LibraryError, match='SOURCE_NOT_FOUND') if revoked else nullcontext():
+        plugin.module.execute(19, params)
+    assert home.calls == ([] if revoked else ['/System/Info/Public'])
+    assert len(plugin.resolved) == 1 and plugin.resolved[0][:2] == (19, False)
+
+
+def test_multiple_stalled_accounts_leave_time_for_last_source(home, plugin):
+    for user in 'bcde':
+        home.save(user)
+    home.slow.update('eabc')
+    assert home.visit() == (7, 5.1, 1)
+    assert plugin.rows[0][1].properties['Bobbi.Emby.SourceId'] == 'd' * 32
+    home.now += emby_home_cache.PARTIAL_TTL
+    home.slow.add('d')
+    assert home.visit() == (5, 6., 0)
