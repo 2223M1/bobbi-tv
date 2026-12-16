@@ -4,7 +4,7 @@ import hashlib
 import re
 import socket
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from bobbi_core.bounded_http import AttemptCancelled, AttemptHandle, bind_connection
 from bobbi_core.library_contract import MAX_CATALOG_BYTES, LibraryError
@@ -26,6 +26,22 @@ def connection(url, remaining, *, attempt=None, ssl_context=None):
 def _origin(url):
     u = urlsplit(url)
     return u.scheme.lower(), (u.hostname or '').lower(), u.port or (443 if u.scheme.lower() == 'https' else 80)
+
+
+class SubscriptionRedirect(LibraryError):
+    """Still an error for all callers except the interactive subscription reader."""
+    def __init__(self, source, location):
+        super().__init__('T4_REDIRECT')
+        try:
+            if (not location or len(location) > 8192 or re.search(r'[\s\\|#\x00-\x1f\x7f]', location)
+                    or urlsplit(source).scheme != 'https'):
+                raise ValueError()
+            target, upgrade = t4.subscription_url(urljoin(source, location))
+            if upgrade or _origin(target) != _origin(source):
+                raise ValueError()
+        except ValueError:
+            raise LibraryError('T4_REDIRECT') from None
+        self.target = target
 
 
 def read(url, deadline, cancelled, *, headers=None, expected_origin=None, ssl_context=None, payload=None):
@@ -64,6 +80,9 @@ def read(url, deadline, cancelled, *, headers=None, expected_origin=None, ssl_co
             if reply.status in (401, 403):
                 raise LibraryError('T4_AUTH')
             if 300 <= reply.status < 400:
+                if (reply.status in (301, 302, 303, 307, 308) and expected_origin is None
+                        and payload is None and not headers):
+                    raise SubscriptionRedirect(url, reply.getheader('Location', ''))
                 raise LibraryError('T4_REDIRECT')
             if reply.status != 200 or reply.getheader('Content-Encoding', 'identity').lower() != 'identity':
                 raise LibraryError('T4_NETWORK')

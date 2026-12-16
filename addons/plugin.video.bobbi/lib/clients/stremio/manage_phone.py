@@ -216,10 +216,10 @@ def source_import_manage_phone(params):
 
     dialog = xbmcgui.Dialog()
     if not dialog.yesno(
-        _tr(91284, '允许手机扫码上传配置文件？'),
+        _tr(91284, '允许手机扫码发送订阅网址或文件？'),
         _tr(
             91285,
-            '手机扫码后可在局域网发送个人 Excel 或 JSON 片库、TVBox 配置，最大 2 MB。保存前可在电视核对变更；关闭二维码会结束手机授权。',
+            '手机可在局域网发送 TVBox 订阅网址、配置文件或个人 Excel、JSON 片库，最大 2 MB。网址需在电视确认后才会读取。关闭二维码即结束手机授权。',
         ),
     ):
         return False
@@ -252,7 +252,7 @@ def source_import_manage_phone(params):
             if not committed:
                 if reviewed:
                     return False
-                dialog.notification(_tr(91957, '核对上传'), _tr(91958, '等待手机发送文件。'))
+                dialog.notification(_tr(91957, '核对上传'), _tr(91958, '等待手机发送订阅网址或文件。'))
                 return True
             state = _review_phone_import(dialog, binding, committed, manager)
             reviewed.append(state)

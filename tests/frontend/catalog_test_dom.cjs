@@ -48,7 +48,7 @@ async function boot(overrides={}) {
   Object.assign(api,overrides);
   const document={getElementById:element,createElement:tag=>new Element(tag),hidden:false,listeners:{},addEventListener(name,handler){this.listeners[name]=handler;}};
   api.visibility=hidden=>{document.hidden=hidden;document.listeners.visibilitychange();};
-  const context={document,crypto:webcrypto,AbortController,
+  const context={document,crypto:webcrypto,AbortController,TextEncoder,
     setTimeout(fn,ms){const key=++timerId;timers.set(key,{fn,due:now+ms});return key;},clearTimeout:key=>timers.delete(key),
     Date:{now:()=>now},location:{hash:api.hash===undefined?'#pair-example':api.hash,pathname:'/manage'},history:{replaceState(){}},confirm:()=>true,
     fetch:async(url,options)=>{

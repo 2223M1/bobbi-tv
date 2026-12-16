@@ -383,7 +383,7 @@ SOURCE_IMPORT_FIELDS = frozenset((
     'diagnosis', 'ok', 'error_code', 'sha256', 'byte_length', 'can_save_t4', 'personal_catalog', 'titles', 'counts',
     'type4', 'type3', 'unsupported_type', 'unsupported_headers', 'invalid', 'lives',
     'can_save', 'ready_count', 'pending_count', 'missing_base_count', 'alist_needs_server',
-    'protocols', 't4', 'alist', 'cms', 'app', 'xbpq', 'collection_count',
+    'protocols', 't4', 'alist', 'cms', 'app', 'xbpq', 'collection_count', 'url_only',
 ))
 
 
@@ -1008,6 +1008,8 @@ class PhoneManagement:
 
     @staticmethod
     def _project_diagnosis(diag: dict) -> dict:
+        if diag.get('url_only'):
+            return {k: diag[k] for k in ('url_only', 'ok', 'error_code')}
         if diag.get('personal_catalog'):
             return {k:diag[k] for k in ('personal_catalog','ok','error_code','sha256','byte_length','titles')}
         # Keys, names and even diagnostic text can contain credentials or URLs.
@@ -1181,14 +1183,27 @@ class PhoneManagement:
             raise PhoneError('UPLOAD_HASH_MISMATCH', 400)
         from bobbi_core.catalog_exchange import from_file
         from bobbi_core.library_contract import LibraryError
+        url_only = staged['file_name'] == 'tvbox.url'
         personal = staged['file_name'].lower().endswith('.xlsx')
-        if not personal:
+        if not personal and not url_only:
             try:
                 doc=json.loads(raw_bytes)
                 personal=isinstance(doc,dict) and doc.get('schema') in ('bobbi-library-v1','bobbi-personal-catalog-1')
             except (ValueError, RecursionError):
                 pass
-        if personal:
+        if url_only:
+            # Treat a paste as data in the existing pairing session. Only the
+            # interactive TV review may make the first network request.
+            try:
+                if staged['base_url'] or len(raw_bytes) > 8192:
+                    raise ValueError()
+                t4.subscription_url(raw_bytes.decode('utf-8'))
+                error = None
+            except ValueError:
+                error = 'T4_URL'
+            diag = dict(url_only=True, ok=error is None, error_code=error)
+            can_save = False
+        elif personal:
             try:
                 count=len(from_file(raw_bytes,staged['file_name']).items)
                 error=None
@@ -1203,7 +1218,7 @@ class PhoneManagement:
         # A file with relative paths or a pending extension can still be completed on TV.
         can_complete = diag.get('ok') and (
             diag.get('missing_base_count') or diag.get('alist_needs_server') or diag.get('pending_spiders')
-            or diag.get('collection_count')
+            or diag.get('collection_count') or diag.get('url_only')
         )
         self.committed_import = {
             'upload_id':staged['upload_id'],

@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 import hashlib
 import json
 import re
+import zlib
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlunsplit
 from uuid import uuid4
 
@@ -41,9 +42,31 @@ _SENSITIVE_HEADER_VALUE_RE = re.compile(
 )
 
 
+def _png_subscription(raw):
+    """Read a single TVBox Base64 trailer after IEND. Never decode the image."""
+    offset = 8
+    for _ in range(4096):
+        size = int.from_bytes(raw[offset:offset+4], 'big')
+        kind = raw[offset+4:offset+8]
+        end = offset + 12 + size
+        if (end > len(raw) or offset == 8 and (kind != b'IHDR' or size != 13)
+                or zlib.crc32(raw[offset+4:end-4]) != int.from_bytes(raw[end-4:end], 'big')):
+            break
+        offset = end
+        if kind == b'IEND':
+            if size or not re.fullmatch(rb'[A-Za-z0-9]{8}\*\*', raw[end:end+10]):
+                break
+            try:
+                return base64.b64decode(raw[end+10:].strip(), validate=True)
+            except ValueError:
+                break
+    raise LibraryError('INVALID_DOCUMENT')
+
+
 def _annotated_config(raw):
-    """Accept comments and a final comma in subscriptions only. Leave JSON strings intact."""
+    """Subscription-only comments, trailing commas and literal line breaks in strings."""
     buf = bytearray(raw)
+    out, start = bytearray(), 0
     index, last, before, quoted = 0, -1, 0, False
     while index < len(buf):
         ch = buf[index]
@@ -52,6 +75,14 @@ def _annotated_config(raw):
                 index += 1
             elif ch == 34:
                 quoted, last = False, index
+            elif ch in (9, 10, 13):
+                # Preserve the control character in the parsed value so URL and
+                # header validators can still reject it. Never join split URLs.
+                out.extend(buf[start:index])
+                out.extend({9: b'\\t', 10: b'\\n', 13: b'\\r'}[ch])
+                start = index + 1
+                if len(out) > MAX_CATALOG_BYTES:
+                    raise LibraryError('T4_LIMIT')
         elif ch == 34:
             quoted = True
         elif ch == 47 and buf[index:index + 2] in (b'//', b'/*'):
@@ -72,12 +103,19 @@ def _annotated_config(raw):
                 buf[last] = 32
             before, last = (buf[last] if last >= 0 else 0), index
         index += 1
-    return _json(bytes(buf))
+    if not start:
+        return _json(bytes(buf))
+    out.extend(buf[start:])
+    if len(out) > MAX_CATALOG_BYTES:
+        raise LibraryError('T4_LIMIT')
+    return _json(bytes(out))
 
 
 def document(raw, *, config=False):
     if not isinstance(raw, bytes) or len(raw) > MAX_CATALOG_BYTES:
         raise LibraryError('T4_LIMIT')
+    if config and raw.startswith(b'\x89PNG\r\n\x1a\n'):
+        raw = _png_subscription(raw)
     try:
         value = _json(raw)
     except LibraryError:
@@ -104,6 +142,32 @@ def document(raw, *, config=False):
 
 def endpoint(url):
     return source_endpoint(url, 'T4_URL')
+
+
+def subscription_url(value):
+    """Return a validated URL and whether the user must approve switching to TLS."""
+    try:
+        value = _text(value, 8192).strip()
+        u = urlsplit(value)
+        if (not u.hostname or '@' in u.netloc or u.netloc.endswith(':')
+                or re.search(r'[\s\\|#]', value)):
+            raise ValueError()
+        if not u.hostname.isascii():
+            host = u.hostname.encode('idna').decode('ascii')
+            if not re.fullmatch(r'[a-zA-Z0-9.-]+', host):
+                raise ValueError()
+            port = '' if u.port is None else ':' + str(u.port)
+            value = u._replace(netloc=host + port).geturl()
+            u = urlsplit(value)
+        try:
+            return endpoint(value), False
+        except LibraryError:
+            if u.scheme != 'http' or u.port not in (None, 80):
+                raise
+            host = u.netloc[:-3] if u.netloc.endswith(':80') else u.netloc
+            return endpoint(u._replace(scheme='https', netloc=host).geturl()), True
+    except (UnicodeError, ValueError):
+        raise LibraryError('T4_URL') from None
 
 
 def image_url(value, base=''):
@@ -378,8 +442,12 @@ def _native_spider(api, ext, common, base, diag, replacements):
             attrs = dict(common, searchable=common['searchable'] and searchable)
             return [_site(**attrs, api=url, extend=text, protocol='xbpq')]
         return []
-    if impl in ('csp_appys', 'csp_appysv2', 'csp_maccms', 'csp_cms') and isinstance(ext, str):
+    if impl in ('csp_appys', 'csp_appysv2', 'csp_maccms', 'csp_cms'):
         from .tvbox_app import supports
+        if isinstance(ext, dict) and len(ext) == 1:
+            ext = ext.get('url') or ext.get('api')
+        if not isinstance(ext, str):
+            return []
         try:
             url = _base_url(ext, base, diag)
         except ValueError:
@@ -418,7 +486,10 @@ def bridge_keys(address, fetch):
     if any(k.lower() == 'bobbi' for k, _ in parse_qsl(u.query, keep_blank_values=True)):
         raise LibraryError('T4_URL')
     url = urlunsplit((u.scheme, u.netloc, u.path, (u.query + '&' if u.query else '') + 'bobbi=sites', ''))
-    return _bridge_site_keys(document(fetch(url)).get('sites'))
+    data = document(fetch(url))
+    if 'urls' in data or isinstance(data.get('sites'), list) and any(isinstance(s, dict) for s in data['sites']):
+        raise LibraryError('T4_BRIDGE_SUBSCRIPTION')
+    return _bridge_site_keys(data.get('sites'))
 
 
 def collection(raw, location=''):

@@ -8,7 +8,7 @@ from bobbi_core.library_contract import LibraryError, MAX_CATALOG_BYTES, _text
 from bobbi_core.playback_request import SelectionChanged
 from .i18n import is_english, tr
 from .source_media_http import localized_message
-from .t4_http import _opaque, read, selection, selection_with_play_token, selection_with_token
+from .t4_http import SubscriptionRedirect, _opaque, read, selection, selection_with_play_token, selection_with_token
 from .t4_tokens import T4TokenStore
 
 BASE_ROUTE = 'plugin://plugin.video.bobbi.library/?'
@@ -244,18 +244,74 @@ def classify_t4_url_input(raw_location: str) -> str:
     return t4.endpoint(trimmed)
 
 
+def _subscription_address(dialog, value, *, phone=False):
+    if not re.match(r'^https?://', value.strip(), re.I):
+        return classify_t4_url_input(value)
+    url, upgrade = t4.subscription_url(value.strip())
+    if phone or upgrade:
+        u = urlsplit(url)
+        title = (tr(None, '改用 HTTPS 读取订阅？', 'Try this subscription over HTTPS?') if upgrade
+                 else tr(None, '读取手机发送的订阅？', 'Read the subscription from your phone?'))
+        body = u.scheme + '://' + u.netloc + '\n' + tr(
+            None, '只读取配置，核对后再保存。', 'Read the configuration now. Review before saving.')
+        if not dialog.yesno(title, body):
+            return None
+    return url
+
+
+def _address_key(url):
+    u = urlsplit(url)
+    return u.scheme, u.hostname, u.port or (443 if u.scheme == 'https' else 80), u.path or '/', u.query
+
+
+def _read_subscription(dialog, url):
+    from .source_library_ui import operation
+    visited = set()
+    while True:
+        visited.add(_address_key(url))
+        try:
+            raw = operation(lambda end, stop: read(url, end, stop))
+            return raw, url
+        except SubscriptionRedirect as redirect:
+            if _address_key(redirect.target) in visited or len(visited) >= 3:
+                raise LibraryError('T4_REDIRECT') from None
+            if not dialog.yesno(tr(None, '继续读取同一网站的订阅？', 'Follow this subscription redirect?'),
+                                'https://' + urlsplit(url).netloc):
+                return None, url
+            url = redirect.target
+
+
 def _import_error(dialog, diag):
     message = localized_message(diag.get('error_code')) or localized_message('T4_CONFIG')
+    if diag.get('error_code') == 'INVALID_DOCUMENT':
+        message = tr(None, '未读到 TVBox 配置。请复制单条订阅的完整网址，或选择配置文件。',
+                     'No TVBox configuration found. Copy one full subscription URL or choose a config file.')
     dialog.ok(tr(None, '未导入 TVBox 站点', 'No TVBox Sites Imported'), message)
 
 
-def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None):
+def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None, subscription=''):
     """Only an explicitly selected T3 service is contacted during preview."""
     from .source_library_ui import operation
     if not diag.get('ok'):
         _import_error(dialog, diag)
         return None
+    if diag.get('url_only'):
+        subscription = _subscription_address(dialog, raw_bytes.decode('utf-8'), phone=True)
+        if not subscription:
+            return None
+        raw_bytes, location = _read_subscription(dialog, subscription)
+        if raw_bytes is None:
+            return None
+        diag = t4.diagnose_config(raw_bytes, location)
+        if not diag.get('ok'):
+            _import_error(dialog, diag)
+            return None
     options = {}
+
+    def wrong_service():
+        dialog.ok(tr(None, '需要 T3 服务地址', 'T3 service URL needed'),
+                  tr(None, '这是 TVBox 订阅网址。请填写已运行并配置了这些站点的 T3 服务地址。',
+                     'This is a subscription URL. Enter the URL of a running T3 service with these sites.'))
 
     def add_address(kind, prompt, *, suggestion=''):
         nonlocal location, diag
@@ -271,6 +327,10 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None):
             # The normal endpoint policy still decides whether HTTP is allowed.
             if kind != 'base' and re.match(r'^\d{1,3}(?:\.\d{1,3}){3}(?:[:/]|$)', answer.strip()):
                 answer = 'http://' + answer.strip()
+            if kind == 'bridge_url' and answer.strip().lower().startswith(('http://', 'https://')):
+                candidate, _ = t4.subscription_url(answer.strip())
+                if any(_address_key(candidate) == _address_key(url) for url in (location, subscription) if url):
+                    return wrong_service()
             address = classify_t4_url_input(answer)
             if kind == 'bridge_url' and (addresses or {}).get(kind):
                 u = urlsplit(address)
@@ -286,7 +346,9 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None):
             if kind == 'bridge_url':
                 try:
                     registered = operation(lambda end, stop: t4.bridge_keys(address, lambda url: read(url, end, stop)))
-                except (ValueError, OSError, RuntimeError):
+                except (ValueError, OSError, RuntimeError) as exc:
+                    if getattr(exc, 'code', None) == 'T4_BRIDGE_SUBSCRIPTION':
+                        return wrong_service()
                     dialog.ok(tr(None, '无法读取 T3 服务', 'Cannot read the T3 service'),
                               tr(None, '请检查服务地址和连接。仍可导入其他站点。',
                                  'Check the service address and connection. You can still import other sites.'))
@@ -319,14 +381,14 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None):
         chosen = _pick(dialog, tr(None, '选择要读取的订阅', 'Choose one subscription to open'), options)
         if not chosen:
             return None
-        child = operation(lambda end, stop: read(chosen, end, stop))
-        if not child:
+        child, effective = _read_subscription(dialog, chosen)
+        if child is None:
             return None
-        checked = t4.diagnose_config(child, chosen)
+        checked = t4.diagnose_config(child, effective)
         if checked.get('collection_count'):
             _import_error(dialog, {'error_code': 'T4_CONFIG'})
             return None
-        return prepare_import(dialog, child, chosen, checked, addresses=addresses)
+        return prepare_import(dialog, child, effective, checked, addresses=addresses, subscription=chosen)
     if diag.get('alist_needs_server'):
         hint = '' if (addresses or {}).get('alist_url') else t4.preview(raw_bytes, location).alist_https_hint
         prompt = (tr(None, 'AList / OpenList · %d 个目录。仅在信任且支持 HTTPS 时确认，可改内网 IP 或留空跳过',
@@ -339,25 +401,34 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None):
         ready = len(diag.get('importable_sites') or ())
         action = _pick(
             dialog,
-            tr(None, '%d 个站点需要 T3 服务', 'Sites needing a T3 service · %d') % pending,
+            (tr(None, '%d 个站点需要 T3 服务', 'Sites needing a T3 service · %d') if ready else
+             tr(None, '已读到 %d 个 T3 站点，需配套服务', 'Found %d T3 sites · Service required')) % pending,
             [
                 (tr(None, '仅导入可直接使用的 %d 个站点', 'Import the %d ready sites only') % ready
-                 if ready else tr(None, '暂不导入', 'Skip for now'), 'skip'),
+                 if ready else tr(None, '为什么不能直接导入？', 'Why do these sites need a service?'), 'skip'),
                 (tr(None, '连接已运行的 T3 服务', 'Connect an existing T3 service'), 'connect'),
             ],
         )
         if not action:
+            return None
+        if action == 'skip' and not ready:
+            dialog.ok(tr(None, '订阅已读取', 'Subscription read'),
+                      tr(None, '没有可用的直连站点。Bobbi 不执行订阅中的 Android 插件或脚本。请连接支持这些站点的 T3 服务，或换用含直连站点的配置。',
+                         'No direct sites are available. Bobbi does not run Android plugins or scripts from subscriptions. Connect a matching T3 service or choose a configuration with direct sites.'))
             return None
         if action == 'connect' and ((addresses or {}).get('bridge_url') or dialog.yesno(
             tr(None, '连接 T3 服务？', 'Connect to a T3 service?'),
             tr(None, '电视会读取服务的站点列表。\n浏览和搜索时会发送站点标识和搜索词。\n订阅文件留在电视上。',
                'Read the list of sites from this service.\nIt receives site IDs and search terms.\nThe subscription file stays on the TV.'),
         )):
-            add_address('bridge_url', tr(None, 'T3 服务地址（留空跳过）', 'T3 service URL (optional)'))
+            add_address('bridge_url', tr(None, '已运行的 T3 服务地址（请勿重复填写订阅网址）',
+                                         'Running T3 service URL (do not repeat the subscription URL)'))
+        if not diag.get('can_save'):
+            return None
     if not diag.get('can_save'):
         _import_error(dialog, diag)
         return None
-    return t4.preview(raw_bytes, location, **options), location, diag, raw_bytes
+    return t4.preview(raw_bytes, location, **options), subscription or location, diag, raw_bytes
 
 
 def import_snapshot(store, location, parsed=None):
@@ -426,7 +497,7 @@ def add(dialog, vfs, store, previous=None, *, _handoff=None):
         [
             ('Enter Subscription URL (supports Yatse paste)' if en else '输入订阅网址（支持 Yatse 粘贴）', 'url'),
             ('Select Local / USB / Shared JSON File' if en else '选择本机 / U盘 / 共享 JSON 文件', 'file'),
-            ('Upload Config via Phone QR' if en else '手机扫码上传配置文件', 'phone'),
+            ('Send a URL or File via Phone QR' if en else '手机扫码发送订阅网址或配置文件', 'phone'),
             ('Connect Native WebDAV / AList or Emby Server Instead' if en else '改连原生 WebDAV / AList 或 Emby 媒体服', 'native_handoff'),
         ],
     )
@@ -459,15 +530,18 @@ def add(dialog, vfs, store, previous=None, *, _handoff=None):
         elif target == 'server':
             return bool(server_ui.add(dialog, store))
         return False
+    subscription = ''
     if method == 'url':
         location = dialog.input('Enter TVBox Config URL (saved locally only)' if en else '输入 TVBox 配置网址（仅本机保存）')
         if not location:
             return False
-        location = classify_t4_url_input(location)
+        subscription = _subscription_address(dialog, location)
+        if not subscription:
+            return False
         if previous is None:
-            expected = import_snapshot(store, location)
+            expected = import_snapshot(store, subscription)
             previous = expected[0]
-        raw_bytes = operation(lambda end, stop: read(location, end, stop))
+        raw_bytes, location = _read_subscription(dialog, subscription)
         if raw_bytes is None:
             return False
     else:
@@ -482,7 +556,7 @@ def add(dialog, vfs, store, previous=None, *, _handoff=None):
             fh.close()
     diag = t4.diagnose_config(raw_bytes, location)
     lives_cnt = (diag.get('counts') or {}).get('lives', 0)
-    prepared = None if diag.get('live_only') else prepare_import(dialog, raw_bytes, location, diag)
+    prepared = None if diag.get('live_only') else prepare_import(dialog, raw_bytes, location, diag, subscription=subscription)
     if not prepared:
         if diag.get('ok') and lives_cnt > 0:
             export_root = binding.root() / 'exports' if hasattr(binding, 'root') else store.path.parent / 'exports'

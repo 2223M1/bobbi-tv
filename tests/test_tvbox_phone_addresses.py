@@ -120,6 +120,55 @@ def test_bad_addresses_rejected_without_echo_or_staging(import_server, rpc, fiel
     assert import_server.manager._staged_import is None
 
 
+@pytest.mark.parametrize('approval', ['deny', 'withdraw', 'save', 'invalid'])
+def test_phone_url_only_review_before_fetch_and_before_commit(import_server, rpc, monkeypatch, approval):
+    server = import_server
+    root = server.binding.root('script.module.bobbi.platform')
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(executebuiltin=lambda cmd: None))
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _: str(root)))
+    monkeypatch.setitem(sys.modules, 'lib.gui.qr_progress_dialog', SimpleNamespace(QRProgressDialog=object))
+    monkeypatch.setitem(sys.modules, 'lib.utils.debrid.qrcode_utils', SimpleNamespace(make_qrcode=lambda _: ''))
+    launcher = _load_mod('phone_url_review', PLUGIN / 'lib/clients/stremio/manage_phone.py')
+    raw = ('http://127.0.0.1/' if approval == 'invalid' else 'http://例子.invalid/?token=private-key').encode()
+    prompts, requests = [], []
+
+    def confirm(title, body):
+        assert 'private-' not in title + body
+        prompts.append(body)
+        if len(prompts) == 1:
+            assert 'https://xn--fsqu00a.invalid' in body and not requests
+            return approval != 'deny'
+        if approval == 'withdraw':
+            rpc('cancel', upload_id=uid)
+        return True
+
+    def read(url, *_):
+        assert len(prompts) == 1
+        requests.append(url)
+        return b'{"sites":[{"key":"one","type":1,"api":"./provide/vod"}]}'
+
+    monkeypatch.setattr(t4_ui, 'read', read)
+    monkeypatch.setattr(source_library_ui, 'operation', lambda task: task(10**12, lambda: False))
+    uid = rpc('begin', upload_id='a'*32, file_name='tvbox.url', total_bytes=len(raw),
+              sha256=sha256(raw).hexdigest())['upload_id']
+    rpc('chunk', upload_id=uid, offset=0, data_b64=base64.b64encode(raw).decode())
+    result = rpc('commit', upload_id=uid)
+    assert not requests and not result['awaiting_tv_confirm']
+    assert rpc('status')['diagnosis'] == result['diagnosis']
+    if approval == 'invalid':
+        assert result['diagnosis']['error_code'] == 'T4_URL'
+        assert server.manager.committed_import['raw_bytes'] is None
+        return
+    assert result['diagnosis'] == {'url_only': True, 'ok': True, 'error_code': None}
+    submitted = server.manager.review_import()
+    dialog = SimpleNamespace(yesno=confirm)
+    outcome = launcher._review_phone_import(dialog, server.binding, submitted, server.manager)
+    assert outcome == dict(deny='declined', withdraw='withdrawn', save='saved')[approval]
+    assert requests == (['https://xn--fsqu00a.invalid/?token=private-key'] if approval != 'deny' else [])
+    with closing(Registry(root / 'libraries.sqlite3')) as store:
+        assert len(store.sources()) == int(approval == 'save')
+
+
 def test_mobile_controls_are_optional_masked_and_cleared():
     node = shutil.which('node')
     if not node:
@@ -156,6 +205,17 @@ def test_mobile_controls_are_optional_masked_and_cleared():
       const again=calls(api,'source_import_begin')[1].body.params;
       assert.ok(!('bridge_url' in again||'alist_url' in again));
       fields[0].value='private-value';await find(rows,'撤回上传').fire();assert.equal(fields[0].value,'');
+      file.files=[];
+      const subscription=card.children.filter(c=>c.tag==='label')[1].children[0];
+      assert.equal(subscription.type,'password');
+      subscription.value='http://例子.invalid/片单?token=private-value';
+      await send.fire();
+      const paste=calls(api,'source_import_begin')[2].body.params;
+      assert.equal(paste.file_name,'tvbox.url');assert.equal(paste.base_url,'');
+      const data=calls(api,'source_import_chunk')[2].body.params.data_b64;
+      assert.equal(Buffer.from(data,'base64').toString('utf8'),'http://例子.invalid/片单?token=private-value');
+      assert.equal(subscription.value,'');
+      assert.doesNotMatch(api.text('rows')+api.text('status'),/private-value/);
       fields[1].value='private-value';await api.click('revoke');assert.equal(fields[1].value,'');
     })().catch(e=>{console.error(e);process.exitCode=1;});
     """
