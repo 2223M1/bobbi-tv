@@ -383,7 +383,7 @@ SOURCE_IMPORT_FIELDS = frozenset((
     'diagnosis', 'ok', 'error_code', 'sha256', 'byte_length', 'can_save_t4', 'personal_catalog', 'titles', 'counts',
     'type4', 'type3', 'unsupported_type', 'unsupported_headers', 'invalid', 'lives',
     'can_save', 'ready_count', 'pending_count', 'missing_base_count', 'alist_needs_server',
-    'protocols', 't4', 'alist', 'cms', 'app', 'xbpq', 'collection_count', 'url_only',
+    'protocols', 't4', 'alist', 'cms', 'app', 'xbpq', 'spider', 'collection_count', 'url_only',
 ))
 
 
@@ -1034,7 +1034,7 @@ class PhoneManagement:
             'protocols': {
                 't4': protocols.count('t4'), 'alist': protocols.count('alist'),
                 'cms': protocols.count('cms0') + protocols.count('cms1'), 'app': protocols.count('app'),
-                'xbpq': protocols.count('xbpq'),
+                'xbpq': protocols.count('xbpq'), 'spider': protocols.count('spider'),
             },
         }
 

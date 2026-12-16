@@ -175,10 +175,15 @@ def _review_phone_import(dialog, binding, committed, manager=None):
             write()
         return state
 
+    def services():
+        binding.require_current()
+        with closing(library_ui.registry(xbmcvfs.translatePath)) as store:
+            return t4_ui.saved_services(store)
+
     try:
         binding.require_current()
         prepared = t4_ui.prepare_import(dialog, committed.get('raw_bytes'), committed.get('base_url') or '', diag,
-                                        addresses=committed.get('addresses'))
+                                        addresses=committed.get('addresses'), services=services)
         if not prepared:
             return finish('declined' if diag.get('ok') else 'failed')
         parsed, location, diag, _ = prepared

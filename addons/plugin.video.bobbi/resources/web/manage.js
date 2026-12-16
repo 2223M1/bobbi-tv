@@ -1064,7 +1064,7 @@
       ?bi('%d 个站点可直接导入','%d sites ready to import',diag.ready_count)
       :bi('没有可直接导入的站点','No sites ready to import')));
     if(diag.ready_count)card.append(bindText(node('p'),()=>[
-      ['T4',p.t4],['AList',p.alist],[bi('采集站','CMS'),p.cms],['App',p.app],['XBPQ',p.xbpq]
+      ['T4',p.t4],['AList',p.alist],[bi('采集站','CMS'),p.cms],['App',p.app],['XBPQ',p.xbpq],['T3',p.spider]
     ].filter(([,count])=>count).map(([name,count])=>name+' × '+count).join(' · ')));
     if(diag.missing_base_count)card.append(bindText(node('p'),()=>bi(
       '%d 个站点使用相对地址。可在上方填入原配置的完整网址后重新发送，也可在电视补充。',
@@ -1099,7 +1099,7 @@
       bindText(node('p',undefined,'muted'),()=>bi('仅在需要时粘贴。发送后会清空输入框，连接 T3 服务前须在电视上确认。',
         'Paste only if needed. Fields clear after sending. Confirm on TV before connecting to a T3 service.')));
     const alistInput=field(services,()=>bi('AList / OpenList 替换地址','AList / OpenList replacement URL'),'password');
-    const bridgeInput=field(services,()=>bi('已运行的 T3 服务地址（请勿填订阅网址）','Running T3 service URL (not a subscription URL)'),'password');
+    const bridgeInput=field(services,()=>bi('T3 服务地址（支持 /api/sites，请勿填订阅网址）','T3 service URL (supports /api/sites, not a subscription URL)'),'password');
     for(const input of [alistInput,bridgeInput]) {
       input.maxLength=2048;input.autocomplete='off';input.inputMode='url';input.spellcheck=false;input.autocapitalize='none';
     }

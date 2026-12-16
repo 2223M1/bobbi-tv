@@ -289,7 +289,26 @@ def _import_error(dialog, diag):
     dialog.ok(tr(None, '未导入 TVBox 站点', 'No TVBox Sites Imported'), message)
 
 
-def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None, subscription=''):
+def saved_services(store):
+    """Reuse reviewed services from this profile only. Do not keep a second credential store."""
+    services = {}
+    for source in store.sources():
+        if source.kind != 't4':
+            continue
+        for site in source.metadata['sites']:
+            url = site['api']
+            if site.get('protocol') == 'spider':
+                if '/api/spider/' not in url:
+                    continue
+                url = url.rsplit('/api/spider/', 1)[0] + '/api/sites'
+            elif site.get('protocol') != 't3bridge':
+                continue
+            services.setdefault(url, urlsplit(url).netloc)
+    return [(tr(None, '使用已保存的服务', 'Use saved service') + f' · {n} · {host}', url)
+            for n, (url, host) in enumerate(services.items(), 1)]
+
+
+def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None, subscription='', services=None):
     """Only an explicitly selected T3 service is contacted during preview."""
     from .source_library_ui import operation
     if not diag.get('ok'):
@@ -313,9 +332,9 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None, subscri
                   tr(None, '这是 TVBox 订阅网址。请填写已运行并配置了这些站点的 T3 服务地址。',
                      'This is a subscription URL. Enter the URL of a running T3 service with these sites.'))
 
-    def add_address(kind, prompt, *, suggestion=''):
+    def add_address(kind, prompt, *, suggestion='', saved=''):
         nonlocal location, diag
-        answer = (addresses or {}).get(kind)
+        answer = saved or (addresses or {}).get(kind)
         if not answer:
             answer = dialog.input(prompt, defaultt=suggestion) if suggestion else dialog.input(prompt)
         if not answer or not answer.strip():
@@ -359,7 +378,7 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None, subscri
             checked = t4.diagnose_config(raw_bytes, base, **updated)
             if not checked.get('ok'):
                 raise LibraryError(checked.get('error_code'))
-            if kind == 'bridge_url' and not any(s['protocol'] == 't3bridge' for s in checked['importable_sites']):
+            if kind == 'bridge_url' and not any(s['protocol'] in ('t3bridge', 'spider') for s in checked['importable_sites']):
                 dialog.ok(tr(None, '没有匹配的站点', 'No matching sites'),
                           tr(None, '请确认 T3 服务已安装同一份订阅。', 'Check that the T3 service has the same subscription.'))
                 return
@@ -388,7 +407,8 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None, subscri
         if checked.get('collection_count'):
             _import_error(dialog, {'error_code': 'T4_CONFIG'})
             return None
-        return prepare_import(dialog, child, effective, checked, addresses=addresses, subscription=chosen)
+        return prepare_import(dialog, child, effective, checked, addresses=addresses, subscription=chosen,
+                              services=services)
     if diag.get('alist_needs_server'):
         hint = '' if (addresses or {}).get('alist_url') else t4.preview(raw_bytes, location).alist_https_hint
         prompt = (tr(None, 'AList / OpenList · %d 个目录。仅在信任且支持 HTTPS 时确认，可改内网 IP 或留空跳过',
@@ -399,6 +419,7 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None, subscri
     pending = len(diag.get('pending_spiders') or ())
     if pending:
         ready = len(diag.get('importable_sites') or ())
+        known = services() if services and not (addresses or {}).get('bridge_url') else []
         action = _pick(
             dialog,
             (tr(None, '%d 个站点需要 T3 服务', 'Sites needing a T3 service · %d') if ready else
@@ -407,6 +428,7 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None, subscri
                 (tr(None, '仅导入可直接使用的 %d 个站点', 'Import the %d ready sites only') % ready
                  if ready else tr(None, '为什么不能直接导入？', 'Why do these sites need a service?'), 'skip'),
                 (tr(None, '连接已运行的 T3 服务', 'Connect an existing T3 service'), 'connect'),
+                *known,
             ],
         )
         if not action:
@@ -416,13 +438,14 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None, subscri
                       tr(None, '没有可用的直连站点。Bobbi 不执行订阅中的 Android 插件或脚本。请连接支持这些站点的 T3 服务，或换用含直连站点的配置。',
                          'No direct sites are available. Bobbi does not run Android plugins or scripts from subscriptions. Connect a matching T3 service or choose a configuration with direct sites.'))
             return None
-        if action == 'connect' and ((addresses or {}).get('bridge_url') or dialog.yesno(
+        if action != 'skip' and ((addresses or {}).get('bridge_url') or dialog.yesno(
             tr(None, '连接 T3 服务？', 'Connect to a T3 service?'),
             tr(None, '电视会读取服务的站点列表。\n浏览和搜索时会发送站点标识和搜索词。\n订阅文件留在电视上。',
                'Read the list of sites from this service.\nIt receives site IDs and search terms.\nThe subscription file stays on the TV.'),
         )):
-            add_address('bridge_url', tr(None, '已运行的 T3 服务地址（请勿重复填写订阅网址）',
-                                         'Running T3 service URL (do not repeat the subscription URL)'))
+            add_address('bridge_url', tr(None, 'T3 服务地址（支持 /api/sites，请勿填订阅网址）',
+                                         'T3 service URL (supports /api/sites)'),
+                        saved='' if action == 'connect' else action)
         if not diag.get('can_save'):
             return None
     if not diag.get('can_save'):
@@ -451,7 +474,7 @@ def confirm_import(dialog, parsed, diag, previous=None):
     labels = (
         ('T4', ('t4',)), ('AList', ('alist',)),
         (tr(None, '采集站', 'CMS'), ('cms0', 'cms1')), ('App', ('app',)), ('XBPQ', ('xbpq',)),
-        (tr(None, 'T3 服务', 'T3 service'), ('t3bridge',)),
+        (tr(None, 'T3 服务', 'T3 service'), ('t3bridge', 'spider')),
     )
     summary = ' · '.join('%s × %d' % (label, count) for label, keys in labels
                          if (count := sum(protocols.count(key) for key in keys)))
@@ -467,7 +490,7 @@ def confirm_import(dialog, parsed, diag, previous=None):
         removed = {s['key'] for s in previous.metadata['sites']} - {s['key'] for s in parsed.sites}
         if removed:
             lines.append(tr(None, '更新后将移除原有的 %d 个站点。', 'Updating will remove %d existing sites.') % len(removed))
-    if 't3bridge' in protocols:
+    if 't3bridge' in protocols or 'spider' in protocols:
         lines.append(tr(None, 'T3 服务会收到站点标识和搜索词。', 'T3 receives site IDs and search terms.'))
     origins = {u.scheme + '://' + u.netloc for u in (urlsplit(s['api']) for s in parsed.sites)}
     title = (tr(None, '更新为 %d 个 TVBox 站点？', 'Update TVBox sites · %d') if previous
@@ -556,7 +579,8 @@ def add(dialog, vfs, store, previous=None, *, _handoff=None):
             fh.close()
     diag = t4.diagnose_config(raw_bytes, location)
     lives_cnt = (diag.get('counts') or {}).get('lives', 0)
-    prepared = None if diag.get('live_only') else prepare_import(dialog, raw_bytes, location, diag, subscription=subscription)
+    prepared = None if diag.get('live_only') else prepare_import(
+        dialog, raw_bytes, location, diag, subscription=subscription, services=lambda: saved_services(store))
     if not prepared:
         if diag.get('ok') and lives_cnt > 0:
             export_root = binding.root() / 'exports' if hasattr(binding, 'root') else store.path.parent / 'exports'
@@ -853,7 +877,7 @@ def execute_directory(handle, params, store, item):
                     _route(action='t4_site', source=source.id, rev=generation, site=str(idx)),
                     True,
                     label2={'cms0': 'CMS · XML', 'cms1': 'CMS · JSON', 'alist': 'AList / OpenList',
-                            'app': 'AppYs', 'xbpq': 'XBPQ', 't3bridge': tr(None, 'T3 服务', 'T3 service')}.get(s.get('protocol'), 'T4')
+                            'app': 'AppYs', 'xbpq': 'XBPQ', 'spider': 'T3', 't3bridge': tr(None, 'T3 服务', 'T3 service')}.get(s.get('protocol'), 'T4')
                     + (' · ' + tr(None, '支持搜索', 'Searchable') if s.get('searchable') else ''),
                 ))
             require_current()

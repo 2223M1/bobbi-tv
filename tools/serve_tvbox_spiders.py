@@ -1,4 +1,4 @@
-"""Standalone TVBox HTTP adapter for trusted, locally installed Python Spiders."""
+"""Standalone TVBox HTTP adapter for trusted local Python and JavaScript Spiders."""
 import argparse
 import base64
 from contextlib import redirect_stderr, redirect_stdout
@@ -11,11 +11,13 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
+import subprocess
 from socket import timeout as SocketTimeout
 import sys
 from threading import BoundedSemaphore, Lock
 from time import monotonic
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlencode
 
 
 MAX_BYTES = 2 * 1024 * 1024
@@ -40,6 +42,30 @@ def _text(value, limit, empty=False):
     return value
 
 
+class JavaScriptSpider:
+    """Run a trusted, operator-installed ES module. No paths come from the TV."""
+    def __init__(self, folder, spec):
+        name = _text(spec['module'], 128)
+        runtime = shutil.which('node')
+        if (set(spec) - {'module', 'ext'} or not runtime
+                or not re.fullmatch(r'[A-Za-z0-9_-]+\.mjs', name)):
+            raise ValueError()
+        module = (folder / name).resolve(strict=True)
+        if module.parent != folder.resolve() or not module.is_file():
+            raise ValueError()
+        self.command = [runtime, '--max-old-space-size=96', str(Path(__file__).with_name('tvbox_module.mjs')), str(module)]
+        self.ext = spec.get('ext', '')
+        self.searchable = json.loads(self.invoke('check', []))['searchable']
+
+    def invoke(self, method, args):
+        data = json.dumps(dict(method=method, args=args, ext=self.ext), allow_nan=False).encode()
+        proc = subprocess.run(self.command, input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              timeout=5, check=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        if len(proc.stdout) > MAX_BYTES:
+            raise ValueError()
+        return proc.stdout
+
+
 def load_spiders(config):
     """Only the operator's local registry can name Python modules or supply init data."""
     with config.open('rb') as f:
@@ -54,8 +80,12 @@ def load_spiders(config):
         raise ValueError()
     result = {}
     for key, spec in sites.items():
-        if (_text(key, 128) != key.strip() or not isinstance(spec, dict)
-                or set(spec) - {'adapter', 'ext'} or not _ADAPTER.fullmatch(_text(spec.get('adapter'), 256))):
+        if _text(key, 128) != key.strip() or not isinstance(spec, dict):
+            raise ValueError()
+        if 'module' in spec:
+            result[key] = JavaScriptSpider(config.parent, spec)
+            continue
+        if set(spec) - {'adapter', 'ext'} or not _ADAPTER.fullmatch(_text(spec.get('adapter'), 256)):
             raise ValueError()
         module, attr = spec['adapter'].split(':')
         target = getattr(importlib.import_module(module), attr)
@@ -102,7 +132,7 @@ def _operation(query):
     raise ValueError()
 
 
-def _invoke(spider, method, args):
+def _python_call(spider, method, args):
     action = getattr(spider, method)
     if method == 'searchContent':
         # Legacy Python providers take only (keyword, quick). Check arity
@@ -113,7 +143,12 @@ def _invoke(spider, method, args):
             if args[-1] != '1':
                 return {'list': [], 'pagecount': 1}
             args = args[:2]
-    data = action(*args)
+    return action(*args)
+
+
+def _invoke(spider, method, args):
+    data = (spider.invoke(method, args) if isinstance(spider, JavaScriptSpider)
+            else _python_call(spider, method, args))
     if isinstance(data, (str, bytes)):
         if len(data) > MAX_BYTES:
             raise ValueError()
@@ -156,6 +191,13 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             query = _unique(parse_qsl(query_string, keep_blank_values=True, strict_parsing=True,
                                       max_num_fields=6, errors='strict'))
+            if not query:
+                # A single paste in a TVBox client. Never construct links from Host.
+                sites = [dict(key=key, type=4, api='?' + urlencode({'site': key}),
+                              searchable=int(spider.searchable if isinstance(spider, JavaScriptSpider)
+                                             else callable(getattr(spider, 'searchContent', None))))
+                         for key, spider in self.server.spiders.items()]
+                return self._reply(200, json.dumps({'sites': sites}).encode())
             if query == {'bobbi': 'sites'}:
                 return self._reply(200, json.dumps({'sites': list(self.server.spiders)}).encode())
             spider = self.server.spiders.get(query.pop('site', ''))

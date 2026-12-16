@@ -9,6 +9,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlun
 from uuid import uuid4
 
 from .source_endpoint import endpoint as source_endpoint
+from . import tvbox_spider
 from .library_contract import LibraryError, MAX_CATALOG_BYTES, Source, _json, _text, direct_url
 
 MAX_SITES = 128
@@ -272,7 +273,7 @@ def _site(key, name, api, extend, searchable, headers=None, protocol='t4'):
     _text(name, 120)
     api = endpoint(api)
     parts = urlsplit(api)
-    if protocol not in ('t4', 'alist', 'app', 'cms0', 'cms1', 't3bridge', 'xbpq'):
+    if protocol not in ('t4', 'alist', 'app', 'cms0', 'cms1', 't3bridge', 'xbpq', 'spider'):
         raise LibraryError('INVALID_SOURCE')
     if protocol == 'alist':
         from .tvbox_alist import directory
@@ -285,6 +286,10 @@ def _site(key, name, api, extend, searchable, headers=None, protocol='t4'):
     elif protocol == 'xbpq':
         from .tvbox_xbpq import validate
         if not validate(api, extend) and searchable:
+            raise LibraryError('INVALID_SOURCE')
+    elif protocol == 'spider':
+        tvbox_spider.validate(api, key)
+        if extend or headers:
             raise LibraryError('INVALID_SOURCE')
     elif protocol != 't4' and extend:
         raise LibraryError('INVALID_SOURCE')
@@ -471,8 +476,8 @@ def _empty_diagnosis():
                 unsupported_top_fields=[])
 
 
-def _bridge_site_keys(values):
-    if not isinstance(values, list) or len(values) > MAX_SITES:
+def _bridge_site_keys(values, limit=MAX_SITES):
+    if not isinstance(values, list) or len(values) > limit:
         raise LibraryError('T4_CONFIG')
     keys = {_text(key, 128) for key in values}
     if len(keys) != len(values):
@@ -482,6 +487,8 @@ def _bridge_site_keys(values):
 
 def bridge_keys(address, fetch):
     site = _site('list', 'list', address, '', False, protocol='t3bridge')
+    if tvbox_spider.directory(address):
+        return tvbox_spider.inventory(fetch(address))
     u = urlsplit(site['api'])
     if any(k.lower() == 'bobbi' for k, _ in parse_qsl(u.query, keep_blank_values=True)):
         raise LibraryError('T4_URL')
@@ -516,7 +523,9 @@ def collection(raw, location=''):
 def _parse(raw, base, bridge_url, alist_url, diag, bridge_keys):
     base = endpoint(base.strip()) if base else ''
     bridge = endpoint(bridge_url.strip()) if bridge_url else ''
-    registered = _bridge_site_keys(bridge_keys) if bridge else ()
+    host_bridge = tvbox_spider.directory(bridge)
+    limit = tvbox_spider.MAX_HOST_KEYS if host_bridge else MAX_SITES
+    registered = set(_bridge_site_keys(bridge_keys, limit)) if bridge else ()
     if alist_url:
         diag['_alist_url'] = endpoint(alist_url.strip())
     data = document(raw, config=True)
@@ -551,6 +560,9 @@ def _parse(raw, base, bridge_url, alist_url, diag, bridge_keys):
         raise LibraryError('T4_CONFIG')
     diag['live_only'] = not rows and bool(diag['lives_subscriptions'])
     result, seen, keys, replacements = Preview([]), set(), set(), {}
+    hosted = tvbox_spider.directory(base) and any(
+        isinstance(r, dict) and ('hasJar' in r or 'builtin' in r) for r in rows)
+    aliases = tvbox_spider.aliases(rows) if host_bridge else {}
     for row in rows:
         if not isinstance(row, dict) or not isinstance(row.get('key'), str) or not row['key'].strip():
             result.invalid += 1
@@ -571,6 +583,12 @@ def _parse(raw, base, bridge_url, alist_url, diag, bridge_keys):
                 continue
             common = dict(key=key, name=name, searchable=row.get('searchable', 1) not in (0, '0'),
                           headers=_extract_site_header_field(row))
+            if hosted:
+                # Host owns all initialization parameters, scripts and credentials.
+                if not tvbox_spider.supported(row):
+                    result.invalid += 1
+                    continue
+                row = dict(key=key, name=name, api='hosted')
             ext = row.get('ext', '')
             api = _text(row.get('api'), 8192).strip()
             if typ in (0, 1, 3):
@@ -579,14 +597,27 @@ def _parse(raw, base, bridge_url, alist_url, diag, bridge_keys):
             if typ == 3:
                 info = _spider(dict(row, name=name), api, data.get('spider'), base)
                 diag['type3_spiders'].append(info)
-                sites = _native_spider(api, ext, common, base, diag, replacements)
+                if hosted:
+                    sites = [_site(key, name, tvbox_spider.site_url(base, key), '',
+                                   common['searchable'], protocol='spider')]
+                else:
+                    sites = _native_spider(api, ext, common, base, diag, replacements)
                 if not sites:
-                    if key not in registered:
+                    match = key
+                    if host_bridge and key not in registered:
+                        candidate = tvbox_spider.alias(key)
+                        if aliases[candidate] == 1:
+                            match = candidate
+                    if match not in registered:
                         diag['pending_spiders'].append(info)
                         result.unsupported += 1
                         continue
                     # No credentials or executable configuration cross this boundary.
-                    sites = [_site(key, name, bridge, '', common['searchable'], protocol='t3bridge')]
+                    if host_bridge:
+                        sites = [_site(key, name, tvbox_spider.site_url(bridge, match), '',
+                                       common['searchable'], protocol='spider')]
+                    else:
+                        sites = [_site(key, name, bridge, '', common['searchable'], protocol='t3bridge')]
             elif typ == 4:
                 sites = [_site(**common, api=_base_url(api, base, diag),
                                extend=ext if isinstance(ext, str) else compact(ext))]
@@ -700,6 +731,8 @@ class Client:
 
     def _call(self, **query):
         protocol = self.site.get('protocol', 't4')
+        if protocol == 'spider':
+            return tvbox_spider.call(self.site, self.fetch, query)
         if protocol == 'xbpq':
             from . import tvbox_xbpq
             return tvbox_xbpq.call(self.site, self.fetch, query)
