@@ -143,8 +143,7 @@ def test_capabilities_probe_return_anchor_protocol():
 
 
 def test_native_support_return_anchor_available_agrees_with_resident(monkeypatch):
-    monkeypatch.setattr(native_support, '_anchor_cached', None)
-    monkeypatch.setattr(native_support, '_anchor_until', 0)
+    monkeypatch.setattr(native_support, '_fallback', None)
 
     monkeypatch.setattr('bobbi_platform.runtime.call', lambda action, body, timeout=0.25: {
         'playback_adapter': 'standard',
@@ -1060,3 +1059,44 @@ def test_owned_sources_and_pan_playback_forward_return_window_id_and_request_sin
     assert captured_play['ticket'] == sink['request_id']
     assert captured_play['reservation']['return_window_id'] == 13000
 
+
+@pytest.mark.parametrize('bad', [True, 1.0, '1', 0, None])
+def test_resident_anchor_protocol_requires_integer_one(monkeypatch, bad):
+    monkeypatch.setattr('bobbi_platform.runtime.call', lambda *a, **kw:
+                        {'playback_adapter': 'native', 'return_anchor_protocol': bad})
+    monkeypatch.setattr('bobbi_platform.kodi.rpc', lambda *a: pytest.fail('explicit resident status'))
+    assert native_support.available() is True
+    assert native_support.return_anchor_available() is False
+
+
+@pytest.mark.parametrize('anchor,expiry', [(1, 30), (0, 2)])
+def test_startup_fallback_shares_one_probe_but_rechecks_resident(monkeypatch, anchor, expiry):
+    tick, calls, statuses = [100.0], [], []
+    state = {'playback_adapter': 'starting'}
+    kodi = _rpc_for(STANDARD_METHODS | NATIVE_METHODS, _FakeNative(return_anchor_protocol=anchor).state())
+
+    def status(action, body, timeout):
+        statuses.append((action, timeout))
+        return state
+
+    def rpc(method, params):
+        calls.append(method)
+        return kodi(method, params)
+
+    monkeypatch.setattr('bobbi_platform.runtime.call', status)
+    monkeypatch.setattr('bobbi_platform.kodi.rpc', rpc)
+    monkeypatch.setattr(native_support, 'time', SimpleNamespace(monotonic=lambda: tick[0]))
+    monkeypatch.setattr(native_support, '_fallback', None)
+    assert native_support.return_anchor_available() is bool(anchor)
+    assert native_support.available()
+    assert calls == ['Application.GetProperties', 'JSONRPC.Introspect', 'Player.BobiState']
+    state.update(playback_adapter='standard')
+    assert not native_support.available() and not native_support.return_anchor_available()
+    state.update(playback_adapter='starting')
+    tick[0] += expiry - .01
+    assert native_support.return_anchor_available() is bool(anchor)
+    assert len(calls) == 3
+    tick[0] += .02
+    assert native_support.return_anchor_available() is bool(anchor)
+    assert len(calls) == 6
+    assert statuses == [('status', .25)] * 6

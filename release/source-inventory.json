@@ -282,7 +282,7 @@
       "lib/jacktook/providers.py": "d1588e98dd31f6fb3e0fff1c4f837fbba72e97ac6acec70bd9e17152b00b254d",
       "lib/jacktook/utils.py": "e5d406d6512ed102de661bf3a06a02b6b94808f4fbaac47335dfd353e64766cb",
       "lib/native_player.py": "6ca79be5637471264fed5d9a5656b4fb3e1c30579d16054466f72bb958f9c742",
-      "lib/native_support.py": "4137861454784e62653b822bf64806120765c593f9275c58e5b2c5e0cc60559a",
+      "lib/native_support.py": "9546cfb9aa28407db9fa93d779b67eeab68818551f213b0de4a7d23214e0484f",
       "lib/nav/__init__.py": "626c8ae0d21a9e8ebcc5d79b03b802c4d701d29f95721318f098abf83d19740d",
       "lib/nav/debrid.py": "361c914b79fc074e2bf803d42730e1979d526250c37086086e5d2ec6fba427ad",
       "lib/nav/library_history.py": "9ca9c4b3d41ce1047b7de94693b06299d04c0684b653152d35f834028d04ce1e",
