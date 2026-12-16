@@ -314,17 +314,6 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None, subscri
     if not diag.get('ok'):
         _import_error(dialog, diag)
         return None
-    if diag.get('url_only'):
-        subscription = _subscription_address(dialog, raw_bytes.decode('utf-8'), phone=True)
-        if not subscription:
-            return None
-        raw_bytes, location = _read_subscription(dialog, subscription)
-        if raw_bytes is None:
-            return None
-        diag = t4.diagnose_config(raw_bytes, location)
-        if not diag.get('ok'):
-            _import_error(dialog, diag)
-            return None
     options = {}
 
     def wrong_service():
@@ -416,6 +405,12 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None, subscri
                   if hint else tr(None, '为 %d 个无法直连的目录填写 AList / OpenList 地址（内网 IP 或 HTTPS，留空跳过）',
                                   'AList / OpenList URL for %d unreachable folders (LAN IP or HTTPS, optional)'))
         add_address('alist_url', prompt % diag['alist_needs_server'], suggestion=hint)
+    if diag.get('pending_spiders'):
+        from .local_spider import installed_sites
+        local = installed_sites()
+        if any(s['key'] in local for s in diag['pending_spiders']):
+            options['local'] = local
+            diag = t4.diagnose_config(raw_bytes, location, **options)
     pending = len(diag.get('pending_spiders') or ())
     if pending:
         ready = len(diag.get('importable_sites') or ())
@@ -475,6 +470,7 @@ def confirm_import(dialog, parsed, diag, previous=None):
         ('T4', ('t4',)), ('AList', ('alist',)),
         (tr(None, '采集站', 'CMS'), ('cms0', 'cms1')), ('App', ('app',)), ('XBPQ', ('xbpq',)),
         (tr(None, 'T3 服务', 'T3 service'), ('t3bridge', 'spider')),
+        (tr(None, '本机扩展', 'Installed extension'), ('localspider',)),
     )
     summary = ' · '.join('%s × %d' % (label, count) for label, keys in labels
                          if (count := sum(protocols.count(key) for key in keys)))
@@ -492,7 +488,10 @@ def confirm_import(dialog, parsed, diag, previous=None):
             lines.append(tr(None, '更新后将移除原有的 %d 个站点。', 'Updating will remove %d existing sites.') % len(removed))
     if 't3bridge' in protocols or 'spider' in protocols:
         lines.append(tr(None, 'T3 服务会收到站点标识和搜索词。', 'T3 receives site IDs and search terms.'))
-    origins = {u.scheme + '://' + u.netloc for u in (urlsplit(s['api']) for s in parsed.sites)}
+    origins = {u.scheme + '://' + u.netloc for u in (urlsplit(s['api']) for s in parsed.sites)
+               if u.scheme in ('http', 'https')}
+    if 'localspider' in protocols:
+        lines.append(tr(None, '由已安装的本机扩展处理浏览和搜索。', 'The installed extension handles browsing and search.'))
     title = (tr(None, '更新为 %d 个 TVBox 站点？', 'Update TVBox sites · %d') if previous
              else tr(None, '导入 %d 个 TVBox 站点？', 'Import TVBox sites · %d')) % len(parsed.sites)
     origin_lines = sorted(origins)
@@ -577,6 +576,12 @@ def add(dialog, vfs, store, previous=None, *, _handoff=None):
             raw_bytes = bytes(fh.readBytes(MAX_CATALOG_BYTES + 1))
         finally:
             fh.close()
+    return save_config(dialog, store, binding, raw_bytes, location, subscription, expected, previous, operation)
+
+
+def save_config(dialog, store, binding, raw_bytes, location, subscription, expected, previous, operation):
+    """Review already-read content without repeating the request or the source chooser."""
+    en = is_english()
     diag = t4.diagnose_config(raw_bytes, location)
     lives_cnt = (diag.get('counts') or {}).get('lives', 0)
     prepared = None if diag.get('live_only') else prepare_import(
@@ -877,7 +882,9 @@ def execute_directory(handle, params, store, item):
                     _route(action='t4_site', source=source.id, rev=generation, site=str(idx)),
                     True,
                     label2={'cms0': 'CMS · XML', 'cms1': 'CMS · JSON', 'alist': 'AList / OpenList',
-                            'app': 'AppYs', 'xbpq': 'XBPQ', 'spider': 'T3', 't3bridge': tr(None, 'T3 服务', 'T3 service')}.get(s.get('protocol'), 'T4')
+                            'app': 'AppYs', 'xbpq': 'XBPQ', 'spider': 'T3',
+                            'localspider': tr(None, '本机扩展', 'Installed extension'),
+                            't3bridge': tr(None, 'T3 服务', 'T3 service')}.get(s.get('protocol'), 'T4')
                     + (' · ' + tr(None, '支持搜索', 'Searchable') if s.get('searchable') else ''),
                 ))
             require_current()

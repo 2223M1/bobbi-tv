@@ -66,7 +66,7 @@ class JavaScriptSpider:
         return proc.stdout
 
 
-def load_spiders(config):
+def load_spiders(config, *, only=None):
     """Only the operator's local registry can name Python modules or supply init data."""
     with config.open('rb') as f:
         raw = f.read(MAX_BYTES + 1)
@@ -80,6 +80,8 @@ def load_spiders(config):
         raise ValueError()
     result = {}
     for key, spec in sites.items():
+        if only is not None and key != only:
+            continue
         if _text(key, 128) != key.strip() or not isinstance(spec, dict):
             raise ValueError()
         if 'module' in spec:

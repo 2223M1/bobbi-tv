@@ -131,7 +131,7 @@ def stremio_manage_phone(params):
 def _review_phone_catalog(dialog, binding, committed, manager=None):
     from contextlib import closing
     import xbmc, xbmcvfs
-    from bobbi_core.catalog_exchange import from_file
+    from bobbi_platform.source_setup import personal_source
     from bobbi_core.library_contract import LibraryError
     from bobbi_platform import library_ui
     from bobbi_platform.catalog_transfer import import_source, snapshot
@@ -142,7 +142,7 @@ def _review_phone_catalog(dialog, binding, committed, manager=None):
         binding.require_current()
         if not committed.get('raw_bytes'):
             raise LibraryError(committed['diagnosis']['error_code'])
-        source = from_file(committed['raw_bytes'], committed['file_name'])
+        source = personal_source(committed['raw_bytes'], committed['file_name'], committed.get('origin', ''))
         with closing(library_ui.registry(xbmcvfs.translatePath)) as store:
             expected = snapshot(store, source.id)
             if expected[0] is not None and expected[0].kind != 'catalog':
@@ -182,7 +182,36 @@ def _review_phone_import(dialog, binding, committed, manager=None):
 
     try:
         binding.require_current()
-        prepared = t4_ui.prepare_import(dialog, committed.get('raw_bytes'), committed.get('base_url') or '', diag,
+        raw = committed.get('raw_bytes')
+        base = committed.get('base_url') or ''
+        subscription = ''
+        if diag.get('url_only') and diag.get('ok'):
+            from bobbi_core import source_intake, t4
+            from bobbi_platform import source_setup
+            kind, value = source_intake.address(raw.decode('utf-8'))
+            if kind != 'url':
+                if not source_setup.accept_phone_handoff(dialog, kind, value):
+                    return finish('declined')
+                if finish('on_tv') != 'on_tv':
+                    return 'withdrawn'
+                with closing(library_ui.registry(xbmcvfs.translatePath)) as store:
+                    saved = source_setup.connect(dialog, store, binding, kind, value)
+                if saved:
+                    xbmc.executebuiltin('Container.Refresh')
+                return 'saved' if saved else 'declined'
+            subscription = t4_ui._subscription_address(dialog, value, phone=True)
+            if not subscription:
+                return finish('declined')
+            binding.require_current()
+            raw, base = t4_ui._read_subscription(dialog, subscription)
+            if raw is None:
+                return finish('declined')
+            name = source_intake.document_name(base)
+            if source_intake.personal(raw, name):
+                return _review_phone_catalog(dialog, binding, dict(committed, raw_bytes=raw,
+                                             file_name=name, origin=subscription), manager)
+            diag = t4.diagnose_config(raw, base)
+        prepared = t4_ui.prepare_import(dialog, raw, base, diag, subscription=subscription,
                                         addresses=committed.get('addresses'), services=services)
         if not prepared:
             return finish('declined' if diag.get('ok') else 'failed')
@@ -221,10 +250,10 @@ def source_import_manage_phone(params):
 
     dialog = xbmcgui.Dialog()
     if not dialog.yesno(
-        _tr(91284, '允许手机扫码发送订阅网址或文件？'),
+        _tr(91284, '允许手机添加来源？'),
         _tr(
             91285,
-            '手机可在局域网发送 TVBox 订阅网址、配置文件或个人 Excel、JSON 片库，最大 2 MB。网址需在电视确认后才会读取。关闭二维码即结束手机授权。',
+            '手机可在局域网内发送地址、分享码或文件。请在电视上确认并登录。关闭二维码即结束授权。',
         ),
     ):
         return False
@@ -257,7 +286,7 @@ def source_import_manage_phone(params):
             if not committed:
                 if reviewed:
                     return False
-                dialog.notification(_tr(91957, '核对上传'), _tr(91958, '等待手机发送订阅网址或文件。'))
+                dialog.notification(_tr(91957, '核对上传'), _tr(91958, '等待手机发送地址、分享码或文件。'))
                 return True
             state = _review_phone_import(dialog, binding, committed, manager)
             reviewed.append(state)

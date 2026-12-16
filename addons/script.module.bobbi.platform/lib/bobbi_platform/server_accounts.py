@@ -354,15 +354,16 @@ class Accounts:
                 raise PanError('PAN_ACCOUNT_CHANGED')
             device = None
             if username is not None or password is not None:
-                if provider != 'emby' or secret or not username or not isinstance(password, str):
+                if provider not in ('emby', 'jellyfin') or secret or not username or not isinstance(password, str):
                     raise PanError('PAN_CREDENTIALS_INVALID')
-                query = "SELECT value FROM metadata WHERE key='emby_install_device'"
-                row = store.db.execute(query).fetchone()
+                device_key = provider + '_install_device'
+                query = "SELECT value FROM metadata WHERE key=?"
+                row = store.db.execute(query, (device_key,)).fetchone()
                 if row is None:
                     with store.db:
                         store.db.execute('INSERT OR IGNORE INTO metadata(key,value) VALUES (?,?)',
-                                         ('emby_install_device', uuid4().hex))
-                        row = store.db.execute(query).fetchone()
+                                         (device_key, uuid4().hex))
+                        row = store.db.execute(query, (device_key,)).fetchone()
                 device = row[0]
         finally:
             store.close()
@@ -372,7 +373,7 @@ class Accounts:
             saved = dict(self.plex.saved, provider=provider)
         elif device:
             from .server_emby import authenticate
-            sid, uid, secret = authenticate(server_location(location), username, password, device)
+            sid, uid, secret = authenticate(server_location(location), username, password, device, provider=provider)
             saved = dict(provider=provider, location=server_location(location), token=secret,
                          server_id=sid, user_id=uid)
         else:

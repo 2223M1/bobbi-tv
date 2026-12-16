@@ -5648,12 +5648,12 @@ msgid "Use only on a trusted LAN. Anyone scanning can view, add, toggle, or remo
 msgstr "仅在可信局域网使用。扫码者可在当前配置下查看、添加、启用/停用或移除自定义 Stremio 插件源，不会回显已保存 URL 中的完整凭据。授权最多 15 分钟，关闭此二维码窗口立即撤销。"
 
 msgctxt "#91284"
-msgid "Allow Phone to Send a Subscription URL or File?"
-msgstr "允许手机扫码发送订阅网址或文件？"
+msgid "Allow phone to add sources?"
+msgstr "允许手机添加来源？"
 
 msgctxt "#91285"
-msgid "Scan to send a TVBox URL, configuration or personal Excel or JSON catalog (up to 2 MB) on your LAN. Approve URLs on TV before fetching. Closing the QR window ends phone access."
-msgstr "手机可在局域网发送 TVBox 订阅网址、配置文件或个人 Excel、JSON 片库，最大 2 MB。网址需在电视确认后才会读取。关闭二维码即结束手机授权。"
+msgid "Send a link, code or file over your home network. Confirm and sign in on TV. Closing the QR window ends phone access."
+msgstr "手机可在局域网内发送地址、分享码或文件。请在电视上确认并登录。关闭二维码即结束授权。"
 
 msgctxt "#91286"
 msgid "Phone Upload Temporarily Unavailable"
@@ -7284,8 +7284,8 @@ msgid "Review upload"
 msgstr "核对上传"
 
 msgctxt "#91958"
-msgid "Waiting for a subscription URL or file from your phone."
-msgstr "等待手机发送订阅网址或文件。"
+msgid "Waiting for a link, code or file from your phone."
+msgstr "等待手机发送地址、分享码或文件。"
 
 msgctxt "#91959"
 msgid "Saved on TV"

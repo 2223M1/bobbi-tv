@@ -169,6 +169,35 @@ def test_phone_url_only_review_before_fetch_and_before_commit(import_server, rpc
         assert len(store.sources()) == int(approval == 'save')
 
 
+@pytest.mark.parametrize('outcome',['approve','deny','withdraw'])
+def test_phone_server_handoff_never_sends_credentials_or_connects_before_acceptance(import_server,rpc,monkeypatch,outcome):
+    from bobbi_platform import source_setup
+    server = import_server
+    root = server.binding.root('script.module.bobbi.platform')
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(executebuiltin=lambda cmd: None))
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _: str(root)))
+    monkeypatch.setitem(sys.modules, 'lib.gui.qr_progress_dialog', SimpleNamespace(QRProgressDialog=object))
+    monkeypatch.setitem(sys.modules, 'lib.utils.debrid.qrcode_utils', SimpleNamespace(make_qrcode=lambda _: ''))
+    launcher = _load_mod('phone_server_handoff', PLUGIN / 'lib/clients/stremio/manage_phone.py')
+    raw = b'https://server.invalid/private-path/jellyfin/web/index.html'
+    calls = []
+    monkeypatch.setattr(source_setup,'connect',lambda dialog,store,binding,kind,address: calls.append((kind,address)) or True)
+    monkeypatch.setattr(t4_ui,'read',lambda *args: pytest.fail('server address must not be probed as a subscription'))
+    uid = rpc('begin', upload_id='b'*32,file_name='tvbox.url',total_bytes=len(raw),sha256=sha256(raw).hexdigest())['upload_id']
+    rpc('chunk',upload_id=uid,offset=0,data_b64=base64.b64encode(raw).decode())
+    assert rpc('commit',upload_id=uid)['diagnosis']['ok']
+    def decide(title,body):
+        assert not calls and 'private-path' not in body and 'server.invalid' in body
+        if outcome=='withdraw':
+            rpc('cancel',upload_id=uid)
+        return outcome!='deny'
+    reviewed = server.manager.review_import()
+    result = launcher._review_phone_import(SimpleNamespace(yesno=decide),server.binding,reviewed,server.manager)
+    assert result=={'approve':'saved','deny':'declined','withdraw':'withdrawn'}[outcome]
+    assert calls==([('jellyfin','https://server.invalid/private-path/jellyfin')] if outcome=='approve' else [])
+    assert rpc('status')['state']==('on_tv' if outcome=='approve' else result)
+
+
 def test_mobile_controls_are_optional_masked_and_cleared():
     node = shutil.which('node')
     if not node:
@@ -187,12 +216,13 @@ def test_mobile_controls_are_optional_masked_and_cleared():
       }});
       const rows=api.element('rows'), card=rows.children[0], section=card.children.find(c=>c.tag==='details');
       assert.ok(section&&!section.open);
-      const fields=section.children.filter(c=>c.tag==='label').map(c=>c.children[0]);
+      const [original,...fields]=section.children.filter(c=>c.tag==='label').map(c=>c.children[0]);
       assert.equal(fields.length,2);
-      for(const input of fields) {
+      for(const input of [original,...fields]) {
         assert.equal(input.type,'password');assert.equal(input.autocomplete,'off');assert.equal(input.maxLength,2048);
       }
-      const file=card.children.find(c=>c.tag==='label').children[0];
+      const [subscription,file]=card.children.filter(c=>c.tag==='label').map(c=>c.children[0]);
+      assert.equal(file.type,'file');
       file.files=[{size:2,name:'source.json',arrayBuffer:async()=>new Uint8Array([123,125]).buffer}];
       const send=find(rows,'发送到电视');
       fields[0].value='https://files.invalid/private-alist';fields[1].value='https://bridge.invalid/private-key';
@@ -206,7 +236,6 @@ def test_mobile_controls_are_optional_masked_and_cleared():
       assert.ok(!('bridge_url' in again||'alist_url' in again));
       fields[0].value='private-value';await find(rows,'撤回上传').fire();assert.equal(fields[0].value,'');
       file.files=[];
-      const subscription=card.children.filter(c=>c.tag==='label')[1].children[0];
       assert.equal(subscription.type,'password');
       subscription.value='http://例子.invalid/片单?token=private-value';
       await send.fire();
@@ -216,6 +245,18 @@ def test_mobile_controls_are_optional_masked_and_cleared():
       assert.equal(Buffer.from(data,'base64').toString('utf8'),'http://例子.invalid/片单?token=private-value');
       assert.equal(subscription.value,'');
       assert.doesNotMatch(api.text('rows')+api.text('status'),/private-value/);
+      subscription.value='smb://nas.lan/Movies';
+      await send.fire();
+      assert.equal(subscription.value,'');
+      assert.equal(Buffer.from(calls(api,'source_import_chunk')[3].body.params.data_b64,'base64').toString('utf8'),'smb://nas.lan/Movies');
+      file.files=[{size:2,name:'source.json',arrayBuffer:async()=>new Uint8Array([123,125]).buffer}];
+      subscription.value='https://unrelated.invalid/';
+      await send.fire();
+      assert.equal(calls(api,'source_import_begin').length,4);
+      subscription.value='';original.value='https://test.invalid/relative.json';
+      await send.fire();
+      assert.equal(calls(api,'source_import_begin')[4].body.params.base_url,'https://test.invalid/relative.json');
+      assert.equal(original.value,'');
       fields[1].value='private-value';await api.click('revoke');assert.equal(fields[1].value,'');
     })().catch(e=>{console.error(e);process.exitCode=1;});
     """

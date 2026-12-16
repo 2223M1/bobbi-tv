@@ -5652,11 +5652,11 @@ msgid "Use only on a trusted LAN. Anyone scanning can view, add, toggle, or remo
 msgstr ""
 
 msgctxt "#91284"
-msgid "Allow Phone to Send a Subscription URL or File?"
+msgid "Allow phone to add sources?"
 msgstr ""
 
 msgctxt "#91285"
-msgid "Scan to send a TVBox URL, configuration or personal Excel or JSON catalog (up to 2 MB) on your LAN. Approve URLs on TV before fetching. Closing the QR window ends phone access."
+msgid "Send a link, code or file over your home network. Confirm and sign in on TV. Closing the QR window ends phone access."
 msgstr ""
 
 msgctxt "#91286"
@@ -7288,8 +7288,8 @@ msgid "Review upload"
 msgstr "Review upload"
 
 msgctxt "#91958"
-msgid "Waiting for a subscription URL or file from your phone."
-msgstr "Waiting for a subscription URL or file from your phone."
+msgid "Waiting for a link, code or file from your phone."
+msgstr "Waiting for a link, code or file from your phone."
 
 msgctxt "#91959"
 msgid "Saved on TV"

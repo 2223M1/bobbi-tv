@@ -146,8 +146,8 @@
     setIfPresent('reviewAgain', 91351, '读取当前修订重新核对');
     setIfPresent('pageFooter', 91352, '授权过期或切换账号后，请在电视上打开「手机详细管理」重新扫码。只能控制本次授权的播放。');
     if(grantedScopes.includes('source_import')) {
-      document.title=byId('pageTitle').textContent=bi('波比 TV · 手机导入','bobbi TV · Phone Import');
-      byId('pageIntro').textContent=bi('在手机选择文件，在电视核对并保存。','Choose a file on your phone, then review and save it on TV.');
+      document.title=byId('pageTitle').textContent=bi('波比 TV · 添加来源','Bobbi TV · Add source');
+      byId('pageIntro').textContent=bi('发送地址或文件，在电视上确认并登录。','Send a link or file. Confirm and sign in on TV.');
       byId('pageFooter').textContent=bi('关闭电视上的二维码会结束手机授权。','Closing the QR window on TV ends phone access.');
     }
   }
@@ -1037,9 +1037,9 @@
     if(!diag)return;
     const card=node('article',undefined,'card');
     if(diag.url_only) {
-      card.append(bindText(node('h3'),()=>diag.ok?bi('订阅网址已送达','Subscription URL delivered'):bi('无法识别订阅网址','Invalid subscription URL')),
-        bindText(node('p'),()=>diag.ok?bi('在电视选择“核对上传”，确认网站后再读取。保存前可撤回。','Choose Review upload on TV and approve the site to fetch the configuration. You can withdraw before saving.'):
-          bi('请粘贴一条完整的 HTTP 或 HTTPS 订阅网址。','Paste one complete HTTP or HTTPS subscription URL.')));
+      card.append(bindText(node('h3'),()=>diag.ok?bi('已发送到电视','Sent to TV'):bi('无法识别地址','Invalid address')),
+        bindText(node('p'),()=>diag.ok?bi('在电视选择“核对上传”继续。登录信息只在电视填写。','Choose Review upload on TV to continue. Enter sign-in details on TV only.'):
+          bi('请检查地址或分享码，不要在地址里填写账号密码。','Check the link or code. Leave credentials out of the address.')));
       box.append(card);return;
     }
     if(diag.personal_catalog) {
@@ -1087,34 +1087,39 @@
     byId('previous').disabled=true;byId('next').disabled=true;
     clearLiveUpdaters(); lastRowsRender = null;
     const uploadCard=node('section',undefined,'card');
-    uploadCard.append(bindText(node('h2'),()=>t(91478,'上传片库或 TVBox 配置')),
-      bindText(node('p',undefined,'muted'),()=>bi('有 TVBox 订阅网址可直接粘贴，无需选择文件。也可上传 TVBox 配置或个人片库，最大 2 MB。Excel 首行使用“片名、直链”，可加“编号、年份”。上传中断后可重选同一文件续传。','Paste a TVBox subscription URL without selecting a file, or upload a TVBox configuration or personal catalog up to 2 MB. Excel columns are title and url, optionally id and year. Reselect the same file to resume.')));
+    uploadCard.append(bindText(node('h2'),()=>bi('你要添加什么？','What would you like to add?')));
     const fileLabel=node('label'), fileInput=node('input');
-    fileInput.type='file';fileInput.accept='.json,.xlsx,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-    fileLabel.append(fileInput);bindLabel(fileLabel,fileInput,()=>bi('选择 JSON 或 Excel 文件','Choose a JSON or Excel file'));uploadCard.append(fileLabel);
-    const baseInput=field(uploadCard,()=>bi('TVBox 订阅网址（已选文件时只补全相对地址）','TVBox subscription URL (with a file, only resolves relative paths)'),'password','');
+    const baseInput=field(uploadCard,()=>bi('地址或片库分享码','Address or library code'),'password','');
+    baseInput.placeholder=bi('订阅、媒体服务器或共享目录','Subscription, server or shared folder');
     baseInput.maxLength=2048;baseInput.autocomplete='off';baseInput.inputMode='url';baseInput.spellcheck=false;baseInput.autocapitalize='none';
+    fileInput.type='file';fileInput.accept='.json,.xlsx,.txt,.png,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    fileLabel.append(fileInput);bindLabel(fileLabel,fileInput,()=>bi('或选择片库、订阅文件 · 最大 2 MB','Or choose a library or subscription file · Up to 2 MB'));uploadCard.append(fileLabel);
+    const removeFile=button(()=>bi('移除文件','Remove file'),async()=>{fileInput.value='';removeFile.hidden=true;});
+    removeFile.hidden=true;
+    fileInput.addEventListener('change',()=>{removeFile.hidden=!fileInput.files?.length;});
+    uploadCard.append(removeFile);
     const services=node('details');
-    services.append(bindText(node('summary'),()=>bi('服务地址（可选）','Service URLs (optional)')),
-      bindText(node('p',undefined,'muted'),()=>bi('仅在需要时粘贴。发送后会清空输入框，连接 T3 服务前须在电视上确认。',
-        'Paste only if needed. Fields clear after sending. Confirm on TV before connecting to a T3 service.')));
+    services.append(bindText(node('summary'),()=>bi('高级选项','Advanced')),
+      bindText(node('p',undefined,'muted'),()=>bi('订阅文件使用相对路径时，在这里补全原网址。Excel 首行填“片名、直链”，可加“编号、年份”。','For relative paths in a subscription file, supply its original URL here. Excel columns are title and url, optionally id and year.')));
+    const original=field(services,()=>bi('文件的原订阅网址','Original subscription URL for a file'),'password');
     const alistInput=field(services,()=>bi('AList / OpenList 替换地址','AList / OpenList replacement URL'),'password');
     const bridgeInput=field(services,()=>bi('T3 服务地址（支持 /api/sites，请勿填订阅网址）','T3 service URL (supports /api/sites, not a subscription URL)'),'password');
-    for(const input of [alistInput,bridgeInput]) {
+    for(const input of [original,alistInput,bridgeInput]) {
       input.maxLength=2048;input.autocomplete='off';input.inputMode='url';input.spellcheck=false;input.autocapitalize='none';
     }
     uploadCard.append(services);
-    const clearFields=()=>{baseInput.value='';alistInput.value='';bridgeInput.value='';};
+    const clearFields=()=>{baseInput.value='';original.value='';alistInput.value='';bridgeInput.value='';};
     clearImportAddresses=clearFields;
     const progressText=node('small'), resultBox=node('div'), actions=node('div',undefined,'row');
     let activeUploadId=cur.upload_id||null;
     const finished={saved:()=>bi('已保存到电视。','Saved on TV.'),unchanged:()=>bi('电视已有相同片库，无需更改。','The TV already has this catalog.'),
       declined:()=>bi('电视未保存这次更改。','These changes were not saved on TV.'),failed:()=>bi('电视未能保存，请在电视查看原因。','Could not save. Check the TV for details.'),
+      on_tv:()=>bi('电视已接收，请在电视上完成设置。','Accepted. Finish setup on TV.'),
       withdrawn:()=>bi('已撤回，电视未保存。','Withdrawn. Nothing was saved on TV.')};
     function paintReview(receipt) {
       if(page!==viewGeneration||!activeUploadId||receipt.upload_id!==activeUploadId)return false;
       if(Object.prototype.hasOwnProperty.call(finished,receipt.state)) {
-        withdraw.disabled=true;resultBox.replaceChildren();progressText.textContent='';status(finished[receipt.state]);return true;
+        withdraw.disabled=true;receiptActions(false);resultBox.replaceChildren();progressText.textContent='';status(finished[receipt.state]);return true;
       }
       if(receipt.state==='reviewing')progressText.textContent=bi('电视正在核对，可在保存前撤回。','Being reviewed on TV. You can withdraw before saving.');
       return false;
@@ -1134,15 +1139,16 @@
       if(!activeUploadId)return;
       clearFields();
       await rpc('source_import_cancel',{upload_id:activeUploadId});
-      activeUploadId=null;withdraw.disabled=true;resultBox.replaceChildren();progressText.textContent='';
+      activeUploadId=null;withdraw.disabled=true;receiptActions(false);resultBox.replaceChildren();progressText.textContent='';
       status(finished.withdrawn);
     });
     withdraw.disabled=!activeUploadId;
-    actions.append(button(()=>t(91479,'发送到电视'),async()=>{
+    const send=button(()=>t(91479,'发送到电视'),async()=>{
       const chosen=fileInput.files&&fileInput.files[0];
       const url=baseInput.value.trim();
-      if(!chosen&&!url)throw new Error(bi('请粘贴订阅网址或选择文件。','Paste a subscription URL or choose a file.'));
-      if(!chosen&&!/^https?:\/\/[^\s]+$/i.test(url))throw new Error(bi('请粘贴一条完整的订阅网址。','Paste one complete subscription URL.'));
+      if(!chosen&&!url)throw new Error(bi('请粘贴地址或选择文件。','Paste an address or choose a file.'));
+      if(chosen&&url)throw new Error(bi('请只发送一项。要补全文件里的相对路径，请把网址移到高级选项。','Send one item. Move a file’s base URL to Advanced.'));
+      if(!chosen&&original.value.trim())throw new Error(bi('原订阅网址只用于文件，请清空该项或选择文件。','The original URL applies to a file. Clear it or choose a file.'));
       if(chosen&&(chosen.size<1||chosen.size>2097152))throw new Error(bi('文件大小须在 1 B 到 2 MB 之间。','File size must be between 1 B and 2 MB.'));
       const rawBuf=chosen?new Uint8Array(await chosen.arrayBuffer()):new TextEncoder().encode(url);
       const digest=sha256Hex(rawBuf);
@@ -1152,12 +1158,12 @@
         file_name:chosen?(chosen.name||'config.json').slice(0,128):'tvbox.url',
         total_bytes:rawBuf.length,
         sha256:digest,
-        base_url:chosen?url:'',
+        base_url:chosen?original.value.trim():'',
         ...(alistInput.value.trim()?{alist_url:alistInput.value.trim()}:{}),
         ...(bridgeInput.value.trim()?{bridge_url:bridgeInput.value.trim()}:{})
       });
       const uploadId=began.upload_id;activeUploadId=uploadId;
-      withdraw.disabled=false;resultBox.replaceChildren();
+      withdraw.disabled=false;receiptActions(true);resultBox.replaceChildren();
       if(!Number.isSafeInteger(began.offset)||began.offset<0||began.offset>rawBuf.length)throw new Error(bi('电视返回了无效的上传位置。','Invalid upload position returned by TV.'));
       const CHUNK=4096;
       for(let pos=began.offset;pos<rawBuf.length;pos+=CHUNK) {
@@ -1172,18 +1178,26 @@
       renderImportDiagnosis(resultBox,committed.diagnosis);
       status(()=>canReviewImport(committed.diagnosis)?bi('已送达，等待电视核对。','Delivered. Review on TV.'):bi('电视片库未更改。','TV library unchanged.'));
       if(canReviewImport(committed.diagnosis))pollReview(uploadId,Date.now()+180000);
-    }),button(()=>bi('查看电视结果','Check TV result'),async()=>{
+    });
+    send.classList.add('primary');
+    const checkResult=button(()=>bi('查看电视结果','Check TV result'),async()=>{
       const receipt=await rpc('source_import_status',{});
       if(!paintReview(receipt)&&receipt.state!=='reviewing')progressText.textContent=canReviewImport(receipt.diagnosis)
         ?bi('已送达，等待电视核对。','Delivered. Review on TV.'):bi('当前没有保存回执。','No save result yet.');
-    }),withdraw);
-    uploadCard.append(progressText,actions);
+    });
+    function receiptActions(visible) {
+      checkResult.classList.toggle('hidden',!visible);
+      withdraw.classList.toggle('hidden',!visible);
+    }
+    receiptActions(!!activeUploadId);
+    actions.append(checkResult,withdraw);
+    uploadCard.append(progressText,send,actions);
     if(cur.state==='committed'&&cur.diagnosis) {
       progressText.textContent=cur.diagnosis.url_only?'':bi('文件已送达。','File delivered.');
       renderImportDiagnosis(resultBox,cur.diagnosis);
     }
     byId('rows').replaceChildren(uploadCard,resultBox);
-    status(()=>bi('在电视核对后才会保存。','Changes are saved only after you review them on TV.'));
+    status('');
     if(!paintReview(cur)&&(cur.state==='reviewing'||canReviewImport(cur.diagnosis)))pollReview(activeUploadId,Date.now()+180000);
   }
   async function loadSubtitleUpload() {
@@ -1562,7 +1576,7 @@
     byId('batch').classList.toggle('hidden',!hasCatalog);
     byId('playbackTab').classList.toggle('hidden',!grantedScopes.includes('playback_read'));
     byId('stremioTab').classList.toggle('hidden',!grantedScopes.includes('stremio_addons'));
-    byId('sourceImportTab').classList.toggle('hidden',!grantedScopes.includes('source_import'));
+    byId('sourceImportTab').classList.toggle('hidden',!grantedScopes.includes('source_import')||grantedScopes.length===1);
     byId('subtitleUploadTab').classList.toggle('hidden',!grantedScopes.includes('subtitle_upload'));
     if(!hasCatalog&&grantedScopes.includes('stremio_addons'))tab='stremio';
     if(!hasCatalog&&grantedScopes.includes('source_import'))tab='sourceImport';

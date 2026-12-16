@@ -116,6 +116,11 @@ _DEFAULT_CONNECTION = connection
 
 
 def site_read(site, url, deadline, stop, payload=None, *, reader=read):
+    if site.get('protocol') == 'localspider':
+        from .local_spider import invoke
+        if url != site['api'] or type(payload) is not dict:
+            raise LibraryError('T4_URL')
+        return invoke(site, payload, deadline, stop)
     if _origin(url) != _origin(site['api']):
         raise LibraryError('T4_URL')
     options = {}
@@ -204,7 +209,8 @@ def _media_origin_allowed(url: str, site: dict, approved_origins: set[str]) -> b
     api_parts = urlsplit(site['api'])
     u_host = (u_parts.hostname or '').lower()
     api_host = (api_parts.hostname or '').lower()
-    if u_parts.scheme.lower() == 'https' and api_host and u_host.endswith('.' + api_host):
+    if (site.get('protocol') != 'localspider' and u_parts.scheme.lower() == 'https'
+            and api_host and u_host.endswith('.' + api_host)):
         return True
     canonical = f'{u_parts.scheme.lower()}://{u_parts.netloc.lower()}'
     return canonical in approved_origins

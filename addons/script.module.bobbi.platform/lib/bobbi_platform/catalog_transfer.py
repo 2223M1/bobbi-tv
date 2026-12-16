@@ -165,7 +165,7 @@ class DavCatalog:
         return True
 
 
-def transfer(dialog,store,*,source=None,current=lambda:None):
+def transfer(dialog,store,*,source=None,current=lambda:None,code=''):
     upload=source is not None
     if upload:
         local=snapshot(store,source.id)
@@ -173,7 +173,7 @@ def transfer(dialog,store,*,source=None,current=lambda:None):
         portable(source)
         ident=source.id
     else:
-        code=dialog.input(_t('输入 WebDAV 片库分享码','Enter the WebDAV catalog code')).strip()
+        code=code or dialog.input(_t('输入 WebDAV 片库分享码','Enter the WebDAV catalog code')).strip()
         if not code:return False
         if not re.fullmatch('B1-[0-9a-fA-F]{32}',code):raise LibraryError('INVALID_VALUE')
         ident=code[3:].lower();local=snapshot(store,ident)

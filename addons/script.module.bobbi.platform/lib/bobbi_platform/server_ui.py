@@ -7,24 +7,30 @@ CHANGED = 'CHANGED'
 CANCELLED = 'CANCELLED'
 
 
-def add(dialog, store, previous=None):
+def add(dialog, store, previous=None, *, address='', selected='', quick=False, current=lambda: None):
     import xbmcgui
     from .pan_ui import _failure
     if previous is None:
-        choice = dialog.select(_t(32078, '媒体服务器 · 实验接入', 'Media Server · Experimental'), [name for _, name in SERVER_PROVIDERS])
-        if not 0 <= choice < len(SERVER_PROVIDERS):
-            return False
-        provider, label = SERVER_PROVIDERS[choice]
+        if selected:
+            provider, label = selected, dict(SERVER_PROVIDERS)[selected]
+        else:
+            choice = dialog.select(_t(None, '选择媒体服务器', 'Choose a media server'), [name for _, name in SERVER_PROVIDERS])
+            if not 0 <= choice < len(SERVER_PROVIDERS):
+                return False
+            provider, label = SERVER_PROVIDERS[choice]
         existing = [source for source in store.sources() if source.kind == 'media_server'
                     and source.metadata['provider'] == provider]
         if existing and provider != 'emby':
-            if len(existing) != 1 or not dialog.yesno(_t(None, '此类型已有连接', 'Connection Already Exists'), _t(None, '首期每类支持一个连接。要明确更新当前连接吗？', 'Only one connection of this type is supported. Update the existing connection?')):
+            if len(existing) != 1 or not dialog.yesno(_t(None, '更新已有连接？', 'Update existing connection?'),
+                    _t(None, '只可连接一个 %s 账号。验证成功后更新当前连接。', 'Only one %s account can be connected. Update after verification?') % label):
                 return False
             previous = existing[0]
     else:
         provider = previous.metadata['provider']
         label = dict(SERVER_PROVIDERS)[provider]
-    name = dialog.input(_t(32079, '服务器显示名称', 'Server Display Name'), defaultt=previous.name if previous else label)
+    name = previous.name if previous else label
+    if not quick:
+        name = dialog.input(_t(32079, '服务器显示名称', 'Server Display Name'), defaultt=name)
     if not name:
         return False
     body = dict(provider=provider, name=name, expected_source=previous.id if previous else None)
@@ -34,16 +40,35 @@ def add(dialog, store, previous=None):
                    'Sign in and select a server in Plex settings first, then restart the add-on service. Verify and register that server now?\nNo separate token copy is stored; initial verification contacts plex.tv.')):
             return False
     else:
-        location = dialog.input(label + _t(None, ' HTTP(S) 地址（可含服务前缀）', ' HTTP(S) URL (optional path prefix)'),
-                                defaultt=previous.location if previous else 'http://')
+        location = address or dialog.input(label + _t(None, ' 服务器地址', ' server address'),
+                                defaultt=previous.location if previous else '' if quick else 'http://')
         if not location:
             return False
-        mode = dialog.select(_t(None, 'Emby 登录方式', 'Emby Sign-In Method'), [_t(None, '用户名和密码', 'Username & Password'), _t(None, '高级：导入用户令牌', 'Advanced: Import User Token')]) if provider == 'emby' else 1
+        from bobbi_core.library_contract import server_location
+        from urllib.parse import urlsplit
+        if quick and not address:
+            from bobbi_core.source_intake import address as recognize
+            detected, location = recognize(location)
+            if detected in ('emby', 'jellyfin') and detected != provider:
+                dialog.ok(label, _t(None, '地址与所选服务器类型不符，请核对。', 'Check the server type for this address.'))
+                return False
+        location = server_location(location.strip())
+        origin = urlsplit(location)
+        mode = dialog.select(label + _t(None, ' 登录', ' sign in'), [
+            _t(None, '用户名和密码', 'Username and password'),
+            _t(None, '使用已有登录令牌', 'Use an existing access token')])
         if mode == 0:
-            username = dialog.input(_t(None, 'Emby 用户名', 'Emby Username'))
+            username = dialog.input(label + _t(None, ' 用户名', ' username'))
             if not username:
                 return False
-            password = dialog.input(_t(None, 'Emby 密码（无密码账户可留空）', 'Emby Password (leave empty if none)'), option=xbmcgui.ALPHANUM_HIDE_INPUT)
+            prompt = label + _t(None, ' 密码（无密码可留空）', ' password (leave blank if none)')
+            if quick:
+                from .library_ui import _credential_input
+                password = _credential_input(prompt, hidden=True)
+            else:
+                password = dialog.input(prompt, option=xbmcgui.ALPHANUM_HIDE_INPUT)
+            if password is None:
+                return False
             body.update(location=location, username=username, password=password)
         elif mode == 1:
             secret = dialog.input(_t(None, '当前用户访问令牌（不是管理员全局 API key）', 'User Access Token (not global admin API key)'), option=xbmcgui.ALPHANUM_HIDE_INPUT)
@@ -55,11 +80,16 @@ def add(dialog, store, previous=None):
         warn = _t(None, '\nHTTP 没有加密，请只在可信局域网使用。', '\nHTTP is unencrypted; use only on a trusted LAN.') if location.lower().startswith('http://') else ''
         switch = (_t(None, '\n保存后切换到此连接。私服原片由 Kodi 自动使用当前账号播放，可信遥控器和 Kodi 调试日志可能读到令牌，请勿分享原始日志。',
                      '\nSwitches to this connection on save. Direct playback uses the active account; trusted remotes and Kodi debug logs may see tokens — never share raw logs.')) if provider == 'emby' else ''
-        if not dialog.yesno(_t(32080, '核验并保存服务器？', 'Verify and Save Server?'), _t(None, '仅向填写的服务器验证；本机保存用户令牌，不保存密码。', 'Verifies only with the specified server; stores a user token locally, never your password.') + warn + switch):
+        if quick and not previous:
+            body['name'] = (label + ' · ' + origin.netloc)[:80]
+        if not dialog.yesno(_t(32080, '核验并保存服务器？', 'Verify and Save Server?'),
+                            label + ' · ' + origin.scheme + '://' + origin.netloc + '\n' +
+                            _t(None, '只保存登录令牌，不保存密码。', 'Only the access token is saved.') + warn + switch):
             return False
     try:
         # Bounded request, no background registration continuing after a
         # purported cancellation. The Host verifies IDs before its CAS save.
+        current()
         call('pan_server_register', body, timeout=28)
     except (OSError, ValueError, RuntimeError) as error:
         note = (_t(None, '原连接保留。要连接另一个服务器或用户，请选择“添加服务器”。', 'Previous connection kept. Choose "Add Media Server" to add another server or user.') if provider == 'emby'
@@ -69,8 +99,8 @@ def add(dialog, store, previous=None):
     if provider == 'emby':
         dialog.ok(_t(None, 'Emby 已连接', 'Emby Connected'), _t(None, '打开“我的媒体库”即可浏览在线海报、电影和季集，无需扫描。可用的原片直链由 Kodi 播放。', 'Open "My Library" to browse posters, movies, and episodes online without scanning. Direct streams play in Kodi.'))
         return True
-    dialog.ok(_t(None, '服务器已登记 · 实验功能', 'Server Registered · Experimental'), _t(None, '可直接浏览服务器。如需在本地整理，请选择“将此目录加入片库”。\n仅支持从头直放原文件，历史进度仅供查看。不支持自动续播、HLS、转码或分卷连播。',
-              'Browse the server directly, or add a folder to your library to organize it locally.\nOriginal files play from the start. You can view past progress, but automatic resume, HLS, transcoding and continuous playback across parts are not supported.'))
+    dialog.ok(label + _t(None, ' 已连接', ' connected'), _t(None, '在“我的媒体库”打开服务器即可选片。原文件从头播放，历史进度仅供查看。',
+              'Open the server in My Library to browse. Original files play from the start. Previous progress is shown for reference.'))
     return True
 
 

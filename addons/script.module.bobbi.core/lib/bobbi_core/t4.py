@@ -268,9 +268,17 @@ def validate_headers(raw_headers, *, allowed_hosts=()):
     return cleaned
 
 
+LOCAL_PREFIX = 'bobbi-runtime://installed/'
+
+
 def _site(key, name, api, extend, searchable, headers=None, protocol='t4'):
     _text(key, 128)
     _text(name, 120)
+    if protocol == 'localspider':
+        if (extend != '' or headers is not None or type(searchable) is not bool or not isinstance(api, str)
+                or not re.fullmatch(re.escape(LOCAL_PREFIX) + '[0-9a-f]{64}', api)):
+            raise LibraryError('INVALID_SOURCE')
+        return dict(key=key, name=name, api=api, extend='', searchable=searchable, protocol=protocol)
     api = endpoint(api)
     parts = urlsplit(api)
     if protocol not in ('t4', 'alist', 'app', 'cms0', 'cms1', 't3bridge', 'xbpq', 'spider'):
@@ -520,7 +528,7 @@ def collection(raw, location=''):
     return options
 
 
-def _parse(raw, base, bridge_url, alist_url, diag, bridge_keys):
+def _parse(raw, base, bridge_url, alist_url, diag, bridge_keys, local):
     base = endpoint(base.strip()) if base else ''
     bridge = endpoint(bridge_url.strip()) if bridge_url else ''
     host_bridge = tvbox_spider.directory(bridge)
@@ -602,6 +610,9 @@ def _parse(raw, base, bridge_url, alist_url, diag, bridge_keys):
                                    common['searchable'], protocol='spider')]
                 else:
                     sites = _native_spider(api, ext, common, base, diag, replacements)
+                if not sites and local and key in local:
+                    sites = [_site(key, name, LOCAL_PREFIX + local[key], '', common['searchable'],
+                                   protocol='localspider')]
                 if not sites:
                     match = key
                     if host_bridge and key not in registered:
@@ -662,18 +673,18 @@ def _parse(raw, base, bridge_url, alist_url, diag, bridge_keys):
     return result
 
 
-def preview(raw, location='', *, bridge_url='', alist_url='', bridge_keys=None):
-    return _parse(raw, location, bridge_url, alist_url, _empty_diagnosis(), bridge_keys)
+def preview(raw, location='', *, bridge_url='', alist_url='', bridge_keys=None, local=None):
+    return _parse(raw, location, bridge_url, alist_url, _empty_diagnosis(), bridge_keys, local)
 
 
-def diagnose_config(raw: bytes, base_url: str = '', *, bridge_url='', alist_url='', bridge_keys=None) -> dict:
+def diagnose_config(raw: bytes, base_url: str = '', *, bridge_url='', alist_url='', bridge_keys=None, local=None) -> dict:
     """Use the same parser as the save path. Never fetch a site or run its code."""
     if not isinstance(raw, (bytes, bytearray)):
         raise TypeError('raw bytes required')
     diag = _empty_diagnosis()
     diag.update(sha256=hashlib.sha256(raw).hexdigest(), byte_length=len(raw))
     try:
-        result = _parse(bytes(raw), base_url, bridge_url, alist_url, diag, bridge_keys)
+        result = _parse(bytes(raw), base_url, bridge_url, alist_url, diag, bridge_keys, local)
     except LibraryError as exc:
         diag.update(error_code=exc.code, importable_sites=[], type4_sites=[], pending_spiders=[],
                     summary_zh={'T4_CONFIG': '缺少有效的站点列表或站点数量超过上限。',
@@ -731,6 +742,8 @@ class Client:
 
     def _call(self, **query):
         protocol = self.site.get('protocol', 't4')
+        if protocol == 'localspider':
+            return document(self.fetch(self.site['api'], {k: str(v) for k, v in query.items()}))
         if protocol == 'spider':
             return tvbox_spider.call(self.site, self.fetch, query)
         if protocol == 'xbpq':

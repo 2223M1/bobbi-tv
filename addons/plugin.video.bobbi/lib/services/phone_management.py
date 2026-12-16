@@ -955,7 +955,7 @@ class PhoneManagement:
                 return 'withdrawn'
             self._live()
             self._account()
-            if outcome not in ('saved', 'unchanged', 'declined', 'failed') or (outcome == 'saved') != (save is not None):
+            if outcome not in ('saved', 'unchanged', 'declined', 'failed', 'on_tv') or (outcome == 'saved') != (save is not None):
                 raise ValueError('INVALID_IMPORT_REVIEW')
             if save is not None:
                 save()  # The phone can withdraw up to the TV's actual commit.
@@ -1184,20 +1184,15 @@ class PhoneManagement:
         from bobbi_core.catalog_exchange import from_file
         from bobbi_core.library_contract import LibraryError
         url_only = staged['file_name'] == 'tvbox.url'
-        personal = staged['file_name'].lower().endswith('.xlsx')
-        if not personal and not url_only:
-            try:
-                doc=json.loads(raw_bytes)
-                personal=isinstance(doc,dict) and doc.get('schema') in ('bobbi-library-v1','bobbi-personal-catalog-1')
-            except (ValueError, RecursionError):
-                pass
+        from bobbi_core import source_intake
+        personal = not url_only and source_intake.personal(raw_bytes, staged['file_name'])
         if url_only:
             # Treat a paste as data in the existing pairing session. Only the
             # interactive TV review may make the first network request.
             try:
                 if staged['base_url'] or len(raw_bytes) > 8192:
                     raise ValueError()
-                t4.subscription_url(raw_bytes.decode('utf-8'))
+                source_intake.address(raw_bytes.decode('utf-8'))
                 error = None
             except ValueError:
                 error = 'T4_URL'

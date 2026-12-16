@@ -153,7 +153,7 @@ def _credential_input(heading, *, hidden=False):
     return keyboard.getText() if keyboard.isConfirmed() else None
 
 
-def _network(dialog, kind, previous=None):
+def _network(dialog, kind, previous=None, *, address=''):
     en = is_english()
     prefix = {'smb': 'smb://', 'nfs': 'nfs://', 'webdav': 'davs://'}[kind]
     heading = {
@@ -161,7 +161,7 @@ def _network(dialog, kind, previous=None):
         'nfs': tr(32105, 'NFS 地址和导出目录，例如 nas.local/volume1/video', 'NFS host and export path, e.g. nas.local/volume1/video'),
         'webdav': tr(32106, 'WebDAV 地址，例如 https://nas.example/dav/', 'WebDAV URL, e.g. https://nas.example/dav/'),
     }[kind]
-    location = dialog.input(heading, defaultt=previous.location if previous else '')
+    location = address or dialog.input(heading, defaultt=previous.location if previous else '')
     if not location:
         return None
     if kind == 'webdav':
@@ -182,7 +182,8 @@ def _network(dialog, kind, previous=None):
         )
         return None
     default_name = ('My NAS' if kind != 'webdav' else 'My Cloud') if en else ('我的 NAS' if kind != 'webdav' else '我的网盘')
-    name = dialog.input(tr(32107, '给这个连接起名', 'Name this connection'), defaultt=previous.name if previous else default_name)
+    name = (urlsplit(root).netloc[:80] if address else
+            dialog.input(tr(32107, '给这个连接起名', 'Name this connection'), defaultt=previous.name if previous else default_name))
     if not name:
         return None
     username = password = ''
@@ -271,7 +272,16 @@ def edit_source(dialog, vfs, store, previous):
     return True
 
 
-def add_source(dialog, vfs, store, *, source_store=None, _handoff=None):
+def add_source(dialog, vfs, store, *, source_store=None, _handoff=None, kind_key=None):
+    """Manual picker and explicit destinations shared with the task-first chooser."""
+    if not kind_key:
+        kind_key = _choose_type(dialog)
+    if not kind_key:
+        return False
+    return _add_kind(dialog, vfs, store, kind_key, source_store, _handoff)
+
+
+def _choose_type(dialog):
     en = is_english()
     entries = [
         ('smb', tr(32096, 'SMB 共享', 'SMB Share')),
@@ -290,7 +300,11 @@ def add_source(dialog, vfs, store, *, source_store=None, _handoff=None):
     choice = dialog.select(tr(32082, '添加来源', 'Add Source'), [label for _, label in entries])
     if choice < 0 or choice >= len(entries):
         return False
-    kind_key = entries[choice][0]
+    return entries[choice][0]
+
+
+def _add_kind(dialog, vfs, store, kind_key, source_store, _handoff):
+    en = is_english()
     if kind_key=='phone_catalog':
         import xbmc
         xbmc.executebuiltin('RunPlugin(plugin://plugin.video.bobbi/?action=source_import_manage_phone)')
@@ -328,6 +342,11 @@ def add_source(dialog, vfs, store, *, source_store=None, _handoff=None):
         observed=snapshot(store,source.id)
         if observed[0] is not None and observed[0].kind!='catalog':raise LibraryError('CATALOG_AUTHORITY_CHANGED')
         return import_source(dialog,store,source,observed,binding.require_current)
+    return confirm_folder(dialog, store, source)
+
+
+def confirm_folder(dialog, store, source, current=lambda: None):
+    en = is_english()
     if source is None:
         return False
     detail = (source.location if source.kind == 'vfs'
@@ -336,6 +355,7 @@ def add_source(dialog, vfs, store, *, source_store=None, _handoff=None):
     confirm_body = detail + ('\nSaved locally only; media files are untouched.' if en else '\n仅保存到本机，不改动媒体文件。')
     if not dialog.yesno(confirm_title, confirm_body):
         return False
+    current()
     store.save(source)
     dialog.ok(
         tr(None, '来源已保存', 'Source Saved'),
@@ -443,7 +463,8 @@ def manage_outcome(legacy_root=''):
             try:
                 if choice == 0:
                     handoff = []
-                    changed = add_source(dialog, xbmcvfs, store, source_store=source_store, _handoff=handoff) or changed
+                    from .source_setup import choose
+                    changed = choose(dialog, xbmcvfs, store, source_store, handoff) or changed
                     if 'NAVIGATED' in handoff:
                         navigated = True
                         return NAVIGATED

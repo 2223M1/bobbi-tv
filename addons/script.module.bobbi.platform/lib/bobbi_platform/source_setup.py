@@ -1,0 +1,224 @@
+"""Task-oriented setup. Reuse the same readers, credential dialogs and save checks."""
+from hashlib import sha256
+from urllib.parse import urlsplit
+
+from bobbi_core import source_intake, t4
+from bobbi_core.library_contract import LibraryError, MAX_CATALOG_BYTES, import_catalog
+from . import library_ui, t4_ui
+from .i18n import tr
+from .paths import ProfileBinding
+from .source_library_ui import operation
+
+_ICONS = {'paste':'plus', 'phone_catalog':'control-center', 'server':'tv', 'cloud':'cloud',
+          'folder':'folder', 'file':'download', 'manual':'sliders', 'local':'puzzle',
+          'smb':'drive', 'nfs':'drive-outline', 'webdav':'cloud-outline', 'cd2':'stack',
+          'library':'search'}
+
+
+def _t(zh, en):
+    return tr(None, zh, en)
+
+
+def _pick(dialog, heading, rows, focus=None):
+    keys = [row[0] for row in rows]
+    index = keys.index(focus) if focus in keys else -1
+    try:
+        import xbmcgui
+        items = []
+        for key, title, detail in rows:
+            item = xbmcgui.ListItem(label=title, label2=detail)
+            item.setArt({'icon': 'bobbi/glass/icons/' + _ICONS[key] + '.png'})
+            items.append(item)
+        selected = dialog.select(heading, items, preselect=index, useDetails=True)
+    except (ImportError, AttributeError, TypeError):
+        selected = dialog.select(heading, [row[1] for row in rows])
+    return keys[selected] if 0 <= selected < len(keys) else None
+
+
+def personal_source(raw, name, origin=''):
+    from bobbi_core.catalog_exchange import from_file
+    if origin and not name.lower().endswith('.xlsx') and t4.document(raw).get('schema') == 'bobbi-library-v1':
+        return import_catalog(raw, source_id=sha256(('url-catalog\n' + origin).encode()).hexdigest()[:32])
+    return from_file(raw, name)
+
+
+def _catalog(dialog, store, binding, raw, name, origin=''):
+    from .catalog_transfer import import_source, snapshot
+    source = personal_source(raw, name, origin)
+    expected = snapshot(store, source.id)
+    if expected[0] and expected[0].kind != 'catalog':
+        raise LibraryError('CATALOG_AUTHORITY_CHANGED')
+    return import_source(dialog, store, source, expected, binding.require_current)
+
+
+def from_file(dialog, vfs, store, binding):
+    path = dialog.browse(1, _t('选择片库或订阅文件', 'Choose a library or subscription file'),
+                         'files', mask='.json|.xlsx|.txt|.png')
+    if not path:
+        return False
+    f = vfs.File(path)
+    try:
+        raw = bytes(f.readBytes(MAX_CATALOG_BYTES + 1))
+    finally:
+        f.close()
+    binding.require_current()
+    if source_intake.personal(raw, path):
+        return _catalog(dialog, store, binding, raw, path)
+    return t4_ui.save_config(dialog, store, binding, raw, '', '', (None, None), None, operation)
+
+
+def _server(dialog, store, kind, address, binding):
+    from . import server_ui
+    if kind == 'server':
+        names = ['Emby', 'Jellyfin'] if address else ['Emby', 'Jellyfin', 'Plex']
+        pick = dialog.select(_t('选择媒体服务器', 'Choose a media server'), names)
+        if not 0 <= pick < len(names):
+            return False
+        kind = names[pick].lower()
+    binding.require_current()
+    return server_ui.add(dialog, store, address=address, selected=kind, quick=True,
+                         current=binding.require_current)
+
+
+def accept_phone_handoff(dialog, kind, address):
+    target = (_t('片库分享码', 'Library code') if kind == 'code' else urlsplit(address).netloc)
+    return dialog.yesno(_t('在电视上继续添加？', 'Continue setup on TV?'), target + '\n' +
+                        _t('接收后请在电视上完成设置。手机将不能再撤回。',
+                           'Finish setup on TV. Your phone can no longer withdraw once accepted.'))
+
+
+def connect(dialog, store, binding, kind, address, source_store=None):
+    """For explicit destinations only. Passwords never enter the phone or URL."""
+    binding.require_current()
+    if kind in ('emby', 'jellyfin', 'server'):
+        return _server(dialog, store, kind, address, binding)
+    if kind in ('smb', 'nfs', 'webdav'):
+        source = library_ui._network(dialog, kind, address=address)
+        return library_ui.confirm_folder(dialog, store, source, binding.require_current)
+    if kind == 'code':
+        from .catalog_transfer import transfer
+        return transfer(dialog, store, code=address, current=binding.require_current)
+    if kind == 'library':
+        from .source_library_ui import add
+        if not dialog.yesno(_t('连接这个源库？', 'Connect this source library?'),
+                            urlsplit(address).netloc + '\n' + _t('连接后会在这里搜索影片。', 'Include this library in searches.')):
+            return False
+        binding.require_current()
+        return add(dialog, store, source_store=source_store, address=address)
+    if kind == 'video':
+        name = dialog.input(_t('影片名称', 'Video title'))
+        if not name:
+            return False
+        from bobbi_core.t4 import compact
+        raw = compact(dict(schema='bobbi-library-v1', name=name,
+                           items=[dict(id='1', title=name, url=address)])).encode()
+        return _catalog(dialog, store, binding, raw, 'video.json', address)
+    raise LibraryError('INVALID_LOCATION')
+
+
+def _other_address(dialog, store, binding, address, source_store):
+    """A site root can be a catalog, a server or a subscription. Never guess a login."""
+    parts = urlsplit(address)
+    if parts.query:
+        t4_ui._import_error(dialog, {'error_code':'INVALID_DOCUMENT'})
+        return False
+    rows = [('server', _t('媒体服务器', 'Media server'), 'Emby · Jellyfin'),
+            ('webdav', _t('网盘或共享目录', 'Cloud or shared folder'), 'WebDAV · AList · OpenList')]
+    if parts.scheme == 'https' and not parts.path.rstrip('/'):
+        rows.append(('library', _t('在线源库', 'Online source library'), _t('加入影片搜索', 'Include in searches')))
+    kind = _pick(dialog, _t('未识别到订阅，请选择连接方式', 'No subscription found. Choose a connection'), rows)
+    return connect(dialog, store, binding, kind, address, source_store) if kind else False
+
+
+def paste(dialog, store, binding, source_store):
+    value = dialog.input(_t('粘贴网址、共享目录或片库分享码', 'Paste a URL, shared folder or library code'))
+    if not value:
+        return False
+    kind, address = source_intake.address(value)
+    if kind != 'url':
+        return connect(dialog, store, binding, kind, address, source_store)
+    url = t4_ui._subscription_address(dialog, address)
+    if not url:
+        return False
+    binding.require_current()
+    expected = t4_ui.import_snapshot(store, url)
+    try:
+        raw, effective = t4_ui._read_subscription(dialog, url)
+    except LibraryError as exc:
+        if (exc.code in ('T4_NETWORK', 'T4_AUTH') and not urlsplit(url).path.rstrip('/')
+                and not urlsplit(url).query):
+            return _other_address(dialog, store, binding, url, source_store)
+        raise
+    if raw is None:
+        return False
+    binding.require_current()
+    name = source_intake.document_name(effective)
+    if source_intake.personal(raw, name):
+        return _catalog(dialog, store, binding, raw, name, url)
+    if raw.lstrip()[:1] == b'<' or (not urlsplit(url).path.rstrip('/') and
+                                    t4.diagnose_config(raw, effective).get('error_code') == 'T4_CONFIG'):
+        return _other_address(dialog, store, binding, url, source_store)
+    return t4_ui.save_config(dialog, store, binding, raw, effective, url, expected, expected[0], operation)
+
+
+def choose(dialog, vfs, store, source_store, handoff):
+    binding = ProfileBinding()
+    rows = [
+        ('paste', _t('粘贴地址或分享码', 'Paste a link or code'),
+         _t('自动识别订阅、片库和共享目录', 'Recognize subscriptions, libraries and shared folders')),
+        ('phone_catalog', _t('用手机添加', 'Add from phone'),
+         _t('扫码发送地址或文件', 'Scan to send a link or file')),
+        ('server', _t('连接媒体服务器', 'Connect a media server'), 'Emby · Jellyfin · Plex'),
+        ('cloud', _t('登录网盘', 'Sign in to a cloud drive'),
+         _t('选择网盘，扫码登录或管理账号', 'Choose a drive, sign in or manage accounts')),
+        ('folder', _t('添加文件夹', 'Add a folder'),
+         _t('本机、U 盘或家庭共享', 'This device, USB or home network')),
+        ('file', _t('从文件导入', 'Import a file'),
+         _t('选择片库表格或订阅配置', 'Library spreadsheet or subscription file')),
+        ('manual', _t('更多方式', 'More options'),
+         _t('手动选择来源类型', 'Choose a source type manually')),
+    ]
+    from .local_spider import installed_sites
+    local = installed_sites()
+    if local:
+        rows.insert(-1, ('local', _t('使用本机扩展', 'Use installed extension'),
+                         _t('可添加 %d 个站点', '%d sites available') % len(local)))
+    focus = None
+    while True:
+        binding.require_current()
+        focus = _pick(dialog, _t('添加来源', 'Add source'), rows, focus)
+        if not focus:
+            return False
+        binding.require_current()
+        try:
+            if focus == 'paste':
+                saved = paste(dialog, store, binding, source_store)
+            elif focus == 'file':
+                saved = from_file(dialog, vfs, store, binding)
+            elif focus == 'local':
+                raw = t4.compact({'sites': [dict(key=key, api='local', type=3) for key in local]}).encode()
+                saved = t4_ui.save_config(dialog, store, binding, raw, '', '', (None, None), None, operation)
+            elif focus == 'server':
+                saved = _server(dialog, store, 'server', '', binding)
+            elif focus == 'cloud':
+                from .pan_ui import manage
+                manage(dialog)
+                return False
+            else:
+                kind = focus
+                if kind == 'folder':
+                    ways = [('folder', _t('本机或 U 盘', 'Local or USB'), _t('浏览文件夹', 'Browse folders')),
+                            ('smb', _t('家庭共享', 'Home share'), 'Windows · NAS · SMB'),
+                            ('webdav', _t('网盘目录', 'Cloud folder'), 'WebDAV · AList · OpenList'),
+                            ('nfs', _t('网络文件夹', 'Network folder'), 'Linux · NAS · NFS')]
+                    if library_ui.cd2_mounts.discover():
+                        ways.insert(0, ('cd2', _t('已连接的网盘', 'Mounted cloud drive'), 'CD2'))
+                    kind = _pick(dialog, _t('文件夹在哪里？', 'Where is the folder?'), ways)
+                    if not kind:
+                        continue
+                saved = library_ui.add_source(dialog, vfs, store, source_store=source_store,
+                                              _handoff=handoff, kind_key=None if kind == 'manual' else kind)
+            if saved or 'NAVIGATED' in handoff:
+                return saved
+        except LibraryError as exc:
+            dialog.ok(_t('未添加来源', 'Source not added'), library_ui.message(exc))

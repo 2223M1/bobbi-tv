@@ -76,12 +76,12 @@ def operation(action):
         progress.close()
 
 
-def add(dialog, store, previous=None, *, source_store=None):
+def add(dialog, store, previous=None, *, source_store=None, address=''):
     from bobbi_core import source_library as source
     from .source_libraries import capture
     source_store = source_store or (previous.owner if previous is not None else capture())
     starting = source_store.current()
-    value = dialog.input(
+    value = address or dialog.input(
         tr(32093, '源库接口或片库 JSON 网址', 'Source Library API or JSON URL'),
         defaultt=previous.endpoint if previous else '',
     )

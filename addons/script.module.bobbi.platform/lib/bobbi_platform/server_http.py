@@ -56,7 +56,7 @@ class Session:
     def __init__(self, provider, base, secret, opener=None, clock=time.monotonic, *, device_id=None, ssl_context=None):
         if provider not in ('plex', 'jellyfin', 'emby'):
             raise PanError('PAN_PROVIDER_INVALID')
-        if device_id is not None and (provider != 'emby' or type(device_id) is not str
+        if device_id is not None and (provider not in ('emby', 'jellyfin') or type(device_id) is not str
                                       or not re.fullmatch(r'[a-f0-9]{32}', device_id)):
             raise PanError('PAN_CREDENTIALS_INVALID')
         self.device_id = device_id
@@ -88,7 +88,8 @@ class Session:
 
     def headers(self):
         if self.secret is None:
-            return {'User-Agent': USER_AGENT, 'X-Emby-Authorization':
+            auth = 'Authorization' if self.provider == 'jellyfin' else 'X-Emby-Authorization'
+            return {'User-Agent': USER_AGENT, auth:
                 'MediaBrowser Client="BobbiTV", Device="Kodi", DeviceId="' + self.device_id + '", Version="1"'}
         if self.provider == 'jellyfin':
             # Modern Jellyfin does not accept the legacy X-Emby-Token by
@@ -255,7 +256,7 @@ class Session:
             error.close()
             code = {401: 'PAN_SERVER_UNAUTHORIZED', 403: 'PAN_SERVER_FORBIDDEN',
                     404: 'PAN_SERVER_NOT_FOUND', 429: 'PAN_RATE_LIMITED'}.get(error.code)
-            raise PanError(code if code and self.provider == 'emby' else 'PAN_HTTP_REJECTED') from None
+            raise PanError(code if code and self.provider in ('emby', 'jellyfin') else 'PAN_HTTP_REJECTED') from None
         except (URLError, OSError) as error:
             # urllib can wrap an interrupted connect in URLError.
             if isinstance(getattr(error, 'reason', error), AttemptCancelled):

@@ -13,12 +13,12 @@ from .pan_tokens import number, text, page_number
 from .server_http import ReplyTooLarge, Session, address, at_origin, token
 
 
-def authenticate(location, username, password, device_id):
+def authenticate(location, username, password, device_id, *, provider='emby'):
     """Bootstrap only: password is sent once to the explicitly configured origin."""
     text(username, 256)
     if type(password) is not str or len(password) > 4096:
         raise PanError('PAN_CREDENTIALS_INVALID')
-    session = Session('emby', location, None, device_id=device_id)
+    session = Session(provider, location, None, device_id=device_id)
     with session.budget(8):
         result = session.request('/Users/AuthenticateByName', data={'Username': username, 'Pw': password})
     if type(result) is not dict or type(result.get('User')) is not dict:
@@ -84,7 +84,13 @@ class Client:
             uid = self.saved.get('user_id')
             user = self.session.request('/Users/' + _id(uid) if uid else '/Users/Me')
         else:
-            info, user = self.session.request('/System/Info'), self.session.request('/Users/Me')
+            try:
+                info = self.session.request('/System/Info')
+            except PanError as exc:
+                if str(exc) != 'PAN_SERVER_FORBIDDEN':
+                    raise
+                info = self.session.request('/System/Info/Public')
+            user = self.session.request('/Users/Me')
         if type(info) is not dict or type(user) is not dict:
             raise PanError('PAN_REPLY_INVALID')
         return _id(info.get('Id')), _id(user.get('Id'))
