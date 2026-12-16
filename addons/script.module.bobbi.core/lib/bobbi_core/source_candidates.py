@@ -23,11 +23,34 @@ def source_identity(source):
     return 'transport:' + digest(url)
 
 
-def candidate_key(source, media_json="{}"):
-    """Stable picker choice within one media scope. No playback authority."""
+def playback_choices(source):
+    """The explicit file and attachments that a replacement must preserve."""
     metadata = getattr(source, 'stremioMetadata', {}) or {}
     if not isinstance(metadata, dict):
         metadata = {}
+    fields = dict(file_index=metadata.get('fileIdx'), file_path=metadata.get('filename'))
+    # A swarm/file can be offered with different subtitle attachments or
+    # playback hints. Preserve that choice before preprocessing and the
+    # progressive pool coalesce it; rank_sources cannot recover a lost row.
+    # Names, descriptions, display size and provider-specific extras are
+    # not playback choices. A torrent also ignores metadata.url in favour
+    # of its source locator; short-lived display copies must not split it.
+    playback_metadata = {name: metadata[name] for name in (
+        'ytId', 'externalUrl', 'videoHash', 'subtitles', 'sources', 'trackers',
+        'fileMustInclude', 'nzbUrl', 'archiveUrls', 'servers',
+        'behaviorHints', 'proxyHeaders', 'proxy_headers', 'headers',
+        '_invalid_file_index') if metadata.get(name)}
+    payload = dict(metadata=playback_metadata,
+                   subtitles=getattr(source, 'streamSubtitles', []) or [],
+                   local_subtitles=getattr(source, 'localSubtitles', []) or [],
+                   prepared_subtitle=getattr(source, 'preparedSubtitle', {}) or {})
+    if any(payload.values()):
+        fields['payload'] = payload
+    return fields
+
+
+def candidate_key(source, media_json="{}"):
+    """Stable picker choice within one media scope. No playback authority."""
     # Without a verified BT/cloud exact-file mapping these stay separate.
     # Identical URLs or paths never establish cross-transport equivalence.
     info_hash = getattr(source, 'infoHash', '')
@@ -52,24 +75,7 @@ def candidate_key(source, media_json="{}"):
     identity = dict(media=media_json, release=release,
                     transport=(getattr(source, 'preparedResourceId', '') or
                                getattr(source, 'debridType', '') or 'unprepared'),
-                    file_index=metadata.get('fileIdx'), file_path=metadata.get('filename'))
-    # A swarm/file can be offered with different subtitle attachments or
-    # playback hints. Preserve that choice before preprocessing and the
-    # progressive pool coalesce it; rank_sources cannot recover a lost row.
-    # Names, descriptions, display size and provider-specific extras are
-    # not playback choices. A torrent also ignores metadata.url in favour
-    # of its source locator; short-lived display copies must not split it.
-    playback_metadata = {name: metadata[name] for name in (
-        'ytId', 'externalUrl', 'videoHash', 'subtitles', 'sources', 'trackers',
-        'fileMustInclude', 'nzbUrl', 'archiveUrls', 'servers',
-        'behaviorHints', 'proxyHeaders', 'proxy_headers', 'headers',
-        '_invalid_file_index') if metadata.get(name)}
-    payload = dict(metadata=playback_metadata,
-                   subtitles=getattr(source, 'streamSubtitles', []) or [],
-                   local_subtitles=getattr(source, 'localSubtitles', []) or [],
-                   prepared_subtitle=getattr(source, 'preparedSubtitle', {}) or {})
-    if any(payload.values()):
-        identity['payload'] = payload
+                    **playback_choices(source))
     return digest(json.dumps(identity, sort_keys=True, separators=(',', ':'), ensure_ascii=False))
 
 

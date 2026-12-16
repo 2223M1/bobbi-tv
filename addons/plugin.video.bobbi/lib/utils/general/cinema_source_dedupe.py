@@ -9,6 +9,7 @@ import re
 import unicodedata
 from urllib.parse import parse_qsl, urlsplit
 
+from bobbi_core.source_candidates import playback_choices
 from lib.utils.parsers.resolution import resolution_class
 
 
@@ -67,21 +68,17 @@ def _bt_evidence(source):
     return normalized, False
 
 
-def _bt_hash(source):
-    return _bt_evidence(source)[0]
-
-
-def _is_raw_bt(source):
-    if _bt_evidence(source)[1]:
-        return False
+def _raw_bt_hash(source):
+    """None excludes unsafe/non-raw rows. An empty hash permits only file evidence."""
     kind = getattr(source, 'type', '')
-    locator = str(getattr(source, 'url', '') or '')
-    torrent = (kind == 'Torrent' or (kind == 'Stremio' and _bt_hash(source)
-               and (not locator or locator.startswith('magnet:?'))))
-    return (torrent
-            and not getattr(source, 'debridType', '')
-            and not getattr(source, 'addedToDebrid', False)
-            and not getattr(source, 'isCached', False))
+    if (kind not in ('Torrent', 'Stremio') or getattr(source, 'debridType', '')
+            or getattr(source, 'addedToDebrid', False) or getattr(source, 'isCached', False)):
+        return None
+    btih, invalid = _bt_evidence(source)
+    locator = getattr(source, 'url', '') or ''
+    if invalid or (kind == 'Stremio' and (not btih or (locator and not locator.startswith('magnet:?')))):
+        return None
+    return btih
 
 
 def _is_115_copy(source, context):
@@ -131,57 +128,7 @@ def _file_key(source):
     return (name, size, suffix[1].lower() if suffix else '') if name and size else None
 
 
-def unique_bt_releases(sources):
-    """Project equivalent raw BT encodings to one card, not a new identity.
-
-    Base32 and hexadecimal BTIH describe the same swarm. Keep the original
-    first source (including its locator and required file proof), never merge
-    by display title, or collapse different per-file choices in a batch.
-    This does not claim that metadata or media bytes have been verified.
-    """
-    result, seen = [], {}
-    for source in sources:
-        metadata = getattr(source, 'stremioMetadata', {})
-        key = None
-        if _is_raw_bt(source) and _bt_hash(source) and isinstance(metadata, dict):
-            index, path = metadata.get('fileIdx'), metadata.get('filename')
-            # Malformed hints are not evidence for equivalence. Do not raise
-            # or silently drop a card because a provider returned a container.
-            if ((index is None or type(index) is int) and
-                    (path is None or isinstance(path, str))):
-                # Nested behaviorHints and external/local subtitle attachments
-                # affect what the selected card plays. Preserve differing or
-                # malformed payloads instead of silently losing that choice.
-                try:
-                    payload = json.dumps(dict(metadata=metadata,
-                        subtitles=getattr(source, 'streamSubtitles', []),
-                        local_subtitles=getattr(source, 'localSubtitles', []),
-                        prepared_subtitle=getattr(source, 'preparedSubtitle', {})),
-                        ensure_ascii=False, sort_keys=True, allow_nan=False)
-                    if len(payload.encode('utf-8')) <= 16384:
-                        key = (_bt_hash(source), payload,
-                               bool(getattr(source, 'requiresCatalogEpisodeProof', False)))
-                except (TypeError, ValueError, RecursionError):
-                    pass
-        if key is not None:
-            if key in seen:
-                from bobbi_core.library_labels import merge_stations
-                merge_stations(seen[key], source)
-                continue
-            seen[key] = source
-        result.append(source)
-    return result
-
-
-def prefer_115_copies(sources, context=None):
-    """Hide raw BT only with a validated 115 counterpart in this request.
-
-    Prepared copies have the original infohash plus an exact requested-episode
-    binding, so they may also supersede their parent season pack. For shares
-    without that provenance require an exact full release name AND byte size,
-    and never collapse an ambiguous pack. All other releases remain selectable.
-    """
-    sources = list(sources)
+def _cloud_evidence(sources, context):
     hashes, files = set(), set()
     for source in sources:
         if not _is_115_copy(source, context or {}):
@@ -198,8 +145,54 @@ def prefer_115_copies(sources, context=None):
             # A BT display title often omits the container suffix. Two explicit
             # DIFFERENT container types, however, are not the same-file proof.
             files.add((key[0], key[1], ''))
-    if not hashes and not files:
-        return sources
-    return [source for source in sources if not (
-        _is_raw_bt(source) and
-        ((_bt_hash(source) and _bt_hash(source) in hashes) or _file_key(source) in files))]
+    return hashes, files
+
+
+def _release_key(source, btih, choices):
+    # Unverified or malformed file hints never justify dropping a choice.
+    index, path = choices['file_index'], choices['file_path']
+    if (not btih or (index is not None and type(index) is not int)
+            or (path is not None and not isinstance(path, str))):
+        return None
+    proof = bool(getattr(source, 'requiresCatalogEpisodeProof', False))
+    metadata = getattr(source, 'stremioMetadata', {})
+    if not metadata and 'payload' not in choices:
+        return btih, '', proof
+    try:
+        # Preserve unknown provider metadata without serializing playback hints twice.
+        payload = json.dumps(dict(choices.get('payload', {}), metadata=metadata),
+                             ensure_ascii=False, sort_keys=True, allow_nan=False)
+        if len(payload.encode('utf-8')) <= 16384:
+            return btih, payload, proof
+    except (TypeError, ValueError, RecursionError):
+        pass
+    return None
+
+
+def project_releases(sources, context=None):
+    """Project verified 115 copies and equivalent raw BT encodings in one pass.
+
+    A matching swarm or release name and size cannot prove that a different
+    transport carries the selected file, subtitle or playback hints.
+    """
+    sources = list(sources)
+    hashes, files = _cloud_evidence(sources, context)
+    result, seen = [], {}
+    for source in sources:
+        btih = _raw_bt_hash(source)
+        if btih is None or not isinstance(getattr(source, 'stremioMetadata', {}), dict):
+            result.append(source)
+            continue
+        choices = playback_choices(source)
+        if (choices['file_index'] is None and choices['file_path'] is None and 'payload' not in choices
+                and (btih in hashes or (files and _file_key(source) in files))):
+            continue
+        key = _release_key(source, btih, choices)
+        if key is not None:
+            if key in seen:
+                from bobbi_core.library_labels import merge_stations
+                merge_stations(seen[key], source)
+                continue
+            seen[key] = source
+        result.append(source)
+    return result

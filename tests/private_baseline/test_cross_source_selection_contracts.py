@@ -203,3 +203,47 @@ def test_missing_candidate_keys_do_not_erase_unidentified_rows():
     a, b = TorrentStream(title='first'), TorrentStream(title='second')
     assert PreProcessBuilder([a, b]).remove_duplicates().get_results() == [a, b]
     assert ProviderResultCache._merge([a], [b]) == [a, b]
+
+
+@pytest.mark.parametrize('by_hash', [False, True])
+def test_late_cloud_copy_cannot_replace_a_specific_file_or_subtitle(by_hash):
+    from copy import deepcopy
+    context = dict(mode='movies', title='Fixture', ids=dict(tmdb_id='1'))
+    title = 'Fixture.2020.1080p.WEB-DL.x264.mkv'
+    cloud = TorrentStream(**sharelib_catalog.fields(dict(key='b' * 64, name=title, size=1000000000)))
+    cloud.catalogIdentity = dict(mode='movies', tmdb_id='1')
+    cloud.verifiedShareFile = True
+    if by_hash:
+        cloud.preparedInfoHash, cloud.preparedVersionKey, cloud.preparedResourceId = 'a' * 40, 'b' * 64, 'file'
+        cloud.size += 1
+    base = TorrentStream(type='Torrent', title=title, infoHash='a' * 40, seeders=5, size=1000000000)
+    choices = []
+    for field, value in [('stremioMetadata', {'fileIdx': 0}), ('stremioMetadata', {'fileIdx': 1}),
+                         ('stremioMetadata', {'filename': 'part.mkv'}),
+                         ('stremioMetadata', {'behaviorHints': {'filename': 'part.mkv'}}),
+                         ('streamSubtitles', [{'lang': 'eng'}]), ('streamSubtitles', [{'lang': 'zho'}]),
+                         ('preparedSubtitle', {'artifact': 'one'}), ('localSubtitles', ['one.ass'])]:
+        row = deepcopy(base)
+        setattr(row, field, value)
+        choices.append(row)
+    session = SourceListSession(context, lambda rows: rank_sources(rows, context))
+    session.publish(session.epoch, 'first', [base, *choices])
+    session.focus(session.key(choices[0]), 0)
+    session.publish(session.epoch, 'later', [cloud])
+    assert session.inspect(session.epoch, session.key(base)) is None
+    assert session.inspect(session.epoch, session.key(cloud)) is not None
+    assert all(session.inspect(session.epoch, session.key(row)) == row for row in choices)
+    assert session.capture(session.epoch, session.focus_key) == choices[0]
+
+
+def test_rank_parses_each_raw_magnet_once_and_keeps_contradictions(monkeypatch):
+    from lib.utils.general import cinema_source_dedupe as dedupe
+    seen, parse = [], dedupe.parse_qsl
+    def counted(*args, **kwargs):
+        seen.append(args[0])
+        return parse(*args, **kwargs)
+    monkeypatch.setattr(dedupe, 'parse_qsl', counted)
+    rows = [TorrentStream(type='Torrent', title='Fixture', infoHash='a' * 40,
+                          url='magnet:?xt=urn:btih:' + token * 40) for token in ('a', 'a', 'b')]
+    assert rank_sources(rows) == [rows[0], rows[2]]
+    assert len(seen) == len(rows)

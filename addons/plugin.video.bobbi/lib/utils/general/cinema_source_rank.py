@@ -255,6 +255,6 @@ def source_preference(source, context=None, *, movie_years=None):
 
 def rank_sources(sources, context=None, *, movie_years=None):
     """Prefer exact 115 copies, then stable-sort the remaining release objects."""
-    from lib.utils.general.cinema_source_dedupe import prefer_115_copies, unique_bt_releases
-    sources = unique_bt_releases(prefer_115_copies(sources, context))
+    from lib.utils.general.cinema_source_dedupe import project_releases
+    sources = project_releases(sources, context)
     return sorted(sources, key=lambda source: source_preference(source, context, movie_years=movie_years)["key"], reverse=True)
