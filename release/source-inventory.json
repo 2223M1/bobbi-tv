@@ -919,7 +919,7 @@
     },
     "plugin.video.bobbi.library": {
       "addon.xml": "b5a8d55eceec996aba5bd90abf272becc10ffc62a640f679421f96bd0c64fb42",
-      "default.py": "c5c855c4f6df34c0835f6977f9e97aaafe2d479ea91a8bf089abf6f20cccf340",
+      "default.py": "b0c829e9e0ade036a86ece8af693727db480a380fe27b65c1c2632f8b7a3af98",
       "resources/language/resource.language.en_gb/strings.po": "91052a8b66c9673bbbd6dd04c2bea53cf38a7731c63a3b815cd8ebfee03c5934",
       "resources/language/resource.language.zh_cn/strings.po": "b4e336a1176730829e293f8406c805490ae8cab97146aad775a3a9e68dd2ce84"
     },
@@ -1214,7 +1214,7 @@
       "lib/bobbi_platform/diagnostics_ui.py": "5c34251a8b453ce9156dacba8746cd670cd42013e4bee720c1b88e9971fae68c",
       "lib/bobbi_platform/downloads.py": "323ff7ef3ba0ea5831fbfa0871fbeaf17da99fe0c4a5b1c8e3f05f4084984c8a",
       "lib/bobbi_platform/emby_artwork.py": "a3df0c077efb5ca9d8e2ebfbec6b74b9a58c38e87e58e98b7c1063cf3c270c5a",
-      "lib/bobbi_platform/emby_dynamic.py": "9f7179a12025ce74acca622a02d1fcb2dc4ddd076effb5dd38645bdaa7473d81",
+      "lib/bobbi_platform/emby_dynamic.py": "868f40107e6a0b54dff6b3e77b65ccb112e3ce92761e3b4513e218707db6f68d",
       "lib/bobbi_platform/emby_home_cache.py": "ddb37c02cb64f8242613b5a293c931297a9d31b7f6b8ff93b936009ba06b2b02",
       "lib/bobbi_platform/emby_session.py": "2a5e3931919f4870181d4dd85bae5d450fd5ea8b3b1c2401ffab3a0e753d7fff",
       "lib/bobbi_platform/emby_version_resume.py": "896a68b81139369056a29526c3d15f6586f41663059ce1e302fffaa2faa93c3b",

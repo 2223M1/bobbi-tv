@@ -293,14 +293,19 @@ def _page_scope(binding, source, revision, read_revision):
         return None
 
 
-def execute(handle, params, store, item):
+def take_visible_page():
+    global _visible_page
+    previous, _visible_page = _visible_page, None
+    return previous
+
+
+def execute(handle, params, store, item, *, previous=None):
     import xbmc
     import xbmcgui
     import xbmcplugin
     from . import runtime
     binding, dialog = ProfileBinding(), xbmcgui.Dialog()
     global _visible_page
-    previous, _visible_page = _visible_page, None
     request = dict(params)
     action = params['action']
     play = action == 'emby_play'
@@ -690,7 +695,8 @@ def execute(handle, params, store, item):
             # next invocation may restore it, and only under the same focus.
             restoring = bool(focus and previous.restore == focus and previous.route == request
                              and time.monotonic() < previous.restore_until)
-            if restoring and directory_revision() != read_revision:
+            if restoring and (directory_revision() != read_revision
+                              or time.monotonic() >= previous.restore_until):
                 if cancelled_at_boundary():
                     return
                 current()
@@ -800,9 +806,11 @@ def execute(handle, params, store, item):
         current()
         xbmcplugin.setPluginCategory(handle, source.name + ' · Emby')
         xbmcplugin.setContent(handle, 'videos' if parent == 'root' else _content_type(media_types))
-        if restoring and (not binding.is_current() or not _same_source(store, source, rev)
+        if restoring and (dismissed() or directory_revision() != read_revision
+                          or not binding.is_current() or not _same_source(store, source, rev)
                           or _page_scope(binding, source, rev, read_revision) != scope
-                          or xbmc.getInfoLabel(f'ListItem.Property({_FOCUS})') != focus):
+                          or xbmc.getInfoLabel(f'ListItem.Property({_FOCUS})') != focus
+                          or time.monotonic() >= previous.restore_until):
             return
         if not _publish_rows(xbmcplugin, handle, rows, dismissed):
             return

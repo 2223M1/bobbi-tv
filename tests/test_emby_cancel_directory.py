@@ -509,3 +509,45 @@ def test_parent_invalidated_during_identity_requires_live_read(directory, folder
     directory.on_identity = invalidate
     folder_pair.open(folder_pair.parent)
     assert folder_pair.reads == ['folder:show', 'folder:season', 'folder:show']
+
+
+@pytest.mark.parametrize('other', ['root', 'nas', 'play', 'widget', 'abort', 'removed'])
+def test_any_intervening_library_call_consumes_parent(plugin, folder_pair, other):
+    source = plugin.source.id
+    if other == 'removed':
+        store = Registry(plugin.path)
+        try:
+            store.remove(folder_pair.parent['source'])
+        finally:
+            store.close()
+        with pytest.raises(plugin.module.LibraryError):
+            folder_pair.open(folder_pair.parent)
+    else:
+        plugin.aborted = other == 'abort'
+        plugin.module._dispatch(17, {
+            'root': {},
+            'nas': dict(action='browse', source=source),
+            'play': dict(action='play', source=source, relative='film.mkv'),
+            'widget': dict(action='home_browse', source=source),
+            'abort': folder_pair.parent,
+        }[other])
+    assert emby_dynamic._visible_page is None
+
+
+def test_parent_deadline_includes_revision_lookup(folder_pair, monkeypatch):
+    now = [emby_dynamic._visible_page.restore_until - .05]
+    def status(*args):
+        now[0] += .03
+        return {'revision': 7}
+    monkeypatch.setattr(runtime, 'bind_call', lambda _: status)
+    monkeypatch.setattr(emby_dynamic.time, 'monotonic', lambda: now[0])
+    folder_pair.open(folder_pair.parent)
+    assert folder_pair.reads == ['folder:show', 'folder:season', 'folder:show']
+
+
+def test_parent_invalidated_by_kodi_before_submission(plugin, folder_pair, monkeypatch):
+    def invalidate(*args):
+        monkeypatch.setattr(runtime, 'bind_call', lambda _: lambda *a: {'revision': 8})
+    monkeypatch.setattr(plugin.module.xbmcplugin, 'setContent', invalidate)
+    folder_pair.open(folder_pair.parent)
+    assert not plugin.rows and not plugin.ended[-1][1]['succeeded']

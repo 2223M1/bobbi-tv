@@ -28,6 +28,13 @@ def _media_cards(handle):
         setter(handle, 'Bobbi.MediaCards', 'true')
 
 
+def _take_emby_page():
+    # A reused invoker must consume the previous page even when this call
+    # aborts early, targets another provider or no longer has a source.
+    emby = sys.modules.get('bobbi_platform.emby_dynamic')
+    return emby.take_visible_page() if emby else None
+
+
 def _dispatch(handle, params):
     # Only the visible skin may consume this ticket. Waiting for a GUI
     # message after delivery can deadlock Kodi while Back stops this script.
@@ -38,10 +45,12 @@ def _dispatch(handle, params):
         visit = params['visit']
         if (set(params) != {'action', 'source', 'visit'} or len(visit) != 32
                 or any(c not in '0123456789abcdef' for c in visit)):
+            _take_emby_page()
             raise LibraryError('INVALID_VALUE')
         params = {'action': action, 'source': params['source']}
     if handle >= 0 and action in _CARD_DIRECTORIES and 'pick' not in params:
         if xbmc.Monitor().abortRequested():
+            _take_emby_page()
             xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
             return
         if hasattr(xbmcplugin, 'setProperty') and xbmc.getSkinDir() == 'skin.bobbi.cinema':
@@ -106,6 +115,7 @@ def listing_with_metadata(path):
 
 
 def execute(handle, params):
+    previous = _take_emby_page()
     action = params.get('action', 'root')
     widget = action == 'home_browse'
     if widget:
@@ -213,7 +223,7 @@ def execute(handle, params):
                 from bobbi_platform.emby_dynamic import execute as online
                 if action in ('browse', 'emby_page', 'emby_search'):
                     _media_cards(handle)
-                return online(handle, params, store, item)
+                return online(handle, params, store, item, previous=previous)
             if action.startswith('t4_') or (action == 'browse' and source.kind == 't4'):
                 from bobbi_platform.t4_ui import execute_directory as t4_directory
                 return t4_directory(handle, params, store, item)
@@ -404,6 +414,7 @@ if __name__ == '__main__':
         query = dict(parse_qsl(sys.argv[2].lstrip('?'), keep_blank_values=True, max_num_fields=8))
         _dispatch(handle, query)
     except (LibraryError, OSError, RuntimeError, ValueError) as error:
+        _take_emby_page()
         xbmc.log('[bobbi] library operation failed: ' + type(error).__name__, xbmc.LOGWARNING)
         if not xbmc.Monitor().abortRequested():
             xbmcgui.Dialog().ok(_tr(32012, '片库暂时不可用', 'Library Temporarily Unavailable'), message(error))
