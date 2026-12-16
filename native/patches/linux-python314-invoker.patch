@@ -1,0 +1,65 @@
+--- a/xbmc/interfaces/python/PythonInvoker.cpp
++++ b/xbmc/interfaces/python/PythonInvoker.cpp
+@@ -64,6 +64,32 @@
+ using namespace XFILE;
+ using namespace std::chrono_literals;
+
++#if defined(TARGET_LINUX) && defined(__x86_64__) && !defined(TARGET_ANDROID) && \
++    PY_MAJOR_VERSION == 3 && PY_MINOR_VERSION == 14 && !defined(Py_GIL_DISABLED)
++#define KODI_PY314_PRIVATE_THREAD_STATE
++
++// Invokers run concurrently. The main interpreter's thread list head belongs
++// to another OS thread and can change while we wait for the GIL.
++static PyThreadState* CreateDetachedInterpreter()
++{
++  PyThreadState* bootstrap = PyThreadState_New(PyInterpreterState_Main());
++  if (!bootstrap)
++    return nullptr;
++
++  PyThreadState_Swap(bootstrap);
++  PyThreadState* child = Py_NewInterpreter();
++  if (child)
++    PyEval_ReleaseThread(child);
++
++  // Creation detaches bootstrap on success. On failure it can still be attached.
++  if (!PyThreadState_GetUnchecked())
++    PyThreadState_Swap(bootstrap);
++  PyThreadState_Clear(bootstrap);
++  PyThreadState_DeleteCurrent();
++  return child;
++}
++#endif
++
+ static const std::string getListOfAddonClassesAsString(
+     XBMCAddon::AddonClass::Ref<XBMCAddon::Python::PythonLanguageHook>& languageHook)
+ {
+@@ -154,6 +180,9 @@
+   {
+     if (!m_threadState)
+     {
++#ifdef KODI_PY314_PRIVATE_THREAD_STATE
++      l_threadState = CreateDetachedInterpreter();
++#else
+ #if PY_VERSION_HEX < 0x03070000
+       // this is a TOTAL hack. We need the GIL but we need to borrow a PyThreadState in order to get it
+       // as of Python 3.2 since PyEval_AcquireLock is deprecated
+@@ -165,6 +194,7 @@
+ #endif
+       l_threadState = Py_NewInterpreter();
+       PyEval_ReleaseThread(l_threadState);
++#endif
+       if (l_threadState == NULL)
+       {
+         CLog::Log(LOGERROR, "CPythonInvoker({}, {}): FAILED to get thread m_threadState!", GetId(),
+@@ -583,9 +613,10 @@
+     // unregister the language hook
+     m_languageHook->UnregisterMe();
+
++    // With a private bootstrap, Py_EndInterpreter already left this thread detached.
+ #if PY_VERSION_HEX < 0x03070000
+     PyEval_ReleaseLock();
+-#else
++#elif !defined(KODI_PY314_PRIVATE_THREAD_STATE)
+     PyThreadState_Swap(PyInterpreterState_ThreadHead(PyInterpreterState_Main()));
+     PyEval_SaveThread();
+ #endif
