@@ -318,3 +318,38 @@ def test_foreground_back_inside_poll_interval_prevents_new_page_or_publication(
     assert_cancelled(plugin, directory)
     assert len(directory.requests) == (2 if step == 'identity' else 3)
     assert not plugin.aborted
+
+
+@pytest.mark.parametrize('stage', ['network_error', 'publish', 'end'])
+def test_busy_back_on_final_callbacks_never_shows_error_or_acknowledges(
+        plugin, directory, monkeypatch, stage):
+    check = emby_dynamic._directory_cancelled
+    monkeypatch.setattr(emby_dynamic, '_directory_cancelled',
+                        lambda *a, **kw: check(*a, clock=lambda: 0, **kw))
+    kodi = plugin.module.xbmcplugin
+    add, end = kodi.addDirectoryItems, kodi.endOfDirectory
+    posted = []
+    def cancel():
+        plugin.props['Bobbi.CancelRead'] = 'true'
+    def fail():
+        cancel()
+        raise PanError('PAN_NETWORK_ERROR')
+    def submit(handle, rows, count):
+        assert not posted and not plugin.ended
+        if rows:
+            posted.append(count)
+            if stage == 'publish':
+                cancel()
+        return add(handle, rows, count)
+    def finish(*args, **kwargs):
+        end(*args, **kwargs)
+        if stage == 'end':
+            cancel()
+    monkeypatch.setattr(kodi, 'addDirectoryItems', submit)
+    monkeypatch.setattr(kodi, 'endOfDirectory', finish)
+    if stage == 'network_error':
+        directory.on_identity = fail
+    directory.visit()
+    assert not plugin.calls and not plugin.aborted
+    assert len(plugin.ended) == 1 and plugin.ended[0][1]['succeeded'] is (stage == 'end')
+    assert not any(record.get('confirm') for record in directory.status)

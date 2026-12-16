@@ -264,8 +264,18 @@ def execute(handle, params, store, item):
     notice_only = action in ('emby_limit_notice', 'emby_jump')
     browsing = not (play or mark or notice_only)
     stopped = xbmc.Monitor().abortRequested
-    aborted = (_directory_cancelled(xbmcplugin, handle, stopped, window=xbmcgui.Window(10000))
-               if browsing and handle >= 0 else stopped)
+    window = xbmcgui.Window(10000) if browsing and handle >= 0 else None
+    aborted = (_directory_cancelled(xbmcplugin, handle, stopped, window=window)
+               if window is not None else stopped)
+
+    def dismissed():
+        # The directory handle cannot be queried after publication. Back may
+        # arrive inside the submit/end callbacks before Monitor observes it.
+        try:
+            return stopped() or (window is not None and window.getProperty('Bobbi.CancelRead') == 'true')
+        except RuntimeError:
+            return True
+
     from .optimization import observe
     started, outcome = time.monotonic(), None
     # Terminal callbacks are single-shot in finally; failures stay succeeded=False.
@@ -707,14 +717,14 @@ def execute(handle, params, store, item):
         current()
         xbmcplugin.setPluginCategory(handle, source.name + ' · Emby')
         xbmcplugin.setContent(handle, 'videos' if parent == 'root' else _content_type(media_types))
-        if not _publish_rows(xbmcplugin, handle, rows, stopped):
+        if not _publish_rows(xbmcplugin, handle, rows, dismissed):
             return
         succeeded = True
         outcome = 'ok'
     except SelectionChanged:
         outcome = 'changed'
     except (LibraryError, PanError, ValueError, OSError, RuntimeError) as error:
-        if browsing and (aborted() or str(error) == 'PAN_OPERATION_CANCELLED'):
+        if browsing and (dismissed() or aborted() or str(error) == 'PAN_OPERATION_CANCELLED'):
             return
         outcome = {'PAN_ACCOUNT_CHANGED': 'changed', 'PAN_AUTH_REQUIRED': 'auth',
                    'PAN_SERVER_UNAUTHORIZED': 'auth',
@@ -731,7 +741,7 @@ def execute(handle, params, store, item):
         elif browsing and handle >= 0 and not submitted:
             submitted = True
             xbmcplugin.endOfDirectory(handle, succeeded=succeeded, cacheToDisc=False)
-            if stopped():
+            if dismissed():
                 outcome = None
             elif succeeded and root is not None and read_revision is not None:
                 try:
