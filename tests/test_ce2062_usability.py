@@ -51,7 +51,7 @@ def test_return_original_skin_respects_playback_at_final_action(entry, monkeypat
 
 def test_add_then_open_library_does_not_queue_a_second_refresh(context):
     # Select the intended SMB flow even when optional sources change the menu order.
-    steps = iter(['添加来源', '添加文件夹', '家庭共享', '打开我的媒体库'])
+    steps = iter(['添加来源', '添加文件夹', '家庭共享', '打开资料库'])
     context.dialog.select = lambda title, labels: labels.index(next(steps))
     context.inputs = ['nas.local/Movies', 'My NAS', '']
     context.confirmations = [True]
@@ -80,3 +80,17 @@ def test_storage_diagnostic_is_readonly_and_not_an_install_pass(monkeypatch):
     monkeypatch.setattr(diagnostics_ui.shutil, 'disk_usage', failed)
     assert '无法读取' in diagnostics_ui.storage_text('/fixture')
     assert 'PRIVATE' not in diagnostics_ui.storage_text('/fixture')
+
+
+def test_empty_home_adds_share_directly_and_cancel_does_not_refresh(context):
+    from bobbi_platform.server_ui import CANCELLED, CHANGED
+    context.selections = [-1]
+    assert library_ui.manage_outcome(add_only=True) == CANCELLED
+    assert not context.builtins and not context.store.sources()
+    steps = iter(['添加文件夹', '家庭共享'])
+    context.dialog.select = lambda title, labels: labels.index(next(steps))
+    context.inputs = ['nas.local/Movies', 'My NAS', '']
+    context.confirmations = [True]
+    assert library_ui.manage_outcome(add_only=True) == CHANGED
+    assert [s.location for s in context.store.sources()] == ['smb://nas.local/Movies/']
+    assert context.builtins == ['Container.Refresh']

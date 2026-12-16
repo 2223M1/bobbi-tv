@@ -550,7 +550,7 @@ def _search_indexes(params, handle, binding, rpc, entry, rows):
         raise ValueError('CATALOG_QUERY_INVALID')
     query = dict(view='works', text=term, sort='name')
     monitor = xbmc.Monitor()
-    category = _tr(92001, '搜索我的片库') + ' · ' + term
+    category = _tr(92001, '搜索资料库') + ' · ' + term
     try:
         _, rpc = _profile_rpc(rpc, binding=binding)
     except _READ_ERRORS:
@@ -680,7 +680,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
     import xbmcplugin
     from bobbi_platform.pan_accounts import ALL_NAMES as NAMES, scope
     handle = int(sys.argv[1]) if handle is None else handle
-    rows, category, content = [], _tr(91580, '我的媒体库'), 'videos'
+    rows, category, content = [], _tr(91580, '资料库'), 'videos'
     mode = params.get('mode', '')
     rail = mode == 'rail'
     state, revision, presentation_scope = 'ready', '', 'local-profile'

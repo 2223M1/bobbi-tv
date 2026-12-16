@@ -199,8 +199,8 @@ msgid "2. BT (Optional) · %s"
 msgstr "2. BT 播放（可选）· %s"
 
 msgctxt "#32047"
-msgid "3. My Library · %s"
-msgstr "3. 我的媒体库 · %s"
+msgid "3. Library · %s"
+msgstr "3. 资料库 · %s"
 
 msgctxt "#32048"
 msgid "4. Audio & Subtitles"
@@ -327,16 +327,16 @@ msgid "Verify and Save Server?"
 msgstr "核验并保存服务器？"
 
 msgctxt "#32081"
-msgid "My Library"
-msgstr "我的媒体库"
+msgid "Library"
+msgstr "资料库"
 
 msgctxt "#32082"
 msgid "Add Source"
 msgstr "添加来源"
 
 msgctxt "#32083"
-msgid "Open My Library"
-msgstr "打开我的媒体库"
+msgid "Open Library"
+msgstr "打开资料库"
 
 msgctxt "#32084"
 msgid "Library Index & Tasks"

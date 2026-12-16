@@ -16,13 +16,13 @@ def annotate(cards, rpc=None):
         page, found = {}, {}
     for item, key in cards:
         target = route(action='personal_catalog', mode='owned', metadata_key=key)
-        label = '查看我的媒体库版本'
+        label = '查看资料库版本'
         row = found.get(key)
         if row and row.get('state') == 'observed' and page.get('expected'):
             expected = page['expected']
             target = (variants_target(row, expected) if row['media_kind'] == 'movie' else
                       card_target(row, expected)[0])
-            label = '我的媒体库 · %d 个文件' % row['file_count']
+            label = '资料库 · %d 个文件' % row['file_count']
             item.setProperty('Bobbi.Catalog.OwnedCount', str(row['file_count']))
         elif row and row.get('state') == 'not_indexed':
             label = '当前片库未收录 · 查看其他来源'

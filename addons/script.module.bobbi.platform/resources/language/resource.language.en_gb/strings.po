@@ -199,7 +199,7 @@ msgid "2. BT (Optional) · %s"
 msgstr ""
 
 msgctxt "#32047"
-msgid "3. My Library · %s"
+msgid "3. Library · %s"
 msgstr ""
 
 msgctxt "#32048"
@@ -327,7 +327,7 @@ msgid "Verify and Save Server?"
 msgstr ""
 
 msgctxt "#32081"
-msgid "My Library"
+msgid "Library"
 msgstr ""
 
 msgctxt "#32082"
@@ -335,7 +335,7 @@ msgid "Add Source"
 msgstr ""
 
 msgctxt "#32083"
-msgid "Open My Library"
+msgid "Open Library"
 msgstr ""
 
 msgctxt "#32084"

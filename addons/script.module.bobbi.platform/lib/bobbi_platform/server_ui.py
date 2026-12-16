@@ -102,10 +102,10 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
         dialog.ok(_t(None, '服务器未保存', 'Server Not Saved'), _failure(error) + '\n' + note)
         return False
     if provider == 'emby':
-        dialog.ok(_t(None, 'Emby 已连接', 'Emby Connected'), _t(None, '打开“我的媒体库”即可浏览在线海报、电影和季集，无需扫描。可用的原片直链由 Kodi 播放。', 'Open "My Library" to browse posters, movies, and episodes online without scanning. Direct streams play in Kodi.'))
+        dialog.ok(_t(None, 'Emby 已连接', 'Emby Connected'), _t(None, '打开“资料库”即可浏览在线海报、电影和季集，无需扫描。可用的原片直链由 Kodi 播放。', 'Open "Library" to browse posters, movies, and episodes online without scanning. Direct streams play in Kodi.'))
         return True
-    dialog.ok(label + _t(None, ' 已连接', ' connected'), _t(None, '在“我的媒体库”打开服务器即可选片。原文件从头播放，历史进度仅供查看。',
-              'Open the server in My Library to browse. Original files play from the start. Previous progress is shown for reference.'))
+    dialog.ok(label + _t(None, ' 已连接', ' connected'), _t(None, '在“资料库”打开服务器即可选片。原文件从头播放，历史进度仅供查看。',
+              'Open the server in Library to browse. Original files play from the start. Previous progress is shown for reference.'))
     return True
 
 
@@ -128,7 +128,7 @@ def activate_emby_account(dialog, store, source):
     from .pan_ui import _failure, _status
     active, _ = store.emby_binding()
     if active is not None and active.id == source.id:
-        dialog.ok(_t(None, '当前浏览账号', 'Active Browsing Account'), _q(source.name) + _t(None, '已是默认片库的当前浏览账号。首页仍汇总各 Emby 连接。', ' is already active for My Library. Home still combines your Emby connections.'))
+        dialog.ok(_t(None, '当前浏览账号', 'Active Browsing Account'), _q(source.name) + _t(None, '已是默认片库的当前浏览账号。主页仍汇总各 Emby 连接。', ' is already active for Library. Home still combines your Emby connections.'))
         return False
     try:
         target, generation = store.source_snapshot(source.id)
@@ -172,7 +172,7 @@ def activate_emby_account(dialog, store, source):
         xbmc.executebuiltin('Container.Refresh')
     except Exception:
         pass
-    dialog.ok(_t(None, '已切换当前浏览账号', 'Switched Active Browsing Account'), _t(None, '默认片库已切换到', 'My Library switched to ') + _q(target.name) + _t(None, '。首页仍汇总各 Emby 连接，优先加载当前账号。正在播放的影片不受影响。', '. Home still combines your Emby connections and loads this account first. Active playback is unaffected.'))
+    dialog.ok(_t(None, '已切换当前浏览账号', 'Switched Active Browsing Account'), _t(None, '默认片库已切换到', 'Library switched to ') + _q(target.name) + _t(None, '。主页仍汇总各 Emby 连接，优先加载当前账号。正在播放的影片不受影响。', '. Home still combines your Emby connections and loads this account first. Active playback is unaffected.'))
     return True
 
 

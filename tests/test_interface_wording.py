@@ -22,7 +22,7 @@ def labels(component):
 
 
 @pytest.mark.parametrize('word,items', [
-    ('我的媒体库', [(SKIN, 31525), (SKIN, 31557), (PLATFORM, 32081), (VIDEO, 91580)]),
+    ('资料库', [(SKIN, 31525), (SKIN, 31557), (PLATFORM, 32081), (VIDEO, 91580)]),
     ('我的网盘', [(LIBRARY, 32003), (SKIN, 31701)]),
     ('电视直播', [(VIDEO, 90010), (SKIN, 31786)]),
     ('合集', [(VIDEO, 90067), (VIDEO, 91051), (SKIN, 31712)]),

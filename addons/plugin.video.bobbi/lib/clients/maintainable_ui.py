@@ -10,7 +10,7 @@ def url(action, **params):
 def entries(action):
     if action == 'am6b_home':
         return [
-            ('我的媒体库', 'plugin://plugin.video.bobbi.library/',
+            ('资料库', 'plugin://plugin.video.bobbi.library/',
              '浏览已添加的网盘、NAS 和本机视频，选择原画质播放。'),
             ('管理片库来源', 'plugin://plugin.video.bobbi.library/?action=manage',
              '添加或修改连接。移除来源不会删除视频。'),

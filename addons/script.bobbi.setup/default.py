@@ -248,6 +248,10 @@ def main():
         from bobbi_platform.glass_settings import show
         show(dialog)
         return
+    if sys.argv[1:] == ['add_source']:
+        from bobbi_platform.library_ui import manage_outcome
+        manage_outcome(add_only=True)
+        return
     if sys.argv[1:] == ['home_rails']:
         from bobbi_platform.home_preferences import show_home_rails
         show_home_rails(dialog)

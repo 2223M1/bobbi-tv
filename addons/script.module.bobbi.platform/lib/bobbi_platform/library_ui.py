@@ -18,7 +18,7 @@ ERRORS = {
     'INVALID_DOCUMENT': '无法读取片库文件，请选择 bobbi-library-v1 格式的 JSON 文件。',
     'DUPLICATE_ITEM': '片库文件中有重复条目，请修正后重新导入。',
     'CATALOG_TOO_LARGE': '片库文件过大；每份最多 2 MB、2000 个条目。',
-    'SOURCE_NOT_FOUND': '此连接已移除或变更，请返回“我的媒体库”刷新。',
+    'SOURCE_NOT_FOUND': '此连接已移除或变更，请返回“资料库”刷新。',
     'SOURCE_UNAVAILABLE': '无法打开目录，请检查网络、账号及共享权限。',
     'DIRECTORY_TOO_LARGE': '目录条目过多，请把连接指向更具体的子目录。',
     'TOO_MANY_SOURCES': '已达到 32 个连接上限，请移除不再使用的连接。',
@@ -39,7 +39,7 @@ ERRORS_EN = {
     'INVALID_DOCUMENT': 'Cannot read catalog file. Select a valid bobbi-library-v1 JSON file.',
     'DUPLICATE_ITEM': 'Catalog file contains duplicate items. Fix them and import again.',
     'CATALOG_TOO_LARGE': 'Catalog file is too large; each catalog supports up to 2 MB and 2000 items.',
-    'SOURCE_NOT_FOUND': 'This connection was removed or changed. Return to "My Library" and refresh.',
+    'SOURCE_NOT_FOUND': 'This connection was removed or changed. Return to "Library" and refresh.',
     'SOURCE_UNAVAILABLE': 'Cannot open folder. Check network connectivity, credentials, and share permissions.',
     'DIRECTORY_TOO_LARGE': 'Folder has too many entries. Point the connection to a more specific subfolder.',
     'TOO_MANY_SOURCES': 'Reached the 32-connection limit. Remove unused connections first.',
@@ -265,9 +265,9 @@ def edit_source(dialog, vfs, store, previous):
     store.save(source,expected_snapshot=observed)
     dialog.ok(
         tr(None, '已保存', 'Saved'),
-        (tr(None, '可到“我的媒体库”选片。', 'Open "My Library" to browse titles.')
+        (tr(None, '可到“资料库”选片。', 'Open "Library" to browse titles.')
          if source.kind == 'catalog' else
-         tr(None, '请选择“检查连接”，或到“我的媒体库”选片。', 'Choose "Check Connection" or open "My Library" to browse.')),
+         tr(None, '请选择“检查连接”，或到“资料库”选片。', 'Choose "Check Connection" or open "Library" to browse.')),
     )
     return True
 
@@ -359,8 +359,8 @@ def confirm_folder(dialog, store, source, current=lambda: None):
     store.save(source)
     dialog.ok(
         tr(None, '来源已保存', 'Source Saved'),
-        tr(None, '到“我的媒体库”打开此来源即可选片。尚未检查连接。',
-           'Open this source in "My Library" to browse. Connection has not been checked yet.'),
+        tr(None, '到“资料库”打开此来源即可选片。尚未检查连接。',
+           'Open this source in "Library" to browse. Connection has not been checked yet.'),
     )
     return True
 
@@ -391,13 +391,13 @@ def check_source(dialog, vfs, source):
     else:
         dialog.ok(
             tr(None, '连接成功', 'Connection Successful'),
-            (tr(None, '找到 %d 个文件夹或视频，可以到“我的媒体库”选片。',
-                'Found %d folders or videos. Open "My Library" to browse.')
+            (tr(None, '找到 %d 个文件夹或视频，可以到“资料库”选片。',
+                'Found %d folders or videos. Open "Library" to browse.')
              % len(rows)),
         )
 
 
-def manage_outcome(legacy_root=''):
+def manage_outcome(legacy_root='', *, add_only=False):
     import xbmc
     import xbmcgui
     import xbmcvfs
@@ -424,6 +424,16 @@ def manage_outcome(legacy_root=''):
                     tr(None, '原设置保留，请用“添加来源”重新选择。',
                        'Previous setting kept; reselect it via "Add Source".'),
                 )
+        if add_only:
+            # The empty Home screen already identified the user's intent.
+            # The normal chooser still owns confirmation and account checks.
+            from .source_setup import choose
+            handoff = []
+            if not xbmc.Monitor().abortRequested():
+                binding.require_current()
+                changed = choose(dialog, xbmcvfs, store, source_store, handoff) or changed
+                navigated = 'NAVIGATED' in handoff
+            return NAVIGATED if navigated else CHANGED if changed else CANCELLED
         from .source_sections import choose_library
         position = None
         while not xbmc.Monitor().abortRequested():

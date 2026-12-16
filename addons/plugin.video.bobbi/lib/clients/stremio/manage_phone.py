@@ -235,7 +235,7 @@ def _review_phone_import(dialog, binding, committed, manager=None):
     if result == 'saved':
         xbmc.executebuiltin('Container.Refresh')
         if not manager:
-            dialog.ok(_tr(91299, 'TVBox 站点已保存'), _tr(91550, '打开“我的媒体库”可按站点浏览与搜索。'))
+            dialog.ok(_tr(91299, 'TVBox 站点已保存'), _tr(91550, '打开“资料库”可按站点浏览与搜索。'))
     return result
 
 

@@ -4425,7 +4425,7 @@ msgstr "启动 Kodi 后自动进入波比 TV 页面"
 
 msgctxt "#90786"
 msgid "Widgets"
-msgstr "首页栏目刷新"
+msgstr "主页栏目刷新"
 
 msgctxt "#90787"
 msgid "Widget refresh interval (minutes)"
@@ -4441,7 +4441,7 @@ msgstr "刷新时显示提示通知"
 
 msgctxt "#90790"
 msgid "Display a notification when widgets are refreshed"
-msgstr "首页栏目完成刷新时在右上角显示提示"
+msgstr "主页栏目完成刷新时在右上角显示提示"
 
 msgctxt "#90791"
 msgid "Download to Device"
@@ -4921,7 +4921,7 @@ msgstr "界面与语言"
 
 msgctxt "#91101"
 msgid "Home & Navigation"
-msgstr "首页与导航"
+msgstr "主页与导航"
 
 msgctxt "#91102"
 msgid "Playback & Subtitles"
@@ -5432,8 +5432,8 @@ msgid "Clear Continue Watching"
 msgstr "清空继续观看"
 
 msgctxt "#91230"
-msgid "Home My Library View"
-msgstr "首页我的媒体库视图"
+msgid "Home Library View"
+msgstr "主页资料库视图"
 
 msgctxt "#91231"
 msgid "Manage This Saved View"
@@ -5449,7 +5449,7 @@ msgstr "先进入片库筛选，再选择“保存为常用视图”"
 
 msgctxt "#91234"
 msgid "Restore Default Home Library"
-msgstr "恢复默认首页片库"
+msgstr "恢复默认主页片库"
 
 msgctxt "#91235"
 msgid "Save as New Saved View"
@@ -5480,8 +5480,8 @@ msgid "Saved View Updated"
 msgstr "已保存常用视图"
 
 msgctxt "#91242"
-msgid "Set as Home My Library View"
-msgstr "设为首页我的媒体库视图"
+msgid "Set as Home Library View"
+msgstr "设为主页资料库视图"
 
 msgctxt "#91243"
 msgid "Rename"
@@ -6512,8 +6512,8 @@ msgid "TV confirmed session ended; background jobs unchanged."
 msgstr "电视已确认授权结束，后台任务保持原状态。"
 
 msgctxt "#91550"
-msgid "Open \"My Library\" to browse and search by site."
-msgstr "打开“我的媒体库”可按站点浏览与搜索。"
+msgid "Open \"Library\" to browse and search by site."
+msgstr "打开“资料库”可按站点浏览与搜索。"
 
 msgctxt "#91551"
 msgid "Selected Source"
@@ -6632,8 +6632,8 @@ msgid "Phone management component not ready; no grant created. TV library and or
 msgstr "手机管理组件未就绪；未创建授权。电视片库与原文件浏览仍可使用。"
 
 msgctxt "#91580"
-msgid "My Library"
-msgstr "我的媒体库"
+msgid "Library"
+msgstr "资料库"
 
 msgctxt "#91581"
 msgid "Saved Views"
@@ -6989,7 +6989,7 @@ msgstr "视频插件"
 
 msgctxt "#91881"
 msgid "Open a plugin or pin it to Home from its context menu"
-msgstr "打开已启用的插件；长按可固定到首页"
+msgstr "打开已启用的插件；长按可固定到主页"
 
 msgctxt "#91882"
 msgid "Pinned video plugins"
@@ -6997,11 +6997,11 @@ msgstr "已固定的视频插件"
 
 msgctxt "#91883"
 msgid "Pin to Home"
-msgstr "固定到首页"
+msgstr "固定到主页"
 
 msgctxt "#91884"
 msgid "Unpin from Home"
-msgstr "从首页取消固定"
+msgstr "从主页取消固定"
 
 msgctxt "#91885"
 msgid "Local title search"
@@ -7053,7 +7053,7 @@ msgstr "选择部件的数据来源"
 
 msgctxt "#91901"
 msgid "Home row"
-msgstr "首页内容行"
+msgstr "主页内容行"
 
 msgctxt "#91902"
 msgid "Saved library view"
@@ -7169,7 +7169,7 @@ msgstr "子菜单"
 
 msgctxt "#91928"
 msgid "Edit home sections"
-msgstr "编辑首页分区"
+msgstr "编辑主页分区"
 
 msgctxt "#91930"
 msgid "Movies and TV online"
@@ -7368,8 +7368,8 @@ msgid "Search Online"
 msgstr "在线搜片"
 
 msgctxt "#92001"
-msgid "Search My Library"
-msgstr "搜索我的片库"
+msgid "Search Library"
+msgstr "搜索资料库"
 
 msgctxt "#92002"
 msgid "Search Other Sources"

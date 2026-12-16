@@ -16,7 +16,7 @@ _ROW_IDS = {
 }
 _SEARCH_HEADING_IDS = {
     'multi': (92000, '在线搜片', 'Search Online'),
-    'personal': (92001, '搜索我的片库', 'Search My Library'),
+    'personal': (92001, '搜索资料库', 'Search Library'),
     'other': (92002, '搜索其他来源', 'Search Other Sources'),
     'tv': (91195, '搜索电视剧', 'Search TV Series'),
     'movie': (91196, '搜索电影', 'Search Movies'),

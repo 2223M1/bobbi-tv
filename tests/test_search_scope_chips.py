@@ -64,8 +64,8 @@ def test_scope_labels_and_online_hint_match_both_skin_languages():
               (page.find(".//control[@id='9101']"), chips[0], chips[-2], chips[-1])]
     for locale, expected in {
         'en_gb': ['Enter a title to search online for movies, TV shows and anime',
-                  'Search Online', 'My Library', 'Other Sources'],
-        'zh_cn': ['输入片名，在线搜索电影、剧集与动漫', '在线搜片', '我的片库', '其他来源'],
+                  'Search Online', 'Library', 'Other Sources'],
+        'zh_cn': ['输入片名，在线搜索电影、剧集与动漫', '在线搜片', '资料库', '其他来源'],
     }.items():
         po = (SKIN / f'language/resource.language.{locale}/strings.po').read_text(encoding='utf-8')
         for label, text in zip(labels, expected):

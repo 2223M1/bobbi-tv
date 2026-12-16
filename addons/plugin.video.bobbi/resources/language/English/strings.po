@@ -5436,7 +5436,7 @@ msgid "Clear Continue Watching"
 msgstr ""
 
 msgctxt "#91230"
-msgid "Home My Library View"
+msgid "Home Library View"
 msgstr ""
 
 msgctxt "#91231"
@@ -5484,7 +5484,7 @@ msgid "Saved View Updated"
 msgstr ""
 
 msgctxt "#91242"
-msgid "Set as Home My Library View"
+msgid "Set as Home Library View"
 msgstr ""
 
 msgctxt "#91243"
@@ -6516,7 +6516,7 @@ msgid "TV confirmed session ended; background jobs unchanged."
 msgstr ""
 
 msgctxt "#91550"
-msgid "Open \"My Library\" to browse and search by site."
+msgid "Open \"Library\" to browse and search by site."
 msgstr ""
 
 msgctxt "#91551"
@@ -6636,7 +6636,7 @@ msgid "Phone management component not ready; no grant created. TV library and or
 msgstr ""
 
 msgctxt "#91580"
-msgid "My Library"
+msgid "Library"
 msgstr ""
 
 msgctxt "#91581"
@@ -7372,7 +7372,7 @@ msgid "Search Online"
 msgstr ""
 
 msgctxt "#92001"
-msgid "Search My Library"
+msgid "Search Library"
 msgstr ""
 
 msgctxt "#92002"

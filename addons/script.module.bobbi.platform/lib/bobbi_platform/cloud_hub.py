@@ -73,14 +73,14 @@ def cd2_details(value):
         return (
             '115 Pre-stage (CD2) · ' + cd2_label(value) + '\n\n'
             'CD2 is not required for watching 115 share sources.\n'
-            'Existing CD2 mounts can be browsed directly in "My Library" without scanning a QR code. 115 share playback requires a one-time sign-in.\n'
+            'Existing CD2 mounts can be browsed directly in "Library" without scanning a QR code. 115 share playback requires a one-time sign-in.\n'
             'Only 115 pre-staging requires signing in to the same 115 account in CloudDrive; other cloud mounts do not need 115 sign-in.\n'
             'If connection fails, check CloudDrive service and sign-in status first.\n\n'
             'This screen only displays background status and never creates transfer tasks. Check the source picker for file readiness.'
         )
     return ('115 提前存片（CD2） · ' + cd2_label(value) + '\n\n'
             '观看 115 分享片源无需 CD2。\n'
-            '已有 CD2 挂载可直接在“我的媒体库”浏览，无需扫码。影院的 115 分享片源需单独登录一次。\n'
+            '已有 CD2 挂载可直接在“资料库”浏览，无需扫码。影院的 115 分享片源需单独登录一次。\n'
             '仅使用 115 提前存片时，需要在 CloudDrive 中登录与影院相同的 115 账号；其他网盘挂载不需要 115 登录。\n'
             '连接失败时，先到 CloudDrive 检查服务和登录状态。\n\n'
             '本页只显示后台状态，不会创建转存任务。文件是否就绪，请以选源页为准。')
@@ -127,7 +127,7 @@ def connection_details(value, mounts):
             'Local CD2 Mounts · ' + mount_str + '\n\n'
             '115 supports local QR sign-in, switching, and sign-out with one active share-playback account at a time. '
             'A saved sign-in does not guarantee the session is still valid or that every source is playable.\n\n'
-            'Other cloud drives can be used via existing CloudDrive mounts or added to "My Library" via WebDAV / SMB. '
+            'Other cloud drives can be used via existing CloudDrive mounts or added to "Library" via WebDAV / SMB. '
             'See "Native Multi-Cloud" for built-in QR and native drive support. '
             'Multiple connections can be saved, checked, edited, or removed independently without signing out of 115.\n\n'
             'CD2 mounts and 115 share sign-in are independent; detecting a mount does not prove its account or files are readable. '
@@ -139,13 +139,13 @@ def connection_details(value, mounts):
             '本机 CD2 挂载 · ' + ('发现 %d 个' % len(mounts) if mounts else '未发现') + '\n\n'
             '115 支持本机扫码登录，可重新登录、切换或退出；同时使用一个分享播放账号。'
             '已保存登录不代表账号仍有效，也不代表所有片源都能播放。\n\n'
-            '其他网盘可在 CloudDrive 中登录后使用已有挂载，或通过 WebDAV / SMB 添加到“我的媒体库”。'
+            '其他网盘可在 CloudDrive 中登录后使用已有挂载，或通过 WebDAV / SMB 添加到“资料库”。'
             '能否连接取决于对应服务。扫码登录、浏览个人文件及各网盘支持的操作，请看“原生多网盘”。'
             '可以保存多个连接，并分别检查、修改或移除，不需要退出 115。\n\n'
             'CD2 挂载与 115 分享登录相互独立；发现挂载不代表已验证其中账号或文件可读。'
             '未发现本机挂载时，远程 CD2 仍可通过 WebDAV / SMB 使用。\n\n'
             '刷新状态只读取本机后台状态，不会重新登录、扫描网盘、转存或删除文件。'
-            '检查连接需在“我的媒体库”中主动选择。')
+            '检查连接需在“资料库”中主动选择。')
 
 
 def _configure_cd2(dialog, value):
@@ -510,7 +510,7 @@ def show_outcome(dialog=None):
         rows = [
             ('account', ('115 Share Playback · ' if en else '115 分享播放 · ') + account),
             ('cd2', ('115 Pre-stage (CD2) · ' if en else '115 提前存片（CD2） · ') + cd2_label(value['preparation'])),
-            ('library', 'My Library · Multi-Cloud / NAS' if en else '我的媒体库 · 多网盘 / NAS'),
+            ('library', 'Library · Multi-Cloud / NAS' if en else '资料库 · 多网盘 / NAS'),
             ('details', 'Advanced Management' if en else '详细管理'),
             ('refresh', 'Refresh Status' if en else '刷新状态'),
             ('files', 'My Files · Native Cloud' if en else '我的文件 · 原生网盘'),

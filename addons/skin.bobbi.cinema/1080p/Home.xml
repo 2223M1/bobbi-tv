@@ -65,7 +65,7 @@
         <onright condition="!$EXP[BobbiHomeAnyRailHidden]">9872</onright>
         <ondown>noop</ondown>
         <onback>SetFocus(9701)</onback>
-        <onclick>ActivateWindow(1197)</onclick>
+        <onclick>RunScript(script.bobbi.setup,add_source)</onclick>
       </control>
       <control type="button" id="9871">
         <left>356</left><top>830</top><width>280</width><height>72</height>
@@ -81,7 +81,7 @@
       </control>
       <control type="button" id="9872">
         <left>652</left><top>830</top><width>260</width><height>72</height>
-        <label>$LOCALIZE[31534]</label>
+        <label>$LOCALIZE[31525]</label>
         <font>Button28</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
         <align>center</align><aligny>center</aligny>
         <animation effect="slide" start="0,0" end="-296,0" time="0" condition="!$EXP[BobbiHomeAnyRailHidden]">Conditional</animation>
@@ -92,7 +92,7 @@
         <onleft condition="!$EXP[BobbiHomeAnyRailHidden]">9870</onleft>
         <onright>noop</onright><ondown>noop</ondown>
         <onback>SetFocus(9701)</onback>
-        <onclick>ActivateWindow(ShutdownMenu)</onclick>
+        <onclick>ActivateWindow(1197)</onclick>
       </control>
     </control>
     <include content="TopBar">

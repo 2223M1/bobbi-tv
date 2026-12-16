@@ -818,11 +818,11 @@ msgstr "波比TV"
 
 msgctxt "#31521"
 msgid "Home"
-msgstr "首页"
+msgstr "主页"
 
 msgctxt "#31522"
 msgid "TV Shows"
-msgstr "电视剧"
+msgstr "电视节目"
 
 msgctxt "#31523"
 msgid "Movies"
@@ -833,12 +833,12 @@ msgid "Anime"
 msgstr "动漫"
 
 msgctxt "#31525"
-msgid "My Library"
-msgstr "我的媒体库"
+msgid "Library"
+msgstr "资料库"
 
 msgctxt "#31526"
 msgid "Continue Watching"
-msgstr "最近观看"
+msgstr "继续观看"
 
 msgctxt "#31527"
 msgid "Poster Catalog"
@@ -881,16 +881,16 @@ msgid "Continue Watching"
 msgstr "继续观看"
 
 msgctxt "#31551"
-msgid "Emby Continue Watching"
-msgstr "Emby 继续观看"
+msgid "Continue Watching · Emby"
+msgstr "继续观看 · Emby"
 
 msgctxt "#31552"
-msgid "Emby Recently Added"
-msgstr "Emby 最近新增"
+msgid "Recently Added · Emby"
+msgstr "最近添加 · Emby"
 
 msgctxt "#31553"
 msgid "Popular TV Shows"
-msgstr "热门剧集"
+msgstr "热门电视节目"
 
 msgctxt "#31554"
 msgid "Popular Movies"
@@ -905,31 +905,31 @@ msgid "Anime Movies"
 msgstr "动漫电影"
 
 msgctxt "#31557"
-msgid "My Library"
-msgstr "我的媒体库"
+msgid "Library"
+msgstr "资料库"
 
 msgctxt "#31560"
-msgid "Loading catalog…"
-msgstr "正在加载片单…"
+msgid "Loading…"
+msgstr "正在载入…"
 
 msgctxt "#31561"
-msgid "Catalog temporarily unavailable"
-msgstr "片单暂时无法加载"
+msgid "Start Watching"
+msgstr "开始观看"
 
 msgctxt "#31562"
-msgid "Open My Library or Tools to configure accounts, cloud shares, or spaces"
-msgstr "首次使用请到「我的」配置影院；网盘与 NAS 也在「我的」里添加"
+msgid "Add a media server, cloud drive or folder, or open your library."
+msgstr "添加媒体服务器、网盘或文件夹，或打开资料库。"
 
 msgctxt "#31563"
-msgid "Open My Library"
-msgstr "打开我的媒体库"
+msgid "Add Source"
+msgstr "添加来源"
 
 msgctxt "#31564"
 msgid "Reset Default Rails"
 msgstr "恢复默认栏目"
 
 msgctxt "#31565"
-msgid "Select to open  ·  Add or manage cloud & NAS in My Library"
+msgid "Select to open  ·  Add or manage cloud & NAS in Library"
 msgstr "按确定打开  ·  网盘与 NAS 在「我的」里添加或管理"
 
 msgctxt "#31566"
@@ -946,7 +946,7 @@ msgstr "已看"
 
 msgctxt "#31569"
 msgid "Resume"
-msgstr "继续"
+msgstr "继续播放"
 
 msgctxt "#31570"
 msgid "Open"
@@ -957,8 +957,8 @@ msgid "Play"
 msgstr "播放"
 
 msgctxt "#31572"
-msgid "Series"
-msgstr "剧集"
+msgid "TV Shows"
+msgstr "电视节目"
 
 msgctxt "#31573"
 msgid "Movie"
@@ -969,8 +969,8 @@ msgid "Showing cached list · Browse normally"
 msgstr "保留上次片单 · 可继续浏览"
 
 msgctxt "#31575"
-msgid "Loading watch history…"
-msgstr "正在读取观看记录…"
+msgid "Loading Continue Watching…"
+msgstr "正在载入“继续观看”…"
 
 msgctxt "#31576"
 msgid "View More"
@@ -990,7 +990,7 @@ msgstr "按确定重试"
 
 msgctxt "#31580"
 msgid "Loading…"
-msgstr "正在加载"
+msgstr "正在载入…"
 
 msgctxt "#31581"
 msgid "Nothing here yet"
@@ -1005,8 +1005,8 @@ msgid "Press Back to return, or Left to switch spaces"
 msgstr "按 返回 回到上一页，或按 左 切换栏目"
 
 msgctxt "#31584"
-msgid "Switch Space / Back"
-msgstr "切换空间 / 返回"
+msgid "Open Sidebar"
+msgstr "打开边栏"
 
 msgctxt "#31590"
 msgid "Interface & Language"
@@ -1018,11 +1018,11 @@ msgstr "界面语言、显示适配、动效与液态玻璃外观"
 
 msgctxt "#31592"
 msgid "Home & Navigation"
-msgstr "首页与导航"
+msgstr "主页与导航"
 
 msgctxt "#31593"
-msgid "Sidebar spaces, home rails & navigation bar"
-msgstr "主页空间管理、首页栏目顺序与导航形态"
+msgid "Customize the sidebar and Home rows."
+msgstr "自定边栏和主页栏目。"
 
 msgctxt "#31594"
 msgid "Playback & Subtitles"
@@ -1073,12 +1073,12 @@ msgid "Skin, Fonts & Screensaver"
 msgstr "界面、字体与屏保"
 
 msgctxt "#31606"
-msgid "Manage Sidebar Spaces"
-msgstr "主页空间管理"
+msgid "Edit Sidebar"
+msgstr "编辑边栏"
 
 msgctxt "#31607"
-msgid "Manage Home Rails"
-msgstr "首页栏目显隐与顺序"
+msgid "Edit Home Rows"
+msgstr "编辑主页栏目"
 
 msgctxt "#31608"
 msgid "Navigation Bar & Motion"
@@ -1086,7 +1086,7 @@ msgstr "导航样式与动效"
 
 msgctxt "#31609"
 msgid "Cinema Home & Widget Preferences"
-msgstr "影院首页与列表偏好"
+msgstr "影院主页与列表偏好"
 
 msgctxt "#31610"
 msgid "Cinema Playback & Subtitles"
@@ -1166,7 +1166,7 @@ msgstr "外观与交互"
 
 msgctxt "#31631"
 msgid "Reduce Motion"
-msgstr "减少动效"
+msgstr "减弱动态效果"
 
 msgctxt "#31632"
 msgid "Navigation & Liquid Glass"
@@ -1181,8 +1181,8 @@ msgid "Liquid Glass"
 msgstr "液态玻璃"
 
 msgctxt "#31635"
-msgid "Spaces & Home Rails"
-msgstr "主页空间与栏目"
+msgid "Sidebar & Home Rows"
+msgstr "边栏与主页栏目"
 
 msgctxt "#31636"
 msgid "Playback & OSD"
@@ -1209,12 +1209,12 @@ msgid "Uses classic surfaces until live glass can be drawn. Turning off restores
 msgstr "只有实时玻璃可以绘制时才使用折射效果；不可用或关闭时使用经典外观。"
 
 msgctxt "#31642"
-msgid "Reorder or show/hide the 8 Home rails. Saved in current profile skin settings without rewriting skin XML; recovery actions stay reachable if all rails are hidden."
-msgstr "自定义首页各栏目的显示、隐藏与上下顺序。设置保存在当前皮肤配置中，不修改安装目录文件；全部隐藏时仍保留恢复入口。"
+msgid "Choose which rows to show and arrange them on Home."
+msgstr "选择要在主页显示的栏目，并调整顺序。"
 
 msgctxt "#31643"
-msgid "Add, hide, or reorder navigation spaces across both SideNav and TopNav. Home stays fixed first, and Tools & Power remains reachable even if all optional spaces are hidden."
-msgstr "自定义左侧栏与顶栏的空间增减与顺序。首页固定在第一位；即使隐藏全部可选空间，工具与电源仍始终可达。"
+msgid "Show, hide or reorder items in the sidebar."
+msgstr "显示、隐藏或重新排列边栏中的项目。"
 
 msgctxt "#31644"
 msgid "Inspect live GUI resolution, HDMI output mode, Skin Zoom, and TV Just Scan overscan guidance without automatically modifying calibration."
@@ -1313,8 +1313,8 @@ msgid "Search"
 msgstr "搜索"
 
 msgctxt "#31680"
-msgid "Recently Watched"
-msgstr "最近观看"
+msgid "Watch History"
+msgstr "观看历史"
 
 msgctxt "#31681"
 msgid "My Favourites"
@@ -1353,8 +1353,8 @@ msgid "Search Online"
 msgstr "在线搜片"
 
 msgctxt "#31968"
-msgid "My Library"
-msgstr "我的片库"
+msgid "Library"
+msgstr "资料库"
 
 msgctxt "#31969"
 msgid "Other Sources"
@@ -1365,8 +1365,8 @@ msgid "Trending Now"
 msgstr "热门浏览"
 
 msgctxt "#31691"
-msgid "Select File Version"
-msgstr "选择文件版本"
+msgid "Versions"
+msgstr "版本"
 
 msgctxt "#31692"
 msgid "Series & Cast Works"
@@ -1510,7 +1510,7 @@ msgstr "字幕"
 
 msgctxt "#31731"
 msgid "Audio"
-msgstr "音轨"
+msgstr "音频"
 
 msgctxt "#31732"
 msgid "Video"
@@ -1758,10 +1758,10 @@ msgstr "选择季集"
 
 msgctxt "#31794"
 msgid "Resume…"
-msgstr "继续 · 选片源"
+msgstr "继续播放…"
 
 msgctxt "#31795"
-msgid "Pick Source"
+msgid "Choose Source"
 msgstr "选择片源"
 
 msgctxt "#31796"
@@ -1966,7 +1966,7 @@ msgstr "请从左侧分类浏览。"
 
 msgctxt "#31851"
 msgid "Watch History"
-msgstr "观看记录"
+msgstr "观看历史"
 
 msgctxt "#31852"
 msgid "Up Next"
@@ -1981,20 +1981,20 @@ msgid "Nothing in progress yet"
 msgstr "还没有在看的影片"
 
 msgctxt "#31855"
-msgid "Watch history temporarily unavailable"
-msgstr "暂时无法读取观看记录"
+msgid "Watch history is unavailable."
+msgstr "暂时无法载入观看历史。"
 
 msgctxt "#31856"
-msgid "Syncing with Home; you can use the left menu anytime."
-msgstr "正在与首页同步；你可以先使用左侧菜单。"
+msgid "Syncing with Home…"
+msgstr "正在与主页同步…"
 
 msgctxt "#31857"
-msgid "Pick a title from Home to start; unfinished titles stay here."
-msgstr "从首页片单选一部开始；未看完的影院影片会留在这里。"
+msgid "Titles you start watching appear here."
+msgstr "开始观看的影片会显示在这里。"
 
 msgctxt "#31858"
-msgid "History was not cleared; retry from Continue Watching on the left."
-msgstr "观看记录未被清除；请从左侧“最近观看”重试。"
+msgid "Couldn’t clear watch history. Try again."
+msgstr "无法清除观看历史，请重试。"
 
 msgctxt "#31859"
 msgid "Open Continue Watching on the left to view or retry."
@@ -2170,11 +2170,11 @@ msgstr "网盘与媒体服务器、手机扫码管理、搜索源与传输加速
 
 msgctxt "#31446"
 msgid "Appearance & Home"
-msgstr "外观与首页"
+msgstr "外观与主页"
 
 msgctxt "#31447"
 msgid "Home layout, main menu, home rails, Liquid Glass & navigation style"
-msgstr "首页布局与栏目、主菜单导航、液态玻璃与导航栏样式"
+msgstr "主页布局与栏目、主菜单导航、液态玻璃与导航栏样式"
 
 msgctxt "#31448"
 msgid "Playback & A/V"
@@ -2385,8 +2385,8 @@ msgid "Library unavailable"
 msgstr "片库暂时无法读取"
 
 msgctxt "#31976"
-msgid "Try again or check your sources in My Library."
-msgstr "请重试，或返回我的片库检查来源。"
+msgid "Try again or check your sources in Library."
+msgstr "重试，或在资料库中检查来源。"
 
 msgctxt "#31977"
 msgid "Search Again"
@@ -2397,8 +2397,8 @@ msgid "Retry"
 msgstr "重试"
 
 msgctxt "#31979"
-msgid "No match in My Library"
-msgstr "我的片库中没有找到"
+msgid "No Results in Library"
+msgstr "在资料库中找不到结果"
 
 msgctxt "#31980"
 msgid "Online search is temporarily unavailable"

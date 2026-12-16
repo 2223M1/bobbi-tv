@@ -2,23 +2,23 @@
 
 HOME_RAIL_SPECS = (
     ('continue_watching', 9810, '继续观看', 'wide'),
-    ('emby_resume', 9815, 'Emby 继续观看', 'wide'),
-    ('emby_recent', 9825, 'Emby 最近新增', 'poster'),
-    ('popular_tv', 9830, '热门剧集', 'poster'),
+    ('emby_resume', 9815, '继续观看 · Emby', 'wide'),
+    ('emby_recent', 9825, '最近添加 · Emby', 'poster'),
+    ('popular_tv', 9830, '热门电视节目', 'poster'),
     ('popular_movies', 9840, '热门电影', 'poster'),
     ('current_anime', 9850, '当季新番', 'poster'),
     ('anime_movies', 9860, '动漫电影', 'poster'),
-    ('personal_library', 9820, '我的媒体库', 'wide'),
+    ('personal_library', 9820, '资料库', 'wide'),
 )
 HOME_RAIL_I18N_SPECS = (
     ('continue_watching', '继续观看', 'Continue Watching', 31550),
-    ('emby_resume', 'Emby 继续观看', 'Emby Continue Watching', 31551),
-    ('emby_recent', 'Emby 最近新增', 'Emby Recently Added', 31552),
-    ('popular_tv', '热门剧集', 'Popular TV Shows', 31553),
+    ('emby_resume', '继续观看 · Emby', 'Continue Watching · Emby', 31551),
+    ('emby_recent', '最近添加 · Emby', 'Recently Added · Emby', 31552),
+    ('popular_tv', '热门电视节目', 'Popular TV Shows', 31553),
     ('popular_movies', '热门电影', 'Popular Movies', 31554),
     ('current_anime', '当季新番', 'Seasonal Anime', 31555),
     ('anime_movies', '动漫电影', 'Anime Movies', 31556),
-    ('personal_library', '我的媒体库', 'My Library', 31557),
+    ('personal_library', '资料库', 'Library', 31557),
 )
 HOME_RAIL_CONTENT = {
     'continue_watching': 'plugin://plugin.video.bobbi/?action=continue_watching_menu',
@@ -38,12 +38,12 @@ HOME_RAIL_LABEL_IDS = {key: label_id for key, _, _, label_id in HOME_RAIL_I18N_S
 HOME_RAIL_CONTROL_IDS = {key: control_id for key, control_id, _, _ in HOME_RAIL_SPECS}
 
 HOME_SPACE_SPECS = (
-    ('home', 31521, '首页', 'Home', 'house', True, True, 'window', 'ActivateWindow(Home)'),
-    ('tv', 31522, '电视剧', 'TV Shows', 'tv', False, True, 'directory', 'plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&section=tv&page=1'),
+    ('home', 31521, '主页', 'Home', 'house', True, True, 'window', 'ActivateWindow(Home)'),
+    ('tv', 31522, '电视节目', 'TV Shows', 'tv', False, True, 'directory', 'plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&section=tv&page=1'),
     ('movie', 31523, '电影', 'Movies', 'film', False, True, 'directory', 'plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&section=movie&page=1'),
     ('anime', 31524, '动漫', 'Anime', 'sparkles', False, True, 'directory', 'plugin://plugin.video.bobbi/?action=search_item&api=tmdb&mode=anime&submode=tv&category=Anime_Current_Quarter'),
-    ('mine', 31525, '我的媒体库', 'My Library', 'stack', False, True, 'window', 'ActivateWindow(1197)'),
-    ('continue_watching', 31526, '最近观看', 'Continue Watching', 'clock-outline', False, False, 'directory', 'plugin://plugin.video.bobbi/?action=continue_watching_menu'),
+    ('mine', 31525, '资料库', 'Library', 'stack', False, True, 'window', 'ActivateWindow(1197)'),
+    ('continue_watching', 31526, '继续观看', 'Continue Watching', 'clock-outline', False, False, 'directory', 'plugin://plugin.video.bobbi/?action=continue_watching_menu'),
     ('personal_catalog', 31527, '影视海报库', 'Poster Catalog', 'stack-outline', False, False, 'directory', 'plugin://plugin.video.bobbi/?action=personal_catalog'),
     ('saved_views', 31528, '已保存的视图', 'Saved Views', 'bookmark', False, False, 'directory', 'plugin://plugin.video.bobbi/?action=personal_catalog&mode=views'),
     ('sources', 31529, '云盘与共享源', 'Cloud & Shares', 'cloud-outline', False, False, 'directory', 'plugin://plugin.video.bobbi.library/'),

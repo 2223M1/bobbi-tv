@@ -102,7 +102,7 @@ def manage_home_rails(dialog, get_bool, get_string, set_bool, set_string, reset_
             rows.append(f'{idx}. {disp_title}  ·  {state_lbl}')
         rows.append('Restore Default Order & Show All' if english else '恢复默认顺序与全部显示')
         rows.append('Save & Apply' if english else '完成并保存')
-        pick = dialog.select('Home Rails Order & Visibility' if english else '首页栏目显隐与顺序', rows)
+        pick = dialog.select('Home Rails Order & Visibility' if english else '主页栏目显隐与顺序', rows)
         if pick < 0:
             break
         if pick == len(order):
@@ -187,7 +187,7 @@ def reset_home_rails(dialog=None):
         if is_english_ui(xbmc.getInfoLabel):
             dialog.notification('Bobbi TV', 'Default home rails restored')
         else:
-            dialog.notification('波比 TV', '已恢复首页默认栏目')
+            dialog.notification('波比 TV', '已恢复主页默认栏目')
     return True
 
 
@@ -311,7 +311,7 @@ def manage_home_spaces(dialog, get_bool, get_string, set_bool, set_string, reset
                 if english:
                     dialog.ok('Pinned Space', 'Home is always pinned first so you never lose your primary entry point.')
                 else:
-                    dialog.ok('固定空间', '“首页”固定在第一位显示，不可隐藏或移动，确保始终可返回主页。')
+                    dialog.ok('固定空间', '“主页”固定在第一位显示，不可隐藏或移动，确保始终可返回主页。')
             continue
         if n_fixed <= pick < len(order):
             chosen_key = order[pick]

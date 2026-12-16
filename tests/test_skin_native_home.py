@@ -114,7 +114,8 @@ def test_home_empty_state_is_not_loading_and_offers_a_real_destination():
     assert not matches(visible, updating=(9810,))
     assert not matches(visible, populated=(9840,))
     button = state.find("control[@id='9870']")
-    assert button.findtext('onclick') == 'ActivateWindow(1197)'
+    assert button.findtext('onclick') == 'RunScript(script.bobbi.setup,add_source)'
+    assert state.findtext("control[@id='9872']/onclick") == 'ActivateWindow(1197)'
     assert button.findtext('onup') == '9701'
     assert button.findtext('onback') == 'SetFocus(9701)'
 

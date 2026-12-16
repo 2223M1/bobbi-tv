@@ -55,7 +55,7 @@ def library(sources, cards, active_emby, online):
     """Share stable action keys across the two-pane and native Kodi choosers."""
     add = Row('add', _t('添加来源', 'Add Source'),
               _t('粘贴地址、用手机添加或查找服务器', 'Paste a link, use your phone or find a server'), 'plus')
-    browse = Row('open', tr(32083, '打开我的媒体库', 'Open My Library'),
+    browse = Row('open', tr(32083, '打开资料库', 'Open Library'),
                  _t('浏览影片、剧集和文件夹', 'Browse movies, TV shows and folders'), 'stack')
     tasks = Row('tasks', tr(32084, '片库索引与任务', 'Library Index & Tasks'),
                 _t('更新片库，查看扫描进度', 'Update your library and check scan progress'), 'refresh')
@@ -95,7 +95,7 @@ def library(sources, cards, active_emby, online):
 
 def choose_library(dialog, sources, cards, active_emby, online, position):
     from . import source_picker
-    title = tr(32081, '我的媒体库', 'My Library')
+    title = tr(32081, '资料库', 'Library')
     groups, ordered = library(sources, cards, active_emby, online)
     if source_picker.available():
         try:

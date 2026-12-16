@@ -832,7 +832,7 @@ msgid "Anime"
 msgstr ""
 
 msgctxt "#31525"
-msgid "My Library"
+msgid "Library"
 msgstr ""
 
 msgctxt "#31526"
@@ -880,11 +880,11 @@ msgid "Continue Watching"
 msgstr ""
 
 msgctxt "#31551"
-msgid "Emby Continue Watching"
+msgid "Continue Watching · Emby"
 msgstr ""
 
 msgctxt "#31552"
-msgid "Emby Recently Added"
+msgid "Recently Added · Emby"
 msgstr ""
 
 msgctxt "#31553"
@@ -904,23 +904,23 @@ msgid "Anime Movies"
 msgstr ""
 
 msgctxt "#31557"
-msgid "My Library"
+msgid "Library"
 msgstr ""
 
 msgctxt "#31560"
-msgid "Loading catalog…"
+msgid "Loading…"
 msgstr ""
 
 msgctxt "#31561"
-msgid "Catalog temporarily unavailable"
+msgid "Start Watching"
 msgstr ""
 
 msgctxt "#31562"
-msgid "Open My Library or Tools to configure accounts, cloud shares, or spaces"
+msgid "Add a media server, cloud drive or folder, or open your library."
 msgstr ""
 
 msgctxt "#31563"
-msgid "Open My Library"
+msgid "Add Source"
 msgstr ""
 
 msgctxt "#31564"
@@ -928,7 +928,7 @@ msgid "Reset Default Rails"
 msgstr ""
 
 msgctxt "#31565"
-msgid "Select to open  ·  Add or manage cloud & NAS in My Library"
+msgid "Select to open  ·  Add or manage cloud & NAS in Library"
 msgstr ""
 
 msgctxt "#31566"
@@ -956,7 +956,7 @@ msgid "Play"
 msgstr ""
 
 msgctxt "#31572"
-msgid "Series"
+msgid "TV Shows"
 msgstr ""
 
 msgctxt "#31573"
@@ -968,7 +968,7 @@ msgid "Showing cached list · Browse normally"
 msgstr ""
 
 msgctxt "#31575"
-msgid "Loading watch history…"
+msgid "Loading Continue Watching…"
 msgstr ""
 
 msgctxt "#31576"
@@ -1004,7 +1004,7 @@ msgid "Press Back to return, or Left to switch spaces"
 msgstr ""
 
 msgctxt "#31584"
-msgid "Switch Space / Back"
+msgid "Open Sidebar"
 msgstr ""
 
 msgctxt "#31590"
@@ -1020,7 +1020,7 @@ msgid "Home & Navigation"
 msgstr ""
 
 msgctxt "#31593"
-msgid "Sidebar spaces, home rails & navigation bar"
+msgid "Customize the sidebar and Home rows."
 msgstr ""
 
 msgctxt "#31594"
@@ -1072,11 +1072,11 @@ msgid "Skin, Fonts & Screensaver"
 msgstr ""
 
 msgctxt "#31606"
-msgid "Manage Sidebar Spaces"
+msgid "Edit Sidebar"
 msgstr ""
 
 msgctxt "#31607"
-msgid "Manage Home Rails"
+msgid "Edit Home Rows"
 msgstr ""
 
 msgctxt "#31608"
@@ -1180,7 +1180,7 @@ msgid "Liquid Glass"
 msgstr ""
 
 msgctxt "#31635"
-msgid "Spaces & Home Rails"
+msgid "Sidebar & Home Rows"
 msgstr ""
 
 msgctxt "#31636"
@@ -1208,11 +1208,11 @@ msgid "Uses classic surfaces until live glass can be drawn. Turning off restores
 msgstr ""
 
 msgctxt "#31642"
-msgid "Reorder or show/hide the 8 Home rails. Saved in current profile skin settings without rewriting skin XML; recovery actions stay reachable if all rails are hidden."
+msgid "Choose which rows to show and arrange them on Home."
 msgstr ""
 
 msgctxt "#31643"
-msgid "Add, hide, or reorder navigation spaces across both SideNav and TopNav. Home stays fixed first, and Tools & Power remains reachable even if all optional spaces are hidden."
+msgid "Show, hide or reorder items in the sidebar."
 msgstr ""
 
 msgctxt "#31644"
@@ -1312,7 +1312,7 @@ msgid "Search"
 msgstr ""
 
 msgctxt "#31680"
-msgid "Recently Watched"
+msgid "Watch History"
 msgstr ""
 
 msgctxt "#31681"
@@ -1352,7 +1352,7 @@ msgid "Search Online"
 msgstr ""
 
 msgctxt "#31968"
-msgid "My Library"
+msgid "Library"
 msgstr ""
 
 msgctxt "#31969"
@@ -1364,7 +1364,7 @@ msgid "Trending Now"
 msgstr ""
 
 msgctxt "#31691"
-msgid "Select File Version"
+msgid "Versions"
 msgstr ""
 
 msgctxt "#31692"
@@ -1760,7 +1760,7 @@ msgid "Resume…"
 msgstr ""
 
 msgctxt "#31795"
-msgid "Pick Source"
+msgid "Choose Source"
 msgstr ""
 
 msgctxt "#31796"
@@ -1980,19 +1980,19 @@ msgid "Nothing in progress yet"
 msgstr ""
 
 msgctxt "#31855"
-msgid "Watch history temporarily unavailable"
+msgid "Watch history is unavailable."
 msgstr ""
 
 msgctxt "#31856"
-msgid "Syncing with Home; you can use the left menu anytime."
+msgid "Syncing with Home…"
 msgstr ""
 
 msgctxt "#31857"
-msgid "Pick a title from Home to start; unfinished titles stay here."
+msgid "Titles you start watching appear here."
 msgstr ""
 
 msgctxt "#31858"
-msgid "History was not cleared; retry from Continue Watching on the left."
+msgid "Couldn’t clear watch history. Try again."
 msgstr ""
 
 msgctxt "#31859"
@@ -2384,7 +2384,7 @@ msgid "Library unavailable"
 msgstr ""
 
 msgctxt "#31976"
-msgid "Try again or check your sources in My Library."
+msgid "Try again or check your sources in Library."
 msgstr ""
 
 msgctxt "#31977"
@@ -2396,7 +2396,7 @@ msgid "Retry"
 msgstr ""
 
 msgctxt "#31979"
-msgid "No match in My Library"
+msgid "No Results in Library"
 msgstr ""
 
 msgctxt "#31980"
