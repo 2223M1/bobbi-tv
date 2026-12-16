@@ -2,7 +2,7 @@
 
 No running server/device or real token is used. Experimental, not device QA.
 """
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from copy import deepcopy
 from dataclasses import replace
 import io
@@ -373,6 +373,18 @@ def test_shared_server_protocol_exact_media_source_and_static_response(provider)
     wire.media[0]['SupportsDirectPlay'] = False
     with pytest.raises(PanError, match='MEDIA_UNSUPPORTED'):
         client.resolve_original(row)
+
+
+@pytest.mark.parametrize('provider', ['jellyfin', 'emby'])
+def test_discovered_server_changed_before_registration(provider, tmp_path):
+    wire = EmbyWire(provider)
+    factory = lambda key, saved: server_emby.Client(key, saved, wire)
+    accounts = Accounts(tmp_path)
+    with pytest.raises(PanError, match='PAN_ACCOUNT_ID_INVALID'):
+        accounts.register(provider, provider, BASE, 'fixture-secret', client_factory=factory,
+                          discovered_id='not-this-server')
+    with closing(Registry(tmp_path/'libraries.sqlite3')) as store:
+        assert not store.sources()
 
 
 @pytest.mark.parametrize('provider', ['jellyfin', 'emby'])

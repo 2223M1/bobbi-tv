@@ -82,6 +82,8 @@ def _eval_bool(expr: str, expressions: dict[str, str], bools: set[str], strings:
     m = re.fullmatch(r'String\.IsEqual\(Skin\.String\((\w+)\),([\w_]+)\)', s)
     if m:
         return strings.get(m.group(1), '') == m.group(2)
+    if s == 'Control.IsVisible(9705)':
+        return (conds or {}).get(s, False)
     if conds is not None and s in conds:
         return bool(conds[s])
     raise AssertionError(f'Unhandled Kodi boolean atom: {s}')
@@ -485,3 +487,25 @@ def test_search_prompt_uses_container_update_inside_videos_and_activate_window_o
     cinema_ui.search_prompt({'section': 'tv'})
     assert len(dispatched) == 1 and dispatched[0].startswith('Container.Update("plugin://plugin.video.bobbi/?')
 
+
+def test_home_search_is_a_single_shortcut_with_custom_hidden_and_topbar_fallback():
+    xml = ET.parse(SKIN/'1080p/Includes.xml')
+    sidebar = xml.find("include[@name='SideNav']")
+    pin = sidebar.find(".//control[@id='9705']")
+    assert pin.findtext('visible') == '$PARAM[home_nav] + $EXP[BobbiHomeSearchShortcut]'
+    assert pin.findtext('ondown') == pin.findtext('onback') == '9701'
+    assert [a.text for a in pin.findall('onclick')] == [
+        'SetProperty(BobbiSection,search,Home)', 'ActivateWindow(1196)']
+    assert xml.find("include[@name='TopNav']//control[@id='9705']") is None
+    nav = ET.parse(SKIN/'1080p/Includes_HomeNav.generated.xml')
+    expressions = {e.get('name'):e.text for e in nav.findall('expression')}
+    show = expressions['BobbiHomeSearchShortcut']
+    strings = {f'String.IsEmpty(Skin.String(BobbiSpaceSlot{i}))':True for i in range(1,13)}
+    assert _eval_bool(show,expressions,set(),{},strings)
+    for key in ('BobbiHideSpace_search', 'BobbiNavTopBar'):
+        assert not _eval_bool(show,expressions,{key},{},strings)
+    for key in strings:
+        assert not _eval_bool(show,expressions,set(),{},{**strings,key:False})
+    for visible in (True,False):
+        assert _eval_bool(expressions['BobbiSpaceVis_search'],expressions,set(),{},
+                          {'Control.IsVisible(9705)':visible}) is not visible

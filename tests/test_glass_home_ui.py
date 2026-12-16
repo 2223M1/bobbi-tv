@@ -136,6 +136,9 @@ def test_sidebar_hides_by_motion_not_visibility_so_focus_can_enter():
     nav_list = group.find("control[@id='9701']")
     assert nav_list.get('type') == 'list' and nav_list.findtext('onright') == '$PARAM[down]'
     assert nav_list.findtext('ondown') == '9730'
+    assert all(nav_list.find(layout).get('height') == '78' for layout in ('itemlayout', 'focusedlayout'))
+    assert nav_list.findtext('height') == str(9 * 78)
+    assert nav_list.find('animation/effect').get('end') == '0,78'
     tools_btn = group.find("control[@id='9730']")
     assert tools_btn is not None and tools_btn.get('type') == 'button'
     assert tools_btn.findtext('onup') == '9701' and tools_btn.findtext('onright') == '$PARAM[down]'

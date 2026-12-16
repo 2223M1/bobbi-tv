@@ -947,7 +947,7 @@ class PanService:
                     )
             return self.accounts.run_if_current(expected, lambda: result)
         if (action == 'pan_server_register' and {'provider', 'name', 'expected_source'} <= fields
-                and fields - {'provider', 'name', 'expected_source'} in (
+                and fields - {'provider', 'name', 'expected_source', 'discovered_id'} in (
                     set(), {'location', 'secret'}, {'location', 'username', 'password'})):
             return self.servers.register(**body, current=lambda: not self.closed, publish=self._server_publish)
         if action == 'pan_login_manual' and fields == {'provider', 'attempt', 'expected', 'secret'}:

@@ -7,7 +7,8 @@ CHANGED = 'CHANGED'
 CANCELLED = 'CANCELLED'
 
 
-def add(dialog, store, previous=None, *, address='', selected='', quick=False, current=lambda: None):
+def add(dialog, store, previous=None, *, address='', selected='', quick=False, current=lambda: None,
+        discovered=None):
     import xbmcgui
     from .pan_ui import _failure
     if previous is None:
@@ -34,6 +35,8 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
     if not name:
         return False
     body = dict(provider=provider, name=name, expected_source=previous.id if previous else None)
+    if discovered:
+        body['discovered_id'] = discovered.identity
     if provider == 'plex':
         if not dialog.yesno(_t(None, '使用已有 Plex 登录', 'Use Existing Plex Sign-In'),
                 _t(None, '请先在原 Plex 设置中登录并选择服务器，然后重启插件服务。现在核验并登记该服务器？\n不另存 token；首次核验需要连接 plex.tv。',
@@ -54,7 +57,8 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
                 return False
         location = server_location(location.strip())
         origin = urlsplit(location)
-        mode = dialog.select(label + _t(None, ' 登录', ' sign in'), [
+        heading = (label + ' · ' + origin.netloc) if discovered else label + _t(None, ' 登录', ' sign in')
+        mode = dialog.select(heading, [
             _t(None, '用户名和密码', 'Username and password'),
             _t(None, '使用已有登录令牌', 'Use an existing access token')])
         if mode == 0:
@@ -81,7 +85,8 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
         switch = (_t(None, '\n保存后切换到此连接。私服原片由 Kodi 自动使用当前账号播放，可信遥控器和 Kodi 调试日志可能读到令牌，请勿分享原始日志。',
                      '\nSwitches to this connection on save. Direct playback uses the active account; trusted remotes and Kodi debug logs may see tokens — never share raw logs.')) if provider == 'emby' else ''
         if quick and not previous:
-            body['name'] = (label + ' · ' + origin.netloc)[:80]
+            title = discovered.name if discovered else label
+            body['name'] = (title + ' · ' + origin.netloc)[:80]
         if not dialog.yesno(_t(32080, '核验并保存服务器？', 'Verify and Save Server?'),
                             label + ' · ' + origin.scheme + '://' + origin.netloc + '\n' +
                             _t(None, '只保存登录令牌，不保存密码。', 'Only the access token is saved.') + warn + switch):

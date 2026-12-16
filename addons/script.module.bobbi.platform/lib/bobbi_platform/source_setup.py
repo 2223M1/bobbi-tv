@@ -12,7 +12,7 @@ from .source_library_ui import operation
 _ICONS = {'paste':'plus', 'phone_catalog':'control-center', 'server':'tv', 'cloud':'cloud',
           'folder':'folder', 'file':'download', 'manual':'sliders', 'local':'puzzle',
           'smb':'drive', 'nfs':'drive-outline', 'webdav':'cloud-outline', 'cd2':'stack',
-          'library':'search'}
+          'library':'search', 'discover':'search', 'retry':'refresh'}
 
 
 def _t(zh, en):
@@ -27,7 +27,7 @@ def _pick(dialog, heading, rows, focus=None):
         items = []
         for key, title, detail in rows:
             item = xbmcgui.ListItem(label=title, label2=detail)
-            item.setArt({'icon': 'bobbi/glass/icons/' + _ICONS[key] + '.png'})
+            item.setArt({'icon': 'bobbi/glass/icons/' + _ICONS.get(key, 'tv') + '.png'})
             items.append(item)
         selected = dialog.select(heading, items, preselect=index, useDetails=True)
     except (ImportError, AttributeError, TypeError):
@@ -69,6 +69,23 @@ def from_file(dialog, vfs, store, binding):
 
 def _server(dialog, store, kind, address, binding):
     from . import server_ui
+    if kind == 'server' and address:
+        # An imported link may only point at the shared web client or port.
+        # A positive public response saves a provider prompt. Never infer from port alone.
+        from .nearby_servers import identify
+        binding.require_current()
+        try:
+            row = operation(lambda end, stop: identify(address, end, stop),
+                            heading=_t('识别媒体服务器', 'Identify media server'),
+                            message_text=urlsplit(address).netloc)
+        except (LibraryError, OSError, RuntimeError):
+            row = False
+        if row is None:
+            return False
+        binding.require_current()
+        if row and row.provider:
+            return server_ui.add(dialog, store, address=row.address, selected=row.provider, quick=True,
+                                 current=binding.require_current, discovered=row)
     if kind == 'server':
         names = ['Emby', 'Jellyfin'] if address else ['Emby', 'Jellyfin', 'Plex']
         pick = dialog.select(_t('选择媒体服务器', 'Choose a media server'), names)
@@ -161,7 +178,83 @@ def paste(dialog, store, binding, source_store):
     return t4_ui.save_config(dialog, store, binding, raw, effective, url, expected, expected[0], operation)
 
 
+def _nearby(dialog, store, binding, handoff):
+    from . import nearby_servers, server_ui
+    while True:
+        binding.require_current()
+        found = operation(nearby_servers.find, heading=_t('查找媒体服务器', 'Find media servers'),
+                          message_text=_t('正在查找局域网中的设备，按返回可取消。', 'Looking for nearby devices. Press Back to cancel.'))
+        if found is None:
+            return False
+        binding.require_current()
+        saved = [s for s in store.sources() if s.kind == 'media_server']
+        choices = []
+        for i, row in enumerate(found):
+            provider = 'Emby' if row.provider == 'emby' else 'Jellyfin'
+            title = row.name.replace('[', '［').replace(']', '］')
+            choices.append((str(i), title, provider + ' · ' + urlsplit(row.address).netloc))
+        choices.extend([('manual', _t('手动输入地址', 'Enter address'), 'Emby · Jellyfin · Plex'),
+                        ('retry', _t('重新查找', 'Search again'),
+                         _t('请确认电视与服务器接入同一网络', 'Connect the TV and server to the same network'))])
+        pick = _pick(dialog, _t('附近的服务器', 'Nearby servers') if found else
+                     _t('未找到媒体服务器', 'No media servers found'), choices)
+        if not pick:
+            return False
+        if pick == 'retry':
+            continue
+        if pick == 'manual':
+            return _server(dialog, store, 'server', '', binding)
+        row = found[int(pick)]
+        binding.require_current()
+        try:
+            provider = operation(lambda end, stop: nearby_servers.verify(row, end, stop),
+                                 heading=_t('连接服务器', 'Connect to server'),
+                                 message_text=urlsplit(row.address).netloc)
+        except (LibraryError, OSError, RuntimeError):
+            dialog.ok(_t('未能确认服务器', 'Could not verify server'),
+                      _t('服务器没有回应或身份已改变，请检查地址后重试。',
+                         'The server did not respond or its identity changed. Check the address and try again.'))
+            return False
+        if not provider:
+            return False
+        binding.require_current()
+        matches = [s for s in saved if s.location == row.address and s.metadata['provider'] == provider
+                   and s.metadata['server_id'] == row.identity]
+        if matches:
+            labels = [s.name for s in matches]
+            labels.append(_t('添加其他账号', 'Add another account') if provider == 'emby' else
+                          _t('更新登录', 'Update sign-in'))
+            action = dialog.select(_t('选择账号', 'Choose an account'), labels)
+            if not 0 <= action < len(labels):
+                return False
+            if action < len(matches):
+                binding.require_current()
+                saved_source = matches[action]
+                if store.get(saved_source.id) != saved_source:
+                    raise LibraryError('SOURCE_NOT_FOUND')
+                if server_ui.browse(dialog, saved_source):
+                    handoff.append('NAVIGATED')
+                return False
+        return server_ui.add(dialog, store, address=row.address, selected=provider, quick=True,
+                             current=binding.require_current, discovered=row)
+
+
+def _network_browser(dialog, store, binding, scheme):
+    path = dialog.browse(0, _t('选择共享文件夹', 'Choose a shared folder'), 'files',
+                         '', False, False, scheme + '://')
+    if not path or path == scheme + '://':
+        return False
+    binding.require_current()
+    root, user, password = library_ui.split_location(path)
+    parts = urlsplit(root)
+    if parts.scheme != scheme or not parts.hostname or not parts.path.strip('/'):
+        raise LibraryError('INVALID_LOCATION')
+    source = library_ui.vfs_source(parts.netloc[:80], root, user, password)
+    return library_ui.confirm_folder(dialog, store, source, binding.require_current)
+
+
 def choose(dialog, vfs, store, source_store, handoff):
+    from . import source_picker, source_sections
     binding = ProfileBinding()
     rows = [
         ('paste', _t('粘贴地址或分享码', 'Paste a link or code'),
@@ -183,10 +276,21 @@ def choose(dialog, vfs, store, source_store, handoff):
     if local:
         rows.insert(-1, ('local', _t('使用本机扩展', 'Use installed extension'),
                          _t('可添加 %d 个站点', '%d sites available') % len(local)))
+    rows.insert(-1, ('discover', _t('查找媒体服务器', 'Find media servers'), 'Emby · Jellyfin'))
+    panels = source_sections.setup(local, bool(library_ui.cd2_mounts.discover())) if source_picker.available() else None
+    position = None
     focus = None
     while True:
         binding.require_current()
-        focus = _pick(dialog, _t('添加来源', 'Add source'), rows, focus)
+        if panels:
+            try:
+                position = source_picker.select(_t('添加来源', 'Add source'), panels, position)
+            except RuntimeError:
+                panels = None
+                continue
+            focus = position[1] if position else None
+        else:
+            focus = _pick(dialog, _t('添加来源', 'Add source'), rows, focus)
         if not focus:
             return False
         binding.require_current()
@@ -198,15 +302,19 @@ def choose(dialog, vfs, store, source_store, handoff):
             elif focus == 'local':
                 raw = t4.compact({'sites': [dict(key=key, api='local', type=3) for key in local]}).encode()
                 saved = t4_ui.save_config(dialog, store, binding, raw, '', '', (None, None), None, operation)
-            elif focus == 'server':
-                saved = _server(dialog, store, 'server', '', binding)
+            elif focus == 'discover':
+                saved = _nearby(dialog, store, binding, handoff)
+            elif focus in ('browse_smb', 'browse_nfs'):
+                saved = _network_browser(dialog, store, binding, focus[7:])
+            elif focus in ('server', 'jellyfin', 'emby', 'plex'):
+                saved = _server(dialog, store, focus, '', binding)
             elif focus == 'cloud':
                 from .pan_ui import manage
                 manage(dialog)
                 return False
             else:
-                kind = focus
-                if kind == 'folder':
+                kind = 'folder' if focus == 'local_folder' else focus
+                if focus == 'folder':
                     ways = [('folder', _t('本机或 U 盘', 'Local or USB'), _t('浏览文件夹', 'Browse folders')),
                             ('smb', _t('家庭共享', 'Home share'), 'Windows · NAS · SMB'),
                             ('webdav', _t('网盘目录', 'Cloud folder'), 'WebDAV · AList · OpenList'),

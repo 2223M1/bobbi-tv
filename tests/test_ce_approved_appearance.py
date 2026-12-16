@@ -31,6 +31,7 @@ def tv_layout_edits(filename):
 
 TV_EDITS = tv_layout_edits('tv_layout_edits.jsonl')
 TV27_EDITS = tv_layout_edits('tv27_layout_edits.jsonl')
+SIDEBAR_EDITS = tv_layout_edits('tv27_sidebar_edits.jsonl')
 SKIN = ROOT/'addons/skin.bobbi.cinema'
 
 
@@ -50,6 +51,7 @@ def before_skin_numbering(raw):
 def before_layout(path):
     raw = path.read_bytes()
     if SKIN in path.parents and path.suffix in ('.xml', '.po'):
+        raw = before_edits(path, raw, SIDEBAR_EDITS)
         raw = before_skin_numbering(raw)
         raw = before_edits(path, raw, TV27_EDITS)
     return before_edits(path, raw, TV_EDITS)

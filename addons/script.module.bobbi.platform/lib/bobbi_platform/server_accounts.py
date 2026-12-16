@@ -335,7 +335,11 @@ class Accounts:
                 time.sleep(min(.04, remaining))
 
     def register(self, provider, name, location='', secret='', expected_source=None, client_factory=None,
-                 current=lambda: True, publish=lambda write: write(), username=None, password=None):
+                 current=lambda: True, publish=lambda write: write(), username=None, password=None,
+                 discovered_id=None):
+        if discovered_id is not None and (provider not in ('jellyfin', 'emby')
+                or not isinstance(discovered_id, str) or not 1 <= len(discovered_id) <= 128):
+            raise PanError('PAN_ACCOUNT_ID_INVALID')
         if not self.current() or not current():
             raise PanError('PAN_ACCOUNT_CHANGED')
         if provider not in dict(SERVER_PROVIDERS):
@@ -384,6 +388,8 @@ class Accounts:
         client = client_factory(provider, saved)
         with client.session.budget(24):
             sid, uid = client.verify()
+        if discovered_id is not None and sid != discovered_id:
+            raise PanError('PAN_ACCOUNT_ID_INVALID')
         if device and (sid, uid) != (saved['server_id'], saved['user_id']):
             raise PanError('PAN_ACCOUNT_ID_INVALID')
         if previous is not None and (sid, uid) != (previous.metadata['server_id'], previous.metadata['user_id']):

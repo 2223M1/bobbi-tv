@@ -346,13 +346,14 @@
       <control type="group">
         <width>320</width><height>76</height>
         <control type="image">
-          <left>0</left><top>2</top><width>320</width><height>72</height>
-          <texture colordiffuse="16FFFFFF">bobbi/glass/pill-320x72.png</texture>
+          <left>294</left><top>34</top><width>8</width><height>8</height>
+          <texture colordiffuse="CCFFFFFF">bobbi/glass/dot-9.png</texture>
           <visible>[!$PARAM[focused] | !Control.HasFocus(9701)] + String.IsEqual(ListItem.Property(section),Window(Home).Property(BobbiSection))</visible>
         </control>
         <control type="image">
           <left>0</left><top>2</top><width>320</width><height>72</height>
-          <texture colordiffuse="focus">bobbi/glass/pill-320x72.png</texture>
+          <texture colordiffuse="FFF6F5F4">bobbi/glass/pill-320x72.png</texture>
+          <animation effect="zoom" start="96" end="100" center="160,38" time="150" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">Focus</animation>
           <visible>$PARAM[focused] + Control.HasFocus(9701)</visible>
         </control>
         <control type="image">
@@ -363,29 +364,37 @@
         <control type="image">
           <left>14</left><top>16</top><width>44</width><height>44</height>
           <texture>bobbi/glass/icon-disc-focus.png</texture>
-          <visible>$PARAM[focused] + Control.HasFocus(9701) + !String.IsEqual(ListItem.Property(disc),none)</visible>
+          <visible>$PARAM[focused] + Control.HasFocus(9701) + ![String.IsEqual(ListItem.Property(disc),none) | String.IsEqual(ListItem.Property(space_key),home)]</visible>
         </control>
         <control type="image">
           <left>23</left><top>25</top><width>26</width><height>26</height>
-          <texture colordiffuse="text">$INFO[ListItem.Icon]</texture>
-          <visible>[!$PARAM[focused] | !Control.HasFocus(9701)] | !String.IsEqual(ListItem.Property(disc),none)</visible>
+          <texture colordiffuse="DDEBEBF5">$INFO[ListItem.Icon]</texture>
+          <visible>[!$PARAM[focused] | !Control.HasFocus(9701)] | ![String.IsEqual(ListItem.Property(disc),none) | String.IsEqual(ListItem.Property(space_key),home)]</visible>
         </control>
         <control type="image">
           <left>23</left><top>25</top><width>26</width><height>26</height>
           <texture colordiffuse="on_focus">$INFO[ListItem.Icon]</texture>
-          <visible>$PARAM[focused] + Control.HasFocus(9701) + String.IsEqual(ListItem.Property(disc),none)</visible>
+          <visible>$PARAM[focused] + Control.HasFocus(9701) + [String.IsEqual(ListItem.Property(disc),none) | String.IsEqual(ListItem.Property(space_key),home)]</visible>
         </control>
         <control type="label">
-          <left>75</left><top>2</top><width>230</width><height>72</height>
+          <left>75</left><top>2</top><width>209</width><height>72</height>
           <label>$INFO[ListItem.Label]</label>
-          <font>Nav29</font><textcolor>text</textcolor><aligny>center</aligny>
+          <font>Nav29</font><textcolor>F2F5F5F7</textcolor><aligny>center</aligny>
           <visible>!$PARAM[focused] | !Control.HasFocus(9701)</visible>
         </control>
         <control type="label">
           <left>75</left><top>2</top><width>230</width><height>72</height>
           <label>$INFO[ListItem.Label]</label>
           <font>Nav29</font><textcolor>on_focus</textcolor><aligny>center</aligny>
-          <visible>$PARAM[focused] + Control.HasFocus(9701)</visible>
+          <scroll>false</scroll>
+          <visible>$PARAM[focused] + Control.HasFocus(9701) + Skin.HasSetting(BobbiReduceMotion)</visible>
+        </control>
+        <control type="label">
+          <left>75</left><top>2</top><width>230</width><height>72</height>
+          <label>$INFO[ListItem.Label]</label>
+          <font>Nav29</font><textcolor>on_focus</textcolor><aligny>center</aligny>
+          <scroll>true</scroll><scrollspeed>36</scrollspeed>
+          <visible>$PARAM[focused] + Control.HasFocus(9701) + !Skin.HasSetting(BobbiReduceMotion)</visible>
         </control>
       </control>
     </definition>
@@ -563,12 +572,42 @@
           <label>$VAR[BobbiTimeAMPM]</label>
           <font>NavClock20</font><textcolor>$VAR[BobbiSidebarClockColor]</textcolor><align>right</align><aligny>center</aligny>
         </control>
-        <!-- Scrollable unified space list (Home fixed first; optional spaces addable/hideable/reorderable) -->
+        <!-- The pinned search action only replaces its stock Home slot. -->
+        <control type="group">
+          <visible>$PARAM[home_nav] + $EXP[BobbiHomeSearchShortcut]</visible>
+          <control type="button" id="9705">
+            <visible>$PARAM[home_nav] + $EXP[BobbiHomeSearchShortcut]</visible>
+            <left>45</left><top>162</top><width>320</width><height>72</height>
+            <label>$LOCALIZE[31532]</label><font>Nav29</font>
+            <textcolor>F2F5F5F7</textcolor><focusedcolor>on_focus</focusedcolor>
+            <textoffsetx>75</textoffsetx><aligny>center</aligny>
+            <texturefocus colordiffuse="FFF6F5F4">bobbi/glass/pill-320x72.png</texturefocus>
+            <texturenofocus>-</texturenofocus>
+            <onup>noop</onup><onleft>noop</onleft><ondown>9701</ondown>
+            <onright>$PARAM[down]</onright><onback>9701</onback>
+            <onclick>SetProperty(BobbiSection,search,Home)</onclick>
+            <onclick>ActivateWindow(1196)</onclick>
+          </control>
+          <control type="image">
+            <left>68</left><top>185</top><width>26</width><height>26</height>
+            <texture colordiffuse="DDEBEBF5">bobbi/glass/icons/search.png</texture>
+            <visible>!Control.HasFocus(9705)</visible>
+          </control>
+          <control type="image">
+            <left>68</left><top>185</top><width>26</width><height>26</height>
+            <texture colordiffuse="on_focus">bobbi/glass/icons/search.png</texture>
+            <visible>Control.HasFocus(9705)</visible>
+          </control>
+        </control>
         <control type="list" id="9701">
-          <left>45</left><top>160</top><width>320</width><height>768</height>
+          <left>45</left><top>160</top><width>320</width><height>702</height>
+          <animation type="Conditional" condition="$PARAM[home_nav] + $EXP[BobbiHomeSearchShortcut]">
+            <effect type="slide" start="0,0" end="0,78" time="0" />
+          </animation>
           <orientation>vertical</orientation>
           <include>ListMotion</include>
-          <onup>noop</onup>
+          <onup condition="Control.IsVisible(9705)">9705</onup>
+          <onup condition="!Control.IsVisible(9705)">noop</onup>
           <ondown>9730</ondown>
           <onleft>noop</onleft>
           <onright>$PARAM[down]</onright>
@@ -579,10 +618,10 @@
           <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + !Control.IsVisible(9040) + Control.IsVisible(9050)">9050</onback>
           <onback condition="$PARAM[video_nav] + !Integer.IsGreater(Container(50).NumItems,0) + !Control.IsVisible(9040) + !Control.IsVisible(9050) + Control.IsVisible(9080)">9080</onback>
           <onback condition="!$PARAM[home_nav] + !$PARAM[video_nav]">$PARAM[down]</onback>
-          <itemlayout width="320" height="76">
+          <itemlayout width="320" height="78">
             <include content="SideNavSpaceRow" />
           </itemlayout>
-          <focusedlayout width="320" height="76">
+          <focusedlayout width="320" height="78">
             <include content="SideNavSpaceRow"><param name="focused" value="true" /></include>
           </focusedlayout>
           <include>HomeSpaceItems</include>
@@ -601,8 +640,8 @@
           <focusedcolor>on_focus</focusedcolor>
           <textoffsetx>75</textoffsetx>
           <aligny>center</aligny>
-          <texturefocus colordiffuse="focus">bobbi/glass/pill-320x72.png</texturefocus>
-          <texturenofocus colordiffuse="10FFFFFF">bobbi/glass/pill-320x72.png</texturenofocus>
+          <texturefocus colordiffuse="FFF6F5F4">bobbi/glass/pill-320x72.png</texturefocus>
+          <texturenofocus>-</texturenofocus>
           <onup>9701</onup>
           <ondown>noop</ondown>
           <onleft>noop</onleft>

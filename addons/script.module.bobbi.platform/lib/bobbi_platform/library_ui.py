@@ -424,64 +424,43 @@ def manage_outcome(legacy_root=''):
                     tr(None, '原设置保留，请用“添加来源”重新选择。',
                        'Previous setting kept; reselect it via "Add Source".'),
                 )
+        from .source_sections import choose_library
+        position = None
         while not xbmc.Monitor().abortRequested():
             en = is_english()
             online = source_store.current()
             cards = store.catalog_cards()
             sources = sorted(store.sources(), key=lambda s: not cards.get(s.id, (False, ''))[0])
             active_emby = store.emby_binding()[0]
-            source_rows = []
-            for source in sources:
-                if source.kind == 'vfs':
-                    suffix = ' · NAS / Folder' if en else ' · NAS / 目录'
-                elif source.kind == 'media_server':
-                    is_act = (source.metadata.get('provider') == 'emby'
-                              and active_emby is not None and active_emby.id == source.id)
-                    if en:
-                        suffix = ' · Media Server · Active' if is_act else ' · Media Server'
-                    else:
-                        suffix = ' · 媒体服务器 · 当前浏览' if is_act else ' · 媒体服务器'
-                elif source.kind == 't4':
-                    suffix = ' · TVBox'
-                else:
-                    suffix = ' · Direct Catalog' if en else ' · 直链片库'
-                fav = cards.get(source.id, (False, ''))[0]
-                source_rows.append(source.name + suffix + (tr(None, ' · 已收藏', ' · Favourite') if fav else ''))
-            online_rows = ([('Source Library · ' if en else '源库 · ') + online.name] if online else [])
-            choice = dialog.select(
-                tr(32081, '我的媒体库', 'My Library'),
-                [
-                    ('+ Add Source' if en else '＋ 添加来源'),
-                    tr(32083, '打开我的媒体库', 'Open My Library'),
-                ]
-                + source_rows
-                + online_rows
-                + [tr(32084, '片库索引与任务', 'Library Index & Tasks')],
-            )
-            if choice < 0:
+            position = choose_library(dialog, sources, cards, active_emby, online, position)
+            if not position:
                 return CHANGED if changed else CANCELLED
             try:
-                if choice == 0:
+                binding.require_current()
+                choice = position[1]
+                if choice == 'add':
                     handoff = []
                     from .source_setup import choose
                     changed = choose(dialog, xbmcvfs, store, source_store, handoff) or changed
                     if 'NAVIGATED' in handoff:
                         navigated = True
                         return NAVIGATED
-                elif choice == 1:
+                elif choice == 'open':
                     if open_library(dialog):
                         navigated = True
                         return NAVIGATED  # Tell enclosing menus not to cover navigation.
-                elif online and choice == len(sources) + 2:
+                elif online and choice == 'online':
                     from .source_library_ui import manage as manage_online
                     changed = manage_online(dialog, store, online) or changed
-                elif choice == len(sources) + 2 + bool(online):
+                elif choice == 'tasks':
                     from .catalog_ui import manage as manage_index
                     if manage_index():
                         navigated = True
                         return NAVIGATED
                 else:
-                    source = sources[choice - 2]
+                    source = next((s for s in sources if 'source:' + s.id == choice), None)
+                    if not source or store.get(source.id) != source:
+                        raise LibraryError('CATALOG_AUTHORITY_CHANGED')
                     if source.kind == 't4':
                         from .t4_ui import manage as manage_t4
                         handoff = []

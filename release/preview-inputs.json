@@ -64,6 +64,7 @@
       "lib/bobbi_platform/mounted_catalog.py",
       "lib/bobbi_platform/mounted_catalog_ui.py",
       "lib/bobbi_platform/native_engine.py",
+      "lib/bobbi_platform/nearby_servers.py",
       "lib/bobbi_platform/network_sources.py",
       "lib/bobbi_platform/offline_updates.py",
       "lib/bobbi_platform/onboarding.py",
@@ -117,7 +118,9 @@
       "lib/bobbi_platform/source_libraries.py",
       "lib/bobbi_platform/source_library_ui.py",
       "lib/bobbi_platform/source_media_http.py",
+      "lib/bobbi_platform/source_picker.py",
       "lib/bobbi_platform/source_pointers.py",
+      "lib/bobbi_platform/source_sections.py",
       "lib/bobbi_platform/source_setup.py",
       "lib/bobbi_platform/source_streams.py",
       "lib/bobbi_platform/standard_session.py",
@@ -144,7 +147,8 @@
       "resources/language_packs/resource.language.zh_cn-11.0.105.zip",
       "resources/renderer/ce-armhf/libbobbi_liquid_glass.so",
       "resources/renderer/glass_assets.json",
-      "resources/skins/Default/1080i/account-login.xml"
+      "resources/skins/Default/1080i/account-login.xml",
+      "resources/skins/Default/1080i/source-picker.xml"
     ],
     "script.bobbi.setup": [
       "addon.xml",

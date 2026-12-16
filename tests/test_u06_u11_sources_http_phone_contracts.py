@@ -937,6 +937,17 @@ def test_u07_src02_4500_episodes_bounded_pagination_single_tx_and_native_filters
 _KODI_STUB_CACHE = {}
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _close_simulated_kodi_cache():
+    """run_path loads the Kodi fakes but does not register their pytest teardown."""
+    yield
+    profile = _KODI_STUB_CACHE.get('ns', {}).get('_kodi_paths')
+    module = sys.modules.get('lib.db.cached')
+    if profile is not None and module is not None:
+        if Path(module.ADDON_DATA).resolve().is_relative_to(Path(profile.name).resolve()):
+            module.cache.close()
+
+
 def _setup_plugin_test_env(monkeypatch, tmp_path=None):
     plugin_dir = str(REPO_ROOT / 'addons/plugin.video.bobbi')
     if plugin_dir not in sys.path:

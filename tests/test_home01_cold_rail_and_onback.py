@@ -96,14 +96,17 @@ def test_continue_watching_menu_bypasses_legacy_prepare_catalog(monkeypatch):
     assert spec.ensure_tmdb is False
 
 
-def test_home_rails_onback_uses_absolute_zero():
+def test_top_bar_back_uses_absolute_zero_but_sidebar_keeps_the_current_card():
     xml_path = ROOT / "addons/skin.bobbi.cinema/1080p/Includes_Home.xml"
     tree = ET.parse(xml_path).getroot()
     onbacks = [
         el.text.strip()
         for el in tree.iter("onback")
-        if el.get("condition") == "!Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)"
+        if el.get("condition") == "Skin.HasSetting(BobbiNavTopBar) + !Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)"
     ]
+    sidebar = [el for el in tree.iter("onback") if el.get("condition") ==
+               "!Skin.HasSetting(BobbiNavTopBar) | Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)"]
+    assert len(sidebar) == 2 and all(el.text == "SetFocus(9701)" for el in sidebar)
     assert len(onbacks) == 2
     assert onbacks == ["SetFocus($PARAM[id],0,absolute)", "SetFocus($PARAM[id],0,absolute)"]
 

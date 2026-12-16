@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<window type="dialog">
+  <defaultcontrol always="true">9810</defaultcontrol>
+  <animation effect="fade" start="0" end="100" time="150" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowOpen</animation>
+  <animation effect="fade" start="100" end="0" time="100" tween="cubic" easing="in" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowClose</animation>
+  <controls>
+    <!-- Use the home sidebar geometry and classic surfaces without an active renderer. -->
+    <control type="image"><left>0</left><top>0</top><width>1920</width><height>1080</height><texture>bobbi/glass/settings-bg.png</texture></control>
+    <control type="image"><left>-29</left><top>-29</top><width>468</width><height>1138</height><texture colordiffuse="48FFFFFF">bobbi/glass/sidebar-shadow.png</texture></control>
+    <control type="image"><left>35</left><top>35</top><width>340</width><height>1010</height><texture>bobbi/glass/sidebar-classic.png</texture></control>
+    <control type="image"><left>35</left><top>35</top><width>340</width><height>1010</height><texture colordiffuse="32FFFFFF">bobbi/glass/sidebar-rim.png</texture></control>
+    <control type="image"><left>55</left><top>55</top><width>50</width><height>50</height><texture>bobbi/glass/avatar-disc.png</texture></control>
+    <control type="label"><left>120</left><top>55</top><width>132</width><height>50</height><label>$INFO[Window.Property(brand)]</label><font>NavUser25</font><textcolor>FFF5F5F7</textcolor><align>left</align><aligny>center</aligny></control>
+    <control type="label"><left>225</left><top>55</top><width>127</width><height>50</height><label>$INFO[System.Time]</label><font>NavClock20</font><textcolor>CCEBEBF5</textcolor><align>right</align><aligny>center</aligny></control>
+    <control type="label"><left>650</left><top>86</top><width>1000</width><height>58</height><label>$INFO[Window.Property(title)]</label><font>Head34</font><textcolor>FFCED1D8</textcolor><align>left</align><aligny>center</aligny></control>
+    <control type="image"><left>650</left><top>202</top><width>115</width><height>115</height><texture>bobbi/glass/cc-orb-115-shadow.png</texture></control>
+    <control type="image"><left>650</left><top>202</top><width>115</width><height>115</height><texture>bobbi/glass/cc-orb-115.png</texture></control>
+    <control type="image"><left>679</left><top>231</top><width>57</width><height>57</height><texture colordiffuse="FFF5F5F7">$INFO[Container(9800).ListItem.Icon]</texture></control>
+    <control type="label"><left>798</left><top>193</top><width>880</width><height>78</height><label>$INFO[Container(9800).ListItem.Label]</label><font>Hero60</font><textcolor>FFF5F5F7</textcolor><align>left</align><aligny>center</aligny></control>
+    <control type="label"><left>800</left><top>267</top><width>918</width><height>43</height><label>$INFO[Container(9800).ListItem.Label2]</label><font>Body26</font><textcolor>CCEBEBF5</textcolor><align>left</align><aligny>center</aligny></control>
+    <control type="list" id="9800">
+      <left>45</left><top>160</top><width>320</width><height>780</height>
+      <onleft>noop</onleft><onright>9810</onright><onup>noop</onup><ondown>9820</ondown>
+      <scrolltime>0</scrolltime>
+      <itemlayout width="320" height="78">
+        <control type="group">
+          <left>0</left><top>0</top><width>320</width><height>76</height>
+          <control type="image"><left>23</left><top>25</top><width>26</width><height>26</height><texture colordiffuse="FFF5F5F7">$INFO[ListItem.Icon]</texture></control>
+          <control type="label"><left>75</left><top>2</top><width>230</width><height>72</height><label>$INFO[ListItem.Label]</label><font>Nav29</font><textcolor>FFF5F5F7</textcolor><align>left</align><aligny>center</aligny></control>
+        </control>
+      </itemlayout>
+      <focusedlayout width="320" height="78">
+        <control type="group">
+          <left>0</left><top>0</top><width>320</width><height>76</height>
+          <animation type="Focus" condition="!Skin.HasSetting(BobbiReduceMotion)"><effect type="zoom" start="100" end="102" center="auto" time="150" tween="cubic" easing="out"/></animation>
+          <control type="image"><left>0</left><top>2</top><width>320</width><height>72</height><texture colordiffuse="28FFFFFF">bobbi/glass/pill-320x72.png</texture><visible>!Control.HasFocus(9800)</visible></control>
+          <control type="image"><left>0</left><top>2</top><width>320</width><height>72</height><texture colordiffuse="FFF6F5F4">bobbi/glass/pill-320x72.png</texture><visible>Control.HasFocus(9800)</visible></control>
+          <control type="image"><left>14</left><top>16</top><width>44</width><height>44</height><texture>bobbi/glass/icon-disc-focus.png</texture><visible>Control.HasFocus(9800)</visible></control>
+          <control type="image"><left>23</left><top>25</top><width>26</width><height>26</height><texture colordiffuse="FFF5F5F7">$INFO[ListItem.Icon]</texture></control>
+          <control type="label"><left>75</left><top>2</top><width>230</width><height>72</height><label>$INFO[ListItem.Label]</label><font>Nav29</font><textcolor>FFF5F5F7</textcolor><align>left</align><aligny>center</aligny><visible>!Control.HasFocus(9800)</visible></control>
+          <control type="label"><left>75</left><top>2</top><width>230</width><height>72</height><label>$INFO[ListItem.Label]</label><font>Nav29</font><textcolor>FF1D1D1F</textcolor><align>left</align><aligny>center</aligny><visible>Control.HasFocus(9800)</visible></control>
+        </control>
+      </focusedlayout>
+    </control>
+    <control type="list" id="9810">
+      <left>650</left><top>370</top><width>1016</width><height>560</height>
+      <onleft>9800</onleft><onright>noop</onright><onup>noop</onup><ondown>noop</ondown>
+      <scrolltime>0</scrolltime>
+      <itemlayout width="1016" height="112">
+        <control type="group">
+          <left>0</left><top>0</top><width>1016</width><height>112</height>
+          <control type="image"><left>0</left><top>5</top><width>1016</width><height>102</height><texture colordiffuse="1EFFFFFF" border="26">bobbi/glass/row-glass.png</texture></control>
+          <control type="image"><left>0</left><top>5</top><width>1016</width><height>102</height><texture colordiffuse="20FFFFFF" border="26">bobbi/glass/row-glass-rim.png</texture></control>
+          <control type="image"><left>24</left><top>28</top><width>56</width><height>56</height><texture>bobbi/glass/icon-disc-44.png</texture></control>
+          <control type="image"><left>36</left><top>40</top><width>32</width><height>32</height><texture colordiffuse="FFF5F5F7">$INFO[ListItem.Icon]</texture></control>
+          <control type="label"><left>103</left><top>15</top><width>834</width><height>43</height><label>$INFO[ListItem.Label]</label><font>Label30</font><textcolor>FFF5F5F7</textcolor><align>left</align><aligny>center</aligny></control>
+          <control type="label"><left>103</left><top>56</top><width>836</width><height>36</height><label>$INFO[ListItem.Label2]</label><font>Meta24</font><textcolor>CCEBEBF5</textcolor><align>left</align><aligny>center</aligny></control>
+          <control type="image"><left>949</left><top>42</top><width>28</width><height>28</height><texture colordiffuse="A6EBEBF5">bobbi/glass/icons/chevron-right.png</texture></control>
+        </control>
+      </itemlayout>
+      <focusedlayout width="1016" height="112">
+        <control type="group">
+          <left>0</left><top>0</top><width>1016</width><height>112</height>
+          <animation type="Focus" condition="!Skin.HasSetting(BobbiReduceMotion)"><effect type="zoom" start="100" end="101.7" center="auto" time="150" tween="cubic" easing="out"/></animation>
+          <control type="image"><left>0</left><top>5</top><width>1016</width><height>102</height><texture colordiffuse="1EFFFFFF" border="26">bobbi/glass/row-glass.png</texture><visible>!Control.HasFocus(9810)</visible></control>
+          <control type="image"><left>0</left><top>5</top><width>1016</width><height>102</height><texture colordiffuse="20FFFFFF" border="26">bobbi/glass/row-glass-rim.png</texture><visible>!Control.HasFocus(9810)</visible></control>
+          <control type="image"><left>0</left><top>5</top><width>1016</width><height>102</height><texture colordiffuse="FFECECEE" border="26">bobbi/glass/row-glass.png</texture><visible>Control.HasFocus(9810)</visible></control>
+          <control type="image"><left>24</left><top>28</top><width>56</width><height>56</height><texture>bobbi/glass/icon-disc-focus.png</texture><visible>Control.HasFocus(9810)</visible></control>
+          <control type="image"><left>24</left><top>28</top><width>56</width><height>56</height><texture>bobbi/glass/icon-disc-44.png</texture><visible>!Control.HasFocus(9810)</visible></control>
+          <control type="image"><left>36</left><top>40</top><width>32</width><height>32</height><texture colordiffuse="FFF5F5F7">$INFO[ListItem.Icon]</texture></control>
+          <control type="label"><left>103</left><top>15</top><width>834</width><height>43</height><label>$INFO[ListItem.Label]</label><font>Label30</font><textcolor>FFF5F5F7</textcolor><align>left</align><aligny>center</aligny><visible>!Control.HasFocus(9810)</visible></control>
+          <control type="label"><left>103</left><top>56</top><width>836</width><height>36</height><label>$INFO[ListItem.Label2]</label><font>Meta24</font><textcolor>CCEBEBF5</textcolor><align>left</align><aligny>center</aligny><visible>!Control.HasFocus(9810)</visible></control>
+          <control type="image"><left>949</left><top>42</top><width>28</width><height>28</height><texture colordiffuse="A6EBEBF5">bobbi/glass/icons/chevron-right.png</texture><visible>!Control.HasFocus(9810)</visible></control>
+          <control type="label"><left>103</left><top>15</top><width>834</width><height>43</height><label>$INFO[ListItem.Label]</label><font>Label30</font><textcolor>FF1D1D1F</textcolor><align>left</align><aligny>center</aligny><scroll>false</scroll><visible>Skin.HasSetting(BobbiReduceMotion) + Control.HasFocus(9810)</visible></control>
+          <control type="label"><left>103</left><top>15</top><width>834</width><height>43</height><label>$INFO[ListItem.Label]</label><font>Label30</font><textcolor>FF1D1D1F</textcolor><align>left</align><aligny>center</aligny><scroll>true</scroll><scrollspeed>42</scrollspeed><visible>!Skin.HasSetting(BobbiReduceMotion) + Control.HasFocus(9810)</visible></control>
+          <control type="label"><left>103</left><top>56</top><width>836</width><height>36</height><label>$INFO[ListItem.Label2]</label><font>Meta24</font><textcolor>CC1D1D1F</textcolor><align>left</align><aligny>center</aligny><visible>Control.HasFocus(9810)</visible></control>
+          <control type="image"><left>949</left><top>42</top><width>28</width><height>28</height><texture colordiffuse="B31D1D1F">bobbi/glass/icons/chevron-right.png</texture><visible>Control.HasFocus(9810)</visible></control>
+        </control>
+      </focusedlayout>
+    </control>
+    <control type="button" id="9820">
+      <left>45</left><top>952</top><width>320</width><height>72</height>
+      <label>$INFO[Window.Property(back)]</label><font>Nav29</font><align>center</align><aligny>center</aligny>
+      <texturefocus colordiffuse="FFF6F5F4">bobbi/glass/pill-320x72.png</texturefocus>
+      <texturenofocus colordiffuse="1AFFFFFF">bobbi/glass/pill-320x72.png</texturenofocus>
+      <textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
+      <onup>9800</onup><ondown>noop</ondown><onright>9810</onright><onleft>noop</onleft>
+    </control>
+  </controls>
+</window>

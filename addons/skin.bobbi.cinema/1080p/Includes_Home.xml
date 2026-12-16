@@ -158,8 +158,8 @@
           <onright>noop</onright>
           <onfocus>SetProperty(BobbiRail,$PARAM[id],Home)</onfocus>
           <onfocus>SetProperty(TMDbHelper.Blur.Fallback,$ESCVAR[HeroArt],Home)</onfocus>
-          <onback condition="!Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">SetFocus($PARAM[id],0,absolute)</onback>
-          <onback condition="Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">SetFocus(9701)</onback>
+          <onback condition="Skin.HasSetting(BobbiNavTopBar) + !Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">SetFocus($PARAM[id],0,absolute)</onback>
+          <onback condition="!Skin.HasSetting(BobbiNavTopBar) | Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">SetFocus(9701)</onback>
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
           <itemlayout width="224" height="324">
             <control type="group">
@@ -247,8 +247,8 @@
           <onright>noop</onright>
           <onfocus>SetProperty(BobbiRail,$PARAM[id],Home)</onfocus>
           <onfocus>SetProperty(TMDbHelper.Blur.Fallback,$ESCVAR[HeroArt],Home)</onfocus>
-          <onback condition="!Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">SetFocus($PARAM[id],0,absolute)</onback>
-          <onback condition="Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">SetFocus(9701)</onback>
+          <onback condition="Skin.HasSetting(BobbiNavTopBar) + !Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">SetFocus($PARAM[id],0,absolute)</onback>
+          <onback condition="!Skin.HasSetting(BobbiNavTopBar) | Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">SetFocus(9701)</onback>
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
           <itemlayout width="360" height="287">
             <control type="group">
@@ -781,6 +781,11 @@
   <!-- Only move the foreground. The already decoded full-screen art and its
        capture barrier stay fixed as focus crosses the hero/rail boundary. -->
   <expression name="HomeStageOpen">ControlGroup(9680).HasFocus() | ControlGroup(9700).HasFocus()</expression>
+  <!-- Keep short titles and their actions readable past the expanded rail. -->
+  <include name="HomeSidebarInset">
+    <animation effect="slide" start="0,0" end="350,0" time="180" tween="cubic" easing="out" reversible="true" condition="ControlGroup(9700).HasFocus() + !Skin.HasSetting(BobbiNavTopBar) + !Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
+    <animation effect="slide" start="0,0" end="350,0" time="0" reversible="false" condition="ControlGroup(9700).HasFocus() + !Skin.HasSetting(BobbiNavTopBar) + Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
+  </include>
   <include name="HomeStageOffset">
     <param name="y" />
     <definition>
@@ -857,6 +862,7 @@
       <include>LGBarrierHero</include>
       <control type="group">
         <include content="HomeStageOffset"><param name="y">80</param></include>
+        <include>HomeSidebarInset</include>
       <control type="image">
         <left>80</left><top>204</top><width>600</width><height>200</height>
         <aspectratio align="left" aligny="bottom">keep</aspectratio>
@@ -889,6 +895,7 @@
       </control>
       <control type="group">
         <include content="HomeStageOffset"><param name="y">52</param></include>
+        <include>HomeSidebarInset</include>
         <visible>!$EXP[BobbiHeroQuiet] + $EXP[BobbiHomeHasItems]</visible>
         <!-- Leading 36x36 channel avatar disc + Meta text + [TV-MA]-style outlined badge -->
         <control type="image">
@@ -933,6 +940,7 @@
       <control type="group" id="9680">
         <visible>$EXP[BobbiHomeHasItems]</visible>
         <include content="HomeStageOffset"><param name="y">132</param></include>
+        <include>HomeSidebarInset</include>
         <control type="button" id="9681">
           <left>75</left><top>570</top><width>234</width><height>74</height>
           <label>$VAR[HeroPlayLabel]</label><font>HeroPlay29</font>

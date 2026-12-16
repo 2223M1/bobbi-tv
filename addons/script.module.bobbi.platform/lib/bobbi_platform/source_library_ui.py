@@ -39,7 +39,7 @@ def message(error):
             if en else '暂时连不上，请检查网址和网络后重试。原来源保留。')
 
 
-def operation(action):
+def operation(action, *, heading=None, message_text=None):
     import xbmc
     import xbmcgui
     from bobbi_core.source_library import SourceLibraryError
@@ -54,8 +54,8 @@ def operation(action):
             done.set()
     progress = xbmcgui.DialogProgress()
     progress.create(
-        tr(32092, '连接源库', 'Connect Source Library'),
-        tr(None, '正在读取，可以取消。', 'Reading; press Back to cancel.'),
+        heading or tr(32092, '连接源库', 'Connect Source Library'),
+        message_text or tr(None, '正在读取，可以取消。', 'Reading; press Back to cancel.'),
     )
     monitor = xbmc.Monitor()
     worker = Thread(target=work, name='bobbi-source-check', daemon=True)

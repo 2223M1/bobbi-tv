@@ -680,6 +680,13 @@ def render_nav(spec, *, root=ROOT):
     optional = spaces[1:]
     n_opt = len(optional)
 
+    # The default sidebar offers Search one Up from Home. Keep the regular
+    # slot on the top bar, in other windows and in every custom arrangement.
+    defaults = ' + '.join(f'String.IsEmpty(Skin.String(BobbiSpaceSlot{i}))' for i in range(1, n_opt + 1))
+    ET.SubElement(doc, 'expression', name='BobbiHomeSearchShortcut').text = (
+        '!Skin.HasSetting(BobbiNavTopBar) + '
+        '!Skin.HasSetting(BobbiHideSpace_search) + ' + defaults
+    ) if any(sp['key'] == 'search' for sp in optional) else 'false'
     any_hidden_terms = []
     for sp in optional:
         key = sp['key']
@@ -688,6 +695,8 @@ def render_nav(spec, *, root=ROOT):
             any_hidden_terms.append(f'Skin.HasSetting(BobbiHideSpace_{key})')
         else:
             vis_expr = f'Skin.HasSetting(BobbiShowSpace_{key})'
+        if key == 'search':
+            vis_expr += ' + !Control.IsVisible(9705)'
         ET.SubElement(doc, 'expression', {'name': f'BobbiSpaceVis_{key}'}).text = vis_expr
 
     ET.SubElement(doc, 'expression', {'name': 'BobbiAnyDefaultSpaceHidden'}).text = (
