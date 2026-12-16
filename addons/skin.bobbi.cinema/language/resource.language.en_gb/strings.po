@@ -2272,7 +2272,7 @@ msgid "Full Plot"
 msgstr ""
 
 msgctxt "#31470"
-msgid "Continue Watching"
+msgid "Continue"
 msgstr ""
 
 msgctxt "#31471"

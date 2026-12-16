@@ -2273,7 +2273,7 @@ msgid "Full Plot"
 msgstr "完整剧情"
 
 msgctxt "#31470"
-msgid "Continue Watching"
+msgid "Continue"
 msgstr "继续观看"
 
 msgctxt "#31471"

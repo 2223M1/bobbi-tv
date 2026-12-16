@@ -1320,7 +1320,7 @@
       "resources/renderer/ce-armhf/libbobbi_liquid_glass.so": "412845696b3370d7e190ee4045138cda46855bd6f8d2c7c99a0c7bc9a37c0647",
       "resources/renderer/glass_assets.json": "8a748cce3b5a6cce1dd3aa129e96ce99a3a3d90aa3a124963628b43df6ba1648",
       "resources/skins/Default/1080i/account-login.xml": "56e71dc6a915d3216dbcd7e9337ed0e5c80c1660f10c9afc8d98ec9996a9cb45",
-      "resources/skins/Default/1080i/source-picker.xml": "3eb328a4d57a0f4bb808a08fd2c3092095f3f9e13aec6f797bbd37432208b60a"
+      "resources/skins/Default/1080i/source-picker.xml": "65055f8cadbd27e8558a647fee9508fdf0d02adb73461680f1a5ccf27b25ff9a"
     },
     "skin.bobbi.cinema": {
       "1080p/AddonBrowser.xml": "50237eac4e89d7cc4f075d26ec5322773eb1ab1cd525609b1afb0beb179ed3c6",
@@ -1487,8 +1487,8 @@
       "fonts/Roboto-Bold.ttf": "84c9d92e4300b4e836c9dacd61d8142f5691e3c18da6c8a37a5e02edcb240a10",
       "fonts/Roboto-Regular.ttf": "9e13e7dbe6f28b2730883209e6b98a7142f27fcc8d3e4bb1645c41cc978d853a",
       "fonts/RobotoCJKSC-Regular.ttf": "f7ecc62f5657e8cff4375231322e9e73643d0e1f12e4b2dbacb0bc68cacbb66d",
-      "language/resource.language.en_gb/strings.po": "d2a084ceb7e1ee7b9b4615acfe99d8a28fdbc869ae349786ae7f9ddb8c8e123b",
-      "language/resource.language.zh_cn/strings.po": "cd9e02e0ba3998542c3597d6095c977a4cff97b1b654d4b07c793775ebeb4f6d",
+      "language/resource.language.en_gb/strings.po": "2f24b01b59dc7666c9c3639ba1c4f341c8006c5aca19796388e55c3b12ee7337",
+      "language/resource.language.zh_cn/strings.po": "e90ed1cec6c232c390a3edafa04ce4791820ba536068bf7f0bff3592d20f6164",
       "licenses/fontawesome.txt": "9b914eae88817d63b576eab5aafde7068c7a1abae125d7cdfb034f1da43a9afc",
       "licenses/misans-apache.txt": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
       "licenses/noto-ofl.txt": "8eea8287e5876b539670cadb82e99f9a7afddec6f6730811be1daf25d2e9bcfd",
