@@ -349,12 +349,12 @@ def entry_filters(pipeline, tmp_path, monkeypatch):
                 str(value).lower() if isinstance(value, bool) else str(value))
         (root / 'settings.xml').write_text(ET.tostring(document, encoding='unicode'), encoding='utf-8')
 
-    def create(mode='tv', original_control=False):
+    def create(mode='tv', original_control=False, ids=None):
         factory = search._create_source_search
         if original_control:
             factory = original_definitions(LIB + 'search.py', {'_create_source_search'},
                 vars(search), ENTRY_BASE)['_create_source_search']
-        session, pump = factory({}, 'Fixture', {}, mode, mode, {'season': 1, 'episode': 1},
+        session, pump = factory({}, 'Fixture', ids or {}, mode, mode, {'season': 1, 'episode': 1},
             False, '', search.SearchVariant.DEFAULT, search.TITLE_LANGUAGE_LOCALIZED_FIRST,
             2020, True, {}, [])
         # Filter-only tests call transform directly without running providers.
@@ -390,8 +390,8 @@ def test_actual_entry_filters_keep_xml_snapshot_and_revoke_observed_profile_swit
     assert root == fixture.root / 'A' / 'plugin.video.bobbi'
     # Catalog screening and pre-process must both use this one captured getter.
     assert calls.count(('include_season_packs', None)) == 2
-    # Entry list limit and the real post builder share the same snapshot too.
-    assert calls.count(('indexers_total_results', 10)) == 2
+    # Capture one setting for both batch admission and the smaller display cap.
+    assert calls.count(('indexers_total_results', 10)) == 1
     assert ('codec_hevc_enabled', True) in calls
     assert len(fixture.captures) == 1
 
@@ -691,3 +691,69 @@ def test_cinema_format_filters_use_explicit_release_tags(pipeline, disabled, hid
              'e':'1080p.AV01', 'f':'720p-AV1ation', 'g':'720p.HDRip'}
     rows = [pipeline.row(k, 'Fixture ' + t + '.mkv') for k,t in names.items()]
     assert set(tokens(pipeline.run(rows, read, recommendation_context={'mode':'movies','title':'Fixture'}))) == set(names) - hidden
+
+
+@pytest.mark.parametrize('mode', ['movies', 'tv'])
+@pytest.mark.parametrize('limit', [1, 10])
+def test_conflicting_year_cannot_evict_the_correct_release_before_the_cap(entry_filters, monkeypatch, mode, limit):
+    from bobbi_core.movie_years import MovieYears
+    from bobbi_core.tv_ended_window import EndedWindow
+    fixture = entry_filters
+    settings = configuration()
+    settings['indexers_total_results'] = str(limit)
+    fixture.write('A', settings)
+    if mode == 'movies':
+        catalog = dict(tmdb_id=42, aliases=['Fixture'], evidence=MovieYears(42, 2024, (2024,)))
+        monkeypatch.setattr(fixture.pipeline.search, '_movie_catalog_context', lambda *args: catalog)
+    else:
+        window = EndedWindow(42, 1, 1, 2023, 2024, ('Fixture',), 'f' * 64)
+        monkeypatch.setattr(fixture.pipeline.search, '_tv_completed_context', lambda *args: window)
+
+    def results(split):
+        session, pump = fixture.create(mode=mode, ids={'tmdb_id': 42})
+        ep = 'S01E01 ' if mode == 'tv' else ''
+        wrong = [fixture.pipeline.row(token, 'Fixture 1980 ' + ep + '2160p WEB-DL HEVC')
+                 for token in '0123456789'[:limit]]
+        target = fixture.pipeline.row('f', 'Fixture 2024 ' + ep + '1080p WEB-DL H264')
+        for i, batch in enumerate((wrong, [target]) if split else (wrong + [target],)):
+            transformed = pump.transform(batch)
+            assert len(transformed) <= limit
+            assert tokens(fixture.pipeline.debrid_calls[-1][1]) == tokens(batch)
+            session.publish(session.epoch, str(i), transformed)
+        return tokens([row for _, row in session.snapshot()['entries']])
+    assert results(True) == ['f']
+    assert results(False) == ['f']
+
+
+def test_small_batches_only_rank_at_the_session_boundary(entry_filters, monkeypatch):
+    from lib.utils.general import cinema_source_rank
+    calls = []
+    original = cinema_source_rank.rank_sources
+    def counted(rows, *args, **kwargs):
+        calls.append(len(rows))
+        return original(rows, *args, **kwargs)
+    monkeypatch.setattr(cinema_source_rank, 'rank_sources', counted)
+    entry_filters.write('A', configuration())
+    session, pump = entry_filters.create(mode='movies')
+    batch = pump.transform([entry_filters.pipeline.row('a')])
+    session.publish(session.epoch, 'provider', batch)
+    assert session.snapshot()['entries']
+    assert session.snapshot()['entries']
+    assert calls == [1]
+
+
+@pytest.mark.parametrize('count', [112, 301])
+def test_full_search_keeps_the_configured_budget_above_the_visible_cap(entry_filters, count):
+    fixture = entry_filters
+    values = configuration()
+    values['indexers_total_results'] = '300'
+    fixture.write('A', values)
+    session, pump = fixture.create(mode='movies')
+    rows = [fixture.pipeline.row('a') for _ in range(count)]
+    for i, row in enumerate(rows):
+        row.infoHash = f'{i:040x}'
+    session.publish(session.epoch, 'one', pump.transform(rows))
+    assert len(session.snapshot()['entries']) == 100
+    assert len(fixture.pipeline.search._session_results(session)) == min(count, 300)
+    assert len(fixture.pipeline.debrid_calls[0][1]) == count
+    assert fixture.captures[0][1].count(('indexers_total_results', 10)) == 1

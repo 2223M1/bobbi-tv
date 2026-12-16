@@ -981,7 +981,7 @@ def _process_search_results(
     suppress_debrid_dialog=False,
     suppress_busy_dialog=False,
     recommendation_context=None,
-    *, settings_getter=None, debrid_context=None,
+    *, settings_getter=None, debrid_context=None, project_batch=None,
 ):
     setting = get_setting if settings_getter is None else settings_getter
     settings_options = {} if settings_getter is None else {'settings_getter': settings_getter}
@@ -1051,6 +1051,7 @@ def _process_search_results(
             **({"recommendation_context": recommendation_context} if recommendation_context is not None else {}),
             **settings_options,
             **({'debrid_context': debrid_context} if debrid_context is not None else {}),
+            **({'project_batch': project_batch} if project_batch is not None else {}),
         )
 
     # Combine results, prioritizing bypassed streams exact native sorting
@@ -1182,16 +1183,6 @@ def run_search_entry(params: dict, catalog_sources=None, *, playback_client=_CAP
             cancel_playback()
         return
 
-    # Reuse the metadata that the source dialog already needs. Rank before
-    # the configured result cap so a high-seed encode cannot evict a REMUX.
-    source_metadata = None
-    if xbmc.getSkinDir() == "skin.bobbi.cinema" and not direct:
-        source_metadata = build_media_metadata(ids, mode) if ids else {}
-        if mode in ('tv', 'movies') and (ids or {}).get('tmdb_id'):
-            aliases = _cinema_catalog_aliases(ids, mode)
-            source_metadata['catalog_aliases'] = aliases
-            # Also screen old cached results and partial cancelled searches.
-            results = _cinema_filter_catalog_candidates(results, aliases, mode, fallback_query=query)
     # The shared coordinator already applied identity, episode and preparation
     # gates. Re-running them here would strip exact-file catalogue adapters.
     final_results = _prepare_stremio_results(preferred_results) + list(results)
@@ -1239,7 +1230,6 @@ def run_search_entry(params: dict, catalog_sources=None, *, playback_client=_CAP
             autoplay_context=autoplay_context,
             playback_context=playback_resume,
             playback_client=playback_client,
-            **({"source_metadata": source_metadata} if source_metadata is not None else {}),
             rejection_already_notified=autoplay_attempted,
         )
         and not skip_cancel
@@ -1787,13 +1777,15 @@ def process_results(
     suppress_dialog: bool = False,
     suppress_busy_dialog: bool = False,
     recommendation_context=None,
-    *, settings_getter=None, debrid_context=None,
+    *, settings_getter=None, debrid_context=None, project_batch=None,
 ) -> List[TorrentStream]:
     setting = get_setting if settings_getter is None else settings_getter
     torrent_results = []
     if setting("torrent_enable"):
         options = {} if settings_getter is None else {'settings_getter': settings_getter}
-        if recommendation_context is not None:
+        if project_batch is not None:
+            options['project_batch'] = project_batch
+        elif recommendation_context is not None:
             options['recommendation_context'] = recommendation_context
         torrent_results = post_process(pre_results, **options)
     if not suppress_busy_dialog:
@@ -1881,14 +1873,25 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
         order = release_pair(ids, tv_data)
         if order:
             context['release_order'] = order
-    tv_completed = [_tv_completed_context(ids, mode, tv_data, context.get('release_order'))]
-    limit = max(1, min(100, int(setting('indexers_total_results', 10))))
+    tv_completed = _tv_completed_context(ids, mode, tv_data, context.get('release_order'))
+    # A full search (direct playback, other skins, background callers) can
+    # retain the configured 300 rows per batch. The picker renders at most 100.
+    batch_limit = max(1, min(300, int(setting('indexers_total_results', 10))))
+
+    def rank_eligible(rows):
+        rows = _filter_movie_year_candidates(rows, movie_catalog)
+        rows = _filter_tv_completed_candidates(rows, tv_completed, ids, tv_data)
+        return rank_sources(rows, context, movie_years=(movie_catalog or {}).get('evidence'))
+
+    def project_batch(rows):
+        # Only rank early when a provider batch would otherwise overflow.
+        # All providers, including cached and preferred rows, meet again at snapshot.
+        return rows if len(rows) <= batch_limit else rank_eligible(rows)[:batch_limit]
+
     session = SourceListSession(dict(ids=ids, mode=mode, season=season, episode=episode,
         query=query, policy='b-full-unified-v6-movie-years', order_digest=(context.get('release_order') or {}).get('order_digest', ''), scope=scoped_addon_url, variant=variant,
         language=title_language_mode, jackgram_only=bool(jackgram_only)),
-        lambda rows: rank_sources(_filter_tv_completed_candidates(
-            _filter_movie_year_candidates(rows, movie_catalog), tv_completed[0], ids, tv_data), context,
-            movie_years=(movie_catalog or {}).get('evidence')), limit,
+        rank_eligible, min(100, batch_limit),
         share_reader=catalog_context.reader if catalog_context is not None else None)
     # In-process presentation evidence; never copy it into GUI/IPC/playback metadata.
     session.movie_years = (movie_catalog or {}).get('evidence')
@@ -1951,7 +1954,7 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
         checked = _process_search_results(rows, mode, tv_data.get('name', ''),
             episode, season, scoped_addon_url, query, media_type, rescrape,
             suppress_debrid_dialog=True, suppress_busy_dialog=True, recommendation_context=context,
-            settings_getter=setting, debrid_context=debrid_context)
+            settings_getter=setting, debrid_context=debrid_context, project_batch=project_batch)
         processed = catalog_rows + _prepare_stremio_results(checked)
         completion = checked.completion if isinstance(checked, SearchResults) else None
         if upstream is not None:
@@ -1979,7 +1982,7 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
         return True
 
     def setup(manager):
-        nonlocal movie_catalog
+        nonlocal movie_catalog, tv_completed
         phase('SETUP_BEGIN')
         transport = getattr(session, 'indexed_transport', None)
         if transport and transport[0]:
@@ -2071,7 +2074,7 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
                 _cinema_release_season(target.get('season', season)), int(target.get('episode', episode)), details=details)
         movie_catalog = _movie_catalog_context(ids, mode)
         session.movie_years = (movie_catalog or {}).get('evidence')
-        tv_completed[0] = _tv_completed_context(ids, mode, tv_data, context.get('release_order'))
+        tv_completed = _tv_completed_context(ids, mode, tv_data, context.get('release_order'))
         session.set_metadata({key: value for key, value in context.items()
                               if key not in ('mode', 'query', 'media_type')})
         inferred_year = year if year is not None else _infer_tmdb_year(ids, mode, details=details)

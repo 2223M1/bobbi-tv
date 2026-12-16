@@ -1427,8 +1427,10 @@ def pre_process(
 
 
 def post_process(results: List[TorrentStream], season: int = 0, recommendation_context=None,
-                 *, settings_getter=None) -> List[TorrentStream]:
+                 *, settings_getter=None, project_batch=None) -> List[TorrentStream]:
     builder = PostProcessBuilder(results, settings_getter=settings_getter).check_season_pack(season)
+    if project_batch is not None:
+        return project_batch(builder.get_results())
     if recommendation_context is not None:
         from lib.utils.general.cinema_source_rank import rank_sources
         builder.results = rank_sources(builder.results, recommendation_context)
