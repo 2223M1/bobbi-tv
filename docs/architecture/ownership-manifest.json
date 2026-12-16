@@ -1765,7 +1765,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/server_ui.py",
-        "line": 91,
+        "line": 126,
         "anchor": "def activate_emby_account(dialog, store, source):"
       },
       "note": "Explicit TV UI action delegates default-browse Emby switching to Host pan_server_activate_emby CAS and re-reads Registry.emby_binding() on uncertain transport errors; never mutates server tokens directly or auto-activates another user on active source removal."
