@@ -50,6 +50,10 @@ BT 播放是可选项，需要的话在 **影院设置 → BT 播放（可选）
 
 碰到问题欢迎提 [Issue](https://github.com/2223M1/bobbi-tv/issues)，顺手写一下设备型号、Kodi 和波比 TV 版本、用的什么片源，贴报错文字或拍张照就行。
 
+## 开发
+
+产品代码从 [架构导览](ARCHITECTURE.md) 开始看，主要入口在 `addons/`。Python 与皮肤开发不需要编译 Kodi。[开发与验证](CONTRIBUTING.md) 列出环境、测试和可重现构建命令，[领域词汇](GLOSSARY.md) 统一栏目、来源和播放请求等称呼。
+
 ## 致谢
 
 感谢波比梓狸伟大的构想与实现。

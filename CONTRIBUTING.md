@@ -1,0 +1,67 @@
+# 开发与验证
+
+先读 [ARCHITECTURE.md](ARCHITECTURE.md)，按用户操作定位代码。功能词汇见 [GLOSSARY.md](GLOSSARY.md)。
+
+## 环境
+
+当前验证使用 Python 3.11 或更新版本、Node.js 24 和 Git。Linux 覆盖网络、文件锁、进程与打包行为，Windows 补充平台专项。测试依赖固定在 `requirements-test.txt`。
+
+```powershell
+python -m venv .venv
+.venv/Scripts/python -m pip install -r requirements-test.txt
+```
+
+Linux 使用 `.venv/bin/python`。以下命令中的 `python` 指安装了测试依赖的解释器。
+
+## 先跑相关回归
+
+```powershell
+python -B -m pytest -q tests/test_skin_native_home.py tests/test_home_hero_identity.py
+python -B -m pytest -q tests/test_preparation_host.py tests/test_preparation_owner_binding.py
+python -B -m pytest -q tests/test_watched_title_atomic.py tests/test_native_history_coalescing.py
+```
+
+`tests/private_baseline` 使用继承的 Kodi 模拟环境。它和主测试、准备任务回归各自运行在独立解释器进程中，与 CI 保持一致。
+
+## 完整回归
+
+```powershell
+python -B -m pytest -q tests --ignore=tests/private_baseline --ignore=tests/preparation_regression
+python -B -m pytest -q tests/private_baseline
+python -B -m pytest -q tests/preparation_regression
+python -B -m pytest -q native/tests/test_stage_components.py native/tests/test_repackage_android.py native/tests/test_android_native_proof.py native/tests/test_ci_gate.py
+python -B -m pytest -q android/tests/test_bootstrap.py native/tests/test_user_transport_profile.py
+node --test tests/frontend/test_*.cjs
+node --test infra/diagnostics/intake.test.mjs
+```
+
+完整 CI 入口在 [verify.yml](.github/workflows/verify.yml)。Linux 的原生门禁编译干净上游应用补丁后的 C++ 测试，Mesa 门禁实际绘制 GLES。桌面通过仍需要 ARM 设备验证播放、遥控器焦点和长时间运行。
+
+## 皮肤与栏目生成
+
+```powershell
+python -B tools/generate_home_rails.py
+python -B tools/generate_home_rails.py --check
+python -B tools/appearance_snapshot.py
+```
+
+先检查布局、焦点、空状态和原版回退。确认改动后，用 `python -B tools/appearance_snapshot.py --record` 更新逐文件外观记录，提交时查看列出的具体差异。行为回归保持独立。
+
+关键材质、版本或 XML 改变后，运行 `python -B tools/update_glass_assets.py` 更新加载器使用的清单。
+
+## 可重现的源码检查包
+
+```powershell
+python -B tools/build_release.py --refresh-inventory --source-check --output ../build-source-check
+python -B tools/build_release.py --source-check --output ../build-source-repeat
+python -B tools/check_repository.py ../build-source-check ../build-source-repeat
+```
+
+这些检查包不含本地应用配置，不能签名或安装。正常发布另外使用维护者输入与签名流程。改动产品插件后递增该插件版本，更新需要联动安装的依赖版本，运行发布版本检查。不要手改已发布目录来模拟发布。
+
+## 改动怎样提交
+
+每项重构覆盖完整用户路径，测试通过后独立提交。保留取消、账号切换、晚到结果、失败重试和回退用例。性能结论记录版本、样本数量、场景和实测值。主机测试、设备测试和预期收益分别写明。
+
+Python 兼容导出、历史数据格式和插件 ID 可能有真实使用者。删除前先查调用者，再运行原有 interface 的行为回归。只有文件变短，无法证明 module 的 depth 或系统性能得到改善。
+
