@@ -220,3 +220,15 @@ def test_six_rail_navigation_also_covers_personal_library_and_real_recovery_card
         assert destination('HomeRailDown', populated=populated, focus=focus) == (populated[index+1] if index+1<len(populated) else focus)
     expected = populated[0] if populated else 9870
     assert destination('HomeContentFocus', populated=populated) == expected
+
+
+@pytest.mark.parametrize('name', ['HomeRail', 'HomeRailWide'])
+def test_only_current_and_preview_rails_process_their_card_controls(name):
+    root = document('Includes_Home.xml').find(f"include[@name='{name}']/definition/control")
+    provider = root.find("control[@type='list']")
+    assert root.find('visible') is None
+    assert provider.find('visible') is None
+    expected = ('String.IsEqual(Control.GetLabel(9791),$PARAM[id]) | '
+                'String.IsEqual(Control.GetLabel(9792),$PARAM[id])')
+    for layout in ('itemlayout', 'focusedlayout'):
+        assert provider.find(f'{layout}/control').findtext('visible') == expected

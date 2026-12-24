@@ -164,6 +164,7 @@
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
           <itemlayout width="224" height="324">
             <control type="group">
+              <visible>String.IsEqual(Control.GetLabel(9791),$PARAM[id]) | String.IsEqual(Control.GetLabel(9792),$PARAM[id])</visible>
               <left>16</left><top>16</top>
               <control type="group">
                 <visible>!$EXP[BobbiIsMore] + !$EXP[BobbiRailRecovery]</visible>
@@ -175,6 +176,7 @@
           </itemlayout>
           <focusedlayout width="224" height="324">
             <control type="group">
+              <visible>String.IsEqual(Control.GetLabel(9791),$PARAM[id]) | String.IsEqual(Control.GetLabel(9792),$PARAM[id])</visible>
               <left>16</left><top>16</top>
               <include content="Lift"><param name="center">96,144</param><param name="zoom">106</param></include>
               <control type="group">
@@ -254,6 +256,7 @@
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
           <itemlayout width="360" height="287">
             <control type="group">
+              <visible>String.IsEqual(Control.GetLabel(9791),$PARAM[id]) | String.IsEqual(Control.GetLabel(9792),$PARAM[id])</visible>
               <left>20</left><top>20</top>
               <control type="group">
                 <visible>!$EXP[BobbiIsMore] + !$EXP[BobbiRailRecovery]</visible>
@@ -269,6 +272,7 @@
           </itemlayout>
           <focusedlayout width="360" height="287">
             <control type="group">
+              <visible>String.IsEqual(Control.GetLabel(9791),$PARAM[id]) | String.IsEqual(Control.GetLabel(9792),$PARAM[id])</visible>
               <left>20</left><top>20</top>
               <control type="group">
                 <visible>!$EXP[BobbiIsMore] + !$EXP[BobbiRailRecovery]</visible>

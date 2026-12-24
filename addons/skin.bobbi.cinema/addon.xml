@@ -3,7 +3,7 @@
 	<requires>
 		<import addon="xbmc.gui" version="5.17.0" />
 		<import addon="script.bobbi.setup" version="0.1.28" />
-		<import addon="plugin.video.bobbi" version="0.1.165" />
+		<import addon="plugin.video.bobbi" version="0.1.166" />
 	</requires>
 	<extension point="xbmc.gui.skin" debugging="false" effectslowdown="1.0">
 		<res width="1920" height="1080" aspect="16:9" default="true" folder="1080p" />
