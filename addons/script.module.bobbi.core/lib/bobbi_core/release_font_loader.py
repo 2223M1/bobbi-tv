@@ -8,6 +8,7 @@ import json
 from itertools import islice
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -35,6 +36,18 @@ class ReleaseFontLoader:
         self.root, self.tool = safe_directory(root), Path(tool)
         self.allowed = allowed
         self.decoder = decoder
+
+    def release_workspace(self, result):
+        """Remove only this loader's completed private extraction directory."""
+        if not result.get('workspace'):
+            return
+        work = Path(result['workspace'])
+        if (not work.is_absolute() or work.parent != self.root
+                or not re.fullmatch('[0-9a-f]{32}', work.name)
+                or any(path.is_symlink() for path in (work, *work.parents))):
+            raise ValueError('Font workspace is outside this loader')
+        if work.exists():
+            shutil.rmtree(work)
 
     def _guard(self):
         if self.allowed() is not True:
@@ -155,6 +168,7 @@ class ReleaseFontLoader:
                 self._guard()
                 if extension in ARCHIVE_EXTENSIONS:
                     fonts.extend(self._decode(target, sha256, work/('decoded-'+str(number))))
+                    target.unlink()  # Decoded font files own the later import.
                 else:
                     parsed = inspect_font_file(target)
                     if parsed['sha256'] != sha256:

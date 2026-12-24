@@ -181,6 +181,14 @@ class SubtitleFontPreparation:
         self._record(plan,'FONT_INPUTS_BOUND' if bound['fonts_ready'] else 'FONT_INPUTS_INCOMPLETE',
             dict(reason=fonts['status'],font_hashes=bound['font_hashes'],subtitle_sha256=bound['subtitle_sha256'],
                  binding_key=bound['key'],evidence=result.get('evidence',[]),native_activated=False))
+        # A deferred import still needs its extracted paths. Only a completed
+        # binding has moved every selected font into the content-addressed cache.
+        if result.get('workspace'):
+            try:
+                self.loader.release_workspace(result)
+            except (OSError, ValueError):
+                import logging
+                logging.getLogger(__name__).warning('BOBBI_FONT_WORKSPACE_RETAINED')
         return True
 
     def _publication_record(self, plan, result, retry=False):
