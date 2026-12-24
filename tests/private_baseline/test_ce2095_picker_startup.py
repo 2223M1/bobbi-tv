@@ -189,3 +189,29 @@ def test_failed_remote_configuration_still_waits_for_admitted_local_rows(shared,
         release.set()
         join(pump)
         pump.cancel()
+
+
+def test_failed_local_catalogue_retries_without_repeating_successful_remote_queries(shared, monkeypatch):
+    from lib.clients import mdsub_provider
+    attempts=[]
+    def load(*args, **kwargs):
+        attempts.append(True)
+        if len(attempts)==1:
+            raise OSError('fixture-local-read')
+        return [local_source()]
+    shared.failed[0]=False
+    monkeypatch.setattr(mdsub_provider, 'find_sources', load)
+    session, pump=build(shared)
+    pump.start()
+    try:
+        join(pump)
+        assert session.status()['providers']['漫迪 MDsub']['state']=='FAILED'
+        remote=list(shared.calls)
+        assert pump.retry_failed()
+        join(pump)
+        assert len(attempts)==2
+        assert shared.calls==remote
+        assert session.status()['providers']['漫迪 MDsub']['state']=='COMPLETE'
+        assert any(row.guid=='mdsub:fixture' for _,row in session.snapshot()['entries'])
+    finally:
+        pump.cancel()

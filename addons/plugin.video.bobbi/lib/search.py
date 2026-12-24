@@ -2018,9 +2018,6 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
             for provider in providers:
                 manager.submit_task(owned_sources.LABELS[provider], 'owned-' + provider,
                     owned_sources.candidates, transport, provider, owned_target)
-        if manager.retrying and ready_setup:
-            manager.query_result_cache.resume_cached_queries()
-            return ready_setup[0](manager)
         if active_local_providers:
             if not local_live(manager):
                 return
@@ -2036,6 +2033,9 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
                     return find_sources(searchable_index(prepared_session),
                         ids.get('tmdb_id'), mode, season, episode)
                 manager.submit_task('115-local-index', '115-local-index', local_library, local=True)
+        if manager.retrying and ready_setup:
+            manager.query_result_cache.resume_cached_queries()
+            return ready_setup[0](manager)
         phase('LOCAL_READY')
         if not local_live(manager):
             return
