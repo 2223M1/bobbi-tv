@@ -15,7 +15,7 @@ GLASS = SKIN / 'media/bobbi/glass'
 SPEC = importlib.util.spec_from_file_location('home_rails_generator_atv', ROOT / 'tools/generate_home_rails.py')
 generator = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(generator)
-PROTECTED = {'9000', '9700', '9701', '9730', '9790', '9791',
+PROTECTED = {'9000', '9700', '9701', '9730', '9791',
              '9810', '9815', '9820', '9825', '9830', '9840', '9850', '9860',
              '9870', '9871', '9872'}
 
@@ -71,6 +71,7 @@ def test_both_navigation_forms_keep_every_bound_home_id(topbar):
     expanded = generator.expanded_home(ROOT, raw, hero, nav)
     ids = {node.get('id') for node in expanded.iter('control') if node.get('id')}
     assert PROTECTED <= ids
+    assert expanded.find(".//control[@id='9790']") is None
     # Confirm zero legacy hidden child tab buttons remain
     assert not ({'9711', '9712', '9713', '9714', '9715', '9721', '9722', '9723'} & ids)
     includes = ET.parse(ROOT / generator.SKIN / 'Includes.xml').getroot()

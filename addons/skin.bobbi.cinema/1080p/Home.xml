@@ -40,11 +40,6 @@
       <label>$LOCALIZE[31560]</label><font>Card26</font><textcolor>text3</textcolor>
       <visible>$EXP[BobbiHomeUpdating] + !$EXP[BobbiHomeHasItems]</visible>
     </control>
-    <!-- name of the row below (kept for scripts/tests; the peek itself is visual) -->
-    <control type="label" id="9790">
-      <left>-2000</left><top>0</top><width>800</width><height>1</height>
-      <label>$VAR[NextRailTitle]</label>
-    </control>
     <!-- offline / all catalogue rails empty or hidden -->
     <control type="group">
       <visible>!$EXP[BobbiHomeUpdating] + !$EXP[BobbiHomeHasItems]</visible>

@@ -16,10 +16,8 @@ MODULE = importlib.util.spec_from_file_location('home_rails_generator', ROOT / '
 generator = importlib.util.module_from_spec(MODULE)
 MODULE.loader.exec_module(generator)
 
-# Independent pre-migration receipt, captured from the handwritten 35591f5 XML.
-# Covers all 45 generated selector/title variables and expressions, including
-# condition ordering and leading spaces in the episode-title separator.
-BASELINE_SELECTORS_SHA256 = '92d06a2ba538bcc1601d0c6e6844662bd738de9a78d8b426834047cb730cc3ff'
+# Readable fixture preserves the original rail selectors. NextRailTitle had no
+# user-facing consumer and is deliberately excluded from the retained contract.
 BASELINE_ROWS = (
     (9810, '继续观看', 'HomeRailWide', 'plugin://plugin.video.bobbi/?action=continue_watching_menu'),
     (9830, '热门剧集', 'HomeRail', 'plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&section=tv&page=1'),
@@ -68,21 +66,14 @@ def test_five_rails_preserve_routes_order_labels_layout_and_budgets():
     assert all(params(row)['limit'] == '20' and params(row)['preloaditems'] == '2' for row in rows)
 
 
-def test_all_generated_selectors_are_exactly_equivalent_to_handwritten_baseline():
+def test_retained_selectors_preserve_the_handwritten_behavior():
     tree = ET.fromstring(render(baseline_spec()))
-    canonical = {node.get('name'): (node.tag, node.attrib,
-                 node.text if node.tag == 'expression' else [(child.attrib, child.text or '') for child in node])
-                 for node in tree if node.tag in ('expression', 'variable')}
-    assert len(canonical) == 45
-    wire = json.dumps(canonical, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
-    # The frozen handwritten baseline predates the rename. Translate only its
-    # six UI names; ordering, selectors, conditions and whitespace still count.
-    assert 'Bobi' not in wire
-    for name in ('Rail', 'HomeHasItems', 'HomeUpdating', '.Title.en', '.Title.zh', '.SeasonName'):
-        assert 'Bobbi' + name in wire
-        wire = wire.replace('Bobbi' + name, 'Bobi' + name)
-    digest = hashlib.sha256(wire.encode()).hexdigest()
-    assert digest == BASELINE_SELECTORS_SHA256
+    actual = {node.get('name'): [node.tag, node.attrib,
+              node.text if node.tag == 'expression' else
+              [[child.attrib, child.text or ''] for child in node]]
+              for node in tree if node.tag in ('expression', 'variable')}
+    expected = json.loads((ROOT / 'tests/fixtures/home_selectors_v1.json').read_text(encoding='utf-8'))
+    assert actual == expected
 
 
 def test_generation_is_repeatable_utf8_lf_and_matches_committed_output():
@@ -120,11 +111,12 @@ def test_one_new_declaration_generates_sixth_rail_navigation_titles_and_stage():
     expanded = generator.expanded_home(ROOT, raw)
     assert expanded.find(".//control[@id='9820']") is not None
     for name in ('BobbiHomeHasItems', 'BobbiHomeUpdating', 'HomeContentFocus', 'HomeRailUp',
-                 'HomeRailDown', 'NextRailTitle', 'StageArt', 'StageMeta', 'StagePlot',
+                 'HomeRailDown', 'StageArt', 'StageMeta', 'StagePlot',
                  'StageTitlePrimary', 'StageTitleSecondary', 'StageSeasonLabel',
                  'StageEpisodeLabel', 'StageEpisodeTitle'):
         node = next(node for node in tree if node.get('name') == name)
         assert '9820' in ET.tostring(node, encoding='unicode'), name
+    assert tree.find("variable[@name='NextRailTitle']") is None
     # Removing a declaration updates the same closure; no residual index/ID table.
     value['rails'] = [rail for rail in value['rails'] if rail['control_id'] != 9830]
     reduced = render(value)

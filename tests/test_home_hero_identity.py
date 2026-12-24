@@ -1,0 +1,64 @@
+"""All fields displayed together belong to the selected home rail."""
+import importlib.util
+from pathlib import Path
+import re
+import xml.etree.ElementTree as ET
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('hero_generator', ROOT/'tools/generate_home_rails.py')
+generator = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(generator)
+FIELDS = ('HeroArt', 'HeroMetaLine', 'HeroBadgeLabel', 'HeroPlayLabel',
+          'HeroCaption', 'HeroCaptionHint', 'HeroLogo')
+
+
+@pytest.mark.parametrize('slots', [True, False])
+@pytest.mark.parametrize('name', FIELDS)
+def test_every_hero_field_requires_the_current_rail(slots, name):
+    document = generator.load_spec(ROOT/generator.SPEC)
+    if not slots:
+        document['schema'] = 1
+        document.pop('slot_preferences')
+        document.pop('spaces')
+        document['rails'] = [{key: value for key, value in row.items()
+                              if key not in ('label_id', 'title_en')}
+                             for row in document['rails']]
+    tree = ET.fromstring(generator.render_hero(document))
+    variable = tree.find(f"variable[@name='{name}']")
+    assert variable is not None
+    for value in variable:
+        condition = value.get('condition', '')
+        selected = re.search(r'String.IsEqual\(Control.GetLabel\(9791\),(\d+)\)', condition)
+        assert selected is not None
+        rail = selected[1]
+        referenced = set(re.findall(r'Container\((\d+)\)', value.text or ''))
+        assert referenced <= {rail}
+        assert set(re.findall(r'Container\((\d+)\)', condition)) <= {rail}
+        assert 'BobbiSlot' not in condition
+
+
+def test_missing_badge_stays_empty_instead_of_borrowing_another_rails_badge():
+    document = generator.load_spec(ROOT/generator.SPEC)
+    tree = ET.fromstring(generator.render_hero(document))
+    variable = tree.find("variable[@name='HeroBadgeLabel']")
+    for value in variable:
+        condition = value.get('condition', '')
+        assert '.Rating)' in condition or '.PercentPlayed,0)' in condition or '.Property(PercentPlayed),0)' in condition
+    # A missing rating or progress has no unconditional fallback.
+    assert all(value.get('condition') for value in variable)
+
+
+def test_home_hero_selector_work_grows_with_rail_count():
+    document = generator.load_spec(ROOT/generator.SPEC)
+    tree = ET.fromstring(generator.render_hero(document))
+    rails = len(document['rails'])
+    budgets = {'HeroArt': 11, 'HeroMetaLine': 5, 'HeroBadgeLabel': 5, 'HeroPlayLabel': 4}
+    for name, per_rail in budgets.items():
+        assert len(tree.find(f"variable[@name='{name}']")) <= rails * per_rail
+    # The preview remains independently available after the unused label is gone.
+    assert tree.find("variable[@name='HomeNextRail']") is not None
+    home = ET.parse(ROOT/generator.SKIN/'Home.xml')
+    assert home.find(".//control[@id='9790']") is None
+    assert home.findtext(".//control[@id='9792']/label") == '$VAR[HomeNextRail]'

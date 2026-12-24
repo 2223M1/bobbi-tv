@@ -300,11 +300,6 @@ def render(spec, title_source, *, root=ROOT):
         for i in ids:
             _value(down, i, _focus(i))
         _value(down, 9701)
-        next_title = ET.SubElement(doc, 'variable', {'name': 'NextRailTitle'})
-        for index, i in enumerate(ids):
-            for following in rails[index + 1:]:
-                _value(next_title, _rail_label_expr(following), _focus(i) + ' + ' + _has(following['control_id']))
-
         def _stage_targets(remembered):
             return [(i, (_remembered(i) + ' + ' if remembered else '') + _has(i)) for i in ids]
 
@@ -365,12 +360,6 @@ def render(spec, title_source, *, root=ROOT):
         for r in rails:
             _value(down, r['control_id'], _focus(r['control_id']))
         _value(down, 9701)
-
-        next_title = ET.SubElement(doc, 'variable', {'name': 'NextRailTitle'})
-        for cur_slot in range(1, n_slots):
-            for after_slot in range(cur_slot + 1, n_slots + 1):
-                for r in rails:
-                    _value(next_title, _rail_label_expr(r), f"$EXP[BobbiSlot{cur_slot}Focused] + $EXP[BobbiSlot_{after_slot}_{r['key']}]")
 
         def _stage_targets(remembered):
             if remembered:
@@ -528,32 +517,26 @@ def render_hero(spec, *, root=ROOT):
             for after_slot in range(cur_slot + 1, n_slots + 1):
                 for r in rails:
                     _value(following, r['control_id'], f"$EXP[BobbiSlot{cur_slot}Current] + $EXP[BobbiSlot_{after_slot}_{r['key']}]")
-        hero_targets = lambda current: (
-            [(r, f"{_current(r['control_id'])} + !Skin.HasSetting(BobbiHideRail_{r['key']}) + {_has(r['control_id'])}") for r in rails]
-            if current
-            else [(r, f"$EXP[BobbiSlot_{slot}_{r['key']}]") for slot in range(1, n_slots + 1) for r in rails]
-        )
     else:
         following = ET.SubElement(doc, 'variable', {'name': 'HomeNextRail'})
         for index, i in enumerate(ids):
             for after in ids[index + 1:]:
                 _value(following, after, _current(i) + ' + ' + _has(after))
-        hero_targets = lambda current: [
-            (r, (_current(r['control_id']) + ' + ' if current else '') + _has(r['control_id']))
-            for r in rails
-        ]
+    # HomeContentFocus already owns remembered rail, slot order and empty/hidden
+    # fallback. Every hero field must belong to that same selected rail.
+    targets = [(rail, _current(rail['control_id']) + ' + ' + _has(rail['control_id']))
+               for rail in rails]
 
     art = ET.SubElement(doc, 'variable', {'name': 'HeroArt'})
-    for current in (True, False):
-        for rail, condition in hero_targets(current):
-            i = rail['control_id']
-            item = f'Container({i}).ListItem'
-            for field in ('fanart', 'tvshow.fanart'):
-                _value(art, f'$INFO[{item}.Art({field})]', condition + f' + !String.IsEmpty({item}.Art({field}))')
-            if rail['layout'] == 'wide' and _is_resume_rail(rail):
-                _value(art, f'$INFO[{item}.Art(thumb)]', condition + f' + !String.IsEmpty({item}.Art(thumb))')
+    for rail, condition in targets:
+        i = rail['control_id']
+        item = f'Container({i}).ListItem'
+        for field in ('fanart', 'tvshow.fanart'):
+            _value(art, f'$INFO[{item}.Art({field})]', condition + f' + !String.IsEmpty({item}.Art({field}))')
+        if rail['layout'] == 'wide' and _is_resume_rail(rail):
+            _value(art, f'$INFO[{item}.Art(thumb)]', condition + f' + !String.IsEmpty({item}.Art(thumb))')
     for position in range(8):
-        for rail, base_cond in hero_targets(False):
+        for rail, base_cond in targets:
             i = rail['control_id']
             item = f'Container({i}).ListItemAbsolute({position})'
             _value(art, f'$INFO[{item}.Art(fanart)]', base_cond + f' + !String.IsEmpty({item}.Art(fanart))')
@@ -594,52 +577,51 @@ def render_hero(spec, *, root=ROOT):
     meta_line = ET.SubElement(doc, 'variable', {'name': 'HeroMetaLine'})
     badge_lbl = ET.SubElement(doc, 'variable', {'name': 'HeroBadgeLabel'})
     play_lbl = ET.SubElement(doc, 'variable', {'name': 'HeroPlayLabel'})
-    for current in (True, False):
-        for rail, cond in hero_targets(current):
-            i = rail['control_id']
-            rtitle = _rail_label_expr(rail)
-            item = f'Container({i}).ListItem'
-            ep_cond = cond + f' + !String.IsEmpty({item}.Season) + !String.IsEmpty({item}.Episode)'
+    for rail, cond in targets:
+        i = rail['control_id']
+        rtitle = _rail_label_expr(rail)
+        item = f'Container({i}).ListItem'
+        ep_cond = cond + f' + !String.IsEmpty({item}.Season) + !String.IsEmpty({item}.Episode)'
+        if localized:
+            _value(meta_line,
+                   f'$LOCALIZE[31572] · S$INFO[{item}.Season]E$INFO[{item}.Episode]$INFO[{item}.Genre, · ]',
+                   f'String.IsEqual($LOCALIZE[31459],en) + {ep_cond}')
+            _value(meta_line,
+                   f'$LOCALIZE[31572] · 第$INFO[{item}.Season]季第$INFO[{item}.Episode]集$INFO[{item}.Genre, · ]',
+                   ep_cond)
+            _value(meta_line,
+                   f'$LOCALIZE[31572]$INFO[{item}.Year, · ]$INFO[{item}.Genre, · ]',
+                   cond + f' + [String.IsEqual({item}.DBType,tvshow) | !String.IsEmpty({item}.Season)]')
+            _value(meta_line,
+                   f'$LOCALIZE[31573]$INFO[{item}.Year, · ]$INFO[{item}.Genre, · ]',
+                   cond + f' + [!String.IsEmpty({item}.Year) | !String.IsEmpty({item}.Genre)]')
+        else:
+            _value(meta_line,
+                   f'剧集 · 第$INFO[{item}.Season]季第$INFO[{item}.Episode]集$INFO[{item}.Genre, · ]',
+                   ep_cond)
+            _value(meta_line,
+                   f'剧集$INFO[{item}.Year, · ]$INFO[{item}.Genre, · ]',
+                   cond + f' + [String.IsEqual({item}.DBType,tvshow) | !String.IsEmpty({item}.Season)]')
+            _value(meta_line,
+                   f'电影$INFO[{item}.Year, · ]$INFO[{item}.Genre, · ]',
+                   cond + f' + [!String.IsEmpty({item}.Year) | !String.IsEmpty({item}.Genre)]')
+        _value(meta_line, f'{rtitle} · $INFO[{item}.Label]', cond)
+
+        _value(badge_lbl, f'★ $INFO[{item}.Rating]', cond + f' + !String.IsEmpty({item}.Rating)')
+        for field in ('Property(PercentPlayed)', 'PercentPlayed'):
+            p_cond = cond + f' + Integer.IsGreater({item}.{field},0)'
             if localized:
-                _value(meta_line,
-                       f'$LOCALIZE[31572] · S$INFO[{item}.Season]E$INFO[{item}.Episode]$INFO[{item}.Genre, · ]',
-                       f'String.IsEqual($LOCALIZE[31459],en) + {ep_cond}')
-                _value(meta_line,
-                       f'$LOCALIZE[31572] · 第$INFO[{item}.Season]季第$INFO[{item}.Episode]集$INFO[{item}.Genre, · ]',
-                       ep_cond)
-                _value(meta_line,
-                       f'$LOCALIZE[31572]$INFO[{item}.Year, · ]$INFO[{item}.Genre, · ]',
-                       cond + f' + [String.IsEqual({item}.DBType,tvshow) | !String.IsEmpty({item}.Season)]')
-                _value(meta_line,
-                       f'$LOCALIZE[31573]$INFO[{item}.Year, · ]$INFO[{item}.Genre, · ]',
-                       cond + f' + [!String.IsEmpty({item}.Year) | !String.IsEmpty({item}.Genre)]')
+                _value(badge_lbl, f'$INFO[{item}.{field}]% $LOCALIZE[31568]',
+                       f'String.IsEqual($LOCALIZE[31459],en) + {p_cond}')
+                _value(badge_lbl, f'$LOCALIZE[31568] $INFO[{item}.{field}]%', p_cond)
             else:
-                _value(meta_line,
-                       f'剧集 · 第$INFO[{item}.Season]季第$INFO[{item}.Episode]集$INFO[{item}.Genre, · ]',
-                       ep_cond)
-                _value(meta_line,
-                       f'剧集$INFO[{item}.Year, · ]$INFO[{item}.Genre, · ]',
-                       cond + f' + [String.IsEqual({item}.DBType,tvshow) | !String.IsEmpty({item}.Season)]')
-                _value(meta_line,
-                       f'电影$INFO[{item}.Year, · ]$INFO[{item}.Genre, · ]',
-                       cond + f' + [!String.IsEmpty({item}.Year) | !String.IsEmpty({item}.Genre)]')
-            _value(meta_line, f'{rtitle} · $INFO[{item}.Label]', cond)
+                _value(badge_lbl, f'已看 $INFO[{item}.{field}]%', p_cond)
 
-            _value(badge_lbl, f'★ $INFO[{item}.Rating]', cond + f' + !String.IsEmpty({item}.Rating)')
-            for field in ('Property(PercentPlayed)', 'PercentPlayed'):
-                p_cond = cond + f' + Integer.IsGreater({item}.{field},0)'
-                if localized:
-                    _value(badge_lbl, f'$INFO[{item}.{field}]% $LOCALIZE[31568]',
-                           f'String.IsEqual($LOCALIZE[31459],en) + {p_cond}')
-                    _value(badge_lbl, f'$LOCALIZE[31568] $INFO[{item}.{field}]%', p_cond)
-                else:
-                    _value(badge_lbl, f'已看 $INFO[{item}.{field}]%', p_cond)
-
-            for field in ('Property(PercentPlayed)', 'PercentPlayed'):
-                _value(play_lbl, '$LOCALIZE[31569]' if localized else '继续', cond + f' + Integer.IsGreater({item}.{field},0)')
-            if rail['route'] == 'personal_catalog':
-                _value(play_lbl, '$LOCALIZE[31570]' if localized else '打开', cond + f' + {item}.IsFolder')
-            _value(play_lbl, '$LOCALIZE[31571]' if localized else '播放', cond)
+        for field in ('Property(PercentPlayed)', 'PercentPlayed'):
+            _value(play_lbl, '$LOCALIZE[31569]' if localized else '继续', cond + f' + Integer.IsGreater({item}.{field},0)')
+        if rail['route'] == 'personal_catalog':
+            _value(play_lbl, '$LOCALIZE[31570]' if localized else '打开', cond + f' + {item}.IsFolder')
+        _value(play_lbl, '$LOCALIZE[31571]' if localized else '播放', cond)
 
     _page_control(doc, rails)
 

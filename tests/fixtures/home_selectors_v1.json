@@ -1,0 +1,1620 @@
+{
+  "BobbiHomeHasItems": [
+    "expression",
+    {
+      "name": "BobbiHomeHasItems"
+    },
+    "Integer.IsGreater(Container(9810).NumItems,0) | Integer.IsGreater(Container(9830).NumItems,0) | Integer.IsGreater(Container(9840).NumItems,0) | Integer.IsGreater(Container(9850).NumItems,0) | Integer.IsGreater(Container(9860).NumItems,0)"
+  ],
+  "BobbiHomeUpdating": [
+    "expression",
+    {
+      "name": "BobbiHomeUpdating"
+    },
+    "Container(9810).IsUpdating | Container(9830).IsUpdating | Container(9840).IsUpdating | Container(9850).IsUpdating | Container(9860).IsUpdating"
+  ],
+  "HomeContentFocus": [
+    "variable",
+    {
+      "name": "HomeContentFocus"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9810) + Integer.IsGreater(Container(9810).NumItems,0)"
+        },
+        "9810"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9830) + Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "9830"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9840) + Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "9840"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9850) + Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "9850"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9860) + Integer.IsGreater(Container(9860).NumItems,0)"
+        },
+        "9860"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9810).NumItems,0)"
+        },
+        "9810"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "9830"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "9840"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "9850"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9860).NumItems,0)"
+        },
+        "9860"
+      ],
+      [
+        {
+          "condition": "$EXP[BobbiHomeUpdating]"
+        },
+        "9701"
+      ],
+      [
+        {},
+        "9870"
+      ]
+    ]
+  ],
+  "HomeRailUp": [
+    "variable",
+    {
+      "name": "HomeRailUp"
+    },
+    [
+      [
+        {
+          "condition": "Control.HasFocus(9860) + Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "9850"
+      ],
+      [
+        {
+          "condition": "[Control.HasFocus(9850) | Control.HasFocus(9860)] + Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "9840"
+      ],
+      [
+        {
+          "condition": "[Control.HasFocus(9840) | Control.HasFocus(9850) | Control.HasFocus(9860)] + Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "9830"
+      ],
+      [
+        {
+          "condition": "[Control.HasFocus(9830) | Control.HasFocus(9840) | Control.HasFocus(9850) | Control.HasFocus(9860)] + Integer.IsGreater(Container(9810).NumItems,0)"
+        },
+        "9810"
+      ],
+      [
+        {},
+        "9701"
+      ]
+    ]
+  ],
+  "HomeRailDown": [
+    "variable",
+    {
+      "name": "HomeRailDown"
+    },
+    [
+      [
+        {
+          "condition": "Control.HasFocus(9810) + Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "9830"
+      ],
+      [
+        {
+          "condition": "[Control.HasFocus(9810) | Control.HasFocus(9830)] + Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "9840"
+      ],
+      [
+        {
+          "condition": "[Control.HasFocus(9810) | Control.HasFocus(9830) | Control.HasFocus(9840)] + Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "9850"
+      ],
+      [
+        {
+          "condition": "[Control.HasFocus(9810) | Control.HasFocus(9830) | Control.HasFocus(9840) | Control.HasFocus(9850)] + Integer.IsGreater(Container(9860).NumItems,0)"
+        },
+        "9860"
+      ],
+      [
+        {
+          "condition": "Control.HasFocus(9810)"
+        },
+        "9810"
+      ],
+      [
+        {
+          "condition": "Control.HasFocus(9830)"
+        },
+        "9830"
+      ],
+      [
+        {
+          "condition": "Control.HasFocus(9840)"
+        },
+        "9840"
+      ],
+      [
+        {
+          "condition": "Control.HasFocus(9850)"
+        },
+        "9850"
+      ],
+      [
+        {
+          "condition": "Control.HasFocus(9860)"
+        },
+        "9860"
+      ],
+      [
+        {},
+        "9701"
+      ]
+    ]
+  ],
+  "StageArt": [
+    "variable",
+    {
+      "name": "StageArt"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9810) + Integer.IsGreater(Container(9810).NumItems,0) + !String.IsEmpty(Container(9810).ListItem.Art(fanart))"
+        },
+        "$INFO[Container(9810).ListItem.Art(fanart)]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9810) + Integer.IsGreater(Container(9810).NumItems,0) + !String.IsEmpty(Container(9810).ListItem.Art(tvshow.fanart))"
+        },
+        "$INFO[Container(9810).ListItem.Art(tvshow.fanart)]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9810) + Integer.IsGreater(Container(9810).NumItems,0)"
+        },
+        "$INFO[Container(9810).ListItem.Art(thumb)]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9830) + Integer.IsGreater(Container(9830).NumItems,0) + !String.IsEmpty(Container(9830).ListItem.Art(fanart))"
+        },
+        "$INFO[Container(9830).ListItem.Art(fanart)]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9830) + Integer.IsGreater(Container(9830).NumItems,0) + !String.IsEmpty(Container(9830).ListItem.Art(tvshow.fanart))"
+        },
+        "$INFO[Container(9830).ListItem.Art(tvshow.fanart)]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9830) + Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "$INFO[Container(9830).ListItem.Art(thumb)]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9840) + Integer.IsGreater(Container(9840).NumItems,0) + !String.IsEmpty(Container(9840).ListItem.Art(fanart))"
+        },
+        "$INFO[Container(9840).ListItem.Art(fanart)]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9840) + Integer.IsGreater(Container(9840).NumItems,0) + !String.IsEmpty(Container(9840).ListItem.Art(tvshow.fanart))"
+        },
+        "$INFO[Container(9840).ListItem.Art(tvshow.fanart)]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9840) + Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "$INFO[Container(9840).ListItem.Art(thumb)]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9850) + Integer.IsGreater(Container(9850).NumItems,0) + !String.IsEmpty(Container(9850).ListItem.Art(fanart))"
+        },
+        "$INFO[Container(9850).ListItem.Art(fanart)]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9850) + Integer.IsGreater(Container(9850).NumItems,0) + !String.IsEmpty(Container(9850).ListItem.Art(tvshow.fanart))"
+        },
+        "$INFO[Container(9850).ListItem.Art(tvshow.fanart)]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9850) + Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "$INFO[Container(9850).ListItem.Art(thumb)]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9860) + Integer.IsGreater(Container(9860).NumItems,0) + !String.IsEmpty(Container(9860).ListItem.Art(fanart))"
+        },
+        "$INFO[Container(9860).ListItem.Art(fanart)]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9860) + Integer.IsGreater(Container(9860).NumItems,0) + !String.IsEmpty(Container(9860).ListItem.Art(tvshow.fanart))"
+        },
+        "$INFO[Container(9860).ListItem.Art(tvshow.fanart)]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9860) + Integer.IsGreater(Container(9860).NumItems,0)"
+        },
+        "$INFO[Container(9860).ListItem.Art(thumb)]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9810).NumItems,0) + !String.IsEmpty(Container(9810).ListItem.Art(fanart))"
+        },
+        "$INFO[Container(9810).ListItem.Art(fanart)]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9810).NumItems,0) + !String.IsEmpty(Container(9810).ListItem.Art(tvshow.fanart))"
+        },
+        "$INFO[Container(9810).ListItem.Art(tvshow.fanart)]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9810).NumItems,0)"
+        },
+        "$INFO[Container(9810).ListItem.Art(thumb)]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9830).NumItems,0) + !String.IsEmpty(Container(9830).ListItem.Art(fanart))"
+        },
+        "$INFO[Container(9830).ListItem.Art(fanart)]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9830).NumItems,0) + !String.IsEmpty(Container(9830).ListItem.Art(tvshow.fanart))"
+        },
+        "$INFO[Container(9830).ListItem.Art(tvshow.fanart)]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "$INFO[Container(9830).ListItem.Art(thumb)]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9840).NumItems,0) + !String.IsEmpty(Container(9840).ListItem.Art(fanart))"
+        },
+        "$INFO[Container(9840).ListItem.Art(fanart)]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9840).NumItems,0) + !String.IsEmpty(Container(9840).ListItem.Art(tvshow.fanart))"
+        },
+        "$INFO[Container(9840).ListItem.Art(tvshow.fanart)]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "$INFO[Container(9840).ListItem.Art(thumb)]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9850).NumItems,0) + !String.IsEmpty(Container(9850).ListItem.Art(fanart))"
+        },
+        "$INFO[Container(9850).ListItem.Art(fanart)]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9850).NumItems,0) + !String.IsEmpty(Container(9850).ListItem.Art(tvshow.fanart))"
+        },
+        "$INFO[Container(9850).ListItem.Art(tvshow.fanart)]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "$INFO[Container(9850).ListItem.Art(thumb)]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9860).NumItems,0) + !String.IsEmpty(Container(9860).ListItem.Art(fanart))"
+        },
+        "$INFO[Container(9860).ListItem.Art(fanart)]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9860).NumItems,0) + !String.IsEmpty(Container(9860).ListItem.Art(tvshow.fanart))"
+        },
+        "$INFO[Container(9860).ListItem.Art(tvshow.fanart)]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9860).NumItems,0)"
+        },
+        "$INFO[Container(9860).ListItem.Art(thumb)]"
+      ]
+    ]
+  ],
+  "StageMeta": [
+    "variable",
+    {
+      "name": "StageMeta"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9810) + Integer.IsGreater(Container(9810).NumItems,0)"
+        },
+        "$INFO[Container(9810).ListItem.Year]$INFO[Container(9810).ListItem.Genre,   ·   ]$INFO[Container(9810).ListItem.Rating,   ·   ★ ]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9830) + Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "$INFO[Container(9830).ListItem.Year]$INFO[Container(9830).ListItem.Genre,   ·   ]$INFO[Container(9830).ListItem.Rating,   ·   ★ ]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9840) + Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "$INFO[Container(9840).ListItem.Year]$INFO[Container(9840).ListItem.Genre,   ·   ]$INFO[Container(9840).ListItem.Rating,   ·   ★ ]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9850) + Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "$INFO[Container(9850).ListItem.Year]$INFO[Container(9850).ListItem.Genre,   ·   ]$INFO[Container(9850).ListItem.Rating,   ·   ★ ]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9860) + Integer.IsGreater(Container(9860).NumItems,0)"
+        },
+        "$INFO[Container(9860).ListItem.Year]$INFO[Container(9860).ListItem.Genre,   ·   ]$INFO[Container(9860).ListItem.Rating,   ·   ★ ]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9810).NumItems,0)"
+        },
+        "$INFO[Container(9810).ListItem.Year]$INFO[Container(9810).ListItem.Genre,   ·   ]$INFO[Container(9810).ListItem.Rating,   ·   ★ ]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "$INFO[Container(9830).ListItem.Year]$INFO[Container(9830).ListItem.Genre,   ·   ]$INFO[Container(9830).ListItem.Rating,   ·   ★ ]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "$INFO[Container(9840).ListItem.Year]$INFO[Container(9840).ListItem.Genre,   ·   ]$INFO[Container(9840).ListItem.Rating,   ·   ★ ]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "$INFO[Container(9850).ListItem.Year]$INFO[Container(9850).ListItem.Genre,   ·   ]$INFO[Container(9850).ListItem.Rating,   ·   ★ ]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9860).NumItems,0)"
+        },
+        "$INFO[Container(9860).ListItem.Year]$INFO[Container(9860).ListItem.Genre,   ·   ]$INFO[Container(9860).ListItem.Rating,   ·   ★ ]"
+      ]
+    ]
+  ],
+  "StagePlot": [
+    "variable",
+    {
+      "name": "StagePlot"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9810) + Integer.IsGreater(Container(9810).NumItems,0)"
+        },
+        "$INFO[Container(9810).ListItem.Plot]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9830) + Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "$INFO[Container(9830).ListItem.Plot]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9840) + Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "$INFO[Container(9840).ListItem.Plot]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9850) + Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "$INFO[Container(9850).ListItem.Plot]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9860) + Integer.IsGreater(Container(9860).NumItems,0)"
+        },
+        "$INFO[Container(9860).ListItem.Plot]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9810).NumItems,0)"
+        },
+        "$INFO[Container(9810).ListItem.Plot]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "$INFO[Container(9830).ListItem.Plot]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "$INFO[Container(9840).ListItem.Plot]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "$INFO[Container(9850).ListItem.Plot]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9860).NumItems,0)"
+        },
+        "$INFO[Container(9860).ListItem.Plot]"
+      ]
+    ]
+  ],
+  "StageProgress": [
+    "variable",
+    {
+      "name": "StageProgress"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9810) + Integer.IsGreater(Container(9810).ListItem.Property(PercentPlayed),0)"
+        },
+        "已看 $INFO[Container(9810).ListItem.Property(PercentPlayed)]%"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9810) + Integer.IsGreater(Container(9810).ListItem.PercentPlayed,0)"
+        },
+        "已看 $INFO[Container(9810).ListItem.PercentPlayed]%"
+      ]
+    ]
+  ],
+  "TitlePrimary_9810": [
+    "variable",
+    {
+      "name": "TitlePrimary_9810"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9810).ListItem.Property(Bobbi.Title.zh))"
+        },
+        "$INFO[Container(9810).ListItem.Property(Bobbi.Title.zh)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9810).ListItem.TVShowTitle)"
+        },
+        "$INFO[Container(9810).ListItem.TVShowTitle]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9810).ListItem.Property(AM6B.Title.zh))"
+        },
+        "$INFO[Container(9810).ListItem.Property(AM6B.Title.zh)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9810).ListItem.Title)"
+        },
+        "$INFO[Container(9810).ListItem.Title]"
+      ],
+      [
+        {},
+        "$INFO[Container(9810).ListItem.Label]"
+      ]
+    ]
+  ],
+  "TitleSecondary_9810": [
+    "variable",
+    {
+      "name": "TitleSecondary_9810"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9810).ListItem.Property(Bobbi.Title.en)) + !String.IsEqual(Container(9810).ListItem.Property(Bobbi.Title.en),Container(9810).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9810).ListItem.Property(Bobbi.Title.en),Container(9810).ListItem.TVShowTitle) + !String.IsEqual(Container(9810).ListItem.Property(Bobbi.Title.en),Container(9810).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9810).ListItem.Property(Bobbi.Title.en),Container(9810).ListItem.Title)"
+        },
+        "$INFO[Container(9810).ListItem.Property(Bobbi.Title.en)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9810).ListItem.Property(AM6B.Title.en)) + !String.IsEqual(Container(9810).ListItem.Property(AM6B.Title.en),Container(9810).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9810).ListItem.Property(AM6B.Title.en),Container(9810).ListItem.TVShowTitle) + !String.IsEqual(Container(9810).ListItem.Property(AM6B.Title.en),Container(9810).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9810).ListItem.Property(AM6B.Title.en),Container(9810).ListItem.Title)"
+        },
+        "$INFO[Container(9810).ListItem.Property(AM6B.Title.en)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9810).ListItem.OriginalTitle) + !String.IsEqual(Container(9810).ListItem.OriginalTitle,Container(9810).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9810).ListItem.OriginalTitle,Container(9810).ListItem.TVShowTitle) + !String.IsEqual(Container(9810).ListItem.OriginalTitle,Container(9810).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9810).ListItem.OriginalTitle,Container(9810).ListItem.Title)"
+        },
+        "$INFO[Container(9810).ListItem.OriginalTitle]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9810).ListItem.Property(AM6B.Title.original)) + !String.IsEqual(Container(9810).ListItem.Property(AM6B.Title.original),Container(9810).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9810).ListItem.Property(AM6B.Title.original),Container(9810).ListItem.TVShowTitle) + !String.IsEqual(Container(9810).ListItem.Property(AM6B.Title.original),Container(9810).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9810).ListItem.Property(AM6B.Title.original),Container(9810).ListItem.Title)"
+        },
+        "$INFO[Container(9810).ListItem.Property(AM6B.Title.original)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9810).ListItem.Label2) + !String.IsEqual(Container(9810).ListItem.Label2,Container(9810).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9810).ListItem.Label2,Container(9810).ListItem.TVShowTitle) + !String.IsEqual(Container(9810).ListItem.Label2,Container(9810).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9810).ListItem.Label2,Container(9810).ListItem.Title) + !String.IsEqual(Container(9810).ListItem.Label2,Container(9810).ListItem.Label)"
+        },
+        "$INFO[Container(9810).ListItem.Label2]"
+      ]
+    ]
+  ],
+  "SeasonLabel_9810": [
+    "variable",
+    {
+      "name": "SeasonLabel_9810"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9810).ListItem.Property(Bobbi.SeasonName)) + !String.IsEmpty(Container(9810).ListItem.Season) + !String.IsEqual(Container(9810).ListItem.Season,0)"
+        },
+        "第$INFO[Container(9810).ListItem.Season]季 · $INFO[Container(9810).ListItem.Property(Bobbi.SeasonName)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9810).ListItem.Property(Bobbi.SeasonName))"
+        },
+        "$INFO[Container(9810).ListItem.Property(Bobbi.SeasonName)]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Container(9810).ListItem.Season,0)"
+        },
+        "特别篇"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9810).ListItem.Season) + !String.IsEqual(Container(9810).ListItem.Season,-1)"
+        },
+        "第$INFO[Container(9810).ListItem.Season]季"
+      ]
+    ]
+  ],
+  "EpisodeLabel_9810": [
+    "variable",
+    {
+      "name": "EpisodeLabel_9810"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9810).ListItem.Episode) + !String.IsEqual(Container(9810).ListItem.Episode,-1)"
+        },
+        "第$INFO[Container(9810).ListItem.Episode]集"
+      ]
+    ]
+  ],
+  "EpisodeTitle_9810": [
+    "variable",
+    {
+      "name": "EpisodeTitle_9810"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Container(9810).ListItem.DBType,episode) + !String.IsEmpty(Container(9810).ListItem.Title) + !String.IsEqual(Container(9810).ListItem.Title,Container(9810).ListItem.TVShowTitle) + ![String.StartsWith(Container(9810).ListItem.Title,第) + String.EndsWith(Container(9810).ListItem.Title,集)]"
+        },
+        "$INFO[Container(9810).ListItem.Title]"
+      ]
+    ]
+  ],
+  "EpisodeTitleSep_9810": [
+    "variable",
+    {
+      "name": "EpisodeTitleSep_9810"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Container(9810).ListItem.DBType,episode) + !String.IsEmpty(Container(9810).ListItem.Title) + !String.IsEqual(Container(9810).ListItem.Title,Container(9810).ListItem.TVShowTitle) + ![String.StartsWith(Container(9810).ListItem.Title,第) + String.EndsWith(Container(9810).ListItem.Title,集)]"
+        },
+        "   $INFO[Container(9810).ListItem.Title]"
+      ]
+    ]
+  ],
+  "TitlePrimary_9830": [
+    "variable",
+    {
+      "name": "TitlePrimary_9830"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9830).ListItem.Property(Bobbi.Title.zh))"
+        },
+        "$INFO[Container(9830).ListItem.Property(Bobbi.Title.zh)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9830).ListItem.TVShowTitle)"
+        },
+        "$INFO[Container(9830).ListItem.TVShowTitle]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9830).ListItem.Property(AM6B.Title.zh))"
+        },
+        "$INFO[Container(9830).ListItem.Property(AM6B.Title.zh)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9830).ListItem.Title)"
+        },
+        "$INFO[Container(9830).ListItem.Title]"
+      ],
+      [
+        {},
+        "$INFO[Container(9830).ListItem.Label]"
+      ]
+    ]
+  ],
+  "TitleSecondary_9830": [
+    "variable",
+    {
+      "name": "TitleSecondary_9830"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9830).ListItem.Property(Bobbi.Title.en)) + !String.IsEqual(Container(9830).ListItem.Property(Bobbi.Title.en),Container(9830).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9830).ListItem.Property(Bobbi.Title.en),Container(9830).ListItem.TVShowTitle) + !String.IsEqual(Container(9830).ListItem.Property(Bobbi.Title.en),Container(9830).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9830).ListItem.Property(Bobbi.Title.en),Container(9830).ListItem.Title)"
+        },
+        "$INFO[Container(9830).ListItem.Property(Bobbi.Title.en)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9830).ListItem.Property(AM6B.Title.en)) + !String.IsEqual(Container(9830).ListItem.Property(AM6B.Title.en),Container(9830).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9830).ListItem.Property(AM6B.Title.en),Container(9830).ListItem.TVShowTitle) + !String.IsEqual(Container(9830).ListItem.Property(AM6B.Title.en),Container(9830).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9830).ListItem.Property(AM6B.Title.en),Container(9830).ListItem.Title)"
+        },
+        "$INFO[Container(9830).ListItem.Property(AM6B.Title.en)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9830).ListItem.OriginalTitle) + !String.IsEqual(Container(9830).ListItem.OriginalTitle,Container(9830).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9830).ListItem.OriginalTitle,Container(9830).ListItem.TVShowTitle) + !String.IsEqual(Container(9830).ListItem.OriginalTitle,Container(9830).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9830).ListItem.OriginalTitle,Container(9830).ListItem.Title)"
+        },
+        "$INFO[Container(9830).ListItem.OriginalTitle]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9830).ListItem.Property(AM6B.Title.original)) + !String.IsEqual(Container(9830).ListItem.Property(AM6B.Title.original),Container(9830).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9830).ListItem.Property(AM6B.Title.original),Container(9830).ListItem.TVShowTitle) + !String.IsEqual(Container(9830).ListItem.Property(AM6B.Title.original),Container(9830).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9830).ListItem.Property(AM6B.Title.original),Container(9830).ListItem.Title)"
+        },
+        "$INFO[Container(9830).ListItem.Property(AM6B.Title.original)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9830).ListItem.Label2) + !String.IsEqual(Container(9830).ListItem.Label2,Container(9830).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9830).ListItem.Label2,Container(9830).ListItem.TVShowTitle) + !String.IsEqual(Container(9830).ListItem.Label2,Container(9830).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9830).ListItem.Label2,Container(9830).ListItem.Title) + !String.IsEqual(Container(9830).ListItem.Label2,Container(9830).ListItem.Label)"
+        },
+        "$INFO[Container(9830).ListItem.Label2]"
+      ]
+    ]
+  ],
+  "SeasonLabel_9830": [
+    "variable",
+    {
+      "name": "SeasonLabel_9830"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9830).ListItem.Property(Bobbi.SeasonName)) + !String.IsEmpty(Container(9830).ListItem.Season) + !String.IsEqual(Container(9830).ListItem.Season,0)"
+        },
+        "第$INFO[Container(9830).ListItem.Season]季 · $INFO[Container(9830).ListItem.Property(Bobbi.SeasonName)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9830).ListItem.Property(Bobbi.SeasonName))"
+        },
+        "$INFO[Container(9830).ListItem.Property(Bobbi.SeasonName)]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Container(9830).ListItem.Season,0)"
+        },
+        "特别篇"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9830).ListItem.Season) + !String.IsEqual(Container(9830).ListItem.Season,-1)"
+        },
+        "第$INFO[Container(9830).ListItem.Season]季"
+      ]
+    ]
+  ],
+  "EpisodeLabel_9830": [
+    "variable",
+    {
+      "name": "EpisodeLabel_9830"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9830).ListItem.Episode) + !String.IsEqual(Container(9830).ListItem.Episode,-1)"
+        },
+        "第$INFO[Container(9830).ListItem.Episode]集"
+      ]
+    ]
+  ],
+  "EpisodeTitle_9830": [
+    "variable",
+    {
+      "name": "EpisodeTitle_9830"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Container(9830).ListItem.DBType,episode) + !String.IsEmpty(Container(9830).ListItem.Title) + !String.IsEqual(Container(9830).ListItem.Title,Container(9830).ListItem.TVShowTitle) + ![String.StartsWith(Container(9830).ListItem.Title,第) + String.EndsWith(Container(9830).ListItem.Title,集)]"
+        },
+        "$INFO[Container(9830).ListItem.Title]"
+      ]
+    ]
+  ],
+  "EpisodeTitleSep_9830": [
+    "variable",
+    {
+      "name": "EpisodeTitleSep_9830"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Container(9830).ListItem.DBType,episode) + !String.IsEmpty(Container(9830).ListItem.Title) + !String.IsEqual(Container(9830).ListItem.Title,Container(9830).ListItem.TVShowTitle) + ![String.StartsWith(Container(9830).ListItem.Title,第) + String.EndsWith(Container(9830).ListItem.Title,集)]"
+        },
+        "   $INFO[Container(9830).ListItem.Title]"
+      ]
+    ]
+  ],
+  "TitlePrimary_9840": [
+    "variable",
+    {
+      "name": "TitlePrimary_9840"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9840).ListItem.Property(Bobbi.Title.zh))"
+        },
+        "$INFO[Container(9840).ListItem.Property(Bobbi.Title.zh)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9840).ListItem.TVShowTitle)"
+        },
+        "$INFO[Container(9840).ListItem.TVShowTitle]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9840).ListItem.Property(AM6B.Title.zh))"
+        },
+        "$INFO[Container(9840).ListItem.Property(AM6B.Title.zh)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9840).ListItem.Title)"
+        },
+        "$INFO[Container(9840).ListItem.Title]"
+      ],
+      [
+        {},
+        "$INFO[Container(9840).ListItem.Label]"
+      ]
+    ]
+  ],
+  "TitleSecondary_9840": [
+    "variable",
+    {
+      "name": "TitleSecondary_9840"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9840).ListItem.Property(Bobbi.Title.en)) + !String.IsEqual(Container(9840).ListItem.Property(Bobbi.Title.en),Container(9840).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9840).ListItem.Property(Bobbi.Title.en),Container(9840).ListItem.TVShowTitle) + !String.IsEqual(Container(9840).ListItem.Property(Bobbi.Title.en),Container(9840).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9840).ListItem.Property(Bobbi.Title.en),Container(9840).ListItem.Title)"
+        },
+        "$INFO[Container(9840).ListItem.Property(Bobbi.Title.en)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9840).ListItem.Property(AM6B.Title.en)) + !String.IsEqual(Container(9840).ListItem.Property(AM6B.Title.en),Container(9840).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9840).ListItem.Property(AM6B.Title.en),Container(9840).ListItem.TVShowTitle) + !String.IsEqual(Container(9840).ListItem.Property(AM6B.Title.en),Container(9840).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9840).ListItem.Property(AM6B.Title.en),Container(9840).ListItem.Title)"
+        },
+        "$INFO[Container(9840).ListItem.Property(AM6B.Title.en)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9840).ListItem.OriginalTitle) + !String.IsEqual(Container(9840).ListItem.OriginalTitle,Container(9840).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9840).ListItem.OriginalTitle,Container(9840).ListItem.TVShowTitle) + !String.IsEqual(Container(9840).ListItem.OriginalTitle,Container(9840).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9840).ListItem.OriginalTitle,Container(9840).ListItem.Title)"
+        },
+        "$INFO[Container(9840).ListItem.OriginalTitle]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9840).ListItem.Property(AM6B.Title.original)) + !String.IsEqual(Container(9840).ListItem.Property(AM6B.Title.original),Container(9840).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9840).ListItem.Property(AM6B.Title.original),Container(9840).ListItem.TVShowTitle) + !String.IsEqual(Container(9840).ListItem.Property(AM6B.Title.original),Container(9840).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9840).ListItem.Property(AM6B.Title.original),Container(9840).ListItem.Title)"
+        },
+        "$INFO[Container(9840).ListItem.Property(AM6B.Title.original)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9840).ListItem.Label2) + !String.IsEqual(Container(9840).ListItem.Label2,Container(9840).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9840).ListItem.Label2,Container(9840).ListItem.TVShowTitle) + !String.IsEqual(Container(9840).ListItem.Label2,Container(9840).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9840).ListItem.Label2,Container(9840).ListItem.Title) + !String.IsEqual(Container(9840).ListItem.Label2,Container(9840).ListItem.Label)"
+        },
+        "$INFO[Container(9840).ListItem.Label2]"
+      ]
+    ]
+  ],
+  "SeasonLabel_9840": [
+    "variable",
+    {
+      "name": "SeasonLabel_9840"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9840).ListItem.Property(Bobbi.SeasonName)) + !String.IsEmpty(Container(9840).ListItem.Season) + !String.IsEqual(Container(9840).ListItem.Season,0)"
+        },
+        "第$INFO[Container(9840).ListItem.Season]季 · $INFO[Container(9840).ListItem.Property(Bobbi.SeasonName)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9840).ListItem.Property(Bobbi.SeasonName))"
+        },
+        "$INFO[Container(9840).ListItem.Property(Bobbi.SeasonName)]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Container(9840).ListItem.Season,0)"
+        },
+        "特别篇"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9840).ListItem.Season) + !String.IsEqual(Container(9840).ListItem.Season,-1)"
+        },
+        "第$INFO[Container(9840).ListItem.Season]季"
+      ]
+    ]
+  ],
+  "EpisodeLabel_9840": [
+    "variable",
+    {
+      "name": "EpisodeLabel_9840"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9840).ListItem.Episode) + !String.IsEqual(Container(9840).ListItem.Episode,-1)"
+        },
+        "第$INFO[Container(9840).ListItem.Episode]集"
+      ]
+    ]
+  ],
+  "EpisodeTitle_9840": [
+    "variable",
+    {
+      "name": "EpisodeTitle_9840"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Container(9840).ListItem.DBType,episode) + !String.IsEmpty(Container(9840).ListItem.Title) + !String.IsEqual(Container(9840).ListItem.Title,Container(9840).ListItem.TVShowTitle) + ![String.StartsWith(Container(9840).ListItem.Title,第) + String.EndsWith(Container(9840).ListItem.Title,集)]"
+        },
+        "$INFO[Container(9840).ListItem.Title]"
+      ]
+    ]
+  ],
+  "EpisodeTitleSep_9840": [
+    "variable",
+    {
+      "name": "EpisodeTitleSep_9840"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Container(9840).ListItem.DBType,episode) + !String.IsEmpty(Container(9840).ListItem.Title) + !String.IsEqual(Container(9840).ListItem.Title,Container(9840).ListItem.TVShowTitle) + ![String.StartsWith(Container(9840).ListItem.Title,第) + String.EndsWith(Container(9840).ListItem.Title,集)]"
+        },
+        "   $INFO[Container(9840).ListItem.Title]"
+      ]
+    ]
+  ],
+  "TitlePrimary_9850": [
+    "variable",
+    {
+      "name": "TitlePrimary_9850"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9850).ListItem.Property(Bobbi.Title.zh))"
+        },
+        "$INFO[Container(9850).ListItem.Property(Bobbi.Title.zh)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9850).ListItem.TVShowTitle)"
+        },
+        "$INFO[Container(9850).ListItem.TVShowTitle]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9850).ListItem.Property(AM6B.Title.zh))"
+        },
+        "$INFO[Container(9850).ListItem.Property(AM6B.Title.zh)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9850).ListItem.Title)"
+        },
+        "$INFO[Container(9850).ListItem.Title]"
+      ],
+      [
+        {},
+        "$INFO[Container(9850).ListItem.Label]"
+      ]
+    ]
+  ],
+  "TitleSecondary_9850": [
+    "variable",
+    {
+      "name": "TitleSecondary_9850"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9850).ListItem.Property(Bobbi.Title.en)) + !String.IsEqual(Container(9850).ListItem.Property(Bobbi.Title.en),Container(9850).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9850).ListItem.Property(Bobbi.Title.en),Container(9850).ListItem.TVShowTitle) + !String.IsEqual(Container(9850).ListItem.Property(Bobbi.Title.en),Container(9850).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9850).ListItem.Property(Bobbi.Title.en),Container(9850).ListItem.Title)"
+        },
+        "$INFO[Container(9850).ListItem.Property(Bobbi.Title.en)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9850).ListItem.Property(AM6B.Title.en)) + !String.IsEqual(Container(9850).ListItem.Property(AM6B.Title.en),Container(9850).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9850).ListItem.Property(AM6B.Title.en),Container(9850).ListItem.TVShowTitle) + !String.IsEqual(Container(9850).ListItem.Property(AM6B.Title.en),Container(9850).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9850).ListItem.Property(AM6B.Title.en),Container(9850).ListItem.Title)"
+        },
+        "$INFO[Container(9850).ListItem.Property(AM6B.Title.en)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9850).ListItem.OriginalTitle) + !String.IsEqual(Container(9850).ListItem.OriginalTitle,Container(9850).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9850).ListItem.OriginalTitle,Container(9850).ListItem.TVShowTitle) + !String.IsEqual(Container(9850).ListItem.OriginalTitle,Container(9850).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9850).ListItem.OriginalTitle,Container(9850).ListItem.Title)"
+        },
+        "$INFO[Container(9850).ListItem.OriginalTitle]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9850).ListItem.Property(AM6B.Title.original)) + !String.IsEqual(Container(9850).ListItem.Property(AM6B.Title.original),Container(9850).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9850).ListItem.Property(AM6B.Title.original),Container(9850).ListItem.TVShowTitle) + !String.IsEqual(Container(9850).ListItem.Property(AM6B.Title.original),Container(9850).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9850).ListItem.Property(AM6B.Title.original),Container(9850).ListItem.Title)"
+        },
+        "$INFO[Container(9850).ListItem.Property(AM6B.Title.original)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9850).ListItem.Label2) + !String.IsEqual(Container(9850).ListItem.Label2,Container(9850).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9850).ListItem.Label2,Container(9850).ListItem.TVShowTitle) + !String.IsEqual(Container(9850).ListItem.Label2,Container(9850).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9850).ListItem.Label2,Container(9850).ListItem.Title) + !String.IsEqual(Container(9850).ListItem.Label2,Container(9850).ListItem.Label)"
+        },
+        "$INFO[Container(9850).ListItem.Label2]"
+      ]
+    ]
+  ],
+  "SeasonLabel_9850": [
+    "variable",
+    {
+      "name": "SeasonLabel_9850"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9850).ListItem.Property(Bobbi.SeasonName)) + !String.IsEmpty(Container(9850).ListItem.Season) + !String.IsEqual(Container(9850).ListItem.Season,0)"
+        },
+        "第$INFO[Container(9850).ListItem.Season]季 · $INFO[Container(9850).ListItem.Property(Bobbi.SeasonName)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9850).ListItem.Property(Bobbi.SeasonName))"
+        },
+        "$INFO[Container(9850).ListItem.Property(Bobbi.SeasonName)]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Container(9850).ListItem.Season,0)"
+        },
+        "特别篇"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9850).ListItem.Season) + !String.IsEqual(Container(9850).ListItem.Season,-1)"
+        },
+        "第$INFO[Container(9850).ListItem.Season]季"
+      ]
+    ]
+  ],
+  "EpisodeLabel_9850": [
+    "variable",
+    {
+      "name": "EpisodeLabel_9850"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9850).ListItem.Episode) + !String.IsEqual(Container(9850).ListItem.Episode,-1)"
+        },
+        "第$INFO[Container(9850).ListItem.Episode]集"
+      ]
+    ]
+  ],
+  "EpisodeTitle_9850": [
+    "variable",
+    {
+      "name": "EpisodeTitle_9850"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Container(9850).ListItem.DBType,episode) + !String.IsEmpty(Container(9850).ListItem.Title) + !String.IsEqual(Container(9850).ListItem.Title,Container(9850).ListItem.TVShowTitle) + ![String.StartsWith(Container(9850).ListItem.Title,第) + String.EndsWith(Container(9850).ListItem.Title,集)]"
+        },
+        "$INFO[Container(9850).ListItem.Title]"
+      ]
+    ]
+  ],
+  "EpisodeTitleSep_9850": [
+    "variable",
+    {
+      "name": "EpisodeTitleSep_9850"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Container(9850).ListItem.DBType,episode) + !String.IsEmpty(Container(9850).ListItem.Title) + !String.IsEqual(Container(9850).ListItem.Title,Container(9850).ListItem.TVShowTitle) + ![String.StartsWith(Container(9850).ListItem.Title,第) + String.EndsWith(Container(9850).ListItem.Title,集)]"
+        },
+        "   $INFO[Container(9850).ListItem.Title]"
+      ]
+    ]
+  ],
+  "TitlePrimary_9860": [
+    "variable",
+    {
+      "name": "TitlePrimary_9860"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9860).ListItem.Property(Bobbi.Title.zh))"
+        },
+        "$INFO[Container(9860).ListItem.Property(Bobbi.Title.zh)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9860).ListItem.TVShowTitle)"
+        },
+        "$INFO[Container(9860).ListItem.TVShowTitle]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9860).ListItem.Property(AM6B.Title.zh))"
+        },
+        "$INFO[Container(9860).ListItem.Property(AM6B.Title.zh)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9860).ListItem.Title)"
+        },
+        "$INFO[Container(9860).ListItem.Title]"
+      ],
+      [
+        {},
+        "$INFO[Container(9860).ListItem.Label]"
+      ]
+    ]
+  ],
+  "TitleSecondary_9860": [
+    "variable",
+    {
+      "name": "TitleSecondary_9860"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9860).ListItem.Property(Bobbi.Title.en)) + !String.IsEqual(Container(9860).ListItem.Property(Bobbi.Title.en),Container(9860).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9860).ListItem.Property(Bobbi.Title.en),Container(9860).ListItem.TVShowTitle) + !String.IsEqual(Container(9860).ListItem.Property(Bobbi.Title.en),Container(9860).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9860).ListItem.Property(Bobbi.Title.en),Container(9860).ListItem.Title)"
+        },
+        "$INFO[Container(9860).ListItem.Property(Bobbi.Title.en)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9860).ListItem.Property(AM6B.Title.en)) + !String.IsEqual(Container(9860).ListItem.Property(AM6B.Title.en),Container(9860).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9860).ListItem.Property(AM6B.Title.en),Container(9860).ListItem.TVShowTitle) + !String.IsEqual(Container(9860).ListItem.Property(AM6B.Title.en),Container(9860).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9860).ListItem.Property(AM6B.Title.en),Container(9860).ListItem.Title)"
+        },
+        "$INFO[Container(9860).ListItem.Property(AM6B.Title.en)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9860).ListItem.OriginalTitle) + !String.IsEqual(Container(9860).ListItem.OriginalTitle,Container(9860).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9860).ListItem.OriginalTitle,Container(9860).ListItem.TVShowTitle) + !String.IsEqual(Container(9860).ListItem.OriginalTitle,Container(9860).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9860).ListItem.OriginalTitle,Container(9860).ListItem.Title)"
+        },
+        "$INFO[Container(9860).ListItem.OriginalTitle]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9860).ListItem.Property(AM6B.Title.original)) + !String.IsEqual(Container(9860).ListItem.Property(AM6B.Title.original),Container(9860).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9860).ListItem.Property(AM6B.Title.original),Container(9860).ListItem.TVShowTitle) + !String.IsEqual(Container(9860).ListItem.Property(AM6B.Title.original),Container(9860).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9860).ListItem.Property(AM6B.Title.original),Container(9860).ListItem.Title)"
+        },
+        "$INFO[Container(9860).ListItem.Property(AM6B.Title.original)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9860).ListItem.Label2) + !String.IsEqual(Container(9860).ListItem.Label2,Container(9860).ListItem.Property(Bobbi.Title.zh)) + !String.IsEqual(Container(9860).ListItem.Label2,Container(9860).ListItem.TVShowTitle) + !String.IsEqual(Container(9860).ListItem.Label2,Container(9860).ListItem.Property(AM6B.Title.zh)) + !String.IsEqual(Container(9860).ListItem.Label2,Container(9860).ListItem.Title) + !String.IsEqual(Container(9860).ListItem.Label2,Container(9860).ListItem.Label)"
+        },
+        "$INFO[Container(9860).ListItem.Label2]"
+      ]
+    ]
+  ],
+  "SeasonLabel_9860": [
+    "variable",
+    {
+      "name": "SeasonLabel_9860"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9860).ListItem.Property(Bobbi.SeasonName)) + !String.IsEmpty(Container(9860).ListItem.Season) + !String.IsEqual(Container(9860).ListItem.Season,0)"
+        },
+        "第$INFO[Container(9860).ListItem.Season]季 · $INFO[Container(9860).ListItem.Property(Bobbi.SeasonName)]"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9860).ListItem.Property(Bobbi.SeasonName))"
+        },
+        "$INFO[Container(9860).ListItem.Property(Bobbi.SeasonName)]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Container(9860).ListItem.Season,0)"
+        },
+        "特别篇"
+      ],
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9860).ListItem.Season) + !String.IsEqual(Container(9860).ListItem.Season,-1)"
+        },
+        "第$INFO[Container(9860).ListItem.Season]季"
+      ]
+    ]
+  ],
+  "EpisodeLabel_9860": [
+    "variable",
+    {
+      "name": "EpisodeLabel_9860"
+    },
+    [
+      [
+        {
+          "condition": "!String.IsEmpty(Container(9860).ListItem.Episode) + !String.IsEqual(Container(9860).ListItem.Episode,-1)"
+        },
+        "第$INFO[Container(9860).ListItem.Episode]集"
+      ]
+    ]
+  ],
+  "EpisodeTitle_9860": [
+    "variable",
+    {
+      "name": "EpisodeTitle_9860"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Container(9860).ListItem.DBType,episode) + !String.IsEmpty(Container(9860).ListItem.Title) + !String.IsEqual(Container(9860).ListItem.Title,Container(9860).ListItem.TVShowTitle) + ![String.StartsWith(Container(9860).ListItem.Title,第) + String.EndsWith(Container(9860).ListItem.Title,集)]"
+        },
+        "$INFO[Container(9860).ListItem.Title]"
+      ]
+    ]
+  ],
+  "EpisodeTitleSep_9860": [
+    "variable",
+    {
+      "name": "EpisodeTitleSep_9860"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Container(9860).ListItem.DBType,episode) + !String.IsEmpty(Container(9860).ListItem.Title) + !String.IsEqual(Container(9860).ListItem.Title,Container(9860).ListItem.TVShowTitle) + ![String.StartsWith(Container(9860).ListItem.Title,第) + String.EndsWith(Container(9860).ListItem.Title,集)]"
+        },
+        "   $INFO[Container(9860).ListItem.Title]"
+      ]
+    ]
+  ],
+  "StageTitlePrimary": [
+    "variable",
+    {
+      "name": "StageTitlePrimary"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9810) + Integer.IsGreater(Container(9810).NumItems,0)"
+        },
+        "$VAR[TitlePrimary_9810]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9830) + Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "$VAR[TitlePrimary_9830]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9840) + Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "$VAR[TitlePrimary_9840]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9850) + Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "$VAR[TitlePrimary_9850]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9860) + Integer.IsGreater(Container(9860).NumItems,0)"
+        },
+        "$VAR[TitlePrimary_9860]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9810).NumItems,0)"
+        },
+        "$VAR[TitlePrimary_9810]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "$VAR[TitlePrimary_9830]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "$VAR[TitlePrimary_9840]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "$VAR[TitlePrimary_9850]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9860).NumItems,0)"
+        },
+        "$VAR[TitlePrimary_9860]"
+      ]
+    ]
+  ],
+  "StageTitleSecondary": [
+    "variable",
+    {
+      "name": "StageTitleSecondary"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9810) + Integer.IsGreater(Container(9810).NumItems,0)"
+        },
+        "$VAR[TitleSecondary_9810]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9830) + Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "$VAR[TitleSecondary_9830]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9840) + Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "$VAR[TitleSecondary_9840]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9850) + Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "$VAR[TitleSecondary_9850]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9860) + Integer.IsGreater(Container(9860).NumItems,0)"
+        },
+        "$VAR[TitleSecondary_9860]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9810).NumItems,0)"
+        },
+        "$VAR[TitleSecondary_9810]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "$VAR[TitleSecondary_9830]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "$VAR[TitleSecondary_9840]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "$VAR[TitleSecondary_9850]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9860).NumItems,0)"
+        },
+        "$VAR[TitleSecondary_9860]"
+      ]
+    ]
+  ],
+  "StageSeasonLabel": [
+    "variable",
+    {
+      "name": "StageSeasonLabel"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9810) + Integer.IsGreater(Container(9810).NumItems,0)"
+        },
+        "$VAR[SeasonLabel_9810]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9830) + Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "$VAR[SeasonLabel_9830]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9840) + Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "$VAR[SeasonLabel_9840]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9850) + Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "$VAR[SeasonLabel_9850]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9860) + Integer.IsGreater(Container(9860).NumItems,0)"
+        },
+        "$VAR[SeasonLabel_9860]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9810).NumItems,0)"
+        },
+        "$VAR[SeasonLabel_9810]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "$VAR[SeasonLabel_9830]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "$VAR[SeasonLabel_9840]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "$VAR[SeasonLabel_9850]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9860).NumItems,0)"
+        },
+        "$VAR[SeasonLabel_9860]"
+      ]
+    ]
+  ],
+  "StageEpisodeLabel": [
+    "variable",
+    {
+      "name": "StageEpisodeLabel"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9810) + Integer.IsGreater(Container(9810).NumItems,0)"
+        },
+        "$VAR[EpisodeLabel_9810]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9830) + Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "$VAR[EpisodeLabel_9830]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9840) + Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "$VAR[EpisodeLabel_9840]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9850) + Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "$VAR[EpisodeLabel_9850]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9860) + Integer.IsGreater(Container(9860).NumItems,0)"
+        },
+        "$VAR[EpisodeLabel_9860]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9810).NumItems,0)"
+        },
+        "$VAR[EpisodeLabel_9810]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "$VAR[EpisodeLabel_9830]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "$VAR[EpisodeLabel_9840]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "$VAR[EpisodeLabel_9850]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9860).NumItems,0)"
+        },
+        "$VAR[EpisodeLabel_9860]"
+      ]
+    ]
+  ],
+  "StageEpisodeTitle": [
+    "variable",
+    {
+      "name": "StageEpisodeTitle"
+    },
+    [
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9810) + Integer.IsGreater(Container(9810).NumItems,0)"
+        },
+        "$VAR[EpisodeTitle_9810]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9830) + Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "$VAR[EpisodeTitle_9830]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9840) + Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "$VAR[EpisodeTitle_9840]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9850) + Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "$VAR[EpisodeTitle_9850]"
+      ],
+      [
+        {
+          "condition": "String.IsEqual(Window(Home).Property(BobbiRail),9860) + Integer.IsGreater(Container(9860).NumItems,0)"
+        },
+        "$VAR[EpisodeTitle_9860]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9810).NumItems,0)"
+        },
+        "$VAR[EpisodeTitle_9810]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9830).NumItems,0)"
+        },
+        "$VAR[EpisodeTitle_9830]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9840).NumItems,0)"
+        },
+        "$VAR[EpisodeTitle_9840]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9850).NumItems,0)"
+        },
+        "$VAR[EpisodeTitle_9850]"
+      ],
+      [
+        {
+          "condition": "Integer.IsGreater(Container(9860).NumItems,0)"
+        },
+        "$VAR[EpisodeTitle_9860]"
+      ]
+    ]
+  ]
+}
