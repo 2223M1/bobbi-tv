@@ -1,28 +1,17 @@
-from concurrent.futures import ThreadPoolExecutor
 from threading import Thread
 from time import monotonic
 
 import xbmc
 import xbmcgui
 
-from lib.api.tmdbv3api.objs.anime import TmdbAnime
-from lib.api.tmdbv3api.tmdb import TMDb
 from lib.clients.tmdb.anime_fast_catalog import (
-    AM6B_ANIME_CATALOG_CACHE_TTL,
-    AM6B_ANIME_CATALOG_LANGUAGES,
     AM6B_DEFERRED_HYDRATION_SLOTS,
     AM6B_HYDRATION_PENDING_PREFIX,
     AM6B_REFRESH_PENDING_PROPERTY,
-    _am6b_anime_catalog_cache_key,
     warm_am6b_primary_catalogs,
 )
-from lib.db.cached import cache
 from lib.utils.kodi.utils import get_setting, kodilog
 
-AM6B_HOME_ANIME_CATALOGS = (
-    ("Anime_Current_Quarter", "tv", "anime_current_quarter"),
-    ("Anime_Movies_New", "movies", "anime_movies_new"),
-)
 AM6B_CATALOG_REFRESH_INTERVAL_SECONDS = 6 * 60 * 60
 AM6B_PRELOAD_STARTUP_GRACE_SECONDS = 20
 AM6B_PRELOAD_REQUIRED_IDLE_SECONDS = 12
@@ -172,53 +161,3 @@ class StartupPreloader:
         except Exception:
             kodilog("[StartupPreloader] AM6B primary catalog warmup failed")
             return 0
-
-    @staticmethod
-    def _preload_am6b_home_catalogs(refresh_existing=False):
-        """Compatibility entry point retained for existing tests/manual tools.
-
-        The scheduled runtime path above never invokes this legacy six-locale
-        method.  It remains callable so downstream integrations are not broken
-        by the performance refactor.
-        """
-        monitor = xbmc.Monitor()
-        for _ in range(60):
-            if monitor.abortRequested():
-                return
-            if xbmc.getCondVisibility("System.HasNetwork"):
-                break
-            monitor.waitForAbort(0.5)
-        else:
-            kodilog("[StartupPreloader] AM6B catalog warmup skipped: no network")
-            return
-
-        pending = []
-        for category, mode, method_name in AM6B_HOME_ANIME_CATALOGS:
-            for language in AM6B_ANIME_CATALOG_LANGUAGES:
-                cache_key = _am6b_anime_catalog_cache_key(category, mode, 1, language)
-                cached = cache.get(cache_key)
-                if refresh_existing or cached is None:
-                    pending.append((cache_key, method_name, mode, language))
-
-        if not pending:
-            return
-
-        def fetch_catalog(cache_key, method_name, mode, language):
-            try:
-                client = TmdbAnime()
-                if method_name == "anime_current_quarter":
-                    data = client.anime_current_quarter(mode, 1, language=language)
-                elif method_name == "anime_movies_new":
-                    data = client.anime_movies_new(1, language=language)
-                else:
-                    return
-            except Exception:
-                kodilog("[StartupPreloader] AM6B direct catalog warmup failed")
-                return
-            if data is not None:
-                cache.set(cache_key, data, AM6B_ANIME_CATALOG_CACHE_TTL)
-
-        with ThreadPoolExecutor(max_workers=min(6, len(pending))) as executor:
-            futures = [executor.submit(fetch_catalog, *request) for request in pending]
-            for future in futures:
-                future.result()

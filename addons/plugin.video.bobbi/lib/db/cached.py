@@ -33,8 +33,10 @@ os.makedirs(ADDON_DATA, exist_ok=True)
 SQLITE_SETTINGS = {
     "journal_mode": "wal",
     "auto_vacuum": "full",
-    "cache_size": 8 * 1024,
-    "mmap_size": 64 * 1024 * 1024,
+    # A positive cache_size is pages, not KiB. Keep each independently opened
+    # profile database within 2 MiB and avoid a per-connection 64 MiB mapping.
+    "cache_size": -2048,
+    "mmap_size": 0,
     "synchronous": "normal",
 }
 

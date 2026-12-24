@@ -1000,7 +1000,10 @@ def set_watched_title(title, ids, mode, tg_data="", media_type="", library_data=
     if library_data:
         payload.update(library_data)
 
-    pickle_db.set_item(key="jt:lth", subkey=title, value=payload)
+    # These two namespaces describe one search event. Stage both changes before
+    # the atomic writer reads/merges/syncs the shared pickle database.
+    database = pickle_db
+    database.set_item(key="jt:lth", subkey=title, value=payload, commit=False)
 
     library_payload = {
         "title": title,
@@ -1011,7 +1014,10 @@ def set_watched_title(title, ids, mode, tg_data="", media_type="", library_data=
     }
     if library_data:
         library_payload.update(library_data)
-    add_to_library(library_payload)
+    database.set_item(key="jt:lib", subkey=title, value=library_payload, commit=False)
+    database.commit()
+    cache.delete("library_view|tv")
+    cache.delete("library_view|movies")
 
 
 def add_to_library(data):
