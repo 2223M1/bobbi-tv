@@ -17,6 +17,8 @@ class Display:
             return
 
     def _publish(self, value):
+        if value is None and self.previous is None:
+            return
         import xbmcgui
         window = xbmcgui.Window(10000)
         if value == self.previous and (value is None or window.getProperty('Bobbi.Next.Adapter') == self.adapter):

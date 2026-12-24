@@ -217,6 +217,9 @@ class PreparationHost:
         session, lease, retry, attempted_scope = None, None, 0, None
         try:
             while not self.stop.is_set():
+                # Clear before observing work. A request/account change arriving
+                # during this pass remains set and cannot be lost before wait().
+                self.wake.clear()
                 if self.current() is not True:
                     self.stop.set()
                     break
@@ -244,6 +247,8 @@ class PreparationHost:
                     try:
                         session = self.factory(self.root, self.config, lease, self.playing, self.report)
                         lease.check()
+                        if hasattr(session, 'set_waker'):
+                            session.set_waker(self.wake.set)
                         with self.lock:
                             self.state, self.dependency = 'RUNNING', None
                     except Exception as error:
@@ -275,8 +280,8 @@ class PreparationHost:
                         self._first_failure(error)
                         retry = time.monotonic() + 60
                         lease.revoked.set()
-                self.wake.wait(.05)
-                self.wake.clear()
+                delay = getattr(session, 'poll_interval', lambda: 1.0)() if session is not None else 1.0
+                self.wake.wait(delay)
         finally:
             if lease is not None:
                 lease.revoked.set()
@@ -333,7 +338,8 @@ class Session:
         self.resources = ExitStack()
         self.config, self.lease, self.playing_probe, self.report = config, lease, playing, report
         self.future = self.owner = None
-        self.playing, self.next_work, self.next_fonts = True, 0, 0
+        self._waker, self._watched_futures = None, set()
+        self.playing, self.next_work, self.next_fonts, self.next_publish = True, 0, 0, 0
         try:
             self._initialize(Path(root))
         except BaseException:
@@ -628,6 +634,10 @@ class Session:
             raise IntentValidationError(stage, error) from None
 
     def _publish(self):
+        now = time.monotonic()
+        if now < self.next_publish:
+            return
+        self.next_publish = now + 1
         from .prepared_index import publish
         from .subtitle_projection import generation
         revision = generation(self.queue.db)
@@ -635,6 +645,36 @@ class Session:
             self.generation = publish(self.queue, self.snapshot_path, self.config['account'],
                                       account_scope=self.lease.scope)
             self.subtitle_revision = revision
+
+    def set_waker(self, wake):
+        self._waker = wake
+
+    def poll_interval(self):
+        """Wait for due work while keeping in-flight playback verification fast."""
+        lanes = (self.protection_lane, self.font_preflight, self.resolve_lane, self.direct_resolve)
+        futures = {lane.future for lane in lanes if lane.future is not None}
+        if self.future is not None:
+            futures.add(self.future)
+        if futures and self._waker is None:
+            return .05
+        if self._waker is not None:
+            wake = self._waker
+            for future in futures - self._watched_futures:
+                future.add_done_callback(lambda unused: wake())
+            self._watched_futures = futures
+        now = time.monotonic()
+        deadlines = [now + 1]
+        if self.protection_lane.future is None:
+            deadlines.append(self.protection_lane.due)
+        if self.future is None:
+            deadlines.append(self.next_work)
+            if self.font_cache and not self.playing:
+                deadlines.append(self.next_fonts)
+            if self.readiness.state not in ('CHECKING', 'ACCOUNT_MISMATCH'):
+                deadlines.append(self.readiness.next_check)
+            if self.readiness.ready:
+                deadlines.append(self.next_publish)
+        return max(.05, min(1.0, min(deadlines) - now))
 
     def tick(self):
         self.lease.check()
@@ -657,6 +697,7 @@ class Session:
             except Exception as error:
                 self.lease.commit(lambda: self._failed(kind, value, error))
             self.future = self.owner = None
+            self.next_publish = 0
         if self.readiness.begin():
             self._submit('account', None, self.provider.account_scope)
             return
@@ -671,18 +712,19 @@ class Session:
         # Durable local intent validation must not wait for cloud readiness:
         # unsaved TorrServer metadata can retire during a CD2 outage. This
         # admits a pending plan only, never a ready file or cloud submission.
-        if now >= self.next_work:
+        work_due = now >= self.next_work
+        if work_due:
+            self.next_work = now + 1
             intent = self.lease.commit(self.intake.take)
             if intent:
-                self.next_work = now + 1
                 self._submit('intent', intent, self._validate, intent)
                 return
         if not self.readiness.ready:
             return
-        self.lease.commit(self._publish)
-        if now < self.next_work:
+        if now >= self.next_publish:
+            self.lease.commit(self._publish)
+        if not work_due:
             return
-        self.next_work = now + 1
         direct = self.lease.commit(self.direct_queue.next_action)
         if direct:
             self._submit('direct', direct, self.direct_queue.perform, direct)

@@ -79,10 +79,19 @@ def resident(product, monkeypatch, tmp_path):
     host.configure_preparation = lambda *a: None
     host.tick, host.close = host_tick, host_close
     monkeypatch.setitem(sys.modules, 'bobbi_platform.host', SimpleNamespace(Host=lambda *a, **kw: host))
+    class TestProfileBinding:
+        # The update-notice module subclasses the real profile binding. This
+        # fake is deliberately a class so isolated test collection has the same
+        # import shape whether ce_update_notice was loaded by an earlier test.
+        def root(self, *args):
+            return tmp_path
+        def require_current(self):
+            return None
+        def is_current(self):
+            return True
+
     monkeypatch.setitem(sys.modules, 'bobbi_platform.paths', SimpleNamespace(
-        ProfileBinding=lambda: SimpleNamespace(root=lambda *a: tmp_path,
-                                               require_current=lambda: None,
-                                               is_current=lambda: True)))
+        ProfileBinding=TestProfileBinding))
     monkeypatch.setitem(sys.modules, 'bobbi_core.runtime_paths', SimpleNamespace(
         configure=lambda *a, **kw: None, native_subtitle_abi=lambda *a: None))
     xbmc = sys.modules['xbmc']

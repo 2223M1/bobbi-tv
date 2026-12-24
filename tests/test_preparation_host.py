@@ -247,3 +247,77 @@ def test_real_session_constructs_in_epoch_directory_without_cloud_io(tmp_path, m
         assert not (tmp_path / 'bobi-prepared.json').exists()
     finally:
         session.close()
+
+def test_idle_session_uses_one_due_scan_and_wakes_when_io_finishes(tmp_path, monkeypatch):
+    from concurrent.futures import Future
+    from bobbi_core import preparation_host
+    accounts, scope = logged_in(tmp_path)
+    token, tmdb = tmp_path / 'token', tmp_path / 'tmdb'
+    token.write_text('fixture-local-token')
+    tmdb.write_text('fixture-api-key')
+    monkeypatch.setattr(CD2, 'rpc', lambda *args, **kwargs: pytest.fail('idle must not do provider IO'))
+    config = dict(account='a' * 64, destination='/115open/fixture', cd2_endpoint='http://127.0.0.1:19798',
+        torrserver_endpoint='http://127.0.0.1:8090', cd2_token_file=str(token), tmdb_api_key_file=str(tmdb),
+        ffprobe='fixture-not-executed', download_capability='GetDownloadUrlPath')
+    session = Session(tmp_path, config, Lease(accounts, scope), lambda: False, lambda _: None,
+                      lock_factory=InstanceLock, owner_call=lambda _: None, subtitle_exporter=lambda *args: None)
+    now = [time.monotonic()]
+    monkeypatch.setattr(preparation_host, 'time', SimpleNamespace(monotonic=lambda: now[0]))
+    trace = []
+    session.queue.db.set_trace_callback(trace.append)
+    try:
+        session.readiness.begin()
+        session.readiness.complete(account=config['account'])
+        session.protection_lane.due = now[0] + 5
+        session.tick()
+        first = list(trace)
+        assert first and session.poll_interval() >= .9
+        for unused in range(100):
+            session.tick()
+        assert trace == first, 'An idle pass must not repeat SQL scans or writes before they are due'
+        now[0] += 1
+        session.tick()
+        assert len(trace) > len(first)
+
+        wake = Event()
+        session.set_waker(wake.set)
+        future = Future()
+        session.future = future
+        # An in-flight provider does not turn an expired background deadline
+        # into 20 Hz polling. Its actual completion wakes the same owner.
+        session.next_work = 0
+        assert session.poll_interval() >= .9
+        assert session.poll_interval() >= .9
+        future.set_result('fixture')
+        assert wake.wait(.1)
+        session.future = None
+    finally:
+        session.future = None
+        session.close()
+
+
+def test_request_arriving_during_a_pass_is_not_lost_before_idle_wait(tmp_path):
+    from threading import Thread
+    accounts, scope = logged_in(tmp_path)
+    tick_entered, release = Event(), Event()
+    class HeldSession(FakeSession):
+        def tick(self):
+            tick_entered.set()
+            assert release.wait(2)
+        def poll_interval(self):
+            return 1.0
+    host = PreparationHost(tmp_path, accounts, {}, session_factory=HeldSession)
+    reply = []
+    try:
+        assert tick_entered.wait(1)
+        request = Thread(target=lambda: reply.append(host.request('status', {}, scope)))
+        request.start()
+        eventually(lambda: not host.calls.empty())
+        began = time.monotonic()
+        release.set()
+        request.join(.4)
+        assert reply and time.monotonic() - began < .4
+    finally:
+        release.set()
+        host.close()
+        host.thread.join(2)

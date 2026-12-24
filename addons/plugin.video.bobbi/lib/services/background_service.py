@@ -1,4 +1,5 @@
 import os
+import time
 from threading import Event, Thread
 
 import xbmc
@@ -367,7 +368,18 @@ class JacktookMOnitor(xbmc.Monitor):
             self._auxiliary_thread = Thread(target=self._start_auxiliary_services,
                                             name='AuxiliaryStartup', daemon=True)
             self._auxiliary_thread.start()
+            next_tick = 0.0
             while not self.abortRequested() and (host is None or not host.stopping.is_set()):
+                pending = (self._playback_event_overflow or not self._playback_events.empty()
+                           or not self._osd_taps.empty()
+                           or (host is not None and host.owner_work_pending()))
+                remaining = next_tick - time.monotonic()
+                if remaining > 0 and not pending:
+                    # Kodi delivers Python notifications while this thread waits.
+                    # Pump them at least every 50 ms, even during the idle interval.
+                    if self.waitForAbort(min(.05, remaining)):
+                        break
+                    continue
                 if host is not None and not host.check_profile():
                     break
                 if self._playback_event_overflow:
@@ -390,7 +402,9 @@ class JacktookMOnitor(xbmc.Monitor):
                 # the owner interpreter/thread so window/terminal events reach
                 # the ordered queue even when no IPC client is connected.
                 # Zero means an infinite wait in this fork; use a finite value.
-                if self.waitForAbort(.01):
+                interval = getattr(control, 'poll_interval', lambda: .01)()
+                next_tick = time.monotonic() + interval
+                if self.waitForAbort(min(.05, interval)):
                     break
         finally:
             if osd is not None:

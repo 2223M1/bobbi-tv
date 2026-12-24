@@ -387,6 +387,15 @@ class PlaybackControlServer:
         self.clients.pop(connection, None)
         connection.close()
 
+    def poll_interval(self):
+        """Keep active playback responsive and stop polling an idle owner at 100 Hz."""
+        owner = self.authority.owner
+        desired, terminal = owner.desired, owner.terminal
+        selecting = (desired is not None and not desired['cancelled']
+                     and (terminal is None or terminal['request_id'] != desired['request_id']))
+        return .01 if (self.selector is not None or owner.observed is not None or selecting or self.refresh_pending
+                       or self.clients) else .25
+
     def tick(self, budget=0.05):
         if not 0 <= budget <= 0.05:
             raise ValueError('Bounded resident-service tick required')

@@ -15,7 +15,8 @@ class StopMonitor:
             remaining = end - time.monotonic()
             if remaining <= 0:
                 return False
-            # Keep Kodi callbacks pumped. Never pass zero (infinite in F9).
-            if self.monitor.waitForAbort(min(.1, remaining)):
+            # Resident callbacks are pumped by the owner loop. Event.wait wakes
+            # on local shutdown immediately, with only a 1 Hz Kodi-abort check.
+            if self.stopping.wait(min(1.0, remaining)):
                 return True
         return True

@@ -767,6 +767,11 @@ class Host:
             except Exception:
                 pass
 
+    def owner_work_pending(self):
+        """Queued work bypasses the resident's idle interval without doing IO."""
+        return (not self.calls.empty() or not self.revocations.empty()
+                or self.account_changes.is_set())
+
     def tick(self):
         if not self.check_profile() or self.stopping.is_set():
             return

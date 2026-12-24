@@ -86,5 +86,5 @@ def test_local_cancellation_wakes_long_kodi_monitor_wait():
     results=[]
     worker=Thread(target=lambda: results.append(monitor.waitForAbort(600)))
     worker.start(); stop.set(); worker.join(1)
-    assert results == [True] and all(0 < value <= .1 for value in calls)
+    assert results == [True] and calls == []
     assert monitor.waitForAbort(0) is True
