@@ -34,6 +34,7 @@ class ProgressiveSearch:
         self.started = False
         self.pool = None
         self.sequence = 0
+        self.local_sequence = 0
         self.on_complete = on_complete
         self.admission, self.lease = admission, None
         self.current = current
@@ -100,6 +101,7 @@ class ProgressiveSearch:
             self.cancelled = Event()
             self.pool, self.lease = None, None
             self._futures, self._occurrences, self._submitted = [], {}, set()
+            self.local_sequence = 0
             self._start_thread()
             return True
 
@@ -165,10 +167,19 @@ class ProgressiveSearch:
                             state='TIMEOUT', error='PREVIOUS_SEARCH_IO_BUSY')
                 return
             self.pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix='BobbiSource')
-            self.setup(self)
+            setup_failed = False
+            try:
+                self.setup(self)
+            except Exception as error:
+                setup_failed = True
+                # Independent local reads already have the same admission and
+                # cancellation contract as every provider. A failed network
+                # configuration must not discard those in-flight local rows.
+                self.session.publish(self.session.epoch, 'coordinator', state='FAILED',
+                                     error=type(error).__name__)
             if not self.scope_cancelled():
                 self.session.publish(self.session.epoch, 'setup',
-                    state='TIMEOUT' if monotonic() >= self.deadline else 'COMPLETE')
+                    state='TIMEOUT' if monotonic() >= self.deadline else 'FAILED' if setup_failed else 'COMPLETE')
                 for provider in (self._retry_targets or set()) - self._submitted:
                     self.session.publish(self.session.epoch, provider,
                                          state='FAILED', error='RETRY_PROVIDER_UNAVAILABLE')
@@ -195,7 +206,12 @@ class ProgressiveSearch:
                 self.lease.release()
             self._release_work()
 
-    def submit_task(self, name, indexer_key, fn, *args, **kwargs):
+    def submit_task(self, name, indexer_key, fn, *args, local=False, **kwargs):
+        """Schedule a producer under the search lease.
+
+        Exact local catalogs have already admitted their identities. They keep
+        their registered name, skip remote filtering and own their storage.
+        """
         progressive = kwargs.pop('_progressive', False)
         cache_seed_only = kwargs.pop('_cache_seed_only', False)
         if self.scope_cancelled() or monotonic() >= self.deadline:
@@ -210,8 +226,10 @@ class ProgressiveSearch:
         self.sequence = sum(self._occurrences.values())
         if self.sequence > 32:
             raise ValueError('Provider task budget exceeded')
+        if local:
+            self.local_sequence += 1
         if provider is None:
-            provider = '{}:{}'.format(indexer_key, self.sequence)
+            provider = str(name) if local else '{}:{}'.format(indexer_key, self.sequence - self.local_sequence)
             self._task_ids[task_id] = provider
         self._submitted.add(provider)
         self.session.publish(self.session.epoch, provider, state='PENDING')
@@ -246,7 +264,7 @@ class ProgressiveSearch:
                         streamed.extend(list(result or [])[:max(0, 2048-len(streamed))])
                     return accepted
                 cached = (self.result_cache.get(indexer_key, name)
-                          if self.result_cache is not None and not self.retrying else None)
+                          if self.result_cache is not None and not self.retrying and not local else None)
                 if cached is not None and (cache_seed_only or
                         isinstance(cached, SearchResults) and not cached.completion.complete):
                     # Show retained cards immediately, but keep the producer
@@ -266,7 +284,7 @@ class ProgressiveSearch:
                     return
                 completion = result.completion if isinstance(result, SearchResults) else None
                 raw = result if result is not None else []
-                result = self.transform(raw)
+                result = raw if local else self.transform(raw)
                 if isinstance(result, SearchResults):
                     completion = result.completion
                 if not self.scope_cancelled():
@@ -278,7 +296,7 @@ class ProgressiveSearch:
                             state=completion.state if completion is not None else 'COMPLETE',
                             error=completion.summary() if completion is not None and not completion.complete else '',
                             **({'completion': completion} if completion is not None else {}))
-                        if accepted and cached is None and self.result_cache is not None:
+                        if accepted and cached is None and self.result_cache is not None and not local:
                             # Raw provider rows keep only their upstream receipt;
                             # downstream check failures must be re-evaluated, not
                             # cached into raw rows or counted again on the next run.

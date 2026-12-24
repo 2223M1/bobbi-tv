@@ -2026,23 +2026,16 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
                 return
             if '漫迪 MDsub' in active_local_providers:
                 from lib.clients.mdsub_provider import find_sources as mdsub_sources
-                session.publish(session.epoch, '漫迪 MDsub', state='RUNNING')
-                rows = mdsub_sources(ids, mode, season, episode)
-                if not local_live(manager):
-                    return
-                session.publish(session.epoch, '漫迪 MDsub', rows)
+                manager.submit_task('漫迪 MDsub', 'mdsub', mdsub_sources,
+                    ids, mode, season, episode, local=True)
             if '115-local-index' in active_local_providers:
                 from lib.clients.bobbi_library import searchable_index, find_sources
-                session.publish(session.epoch, '115-local-index', state='RUNNING')
-                try:
-                    clouds = find_sources(searchable_index(prepared_session), ids.get('tmdb_id'), mode, season, episode)
+                def local_library():
                     if not local_live(manager):
-                        return
-                    session.publish(session.epoch, '115-local-index', clouds)
-                except (ValueError, OSError, KeyError, TypeError, RuntimeError) as error:
-                    session.publish(session.epoch, '115-local-index', state='FAILED', error=type(error).__name__)
-                if not local_live(manager):
-                    return
+                        return []
+                    return find_sources(searchable_index(prepared_session),
+                        ids.get('tmdb_id'), mode, season, episode)
+                manager.submit_task('115-local-index', '115-local-index', local_library, local=True)
         phase('LOCAL_READY')
         if not local_live(manager):
             return

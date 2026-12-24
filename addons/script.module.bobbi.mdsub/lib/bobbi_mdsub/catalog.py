@@ -19,10 +19,16 @@ _UNSAFE_CHARACTER = re.compile(r'[\x00-\x1f\x7f\\]')
 
 def checked_path(path):
     if (not isinstance(path, str) or not path.startswith('/') or path.startswith('//')
-            or len(path) > 2048 or len(path.split('/')) < 3
-            or any(part in ('', '.', '..') or part.startswith('._') for part in path.split('/')[1:])
-            or _UNSAFE_CHARACTER.search(path)
-            or Path(path).suffix.casefold() not in VIDEO_EXTENSIONS):
+            or len(path) > 2048):
+        raise ValueError('INVALID_MDSUB_PATH')
+    # Catalog paths are always POSIX strings. Checking their final suffix does
+    # not need thousands of host-filesystem Path objects on every search.
+    parts = path.split('/')
+    dot = parts[-1].rfind('.')
+    suffix = parts[-1][dot:].casefold() if dot > 0 else ''
+    if (len(parts) < 3
+            or any(part in ('', '.', '..') or part.startswith('._') for part in parts[1:])
+            or _UNSAFE_CHARACTER.search(path) or suffix not in VIDEO_EXTENSIONS):
         raise ValueError('INVALID_MDSUB_PATH')
     return path
 

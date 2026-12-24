@@ -55,44 +55,34 @@ def test_local_load_runs_off_caller_and_late_result_after_close_is_rejected(shar
     pump.start()
     try:
         assert started.wait(1)
-        assert worker_names == ['BobbiSourceCoordinator']
+        assert len(worker_names) == 1 and worker_names[0].startswith('BobbiSource_')
         pump.cancel()
     finally:
         release.set()
         join(pump)
         pump.cancel()
     assert session.snapshot()['entries'] == []
-    assert cloud_calls == []
-    assert shared.calls == []
     assert session.status()['providers']['漫迪 MDsub']['state'] == 'CANCELLED'
 
 
-def test_local_identity_rows_are_published_before_remote_setup_and_not_transformed(shared, monkeypatch):
+def test_local_identity_rows_do_not_use_remote_filtering_or_cache(shared, monkeypatch):
     from lib.clients import mdsub_provider
-    from lib.clients.tmdb.utils import utils as tmdb
     source = local_source()
     session, pump = build(shared)
     monkeypatch.setattr(mdsub_provider, 'find_sources', lambda *a, **kw: [source])
-    observed = []
-    def details(*args):
-        observed.extend(session.snapshot()['entries'])
-        return {}
-    monkeypatch.setattr(tmdb, 'get_tmdb_media_details', details)
     pump.start()
     try:
         join(pump)
-        assert len(observed) == 1
-        key, row = observed[0]
-        assert key == session.key(source)
-        assert row.catalogIdentity == source.catalogIdentity
-        assert row.url == source.url
+        rows = dict(session.snapshot()['entries'])
+        assert rows[session.key(source)].catalogIdentity == source.catalogIdentity
+        assert rows[session.key(source)].url == source.url
         assert session.status()['providers']['漫迪 MDsub']['state'] == 'COMPLETE'
         assert not any(not value for value in shared.processed)
     finally:
         pump.cancel()
 
 
-def test_deadline_during_local_load_does_not_publish_late_card_or_start_remote(shared, monkeypatch):
+def test_deadline_during_local_load_does_not_publish_late_card(shared, monkeypatch):
     from lib.clients import mdsub_provider, bobbi_library
     session, pump = build(shared)
     clouds = []
@@ -105,7 +95,6 @@ def test_deadline_during_local_load_does_not_publish_late_card_or_start_remote(s
     try:
         join(pump)
         assert session.snapshot()['entries'] == []
-        assert clouds == [] and shared.calls == []
         assert all(session.status()['providers'][key]['state'] == 'TIMEOUT'
                    for key in ('漫迪 MDsub', '115-local-index'))
     finally:
@@ -142,4 +131,61 @@ def test_retry_failed_network_provider_does_not_rescan_successful_local_catalogu
         assert session.status()['providers']['漫迪 MDsub']['state'] == 'COMPLETE'
         assert shared.calls == ['Q1', 'Q2', 'Q2']
     finally:
+        pump.cancel()
+
+
+def test_slow_local_catalogue_does_not_delay_remote_setup_or_first_remote_rows(shared, monkeypatch):
+    from lib.clients import mdsub_provider
+    from lib.clients.tmdb.utils import utils as tmdb
+    started, release, remote_setup = Event(), Event(), Event()
+    def load(*args, **kwargs):
+        started.set()
+        assert release.wait(3)
+        return [local_source()]
+    monkeypatch.setattr(mdsub_provider, 'find_sources', load)
+    monkeypatch.setattr(tmdb, 'get_tmdb_media_details', lambda *args: remote_setup.set() or {})
+    session, pump = build(shared)
+    pump.start()
+    try:
+        assert started.wait(1)
+        assert remote_setup.wait(1), 'Remote identity setup waited for a local read'
+        until = monotonic() + 1
+        while not shared.calls and monotonic() < until:
+            release.wait(.005)
+        assert shared.calls, 'A held local catalogue prevented remote search'
+        assert not release.is_set()
+        pump.cancel()
+    finally:
+        release.set()
+        join(pump)
+        pump.cancel()
+    assert all(row.guid != 'mdsub:fixture' for _, row in session.snapshot()['entries'])
+
+
+def test_failed_remote_configuration_still_waits_for_admitted_local_rows(shared, monkeypatch):
+    from lib.clients import mdsub_provider
+    started, release = Event(), Event()
+    def load(*args, **kwargs):
+        started.set()
+        assert release.wait(3)
+        return [local_source()]
+    def unavailable(*args, **kwargs):
+        raise OSError('fixture')
+    monkeypatch.setattr(mdsub_provider, 'find_sources', load)
+    monkeypatch.setattr(shared.search, 'HybridCache', unavailable)
+    session, pump = build(shared)
+    pump.start()
+    try:
+        assert started.wait(1)
+        until = monotonic()+1
+        while 'coordinator' not in session.status()['providers'] and monotonic()<until:
+            release.wait(.005)
+        assert session.status()['providers']['coordinator']['state'] == 'FAILED'
+        assert pump.thread.is_alive() and shared.calls == []
+        release.set()
+        join(pump)
+        assert any(row.guid == 'mdsub:fixture' for _, row in session.snapshot()['entries'])
+    finally:
+        release.set()
+        join(pump)
         pump.cancel()
