@@ -4,6 +4,7 @@ import sqlite3
 import sys
 import threading
 import traceback
+import weakref
 from base64 import b64decode, b64encode
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -285,8 +286,14 @@ class HybridCache(_BaseCache):
             if not path.is_absolute() or any(part.is_symlink() for part in (path, *path.parents)):
                 raise ValueError('CACHE_PRIVATE_DATABASE_REQUIRED')
         namespace = ADDON_ID if database is None else ADDON_ID + '.' + sha256(os.fsencode(database)).hexdigest()
-        self.memory = MemoryCache(namespace, current=self._live)
-        self.db = SQLiteCache(current=self._live, **({} if database is None else {'database': database}))
+        # Children must observe revocation without retaining their parent.
+        owner = weakref.ref(self)
+        def current_owner():
+            parent = owner()
+            return parent is not None and parent._live()
+        self.memory = MemoryCache(namespace, current=current_owner)
+        self.db = SQLiteCache(current=current_owner, **({} if database is None else {'database': database}))
+        self._close_database = weakref.finalize(self, self.db.close)
 
     def get(self, key):
         if not self._live():
@@ -361,7 +368,7 @@ class HybridCache(_BaseCache):
 
     def close(self):
         self._revoked = True
-        self.db.close()
+        self._close_database()
 
 
 class SQLiteCache(_BaseCache):
