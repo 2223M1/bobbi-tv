@@ -1,10 +1,15 @@
 """One search event updates both history indexes with one durable replacement."""
 import ast
+import importlib.util
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
-from lib.db import pickle_db
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('watched_title_database',
+    ROOT/'addons/plugin.video.bobbi/lib/db/pickle_db.py')
+pickle_db = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pickle_db)
 
 
 class FixedClock:
