@@ -292,7 +292,7 @@
       "lib/portable.py": "9759330a3e34b44507c7fb95e029298db9cbda7265efba356a01d234b3fdd70d",
       "lib/portable_runtime.py": "050c1554014f97cc65064eb8c858f54f33964a2ce3fe7be1525b248c2f067ee4",
       "lib/router.py": "0005d23fde8b58c0d16d91f37f6c41a428bdcf7d1b1600198e2502bbddbaab71",
-      "lib/search.py": "95c246ab2509de42f19524682ae94e0bd4c7c1536bbae990bb5c265c7834fb76",
+      "lib/search.py": "c4fa9b1c93b9271e213e770a80f10f2fd96b42a9c2398d81b4a3da6e882ef1eb",
       "lib/services/autostart.py": "b50007dfa6eed78e01ba8342ec91508297e98b94860e5182d04b9aeaec24cb58",
       "lib/services/background_service.py": "81376ad8d9fd2a18cbd18868ea8071ff7088c207f67532249535e6147a947398",
       "lib/services/debrid/__init__.py": "259494db02abf9834373cad4862a7bf1608d00de0f3b3284b459c317d12b818b",
