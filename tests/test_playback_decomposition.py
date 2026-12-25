@@ -229,45 +229,27 @@ def test_unified_coalescing_history_helpers_merge_revisions_and_strip_legacy_seq
     assert finished == [3, 3]
 
 
-def test_profile_binding_tick_scope_deduplicates_within_tick_and_resets_for_ipc(tmp_path):
+def test_handoff_cannot_reuse_profile_check_after_building_item(tmp_path):
     from bobbi_platform.paths import ProfileBinding
+    from bobbi_platform.playback import Handoff, selected_identity
 
-    active = [tmp_path / 'profile_a']
-    active[0].mkdir()
-    calls = []
+    active = [tmp_path / 'A']
+    binding = ProfileBinding(lambda addon: active[0] / addon)
+    opened = []
+    data = dict(url='https://media.example/a.mkv', title='Film')
+    identity = selected_identity(data['url'])
 
-    def resolver(addon_id):
-        calls.append(addon_id)
-        return active[0] / addon_id
+    def make_item(url, data):
+        active[0] = tmp_path / 'B'
+        return object()
 
-    binding = ProfileBinding(resolver=resolver)
-    calls.clear()
-
-    # Outside tick_scope: every is_current() performs a live check.
-    assert binding.is_current() is True
-    assert binding.is_current() is True
-    assert len(calls) == 4  # 2 addons x 2 calls
-
-    # Inside one tick_scope: back-to-back calls share one live check.
-    calls.clear()
-    with binding.tick_scope():
-        assert binding.is_current() is True
-        assert binding.is_current() is True
-        assert binding.is_current() is True
-        assert len(calls) == 2  # Only 1 live read across 3 back-to-back checks!
-        # Explicit IPC reset forces a fresh live check even inside the same tick.
-        binding.reset_tick_scope()
-        assert binding.is_current() is True
-        assert len(calls) == 4
-
-    # After tick_scope exits: live check resumes immediately and detects a profile switch.
-    active[0] = tmp_path / 'profile_b'
-    active[0].mkdir()
-    with binding.tick_scope():
-        assert binding.is_current() is False
-    # Switching back A -> B -> A must never revive a revoked binding.
-    active[0] = tmp_path / 'profile_a'
-    assert binding.is_current() is False
+    assert binding.is_current()
+    player = Handoff(identity, -1, resolve=None, play=lambda *args: opened.append(args), make_item=make_item,
+                     ready=binding.is_current)
+    assert player.submit(identity, data)['status'] == 'cancelled'
+    assert opened == []
+    active[0] = tmp_path / 'A'
+    assert not binding.is_current()
 
 
 def test_auxiliary_thread_poll_intervals_are_relaxed():

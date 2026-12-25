@@ -471,10 +471,20 @@ class StandardPlayback:
             if not self.session.register(request, data)['accepted']:
                 return
             identity = selected_identity(data['url'])
-            handoff = standard_handoff(identity, -1, ready=lambda: self.session.current_request(request)
-                                      and not self.player.isPlaying())
+            def ready():
+                return (not self.player.isPlaying() and self.session.current_request(request)
+                        and getattr(self.host, 'check_profile', lambda: True)())
+
+            handoff = standard_handoff(identity, -1, ready=ready)
             result = handoff.submit(identity, data)
             self.last_handoff = dict(request_id=request, status=result['status'])
+            if not result['opened']:
+                if self.session.current and self.session.current['request_id'] == request:
+                    self.session.retire('CANCELLED')
+                streams = getattr(self.host, 'source_streams', None)
+                if streams is not None and hasattr(streams, 'revoke'):
+                    streams.revoke(request)
+                return
             if not data.get('subtitles_path') and self.session.current_request(request):
                 self.dispatch(dict(operation='subtitle_start', request_id=request, data=data))
         except Exception:
@@ -509,7 +519,6 @@ class StandardPlayback:
     def tick(self):
         self._subtitles()
         playing = self.player.isPlaying()
-        seen_stale = set()
         while True:
             try:
                 queued = self.events.get_nowait()
@@ -520,10 +529,8 @@ class StandardPlayback:
             else:
                 request, kind = queued
                 epoch = 0
-            if not request or not self.session.current_request(request):
-                seen_stale.add(request)
-                continue
-            if epoch and self.session.current['generation'] != epoch:
+            row = self.session.current
+            if not request or not row or (epoch and row['generation'] != epoch):
                 continue
             self.session.terminal(request, kind, playing)
         self._consume_overflows()
@@ -547,7 +554,7 @@ class StandardPlayback:
                 pass  # Opening/seeking is not evidence of end or error.
         self.session.tick(playing=self.player.isPlaying())
         self._publish_next_summary()
-        if self.session.current and not self.session.current_request(self.session.current['request_id']):
+        if self.session.current and self.session.current['cancel'].is_set():
             self.clear_subtitle_state()
 
     def close(self):

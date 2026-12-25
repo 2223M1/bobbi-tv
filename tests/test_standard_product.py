@@ -279,3 +279,75 @@ def test_successor_exception_stays_in_request_and_host_keeps_running(product, mo
     assert product.actor.last_handoff == dict(request_id=successor['request_id'], status=status)
     assert len(product.state.opened) == (2 if boundary == 'play' else 1)
     assert product.state.reports[-1] == 'STANDARD_NEXT_' + status.upper()
+
+
+@pytest.mark.parametrize('kind,reason', [('onPlayBackStopped', 'STOP'), ('onPlayBackError', 'ERROR')])
+def test_callback_just_before_player_turns_idle_is_settled_once(product, kind, reason):
+    actor = product.actor
+    actor.session.next_loader = None
+    handoff(product, selected(product))
+    product.state.position = 98.
+    actor.tick()
+    getattr(actor.player, kind)()
+    actor.tick()  # Kodi can deliver the callback before isPlaying changes.
+    assert actor.session.current['state'] == 'playing'
+    product.state.playing = False
+    product.clock[0] += .1
+    actor.tick()
+    assert actor.session.current['state'] == 'retired'
+    actor.tick()
+    assert [r['terminal_reason'] for r in product.state.saved] == ['STARTED', reason]
+    assert not product.state.saved[-1]['completed']
+
+
+def test_late_stop_does_not_affect_successor_or_future_idle(product):
+    actor = product.actor
+    actor.session.next_loader = None
+    handoff(product, selected(product))
+    actor.player.onPlayBackStopped()
+    actor.tick()
+    handoff(product, selected(product, 'b'))
+    product.state.playing = False
+    actor.tick()
+    assert actor.session.current['state'] == 'playing'
+    assert actor.session.current['request_id'] == 'b' * 32
+    assert all(v['terminal_reason'] != 'STOP' for v in product.state.saved)
+
+
+def test_retired_session_no_longer_probes_the_account_on_idle_ticks(product):
+    actor = product.actor
+    actor.session.next_loader = None
+    handoff(product, selected(product))
+    product.state.playing = False
+    actor.player.onPlayBackStopped()
+    actor.tick()
+    assert actor.session.current['state'] == 'retired'
+    calls = []
+    actor.session.accounts.is_current = lambda account: calls.append(account) or True
+    for _ in range(10):
+        actor.tick()
+    assert calls == []
+
+
+def test_next_item_profile_change_revokes_handoff_and_subtitle_work(product, monkeypatch, tmp_path):
+    from bobbi_platform import kodi
+    from bobbi_platform.paths import ProfileBinding
+
+    active = [tmp_path / 'A']
+    binding = ProfileBinding(lambda addon: active[0] / addon)
+    actor = product.actor
+    actor.host.check_profile = binding.is_current
+    make_item = kodi.make_item
+
+    def switching_item(url, data):
+        item = make_item(url, data)
+        active[0] = tmp_path / 'B'
+        return item
+
+    monkeypatch.setattr(kodi, 'make_item', switching_item)
+    data = selected(product)
+    actor.open_next(data)
+    assert actor.last_handoff['status'] == 'cancelled'
+    assert not product.state.opened
+    assert actor.session.current['state'] == 'retired'
+    assert actor.subtitle_pending is None and actor.subtitle_worker is None

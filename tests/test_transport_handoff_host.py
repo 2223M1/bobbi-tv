@@ -117,6 +117,27 @@ def test_failed_native_revocation_is_retried_not_lost(tmp_path):
     h.bind_owner(lambda value: None, revoke)
     h._account_changed({}, {})
     h.tick()
-    assert h.account_changes.is_set()
+    assert not h.owner_work_pending()
     h.tick()
     assert calls == ['revoke', 'revoke'] and not h.account_changes.is_set()
+
+
+@pytest.mark.parametrize('response', ['pending', 'error'])
+def test_repeated_revocation_is_deferred_but_new_owner_calls_still_wake(tmp_path, response):
+    h, _, _, _ = host(tmp_path)
+    events = []
+    def revoke():
+        events.append(1)
+        if response == 'error':
+            raise OSError('temporarily unavailable')
+        return 'pending'
+    h.bind_owner(lambda value: None, revoke)
+    h._account_changed({}, {})
+    assert h.owner_work_pending()
+    for _ in range(3):
+        h.tick()
+        assert not h.owner_work_pending()
+    assert len(events) == 3
+    from bobbi_platform.host import _Call
+    h.calls.put(_Call({'operation': 'snapshot'}))
+    assert h.owner_work_pending()

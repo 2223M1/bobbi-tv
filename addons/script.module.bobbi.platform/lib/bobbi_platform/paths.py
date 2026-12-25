@@ -62,46 +62,15 @@ class ProfileBinding:
         # UI continuations or phone permissions.
         if self._revoked:
             return False
-        scope = _profile_tick_scope.get()
-        if scope is not None and scope.get(id(self)) is True:
-            return True
+        # Kodi can change profiles while constructing a ListItem, servicing a
+        # callback or waiting on IO, all within a single resident iteration.
         try:
             if self._read() != self._roots:
                 self._revoked = True
         except (OSError, ValueError, RuntimeError):
             self._revoked = True
-        if not self._revoked and scope is not None:
-            scope[id(self)] = True
         return not self._revoked
 
     def require_current(self):
         if not self.is_current():
             raise ValueError('PROFILE_CHANGED')
-
-    def tick_scope(self):
-        """Deduplicate back-to-back is_current() calls within one synchronous owner tick."""
-        return _enter_profile_tick_scope()
-
-    def reset_tick_scope(self):
-        """Force the next is_current() in this tick (e.g. before IPC admission) to re-read live paths."""
-        scope = _profile_tick_scope.get()
-        if scope is not None:
-            scope.pop(id(self), None)
-
-
-from contextlib import contextmanager
-from contextvars import ContextVar
-
-_profile_tick_scope = ContextVar('bobbi_profile_tick_scope', default=None)
-
-
-@contextmanager
-def _enter_profile_tick_scope():
-    if _profile_tick_scope.get() is not None:
-        yield
-        return
-    token = _profile_tick_scope.set({})
-    try:
-        yield
-    finally:
-        _profile_tick_scope.reset(token)

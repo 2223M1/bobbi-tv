@@ -200,14 +200,11 @@ def main(capabilities=None):
             from lib.services.standard_playback import StandardPlayback
             standard = StandardPlayback(host)
             monitor = xbmc.Monitor()
-            from contextlib import nullcontext
-            tick_scope = getattr(binding, 'tick_scope', None)
             while not host.stopping.is_set() and not monitor.waitForAbort(.1):
-                with (tick_scope() if tick_scope is not None else nullcontext()):
-                    host.tick()
-                    if not host.stopping.is_set():
-                        tick_presentation()
-                        standard.tick()
+                host.tick()
+                if not host.stopping.is_set():
+                    tick_presentation()
+                    standard.tick()
     finally:
         try:
             if glass_watch is not None:

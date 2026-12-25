@@ -40,7 +40,7 @@ class _RegistrySourceAccounts:
             return False
         finally:
             store.close()
-        if not matched_gen:
+        if not matched_gen or not self.current():
             return False
         if kind == 'library_source':
             return set(expected) == {'kind', 'source_id', 'generation'}

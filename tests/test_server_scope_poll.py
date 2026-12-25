@@ -39,6 +39,7 @@ def owner_host(accounts):
     host.pans = SimpleNamespace(servers=accounts)
     host.server_poll_due = 0
     host.account_changes = Event()
+    host._account_retry = False
     host.owner_account_changed = lambda: pytest.fail('Unknown poll cannot declare account changed')
     host.calls, host.revocations = Queue(), Queue()
     host.owner = lambda value: dict(accepted=value['operation'] == 'snapshot')

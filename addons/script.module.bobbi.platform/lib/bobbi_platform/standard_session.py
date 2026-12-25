@@ -172,18 +172,27 @@ class StandardSession:
         """
         row = self.current
         if (not row or row['state'] not in ('playing', 'ended')
-                or not self.current_request(row['request_id']) or not url):
+                or not url):
             return False
         expected = str((row['data'] or {}).get('url', '')).partition('|')[0]
         if url != expected or (request and request != row['request_id']):
+            if not self.current_request(row['request_id']):
+                return False
             self.retire('EXTERNAL_PLAYBACK')
             return True
         return False
 
     def terminal(self, request, kind, playing=False):
-        if not self.current_request(request) or playing:
+        if not self.current_request(request):
             return False
         row = self.current
+        if playing:
+            # Kodi sometimes delivers STOP/ERROR just before isPlaying falls.
+            # Keep it on this generation only. Never infer EOF from an idle poll.
+            if kind in ('STOPPED', 'ERROR') and row['state'] == 'playing':
+                row['pending_stop'] = kind, self.clock() + .5
+            return False
+        row.pop('pending_stop', None)
         if row['state'] == 'ended' and kind in ('STOPPED', 'ERROR'):
             term_reason = 'STOP' if kind == 'STOPPED' else 'ERROR'
             self.retire(term_reason)
@@ -223,7 +232,13 @@ class StandardSession:
 
     def tick(self, playing=False):
         row = self.current
-        if row:
+        if row and 'pending_stop' in row:
+            kind, deadline = row['pending_stop']
+            if self.clock() > deadline:
+                del row['pending_stop']
+            elif not playing:
+                self.terminal(row['request_id'], kind)
+        if row and not row['cancel'].is_set() and not self.closed:
             probe = getattr(self.accounts, 'probe_current', self.accounts.is_current)
             current = probe(row['account'])
             # An AV_START bookmark can briefly lock the source registry. Do
@@ -241,7 +256,7 @@ class StandardSession:
                 if job.get('final'):
                     row['next_final_checked'] = True
                 row['retry_at'] = self.clock() + (5, 15, 30, 30, 30)[min(row['attempts'] - 1, 4)]
-        if not row or not self.current_request(row['request_id']):
+        if not row or self.closed or row['cancel'].is_set() or self.current is not row:
             return
         # Expire independently of a ready candidate or unrelated active player.
         if row['state'] == 'ended' and self.clock() - row['terminal'] >= 20:
@@ -287,6 +302,8 @@ class StandardSession:
             self.worker.start()
         if row['state'] == 'ended' and not playing and self.clock() - row['terminal'] >= .25:
             if row['next_data'] and (not row['next_data'].get('_next_recheck') or row.get('next_final_checked')):
+                if not self.current_request(row['request_id']):
+                    return
                 data = row['next_data']
                 row['next_data'] = None
                 row['state'] = 'continued'  # Claim once before sending anything.

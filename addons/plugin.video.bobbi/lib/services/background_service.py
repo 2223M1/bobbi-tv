@@ -370,9 +370,6 @@ class JacktookMOnitor(xbmc.Monitor):
             self._auxiliary_thread.start()
             next_tick = 0.0
             idle_chunk = .05
-            from contextlib import nullcontext
-            profile_owner = getattr(getattr(host, 'profile_current', None), '__self__', None)
-            tick_scope = getattr(profile_owner, 'tick_scope', None)
             while not self.abortRequested() and (host is None or not host.stopping.is_set()):
                 pending = (self._playback_event_overflow or not self._playback_events.empty()
                            or not self._osd_taps.empty()
@@ -384,24 +381,23 @@ class JacktookMOnitor(xbmc.Monitor):
                     if self.waitForAbort(min(idle_chunk, remaining)):
                         break
                     continue
-                with (tick_scope() if tick_scope is not None else nullcontext()):
-                    if host is not None and not host.check_profile():
-                        break
-                    if self._playback_event_overflow:
-                        # Never keep issuing playback actions after losing ordering.
-                        raise RuntimeError('Playback receipt queue overflow; owner stopped')
-                    control.tick()
-                    if not self._osd_taps.empty():
-                        try:
-                            command = self._osd_taps.get_nowait()
-                            if osd is not None:
-                                resident_tap(osd, command)
-                        except (RuntimeError, OSError, ValueError, KeyError, TypeError):
-                            xbmc.log('[bobbi] OSD command unavailable', xbmc.LOGWARNING)
-                    if host is not None:
-                        host.tick()
-                    if presentation_tick is not None:
-                        presentation_tick()
+                if host is not None and not host.check_profile():
+                    break
+                if self._playback_event_overflow:
+                    # Never keep issuing playback actions after losing ordering.
+                    raise RuntimeError('Playback receipt queue overflow; owner stopped')
+                control.tick()
+                if not self._osd_taps.empty():
+                    try:
+                        command = self._osd_taps.get_nowait()
+                        if osd is not None:
+                            resident_tap(osd, command)
+                    except (RuntimeError, OSError, ValueError, KeyError, TypeError):
+                        xbmc.log('[bobbi] OSD command unavailable', xbmc.LOGWARNING)
+                if host is not None:
+                    host.tick()
+                if presentation_tick is not None:
+                    presentation_tick()
                 # Kodi dispatches pending Python notifications in waitForAbort,
                 # not abortRequested or Python's selector.select. Keep this on
                 # the owner interpreter/thread so window/terminal events reach

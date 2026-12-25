@@ -75,6 +75,7 @@ class Host:
         self.playing = True
         self.calls, self.revocations = Queue(maxsize=32), Queue(maxsize=32)
         self.account_changes = Event()
+        self._account_retry = False
         self.owner_account_changed = None
         self.playback_observers = []
         self._emby_av_recorded = []
@@ -770,7 +771,7 @@ class Host:
     def owner_work_pending(self):
         """Queued work bypasses the resident's idle interval without doing IO."""
         return (not self.calls.empty() or not self.revocations.empty()
-                or self.account_changes.is_set())
+                or (self.owner_account_changed is not None and self.account_changes.is_set()))
 
     def tick(self):
         if not self.check_profile() or self.stopping.is_set():
@@ -805,13 +806,15 @@ class Host:
                     self.account_changes.set()
         # Revoke old scopes before accepting later opens/continuations. The
         # authority also guards each scoped command under AccountManager CAS.
-        if self.account_changes.is_set() and self.owner_account_changed is not None:
+        if self.owner_account_changed is not None and (
+                self.account_changes.is_set() or self._account_retry):
+            # A new signal wakes the owner. An incomplete revocation waits for
+            # the next normal poll so Kodi can deliver the stop notification.
             self.account_changes.clear()
             try:
-                if self.owner_account_changed() == 'pending':
-                    self.account_changes.set()
+                self._account_retry = self.owner_account_changed() == 'pending'
             except (ValueError, OSError, RuntimeError):
-                self.account_changes.set()  # Retry revocation, never a playback open.
+                self._account_retry = True
                 self.report('ACCOUNT_OWNER_REVOKE_UNAVAILABLE')
         for _ in range(8):
             try:
@@ -823,9 +826,6 @@ class Host:
                     job.error = 'unavailable'
                 else:
                     try:
-                        reset_scope = getattr(getattr(self.profile_current, '__self__', None), 'reset_tick_scope', None)
-                        if reset_scope is not None:
-                            reset_scope()
                         if not self.check_profile() or self.stopping.is_set():
                             raise OSError('NATIVE_OWNER_UNAVAILABLE')
                         # The profile fence can outlive the caller's deadline.
