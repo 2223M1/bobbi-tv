@@ -215,3 +215,16 @@ def test_expired_idle_frame_needs_a_renderer_that_is_still_present(renderer):
     assert renderer.properties['Bobbi.Glass.State'] == 'classic'
     assert not renderer.properties['Bobbi.Glass.LiveSurface']
     assert renderer.requested
+
+
+def test_expired_frame_on_new_surface_arms_only_a_bounded_probe(renderer):
+    s = renderer
+    s.live()
+    s.let_sample_expire()
+    s.surface[1] = 10111
+    assert s.tick() == 'probe'
+    assert not s.properties.get('Bobbi.Glass.LiveSurface')
+    s.publish(12)
+    assert s.tick() == 'probe'
+    s.publish(13)
+    assert s.tick() == 'live'

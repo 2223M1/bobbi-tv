@@ -77,6 +77,7 @@ typedef void (*PFN_glBufferSubData)(GLenum, GLintptr, GLsizeiptr, const void*);
 typedef void (*PFN_glBindBufferBase)(GLenum, GLuint, GLuint);
 typedef void (*PFN_glDeleteBuffers)(GLsizei, const GLuint*);
 typedef void (*PFN_glBindFramebuffer)(GLenum, GLuint);
+typedef void (*PFN_glDeleteFramebuffers)(GLsizei, const GLuint*);
 typedef void (*PFN_glBlitFramebuffer)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
 typedef void (*PFN_glInvalidateFramebuffer)(GLenum, GLsizei, const GLenum*);
 typedef void (*PFN_glDiscardFramebufferEXT)(GLenum, GLsizei, const GLenum*);
@@ -120,6 +121,7 @@ static PFN_glBufferSubData real_glBufferSubData = NULL;
 static PFN_glBindBufferBase real_glBindBufferBase = NULL;
 static PFN_glDeleteBuffers real_glDeleteBuffers = NULL;
 static PFN_glBindFramebuffer real_glBindFramebuffer = NULL;
+static PFN_glDeleteFramebuffers real_glDeleteFramebuffers = NULL;
 static PFN_glBlitFramebuffer real_glBlitFramebuffer = NULL;
 static PFN_glInvalidateFramebuffer real_glInvalidateFramebuffer = NULL;
 static PFN_glDiscardFramebufferEXT real_glDiscardFramebufferEXT = NULL;
@@ -203,6 +205,7 @@ static void ensure_symbols(void)
     real_glBindBufferBase = (PFN_glBindBufferBase)resolve_gles("glBindBufferBase", (void*)glBindBufferBase);
     real_glDeleteBuffers = (PFN_glDeleteBuffers)resolve_gles("glDeleteBuffers", (void*)glDeleteBuffers);
     real_glBindFramebuffer = (PFN_glBindFramebuffer)resolve_gles("glBindFramebuffer", (void*)glBindFramebuffer);
+    real_glDeleteFramebuffers = (PFN_glDeleteFramebuffers)resolve_gles("glDeleteFramebuffers", (void*)glDeleteFramebuffers);
     real_glGetString = (PFN_glGetString)resolve_gles("glGetString", NULL);
     real_glViewport = (PFN_glViewport)resolve_gles("glViewport", (void*)glViewport);
     real_glScissor = (PFN_glScissor)resolve_gles("glScissor", (void*)glScissor);
@@ -516,7 +519,7 @@ static __thread GLenum tls_activeUnit = GL_TEXTURE0;
 static __thread GLuint tls_boundTex[4] = {0, 0, 0, 0};
 static __thread GLuint tls_glassDiffuseThisDraw = 0;
 static __thread GLuint tls_curProg = 0;
-static __thread GLuint tls_curFbo = 0;
+static __thread GLuint tls_curFbo = 0, tls_readFbo = 0;
 static __thread GLuint tls_curArrayBuf = 0;
 static __thread GLuint tls_curElemBuf = 0;
 static __thread GLuint tls_curUniformBuf = 0;
@@ -562,7 +565,7 @@ static __thread uint64_t tls_roiTexHash[NUM_ROI_PRESETS] = {
 };
 
 typedef struct {
-    GLuint fbo;
+    GLuint fbo, readFbo;
     GLuint prog;
     GLenum activeUnit;
     GLuint tex0, tex1;
@@ -579,6 +582,7 @@ static void begin_internal_gl_pass(SavedGLState* s)
 {
     tls_inInternalPass = 1;
     s->fbo = tls_curFbo;
+    s->readFbo = tls_readFbo;
     s->prog = tls_curProg;
     s->activeUnit = tls_activeUnit;
     s->tex0 = tls_boundTex[0];
@@ -602,6 +606,8 @@ static void begin_internal_gl_pass(SavedGLState* s)
 static void end_internal_gl_pass(const SavedGLState* s)
 {
     real_glBindFramebuffer(GL_FRAMEBUFFER, s->fbo);
+    if (s->readFbo != s->fbo)
+        real_glBindFramebuffer(GL_READ_FRAMEBUFFER, s->readFbo);
     real_glViewport(s->vp[0], s->vp[1], s->vp[2], s->vp[3]);
     real_glScissor(s->sc[0], s->sc[1], s->sc[2], s->sc[3]);
     if (s->scissorOn) real_glEnable(GL_SCISSOR_TEST); else real_glDisable(GL_SCISSOR_TEST);
@@ -892,7 +898,7 @@ static const char* g_glassFragSrc =
 /* ---------------- Per-Layer Lazy Offscreen ROI & Dual-Kawase Resources ---------------- */
 typedef struct {
     GLuint texSharp;       /* allocW x allocH (ROI-sized; omitted on GLES3 blit Tier>=1!) */
-    GLuint texHalf[2], fboHalf[2];     /* Ping-pong 1/2-res capture targets (zero cross-frame WAR stall) */
+    GLuint texHalf[2], fboHalf[2];     /* Alternate half-resolution capture targets. */
     GLuint texQtrTmp, fboQtrTmp;
     GLuint texEighth, fboEighth;
     GLuint texSixteenth, fboSixteenth; /* Allocated lazily ONLY when blurTier >= 2 */
@@ -911,9 +917,6 @@ typedef struct {
     uint64_t runs;
     uint64_t hits;
     uint64_t lastUsedSwap;
-    uint64_t lastBlurSwap;
-    uint64_t lastBlurNs;
-    int consecutiveMotionBlurs;
     char lastReason[24];
 } GlassSlot;
 
@@ -948,17 +951,17 @@ static struct {
     int ringCount;
     int ringHead;
     double nominalFrameMs;
-    double prevCadenceMs;
-    int steadyCadenceCount;
+    uint64_t longSwapGaps;
+    uint64_t failedSwaps;
     uint64_t totalSwaps;
     uint64_t blurRuns;
     uint64_t blurCacheHits;
-    uint64_t motionThrottledBlurs;
     uint64_t captureTimeNsTotal;
     uint64_t missedVsyncFrames;
     uint64_t missedVsyncCycles;
     int glassDrawsCurFrame;
     int glassDrawsLastFrame;
+    unsigned drawnSlots, presentedSlots;
     int lastRoi[4];
 } g_stats;
 
@@ -994,7 +997,6 @@ static void free_slot_gpu(GlassSlot* sl, int contextAlive)
     sl->allocW = sl->allocH = 0;
     sl->blurTierAlloc = -1;
     sl->valid = 0;
-    sl->consecutiveMotionBlurs = 0;
 }
 
 static uint32_t slot_vram_kib(const GlassSlot* sl)
@@ -1347,25 +1349,29 @@ static void poll_runtime_mode_and_dump_stats(void)
         FILE* out = fopen("/run/bobbi-glass/stats.json.tmp", "w");
         if (out) {
             fprintf(out,
-                "{\"enabled\":%d,\"tags_registered\":%d,\"total_swaps\":%llu,\"samples\":%d,"
+                "{\"pid\":%d,\"enabled\":%d,\"tags_registered\":%d,\"total_swaps\":%llu,\"samples\":%d,"
                 "\"mean_ms\":%.3f,\"p50_ms\":%.3f,\"p95_ms\":%.3f,\"p99_ms\":%.3f,"
                 "\"missed_vsync_frames\":%llu,\"missed_vsync_cycles\":%llu,"
-                "\"blur_runs\":%llu,\"blur_cache_hits\":%llu,\"motion_throttled_blurs\":%llu,"
+                "\"display_interval_ms\":%.4f,\"long_swap_gaps\":%llu,\"failed_swaps\":%llu,"
+                "\"blur_runs\":%llu,\"blur_cache_hits\":%llu,"
                 "\"blit_enabled\":%d,\"ping_pong\":1,\"submit_cpu_avg_us\":%.1f,"
                 "\"capture_avg_us\":%.1f,\"vram_kib\":%u,"
-                "\"glass_quads_last_frame\":%d,\"roi\":[%d,%d,%d,%d],\"limited_range\":%d,"
+                "\"glass_quads_last_frame\":%d,\"glass_slots_last_frame\":%u,"
+                "\"roi\":[%d,%d,%d,%d],\"limited_range\":%d,"
                 "\"layers\":[",
-                g_runtimeEnabled, g_tagCount,
+                (int)getpid(), g_runtimeEnabled, g_tagCount,
                 (unsigned long long)g_stats.totalSwaps, n,
                 n > 0 ? (sum / (double)n) : 0.0, p50, p95, p99,
                 (unsigned long long)g_stats.missedVsyncFrames,
                 (unsigned long long)g_stats.missedVsyncCycles,
+                g_stats.nominalFrameMs,
+                (unsigned long long)g_stats.longSwapGaps,
+                (unsigned long long)g_stats.failedSwaps,
                 (unsigned long long)g_stats.blurRuns,
                 (unsigned long long)g_stats.blurCacheHits,
-                (unsigned long long)g_stats.motionThrottledBlurs,
                 g_gpu.blitSupported,
                 avgSubmitUs, avgSubmitUs, totalVramKib,
-                g_stats.glassDrawsLastFrame,
+                g_stats.glassDrawsLastFrame, g_stats.presentedSlots,
                 g_stats.lastRoi[0], g_stats.lastRoi[1], g_stats.lastRoi[2], g_stats.lastRoi[3],
                 g_limitedRange);
             for (int s = 0; s < MAX_SLOTS; ++s) {
@@ -1515,10 +1521,11 @@ static void execute_barrier_capture(const BobbiTag* tag)
     g_stats.lastRoi[2] = glW;
     g_stats.lastRoi[3] = glH;
 
-    /* Determine exact dirty reason (or 0.00ms clean reuse!) */
+    /* A cache hit requires matching dimensions, framebuffer, content and geometry. */
     int needSharpCached = (reqTier == 0 || !g_gpu.blitSupported || real_glBlitFramebuffer == NULL);
     const char* dirtyReason = NULL;
-    if (!slot->valid) {
+    tls_armedSlots &= ~(1u << slotIdx);
+    if (!slot->valid || (real_eglGetCurrentContext && real_eglGetCurrentContext() != g_gpu.ctx)) {
         dirtyReason = "cold_init";
     } else if (slot->fbW != fbW || slot->fbH != fbH) {
         dirtyReason = "resolution";
@@ -1534,29 +1541,14 @@ static void execute_barrier_capture(const BobbiTag* tag)
     if (!dirtyReason) {
         slot->hits++;
         slot->lastUsedSwap = g_stats.totalSwaps;
-        slot->consecutiveMotionBlurs = 0;
         tls_armedSlots |= (1u << slotIdx);
         g_stats.blurCacheHits++;
         return;
     }
 
     uint64_t t0 = mono_ns();
-    int isSceneGeomOnly = (strcmp(dirtyReason, "scene_geom") == 0);
-    if (isSceneGeomOnly && slot->valid &&
-        (g_stats.totalSwaps - slot->lastBlurSwap) == 1 &&
-        (t0 - slot->lastBlurNs) < 25000000ULL &&
-        slot->consecutiveMotionBlurs >= 3) {
-        /* Sustained 60Hz scroll/animation: throttle frosted backdrop rebuilds to
-         * 30Hz while rendering glass quads at full 60 FPS. Keep cachedGeomHash at
-         * the last blurred hash so the final settling frame always refreshes. */
-        slot->hits++;
-        slot->lastUsedSwap = g_stats.totalSwaps;
-        tls_armedSlots |= (1u << slotIdx);
-        g_stats.blurCacheHits++;
-        g_stats.motionThrottledBlurs++;
-        return;
-    }
-
+    /* A fade or a scroll can end on ANY swap. Only reuse an exact match:
+     * smart redraw may never supply a later "settled" frame. */
     SavedGLState sv;
     begin_internal_gl_pass(&sv);
 
@@ -1684,14 +1676,6 @@ static void execute_barrier_capture(const BobbiTag* tag)
     slot->valid = 1;
     slot->runs++;
     slot->lastUsedSwap = g_stats.totalSwaps;
-    if (isSceneGeomOnly && (g_stats.totalSwaps - slot->lastBlurSwap) <= 2 &&
-        (t0 - slot->lastBlurNs) < 45000000ULL) {
-        slot->consecutiveMotionBlurs++;
-    } else {
-        slot->consecutiveMotionBlurs = 0;
-    }
-    slot->lastBlurSwap = g_stats.totalSwaps;
-    slot->lastBlurNs = t0;
     snprintf(slot->lastReason, sizeof(slot->lastReason), "%s", dirtyReason);
     tls_armedSlots |= (1u << slotIdx);
 
@@ -1752,6 +1736,9 @@ static int execute_glass_draw(const BobbiTag* tag, GLenum mode, GLsizei count, G
 
     unsigned slotIdx = tag->slot & 0x03;
     if (!(tls_armedSlots & (1u << slotIdx))) {
+        /* A modal must never borrow the sidebar or hero behind its window. */
+        if (slotIdx == 3)
+            return 0;
         /* Fallback hierarchy: Sidebar(2)/Nav(1) -> Base(0) if armed */
         if (tls_armedSlots & (1u << 3)) slotIdx = 3;
         else if (tls_armedSlots & (1u << 1)) slotIdx = 1;
@@ -1872,6 +1859,7 @@ static int execute_glass_draw(const BobbiTag* tag, GLenum mode, GLsizei count, G
     slot->lastUsedSwap = g_stats.totalSwaps;
     end_internal_gl_pass(&sv);
     g_stats.glassDrawsCurFrame++;
+    g_stats.drawnSlots |= 1u << slotIdx;
     return 1;
 }
 
@@ -2157,11 +2145,31 @@ void glDeleteBuffers(GLsizei n, const GLuint* buffers)
     real_glDeleteBuffers(n, buffers);
 }
 
+void glDeleteFramebuffers(GLsizei n, const GLuint* framebuffers)
+{
+    ensure_symbols();
+    if (g_hookActive && !tls_inInternalPass && framebuffers) {
+        for (GLsizei i = 0; i < n; ++i) {
+            if (framebuffers[i] == tls_curFbo)
+                tls_curFbo = 0;
+            if (framebuffers[i] == tls_readFbo)
+                tls_readFbo = 0;
+            if (g_gpu.blitVerifiedFbo == (int)framebuffers[i])
+                g_gpu.blitVerifiedFbo = -1;
+        }
+    }
+    real_glDeleteFramebuffers(n, framebuffers);
+}
+
 void glBindFramebuffer(GLenum target, GLuint framebuffer)
 {
     ensure_symbols();
-    if (g_hookActive && !tls_inInternalPass && target == GL_FRAMEBUFFER)
-        tls_curFbo = framebuffer;
+    if (g_hookActive && !tls_inInternalPass) {
+        if (target == GL_FRAMEBUFFER || target == GL_DRAW_FRAMEBUFFER)
+            tls_curFbo = framebuffer;
+        if (target == GL_FRAMEBUFFER || target == GL_READ_FRAMEBUFFER)
+            tls_readFbo = framebuffer;
+    }
     real_glBindFramebuffer(target, framebuffer);
 }
 
@@ -2414,65 +2422,84 @@ void glDrawElements(GLenum mode, GLsizei count, GLenum type, const void* indices
     real_glDrawElements(mode, count, type, indices);
 }
 
-static double snap_display_interval_ms(double dtMs)
+/* A stream of slow frames cannot identify the display refresh rate. Read
+ * the output mode independently on CoreELEC. Zero means unavailable. */
+static double display_interval_ms(void)
 {
-    static const double kRates[] = {16.6667, 20.0, 33.3667, 40.0, 41.7083};
-    for (int i = 0; i < (int)(sizeof(kRates) / sizeof(kRates[0])); ++i) {
-        if (fabs(dtMs - kRates[i]) <= 1.6)
-            return kRates[i];
+    char mode[64] = {0};
+    FILE* input = fopen("/sys/class/display/mode", "r");
+    if (!input)
+        return 0.0;
+    char* line = fgets(mode, sizeof(mode), input);
+    fclose(input);
+    char* hz = line ? strstr(mode, "hz") : NULL;
+    if (!hz)
+        return 0.0;
+    char* first = hz;
+    while (first > mode && ((first[-1] >= '0' && first[-1] <= '9') || first[-1] == '.'))
+        --first;
+    char* end = NULL;
+    double rate = strtod(first, &end);
+    return end == hz && rate >= 20.0 && rate <= 240.0 ? 1000.0 / rate : 0.0;
+}
+
+static void record_present(uint64_t now, int quads)
+{
+    static uint64_t refreshDue = 0;
+    if (now >= refreshDue) {
+        double interval = display_interval_ms();
+        if (interval != g_stats.nominalFrameMs)
+            g_stats.lastSwapNs = 0;
+        g_stats.nominalFrameMs = interval;
+        refreshDue = now + 1000000000ULL;
     }
-    return 0.0;
+    if (g_stats.lastSwapNs && now > g_stats.lastSwapNs) {
+        double dtMs = (double)(now - g_stats.lastSwapNs) / 1000000.0;
+        if (dtMs >= 120.0) {
+            /* Includes smart-redraw idle periods. Never label them as drops. */
+            g_stats.longSwapGaps++;
+        } else if (dtMs > 1.0) {
+            g_stats.frameMsRing[g_stats.ringHead] = dtMs;
+            g_stats.ringHead = (g_stats.ringHead + 1) % RING_N;
+            if (g_stats.ringCount < RING_N)
+                g_stats.ringCount++;
+            if (quads && g_stats.nominalFrameMs > 0.0) {
+                int cycles = (int)lrint(dtMs / g_stats.nominalFrameMs) - 1;
+                if (cycles > 0) {
+                    g_stats.missedVsyncFrames++;
+                    g_stats.missedVsyncCycles += (uint64_t)cycles;
+                }
+            }
+        }
+    }
+    g_stats.lastSwapNs = now;
+    g_stats.totalSwaps++;
+    g_stats.glassDrawsLastFrame = quads;
+    poll_runtime_mode_and_dump_stats();
 }
 
 EGLBoolean eglSwapBuffers(EGLDisplay dpy, EGLSurface surface)
 {
     ensure_symbols();
+    EGLBoolean presented = real_eglSwapBuffers(dpy, surface);
     if (g_hookActive) {
         tls_isMainThread = 1;
-        uint64_t now = mono_ns();
-        if (g_stats.nominalFrameMs <= 0.0)
-            g_stats.nominalFrameMs = 16.6667;
-        if (g_stats.lastSwapNs != 0) {
-            double dtMs = (double)(now - g_stats.lastSwapNs) / 1000000.0;
-            /* Record active UI frames (< 120ms, excluding idle VSync sleep pauses) */
-            if (dtMs > 1.0 && dtMs < 120.0) {
-                g_stats.frameMsRing[g_stats.ringHead] = dtMs;
-                g_stats.ringHead = (g_stats.ringHead + 1) % RING_N;
-                if (g_stats.ringCount < RING_N)
-                    g_stats.ringCount++;
-
-                /* Adapt nominal refresh period on steady 60/50/30/25/24p cadences */
-                double snapped = snap_display_interval_ms(dtMs);
-                if (snapped > 0.0 && fabs(snapped - g_stats.prevCadenceMs) < 0.1) {
-                    g_stats.steadyCadenceCount++;
-                    if (g_stats.steadyCadenceCount >= 3)
-                        g_stats.nominalFrameMs = snapped;
-                } else {
-                    g_stats.prevCadenceMs = snapped;
-                    g_stats.steadyCadenceCount = snapped > 0.0 ? 1 : 0;
-                }
-
-                /* Count missed display refreshes ONLY when glass actually drew this frame,
-                 * relative to the active display refresh cadence (never penalizing 24p video). */
-                if (g_stats.glassDrawsCurFrame > 0 && dtMs > g_stats.nominalFrameMs * 1.41) {
-                    int cycles = (int)lrint(dtMs / g_stats.nominalFrameMs) - 1;
-                    if (cycles > 0) {
-                        g_stats.missedVsyncFrames++;
-                        g_stats.missedVsyncCycles += (uint64_t)cycles;
-                    }
-                }
-            }
-        }
-        g_stats.lastSwapNs = now;
-        g_stats.totalSwaps++;
-        g_stats.glassDrawsLastFrame = g_stats.glassDrawsCurFrame;
+        int quads = g_stats.glassDrawsCurFrame;
         g_stats.glassDrawsCurFrame = 0;
         tls_armedSlots = 0;
         for (int p = 0; p < NUM_ROI_PRESETS; ++p) {
             tls_roiGeomHash[p] = FNV1A_INIT;
             tls_roiTexHash[p] = FNV1A_INIT;
         }
-        poll_runtime_mode_and_dump_stats();
+        unsigned slots = g_stats.drawnSlots;
+        g_stats.drawnSlots = 0;
+        if (presented) {
+            g_stats.presentedSlots = slots;
+            record_present(mono_ns(), quads);
+        } else {
+            g_stats.failedSwaps++;
+            g_stats.lastSwapNs = 0;
+        }
     }
-    return real_eglSwapBuffers(dpy, surface);
+    return presented;
 }

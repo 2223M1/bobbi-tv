@@ -183,7 +183,7 @@ def test_normal_zip_has_its_own_completed_generation(tmp_path, monkeypatch, case
     if case == 'wrong-kodi': exe.write_bytes(b'unknown')
     if case.startswith('stock-'):
         exe.write_bytes(b'qualified-stock')
-        monkeypatch.setattr(guard, 'STOCK_CE213_AMLOGIC_NG', guard.sha(exe))
+        monkeypatch.setattr(guard, 'KODI_R10_EMBEDDED', guard.sha(exe))
         if case == 'stock-without-journal':
             journal.unlink()
             state.write_text(json.dumps(dict(sequence=seq, versions=versions)))

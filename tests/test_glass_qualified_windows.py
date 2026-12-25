@@ -505,3 +505,61 @@ def test_query_detecting_a_window_change_revokes_previous_evidence(qualified_ren
     assert s.tick() == 'probe'
     s.publish(12)
     assert s.tick() == 'live'
+
+
+def test_transient_mapped_library_read_failure_retries_without_sticky_negative(qualified_renderer, monkeypatch):
+    s = qualified_renderer
+    gs.glass_host.clear_renderer_process_cache()
+    digest = gs.boot.sha
+    attempts = []
+
+    def read(path):
+        attempts.append(path)
+        if len(attempts) == 1:
+            raise OSError('temporary read failure')
+        return digest(path)
+
+    monkeypatch.setattr(gs.boot, 'sha', read)
+    s.publish(10)
+    assert s.tick() == 'classic'
+    s.now += .3
+    assert s.tick() == 'probe'
+    s.publish(11)
+    assert s.tick() == 'live'
+    assert len(attempts) == 2
+
+
+def test_recycled_pid_must_prove_new_mapping(qualified_renderer):
+    s = qualified_renderer
+    s.live()
+    proc = gs.HostOptics.proc_root
+    pid = os.getpid()
+    folder = proc / str(pid)
+    (folder / 'stat').write_text(f'{pid} (kodi.bin) S ' + ' '.join(['0'] * 18 + ['10555', '0']))
+    (folder / 'maps').write_text('')
+    ticks, mapped, _ = gs.glass_host.renderer_process(proc, pid, s.runtime, gs.HostOptics.storage)
+    assert ticks == 10555 and mapped is False
+
+
+@pytest.mark.parametrize('filename', sorted(gs._modal_paths()))
+def test_only_manifest_listed_dialog_receives_its_own_modal_frame(qualified_renderer, filename):
+    s = qualified_renderer
+    s.live()
+    s.surface[:] = 10000, 13002
+    home = s.gui.Window
+    props = {'xmlfile': 'special://home/addons/' + filename}
+    dialog = SimpleNamespace(getProperty=props.get, setProperty=props.__setitem__)
+    s.gui.Window = lambda wid: dialog if wid == 13002 else home(wid)
+    assert DRAW_MODE not in props
+    for count in (12, 13):
+        s.publish(count, glass_slots_last_frame=1)
+        assert s.tick() == props[DRAW_MODE] == 'probe'
+    s.publish(14, glass_slots_last_frame=8)
+    assert s.tick() == props[DRAW_MODE] == 'live'
+    s.surface[1] = 0
+    assert s.tick() != 'live' and not props[DRAW_MODE]
+    # Same transient numeric ID and basename, different add-on.
+    props['xmlfile'] = '/storage/.kodi/addons/other/' + filename.split('/', 1)[1]
+    s.surface[1] = 13002
+    s.publish(15, glass_slots_last_frame=8)
+    assert s.tick() == 'classic' and not props[DRAW_MODE]

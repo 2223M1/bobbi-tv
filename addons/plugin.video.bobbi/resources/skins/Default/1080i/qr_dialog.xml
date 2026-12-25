@@ -18,7 +18,7 @@
     <control type="image">
       <width>1</width><height>1</height>
       <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-modal.png</texture>
-      <visible>[Skin.HasSetting(BobbiLiquidGlassEnabled) + [String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live) | String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),probe)]]</visible>
+      <visible>[[Skin.HasSetting(BobbiLiquidGlassEnabled) | Skin.HasSetting(BobbiLiquidGlassAuto)] + [String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),live) | String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),probe)]]</visible><animation effect="slide" start="0,0" end="4,0" time="100" pulse="true" condition="String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),probe)">Conditional</animation>
     </control>
     <control type="image">
       <width>900</width><height>460</height>

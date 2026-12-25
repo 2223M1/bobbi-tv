@@ -1,5 +1,7 @@
 """Default Cinema optics are independent of explicit CE launcher consent."""
 import hashlib
+import json
+from functools import lru_cache
 import os
 from pathlib import Path
 import tempfile
@@ -56,7 +58,7 @@ SETTING = 'BobbiLiquidGlassEnabled'
 AUTO = 'BobbiLiquidGlassAuto'
 DISABLED = 'BobbiLiquidGlassDisabled'
 SKIN = 'skin.bobbi.cinema'
-GUARD_HASH = '1ff7ea02b18b66ebef421d8a151170f7e1b2693bda3aab3f05f90ca59a3580e2'
+GUARD_HASH = '3906d9351749e1ffd35edee01951e20505b6070058778ca6ff130f54e5b65a97'
 CE2254_PROBE_HASH = '2de4f5e5dd11059ebb55304b5d2b6e5482ad17b9c1fa80346773c5d48a5195dd'
 WAVE5_HASH = '91d9edcec1b6b080609659a8eb82b59a8c32f0e8bc8fe63a704eabcbf4432f3b'
 CE2254_HASH = 'c4bcf36c5b3b6c78b6b4ce6459ae6112ff4d7eac50db9ac73956825e271131a1'
@@ -215,13 +217,14 @@ class HostOptics:
         state = self.storage / '.local/share/bobbi-private-updates/state.json'
         journal = self.storage / '.kodi/userdata/addon_data/script.bobbi.start/installation.json'
         release = boot._release(state, journal)
-        if (release is None or not journal.exists() or release.get('phase') != 'complete'
+        if (release is None or not journal.exists() or release.get('phase') not in ('complete', 'restored')
                 or (release['sequence'] not in boot.OPT_IN_SEQUENCES
                     and release['sequence'] <= boot.ZIP_JUKU_CONVERGENCE)):
             return False
         with self.exe.open('rb') as handle:
             exe_magic = handle.read(4)
-        if self.lib_dirs is not None or exe_magic == b'\x7fELF' or release['sequence'] > boot.ZIP_JUKU_CONVERGENCE:
+        if (release['sequence'] <= boot.ZIP_JUKU_CONVERGENCE
+                and (self.lib_dirs is not None or exe_magic == b'\x7fELF')):
             if not self.qualify()['ok']:
                 return False
         return boot.verified_module(
@@ -278,12 +281,16 @@ class HostOptics:
         is_ce = coreelec()
         # Automatic appearance can use a mapped renderer. It never arms a
         # launcher or claims that an old drop-in is pending a restart.
-        check_host = user_on and is_ce and not automatic
+        process = (glass_host.renderer_process(self.proc_root, os.getpid() if pid is None else pid,
+                                               boot.RUNTIME, self.storage) if user_on and is_ce else None)
+        # An already mapped process can prove rendering from the heartbeat.
+        # Full installation qualification is only needed to offer a new launch.
+        check_host = process is not None and process[1] is False and not automatic
         owned_86 = check_host and self.drop.exists() and (_matches(self.drop, UNIT) or _previous(self.drop))
         return glass_host.inspect_runtime_status(
             opted_in=user_on, is_coreelec=is_ce, host_available=check_host and self.available(),
             owned_86_present=owned_86, storage=self.storage, runtime_dir=boot.RUNTIME,
-            proc_root=self.proc_root, pid=pid, now=now, cjk=use_cjk,
+            proc_root=self.proc_root, pid=pid, now=now, cjk=use_cjk, process=process,
         )
 
 
@@ -365,14 +372,6 @@ class _GlassWindowState:
         self.publish_draw_mode('classic')
 
 
-def _publish_classic(window):
-    _GlassWindowState(window).publish_classic()
-
-
-def _publish_status(window, status):
-    _GlassWindowState(window).publish_status(status)
-
-
 def _is_master_profile():
     from .paths import profile_root
     try:
@@ -389,14 +388,34 @@ def _draw_mode(status):
     return 'probe' if status.get('detail') in ('AWAITING_GLASS_DRAW', 'AWAITING_NEXT_FRAME') else 'classic'
 
 
-def _publish_draw_mode(window, mode, surface=None):
-    _GlassWindowState(window).publish_draw_mode(mode, surface)
+# Native windows have stable IDs. Python's WindowXML reuses 13000-series
+# IDs, so only a manifest-listed XML with its own modal draw can qualify.
+@lru_cache(maxsize=1)
+def _modal_paths():
+    path = Path(__file__).resolve().parents[3] / boot.GLASS_ASSETS_FILE
+    data = json.loads(path.read_bytes())
+    return frozenset(data['modal_dialogs'])
 
 
-# A mapped renderer can tint an unverified Python WindowXMLDialog before it has
-# produced a verifiable glass quad. These native Bobbi Cinema skin surfaces all
-# author LGBarrier* + lg-*.png assets and were verified on AM6B+; unverified
-# Python dialogs (13000..13099) and classic matte pages keep classic surfaces.
+def _modal_path(gui, window_id):
+    if type(window_id) is not int or not 13000 <= window_id < 13100:
+        return None
+    try:
+        xml = gui.Window(window_id).getProperty('xmlfile') or ''
+        for prefix in ('special://home/addons/', '/storage/.kodi/addons/'):
+            if xml.startswith(prefix) and xml[len(prefix):] in _modal_paths():
+                return xml[len(prefix):]
+    except (OSError, RuntimeError, AttributeError, ValueError, TypeError, KeyError):
+        pass
+    return None
+
+
+def _modal_window(surface):
+    if surface and len(surface) == 3 and surface[2] != 'navigation':
+        return surface[0] if surface[1] in (-1, 0, 9999) else surface[1]
+    return None
+
+
 _GLASS_WINDOWS = frozenset((
     10000,  # Home (Hero glass pills + SideNav / TopNav)
     10001,  # MyPrograms
@@ -434,6 +453,10 @@ def _qualified(surface):
         return False
     base, dialog = surface[:2]
     if len(surface) == 3:
+        modal = _modal_window(surface)
+        if modal is not None:
+            return (base > 0 and base != 9999 and 13000 <= modal < 13100
+                    and isinstance(surface[2], str) and surface[2] in _modal_paths())
         return (base in _SETTINGS_WINDOWS and dialog in (-1, 0, 9999)
                 and surface[2] == 'navigation')
     if base <= 0 or base == 9999:
@@ -465,6 +488,7 @@ class RendererWatch:
     """Service-owned observer: no signing/asset scans on the playback tick."""
     def __init__(self):
         self.fresh = _fresh_profile()
+        self.modal = None
         self.process = None
         self.ce = coreelec()
         self._clear_frame()
@@ -487,7 +511,8 @@ class RendererWatch:
                 import xbmc
                 if xbmc.getCondVisibility(_SETTINGS_NAV) is True:
                     return base, dialog, 'navigation'
-            return base, dialog
+            modal = _modal_path(gui, base if dialog in (-1, 0, 9999) else dialog)
+            return (base, dialog, modal) if modal else (base, dialog)
         except (AttributeError, RuntimeError):
             return None
 
@@ -517,7 +542,7 @@ class RendererWatch:
         if self.process is None:
             self.process = glass_host.renderer_process(
                 HostOptics.proc_root, os.getpid(), boot.RUNTIME, HostOptics.storage)
-        if self.process[0] is None or self.process[1] is None:
+        if self.process[0] is None or self.process[1] is None or (self.process[1] and self.process[2] is None):
             self.process = None  # Retry a transient /proc failure on the next poll.
             return False
         return self.process[1] is True
@@ -547,6 +572,14 @@ class RendererWatch:
             # Retain exactly the sample observed fresh on this
             # surface; neither the clock nor a query grants live.
             mode, status = self.frame[2:]
+        elif (detail == 'STATS_EXPIRED' and status.get('rendering_enabled')
+              and stamp and not self.disabled
+              and (self.probe_since is not None or (self.frame and self.frame[0] != surface))):
+            # After a surface change smart redraw can stop before the observer
+            # runs. Request a bounded probe without inheriting either the old
+            # quad or its swap counter. Two fresh samples still have to agree.
+            self.last_swaps, self.advancing, self.frame = None, False, None
+            mode, status = 'probe', _awaiting_next_frame(status)
         elif (status.get('control_on') and now < self.resume_until
               and detail in ('STATS_EXPIRED','RENDERER_RUNTIME_DISABLED')):
             mode = 'probe'
@@ -569,6 +602,10 @@ class RendererWatch:
 
     def _surface_status(self, status, surface):
         now = time.monotonic()
+        if _modal_window(surface) is not None and status['state'] == 'live_active':
+            slots = status.get('glass_slots_last_frame')
+            if type(slots) is not int or not slots & (1 << 3):
+                status = _awaiting_next_frame(status)
         mode, status = self._frame_status(status, surface, now)
         if not _qualified(surface) or self.probe_blocked:
             return 'classic', _classic_surface(status)
@@ -581,6 +618,25 @@ class RendererWatch:
         elif mode == 'live':
             self.probe_since = None
         return mode, status
+
+    def _publish_modal(self, gui, surface, mode):
+        # Window-local mode starts empty (classic). Never retain a Window
+        # handle past its lifetime, or clear a different dialog reusing the ID.
+        if self.modal and self.modal != surface:
+            previous = _modal_window(self.modal)
+            if _modal_path(gui, previous) == self.modal[2]:
+                try:
+                    gui.Window(previous).setProperty(PROP_DRAW_MODE, '')
+                except RuntimeError:
+                    pass
+            self.modal = None
+        current = _modal_window(surface)
+        if current is not None and _modal_path(gui, current) == surface[2]:
+            try:
+                _GlassWindowState(gui.Window(current)).set_if_changed(PROP_DRAW_MODE, mode)
+                self.modal = surface
+            except RuntimeError:
+                self.modal = None
 
     def tick(self):
         import xbmc
@@ -638,11 +694,13 @@ class RendererWatch:
                 self.disabled, self.resume_until = False, 0.0
                 self.probe_window = None
                 self.probe_blocked = False
+            self._publish_modal(xbmcgui, surface, mode)
             state.set_observer(observing)
             state.publish_draw_mode(mode, surface)
 
     def close(self):
         import xbmcgui
+        self._publish_modal(xbmcgui, None, 'classic')
         _GlassWindowState(xbmcgui.Window(10000)).close()
 
 

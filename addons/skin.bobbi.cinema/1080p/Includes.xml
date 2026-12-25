@@ -225,7 +225,7 @@
        smartredraw (algorithmdirtyregions=3) submits the 2nd advancing swap on
        stationary qualified windows; stops immediately on live or classic. -->
   <include name="LGProbePulse">
-    <animation effect="slide" start="0,0" end="4,0" time="100" pulse="true" condition="String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),probe) + [!Skin.HasSetting(BobbiReduceMotion) | Skin.HasSetting(BobbiReduceMotion)]">Conditional</animation>
+    <animation effect="slide" start="0,0" end="4,0" time="100" pulse="true" condition="String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),probe)">Conditional</animation>
   </include>
   <include name="LGBarrierScene">
     <control type="image">

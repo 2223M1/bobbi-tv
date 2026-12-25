@@ -21,7 +21,16 @@ static GLuint test_program, test_bg_program, test_base, test_barrier, test_diffu
 static GLint test_bg_unicol_loc = -1;
 static unsigned long long test_now = 1000000000ULL;
 static unsigned char test_initial_center[4];
+static GLuint separate_read;
+static const char *test_mode = "1080p60hz";
+static EGLBoolean fail_swap(EGLDisplay display, EGLSurface surface) {
+    (void)display;
+    (void)surface;
+    return EGL_FALSE;
+}
 static FILE *test_fopen(const char *path, const char *mode) {
+    if (strcmp(path, "/sys/class/display/mode") == 0)
+        return fmemopen((void *)test_mode, strlen(test_mode), "r");
     char target[4096];
     const char prefix[] = "/run/bobbi-glass/";
     if (strncmp(path, prefix, sizeof(prefix) - 1) == 0) {
@@ -53,6 +62,11 @@ static int test_clock_gettime(clockid_t clock, struct timespec *ts) {
 #undef rename
 #undef clock_gettime
 
+static void reject_blit(GLint x, GLint y, GLint w, GLint h,
+                        GLint u, GLint v, GLint a, GLint b, GLbitfield mask, GLenum filter) {
+    (void)x; (void)y; (void)w; (void)h; (void)u; (void)v; (void)a; (void)b; (void)mask; (void)filter;
+    real_glEnable(0xFFFF); /* induce GL_INVALID_ENUM for the capability probe */
+}
 static void mode_file(int enabled) {
     FILE *f = test_fopen("/run/bobbi-glass/mode", "w");
     assert(f);
@@ -175,6 +189,11 @@ static int draw_tinted_frame(EGLDisplay display, EGLSurface surface, const char 
     glUseProgram(0);
     GLenum error = glGetError();
     assert(error == GL_NO_ERROR);
+    if (separate_read) {
+        glGetIntegerv(0x8CAA /* GL_READ_FRAMEBUFFER_BINDING */, &restored);
+        assert((GLuint)restored == separate_read);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    }
     glReadPixels(160, 120, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, out_center);
     assert(glGetError() == GL_NO_ERROR);
     assert(out_center[3] == 255);
@@ -206,7 +225,8 @@ int main(int argc, char **argv) {
     assert(eglChooseConfig(display, attr, &config, 1, &count) && count == 1);
     EGLint size[] = {EGL_WIDTH, 320, EGL_HEIGHT, 240, EGL_NONE};
     EGLSurface surface = eglCreatePbufferSurface(display, config, size);
-    EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
+    const int requested = getenv("TEST_ES3") ? 3 : 2;
+    EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, requested, EGL_NONE};
     EGLContext context = eglCreateContext(display, config, EGL_NO_CONTEXT, version);
     assert(surface != EGL_NO_SURFACE && context != EGL_NO_CONTEXT);
     assert(eglMakeCurrent(display, surface, surface, context));
@@ -304,5 +324,77 @@ int main(int argc, char **argv) {
     assert(g_stats.blurRuns == runs_before + 1);
     assert(g_stats.blurCacheHits == hits_before);
     assert(strcmp(g_gpu.slots[3].lastReason, "scene_geom") == 0);
+    /* A five-frame color ramp with no sixth frame. An identical texture ID
+     * does not authorize skipping the final dirty capture on smart redraw. */
+    assert(g_gpu.isGles3 == (requested == 3));
+    assert(g_gpu.blitSupported == (requested == 3));
+    assert((g_gpu.slots[3].texSharp != 0) == (requested == 2));
+    unsigned char ramp[4] = {0};
+    for (int i = 0; i < 5; ++i) {
+        test_now += 16666667ULL;
+        int old_buffer = g_gpu.slots[3].activeBuf;
+        char phase[32];
+        snprintf(phase, sizeof(phase), "fast-%d", i);
+        runs_before = g_stats.blurRuns;
+        assert(draw_tinted_frame(display, surface, phase, .1f + .2f*i, .11f, .92f - .2f*i, 1.f, ramp));
+        assert(g_stats.blurRuns == runs_before + 1);
+        assert(g_gpu.slots[3].activeBuf != old_buffer);
+        assert(g_stats.presentedSlots == (1u << 3));
+    }
+    assert(ramp[0] > ramp[2] + 40);
+
+    if (requested == 3) {
+        glGenFramebuffers(1, &separate_read);
+        assert(separate_read != 0);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, separate_read);
+        test_now += 16666667ULL;
+        assert(draw_tinted_frame(display, surface, "split-read", .1f, .12f, .93f, 1.f, ramp));
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, separate_read);
+        glDeleteFramebuffers(1, &separate_read);
+        assert(tls_readFbo == 0);
+        separate_read = 0;
+        PFN_glBlitFramebuffer original_blit = real_glBlitFramebuffer;
+        real_glBlitFramebuffer = reject_blit;
+        g_gpu.blitVerifiedFbo = -1;
+        test_now += 16666667ULL;
+        assert(draw_tinted_frame(display, surface, "blit-rejected", .95f, .09f, .1f, 1.f, ramp));
+        assert(!g_gpu.blitSupported && g_gpu.slots[3].texSharp);
+        assert(ramp[0] > ramp[2] + 40);
+        real_glBlitFramebuffer = original_blit;
+    }
+
+    /* A failed swap is not a fresh frame and must not confirm live glass. */
+    PFN_eglSwapBuffers swap = real_eglSwapBuffers;
+    uint64_t before = g_stats.totalSwaps;
+    real_eglSwapBuffers = fail_swap;
+    g_stats.glassDrawsCurFrame = 1;
+    test_now += 1000000000ULL;
+    assert(eglSwapBuffers(display, surface) == EGL_FALSE);
+    assert(g_stats.totalSwaps == before && g_stats.glassDrawsCurFrame == 0);
+    real_eglSwapBuffers = swap;
+    assert(g_stats.failedSwaps == 1);
+
+    /* Do not call a 30 fps UI a 30 Hz display. Do not count native 24p
+     * presentation as repeated missed refreshes on a real 24 Hz output. */
+    test_mode = "1080p60hz";
+    record_present(test_now, 1);
+    uint64_t missed = g_stats.missedVsyncFrames;
+    for (int i = 0; i < 24; ++i)
+        record_present(test_now += 33333333ULL, 1);
+    assert(g_stats.missedVsyncFrames == missed + 24);
+    test_mode = "2160p24hz";
+    record_present(test_now += 1100000000ULL, 1);
+    for (int i = 0; i < 24; ++i)
+        record_present(test_now += 41666667ULL, 1);
+    assert(g_stats.missedVsyncFrames == missed + 24);
+    uint64_t gaps = g_stats.longSwapGaps;
+    record_present(test_now += 125000000ULL, 1);
+    assert(g_stats.longSwapGaps == gaps + 1);
+    assert(g_stats.missedVsyncFrames == missed + 24);
+    test_mode = "unknown";
+    assert(display_interval_ms() == 0.0);
+    printf("{\"gles\":%d,\"tail_pixel_verified\":true,\"failed_swap_excluded\":true,"
+           "\"cadence_60_24_verified\":true,\"capture_path\":\"%s\"}\n", requested,
+           requested == 3 ? "blit_and_rejected_blit_copy" : "es2_copy");
     return 0;
 }

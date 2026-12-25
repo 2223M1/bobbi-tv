@@ -32,6 +32,12 @@ CRITICAL_XML_AND_FONT_PATHS = (
     'skin.bobbi.cinema/1080p/Home.xml',
     'skin.bobbi.cinema/1080p/Includes.xml',
     'skin.bobbi.cinema/1080p/Includes_Home.xml',
+    'skin.bobbi.cinema/1080p/Variables.xml',
+    'skin.bobbi.cinema/1080p/Includes_HomeHero.generated.xml',
+    'skin.bobbi.cinema/1080p/Includes_HomeRails.generated.xml',
+    'skin.bobbi.cinema/1080p/Includes_HomeNav.generated.xml',
+    'skin.bobbi.cinema/1080p/Includes_Dialogs.xml',
+    'skin.bobbi.cinema/1080p/MyVideoNav.xml',
     'skin.bobbi.cinema/1080p/Includes_Views.xml',
     'skin.bobbi.cinema/fonts/BobbiTV-CCMedium.ttf',
 )
@@ -171,6 +177,16 @@ def build_manifest(root: Path = ROOT) -> dict[str, object]:
             raise FileNotFoundError(f'Missing critical glass asset: {target}')
         materials[rel] = sha256_file(target)
 
+    # Python dialogs have transient IDs. Bind the complete path to the same
+    # checked materials as the modal barrier and require their own frame proof.
+    dialogs = []
+    for addon in ('plugin.video.bobbi', 'script.bobbi.setup', 'script.module.bobbi.platform'):
+        for path in sorted((addons / addon / 'resources/skins/Default/1080i').glob('*.xml')):
+            if b'lg-barrier-modal.png' in path.read_bytes():
+                rel = path.relative_to(addons).as_posix()
+                dialogs.append(rel)
+                materials[rel] = sha256_file(path)
+
     skin_glass = addons / SKIN_GLASS_REL
     plugin_glass = addons / PLUGIN_GLASS_REL
     skin_tags = sorted(p.name for p in skin_glass.glob('lg-*.png'))
@@ -208,6 +224,7 @@ def build_manifest(root: Path = ROOT) -> dict[str, object]:
         'renderer_sha256': hashlib.sha256(renderer_raw).hexdigest(),
         'renderer_bytes': len(renderer_raw),
         'required_addons': list(REQUIRED_ADDONS),
+        'modal_dialogs': sorted(dialogs),
         'materials': dict(sorted(materials.items())),
         'tags': dict(sorted(tags_meta.items())),
     }

@@ -10,7 +10,10 @@ from xml.etree import ElementTree as ET
 
 KODI = 'b0b6ffeeefdd464f36793fd55f24c1fcdf74c909db8729a9e0d3214280617d08'
 KODI_R10_RETURN_ANCHOR = '1d6741b90dd6aa40e090bd5b4c761fce20f7339cf640ffcdb903deb7e292f615'
-STOCK_CE213_AMLOGIC_NG = '793194b0e506a61ab2f1a065fb7dd0395c80d281fe853e48f1150adbc2879b2e'
+# CoreELEC 21.3-Omega, Amlogic-ng.arm, published SYSTEM from the official tar.
+STOCK_CE213_AMLOGIC_NG = '855ad0dcae612ad3590b1962ef8d0239bedbc2badd28d97cc49bf79fc73e528e'
+# Older locally reviewed R10 image. Its on-disk binary has private Player.Bobi methods.
+KODI_R10_EMBEDDED = '793194b0e506a61ab2f1a065fb7dd0395c80d281fe853e48f1150adbc2879b2e'
 RENDERER = '489981a67e828f23ac866d22ca3ac4223c095d2382d23e684dc6a6c649b52dd7'
 REFINED = 2026102159
 REFINED_EOF = 2026102160
@@ -58,7 +61,8 @@ REFINED_RENDERER = 'd09f0df617dd7be20ccb6250c920a1c1d8433aac68ccac123a53ae176d99
 CE2240_RENDERER = '43ce08d19e4b876df9d60c81185344b80a1b868a30eeaa81df7167929ccac399'
 CE2254_RENDERER = '412845696b3370d7e190ee4045138cda46855bd6f8d2c7c99a0c7bc9a37c0647'
 WAVE5_RENDERER = '2bd2a0984b64447968842ea55a2355213e6e5a92bf897bb632e6e3035a6d4289'
-PACKAGED_RENDERER = '7e9f6382a02166cb5dfcfe60d482058301c097394f635cfc57efdf1cc1be35ec'
+PACKAGED_RENDERER = '4fecd295d4c184ffa675e6ee34f1eaa6102a260cd0d373d7f18bb30dacd2bd75'
+CE2254_PROBE_RENDERER = '7e9f6382a02166cb5dfcfe60d482058301c097394f635cfc57efdf1cc1be35ec'
 SIDEBAR_MARKER = 'fe299cbb759a663fc65df4c4eb45b58c29b7d9e6d00fd8a899f85a55e8fa7e07'
 REFINED_FILES = {
     'skin.bobbi.cinema/media/bobi/atv/lg-barrier-sidebar.png': SIDEBAR_MARKER,
@@ -695,6 +699,7 @@ def qualify_host(executable, renderer, *, lib_dirs=None, expected_renderer_sha=P
         resolved_libs = {}
         lib_shas = {}
         lib_elfs = {}
+        by_file = {}
         for soname in needed:
             if '/' in soname or '\\' in soname or soname in ('', '.', '..'):
                 return {'ok': False, 'reason': f'INVALID_SONAME:{soname}'}
@@ -710,7 +715,13 @@ def qualify_host(executable, renderer, *, lib_dirs=None, expected_renderer_sha=P
                     break
             if found is None:
                 return {'ok': False, 'reason': f'MISSING_DT_NEEDED:{soname}'}
-            dep_elf = inspect_elf32_arm(found, require_sections=False)
+            # On Mali, EGL and GLES are often symlinks to the same large ELF.
+            # Reuse only this call's fully inspected file, never an old install.
+            identity = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+            dep_elf = by_file.get(identity) if st.st_ino else None
+            if dep_elf is None:
+                dep_elf = inspect_elf32_arm(found, require_sections=False)
+                by_file[identity] = dep_elf
             if not dep_elf['ok']:
                 return {'ok': False, 'reason': f'INVALID_DEP_ELF:{soname}:{dep_elf["reason"]}'}
             resolved_libs[soname] = str(found)
@@ -769,7 +780,12 @@ def verify_glass_assets(addons):
             or data.get('renderer_sha256') != PACKAGED_RENDERER):
         return None
     materials = data.get('materials')
-    if not isinstance(materials, dict) or len(materials) < 33:
+    if (not isinstance(materials, dict) or len(materials) < 33
+            or 'skin.bobbi.cinema/1080p/Variables.xml' not in materials):
+        return None
+    dialogs = data.get('modal_dialogs', [])
+    if (not isinstance(dialogs, list) or any(not isinstance(path, str) or path not in materials
+                                             for path in dialogs)):
         return None
     addons_root = Path(addons)
     for rel, expected in materials.items():
@@ -954,10 +970,10 @@ def verified_module(state, addons, executable, module=None, *, installation=None
             return None
 
         host = sha(executable)
-        stock_install = (host == STOCK_CE213_AMLOGIC_NG and sequence in STOCK_SEQUENCES
+        legacy_install = (host == KODI_R10_EMBEDDED and sequence in STOCK_SEQUENCES
                          and installation is not None and data.get('phase') == 'complete'
                          and _record(installation) == data)
-        if (sha(module) == (REFINED_RENDERER if refined else RENDERER) and (host == KODI or stock_install)
+        if (sha(module) == (REFINED_RENDERER if refined else RENDERER) and (host == KODI or legacy_install)
                 and _release(state, installation) == data):
             return module
     except (OSError, ET.ParseError, ValueError, KeyError, TypeError, AttributeError):

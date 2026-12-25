@@ -559,6 +559,7 @@ def test_classic_sheets_lighten_scrims_without_changing_liquid_defaults():
     assert {(c.findtext('visible'),c.find('texture').get('colordiffuse')) for c in scrim.findall('control')} == {
         (mode,'classic_scrim'),(mode[1:],'4D000000')}
     checked = set()
+    mode = '!String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),live)'
     for path in (MIRROR.parents[2]/'1080i').glob('*.xml'):
         for c in ET.parse(path).iter('control'):
             for anim in c.findall("animation[@time='0']"):
@@ -719,6 +720,9 @@ def test_plugin_dialogs_use_the_classic_panel_colour_without_requiring_bobbi_ski
             barrier = controls[controls.index(face)-1]
             assert barrier.findtext('texture') == 'bobbi/glass/lg-barrier-modal.png'
             assert ',probe)' in barrier.findtext('visible') and ',live)' in barrier.findtext('visible')
+            assert 'Window(Home).Property(Bobbi.Glass.DrawMode)' not in barrier.findtext('visible')
+            assert barrier.find("animation[@pulse='true']").get('condition') == (
+                'String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),probe)')
             covered.add(path.stem)
     assert {'resume_dialog', 'search_status', 'qr_dialog', 'playing_next'} <= covered
 
@@ -818,8 +822,11 @@ def test_glass_probe_pulse_keeps_smartredraw_alive_only_during_probe_and_no_empt
     assert anim is not None
     assert anim.get('effect') == 'slide'
     assert anim.get('pulse') == 'true'
-    assert 'String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),probe)' in (anim.get('condition') or '')
-    assert 'Skin.HasSetting(BobbiReduceMotion)' in (anim.get('condition') or '')
+    assert anim.get('condition') == 'String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),probe)'
+    for parent in includes.findall(".//control[include='LGProbePulse']"):
+        assert parent.get('type') == 'image' and parent.findtext('width') == parent.findtext('height') == '1'
+        assert parent.find('texture').get('colordiffuse') == '01FFFFFF'
+        assert parent.findtext('texture').startswith('bobbi/glass/lg-barrier-')
     for name in ('LGBarrierScene', 'LGBarrierHero', 'LGBarrierNav',
                  'LGBarrierSidebar', 'LGBarrierCC', 'LGBarrierModal'):
         barrier = includes.find(f"include[@name='{name}']/control[@type='image']")

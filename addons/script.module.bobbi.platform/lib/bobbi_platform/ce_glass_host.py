@@ -498,37 +498,39 @@ def _cached_so_sha(mapped_path: Path) -> str:
     return digest
 
 
-def is_renderer_mapped(maps_path: Path, runtime_dir: Path, storage: Path) -> bool | None:
+def mapped_renderer_digest(maps_path: Path, runtime_dir: Path, storage: Path, *, verify_inode=False):
+    """Return the mapped file hash, empty for absent, or None for an inconclusive read."""
     try:
         lines = maps_path.read_text(encoding='utf-8', errors='replace').splitlines()
-    except OSError:
-        return None
-    local_share = storage / '.local/share'
-    for line in lines:
-        if 'libbobbi_liquid_glass.so' not in line:
-            continue
-        fields = line.split(maxsplit=5)
-        if len(fields) != 6 or 'x' not in fields[1]:
-            continue
-        mapped_path = Path(fields[-1])
-        if mapped_path.name != 'libbobbi_liquid_glass.so':
-            continue
-        if mapped_path.parent == runtime_dir or local_share in mapped_path.parents:
-            try:
-                if _cached_so_sha(mapped_path) in (
-                    boot.REFINED_RENDERER,
-                    boot.CE2240_RENDERER,
-                    boot.CE2254_RENDERER,
-                    boot.WAVE5_RENDERER,
-                    boot.PACKAGED_RENDERER,
-                ):
-                    return True
-            except OSError:
+        local_share = storage / '.local/share'
+        for line in lines:
+            if 'libbobbi_liquid_glass.so' not in line:
                 continue
-    return False
+            fields = line.split(maxsplit=5)
+            if len(fields) != 6 or 'x' not in fields[1]:
+                continue
+            mapped = Path(fields[-1])
+            if (mapped.name != 'libbobbi_liquid_glass.so'
+                    or (mapped.parent != runtime_dir and local_share not in mapped.parents)):
+                continue
+            if verify_inode:
+                info = mapped.stat()
+                device = tuple(int(value, 16) for value in fields[3].split(':'))
+                if device != (os.major(info.st_dev), os.minor(info.st_dev)) or int(fields[4]) != info.st_ino:
+                    return None
+                return boot.sha(mapped)
+            return _cached_so_sha(mapped)
+    except (OSError, ValueError):
+        return None
+    return ''
 
 
-_is_renderer_mapped = is_renderer_mapped
+def is_renderer_mapped(maps_path: Path, runtime_dir: Path, storage: Path) -> bool | None:
+    digest = mapped_renderer_digest(maps_path, runtime_dir, storage)
+    if digest is None:
+        return None
+    return digest in (boot.PACKAGED_RENDERER, boot.CE2254_PROBE_RENDERER, boot.WAVE5_RENDERER,
+                      boot.CE2254_RENDERER, boot.CE2240_RENDERER, boot.REFINED_RENDERER)
 
 
 def renderer_process(proc_root, pid, runtime_dir, storage, *, use_cache: bool = True):
@@ -540,18 +542,18 @@ def renderer_process(proc_root, pid, runtime_dir, storage, *, use_cache: bool = 
     storage_path = Path(storage)
     pid_int = int(pid)
     cache_key = (str(proc_path), pid_int, str(runtime_path), str(storage_path))
-    if use_cache:
-        cached = _PROCESS_CACHE.get(cache_key)
-        if cached is not None:
-            return cached
     pid_dir = proc_path / str(pid_int)
-    if not pid_dir.exists():
+    if not pid_dir.exists() and pid_int == os.getpid():
         pid_dir = proc_path / 'self'
     ticks = _proc_start_ticks(pid_dir / 'stat')
+    if use_cache:
+        cached = _PROCESS_CACHE.get(cache_key)
+        if cached is not None and cached[0] == ticks:
+            return cached
     mapped = is_renderer_mapped(pid_dir / 'maps', runtime_path, storage_path)
     epoch = _proc_start_epoch(proc_path, pid_int, ticks) if mapped and ticks is not None else None
     result = (ticks, mapped, epoch)
-    if use_cache and ticks is not None and mapped is not None:
+    if use_cache and ticks is not None and mapped is not None and (not mapped or epoch is not None):
         _PROCESS_CACHE[cache_key] = result
     return result
 
@@ -669,7 +671,8 @@ def inspect_runtime_status(
     sample = (cur_pid, start_ticks, st_info.st_dev, st_info.st_ino,
               st_info.st_mtime_ns, hashlib.sha256(raw).hexdigest())
     observation = {'pid': cur_pid, 'starttime_ticks': start_ticks,
-                   'sample': sample, 'control_on': control_on}
+                   'sample': sample, 'control_on': control_on,
+                   'rendering_enabled': type(stats_data.get('enabled')) is int and stats_data['enabled'] == 1}
     if type(stats_data.get('total_swaps')) is int and stats_data['total_swaps'] > 0:
         # A validated counter can establish a resume baseline even when this
         # sample is disabled or old. It never qualifies that sample as live.
@@ -703,6 +706,7 @@ def inspect_runtime_status(
                 'tags_registered': tags,
                 'blur_runs': blur_runs,
                 'glass_quads_last_frame': quads,
+                'glass_slots_last_frame': stats_data.get('glass_slots_last_frame'),
             },
         )
 

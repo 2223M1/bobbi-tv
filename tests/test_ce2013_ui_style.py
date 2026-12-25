@@ -36,7 +36,9 @@ def test_new_panels_have_shared_palette_focus_motion_and_real_textures():
         focus = list(root.iter('texturefocus'))
         assert focus and all(node.get('colordiffuse') == 'FFFFFFFF' for node in focus)
         for animation in root.iter('animation'):
-            if animation.get('time') == '0' and animation.text == 'Conditional':
+            if animation.get('pulse') == 'true':
+                assert animation.get('condition') == 'String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),probe)'
+            elif animation.get('time') == '0' and animation.text == 'Conditional':
                 # Instant material selection still applies with reduced motion.
                 assert 'Bobbi.Glass.DrawMode' in animation.get('condition', '')
             else:
