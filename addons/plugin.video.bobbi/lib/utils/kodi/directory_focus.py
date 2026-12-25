@@ -12,4 +12,4 @@ def finish_results(handle, *, empty_state='', cache_to_disc=False):
             setter(handle, 'Bobbi.Search.State', empty_state)
         if getattr(xbmc, 'getSkinDir', lambda: '')() == 'skin.bobbi.cinema':
             setter(handle, 'Bobbi.FirstCard', uuid4().hex)
-    xbmcplugin.endOfDirectory(handle, cacheToDisc=cache_to_disc)
+    return xbmcplugin.endOfDirectory(handle, cacheToDisc=cache_to_disc)

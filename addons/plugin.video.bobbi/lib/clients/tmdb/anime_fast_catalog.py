@@ -2,7 +2,6 @@ import contextlib
 import hashlib
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from urllib.parse import urlencode
 from bobbi_platform.artwork import image_batch, image_url as tmdb_image_url
@@ -20,7 +19,7 @@ from lib.clients.tmdb.anime_metadata import (
     _am6b_catalog_title,
     _am6b_value,
 )
-from lib.db.cached import cache
+from lib.db.cached import cache, cache_profile
 from lib.utils.kodi.logging import kodilog
 from lib.utils.tmdb_init import ensure_tmdb_init
 
@@ -129,6 +128,7 @@ def _ensure_tmdb_key():
 
 
 def _fetch_catalog(category, submode, page, language):
+    _ensure_tmdb_key()
     client = TmdbAnime()
     if category == "Anime_Current_Quarter":
         return client.anime_current_quarter(submode, page, language=language)
@@ -410,6 +410,7 @@ def _hydrate_requests(lease, requests_to_run, deferred_call=None):
                 preserve_lease = True
             return False
 
+        from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=min(AM6B_MAX_BACKGROUND_REQUESTS, len(requests_to_run))) as executor:
             futures = [executor.submit(fetcher) for fetcher in requests_to_run]
             for future in futures:
@@ -781,6 +782,7 @@ def handle_am6b_open_item(params):
 
 
 def _fetch_streaming_page(section, page, query=""):
+    _ensure_tmdb_key()
     client = TMDb(obj_cached=False)
     params = {
         "page": page,
@@ -827,9 +829,46 @@ def _add_next_item(directory_items, action, page, label="下一页", **params):
     directory_items.append((_build_url(action, **params), next_item, True))
 
 
-def _render_directory(data, item_builder, category_label, content_type, next_action=None, page=1, next_params=None,
-                      rail='', prompted=False):
+def _delivery(handle, current, stopped, *, probe=False):
+    from bobbi_platform.directory import DirectoryDelivery
+    return DirectoryDelivery(
+        lambda rows: xbmcplugin.addDirectoryItems(handle, rows),
+        lambda ok: xbmcplugin.endOfDirectory(handle, succeeded=ok, cacheToDisc=False),
+        stopped, current,
+        probe=(lambda: xbmcplugin.addDirectoryItems(handle, [])) if probe and handle >= 0 else None,
+    )
+
+
+@contextlib.contextmanager
+def _foreground(*, rail=False):
+    from bobbi_platform.paths import ProfileBinding
+
     handle = _plugin_handle()
+    try:
+        binding = ProfileBinding()
+    except (OSError, RuntimeError, ValueError):
+        listing = _delivery(handle, lambda: False, lambda: True)
+        listing.finish()
+        yield listing
+        return
+    listing = _delivery(handle, binding.is_current, _search_cancelled(), probe=not rail)
+    try:
+        with cache_profile(binding):
+            yield listing
+    except Exception as error:
+        kodilog("AM6B directory failed: " + type(error).__name__, xbmc.LOGWARNING)
+    finally:
+        if not listing.closed:
+            listing.finish()
+
+
+def _render_directory(data, item_builder, category_label, content_type, next_action=None, page=1, next_params=None,
+                      rail='', prompted=False, *, listing=None):
+    handle = _plugin_handle()
+    listing = listing or _delivery(handle, lambda: True, lambda: False)
+    if listing.cancelled(boundary=True):
+        listing.finish()
+        return True
     xbmcplugin.setContent(handle, content_type)
     xbmcplugin.setPluginCategory(handle, category_label)
     search = next_action == 'am6b_streaming_search' and not rail and hasattr(xbmcplugin, 'setProperty')
@@ -839,7 +878,7 @@ def _render_directory(data, item_builder, category_label, content_type, next_act
         # Interactive bookmarks without a query still need a query-bearing URL.
         if search and not prompted and getattr(xbmc, 'getSkinDir', lambda: '')() == 'skin.bobbi.cinema':
             from lib.utils.kodi.directory_focus import finish_results
-            finish_results(handle, empty_state='unavailable')
+            listing.finish(listing.active(), completion=lambda: finish_results(handle, empty_state='unavailable'))
             return True
         # Kodi discards a failed directory and can expose its generic video
         # root. Return an explicitly failed, non-playable retry row instead:
@@ -862,96 +901,86 @@ def _render_directory(data, item_builder, category_label, content_type, next_act
             )
             target = (_build_url('bobbi_retry_rail', rail=rail) if rail
                       else _build_url(retry_action, **retry_params))
-            xbmcplugin.addDirectoryItems(handle, [(target, retry, not bool(rail))])
-            kodilog("AM6B directory provider unavailable; retry row retained", xbmc.LOGWARNING)
-            if search:
+            def finish_retry():
                 from lib.utils.kodi.directory_focus import finish_results
-                finish_results(handle)
-            else:
-                xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
+                return finish_results(handle)
+
+            if listing.publish([(target, retry, not bool(rail))], completion=finish_retry if search else None):
+                kodilog("AM6B directory provider unavailable; retry row retained", xbmc.LOGWARNING)
         else:
-            xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
+            listing.finish()
         return True
 
-    directory_items = []
-    with image_batch():
-        for result in _am6b_value(data, "results", []) or []:
-            item = item_builder(result)
-            if item:
-                directory_items.append(item)
+    from lib.clients.tmdb.frontend_metadata import catalog_page
+    records = _am6b_value(data, "results", []) or []
+    default_kind = {"tvshows": "tv", "movies": "movie"}.get(content_type)
+    works = ((_am6b_value(row, 'media_type', '') or default_kind, _am6b_value(row, 'id', 0))
+             for row in records)
+    with catalog_page(works):
+        directory_items = []
+        with image_batch():
+            for result in records:
+                if listing.cancelled():
+                    listing.finish()
+                    return True
+                item = item_builder(result)
+                if item:
+                    directory_items.append(item)
 
-    total_pages = _positive_int(_am6b_value(data, "total_pages", 0), 0)
-    from lib.cinema.frontend_contract import apply_rail_state
-    apply_rail_state(directory_items, 'ready')
-    if rail and not directory_items:
-        item = xbmcgui.ListItem(label='当前片单为空 · 选择重试', offscreen=True)
-        item.setProperty('IsPlayable', 'false')
-        directory_items = [(_build_url('bobbi_retry_rail', rail=rail), item, False)]
-        apply_rail_state(directory_items, 'empty')
-    if (next_action == 'am6b_streaming_search' and next_params
-            and next_params.get('section') != 'multi' and next_params.get('query') and not rail):
-        global_row = xbmcgui.ListItem(label='用同一关键词搜全部影视')
-        global_row.setProperty('IsPlayable', 'false')
-        directory_items.append((_build_url(next_action, section='multi', query=next_params['query'], page=1), global_row, True))
-    if next_action and total_pages > page and not rail:
-        _add_next_item(directory_items, next_action, page, **(next_params or {}))
-    xbmcplugin.addDirectoryItems(handle, directory_items)
-    if search:
-        from lib.utils.kodi.directory_focus import finish_results
-        finish_results(handle, empty_state='' if directory_items else 'online')
-    else:
-        xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
-    from lib.clients.tmdb.frontend_metadata import flush
-    flush()
-    from lib.clients.tmdb.season_cards import enqueue_directory
-    enqueue_directory(directory_items)
+        total_pages = _positive_int(_am6b_value(data, "total_pages", 0), 0)
+        from lib.cinema.frontend_contract import apply_rail_state
+        apply_rail_state(directory_items, 'ready')
+        if rail and not directory_items:
+            item = xbmcgui.ListItem(label='当前片单为空 · 选择重试', offscreen=True)
+            item.setProperty('IsPlayable', 'false')
+            directory_items = [(_build_url('bobbi_retry_rail', rail=rail), item, False)]
+            apply_rail_state(directory_items, 'empty')
+        if (next_action == 'am6b_streaming_search' and next_params
+                and next_params.get('section') != 'multi' and next_params.get('query') and not rail):
+            global_row = xbmcgui.ListItem(label='用同一关键词搜全部影视')
+            global_row.setProperty('IsPlayable', 'false')
+            directory_items.append((_build_url(next_action, section='multi', query=next_params['query'], page=1), global_row, True))
+        if next_action and total_pages > page and not rail:
+            _add_next_item(directory_items, next_action, page, **(next_params or {}))
+
+        def finish_search():
+            from lib.utils.kodi.directory_focus import finish_results
+            return finish_results(handle, empty_state='' if directory_items else 'online')
+
+        if listing.publish(directory_items, completion=finish_search if search else None) and listing.active():
+            from lib.clients.tmdb.frontend_metadata import flush
+            flush()
+            if listing.active():
+                from lib.clients.tmdb.season_cards import enqueue_directory
+                enqueue_directory(directory_items)
     return True
 
 
+def _render_anime(listing, localized, mode, label, **options):
+    zh, tw, en = (localized.get(lang) for lang in AM6B_ANIME_CATALOG_LANGUAGES)
+    titles = _am6b_build_catalog_title_map(zh, en, mode, zh_fallback_data=tw)
+    build = _anime_search_item if options['next_action'] == 'am6b_streaming_search' else _catalog_item
+    _render_directory(zh or tw or en, lambda row: build(row, mode, titles), label,
+                      "movies" if mode == "movies" else "tvshows", listing=listing, **options)
+
+
 def handle_am6b_anime_catalog(params, next_page=False):
-    """Render the two locked AM6B anime rows without the generic navigation graph."""
     category = params.get("category", "")
     contract = AM6B_FAST_CATALOGS.get(category)
-    if not contract:
+    if not contract or (params.get("submode") or contract[0]) != contract[0]:
         return False
-    expected_mode, category_label = contract
-    submode = params.get("submode") or expected_mode
-    if submode != expected_mode:
-        return False
-    page = _positive_int(params.get("page"), 1) + (1 if next_page else 0)
-
-    _ensure_tmdb_key()
-    # Do not launch secondary-locale work until Kodi has accepted the usable
-    # Chinese-first directory.  This keeps the first clickable frame ahead of
-    # all optional network and cache activity.
-    localized = _localized_catalogs(category, submode, page, schedule_hydration=False)
-    zh_data = localized.get("zh-CN")
-    zh_fallback_data = localized.get("zh-TW")
-    en_data = localized.get("en-US")
-    data = zh_data or zh_fallback_data or en_data
-
-    title_map = _am6b_build_catalog_title_map(
-        zh_data,
-        en_data,
-        submode,
-        zh_fallback_data=zh_fallback_data,
-    )
-    rendered = _render_directory(
-        data,
-        lambda result: _catalog_item(result, submode, title_map),
-        category_label,
-        "movies" if submode == "movies" else "tvshows",
-        next_action="next_page_anime",
-        page=page,
-        next_params={
-            "mode": "anime",
-            "submode": submode,
-            "category": category,
-        },
-        rail=params.get('rail', ''),
-    )
-    _schedule_missing_catalog_locales(category, submode, page, localized)
-    return rendered
+    mode, label = contract
+    page = _positive_int(params.get("page"), 1) + int(next_page)
+    rail = params.get('rail', '')
+    with _foreground(rail=rail) as listing:
+        if listing.cancelled():
+            return True
+        localized = _localized_catalogs(category, mode, page, schedule_hydration=False)
+        _render_anime(listing, localized, mode, label, next_action="next_page_anime", page=page,
+                      next_params=dict(mode='anime', submode=mode, category=category), rail=rail)
+        if listing.accepted and listing.active():
+            _schedule_missing_catalog_locales(category, mode, page, localized)
+    return True
 
 
 def handle_am6b_streaming_catalog(params, next_page=False):
@@ -959,23 +988,17 @@ def handle_am6b_streaming_catalog(params, next_page=False):
     contract = AM6B_STREAMING_CATALOGS.get(section)
     if not contract:
         return False
-    mode, _path, category_label = contract
-    page = _positive_int(params.get("page"), 1) + (1 if next_page else 0)
-    _ensure_tmdb_key()
-    data = _safe_fetch(
-        "{} catalog".format(section),
-        lambda: _load_streaming_page("catalog", section, page),
-    )
-    return _render_directory(
-        data,
-        lambda result: _generic_item(result, forced_section=section),
-        category_label,
-        "movies" if mode == "movies" else "tvshows",
-        next_action="am6b_streaming_catalog",
-        page=page,
-        next_params={"section": section},
-        rail=params.get('rail', ''),
-    )
+    mode, _path, label = contract
+    page = _positive_int(params.get("page"), 1) + int(next_page)
+    rail = params.get('rail', '')
+    with _foreground(rail=rail) as listing:
+        if listing.cancelled():
+            return True
+        data = _safe_fetch(section + " catalog", lambda: _load_streaming_page("catalog", section, page))
+        _render_directory(data, lambda row: _generic_item(row, forced_section=section), label,
+                          "movies" if mode == "movies" else "tvshows", next_action="am6b_streaming_catalog",
+                          page=page, next_params={"section": section}, rail=rail, listing=listing)
+    return True
 
 
 def _keyboard_query(heading):
@@ -1021,95 +1044,45 @@ def handle_am6b_streaming_search(params):
     page = _positive_int(params.get("page"), 1)
     query = str(params.get("query") or "").strip()
     prompted = not query and page == 1
-    if not query and page == 1:
-        headings = {
-            "tv": "搜索电视剧",
-            "movie": "搜索电影",
-            "multi": "搜索影视",
-            "anime_tv": "搜索动漫",
-            "anime_movie": "搜索动漫电影",
-        }
-        query = _keyboard_query(headings[section])
-    if not query:
-        xbmcplugin.endOfDirectory(_plugin_handle(), cacheToDisc=False)
-        # A dismissed keyboard is a navigation cancellation, not an empty
-        # catalog. Do not strand the Cinema user on a lone parent-directory tile.
-        # Headless requests and other skins retain their existing behavior.
-        if (xbmc.getSkinDir() == "skin.bobbi.cinema"
-                and xbmc.getCondVisibility("Window.IsActive(videos)")):
-            xbmc.executebuiltin("ActivateWindow(1196)")
-        return True
-
-    cancelled = _search_cancelled()
-    if cancelled():
-        xbmcplugin.endOfDirectory(_plugin_handle(), succeeded=False, cacheToDisc=False)
-        return True
-
-    from bobbi_core.metadata_transport import request_budget
-    deadline = time.monotonic() + AM6B_STREAMING_SEARCH_BUDGET_SECONDS
-
-    try:
-        _ensure_tmdb_key()
-        if section in ("anime_tv", "anime_movie"):
-            submode = "tv" if section == "anime_tv" else "movies"
-            with request_budget(deadline, cancelled=cancelled, quiet=True):
-                localized = _localized_anime_search(
-                    query, submode, page, schedule_hydration=False
-                )
-            if cancelled():
-                xbmcplugin.endOfDirectory(_plugin_handle(), succeeded=False, cacheToDisc=False)
-                return True
-            zh_data = localized.get("zh-CN")
-            zh_fallback_data = localized.get("zh-TW")
-            en_data = localized.get("en-US")
-            data = zh_data or zh_fallback_data or en_data
-            title_map = _am6b_build_catalog_title_map(
-                zh_data,
-                en_data,
-                submode,
-                zh_fallback_data=zh_fallback_data,
-            )
-            rendered = _render_directory(
-                data,
-                lambda result: _anime_search_item(result, submode, title_map),
-                "搜索 · 动漫剧集" if submode == "tv" else "搜索 · 动漫电影",
-                "tvshows" if submode == "tv" else "movies",
-                next_action="am6b_streaming_search",
-                page=page,
-                next_params={"section": section, "query": query},
-                prompted=prompted,
-            )
-            # New Cinema searches open a query-bearing URL from the separate prompt
-            # action. Do not refresh an older bookmarked query-less interactive URL.
-            if not cancelled() and not (prompted and xbmc.getSkinDir() == 'skin.bobbi.cinema'):
-                _schedule_missing_search_locales(query, submode, page, localized)
-            return rendered
-
-        with request_budget(deadline, cancelled=cancelled, quiet=True):
-            data = _safe_fetch(
-                "{} search".format(section),
-                lambda: _load_streaming_page("search", section, page, query=query),
-            )
-        if cancelled():
-            xbmcplugin.endOfDirectory(_plugin_handle(), succeeded=False, cacheToDisc=False)
+    with _foreground() as listing:
+        if listing.cancelled():
             return True
-        forced_section = None if section == "multi" else section
-        return _render_directory(
-            data,
-            lambda result: _generic_item(result, forced_section=forced_section),
-            {"movie":"搜索 · 电影（不含动画）", "tv":"搜索 · 剧集（不含动画）", "multi":"搜索 · 全部影视"}[section],
-            "videos" if section == "multi" else ("movies" if section == "movie" else "tvshows"),
-            next_action="am6b_streaming_search",
-            page=page,
-            next_params={"section": section, "query": query},
-            prompted=prompted,
-        )
-    except Exception as error:
-        if not cancelled():
-            kodilog("AM6B streaming search failed: " + type(error).__name__, xbmc.LOGWARNING)
-        with contextlib.suppress(Exception):
-            xbmcplugin.endOfDirectory(_plugin_handle(), succeeded=False, cacheToDisc=False)
-        return True
+        if prompted:
+            headings = {"tv": "搜索电视剧", "movie": "搜索电影", "multi": "搜索影视",
+                        "anime_tv": "搜索动漫", "anime_movie": "搜索动漫电影"}
+            query = _keyboard_query(headings[section])
+        if not query:
+            # A dismissed keyboard must not strand the user on a lone parent tile.
+            if (listing.finish(listing.active()) and xbmc.getSkinDir() == "skin.bobbi.cinema"
+                    and xbmc.getCondVisibility("Window.IsActive(videos)")):
+                xbmc.executebuiltin("ActivateWindow(1196)")
+            return True
+        if listing.cancelled():
+            return True
+        from bobbi_core.metadata_transport import request_budget
+        deadline = time.monotonic() + AM6B_STREAMING_SEARCH_BUDGET_SECONDS
+        options = dict(next_action="am6b_streaming_search", page=page,
+                       next_params={"section": section, "query": query}, prompted=prompted)
+        if section in ("anime_tv", "anime_movie"):
+            _ensure_tmdb_key()
+            mode = "tv" if section == "anime_tv" else "movies"
+            with request_budget(deadline, cancelled=listing.cancelled, quiet=True):
+                localized = _localized_anime_search(query, mode, page, schedule_hydration=False)
+            label = "搜索 · 动漫剧集" if mode == "tv" else "搜索 · 动漫电影"
+            _render_anime(listing, localized, mode, label, **options)
+            if (listing.accepted and listing.active()
+                    and not (prompted and xbmc.getSkinDir() == 'skin.bobbi.cinema')):
+                _schedule_missing_search_locales(query, mode, page, localized)
+        else:
+            with request_budget(deadline, cancelled=listing.cancelled, quiet=True):
+                data = _safe_fetch(section + " search",
+                                   lambda: _load_streaming_page("search", section, page, query=query))
+            forced_section = None if section == "multi" else section
+            label = {"movie": "搜索 · 电影（不含动画）", "tv": "搜索 · 剧集（不含动画）", "multi": "搜索 · 全部影视"}[section]
+            content = {"multi": "videos", "movie": "movies", "tv": "tvshows"}[section]
+            _render_directory(data, lambda row: _generic_item(row, forced_section=forced_section),
+                              label, content, listing=listing, **options)
+    return True
 
 
 def warm_am6b_primary_catalogs(refresh_existing=False):
@@ -1149,6 +1122,7 @@ def warm_am6b_primary_catalogs(refresh_existing=False):
     if not pending:
         return 0
     successes = 0
+    from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=min(2, len(pending))) as executor:
         futures = [executor.submit(fetcher) for fetcher in pending]
         for future in futures:

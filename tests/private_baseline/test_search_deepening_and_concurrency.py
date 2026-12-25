@@ -281,7 +281,7 @@ def test_streaming_search_request_budget_back_cancel_and_error_guard(monkeypatch
     ))
     monkeypatch.setattr(catalog, 'xbmcplugin', SimpleNamespace(
         endOfDirectory=lambda h, **kw: ended.append((h, kw)),
-        addDirectoryItems=lambda *a, **kw: pytest.fail('cancelled search must not publish items'),
+        addDirectoryItems=lambda h, rows: pytest.fail('cancelled search must not publish items') if rows else True,
         setContent=lambda *a: None,
         setPluginCategory=lambda *a: None,
     ))
@@ -304,6 +304,6 @@ def test_streaming_search_request_budget_back_cancel_and_error_guard(monkeypatch
 
     props.clear()
     ended.clear()
-    monkeypatch.setattr(catalog, '_ensure_tmdb_key', lambda: (_ for _ in ()).throw(RuntimeError('unexpected')))
+    monkeypatch.setattr(catalog, '_safe_fetch', lambda *a, **kw: (_ for _ in ()).throw(RuntimeError('unexpected')))
     assert catalog.handle_am6b_streaming_search({'section': 'multi', 'query': 'Dune', 'page': '1'}) is True
     assert ended == [(23, {'succeeded': False, 'cacheToDisc': False})]

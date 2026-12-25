@@ -6,6 +6,8 @@ import sys
 import threading
 import traceback
 import weakref
+from contextlib import contextmanager
+from contextvars import ContextVar
 from base64 import b64decode, b64encode
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -538,6 +540,34 @@ class SQLiteCache(_BaseCache):
         entry = self._get_with_expiry(key)
         return entry[0] if entry is not None else None
 
+    def display_values(self, keys):
+        """Read a short-lived page of optional presentation records in one snapshot.
+
+        Missing, expired, or malformed rows are misses. Local failed overwrites
+        (including expired tombstones) still mask older database values.
+        """
+        values = dict.fromkeys(keys)
+        if not values:
+            return values
+        with self._lock:
+            self._require_current()
+            marks = ','.join('?' for _ in values)
+            rows = self._conn.execute(
+                f"SELECT key, data, CAST(expires AS TEXT) FROM cached WHERE key IN ({marks})",
+                tuple(values)).fetchall()
+            now = utc_now()
+            for key, data, expiry in rows:
+                try:
+                    if key not in self._object_store and datetime.fromisoformat(expiry) > now:
+                        values[key] = self._process(data)
+                except Exception as error:
+                    kodilog("Invalid display record: " + type(error).__name__, level=xbmc.LOGWARNING)
+            for key in values.keys() & self._object_store.keys():
+                data, expires = self._object_store[key]
+                values[key] = data if expires > now else None
+            self._require_current()
+        return values
+
     def _get_with_expiry(self, key, *, strict=False):
         """Read value and absolute expiry together for bounded L1 promotion."""
         with self._lock:
@@ -603,7 +633,7 @@ class SQLiteCache(_BaseCache):
                     (
                         key,
                         blob,
-                        expiry_dt,
+                        expiry_dt.isoformat(' '),
                     ),
                 )
                 revision = self._conn.execute("SELECT identity, revision FROM cache_revision WHERE singleton=1").fetchone()
@@ -732,6 +762,19 @@ class SQLiteCache(_BaseCache):
             self._conn.close()
 
 
+_request_profile = ContextVar("bobbi_cache_profile", default=None)
+
+
+@contextmanager
+def cache_profile(binding):
+    """A directory and its nested cache users stay with the initiating Kodi profile."""
+    token = _request_profile.set(binding)
+    try:
+        yield
+    finally:
+        _request_profile.reset(token)
+
+
 class ProfileBoundCacheProxy(_BaseCache):
     """Zero-IO lazy proxy that binds HybridCache to the active Kodi profile.
 
@@ -747,6 +790,7 @@ class ProfileBoundCacheProxy(_BaseCache):
         self._backend = None
         self._bound_key = None
         self._bound_path = None
+        self._binding = None
 
     @property
     def is_initialized(self):
@@ -758,11 +802,20 @@ class ProfileBoundCacheProxy(_BaseCache):
 
     def _ensure_backend(self):
         with self._lock:
-            profile_dir = _resolve_addon_data(create=False)
-            addon_id = _resolve_addon_id()
+            binding = _request_profile.get()
+            if binding is not None:
+                if self._backend is not None and binding is self._binding:
+                    return self._backend  # The backend itself enforces revocation.
+                binding.require_current()
+                profile_dir = os.fspath(binding.root(_DEFAULT_ADDON_ID))
+                addon_id = _DEFAULT_ADDON_ID
+            else:
+                profile_dir = _resolve_addon_data(create=False)
+                addon_id = _resolve_addon_id()
             target_path = os.path.join(profile_dir, addon_id + ".cached.sqlite")
             norm_key = os.path.normcase(os.path.normpath(target_path))
-            if self._backend is not None and self._bound_key == norm_key and self._backend._live():
+            if (self._backend is not None and self._binding is binding
+                    and self._bound_key == norm_key and self._backend._live()):
                 return self._backend
             stale = self._backend
             self._backend = None
@@ -779,7 +832,11 @@ class ProfileBoundCacheProxy(_BaseCache):
             can_isolate = target_obj.is_absolute() and not any(
                 part.is_symlink() for part in (target_obj, *target_obj.parents)
             )
-            backend = HybridCache(database=target_path) if can_isolate else HybridCache()
+            if binding is not None:
+                backend = HybridCache(database=target_path, current=binding.is_current)
+            else:
+                backend = HybridCache(database=target_path) if can_isolate else HybridCache()
+            self._binding = binding
             self._backend = backend
             self._bound_key = norm_key
             self._bound_path = target_path
@@ -823,6 +880,7 @@ class ProfileBoundCacheProxy(_BaseCache):
             self._backend = None
             self._bound_key = None
             self._bound_path = None
+            self._binding = None
         if backend is not None:
             backend.close()
 

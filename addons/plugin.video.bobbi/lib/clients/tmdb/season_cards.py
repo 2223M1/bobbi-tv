@@ -33,9 +33,9 @@ def _id(value):
 
 
 def _record(identifier):
-    from lib.db.cached import cache
+    from lib.clients.tmdb.frontend_metadata import display_value
     try:
-        value = cache.get('am6b_season_card_v1:' + str(identifier))
+        value = display_value('am6b_season_card_v1:' + str(identifier))
         if isinstance(value, dict) and value.get('schema') == 1 and value.get('tmdb_id') == identifier:
             return value
     except Exception:

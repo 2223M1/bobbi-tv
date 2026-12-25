@@ -11,7 +11,7 @@ from bobbi_platform.library_ui import message
 from bobbi_platform.paths import ProfileBinding
 from bobbi_platform.libraries import (Registry, LibraryError, MAX_DIRECTORY_ITEMS, directory_items,
                                       joined_path, relative_path)
-from bobbi_platform.directory import directory_cancelled, publish_rows
+from bobbi_platform.directory import DirectoryDelivery
 from bobbi_platform.emby_directory_fence import VISIBLE_PAGE_HANDOFF
 from bobbi_platform.kodi import standard_handoff
 from bobbi_platform.playback import selected_identity
@@ -116,18 +116,6 @@ def listing_with_metadata(path, page, cancelled):
         return directory_items(*xbmcvfs.listdir(path), pointers=True), {}
 
 
-def _publish(handle, rows, binding):
-    stopped = xbmc.Monitor().abortRequested
-    accepted = publish_rows(lambda batch: xbmcplugin.addDirectoryItems(handle, batch, len(batch)),
-                            rows, lambda: stopped() or not binding.is_current())
-    # The GUI may have closed the handle during endOfDirectory. Never submit
-    # a second completion or issue a dialog for that abandoned listing.
-    try:
-        xbmcplugin.endOfDirectory(handle, succeeded=accepted, cacheToDisc=False)
-    except RuntimeError:
-        return
-
-
 def execute(handle, params):
     previous = _take_emby_page()
     action = params.get('action', 'root')
@@ -166,8 +154,11 @@ def execute(handle, params):
         binding.require_current()
         rows = []
         stopped = xbmc.Monitor().abortRequested
-        aborted = directory_cancelled(
-            lambda: binding.is_current() and xbmcplugin.addDirectoryItems(handle, [], 0), stopped)
+        listing_owner = DirectoryDelivery(
+            lambda batch: xbmcplugin.addDirectoryItems(handle, batch, len(batch)),
+            lambda ok: xbmcplugin.endOfDirectory(handle, succeeded=ok, cacheToDisc=False),
+            stopped, binding.is_current, probe=lambda: xbmcplugin.addDirectoryItems(handle, [], 0))
+        aborted = listing_owner.cancelled
         category = _tr(32000, '云盘与片库', 'Cloud & Libraries')
         if action == 'root':
             if set(params) - {'action', 'kind'}:
@@ -229,7 +220,7 @@ def execute(handle, params):
             if widget and source.kind != 'catalog':
                 # Even local-looking VFS paths may be network mounts. Open them on selection only.
                 rows = [item(source.name, route(action='browse', source=source.id))]
-                return _publish(handle, rows, binding)
+                return listing_owner.publish(rows)
             searched = action == 'catalog_search'
             if searched:
                 term = params.get('q', '')
@@ -392,14 +383,13 @@ def execute(handle, params):
                 )
         else:
             raise LibraryError('INVALID_VALUE')
-        if aborted(boundary=True):
-            xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
-            return
+        if aborted():
+            return listing_owner.finish()
         xbmcplugin.setPluginCategory(handle, category)
         xbmcplugin.setContent(handle, 'files')
         if rows and not widget:
             _media_cards(handle)
-        return _publish(handle, rows, binding)
+        return listing_owner.publish(rows)
     except (LibraryError, OSError, RuntimeError, ValueError):
         if widget:
             xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)

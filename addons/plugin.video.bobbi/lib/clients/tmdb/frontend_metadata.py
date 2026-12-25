@@ -1,5 +1,6 @@
 """Cache-only UI projection and bounded background TMDb enrichment."""
 from contextlib import contextmanager
+from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import timedelta
@@ -17,12 +18,44 @@ from lib.cinema.frontend_contract import chinese, clean_title, image_url, intege
 PREFIX = 'bobbi_frontend_v1:'
 WAKE = 'Bobbi.Metadata.WakeUntil'
 _pending = {}
+_page = ContextVar('bobbi_catalog_display', default=None)
+
+
+@contextmanager
+def catalog_page(works):
+    """Prefetch display-only fields. Never reuse them across listings or for playback."""
+    from lib.db.cached import cache
+    keys = []
+    for kind, identifier in works:
+        if not identifier or kind not in ('tv', 'movie'):
+            continue
+        keys.extend((f'{PREFIX}{kind}:{identifier}', f'am6b_anime_titles_v1|{kind}|{identifier}'))
+        if kind == 'tv':
+            keys.append(f'am6b_season_card_v1:{identifier}')
+        if len(keys) >= 300:
+            break
+    try:
+        values = cache.db.display_values(keys) if keys else {}
+    except Exception:
+        values = {}  # Optional cache failure falls back to per-value lookup.
+    token = _page.set(values)
+    try:
+        yield
+    finally:
+        _page.reset(token)
+
+
+def display_value(key):
+    page = _page.get()
+    if page is not None and key in page:
+        return page[key]
+    from lib.db.cached import cache
+    return cache.get(key)
 
 
 def _record(key):
-    from lib.db.cached import cache
     try:
-        value = cache.get(PREFIX + key)
+        value = display_value(PREFIX + key)
         return value if isinstance(value, dict) else {}
     except Exception:
         return {}
@@ -138,8 +171,7 @@ def apply(item, identifier, mode, data=None, titles=None, projection=None):
     zh = verified.get('zh') or chinese(clean_title(titles.get('zh')))
     en = verified.get('en') or clean_title(titles.get('en'))
     if identifier and (not zh or not en):
-        from lib.db.cached import cache
-        pair = view.title_pair if view is not None else cache.get('am6b_anime_titles_v1|{}|{}'.format(kind, identifier))
+        pair = view.title_pair if view is not None else display_value('am6b_anime_titles_v1|{}|{}'.format(kind, identifier))
         if isinstance(pair, dict):
             zh = zh or chinese(clean_title(pair.get('zh')))
             en = en or clean_title(pair.get('en'))
