@@ -83,8 +83,8 @@ def _quality_labels():
     return source_presenter.quality_labels(_tr)
 
 
-def _quality_tabs(sources, active=None, context=None):
-    return source_presenter.quality_tabs(sources, active, context, translate=_tr)
+def _quality_tabs(sources, active=None, context=None, *, cache=None):
+    return source_presenter.quality_tabs(sources, active, context, translate=_tr, cache=cache)
 
 
 class _CardUpdate:
@@ -258,9 +258,15 @@ class _SourcePicker:
             selected_key = active
         selected_position = keys.index(selected_key) if selected_key in keys else 0
         rebound = False
-        available = source_facets.filtered(self.sources, rules, getattr(self, 'item_information', {}),
-                                           exclude='quality')
-        desired = _quality_tabs(available, active, getattr(self, 'item_information', {}))
+        context = getattr(self, 'item_information', None) or {}
+        available = source_facets.filtered(self.sources, rules, context, exclude='quality')
+        # Only the title and release family affect the filename interpretation.
+        quality_context = {key: context.get(key) for key in (
+            'mode', 'media_kind', 'genre_ids', 'original_title', 'title', 'query', 'catalog_aliases')}
+        if quality_context != getattr(self, '_quality_context', None):
+            self._quality_context = deepcopy(quality_context)
+            self._quality_classes = {}
+        desired = _quality_tabs(available, active, quality_context, cache=self._quality_classes)
         wanted = {key for _, key, _ in desired}
         for position in range(len(keys) - 1, -1, -1):
             if keys[position] not in wanted:
@@ -621,7 +627,8 @@ class _SourcePicker:
             self.source_session.focus(key, position)
         snapshot = self.source_session.snapshot(full=True,
             pin_focus=not cinema_quality_order(getattr(self, 'item_information', {})),
-            after_content_revision=None if force else getattr(self, '_source_content_revision', None))
+            after_content_revision=None if force else getattr(self, '_source_content_revision', None),
+            previous=None if force else getattr(self, '_display_rows', None))
         self._source_revision = snapshot['revision']
         self._source_content_revision = snapshot['content_revision']
         self._recommended_key = snapshot['recommended_key']
@@ -633,6 +640,7 @@ class _SourcePicker:
             # each provider tick into another full native header/queue update.
             self._applied_source_metadata = snapshot['metadata']
         if snapshot['entries'] is not None:
+            self._display_rows = dict(snapshot['entries'])
             self.sources = [source for _, source in snapshot['entries']]
             self.populate_qualities_header()
             if self.filter_applied:
@@ -1013,7 +1021,7 @@ class _SourcePicker:
     def populate_sources_list(self, incremental=False, *, filter_change=False) -> None:
         previous_keys = getattr(self, '_rendered_keys', ()) if incremental else ()
         session = getattr(self, 'source_session', None)
-        previous_rows = dict(zip(previous_keys, self.list_sources)) if filter_change and session and previous_keys else {}
+        previous_rows = dict(zip(previous_keys, self.list_sources)) if session and previous_keys else {}
         previous_recommended = getattr(self, '_rendered_recommended_key', None)
         self.list_sources = (
             self.filtered_sources

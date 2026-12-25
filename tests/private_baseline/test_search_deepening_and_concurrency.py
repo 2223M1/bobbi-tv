@@ -64,7 +64,7 @@ def test_bug2_concurrent_setup_and_snapshot_ranking_zero_race(tmp_path, monkeypa
 
     errors = []
 
-    def strict_rank(rows, context, *, movie_years=None):
+    def strict_rank(rows, context, *, movie_years=None, scores=None):
         try:
             items = list(context.items())
             for _ in range(5):

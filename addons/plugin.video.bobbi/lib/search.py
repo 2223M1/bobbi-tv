@@ -1106,21 +1106,24 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
 
     batch_limit = max(1, min(300, int(setting('indexers_total_results', 10))))
 
-    def rank_eligible(rows):
+    def rank_eligible(rows, *, scores=None):
         state = identity_state
         rows = _filter_movie_year_candidates(rows, state.movie_catalog)
         rows = _filter_tv_completed_candidates(rows, state.tv_completed, ids, tv_data)
-        return rank_sources(rows, state.context, movie_years=state.movie_years)
+        return rank_sources(rows, state.context, movie_years=state.movie_years, scores=scores)
 
     def project_batch(rows):
         return rows if len(rows) <= batch_limit else rank_eligible(rows)[:batch_limit]
 
+    # Worker batches can outlive an identity update. Only the session's
+    # locked ranking sees its memo, never those independently owned batches.
+    scores = {}
     session = SourceListSession(dict(ids=ids, mode=mode, season=season, episode=episode,
         query=query, policy='b-full-unified-v6-movie-years',
         order_digest=(initial_context.get('release_order') or {}).get('order_digest', ''),
         scope=scoped_addon_url, variant=variant,
         language=title_language_mode, jackgram_only=bool(jackgram_only)),
-        rank_eligible, min(100, batch_limit),
+        partial(rank_eligible, scores=scores), min(100, batch_limit), score_cache=scores,
         share_reader=catalog_context.reader if catalog_context is not None else None)
     # In-process presentation evidence; never copy it into GUI/IPC/playback metadata.
     session.movie_years = identity_state.movie_years

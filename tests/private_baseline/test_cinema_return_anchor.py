@@ -492,7 +492,7 @@ class _FakeSession:
     def focus(self, key, pos): self.focus_key, self.focus_position = key, pos
     def capture(self, epoch, key, collect_siblings=False):
         return next((r for r in self.rows if r.guid == key), None)
-    def snapshot(self, full=True, pin_focus=False, after_content_revision=None):
+    def snapshot(self, full=True, pin_focus=False, after_content_revision=None, previous=None):
         return dict(
             revision=1, content_revision=1, recommended_key=self.rows[0].guid if self.rows else None,
             superseded_count=0, metadata={}, entries=[(r.guid, r) for r in self.rows],

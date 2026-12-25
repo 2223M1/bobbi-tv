@@ -15,7 +15,7 @@ from bobbi_core.source_candidates import discovery_keys, merge_candidate
 class SourceListSession:
     TERMINAL = {'COMPLETE', 'PARTIAL', 'FAILED', 'TIMEOUT', 'CANCELLED'}
 
-    def __init__(self, media, rank, limit=100, capacity=2048, *, share_reader=None):
+    def __init__(self, media, rank, limit=100, capacity=2048, *, share_reader=None, score_cache=None):
         if not 1 <= limit <= capacity <= 4096:
             raise ValueError('Bounded candidate and visible budgets required')
         self.media = json.dumps(media, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
@@ -29,6 +29,7 @@ class SourceListSession:
         self.revision = 0
         self.content_revision = 0
         self._ranked_cache = None
+        self._score_cache = score_cache
         self.cancelled = False
         self.focus_key = None
         self.focus_position = 0
@@ -63,12 +64,18 @@ class SourceListSession:
             if len(self.entries.keys() | {key for _, key, _ in copies}) > self.capacity:
                 copies, state, error = [], 'FAILED', 'CANDIDATE_CAPACITY_EXCEEDED'
             changed = False
+            append_only = True
             for choice, key, source in copies:
+                # Share epochs and stricter proof can also revise older siblings.
+                if key in self.entries or getattr(source, 'shareState', None):
+                    append_only = False
                 if key != self.confirmed:
                     changed |= self._merge_row(key, source)
-                changed |= self._propagate_episode_proof(choice, key, source)
+                if self._propagate_episode_proof(choice, key, source):
+                    append_only = False
+                    changed = True
             if changed:
-                self._content_changed()
+                self._content_changed(append_only=append_only)
             if copies:
                 self._provider_keys.setdefault(provider, set()).update(
                     key for _, key, _ in copies if key != self.confirmed)
@@ -144,18 +151,21 @@ class SourceListSession:
             retained.verifiedShareFile = False
         return changed
 
-    def _content_changed(self):
-        # Called under the session lock. Lifecycle text alone never invalidates
-        # the pure identity/filter/rank projection or its copied UI payload.
+    def _content_changed(self, *, append_only=False):
+        # Only pure appends preserve earlier per-row scores. Eligibility,
+        # ordering and deduplication always run on the entire changed pool.
         self.content_revision += 1
         self._ranked_cache = None
+        if not append_only and self._score_cache is not None:
+            self._score_cache.clear()
 
     def _ranked(self):
         if self._ranked_cache is None:
             from bobbi_core.search_trace import observe
             rows = list(self.entries.values())
             ranked = self.rank(rows)
-            self._ranked_cache = [(self.key(source), source) for source in ranked]
+            keys = {id(row): key for key, row in self.entries.items()}
+            self._ranked_cache = [(keys.get(id(row)) or self.key(row), row) for row in ranked]
             observe('session_pool', rows, invocation=self.epoch)
             observe('ranked', ranked, invocation=self.epoch)
         return self._ranked_cache
@@ -302,7 +312,19 @@ class SourceListSession:
             from bobbi_core.search_trace import observe_providers
             observe_providers(self.epoch, self.providers)
 
-    def snapshot(self, full=False, after_content_revision=None, *, pin_focus=True):
+    @staticmethod
+    def _display_copy(key, row, previous):
+        # A single window may retain *its own* deep copies across updates.
+        # Compare every field, including dynamic and dataclass compare=False
+        # annotations. A changed GUI copy must never leak back to the pool.
+        if previous:
+            old = previous.get(key)
+            if (old is not row and type(old) is type(row) and hasattr(row, '__dict__')
+                    and vars(old) == vars(row)):
+                return old
+        return deepcopy(row)
+
+    def snapshot(self, full=False, after_content_revision=None, *, pin_focus=True, previous=None):
         from bobbi_core.search_trace import observe
         with self.lock:
             # Rank the complete bounded set before the display cap.
@@ -313,18 +335,17 @@ class SourceListSession:
             visible = None
             if after_content_revision != self.content_revision:
                 visible = ranked[:cap]
-                eligible_keys = {key for key, _ in ranked}
-                if pin_focus and self.focus_key in eligible_keys:
+                if pin_focus and self.focus_key and any(key == self.focus_key for key, _ in ranked):
                     focused = (self.focus_key, self.entries[self.focus_key])
                     visible = [pair for pair in visible if pair[0] != self.focus_key]
                     visible.insert(min(self.focus_position, len(visible)), focused)
                     visible = visible[:cap]
                 observe('visible', [source for _, source in visible], invocation=self.epoch)
-            return deepcopy(dict(epoch=self.epoch, revision=self.revision, cancelled=self.cancelled,
+                visible = [(key, self._display_copy(key, row, previous)) for key, row in visible]
+            return dict(epoch=self.epoch, revision=self.revision, cancelled=self.cancelled,
                 content_revision=self.content_revision,
-                providers=self.providers, metadata=self.metadata, recommended_key=recommended,
-                superseded_count=len(self.entries) - len(ranked),
-                entries=visible))
+                providers=deepcopy(self.providers), metadata=deepcopy(self.metadata), recommended_key=recommended,
+                superseded_count=len(self.entries) - len(ranked), entries=visible)
 
     def status(self):
         self._refresh_share_scope()

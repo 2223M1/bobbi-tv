@@ -317,15 +317,23 @@ def source_preference(source, context=None, *, movie_years=None, raw_hash=None):
                 caution=failed or risk or not availability or title_unknown)
 
 
-def rank_sources(sources, context=None, *, movie_years=None):
+def rank_sources(sources, context=None, *, movie_years=None, scores=None):
     """Rank whole rows before merging equivalent releases."""
     from lib.utils.general.cinema_source_dedupe import project_releases
     sources = list(sources)
     evidence = {id(row): raw_bt_hash(row) for row in sources}
 
     def preference(row):
-        return source_preference(row, context, movie_years=movie_years,
-                                 raw_hash=evidence[id(row)] or '')['key']
+        # Only SourceListSession supplies this memo. It owns these rows for
+        # the whole search and invalidates scores under its publication lock.
+        identity = id(row)
+        if scores is not None and identity in scores:
+            return scores[identity]
+        key = source_preference(row, context, movie_years=movie_years,
+                                raw_hash=evidence[identity] or '')['key']
+        if scores is not None:
+            scores[identity] = key
+        return key
 
     ranked = sorted(sources, key=preference, reverse=True)
     return project_releases(ranked, context, evidence=evidence)

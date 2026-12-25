@@ -366,3 +366,72 @@ def test_withdrawn_then_returning_card_gets_all_properties(window):
     returned = window.display_list.items[1]
     assert returned is not previous
     assert returned.props == previous.props and returned.props['source_key'] == 'b'
+
+
+def test_append_only_ranks_one_new_row_but_rechecks_changed_context_and_share(monkeypatch):
+    from bobbi_core.source_list_session import SourceListSession
+    from lib.utils.general import cinema_source_rank as rank
+    context = dict(mode='movies', query='Example')
+    scores, calls = {}, []
+    original = rank.source_preference
+    def preference(row, *args, **kwargs):
+        calls.append(row.guid)
+        return original(row, *args, **kwargs)
+    monkeypatch.setattr(rank, 'source_preference', preference)
+    session = SourceListSession(context,
+        lambda rows: rank.rank_sources(rows, context, scores=scores), score_cache=scores)
+    def direct(name):
+        return TorrentStream(type='Direct', title='Example.2024.1080p.' + name, guid=name,
+                             url='https://example.invalid/' + name, size=2**30)
+    a, b = direct('A'), direct('B')
+    session.publish(session.epoch, 'one', [a])
+    first = dict(session.snapshot(full=True)['entries'])
+    session.publish(session.epoch, 'two', [b])
+    second = dict(session.snapshot(full=True, previous=first)['entries'])
+    assert calls == ['A', 'B']
+    key = session.key(a)
+    assert second[key] is first[key]
+    # Keep the UI isolated even when a caller edited a nested collection or
+    # a field excluded from dataclass comparisons.
+    second[key].streamSubtitles.append({'lang': 'zh'})
+    second[session.key(b)].debridListState = 'pending'
+    third = dict(session.snapshot(full=True, previous=second)['entries'])
+    assert not third[key].streamSubtitles and not third[session.key(b)].debridListState
+    assert third[key] is not session.entries[key]
+    assert not session.inspect(session.epoch, key).streamSubtitles
+    calls.clear()
+    context['year'] = 2025
+    session.set_metadata({'year': 2025})
+    session.snapshot(full=True)
+    assert calls == ['A', 'B']
+    calls.clear()
+    a.shareFailure = 'share_revoked'
+    session.publish(session.epoch, 'three', [a])
+    result = session.snapshot(full=True, previous=third)
+    assert calls == ['A', 'B']
+    assert result['recommended_key'] == session.key(b)
+    assert dict(result['entries'])[key].shareFailure == 'share_revoked'
+    assert not third[key].shareFailure
+
+
+def test_quality_counts_reuse_unbound_labels_only_until_title_context_changes(window, monkeypatch):
+    calls = []
+    original = ui.source_presenter.source_quality
+    def measure(row, context):
+        calls.append(row.guid)
+        return original(row, context)
+    monkeypatch.setattr(ui.source_presenter, 'source_quality', measure)
+    window.item_information = dict(mode='movies', catalog_aliases=['Film'])
+    a, b = source('a'), source('b', '2160p')
+    b.preparedMediaProfile = {'untrusted': True}
+    window.sources = [a, b]
+    window.populate_qualities_header()
+    assert calls == ['a', 'b']
+    calls.clear()
+    window.sources.append(source('c', '720p'))
+    window.populate_qualities_header()
+    assert calls == ['b', 'c']
+    calls.clear()
+    window.item_information['catalog_aliases'].append('Example')
+    window.populate_qualities_header()
+    assert calls == ['a', 'b', 'c']

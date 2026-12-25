@@ -95,8 +95,19 @@ def quality_tabs(
     context: Optional[Dict] = None,
     *,
     translate: Callable[[int, str], str] = _default_tr,
+    cache=None,
 ) -> List[Tuple[str, str, int]]:
-    counts = Counter(quality_key(source_quality(source, context)) for source in sources)
+    def classify(source):
+        # A prepared measurement is bound to the exact file, including its
+        # locator, size and identity. Always revalidate it on that row.
+        if cache is None or getattr(source, "preparedMediaProfile", None) is not None:
+            return quality_key(source_quality(source, context))
+        fields = (source.title, str(getattr(source, "quality", "") or ""))
+        if fields not in cache:
+            cache[fields] = quality_key(source_quality(source, context))
+        return cache[fields]
+
+    counts = Counter(map(classify, sources))
     return [(translate(91989, "全部"), "__all__", len(sources))] + [
         (label, key, counts[key])
         for key, label in quality_labels(translate).items()
