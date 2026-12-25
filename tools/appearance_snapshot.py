@@ -245,8 +245,8 @@ def validate_xml_integrity(root: Path = ROOT) -> list[str]:
                     if not (root / SKIN_REL / 'fonts' / ttf).is_file():
                         errors.append(f'Font.xml references missing TTF: {ttf}')
 
-    if len(unique_faces) > 30:
-        errors.append(f'Font.xml exceeds ARM32 VSize face budget: {len(unique_faces)} unique (file,size) faces > 30')
+    if len(unique_faces) > 20:
+        errors.append(f'Font.xml exceeds ARM32 VSize face budget: {len(unique_faces)} unique (file,size) faces > 20')
 
     for name, (raw, tree) in skin_docs.items():
         for inc in tree.iter('include'):
@@ -456,8 +456,8 @@ def validate_layout_and_typography_contracts(root: Path = ROOT) -> list[str]:
         lst = inc_home.find(f"include[@name='{rail_inc}']/definition/control/control[@type='list']")
         for layout in ('itemlayout', 'focusedlayout'):
             vis = lst.find(f'{layout}/control').findtext('visible') if lst is not None else None
-            if vis != 'String.IsEqual(Control.GetLabel(9791),$PARAM[id]) | String.IsEqual(Control.GetLabel(9792),$PARAM[id])':
-                errors.append(f'Includes_Home.xml: {rail_inc}/{layout} missing 9791|9792 visibility gate')
+            if vis != '$PARAM[vis]':
+                errors.append(f'Includes_Home.xml: {rail_inc}/{layout} missing $PARAM[vis] visibility gate')
     inc_root = _parse_xml(skin_1080p / 'Includes.xml')
     row_group = inc_root.find("include[@name='SideNavSpaceRow']/definition/control[@type='group']")
     if row_group is None or row_group.findtext('visible') != 'ControlGroup(9700).HasFocus()':

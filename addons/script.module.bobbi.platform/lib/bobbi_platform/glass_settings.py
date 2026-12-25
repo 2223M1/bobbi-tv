@@ -56,7 +56,8 @@ SETTING = 'BobbiLiquidGlassEnabled'
 AUTO = 'BobbiLiquidGlassAuto'
 DISABLED = 'BobbiLiquidGlassDisabled'
 SKIN = 'skin.bobbi.cinema'
-GUARD_HASH = 'c4bcf36c5b3b6c78b6b4ce6459ae6112ff4d7eac50db9ac73956825e271131a1'
+GUARD_HASH = '91d9edcec1b6b080609659a8eb82b59a8c32f0e8bc8fe63a704eabcbf4432f3b'
+CE2254_HASH = 'c4bcf36c5b3b6c78b6b4ce6459ae6112ff4d7eac50db9ac73956825e271131a1'
 CE2240_HASH = '7af6146ab37682a6391e40640eef7a44621bd397bc03a2fb63c2b04294356f54'
 PRE_R10_HASH = '5aa0da92b88ea36cb033f3750712d1179af1e59bd8eb773b10a9b301ebf3c605'
 PRE_RESUME_HASH = '45219e670abe3884bbc30c84a89e978ba7ece2298b028500ed4a14207673ea34'
@@ -78,6 +79,7 @@ _STOCK_TPL = ('# Bobbi TV: user-enabled stock CE optics\n[Service]\n'
               'ExecStartPre=-/usr/bin/python3 -IB /storage/.local/share/bobbi-glass-optin/{}/ce_glass_boot.py'
               ' --stock-opt-in\nEnvironmentFile=-/run/bobbi-glass/loader.env\n')
 OLD_UNITS = {
+    CE2254_HASH: _OPT_IN_TPL.format(CE2254_HASH).encode('ascii'),
     CE2240_HASH: _OPT_IN_TPL.format(CE2240_HASH).encode('ascii'),
     PRE_R10_HASH: _OPT_IN_TPL.format(PRE_R10_HASH).encode('ascii'),
     PRE_RESUME_HASH: _OPT_IN_TPL.format(PRE_RESUME_HASH).encode('ascii'),
@@ -430,6 +432,20 @@ def _classic_surface(status):
                 label=zh if status['label'] == status['label_zh'] else en, label_zh=zh, label_en=en)
 
 
+_LIVE_POLL_INTERVAL = 1.0
+_LIVE_POLL_MIN_ELAPSED = 0.05
+
+
+def _runtime_files_sig(runtime_dir):
+    def _sig(path):
+        try:
+            st = os.lstat(path)
+            return (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size, st.st_mode)
+        except OSError:
+            return None
+    return (_sig(runtime_dir / 'mode'), _sig(runtime_dir / 'stats.json'))
+
+
 class RendererWatch:
     """Service-owned observer: no signing/asset scans on the playback tick."""
     def __init__(self):
@@ -441,6 +457,9 @@ class RendererWatch:
         self.resume_until = 0.0
         self.probe_window = None
         self.probe_blocked = False
+        self._last_live_read = 0.0
+        self._last_live_sig = None
+        self._last_live_sample = None
 
     @staticmethod
     def _surface(gui):
@@ -473,6 +492,8 @@ class RendererWatch:
     def _clear_frame(self):
         self.last_swaps, self.advancing, self.frame = None, False, None
         self.probe_since = None
+        self._last_live_sig = None
+        self._last_live_sample = None
 
     def _mapped(self):
         # LD_PRELOAD mappings are fixed for the lifetime of this PID. Resolve
@@ -559,16 +580,41 @@ class RendererWatch:
             if not self.ce or not _requested(xbmc) or not self._mapped():
                 return
             observing = True
-            sample = glass_host.inspect_runtime_status(
-                opted_in=True, is_coreelec=True, host_available=False,
-                owned_86_present=False, runtime_dir=boot.RUNTIME,
-                process=self.process, max_stats_age_sec=4)
             # A settings query can revoke a surface between service polls.
             if self.frame and self.frame[2] == 'live' and not state.has_live_surface_claim():
                 self._clear_frame()
+            now = time.monotonic()
+            pre_surface = self._surface(xbmcgui)
+            sig = None
+            reuse_live = False
+            if (self.frame and self.frame[2] == 'live'
+                    and self.frame[0] == pre_surface
+                    and self._last_live_sample is not None
+                    and _LIVE_POLL_MIN_ELAPSED <= (now - self._last_live_read) < _LIVE_POLL_INTERVAL):
+                sig = _runtime_files_sig(boot.RUNTIME)
+                reuse_live = (sig == self._last_live_sig)
+            if reuse_live:
+                sample = self._last_live_sample
+            else:
+                sig = _runtime_files_sig(boot.RUNTIME)
+                sample = glass_host.inspect_runtime_status(
+                    opted_in=True, is_coreelec=True, host_available=False,
+                    owned_86_present=False, runtime_dir=boot.RUNTIME,
+                    process=self.process, max_stats_age_sec=4)
+                # Re-check in case a settings query ran while sampling.
+                if self.frame and self.frame[2] == 'live' and not state.has_live_surface_claim():
+                    self._clear_frame()
             # Reading stats can span a dialog change. Only qualify the current window.
             surface = self._surface(xbmcgui)
             mode, status = self._surface_status(sample, surface)
+            if mode == 'live':
+                if not reuse_live:
+                    self._last_live_read = now
+                    self._last_live_sig = sig
+                    self._last_live_sample = sample
+            else:
+                self._last_live_sig = None
+                self._last_live_sample = None
             state.publish_status(status)
         finally:
             if mode == 'classic':

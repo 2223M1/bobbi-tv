@@ -453,6 +453,35 @@ def test_glass_settings_lazy_home_exports_avoid_eager_module_coupling():
     assert callable(gs.manage_home_rails)
 
 
+def test_steady_live_stats_reads_throttled_to_1s_and_revoked_immediately_on_mode_change(
+    qualified_renderer, monkeypatch
+):
+    s = qualified_renderer
+    s.live()
+    reads = []
+    orig_inspect = gs.glass_host.inspect_runtime_status
+
+    def counting_inspect(**kwargs):
+        reads.append(s.now)
+        return orig_inspect(**kwargs)
+
+    monkeypatch.setattr(gs.glass_host, 'inspect_runtime_status', counting_inspect)
+    # 4Hz service ticks at +0.25, +0.50, +0.75s reuse the steady live sample (0 extra reads).
+    for _ in range(3):
+        s.now += 0.25
+        assert s.tick() == 'live'
+    assert reads == []
+    # At +1.00s steady throttle expires -> exactly 1 fresh read.
+    s.now += 0.25
+    assert s.tick() == 'live'
+    assert len(reads) == 1
+    # Writing mode=0 inside the 1.0s window is detected immediately on the next tick.
+    s.now += 0.25
+    (s.runtime / 'mode').write_bytes(b'0\n')
+    assert s.tick() == 'classic'
+    assert len(reads) == 2
+
+
 def test_heartbeat_outage_during_probe_does_not_consume_recovery_time(qualified_renderer):
     s = qualified_renderer
     s.publish(10, glass_quads_last_frame=0)

@@ -9,6 +9,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'addons/script.module.bobbi.core/lib'))
+sys.path.insert(0, str(ROOT/'addons/plugin.video.bobbi'))
 
 
 @pytest.mark.parametrize('position,duration,age,natural', [

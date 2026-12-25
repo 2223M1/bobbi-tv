@@ -289,7 +289,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/utils/kodi/utils.py",
-        "line": 178,
+        "line": 199,
         "anchor": "def capture_settings(profile_root, current):"
       },
       "note": "Reads captured profile XML and installed defaults once; getter preserves normalization and rejects revoked profiles without Window/Addon fallback. No new settings store."
@@ -301,7 +301,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/db/cached.py",
-        "line": 277,
+        "line": 307,
         "anchor": "class HybridCache(_BaseCache):"
       },
       "note": "Explicit database scopes L1 and the existing SQLite format. Strict reads distinguish unknown/corrupt configuration from absence; publication rechecks after serialization, locks and before COMMIT. Legacy unbound callers remain debt."
@@ -589,7 +589,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/db/file_history.py",
-        "line": 80,
+        "line": 81,
         "anchor": "class FileHistory:"
       },
       "note": "Existing profile database.pickle remains the history authority. save_result reports this call's exact commit disposition while save keeps its legacy bool; receipts are local persistence facts, not a current-session lease or remote write permit. The optional common-adapter result sink runs outside the database lock and is never retained for pending replay. Static responsibility, not a runtime result."
@@ -613,7 +613,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 968,
+        "line": 971,
         "anchor": "def close(self):"
       },
       "note": "Reviewed responsibility declaration: Profile-bound Host startup, service admission, draining and close. Not a runtime test result."
@@ -673,7 +673,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/ce_installer.py",
-        "line": 239,
+        "line": 240,
         "anchor": "class Installer:"
       },
       "note": "Reviewed responsibility declaration: Signed code update and program rollback, independent from database restore. Not a runtime test result."
@@ -901,7 +901,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 959,
+        "line": 962,
         "anchor": "session_factory = partial(Session, lock_factory=InstanceLock,"
       },
       "note": "Platform composition injects lock, pairing, font decoder and actual resident Host owner_call into Session. Dispatch and lease checks bracket owner reads; core cannot discover a later runtime. Resource/lock ordering stays with PreparationHost/Session. Post-55b4f9b documentation supplement, absent from that frozen manifest/graph; not execution evidence."
@@ -1105,7 +1105,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/db/file_history.py",
-        "line": 124,
+        "line": 155,
         "anchor": "def media_facts(self, references):"
       },
       "note": "Read-only duration and optional dependent startup stream evidence match the complete saved native FileRef and exact history generation/session/sequence. Video adds only codec/width/height reported by the fenced API; missing or replaced observations never inherit old video. History v1 remains readable by old code, which drops unknown dependent facts. No filename inference, media probe, output/HDR proof or new worker. Static responsibility, not device evidence."
@@ -1129,7 +1129,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
-        "line": 319,
+        "line": 303,
         "anchor": "self.prepared_session = from_host(self.host, body.get('account'))"
       },
       "note": "Standard playback captures PreparedSession at request admission and keeps that same session for continuation; a missing session is not replaced by an ambient lookup. Reviewed static responsibility, not device execution evidence."
@@ -1693,7 +1693,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/db/pickle_db.py",
-        "line": 285,
+        "line": 303,
         "anchor": "def _commit(self, observed=None):"
       },
       "note": "The original writer lock and atomic save determine applied, ignored_stale, superseded_in_commit or failed for the exact staged operation. No submit-then-read inference, second journal, callback or network IO is introduced; later pending replay cannot revive a receipt. Static persistence responsibility, not lifecycle or remote authority."

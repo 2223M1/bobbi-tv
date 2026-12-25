@@ -19,9 +19,6 @@ from xbmc import getSupportedMedia
 from xbmcgui import Dialog, DialogProgressBG
 from xbmcplugin import addDirectoryItem, setContent, setPluginCategory
 
-from lib.api.trakt.lists_cache import lists_cache
-from lib.api.trakt.main_cache import main_cache
-from lib.api.trakt.trakt_cache import trakt_cache, trakt_watched_cache
 from lib.domain.torrent import TorrentStream
 from lib.clients.stremio.constants import (
     STREMIO_ADDONS_CATALOGS_KEY,
@@ -31,7 +28,7 @@ from lib.clients.stremio.constants import (
 )
 from lib.clients.subtitle.utils import get_language_code
 from lib.db.cached import cache
-from lib.db.pickle_db import PickleDatabase
+from lib.db.pickle_db import LazyPickleDatabase, PickleDatabase
 from lib.gui.qr_progress_dialog import QRProgressDialog
 from lib.utils.general.processors import PostProcessBuilder, PreProcessBuilder
 from lib.utils.kodi.settings import get_cache_expiration, is_cache_enabled
@@ -58,7 +55,7 @@ from lib.utils.kodi.utils import (
     translation,
 )
 
-pickle_db = PickleDatabase()
+pickle_db = LazyPickleDatabase()
 
 PROVIDER_COLOR_MIN_BRIGHTNESS = 128
 
@@ -558,6 +555,8 @@ def _set_trakt_progress_state(list_item, info_tag, data, progress):
 
 
 def _set_trakt_ui_state(list_item, info_tag, data, mode):
+    from lib.api.trakt.trakt_cache import trakt_watched_cache
+
     normalized_mode = "movies" if mode in ("movie", "movies") else mode
 
     if normalized_mode == "movies":
@@ -985,7 +984,9 @@ def set_watched_file(data, database=None, *, result_sink=None):
 
 def clear_continue_watching_history():
     """Clear all Continue Watching entries from the shared database."""
-    from lib.db.file_history import KEY
+    from lib.db.file_history import FACTS_KEY, KEY
+    if hasattr(pickle_db, "register_companion"):
+        pickle_db.register_companion(KEY, FACTS_KEY)
     pickle_db.set_key("jt:lfh", {}, commit=False)
     pickle_db.set_key(KEY, {})
 
@@ -1262,6 +1263,10 @@ def clear_all_cache():
 
 
 def clear_trakt_db_cache():
+    from lib.api.trakt.lists_cache import lists_cache
+    from lib.api.trakt.main_cache import main_cache
+    from lib.api.trakt.trakt_cache import trakt_cache, trakt_watched_cache
+
     trakt_cache.clear_all()
     trakt_watched_cache.clear_all()
     lists_cache.delete_all_lists()

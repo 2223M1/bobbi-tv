@@ -42,6 +42,8 @@ def matches(expression, populated=(), focus=0, remembered=0, updating=(), hidden
                         lambda m: str(m[1] in hidden), expression)
     expression = re.sub(r'String\.IsEqual\(Skin\.String\((\w+)\),([\w_]+)\)',
                         lambda m: str(slots.get(m[1], '') == m[2]), expression)
+    expression = re.sub(r'String\.IsEmpty\(Skin\.String\((\w+)\)\)',
+                        lambda m: str(not bool(slots.get(m[1], ''))), expression)
     expression = re.sub(r'Integer.IsGreater\(Container\((\d+)\).NumItems,0\)',
                         lambda m: str(int(m[1]) in populated), expression)
     expression = re.sub(r'Container\((\d+)\).IsUpdating',
@@ -125,7 +127,7 @@ def test_wide_resume_rail_explains_initial_loading_without_hiding_cached_items()
     label = next(node for node in root.iter('control')
                  if node.findtext('label') == '$LOCALIZE[31575]')
     assert label.findtext('visible') == (
-        'Container($PARAM[id]).IsUpdating + Integer.IsEqual(Container($PARAM[id]).NumItems,0)')
+        '$PARAM[vis] + Container($PARAM[id]).IsUpdating + Integer.IsEqual(Container($PARAM[id]).NumItems,0)')
 
 
 @pytest.mark.parametrize('name', ['HomeRail', 'HomeRailWide'])
@@ -138,7 +140,7 @@ def test_account_filtered_rail_keeps_provider_alive_during_first_visibility_tick
     title = next(node for node in root.findall('control')
                  if node.findtext('label') == '$PARAM[title]')
     assert title.findtext('visible') == (
-        'Integer.IsGreater(Container($PARAM[id]).NumItems,0) | Container($PARAM[id]).IsUpdating')
+        '$PARAM[vis] + [Integer.IsGreater(Container($PARAM[id]).NumItems,0) | Container($PARAM[id]).IsUpdating]')
     control = root.find("control[@type='list']")
     assert control.findtext('enable') == 'Integer.IsGreater(Container($PARAM[id]).NumItems,0)'
 
@@ -229,7 +231,6 @@ def test_only_current_and_preview_rails_process_their_card_controls(name):
     provider = root.find("control[@type='list']")
     assert root.find('visible') is None
     assert provider.find('visible') is None
-    expected = ('String.IsEqual(Control.GetLabel(9791),$PARAM[id]) | '
-                'String.IsEqual(Control.GetLabel(9792),$PARAM[id])')
+    expected = '$PARAM[vis]'
     for layout in ('itemlayout', 'focusedlayout'):
         assert provider.find(f'{layout}/control').findtext('visible') == expected

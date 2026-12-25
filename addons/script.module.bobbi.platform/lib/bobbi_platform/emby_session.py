@@ -738,7 +738,7 @@ class EmbyInvalidationHub:
             while not stop_ev.is_set() and not self._stop.is_set():
                 if self.auth_state(source_id, generation) == 'AUTH_REQUIRED':
                     break
-                rlist, _, xlist = select.select([raw_sock], [], [raw_sock], 0.2)
+                rlist, _, xlist = select.select([raw_sock], [], [raw_sock], 1.0)
                 if stop_ev.is_set() or self._stop.is_set():
                     break
                 if xlist:
@@ -1100,7 +1100,7 @@ class EmbySessionReporter:
             with self._lock:
                 self._schedule_unqueued_locked(now=self.clock(), allow_retries=True)
             try:
-                item = self._queue.get(timeout=0.1)
+                item = self._queue.get(timeout=1.0)
             except Empty:
                 if self._done.is_set():
                     break
@@ -1112,6 +1112,9 @@ class EmbySessionReporter:
                     except Exception:
                         self._worker_errors += 1
                     next_retry = self.clock() + 5.0
+                continue
+            if item is None:
+                self._queue.task_done()
                 continue
             try:
                 if not self._done.is_set():
@@ -1640,6 +1643,11 @@ class EmbySessionReporter:
         with self._lock:
             inflight = list(self._inflight)
             self._discard_queued_locked()
+        if self._worker is not None and self._worker.is_alive() and self._worker is not current_thread():
+            try:
+                self._queue.put_nowait(None)
+            except Full:
+                pass
         for client, _req_id, _path in inflight:
             sess_http = getattr(client, 'session', None)
             attempt = getattr(sess_http, '_active_attempt', None)

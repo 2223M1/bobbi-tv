@@ -12,7 +12,7 @@ import requests
 
 ROOT = Path(__file__).resolve().parents[1]
 ADDON = ROOT / 'addons/plugin.video.bobbi.torrent'
-for path in (ADDON / 'lib', ROOT / 'addons/script.module.bobbi.core/lib'):
+for path in (ADDON / 'lib', ROOT / 'addons/script.module.bobbi.core/lib', ROOT / 'addons/plugin.video.bobbi'):
     sys.path.insert(0, str(path))
 
 from bobbi_torrent.backend import (Backend, BackendError, load_config,

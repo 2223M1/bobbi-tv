@@ -1,6 +1,6 @@
 # 波比 TV 架构导览
 
-从这里按用户操作定位代码与责任归属。统一的产品术语见 [GLOSSARY.md](GLOSSARY.md)，开发与验证命令见 [CONTRIBUTING.md](CONTRIBUTING.md)，CoreELEC 纯插件与按需液态玻璃的架构决策见 [ADR-0001](docs/adr/0001-coreelec-python-xml-and-optin-glass.md)。
+从这里按用户操作定位代码与责任归属。统一的产品术语见 [GLOSSARY.md](GLOSSARY.md)，开发与验证命令见 [CONTRIBUTING.md](CONTRIBUTING.md)，工具脚本目录见 [tools/README.md](tools/README.md)；核心架构决策见 [ADR-0001](docs/adr/0001-coreelec-python-xml-and-optin-glass.md) 与 [ADR-0002](docs/adr/0002-deep-module-seams-and-profile-fencing.md)。
 
 ## 三层架构总览
 
@@ -85,6 +85,6 @@ CoreELEC 正式发布包只包含 `addons/` 中的 13 个自研插件（外加 `
 ## 常见维护注意事项
 
 - **跨层边界**：不要把 `xbmc*` 或 `bobbi_platform` 引入 `bobbi_core`；不要在 `bobbi_platform` 中反向导入 `plugin.video.bobbi/lib`。
-- **`Window(10000)` 属性**：首页与选源界面依赖多组 `Window(10000)` 属性键在皮肤 XML 与 Python 之间同步状态；不要将窗体属性当作播放控制或账号权限的唯一事实来源。
+- **`Window(10000)` 属性**：首页与选源界面通过 `bobbi_core/ui_properties.py` 声明的类型化 `Window(10000)` 键在皮肤 XML 与 Python 之间同步状态；不要将窗体属性当作播放控制或账号权限的唯一事实来源。
 - **直接导入核心模块**：原 `addons/plugin.video.bobbi/` 下所有 `sys.modules[__name__]` `bobbi_core` 透传别名均已清除（由 `test_architecture_boundaries.py` 强制防回归），业务与测试代码一律直接从 `bobbi_core.*` 导入。
-- **静态图与原生测试**：[静态依赖图工具](docs/architecture/graph-tool.md) 用于静态引用分析；跨平台 C++ 补丁的精简测试夹具统一放在 `native/tests/`，不再在仓库中保留整份 Kodi 源码副本。
+- **静态图、工具与历史归档**：[静态依赖图工具](docs/architecture/graph-tool.md) 用于静态引用分析；历史验证快照归档在 `docs/architecture/archive/`；日常脚本与 `tools/ce_lab/` 硬件实验脚本索引见 [tools/README.md](tools/README.md)；跨平台 C++ 补丁的精简测试夹具统一放在 `native/tests/`。

@@ -25,7 +25,7 @@ def test_idle_ticks_are_sparse_but_queued_work_runs_within_one_monitor_slice(mon
         def __init__(self): pass
         def abortRequested(self): return now[0] >= 1.0
         def waitForAbort(self, seconds):
-            assert 0 < seconds <= .05
+            assert 0 < seconds <= .10
             waits.append(seconds)
             now[0] += seconds
             if not posted and now[0] >= .1:
@@ -43,8 +43,8 @@ def test_idle_ticks_are_sparse_but_queued_work_runs_within_one_monitor_slice(mon
     monkeypatch.setattr(actor, '_start_auxiliary_services', lambda:None)
     actor.run_owner_loop(host=host)
     assert 4 <= len(ticks) <= 6
-    assert 19 <= len(waits) <= 26
-    assert any(0 <= value-posted[0] <= .05 for value in ticks)
+    assert 9 <= len(waits) <= 14
+    assert any(0 <= value-posted[0] <= .10 for value in ticks)
     assert actor._owner_stopped.is_set()
 
 

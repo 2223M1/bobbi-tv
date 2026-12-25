@@ -105,8 +105,15 @@ class PickleDatabase:
             os.makedirs(data_dir, exist_ok=True)
         self._database_path = os.path.join(data_dir, "database.pickle")
         self._pending = []
+        self._companions = {}
         self._database = {key: {} for key in _BASE_KEYS}
         self._reload()
+
+    def register_companion(self, key: str, companion_key: str):
+        """Register a dependent namespace whose entries follow ``key`` lifecycle."""
+        bucket = self._companions.setdefault(key, [])
+        if companion_key not in bucket:
+            bucket.append(companion_key)
 
     def _reload(self):
         available = True
@@ -118,57 +125,67 @@ class PickleDatabase:
             logging.getLogger(__name__).warning("History read unavailable; original preserved: %s", type(error).__name__)
             available = False
         for operation in self._pending:
-            self._apply(self._database, operation)
+            self._apply(self._database, operation, self._companions)
         return available
 
     @staticmethod
-    def _apply(database, operation):
+    def _clear_companions(database, companions, key, subkey=None):
+        if not companions:
+            return
+        for companion_key in companions.get(key, ()):
+            if subkey is None:
+                database.pop(companion_key, None)
+            else:
+                companion_map = database.get(companion_key)
+                if type(companion_map) is dict:
+                    companion_map.pop(subkey, None)
+
+    @staticmethod
+    def _apply(database, operation, companions=None):
         action, key, subkey, value = operation
         if action == "key":
             database[key] = copy.deepcopy(value)
-            # Clearing/replacing a history namespace revokes its dependent
-            # observations too. No independent facts authority survives it.
-            database.pop(key + ':playback_start', None)
+            # Clearing/replacing a namespace revokes its registered dependent
+            # namespaces atomically inside the same commit.
+            PickleDatabase._clear_companions(database, companions, key)
             return True
         elif action == "set":
             database.setdefault(key, {})[subkey] = copy.deepcopy(value)
             return True
         elif action == "delete":
             database.get(key, {}).pop(subkey, None)
-            PickleDatabase._forget_file_observation(database, key, subkey)
+            PickleDatabase._clear_companions(database, companions, key, subkey)
             return True
         elif action == "delete_if" and database.get(key, {}).get(subkey) == value:
             database.get(key, {}).pop(subkey, None)
-            PickleDatabase._forget_file_observation(database, key, subkey)
+            PickleDatabase._clear_companions(database, companions, key, subkey)
             return True
         elif action == "file_report":
             # Re-evaluate under the cross-process commit lock, not only in a
             # stale writer snapshot. A late old session cannot win disk order.
             current = database.get(key, {}).get(subkey)
-            value, observation = value if type(value) is tuple else (value, None)
+            value, companion = value if type(value) is tuple else (value, None)
             if (isinstance(current, dict) and current.get('version') == 1
                     and current.get('generation') == value.get('generation')
                     and current.get('session_id') == value.get('session_id')
                     and value.get('sequence', 0) > current.get('sequence', 0)):
-                facts_key = key + ':playback_start'
-                facts = database.get(facts_key)
-                if observation is not None and facts is not None and type(facts) is not dict:
-                    raise ValueError('FILE_HISTORY_FACTS_SCHEMA_UNSUPPORTED')
-                database[key][subkey] = copy.deepcopy(value)
-                if observation is not None:
-                    facts = database.setdefault(facts_key, {})
-                    facts[subkey] = dict(binding={field: copy.deepcopy(value[field]) for field in
-                        ('file_ref', 'generation', 'session_id', 'sequence')}, observation=copy.deepcopy(observation))
+                if companion is not None:
+                    if not (type(companion) is tuple and len(companion) == 2 and type(companion[0]) is str):
+                        raise ValueError('COMPANION_PAYLOAD_INVALID')
+                    comp_key, comp_value = companion
+                    comp_map = database.get(comp_key)
+                    if comp_value is not None and comp_map is not None and type(comp_map) is not dict:
+                        raise ValueError('COMPANION_SCHEMA_UNSUPPORTED')
+                    database[key][subkey] = copy.deepcopy(value)
+                    if comp_value is not None:
+                        database.setdefault(comp_key, {})[subkey] = copy.deepcopy(comp_value)
+                    elif type(comp_map) is dict:
+                        comp_map.pop(subkey, None)
                 else:
-                    PickleDatabase._forget_file_observation(database, key, subkey)
+                    database[key][subkey] = copy.deepcopy(value)
+                    PickleDatabase._clear_companions(database, companions, key, subkey)
                 return True
         return False
-
-    @staticmethod
-    def _forget_file_observation(database, key, subkey):
-        facts = database.get(key + ':playback_start')
-        if type(facts) is dict:
-            facts.pop(subkey, None)
 
     def _queue(self, operation, commit):
         self._stage(operation)
@@ -178,7 +195,7 @@ class PickleDatabase:
     def _stage(self, operation):
         operation = copy.deepcopy(operation)
         self._pending.append(operation)
-        self._apply(self._database, operation)
+        self._apply(self._database, operation, self._companions)
         return operation
 
     def set_item(self, key: str, subkey: str, value, commit: bool = True):
@@ -198,7 +215,7 @@ class PickleDatabase:
         with _writer_lock(self._database_path):
             latest = _read(self._database_path)
             for operation in self._pending:
-                self._apply(latest, operation)
+                self._apply(latest, operation, self._companions)
             if latest.get(key) != expected:
                 return False
             latest[key] = copy.deepcopy(value)
@@ -206,19 +223,19 @@ class PickleDatabase:
             self._database, self._pending = latest, []
             return True
 
-    def file_report(self, key, subkey, value, *, observation=None):
-        return self._queue(('file_report', key, subkey, (value, observation)), True)
+    def file_report(self, key, subkey, value, *, companion=None):
+        return self._queue(('file_report', key, subkey, (value, companion)), True)
 
-    def file_report_result(self, key, subkey, value, *, observation=None):
+    def file_report_result(self, key, subkey, value, *, companion=None):
         """Result of this call only, after the existing atomic commit.
 
         Failed operations keep the legacy pending journal, but a later replay
         does not revive this call's result or authorize any external action.
         """
-        operation = self._stage(('file_report', key, subkey, (value, observation)))
+        operation = self._stage(('file_report', key, subkey, (value, companion)))
         return self._commit(observed=operation)[1]
 
-    def begin_file_session(self, key, subkey, transform, limit=500):
+    def begin_file_session(self, key, subkey, transform, limit=500, *, after_mutate=None):
         """Reserve ordering before playback, using the existing atomic store.
 
         No callback or network work belongs here. A failed reservation never
@@ -227,7 +244,7 @@ class PickleDatabase:
         with _writer_lock(self._database_path):
             latest = _read(self._database_path)
             for operation in self._pending:
-                self._apply(latest, operation)
+                self._apply(latest, operation, self._companions)
             rows = latest.setdefault(key, {})
             if type(rows) is not dict:
                 raise ValueError('FILE_HISTORY_SCHEMA_UNSUPPORTED')
@@ -238,13 +255,14 @@ class PickleDatabase:
                     key=lambda k: rows[k].get('updated_at', 0) if type(rows[k]) is dict else 0)
                 for identifier in oldest[:len(rows) - limit]:
                     del rows[identifier]
-            # Also collect orphans left by an older, v1-only program. Retention
-            # is owned by the bounded history rows, never by another cache.
-            facts = latest.get(key + ':playback_start')
-            if type(facts) is dict:
-                for identifier in tuple(facts):
-                    if identifier not in rows:
-                        del facts[identifier]
+            for companion_key in self._companions.get(key, ()):
+                companion_map = latest.get(companion_key)
+                if type(companion_map) is dict:
+                    for identifier in tuple(companion_map):
+                        if identifier not in rows:
+                            del companion_map[identifier]
+            if after_mutate is not None:
+                after_mutate(latest, rows)
             _atomic_save(self._database_path, latest)
             self._database, self._pending = latest, []
             return copy.deepcopy(value)
@@ -295,7 +313,7 @@ class PickleDatabase:
                 latest = _read(self._database_path)
                 accepted, superseded = False, False
                 for operation in self._pending:
-                    changed = self._apply(latest, operation)
+                    changed = self._apply(latest, operation, self._companions)
                     if operation is observed:
                         accepted = changed is True
                     elif accepted and changed and operation[1] == observed[1] and (
@@ -319,3 +337,113 @@ class PickleDatabase:
         """A snapshot, not a mutable handle bypassing the operation journal."""
         self._reload()
         return copy.deepcopy(self._database)
+
+
+class LazyPickleDatabase:
+    """Zero-IO lazy proxy for PickleDatabase that tracks active Kodi profile.
+
+    Constructing this proxy performs no translatePath, no mkdirs, and no
+    database.pickle read. The underlying PickleDatabase opens on first access
+    and automatically rebinds if the active Kodi profile changes while idle.
+    """
+
+    def __init__(self, profile_root=None):
+        self._profile_root = profile_root
+        self._lock = threading.RLock()
+        self._db = None
+        self._bound_root = None
+        self._companions = {}
+
+    @property
+    def is_initialized(self):
+        return self._db is not None
+
+    def register_companion(self, key: str, companion_key: str):
+        with self._lock:
+            bucket = self._companions.setdefault(key, [])
+            if companion_key not in bucket:
+                bucket.append(companion_key)
+            if self._db is not None:
+                self._db.register_companion(key, companion_key)
+
+    def _ensure_db(self):
+        with self._lock:
+            if self._profile_root is not None:
+                if self._db is None:
+                    db = PickleDatabase(profile_root=self._profile_root)
+                    self._apply_companions(db)
+                    self._db = db
+                    self._bound_root = os.fspath(self._profile_root)
+                return self._db
+            import xbmcvfs
+            current_root = xbmcvfs.translatePath('special://profile/addon_data/plugin.video.bobbi')
+            norm_root = os.path.normcase(os.path.normpath(current_root)) if current_root else current_root
+            if self._db is not None and (self._bound_root == norm_root or self._db.has_pending()):
+                return self._db
+            db = PickleDatabase()
+            self._apply_companions(db)
+            self._db = db
+            self._bound_root = norm_root
+            return db
+
+    def _apply_companions(self, db):
+        for parent_key, companion_keys in self._companions.items():
+            for companion_key in companion_keys:
+                db.register_companion(parent_key, companion_key)
+
+    def reset(self):
+        """Release cached in-memory snapshot if clean (zero IO when uninitialized)."""
+        with self._lock:
+            if self._db is not None and not self._db.has_pending():
+                self._db = None
+                self._bound_root = None
+
+    def set_item(self, key: str, subkey: str, value, commit: bool = True):
+        return self._ensure_db().set_item(key, subkey, value, commit=commit)
+
+    def get_item(self, key: str, subkey: str):
+        return self._ensure_db().get_item(key, subkey)
+
+    def delete_item(self, key: str, subkey: str, commit: bool = True):
+        return self._ensure_db().delete_item(key, subkey, commit=commit)
+
+    def delete_item_if(self, key, subkey, expected, commit=True):
+        return self._ensure_db().delete_item_if(key, subkey, expected, commit=commit)
+
+    def set_key(self, key: str, value, commit: bool = True):
+        return self._ensure_db().set_key(key, value, commit=commit)
+
+    def get_key(self, key: str):
+        return self._ensure_db().get_key(key)
+
+    def get_key_checked(self, key: str):
+        return self._ensure_db().get_key_checked(key)
+
+    def get_keys_checked(self, keys):
+        return self._ensure_db().get_keys_checked(keys)
+
+    def compare_and_set_key(self, key, expected, value):
+        return self._ensure_db().compare_and_set_key(key, expected, value)
+
+    def file_report(self, key, subkey, value, *, companion=None):
+        return self._ensure_db().file_report(key, subkey, value, companion=companion)
+
+    def file_report_result(self, key, subkey, value, *, companion=None):
+        return self._ensure_db().file_report_result(key, subkey, value, companion=companion)
+
+    def begin_file_session(self, key, subkey, transform, limit=500, *, after_mutate=None):
+        return self._ensure_db().begin_file_session(key, subkey, transform, limit=limit, after_mutate=after_mutate)
+
+    def commit(self):
+        return self._ensure_db().commit()
+
+    def has_pending(self):
+        with self._lock:
+            return self._db.has_pending() if self._db is not None else False
+
+    @property
+    def database(self):
+        return self._ensure_db().database
+
+    def __getattr__(self, name):
+        return getattr(self._ensure_db(), name)

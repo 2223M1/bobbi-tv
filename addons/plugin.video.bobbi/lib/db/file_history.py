@@ -6,6 +6,7 @@ The strict v1 row stays readable by retained programs. Start observations live
 in this same store as dependent records, not a cache or another authority;
 legacy writes invalidate their exact row binding without a schema migration.
 """
+import copy
 import math
 import re
 import time
@@ -82,7 +83,35 @@ class FileHistory:
         if database is None:
             from lib.db.pickle_db import PickleDatabase
             database = PickleDatabase()
+        if hasattr(database, 'register_companion'):
+            database.register_companion(KEY, FACTS_KEY)
         self.database, self.clock, self.report = database, clock, report or (lambda code: None)
+
+    @staticmethod
+    def _build_facts_entry(value, observed):
+        return dict(
+            binding={
+                field: copy.deepcopy(value[field])
+                for field in ('file_ref', 'generation', 'session_id', 'sequence')
+            },
+            observation=copy.deepcopy(observed),
+        )
+
+    @staticmethod
+    def _prune_orphan_facts(latest, rows):
+        """Collect :playback_start orphans left by older v1-only writers."""
+        facts = latest.get(FACTS_KEY)
+        if type(facts) is dict:
+            for identifier in tuple(facts):
+                if identifier not in rows:
+                    del facts[identifier]
+
+    @classmethod
+    def clear(cls, database):
+        """Clear file history and revoke its dependent :playback_start records."""
+        if hasattr(database, 'register_companion'):
+            database.register_companion(KEY, FACTS_KEY)
+        return database.set_key(KEY, {})
 
     def begin(self, ref):
         ref = validate(ref)
@@ -100,7 +129,9 @@ class FileHistory:
                 session_id=uuid4().hex, sequence=0,
                 **({'resume_stamp': previous['resume_stamp']} if previous and 'resume_stamp' in previous else {}))
         try:
-            value = self.database.begin_file_session(KEY, ref['id'], reserve, LIMIT)
+            value = self.database.begin_file_session(
+                KEY, ref['id'], reserve, LIMIT, after_mutate=self._prune_orphan_facts
+            )
             return dict(file_ref=ref, generation=value['generation'], session_id=value['session_id'])
         except (OSError, ValueError, TypeError, RuntimeError):
             self.report('FILE_HISTORY_RESERVATION_FAILED')
@@ -240,14 +271,18 @@ class FileHistory:
                 raise ValueError('FILE_HISTORY_SEQUENCE_INVALID')
             # One admitted operation owns progress and its dependent facts.
             # A True commit may still mean a stale report was ignored.
+            companion = (
+                FACTS_KEY,
+                self._build_facts_entry(value, observed) if observed is not None else None,
+            )
             if detailed:
-                disposition = self.database.file_report_result(KEY, ref['id'], value, observation=observed)
+                disposition = self.database.file_report_result(KEY, ref['id'], value, companion=companion)
                 if disposition == 'failed':
                     self.report('FILE_HISTORY_WRITE_FAILED')
                 receipt = ({key: value[key] for key in ('file_ref', 'generation', 'session_id',
                     'sequence', 'completion_reason', 'position', 'duration')} if disposition == 'applied' else None)
                 return dict(disposition=disposition, receipt=receipt)
-            result = self.database.file_report(KEY, ref['id'], value, observation=observed)
+            result = self.database.file_report(KEY, ref['id'], value, companion=companion)
             if result is not True:
                 self.report('FILE_HISTORY_WRITE_FAILED')
             return result

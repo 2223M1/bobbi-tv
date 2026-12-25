@@ -12,6 +12,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 for addon in ('script.module.bobbi.core', 'script.module.bobbi.platform', 'script.module.bobbi.catalog'):
     sys.path.insert(0, str(ROOT/'addons'/addon/'lib'))
+if str(ROOT / 'addons/plugin.video.bobbi') not in sys.path:
+    sys.path.insert(0, str(ROOT / 'addons/plugin.video.bobbi'))
 
 from bobbi_core import share_failure as failure
 from bobbi_core.source_list_session import SourceListSession

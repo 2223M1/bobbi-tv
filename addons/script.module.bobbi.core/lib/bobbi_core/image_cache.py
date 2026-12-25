@@ -421,7 +421,7 @@ class ImageService:
         self.server.token = config['token'] if config else secrets.token_hex(32)
         self.server.cache, self.server.slots = self.cache, BoundedSemaphore(32)
         self.server.private_art = private_art
-        self.thread = Thread(target=self.server.serve_forever, kwargs={'poll_interval':.1}, daemon=True)
+        self.thread = Thread(target=self.server.serve_forever, kwargs={'poll_interval':.5}, daemon=True)
         self.started, self.closed = False, False
         with _services_lock:
             _services.add(self)

@@ -19,6 +19,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'addons/script.module.bobbi.core/lib'))
+sys.path.insert(0, str(ROOT / 'addons/plugin.video.bobbi'))
 
 from bobbi_core import preparation_client, direct_cloud, direct_cloud_client
 from bobbi_core.account_readiness import AccountReadiness
@@ -90,7 +91,10 @@ def native_prepare(tmp_path, monkeypatch):
     monkeypatch.setattr(direct_cloud, 'validate_catalog', lambda body: direct_cloud.checked(body)[0])
     for name in ('lib', 'lib.cinema'):
         if name not in sys.modules:
-            monkeypatch.setitem(sys.modules, name, ModuleType(name))
+            stub = ModuleType(name)
+            if name == 'lib':
+                stub.__path__ = [str(ROOT / 'addons/plugin.video.bobbi/lib')]
+            monkeypatch.setitem(sys.modules, name, stub)
     monkeypatch.setitem(sys.modules, 'bobbi_core.preparation_client', preparation_client)
     path = ROOT / 'addons/plugin.video.bobbi/lib/native_player.py'
     source = ast.parse(path.read_text(encoding='utf-8'))

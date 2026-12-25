@@ -335,6 +335,7 @@
       "lib/bobbi_core/tvbox_spider.py",
       "lib/bobbi_core/tvbox_xbpq.py",
       "lib/bobbi_core/typed_ref.py",
+      "lib/bobbi_core/ui_properties.py",
       "lib/bobbi_core/video_context.py",
       "resources/cinema/episode-mappings.json"
     ],

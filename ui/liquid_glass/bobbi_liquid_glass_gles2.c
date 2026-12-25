@@ -891,11 +891,12 @@ static const char* g_glassFragSrc =
 
 /* ---------------- Per-Layer Lazy Offscreen ROI & Dual-Kawase Resources ---------------- */
 typedef struct {
-    GLuint texSharp;       /* allocW x allocH (ROI-sized, NOT full-screen unless ROI is fullscreen!) */
+    GLuint texSharp;       /* allocW x allocH (ROI-sized; omitted on GLES3 blit Tier>=1!) */
     GLuint texHalf, fboHalf;
     GLuint texQtrTmp, fboQtrTmp;
     GLuint texEighth, fboEighth;
     GLuint texSixteenth, fboSixteenth; /* Allocated lazily ONLY when blurTier >= 2 */
+    GLuint texEighthUp, fboEighthUp;   /* Tier >= 2 upsample target (avoids WAR hazard on fboEighth) */
     GLuint texBlur, fboBlur;           /* Final 1/4 frosted target */
 
     int allocW, allocH;
@@ -909,6 +910,9 @@ typedef struct {
     uint64_t runs;
     uint64_t hits;
     uint64_t lastUsedSwap;
+    uint64_t lastBlurSwap;
+    uint64_t lastBlurNs;
+    int consecutiveMotionBlurs;
     char lastReason[24];
 } GlassSlot;
 
@@ -947,6 +951,7 @@ static struct {
     uint64_t totalSwaps;
     uint64_t blurRuns;
     uint64_t blurCacheHits;
+    uint64_t motionThrottledBlurs;
     uint64_t captureTimeNsTotal;
     uint64_t missedVsyncFrames;
     uint64_t missedVsyncCycles;
@@ -965,18 +970,19 @@ static inline uint64_t mono_ns(void)
 static void free_slot_gpu(GlassSlot* sl, int contextAlive)
 {
     if (contextAlive) {
-        GLuint fbos[5] = {sl->fboHalf, sl->fboQtrTmp, sl->fboEighth, sl->fboSixteenth, sl->fboBlur};
-        GLuint texs[6] = {sl->texSharp, sl->texHalf, sl->texQtrTmp, sl->texEighth, sl->texSixteenth, sl->texBlur};
-        for (int i = 0; i < 5; ++i)
-            if (fbos[i]) glDeleteFramebuffers(1, &fbos[i]);
+        GLuint fbos[6] = {sl->fboHalf, sl->fboQtrTmp, sl->fboEighth, sl->fboSixteenth, sl->fboEighthUp, sl->fboBlur};
+        GLuint texs[7] = {sl->texSharp, sl->texHalf, sl->texQtrTmp, sl->texEighth, sl->texSixteenth, sl->texEighthUp, sl->texBlur};
         for (int i = 0; i < 6; ++i)
+            if (fbos[i]) glDeleteFramebuffers(1, &fbos[i]);
+        for (int i = 0; i < 7; ++i)
             if (texs[i]) real_glDeleteTextures(1, &texs[i]);
     }
-    sl->texSharp = sl->texHalf = sl->texQtrTmp = sl->texEighth = sl->texSixteenth = sl->texBlur = 0;
-    sl->fboHalf = sl->fboQtrTmp = sl->fboEighth = sl->fboSixteenth = sl->fboBlur = 0;
+    sl->texSharp = sl->texHalf = sl->texQtrTmp = sl->texEighth = sl->texSixteenth = sl->texEighthUp = sl->texBlur = 0;
+    sl->fboHalf = sl->fboQtrTmp = sl->fboEighth = sl->fboSixteenth = sl->fboEighthUp = sl->fboBlur = 0;
     sl->allocW = sl->allocH = 0;
     sl->blurTierAlloc = -1;
     sl->valid = 0;
+    sl->consecutiveMotionBlurs = 0;
 }
 
 static uint32_t slot_vram_kib(const GlassSlot* sl)
@@ -996,9 +1002,13 @@ static uint32_t slot_vram_kib(const GlassSlot* sl)
         bytes += (uint64_t)w8 * (uint64_t)h8 * 4ULL; /* texEighth */
     }
     if (sl->blurTierAlloc >= 2) {
+        int w8 = sl->allocW / 8 > 1 ? sl->allocW / 8 : 1;
+        int h8 = sl->allocH / 8 > 1 ? sl->allocH / 8 : 1;
         int w16 = sl->allocW / 16 > 1 ? sl->allocW / 16 : 1;
         int h16 = sl->allocH / 16 > 1 ? sl->allocH / 16 : 1;
         bytes += (uint64_t)w16 * (uint64_t)h16 * 4ULL; /* texSixteenth */
+        if (sl->texEighthUp)
+            bytes += (uint64_t)w8 * (uint64_t)h8 * 4ULL; /* texEighthUp */
     }
     return (uint32_t)((bytes + 1023ULL) / 1024ULL);
 }
@@ -1222,9 +1232,12 @@ static int ensure_slot_resources_locked(GlassSlot* sl, int reqW, int reqH, int r
     }
 
     if (reqTier >= 2) {
+        int w8 = reqW / 8 > 1 ? reqW / 8 : 1;
+        int h8 = reqH / 8 > 1 ? reqH / 8 : 1;
         int w16 = reqW / 16 > 1 ? reqW / 16 : 1;
         int h16 = reqH / 16 > 1 ? reqH / 16 : 1;
-        if (!make_fbo_tex(w16, h16, &sl->texSixteenth, &sl->fboSixteenth)) {
+        if (!make_fbo_tex(w16, h16, &sl->texSixteenth, &sl->fboSixteenth) ||
+            !make_fbo_tex(w8, h8, &sl->texEighthUp, &sl->fboEighthUp)) {
             free_slot_gpu(sl, 1);
             while (glGetError() != GL_NO_ERROR) {}
             return 0;
@@ -1319,7 +1332,8 @@ static void poll_runtime_mode_and_dump_stats(void)
                 "{\"enabled\":%d,\"tags_registered\":%d,\"total_swaps\":%llu,\"samples\":%d,"
                 "\"mean_ms\":%.3f,\"p50_ms\":%.3f,\"p95_ms\":%.3f,\"p99_ms\":%.3f,"
                 "\"missed_vsync_frames\":%llu,\"missed_vsync_cycles\":%llu,"
-                "\"blur_runs\":%llu,\"blur_cache_hits\":%llu,\"submit_cpu_avg_us\":%.1f,"
+                "\"blur_runs\":%llu,\"blur_cache_hits\":%llu,\"motion_throttled_blurs\":%llu,"
+                "\"blit_enabled\":%d,\"submit_cpu_avg_us\":%.1f,"
                 "\"capture_avg_us\":%.1f,\"vram_kib\":%u,"
                 "\"glass_quads_last_frame\":%d,\"roi\":[%d,%d,%d,%d],\"limited_range\":%d,"
                 "\"layers\":[",
@@ -1330,6 +1344,8 @@ static void poll_runtime_mode_and_dump_stats(void)
                 (unsigned long long)g_stats.missedVsyncCycles,
                 (unsigned long long)g_stats.blurRuns,
                 (unsigned long long)g_stats.blurCacheHits,
+                (unsigned long long)g_stats.motionThrottledBlurs,
+                g_gpu.blitSupported,
                 avgSubmitUs, avgSubmitUs, totalVramKib,
                 g_stats.glassDrawsLastFrame,
                 g_stats.lastRoi[0], g_stats.lastRoi[1], g_stats.lastRoi[2], g_stats.lastRoi[3],
@@ -1500,12 +1516,29 @@ static void execute_barrier_capture(const BobbiTag* tag)
     if (!dirtyReason) {
         slot->hits++;
         slot->lastUsedSwap = g_stats.totalSwaps;
+        slot->consecutiveMotionBlurs = 0;
         tls_armedSlots |= (1u << slotIdx);
         g_stats.blurCacheHits++;
         return;
     }
 
     uint64_t t0 = mono_ns();
+    int isSceneGeomOnly = (strcmp(dirtyReason, "scene_geom") == 0);
+    if (isSceneGeomOnly && slot->valid &&
+        (g_stats.totalSwaps - slot->lastBlurSwap) == 1 &&
+        (t0 - slot->lastBlurNs) < 25000000ULL &&
+        slot->consecutiveMotionBlurs >= 3) {
+        /* Sustained 60Hz scroll/animation: throttle frosted backdrop rebuilds to
+         * 30Hz while rendering glass quads at full 60 FPS. Keep cachedGeomHash at
+         * the last blurred hash so the final settling frame always refreshes. */
+        slot->hits++;
+        slot->lastUsedSwap = g_stats.totalSwaps;
+        tls_armedSlots |= (1u << slotIdx);
+        g_stats.blurCacheHits++;
+        g_stats.motionThrottledBlurs++;
+        return;
+    }
+
     SavedGLState sv;
     begin_internal_gl_pass(&sv);
 
@@ -1589,24 +1622,27 @@ static void execute_barrier_capture(const BobbiTag* tag)
         draw_kawase_pass(g_gpu.progDown, g_gpu.downTexLoc, g_gpu.downHalfPixLoc, g_gpu.downClampLoc,
                          slot->texQtrTmp, w4, h4, w8, h8, 1.45f);
 
+        GLuint blurSrcEighth = slot->texEighth;
         if (reqTier >= 2) {
             /* Deep console UIVisualEffectView tier (~24px frost for Sidebar & Modal sheets):
-             * 1/8 -> 1/16 -> 1/8 -> 1/4 */
+             * 1/8 -> 1/16 -> 1/8up (distinct FBO to avoid intra-frame WAR stall) -> 1/4 */
             int w16 = glW / 16 > 1 ? glW / 16 : 1;
             int h16 = glH / 16 > 1 ? glH / 16 : 1;
             real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboSixteenth);
             draw_kawase_pass(g_gpu.progDown, g_gpu.downTexLoc, g_gpu.downHalfPixLoc, g_gpu.downClampLoc,
                              slot->texEighth, w8, h8, w16, h16, 1.50f);
 
-            real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboEighth);
+            GLuint upFbo = slot->fboEighthUp ? slot->fboEighthUp : slot->fboEighth;
+            real_glBindFramebuffer(GL_FRAMEBUFFER, upFbo);
             draw_kawase_pass(g_gpu.progUp, g_gpu.upTexLoc, g_gpu.upHalfPixLoc, g_gpu.upClampLoc,
                              slot->texSixteenth, w16, h16, w8, h8, 1.45f);
+            blurSrcEighth = slot->texEighthUp ? slot->texEighthUp : slot->texEighth;
         }
 
         /* Final Upsample 1/8 -> 1/4 silky frosted target */
         real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboBlur);
         draw_kawase_pass(g_gpu.progUp, g_gpu.upTexLoc, g_gpu.upHalfPixLoc, g_gpu.upClampLoc,
-                         slot->texEighth, w8, h8, w4, h4, 1.40f);
+                         blurSrcEighth, w8, h8, w4, h4, 1.40f);
     }
 
     slot->roiX = glX;
@@ -1620,6 +1656,14 @@ static void execute_barrier_capture(const BobbiTag* tag)
     slot->valid = 1;
     slot->runs++;
     slot->lastUsedSwap = g_stats.totalSwaps;
+    if (isSceneGeomOnly && (g_stats.totalSwaps - slot->lastBlurSwap) <= 2 &&
+        (t0 - slot->lastBlurNs) < 45000000ULL) {
+        slot->consecutiveMotionBlurs++;
+    } else {
+        slot->consecutiveMotionBlurs = 0;
+    }
+    slot->lastBlurSwap = g_stats.totalSwaps;
+    slot->lastBlurNs = t0;
     snprintf(slot->lastReason, sizeof(slot->lastReason), "%s", dirtyReason);
     tls_armedSlots |= (1u << slotIdx);
 

@@ -25,6 +25,8 @@ from test_ce2097_file_history import database, history, module, playback, submis
 from test_media_library_index import ref, scope, insert
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / 'addons/plugin.video.bobbi') not in sys.path:
+    sys.path.insert(0, str(ROOT / 'addons/plugin.video.bobbi'))
 
 
 @pytest.fixture

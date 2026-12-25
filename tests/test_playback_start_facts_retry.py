@@ -17,6 +17,8 @@ from test_playback_start_facts import scene
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / 'addons/plugin.video.bobbi') not in sys.path:
+    sys.path.insert(0, str(ROOT / 'addons/plugin.video.bobbi'))
 FROZEN = '35b9d61ebb9429f5b15e3b882efbfc9c022bd6ad'
 SUBMISSION = 'addons/plugin.video.bobbi/lib/services/playback_history.py'
 PLAYER = 'addons/plugin.video.bobbi/lib/native_player.py'

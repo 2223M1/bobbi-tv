@@ -16,6 +16,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'addons/script.module.bobbi.core/lib'))
+sys.path.insert(0, str(ROOT / 'addons/plugin.video.bobbi'))
 from bobbi_core import preparation_client, direct_cloud_client
 from bobbi_core.account_readiness import AccountReadiness
 from bobbi_core.ledger import Ledger
@@ -60,7 +61,10 @@ def parity(tmp_path, monkeypatch):
         setattr(player, name, MethodType(env[name], player))
     for name in ('lib', 'lib.cinema'):
         if name not in sys.modules:
-            monkeypatch.setitem(sys.modules, name, ModuleType(name))
+            stub = ModuleType(name)
+            if name == 'lib':
+                stub.__path__ = [str(ROOT / 'addons/plugin.video.bobbi/lib')]
+            monkeypatch.setitem(sys.modules, name, stub)
     monkeypatch.setitem(sys.modules, 'bobbi_core.preparation_client', preparation_client)
     monkeypatch.setattr(preparation_client, 'source_intent', lambda *args: intent)
     monkeypatch.setattr(preparation_client, 'advance_intent', lambda *args: None)

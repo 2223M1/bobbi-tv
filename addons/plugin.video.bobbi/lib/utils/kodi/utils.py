@@ -28,6 +28,7 @@ from xbmcvfs import (
     translatePath as translate_path,
 )
 
+from bobbi_core.ui_properties import SettingsProperties
 from lib.db.cached import cache
 from lib.utils.kodi.logging import kodilog
 
@@ -70,7 +71,6 @@ def get_addon_handle() -> int:
 
 
 ADDON_PATH = ADDON.getAddonInfo("path")
-ADDON_PROFILE_PATH = translate_path(ADDON.getAddonInfo("profile"))
 IMAGES_PATH = f"{ADDON_PATH}/resources/images/"
 DEFAULT_LOGO = f"{IMAGES_PATH}tv.png"
 ADDON_ICON = ADDON.getAddonInfo("icon")
@@ -79,9 +79,30 @@ ADDON_VERSION = ADDON.getAddonInfo("version")
 ADDON_NAME = ADDON.getAddonInfo("name")
 PLAYLIST = xbmc.PlayList(xbmc.PLAYLIST_VIDEO)
 
-CHANGELOG_PATH = translate_path("special://home/addons/plugin.video.bobbi/CHANGELOG.md")
-
 progressDialog = xbmcgui.DialogProgress()
+
+
+def _get_addon_profile_path() -> str:
+    override = globals().get("ADDON_PROFILE_PATH")
+    if isinstance(override, str) and override:
+        return override
+    return translate_path(ADDON.getAddonInfo("profile"))
+
+
+def _get_changelog_path() -> str:
+    override = globals().get("CHANGELOG_PATH")
+    if isinstance(override, str) and override:
+        return override
+    return translate_path("special://home/addons/plugin.video.bobbi/CHANGELOG.md")
+
+
+def __getattr__(name: str):
+    """Lazily resolve translated Kodi paths so importing utils.py does zero IO."""
+    if name == "ADDON_PROFILE_PATH":
+        return translate_path(ADDON.getAddonInfo("profile"))
+    if name == "CHANGELOG_PATH":
+        return translate_path("special://home/addons/plugin.video.bobbi/CHANGELOG.md")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def get_jacktorr_setting(value, default=None):
@@ -100,11 +121,11 @@ def get_jacktorr_setting(value, default=None):
 
 
 def _setting_cache_prop(setting_id: str) -> str:
-    return f"bobbi.setting.{setting_id}"
+    return SettingsProperties.setting_key(setting_id)
 
 
 def _settings_snapshot_prop() -> str:
-    return "bobbi.settings"
+    return SettingsProperties.SNAPSHOT
 
 
 def _load_settings_snapshot():
@@ -118,7 +139,7 @@ def _load_settings_snapshot():
 
 
 def _profile_settings_xml_path() -> str:
-    return os.path.join(ADDON_PROFILE_PATH, "settings.xml")
+    return os.path.join(_get_addon_profile_path(), "settings.xml")
 
 
 def rebuild_settings_snapshot():
@@ -635,7 +656,7 @@ def get_view_setting_key(view_key):
 
 
 def get_view_property_key(view_key):
-    return f"bobbi.{view_key}"
+    return SettingsProperties.view_key(view_key)
 
 
 def _get_named_view_id(name, default="current"):

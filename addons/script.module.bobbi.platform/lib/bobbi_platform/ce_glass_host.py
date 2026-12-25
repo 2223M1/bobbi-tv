@@ -515,7 +515,12 @@ def is_renderer_mapped(maps_path: Path, runtime_dir: Path, storage: Path) -> boo
             continue
         if mapped_path.parent == runtime_dir or local_share in mapped_path.parents:
             try:
-                if _cached_so_sha(mapped_path) in (boot.REFINED_RENDERER, boot.CE2240_RENDERER, boot.PACKAGED_RENDERER):
+                if _cached_so_sha(mapped_path) in (
+                    boot.REFINED_RENDERER,
+                    boot.CE2240_RENDERER,
+                    boot.CE2254_RENDERER,
+                    boot.PACKAGED_RENDERER,
+                ):
                     return True
             except OSError:
                 continue

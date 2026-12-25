@@ -128,14 +128,17 @@ def main(capabilities=None):
     presentation = revisions = None
     next_locale_poll = [0.0]
     next_glass_poll = [0.0]
-    from bobbi_platform.glass_settings import RendererWatch
-    glass_watch = RendererWatch()
+    try:
+        from bobbi_platform.glass_settings import RendererWatch
+        glass_watch = RendererWatch()
+    except Exception:
+        glass_watch = None
     def tick_presentation():
         now = time.monotonic()
         if now >= next_locale_poll[0]:
             next_locale_poll[0] = now + 2.0
             _sync_android_locale(force=False)
-        if now >= next_glass_poll[0]:
+        if glass_watch is not None and now >= next_glass_poll[0]:
             next_glass_poll[0] = now + 0.25
             try:
                 glass_watch.tick()
@@ -197,14 +200,18 @@ def main(capabilities=None):
             from lib.services.standard_playback import StandardPlayback
             standard = StandardPlayback(host)
             monitor = xbmc.Monitor()
+            from contextlib import nullcontext
+            tick_scope = getattr(binding, 'tick_scope', None)
             while not host.stopping.is_set() and not monitor.waitForAbort(.1):
-                host.tick()
-                if not host.stopping.is_set():
-                    tick_presentation()
-                    standard.tick()
+                with (tick_scope() if tick_scope is not None else nullcontext()):
+                    host.tick()
+                    if not host.stopping.is_set():
+                        tick_presentation()
+                        standard.tick()
     finally:
         try:
-            glass_watch.close()
+            if glass_watch is not None:
+                glass_watch.close()
         except (ImportError, AttributeError, RuntimeError):
             pass
         try:

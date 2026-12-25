@@ -1,10 +1,19 @@
 # 架构资料
 
-[从产品架构开始](../../ARCHITECTURE.md)，再按需要查阅专题资料。
+[从产品架构开始](../../ARCHITECTURE.md)，再按需要查阅专题资料与架构决策记录。
+
+## 现行文档与静态清单
 
 - [领域词汇](../../GLOSSARY.md)
 - [开发与验证](../../CONTRIBUTING.md)
+- [工具脚本索引](../../tools/README.md)
+- [ADR-0001：CoreELEC 纯 Python + XML 与按需液态玻璃](../adr/0001-coreelec-python-xml-and-optin-glass.md)
+- [ADR-0002：深模块接缝与 Kodi 档案隔离策略](../adr/0002-deep-module-seams-and-profile-fencing.md)
 - [静态依赖图工具](graph-tool.md)
-- [能力与旧版验收记录](current-capabilities.md)
+- [能力与验收基线](current-capabilities.md)
+- [静态归属清单](ownership-manifest.json) / [依赖债务清单](dependency-debt.json) / [交互覆盖索引](interaction-coverage.json)
+- [R18 真机验收基线](r18-device-acceptance.md) / [R19 液态玻璃记录](r19-glass.md)
 
-本目录保存了多个历史版本的设计和验收。阅读时核对文档版本与当前代码，旧结果保留原始结论。
+## 历史归档（`archive/`）
+
+[`archive/`](archive/) 保留历史版本的逐提交验证快照（`validation-*.json`）、早期收敛记录（`convergence.md`）与阶段评审备忘（`ce2183-dynamic-library.md`、`glass-frame-resume.md`、`r19-playback-continuity.md`、`sys090-server-metadata-review.md`）。阅读时请核对文档对应提交与当前代码，历史归档仅作溯源参考。

@@ -73,6 +73,10 @@ def _eval_kodi_bool(expr: str, expressions: dict[str, str], state: dict) -> bool
     if m:
         return state.get('strings', {}).get(m.group(1), '') == m.group(2)
 
+    m = re.fullmatch(r'String\.IsEmpty\(Skin\.String\((\w+)\)\)', s)
+    if m:
+        return not bool(state.get('strings', {}).get(m.group(1), ''))
+
     m = re.fullmatch(r'String\.IsEqual\(Window\(Home\)\.Property\(BobbiRail\),(\d+)\)', s)
     if m:
         return str(state.get('remembered', '')) == m.group(1)

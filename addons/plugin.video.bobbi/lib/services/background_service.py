@@ -369,6 +369,10 @@ class JacktookMOnitor(xbmc.Monitor):
                                             name='AuxiliaryStartup', daemon=True)
             self._auxiliary_thread.start()
             next_tick = 0.0
+            idle_chunk = .05
+            from contextlib import nullcontext
+            profile_owner = getattr(getattr(host, 'profile_current', None), '__self__', None)
+            tick_scope = getattr(profile_owner, 'tick_scope', None)
             while not self.abortRequested() and (host is None or not host.stopping.is_set()):
                 pending = (self._playback_event_overflow or not self._playback_events.empty()
                            or not self._osd_taps.empty()
@@ -376,38 +380,40 @@ class JacktookMOnitor(xbmc.Monitor):
                 remaining = next_tick - time.monotonic()
                 if remaining > 0 and not pending:
                     # Kodi delivers Python notifications while this thread waits.
-                    # Pump them at least every 50 ms, even during the idle interval.
-                    if self.waitForAbort(min(.05, remaining)):
+                    # Pump them at least every 100 ms when idle (50 ms when active).
+                    if self.waitForAbort(min(idle_chunk, remaining)):
                         break
                     continue
-                if host is not None and not host.check_profile():
-                    break
-                if self._playback_event_overflow:
-                    # Never keep issuing playback actions after losing ordering.
-                    raise RuntimeError('Playback receipt queue overflow; owner stopped')
-                control.tick()
-                if not self._osd_taps.empty():
-                    try:
-                        command = self._osd_taps.get_nowait()
-                        if osd is not None:
-                            resident_tap(osd, command)
-                    except (RuntimeError, OSError, ValueError, KeyError, TypeError):
-                        xbmc.log('[bobbi] OSD command unavailable', xbmc.LOGWARNING)
-                if host is not None:
-                    host.tick()
-                if presentation_tick is not None:
-                    presentation_tick()
+                with (tick_scope() if tick_scope is not None else nullcontext()):
+                    if host is not None and not host.check_profile():
+                        break
+                    if self._playback_event_overflow:
+                        # Never keep issuing playback actions after losing ordering.
+                        raise RuntimeError('Playback receipt queue overflow; owner stopped')
+                    control.tick()
+                    if not self._osd_taps.empty():
+                        try:
+                            command = self._osd_taps.get_nowait()
+                            if osd is not None:
+                                resident_tap(osd, command)
+                        except (RuntimeError, OSError, ValueError, KeyError, TypeError):
+                            xbmc.log('[bobbi] OSD command unavailable', xbmc.LOGWARNING)
+                    if host is not None:
+                        host.tick()
+                    if presentation_tick is not None:
+                        presentation_tick()
                 # Kodi dispatches pending Python notifications in waitForAbort,
                 # not abortRequested or Python's selector.select. Keep this on
                 # the owner interpreter/thread so window/terminal events reach
                 # the ordered queue even when no IPC client is connected.
                 # Zero means an infinite wait in this fork; use a finite value.
                 interval = getattr(control, 'poll_interval', lambda: .01)()
+                idle_chunk = .10 if interval >= .25 else .05
                 next_tick = time.monotonic() + interval
                 if not (self._playback_event_overflow or not self._playback_events.empty()
                         or not self._osd_taps.empty()
                         or (host is not None and host.owner_work_pending())):
-                    if self.waitForAbort(min(.05, interval)):
+                    if self.waitForAbort(min(idle_chunk, interval)):
                         break
         finally:
             if osd is not None:

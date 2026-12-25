@@ -29,13 +29,9 @@ class HistoryWriter:
 
     def save(self, data):
         """True means admitted, not durable. Only saturation coalesces reports."""
+        dh = _deferred_history()
         snapshot = deepcopy(data)
-        key = None
-        try:
-            from lib.db.file_history import coalescing_key
-            key = coalescing_key(snapshot, self.profile_root)
-        except ImportError:
-            pass
+        key, seq_field = dh.coalescing_identity(snapshot, self.profile_root)
         with self.admission:
             if self.done.is_set():
                 return False
@@ -48,13 +44,7 @@ class HistoryWriter:
                 self.accepted += 1
                 return True
             except Full:
-                matches = [item for item in self._jobs.values()
-                           if key is not None and item['key'] == key]
-                latest = max(matches, key=lambda item: item['latest']['_file_history_sequence'],
-                             default=None)
-                if latest is not None and snapshot['_file_history_sequence'] > latest['latest']['_file_history_sequence']:
-                    # Whole incoming observation; absence of facts still revokes.
-                    latest.update(latest=snapshot, revision=latest['revision'] + 1)
+                if dh.try_coalesce_jobs(self._jobs.values(), key, snapshot, seq_field=seq_field):
                     self.accepted += 1
                     return True
         self.diagnose('HISTORY_QUEUE_FULL')
@@ -67,58 +57,52 @@ class HistoryWriter:
             self.diagnostic_failures += 1
 
     def run(self):
-        database = None
+        drain_coalescing_job = _deferred_history().drain_coalescing_job
+        database = [None]
+
+        def persist(data):
+            failed = False
+            try:
+                try:
+                    from lib.db.pickle_db import PickleDatabase
+                    from lib.utils.general.utils import set_watched_file
+                    if database[0] is None:
+                        database[0] = PickleDatabase(profile_root=self.profile_root)
+                    if set_watched_file(data, database=database[0]) is False:
+                        failed = True
+                        self.failed += 1
+                        self.diagnose('HISTORY_WRITE_FAILED')
+                except Exception:
+                    if not failed:
+                        failed = True
+                        self.failed += 1
+                    self.diagnose('HISTORY_WRITE_FAILED')
+                return True
+            except BaseException:
+                with self.admission:
+                    self.worker_failed = True
+                    self.done.set()  # Never admit work behind a dead worker.
+                if not failed:
+                    self.failed += 1
+                try:
+                    self.diagnose('HISTORY_WORKER_FAILED')
+                except BaseException:
+                    pass  # Failure reporting cannot prevent drain accounting.
+                return False
+
+        def on_attempt(delta):
+            # Count admitted reports covered by this attempted revision,
+            # not queue slots or successful disk writes.
+            self.completed += delta
+
         while not self.done.is_set() or not self.queue.empty():
             try:
-                job = self.queue.get(timeout=.1)
+                job = self.queue.get(timeout=.5)
             except Empty:
                 continue
-            accounted = 0
-            try:
-                while True:
-                    with self.admission:
-                        data, revision = job['latest'], job['revision']
-                    failed = False
-                    try:
-                        try:
-                            from lib.db.pickle_db import PickleDatabase
-                            from lib.utils.general.utils import set_watched_file
-                            if database is None:
-                                database = PickleDatabase(profile_root=self.profile_root)
-                            if set_watched_file(data, database=database) is False:
-                                failed = True
-                                self.failed += 1
-                                self.diagnose('HISTORY_WRITE_FAILED')
-                        except Exception:
-                            if not failed:
-                                failed = True
-                                self.failed += 1
-                            self.diagnose('HISTORY_WRITE_FAILED')
-                    except BaseException:
-                        with self.admission:
-                            self.worker_failed = True
-                            self.done.set()  # Never admit work behind a dead worker.
-                        if not failed:
-                            self.failed += 1
-                        try:
-                            self.diagnose('HISTORY_WORKER_FAILED')
-                        except BaseException:
-                            pass  # Failure reporting cannot prevent drain accounting.
-                        return
-                    finally:
-                        with self.admission:
-                            # Count admitted reports covered by this attempted
-                            # revision, not queue slots or successful disk writes.
-                            # An unattempted newer revision must remain outstanding.
-                            self.completed += revision - accounted
-                            accounted = revision
-                    with self.admission:
-                        if job['revision'] == revision:
-                            self._finish(job)
-                            break
-            finally:
-                with self.admission:
-                    self._finish(job)
+            drain_coalescing_job(self.admission, job, persist, self._finish, on_attempt=on_attempt)
+            if self.worker_failed:
+                return
 
     def _finish(self, job):
         """Admission lock held: remove exactly this Queue job once."""
@@ -589,3 +573,24 @@ class StandardPlayback:
                 errors.append(error)
         if errors:
             raise errors[0]
+
+
+_DEFERRED_HISTORY_FALLBACK = None
+
+
+def _deferred_history():
+    global _DEFERRED_HISTORY_FALLBACK
+    try:
+        from lib.db import deferred_history
+        return deferred_history
+    except ImportError:
+        pass
+    if _DEFERRED_HISTORY_FALLBACK is None:
+        import importlib.util
+        from pathlib import Path
+        path = Path(__file__).resolve().parents[1] / 'db' / 'deferred_history.py'
+        spec = importlib.util.spec_from_file_location('_bobbi_standard_deferred_history', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _DEFERRED_HISTORY_FALLBACK = module
+    return _DEFERRED_HISTORY_FALLBACK

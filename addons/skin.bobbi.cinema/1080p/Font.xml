@@ -4,7 +4,7 @@
     <font>
       <name>Display72</name>
       <filename>BobbiTV-Bold.ttf</filename>
-      <size>72</size>
+      <size>74</size>
     </font>
     <font>
       <name>SettingsTitle50</name>
@@ -24,7 +24,7 @@
     <font>
       <name>Head30</name>
       <filename>BobbiTV-Semibold.ttf</filename>
-      <size>30</size>
+      <size>28</size>
     </font>
     <font>
       <name>Button28</name>
@@ -39,7 +39,7 @@
     <font>
       <name>CCClock24</name>
       <filename>BobbiTV-Semibold.ttf</filename>
-      <size>25</size>
+      <size>24</size>
     </font>
     <font>
       <name>CCLabel24</name>
@@ -49,7 +49,7 @@
     <font>
       <name>Label30</name>
       <filename>BobbiTV-Medium.ttf</filename>
-      <size>30</size>
+      <size>28</size>
     </font>
     <font>
       <name>Label28</name>
@@ -64,7 +64,7 @@
     <font>
       <name>Body26</name>
       <filename>BobbiTV-Regular.ttf</filename>
-      <size>26</size>
+      <size>24</size>
       <linespacing>1.35</linespacing>
     </font>
     <font>
@@ -110,53 +110,53 @@
     <font>
       <name>NavUser25</name>
       <filename>BobbiTV-Semibold.ttf</filename>
-      <size>25</size>
+      <size>24</size>
     </font>
     <font>
       <name>NavClock20</name>
       <filename>BobbiTV-Medium.ttf</filename>
-      <size>23</size>
+      <size>22</size>
     </font>
     <font>
       <name>Nav29</name>
       <filename>BobbiTV-Medium.ttf</filename>
-      <size>23</size>
+      <size>24</size>
     </font>
     <font>
       <name>NavHead24</name>
-      <filename>BobbiTV-Semibold.ttf</filename>
-      <size>19</size>
+      <filename>BobbiTV-Medium.ttf</filename>
+      <size>22</size>
     </font>
     <font>
       <name>SettingsSubhead25</name>
       <filename>BobbiTV-Semibold.ttf</filename>
-      <size>25</size>
+      <size>24</size>
     </font>
     <font>
       <name>Capsule28</name>
       <filename>BobbiTV-Bold.ttf</filename>
-      <size>26</size>
+      <size>28</size>
     </font>
     <font>
       <name>Clock27</name>
       <filename>BobbiTV-Medium.ttf</filename>
-      <size>27</size>
+      <size>28</size>
     </font>
     <font>
       <name>RailTitle30</name>
       <filename>BobbiTV-Semibold.ttf</filename>
-      <size>26</size>
+      <size>28</size>
     </font>
     <font>
       <name>Plot26</name>
       <filename>BobbiTV-Regular.ttf</filename>
-      <size>26</size>
+      <size>24</size>
       <linespacing>1.32</linespacing>
     </font>
     <font>
       <name>Card26</name>
       <filename>BobbiTV-Medium.ttf</filename>
-      <size>23</size>
+      <size>24</size>
     </font>
     <font>
       <name>Card24</name>
@@ -186,7 +186,7 @@
     <font>
       <name>font14</name>
       <filename>BobbiTV-Medium.ttf</filename>
-      <size>30</size>
+      <size>28</size>
     </font>
     <font>
       <name>font16</name>
@@ -236,7 +236,7 @@
     <font>
       <name>font11</name>
       <filename>BobbiTV-Regular.ttf</filename>
-      <size>26</size>
+      <size>24</size>
     </font>
     <font>
       <name>font24_title</name>
@@ -261,7 +261,7 @@
     <font>
       <name>BobbiLogoLatin</name>
       <filename>BobbiTV-Semibold.ttf</filename>
-      <size>30</size>
+      <size>28</size>
     </font>
     <font>
       <name>BobbiIcon</name>

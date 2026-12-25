@@ -718,7 +718,7 @@ class ShareStream:
         self.producers = set()
         self.server = LimitedHTTPServer(('127.0.0.1', 0), Handler)
         self.server.owner = self
-        self.thread = Thread(target=self.server.serve_forever, kwargs={'poll_interval': .1}, daemon=True,
+        self.thread = Thread(target=self.server.serve_forever, kwargs={'poll_interval': .5}, daemon=True,
                              name='share-stream-listener')
         self.thread.start()
         self.unsubscribe = account.subscribe(self.revoke) if account is not None else lambda: None

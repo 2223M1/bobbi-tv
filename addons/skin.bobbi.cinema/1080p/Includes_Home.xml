@@ -114,6 +114,7 @@
     <param name="key" />
     <param name="limit">20</param>
     <param name="preloaditems">2</param>
+    <param name="vis">String.IsEqual(Control.GetLabel(9791),$PARAM[id]) | String.IsEqual(Control.GetLabel(9792),$PARAM[id])</param>
     <definition>
       <control type="group">
         <width>1920</width><height>500</height>
@@ -127,11 +128,12 @@
           <left>80</left><top>144</top><width>1100</width><height>34</height>
           <label>$PARAM[title]</label>
           <include>HomeSidebarInset</include>
-          <visible>Integer.IsGreater(Container($PARAM[id]).NumItems,0) | Container($PARAM[id]).IsUpdating</visible>
+          <visible>$PARAM[vis] + [Integer.IsGreater(Container($PARAM[id]).NumItems,0) | Container($PARAM[id]).IsUpdating]</visible>
           <font>RailTitle30</font><textcolor>EBF5F5F7</textcolor><aligny>center</aligny>
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
         </control>
         <control type="group">
+          <visible>$PARAM[vis]</visible>
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
           <control type="label">
             <left>1240</left><top>144</top><width>600</width><height>34</height>
@@ -164,7 +166,7 @@
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
           <itemlayout width="224" height="324">
             <control type="group">
-              <visible>String.IsEqual(Control.GetLabel(9791),$PARAM[id]) | String.IsEqual(Control.GetLabel(9792),$PARAM[id])</visible>
+              <visible>$PARAM[vis]</visible>
               <left>16</left><top>16</top>
               <control type="group">
                 <visible>!$EXP[BobbiIsMore] + !$EXP[BobbiRailRecovery]</visible>
@@ -176,7 +178,7 @@
           </itemlayout>
           <focusedlayout width="224" height="324">
             <control type="group">
-              <visible>String.IsEqual(Control.GetLabel(9791),$PARAM[id]) | String.IsEqual(Control.GetLabel(9792),$PARAM[id])</visible>
+              <visible>$PARAM[vis]</visible>
               <left>16</left><top>16</top>
               <include content="Lift"><param name="center">96,144</param><param name="zoom">106</param></include>
               <control type="group">
@@ -216,6 +218,7 @@
     <param name="key" />
     <param name="limit">20</param>
     <param name="preloaditems">2</param>
+    <param name="vis">String.IsEqual(Control.GetLabel(9791),$PARAM[id]) | String.IsEqual(Control.GetLabel(9792),$PARAM[id])</param>
     <definition>
       <control type="group">
         <width>1920</width><height>480</height>
@@ -226,7 +229,7 @@
           <left>80</left><top>162</top><width>1100</width><height>34</height>
           <label>$PARAM[title]</label>
           <include>HomeSidebarInset</include>
-          <visible>Integer.IsGreater(Container($PARAM[id]).NumItems,0) | Container($PARAM[id]).IsUpdating</visible>
+          <visible>$PARAM[vis] + [Integer.IsGreater(Container($PARAM[id]).NumItems,0) | Container($PARAM[id]).IsUpdating]</visible>
           <font>RailTitle30</font><textcolor>EBF5F5F7</textcolor><aligny>center</aligny>
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
         </control>
@@ -234,7 +237,7 @@
           <left>80</left><top>240</top><width>1600</width><height>48</height>
           <label>$LOCALIZE[31575]</label>
           <font>Card26</font><textcolor>text3</textcolor><aligny>center</aligny>
-          <visible>Container($PARAM[id]).IsUpdating + Integer.IsEqual(Container($PARAM[id]).NumItems,0)</visible>
+          <visible>$PARAM[vis] + Container($PARAM[id]).IsUpdating + Integer.IsEqual(Container($PARAM[id]).NumItems,0)</visible>
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
         </control>
         <control type="list" id="$PARAM[id]">
@@ -256,7 +259,7 @@
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
           <itemlayout width="360" height="287">
             <control type="group">
-              <visible>String.IsEqual(Control.GetLabel(9791),$PARAM[id]) | String.IsEqual(Control.GetLabel(9792),$PARAM[id])</visible>
+              <visible>$PARAM[vis]</visible>
               <left>20</left><top>20</top>
               <control type="group">
                 <visible>!$EXP[BobbiIsMore] + !$EXP[BobbiRailRecovery]</visible>
@@ -272,7 +275,7 @@
           </itemlayout>
           <focusedlayout width="360" height="287">
             <control type="group">
-              <visible>String.IsEqual(Control.GetLabel(9791),$PARAM[id]) | String.IsEqual(Control.GetLabel(9792),$PARAM[id])</visible>
+              <visible>$PARAM[vis]</visible>
               <left>20</left><top>20</top>
               <control type="group">
                 <visible>!$EXP[BobbiIsMore] + !$EXP[BobbiRailRecovery]</visible>
@@ -742,10 +745,10 @@
     </control>
   </include>
   <include name="HomePageTrack">
-    <param name="count" /><param name="width" />
+    <param name="visible" /><param name="width" />
     <definition>
       <control type="group">
-        <visible>Integer.IsEqual(Control.GetLabel(9795),$PARAM[count])</visible>
+        <visible>$PARAM[visible]</visible>
         <control type="image">
           <left>-15</left><top>0</top><width>$PARAM[width]</width><height>28</height>
           <texture diffuse="bobbi/glass/lg-pill.png" border="14,0,14,0">bobbi/glass/dots-pill-bg.png</texture>
@@ -753,8 +756,25 @@
       </control>
     </definition>
   </include>
+  <include name="HomePageDotPlain">
+    <param name="left" />
+    <param name="visible" />
+    <param name="part" />
+    <definition>
+      <control type="group">
+        <left>$PARAM[left]</left><top>10</top><width>9</width><height>9</height>
+        <visible>$PARAM[visible]</visible>
+        <animation effect="fade" start="0" end="100" time="150" tween="cubic" easing="out" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion)">VisibleChange</animation>
+        <animation effect="slide" start="0,0" end="42,0" time="165" tween="cubic" easing="out" reversible="true" condition="$PARAM[part] + !Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
+        <animation effect="slide" start="0,0" end="42,0" time="0" reversible="true" condition="$PARAM[part] + Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
+        <control type="image">
+          <left>0</left><top>0</top><width>9</width><height>9</height>
+          <texture>bobbi/glass/dot-9.png</texture>
+        </control>
+      </control>
+    </definition>
+  </include>
   <include name="HomePageDot">
-    <param name="index" />
     <param name="left" />
     <param name="visible" />
     <param name="part" />

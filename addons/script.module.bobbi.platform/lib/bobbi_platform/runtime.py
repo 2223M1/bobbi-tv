@@ -230,7 +230,7 @@ class Runtime:
         self.server = Server(('127.0.0.1', 0), Handler)
         self.server.token = secrets.token_hex(32)
         self.server.dispatch, self.server.slots = dispatch, BoundedSemaphore(4)
-        self.thread = Thread(target=self.server.serve_forever, kwargs={'poll_interval': .1}, daemon=True)
+        self.thread = Thread(target=self.server.serve_forever, kwargs={'poll_interval': .5}, daemon=True)
         self.started = False
         self.closed = False
 

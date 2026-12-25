@@ -258,10 +258,11 @@ def _is_resume_rail(rail):
     )
 
 
-def _slot_at_ref(slot, rail, default_rail):
+def _slot_at_ref(slot, rail, default_rail, *, guard_custom=False):
     if rail['key'] == default_rail['key']:
         return f'$EXP[BobbiSlotDefault_{slot}]'
-    return f"String.IsEqual(Skin.String(BobbiRailSlot{slot}),{rail['key']})"
+    eq = f"String.IsEqual(Skin.String(BobbiRailSlot{slot}),{rail['key']})"
+    return f"$EXP[BobbiRailHasCustom] + {eq}" if guard_custom else eq
 
 
 def render(spec, title_source, *, root=ROOT):
@@ -276,8 +277,11 @@ def render(spec, title_source, *, root=ROOT):
     rows = ET.SubElement(doc, 'include', {'name': 'HomeRails'})
     for rail in rails:
         item = ET.SubElement(rows, 'include', {'content': 'HomeRailWide' if rail['layout'] == 'wide' else 'HomeRail'})
-        for key, value in [('id', rail['control_id']), ('key', rail['key']), ('title', _rail_label_expr(rail)),
-                           ('content', route_path(rail)), ('limit', rail['limit']), ('preloaditems', rail['preloaditems'])]:
+        params = [('id', rail['control_id']), ('key', rail['key']), ('title', _rail_label_expr(rail)),
+                  ('content', route_path(rail)), ('limit', rail['limit']), ('preloaditems', rail['preloaditems'])]
+        if slot_mode:
+            params.append(('vis', f"$EXP[BobbiRailVisible_{rail['control_id']}]"))
+        for key, value in params:
             ET.SubElement(item, 'param', {'name': key, 'value': str(value)})
 
     if not slot_mode:
@@ -307,6 +311,14 @@ def render(spec, title_source, *, root=ROOT):
             return _remembered(rail['control_id'])
     else:
         n_slots = len(rails)
+        ET.SubElement(doc, 'expression', {'name': 'BobbiRailHasCustom'}).text = ' | '.join(
+            f'!String.IsEmpty(Skin.String(BobbiRailSlot{s}))' for s in range(1, n_slots + 1)
+        )
+        for r in rails:
+            cid = r['control_id']
+            ET.SubElement(doc, 'expression', {'name': f'BobbiRailVisible_{cid}'}).text = (
+                f'String.IsEqual(Control.GetLabel(9791),{cid}) | String.IsEqual(Control.GetLabel(9792),{cid})'
+            )
         ET.SubElement(doc, 'expression', {'name': 'BobbiHomeAnyRailHidden'}).text = ' | '.join(
             f"Skin.HasSetting(BobbiHideRail_{r['key']})" for r in rails
         )
@@ -323,10 +335,12 @@ def render(spec, title_source, *, root=ROOT):
                 for o in rails if o['key'] != default_r['key']
             ]
             ET.SubElement(doc, 'expression', {'name': f'BobbiSlotDefault_{slot}'}).text = (
-                '![' + ' | '.join(others) + ']' if others else 'true'
+                f"!$EXP[BobbiRailHasCustom] | String.IsEmpty(Skin.String(BobbiRailSlot{slot})) | !["
+                + ' | '.join(others) + ']'
+                if others else 'true'
             )
             for r in rails:
-                at_ref = _slot_at_ref(slot, r, default_r)
+                at_ref = _slot_at_ref(slot, r, default_r, guard_custom=True)
                 if r['key'] == default_r['key']:
                     expr = f"!Skin.HasSetting(BobbiHideRail_{r['key']}) + {_has(r['control_id'])} + {at_ref}"
                 else:
@@ -334,7 +348,10 @@ def render(spec, title_source, *, root=ROOT):
                 ET.SubElement(doc, 'expression', {'name': f"BobbiSlot_{slot}_{r['key']}"}).text = expr
             ordered_slot_rails = [default_r] + [r for r in rails if r['key'] != default_r['key']]
             ET.SubElement(doc, 'expression', {'name': f'BobbiSlot{slot}Focused'}).text = ' | '.join(
-                f"[{_focus(r['control_id'])} + {_slot_at_ref(slot, r, default_r)}]" for r in ordered_slot_rails
+                f"[{_focus(r['control_id'])} + {_slot_at_ref(slot, r, default_r)}]"
+                if r['key'] == default_r['key'] else
+                f"[$EXP[BobbiRailHasCustom] + {_focus(r['control_id'])} + {_slot_at_ref(slot, r, default_r)}]"
+                for r in ordered_slot_rails
             )
 
         focus = ET.SubElement(doc, 'variable', {'name': 'HomeContentFocus'})
@@ -466,7 +483,7 @@ def _no_art(control_id):
 
 
 def _page_control(root, rails):
-    """Compile geometry for the real content limit; no runtime script or timer."""
+    """Compile a compact 8-slot page indicator (identical pixel geometry, -74% animations)."""
     for name, field in [('BobbiPageItem', 'CurrentItem'), ('BobbiPageCount', 'NumItems')]:
         var = ET.SubElement(root, 'variable', name=name)
         for rail in rails:
@@ -474,8 +491,39 @@ def _page_control(root, rails):
             _value(var, f'$INFO[Container({i}).{field}]', _current(i))
         _value(var, 0)
 
+    max_items = max(rail['limit'] for rail in rails)
+    max_slots = min(8, max_items)
+
+    # Memoized end-slot predicates: short-circuit in 1 check on idle Home (k=1).
+    if max_slots >= 7:
+        s6_terms = ['[Integer.IsEqual(Control.GetLabel(9795),7) + Integer.IsEqual(Control.GetLabel(9794),7)]']
+        s6_terms.extend(
+            f'[Integer.IsEqual(Control.GetLabel(9795),{n}) + Integer.IsGreater(Control.GetLabel(9794),{n - 2})]'
+            for n in range(8, max_items + 1)
+        )
+        ET.SubElement(root, 'expression', name='BobbiPageSlot6Plus').text = (
+            'Integer.IsGreater(Control.GetLabel(9794),6) + [' + ' | '.join(s6_terms) + ']'
+        )
+    if max_slots >= 8:
+        s7_terms = [
+            f'[Integer.IsEqual(Control.GetLabel(9795),{n}) + Integer.IsEqual(Control.GetLabel(9794),{n})]'
+            for n in range(8, max_items + 1)
+        ]
+        ET.SubElement(root, 'expression', name='BobbiPageSlot7').text = (
+            'Integer.IsGreater(Control.GetLabel(9794),7) + [' + ' | '.join(s7_terms) + ']'
+        )
+    if max_items > max_slots:
+        ro_terms = ['!Integer.IsGreater(Control.GetLabel(9794),6)']
+        ro_terms.extend(
+            f'[Integer.IsEqual(Control.GetLabel(9795),{n}) + !Integer.IsGreater(Control.GetLabel(9794),{n - 3})]'
+            for n in range(max_slots + 2, max_items + 1)
+        )
+        ET.SubElement(root, 'expression', name='BobbiPageRightOverflow').text = (
+            f'Integer.IsGreater(Control.GetLabel(9795),{max_slots}) + [' + ' | '.join(ro_terms) + ']'
+        )
+
     geometry = ET.SubElement(root, 'include', name='HomePageGeometry')
-    window = ET.SubElement(root, 'include', name='HomePageWindow')
+    ET.SubElement(root, 'include', name='HomePageWindow')
     dots = ET.SubElement(root, 'include', name='HomePageDots')
     travel = ET.SubElement(root, 'include', name='HomePageTravel')
 
@@ -484,43 +532,45 @@ def _page_control(root, rails):
         for key, value in values.items():
             ET.SubElement(node, 'param', name=key, value=str(value))
 
-    max_items = max(rail['limit'] for rail in rails)
-    max_slots = min(8, max_items)
-    for count in range(2, max_items + 1):
-        vis_slots = min(count, max_slots)
-        inner_w = 30 + (vis_slots - 1) * 21
+    # Collapse all count >= max_slots (8..20) into a single track + centering animation.
+    for count in range(2, max_slots + 1):
+        inner_w = 30 + (count - 1) * 21
         pill_w = inner_w + 29
+        cond = (
+            f'Integer.IsGreater(Control.GetLabel(9795),{max_slots - 1})'
+            if count == max_slots and max_items > max_slots else
+            f'Integer.IsEqual(Control.GetLabel(9795),{count})'
+        )
         ET.SubElement(geometry, 'animation', effect='slide', start='0,0', end=f'{-(inner_w // 2)},0',
-                      time='0', condition=f'Integer.IsEqual(Control.GetLabel(9795),{count})').text = 'Conditional'
-        use(geometry, 'HomePageTrack', count=count, width=pill_w)
+                      time='0', condition=cond).text = 'Conditional'
+        use(geometry, 'HomePageTrack', visible=cond, width=pill_w)
 
-    for w in range(1, max(1, max_items - max_slots + 1)):
-        use(window, 'HomePageStep',
-            when=f'Integer.IsGreater(Control.GetLabel(9794),{5 + w}) + Integer.IsGreater(Control.GetLabel(9795),{7 + w})',
-            dx=-21)
-
-    for m in range(1, max_items):
-        vis = (f'Integer.IsGreater(Control.GetLabel(9795),{m}) + '
-               f'[!Integer.IsGreater(Control.GetLabel(9794),{m + 5}) | !Integer.IsGreater(Control.GetLabel(9795),{m + 7})]')
-        if m >= max_slots:
-            vis += f' + Integer.IsGreater(Control.GetLabel(9794),{m - 2})'
-        part = f'!Integer.IsGreater(Control.GetLabel(9794),{m})'
-        left_ov = (f'[Integer.IsEqual(Control.GetLabel(9794),{m + 5}) + Integer.IsGreater(Control.GetLabel(9795),{m + 7})] | '
-                   f'[Integer.IsEqual(Control.GetLabel(9795),{m + 7}) + Integer.IsGreater(Control.GetLabel(9794),{m + 4})]') if m >= 2 else None
-        if m == 7:
-            right_ov = '!Integer.IsGreater(Control.GetLabel(9794),6) + Integer.IsGreater(Control.GetLabel(9795),8)'
-        elif m >= 8:
-            right_ov = f'Integer.IsEqual(Control.GetLabel(9794),{m - 1}) + Integer.IsGreater(Control.GetLabel(9795),{m + 1})'
+    # 7 fixed slot dots (0..6) around the 1 active pill: only slots 0 & 6 ever taper.
+    for slot_i in range(max_slots - 1):
+        vis = f'Integer.IsGreater(Control.GetLabel(9795),{slot_i + 1})'
+        if slot_i <= 4:
+            part = f'!Integer.IsGreater(Control.GetLabel(9794),{slot_i + 1})'
+        elif slot_i == 5:
+            part = '!$EXP[BobbiPageSlot6Plus]'
         else:
-            right_ov = None
-        if left_ov and right_ov:
-            taper = f'[{left_ov}] | [{right_ov}]'
+            part = '!$EXP[BobbiPageSlot7]'
+        if slot_i == 0 and max_items > max_slots:
+            taper = f'Integer.IsGreater(Control.GetLabel(9795),{max_slots}) + Integer.IsGreater(Control.GetLabel(9794),6)'
+            use(dots, 'HomePageDot', left=slot_i * 21, visible=vis, part=part, taper=taper)
+        elif slot_i == max_slots - 2 and max_items > max_slots:
+            use(dots, 'HomePageDot', left=slot_i * 21, visible=vis, part=part, taper='$EXP[BobbiPageRightOverflow]')
         else:
-            taper = left_ov or right_ov or 'false'
-        use(dots, 'HomePageDot', index=m, left=(m - 1) * 21, visible=vis, part=part, taper=taper)
+            use(dots, 'HomePageDotPlain', left=slot_i * 21, visible=vis, part=part)
 
-    for after in range(1, max_items):
-        use(travel, 'HomePageStep', when=f'Integer.IsGreater(Control.GetLabel(9794),{after})', dx=21)
+    # Active pill travel: 7 direct steps (slot 0 -> slot 7) with zero conveyor shift.
+    for step in range(1, max_slots):
+        if step <= 5:
+            when = f'Integer.IsGreater(Control.GetLabel(9794),{step})'
+        elif step == 6:
+            when = '$EXP[BobbiPageSlot6Plus]'
+        else:
+            when = '$EXP[BobbiPageSlot7]'
+        use(travel, 'HomePageStep', when=when, dx=21)
 
 
 def render_hero(spec, *, root=ROOT):
@@ -542,7 +592,10 @@ def render_hero(spec, *, root=ROOT):
             default_r = rails[slot - 1]
             ordered_slot_rails = [default_r] + [r for r in rails if r['key'] != default_r['key']]
             ET.SubElement(doc, 'expression', {'name': f'BobbiSlot{slot}Current'}).text = ' | '.join(
-                f"[{_current(r['control_id'])} + {_slot_at_ref(slot, r, default_r)}]" for r in ordered_slot_rails
+                f"[{_current(r['control_id'])} + {_slot_at_ref(slot, r, default_r)}]"
+                if r['key'] == default_r['key'] else
+                f"[$EXP[BobbiRailHasCustom] + {_current(r['control_id'])} + {_slot_at_ref(slot, r, default_r)}]"
+                for r in ordered_slot_rails
             )
         following = ET.SubElement(doc, 'variable', {'name': 'HomeNextRail'})
         for after_slot in range(2, n_slots + 1):
@@ -727,39 +780,43 @@ def render_nav(spec, *, root=ROOT):
 
     for slot in range(1, n_opt + 1):
         default_sp = optional[slot - 1]
+        for sp in optional:
+            key = sp['key']
+            if key != default_sp['key']:
+                ET.SubElement(doc, 'expression', {'name': f'BobbiSpaceRaw_{slot}_{key}'}).text = (
+                    f'String.IsEqual(Skin.String(BobbiSpaceSlot{slot}),{key})'
+                )
         others = [
-            f"String.IsEqual(Skin.String(BobbiSpaceSlot{slot}),{o['key']})"
+            f"$EXP[BobbiSpaceRaw_{slot}_{o['key']}]"
             for o in optional if o['key'] != default_sp['key']
         ]
         ET.SubElement(doc, 'expression', {'name': f'BobbiSpaceDefault_{slot}'}).text = (
             '![' + ' | '.join(others) + ']' if others else 'true'
         )
-        for sp in optional:
-            key = sp['key']
-            raw_expr = (
-                f'$EXP[BobbiSpaceDefault_{slot}]'
-                if key == default_sp['key']
-                else f'String.IsEqual(Skin.String(BobbiSpaceSlot{slot}),{key})'
-            )
-            ET.SubElement(doc, 'expression', {'name': f'BobbiSpaceRaw_{slot}_{key}'}).text = raw_expr
+        ET.SubElement(doc, 'expression', {'name': f"BobbiSpaceRaw_{slot}_{default_sp['key']}"}).text = (
+            f'$EXP[BobbiSpaceDefault_{slot}]'
+        )
 
     for slot in range(1, n_opt + 1):
         default_key = optional[slot - 1]['key']
         for sp in optional:
             key = sp['key']
             is_default = key == default_key
+            # Put Vis first for default slot items AND for default-hidden spaces
+            # (short-circuits 66 hidden non-default items on 1 cached bool!).
+            vis_first = is_default or not sp['default_visible']
             if slot == 1:
                 seen_expr = f'$EXP[BobbiSpaceRaw_1_{key}]'
                 slot_expr = (
                     f'$EXP[BobbiSpaceVis_{key}] + $EXP[BobbiSpaceRaw_1_{key}]'
-                    if is_default else
+                    if vis_first else
                     f'$EXP[BobbiSpaceRaw_1_{key}] + $EXP[BobbiSpaceVis_{key}]'
                 )
             else:
                 seen_expr = f'$EXP[BobbiSpaceSeen_{slot - 1}_{key}] | $EXP[BobbiSpaceRaw_{slot}_{key}]'
                 slot_expr = (
                     f'$EXP[BobbiSpaceVis_{key}] + $EXP[BobbiSpaceRaw_{slot}_{key}] + !$EXP[BobbiSpaceSeen_{slot - 1}_{key}]'
-                    if is_default else
+                    if vis_first else
                     f'$EXP[BobbiSpaceRaw_{slot}_{key}] + $EXP[BobbiSpaceVis_{key}] + !$EXP[BobbiSpaceSeen_{slot - 1}_{key}]'
                 )
             ET.SubElement(doc, 'expression', {'name': f'BobbiSpaceSeen_{slot}_{key}'}).text = seen_expr

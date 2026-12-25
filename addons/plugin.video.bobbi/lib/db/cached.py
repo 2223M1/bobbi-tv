@@ -15,6 +15,7 @@ import xbmc
 import xbmcaddon
 import xbmcgui
 
+from bobbi_core.ui_properties import SettingsProperties
 from lib.jacktook.utils import kodilog
 
 PY3 = sys.version_info.major >= 3
@@ -23,14 +24,42 @@ if PY3:
 else:
     from xbmc import translatePath
 
-ADDON_DATA = translatePath(xbmcaddon.Addon("plugin.video.bobbi").getAddonInfo("profile"))
-ADDON_ID = xbmcaddon.Addon().getAddonInfo("id")
+_DEFAULT_ADDON_ID = "plugin.video.bobbi"
 
-if not PY3:
-    ADDON_DATA = ADDON_DATA.decode("utf-8")
 
-# Independent home widgets import this module concurrently on first launch.
-os.makedirs(ADDON_DATA, exist_ok=True)
+def _resolve_addon_id():
+    try:
+        addon_id = xbmcaddon.Addon().getAddonInfo("id")
+        if isinstance(addon_id, str) and addon_id:
+            return addon_id
+    except Exception:
+        pass
+    return _DEFAULT_ADDON_ID
+
+
+def _resolve_addon_data(*, create=False):
+    addon_data = translatePath(xbmcaddon.Addon(_DEFAULT_ADDON_ID).getAddonInfo("profile"))
+    if not PY3 and isinstance(addon_data, bytes):
+        addon_data = addon_data.decode("utf-8")
+    if create and addon_data:
+        # Independent home widgets initialize this cache concurrently on first launch.
+        os.makedirs(addon_data, exist_ok=True)
+    return addon_data
+
+
+def _default_sqlite_path(*, create_dir=True):
+    addon_data = _resolve_addon_data(create=create_dir)
+    addon_id = _resolve_addon_id()
+    return os.path.join(addon_data, addon_id + ".cached.sqlite")
+
+
+def __getattr__(name):
+    """Lazily resolve legacy module constants so importing cached.py does zero IO."""
+    if name == "ADDON_DATA":
+        return _resolve_addon_data(create=False)
+    if name == "ADDON_ID":
+        return _resolve_addon_id()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 SQLITE_SETTINGS = {
     "journal_mode": "wal",
@@ -153,17 +182,18 @@ class MemoryCache(_BaseCache):
     # index update or are stopped between individual atomic property calls.
     _SLOTS = 1024
 
-    def __init__(self, database=ADDON_ID, *, current=lambda: True):
+    def __init__(self, database=None, *, current=lambda: True):
         self._current, self._revoked = current, False
         self._window = xbmcgui.Window(10000)
-        self._database = database + "."
+        resolved = _resolve_addon_id() if database is None else database
+        self._database = resolved + "."
 
     def _property_key(self, key):
         slot = int(sha256(key.encode("utf-8")).hexdigest(), 16) % self._SLOTS
-        return self._database + "_L1_V304_" + str(slot)
+        return SettingsProperties.cache_l1_slot_key(self._database, slot)
 
     def _generation(self):
-        return self._window.getProperty(self._database + "_GEN_V304_")
+        return self._window.getProperty(SettingsProperties.cache_l1_gen_key(self._database))
 
     def get(self, key, revision=None):
         if not self._live():
@@ -228,19 +258,19 @@ class MemoryCache(_BaseCache):
     def clean_all(self):
         if not self._live():
             return
-        self._window.setProperty(self._database + "_GEN_V304_", os.urandom(16).hex())
+        self._window.setProperty(SettingsProperties.cache_l1_gen_key(self._database), os.urandom(16).hex())
         for slot in range(self._SLOTS):
-            self._window.clearProperty(self._database + "_L1_V304_" + str(slot))
+            self._window.clearProperty(SettingsProperties.cache_l1_slot_key(self._database, slot))
         keys = self._get_key_index()
         for k in keys:
             self._window.clearProperty(self._database + k)
-        self._window.clearProperty(self._database + "_KEY_INDEX_")
+        self._window.clearProperty(SettingsProperties.cache_l1_index_key(self._database))
 
     def _slot_keys(self):
         keys = []
         for slot in range(self._SLOTS):
             try:
-                raw = self._window.getProperty(self._database + "_L1_V304_" + str(slot))
+                raw = self._window.getProperty(SettingsProperties.cache_l1_slot_key(self._database, slot))
                 if raw:
                     keys.append(self._load_func(b64decode(raw))[0])
             except Exception:
@@ -249,7 +279,7 @@ class MemoryCache(_BaseCache):
 
     def _get_key_index(self):
         try:
-            data = self._window.getProperty(self._database + "_KEY_INDEX_")
+            data = self._window.getProperty(SettingsProperties.cache_l1_index_key(self._database))
             if data:
                 index = self._load_func(b64decode(data))
                 if isinstance(index, (set, list, tuple)):
@@ -261,7 +291,7 @@ class MemoryCache(_BaseCache):
     def _save_key_index(self, index):
         try:
             blob = self._dump_func(index)
-            self._window.setProperty(self._database + "_KEY_INDEX_", b64encode(blob).decode())
+            self._window.setProperty(SettingsProperties.cache_l1_index_key(self._database), b64encode(blob).decode())
         except Exception:
             pass
 
@@ -286,7 +316,8 @@ class HybridCache(_BaseCache):
             path = Path(database)
             if not path.is_absolute() or any(part.is_symlink() for part in (path, *path.parents)):
                 raise ValueError('CACHE_PRIVATE_DATABASE_REQUIRED')
-        namespace = ADDON_ID if database is None else ADDON_ID + '.' + sha256(os.fsencode(database)).hexdigest()
+        addon_id = _resolve_addon_id()
+        namespace = addon_id if database is None else addon_id + '.' + sha256(os.fsencode(database)).hexdigest()
         # Children must observe revocation without retaining their parent.
         owner = weakref.ref(self)
         def current_owner():
@@ -381,12 +412,14 @@ class SQLiteCache(_BaseCache):
 
     def __init__(
         self,
-        database=os.path.join(ADDON_DATA, ADDON_ID + ".cached.sqlite"),
+        database=None,
         cleanup_interval=timedelta(minutes=15),
         *, current=lambda: True,
     ):
         self._current, self._revoked = current, False
         self._require_current()
+        if database is None:
+            database = _default_sqlite_path(create_dir=True)
         self._conn = sqlite3.connect(
             database,
             detect_types=sqlite3.PARSE_DECLTYPES,
@@ -699,5 +732,103 @@ class SQLiteCache(_BaseCache):
             self._conn.close()
 
 
-cache = HybridCache()
+class ProfileBoundCacheProxy(_BaseCache):
+    """Zero-IO lazy proxy that binds HybridCache to the active Kodi profile.
+
+    Importing lib.db.cached never calls translatePath, os.makedirs, or
+    sqlite3.connect. On first use, the proxy resolves the active profile path,
+    creates the directory idempotently, and opens a profile-scoped HybridCache.
+    If the active Kodi profile changes later in a reused interpreter, the stale
+    backend is closed automatically before binding to the new profile.
+    """
+
+    def __init__(self):
+        self._lock = threading.RLock()
+        self._backend = None
+        self._bound_key = None
+        self._bound_path = None
+
+    @property
+    def is_initialized(self):
+        return self._backend is not None
+
+    @property
+    def bound_path(self):
+        return self._bound_path
+
+    def _ensure_backend(self):
+        with self._lock:
+            profile_dir = _resolve_addon_data(create=False)
+            addon_id = _resolve_addon_id()
+            target_path = os.path.join(profile_dir, addon_id + ".cached.sqlite")
+            norm_key = os.path.normcase(os.path.normpath(target_path))
+            if self._backend is not None and self._bound_key == norm_key and self._backend._live():
+                return self._backend
+            stale = self._backend
+            self._backend = None
+            self._bound_key = None
+            self._bound_path = None
+            if stale is not None:
+                try:
+                    stale.close()
+                except Exception:
+                    pass
+            if profile_dir:
+                os.makedirs(profile_dir, exist_ok=True)
+            target_obj = Path(target_path)
+            can_isolate = target_obj.is_absolute() and not any(
+                part.is_symlink() for part in (target_obj, *target_obj.parents)
+            )
+            backend = HybridCache(database=target_path) if can_isolate else HybridCache()
+            self._backend = backend
+            self._bound_key = norm_key
+            self._bound_path = target_path
+            return backend
+
+    @property
+    def db(self):
+        return self._ensure_backend().db
+
+    @property
+    def memory(self):
+        return self._ensure_backend().memory
+
+    def get(self, key):
+        return self._ensure_backend().get(key)
+
+    def set(self, key, data, expires=timedelta(hours=24)):
+        return self._ensure_backend().set(key, data, expires)
+
+    def delete(self, key):
+        return self._ensure_backend().delete(key)
+
+    def delete_like(self, pattern):
+        return self._ensure_backend().delete_like(pattern)
+
+    def clean_all(self):
+        return self._ensure_backend().clean_all()
+
+    def add_to_list(self, key, item, expires):
+        return self._ensure_backend().add_to_list(key, item, expires)
+
+    def get_list(self, key):
+        return self._ensure_backend().get_list(key)
+
+    def clear_list(self, key):
+        return self._ensure_backend().clear_list(key)
+
+    def close(self):
+        with self._lock:
+            backend = self._backend
+            self._backend = None
+            self._bound_key = None
+            self._bound_path = None
+        if backend is not None:
+            backend.close()
+
+    def __getattr__(self, name):
+        return getattr(self._ensure_backend(), name)
+
+
+cache = ProfileBoundCacheProxy()
 atexit.register(cache.close)

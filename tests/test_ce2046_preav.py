@@ -85,6 +85,14 @@ def run_case(root, case):
 
     protocol = playback_request.Client(rpc)
     module('lib')
+    import importlib.util
+    playback_init = root / 'addons/plugin.video.bobbi/lib/playback/__init__.py'
+    playback_spec = importlib.util.spec_from_file_location(
+        'lib.playback', playback_init, submodule_search_locations=[str(playback_init.parent)]
+    )
+    playback_pkg = importlib.util.module_from_spec(playback_spec)
+    sys.modules['lib.playback'] = playback_pkg
+    playback_spec.loader.exec_module(playback_pkg)
     module('lib.cinema')
     ipc = module('bobbi_core.playback_ipc')
     ipc.call = rpc

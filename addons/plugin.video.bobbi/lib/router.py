@@ -807,7 +807,7 @@ def _get_route_handler(action):
 
 
 def addon_router(*, prepare_catalog=None):
-    param_string = sys.argv[2][1:]
+    param_string = sys.argv[2][1:] if len(sys.argv) > 2 and sys.argv[2] else ""
     params = dict(parse.parse_qsl(param_string))
     action = params.get("action", "")
     # Kodi favourites and saved URLs may outlive the version that created them.

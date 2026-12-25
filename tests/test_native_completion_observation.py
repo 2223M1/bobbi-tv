@@ -12,6 +12,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'addons/script.module.bobbi.core/lib'))
+sys.path.insert(0, str(ROOT/'addons/plugin.video.bobbi'))
 from bobbi_core import playback_request
 from bobbi_core.native_receipt import receipt, ReceiptHistory
 from bobbi_core.playback_completion import completion_observation, terminal_end

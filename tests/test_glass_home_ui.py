@@ -169,74 +169,114 @@ def test_page_geometry_from_expanded_ui_covers_every_absolute_selection():
     assert 'bobbi/white.png' not in ET.tostring(group, encoding='unicode')
     assert (thumb.findtext('width'), thumb.findtext('height')) == ('30', '9')
 
-    centers = {int(a.get('condition').split(',')[-1][:-1]): int(a.get('end').split(',')[0])
-               for a in group.findall('animation') if a.get('effect') == 'slide'}
-    tracks = {int(re.search(r'GetLabel\(9795\),(\d+)\)', g.findtext('visible'))[1]):
-              int(g.find('control/width').text)
-              for g in group.findall("control[@type='group']") if g.findtext('visible')}
-    assert tracks[20] == 206 and (960 + centers[20] - 15) == 857
+    def _eval_page_cond(cond: str, item: int, count: int, reduced: bool, exprs: dict[str, str]) -> bool:
+        s = cond.strip()
+        def split_top(text: str, sep: str) -> list[str]:
+            parts, depth, cur, i = [], 0, [], 0
+            while i < len(text):
+                ch = text[i]
+                if ch in '([': depth += 1
+                elif ch in ')]': depth -= 1
+                if depth == 0 and text.startswith(sep, i):
+                    parts.append(''.join(cur).strip()); cur = []; i += len(sep); continue
+                cur.append(ch); i += 1
+            parts.append(''.join(cur).strip())
+            return parts
+        or_parts = split_top(s, ' | ')
+        if len(or_parts) > 1:
+            return any(_eval_page_cond(p, item, count, reduced, exprs) for p in or_parts)
+        and_parts = split_top(s, ' + ')
+        if len(and_parts) > 1:
+            return all(_eval_page_cond(p, item, count, reduced, exprs) for p in and_parts)
+        if s.startswith('!'):
+            return not _eval_page_cond(s[1:], item, count, reduced, exprs)
+        if s.startswith('[') and s.endswith(']'):
+            return _eval_page_cond(s[1:-1], item, count, reduced, exprs)
+        if s == 'Skin.HasSetting(BobbiReduceMotion)':
+            return reduced
+        m = re.fullmatch(r'\$EXP\[(\w+)\]', s)
+        if m:
+            return _eval_page_cond(exprs[m[1]], item, count, reduced, exprs)
+        m = re.fullmatch(r'Integer\.IsEqual\(Control\.GetLabel\((9794|9795)\),(\d+)\)', s)
+        if m:
+            return (item if m[1] == '9794' else count) == int(m[2])
+        m = re.fullmatch(r'Integer\.IsGreater\(Control\.GetLabel\((9794|9795)\),(\d+)\)', s)
+        if m:
+            return (item if m[1] == '9794' else count) > int(m[2])
+        raise AssertionError(f'Unhandled page indicator atom: {s}')
+
+    page_exprs = {e.get('name'): (e.text or '') for e in selectors.findall('expression')}
+    slide_anims = [a for a in group.findall('animation') if a.get('effect') == 'slide']
+    track_groups = [g for g in group.findall("control[@type='group']") if g.findtext('visible')]
+    assert len(slide_anims) == 7 and len(track_groups) == 7
+    assert len(conveyor.findall('animation')) == 0  # Zero conveyor-window slide animations
 
     dot_groups = [g for g in conveyor.findall("control[@type='group']")
                   if g.find("control[@type='image']") is not None
                   and g.findtext("control[@type='image']/texture") == 'bobbi/glass/dot-9.png']
-    assert len(dot_groups) == 19
+    assert len(dot_groups) == 7
 
-    def eval_dot_vis(m: int, k: int, n: int) -> bool:
-        ok = (n > m) and ((k <= m + 5) or (n <= m + 7))
-        if m >= 8:
-            ok = ok and (k > m - 2)
-        return ok
+    def active_center(size: int) -> int:
+        matches = [int(a.get('end').split(',')[0]) for a in slide_anims
+                   if _eval_page_cond(a.get('condition'), 1, size, False, page_exprs)]
+        assert len(matches) == 1
+        return matches[0]
+
+    def active_track_w(size: int) -> int:
+        matches = [int(g.findtext('control/width')) for g in track_groups
+                   if _eval_page_cond(g.findtext('visible'), 1, size, False, page_exprs)]
+        assert len(matches) == 1
+        return matches[0]
+
+    assert active_track_w(20) == 206 and (960 + active_center(20) - 15) == 857
 
     for size in range(2, max(r['limit'] for r in rails) + 1):
         vis_slots = min(size, 8)
+        center = active_center(size)
         for reduced in (False, True):
-            prev_state = None
             thumb_xs = []
             for index in range(1, size + 1):
-                win_dx = 0
-                for motion in conveyor.findall('animation'):
-                    cond = motion.get('condition')
-                    m_it = int(re.search(r'GetLabel\(9794\),(\d+)\)', cond)[1])
-                    m_ct = int(re.search(r'GetLabel\(9795\),(\d+)\)', cond)[1])
-                    if index > m_it and size > m_ct and reduced == ('!Skin.HasSetting' not in cond):
-                        assert (motion.get('time') == '0') == reduced
-                        win_dx += int(motion.get('end').split(',')[0])
                 expected_w = min(max(index - 6, 0), max(size - 8, 0))
-                assert win_dx == -21 * expected_w
-
-                tx = centers[size] + win_dx
+                slot_idx = (index - 1) - expected_w
+                tx = center
                 for motion in thumb.findall('animation'):
                     cond = motion.get('condition')
-                    threshold = int(re.search(r'GetLabel\(9794\),(\d+)\)', cond)[1])
-                    if index > threshold and reduced == ('!Skin.HasSetting' not in cond):
+                    if _eval_page_cond(cond, index, size, reduced, page_exprs):
                         assert (motion.get('time') == '0') == reduced
                         tx += int(motion.get('end').split(',')[0])
-                slot_idx = (index - 1) - expected_w
-                assert tx == centers[size] + 21 * slot_idx
+                assert tx == center + 21 * slot_idx
                 thumb_xs.append(tx)
 
                 # Verify parting 9x9 dots fill the remaining vis_slots - 1 slots with zero overlap
                 dot_xs = []
-                for m_idx, dg in enumerate(dot_groups, start=1):
-                    if eval_dot_vis(m_idx, index, size):
-                        dx = centers[size] + win_dx + int(dg.findtext('left'))
-                        if index <= m_idx:
-                            dx += 42
+                for dg in dot_groups:
+                    if _eval_page_cond(dg.findtext('visible'), index, size, reduced, page_exprs):
+                        dx = center + int(dg.findtext('left'))
+                        for motion in dg.findall("animation[@effect='slide']"):
+                            if _eval_page_cond(motion.get('condition'), index, size, reduced, page_exprs):
+                                assert (motion.get('time') == '0') == reduced
+                                dx += int(motion.get('end').split(',')[0])
                         dot_xs.append(dx)
                 assert len(dot_xs) == vis_slots - 1
-                state = (tx, tuple(conveyor_raw_x := [
-                    (m_idx, win_dx + (42 if index <= m_idx else 0))
-                    for m_idx in range(1, size)
-                ]))
-                if prev_state is not None:
-                    assert state != prev_state
-                prev_state = state
+                assert len(set(dot_xs)) == vis_slots - 1 and tx not in dot_xs
+
+                # Verify left/right overflow taper matches sliding window exactly
+                left_taper = any(
+                    _eval_page_cond(a.get('condition'), index, size, reduced, page_exprs)
+                    for a in dot_groups[0].findall("control/animation[@effect='zoom']")
+                )
+                right_taper = any(
+                    _eval_page_cond(a.get('condition'), index, size, reduced, page_exprs)
+                    for a in dot_groups[-1].findall("control/animation[@effect='zoom']")
+                )
+                assert left_taper == (expected_w > 0)
+                assert right_taper == (expected_w + 8 < size)
 
             # Last two cards (N-1 and N) MUST slide onto the 2nd-from-last and very last slots!
-            assert thumb_xs[0] == centers[size]
-            assert thumb_xs[-1] == centers[size] + 21 * (vis_slots - 1)
+            assert thumb_xs[0] == center
+            assert thumb_xs[-1] == center + 21 * (vis_slots - 1)
             if size >= 3:
-                assert thumb_xs[-2] == centers[size] + 21 * (vis_slots - 2)
+                assert thumb_xs[-2] == center + 21 * (vis_slots - 2)
                 assert thumb_xs[-1] - thumb_xs[-2] == 21
             if size >= 8:
                 assert thumb_xs[-2] - thumb_xs[-3] == 21

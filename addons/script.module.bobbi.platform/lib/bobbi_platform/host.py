@@ -823,6 +823,9 @@ class Host:
                     job.error = 'unavailable'
                 else:
                     try:
+                        reset_scope = getattr(getattr(self.profile_current, '__self__', None), 'reset_tick_scope', None)
+                        if reset_scope is not None:
+                            reset_scope()
                         if not self.check_profile() or self.stopping.is_set():
                             raise OSError('NATIVE_OWNER_UNAVAILABLE')
                         # The profile fence can outlive the caller's deadline.

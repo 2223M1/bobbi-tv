@@ -73,7 +73,7 @@ class VodHls:
         self.active={};self.closed=False
         self.server=LimitedHTTPServer(('127.0.0.1',0),_Handler)
         self.server.owner=self
-        self.thread=Thread(target=self.server.serve_forever,kwargs={'poll_interval':.1},daemon=True)
+        self.thread=Thread(target=self.server.serve_forever,kwargs={'poll_interval':.5},daemon=True)
         self.thread.start()
 
     def report(self, phase):
