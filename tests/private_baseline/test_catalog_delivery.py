@@ -115,3 +115,55 @@ def test_unavailable_profile_finishes_without_opening_the_keyboard(monkeypatch):
     monkeypatch.setattr(catalog, '_keyboard_query', lambda _: pytest.fail('invalid profile'))
     assert catalog.handle_am6b_streaming_search({'section': 'multi'})
     assert ended == [dict(succeeded=False, cacheToDisc=False)]
+
+
+@pytest.mark.parametrize('lane', ['frontend-metadata', 'season-cards'])
+def test_metadata_hydration_switch_during_fetch_cannot_write_or_refresh_new_profile(
+        tmp_path, monkeypatch, lane):
+    from lib.clients.tmdb.metadata_queue import MetadataQueue
+    from lib.db import cached
+    from lib.utils import tmdb_init
+    profile = [tmp_path / 'A']
+    def translate(path):
+        return str(profile[0] / path.split('/')[-1])
+    monkeypatch.setattr(xbmcvfs, 'translatePath', translate)
+    monkeypatch.setattr(tmdb_init, 'ensure_tmdb_init', lambda: None)
+    monkeypatch.setattr(xbmc, 'Player', lambda: SimpleNamespace(isPlayingVideo=lambda: False))
+    monkeypatch.setattr(xbmc, 'getCondVisibility', lambda _: True)
+    effects = []
+    monkeypatch.setattr(xbmc, 'executebuiltin', effects.append)
+    monkeypatch.setattr(cached.cache, 'set', lambda *a, **kw: effects.append('cache write'))
+    monkeypatch.setattr(cached.cache, 'get', lambda *a: None)
+    entered = []
+    def change(*args):
+        entered.append(True)
+        profile[0] = tmp_path / 'B'
+        return {'title': 'Fixture'}
+
+    queue = MetadataQueue(lane)
+    if lane == 'frontend-metadata':
+        module = frontend_metadata
+        module._queue(queue, ['tv:123'])
+    else:
+        module = season_cards
+        monkeypatch.setattr(module, '_prepare_fetch', lambda: None)
+        module._queue(queue, [123], origin='home')
+    monkeypatch.setattr(module, '_fetch', change)
+    module.hydrate()
+    assert entered == [True]
+    assert not effects
+    assert not profile[0].exists()
+
+
+def test_pending_description_is_dropped_on_switch_before_flush(tmp_path, monkeypatch):
+    profile = [tmp_path / 'A']
+    monkeypatch.setattr(xbmcvfs, 'translatePath', lambda path: str(profile[0] / path.split('/')[-1]))
+    monkeypatch.setattr(frontend_metadata, '_pending', {})
+    monkeypatch.setattr(frontend_metadata, '_pending_queue', None)
+    monkeypatch.setattr(frontend_metadata, '_wake', lambda: pytest.fail('old request woke a new profile'))
+    frontend_metadata._request('tv:123', True)
+    assert frontend_metadata._pending
+    profile[0] = tmp_path / 'B'
+    frontend_metadata.flush()
+    assert not frontend_metadata._pending
+    assert not profile[0].exists()

@@ -48,6 +48,7 @@ from lib.search_planner import (
     clean_title_candidate as _clean_title_candidate,
     extract_english_tmdb_title as _extract_english_tmdb_title,
     filter_isolated_jackgram_cache_results as _filter_isolated_jackgram_cache_results,
+    filter_movie_year_candidates as _filter_movie_year_candidates,
     filter_tv_completed_candidates as _filter_tv_completed_candidates,
     get_selected_nuvio_stream_addons_safe as _get_selected_nuvio_stream_addons_safe,
     get_source_manager_selection as _get_source_manager_selection,
@@ -236,25 +237,6 @@ def _cinema_filter_catalog_candidates(results, aliases, mode, release_season=Non
         kodilog('Cinema catalog candidate screening: rejected={}, kept={}; title_basis={}; labels are not readiness'.format(rejected, len(kept), title_basis), level=xbmc.LOGINFO)
     observe('catalog_kept', kept)
     return replace_rows(results, kept)
-
-
-def _filter_movie_year_candidates(results, catalog):
-    """Reject explicit BT movie-year contradictions; unknown is not proof."""
-    if not catalog or not catalog['aliases']:
-        return results
-    from bobbi_core.movie_identity import evidence_status
-    kept = []
-    for source in results or []:
-        # Cloud/direct rows retain their existing independent identity gates.
-        torrent = (str(getattr(source, 'type', '')) == str(IndexerType.TORRENT)
-                   or bool(getattr(source, 'infoHash', '')))
-        if (torrent and not getattr(source, 'preparedResourceId', '')
-                and str(getattr(source, 'type', '')) not in (str(IndexerType.DIRECT), str(IndexerType.DEBRID), str(IndexerType.STREMIO_DEBRID))
-                and evidence_status([getattr(source, 'title', '')], catalog['aliases'],
-                    catalog['evidence'], catalog['tmdb_id'])['status'] == 'conflict'):
-            continue
-        kept.append(source)
-    return kept
 
 
 def _perform_search_with_title_fallback(

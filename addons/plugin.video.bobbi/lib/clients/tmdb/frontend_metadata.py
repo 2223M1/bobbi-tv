@@ -5,9 +5,6 @@ from copy import deepcopy
 from dataclasses import dataclass
 from datetime import timedelta
 import json
-import os
-from pathlib import Path
-import tempfile
 import time
 from types import MappingProxyType
 from urllib.parse import urlencode, urlsplit, parse_qsl
@@ -18,6 +15,7 @@ from lib.cinema.frontend_contract import chinese, clean_title, image_url, intege
 PREFIX = 'bobbi_frontend_v1:'
 WAKE = 'Bobbi.Metadata.WakeUntil'
 _pending = {}
+_pending_queue = None
 _page = ContextVar('bobbi_catalog_display', default=None)
 
 
@@ -61,10 +59,21 @@ def _record(key):
         return {}
 
 
+def _request(key, urgent):
+    global _pending_queue
+    if not _pending or _pending_queue is None:
+        from lib.clients.tmdb.metadata_queue import MetadataQueue
+        try:
+            _pending_queue = MetadataQueue('frontend-metadata')
+        except (ImportError, OSError, RuntimeError, ValueError):
+            return  # Optional metadata must never prevent a usable card.
+    _pending[key] = _pending.get(key, False) or urgent
+
+
 def _cached(key, urgent=False):
     record = _record(key)
     if record.get('refresh_after', 0) <= time.time():
-        _pending[key] = _pending.get(key, False) or urgent
+        _request(key, urgent)
     return record.get('data') or {}
 
 
@@ -164,7 +173,7 @@ def apply(item, identifier, mode, data=None, titles=None, projection=None):
     urgent = bool(data.get('continue_watching') or data.get('ready'))
     if view is not None and urgent:
         for key in view.pending:
-            _pending[key] = True
+            _request(key, True)
     details = view.details if view is not None else (
         _cached('{}:{}'.format(kind, identifier), urgent=urgent) if identifier else {})
     verified = view.verified if view is not None else (translations(details, kind) if details else {})
@@ -248,54 +257,21 @@ def apply(item, identifier, mode, data=None, titles=None, projection=None):
         tag.setRating(float(score), votes=votes or 0)
 
 
-def _root():
-    import xbmcvfs
-    path = Path(xbmcvfs.translatePath('special://profile/addon_data/plugin.video.bobbi/frontend-metadata'))
-    path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return path
-
-
-@contextmanager
-def _lock(name):
-    from bobbi_platform.instance_lock import InstanceLock
-    lease = InstanceLock(_root() / (name + '.lock'))
-    try:
-        lease.acquire()
-    except (BlockingIOError, PermissionError):
-        yield False
-        return
-    try:
-        yield True
-    finally:
-        lease.close()
-
-
 def _valid_key(key):
     import re
     return isinstance(key, str) and bool(re.fullmatch(r'(?:movie:[1-9]\d{0,8}|tv:[1-9]\d{0,8}(?::season:\d{1,3})?)', key))
 
 
-def _queue(add=(), take=False, urgent=()):
-    with _lock('queue') as locked:
+def _queue(queue, add=(), take=False, urgent=()):
+    with queue.lock('queue') as locked:
         if not locked:
             return None
-        path = _root() / 'pending.json'
-        try:
-            value = json.loads(path.read_text()) if path.stat().st_size < 32768 else []
-        except (ValueError, OSError):
-            value = []
+        value = queue.read(32767)
         value = value if isinstance(value, list) else []
         pending = list(dict.fromkeys(k for k in list(urgent) + value + list(add) if _valid_key(k)))[:160]
         selected = pending.pop(0) if take and pending else None
-        if add or selected:
-            fd, temporary = tempfile.mkstemp(prefix='.queue-', dir=str(path.parent))
-            try:
-                with os.fdopen(fd, 'w') as stream:
-                    json.dump(pending, stream)
-                os.replace(temporary, path)
-            finally:
-                if os.path.exists(temporary):
-                    os.unlink(temporary)
+        if (add or selected) and pending != value and not queue.replace(pending):
+            return None
         return {'selected': selected, 'pending': pending}
 
 
@@ -314,14 +290,20 @@ def _wake():
 
 def flush():
     """One short queue transaction after a directory, no foreground HTTP."""
+    if not _pending:
+        return
+    queue = _pending_queue
     try:
-        if _pending:
-            result = _queue(list(_pending), urgent=[k for k, value in _pending.items() if value])
-            if result is not None:
+        if queue is not None and queue.binding.is_current():
+            result = _queue(queue, list(_pending), urgent=[k for k, urgent in _pending.items() if urgent])
+            if result is not None and queue.binding.is_current():
                 _pending.clear()
                 _wake()
-    except Exception:
+    except (ImportError, OSError, RuntimeError, ValueError):
         pass
+    finally:
+        if queue is None or not queue.binding.is_current():
+            _pending.clear()
 
 
 def _fetch(key):
@@ -367,7 +349,8 @@ def _refresh_catalog(start, current, selected_key, updated_keys, selected_season
 def hydrate(_params=None):
     import xbmc
     import xbmcgui
-    from lib.db.cached import cache
+    from lib.clients.tmdb.metadata_queue import MetadataQueue
+    from lib.db.cached import cache, cache_profile
     from lib.utils.tmdb_init import ensure_tmdb_init
     from lib.utils.kodi.logging import kodilog
     acquired = False
@@ -377,15 +360,17 @@ def hydrate(_params=None):
     label = getattr(xbmc, 'getInfoLabel', lambda _: '')
     catalog_path = label('Container.FolderPath')
     try:
-        with _lock('worker') as acquired:
+        queue = MetadataQueue('frontend-metadata')
+        with queue.lock('worker') as acquired, cache_profile(queue.binding):
             if not acquired:
                 return False
             ensure_tmdb_init()
             deadline = time.monotonic() + 24
             for _ in range(20):
-                if time.monotonic() + 6 > deadline:
+                if (time.monotonic() + 6 > deadline or not queue.binding.is_current()
+                        or xbmc.Player().isPlayingVideo()):
                     break
-                row = _queue(take=True)
+                row = _queue(queue, take=True)
                 if not row or not row['selected']:
                     break
                 key = row['selected']
@@ -401,14 +386,16 @@ def hydrate(_params=None):
                 except Exception as error:
                     data, delay = previous.get('data'), 300
                     kodilog('Bobbi metadata deferred {} {}'.format(key, type(error).__name__), xbmc.LOGWARNING)
+                if not queue.binding.is_current():
+                    return False
                 cache.set(PREFIX + key, dict(data=data, refresh_after=time.time() + delay), timedelta(days=7))
             completed = True
     finally:
-        if acquired:
+        if acquired and queue.binding.is_current():
             window = xbmcgui.Window(10000)
             window.setProperty(WAKE, str(time.monotonic() + (0 if completed else 300)))
-            remaining = _queue() if completed else None
-            if remaining and remaining['pending']:
+            remaining = _queue(queue) if completed else None
+            if remaining and remaining['pending'] and not xbmc.Player().isPlayingVideo():
                 _wake()
             if updated and not xbmc.Player().isPlayingVideo():
                 home_ready = ((not remaining or not remaining['pending'])
@@ -417,7 +404,7 @@ def hydrate(_params=None):
                     catalog_path, label('Container.FolderPath'),
                     label('ListItem.Property(Bobbi.Metadata.Key)'), updated_keys,
                     label('ListItem.Property(Bobbi.Metadata.SeasonKey)'))
-                if home_ready or catalog_ready:
+                if (home_ready or catalog_ready) and queue.binding.is_current():
                     # Kodi reidentifies the CURRENT stable path. No SetFocus or
                     # window navigation can restore a previously selected card.
                     xbmc.executebuiltin('Container.Refresh')

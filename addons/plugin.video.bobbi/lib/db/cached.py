@@ -141,6 +141,27 @@ class _BaseCache:
             expiry_time,
         )
 
+    def add_to_list(self, key, item, expires):
+        existing_data = self.get_list(key)
+        if item in existing_data:
+            existing_data.remove(item)
+        existing_data.append(item)
+        self.set(key, existing_data, expires)
+
+    def get_list(self, key):
+        result = self.get(key)
+        if result:
+            seen = set()
+            deduped = []
+            for item in reversed(result):
+                t = tuple(item)
+                if t not in seen:
+                    seen.add(t)
+                    deduped.append(t)
+            deduped.reverse()
+            return deduped
+        return []
+
     def close(self):
         pass
 
@@ -368,27 +389,6 @@ class HybridCache(_BaseCache):
         self.memory.delete(key)
         self.db.delete(key)
 
-    def add_to_list(self, key, item, expires):
-        existing_data = self.get_list(key)
-        if item in existing_data:
-            existing_data.remove(item)
-        existing_data.append(item)
-        self.set(key, existing_data, expires)
-
-    def get_list(self, key):
-        result = self.get(key)
-        if result:
-            seen = set()
-            deduped = []
-            for item in reversed(result):
-                t = tuple(item)
-                if t not in seen:
-                    seen.add(t)
-                    deduped.append(t)
-            deduped.reverse()
-            return deduped
-        return []
-
     def clear_list(self, key):
         self.set(key, [], expires=timedelta(seconds=1))
 
@@ -508,33 +508,6 @@ class SQLiteCache(_BaseCache):
 
     def _prepare(self, s):
         return self._dump_func(s)
-
-    def add_to_list(self, key, item, expires):
-        """Append an item to a list stored under the given key."""
-        existing_data = self.get_list(key)
-        if item in existing_data:
-            existing_data.remove(item)
-        existing_data.append(item)
-        self.set(
-            key,
-            existing_data,
-            expires,
-        )
-
-    def get_list(self, key):
-        """Retrieve the list stored under the given key."""
-        result = self.get(key)
-        if result:
-            seen = set()
-            deduped = []
-            for item in reversed(result):
-                t = tuple(item)
-                if t not in seen:
-                    seen.add(t)
-                    deduped.append(t)
-            deduped.reverse()
-            return deduped
-        return []
 
     def get(self, key):
         entry = self._get_with_expiry(key)
@@ -763,6 +736,12 @@ class SQLiteCache(_BaseCache):
 
 
 _request_profile = ContextVar("bobbi_cache_profile", default=None)
+
+
+def request_profile():
+    """Use the caller's original profile, even if a refresh was queued later."""
+    from bobbi_platform.paths import ProfileBinding
+    return _request_profile.get() or ProfileBinding()
 
 
 @contextmanager

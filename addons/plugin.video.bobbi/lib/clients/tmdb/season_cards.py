@@ -3,14 +3,11 @@
 Cards never fetch details while rendering. This is presentation data only: no
 playback route, library identity, search title or episode order is rewritten.
 """
-from contextlib import contextmanager
 from datetime import date, timedelta
 import hashlib
 import json
 import os
-from pathlib import Path
 import sys
-import tempfile
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit
 from bobbi_platform.artwork import image_batch, image_url as tmdb_image_url
@@ -54,9 +51,11 @@ def cached_view(identifier):
                     and type(view.get('season')) is int and 0 < view['season'] <= 100) else None
 
 
-def _fresh(identifier):
+def _fresh(identifier, record=None):
+    if record is None:
+        record = _record(identifier)
     try:
-        return float(_record(identifier).get('refresh_after', 0)) > time.time()
+        return float(record.get('refresh_after', 0)) > time.time()
     except (ValueError, TypeError):
         return False
 
@@ -106,40 +105,12 @@ def apply(item, identifier, series_title, english_title='', chinese_title=''):
     return True
 
 
-def _root():
-    import xbmcvfs
-    root = Path(xbmcvfs.translatePath('special://profile/addon_data/plugin.video.bobbi/season-cards'))
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return root
-
-
-@contextmanager
-def _lock(name):
-    from bobbi_platform.instance_lock import InstanceLock
-    lease = InstanceLock(_root() / (name + '.lock'))
-    try:
-        lease.acquire()
-    except (BlockingIOError, PermissionError):
-        yield False
-        return
-    try:
-        yield True
-    finally:
-        lease.close()
-
-
-def _queue(add=(), origin='', take=False):
+def _queue(queue, add=(), origin='', take=False):
     """Short, non-blocking queue transaction; never hold its lock over HTTP."""
-    with _lock('queue') as acquired:
+    with queue.lock('queue') as acquired:
         if not acquired:
             return None
-        path = _root() / 'pending.json'
-        value = {}
-        try:
-            if path.stat().st_size <= 16384:
-                value = json.loads(path.read_text(encoding='utf-8'))
-        except (OSError, ValueError):
-            pass
+        value = queue.read(16384)
         if not isinstance(value, dict):
             value = {}
         queued_ids, queued_origins = value.get('ids', []), value.get('origins', [])
@@ -150,16 +121,9 @@ def _queue(add=(), origin='', take=False):
         if origin:
             origins = list(dict.fromkeys(origins + [origin]))[-8:]
         selected = pending.pop(0) if take and pending else None
-        changed = bool(add or origin or selected)
-        if changed:
-            fd, temporary = tempfile.mkstemp(prefix='.queue-', dir=str(path.parent))
-            try:
-                with os.fdopen(fd, 'w', encoding='utf-8') as stream:
-                    json.dump(dict(ids=pending, origins=origins if pending else []), stream)
-                os.replace(temporary, path)
-            finally:
-                if os.path.exists(temporary):
-                    os.unlink(temporary)
+        updated = dict(ids=pending, origins=origins if pending else [])
+        if (add or origin or selected) and updated != value and not queue.replace(updated):
+            return None
         return dict(selected=selected, pending=pending, origins=origins)
 
 
@@ -195,6 +159,8 @@ def _wake():
 def enqueue_directory(items, home=False):
     """Queue only IDs already returned as TV-series cards by this directory."""
     try:
+        from lib.clients.tmdb.metadata_queue import MetadataQueue
+        queue = MetadataQueue('season-cards')
         identifiers = []
         for url, _item, folder in items[:100]:
             query = parse_qs(urlsplit(url).query)
@@ -205,8 +171,8 @@ def enqueue_directory(items, home=False):
         if not identifiers:
             return False
         origin = 'home' if home else _origin(str(sys.argv[0]).rstrip('/') + '/' + str(sys.argv[2]))
-        result = _queue(list(dict.fromkeys(identifiers))[:MAX_BATCH], origin=origin)
-        if result is not None:
+        result = _queue(queue, list(dict.fromkeys(identifiers))[:MAX_BATCH], origin=origin)
+        if result is not None and queue.binding.is_current():
             _wake()
             return True
     except Exception:
@@ -284,10 +250,12 @@ def hydrate(_params=None):
     import xbmcgui
     acquired = completed = False
     try:
-        with _lock('worker') as acquired:
+        from lib.clients.tmdb.metadata_queue import MetadataQueue
+        queue = MetadataQueue('season-cards')
+        with queue.lock('worker') as acquired:
             if not acquired:
                 return False
-            result = _hydrate_owned()
+            result = _hydrate_owned(queue)
             completed = True
             return result
     except Exception as error:
@@ -298,11 +266,11 @@ def hydrate(_params=None):
     finally:
         # Release the worker lock BEFORE dispatching a successor. Otherwise a
         # fast new Kodi invocation could exit on the old lock and lose its wake.
-        if acquired:
+        if acquired and queue.binding.is_current():
             window = xbmcgui.Window(10000)
             if completed:
                 window.clearProperty(WAKE_PROPERTY)
-                remaining = _queue()
+                remaining = _queue(queue)
                 if remaining and remaining['pending'] and not _playing():
                     _wake()
             else:
@@ -311,11 +279,11 @@ def hydrate(_params=None):
                 window.setProperty(WAKE_PROPERTY, str(time.monotonic() + 300))
 
 
-def _hydrate_owned():
+def _hydrate_owned(queue):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Lock
     import xbmc
-    from lib.db.cached import cache
+    from lib.db.cached import cache, cache_profile
     from lib.utils.tmdb_init import ensure_tmdb_init
     from lib.utils.kodi.logging import kodilog
     updated, origins = [], set()
@@ -327,19 +295,23 @@ def _hydrate_owned():
     _prepare_fetch()
 
     def worker():
-        while time.monotonic() + 6 < deadline and not _playing():
+        with cache_profile(queue.binding):
+            consume()
+
+    def consume():
+        while time.monotonic() + 6 < deadline and queue.binding.is_current() and not _playing():
             with guard:
                 if count[0] >= MAX_BATCH:
                     return
-                row = _queue(take=True)
+                row = _queue(queue, take=True)
                 if not row or not row['selected']:
                     return
                 identifier = row['selected']
                 count[0] += 1
                 origins.update(row['origins'])
-            if _fresh(identifier):
-                continue
             previous = _record(identifier)
+            if _fresh(identifier, previous):
+                continue
             try:
                 view = _fetch(identifier, deadline)
                 delay = 6 * 3600
@@ -361,6 +333,8 @@ def _hydrate_owned():
                     frame = frame.tb_next
                 kodilog('AM6B season-card metadata unavailable: {} id={} stage={}'.format(
                     type(error).__name__, identifier, ' > '.join(frames[-4:])), xbmc.LOGWARNING)
+            if not queue.binding.is_current():
+                return
             cache.set('am6b_season_card_v1:' + str(identifier), dict(schema=1, tmdb_id=identifier,
                 view=view, observed_at=observed, refresh_after=time.time() + delay), timedelta(days=7))
             if view and view != previous.get('view'):
@@ -373,7 +347,7 @@ def _hydrate_owned():
             future.result()
     # Cache enrichment is consumed on the next directory visit. Even a result
     # for the same page can interrupt scrolling or race a pending page change.
-    if updated and not _playing():
+    if updated and queue.binding.is_current() and not _playing():
         home = xbmc.getCondVisibility('Window.IsActive(home)')
         if 'home' in origins and home:
             xbmc.executebuiltin('Container.Refresh')

@@ -105,16 +105,26 @@ def module(name):
     return value
 
 
-@pytest.mark.parametrize('name', ['frontend_metadata', 'season_cards'])
-def test_card_queue_lock_uses_real_portable_exclusion(tmp_path, monkeypatch, name):
-    target = module(name)
-    monkeypatch.setattr(target, '_root', lambda: tmp_path)
-    with target._lock('queue') as first:
+@pytest.mark.parametrize('name', ['frontend-metadata', 'season-cards'])
+def test_card_queue_lock_uses_real_portable_exclusion(tmp_path, name):
+    from lib.clients.tmdb.metadata_queue import MetadataQueue
+    from bobbi_platform.paths import ProfileBinding
+    profile = [tmp_path / 'A']
+    queue = MetadataQueue(name, ProfileBinding(lambda addon: profile[0] / addon))
+    with queue.lock('queue') as first:
         assert first
-        with target._lock('queue') as second:
+        assert queue.replace(['tv:123'])
+        with queue.lock('queue') as second:
             assert second is False
-    with target._lock('queue') as available:
+    with queue.lock('queue') as available:
         assert available
+        profile[0] = tmp_path / 'B'
+        assert not queue.replace(['tv:456'])
+    assert queue.read(1024) == ['tv:123']
+    assert not profile[0].exists()
+    profile[0] = tmp_path / 'A'
+    with queue.lock('worker') as revoked:
+        assert revoked is False
 
 
 class Cache:

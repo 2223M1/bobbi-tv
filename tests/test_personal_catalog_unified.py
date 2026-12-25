@@ -32,12 +32,14 @@ def real_metadata(catalog, monkeypatch, tmp_path):
         poster_path='/work.jpg', backdrop_path='/background.jpg')
     store = {front.PREFIX + 'tv:123': dict(refresh_after=1e20, data=show)}
     cache = SimpleNamespace(get=store.get, set=lambda key, value, ttl: store.update({key: value}))
-    monkeypatch.setitem(sys.modules, 'lib.db.cached', SimpleNamespace(cache=cache))
+    from contextlib import nullcontext
+    from bobbi_platform.paths import ProfileBinding
+    monkeypatch.setitem(sys.modules, 'lib.db.cached', SimpleNamespace(cache=cache,
+        request_profile=lambda: ProfileBinding(lambda addon: tmp_path / addon), cache_profile=lambda _: nullcontext()))
     monkeypatch.setitem(sys.modules, 'lib.db.file_history', SimpleNamespace(KEY='history',
         FileHistory=lambda: SimpleNamespace(database=SimpleNamespace(get_key_checked=lambda key: {}))))
     monkeypatch.setitem(sys.modules, 'lib.utils.tmdb_init', SimpleNamespace(ensure_tmdb_init=lambda: None))
     monkeypatch.setitem(sys.modules, 'lib.utils.kodi.logging', SimpleNamespace(kodilog=lambda *a: None))
-    monkeypatch.setattr(front, '_root', lambda: tmp_path)
     monkeypatch.setattr(front, '_fetch', lambda key: pytest.fail('Unexpected metadata HTTP: ' + key))
     gui = sys.modules['xbmcgui']
     original = gui.ListItem

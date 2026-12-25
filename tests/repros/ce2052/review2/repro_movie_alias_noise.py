@@ -55,6 +55,13 @@ def main():
         tree = ast.parse(source_path.read_text(encoding='utf-8'))
         names = {'_cinema_requires_catalog_admission','_cinema_filter_catalog_candidates','_filter_movie_year_candidates'}
         definitions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
+        if not any(node.name == '_filter_movie_year_candidates' for node in definitions):
+            # Newer checkouts share this implementation with the search planner.
+            planner = ast.parse(source_path.with_name('search_planner.py').read_text(encoding='utf-8'))
+            gate = next(node for node in planner.body if isinstance(node, ast.FunctionDef)
+                        and node.name == 'filter_movie_year_candidates')
+            gate.name = '_filter_movie_year_candidates'
+            definitions.append(gate)
         assert len(definitions) == len(names)
         scope = dict(Indexer=SimpleNamespace(JACKETT='Jackett'),
                      IndexerType=SimpleNamespace(TORRENT='Torrent', DIRECT='Direct', DEBRID='Debrid', STREMIO_DEBRID='Stremio'),
