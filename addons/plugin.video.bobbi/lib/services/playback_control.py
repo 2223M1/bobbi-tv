@@ -394,11 +394,8 @@ class PlaybackControlServer:
         selecting = (desired is not None and not desired['cancelled']
                      and not desired.get('resolver_failure')
                      and (terminal is None or terminal['request_id'] != desired['request_id']))
-        host = getattr(self, 'host', None)
-        recent_ipc = (host is not None
-                      and (time.monotonic() - getattr(host, '_last_call_at', -10.0)) < 1.0)
         return .01 if (self.selector is not None or owner.observed is not None or selecting
-                       or self.refresh_pending or self.clients or recent_ipc) else .25
+                       or self.refresh_pending or self.clients) else .25
 
     def tick(self, budget=0.05):
         if not 0 <= budget <= 0.05:

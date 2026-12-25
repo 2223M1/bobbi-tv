@@ -82,7 +82,6 @@ class Host:
         self.emby_invalidation = None
         self.emby_sessions = None
         self._registry_mtime_ns = None
-        self._last_call_at = -10.0
         self.lock = Lock()
         self.engine_check = 0
         self.diagnostic_due, self.diagnostic_worker = time.monotonic() + 30, None
@@ -819,7 +818,6 @@ class Host:
                 job = self.calls.get_nowait()
             except Empty:
                 break
-            self._last_call_at = time.monotonic()
             with job.lock:
                 if job.cancelled or time.monotonic() >= job.deadline:
                     job.error = 'unavailable'

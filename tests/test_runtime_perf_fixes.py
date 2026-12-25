@@ -41,7 +41,7 @@ def _load(name, relative):
     return module
 
 
-def test_resolver_failure_and_ipc_burst_poll_interval(monkeypatch):
+def test_resolver_failure_and_idle_ipc_poll_interval(monkeypatch):
     from lib.services import playback_control
     now = [100.0]
     monkeypatch.setattr(playback_control.time, 'monotonic', lambda: now[0])
@@ -53,12 +53,125 @@ def test_resolver_failure_and_ipc_burst_poll_interval(monkeypatch):
     control.selector = None
     control.refresh_pending = False
     control.clients = {}
-    control.host = SimpleNamespace(_last_call_at=50.0)
+    control.host = SimpleNamespace(calls=SimpleNamespace(empty=lambda: True))
+    # Pre-AV resolver_failure and idle periodic IPC must stay at 0.25s (never lock at 100 Hz).
     assert control.poll_interval() == .25
-    control.host._last_call_at = 99.5
+    # Active pre-AV selection (without resolver_failure) stays at 0.01s.
+    owner.desired = dict(request_id='b' * 32, cancelled=False)
     assert control.poll_interval() == .01
-    now[0] = 100.6
-    assert control.poll_interval() == .25
+
+
+def test_owner_loop_drains_queued_pending_work_without_trailing_sleep(monkeypatch):
+    from threading import Event
+
+    waits, tick_waits = [], []
+
+    class Monitor:
+        def __init__(self):
+            pass
+
+        def abortRequested(self):
+            return False
+
+        def waitForAbort(self, seconds):
+            waits.append(seconds)
+            return True
+
+    class FakeControl:
+        def __init__(self, events=None, host=None):
+            self.authority = SimpleNamespace(dispatch=lambda *a: None,
+                                             configure_accounts=lambda *a: None,
+                                             account_changed=lambda: None)
+            self.native = SimpleNamespace(subtitle_fallback=SimpleNamespace())
+
+        def poll_interval(self):
+            return .25
+
+        def tick(self):
+            pass
+
+        def close(self):
+            pass
+
+    class FakeHost:
+        def __init__(self):
+            self.stopping = Event()
+            self.accounts = object()
+            self.playback_accounts = self.accounts
+            self.sidecar_candidate = lambda *a: None
+            self.pending_count = 1
+            self.host_ticks = 0
+
+        def bind_owner(self, *args):
+            pass
+
+        def check_profile(self):
+            return True
+
+        def owner_work_pending(self):
+            return self.pending_count > 0
+
+        def tick(self):
+            self.host_ticks += 1
+            tick_waits.append(len(waits))
+            if self.host_ticks == 1:
+                # A second IPC call arrives while tick #1 is executing.
+                self.pending_count = 1
+            else:
+                self.pending_count = 0
+                self.stopping.set()
+
+    if 'xbmc' in sys.modules:
+        monkeypatch.setattr(sys.modules['xbmc'], 'Monitor', Monitor)
+    else:
+        monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
+            Monitor=Monitor, log=lambda *a, **k: None,
+            LOGDEBUG=0, LOGINFO=1, LOGWARNING=2, LOGERROR=3,
+        ))
+        monkeypatch.setitem(sys.modules, 'xbmcaddon', SimpleNamespace(
+            Addon=lambda *a, **k: SimpleNamespace(
+                getAddonInfo=lambda key='': '', getSetting=lambda key='': '',
+                setSetting=lambda *a, **k: None, getLocalizedString=lambda key=0: '',
+            ),
+        ))
+        monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(
+            translatePath=lambda path: path, exists=lambda path: False,
+        ))
+        monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(
+            Window=lambda *a, **k: SimpleNamespace(
+                setProperty=lambda *a, **k: None, clearProperty=lambda *a, **k: None,
+                getProperty=lambda *a, **k: '',
+            ),
+        ))
+        monkeypatch.setitem(sys.modules, 'lib.utils.kodi.settings', SimpleNamespace(
+            update_delay=lambda: 60,
+        ))
+        monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(
+            ADDON_VERSION='0.0.0', clear_cached_settings=lambda: None,
+            clear_property=lambda *a, **k: None, dialog_ok=lambda *a, **k: None,
+            get_kodi_version=lambda: 21, get_setting=lambda *a, **k: '',
+            kodilog=lambda *a, **k: None, set_property_no_fallback=lambda *a, **k: None,
+            set_setting=lambda *a, **k: None, translatePath=lambda path: path,
+            translation=lambda key=0: '',
+        ))
+        monkeypatch.setitem(sys.modules, 'lib.services.osd_playback', SimpleNamespace(
+            TAP_SCOPE='Bobbi.OSD.Tap',
+            client=lambda: SimpleNamespace(window=SimpleNamespace(
+                clearProperty=lambda *a: None, setProperty=lambda *a: None,
+            )),
+            resident_tap=lambda *a: None,
+        ))
+    monkeypatch.setitem(sys.modules, 'lib.services.playback_control',
+                        SimpleNamespace(PlaybackControlServer=FakeControl))
+    mod = _load('bg_service_drain_test', 'addons/plugin.video.bobbi/lib/services/background_service.py')
+    actor = mod.JacktookMOnitor()
+    monkeypatch.setattr(actor, '_start_auxiliary_services', lambda: None)
+
+    host = FakeHost()
+    actor.run_owner_loop(host=host)
+    assert host.host_ticks == 2
+    # Both tick #1 and tick #2 ran with zero trailing waitForAbort sleeps between them.
+    assert tick_waits == [0, 0]
 
 
 def test_server_accounts_poll_if_changed_skips_unchanged_sqlite(tmp_path, monkeypatch):
