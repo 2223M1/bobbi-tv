@@ -97,10 +97,19 @@ def _eval_kodi_bool(expr: str, expressions: dict[str, str], state: dict) -> bool
     if m:
         return int(state.get('focused', -1)) == int(m.group(1))
 
+    m = re.fullmatch(r'Integer\.Is(Greater|Less)\(Control\.GetLabel\((9793|9796)\),(\d+)\)', s)
+    if m:
+        pos = int(state[m[2]])
+        return pos > int(m[3]) if m[1] == 'Greater' else pos < int(m[3])
+
     raise AssertionError(f'Unhandled Kodi boolean atom: {s}')
 
 
 def _eval_var(tree: ET.Element, name: str, expressions: dict[str, str], state: dict) -> str:
+    if name == 'HomeNextRail' and tree.find("variable[@name='HomeDisplayPosition']") is not None:
+        state['9793'] = _eval_var(tree, 'HomeDisplayPosition', expressions, state)
+    if name in ('HomeRailUp', 'HomeRailDown') and tree.find("variable[@name='HomeFocusedPosition']") is not None:
+        state['9796'] = _eval_var(tree, 'HomeFocusedPosition', expressions, state)
     var = tree.find(f"variable[@name='{name}']")
     assert var is not None, name
     for val in var.findall('value'):
@@ -545,3 +554,37 @@ def test_osd_next_episode_capsule_and_emby_summary_projection():
         content = (ROOT / 'addons/plugin.video.bobbi/resources/web' / web_name).read_text(encoding='utf-8')
         assert forbidden not in content, web_name
     assert 'id="jobCapsule"' in (ROOT / 'addons/plugin.video.bobbi/resources/web/manage.html').read_text(encoding='utf-8')
+
+
+@pytest.mark.parametrize('written', range(9))
+@pytest.mark.parametrize('counts', [{9810: 1}, {9810: 2, 9815: 1, 9830: 1, 9820: 4}])
+def test_partial_slot_writes_match_editor_at_every_interruption(written, counts):
+    from bobbi_platform import home_preferences as prefs
+    from bobbi_platform.home_rails_meta import HOME_RAIL_CONTROL_IDS as ids
+    rails, hero = map(ET.fromstring, generator.outputs(ROOT))
+    expressions = {e.get('name'): e.text for tree in (rails, hero) for e in tree.findall('expression')}
+    raw = ['emby_resume', 'emby_resume', 'unknown', '', 'personal_library',
+           'popular_tv', 'continue_watching', 'current_anime'][:written]
+    state = dict(counts=counts, strings={f'BobbiRailSlot{i}': v for i, v in enumerate(raw, 1)})
+    expected = [ids[key] for key in prefs.normalize_rail_order(raw) if counts.get(ids[key])]
+    assert _eval_var(rails, 'HomeContentFocus', expressions, state) == str(expected[0])
+    for i, cid in enumerate(expected):
+        state.update(focused=cid, current_9791=cid)
+        prev = expected[i - 1] if i else 9681
+        following = expected[i + 1] if i + 1 < len(expected) else ''
+        assert _eval_var(rails, 'HomeRailUp', expressions, state) == str(prev)
+        assert _eval_var(rails, 'HomeRailDown', expressions, state) == str(following or cid)
+        assert _eval_var(hero, 'HomeNextRail', expressions, state) == str(following)
+
+
+def test_hidden_rail_has_no_provider_but_enabling_restores_the_exact_route():
+    tree = ET.fromstring(generator.outputs(ROOT)[0])
+    for row, rail in zip(tree.find("include[@name='HomeRails']"), generator.load_spec(ROOT / generator.SPEC)['rails']):
+        key = rail['key']
+        variable = f"BobbiRailFeed_{rail['control_id']}"
+        assert row.find("param[@name='content']").get('value') == f'$VAR[{variable}]'
+        hidden = {'bools': {'BobbiHideRail_' + key: True}}
+        assert _eval_var(tree, variable, {}, hidden) == ''
+        expected = generator.route_path(rail) + f'&rail={key}&revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.{key})]'
+        assert _eval_var(tree, variable, {}, {}) == expected
+        assert _eval_var(tree, variable, {}, {'updating': {rail['control_id']: True}}) == expected

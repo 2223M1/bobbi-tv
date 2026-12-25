@@ -3,8 +3,7 @@
   <defaultcontrol always="true">6101</defaultcontrol>
   <onunload>ClearProperty(Bobbi.CancelRead,Home)</onunload>
   <coordinates><left>836</left><top>880</top></coordinates>
-  <animation effect="fade" start="0" end="100" time="200" delay="350" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowOpen</animation>
-  <animation effect="fade" start="100" end="0" time="120" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowClose</animation>
+  <animation effect="fade" start="0" end="100" time="96" delay="350" reversible="false" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowOpen</animation>
   <controls>
     <!-- Keep Kodi's busy dialog modal until the directory worker has actually
          released its handle. Native cancellation closes it before joining. -->

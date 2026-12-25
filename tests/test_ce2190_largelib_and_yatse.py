@@ -719,7 +719,9 @@ def test_yatse_fuse3_notification_guard_timers_expression_prefix_nav_and_log_fil
     nav_tree = ET.parse(ROOT / 'addons/skin.bobbi.cinema/1080p/Includes_HomeNav.generated.xml').getroot()
     exprs = {e.get('name'): (e.text or '') for e in nav_tree.findall('expression')}
     assert 'BobbiSpaceSeen_11_settings' in exprs
-    assert exprs['BobbiSpaceSlot_12_settings'].count('$EXP[') == 3
+    ordered = nav_tree.find("include[@name='HomeSpaceOrdered']")
+    assert len(list(nav_tree.iter('item'))) == 15
+    assert max(node.get('condition').count('$EXP[') for node in ordered) <= 2
 
     # 4. portable_runtime routes high-frequency chunk yields to LOGDEBUG while keeping lifecycle/errors at LOGINFO
     from lib import portable_runtime

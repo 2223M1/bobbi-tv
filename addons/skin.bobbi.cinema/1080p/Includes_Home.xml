@@ -100,7 +100,7 @@
   <include name="HomeRailMotion">
     <param name="id" />
     <definition>
-      <animation effect="slide" start="0,0" end="0,425" time="170" tween="cubic" easing="out" reversible="true" condition="!String.IsEqual(Control.GetLabel(9791),$PARAM[id]) + !Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
+      <animation effect="slide" start="0,0" end="0,425" time="118" tween="cubic" easing="out" reversible="true" condition="!String.IsEqual(Control.GetLabel(9791),$PARAM[id]) + !Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
       <animation effect="slide" start="0,0" end="0,425" time="0" reversible="true" condition="!String.IsEqual(Control.GetLabel(9791),$PARAM[id]) + Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
       <animation effect="slide" start="0,0" end="0,-2160" time="0" reversible="true" condition="String.IsEqual(Control.GetLabel(9792),$PARAM[id])">Conditional</animation>
     </definition>
@@ -204,7 +204,7 @@
               <include content="HomeRailStateCard"><param name="w">192</param><param name="h">288</param><param name="focused">Control.HasFocus($PARAM[id])</param></include>
             </control>
           </focusedlayout>
-          <content target="videos" limit="$PARAM[limit]" browse="never">$PARAM[content]&amp;rail=$PARAM[key]&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.$PARAM[key])]</content>
+          <content target="videos" limit="$PARAM[limit]" browse="never">$PARAM[content]</content>
         </control>
       </control>
     </definition>
@@ -307,7 +307,7 @@
               </control>
             </control>
           </focusedlayout>
-          <content target="videos" limit="$PARAM[limit]" browse="never">$PARAM[content]&amp;rail=$PARAM[key]&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.$PARAM[key])]</content>
+          <content target="videos" limit="$PARAM[limit]" browse="never">$PARAM[content]</content>
         </control>
       </control>
     </definition>
@@ -804,13 +804,13 @@
   <expression name="HomeStageOpen">ControlGroup(9680).HasFocus() | ControlGroup(9700).HasFocus()</expression>
   <!-- Keep short titles and their actions readable past the expanded rail. -->
   <include name="HomeSidebarInset">
-    <animation effect="slide" start="0,0" end="350,0" time="180" tween="cubic" easing="out" reversible="true" condition="ControlGroup(9700).HasFocus() + !Skin.HasSetting(BobbiNavTopBar) + !Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
+    <animation effect="slide" start="0,0" end="350,0" time="125" tween="cubic" easing="out" reversible="true" condition="ControlGroup(9700).HasFocus() + !Skin.HasSetting(BobbiNavTopBar) + !Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
     <animation effect="slide" start="0,0" end="350,0" time="0" reversible="false" condition="ControlGroup(9700).HasFocus() + !Skin.HasSetting(BobbiNavTopBar) + Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
   </include>
   <include name="HomeStageOffset">
     <param name="y" />
     <definition>
-      <animation effect="slide" start="0,0" end="0,$PARAM[y]" time="180" tween="cubic" easing="out" reversible="true" condition="$EXP[HomeStageOpen] + !Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
+      <animation effect="slide" start="0,0" end="0,$PARAM[y]" time="125" tween="cubic" easing="out" reversible="true" condition="$EXP[HomeStageOpen] + !Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
       <animation effect="slide" start="0,0" end="0,$PARAM[y]" time="0" reversible="false" condition="$EXP[HomeStageOpen] + Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
     </definition>
   </include>

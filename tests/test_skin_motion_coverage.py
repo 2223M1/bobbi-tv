@@ -47,3 +47,13 @@ def test_all_reachable_effects_and_list_artwork_timings_share_motion_policy():
     # Textbox auto-reading, image display duration and instant state offsets
     # are not decorative transition lengths; disabling them can hide content.
     assert not missed, missed
+
+
+def test_page_and_busy_transitions_do_not_hold_back_or_replay_a_half_open_window():
+    includes = ET.parse(SKIN / 'Includes.xml')
+    for scope in (includes.find("include[@name='PageOpen']"), ET.parse(SKIN / 'DialogBusy.xml').getroot()):
+        entrances = [n for n in scope.findall('animation') if (n.text or '').strip() == 'WindowOpen']
+        assert len(entrances) == 1
+        assert entrances[0].get('reversible') == 'false'
+        assert 'BobbiReduceMotion' in entrances[0].get('condition')
+        assert not any((n.get('type') or (n.text or '').strip()) == 'WindowClose' for n in scope.iter('animation'))

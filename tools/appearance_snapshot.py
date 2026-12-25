@@ -391,10 +391,35 @@ def validate_focus_graph(root: Path = ROOT) -> list[str]:
         errors.append('Timers.xml: missing bobbi_first_card timer')
     else:
         skip_action = next((a for a in first_card.findall('onstart') if (a.text or '').strip() == 'SetFocus(50,1,absolute)'), None)
-        if skip_action is None or 'Integer.IsGreater(Container(50).NumItems,1)' not in (skip_action.get('condition') or ''):
-            errors.append('Timers.xml: SetFocus(50,1,absolute) must be guarded by Integer.IsGreater(Container(50).NumItems,1)')
+        # Kodi NumItems excludes the parent. Its sole child must remain reachable.
+        condition = skip_action.get('condition', '') if skip_action is not None else ''
+        if ('Integer.IsGreater(Container(50).NumItems,0)' not in first_card.findtext('start', '')
+                or 'ListItem.IsParentFolder' not in condition or 'NumItems,1)' in condition):
+            errors.append('Timers.xml: focus the first real row only when a child and its parent exist')
 
     return errors
+
+
+def home_condition_sizes(rails, hero):
+    """Count the actual predicate text Kodi compiles after recursive $EXP substitution."""
+    expressions = {x.get('name'): x.text or '' for root in (rails, hero) for x in root.findall('expression')}
+    def expand(text, path=()):
+        def substitute(match):
+            key = match[1]
+            if key in path:
+                raise ValueError(f'Cyclic skin expression {key}')
+            return '[' + expand(expressions[key], (*path, key)) + ']'
+        return re.sub(r'\$EXP\[([^]]+)\]', substitute, text)
+
+    result = {}
+    for root, names in ((rails, ('HomeContentFocus', 'HomeRailUp', 'HomeRailDown', 'HomeFocusedPosition')),
+                        (hero, ('HomeNextRail', 'HomeDisplayPosition'))):
+        for name in names:
+            node = root.find(f"variable[@name='{name}']")
+            if node is None:
+                raise ValueError('Missing Home variable ' + name)
+            result[name] = sum(len(expand(item.get('condition', ''))) for item in node)
+    return result
 
 
 def validate_layout_and_typography_contracts(root: Path = ROOT) -> list[str]:
@@ -469,9 +494,12 @@ def validate_layout_and_typography_contracts(root: Path = ROOT) -> list[str]:
         v = rails_gen.find(f"variable[@name='{var_name}']")
         if v is None or len(v) != 8:
             errors.append(f'Includes_HomeRails.generated.xml: {var_name} must have 8 branches (got {len(v) if v is not None else None})')
-    hnr = hero_gen.find("variable[@name='HomeNextRail']")
-    if hnr is None or len(hnr) > 56:
-        errors.append(f'Includes_HomeHero.generated.xml: HomeNextRail exceeded 56-branch budget ({len(hnr) if hnr is not None else None})')
+    try:
+        sizes = home_condition_sizes(rails_gen, hero_gen)
+        if not all(sizes.values()) or sum(sizes.values()) > 135_000:
+            errors.append(f'Home navigation expanded condition budget exceeded or empty: {sizes}')
+    except (KeyError, ValueError) as error:
+        errors.append(f'Home navigation: {error}')
 
     # 6. Plugin dialog geometry contracts
     plugin_1080i = root / 'addons/plugin.video.bobbi/resources/skins/Default/1080i'

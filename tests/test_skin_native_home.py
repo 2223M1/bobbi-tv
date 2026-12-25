@@ -27,7 +27,7 @@ def _expressions():
     }
 
 
-def matches(expression, populated=(), focus=0, remembered=0, updating=(), hidden=(), slots=None):
+def matches(expression, populated=(), focus=0, remembered=0, updating=(), hidden=(), slots=None, position=0):
     """Evaluate only the skin's navigation predicates, not Kodi presentation state."""
     if expression is None:
         return True
@@ -52,6 +52,8 @@ def matches(expression, populated=(), focus=0, remembered=0, updating=(), hidden
                         lambda m: str(int(m[1]) == focus), expression)
     expression = re.sub(r'String.IsEqual\(Window\(Home\).Property\(BobbiRail\),(\d+)\)',
                         lambda m: str(int(m[1]) == remembered), expression)
+    expression = re.sub(r'Integer\.Is(Greater|Less)\(Control\.GetLabel\(9796\),(\d+)\)',
+                        lambda m: str(position > int(m[2]) if m[1] == 'Greater' else position < int(m[2])), expression)
     # Every predicate above reduces to a boolean; reject unsupported syntax.
     assert re.fullmatch(r'(?:True|False|[\s+|!\[\]])+', expression), expression
     expression = expression.replace('+', ' and ').replace('|', ' or ')
@@ -60,6 +62,8 @@ def matches(expression, populated=(), focus=0, remembered=0, updating=(), hidden
 
 
 def destination(name, **state):
+    if name in ('HomeRailUp', 'HomeRailDown'):
+        state['position'] = destination('HomeFocusedPosition', **state)
     variable = document('Includes_HomeRails.generated.xml').find(f"variable[@name='{name}']")
     return int(next(value.text for value in variable
                     if matches(value.get('condition'), **state)))

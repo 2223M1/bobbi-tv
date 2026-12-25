@@ -258,10 +258,48 @@ def _is_resume_rail(rail):
     )
 
 
-def _slot_at_ref(slot, rail, default_rail):
-    if rail['key'] == default_rail['key']:
-        return f'$EXP[BobbiSlotDefault_{slot}]'
-    return f"String.IsEqual(Skin.String(BobbiRailSlot{slot}),{rail['key']})"
+def _rail_positions(rails):
+    """First occurrence of each saved key, then all missing keys in spec order.
+
+    Positions may have gaps. This makes the skin and normalize_rail_order agree
+    even during an interrupted save, without rewriting anyone's preferences.
+    """
+    seen = {rail['key']: [] for rail in rails}
+    for slot in range(1, len(rails) + 1):
+        for rail in rails:
+            key = rail['key']
+            at = f'String.IsEqual(Skin.String(BobbiRailSlot{slot}),{key})'
+            previous = seen[key]
+            first = at + (' + ![' + ' | '.join(previous) + ']' if previous else '')
+            yield slot, rail, first
+            previous.append(at)
+    for slot, rail in enumerate(rails, len(rails) + 1):
+        yield slot, rail, '![' + ' | '.join(seen[rail['key']]) + ']'
+
+
+def _rail_position_label(doc, rails, name, selected):
+    # Evaluate the position once via a label. Kodi expands $EXP recursively,
+    # so inlining "all preceding slots" in each destination is very expensive.
+    label = ET.SubElement(doc, 'variable', name=name)
+    for slot, rail, _ in _rail_positions(rails):
+        condition = selected(rail['control_id'])
+        if slot <= len(rails):
+            condition += f" + String.IsEqual(Skin.String(BobbiRailSlot{slot}),{rail['key']})"
+        _value(label, slot, condition)
+    _value(label, 0)
+
+
+def _rail_neighbor(doc, rails, name, position_label, *, upwards=False):
+    variable = ET.SubElement(doc, 'variable', name=name)
+    positions = list(_rail_positions(rails))
+    rank = f'Control.GetLabel({position_label})'
+    for slot, rail, _ in (reversed(positions) if upwards else positions):
+        if slot == (2 * len(rails) if upwards else 1):
+            continue
+        direction = (f'Integer.IsGreater({rank},{slot})' if upwards else
+                     f'Integer.IsGreater({rank},0) + Integer.IsLess({rank},{slot})')
+        _value(variable, rail['control_id'], f"{direction} + $EXP[BobbiSlot_{slot}_{rail['key']}]")
+    return variable
 
 
 def render(spec, title_source, *, root=ROOT):
@@ -276,8 +314,18 @@ def render(spec, title_source, *, root=ROOT):
     rows = ET.SubElement(doc, 'include', {'name': 'HomeRails'})
     for rail in rails:
         item = ET.SubElement(rows, 'include', {'content': 'HomeRailWide' if rail['layout'] == 'wide' else 'HomeRail'})
+        url = route_path(rail)
+        if slot_mode:
+            # An empty provider URL does not enqueue a Kodi directory job.
+            # Gate only explicit hides, never lists that are still populating.
+            name = f"BobbiRailFeed_{rail['control_id']}"
+            feed = ET.SubElement(doc, 'variable', name=name)
+            key = rail['key']
+            _value(feed, f'{url}&rail={key}&revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.{key})]',
+                   f'!Skin.HasSetting(BobbiHideRail_{key})')
+            url = f'$VAR[{name}]'
         params = [('id', rail['control_id']), ('key', rail['key']), ('title', _rail_label_expr(rail)),
-                  ('content', route_path(rail)), ('limit', rail['limit']), ('preloaditems', rail['preloaditems'])]
+                  ('content', url), ('limit', rail['limit']), ('preloaditems', rail['preloaditems'])]
         if slot_mode:
             params.append(('vis', f"$EXP[BobbiRailVisible_{rail['control_id']}]"))
         for key, value in params:
@@ -309,7 +357,6 @@ def render(spec, title_source, *, root=ROOT):
         def _progress_guard(rail):
             return _remembered(rail['control_id'])
     else:
-        n_slots = len(rails)
         for r in rails:
             cid = r['control_id']
             ET.SubElement(doc, 'expression', {'name': f'BobbiRailVisible_{cid}'}).text = (
@@ -324,61 +371,29 @@ def render(spec, title_source, *, root=ROOT):
         ET.SubElement(doc, 'expression', {'name': 'BobbiHomeUpdating'}).text = ' | '.join(
             f"[!Skin.HasSetting(BobbiHideRail_{r['key']}) + Container({r['control_id']}).IsUpdating]" for r in rails
         )
-        for slot in range(1, n_slots + 1):
-            default_r = rails[slot - 1]
-            others = [
-                f"String.IsEqual(Skin.String(BobbiRailSlot{slot}),{o['key']})"
-                for o in rails if o['key'] != default_r['key']
-            ]
-            ET.SubElement(doc, 'expression', {'name': f'BobbiSlotDefault_{slot}'}).text = (
-                f"String.IsEmpty(Skin.String(BobbiRailSlot{slot})) | !["
-                + ' | '.join(others) + ']'
-                if others else 'true'
-            )
-            for r in rails:
-                at_ref = _slot_at_ref(slot, r, default_r)
-                if r['key'] == default_r['key']:
-                    expr = f"!Skin.HasSetting(BobbiHideRail_{r['key']}) + {_has(r['control_id'])} + {at_ref}"
-                else:
-                    expr = f"{at_ref} + !Skin.HasSetting(BobbiHideRail_{r['key']}) + {_has(r['control_id'])}"
-                ET.SubElement(doc, 'expression', {'name': f"BobbiSlot_{slot}_{r['key']}"}).text = expr
-            ordered_slot_rails = [default_r] + [r for r in rails if r['key'] != default_r['key']]
-            ET.SubElement(doc, 'expression', {'name': f'BobbiSlot{slot}Focused'}).text = ' | '.join(
-                f"[{_focus(r['control_id'])} + {_slot_at_ref(slot, r, default_r)}]"
-                for r in ordered_slot_rails
-            )
-
-        focus = ET.SubElement(doc, 'variable', {'name': 'HomeContentFocus'})
-        for r in rails:
-            _value(focus, r['control_id'], f"{_remembered(r['control_id'])} + !Skin.HasSetting(BobbiHideRail_{r['key']}) + {_has(r['control_id'])}")
-        for slot in range(1, n_slots + 1):
-            default_r = rails[slot - 1]
-            ordered_slot_rails = [default_r] + [r for r in rails if r['key'] != default_r['key']]
-            for r in ordered_slot_rails:
-                _value(focus, r['control_id'], f"$EXP[BobbiSlot_{slot}_{r['key']}]")
+        focus = ET.SubElement(doc, 'variable', name='HomeContentFocus')
+        for rail in rails:
+            cid = rail['control_id']
+            enabled = f"!Skin.HasSetting(BobbiHideRail_{rail['key']}) + {_has(cid)}"
+            ET.SubElement(doc, 'expression', name=f'BobbiRailAvailable_{cid}').text = enabled
+            _value(focus, cid, f'{_remembered(cid)} + $EXP[BobbiRailAvailable_{cid}]')
+        for slot, rail, first in _rail_positions(rails):
+            cid = rail['control_id']
+            selector = f"BobbiSlot_{slot}_{rail['key']}"
+            ET.SubElement(doc, 'expression', name=selector).text = f'{first} + $EXP[BobbiRailAvailable_{cid}]'
+            # First matching slot wins naturally. Missing keys fall through
+            # to the spec order, without evaluating a second deduplication.
+            raw = f"String.IsEqual(Skin.String(BobbiRailSlot{slot}),{rail['key']}) + " if slot <= len(rails) else ''
+            _value(focus, cid, raw + f'$EXP[BobbiRailAvailable_{cid}]')
         _value(focus, 9701, '$EXP[BobbiHomeUpdating]')
         _value(focus, 9870)
 
-        up = ET.SubElement(doc, 'variable', {'name': 'HomeRailUp'})
-        for target_slot in range(n_slots - 1, 0, -1):
-            below_terms = [f'$EXP[BobbiSlot{s}Focused]' for s in range(target_slot + 1, n_slots + 1)]
-            below = below_terms[0] if len(below_terms) == 1 else '[' + ' | '.join(below_terms) + ']'
-            default_r = rails[target_slot - 1]
-            ordered_slot_rails = [default_r] + [r for r in rails if r['key'] != default_r['key']]
-            for r in ordered_slot_rails:
-                _value(up, r['control_id'], f"$EXP[BobbiSlot_{target_slot}_{r['key']}] + {below}")
+        _rail_position_label(doc, rails, 'HomeFocusedPosition', _focus)
+        up = _rail_neighbor(doc, rails, 'HomeRailUp', 9796, upwards=True)
         _value(up, 9681)
-
-        down = ET.SubElement(doc, 'variable', {'name': 'HomeRailDown'})
-        for target_slot in range(2, n_slots + 1):
-            above_terms = [f'$EXP[BobbiSlot{s}Focused]' for s in range(1, target_slot)]
-            above = above_terms[0] if len(above_terms) == 1 else '[' + ' | '.join(above_terms) + ']'
-            default_r = rails[target_slot - 1]
-            ordered_slot_rails = [default_r] + [r for r in rails if r['key'] != default_r['key']]
-            for r in ordered_slot_rails:
-                _value(down, r['control_id'], f"$EXP[BobbiSlot_{target_slot}_{r['key']}] + {above}")
-        for r in rails:
-            _value(down, r['control_id'], _focus(r['control_id']))
+        down = _rail_neighbor(doc, rails, 'HomeRailDown', 9796)
+        for cid in ids:
+            _value(down, cid, _focus(cid))
         _value(down, 9701)
 
     if not slot_mode:
@@ -577,30 +592,8 @@ def render_hero(spec, *, root=ROOT):
     doc.append(ET.Comment(' Generated by tools/generate_home_rails.py; edit ui/rails/home_rails.json. '))
 
     if slot_mode:
-        n_slots = len(rails)
-        ET.SubElement(doc, 'expression', {'name': 'BobbiAnyRailCurrent'}).text = ' | '.join(
-            _current(r['control_id']) for r in rails
-        )
-        for slot in range(1, n_slots + 1):
-            default_r = rails[slot - 1]
-            ordered_slot_rails = [default_r] + [r for r in rails if r['key'] != default_r['key']]
-            ET.SubElement(doc, 'expression', {'name': f'BobbiSlot{slot}Current'}).text = ' | '.join(
-                f"[{_current(r['control_id'])} + {_slot_at_ref(slot, r, default_r)}]"
-                for r in ordered_slot_rails
-            )
-        following = ET.SubElement(doc, 'variable', {'name': 'HomeNextRail'})
-        for after_slot in range(2, n_slots + 1):
-            if after_slot - 1 <= (n_slots - after_slot + 1) + 1:
-                before_terms = [f'$EXP[BobbiSlot{s}Current]' for s in range(1, after_slot)]
-                before_expr = before_terms[0] if len(before_terms) == 1 else '[' + ' | '.join(before_terms) + ']'
-            else:
-                at_or_after = [f'$EXP[BobbiSlot{s}Current]' for s in range(n_slots, after_slot - 1, -1)]
-                tail = at_or_after[0] if len(at_or_after) == 1 else '[' + ' | '.join(at_or_after) + ']'
-                before_expr = f"$EXP[BobbiAnyRailCurrent] + !{tail}"
-            default_r = rails[after_slot - 1]
-            ordered_slot_rails = [default_r] + [r for r in rails if r['key'] != default_r['key']]
-            for r in ordered_slot_rails:
-                _value(following, r['control_id'], f"$EXP[BobbiSlot_{after_slot}_{r['key']}] + {before_expr}")
+        _rail_position_label(doc, rails, 'HomeDisplayPosition', _current)
+        _rail_neighbor(doc, rails, 'HomeNextRail', 9793)
     else:
         following = ET.SubElement(doc, 'variable', {'name': 'HomeNextRail'})
         for index, i in enumerate(ids):
@@ -749,6 +742,7 @@ def render_nav(spec, *, root=ROOT):
     # The default sidebar offers Search one Up from Home. Keep the regular
     # slot on the top bar, in other windows and in every custom arrangement.
     defaults = ' + '.join(f'String.IsEmpty(Skin.String(BobbiSpaceSlot{i}))' for i in range(1, n_opt + 1))
+    ET.SubElement(doc, 'expression', name='BobbiSpaceDefaultOrder').text = defaults or 'true'
     ET.SubElement(doc, 'expression', name='BobbiHomeSearchShortcut').text = (
         '!Skin.HasSetting(BobbiNavTopBar) + '
         '!Skin.HasSetting(BobbiHideSpace_search) + ' + defaults
@@ -788,47 +782,37 @@ def render_nav(spec, *, root=ROOT):
             f'$EXP[BobbiSpaceDefault_{slot}]'
         )
 
+    # Compile position at window load, while visibility remains live (notably
+    # the Search shortcut on the default sidebar). A destination is declared
+    # once and Kodi creates exactly one list item for it, even for bad slots.
+    natural = ET.SubElement(doc, 'include', name='HomeSpaceNatural')
+    ordered = ET.SubElement(doc, 'include', name='HomeSpaceOrdered')
+    for sp in optional:
+        key = sp['key']
+        item = ET.SubElement(doc, 'include', name=f'HomeSpaceItem_{key}')
+        _append_space_item(item, sp, f'$EXP[BobbiSpaceVis_{key}]')
+        ET.SubElement(natural, 'include', content=f'HomeSpaceItem_{key}')
+
     for slot in range(1, n_opt + 1):
-        default_key = optional[slot - 1]['key']
         for sp in optional:
             key = sp['key']
-            is_default = key == default_key
-            # Put Vis first for default slot items AND for default-hidden spaces
-            # (short-circuits 66 hidden non-default items on 1 cached bool!).
-            vis_first = is_default or not sp['default_visible']
-            if slot == 1:
-                seen_expr = f'$EXP[BobbiSpaceRaw_1_{key}]'
-                slot_expr = (
-                    f'$EXP[BobbiSpaceVis_{key}] + $EXP[BobbiSpaceRaw_1_{key}]'
-                    if vis_first else
-                    f'$EXP[BobbiSpaceRaw_1_{key}] + $EXP[BobbiSpaceVis_{key}]'
-                )
-            else:
-                seen_expr = f'$EXP[BobbiSpaceSeen_{slot - 1}_{key}] | $EXP[BobbiSpaceRaw_{slot}_{key}]'
-                slot_expr = (
-                    f'$EXP[BobbiSpaceVis_{key}] + $EXP[BobbiSpaceRaw_{slot}_{key}] + !$EXP[BobbiSpaceSeen_{slot - 1}_{key}]'
-                    if vis_first else
-                    f'$EXP[BobbiSpaceRaw_{slot}_{key}] + $EXP[BobbiSpaceVis_{key}] + !$EXP[BobbiSpaceSeen_{slot - 1}_{key}]'
-                )
-            ET.SubElement(doc, 'expression', {'name': f'BobbiSpaceSeen_{slot}_{key}'}).text = seen_expr
-            ET.SubElement(doc, 'expression', {'name': f'BobbiSpaceSlot_{slot}_{key}'}).text = slot_expr
-
-    for idx, sp in enumerate(optional, start=1):
-        key = sp['key']
-        other_slots = [f'$EXP[BobbiSpaceRaw_{s}_{key}]' for s in range(1, n_opt + 1) if s != idx]
-        not_other = f" + ![{' | '.join(other_slots)}]" if other_slots else ''
-        ET.SubElement(doc, 'expression', {'name': f'BobbiSpaceFallback_{key}'}).text = (
-            f'$EXP[BobbiSpaceVis_{key}] + !$EXP[BobbiSpaceRaw_{idx}_{key}]{not_other}'
-        )
-
-    inc = ET.SubElement(doc, 'include', {'name': 'HomeSpaceItems'})
-    content = ET.SubElement(inc, 'content')
-    _append_space_item(content, home_space, visible_expr=None)
-    for slot in range(1, n_opt + 1):
-        for sp in optional:
-            _append_space_item(content, sp, visible_expr=f"$EXP[BobbiSpaceSlot_{slot}_{sp['key']}]")
+            here = f'$EXP[BobbiSpaceRaw_{slot}_{key}]'
+            prior = f'$EXP[BobbiSpaceSeen_{slot - 1}_{key}]' if slot > 1 else ''
+            ET.SubElement(doc, 'expression', name=f'BobbiSpaceSeen_{slot}_{key}').text = (
+                f'{prior} | {here}' if prior else here)
+            ET.SubElement(ordered, 'include', content=f'HomeSpaceItem_{key}',
+                          condition=f'{here} + !{prior}' if prior else here)
     for sp in optional:
-        _append_space_item(content, sp, visible_expr=f"$EXP[BobbiSpaceFallback_{sp['key']}]")
+        key = sp['key']
+        ET.SubElement(ordered, 'include', content=f'HomeSpaceItem_{key}',
+                      condition=f'!$EXP[BobbiSpaceSeen_{n_opt}_{key}]')
+
+    inc = ET.SubElement(doc, 'include', name='HomeSpaceItems')
+    content = ET.SubElement(inc, 'content')
+    _append_space_item(content, home_space)
+    if optional:
+        ET.SubElement(content, 'include', content='HomeSpaceNatural', condition='$EXP[BobbiSpaceDefaultOrder]')
+        ET.SubElement(content, 'include', content='HomeSpaceOrdered', condition='!$EXP[BobbiSpaceDefaultOrder]')
 
     # Additional user-owned destinations share the approved nav layout; a fresh profile adds no item.
     pin = ET.SubElement(content, 'item')
@@ -910,6 +894,8 @@ def expanded_home(root, generated, hero=None, nav=None):
         if node.text:
             node.text = substitute(node.text, params)
         if node.tag == 'include' and not node.get('file'):
+            if node.get('condition') == '!$EXP[BobbiSpaceDefaultOrder]':
+                return []  # Default expansion. Custom slot permutations run through the XML evaluator.
             condition = re.match(r'^(!?)Skin\.HasSetting\((\w+)\)$', (node.get('condition') or '').strip())
             if condition and (condition[1] == '!') == config.get(condition[2], False):
                 return []
@@ -945,6 +931,13 @@ def expanded_home(root, generated, hero=None, nav=None):
             variable = ET.fromstring(generated).find(f"variable[@name='{name}']")
             if any(value.text not in ids for value in variable):
                 raise ValueError('Missing Home focus target: ' + name)
+        if ET.fromstring(generated).find("variable[@name='HomeFocusedPosition']") is not None:
+            required = {'9791', '9792', '9793', '9794', '9795', '9796', '9870', '9871', '9872'}
+            if not config.get('BobbiNavTopBar'):
+                required.add('9705')
+            missing = required.difference(ids)
+            if missing:
+                raise ValueError('Missing Home controls: ' + ', '.join(sorted(missing)))
         if expanded_default is None:
             expanded_default = expanded
     return expanded_default

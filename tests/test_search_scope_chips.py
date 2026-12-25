@@ -95,10 +95,10 @@ def test_search_window_is_reachable_from_all_navigation_slots_and_control_center
     space, = (s for s in HOME_SPACE_SPECS if s[0] == 'search')
     assert space[-2:] == ('window', target)
     generated = ET.parse(SKIN / '1080p/Includes_HomeNav.generated.xml')
-    items = generated.findall("include[@name='HomeSpaceItems']/content/item")
-    search = [item for item in items if item.findtext("property[@name='space_key']") == 'search']
-    slots = [f'$EXP[BobbiSpaceSlot_{n}_search]' for n in range(1, len(HOME_SPACE_SPECS))]
-    assert [item.findtext('visible') for item in search] == slots + ['$EXP[BobbiSpaceFallback_search]']
+    search = generated.findall("include[@name='HomeSpaceItem_search']/item")
+    assert len(search) == 1 and search[0].findtext('visible') == '$EXP[BobbiSpaceVis_search]'
+    for name, count in [('Natural', 1), ('Ordered', len(HOME_SPACE_SPECS))]:
+        assert len(generated.findall(f"include[@name='HomeSpace{name}']/include[@content='HomeSpaceItem_search']")) == count
     for item in search:
         assert item.findtext("property[@name='section']") == 'search'
         assert [n.text for n in item.findall('onclick')] == ['SetProperty(BobbiSection,search,Home)', target]

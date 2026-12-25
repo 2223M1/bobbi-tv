@@ -22,7 +22,14 @@
       <left>-2000</left><top>0</top><width>800</width><height>1</height>
       <label>$VAR[HomeContentFocus]</label>
     </control>
-    <!-- the populated rail under the visible one; it peeks below (1.5-rail layout) -->
+    <!-- During key repeat the actual focused list may already be ahead of
+         the hero. Each direction uses its own live position in the same order. -->
+    <control type="label" id="9796">
+      <left>-2000</left><width>80</width><height>1</height><label>$VAR[HomeFocusedPosition]</label>
+    </control>
+    <control type="label" id="9793">
+      <left>-2000</left><width>80</width><height>1</height><label>$VAR[HomeDisplayPosition]</label>
+    </control>
     <control type="label" id="9792">
       <left>-2000</left><top>0</top><width>800</width><height>1</height>
       <label>$VAR[HomeNextRail]</label>

@@ -6,7 +6,7 @@
       <param name="id" value="9810" />
       <param name="key" value="continue_watching" />
       <param name="title" value="$LOCALIZE[31550]" />
-      <param name="content" value="plugin://plugin.video.bobbi/?action=continue_watching_menu" />
+      <param name="content" value="$VAR[BobbiRailFeed_9810]" />
       <param name="limit" value="20" />
       <param name="preloaditems" value="2" />
       <param name="vis" value="$EXP[BobbiRailVisible_9810]" />
@@ -15,7 +15,7 @@
       <param name="id" value="9815" />
       <param name="key" value="emby_resume" />
       <param name="title" value="$LOCALIZE[31551]" />
-      <param name="content" value="plugin://plugin.video.bobbi/?action=emby_rail&amp;section=resume" />
+      <param name="content" value="$VAR[BobbiRailFeed_9815]" />
       <param name="limit" value="20" />
       <param name="preloaditems" value="2" />
       <param name="vis" value="$EXP[BobbiRailVisible_9815]" />
@@ -24,7 +24,7 @@
       <param name="id" value="9825" />
       <param name="key" value="emby_recent" />
       <param name="title" value="$LOCALIZE[31552]" />
-      <param name="content" value="plugin://plugin.video.bobbi/?action=emby_rail&amp;section=recent" />
+      <param name="content" value="$VAR[BobbiRailFeed_9825]" />
       <param name="limit" value="20" />
       <param name="preloaditems" value="2" />
       <param name="vis" value="$EXP[BobbiRailVisible_9825]" />
@@ -33,7 +33,7 @@
       <param name="id" value="9830" />
       <param name="key" value="popular_tv" />
       <param name="title" value="$LOCALIZE[31553]" />
-      <param name="content" value="plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=tv&amp;page=1" />
+      <param name="content" value="$VAR[BobbiRailFeed_9830]" />
       <param name="limit" value="20" />
       <param name="preloaditems" value="2" />
       <param name="vis" value="$EXP[BobbiRailVisible_9830]" />
@@ -42,7 +42,7 @@
       <param name="id" value="9840" />
       <param name="key" value="popular_movies" />
       <param name="title" value="$LOCALIZE[31554]" />
-      <param name="content" value="plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=movie&amp;page=1" />
+      <param name="content" value="$VAR[BobbiRailFeed_9840]" />
       <param name="limit" value="20" />
       <param name="preloaditems" value="2" />
       <param name="vis" value="$EXP[BobbiRailVisible_9840]" />
@@ -51,7 +51,7 @@
       <param name="id" value="9850" />
       <param name="key" value="current_anime" />
       <param name="title" value="$LOCALIZE[31555]" />
-      <param name="content" value="plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_Current_Quarter" />
+      <param name="content" value="$VAR[BobbiRailFeed_9850]" />
       <param name="limit" value="20" />
       <param name="preloaditems" value="2" />
       <param name="vis" value="$EXP[BobbiRailVisible_9850]" />
@@ -60,7 +60,7 @@
       <param name="id" value="9860" />
       <param name="key" value="anime_movies" />
       <param name="title" value="$LOCALIZE[31556]" />
-      <param name="content" value="plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=movies&amp;category=Anime_Movies_New" />
+      <param name="content" value="$VAR[BobbiRailFeed_9860]" />
       <param name="limit" value="20" />
       <param name="preloaditems" value="2" />
       <param name="vis" value="$EXP[BobbiRailVisible_9860]" />
@@ -69,12 +69,36 @@
       <param name="id" value="9820" />
       <param name="key" value="personal_library" />
       <param name="title" value="$LOCALIZE[31557]" />
-      <param name="content" value="plugin://plugin.video.bobbi/?action=personal_catalog&amp;mode=rail" />
+      <param name="content" value="$VAR[BobbiRailFeed_9820]" />
       <param name="limit" value="20" />
       <param name="preloaditems" value="2" />
       <param name="vis" value="$EXP[BobbiRailVisible_9820]" />
     </include>
   </include>
+  <variable name="BobbiRailFeed_9810">
+    <value condition="!Skin.HasSetting(BobbiHideRail_continue_watching)">plugin://plugin.video.bobbi/?action=continue_watching_menu&amp;rail=continue_watching&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.continue_watching)]</value>
+  </variable>
+  <variable name="BobbiRailFeed_9815">
+    <value condition="!Skin.HasSetting(BobbiHideRail_emby_resume)">plugin://plugin.video.bobbi/?action=emby_rail&amp;section=resume&amp;rail=emby_resume&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.emby_resume)]</value>
+  </variable>
+  <variable name="BobbiRailFeed_9825">
+    <value condition="!Skin.HasSetting(BobbiHideRail_emby_recent)">plugin://plugin.video.bobbi/?action=emby_rail&amp;section=recent&amp;rail=emby_recent&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.emby_recent)]</value>
+  </variable>
+  <variable name="BobbiRailFeed_9830">
+    <value condition="!Skin.HasSetting(BobbiHideRail_popular_tv)">plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=tv&amp;page=1&amp;rail=popular_tv&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.popular_tv)]</value>
+  </variable>
+  <variable name="BobbiRailFeed_9840">
+    <value condition="!Skin.HasSetting(BobbiHideRail_popular_movies)">plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=movie&amp;page=1&amp;rail=popular_movies&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.popular_movies)]</value>
+  </variable>
+  <variable name="BobbiRailFeed_9850">
+    <value condition="!Skin.HasSetting(BobbiHideRail_current_anime)">plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_Current_Quarter&amp;rail=current_anime&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.current_anime)]</value>
+  </variable>
+  <variable name="BobbiRailFeed_9860">
+    <value condition="!Skin.HasSetting(BobbiHideRail_anime_movies)">plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=movies&amp;category=Anime_Movies_New&amp;rail=anime_movies&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.anime_movies)]</value>
+  </variable>
+  <variable name="BobbiRailFeed_9820">
+    <value condition="!Skin.HasSetting(BobbiHideRail_personal_library)">plugin://plugin.video.bobbi/?action=personal_catalog&amp;mode=rail&amp;rail=personal_library&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.personal_library)]</value>
+  </variable>
   <expression name="BobbiRailVisible_9810">String.IsEqual(Control.GetLabel(9791),9810) | String.IsEqual(Control.GetLabel(9792),9810)</expression>
   <expression name="BobbiRailVisible_9815">String.IsEqual(Control.GetLabel(9791),9815) | String.IsEqual(Control.GetLabel(9792),9815)</expression>
   <expression name="BobbiRailVisible_9825">String.IsEqual(Control.GetLabel(9791),9825) | String.IsEqual(Control.GetLabel(9792),9825)</expression>
@@ -86,278 +110,384 @@
   <expression name="BobbiHomeAnyRailHidden">Skin.HasSetting(BobbiHideRail_continue_watching) | Skin.HasSetting(BobbiHideRail_emby_resume) | Skin.HasSetting(BobbiHideRail_emby_recent) | Skin.HasSetting(BobbiHideRail_popular_tv) | Skin.HasSetting(BobbiHideRail_popular_movies) | Skin.HasSetting(BobbiHideRail_current_anime) | Skin.HasSetting(BobbiHideRail_anime_movies) | Skin.HasSetting(BobbiHideRail_personal_library)</expression>
   <expression name="BobbiHomeHasItems">[!Skin.HasSetting(BobbiHideRail_continue_watching) + Integer.IsGreater(Container(9810).NumItems,0)] | [!Skin.HasSetting(BobbiHideRail_emby_resume) + Integer.IsGreater(Container(9815).NumItems,0)] | [!Skin.HasSetting(BobbiHideRail_emby_recent) + Integer.IsGreater(Container(9825).NumItems,0)] | [!Skin.HasSetting(BobbiHideRail_popular_tv) + Integer.IsGreater(Container(9830).NumItems,0)] | [!Skin.HasSetting(BobbiHideRail_popular_movies) + Integer.IsGreater(Container(9840).NumItems,0)] | [!Skin.HasSetting(BobbiHideRail_current_anime) + Integer.IsGreater(Container(9850).NumItems,0)] | [!Skin.HasSetting(BobbiHideRail_anime_movies) + Integer.IsGreater(Container(9860).NumItems,0)] | [!Skin.HasSetting(BobbiHideRail_personal_library) + Integer.IsGreater(Container(9820).NumItems,0)]</expression>
   <expression name="BobbiHomeUpdating">[!Skin.HasSetting(BobbiHideRail_continue_watching) + Container(9810).IsUpdating] | [!Skin.HasSetting(BobbiHideRail_emby_resume) + Container(9815).IsUpdating] | [!Skin.HasSetting(BobbiHideRail_emby_recent) + Container(9825).IsUpdating] | [!Skin.HasSetting(BobbiHideRail_popular_tv) + Container(9830).IsUpdating] | [!Skin.HasSetting(BobbiHideRail_popular_movies) + Container(9840).IsUpdating] | [!Skin.HasSetting(BobbiHideRail_current_anime) + Container(9850).IsUpdating] | [!Skin.HasSetting(BobbiHideRail_anime_movies) + Container(9860).IsUpdating] | [!Skin.HasSetting(BobbiHideRail_personal_library) + Container(9820).IsUpdating]</expression>
-  <expression name="BobbiSlotDefault_1">String.IsEmpty(Skin.String(BobbiRailSlot1)) | ![String.IsEqual(Skin.String(BobbiRailSlot1),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot1),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot1),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot1),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot1),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot1),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot1),personal_library)]</expression>
-  <expression name="BobbiSlot_1_continue_watching">!Skin.HasSetting(BobbiHideRail_continue_watching) + Integer.IsGreater(Container(9810).NumItems,0) + $EXP[BobbiSlotDefault_1]</expression>
-  <expression name="BobbiSlot_1_emby_resume">String.IsEqual(Skin.String(BobbiRailSlot1),emby_resume) + !Skin.HasSetting(BobbiHideRail_emby_resume) + Integer.IsGreater(Container(9815).NumItems,0)</expression>
-  <expression name="BobbiSlot_1_emby_recent">String.IsEqual(Skin.String(BobbiRailSlot1),emby_recent) + !Skin.HasSetting(BobbiHideRail_emby_recent) + Integer.IsGreater(Container(9825).NumItems,0)</expression>
-  <expression name="BobbiSlot_1_popular_tv">String.IsEqual(Skin.String(BobbiRailSlot1),popular_tv) + !Skin.HasSetting(BobbiHideRail_popular_tv) + Integer.IsGreater(Container(9830).NumItems,0)</expression>
-  <expression name="BobbiSlot_1_popular_movies">String.IsEqual(Skin.String(BobbiRailSlot1),popular_movies) + !Skin.HasSetting(BobbiHideRail_popular_movies) + Integer.IsGreater(Container(9840).NumItems,0)</expression>
-  <expression name="BobbiSlot_1_current_anime">String.IsEqual(Skin.String(BobbiRailSlot1),current_anime) + !Skin.HasSetting(BobbiHideRail_current_anime) + Integer.IsGreater(Container(9850).NumItems,0)</expression>
-  <expression name="BobbiSlot_1_anime_movies">String.IsEqual(Skin.String(BobbiRailSlot1),anime_movies) + !Skin.HasSetting(BobbiHideRail_anime_movies) + Integer.IsGreater(Container(9860).NumItems,0)</expression>
-  <expression name="BobbiSlot_1_personal_library">String.IsEqual(Skin.String(BobbiRailSlot1),personal_library) + !Skin.HasSetting(BobbiHideRail_personal_library) + Integer.IsGreater(Container(9820).NumItems,0)</expression>
-  <expression name="BobbiSlot1Focused">[Control.HasFocus(9810) + $EXP[BobbiSlotDefault_1]] | [Control.HasFocus(9815) + String.IsEqual(Skin.String(BobbiRailSlot1),emby_resume)] | [Control.HasFocus(9825) + String.IsEqual(Skin.String(BobbiRailSlot1),emby_recent)] | [Control.HasFocus(9830) + String.IsEqual(Skin.String(BobbiRailSlot1),popular_tv)] | [Control.HasFocus(9840) + String.IsEqual(Skin.String(BobbiRailSlot1),popular_movies)] | [Control.HasFocus(9850) + String.IsEqual(Skin.String(BobbiRailSlot1),current_anime)] | [Control.HasFocus(9860) + String.IsEqual(Skin.String(BobbiRailSlot1),anime_movies)] | [Control.HasFocus(9820) + String.IsEqual(Skin.String(BobbiRailSlot1),personal_library)]</expression>
-  <expression name="BobbiSlotDefault_2">String.IsEmpty(Skin.String(BobbiRailSlot2)) | ![String.IsEqual(Skin.String(BobbiRailSlot2),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot2),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot2),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot2),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot2),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot2),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot2),personal_library)]</expression>
-  <expression name="BobbiSlot_2_continue_watching">String.IsEqual(Skin.String(BobbiRailSlot2),continue_watching) + !Skin.HasSetting(BobbiHideRail_continue_watching) + Integer.IsGreater(Container(9810).NumItems,0)</expression>
-  <expression name="BobbiSlot_2_emby_resume">!Skin.HasSetting(BobbiHideRail_emby_resume) + Integer.IsGreater(Container(9815).NumItems,0) + $EXP[BobbiSlotDefault_2]</expression>
-  <expression name="BobbiSlot_2_emby_recent">String.IsEqual(Skin.String(BobbiRailSlot2),emby_recent) + !Skin.HasSetting(BobbiHideRail_emby_recent) + Integer.IsGreater(Container(9825).NumItems,0)</expression>
-  <expression name="BobbiSlot_2_popular_tv">String.IsEqual(Skin.String(BobbiRailSlot2),popular_tv) + !Skin.HasSetting(BobbiHideRail_popular_tv) + Integer.IsGreater(Container(9830).NumItems,0)</expression>
-  <expression name="BobbiSlot_2_popular_movies">String.IsEqual(Skin.String(BobbiRailSlot2),popular_movies) + !Skin.HasSetting(BobbiHideRail_popular_movies) + Integer.IsGreater(Container(9840).NumItems,0)</expression>
-  <expression name="BobbiSlot_2_current_anime">String.IsEqual(Skin.String(BobbiRailSlot2),current_anime) + !Skin.HasSetting(BobbiHideRail_current_anime) + Integer.IsGreater(Container(9850).NumItems,0)</expression>
-  <expression name="BobbiSlot_2_anime_movies">String.IsEqual(Skin.String(BobbiRailSlot2),anime_movies) + !Skin.HasSetting(BobbiHideRail_anime_movies) + Integer.IsGreater(Container(9860).NumItems,0)</expression>
-  <expression name="BobbiSlot_2_personal_library">String.IsEqual(Skin.String(BobbiRailSlot2),personal_library) + !Skin.HasSetting(BobbiHideRail_personal_library) + Integer.IsGreater(Container(9820).NumItems,0)</expression>
-  <expression name="BobbiSlot2Focused">[Control.HasFocus(9815) + $EXP[BobbiSlotDefault_2]] | [Control.HasFocus(9810) + String.IsEqual(Skin.String(BobbiRailSlot2),continue_watching)] | [Control.HasFocus(9825) + String.IsEqual(Skin.String(BobbiRailSlot2),emby_recent)] | [Control.HasFocus(9830) + String.IsEqual(Skin.String(BobbiRailSlot2),popular_tv)] | [Control.HasFocus(9840) + String.IsEqual(Skin.String(BobbiRailSlot2),popular_movies)] | [Control.HasFocus(9850) + String.IsEqual(Skin.String(BobbiRailSlot2),current_anime)] | [Control.HasFocus(9860) + String.IsEqual(Skin.String(BobbiRailSlot2),anime_movies)] | [Control.HasFocus(9820) + String.IsEqual(Skin.String(BobbiRailSlot2),personal_library)]</expression>
-  <expression name="BobbiSlotDefault_3">String.IsEmpty(Skin.String(BobbiRailSlot3)) | ![String.IsEqual(Skin.String(BobbiRailSlot3),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot3),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot3),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot3),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot3),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot3),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot3),personal_library)]</expression>
-  <expression name="BobbiSlot_3_continue_watching">String.IsEqual(Skin.String(BobbiRailSlot3),continue_watching) + !Skin.HasSetting(BobbiHideRail_continue_watching) + Integer.IsGreater(Container(9810).NumItems,0)</expression>
-  <expression name="BobbiSlot_3_emby_resume">String.IsEqual(Skin.String(BobbiRailSlot3),emby_resume) + !Skin.HasSetting(BobbiHideRail_emby_resume) + Integer.IsGreater(Container(9815).NumItems,0)</expression>
-  <expression name="BobbiSlot_3_emby_recent">!Skin.HasSetting(BobbiHideRail_emby_recent) + Integer.IsGreater(Container(9825).NumItems,0) + $EXP[BobbiSlotDefault_3]</expression>
-  <expression name="BobbiSlot_3_popular_tv">String.IsEqual(Skin.String(BobbiRailSlot3),popular_tv) + !Skin.HasSetting(BobbiHideRail_popular_tv) + Integer.IsGreater(Container(9830).NumItems,0)</expression>
-  <expression name="BobbiSlot_3_popular_movies">String.IsEqual(Skin.String(BobbiRailSlot3),popular_movies) + !Skin.HasSetting(BobbiHideRail_popular_movies) + Integer.IsGreater(Container(9840).NumItems,0)</expression>
-  <expression name="BobbiSlot_3_current_anime">String.IsEqual(Skin.String(BobbiRailSlot3),current_anime) + !Skin.HasSetting(BobbiHideRail_current_anime) + Integer.IsGreater(Container(9850).NumItems,0)</expression>
-  <expression name="BobbiSlot_3_anime_movies">String.IsEqual(Skin.String(BobbiRailSlot3),anime_movies) + !Skin.HasSetting(BobbiHideRail_anime_movies) + Integer.IsGreater(Container(9860).NumItems,0)</expression>
-  <expression name="BobbiSlot_3_personal_library">String.IsEqual(Skin.String(BobbiRailSlot3),personal_library) + !Skin.HasSetting(BobbiHideRail_personal_library) + Integer.IsGreater(Container(9820).NumItems,0)</expression>
-  <expression name="BobbiSlot3Focused">[Control.HasFocus(9825) + $EXP[BobbiSlotDefault_3]] | [Control.HasFocus(9810) + String.IsEqual(Skin.String(BobbiRailSlot3),continue_watching)] | [Control.HasFocus(9815) + String.IsEqual(Skin.String(BobbiRailSlot3),emby_resume)] | [Control.HasFocus(9830) + String.IsEqual(Skin.String(BobbiRailSlot3),popular_tv)] | [Control.HasFocus(9840) + String.IsEqual(Skin.String(BobbiRailSlot3),popular_movies)] | [Control.HasFocus(9850) + String.IsEqual(Skin.String(BobbiRailSlot3),current_anime)] | [Control.HasFocus(9860) + String.IsEqual(Skin.String(BobbiRailSlot3),anime_movies)] | [Control.HasFocus(9820) + String.IsEqual(Skin.String(BobbiRailSlot3),personal_library)]</expression>
-  <expression name="BobbiSlotDefault_4">String.IsEmpty(Skin.String(BobbiRailSlot4)) | ![String.IsEqual(Skin.String(BobbiRailSlot4),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot4),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot4),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot4),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot4),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot4),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot4),personal_library)]</expression>
-  <expression name="BobbiSlot_4_continue_watching">String.IsEqual(Skin.String(BobbiRailSlot4),continue_watching) + !Skin.HasSetting(BobbiHideRail_continue_watching) + Integer.IsGreater(Container(9810).NumItems,0)</expression>
-  <expression name="BobbiSlot_4_emby_resume">String.IsEqual(Skin.String(BobbiRailSlot4),emby_resume) + !Skin.HasSetting(BobbiHideRail_emby_resume) + Integer.IsGreater(Container(9815).NumItems,0)</expression>
-  <expression name="BobbiSlot_4_emby_recent">String.IsEqual(Skin.String(BobbiRailSlot4),emby_recent) + !Skin.HasSetting(BobbiHideRail_emby_recent) + Integer.IsGreater(Container(9825).NumItems,0)</expression>
-  <expression name="BobbiSlot_4_popular_tv">!Skin.HasSetting(BobbiHideRail_popular_tv) + Integer.IsGreater(Container(9830).NumItems,0) + $EXP[BobbiSlotDefault_4]</expression>
-  <expression name="BobbiSlot_4_popular_movies">String.IsEqual(Skin.String(BobbiRailSlot4),popular_movies) + !Skin.HasSetting(BobbiHideRail_popular_movies) + Integer.IsGreater(Container(9840).NumItems,0)</expression>
-  <expression name="BobbiSlot_4_current_anime">String.IsEqual(Skin.String(BobbiRailSlot4),current_anime) + !Skin.HasSetting(BobbiHideRail_current_anime) + Integer.IsGreater(Container(9850).NumItems,0)</expression>
-  <expression name="BobbiSlot_4_anime_movies">String.IsEqual(Skin.String(BobbiRailSlot4),anime_movies) + !Skin.HasSetting(BobbiHideRail_anime_movies) + Integer.IsGreater(Container(9860).NumItems,0)</expression>
-  <expression name="BobbiSlot_4_personal_library">String.IsEqual(Skin.String(BobbiRailSlot4),personal_library) + !Skin.HasSetting(BobbiHideRail_personal_library) + Integer.IsGreater(Container(9820).NumItems,0)</expression>
-  <expression name="BobbiSlot4Focused">[Control.HasFocus(9830) + $EXP[BobbiSlotDefault_4]] | [Control.HasFocus(9810) + String.IsEqual(Skin.String(BobbiRailSlot4),continue_watching)] | [Control.HasFocus(9815) + String.IsEqual(Skin.String(BobbiRailSlot4),emby_resume)] | [Control.HasFocus(9825) + String.IsEqual(Skin.String(BobbiRailSlot4),emby_recent)] | [Control.HasFocus(9840) + String.IsEqual(Skin.String(BobbiRailSlot4),popular_movies)] | [Control.HasFocus(9850) + String.IsEqual(Skin.String(BobbiRailSlot4),current_anime)] | [Control.HasFocus(9860) + String.IsEqual(Skin.String(BobbiRailSlot4),anime_movies)] | [Control.HasFocus(9820) + String.IsEqual(Skin.String(BobbiRailSlot4),personal_library)]</expression>
-  <expression name="BobbiSlotDefault_5">String.IsEmpty(Skin.String(BobbiRailSlot5)) | ![String.IsEqual(Skin.String(BobbiRailSlot5),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot5),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot5),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot5),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot5),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot5),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot5),personal_library)]</expression>
-  <expression name="BobbiSlot_5_continue_watching">String.IsEqual(Skin.String(BobbiRailSlot5),continue_watching) + !Skin.HasSetting(BobbiHideRail_continue_watching) + Integer.IsGreater(Container(9810).NumItems,0)</expression>
-  <expression name="BobbiSlot_5_emby_resume">String.IsEqual(Skin.String(BobbiRailSlot5),emby_resume) + !Skin.HasSetting(BobbiHideRail_emby_resume) + Integer.IsGreater(Container(9815).NumItems,0)</expression>
-  <expression name="BobbiSlot_5_emby_recent">String.IsEqual(Skin.String(BobbiRailSlot5),emby_recent) + !Skin.HasSetting(BobbiHideRail_emby_recent) + Integer.IsGreater(Container(9825).NumItems,0)</expression>
-  <expression name="BobbiSlot_5_popular_tv">String.IsEqual(Skin.String(BobbiRailSlot5),popular_tv) + !Skin.HasSetting(BobbiHideRail_popular_tv) + Integer.IsGreater(Container(9830).NumItems,0)</expression>
-  <expression name="BobbiSlot_5_popular_movies">!Skin.HasSetting(BobbiHideRail_popular_movies) + Integer.IsGreater(Container(9840).NumItems,0) + $EXP[BobbiSlotDefault_5]</expression>
-  <expression name="BobbiSlot_5_current_anime">String.IsEqual(Skin.String(BobbiRailSlot5),current_anime) + !Skin.HasSetting(BobbiHideRail_current_anime) + Integer.IsGreater(Container(9850).NumItems,0)</expression>
-  <expression name="BobbiSlot_5_anime_movies">String.IsEqual(Skin.String(BobbiRailSlot5),anime_movies) + !Skin.HasSetting(BobbiHideRail_anime_movies) + Integer.IsGreater(Container(9860).NumItems,0)</expression>
-  <expression name="BobbiSlot_5_personal_library">String.IsEqual(Skin.String(BobbiRailSlot5),personal_library) + !Skin.HasSetting(BobbiHideRail_personal_library) + Integer.IsGreater(Container(9820).NumItems,0)</expression>
-  <expression name="BobbiSlot5Focused">[Control.HasFocus(9840) + $EXP[BobbiSlotDefault_5]] | [Control.HasFocus(9810) + String.IsEqual(Skin.String(BobbiRailSlot5),continue_watching)] | [Control.HasFocus(9815) + String.IsEqual(Skin.String(BobbiRailSlot5),emby_resume)] | [Control.HasFocus(9825) + String.IsEqual(Skin.String(BobbiRailSlot5),emby_recent)] | [Control.HasFocus(9830) + String.IsEqual(Skin.String(BobbiRailSlot5),popular_tv)] | [Control.HasFocus(9850) + String.IsEqual(Skin.String(BobbiRailSlot5),current_anime)] | [Control.HasFocus(9860) + String.IsEqual(Skin.String(BobbiRailSlot5),anime_movies)] | [Control.HasFocus(9820) + String.IsEqual(Skin.String(BobbiRailSlot5),personal_library)]</expression>
-  <expression name="BobbiSlotDefault_6">String.IsEmpty(Skin.String(BobbiRailSlot6)) | ![String.IsEqual(Skin.String(BobbiRailSlot6),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot6),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot6),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot6),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot6),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot6),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot6),personal_library)]</expression>
-  <expression name="BobbiSlot_6_continue_watching">String.IsEqual(Skin.String(BobbiRailSlot6),continue_watching) + !Skin.HasSetting(BobbiHideRail_continue_watching) + Integer.IsGreater(Container(9810).NumItems,0)</expression>
-  <expression name="BobbiSlot_6_emby_resume">String.IsEqual(Skin.String(BobbiRailSlot6),emby_resume) + !Skin.HasSetting(BobbiHideRail_emby_resume) + Integer.IsGreater(Container(9815).NumItems,0)</expression>
-  <expression name="BobbiSlot_6_emby_recent">String.IsEqual(Skin.String(BobbiRailSlot6),emby_recent) + !Skin.HasSetting(BobbiHideRail_emby_recent) + Integer.IsGreater(Container(9825).NumItems,0)</expression>
-  <expression name="BobbiSlot_6_popular_tv">String.IsEqual(Skin.String(BobbiRailSlot6),popular_tv) + !Skin.HasSetting(BobbiHideRail_popular_tv) + Integer.IsGreater(Container(9830).NumItems,0)</expression>
-  <expression name="BobbiSlot_6_popular_movies">String.IsEqual(Skin.String(BobbiRailSlot6),popular_movies) + !Skin.HasSetting(BobbiHideRail_popular_movies) + Integer.IsGreater(Container(9840).NumItems,0)</expression>
-  <expression name="BobbiSlot_6_current_anime">!Skin.HasSetting(BobbiHideRail_current_anime) + Integer.IsGreater(Container(9850).NumItems,0) + $EXP[BobbiSlotDefault_6]</expression>
-  <expression name="BobbiSlot_6_anime_movies">String.IsEqual(Skin.String(BobbiRailSlot6),anime_movies) + !Skin.HasSetting(BobbiHideRail_anime_movies) + Integer.IsGreater(Container(9860).NumItems,0)</expression>
-  <expression name="BobbiSlot_6_personal_library">String.IsEqual(Skin.String(BobbiRailSlot6),personal_library) + !Skin.HasSetting(BobbiHideRail_personal_library) + Integer.IsGreater(Container(9820).NumItems,0)</expression>
-  <expression name="BobbiSlot6Focused">[Control.HasFocus(9850) + $EXP[BobbiSlotDefault_6]] | [Control.HasFocus(9810) + String.IsEqual(Skin.String(BobbiRailSlot6),continue_watching)] | [Control.HasFocus(9815) + String.IsEqual(Skin.String(BobbiRailSlot6),emby_resume)] | [Control.HasFocus(9825) + String.IsEqual(Skin.String(BobbiRailSlot6),emby_recent)] | [Control.HasFocus(9830) + String.IsEqual(Skin.String(BobbiRailSlot6),popular_tv)] | [Control.HasFocus(9840) + String.IsEqual(Skin.String(BobbiRailSlot6),popular_movies)] | [Control.HasFocus(9860) + String.IsEqual(Skin.String(BobbiRailSlot6),anime_movies)] | [Control.HasFocus(9820) + String.IsEqual(Skin.String(BobbiRailSlot6),personal_library)]</expression>
-  <expression name="BobbiSlotDefault_7">String.IsEmpty(Skin.String(BobbiRailSlot7)) | ![String.IsEqual(Skin.String(BobbiRailSlot7),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot7),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot7),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot7),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot7),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot7),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot7),personal_library)]</expression>
-  <expression name="BobbiSlot_7_continue_watching">String.IsEqual(Skin.String(BobbiRailSlot7),continue_watching) + !Skin.HasSetting(BobbiHideRail_continue_watching) + Integer.IsGreater(Container(9810).NumItems,0)</expression>
-  <expression name="BobbiSlot_7_emby_resume">String.IsEqual(Skin.String(BobbiRailSlot7),emby_resume) + !Skin.HasSetting(BobbiHideRail_emby_resume) + Integer.IsGreater(Container(9815).NumItems,0)</expression>
-  <expression name="BobbiSlot_7_emby_recent">String.IsEqual(Skin.String(BobbiRailSlot7),emby_recent) + !Skin.HasSetting(BobbiHideRail_emby_recent) + Integer.IsGreater(Container(9825).NumItems,0)</expression>
-  <expression name="BobbiSlot_7_popular_tv">String.IsEqual(Skin.String(BobbiRailSlot7),popular_tv) + !Skin.HasSetting(BobbiHideRail_popular_tv) + Integer.IsGreater(Container(9830).NumItems,0)</expression>
-  <expression name="BobbiSlot_7_popular_movies">String.IsEqual(Skin.String(BobbiRailSlot7),popular_movies) + !Skin.HasSetting(BobbiHideRail_popular_movies) + Integer.IsGreater(Container(9840).NumItems,0)</expression>
-  <expression name="BobbiSlot_7_current_anime">String.IsEqual(Skin.String(BobbiRailSlot7),current_anime) + !Skin.HasSetting(BobbiHideRail_current_anime) + Integer.IsGreater(Container(9850).NumItems,0)</expression>
-  <expression name="BobbiSlot_7_anime_movies">!Skin.HasSetting(BobbiHideRail_anime_movies) + Integer.IsGreater(Container(9860).NumItems,0) + $EXP[BobbiSlotDefault_7]</expression>
-  <expression name="BobbiSlot_7_personal_library">String.IsEqual(Skin.String(BobbiRailSlot7),personal_library) + !Skin.HasSetting(BobbiHideRail_personal_library) + Integer.IsGreater(Container(9820).NumItems,0)</expression>
-  <expression name="BobbiSlot7Focused">[Control.HasFocus(9860) + $EXP[BobbiSlotDefault_7]] | [Control.HasFocus(9810) + String.IsEqual(Skin.String(BobbiRailSlot7),continue_watching)] | [Control.HasFocus(9815) + String.IsEqual(Skin.String(BobbiRailSlot7),emby_resume)] | [Control.HasFocus(9825) + String.IsEqual(Skin.String(BobbiRailSlot7),emby_recent)] | [Control.HasFocus(9830) + String.IsEqual(Skin.String(BobbiRailSlot7),popular_tv)] | [Control.HasFocus(9840) + String.IsEqual(Skin.String(BobbiRailSlot7),popular_movies)] | [Control.HasFocus(9850) + String.IsEqual(Skin.String(BobbiRailSlot7),current_anime)] | [Control.HasFocus(9820) + String.IsEqual(Skin.String(BobbiRailSlot7),personal_library)]</expression>
-  <expression name="BobbiSlotDefault_8">String.IsEmpty(Skin.String(BobbiRailSlot8)) | ![String.IsEqual(Skin.String(BobbiRailSlot8),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot8),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot8),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot8),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot8),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot8),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot8),anime_movies)]</expression>
-  <expression name="BobbiSlot_8_continue_watching">String.IsEqual(Skin.String(BobbiRailSlot8),continue_watching) + !Skin.HasSetting(BobbiHideRail_continue_watching) + Integer.IsGreater(Container(9810).NumItems,0)</expression>
-  <expression name="BobbiSlot_8_emby_resume">String.IsEqual(Skin.String(BobbiRailSlot8),emby_resume) + !Skin.HasSetting(BobbiHideRail_emby_resume) + Integer.IsGreater(Container(9815).NumItems,0)</expression>
-  <expression name="BobbiSlot_8_emby_recent">String.IsEqual(Skin.String(BobbiRailSlot8),emby_recent) + !Skin.HasSetting(BobbiHideRail_emby_recent) + Integer.IsGreater(Container(9825).NumItems,0)</expression>
-  <expression name="BobbiSlot_8_popular_tv">String.IsEqual(Skin.String(BobbiRailSlot8),popular_tv) + !Skin.HasSetting(BobbiHideRail_popular_tv) + Integer.IsGreater(Container(9830).NumItems,0)</expression>
-  <expression name="BobbiSlot_8_popular_movies">String.IsEqual(Skin.String(BobbiRailSlot8),popular_movies) + !Skin.HasSetting(BobbiHideRail_popular_movies) + Integer.IsGreater(Container(9840).NumItems,0)</expression>
-  <expression name="BobbiSlot_8_current_anime">String.IsEqual(Skin.String(BobbiRailSlot8),current_anime) + !Skin.HasSetting(BobbiHideRail_current_anime) + Integer.IsGreater(Container(9850).NumItems,0)</expression>
-  <expression name="BobbiSlot_8_anime_movies">String.IsEqual(Skin.String(BobbiRailSlot8),anime_movies) + !Skin.HasSetting(BobbiHideRail_anime_movies) + Integer.IsGreater(Container(9860).NumItems,0)</expression>
-  <expression name="BobbiSlot_8_personal_library">!Skin.HasSetting(BobbiHideRail_personal_library) + Integer.IsGreater(Container(9820).NumItems,0) + $EXP[BobbiSlotDefault_8]</expression>
-  <expression name="BobbiSlot8Focused">[Control.HasFocus(9820) + $EXP[BobbiSlotDefault_8]] | [Control.HasFocus(9810) + String.IsEqual(Skin.String(BobbiRailSlot8),continue_watching)] | [Control.HasFocus(9815) + String.IsEqual(Skin.String(BobbiRailSlot8),emby_resume)] | [Control.HasFocus(9825) + String.IsEqual(Skin.String(BobbiRailSlot8),emby_recent)] | [Control.HasFocus(9830) + String.IsEqual(Skin.String(BobbiRailSlot8),popular_tv)] | [Control.HasFocus(9840) + String.IsEqual(Skin.String(BobbiRailSlot8),popular_movies)] | [Control.HasFocus(9850) + String.IsEqual(Skin.String(BobbiRailSlot8),current_anime)] | [Control.HasFocus(9860) + String.IsEqual(Skin.String(BobbiRailSlot8),anime_movies)]</expression>
   <variable name="HomeContentFocus">
-    <value condition="String.IsEqual(Window(Home).Property(BobbiRail),9810) + !Skin.HasSetting(BobbiHideRail_continue_watching) + Integer.IsGreater(Container(9810).NumItems,0)">9810</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiRail),9815) + !Skin.HasSetting(BobbiHideRail_emby_resume) + Integer.IsGreater(Container(9815).NumItems,0)">9815</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiRail),9825) + !Skin.HasSetting(BobbiHideRail_emby_recent) + Integer.IsGreater(Container(9825).NumItems,0)">9825</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiRail),9830) + !Skin.HasSetting(BobbiHideRail_popular_tv) + Integer.IsGreater(Container(9830).NumItems,0)">9830</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiRail),9840) + !Skin.HasSetting(BobbiHideRail_popular_movies) + Integer.IsGreater(Container(9840).NumItems,0)">9840</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiRail),9850) + !Skin.HasSetting(BobbiHideRail_current_anime) + Integer.IsGreater(Container(9850).NumItems,0)">9850</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiRail),9860) + !Skin.HasSetting(BobbiHideRail_anime_movies) + Integer.IsGreater(Container(9860).NumItems,0)">9860</value>
-    <value condition="String.IsEqual(Window(Home).Property(BobbiRail),9820) + !Skin.HasSetting(BobbiHideRail_personal_library) + Integer.IsGreater(Container(9820).NumItems,0)">9820</value>
-    <value condition="$EXP[BobbiSlot_1_continue_watching]">9810</value>
-    <value condition="$EXP[BobbiSlot_1_emby_resume]">9815</value>
-    <value condition="$EXP[BobbiSlot_1_emby_recent]">9825</value>
-    <value condition="$EXP[BobbiSlot_1_popular_tv]">9830</value>
-    <value condition="$EXP[BobbiSlot_1_popular_movies]">9840</value>
-    <value condition="$EXP[BobbiSlot_1_current_anime]">9850</value>
-    <value condition="$EXP[BobbiSlot_1_anime_movies]">9860</value>
-    <value condition="$EXP[BobbiSlot_1_personal_library]">9820</value>
-    <value condition="$EXP[BobbiSlot_2_emby_resume]">9815</value>
-    <value condition="$EXP[BobbiSlot_2_continue_watching]">9810</value>
-    <value condition="$EXP[BobbiSlot_2_emby_recent]">9825</value>
-    <value condition="$EXP[BobbiSlot_2_popular_tv]">9830</value>
-    <value condition="$EXP[BobbiSlot_2_popular_movies]">9840</value>
-    <value condition="$EXP[BobbiSlot_2_current_anime]">9850</value>
-    <value condition="$EXP[BobbiSlot_2_anime_movies]">9860</value>
-    <value condition="$EXP[BobbiSlot_2_personal_library]">9820</value>
-    <value condition="$EXP[BobbiSlot_3_emby_recent]">9825</value>
-    <value condition="$EXP[BobbiSlot_3_continue_watching]">9810</value>
-    <value condition="$EXP[BobbiSlot_3_emby_resume]">9815</value>
-    <value condition="$EXP[BobbiSlot_3_popular_tv]">9830</value>
-    <value condition="$EXP[BobbiSlot_3_popular_movies]">9840</value>
-    <value condition="$EXP[BobbiSlot_3_current_anime]">9850</value>
-    <value condition="$EXP[BobbiSlot_3_anime_movies]">9860</value>
-    <value condition="$EXP[BobbiSlot_3_personal_library]">9820</value>
-    <value condition="$EXP[BobbiSlot_4_popular_tv]">9830</value>
-    <value condition="$EXP[BobbiSlot_4_continue_watching]">9810</value>
-    <value condition="$EXP[BobbiSlot_4_emby_resume]">9815</value>
-    <value condition="$EXP[BobbiSlot_4_emby_recent]">9825</value>
-    <value condition="$EXP[BobbiSlot_4_popular_movies]">9840</value>
-    <value condition="$EXP[BobbiSlot_4_current_anime]">9850</value>
-    <value condition="$EXP[BobbiSlot_4_anime_movies]">9860</value>
-    <value condition="$EXP[BobbiSlot_4_personal_library]">9820</value>
-    <value condition="$EXP[BobbiSlot_5_popular_movies]">9840</value>
-    <value condition="$EXP[BobbiSlot_5_continue_watching]">9810</value>
-    <value condition="$EXP[BobbiSlot_5_emby_resume]">9815</value>
-    <value condition="$EXP[BobbiSlot_5_emby_recent]">9825</value>
-    <value condition="$EXP[BobbiSlot_5_popular_tv]">9830</value>
-    <value condition="$EXP[BobbiSlot_5_current_anime]">9850</value>
-    <value condition="$EXP[BobbiSlot_5_anime_movies]">9860</value>
-    <value condition="$EXP[BobbiSlot_5_personal_library]">9820</value>
-    <value condition="$EXP[BobbiSlot_6_current_anime]">9850</value>
-    <value condition="$EXP[BobbiSlot_6_continue_watching]">9810</value>
-    <value condition="$EXP[BobbiSlot_6_emby_resume]">9815</value>
-    <value condition="$EXP[BobbiSlot_6_emby_recent]">9825</value>
-    <value condition="$EXP[BobbiSlot_6_popular_tv]">9830</value>
-    <value condition="$EXP[BobbiSlot_6_popular_movies]">9840</value>
-    <value condition="$EXP[BobbiSlot_6_anime_movies]">9860</value>
-    <value condition="$EXP[BobbiSlot_6_personal_library]">9820</value>
-    <value condition="$EXP[BobbiSlot_7_anime_movies]">9860</value>
-    <value condition="$EXP[BobbiSlot_7_continue_watching]">9810</value>
-    <value condition="$EXP[BobbiSlot_7_emby_resume]">9815</value>
-    <value condition="$EXP[BobbiSlot_7_emby_recent]">9825</value>
-    <value condition="$EXP[BobbiSlot_7_popular_tv]">9830</value>
-    <value condition="$EXP[BobbiSlot_7_popular_movies]">9840</value>
-    <value condition="$EXP[BobbiSlot_7_current_anime]">9850</value>
-    <value condition="$EXP[BobbiSlot_7_personal_library]">9820</value>
-    <value condition="$EXP[BobbiSlot_8_personal_library]">9820</value>
-    <value condition="$EXP[BobbiSlot_8_continue_watching]">9810</value>
-    <value condition="$EXP[BobbiSlot_8_emby_resume]">9815</value>
-    <value condition="$EXP[BobbiSlot_8_emby_recent]">9825</value>
-    <value condition="$EXP[BobbiSlot_8_popular_tv]">9830</value>
-    <value condition="$EXP[BobbiSlot_8_popular_movies]">9840</value>
-    <value condition="$EXP[BobbiSlot_8_current_anime]">9850</value>
-    <value condition="$EXP[BobbiSlot_8_anime_movies]">9860</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiRail),9810) + $EXP[BobbiRailAvailable_9810]">9810</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiRail),9815) + $EXP[BobbiRailAvailable_9815]">9815</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiRail),9825) + $EXP[BobbiRailAvailable_9825]">9825</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiRail),9830) + $EXP[BobbiRailAvailable_9830]">9830</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiRail),9840) + $EXP[BobbiRailAvailable_9840]">9840</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiRail),9850) + $EXP[BobbiRailAvailable_9850]">9850</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiRail),9860) + $EXP[BobbiRailAvailable_9860]">9860</value>
+    <value condition="String.IsEqual(Window(Home).Property(BobbiRail),9820) + $EXP[BobbiRailAvailable_9820]">9820</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot1),continue_watching) + $EXP[BobbiRailAvailable_9810]">9810</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot1),emby_resume) + $EXP[BobbiRailAvailable_9815]">9815</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot1),emby_recent) + $EXP[BobbiRailAvailable_9825]">9825</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot1),popular_tv) + $EXP[BobbiRailAvailable_9830]">9830</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot1),popular_movies) + $EXP[BobbiRailAvailable_9840]">9840</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot1),current_anime) + $EXP[BobbiRailAvailable_9850]">9850</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot1),anime_movies) + $EXP[BobbiRailAvailable_9860]">9860</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot1),personal_library) + $EXP[BobbiRailAvailable_9820]">9820</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot2),continue_watching) + $EXP[BobbiRailAvailable_9810]">9810</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot2),emby_resume) + $EXP[BobbiRailAvailable_9815]">9815</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot2),emby_recent) + $EXP[BobbiRailAvailable_9825]">9825</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot2),popular_tv) + $EXP[BobbiRailAvailable_9830]">9830</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot2),popular_movies) + $EXP[BobbiRailAvailable_9840]">9840</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot2),current_anime) + $EXP[BobbiRailAvailable_9850]">9850</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot2),anime_movies) + $EXP[BobbiRailAvailable_9860]">9860</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot2),personal_library) + $EXP[BobbiRailAvailable_9820]">9820</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot3),continue_watching) + $EXP[BobbiRailAvailable_9810]">9810</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot3),emby_resume) + $EXP[BobbiRailAvailable_9815]">9815</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot3),emby_recent) + $EXP[BobbiRailAvailable_9825]">9825</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot3),popular_tv) + $EXP[BobbiRailAvailable_9830]">9830</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot3),popular_movies) + $EXP[BobbiRailAvailable_9840]">9840</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot3),current_anime) + $EXP[BobbiRailAvailable_9850]">9850</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot3),anime_movies) + $EXP[BobbiRailAvailable_9860]">9860</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot3),personal_library) + $EXP[BobbiRailAvailable_9820]">9820</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot4),continue_watching) + $EXP[BobbiRailAvailable_9810]">9810</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot4),emby_resume) + $EXP[BobbiRailAvailable_9815]">9815</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot4),emby_recent) + $EXP[BobbiRailAvailable_9825]">9825</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot4),popular_tv) + $EXP[BobbiRailAvailable_9830]">9830</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot4),popular_movies) + $EXP[BobbiRailAvailable_9840]">9840</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot4),current_anime) + $EXP[BobbiRailAvailable_9850]">9850</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot4),anime_movies) + $EXP[BobbiRailAvailable_9860]">9860</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot4),personal_library) + $EXP[BobbiRailAvailable_9820]">9820</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot5),continue_watching) + $EXP[BobbiRailAvailable_9810]">9810</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot5),emby_resume) + $EXP[BobbiRailAvailable_9815]">9815</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot5),emby_recent) + $EXP[BobbiRailAvailable_9825]">9825</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot5),popular_tv) + $EXP[BobbiRailAvailable_9830]">9830</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot5),popular_movies) + $EXP[BobbiRailAvailable_9840]">9840</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot5),current_anime) + $EXP[BobbiRailAvailable_9850]">9850</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot5),anime_movies) + $EXP[BobbiRailAvailable_9860]">9860</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot5),personal_library) + $EXP[BobbiRailAvailable_9820]">9820</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot6),continue_watching) + $EXP[BobbiRailAvailable_9810]">9810</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot6),emby_resume) + $EXP[BobbiRailAvailable_9815]">9815</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot6),emby_recent) + $EXP[BobbiRailAvailable_9825]">9825</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot6),popular_tv) + $EXP[BobbiRailAvailable_9830]">9830</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot6),popular_movies) + $EXP[BobbiRailAvailable_9840]">9840</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot6),current_anime) + $EXP[BobbiRailAvailable_9850]">9850</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot6),anime_movies) + $EXP[BobbiRailAvailable_9860]">9860</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot6),personal_library) + $EXP[BobbiRailAvailable_9820]">9820</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot7),continue_watching) + $EXP[BobbiRailAvailable_9810]">9810</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot7),emby_resume) + $EXP[BobbiRailAvailable_9815]">9815</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot7),emby_recent) + $EXP[BobbiRailAvailable_9825]">9825</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot7),popular_tv) + $EXP[BobbiRailAvailable_9830]">9830</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot7),popular_movies) + $EXP[BobbiRailAvailable_9840]">9840</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot7),current_anime) + $EXP[BobbiRailAvailable_9850]">9850</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot7),anime_movies) + $EXP[BobbiRailAvailable_9860]">9860</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot7),personal_library) + $EXP[BobbiRailAvailable_9820]">9820</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot8),continue_watching) + $EXP[BobbiRailAvailable_9810]">9810</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot8),emby_resume) + $EXP[BobbiRailAvailable_9815]">9815</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot8),emby_recent) + $EXP[BobbiRailAvailable_9825]">9825</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot8),popular_tv) + $EXP[BobbiRailAvailable_9830]">9830</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot8),popular_movies) + $EXP[BobbiRailAvailable_9840]">9840</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot8),current_anime) + $EXP[BobbiRailAvailable_9850]">9850</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot8),anime_movies) + $EXP[BobbiRailAvailable_9860]">9860</value>
+    <value condition="String.IsEqual(Skin.String(BobbiRailSlot8),personal_library) + $EXP[BobbiRailAvailable_9820]">9820</value>
+    <value condition="$EXP[BobbiRailAvailable_9810]">9810</value>
+    <value condition="$EXP[BobbiRailAvailable_9815]">9815</value>
+    <value condition="$EXP[BobbiRailAvailable_9825]">9825</value>
+    <value condition="$EXP[BobbiRailAvailable_9830]">9830</value>
+    <value condition="$EXP[BobbiRailAvailable_9840]">9840</value>
+    <value condition="$EXP[BobbiRailAvailable_9850]">9850</value>
+    <value condition="$EXP[BobbiRailAvailable_9860]">9860</value>
+    <value condition="$EXP[BobbiRailAvailable_9820]">9820</value>
     <value condition="$EXP[BobbiHomeUpdating]">9701</value>
     <value>9870</value>
   </variable>
+  <expression name="BobbiRailAvailable_9810">!Skin.HasSetting(BobbiHideRail_continue_watching) + Integer.IsGreater(Container(9810).NumItems,0)</expression>
+  <expression name="BobbiRailAvailable_9815">!Skin.HasSetting(BobbiHideRail_emby_resume) + Integer.IsGreater(Container(9815).NumItems,0)</expression>
+  <expression name="BobbiRailAvailable_9825">!Skin.HasSetting(BobbiHideRail_emby_recent) + Integer.IsGreater(Container(9825).NumItems,0)</expression>
+  <expression name="BobbiRailAvailable_9830">!Skin.HasSetting(BobbiHideRail_popular_tv) + Integer.IsGreater(Container(9830).NumItems,0)</expression>
+  <expression name="BobbiRailAvailable_9840">!Skin.HasSetting(BobbiHideRail_popular_movies) + Integer.IsGreater(Container(9840).NumItems,0)</expression>
+  <expression name="BobbiRailAvailable_9850">!Skin.HasSetting(BobbiHideRail_current_anime) + Integer.IsGreater(Container(9850).NumItems,0)</expression>
+  <expression name="BobbiRailAvailable_9860">!Skin.HasSetting(BobbiHideRail_anime_movies) + Integer.IsGreater(Container(9860).NumItems,0)</expression>
+  <expression name="BobbiRailAvailable_9820">!Skin.HasSetting(BobbiHideRail_personal_library) + Integer.IsGreater(Container(9820).NumItems,0)</expression>
+  <expression name="BobbiSlot_1_continue_watching">String.IsEqual(Skin.String(BobbiRailSlot1),continue_watching) + $EXP[BobbiRailAvailable_9810]</expression>
+  <expression name="BobbiSlot_1_emby_resume">String.IsEqual(Skin.String(BobbiRailSlot1),emby_resume) + $EXP[BobbiRailAvailable_9815]</expression>
+  <expression name="BobbiSlot_1_emby_recent">String.IsEqual(Skin.String(BobbiRailSlot1),emby_recent) + $EXP[BobbiRailAvailable_9825]</expression>
+  <expression name="BobbiSlot_1_popular_tv">String.IsEqual(Skin.String(BobbiRailSlot1),popular_tv) + $EXP[BobbiRailAvailable_9830]</expression>
+  <expression name="BobbiSlot_1_popular_movies">String.IsEqual(Skin.String(BobbiRailSlot1),popular_movies) + $EXP[BobbiRailAvailable_9840]</expression>
+  <expression name="BobbiSlot_1_current_anime">String.IsEqual(Skin.String(BobbiRailSlot1),current_anime) + $EXP[BobbiRailAvailable_9850]</expression>
+  <expression name="BobbiSlot_1_anime_movies">String.IsEqual(Skin.String(BobbiRailSlot1),anime_movies) + $EXP[BobbiRailAvailable_9860]</expression>
+  <expression name="BobbiSlot_1_personal_library">String.IsEqual(Skin.String(BobbiRailSlot1),personal_library) + $EXP[BobbiRailAvailable_9820]</expression>
+  <expression name="BobbiSlot_2_continue_watching">String.IsEqual(Skin.String(BobbiRailSlot2),continue_watching) + ![String.IsEqual(Skin.String(BobbiRailSlot1),continue_watching)] + $EXP[BobbiRailAvailable_9810]</expression>
+  <expression name="BobbiSlot_2_emby_resume">String.IsEqual(Skin.String(BobbiRailSlot2),emby_resume) + ![String.IsEqual(Skin.String(BobbiRailSlot1),emby_resume)] + $EXP[BobbiRailAvailable_9815]</expression>
+  <expression name="BobbiSlot_2_emby_recent">String.IsEqual(Skin.String(BobbiRailSlot2),emby_recent) + ![String.IsEqual(Skin.String(BobbiRailSlot1),emby_recent)] + $EXP[BobbiRailAvailable_9825]</expression>
+  <expression name="BobbiSlot_2_popular_tv">String.IsEqual(Skin.String(BobbiRailSlot2),popular_tv) + ![String.IsEqual(Skin.String(BobbiRailSlot1),popular_tv)] + $EXP[BobbiRailAvailable_9830]</expression>
+  <expression name="BobbiSlot_2_popular_movies">String.IsEqual(Skin.String(BobbiRailSlot2),popular_movies) + ![String.IsEqual(Skin.String(BobbiRailSlot1),popular_movies)] + $EXP[BobbiRailAvailable_9840]</expression>
+  <expression name="BobbiSlot_2_current_anime">String.IsEqual(Skin.String(BobbiRailSlot2),current_anime) + ![String.IsEqual(Skin.String(BobbiRailSlot1),current_anime)] + $EXP[BobbiRailAvailable_9850]</expression>
+  <expression name="BobbiSlot_2_anime_movies">String.IsEqual(Skin.String(BobbiRailSlot2),anime_movies) + ![String.IsEqual(Skin.String(BobbiRailSlot1),anime_movies)] + $EXP[BobbiRailAvailable_9860]</expression>
+  <expression name="BobbiSlot_2_personal_library">String.IsEqual(Skin.String(BobbiRailSlot2),personal_library) + ![String.IsEqual(Skin.String(BobbiRailSlot1),personal_library)] + $EXP[BobbiRailAvailable_9820]</expression>
+  <expression name="BobbiSlot_3_continue_watching">String.IsEqual(Skin.String(BobbiRailSlot3),continue_watching) + ![String.IsEqual(Skin.String(BobbiRailSlot1),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot2),continue_watching)] + $EXP[BobbiRailAvailable_9810]</expression>
+  <expression name="BobbiSlot_3_emby_resume">String.IsEqual(Skin.String(BobbiRailSlot3),emby_resume) + ![String.IsEqual(Skin.String(BobbiRailSlot1),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot2),emby_resume)] + $EXP[BobbiRailAvailable_9815]</expression>
+  <expression name="BobbiSlot_3_emby_recent">String.IsEqual(Skin.String(BobbiRailSlot3),emby_recent) + ![String.IsEqual(Skin.String(BobbiRailSlot1),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot2),emby_recent)] + $EXP[BobbiRailAvailable_9825]</expression>
+  <expression name="BobbiSlot_3_popular_tv">String.IsEqual(Skin.String(BobbiRailSlot3),popular_tv) + ![String.IsEqual(Skin.String(BobbiRailSlot1),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot2),popular_tv)] + $EXP[BobbiRailAvailable_9830]</expression>
+  <expression name="BobbiSlot_3_popular_movies">String.IsEqual(Skin.String(BobbiRailSlot3),popular_movies) + ![String.IsEqual(Skin.String(BobbiRailSlot1),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot2),popular_movies)] + $EXP[BobbiRailAvailable_9840]</expression>
+  <expression name="BobbiSlot_3_current_anime">String.IsEqual(Skin.String(BobbiRailSlot3),current_anime) + ![String.IsEqual(Skin.String(BobbiRailSlot1),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot2),current_anime)] + $EXP[BobbiRailAvailable_9850]</expression>
+  <expression name="BobbiSlot_3_anime_movies">String.IsEqual(Skin.String(BobbiRailSlot3),anime_movies) + ![String.IsEqual(Skin.String(BobbiRailSlot1),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot2),anime_movies)] + $EXP[BobbiRailAvailable_9860]</expression>
+  <expression name="BobbiSlot_3_personal_library">String.IsEqual(Skin.String(BobbiRailSlot3),personal_library) + ![String.IsEqual(Skin.String(BobbiRailSlot1),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot2),personal_library)] + $EXP[BobbiRailAvailable_9820]</expression>
+  <expression name="BobbiSlot_4_continue_watching">String.IsEqual(Skin.String(BobbiRailSlot4),continue_watching) + ![String.IsEqual(Skin.String(BobbiRailSlot1),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot2),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot3),continue_watching)] + $EXP[BobbiRailAvailable_9810]</expression>
+  <expression name="BobbiSlot_4_emby_resume">String.IsEqual(Skin.String(BobbiRailSlot4),emby_resume) + ![String.IsEqual(Skin.String(BobbiRailSlot1),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot2),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot3),emby_resume)] + $EXP[BobbiRailAvailable_9815]</expression>
+  <expression name="BobbiSlot_4_emby_recent">String.IsEqual(Skin.String(BobbiRailSlot4),emby_recent) + ![String.IsEqual(Skin.String(BobbiRailSlot1),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot2),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot3),emby_recent)] + $EXP[BobbiRailAvailable_9825]</expression>
+  <expression name="BobbiSlot_4_popular_tv">String.IsEqual(Skin.String(BobbiRailSlot4),popular_tv) + ![String.IsEqual(Skin.String(BobbiRailSlot1),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot2),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot3),popular_tv)] + $EXP[BobbiRailAvailable_9830]</expression>
+  <expression name="BobbiSlot_4_popular_movies">String.IsEqual(Skin.String(BobbiRailSlot4),popular_movies) + ![String.IsEqual(Skin.String(BobbiRailSlot1),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot2),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot3),popular_movies)] + $EXP[BobbiRailAvailable_9840]</expression>
+  <expression name="BobbiSlot_4_current_anime">String.IsEqual(Skin.String(BobbiRailSlot4),current_anime) + ![String.IsEqual(Skin.String(BobbiRailSlot1),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot2),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot3),current_anime)] + $EXP[BobbiRailAvailable_9850]</expression>
+  <expression name="BobbiSlot_4_anime_movies">String.IsEqual(Skin.String(BobbiRailSlot4),anime_movies) + ![String.IsEqual(Skin.String(BobbiRailSlot1),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot2),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot3),anime_movies)] + $EXP[BobbiRailAvailable_9860]</expression>
+  <expression name="BobbiSlot_4_personal_library">String.IsEqual(Skin.String(BobbiRailSlot4),personal_library) + ![String.IsEqual(Skin.String(BobbiRailSlot1),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot2),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot3),personal_library)] + $EXP[BobbiRailAvailable_9820]</expression>
+  <expression name="BobbiSlot_5_continue_watching">String.IsEqual(Skin.String(BobbiRailSlot5),continue_watching) + ![String.IsEqual(Skin.String(BobbiRailSlot1),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot2),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot3),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot4),continue_watching)] + $EXP[BobbiRailAvailable_9810]</expression>
+  <expression name="BobbiSlot_5_emby_resume">String.IsEqual(Skin.String(BobbiRailSlot5),emby_resume) + ![String.IsEqual(Skin.String(BobbiRailSlot1),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot2),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot3),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot4),emby_resume)] + $EXP[BobbiRailAvailable_9815]</expression>
+  <expression name="BobbiSlot_5_emby_recent">String.IsEqual(Skin.String(BobbiRailSlot5),emby_recent) + ![String.IsEqual(Skin.String(BobbiRailSlot1),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot2),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot3),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot4),emby_recent)] + $EXP[BobbiRailAvailable_9825]</expression>
+  <expression name="BobbiSlot_5_popular_tv">String.IsEqual(Skin.String(BobbiRailSlot5),popular_tv) + ![String.IsEqual(Skin.String(BobbiRailSlot1),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot2),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot3),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot4),popular_tv)] + $EXP[BobbiRailAvailable_9830]</expression>
+  <expression name="BobbiSlot_5_popular_movies">String.IsEqual(Skin.String(BobbiRailSlot5),popular_movies) + ![String.IsEqual(Skin.String(BobbiRailSlot1),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot2),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot3),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot4),popular_movies)] + $EXP[BobbiRailAvailable_9840]</expression>
+  <expression name="BobbiSlot_5_current_anime">String.IsEqual(Skin.String(BobbiRailSlot5),current_anime) + ![String.IsEqual(Skin.String(BobbiRailSlot1),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot2),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot3),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot4),current_anime)] + $EXP[BobbiRailAvailable_9850]</expression>
+  <expression name="BobbiSlot_5_anime_movies">String.IsEqual(Skin.String(BobbiRailSlot5),anime_movies) + ![String.IsEqual(Skin.String(BobbiRailSlot1),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot2),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot3),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot4),anime_movies)] + $EXP[BobbiRailAvailable_9860]</expression>
+  <expression name="BobbiSlot_5_personal_library">String.IsEqual(Skin.String(BobbiRailSlot5),personal_library) + ![String.IsEqual(Skin.String(BobbiRailSlot1),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot2),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot3),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot4),personal_library)] + $EXP[BobbiRailAvailable_9820]</expression>
+  <expression name="BobbiSlot_6_continue_watching">String.IsEqual(Skin.String(BobbiRailSlot6),continue_watching) + ![String.IsEqual(Skin.String(BobbiRailSlot1),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot2),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot3),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot4),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot5),continue_watching)] + $EXP[BobbiRailAvailable_9810]</expression>
+  <expression name="BobbiSlot_6_emby_resume">String.IsEqual(Skin.String(BobbiRailSlot6),emby_resume) + ![String.IsEqual(Skin.String(BobbiRailSlot1),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot2),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot3),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot4),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot5),emby_resume)] + $EXP[BobbiRailAvailable_9815]</expression>
+  <expression name="BobbiSlot_6_emby_recent">String.IsEqual(Skin.String(BobbiRailSlot6),emby_recent) + ![String.IsEqual(Skin.String(BobbiRailSlot1),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot2),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot3),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot4),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot5),emby_recent)] + $EXP[BobbiRailAvailable_9825]</expression>
+  <expression name="BobbiSlot_6_popular_tv">String.IsEqual(Skin.String(BobbiRailSlot6),popular_tv) + ![String.IsEqual(Skin.String(BobbiRailSlot1),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot2),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot3),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot4),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot5),popular_tv)] + $EXP[BobbiRailAvailable_9830]</expression>
+  <expression name="BobbiSlot_6_popular_movies">String.IsEqual(Skin.String(BobbiRailSlot6),popular_movies) + ![String.IsEqual(Skin.String(BobbiRailSlot1),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot2),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot3),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot4),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot5),popular_movies)] + $EXP[BobbiRailAvailable_9840]</expression>
+  <expression name="BobbiSlot_6_current_anime">String.IsEqual(Skin.String(BobbiRailSlot6),current_anime) + ![String.IsEqual(Skin.String(BobbiRailSlot1),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot2),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot3),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot4),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot5),current_anime)] + $EXP[BobbiRailAvailable_9850]</expression>
+  <expression name="BobbiSlot_6_anime_movies">String.IsEqual(Skin.String(BobbiRailSlot6),anime_movies) + ![String.IsEqual(Skin.String(BobbiRailSlot1),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot2),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot3),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot4),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot5),anime_movies)] + $EXP[BobbiRailAvailable_9860]</expression>
+  <expression name="BobbiSlot_6_personal_library">String.IsEqual(Skin.String(BobbiRailSlot6),personal_library) + ![String.IsEqual(Skin.String(BobbiRailSlot1),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot2),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot3),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot4),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot5),personal_library)] + $EXP[BobbiRailAvailable_9820]</expression>
+  <expression name="BobbiSlot_7_continue_watching">String.IsEqual(Skin.String(BobbiRailSlot7),continue_watching) + ![String.IsEqual(Skin.String(BobbiRailSlot1),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot2),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot3),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot4),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot5),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot6),continue_watching)] + $EXP[BobbiRailAvailable_9810]</expression>
+  <expression name="BobbiSlot_7_emby_resume">String.IsEqual(Skin.String(BobbiRailSlot7),emby_resume) + ![String.IsEqual(Skin.String(BobbiRailSlot1),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot2),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot3),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot4),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot5),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot6),emby_resume)] + $EXP[BobbiRailAvailable_9815]</expression>
+  <expression name="BobbiSlot_7_emby_recent">String.IsEqual(Skin.String(BobbiRailSlot7),emby_recent) + ![String.IsEqual(Skin.String(BobbiRailSlot1),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot2),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot3),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot4),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot5),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot6),emby_recent)] + $EXP[BobbiRailAvailable_9825]</expression>
+  <expression name="BobbiSlot_7_popular_tv">String.IsEqual(Skin.String(BobbiRailSlot7),popular_tv) + ![String.IsEqual(Skin.String(BobbiRailSlot1),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot2),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot3),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot4),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot5),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot6),popular_tv)] + $EXP[BobbiRailAvailable_9830]</expression>
+  <expression name="BobbiSlot_7_popular_movies">String.IsEqual(Skin.String(BobbiRailSlot7),popular_movies) + ![String.IsEqual(Skin.String(BobbiRailSlot1),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot2),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot3),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot4),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot5),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot6),popular_movies)] + $EXP[BobbiRailAvailable_9840]</expression>
+  <expression name="BobbiSlot_7_current_anime">String.IsEqual(Skin.String(BobbiRailSlot7),current_anime) + ![String.IsEqual(Skin.String(BobbiRailSlot1),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot2),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot3),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot4),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot5),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot6),current_anime)] + $EXP[BobbiRailAvailable_9850]</expression>
+  <expression name="BobbiSlot_7_anime_movies">String.IsEqual(Skin.String(BobbiRailSlot7),anime_movies) + ![String.IsEqual(Skin.String(BobbiRailSlot1),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot2),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot3),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot4),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot5),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot6),anime_movies)] + $EXP[BobbiRailAvailable_9860]</expression>
+  <expression name="BobbiSlot_7_personal_library">String.IsEqual(Skin.String(BobbiRailSlot7),personal_library) + ![String.IsEqual(Skin.String(BobbiRailSlot1),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot2),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot3),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot4),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot5),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot6),personal_library)] + $EXP[BobbiRailAvailable_9820]</expression>
+  <expression name="BobbiSlot_8_continue_watching">String.IsEqual(Skin.String(BobbiRailSlot8),continue_watching) + ![String.IsEqual(Skin.String(BobbiRailSlot1),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot2),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot3),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot4),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot5),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot6),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot7),continue_watching)] + $EXP[BobbiRailAvailable_9810]</expression>
+  <expression name="BobbiSlot_8_emby_resume">String.IsEqual(Skin.String(BobbiRailSlot8),emby_resume) + ![String.IsEqual(Skin.String(BobbiRailSlot1),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot2),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot3),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot4),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot5),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot6),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot7),emby_resume)] + $EXP[BobbiRailAvailable_9815]</expression>
+  <expression name="BobbiSlot_8_emby_recent">String.IsEqual(Skin.String(BobbiRailSlot8),emby_recent) + ![String.IsEqual(Skin.String(BobbiRailSlot1),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot2),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot3),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot4),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot5),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot6),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot7),emby_recent)] + $EXP[BobbiRailAvailable_9825]</expression>
+  <expression name="BobbiSlot_8_popular_tv">String.IsEqual(Skin.String(BobbiRailSlot8),popular_tv) + ![String.IsEqual(Skin.String(BobbiRailSlot1),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot2),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot3),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot4),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot5),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot6),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot7),popular_tv)] + $EXP[BobbiRailAvailable_9830]</expression>
+  <expression name="BobbiSlot_8_popular_movies">String.IsEqual(Skin.String(BobbiRailSlot8),popular_movies) + ![String.IsEqual(Skin.String(BobbiRailSlot1),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot2),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot3),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot4),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot5),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot6),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot7),popular_movies)] + $EXP[BobbiRailAvailable_9840]</expression>
+  <expression name="BobbiSlot_8_current_anime">String.IsEqual(Skin.String(BobbiRailSlot8),current_anime) + ![String.IsEqual(Skin.String(BobbiRailSlot1),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot2),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot3),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot4),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot5),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot6),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot7),current_anime)] + $EXP[BobbiRailAvailable_9850]</expression>
+  <expression name="BobbiSlot_8_anime_movies">String.IsEqual(Skin.String(BobbiRailSlot8),anime_movies) + ![String.IsEqual(Skin.String(BobbiRailSlot1),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot2),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot3),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot4),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot5),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot6),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot7),anime_movies)] + $EXP[BobbiRailAvailable_9860]</expression>
+  <expression name="BobbiSlot_8_personal_library">String.IsEqual(Skin.String(BobbiRailSlot8),personal_library) + ![String.IsEqual(Skin.String(BobbiRailSlot1),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot2),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot3),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot4),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot5),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot6),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot7),personal_library)] + $EXP[BobbiRailAvailable_9820]</expression>
+  <expression name="BobbiSlot_9_continue_watching">![String.IsEqual(Skin.String(BobbiRailSlot1),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot2),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot3),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot4),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot5),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot6),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot7),continue_watching) | String.IsEqual(Skin.String(BobbiRailSlot8),continue_watching)] + $EXP[BobbiRailAvailable_9810]</expression>
+  <expression name="BobbiSlot_10_emby_resume">![String.IsEqual(Skin.String(BobbiRailSlot1),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot2),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot3),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot4),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot5),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot6),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot7),emby_resume) | String.IsEqual(Skin.String(BobbiRailSlot8),emby_resume)] + $EXP[BobbiRailAvailable_9815]</expression>
+  <expression name="BobbiSlot_11_emby_recent">![String.IsEqual(Skin.String(BobbiRailSlot1),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot2),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot3),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot4),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot5),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot6),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot7),emby_recent) | String.IsEqual(Skin.String(BobbiRailSlot8),emby_recent)] + $EXP[BobbiRailAvailable_9825]</expression>
+  <expression name="BobbiSlot_12_popular_tv">![String.IsEqual(Skin.String(BobbiRailSlot1),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot2),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot3),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot4),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot5),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot6),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot7),popular_tv) | String.IsEqual(Skin.String(BobbiRailSlot8),popular_tv)] + $EXP[BobbiRailAvailable_9830]</expression>
+  <expression name="BobbiSlot_13_popular_movies">![String.IsEqual(Skin.String(BobbiRailSlot1),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot2),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot3),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot4),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot5),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot6),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot7),popular_movies) | String.IsEqual(Skin.String(BobbiRailSlot8),popular_movies)] + $EXP[BobbiRailAvailable_9840]</expression>
+  <expression name="BobbiSlot_14_current_anime">![String.IsEqual(Skin.String(BobbiRailSlot1),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot2),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot3),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot4),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot5),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot6),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot7),current_anime) | String.IsEqual(Skin.String(BobbiRailSlot8),current_anime)] + $EXP[BobbiRailAvailable_9850]</expression>
+  <expression name="BobbiSlot_15_anime_movies">![String.IsEqual(Skin.String(BobbiRailSlot1),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot2),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot3),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot4),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot5),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot6),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot7),anime_movies) | String.IsEqual(Skin.String(BobbiRailSlot8),anime_movies)] + $EXP[BobbiRailAvailable_9860]</expression>
+  <expression name="BobbiSlot_16_personal_library">![String.IsEqual(Skin.String(BobbiRailSlot1),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot2),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot3),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot4),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot5),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot6),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot7),personal_library) | String.IsEqual(Skin.String(BobbiRailSlot8),personal_library)] + $EXP[BobbiRailAvailable_9820]</expression>
+  <variable name="HomeFocusedPosition">
+    <value condition="Control.HasFocus(9810) + String.IsEqual(Skin.String(BobbiRailSlot1),continue_watching)">1</value>
+    <value condition="Control.HasFocus(9815) + String.IsEqual(Skin.String(BobbiRailSlot1),emby_resume)">1</value>
+    <value condition="Control.HasFocus(9825) + String.IsEqual(Skin.String(BobbiRailSlot1),emby_recent)">1</value>
+    <value condition="Control.HasFocus(9830) + String.IsEqual(Skin.String(BobbiRailSlot1),popular_tv)">1</value>
+    <value condition="Control.HasFocus(9840) + String.IsEqual(Skin.String(BobbiRailSlot1),popular_movies)">1</value>
+    <value condition="Control.HasFocus(9850) + String.IsEqual(Skin.String(BobbiRailSlot1),current_anime)">1</value>
+    <value condition="Control.HasFocus(9860) + String.IsEqual(Skin.String(BobbiRailSlot1),anime_movies)">1</value>
+    <value condition="Control.HasFocus(9820) + String.IsEqual(Skin.String(BobbiRailSlot1),personal_library)">1</value>
+    <value condition="Control.HasFocus(9810) + String.IsEqual(Skin.String(BobbiRailSlot2),continue_watching)">2</value>
+    <value condition="Control.HasFocus(9815) + String.IsEqual(Skin.String(BobbiRailSlot2),emby_resume)">2</value>
+    <value condition="Control.HasFocus(9825) + String.IsEqual(Skin.String(BobbiRailSlot2),emby_recent)">2</value>
+    <value condition="Control.HasFocus(9830) + String.IsEqual(Skin.String(BobbiRailSlot2),popular_tv)">2</value>
+    <value condition="Control.HasFocus(9840) + String.IsEqual(Skin.String(BobbiRailSlot2),popular_movies)">2</value>
+    <value condition="Control.HasFocus(9850) + String.IsEqual(Skin.String(BobbiRailSlot2),current_anime)">2</value>
+    <value condition="Control.HasFocus(9860) + String.IsEqual(Skin.String(BobbiRailSlot2),anime_movies)">2</value>
+    <value condition="Control.HasFocus(9820) + String.IsEqual(Skin.String(BobbiRailSlot2),personal_library)">2</value>
+    <value condition="Control.HasFocus(9810) + String.IsEqual(Skin.String(BobbiRailSlot3),continue_watching)">3</value>
+    <value condition="Control.HasFocus(9815) + String.IsEqual(Skin.String(BobbiRailSlot3),emby_resume)">3</value>
+    <value condition="Control.HasFocus(9825) + String.IsEqual(Skin.String(BobbiRailSlot3),emby_recent)">3</value>
+    <value condition="Control.HasFocus(9830) + String.IsEqual(Skin.String(BobbiRailSlot3),popular_tv)">3</value>
+    <value condition="Control.HasFocus(9840) + String.IsEqual(Skin.String(BobbiRailSlot3),popular_movies)">3</value>
+    <value condition="Control.HasFocus(9850) + String.IsEqual(Skin.String(BobbiRailSlot3),current_anime)">3</value>
+    <value condition="Control.HasFocus(9860) + String.IsEqual(Skin.String(BobbiRailSlot3),anime_movies)">3</value>
+    <value condition="Control.HasFocus(9820) + String.IsEqual(Skin.String(BobbiRailSlot3),personal_library)">3</value>
+    <value condition="Control.HasFocus(9810) + String.IsEqual(Skin.String(BobbiRailSlot4),continue_watching)">4</value>
+    <value condition="Control.HasFocus(9815) + String.IsEqual(Skin.String(BobbiRailSlot4),emby_resume)">4</value>
+    <value condition="Control.HasFocus(9825) + String.IsEqual(Skin.String(BobbiRailSlot4),emby_recent)">4</value>
+    <value condition="Control.HasFocus(9830) + String.IsEqual(Skin.String(BobbiRailSlot4),popular_tv)">4</value>
+    <value condition="Control.HasFocus(9840) + String.IsEqual(Skin.String(BobbiRailSlot4),popular_movies)">4</value>
+    <value condition="Control.HasFocus(9850) + String.IsEqual(Skin.String(BobbiRailSlot4),current_anime)">4</value>
+    <value condition="Control.HasFocus(9860) + String.IsEqual(Skin.String(BobbiRailSlot4),anime_movies)">4</value>
+    <value condition="Control.HasFocus(9820) + String.IsEqual(Skin.String(BobbiRailSlot4),personal_library)">4</value>
+    <value condition="Control.HasFocus(9810) + String.IsEqual(Skin.String(BobbiRailSlot5),continue_watching)">5</value>
+    <value condition="Control.HasFocus(9815) + String.IsEqual(Skin.String(BobbiRailSlot5),emby_resume)">5</value>
+    <value condition="Control.HasFocus(9825) + String.IsEqual(Skin.String(BobbiRailSlot5),emby_recent)">5</value>
+    <value condition="Control.HasFocus(9830) + String.IsEqual(Skin.String(BobbiRailSlot5),popular_tv)">5</value>
+    <value condition="Control.HasFocus(9840) + String.IsEqual(Skin.String(BobbiRailSlot5),popular_movies)">5</value>
+    <value condition="Control.HasFocus(9850) + String.IsEqual(Skin.String(BobbiRailSlot5),current_anime)">5</value>
+    <value condition="Control.HasFocus(9860) + String.IsEqual(Skin.String(BobbiRailSlot5),anime_movies)">5</value>
+    <value condition="Control.HasFocus(9820) + String.IsEqual(Skin.String(BobbiRailSlot5),personal_library)">5</value>
+    <value condition="Control.HasFocus(9810) + String.IsEqual(Skin.String(BobbiRailSlot6),continue_watching)">6</value>
+    <value condition="Control.HasFocus(9815) + String.IsEqual(Skin.String(BobbiRailSlot6),emby_resume)">6</value>
+    <value condition="Control.HasFocus(9825) + String.IsEqual(Skin.String(BobbiRailSlot6),emby_recent)">6</value>
+    <value condition="Control.HasFocus(9830) + String.IsEqual(Skin.String(BobbiRailSlot6),popular_tv)">6</value>
+    <value condition="Control.HasFocus(9840) + String.IsEqual(Skin.String(BobbiRailSlot6),popular_movies)">6</value>
+    <value condition="Control.HasFocus(9850) + String.IsEqual(Skin.String(BobbiRailSlot6),current_anime)">6</value>
+    <value condition="Control.HasFocus(9860) + String.IsEqual(Skin.String(BobbiRailSlot6),anime_movies)">6</value>
+    <value condition="Control.HasFocus(9820) + String.IsEqual(Skin.String(BobbiRailSlot6),personal_library)">6</value>
+    <value condition="Control.HasFocus(9810) + String.IsEqual(Skin.String(BobbiRailSlot7),continue_watching)">7</value>
+    <value condition="Control.HasFocus(9815) + String.IsEqual(Skin.String(BobbiRailSlot7),emby_resume)">7</value>
+    <value condition="Control.HasFocus(9825) + String.IsEqual(Skin.String(BobbiRailSlot7),emby_recent)">7</value>
+    <value condition="Control.HasFocus(9830) + String.IsEqual(Skin.String(BobbiRailSlot7),popular_tv)">7</value>
+    <value condition="Control.HasFocus(9840) + String.IsEqual(Skin.String(BobbiRailSlot7),popular_movies)">7</value>
+    <value condition="Control.HasFocus(9850) + String.IsEqual(Skin.String(BobbiRailSlot7),current_anime)">7</value>
+    <value condition="Control.HasFocus(9860) + String.IsEqual(Skin.String(BobbiRailSlot7),anime_movies)">7</value>
+    <value condition="Control.HasFocus(9820) + String.IsEqual(Skin.String(BobbiRailSlot7),personal_library)">7</value>
+    <value condition="Control.HasFocus(9810) + String.IsEqual(Skin.String(BobbiRailSlot8),continue_watching)">8</value>
+    <value condition="Control.HasFocus(9815) + String.IsEqual(Skin.String(BobbiRailSlot8),emby_resume)">8</value>
+    <value condition="Control.HasFocus(9825) + String.IsEqual(Skin.String(BobbiRailSlot8),emby_recent)">8</value>
+    <value condition="Control.HasFocus(9830) + String.IsEqual(Skin.String(BobbiRailSlot8),popular_tv)">8</value>
+    <value condition="Control.HasFocus(9840) + String.IsEqual(Skin.String(BobbiRailSlot8),popular_movies)">8</value>
+    <value condition="Control.HasFocus(9850) + String.IsEqual(Skin.String(BobbiRailSlot8),current_anime)">8</value>
+    <value condition="Control.HasFocus(9860) + String.IsEqual(Skin.String(BobbiRailSlot8),anime_movies)">8</value>
+    <value condition="Control.HasFocus(9820) + String.IsEqual(Skin.String(BobbiRailSlot8),personal_library)">8</value>
+    <value condition="Control.HasFocus(9810)">9</value>
+    <value condition="Control.HasFocus(9815)">10</value>
+    <value condition="Control.HasFocus(9825)">11</value>
+    <value condition="Control.HasFocus(9830)">12</value>
+    <value condition="Control.HasFocus(9840)">13</value>
+    <value condition="Control.HasFocus(9850)">14</value>
+    <value condition="Control.HasFocus(9860)">15</value>
+    <value condition="Control.HasFocus(9820)">16</value>
+    <value>0</value>
+  </variable>
   <variable name="HomeRailUp">
-    <value condition="$EXP[BobbiSlot_7_anime_movies] + $EXP[BobbiSlot8Focused]">9860</value>
-    <value condition="$EXP[BobbiSlot_7_continue_watching] + $EXP[BobbiSlot8Focused]">9810</value>
-    <value condition="$EXP[BobbiSlot_7_emby_resume] + $EXP[BobbiSlot8Focused]">9815</value>
-    <value condition="$EXP[BobbiSlot_7_emby_recent] + $EXP[BobbiSlot8Focused]">9825</value>
-    <value condition="$EXP[BobbiSlot_7_popular_tv] + $EXP[BobbiSlot8Focused]">9830</value>
-    <value condition="$EXP[BobbiSlot_7_popular_movies] + $EXP[BobbiSlot8Focused]">9840</value>
-    <value condition="$EXP[BobbiSlot_7_current_anime] + $EXP[BobbiSlot8Focused]">9850</value>
-    <value condition="$EXP[BobbiSlot_7_personal_library] + $EXP[BobbiSlot8Focused]">9820</value>
-    <value condition="$EXP[BobbiSlot_6_current_anime] + [$EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9850</value>
-    <value condition="$EXP[BobbiSlot_6_continue_watching] + [$EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9810</value>
-    <value condition="$EXP[BobbiSlot_6_emby_resume] + [$EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9815</value>
-    <value condition="$EXP[BobbiSlot_6_emby_recent] + [$EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9825</value>
-    <value condition="$EXP[BobbiSlot_6_popular_tv] + [$EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9830</value>
-    <value condition="$EXP[BobbiSlot_6_popular_movies] + [$EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9840</value>
-    <value condition="$EXP[BobbiSlot_6_anime_movies] + [$EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9860</value>
-    <value condition="$EXP[BobbiSlot_6_personal_library] + [$EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9820</value>
-    <value condition="$EXP[BobbiSlot_5_popular_movies] + [$EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9840</value>
-    <value condition="$EXP[BobbiSlot_5_continue_watching] + [$EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9810</value>
-    <value condition="$EXP[BobbiSlot_5_emby_resume] + [$EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9815</value>
-    <value condition="$EXP[BobbiSlot_5_emby_recent] + [$EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9825</value>
-    <value condition="$EXP[BobbiSlot_5_popular_tv] + [$EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9830</value>
-    <value condition="$EXP[BobbiSlot_5_current_anime] + [$EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9850</value>
-    <value condition="$EXP[BobbiSlot_5_anime_movies] + [$EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9860</value>
-    <value condition="$EXP[BobbiSlot_5_personal_library] + [$EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9820</value>
-    <value condition="$EXP[BobbiSlot_4_popular_tv] + [$EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9830</value>
-    <value condition="$EXP[BobbiSlot_4_continue_watching] + [$EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9810</value>
-    <value condition="$EXP[BobbiSlot_4_emby_resume] + [$EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9815</value>
-    <value condition="$EXP[BobbiSlot_4_emby_recent] + [$EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9825</value>
-    <value condition="$EXP[BobbiSlot_4_popular_movies] + [$EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9840</value>
-    <value condition="$EXP[BobbiSlot_4_current_anime] + [$EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9850</value>
-    <value condition="$EXP[BobbiSlot_4_anime_movies] + [$EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9860</value>
-    <value condition="$EXP[BobbiSlot_4_personal_library] + [$EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9820</value>
-    <value condition="$EXP[BobbiSlot_3_emby_recent] + [$EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9825</value>
-    <value condition="$EXP[BobbiSlot_3_continue_watching] + [$EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9810</value>
-    <value condition="$EXP[BobbiSlot_3_emby_resume] + [$EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9815</value>
-    <value condition="$EXP[BobbiSlot_3_popular_tv] + [$EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9830</value>
-    <value condition="$EXP[BobbiSlot_3_popular_movies] + [$EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9840</value>
-    <value condition="$EXP[BobbiSlot_3_current_anime] + [$EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9850</value>
-    <value condition="$EXP[BobbiSlot_3_anime_movies] + [$EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9860</value>
-    <value condition="$EXP[BobbiSlot_3_personal_library] + [$EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9820</value>
-    <value condition="$EXP[BobbiSlot_2_emby_resume] + [$EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9815</value>
-    <value condition="$EXP[BobbiSlot_2_continue_watching] + [$EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9810</value>
-    <value condition="$EXP[BobbiSlot_2_emby_recent] + [$EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9825</value>
-    <value condition="$EXP[BobbiSlot_2_popular_tv] + [$EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9830</value>
-    <value condition="$EXP[BobbiSlot_2_popular_movies] + [$EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9840</value>
-    <value condition="$EXP[BobbiSlot_2_current_anime] + [$EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9850</value>
-    <value condition="$EXP[BobbiSlot_2_anime_movies] + [$EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9860</value>
-    <value condition="$EXP[BobbiSlot_2_personal_library] + [$EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9820</value>
-    <value condition="$EXP[BobbiSlot_1_continue_watching] + [$EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9810</value>
-    <value condition="$EXP[BobbiSlot_1_emby_resume] + [$EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9815</value>
-    <value condition="$EXP[BobbiSlot_1_emby_recent] + [$EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9825</value>
-    <value condition="$EXP[BobbiSlot_1_popular_tv] + [$EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9830</value>
-    <value condition="$EXP[BobbiSlot_1_popular_movies] + [$EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9840</value>
-    <value condition="$EXP[BobbiSlot_1_current_anime] + [$EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9850</value>
-    <value condition="$EXP[BobbiSlot_1_anime_movies] + [$EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9860</value>
-    <value condition="$EXP[BobbiSlot_1_personal_library] + [$EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused] | $EXP[BobbiSlot8Focused]]">9820</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),15) + $EXP[BobbiSlot_15_anime_movies]">9860</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),14) + $EXP[BobbiSlot_14_current_anime]">9850</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),13) + $EXP[BobbiSlot_13_popular_movies]">9840</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),12) + $EXP[BobbiSlot_12_popular_tv]">9830</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),11) + $EXP[BobbiSlot_11_emby_recent]">9825</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),10) + $EXP[BobbiSlot_10_emby_resume]">9815</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),9) + $EXP[BobbiSlot_9_continue_watching]">9810</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),8) + $EXP[BobbiSlot_8_personal_library]">9820</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),8) + $EXP[BobbiSlot_8_anime_movies]">9860</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),8) + $EXP[BobbiSlot_8_current_anime]">9850</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),8) + $EXP[BobbiSlot_8_popular_movies]">9840</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),8) + $EXP[BobbiSlot_8_popular_tv]">9830</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),8) + $EXP[BobbiSlot_8_emby_recent]">9825</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),8) + $EXP[BobbiSlot_8_emby_resume]">9815</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),8) + $EXP[BobbiSlot_8_continue_watching]">9810</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),7) + $EXP[BobbiSlot_7_personal_library]">9820</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),7) + $EXP[BobbiSlot_7_anime_movies]">9860</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),7) + $EXP[BobbiSlot_7_current_anime]">9850</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),7) + $EXP[BobbiSlot_7_popular_movies]">9840</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),7) + $EXP[BobbiSlot_7_popular_tv]">9830</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),7) + $EXP[BobbiSlot_7_emby_recent]">9825</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),7) + $EXP[BobbiSlot_7_emby_resume]">9815</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),7) + $EXP[BobbiSlot_7_continue_watching]">9810</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),6) + $EXP[BobbiSlot_6_personal_library]">9820</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),6) + $EXP[BobbiSlot_6_anime_movies]">9860</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),6) + $EXP[BobbiSlot_6_current_anime]">9850</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),6) + $EXP[BobbiSlot_6_popular_movies]">9840</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),6) + $EXP[BobbiSlot_6_popular_tv]">9830</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),6) + $EXP[BobbiSlot_6_emby_recent]">9825</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),6) + $EXP[BobbiSlot_6_emby_resume]">9815</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),6) + $EXP[BobbiSlot_6_continue_watching]">9810</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),5) + $EXP[BobbiSlot_5_personal_library]">9820</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),5) + $EXP[BobbiSlot_5_anime_movies]">9860</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),5) + $EXP[BobbiSlot_5_current_anime]">9850</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),5) + $EXP[BobbiSlot_5_popular_movies]">9840</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),5) + $EXP[BobbiSlot_5_popular_tv]">9830</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),5) + $EXP[BobbiSlot_5_emby_recent]">9825</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),5) + $EXP[BobbiSlot_5_emby_resume]">9815</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),5) + $EXP[BobbiSlot_5_continue_watching]">9810</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),4) + $EXP[BobbiSlot_4_personal_library]">9820</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),4) + $EXP[BobbiSlot_4_anime_movies]">9860</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),4) + $EXP[BobbiSlot_4_current_anime]">9850</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),4) + $EXP[BobbiSlot_4_popular_movies]">9840</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),4) + $EXP[BobbiSlot_4_popular_tv]">9830</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),4) + $EXP[BobbiSlot_4_emby_recent]">9825</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),4) + $EXP[BobbiSlot_4_emby_resume]">9815</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),4) + $EXP[BobbiSlot_4_continue_watching]">9810</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),3) + $EXP[BobbiSlot_3_personal_library]">9820</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),3) + $EXP[BobbiSlot_3_anime_movies]">9860</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),3) + $EXP[BobbiSlot_3_current_anime]">9850</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),3) + $EXP[BobbiSlot_3_popular_movies]">9840</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),3) + $EXP[BobbiSlot_3_popular_tv]">9830</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),3) + $EXP[BobbiSlot_3_emby_recent]">9825</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),3) + $EXP[BobbiSlot_3_emby_resume]">9815</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),3) + $EXP[BobbiSlot_3_continue_watching]">9810</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),2) + $EXP[BobbiSlot_2_personal_library]">9820</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),2) + $EXP[BobbiSlot_2_anime_movies]">9860</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),2) + $EXP[BobbiSlot_2_current_anime]">9850</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),2) + $EXP[BobbiSlot_2_popular_movies]">9840</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),2) + $EXP[BobbiSlot_2_popular_tv]">9830</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),2) + $EXP[BobbiSlot_2_emby_recent]">9825</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),2) + $EXP[BobbiSlot_2_emby_resume]">9815</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),2) + $EXP[BobbiSlot_2_continue_watching]">9810</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),1) + $EXP[BobbiSlot_1_personal_library]">9820</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),1) + $EXP[BobbiSlot_1_anime_movies]">9860</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),1) + $EXP[BobbiSlot_1_current_anime]">9850</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),1) + $EXP[BobbiSlot_1_popular_movies]">9840</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),1) + $EXP[BobbiSlot_1_popular_tv]">9830</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),1) + $EXP[BobbiSlot_1_emby_recent]">9825</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),1) + $EXP[BobbiSlot_1_emby_resume]">9815</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),1) + $EXP[BobbiSlot_1_continue_watching]">9810</value>
     <value>9681</value>
   </variable>
   <variable name="HomeRailDown">
-    <value condition="$EXP[BobbiSlot_2_emby_resume] + $EXP[BobbiSlot1Focused]">9815</value>
-    <value condition="$EXP[BobbiSlot_2_continue_watching] + $EXP[BobbiSlot1Focused]">9810</value>
-    <value condition="$EXP[BobbiSlot_2_emby_recent] + $EXP[BobbiSlot1Focused]">9825</value>
-    <value condition="$EXP[BobbiSlot_2_popular_tv] + $EXP[BobbiSlot1Focused]">9830</value>
-    <value condition="$EXP[BobbiSlot_2_popular_movies] + $EXP[BobbiSlot1Focused]">9840</value>
-    <value condition="$EXP[BobbiSlot_2_current_anime] + $EXP[BobbiSlot1Focused]">9850</value>
-    <value condition="$EXP[BobbiSlot_2_anime_movies] + $EXP[BobbiSlot1Focused]">9860</value>
-    <value condition="$EXP[BobbiSlot_2_personal_library] + $EXP[BobbiSlot1Focused]">9820</value>
-    <value condition="$EXP[BobbiSlot_3_emby_recent] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused]]">9825</value>
-    <value condition="$EXP[BobbiSlot_3_continue_watching] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused]]">9810</value>
-    <value condition="$EXP[BobbiSlot_3_emby_resume] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused]]">9815</value>
-    <value condition="$EXP[BobbiSlot_3_popular_tv] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused]]">9830</value>
-    <value condition="$EXP[BobbiSlot_3_popular_movies] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused]]">9840</value>
-    <value condition="$EXP[BobbiSlot_3_current_anime] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused]]">9850</value>
-    <value condition="$EXP[BobbiSlot_3_anime_movies] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused]]">9860</value>
-    <value condition="$EXP[BobbiSlot_3_personal_library] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused]]">9820</value>
-    <value condition="$EXP[BobbiSlot_4_popular_tv] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused]]">9830</value>
-    <value condition="$EXP[BobbiSlot_4_continue_watching] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused]]">9810</value>
-    <value condition="$EXP[BobbiSlot_4_emby_resume] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused]]">9815</value>
-    <value condition="$EXP[BobbiSlot_4_emby_recent] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused]]">9825</value>
-    <value condition="$EXP[BobbiSlot_4_popular_movies] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused]]">9840</value>
-    <value condition="$EXP[BobbiSlot_4_current_anime] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused]]">9850</value>
-    <value condition="$EXP[BobbiSlot_4_anime_movies] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused]]">9860</value>
-    <value condition="$EXP[BobbiSlot_4_personal_library] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused]]">9820</value>
-    <value condition="$EXP[BobbiSlot_5_popular_movies] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused]]">9840</value>
-    <value condition="$EXP[BobbiSlot_5_continue_watching] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused]]">9810</value>
-    <value condition="$EXP[BobbiSlot_5_emby_resume] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused]]">9815</value>
-    <value condition="$EXP[BobbiSlot_5_emby_recent] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused]]">9825</value>
-    <value condition="$EXP[BobbiSlot_5_popular_tv] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused]]">9830</value>
-    <value condition="$EXP[BobbiSlot_5_current_anime] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused]]">9850</value>
-    <value condition="$EXP[BobbiSlot_5_anime_movies] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused]]">9860</value>
-    <value condition="$EXP[BobbiSlot_5_personal_library] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused]]">9820</value>
-    <value condition="$EXP[BobbiSlot_6_current_anime] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused]]">9850</value>
-    <value condition="$EXP[BobbiSlot_6_continue_watching] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused]]">9810</value>
-    <value condition="$EXP[BobbiSlot_6_emby_resume] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused]]">9815</value>
-    <value condition="$EXP[BobbiSlot_6_emby_recent] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused]]">9825</value>
-    <value condition="$EXP[BobbiSlot_6_popular_tv] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused]]">9830</value>
-    <value condition="$EXP[BobbiSlot_6_popular_movies] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused]]">9840</value>
-    <value condition="$EXP[BobbiSlot_6_anime_movies] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused]]">9860</value>
-    <value condition="$EXP[BobbiSlot_6_personal_library] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused]]">9820</value>
-    <value condition="$EXP[BobbiSlot_7_anime_movies] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused]]">9860</value>
-    <value condition="$EXP[BobbiSlot_7_continue_watching] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused]]">9810</value>
-    <value condition="$EXP[BobbiSlot_7_emby_resume] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused]]">9815</value>
-    <value condition="$EXP[BobbiSlot_7_emby_recent] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused]]">9825</value>
-    <value condition="$EXP[BobbiSlot_7_popular_tv] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused]]">9830</value>
-    <value condition="$EXP[BobbiSlot_7_popular_movies] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused]]">9840</value>
-    <value condition="$EXP[BobbiSlot_7_current_anime] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused]]">9850</value>
-    <value condition="$EXP[BobbiSlot_7_personal_library] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused]]">9820</value>
-    <value condition="$EXP[BobbiSlot_8_personal_library] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused]]">9820</value>
-    <value condition="$EXP[BobbiSlot_8_continue_watching] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused]]">9810</value>
-    <value condition="$EXP[BobbiSlot_8_emby_resume] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused]]">9815</value>
-    <value condition="$EXP[BobbiSlot_8_emby_recent] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused]]">9825</value>
-    <value condition="$EXP[BobbiSlot_8_popular_tv] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused]]">9830</value>
-    <value condition="$EXP[BobbiSlot_8_popular_movies] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused]]">9840</value>
-    <value condition="$EXP[BobbiSlot_8_current_anime] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused]]">9850</value>
-    <value condition="$EXP[BobbiSlot_8_anime_movies] + [$EXP[BobbiSlot1Focused] | $EXP[BobbiSlot2Focused] | $EXP[BobbiSlot3Focused] | $EXP[BobbiSlot4Focused] | $EXP[BobbiSlot5Focused] | $EXP[BobbiSlot6Focused] | $EXP[BobbiSlot7Focused]]">9860</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),2) + $EXP[BobbiSlot_2_continue_watching]">9810</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),2) + $EXP[BobbiSlot_2_emby_resume]">9815</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),2) + $EXP[BobbiSlot_2_emby_recent]">9825</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),2) + $EXP[BobbiSlot_2_popular_tv]">9830</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),2) + $EXP[BobbiSlot_2_popular_movies]">9840</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),2) + $EXP[BobbiSlot_2_current_anime]">9850</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),2) + $EXP[BobbiSlot_2_anime_movies]">9860</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),2) + $EXP[BobbiSlot_2_personal_library]">9820</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),3) + $EXP[BobbiSlot_3_continue_watching]">9810</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),3) + $EXP[BobbiSlot_3_emby_resume]">9815</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),3) + $EXP[BobbiSlot_3_emby_recent]">9825</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),3) + $EXP[BobbiSlot_3_popular_tv]">9830</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),3) + $EXP[BobbiSlot_3_popular_movies]">9840</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),3) + $EXP[BobbiSlot_3_current_anime]">9850</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),3) + $EXP[BobbiSlot_3_anime_movies]">9860</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),3) + $EXP[BobbiSlot_3_personal_library]">9820</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),4) + $EXP[BobbiSlot_4_continue_watching]">9810</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),4) + $EXP[BobbiSlot_4_emby_resume]">9815</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),4) + $EXP[BobbiSlot_4_emby_recent]">9825</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),4) + $EXP[BobbiSlot_4_popular_tv]">9830</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),4) + $EXP[BobbiSlot_4_popular_movies]">9840</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),4) + $EXP[BobbiSlot_4_current_anime]">9850</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),4) + $EXP[BobbiSlot_4_anime_movies]">9860</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),4) + $EXP[BobbiSlot_4_personal_library]">9820</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),5) + $EXP[BobbiSlot_5_continue_watching]">9810</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),5) + $EXP[BobbiSlot_5_emby_resume]">9815</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),5) + $EXP[BobbiSlot_5_emby_recent]">9825</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),5) + $EXP[BobbiSlot_5_popular_tv]">9830</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),5) + $EXP[BobbiSlot_5_popular_movies]">9840</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),5) + $EXP[BobbiSlot_5_current_anime]">9850</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),5) + $EXP[BobbiSlot_5_anime_movies]">9860</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),5) + $EXP[BobbiSlot_5_personal_library]">9820</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),6) + $EXP[BobbiSlot_6_continue_watching]">9810</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),6) + $EXP[BobbiSlot_6_emby_resume]">9815</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),6) + $EXP[BobbiSlot_6_emby_recent]">9825</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),6) + $EXP[BobbiSlot_6_popular_tv]">9830</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),6) + $EXP[BobbiSlot_6_popular_movies]">9840</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),6) + $EXP[BobbiSlot_6_current_anime]">9850</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),6) + $EXP[BobbiSlot_6_anime_movies]">9860</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),6) + $EXP[BobbiSlot_6_personal_library]">9820</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),7) + $EXP[BobbiSlot_7_continue_watching]">9810</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),7) + $EXP[BobbiSlot_7_emby_resume]">9815</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),7) + $EXP[BobbiSlot_7_emby_recent]">9825</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),7) + $EXP[BobbiSlot_7_popular_tv]">9830</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),7) + $EXP[BobbiSlot_7_popular_movies]">9840</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),7) + $EXP[BobbiSlot_7_current_anime]">9850</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),7) + $EXP[BobbiSlot_7_anime_movies]">9860</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),7) + $EXP[BobbiSlot_7_personal_library]">9820</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),8) + $EXP[BobbiSlot_8_continue_watching]">9810</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),8) + $EXP[BobbiSlot_8_emby_resume]">9815</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),8) + $EXP[BobbiSlot_8_emby_recent]">9825</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),8) + $EXP[BobbiSlot_8_popular_tv]">9830</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),8) + $EXP[BobbiSlot_8_popular_movies]">9840</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),8) + $EXP[BobbiSlot_8_current_anime]">9850</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),8) + $EXP[BobbiSlot_8_anime_movies]">9860</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),8) + $EXP[BobbiSlot_8_personal_library]">9820</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),9) + $EXP[BobbiSlot_9_continue_watching]">9810</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),10) + $EXP[BobbiSlot_10_emby_resume]">9815</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),11) + $EXP[BobbiSlot_11_emby_recent]">9825</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),12) + $EXP[BobbiSlot_12_popular_tv]">9830</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),13) + $EXP[BobbiSlot_13_popular_movies]">9840</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),14) + $EXP[BobbiSlot_14_current_anime]">9850</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),15) + $EXP[BobbiSlot_15_anime_movies]">9860</value>
+    <value condition="Integer.IsGreater(Control.GetLabel(9796),0) + Integer.IsLess(Control.GetLabel(9796),16) + $EXP[BobbiSlot_16_personal_library]">9820</value>
     <value condition="Control.HasFocus(9810)">9810</value>
     <value condition="Control.HasFocus(9815)">9815</value>
     <value condition="Control.HasFocus(9825)">9825</value>

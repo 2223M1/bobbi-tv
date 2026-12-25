@@ -360,12 +360,18 @@ def show_home_spaces(dialog):
     binding = ProfileBinding()
     get_bool, get_string, set_bool, set_string, reset_setting = _kodi_skin_accessors()
     is_current = lambda: binding.is_current() and xbmc.getSkinDir() == 'skin.bobbi.cinema'
+    previous_order, _ = read_home_space_prefs(get_bool, get_string)
     changed = manage_home_spaces(
         dialog, get_bool, get_string, set_bool, set_string, reset_setting,
         is_current, english=is_english_ui(xbmc.getInfoLabel),
     )
     if changed and is_current():
-        _, visible = read_home_space_prefs(get_bool, get_string)
+        order, visible = read_home_space_prefs(get_bool, get_string)
+        # Order is resolved by Kodi includes when a window is opened. Only an
+        # edit over the still-active Home needs an immediate rebuild.
+        if previous_order != order and xbmc.getCondVisibility('Window.IsActive(home)'):
+            xbmc.executebuiltin('ReloadSkin()')
+            return True
         active_section = (xbmcgui.Window(10000).getProperty('BobbiSection') or '').strip()
         if active_section and active_section not in visible and not xbmc.getCondVisibility('Window.IsActive(home)'):
             xbmcgui.Window(10000).setProperty('BobbiSection', 'home')

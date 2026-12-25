@@ -83,7 +83,7 @@ def test_both_navigation_forms_keep_every_bound_home_id(topbar):
     nav_tree = ET.fromstring(nav)
     space_keys = {
         node.findtext("property[@name='space_key']")
-        for node in nav_tree.findall("include[@name='HomeSpaceItems']/content/item")
+        for node in nav_tree.iter('item')
         if node.find("property[@name='space_key']") is not None
     }
     assert space_keys == {

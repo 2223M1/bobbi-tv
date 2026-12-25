@@ -60,8 +60,13 @@ def test_home_hero_selector_work_grows_with_rail_count():
     # The preview remains independently available after the unused label is gone.
     next_rail = tree.find("variable[@name='HomeNextRail']")
     assert next_rail is not None
-    # Inverted after-slot compilation cuts HomeNextRail from N*(N-1)/2*N (224) to (N-1)*N (56).
-    assert len(next_rail) == (rails - 1) * rails
+    # Include the position selector and charge expanded conditions, not macro names.
+    module_spec = importlib.util.spec_from_file_location('hero_checker', ROOT/'tools/appearance_snapshot.py')
+    checker = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(checker)
+    sizes = checker.home_condition_sizes(ET.fromstring(generator.outputs(ROOT)[0]), tree)
+    assert sizes['HomeNextRail'] + sizes['HomeDisplayPosition'] < 42_000
+    assert sum(sizes.values()) < 135_000
     home = ET.parse(ROOT/generator.SKIN/'Home.xml')
     assert home.find(".//control[@id='9790']") is None
     assert home.findtext(".//control[@id='9792']/label") == '$VAR[HomeNextRail]'

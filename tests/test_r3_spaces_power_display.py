@@ -82,6 +82,9 @@ def _eval_bool(expr: str, expressions: dict[str, str], bools: set[str], strings:
     m = re.fullmatch(r'String\.IsEqual\(Skin\.String\((\w+)\),([\w_]+)\)', s)
     if m:
         return strings.get(m.group(1), '') == m.group(2)
+    m = re.fullmatch(r'String\.IsEmpty\(Skin\.String\((\w+)\)\)', s)
+    if m and (conds is None or s not in conds):
+        return not strings.get(m[1], '')
     if s == 'Control.IsVisible(9705)':
         return (conds or {}).get(s, False)
     if conds is not None and s in conds:
@@ -112,15 +115,29 @@ def test_skin_bilingual_po_has_zero_orphans_and_complete_english_coverage():
     assert not cjk_leaks
 
 
+def _space_items(tree, expressions, bools, strings):
+    """Run include conditions before evaluating live item visibility, as Kodi does."""
+    def expand(node):
+        for child in node:
+            if child.tag == 'item':
+                yield child
+            elif child.tag == 'include':
+                if _eval_bool(child.get('condition', 'true'), expressions, bools, strings):
+                    yield from expand(tree.find(f"include[@name='{child.get('content')}']"))
+
+    items = list(expand(tree.find("include[@name='HomeSpaceItems']/content")))
+    assert len(items) == 15  # 13 built-ins plus the two user-owned destinations.
+    return items
+
+
 def test_static_space_slot_algebra_produces_zero_duplicates_and_zero_dropped_spaces():
     _, _, nav, _ = generator.full_outputs(ROOT)
     nav_tree = ET.fromstring(nav)
     expressions = {e.get('name'): (e.text or '') for e in nav_tree.findall('expression')}
-    items = nav_tree.find("include[@name='HomeSpaceItems']/content").findall('item')
 
     def render_visible_spaces(bools: set[str], strings: dict[str, str]) -> list[str]:
         out = []
-        for item in items:
+        for item in _space_items(nav_tree, expressions, bools, strings):
             vis = item.findtext('visible')
             if vis is None or _eval_bool(vis, expressions, bools, strings):
                 out.append(item.findtext("property[@name='space_key']"))
@@ -344,7 +361,6 @@ def test_manage_home_spaces_draft_cancel_save_reset_and_python_xml_equivalence(m
     _, _, nav, _ = generator.full_outputs(ROOT)
     nav_tree = ET.fromstring(nav)
     expressions = {e.get('name'): (e.text or '') for e in nav_tree.findall('expression')}
-    items = nav_tree.find("include[@name='HomeSpaceItems']/content").findall('item')
 
     bools: set[str] = set()
     strings: dict[str, str] = {}
@@ -375,7 +391,7 @@ def test_manage_home_spaces_draft_cancel_save_reset_and_python_xml_equivalence(m
     def xml_visible_spaces():
         return [
             item.findtext("property[@name='space_key']")
-            for item in items
+            for item in _space_items(nav_tree, expressions, bools, strings)
             if item.findtext('visible') is None or _eval_bool(item.findtext('visible'), expressions, bools, strings)
         ]
 

@@ -261,14 +261,14 @@ def test_schema_v2_compiles_localized_rails_and_13_spaces_with_home_fixed_first(
     for row, rail in zip(rails_tree.find("include[@name='HomeRails']").findall('include'), current['rails']):
         assert params(row)['title'] == f"$LOCALIZE[{rail['label_id']}]"
     nav_tree = ET.fromstring(nav)
-    items = nav_tree.find("include[@name='HomeSpaceItems']/content").findall('item')
-    # 1 fixed home + 12*12 deduplicated slot items + 12 fallback unplaced items = 157 static items
-    assert len([i for i in items if i.find("property[@name='space_key']") is not None]) == 1 + 12 * 12 + 12
+    items = list(nav_tree.iter('item'))
+    assert len([i for i in items if i.find("property[@name='space_key']") is not None]) == 13
+    home = nav_tree.find("include[@name='HomeSpaceItems']/content/item")
     assert [i.findtext('visible') for i in items if i.find("property[@name='space_key']") is None] == [
         'Skin.HasSetting(BobbiHasPinnedPlugins)', 'Skin.HasSetting(BobbiHasSections)']
-    assert items[0].findtext('label') == f"$LOCALIZE[{current['spaces'][0]['label_id']}]"
-    assert items[0].find('visible') is None
-    assert items[0].findtext("property[@name='space_key']") == 'home'
+    assert home.findtext('label') == f"$LOCALIZE[{current['spaces'][0]['label_id']}]"
+    assert home.find('visible') is None
+    assert home.findtext("property[@name='space_key']") == 'home'
     assert (ROOT / generator.ICONS).is_dir()
     assert all((ROOT / generator.ICONS / f"{s['icon']}.png").is_file() for s in current['spaces'])
     ns = {}

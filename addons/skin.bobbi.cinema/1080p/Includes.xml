@@ -91,20 +91,21 @@
       <animation effect="zoom" start="100" end="$PARAM[zoom]" time="150" tween="cubic" easing="out" center="$PARAM[center]" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion)">Focus</animation>
     </definition>
   </include>
+  <!-- Kodi waits for WindowClose before dispatching the next window.
+       Keep a short entrance, let Back and repeat keys move on immediately. -->
   <include name="PageOpen">
-    <animation effect="fade" start="0" end="100" time="150" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowOpen</animation>
-    <animation effect="fade" start="100" end="0" time="100" tween="cubic" easing="in" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowClose</animation>
+    <animation effect="fade" start="0" end="100" time="96" tween="cubic" easing="out" reversible="false" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowOpen</animation>
   </include>
   <include name="PanelOpen">
     <param name="slide">0,18</param>
     <definition>
       <animation type="WindowOpen" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion)">
-        <effect type="fade" start="0" end="100" time="170" tween="cubic" easing="out" />
-        <effect type="slide" start="$PARAM[slide]" end="0,0" time="165" tween="cubic" easing="out" />
+        <effect type="fade" start="0" end="100" time="116" tween="cubic" easing="out" />
+        <effect type="slide" start="$PARAM[slide]" end="0,0" time="116" tween="cubic" easing="out" />
       </animation>
       <animation type="WindowClose" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion)">
-        <effect type="fade" start="100" end="0" time="120" tween="cubic" easing="in" />
-        <effect type="slide" start="0,0" end="$PARAM[slide]" time="120" tween="cubic" easing="in" />
+        <effect type="fade" start="100" end="0" time="65" tween="cubic" easing="in" />
+        <effect type="slide" start="0,0" end="$PARAM[slide]" time="65" tween="cubic" easing="in" />
       </animation>
     </definition>
   </include>
@@ -118,18 +119,18 @@
        remote action after that lifetime has ended. -->
   <include name="HudFade">
     <animation effect="fade" start="0" end="100" time="120" tween="cubic" easing="out" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowOpen</animation>
-    <animation effect="fade" start="100" end="0" time="100" tween="cubic" easing="in" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowClose</animation>
+    <animation effect="fade" start="100" end="0" time="60" tween="cubic" easing="in" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowClose</animation>
   </include>
   <include name="MenuPop">
     <param name="center">auto</param>
     <definition>
       <animation type="WindowOpen" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion)">
-        <effect type="fade" start="0" end="100" time="150" tween="cubic" easing="out" />
-        <effect type="zoom" start="97" end="100" center="$PARAM[center]" time="160" tween="cubic" easing="out" />
+        <effect type="fade" start="0" end="100" time="108" tween="cubic" easing="out" />
+        <effect type="zoom" start="97" end="100" center="$PARAM[center]" time="116" tween="cubic" easing="out" />
       </animation>
       <animation type="WindowClose" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion)">
-        <effect type="fade" start="100" end="0" time="110" tween="cubic" easing="in" />
-        <effect type="zoom" start="100" end="97" center="$PARAM[center]" time="110" tween="cubic" easing="in" />
+        <effect type="fade" start="100" end="0" time="68" tween="cubic" easing="in" />
+        <effect type="zoom" start="100" end="97" center="$PARAM[center]" time="68" tween="cubic" easing="in" />
       </animation>
     </definition>
   </include>
@@ -137,13 +138,13 @@
     <include condition="!Skin.HasSetting(BobbiReduceMotion)">MotionArtBlend</include>
     <include condition="Skin.HasSetting(BobbiReduceMotion)">MotionArtStill</include>
   </include>
-  <include name="MotionArtBlend"><fadetime>140</fadetime></include>
+  <include name="MotionArtBlend"><fadetime>110</fadetime></include>
   <include name="MotionArtStill"><fadetime>0</fadetime></include>
   <include name="ListMotion">
     <include condition="!Skin.HasSetting(BobbiReduceMotion)">MotionListTravel</include>
     <include condition="Skin.HasSetting(BobbiReduceMotion)">MotionListStill</include>
   </include>
-  <include name="MotionListTravel"><scrolltime tween="cubic" easing="out">145</scrolltime></include>
+  <include name="MotionListTravel"><scrolltime tween="cubic" easing="out">88</scrolltime></include>
   <include name="MotionListStill"><scrolltime>0</scrolltime></include>
 
   <!-- ===== canvas & backdrop ===== -->
@@ -547,7 +548,7 @@
       <control type="group" id="9700">
         <left>0</left><top>0</top><width>440</width><height>1080</height>
         <animation type="Conditional" condition="!ControlGroup(9700).HasFocus() + !Skin.HasSetting(BobbiReduceMotion)" reversible="true">
-          <effect type="slide" start="0,0" end="-420,0" time="180" tween="cubic" easing="out" />
+          <effect type="slide" start="0,0" end="-420,0" time="115" tween="cubic" easing="out" />
           <effect type="fade" start="100" end="0" time="150" tween="cubic" easing="out" />
         </animation>
         <animation type="Conditional" condition="!ControlGroup(9700).HasFocus() + Skin.HasSetting(BobbiReduceMotion)" reversible="true">
