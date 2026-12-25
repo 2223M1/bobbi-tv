@@ -37,7 +37,7 @@ def test_both_library_indexes_publish_once_without_a_gui_round_trip(grid, params
     assert grid.properties['Bobbi.MediaCards'] == 'true'
     assert grid.properties['Bobbi.FirstCard']
     assert grid.plugin.rows[0][1].properties['Bobbi.Library.Manage'] == 'true'
-    assert grid.plugin.ended == [((17,), {'cacheToDisc': False})]
+    assert grid.plugin.ended == [((17,), {'succeeded': True, 'cacheToDisc': False})]
 
 
 @pytest.mark.parametrize('action', ['browse', 't4_search', 'emby_page', 'emby_search', 'catalog_search'])
@@ -98,7 +98,7 @@ def test_visit_is_only_valid_for_an_explicit_source_card(grid, fields):
     assert not grid.plugin.calls and not grid.properties
 
 
-@pytest.mark.parametrize('step', ['before', 'building', 'rejected'])
+@pytest.mark.parametrize('step', ['before', 'probe_rejected', 'building', 'rejected'])
 def test_back_abandons_obsolete_list_without_another_publication(grid, monkeypatch, step):
     addon, state = grid.addon, grid.plugin
     state.files = [f'{i}.mkv' for i in range(200)]
@@ -114,10 +114,13 @@ def test_back_abandons_obsolete_list_without_another_publication(grid, monkeypat
         return row(**kwargs)
 
     monkeypatch.setattr(addon.xbmcgui, 'ListItem', create)
-    if step == 'rejected':
-        monkeypatch.setattr(addon.xbmcplugin, 'addDirectoryItems', lambda *a: False)
+    if step in ('probe_rejected', 'rejected'):
+        # A closed directory can reject the empty cancellation probe, or
+        # accept probes but close just as the final populated batch arrives.
+        monkeypatch.setattr(addon.xbmcplugin, 'addDirectoryItems',
+                            lambda h, rows, count: not rows and step == 'rejected')
     addon._dispatch(17, {'action': 'browse', 'source': state.source.id})
-    assert len(created) == {'before': 0, 'building': 1, 'rejected': addon.PAGE_SIZE + 1}[step]
+    assert len(created) == {'before': 0, 'probe_rejected': 0, 'building': 1, 'rejected': addon.PAGE_SIZE + 1}[step]
     assert not state.rows
     assert state.ended == [((17,), {'succeeded': False, 'cacheToDisc': False})]
     if step == 'before':

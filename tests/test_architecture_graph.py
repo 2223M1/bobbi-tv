@@ -319,3 +319,24 @@ def test_local_checkpoints_do_not_promote_the_original_system_or_device_scenario
         expected = ("local_execution_partial_system_acceptance_pending" if scenario.get("local_execution_refs")
                     else "candidate_mapping_only")
         assert scenario["evidence_kind"] == expected
+
+
+def test_manifest_refresh_requires_unique_unchanged_text_before_writing(tmp_path):
+    import runpy
+    refresh = runpy.run_path(str(TOOL.with_name('refresh_ownership_lines.py')))['refresh']
+    path = tmp_path / 'docs/architecture/ownership-manifest.json'
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({'edges': [
+        {'evidence': dict(path='fixture.py', line=1, anchor=name)}
+        for name in ('first', 'second')]}), encoding='utf-8')
+    original = path.read_bytes()
+    source = tmp_path / 'fixture.py'
+    for problem in ('missing', 'second\nsecond'):
+        source.write_text('moved\nfirst\n' + problem, encoding='utf-8')
+        with pytest.raises(ValueError):
+            refresh(tmp_path)
+        assert path.read_bytes() == original
+    source.write_text('moved\nfirst\nsecond', encoding='utf-8')
+    assert refresh(tmp_path) == 2 and refresh(tmp_path) == 0
+    edges = json.loads(path.read_text(encoding='utf-8'))['edges']
+    assert [edge['evidence']['line'] for edge in edges] == [2, 3]

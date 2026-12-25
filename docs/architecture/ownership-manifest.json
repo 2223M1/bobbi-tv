@@ -277,7 +277,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/search.py",
-        "line": 1069,
+        "line": 1016,
         "anchor": "def _create_source_search(params, query, ids, mode, media_type, tv_data,"
       },
       "note": "Entry shares one binding with catalog context, preparation, search/HTTP admission and query backend. Legacy debrid and external scraper internals are outside this assertion. Static declaration, not device acceptance."
@@ -289,7 +289,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/utils/kodi/utils.py",
-        "line": 324,
+        "line": 309,
         "anchor": "def capture_settings(profile_root, current):"
       },
       "note": "Reads captured profile XML and installed defaults once; getter preserves normalization and rejects revoked profiles without Window/Addon fallback. No new settings store."
@@ -301,7 +301,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/db/cached.py",
-        "line": 307,
+        "line": 330,
         "anchor": "class HybridCache(_BaseCache):"
       },
       "note": "Explicit database scopes L1 and the existing SQLite format. Strict reads distinguish unknown/corrupt configuration from absence; publication rechecks after serialization, locks and before COMMIT. Legacy unbound callers remain debt."
@@ -625,7 +625,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/paths.py",
-        "line": 31,
+        "line": 40,
         "anchor": "class ProfileBinding:"
       },
       "note": "Reviewed responsibility declaration: Sticky profile binding; retired A binding does not revive after A-B-A. Not a runtime test result."
@@ -673,7 +673,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/ce_installer.py",
-        "line": 241,
+        "line": 265,
         "anchor": "class Installer:"
       },
       "note": "Reviewed responsibility declaration: Signed code update and program rollback, independent from database restore. Not a runtime test result."
@@ -685,10 +685,10 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/ce_update_notice.py",
-        "line": 132,
-        "anchor": "def check(work, cancelled, notify, *, lookup=latest, legacy_settings=None):"
+        "line": 137,
+        "anchor": "def check(work, cancelled, notify, *, lookup=latest, legacy_settings=None, installation=None):"
       },
-      "note": "The idle worker reads a validated installer journal and track. Preference and notification receipts belong to the launcher profile; only the confirmed installer owns the package transaction."
+      "note": "The idle worker observes the shared installer journal and the active profile’s track. Notification receipts and preferences stay in that profile. Only the installer can commit a signed update."
     },
     {
       "source": "lifecycle:install",
@@ -985,7 +985,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 216,
+        "line": 217,
         "anchor": "file_facts=getattr(self.file_history, 'media_facts', None), profile_current=self.check_profile)"
       },
       "note": "The same captured Host profile fence is injected into the common CatalogService for every source port. Reviewed static responsibility, not device execution evidence."
@@ -1009,7 +1009,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/server_accounts.py",
-        "line": 361,
+        "line": 360,
         "anchor": "def register(self, provider, name, location='', secret='', expected_source=None, client_factory=None,"
       },
       "note": "Server registration uses the existing Registry and expected snapshot CAS after bounded identity verification; no second credential inventory or catalog database is added. Reviewed static responsibility, not device execution evidence."
@@ -1249,7 +1249,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/router.py",
-        "line": 218,
+        "line": 201,
         "anchor": "_spec(\"osd\", (\"osd_streams\",), completion=\"directory\", bypass_prepare_catalog=True, ensure_tmdb=False, custom=_custom_osd_streams),"
       },
       "note": "osd_streams renders read-only captured stream rows; osd_apply forwards the original row token. Both routes are owned product code and do not load vendor player helpers. Static routing declaration."
@@ -1309,7 +1309,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/addon.xml",
-        "line": 17,
+        "line": 19,
         "anchor": "<extension point=\"xbmc.python.script\" library=\"osd.py\" />"
       },
       "note": "The updatable owned add-on explicitly ships osd.py as its script entry and declares core/platform dependencies. This removes reliance on deploying Bobbi code inside a preserved third-party dependency; no package was installed for this declaration."
@@ -1561,7 +1561,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_server_scope_poll.py",
-        "line": 135,
+        "line": 136,
         "anchor": "def test_metadata_select_late_lock_keeps_real_owner_queue_alive(accounts, monkeypatch):"
       },
       "note": "Static mapping for real SQLite late locks, real Host queue and selected PlaybackAuthority preservation, unknown-not-logout, fresh strong CAS and serial ABA fencing. Not proof of the device incident's unique cause. Post-55b4f9b documentation assertion, absent from that frozen manifest/graph; not execution or device evidence."
@@ -1693,7 +1693,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/db/pickle_db.py",
-        "line": 303,
+        "line": 308,
         "anchor": "def _commit(self, observed=None):"
       },
       "note": "The original writer lock and atomic save determine applied, ignored_stale, superseded_in_commit or failed for the exact staged operation. No submit-then-read inference, second journal, callback or network IO is introduced; later pending replay cannot revive a receipt. Static persistence responsibility, not lifecycle or remote authority."
@@ -1781,6 +1781,66 @@
         "anchor": "\"\"\"Juku 4-domain account convergence: single hub dispatch, Emby active switch, shared QR UI.\"\"\""
       },
       "note": "Static mapping for shared cloud_hub action dispatch, server_ui Emby A->B CAS switching, active-removal non-fallback, explicit source bookmark isolation, in-flight EmbySessionReporter isolation and shared account_dialog login lifecycle."
+    },
+    {
+      "source": "file:addons/script.module.bobbi.platform/lib/bobbi_platform/paths.py",
+      "target": "lifecycle:install",
+      "kind": "owns",
+      "status": "confirmed",
+      "evidence": {
+        "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/paths.py",
+        "line": 17,
+        "anchor": "def installation_root():"
+      },
+      "note": "The active program, recovery lock and downgrade floor follow Kodi masterprofile."
+    },
+    {
+      "source": "file:addons/plugin.video.bobbi/lib/services/background_service.py",
+      "target": "lifecycle:install",
+      "kind": "observes",
+      "status": "confirmed",
+      "evidence": {
+        "path": "addons/plugin.video.bobbi/lib/services/background_service.py",
+        "line": 333,
+        "anchor": "class CinemaMonitor(xbmc.Monitor):"
+      },
+      "note": "The two playback adapters share idle checks, policy wakeups and cancellation. This monitor cannot commit an installation."
+    },
+    {
+      "source": "file:addons/plugin.video.bobbi/lib/clients/tmdb/metadata_queue.py",
+      "target": "state:profile",
+      "kind": "observes",
+      "status": "confirmed",
+      "evidence": {
+        "path": "addons/plugin.video.bobbi/lib/clients/tmdb/metadata_queue.py",
+        "line": 10,
+        "anchor": "class MetadataQueue:"
+      },
+      "note": "A metadata worker captures the directory profile for its queue, cache writes and GUI refresh."
+    },
+    {
+      "source": "file:addons/plugin.video.bobbi/lib/db/pickle_db.py",
+      "target": "state:profile",
+      "kind": "observes",
+      "status": "confirmed",
+      "evidence": {
+        "path": "addons/plugin.video.bobbi/lib/db/pickle_db.py",
+        "line": 347,
+        "anchor": "class LazyPickleDatabase:"
+      },
+      "note": "Staged writes remain bound to their initial Kodi profile until retry."
+    },
+    {
+      "source": "file:addons/script.module.bobbi.core/lib/bobbi_core/source_list_session.py",
+      "target": "lifecycle:search",
+      "kind": "observes",
+      "status": "confirmed",
+      "evidence": {
+        "path": "addons/script.module.bobbi.core/lib/bobbi_core/source_list_session.py",
+        "line": 154,
+        "anchor": "def _content_changed(self, *, append_only=False):"
+      },
+      "note": "Per-row scores survive append-only publication. A new identity, strict proof or share change invalidates them."
     }
   ],
   "boundaries": [

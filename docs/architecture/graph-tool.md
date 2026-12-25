@@ -4,6 +4,8 @@
 
 ## 使用
 
+改动源码后运行 `python -B tools/refresh_ownership_lines.py` 更新静态证据位置。它只接受原文唯一匹配的移动。锚点消失或有多处匹配时，先核对对应职责和注释，再手动更新锚点。用 `git diff -- docs/architecture/ownership-manifest.json` 检查结果。
+
 使用 Python 3.10+ 和 Git，无第三方依赖。在仓库根运行，产物目录必须在仓库外。
 
 ```powershell
