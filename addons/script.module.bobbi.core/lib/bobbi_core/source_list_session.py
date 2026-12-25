@@ -288,6 +288,8 @@ class SourceListSession:
 
     def cancel(self):
         with self.lock:
+            if self.cancelled:
+                return
             self.cancelled = True
             self.stop_queries()
 

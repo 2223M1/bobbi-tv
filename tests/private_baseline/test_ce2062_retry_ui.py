@@ -214,15 +214,12 @@ def test_actual_source_entry_reuses_metadata_and_only_resubmits_failed_provider(
 
 
 @pytest.mark.parametrize('enabled', [False, True])
-def test_legacy_and_managed_submit_use_the_same_plan(monkeypatch, enabled):
+def test_managed_submission_respects_enabled_sources_and_never_opens_provider_dialogs(monkeypatch, enabled):
     from lib import search
     calls = []
     class Submission:
         def submit_task(self, name, key, function, *args, **kwargs):
             calls.append((function, args, kwargs))
-        def submit(self, function, *args, **kwargs):
-            calls.append((function, args, kwargs))
-            return object()
     settings = {key: enabled for key in search.BUILTIN_INDEXER_SETTINGS.values()}
     settings['easynews_enabled'] = enabled
     monkeypatch.setattr(search, 'get_setting', lambda key, default=None: settings.get(key, default))
@@ -231,12 +228,6 @@ def test_legacy_and_managed_submit_use_the_same_plan(monkeypatch, enabled):
     args = (None, 'Fixture', 'tv', 'tv', 1, 2, {'tmdb_id': 1}, '', 1, 'tt123')
     submission = Submission()
     search._submit_search_tasks_managed(submission, *args)
-    managed = list(calls)
-    calls.clear()
-    tasks = []
-    search._submit_search_tasks(submission, tasks, *args, show_dialog=True)
-    assert len(calls) == len(managed) == len(tasks)
-    for old, new in zip(calls, managed):
-        assert old[:2] == new[:2]
-        assert old[2] == dict(new[2], show_dialog=True)
+    assert bool(calls) is enabled
+    assert all(not options.get('show_dialog') for _, _, options in calls)
     assert any(row[1][0] == search.Indexer.EXTERNAL_SCRAPER for row in calls) is enabled

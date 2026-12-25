@@ -151,8 +151,6 @@ def _build_title_fallback_queries(
 
 _IMPORT_SECONDS = monotonic() - _IMPORT_STARTED
 _DEFAULT_IS_SOURCE_ENABLED = _is_source_enabled
-_DEFAULT_MOVIE_CATALOG_CONTEXT = _movie_catalog_context
-_DEFAULT_TV_COMPLETED_CONTEXT = _tv_completed_context
 
 
 class SearchCancelled(Exception):
@@ -822,7 +820,8 @@ def _perform_search(indexer_key, dialog, *args, **kwargs):
                     if cache_backend is not ...:
                         options['cache_backend'] = cache_backend
                     client = StremioAddonClient(addon, **options)
-                    found = client.search(video_id, *rest_args)
+                    budget = {key: kwargs[key] for key in ('deadline', 'cancelled') if key in kwargs}
+                    found = client.search(video_id, *rest_args, **budget)
                     receipt = (found.completion if isinstance(found, SearchResults)
                                else SearchCompletion(1, failed=1) if found is None
                                else SearchCompletion(1, succeeded=1))
@@ -860,40 +859,6 @@ def _perform_search(indexer_key, dialog, *args, **kwargs):
         from bobbi_core.search_completion import SearchCompletion, SearchResults
         return SearchResults([], SearchCompletion(1, failed=1))
     return result
-
-
-def _submit_search_tasks(
-    executor,
-    tasks,
-    dialog,
-    query,
-    mode,
-    media_type,
-    season,
-    episode,
-    ids,
-    scoped_addon_url,
-    tmdb_id,
-    imdb_id,
-    show_dialog,
-    variant: str = SearchVariant.DEFAULT,
-    title_language_mode: str = TITLE_LANGUAGE_LOCALIZED_FIRST,
-    year: Optional[int] = None,
-    title_aliases: Optional[List[str]] = None,
-    jackgram_only: bool = False,
-    slot_factory=None,
-):
-    """Legacy executor/UI adapter; provider selection has one implementation."""
-    class Submission:
-        def submit_task(self, name, key, function, *args, **kwargs):
-            kwargs["show_dialog"] = show_dialog
-            task = executor.submit(function, *args, **kwargs)
-            tasks.append(task)
-            return task
-
-    return _submit_search_tasks_managed(Submission(), dialog, query, mode,
-        media_type, season, episode, ids, scoped_addon_url, tmdb_id, imdb_id,
-        variant, title_language_mode, year, title_aliases, jackgram_only, slot_factory)
 
 
 def _submit_search_tasks_managed(
@@ -1125,32 +1090,19 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
         if order:
             initial_context['release_order'] = order
 
-    # Single cache-only detail unpickle when hooks are unpatched; reused by setup()
-    # when complete so hot searches unpickle TMDB details once instead of 3-4+ times.
-    preloaded_detail, preloaded_complete = (None, False)
-    if (
-        ids.get('tmdb_id')
-        and mode in ('movie', 'movies', 'tv')
-        and _movie_catalog_context is _DEFAULT_MOVIE_CATALOG_CONTEXT
-        and _tv_completed_context is _DEFAULT_TV_COMPLETED_CONTEXT
-    ):
-        preloaded_detail, preloaded_complete = read_cached_tmdb_details(ids, mode)
-    initial_movie_catalog = (
-        _movie_catalog_context(ids, mode, preloaded_detail)
-        if preloaded_detail is not None and _movie_catalog_context is _DEFAULT_MOVIE_CATALOG_CONTEXT
-        else _movie_catalog_context(ids, mode)
-    )
-    initial_tv_completed = (
-        _tv_completed_context(ids, mode, tv_data, initial_context.get('release_order'), preloaded_detail)
-        if preloaded_detail is not None and _tv_completed_context is _DEFAULT_TV_COMPLETED_CONTEXT
-        else _tv_completed_context(ids, mode, tv_data, initial_context.get('release_order'))
-    )
-    identity_state = SearchIdentityState(
-        context=initial_context,
-        movie_catalog=initial_movie_catalog,
-        tv_completed=initial_tv_completed,
-        movie_years=(initial_movie_catalog or {}).get('evidence'),
-    )
+    def identity(context, details):
+        movie = _movie_catalog_context(ids, mode, details)
+        return SearchIdentityState(
+            context=context,
+            movie_catalog=movie,
+            tv_completed=_tv_completed_context(ids, mode, tv_data, context.get('release_order'), details),
+            movie_years=(movie or {}).get('evidence'),
+        )
+
+    # Cached identity can rank local files immediately. Only a complete record
+    # also satisfies the metadata needed for remote search and aliases.
+    preloaded_detail, preloaded_complete = read_cached_tmdb_details(ids, mode)
+    identity_state = identity(initial_context, preloaded_detail)
 
     batch_limit = max(1, min(300, int(setting('indexers_total_results', 10))))
 
@@ -1203,7 +1155,7 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
             except (OSError, ValueError, RuntimeError, SyntaxError, TypeError):
                 return False
         session.auto_play_current = auto_play_current
-    if owned_target and binding is not None:
+    if binding is not None:
         from bobbi_platform.playback_client import capture_transport
         session.indexed_transport = capture_transport(binding=binding)
     active_local_providers = (
@@ -1272,7 +1224,7 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
         nonlocal identity_state
         phase('SETUP_BEGIN')
         transport = getattr(session, 'indexed_transport', None)
-        if transport and transport[0]:
+        if owned_target and transport and transport[0]:
             try:
                 providers = owned_sources.registered_providers(binding)
             except (ValueError, OSError, RuntimeError):
@@ -1325,8 +1277,7 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
         details = {}
         if ids.get('tmdb_id') and mode in ('tv', 'movies'):
             from lib.clients.tmdb.utils import utils as tmdb_utils
-            # Reuse the single hot-cached detail only when get_tmdb_media_details is unpatched.
-            if preloaded_complete and getattr(tmdb_utils.get_tmdb_media_details, '__module__', '') == 'lib.clients.tmdb.utils.utils':
+            if preloaded_complete and preloaded_detail is not None:
                 details = preloaded_detail
             else:
                 details = tmdb_utils.get_tmdb_media_details(ids['tmdb_id'], mode) or {}
@@ -1344,22 +1295,7 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
             next_context['anime_range_context'] = _cinema_anime_range_context(ids, mode, _cinema_release_season(season),
                 _cinema_release_season(target.get('season', season)), int(target.get('episode', episode)), details=details)
 
-        next_movie_catalog = (
-            _movie_catalog_context(ids, mode, details)
-            if _movie_catalog_context is _DEFAULT_MOVIE_CATALOG_CONTEXT
-            else _movie_catalog_context(ids, mode)
-        )
-        next_tv_completed = (
-            _tv_completed_context(ids, mode, tv_data, next_context.get('release_order'), details)
-            if _tv_completed_context is _DEFAULT_TV_COMPLETED_CONTEXT
-            else _tv_completed_context(ids, mode, tv_data, next_context.get('release_order'))
-        )
-        next_state = SearchIdentityState(
-            context=next_context,
-            movie_catalog=next_movie_catalog,
-            tv_completed=next_tv_completed,
-            movie_years=(next_movie_catalog or {}).get('evidence'),
-        )
+        next_state = identity(next_context, details)
         with session.lock:
             identity_state = next_state
             session.movie_years = next_state.movie_years
@@ -1396,7 +1332,7 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
             title_language_mode=title_language_mode, year=inferred_year,
             title_aliases=aliases, jackgram_only=jackgram_only, slot_factory=slot_factory,
             cache_backend=config_proxy, settings_getter=setting,
-            selection_snapshot=selection_snapshot, details=details or None,
+            selection_snapshot=selection_snapshot, details=details,
             movie_identity=state.movie_catalog)
         if ('animegarden' not in removed_defaults and not scoped_addon_url and not jackgram_only
                 and mode == 'tv' and 16 in (ctx.get('genre_ids') or [])):
@@ -1726,22 +1662,6 @@ def auto_play(
     player.run(data=playback_info)
     del player
     return True
-
-
-def stremio_addon_generator(stremio_addons, dialog, show_dialog):
-    from lib.clients.stremio.addon_client import StremioAddonClient
-    for addon in stremio_addons:
-        if show_dialog:
-            update_dialog(addon.manifest.name, "Searching...", dialog)
-        yield StremioAddonClient(addon)
-
-
-def add_task_if_enabled(
-    executor, tasks, setting_key, indexer_key, perform_search, dialog, *args, **kwargs
-):
-    """Add a search task to the task list if the corresponding setting is enabled."""
-    if get_setting(setting_key):
-        tasks.append(executor.submit(perform_search, indexer_key, dialog, *args, **kwargs))
 
 
 def add_task_if_enabled_managed(

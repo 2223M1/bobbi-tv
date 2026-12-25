@@ -1105,6 +1105,8 @@ def submit_managed_tasks(
         return add_managed_fn(*args, **kwargs)
 
     def submit_performer_managed(name, indexer_key, *args, **kwargs):
+        if indexer_key == Indexer.STREMIO and hasattr(manager, 'scope_cancelled'):
+            kwargs.update(deadline=manager.deadline, cancelled=manager.scope_cancelled)
         kwargs["show_dialog"] = False
         if "scoped_addon_url" not in kwargs:
             kwargs["scoped_addon_url"] = scoped_addon_url

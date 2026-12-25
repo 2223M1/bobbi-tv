@@ -262,6 +262,9 @@ class StremioAddonClient(BaseClient):
         media_type: str,
         season: Optional[int],
         episode: Optional[int],
+        *,
+        deadline=None,
+        cancelled=None,
     ) -> List[TorrentStream]:
         from requests.exceptions import Timeout
         from bobbi_core.search_completion import SearchCompletion, SearchResults
@@ -309,7 +312,8 @@ class StremioAddonClient(BaseClient):
             )
 
             timeout_s = max(1, int(self._timeout() or 10))
-            deadline = time.monotonic() + timeout_s
+            local_deadline = time.monotonic() + timeout_s
+            deadline = min(deadline, local_deadline) if deadline is not None else local_deadline
             res = request_with_safe_redirects(
                 self.session.get,
                 url,
@@ -317,19 +321,22 @@ class StremioAddonClient(BaseClient):
                 headers=USER_AGENT_HEADER,
                 timeout=timeout_s,
                 deadline=deadline,
+                cancelled=cancelled,
                 stream=True,
             )
             if res.status_code != 200:
                 if hasattr(res, "close"):
                     res.close()
                 return SearchResults([], SearchCompletion(1, failed=1))
-            data = response_json(res, deadline=deadline)
+            data = response_json(res, deadline=deadline, cancelled=cancelled)
             response = parsed(data)
+            if (cancelled and cancelled()) or time.monotonic() >= deadline:
+                raise TimeoutError
             if not response.completion.complete:
                 return response
             fallback_seconds = self._cache_lifetime()
             ttl = cache_ttl_seconds(data.get("cacheMaxAge"), fallback_seconds)
-            if ttl > 0:
+            if ttl > 0 and not (cancelled and cancelled()) and time.monotonic() < deadline:
                 with contextlib.suppress(Exception):
                     self._cache.set(cache_key, data, timedelta(seconds=ttl))
             kodilog(f"Stremio addon {self.display_name} returned {len(response)} results")

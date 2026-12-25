@@ -136,15 +136,34 @@ def resolve_torrent(source, still_selected, information=None, force_picker=False
                       'file_evidence': evidence, 'torrent_path': result['file_path']}
 
 
+def selection_current(window):
+    """Query completion is not cancellation of a displayed source selection."""
+    pump = getattr(window, 'source_pump', None)
+    check = getattr(pump, 'scope_current', None)
+    return (check is None or check()) and not getattr(getattr(window, 'source_session', None), 'cancelled', False)
+
+
+def _control(window, action, body):
+    if not selection_current(window):
+        raise Cancelled('SELECTION_CHANGED')
+    transport = getattr(getattr(window, 'source_session', None), 'indexed_transport', None)
+    # Legacy dialogs without a search session keep their direct runtime path.
+    invoke = transport[2] if transport is not None else call
+    reply = invoke(action, body)
+    if not selection_current(window):
+        raise Cancelled('SELECTION_CHANGED')
+    return reply
+
+
 def queue_selected(window, source, pack_select=False, subtitle_download=False, local_subtitle=None):
-    if window._selection_locked:
+    if window._selection_locked or not selection_current(window):
         return
     window._selection_locked = True
     window.item_information.pop('episode_binding', None)
     window.item_information.update(selection_policy='exact', request_id=uuid4().hex)
     try:
-        account = call('account_status', {})
-        call('standard_playback', dict(operation='select',
+        account = _control(window, 'account_status', {})
+        _control(window, 'standard_playback', dict(operation='select',
             request_id=window.item_information['request_id'], account=account))
         window.item_information['_account'] = account
     except (OSError, ValueError, RuntimeError):
@@ -192,7 +211,7 @@ def manual_modal(window, base_modal):
         else:
             window._run_progressive_window()
         source = window._pending_selection
-        if source is None:
+        if source is None or not selection_current(window):
             if getattr(window, 'source_pump', None):
                 window.source_pump.cancel()
                 window.source_session.cancel()
@@ -205,7 +224,7 @@ def manual_modal(window, base_modal):
             continue
         request_id = window.item_information.get('request_id')
         def still_selected():
-            return bool(request_id and not xbmc.Monitor().abortRequested()
+            return bool(request_id and selection_current(window) and not xbmc.Monitor().abortRequested()
                         and window.item_information.get('request_id') == request_id
                         and xbmcgui.Window(10000).getProperty(SELECTION) == request_id)
         handoff = None
@@ -229,11 +248,11 @@ def manual_modal(window, base_modal):
                     size=source.size, account=window.item_information['_account'],
                     media=media_key((window.item_information.get('ids') or {}).get('tmdb_id'),
                         window.item_information.get('mode'), tv.get('season'), tv.get('episode')))
-            call('standard_playback', dict(operation='subtitle_start', request_id=request_id,
+            _control(window, 'standard_playback', dict(operation='subtitle_start', request_id=request_id,
                                            data=compact_subtitle_data(subtitle_data)))
             if provider_files:
                 def provider_current():
-                    return still_selected() and call('standard_playback',
+                    return still_selected() and _control(window, 'standard_playback',
                         dict(operation='current', request_id=request_id)).get('current') is True
                 try:
                     data = _provider_file(window, source, options.get('pack_select', False), provider_current)
@@ -276,14 +295,14 @@ def manual_modal(window, base_modal):
                     data['subtitles_path'] = paths
             if not still_selected():
                 return False
-            accepted = call('standard_playback', dict(operation='register', request_id=request_id,
+            accepted = _control(window, 'standard_playback', dict(operation='register', request_id=request_id,
                                                       data=compact_standard_register_data(data, request_id=request_id)))
             if not accepted.get('accepted'):
                 return False
             if accepted.get('subtitles_path'):
                 data['subtitles_path'] = accepted['subtitles_path']
             def ready():
-                return (still_selected() and call('standard_playback',
+                return (still_selected() and _control(window, 'standard_playback',
                     dict(operation='current', request_id=request_id)).get('current') is True)
             # Manual single handoff; no background retry or claim of startup.
             handle = -1 if window.item_information.get('direct_playback_handoff') else get_addon_handle()
@@ -313,7 +332,9 @@ def manual_modal(window, base_modal):
                 window.last_error = '未确认是否已开播，请打开播放控制查看。本次不会自动重试。'
                 xbmcgui.Dialog().ok('bobbi', window.last_error)
                 return False
-        call('standard_playback', dict(operation='cancel', request_id=request_id))
+        if not selection_current(window):
+            return False
+        _control(window, 'standard_playback', dict(operation='cancel', request_id=request_id))
         xbmcgui.Dialog().ok('片源暂不可用', window.last_error)
         # Preserve the actual candidate pool and user's position on retry.
         window._restore_position = window.position

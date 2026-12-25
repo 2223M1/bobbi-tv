@@ -60,6 +60,10 @@ class ProgressiveSearch:
                     self._profile_revoked = True
             except Exception:
                 self._profile_revoked = True
+            if self._profile_revoked:
+                # A completed query leaves its rows selectable. A revoked owner
+                # invalidates the rows too, including any pending manual choice.
+                self.session.cancel()
         return not self._profile_revoked
 
     def scope_cancelled(self):

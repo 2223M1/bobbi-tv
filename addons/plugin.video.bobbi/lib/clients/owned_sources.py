@@ -57,7 +57,7 @@ def play_selected(window, source, *, return_window_id=None, request_sink=None):
     from lib.pan_playback import indexed
     session = getattr(window, 'source_session', None)
     transport = getattr(session, 'indexed_transport', None)
-    if not transport or not transport[0].is_current():
+    if not transport or not transport[0] or not transport[0].is_current():
         return False
     # This is a manual file selection. Do not enter the general URL resolver,
     # or inherit a cloud account/selection reserved for a different card.

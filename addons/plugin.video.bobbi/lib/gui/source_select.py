@@ -601,6 +601,10 @@ class _SourcePicker:
             session.reopen()
 
     def _refresh_progressive_sources(self, capture_focus=True, force=False):
+        from lib.portable import selection_current
+        if not selection_current(self):
+            self.close()
+            return
         # A metadata worker can finish after the final provider revision.
         # Update only header properties; never reset cards or selected identity.
         self._refresh_frontend_metadata(force=force)
@@ -982,6 +986,10 @@ class _SourcePicker:
             self._change_filter('quality_tab', selected_quality)
 
     def _handle_select_action(self, control_id):
+        from lib.portable import selection_current
+        if not selection_current(self):
+            self.close()
+            return
         key, self.position = self._source_cursor()
         if not 0 <= self.position < len(self.list_sources):
             return
