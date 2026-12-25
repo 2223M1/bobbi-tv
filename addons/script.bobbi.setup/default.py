@@ -357,6 +357,10 @@ def main():
             if library_store is not None:
                 library_store.close()
         rows = steps(capabilities, config['library_root'], helper, library_count)
+        if sys.argv[1:] == ['first_run'] and capabilities.get('standard_playback') is True:
+            # Keep Kodi's normal confirmation. Optional sources and BT setup
+            # must not hide the shortest route into an already usable cinema.
+            rows.sort(key=lambda row: row[0] != 'cinema')
         if xbmc.getSkinDir() == 'skin.bobbi.cinema':
             rows.insert(0, ('home_layout', _tr(32073, '首页布局', 'Home layout')))
         rows.append(('ui_sound_volume', _tr(32099, '界面音效音量', 'Interface sound volume')))
@@ -426,8 +430,8 @@ def main():
                 addon.openSettings()
         elif action == 'cinema':
             from bobbi_platform.ce_installer import blocked
-            from bobbi_platform.paths import profile
-            if blocked(profile('script.bobbi.start')):
+            from bobbi_platform.paths import installation_root
+            if blocked(installation_root()):
                 dialog.ok(
                     _tr(32048, '安装尚未完成', 'Setup Incomplete'),
                     _tr(32049, '请打开“波比 TV · 开始使用”，完成恢复后再进入影院。',
@@ -557,7 +561,7 @@ def show_auto_update_policy(dialog):
     if index in (0, 1) and binding.is_current():
         new_on = (index == 0)
         auto_enabled(work, new_on)
-        sync_update_properties(work)
+        sync_update_properties(work, installation=binding.installation)
         if new_on and not current_on and coreelec():
             xbmc.executebuiltin('NotifyAll(bobbi.setup,AutoUpdatePolicyChanged)')
         return True

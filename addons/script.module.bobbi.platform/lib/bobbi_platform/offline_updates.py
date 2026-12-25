@@ -111,20 +111,33 @@ class SignedBundle:
             self.archive = None
             raise
 
-    def read(self, name, maximum):
+    def _member(self, name, maximum):
         item = self.by_file.get(name)
         if item is None or item['size'] != maximum:
             raise UpdateError('Unlisted component read rejected')
         if self.archive.getinfo(name).file_size != maximum:
             raise UpdateError('Offline component length mismatch')
+        return item
+
+    def read(self, name, maximum):
+        item = self._member(name, maximum)
         raw = self.archive.read(name)
         if len(raw) != maximum or hashlib.sha256(raw).hexdigest() != item['sha256']:
             raise UpdateError('Offline component integrity failed')
         return raw
 
     def check_all(self):
+        # Verify every member, including those the current device won't install,
+        # without allocating a second full skin ZIP during preflight.
         for name, item in self.by_file.items():
-            self.read(name, item['size'])
+            self._member(name, item['size'])
+            digest, size = hashlib.sha256(), 0
+            with self.archive.open(name) as stream:
+                for block in iter(lambda: stream.read(256 * 1024), b''):
+                    digest.update(block)
+                    size += len(block)
+            if size != item['size'] or digest.hexdigest() != item['sha256']:
+                raise UpdateError('Offline component integrity failed')
         return self.manifest
 
     def engine(self, addons_root, work_root, is_idle, commit_lease):

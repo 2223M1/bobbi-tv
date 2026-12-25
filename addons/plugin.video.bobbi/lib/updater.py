@@ -19,7 +19,7 @@ def updates_check_addon(automatic=False, monitor=None):
                 or xbmc.getCondVisibility('System.HasModalDialog') or not binding.is_current())
     def notify(tag):
         xbmcgui.Dialog().notification('波比 TV 有新版本', tag + ' · 影院设置 → 更新与恢复', sound=False)
-    return check(work, cancelled, notify)
+    return check(work, cancelled, notify, installation=binding.installation)
 
 
 def get_versions():

@@ -331,8 +331,13 @@ def _release(state, installation):
     if (type(user.get('schema')) is not int or user['schema'] != 1 or user.get('host_pending') is not None
             or user.get('phase') not in ('complete', 'restored')):
         return None
-    # A rolled-back journal describes the attempted version, not the live one.
-    if user['phase'] == 'restored' or (maintained and maintained['sequence'] > user['sequence']):
+    # Older rollback journals name the attempted version. New ones publish
+    # the restored vector, backed by a fresh matching transaction receipt.
+    if user['phase'] == 'restored':
+        attempted = user.get('attempted_sequence')
+        if type(attempted) is not int or attempted < 1:
+            return maintained
+    elif maintained and maintained['sequence'] > user['sequence']:
         return maintained
     seq, tx, versions = user['sequence'], user.get('tx'), user.get('versions')
     items = user.get('items')
@@ -341,6 +346,7 @@ def _release(state, installation):
             or not isinstance(versions, dict) or not isinstance(items, list)
             or len(items) != len(versions) or not 1 <= len(items) <= 64
             or any(not isinstance(i, dict) or type(i.get('had_old')) is not bool for i in items)
+            or (user['phase'] == 'restored' and not all(i['had_old'] for i in items))
             or {i.get('id') for i in items} != set(versions)):
         return None
     proof = _record(installation.parent / tx / 'complete.json', 8192)
@@ -879,7 +885,7 @@ def verified_module(state, addons, executable, module=None, *, installation=None
             return None
 
         if sequence > ZIP_JUKU_CONVERGENCE:
-            if (installation is None or data.get('phase') != 'complete'
+            if (installation is None or data.get('phase') not in ('complete', 'restored')
                     or _record(installation) != data):
                 return None
             versions = data.get('versions')

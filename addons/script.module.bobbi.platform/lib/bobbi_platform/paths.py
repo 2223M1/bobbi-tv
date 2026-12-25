@@ -14,6 +14,15 @@ def _translated_profile_root(addon_id):
     return root
 
 
+def installation_root():
+    """Kodi shares installed add-ons and their recovery journal across profiles."""
+    import xbmcvfs
+    work = Path(xbmcvfs.translatePath('special://masterprofile/addon_data/script.bobbi.start'))
+    if not work.is_absolute():
+        raise ValueError('Absolute installation path required')
+    return work
+
+
 def profile_root(addon_id='script.module.bobbi.platform'):
     """Read the current Kodi ownership boundary without creating directories."""
     return _translated_profile_root(addon_id).resolve()

@@ -205,7 +205,7 @@ def test_kodi_automatic_entry_never_controls_player(tmp_path, monkeypatch, mode)
         if mode == 'switched': state.root = tmp_path/'other'
         if mode == 'stopped': state.stop = True
         return {'tag': 'ce2200', 'sequence': 100}
-    monkeypatch.setattr(notice, 'check', lambda *a: check(*a, lookup=lookup))
+    monkeypatch.setattr(notice, 'check', lambda *a, **kw: check(*a, lookup=lookup, **kw))
     updater = runpy.run_path(str(ROOT/'addons/plugin.video.bobbi/lib/updater.py'))['updates_check_addon']
     assert updater(True, SimpleNamespace(abortRequested=lambda: state.stop)) == (
         'notified' if mode == 'idle' else 'deferred')
@@ -231,3 +231,34 @@ def test_preference_tv_route_preselect_cancel_and_profile(setup_ui, tmp_path, mo
     assert notice.enabled(work) == (choice != 1 or switched)
     assert work.exists() == (choice >= 0 and not switched)
     assert not (tmp_path/'profiles'/'B').exists() and not setup_ui.builtins
+
+
+def test_one_installation_lock_and_live_sequence_but_independent_profile_policy(tmp_path, monkeypatch):
+    from bobbi_platform.paths import installation_root
+    from bobbi_platform.updates import _Lock
+
+    primary = tmp_path / 'master'
+    secondary = tmp_path / 'profiles' / 'B'
+    active = [primary]
+
+    def translate(path):
+        root = primary if path.startswith('special://masterprofile/') else active[0]
+        return str(root / 'addon_data/script.bobbi.start')
+
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=translate))
+    first = notice.NoticeProfile()
+    shared = installation_root()
+    shared.mkdir(parents=True)
+    write_journal(shared, sequence=12, high_watermark=12)
+    notice.auto_enabled(first.root('script.bobbi.start'), False)
+    active[0] = secondary
+    second = notice.NoticeProfile()
+    assert first.installation == second.installation == shared and not first.is_current()
+    own = second.root('script.bobbi.start')
+    assert own != shared and notice.auto_enabled(own)
+    with _Lock(shared / 'installation.lock'):
+        result = notice.check_auto_update(own, lambda: False, reject, installation=shared, lookup=reject)
+        assert result == 'deferred'
+    assert notice.check_auto_update(own, lambda: False, reject, installation=shared,
+        lookup=lambda *a, **k: dict(sequence=12, tag='ce0012')) == 'current'
+    assert not (own / 'installation.json').exists() and not notice.auto_enabled(shared)

@@ -44,6 +44,7 @@ _GLASS_STOCK_TPL = (
     ' --stock-opt-in\nEnvironmentFile=-/run/bobbi-glass/loader.env\n'
 )
 _GLASS_KNOWN_OPTIN_HASHES = frozenset((
+    '1ff7ea02b18b66ebef421d8a151170f7e1b2693bda3aab3f05f90ca59a3580e2',
     '2de4f5e5dd11059ebb55304b5d2b6e5482ad17b9c1fa80346773c5d48a5195dd',
     '91d9edcec1b6b080609659a8eb82b59a8c32f0e8bc8fe63a704eabcbf4432f3b',
     'c4bcf36c5b3b6c78b6b4ce6459ae6112ff4d7eac50db9ac73956825e271131a1',
@@ -212,11 +213,34 @@ def read_installation(work):
             or type(value.get('high_watermark', 0)) is not int
             or value.get('high_watermark', 0) < 0):
         raise UpdateError('INSTALLATION_JOURNAL_INVALID')
+    previous = value.get('previous_program')
+    if previous is not None and (
+            not isinstance(previous, dict) or set(previous) - {'sequence', 'versions', 'recovery_archive'}
+            or type(previous.get('sequence')) is not int
+            or not 0 < previous['sequence'] <= value.get('high_watermark', 0)
+            or not isinstance(previous.get('versions'), dict) or set(previous['versions']) != MANAGED
+            or not all(row['had_old'] for row in value['items'])):
+        raise UpdateError('INSTALLATION_JOURNAL_INVALID')
     return value
 
 
 def installed_watermark(state):
-    return max(state.get('high_watermark', 0), state.get('sequence', 0))
+    """Only a verified generation advances the floor, including after rollback."""
+    if not state:
+        return 0
+    if state.get('phase') in ('complete', 'activation_pending'):
+        return max(state.get('high_watermark', 0), state.get('sequence', 0))
+    return state.get('high_watermark', state.get('sequence', 0))
+
+
+def installed_sequence(state):
+    """Legacy restored journals name the attempted generation, not the live one."""
+    if not state or state.get('host_pending'):
+        return None
+    if state.get('phase') == 'complete' or (
+            state.get('phase') == 'restored' and type(state.get('attempted_sequence')) is int):
+        return state['sequence']
+    return None
 
 
 def _staging_path(root):
@@ -242,6 +266,7 @@ class Installer:
     def __init__(self, addons, work, host, trust=None):
         self.addons, self.work = _safe_path(addons), _safe_path(work)
         self.host, self.trust = host, trust or load_trust()
+        self.preferences = self.work
         self.work.mkdir(parents=True, exist_ok=True)
         self.addons.mkdir(parents=True, exist_ok=True)
         if (self.work == self.addons or self.addons in self.work.parents
@@ -516,6 +541,23 @@ class Installer:
             raise UpdateError('HOST_RESTORE_NOT_CONFIRMED')
         state['phase'] = 'restored'
         state.pop('host_pending', None)
+        previous = state.pop('previous_program', None)
+        if previous is not None:
+            # _restore_preflight verified the complete old vector, and Kodi
+            # just acknowledged its enablement. Do not lower the high watermark.
+            state['attempted_sequence'] = state['sequence']
+            state.pop('recovery_archive', None)
+            state.update(previous)
+        self._publish_terminal(state)
+
+    def _publish_terminal(self, state):
+        from .ce_recovery import record_transaction
+        # A crash after publishing a terminal journal must not leave the glass
+        # loader without proof. Before publication recovery is still repeatable.
+        try:
+            record_transaction(self, state)
+        except (OSError, ValueError, UpdateError):
+            pass  # An unproven tree stays protected and cannot qualify live glass.
         self._write(state)
 
     def _activate(self, state):
@@ -525,12 +567,8 @@ class Installer:
             raise UpdateError('HOST_ACTIVATION_NOT_CONFIRMED')
         self._revert_glass_opt_in(state)
         state['phase'] = 'complete'
-        self._write(state)
-        from .ce_recovery import record_transaction, prune_retired_backups
-        try:
-            record_transaction(self, state)
-        except (OSError, ValueError, UpdateError):
-            pass  # Missing retirement proof means protected, never disposable.
+        self._publish_terminal(state)
+        from .ce_recovery import prune_retired_backups
         try:
             prune_retired_backups(self, state)
         except (OSError, ValueError, UpdateError):
@@ -639,8 +677,7 @@ class Installer:
                 # Before preparation cleanup, dependencies, journals or code
                 # changes. Sequence alone says nothing about data readability.
                 catalog_compatibility.check_bundle(self.userdata, signed)
-                watermark = max(previous.get('high_watermark', 0),
-                    previous['sequence'] if previous['phase'] == 'complete' else 0) if previous else 0
+                watermark = installed_watermark(previous)
                 if restoring:
                     from .ce_recovery import RecoveryStore
                     store = RecoveryStore(self.work, self.trust)
@@ -682,6 +719,12 @@ class Installer:
                             if r['id'] in MANAGED})
                     if previous:
                         state['previous_tx'] = previous['tx']
+                        live = installed_sequence(previous)
+                        if (live and live <= watermark and all(r['had_old'] for r in items)
+                                and set(previous.get('versions', {})) == MANAGED):
+                            state['previous_program'] = dict(sequence=live, versions=previous['versions'])
+                            if previous.get('recovery_archive'):
+                                state['previous_program']['recovery_archive'] = previous['recovery_archive']
                     if restoring:
                         glass_plan = self._plan_glass_opt_in_revert(stage)
                         if glass_plan is not None:

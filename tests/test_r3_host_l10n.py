@@ -350,3 +350,30 @@ def test_existing_zh_cn_setting_with_missing_language_addon_provisions_pack_on_u
     assert res['locale'] == 'resource.language.zh_cn'
     assert 'resource.language.zh_cn' in enabled_addons
     assert (addons / 'resource.language.zh_cn/addon.xml').is_file()
+
+
+def test_initial_zh_choice_survives_missing_pack_until_same_installer_has_payload(tmp_path, monkeypatch):
+    addons, userdata = tmp_path / 'addons', tmp_path / 'userdata'
+    work = userdata / 'addon_data/script.bobbi.start'
+    work.mkdir(parents=True)
+    (addons / 'script.module.pycryptodome').mkdir(parents=True)
+    locale = 'resource.language.en_gb'
+    assert classify_language_profile(locale, work=work, addons_root=addons, userdata_root=userdata) == 'fresh_managed'
+    (userdata / 'sources.xml').write_text('<sources/>')
+    state, attempts, choices = [], [], []
+    installer = SimpleNamespace(addons=addons, work=work, userdata=userdata, trust=None,
+                                _read=lambda: state[0] if state else None)
+    host = SimpleNamespace(locale=lambda: locale, details=lambda addon: None)
+    dialog = SimpleNamespace(select=lambda *a, **kw: choices.append(0) or 0, ok=lambda *a: None)
+
+    def pack(*args, payload, **kw):
+        attempts.append(payload)
+        return dict(ok=bool(payload), version='1.0.0', reason='missing')
+
+    monkeypatch.setattr(ui, 'ensure_zh_cn_ready_and_selected', pack)
+    assert ensure_host_language(host, installer, dialog)['action'] == 'pack_unavailable'
+    assert not (work / LANGUAGE_MARKER).exists()
+    state.append({'phase': 'complete'})
+    assert ensure_host_language(host, installer, dialog, payload='verified.zip')['action'] == 'selected_zh_cn'
+    assert attempts == [None, 'verified.zip'] and choices == [0]
+    assert ensure_host_language(host, installer, dialog)['action'] == 'already_initialized'

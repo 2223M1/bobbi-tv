@@ -6,7 +6,7 @@ from pathlib import Path
 def ready():
     import xbmcvfs
     path = Path(xbmcvfs.translatePath(
-        'special://profile/addon_data/script.bobbi.start/installation.json'))
+        'special://masterprofile/addon_data/script.bobbi.start/installation.json'))
     if not path.exists():
         return True
     try:

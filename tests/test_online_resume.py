@@ -281,7 +281,7 @@ def test_resume_through_actual_install_menu_preserves_data_until_complete(entry,
     monkeypatch.setattr(online, '_open', resumed)
     ui.main(online=True)
     assert entry.env.installer._read()['phase'] == 'complete'
-    assert entry.commands == ['RunScript(script.bobbi.setup)']
+    assert entry.commands == ['RunScript(script.bobbi.setup,first_run)']
     assert (entry.env.user/'watching').read_text() == 'user-history'
     # Completed transport blobs now remain for the next full-generation update.
     # Neither the delivered archive nor a partial checkpoint may remain.

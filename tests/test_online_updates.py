@@ -214,7 +214,7 @@ def test_real_entry_online_install_preserves_user_data(entry, monkeypatch, route
     env = entry.env
     assert env.installer._read()['phase'] == 'complete'
     assert env.installer._read()['sequence'] == 1
-    assert entry.commands == ['RunScript(script.bobbi.setup)']
+    assert entry.commands == ['RunScript(script.bobbi.setup)' if route == 'menu' else 'RunScript(script.bobbi.setup,first_run)']
     assert (env.user/'watching').read_text() == 'user-history'
     assert (env.addons/'plugin.user.other/keep').read_text() == 'other-addon'
     assert not list((env.work/'downloads').glob('online-*.zip'))

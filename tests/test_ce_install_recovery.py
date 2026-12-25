@@ -124,3 +124,48 @@ def test_intermediate_pending_restore_is_normalized_before_old_service_boot(inst
     actor._write(state)
     assert installer(actor.addons.parent).recover()
     assert installer(actor.addons.parent)._read()['phase'] == 'restored'
+
+
+@pytest.mark.parametrize('fault', ['phase:staged', 'phase:switching', 'move'])
+def test_interrupted_unverified_upgrade_can_be_discovered_again(installed, fault):
+    from bobbi_platform.ce_installer import installed_watermark
+    from bobbi_platform.ce_update_notice import check
+    from bobbi_platform.ce_glass_boot import _release
+
+    crash(installed, 'apply', fault)
+    resumed = installer(installed.addons.parent)
+    assert resumed.recover()
+    state = resumed._read()
+    assert installed_watermark(state) == 1
+    assert state['sequence'] == 1 and set(state['versions'].values()) == {'1.0.0'}
+    assert state['attempted_sequence'] == 2
+    assert _release(resumed.work / 'absent', resumed.state)['sequence'] == 1
+    offered = []
+    check(resumed.work, lambda: False, offered.append, lookup=lambda *a, **k: dict(sequence=2, tag='ce0002'))
+    assert offered == ['CE0002']
+    resumed.apply(installed.addons.parent / 'two.zip')
+    assert resumed._read()['sequence'] == 2
+
+
+def test_completed_journal_has_receipt_even_if_process_dies_on_publication(installed):
+    from bobbi_platform.ce_glass_boot import _release
+
+    crash(installed, 'apply', 'phase:complete')
+    assert _release(installed.work / 'absent', installed.state)['sequence'] == 2
+
+
+def test_explicit_rollback_retains_anti_downgrade_but_reports_the_running_version(installed):
+    from bobbi_platform.ce_installer import installed_watermark
+    from bobbi_platform.ce_glass_boot import _release
+    from bobbi_platform.ce_recovery import retired_transaction
+
+    installed.apply(installed.addons.parent / 'two.zip')
+    installed.rollback()
+    state = installed._read()
+    assert state['phase'] == 'restored' and state['sequence'] == 1
+    assert installed_watermark(state) == 2 and state['attempted_sequence'] == 2
+    assert _release(installed.work / 'absent', installed.state)['sequence'] == 1
+    assert retired_transaction(installed.work, state['tx'], dict(
+        phase='complete', high_watermark=4, tx='d' * 32, previous_tx='c' * 32)) is not None
+    with pytest.raises(UpdateError, match='GENERATION_NOT_NEWER'):
+        installed.apply(installed.addons.parent / 'two.zip')

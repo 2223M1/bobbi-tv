@@ -373,6 +373,7 @@ def test_needs_upgrade_never_calls_fake_install_addon_and_supports_native_rechec
     ))
     monkeypatch.setattr('bobbi_platform.android_ui.bundled_host', lambda: False)
     monkeypatch.setattr(ui, 'profile', lambda *a, **kw: work_dir)
+    monkeypatch.setattr(ui, 'installation_root', lambda: work_dir)
     monkeypatch.setattr(ui, 'readable_text', lambda *a, **kw: True)
     monkeypatch.setattr(ui, 'ensure_host_language', lambda *a, **kw: {'action': 'already_initialized'})
     monkeypatch.setattr(ui, 'Installer', lambda addons_p, work_p, host_obj: Installer(addons_p, work_p, host_obj, trust=trust))

@@ -249,8 +249,16 @@ def test_unattended_auto_online_installs_signed_update_without_modal_prompts(ent
     start_xml.write_text('<addon id="script.bobbi.start" version="0.0.1"/>', encoding='utf-8')
     assert ui.ensure_entry_synced_from_recovery(entry.env.work, entry.env.addons, trust=signing[1]) is True
     assert ET.fromstring(start_xml.read_bytes()).get('version') == '2.0.0'
-    # Idempotent when already synced and all bootstrap files match byte-for-byte
-    assert ui.ensure_entry_synced_from_recovery(entry.env.work, entry.env.addons, trust=signing[1]) is False
+    # A healthy boot verifies only the two inputs to the installed launcher.
+    with monkeypatch.context() as scope:
+        reads = []
+        read = ui.SignedBundle.read
+        def record_read(bundle, name, maximum):
+            reads.append(name.split('/')[0])
+            return read(bundle, name, maximum)
+        scope.setattr(ui.SignedBundle, 'read', record_read)
+        assert ui.ensure_entry_synced_from_recovery(entry.env.work, entry.env.addons, trust=signing[1]) is False
+        assert reads == ['script.bobbi.start', 'script.module.bobbi.platform']
 
     # 7. Same-version addon.xml (2.0.0) with missing/corrupt bootstrap module -> detected & repaired!
     boot_target = entry.env.addons / 'script.bobbi.start' / 'bootstrap' / 'bobbi_platform' / 'online_updates.py'

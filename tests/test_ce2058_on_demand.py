@@ -197,3 +197,20 @@ def test_direct_diagnostics_entry_survives_unreadable_general_configuration(setu
     monkeypatch.setitem(sys.modules, 'bobbi_platform.diagnostics_ui', SimpleNamespace(show=seen.append))
     setup_ui.module.main()
     assert seen == [setup_ui.dialog] and setup_ui.called == []
+
+
+@pytest.mark.parametrize('standard', [True, False])
+def test_first_run_offers_cinema_first_only_if_player_is_ready(setup_ui, monkeypatch, standard):
+    module = setup_ui.module
+    monkeypatch.setattr(module, 'probe', lambda *args: {'standard_playback': standard})
+    monkeypatch.setattr(module.xbmc, 'getSkinDir', lambda: 'skin.estuary')
+    monkeypatch.setattr(module.xbmcgui, 'Dialog', lambda: setup_ui.dialog, raising=False)
+    monkeypatch.setattr(sys, 'argv', ['default.py', 'first_run'])
+    monkeypatch.setitem(sys.modules, 'bobbi_platform.library_ui', SimpleNamespace(
+        registry=lambda *args: SimpleNamespace(sources=lambda: [], close=lambda: None)))
+    setup_ui.choice = -1
+    module.main()
+    rows = setup_ui.selections[0][1]
+    assert (rows[0] == '进入波比影院') == standard
+    assert len(set(rows)) == len(rows) and '进入波比影院' in rows
+    assert not setup_ui.builtins

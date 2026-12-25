@@ -130,7 +130,7 @@ class AutoUpdateCheck:
             from bobbi_platform.ce_install_ui import ensure_entry_synced_from_recovery
             init_binding = NoticeProfile()
             if init_binding.is_current():
-                ensure_entry_synced_from_recovery(init_binding.root('script.bobbi.start'))
+                ensure_entry_synced_from_recovery(init_binding.installation)
         except Exception:
             pass
         monitor = self.monitor or xbmc.Monitor()
@@ -142,7 +142,7 @@ class AutoUpdateCheck:
                     delay = 60
                     continue
                 work = binding.root('script.bobbi.start')
-                sync_update_properties(work)
+                sync_update_properties(work, installation=binding.installation)
                 player = xbmc.Player()
 
                 def cancelled():
@@ -166,7 +166,8 @@ class AutoUpdateCheck:
                 def dispatch(_tag):
                     xbmc.executebuiltin('RunScript(script.bobbi.start,auto)', False)
 
-                outcome = check_auto_update(work, cancelled, dispatch, notify=notify)
+                outcome = check_auto_update(work, cancelled, dispatch, notify=notify,
+                                            installation=binding.installation)
                 if outcome == 'deferred':
                     delay = 25
                 elif outcome in ('dispatched', 'cooldown'):

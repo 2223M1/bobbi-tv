@@ -25,10 +25,10 @@ from .bootstrap_i18n import (
     tr,
     verify_zh_cn_archive,
 )
-from .ce_installer import Installer, MANAGED, PlaybackActive, blocked, installed_watermark, read_installation
+from .ce_installer import Installer, MANAGED, PlaybackActive, blocked, installed_sequence, installed_watermark, read_installation
 from .kodi import rpc
 from .offline_updates import SignedBundle
-from .paths import ProfileBinding, profile
+from .paths import ProfileBinding, installation_root, profile
 from .updates import UpdateError, _Lock, _atomic, _json, _safe_path, archive_rows, auto_update_enabled
 from .upstream_addons import (
     DIRECTORY_CONFLICT,
@@ -564,7 +564,7 @@ def _has_historical_kodi_footprint(addons_root, userdata_root):
         if (u / 'sources.xml').is_file() or (u / 'mediasources.xml').is_file():
             return True
     if addons_root is not None and Path(addons_root).is_dir():
-        allowed = OWNED_COMPONENTS | {'packages', 'temp'}
+        allowed = OWNED_COMPONENTS | {'packages', 'temp', 'script.module.pycryptodome'}
         for child in Path(addons_root).iterdir():
             if child.name.startswith('.'):
                 continue
@@ -773,13 +773,21 @@ def ensure_host_language(host, installer, dialog, *, payload=None, rpc_fn=None):
     except UpdateError:
         return dict(action='skipped_addon_state_unknown')
 
+    preferences = getattr(installer, 'preferences', installer.work)
     category = classify_language_profile(
         current_locale,
-        work=installer.work,
+        work=preferences,
         addons_root=installer.addons,
         userdata_root=getattr(installer, 'userdata', None),
         bobbi_installed=bobbi_installed,
     )
+    # A small online launcher can have no language pack until the download
+    # completes. Carry consent only within this run, for this locale and profile.
+    pending = getattr(installer, '_pending_language', None)
+    if (payload and pending and pending[:2] == (preferences, current_locale)
+            and category != 'already_initialized'):
+        category = pending[2]
+    installer._pending_language = None
     if category in ('already_initialized', 'explicit_existing'):
         if normalize_locale(current_locale) == 'zh_cn':
             try:
@@ -796,49 +804,37 @@ def ensure_host_language(host, installer, dialog, *, payload=None, rpc_fn=None):
                     rpc_fn=call_rpc,
                 )
                 if result['ok']:
-                    _write_language_marker(installer.work, 'repaired_existing_zh_cn', ZH_CN_ADDON_ID)
+                    _write_language_marker(preferences, 'repaired_existing_zh_cn', ZH_CN_ADDON_ID)
                     return dict(action=category, locale=ZH_CN_ADDON_ID, version=result['version'], repaired=True)
                 return dict(action='pack_unavailable', locale=current_locale, reason=result['reason'])
         if category == 'already_initialized':
             return dict(action='already_initialized', locale=current_locale)
-        _write_language_marker(installer.work, 'preserved_existing', current_locale or 'resource.language.en_gb')
+        _write_language_marker(preferences, 'preserved_existing', current_locale or 'resource.language.en_gb')
         return dict(action='preserved_existing', locale=current_locale)
 
-    if category == 'fresh_managed':
-        result = ensure_zh_cn_ready_and_selected(
-            host, installer.addons, dialog, payload=payload, trust=installer.trust, rpc_fn=call_rpc
+    automatic = category == 'fresh_managed'
+    choice = 0
+    if not automatic and category != 'selected_zh_cn':
+        choice = dialog.select(
+            tr('lang_prompt_title', locale='en_gb'),
+            [tr('lang_opt_zh', locale='en_gb'), tr('lang_opt_keep_en', locale='en_gb')],
+            preselect=0,
         )
-        if result['ok']:
-            _write_language_marker(installer.work, 'default_zh_cn', ZH_CN_ADDON_ID)
-            return dict(action='default_zh_cn', locale=ZH_CN_ADDON_ID, version=result['version'])
-        # Missing/corrupt pack: keep current language and NEVER write a fake completion marker!
-        if hasattr(dialog, 'ok'):
-            dialog.ok(
-                tr('lang_pack_unavailable_title', locale=current_locale),
-                tr('lang_pack_unavailable_body', locale=current_locale),
-            )
-        return dict(action='pack_unavailable', locale=current_locale, reason=result['reason'])
-
-    # category == 'ambiguous_historical': highlight Chinese as default (preselect=0), allow keeping English.
-    # Ensure prompt is readable even if Default font lacks CJK (bilingual EN/ZH options).
-    choice = dialog.select(
-        tr('lang_prompt_title', locale='en_gb'),
-        [tr('lang_opt_zh', locale='en_gb'), tr('lang_opt_keep_en', locale='en_gb')],
-        preselect=0,
-    )
     if choice < 0:
         # Cancelled: keep current language and NEVER write a fake completion marker!
         return dict(action='cancelled', locale=current_locale)
     if choice == 1:
-        _write_language_marker(installer.work, 'kept_current', current_locale or 'resource.language.en_gb')
+        _write_language_marker(preferences, 'kept_current', current_locale or 'resource.language.en_gb')
         return dict(action='kept_current', locale=current_locale)
 
     result = ensure_zh_cn_ready_and_selected(
         host, installer.addons, dialog, payload=payload, trust=installer.trust, rpc_fn=call_rpc
     )
     if result['ok']:
-        _write_language_marker(installer.work, 'selected_zh_cn', ZH_CN_ADDON_ID)
-        return dict(action='selected_zh_cn', locale=ZH_CN_ADDON_ID, version=result['version'])
+        decision = 'default_zh_cn' if automatic else 'selected_zh_cn'
+        _write_language_marker(preferences, decision, ZH_CN_ADDON_ID)
+        return dict(action=decision, locale=ZH_CN_ADDON_ID, version=result['version'])
+    installer._pending_language = (preferences, current_locale, 'fresh_managed' if automatic else 'selected_zh_cn')
     if hasattr(dialog, 'ok'):
         dialog.ok(
             tr('lang_pack_unavailable_title', locale=current_locale),
@@ -907,7 +903,7 @@ def install_online(installer, host, dialog, *, outcome=None):
     try:
         progress.create(tr('online_title', host=host), tr('online_checking', host=host))
         cancelled = lambda: host.monitor.abortRequested() or progress.iscanceled()
-        track, mirrors = selected_track(installer.work), {}
+        track, mirrors = selected_track(installer.preferences), {}
         offer = latest(cancelled, track=track, report=mirrors)
         state = installer._read() or {}
         watermark = installed_watermark(state)
@@ -931,7 +927,7 @@ def install_online(installer, host, dialog, *, outcome=None):
                 'online_offer_body',
                 host=host,
                 track=tr('track_stable' if track == 'stable' else 'track_preview', host=host),
-                installed=state.get('sequence', tr('not_installed', host=host)),
+                installed=installed_sequence(state) or tr('not_installed', host=host),
                 tag=offer['tag'].upper(),
                 mirror=mirror_lbl,
             ),
@@ -1028,6 +1024,18 @@ def _extract_expected_entry_tree(entry_bytes, entry_row, plat_bytes, plat_row):
     return expected
 
 
+def _signed_entry(signed):
+    """The launcher is assembled only from these two signed components."""
+    rows = {row['id']: row for row in signed.manifest['components']}
+    entry = rows.get('script.bobbi.start')
+    platform = rows.get('script.module.bobbi.platform')
+    if not entry or not platform:
+        return None, None
+    return entry, _extract_expected_entry_tree(
+        signed.read(entry['file'], entry['size']), entry,
+        signed.read(platform['file'], platform['size']), platform)
+
+
 def _entry_tree_matches_live(live_entry, expected_files):
     if not live_entry.is_dir() or live_entry.is_symlink():
         return False
@@ -1068,15 +1076,11 @@ def _sync_entry_core(bundle_path, root, active_trust, *, host=None, work_path=No
         if expected_sequence is not None and manifest.get('sequence') != expected_sequence:
             out.update(status='skipped_sequence')
             return False
-        entry_row = next((r for r in manifest['components'] if r['id'] == 'script.bobbi.start'), None)
-        plat_row = next((r for r in manifest['components'] if r['id'] == 'script.module.bobbi.platform'), None)
-        if entry_row is None or plat_row is None:
+        entry_row, expected_files = _signed_entry(signed)
+        if entry_row is None:
             out.update(status='skipped_missing_component')
             return False
-        entry_bytes = signed.read(entry_row['file'], entry_row['size'])
-        plat_bytes = signed.read(plat_row['file'], plat_row['size'])
 
-    expected_files = _extract_expected_entry_tree(entry_bytes, entry_row, plat_bytes, plat_row)
     live_entry = _safe_path(root / 'script.bobbi.start')
     live_xml = live_entry / 'addon.xml'
     live_ver = None
@@ -1233,6 +1237,17 @@ def ensure_entry_synced_from_recovery(work, addons_root=None, trust=None, *, hos
                     candidates.append(child.name)
             for name in candidates:
                 try:
+                    # This no-op check cannot replace the launcher. Verify the
+                    # signed manifest and the two component hashes needed for an
+                    # exact comparison. A repair still validates the full archive.
+                    candidate = store.path(name)
+                    with SignedBundle(candidate, active_trust, 'coreelec') as signed:
+                        if signed.manifest['sequence'] != seq:
+                            continue
+                        entry, files = _signed_entry(signed)
+                        if entry and _entry_tree_matches_live(root / 'script.bobbi.start', files):
+                            out.update(status='unchanged', version=entry['version'])
+                            return False
                     point = store.inspect(name)
                 except (OSError, ValueError, UpdateError, BadZipFile):
                     continue
@@ -1270,7 +1285,8 @@ def install_auto_online(installer, host, *, outcome=None):
     import xbmcgui
     from .online_updates import latest, Cancelled, selected_track
     from .online_components import download
-    if not auto_update_enabled(installer.work):
+    preferences = getattr(installer, "preferences", installer.work)
+    if not auto_update_enabled(preferences):
         return False
     xbmc_mod = getattr(host, 'xbmc', _xbmc)
     monitor = getattr(host, 'monitor', None)
@@ -1296,7 +1312,7 @@ def install_auto_online(installer, host, *, outcome=None):
 
     selected = None
     try:
-        track = selected_track(installer.work)
+        track = selected_track(preferences)
 
         def ineligible():
             if abort_fn():
@@ -1310,7 +1326,7 @@ def install_auto_online(installer, host, *, outcome=None):
             if not profile_ok():
                 return True
             try:
-                if not auto_update_enabled(installer.work) or selected_track(installer.work) != track:
+                if not auto_update_enabled(preferences) or selected_track(preferences) != track:
                     return True
             except Exception:
                 return True
@@ -1749,8 +1765,8 @@ def main(payload=None, online=False, storage=False, auto=False):
             diagnostic_root = profile_root()
         except (ValueError, OSError, RuntimeError, AttributeError, ImportError):
             pass
-        installer = Installer(xbmcvfs.translatePath('special://home/addons'),
-                              profile('script.bobbi.start'), host)
+        installer = Installer(xbmcvfs.translatePath('special://home/addons'), installation_root(), host)
+        installer.preferences = profile('script.bobbi.start')
         if auto:
             stage = 'auto'
             state_now = installer._read()
@@ -1799,7 +1815,7 @@ def main(payload=None, online=False, storage=False, auto=False):
             1 if first else dialog.select(tr('menu_title', host=host), actions)))
         if choice == 7:
             from .online_updates import selected_track, TRACKS
-            current = selected_track(installer.work)
+            current = selected_track(installer.preferences)
             selected = dialog.select(
                 tr('track_title', host=host),
                 [tr('track_opt_stable', host=host), tr('track_opt_preview', host=host)],
@@ -1808,7 +1824,7 @@ def main(payload=None, online=False, storage=False, auto=False):
             if selected in (0, 1) and (selected == 0 or dialog.yesno(
                     tr('track_preview_confirm_title', host=host),
                     tr('track_preview_confirm_body', host=host))):
-                selected_track(installer.work, TRACKS[selected])
+                selected_track(installer.preferences, TRACKS[selected])
             return
         if choice == 6:
             stage = 'rollback'
@@ -1894,7 +1910,8 @@ def main(payload=None, online=False, storage=False, auto=False):
             return
         if choice == 0:
             stage = 'settings'
-            xbmc.executebuiltin('RunScript(script.bobbi.setup)')
+            command = 'RunScript(script.bobbi.setup,first_run)' if first else 'RunScript(script.bobbi.setup)'
+            xbmc.executebuiltin(command)
     except Exception as error:
         if str(error).startswith('DEPENDENCY_HANDOFF_OPENED:'):
             if hasattr(xbmc, 'log'):

@@ -4,9 +4,9 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
-from .ce_installer import installed_watermark, read_installation
+from .ce_installer import installed_sequence, installed_watermark, read_installation
 from .online_updates import Cancelled, latest, selected_track
-from .paths import ProfileBinding
+from .paths import ProfileBinding, installation_root
 from .updates import Busy, UpdateError, _Lock, _atomic, _json, _safe_path, auto_update_enabled
 
 MAX_LEGACY_SETTINGS_BYTES = 256 * 1024
@@ -15,8 +15,13 @@ _AUTO_ATTEMPTS = {}
 
 
 class NoticeProfile(ProfileBinding):
-    # Capture the *same* profile whose journal and preference we read.
+    # Policy and notifications are personal. The installed code, transaction
+    # lock and rollback floor are shared by every profile using these add-ons.
     ADDONS = ('script.bobbi.start',)
+
+    @property
+    def installation(self):
+        return installation_root()
 
 
 def coreelec(os_release=Path('/etc/os-release')):
@@ -36,7 +41,7 @@ def supported():
         return False  # The bundled Android application owns its APK updates.
     try:
         binding = NoticeProfile()
-        state = read_installation(binding.root('script.bobbi.start'))
+        state = read_installation(binding.installation)
         return bool(state and state['phase'] in ('complete', 'restored')
                     and not state.get('host_pending') and binding.is_current())
     except (OSError, RuntimeError, ValueError, UpdateError):
@@ -120,8 +125,8 @@ def enabled(work, value=None, *, legacy_settings=None):
     return result
 
 
-def _context(work, *, legacy_settings=None):
-    state = read_installation(work)
+def _context(work, *, legacy_settings=None, installation=None):
+    state = read_installation(installation or work)
     if not state or state['phase'] not in ('complete', 'restored') or state.get('host_pending'):
         return None
     if not enabled(work, legacy_settings=legacy_settings):
@@ -129,10 +134,10 @@ def _context(work, *, legacy_settings=None):
     return selected_track(work), installed_watermark(state), state['tx']
 
 
-def check(work, cancelled, notify, *, lookup=latest, legacy_settings=None):
+def check(work, cancelled, notify, *, lookup=latest, legacy_settings=None, installation=None):
     if cancelled():
         return 'deferred'
-    context = _context(work, legacy_settings=legacy_settings)
+    context = _context(work, legacy_settings=legacy_settings, installation=installation)
     if context is None:
         return 'inactive'
     track, watermark, _ = context
@@ -140,7 +145,7 @@ def check(work, cancelled, notify, *, lookup=latest, legacy_settings=None):
         offer = lookup(cancelled, track=track)
     except Cancelled:
         return 'deferred'
-    if cancelled() or _context(work, legacy_settings=legacy_settings) != context:
+    if cancelled() or _context(work, legacy_settings=legacy_settings, installation=installation) != context:
         return 'deferred'
     if offer['sequence'] <= watermark:
         return 'current'
@@ -163,7 +168,7 @@ def reset_auto_update_cooldowns():
     _AUTO_ATTEMPTS.clear()
 
 
-def sync_update_properties(work=None):
+def sync_update_properties(work=None, *, installation=None):
     """Sync Bobbi.AutoUpdate.* and Bobbi.Update.CurrentSeq to Window(10000)."""
     try:
         import xbmcgui
@@ -173,6 +178,7 @@ def sync_update_properties(work=None):
             if not binding.is_current():
                 return None
             work = binding.root('script.bobbi.start')
+            installation = binding.installation
         work = Path(work)
         on = auto_enabled(work)
         en = current_locale() == 'en_gb'
@@ -181,8 +187,8 @@ def sync_update_properties(work=None):
             if on else
             ('Off (Disabled)' if en else '已禁止自动更新')
         )
-        state = read_installation(work)
-        seq = int(state.get('sequence', 0)) if isinstance(state, dict) else 0
+        state = read_installation(installation or work)
+        seq = installed_sequence(state) or 0
         seq_label = f'CE{str(seq)[-4:]}' if seq >= 2026100000 else (str(seq) if seq > 0 else '')
         win = xbmcgui.Window(10000)
         win.setProperty('Bobbi.AutoUpdate.Enabled', 'true' if on else 'false')
@@ -205,17 +211,19 @@ def _install_lock_busy(work):
         return True
 
 
-def check_auto_update(work, cancelled, dispatch, notify=None, *, lookup=latest, cooldown_seconds=300, clock=time.monotonic):
+def check_auto_update(work, cancelled, dispatch, notify=None, *, installation=None, lookup=latest,
+                      cooldown_seconds=300, clock=time.monotonic):
     """Discover newer signed release when idle and dispatch unattended update if auto-update is enabled."""
     if cancelled():
         return 'deferred'
     work = Path(work)
-    state = read_installation(work)
+    installation = installation or work
+    state = read_installation(installation)
     if not state or state['phase'] not in ('complete', 'restored') or state.get('host_pending'):
         return 'inactive'
     if not auto_enabled(work):
         return 'disabled'
-    if _install_lock_busy(work):
+    if _install_lock_busy(installation):
         return 'deferred'
     track, watermark, tx = selected_track(work), installed_watermark(state), state['tx']
     try:
@@ -224,7 +232,7 @@ def check_auto_update(work, cancelled, dispatch, notify=None, *, lookup=latest, 
         return 'deferred'
     if cancelled():
         return 'deferred'
-    now_state = read_installation(work)
+    now_state = read_installation(installation)
     if (not now_state or now_state.get('tx') != tx or now_state['phase'] not in ('complete', 'restored')
             or now_state.get('host_pending') or not auto_enabled(work)):
         return 'deferred'
