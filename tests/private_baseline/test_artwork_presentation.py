@@ -23,12 +23,12 @@ class Item:
 @pytest.fixture
 def endpoint(tmp_path, monkeypatch):
     import xbmcvfs
-    from bobbi_core import image_cache as images
+    from bobbi_core import artwork as images
     calls = []
     real = images._configuration
     monkeypatch.setattr(xbmcvfs, 'translatePath', lambda _: str(tmp_path))
     monkeypatch.setattr(images, '_configuration', lambda path: (calls.append(path), real(path))[1])
-    monkeypatch.setattr(images, 'fetch', lambda *a, **kw: pytest.fail('No presentation HTTP'))
+    monkeypatch.setattr('socket.socket.connect', lambda *a, **kw: pytest.fail('No presentation HTTP'))
     def publish(port=12345):
         (tmp_path / 'image-runtime.json').write_text(json.dumps(dict(port=port, token='a' * 64)))
     publish()

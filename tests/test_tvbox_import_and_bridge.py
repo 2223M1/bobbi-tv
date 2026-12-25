@@ -498,7 +498,7 @@ def test_router_dispatches_source_import_manage_phone_without_tmdb_init(monkeypa
         'xbmcplugin',
         SimpleNamespace(endOfDirectory=lambda h, succeeded=True, cacheToDisc=True: ended.append((h, succeeded, cacheToDisc))),
     )
-    assert router._get_route_handler('source_import_manage_phone') is router._route_stremio
+    assert router.ROUTE_BY_ACTION['source_import_manage_phone'].module == 'lib.clients.stremio.manage_phone'
 
     monkeypatch.setattr(sys, 'argv', ['plugin://plugin.video.bobbi/', '-1', '?action=source_import_manage_phone'])
     router.addon_router()

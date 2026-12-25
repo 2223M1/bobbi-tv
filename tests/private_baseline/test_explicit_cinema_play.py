@@ -50,8 +50,8 @@ def test_explicit_detail_play_uses_captured_settings_only(entry_filters, monkeyp
                             {'id': 42, 'title': 'Fixture', 'external_ids': {}})
         assert catalog.handle_am6b_open_item(dict(params, id='42'))
     else:
-        from lib import navigation
-        navigation.search(dict(params, query='Fixture', ids=json.dumps({'tmdb_id': 42}),
+        from lib.search import run_search_entry
+        run_search_entry(dict(params, query='Fixture', ids=json.dumps({'tmdb_id': 42}),
                                tv_data=json.dumps({'season': 1, 'episode': 2})))
     assert observed == ([(True, 2160)] if case == 'enabled' else [(False, None)])
 
@@ -324,8 +324,8 @@ def test_detail_through_real_search_and_native_picker(entry_filters, monkeypatch
                             {'id': 42, 'title': 'Fixture', 'external_ids': {}})
         assert catalog.handle_am6b_open_item(dict(mode=mode, id='42', bobbi_play='1'))
     else:
-        from lib import navigation
-        navigation.search(dict(mode=mode, bobbi_play='1', query='Fixture', ids=json.dumps({'tmdb_id': 42}),
+        from lib.search import run_search_entry
+        run_search_entry(dict(mode=mode, bobbi_play='1', query='Fixture', ids=json.dumps({'tmdb_id': 42}),
                                tv_data=json.dumps({'season': 1, 'episode': 2})))
     if change != 'unchanged' or extra:
         assert not selected

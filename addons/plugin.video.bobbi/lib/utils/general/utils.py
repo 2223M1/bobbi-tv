@@ -291,11 +291,14 @@ def make_listing(data):
 
 
 def set_watched_file(data, database=None, *, result_sink=None):
+    if database is None:
+        from lib.db.pickle_db import pickle_db as database
+
     if data.get("_pan_file"):
         from lib.db.file_history import FileHistory
 
         result = FileHistory(
-            pickle_db if database is None else database,
+            database,
             report=lambda code: kodilog("[FILE-HISTORY] " + code),
         ).save_result(data)
         # Both existing writers reach this branch. A sink is an explicit local
@@ -335,10 +338,12 @@ def set_watched_file(data, database=None, *, result_sink=None):
         from lib.cinema.frontend_contract import history_owner_prefix
 
         title = history_owner_prefix(data) + title
-    return (pickle_db if database is None else database).set_item(key="jt:lfh", subkey=title, value=data)
+    return database.set_item(key="jt:lfh", subkey=title, value=data)
 
 
 def set_watched_title(title, ids, mode, tg_data="", media_type="", library_data=None):
+    from lib.db.pickle_db import pickle_db
+
     payload = {
         "timestamp": datetime.now().strftime("%a, %d %b %Y %I:%M %p"),
         "ids": ids,
@@ -348,22 +353,7 @@ def set_watched_title(title, ids, mode, tg_data="", media_type="", library_data=
     if library_data:
         payload.update(library_data)
 
-    # These two namespaces describe one search event. Stage both changes before
-    # the atomic writer reads/merges/syncs the shared pickle database.
-    database = pickle_db
-    database.set_item(key="jt:lth", subkey=title, value=payload, commit=False)
-
-    library_payload = {
-        "title": title,
-        "ids": ids,
-        "mode": media_type if mode == "multi" else mode,
-        "tg_data": tg_data,
-        "timestamp": payload["timestamp"],
-    }
-    if library_data:
-        library_payload.update(library_data)
-    database.set_item(key="jt:lib", subkey=title, value=library_payload, commit=False)
-    database.commit()
+    pickle_db.save_title(title, payload)
     cache.delete("library_view|tv")
     cache.delete("library_view|movies")
 

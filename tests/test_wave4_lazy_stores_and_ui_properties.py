@@ -237,7 +237,7 @@ def test_bobbi_entry_cleans_up_loaded_stores_without_importing_unused_ones(tmp_p
         fake_cache = SimpleNamespace(close=lambda: events.append('cache_close'))
         fake_pickle = SimpleNamespace(reset=lambda: events.append('pickle_reset'))
         sys.modules['lib.db.cached'] = SimpleNamespace(cache=fake_cache, RuntimeCache=FakeRuntimeCache)
-        sys.modules['lib.utils.general.utils'] = SimpleNamespace(pickle_db=fake_pickle)
+        monkeypatch.setitem(sys.modules, 'lib.db.pickle_db', SimpleNamespace(pickle_db=fake_pickle))
 
         def failing_router(**kw):
             raise RuntimeError('route boom')

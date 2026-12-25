@@ -724,7 +724,7 @@ class Session:
                 result = self.future.result()
                 self.lease.commit(lambda: self._complete(kind, value, result))
             except Exception as error:
-                self.lease.commit(lambda: self._failed(kind, value, error))
+                self.lease.commit(lambda failure=error: self._failed(kind, value, failure))
             self.future = self.owner = None
             self._idle_backoff = 1.0
             self.next_work = 0

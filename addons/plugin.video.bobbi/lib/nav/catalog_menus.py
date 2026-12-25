@@ -1,16 +1,10 @@
-"""Catalog menus, cached menu builders, TMDb/Trakt/Anime/Telegram browse actions, and TorrServer listings."""
+"""Catalogue menus, search categories and TorrServer listings."""
 import json
 import os
 
 from xbmcplugin import addDirectoryItem
 
-import lib.nav.library_history as library_history_navigation
-from lib.api.trakt.trakt import ProviderException
-from lib.api.trakt.trakt_utils import is_trakt_auth
-from lib.clients.catalog_hub import list_merged_catalogs
-from lib.clients.tmdb.tmdb import TmdbClient
-from lib.clients.trakt.trakt import TraktClient
-from lib.db.cached import RuntimeCache, cache
+from lib.db.cached import cache
 from lib.utils.general.items_menus import (
     animation_items,
     anime_items,
@@ -29,7 +23,6 @@ from lib.utils.general.utils import (
 )
 from lib.utils.kodi.utils import (
     ADDON_PATH,
-    JACKTORR_ADDON,
     action_url_run,
     add_directory_items_batch,
     apply_section_view,
@@ -42,26 +35,6 @@ from lib.utils.kodi.utils import (
     play_info_hash,
     translation,
 )
-from lib.utils.torrent.display_metadata import get_display_metadata, prune_display_metadata
-from lib.utils.torrent.torrserver_init import get_torrserver_api
-
-
-def _menu_condition_signature(items):
-    signature = []
-    for item in items:
-        condition = item.get("condition")
-        signature.append(True if condition is None else bool(condition()))
-    return tuple(signature)
-
-
-def _get_cached_menu_entries(cache_key, builder, *builder_args, **builder_kwargs):
-    cached_menu_entries = RuntimeCache.get(cache_key)
-    if cached_menu_entries is not None:
-        return cached_menu_entries
-
-    menu_entries = builder(*builder_args, **builder_kwargs)
-    RuntimeCache.set(cache_key, menu_entries)
-    return menu_entries
 
 
 def _build_search_item_menu_entries(items, mode=None, filter_api=None):
@@ -126,37 +99,10 @@ def _animation_item_menu_entries(mode):
     )
 
 
-def _animation_menu_entries():
+def _media_choices(action):
     return [
-        {
-            "url": build_url("animation_item", mode="tv"),
-            "name": translation(90007),
-            "icon": "tv.png",
-            "is_folder": True,
-        },
-        {
-            "url": build_url("animation_item", mode="movies"),
-            "name": translation(90008),
-            "icon": "movies.png",
-            "is_folder": True,
-        },
-    ]
-
-
-def _anime_menu_entries():
-    return [
-        {
-            "url": build_url("anime_item", mode="tv"),
-            "name": translation(90007),
-            "icon": "tv.png",
-            "is_folder": True,
-        },
-        {
-            "url": build_url("anime_item", mode="movies"),
-            "name": translation(90008),
-            "icon": "movies.png",
-            "is_folder": True,
-        },
+        {"url": build_url(action, mode="tv"), "name": 90007, "icon": "tv.png"},
+        {"url": build_url(action, mode="movies"), "name": 90008, "icon": "movies.png"},
     ]
 
 
@@ -164,84 +110,39 @@ def _anime_item_menu_entries(mode):
     return _build_search_item_menu_entries(anime_items, mode=mode)
 
 
-def _render_cached_menu_entries(menu_entries, cache=True):
-    directory_items = []
-    for menu_entry in menu_entries:
-        directory_items.append(
-            (
-                menu_entry["url"],
-                build_list_item(menu_entry["name"], menu_entry["icon"]),
-                menu_entry.get("is_folder", True),
-            )
-        )
-    add_directory_items_batch(directory_items)
+def _add_menu_rows(entries):
+    rows = []
+    for entry in entries:
+        label = entry["name"]
+        if isinstance(label, int):
+            label = translation(label)
+        rows.append((entry["url"], build_list_item(label, entry["icon"]), entry.get("is_folder", True)))
+    add_directory_items_batch(rows)
 
 
-def render_menu(items, cache=True, cache_key=None, condition_results=None):
-    def _build_menu_entries():
-        menu_entries = []
-        for index, item in enumerate(items):
-            condition_met = (
-                condition_results[index]
-                if condition_results is not None
-                else "condition" not in item or bool(item["condition"]())
-            )
-            if not condition_met:
-                continue
-            name = item["name"]
-            if isinstance(name, int):
-                name = translation(name)
-            menu_entries.append(
-                {
-                    "name": name,
-                    "icon": item["icon"],
-                    "url": build_url(item["action"], **item.get("params", {})),
-                    "is_folder": item.get("is_folder", True),
-                }
-            )
-        return menu_entries
-
-    menu_entries = (
-        _build_menu_entries()
-        if not cache_key
-        else _get_cached_menu_entries(cache_key, _build_menu_entries)
+def render_menu(items, cache=True):
+    _add_menu_rows(
+        dict(item, url=build_url(item["action"], **item.get("params", {})))
+        for item in items if "condition" not in item or item["condition"]()
     )
-    _render_cached_menu_entries(menu_entries)
     end_of_directory(cache=cache)
 
 
 def root_menu():
     set_pluging_category(translation(90069))
-    condition_results = _menu_condition_signature(root_menu_items)
-    render_menu(
-        root_menu_items,
-        cache=False,
-        cache_key=f"nav.root:{condition_results}",
-        condition_results=condition_results,
-    )
+    render_menu(root_menu_items(), cache=False)
     apply_section_view("view.main")
 
 
 def animation_menu(params):
-    _render_cached_menu_entries(
-        _get_cached_menu_entries(
-            "nav.animation_menu",
-            _animation_menu_entries,
-        )
-    )
+    _add_menu_rows(_media_choices("animation_item"))
     end_of_directory()
     apply_section_view("view.main")
 
 
 def animation_item(params):
     mode = params.get("mode")
-    _render_cached_menu_entries(
-        _get_cached_menu_entries(
-            f"nav.animation_item:{mode}",
-            _animation_item_menu_entries,
-            mode,
-        )
-    )
+    _add_menu_rows(_animation_item_menu_entries(mode))
     end_of_directory()
     if mode == "tv":
         apply_section_view("view.tvshows")
@@ -285,6 +186,8 @@ def telegram_menu(params):
 
 
 def search_jackgram(params):
+    import lib.nav.library_history as library_history_navigation
+
     jparams = dict(params)
     jparams["jackgram_only"] = "true"
     jparams["history_key"] = "direct_jackgram"
@@ -293,63 +196,41 @@ def search_jackgram(params):
     return library_history_navigation.search_direct(jparams)
 
 
-def search_tmdb_year(params):
-    mode = params["mode"]
-    submode = params["submode"]
-    page = int(params["page"])
-    year = int(params["year"])
-
-    set_content_type(mode)
-    TmdbClient.tmdb_search_year(mode, submode, year, page)
-
-
-def search_tmdb_genres(params):
-    mode = params["mode"]
-    submode = params["submode"]
-    genre_id = params["genre_id"]
-    page = int(params["page"])
-
-    set_content_type(mode)
-    TmdbClient.tmdb_search_genres(mode, genre_id, page, submode=submode)
-
-
 def tv_shows_items(params):
+    from lib.clients.catalog_hub import list_merged_catalogs
+
     set_pluging_category(translation(90007))
     stremio_only = get_setting("stremio_only_catalogs", False)
 
     if not stremio_only:
-        _render_cached_menu_entries(
-            _get_cached_menu_entries(
-                "nav.tv_items:default",
-                _tv_menu_entries,
-            )
-        )
+        _add_menu_rows(_tv_menu_entries())
     list_merged_catalogs(menu_type="series", sub_menu_type="series")
     end_of_directory()
     apply_section_view("view.main")
 
 
 def movies_items(params):
+    from lib.clients.catalog_hub import list_merged_catalogs
+
     set_pluging_category(translation(90008))
     stremio_only = get_setting("stremio_only_catalogs", False)
 
     if not stremio_only:
-        _render_cached_menu_entries(
-            _get_cached_menu_entries(
-                "nav.movie_items:default",
-                _movie_menu_entries,
-            )
-        )
+        _add_menu_rows(_movie_menu_entries())
     list_merged_catalogs(menu_type="movie", sub_menu_type="movie")
     end_of_directory()
     apply_section_view("view.main")
 
 
 def direct_menu(params):
+    import lib.nav.library_history as library_history_navigation
+
     library_history_navigation.search_direct({"mode": "direct"})
 
 
 def trakt_group_menu(params):
+    from lib.api.trakt.trakt_utils import is_trakt_auth
+
     mode = params["mode"]
     group = params["group"]
 
@@ -469,56 +350,37 @@ def search_menu(params):
 
 def anime_menu(params):
     set_pluging_category(translation(90009))
-    _render_cached_menu_entries(
-        _get_cached_menu_entries(
-            "nav.anime_menu",
-            _anime_menu_entries,
-        )
-    )
+    _add_menu_rows(_media_choices("anime_item"))
     end_of_directory()
     apply_section_view("view.main")
 
 
 def anime_item(params):
+    from lib.clients.catalog_hub import list_merged_catalogs
+
     set_pluging_category(translation(90009))
     mode = params.get("mode")
     stremio_only = get_setting("stremio_only_catalogs", False)
 
     if mode == "tv":
         if not stremio_only:
-            _render_cached_menu_entries(
-                _get_cached_menu_entries(
-                    "nav.anime_item:tv",
-                    _anime_item_menu_entries,
-                    mode,
-                )
-            )
+            _add_menu_rows(_anime_item_menu_entries(mode))
         list_merged_catalogs(menu_type="anime", sub_menu_type="series")
     if mode == "movies":
         if not stremio_only:
-            _render_cached_menu_entries(
-                _get_cached_menu_entries(
-                    "nav.anime_item:movies",
-                    _anime_item_menu_entries,
-                    mode,
-                )
-            )
+            _add_menu_rows(_anime_item_menu_entries(mode))
         list_merged_catalogs(menu_type="anime", sub_menu_type="movie")
     end_of_directory()
     apply_section_view("view.main")
 
 
 def tv_menu(params):
+    from lib.clients.catalog_hub import list_merged_catalogs
+
     set_pluging_category(translation(90010))
     list_merged_catalogs(menu_type="tv")
     end_of_directory()
     apply_section_view("view.main")
-
-
-def search(params):
-    from lib.search import run_search_entry
-
-    run_search_entry(params)
 
 
 def _normalize_torrent_category(category):
@@ -537,6 +399,9 @@ def _torrent_categories(torrent_list):
 
 
 def _add_torrent_items(torrent_list):
+    from lib.utils.torrent.display_metadata import get_display_metadata
+    from lib.utils.torrent.torrserver_init import get_torrserver_api
+
     api = get_torrserver_api()
     for torrent in torrent_list:
         info_hash = torrent.get("hash")
@@ -626,6 +491,10 @@ def _add_torrent_items(torrent_list):
 
 
 def torrents(params):
+    from lib.utils.torrent.display_metadata import prune_display_metadata
+    from lib.utils.torrent.torrserver_init import get_torrserver_api
+    from lib.utils.kodi.utils import JACKTORR_ADDON
+
     if not JACKTORR_ADDON:
         notification(translation(30253))
         end_of_directory(cache=False)
@@ -745,6 +614,9 @@ def search_item(params):
     page = int(params.get("page", 1))
 
     if api == "trakt":
+        from lib.api.trakt.trakt import ProviderException
+        from lib.clients.trakt.trakt import TraktClient
+
         try:
             result = TraktClient.handle_trakt_query(
                 query, category, mode, page, submode, api, params=params
@@ -767,6 +639,7 @@ def search_item(params):
         if submode == "people_menu":
             people_menu(mode)
         else:
+            from lib.clients.tmdb.tmdb import TmdbClient
             TmdbClient.handle_tmdb_query(params)
     elif api == "mdblist":
         mdblist_menu(mode)
@@ -775,6 +648,9 @@ def search_item(params):
 
 
 def trakt_list_content(params):
+    from lib.api.trakt.trakt import ProviderException
+    from lib.clients.trakt.trakt import TraktClient
+
     mode = params.get("mode")
     set_content_type(mode)
     try:
@@ -793,6 +669,9 @@ def trakt_list_content(params):
 
 
 def list_trakt_page(params):
+    from lib.api.trakt.trakt import ProviderException
+    from lib.clients.trakt.trakt import TraktClient
+
     mode = params.get("mode")
     set_content_type(mode)
     try:
@@ -811,6 +690,8 @@ def list_trakt_page(params):
 
 
 def anime_search(params):
+    from lib.clients.tmdb.tmdb import TmdbClient
+
     mode = params.get("mode")
     page = params.get("page", 1)
     category = params.get("category")
@@ -819,6 +700,8 @@ def anime_search(params):
 
 
 def next_page_anime(params):
+    from lib.clients.tmdb.tmdb import TmdbClient
+
     mode = params.get("mode")
     set_content_type(mode)
     TmdbClient.handle_tmdb_anime_query(

@@ -6,7 +6,6 @@ is cooperative I/O, not a claim of forcibly interruptible libc getaddrinfo.
 """
 import http.client
 import ipaddress
-import json
 import re
 import secrets
 import socket

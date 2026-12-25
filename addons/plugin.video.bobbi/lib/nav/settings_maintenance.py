@@ -1,37 +1,12 @@
-"""Settings, view choosers, cache clearing, logs, downloads menu, and mock dialog actions."""
+"""Settings, view choosers, downloads and confirmed maintenance actions."""
 from xbmcplugin import addDirectoryItem
 
-from lib.gui.custom_dialogs import (
-    download_dialog_mock,
-    resume_dialog_mock,
-    run_next_mock,
-    source_select_mock,
-)
-from lib.utils.general.utils import (
-    build_list_item,
-    clear_all_cache,
-    clear_database_cache as utils_clear_database_cache,
-    clear_debrid_cache as utils_clear_debrid_cache,
-    clear_mdblist_cache as utils_clear_mdblist_cache,
-    clear_stremio_cache as utils_clear_stremio_cache,
-    clear_tmdb_cache as utils_clear_tmdb_cache,
-    clear_trakt_db_cache,
-    set_content_type,
-    set_pluging_category,
-    show_log_export_dialog,
-)
+from lib.utils.general.utils import build_list_item, clear_all_cache, set_content_type, set_pluging_category
 from lib.utils.kodi.settings import addon_settings, subtitle_automation_enabled
-from lib.utils.kodi.settings_backup import (
-    export_settings_backup as kodi_export_settings_backup,
-    factory_reset_action as kodi_factory_reset_action,
-    reset_all_settings_action as kodi_reset_all_settings_action,
-    restore_settings_backup as kodi_restore_settings_backup,
-)
 from lib.utils.kodi.utils import (
     ADDON_PATH,
     apply_section_view,
     build_url,
-    burst_addon_settings,
     capture_current_view_id,
     clear_cached_settings,
     end_of_directory,
@@ -42,7 +17,6 @@ from lib.utils.kodi.utils import (
     save_view_id,
     translation,
 )
-from lib.utils.torrentio.utils import open_providers_selection
 
 
 def _translate_view_label(label):
@@ -185,74 +159,6 @@ def settings(params):
     clear_cached_settings()
 
 
-def export_settings_backup(params):
-    kodi_export_settings_backup(params)
-
-
-def restore_settings_backup(params):
-    kodi_restore_settings_backup(params)
-
-
-def reset_all_settings(params):
-    kodi_reset_all_settings_action(params)
-
-
-def factory_reset(params):
-    kodi_factory_reset_action(params)
-
-
 def clear_all_cached(params):
     clear_all_cache()
     notification(translation(30244))
-
-
-def clear_trakt_cache(params):
-    clear_trakt_db_cache()
-
-
-def clear_tmdb_cache(params):
-    utils_clear_tmdb_cache()
-
-
-def clear_stremio_cache(params):
-    utils_clear_stremio_cache()
-
-
-def clear_debrid_cache(params):
-    utils_clear_debrid_cache()
-
-
-def clear_mdblist_cache(params):
-    utils_clear_mdblist_cache()
-
-
-def clear_database_cache(params):
-    utils_clear_database_cache()
-
-
-def kodi_logs(params):
-    show_log_export_dialog(params)
-
-
-def open_burst_config(params):
-    burst_addon_settings()
-
-
-def torrentio_selection(params):
-    open_providers_selection()
-
-
-def test_run_next(params):
-    run_next_mock()
-
-
-def test_source_select(params):
-    source_select_mock()
-
-
-def test_resume_dialog(params):
-    resume_dialog_mock()
-
-
-def test_download_dialog(params):
-    download_dialog_mock()

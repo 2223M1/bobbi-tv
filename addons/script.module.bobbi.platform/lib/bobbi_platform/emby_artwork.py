@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 from urllib.request import Request
 import zlib
 
-from bobbi_core.image_cache import _configuration, media_type
+from bobbi_core.artwork import _configuration
 from .libraries import Registry
 from .server_http import Session, address
 
@@ -110,6 +110,7 @@ def _dimensions(width, height):
 
 def thumbnail_type(raw, declared):
     """Check declared type, container structure, bounded raster dimensions and payload."""
+    from bobbi_core.image_cache import media_type
     if not 0 < len(raw) <= MAX_BYTES:
         raise ValueError('IMAGE_LENGTH')
     kind = media_type(raw)

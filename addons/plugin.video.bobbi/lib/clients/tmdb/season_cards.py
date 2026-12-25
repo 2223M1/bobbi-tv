@@ -3,7 +3,6 @@
 Cards never fetch details while rendering. This is presentation data only: no
 playback route, library identity, search title or episode order is rewritten.
 """
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import date, timedelta
 import hashlib
@@ -12,7 +11,6 @@ import os
 from pathlib import Path
 import sys
 import tempfile
-from threading import Lock
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit
 from bobbi_platform.artwork import image_batch, image_url as tmdb_image_url
@@ -314,6 +312,8 @@ def hydrate(_params=None):
 
 
 def _hydrate_owned():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Lock
     import xbmc
     from lib.db.cached import cache
     from lib.utils.tmdb_init import ensure_tmdb_init

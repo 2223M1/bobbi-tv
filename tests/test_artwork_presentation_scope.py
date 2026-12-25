@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'addons/script.module.bobbi.core/lib'))
-from bobbi_core import image_cache as core_images
+from bobbi_core import artwork as core_images
 from bobbi_platform import artwork as images
 
 
@@ -19,7 +19,7 @@ def endpoint(tmp_path, monkeypatch):
     real = core_images._configuration
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _: str(tmp_path)))
     monkeypatch.setattr(core_images, '_configuration', lambda path: (calls.append(path), real(path))[1])
-    monkeypatch.setattr(core_images, 'fetch', lambda *a, **kw: pytest.fail('No presentation HTTP'))
+    monkeypatch.setattr('socket.socket.connect', lambda *a, **kw: pytest.fail('No presentation HTTP'))
     def publish(port=12345, root=tmp_path):
         root.mkdir(exist_ok=True)
         (root / 'image-runtime.json').write_text(json.dumps(dict(port=port, token='a' * 64)))
@@ -153,3 +153,19 @@ def test_pure_projection_does_not_discover_any_profile(endpoint, monkeypatch):
     with core_images.image_batch(root):
         assert ':12345/' in core_images.image_url('/p.jpg')
     assert len(calls) == 1
+
+
+def test_rendering_a_poster_in_a_cold_interpreter_does_not_import_the_http_server():
+    import subprocess
+    root = Path(__file__).resolve().parents[1] / 'addons'
+    script = """
+import sys
+sys.path[:0] = sys.argv[1:]
+from bobbi_platform.artwork import image_batch, image_url
+with image_batch():
+    assert image_url('/p.jpg', 'w342') == 'https://image.tmdb.org/t/p/w342/p.jpg'
+assert not {'http.server', 'bobbi_core.image_cache', 'bobbi_core.metadata_transport'} & sys.modules.keys()
+"""
+    subprocess.run([sys.executable, '-IB', '-c', script,
+                    str(root / 'script.module.bobbi.platform/lib'),
+                    str(root / 'script.module.bobbi.core/lib')], check=True)

@@ -347,7 +347,7 @@ def test_emby_home_rail_survives_boot_runtime_token_rotation_when_revision_match
     )
     store = SimpleNamespace(
         emby_binding=lambda: (source, 'bind-1'),
-        sources=lambda: [source],
+        sources=lambda *, kind: [source] if kind == source.kind else [],
         source_snapshot=lambda sid: (source, 'rev-1'),
         close=lambda: None,
     )

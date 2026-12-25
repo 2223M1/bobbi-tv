@@ -254,4 +254,4 @@ def test_router_am6b_streaming_search_bypasses_prepare_catalog():
     route = router.ROUTE_BY_ACTION['am6b_streaming_search']
     assert route.bypass_prepare_catalog is True
     assert route.ensure_tmdb is False
-    assert 'am6b_streaming_search' in router._AM6B_FAST_ACTIONS
+    assert route.group == 'am6b_fast'

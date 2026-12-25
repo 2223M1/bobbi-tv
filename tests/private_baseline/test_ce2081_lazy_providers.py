@@ -66,6 +66,60 @@ def test_real_search_route_does_not_import_navigation(monkeypatch):
         assert name != 'lib.navigation', 'Picker must not import unrelated navigation providers'
         return original(name, *args, **kwargs)
     monkeypatch.setattr(builtins, '__import__', guarded)
-    router._route_core('search', params)
+    router._invoke_spec(router.ROUTE_BY_ACTION['search'], 'search', params)
     assert calls == [params]
     assert calls[0] is params
+
+
+def test_cold_entry_points_with_the_real_module_graph():
+    root = Path(__file__).resolve().parents[2]
+    script = '''
+import inspect, runpy, socket, sys
+def offline(*args, **kwargs):
+    raise AssertionError("Importing a route contacted a server")
+socket.socket.connect = socket.getaddrinfo = offline
+fixture = runpy.run_path("tests/private_baseline/conftest.py")
+try:
+    from lib.utils.general import utils
+    assert "pickle_db" not in vars(utils)
+    utils.set_watched_title("Fixture", {"tmdb_id": 7}, "tv")
+    assert utils.set_watched_file({"title": "File%20One"})
+    from lib.db.pickle_db import pickle_db
+    saved = pickle_db.database
+    assert saved["jt:lth"]["Fixture"]["ids"] == {"tmdb_id": 7}
+    assert saved["jt:lib"]["Fixture"]["title"] == "Fixture"
+    assert list(saved["jt:lfh"].values())[0]["title"] == "File One"
+
+    from lib.nav import catalog_menus as menu
+    rows = []
+    menu.add_directory_items_batch = rows.extend
+    menu.end_of_directory = lambda **kwargs: None
+    menu.build_list_item = lambda title, icon: title
+    menu.build_url = lambda action: action
+    visible = {"name": 90007, "action": "first", "icon": "tv.png"}
+    for language in ("zh", "en"):
+        translations = []
+        def label(resource):
+            translations.append(resource)
+            return language + str(resource)
+        menu.translation = label
+        menu.render_menu([visible, dict(visible, condition=lambda: False)])
+        assert translations == [90007]
+        assert rows[-1] == ("first", language + "90007", True)
+
+    from lib.api import tmdbv3api
+    for name in tmdbv3api.__all__:
+        assert callable(getattr(tmdbv3api, name)), name
+    from lib.router import ROUTE_BY_ACTION, _resolve_callable
+    for action, spec in ROUTE_BY_ACTION.items():
+        if spec.custom:
+            inspect.signature(spec.custom).bind(action, {})
+        else:
+            target = _resolve_callable(spec.module, spec.attr_map[action])
+            inspect.signature(target).bind(*([{}] if spec.pass_params else []))
+finally:
+    fixture["pytest_sessionfinish"](None, 0)
+'''
+    result = subprocess.run([sys.executable, '-IB', '-c', script], cwd=root,
+                            capture_output=True, text=True, encoding='utf-8', timeout=30)
+    assert result.returncode == 0, result.stderr

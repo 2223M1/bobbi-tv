@@ -1,25 +1,39 @@
-from .objs.account import Account
-from .objs.auth import Authentication
-from .objs.certification import Certification
-from .objs.change import Change
-from .objs.collection import Collection
-from .objs.company import Company
-from .objs.configuration import Configuration
-from .objs.credit import Credit
-from .objs.discover import Discover
-from .objs.episode import Episode
-from .objs.find import Find
-from .objs.genre import Genre
-from .objs.group import Group
-from .objs.keyword import Keyword
-from .objs.list import List
-from .objs.movie import Movie
-from .objs.network import Network
-from .objs.person import Person
-from .objs.provider import Provider
-from .objs.review import Review
-from .objs.search import Search
-from .objs.season import Season
-from .objs.trending import Trending
-from .objs.tv import TV
-from .tmdb import TMDb
+"""Load only the requested TMDb resource, preserving the existing public names."""
+from importlib import import_module
+
+_RESOURCES = {
+    "Account": ".objs.account",
+    "Authentication": ".objs.auth",
+    "Certification": ".objs.certification",
+    "Change": ".objs.change",
+    "Collection": ".objs.collection",
+    "Company": ".objs.company",
+    "Configuration": ".objs.configuration",
+    "Credit": ".objs.credit",
+    "Discover": ".objs.discover",
+    "Episode": ".objs.episode",
+    "Find": ".objs.find",
+    "Genre": ".objs.genre",
+    "Group": ".objs.group",
+    "Keyword": ".objs.keyword",
+    "List": ".objs.list",
+    "Movie": ".objs.movie",
+    "Network": ".objs.network",
+    "Person": ".objs.person",
+    "Provider": ".objs.provider",
+    "Review": ".objs.review",
+    "Search": ".objs.search",
+    "Season": ".objs.season",
+    "Trending": ".objs.trending",
+    "TV": ".objs.tv",
+    "TMDb": ".tmdb",
+}
+__all__ = tuple(_RESOURCES)
+
+
+def __getattr__(name):
+    if name not in _RESOURCES:
+        raise AttributeError(name)
+    value = getattr(import_module(_RESOURCES[name], __name__), name)
+    globals()[name] = value
+    return value

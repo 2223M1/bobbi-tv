@@ -22,4 +22,4 @@ def test_details_dispatches_only_to_the_resident_owner(monkeypatch):
     monkeypatch.setattr(sys, 'argv', ['plugin://plugin.video.bobbi/', '-1', '?action=playback_details'])
     assert router.addon_router() == 'published'
     assert calls == [{'action': 'playback_details'}]
-    assert router._is_gui_action('playback_details')
+    assert router.ROUTE_BY_ACTION['playback_details'].group == 'gui'

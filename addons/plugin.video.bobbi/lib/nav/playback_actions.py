@@ -3,20 +3,10 @@ import json
 
 from xbmcgui import ListItem
 
-from lib.clients.youtube_resolver import extract_video_id, resolve_item_trailer
-from lib.db.cached import cache
-from lib.player import JacktookPLayer
-from lib.utils.kodi.utils import (
-    execute_builtin,
-    get_addon_handle,
-    is_youtube_addon_enabled,
-    kodilog,
-    notification,
-    translation,
-)
-
 
 def play_autoscraped(params):
+    from lib.db.cached import cache
+    from lib.player import JacktookPLayer
     from lib.utils.kodi.settings import auto_play_enabled
     from lib.utils.player.utils import get_autoscrape_cache_key
 
@@ -60,6 +50,12 @@ def play_url(params):
 
 
 def play_trailer(params):
+    from lib.clients.youtube_resolver import extract_video_id, resolve_item_trailer
+    from lib.utils.kodi.utils import (
+        execute_builtin, get_addon_handle, is_youtube_addon_enabled,
+        kodilog, notification, translation,
+    )
+
     resolve_handle = params.get("resolve") == "1" and get_addon_handle() >= 0
     if resolve_handle:
         from xbmcplugin import setResolvedUrl

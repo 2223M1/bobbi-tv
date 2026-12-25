@@ -3,9 +3,6 @@ import json
 from threading import Thread
 import time
 
-from lib.api.trakt.trakt import ProviderException, TraktAPI
-from lib.nav.catalog_menus import _notify_trakt_request_failure, render_menu
-from lib.utils.general.items_menus import nuvio_menu_items
 from lib.utils.general.utils import set_pluging_category
 from lib.utils.kodi.utils import (
     apply_section_view,
@@ -20,10 +17,13 @@ _NUVIO_LIBRARY_BACKGROUND_SIZE = "original"
 
 
 def trakt_auth(params):
+    from lib.api.trakt.trakt import TraktAPI
     TraktAPI().auth.trakt_authenticate()
 
 
 def trakt_auth_revoke(params):
+    from lib.api.trakt.trakt import ProviderException, TraktAPI
+    from lib.nav.catalog_menus import _notify_trakt_request_failure
     try:
         TraktAPI().auth.trakt_revoke_authentication()
     except ProviderException as error:
@@ -160,8 +160,10 @@ def trakt_discard_playback(params):
 
 
 def nuvio_menu(params):
+    from lib.nav.catalog_menus import render_menu
+    from lib.utils.general.items_menus import nuvio_menu_items
     set_pluging_category(translation(91038))
-    render_menu(nuvio_menu_items, cache=False)
+    render_menu(nuvio_menu_items(), cache=False)
     apply_section_view("view.main")
 
 

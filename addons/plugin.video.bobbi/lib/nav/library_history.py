@@ -28,9 +28,6 @@ from lib.utils.kodi.utils import (
     show_keyboard,
     translation,
 )
-from lib.utils.views.last_files import show_last_files
-from lib.utils.views.last_titles import show_last_titles
-from lib.utils.views.weekly_calendar import show_weekly_calendar
 
 
 def _maybe_clear_library(mode, params):
@@ -114,6 +111,7 @@ def library_movies(params):
 
 
 def library_calendar(params):
+    from lib.utils.views.weekly_calendar import show_weekly_calendar
     show_weekly_calendar(library=True)
 
 
@@ -126,10 +124,7 @@ def remove_from_library(params):
 def clear_library(params):
     from lib.utils.views.library import clear_library_items, show_library_items
 
-    kodilog(f"clear_library action invoked with params={params}")
-
     confirmed = Dialog().yesno(translation(90201), translation(90691))
-    kodilog(f"clear_library confirmation result={confirmed}")
     if not confirmed:
         return
 
@@ -267,12 +262,15 @@ def clear_search_history(params):
 
 
 def files_history(params):
+    from lib.utils.views.last_files import show_last_files
     show_last_files()
 
 
 def titles_history(params):
+    from lib.utils.views.last_titles import show_last_titles
     show_last_titles(params)
 
 
 def titles_calendar(params):
+    from lib.utils.views.weekly_calendar import show_weekly_calendar
     show_weekly_calendar()

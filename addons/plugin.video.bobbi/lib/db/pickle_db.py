@@ -201,6 +201,11 @@ class PickleDatabase:
     def set_item(self, key: str, subkey: str, value, commit: bool = True):
         return self._queue(("set", key, subkey, value), commit)
 
+    def save_title(self, title, payload):
+        """Bind both indexes of one search to a single profile and commit."""
+        self.set_item("jt:lth", title, payload, commit=False)
+        return self.set_item("jt:lib", title, {"title": title, **payload})
+
     def has_pending(self):
         """A profile-bound deferred writer must not evict unsaved operations."""
         return bool(self._pending)
