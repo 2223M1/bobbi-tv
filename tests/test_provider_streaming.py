@@ -371,6 +371,7 @@ def test_terminal_provider_diagnostics_are_allowlisted_even_for_malformed_values
 
 def test_picker_logs_one_terminal_provider_snapshot_not_each_refresh(chain):
     presentation(chain)
+    chain.stub('lib.portable', selection_current=lambda window: True)
     tree = ast.parse((LIB/'gui/source_select.py').read_text(encoding='utf-8'))
     assert any(isinstance(n, ast.Import) and any(v.name=='json' for v in n.names) for n in tree.body)
     picker = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == '_SourcePicker')

@@ -97,14 +97,19 @@ def test_credential_rotation_cannot_mix_snapshot_or_authorize_another_account(tm
             assert reader.source_session_snapshot(other.id, original[1]) == (other, False)
             read = reader._read
 
+            rotations = []
             def rotate_during_read(raw):
                 source = read(raw)
-                if reader.db.in_transaction and source == EMBY:
-                    # Commit between reading the record and reading its revision.
+                if not rotations and source == EMBY:
+                    # Rotate while decoding the record. A single SELECT has
+                    # already captured its revision, even in autocommit mode.
                     writer.save(rotated)
+                    rotations.append(writer.source_snapshot(EMBY.id))
                 return source
 
             monkeypatch.setattr(reader, '_read', rotate_during_read)
             assert reader.source_snapshot(EMBY.id) == before
+            assert len(rotations) == 1 and rotations[0][0] == rotated
+            assert rotations[0][1] != before[1]
             assert reader.source_session_snapshot(EMBY.id, before[1]) == (rotated, False)
             assert reader.source_session_snapshot(EMBY.id, original[1]) == (rotated, False)
