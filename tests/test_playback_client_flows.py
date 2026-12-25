@@ -129,7 +129,7 @@ def test_manual_navigation_entry_passes_one_binding_through_resolve_and_player(m
     namespace = dict(json=json, notification=lambda *a: pytest.fail('unexpected notification'),
         _reselect_cached_torrent=lambda *a: False, resolve_stremio_playback_url=resolve,
         JacktookPLayer=player)
-    functions('lib/navigation.py', [entry], namespace)[entry]({'data': json.dumps({'url': 'fixture'})})
+    functions('lib/navigation.py', [entry, '_play_selected'], namespace)[entry]({'data': json.dumps({'url': 'fixture'})})
     assert captures == [True] and events == ['reserve', 'resolve', 'play']
 
 
@@ -168,11 +168,11 @@ def test_failed_resolution_fallback_keeps_the_original_entry_binding(monkeypatch
         assert playback_client is client
         events.append('fallback')
     monkeypatch.setitem(sys.modules, 'lib.search', SimpleNamespace(run_search_entry=search))
-    namespace = dict(json=json, notification=lambda *a: None, kodilog=lambda *a: None,
+    namespace = dict(json=json, notification=lambda *a: None, kodilog=lambda *a: None, translation=str,
         _reselect_cached_torrent=lambda *a: False,
         _resume_search_params=lambda *a: dict(query='Movie', ids='{"tmdb_id":1}'),
         resolve_stremio_playback_url=lambda data, **kw: None)
-    functions('lib/navigation.py', ['play_media'], namespace)['play_media']({'data': '{"url":"fixture"}'})
+    functions('lib/navigation.py', ['play_media', '_play_selected'], namespace)['play_media']({'data': '{"url":"fixture"}'})
     assert captures == [True] and events == ['reserve', 'fallback']
 
 

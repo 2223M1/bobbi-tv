@@ -17,7 +17,7 @@ def navigation(monkeypatch):
     source = ROOT / 'addons/plugin.video.bobbi/lib/navigation.py'
     tree = ast.parse(source.read_text(encoding='utf-8'))
     names = {'_resume_search_params', '_open_resume_picker', '_reselect_cached_torrent',
-             '_resume_failure_still_current', 'play_media'}
+             '_resume_failure_still_current', 'play_media', '_play_selected'}
     body = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
     calls = SimpleNamespace(searches=[], notices=[], reservations=[])
     namespace = dict(json=json, notification=calls.notices.append, _CAPTURE_PLAYBACK=object())

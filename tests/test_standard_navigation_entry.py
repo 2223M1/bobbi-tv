@@ -136,8 +136,8 @@ def entry(request, tmp_path, monkeypatch):
     source = PLUGIN / 'lib/navigation.py'
     tree = ast.parse(source.read_text(encoding='utf-8'))
     nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef)
-             and node.name in (request.param, '_reselect_cached_torrent')]
-    assert len(nodes) == 2
+             and node.name in (request.param, '_play_selected', '_reselect_cached_torrent')]
+    assert len(nodes) == 3
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(source), 'exec'), namespace)
     state.invoke = lambda data=None: namespace[request.param]({'data': json.dumps(DATA if data is None else data)})
     state.stock = stock

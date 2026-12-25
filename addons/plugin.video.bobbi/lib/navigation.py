@@ -156,6 +156,15 @@ def play_media(params):
             percent = progress(data)
             if 0 < percent < 100:
                 data["_bobbi_resume_percent"] = percent
+    return _play_selected(data, params, continuing=continuing)
+
+
+def play_from_pack(params):
+    return _play_selected(json.loads(params["data"]))
+
+
+def _play_selected(data, params=None, *, continuing=False):
+    """Capture once. Pack selections have no parent search to reopen."""
     from lib.player import play_standard_navigation, reserve_navigation_entry
 
     player_options = None
@@ -176,7 +185,9 @@ def play_media(params):
         return
     data = resolve_stremio_playback_url(data, playback_client=playback_client)
     if not data:
-        notification("Failed to resolve playback URL")
+        if params is None:
+            return
+        notification(translation(90144))
         fallback_params = _resume_search_params(json.loads(params["data"]), params)
         has_search_identity = bool(fallback_params["query"]) and bool(
             json.loads(fallback_params["ids"])
@@ -193,35 +204,6 @@ def play_media(params):
     player.run(data=data)
     if continuing and _resume_failure_still_current(player, data):
         _open_resume_picker(data, params, playback_client=playback_client)
-    del player
-
-
-def play_from_pack(params):
-    data = json.loads(params.get("data"))
-    from lib.player import play_standard_navigation, reserve_navigation_entry
-
-    player_options = None
-    try:
-        data, playback_client, player_options = reserve_navigation_entry(data)
-        if player_options["playback_adapter"] == "standard":
-            if not play_standard_navigation(
-                data, playback_client, player_options, resolve_stremio_playback_url
-            ):
-                notification("本次未确认打开所选片源，请返回后重试。")
-            return
-    except (OSError, RuntimeError, ValueError):
-        notification(
-            "本次播放未完成确认，不会自动重试。"
-            if player_options and player_options["playback_adapter"] == "standard"
-            else "播放请求未能建立，请返回后重试。"
-        )
-        return
-    data = resolve_stremio_playback_url(data, playback_client=playback_client)
-    if not data:
-        return
-    player = JacktookPLayer(playback_client=playback_client, **player_options)
-    player.run(data=data)
-    del player
 
 
 def addon_update(params):
