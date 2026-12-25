@@ -108,17 +108,19 @@ def _safe_path(path):
     path = Path(path).absolute()
     # Check before normalization (a/../b may traverse a link) and then compare
     # normalized roots. Reject Windows junctions/reparse points as well.
-    for candidate in (path, Path(os.path.abspath(str(path)))):
-        for item in (candidate, *candidate.parents):
-            if item.is_symlink():
-                raise UpdateError('Symlink update path')
+    normalized = Path(os.path.abspath(str(path)))
+    for candidate in ((path,) if path == normalized else (path, normalized)):
+        for item in (*reversed(candidate.parents), candidate):
             try:
-                attributes = getattr(item.lstat(), 'st_file_attributes', 0)
+                info = item.lstat()
             except FileNotFoundError:
                 continue
+            if stat.S_ISLNK(info.st_mode):
+                raise UpdateError('Symlink update path')
+            attributes = getattr(info, 'st_file_attributes', 0)
             if attributes & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0):
                 raise UpdateError('Reparse update path')
-    return Path(os.path.abspath(str(path)))
+    return normalized
 
 
 def _sync_dir(path):

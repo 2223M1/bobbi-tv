@@ -1,18 +1,34 @@
-"""Check installation state before importing any mutable cinema dependency."""
+"""Read only the shared journal before loading any replaceable dependencies."""
 import json
-from pathlib import Path
+import os
+import stat
 
 
 def ready():
     import xbmcvfs
-    path = Path(xbmcvfs.translatePath(
-        'special://masterprofile/addon_data/script.bobbi.start/installation.json'))
-    if not path.exists():
-        return True
+    path = xbmcvfs.translatePath('special://masterprofile/addon_data/script.bobbi.start/installation.json')
     try:
-        if path.is_symlink() or path.stat().st_size > 1024 * 1024:
-            return False
-        return json.loads(path.read_text(encoding='utf-8')).get('phase') in (
-            'activation_pending', 'restore_pending', 'complete', 'restored')
-    except (OSError, ValueError):
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return True  # A legacy or unmanaged installation has no journal.
+    except (OSError, TypeError, ValueError):
         return False
+    if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 1024 * 1024:
+        return False
+    try:
+        with open(path, 'rb') as stream:
+            raw = stream.read(info.st_size + 1)
+        if len(raw) != info.st_size:
+            return False
+        state = json.loads(raw)
+    except (OSError, ValueError, RecursionError):
+        return False
+    # This lightweight gate cannot grant installation or recovery authority.
+    # The installer separately validates the complete journal and signed package.
+    return (type(state) is dict and type(state.get('schema')) is int and state['schema'] == 1
+            and state.get('phase') in ('activation_pending', 'restore_pending', 'complete', 'restored')
+            and type(state.get('sequence')) is int and state['sequence'] > 0
+            and isinstance(state.get('tx'), str) and len(state['tx']) == 32
+            and isinstance(state.get('items'), list)
+            and all(isinstance(row, dict) and isinstance(row.get('id'), str)
+                    and type(row.get('had_old')) is bool for row in state['items']))

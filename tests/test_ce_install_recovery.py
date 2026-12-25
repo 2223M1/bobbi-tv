@@ -169,3 +169,40 @@ def test_explicit_rollback_retains_anti_downgrade_but_reports_the_running_versio
         phase='complete', high_watermark=4, tx='d' * 32, previous_tx='c' * 32)) is not None
     with pytest.raises(UpdateError, match='GENERATION_NOT_NEWER'):
         installed.apply(installed.addons.parent / 'two.zip')
+
+
+@pytest.mark.parametrize('raw', [
+    b'[]', b'null', b'{"phase":"complete"}', b'{"phase":', b'\x80',
+    b'[' * 2000 + b']' * 2000, b'0' * (1024 * 1024 + 1),
+    b'{"schema":1,"phase":"complete","tx":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","sequence":1,'
+    b'"items":[{"id":[],"had_old":false}]}',
+], ids=['array', 'null', 'phase_only', 'truncated', 'utf8', 'too_deep', 'large', 'bad_id'])
+def test_malformed_shared_journal_cannot_start_either_entry(tmp_path, monkeypatch, raw):
+    import runpy
+    from types import SimpleNamespace
+    path = tmp_path / 'installation.json'
+    def translate(name):
+        assert name == 'special://masterprofile/addon_data/script.bobbi.start/installation.json'
+        return str(path)
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=translate))
+    ready = runpy.run_path(str(Path(__file__).resolve().parents[1] /
+        'addons/plugin.video.bobbi/lib/boot_gate.py'))['ready']
+    assert ready() and not blocked(tmp_path)
+    path.write_bytes(raw)
+    assert not ready()
+    assert blocked(tmp_path)
+    assert path.read_bytes() == raw
+
+
+def test_validation_checks_links_even_before_a_parent_component(tmp_path):
+    from bobbi_platform.updates import _safe_path
+    folder = tmp_path / 'first' / 'second'
+    folder.mkdir(parents=True)
+    path = tmp_path / 'link'
+    try:
+        path.symlink_to(folder, target_is_directory=True)
+    except OSError:
+        pytest.skip('No permission to create a link on this host')
+    with pytest.raises(UpdateError, match='Symlink|Reparse'):
+        _safe_path(path / '..' / 'file.json')
+    assert _safe_path(folder / '..' / 'missing') == folder.parent / 'missing'

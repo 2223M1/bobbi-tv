@@ -72,14 +72,18 @@ def _glass_unit_bytes(digest, kind):
     return None
 
 
+def _bounded_file(safe, limit):
+    info = safe.lstat()
+    if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
+        return None
+    with safe.open('rb') as stream:
+        raw = stream.read(info.st_size + 1)
+    return raw if len(raw) == info.st_size else None
+
+
 def _read_ordinary_bytes(path, limit):
     try:
-        safe = _safe_path(path)
-        info = safe.lstat()
-        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
-            return None
-        raw = safe.read_bytes()
-        return raw if len(raw) == info.st_size else None
+        return _bounded_file(_safe_path(path), limit)
     except (OSError, UpdateError):
         return None
 
@@ -182,12 +186,9 @@ class PlaybackActive(UpdateError):
 
 
 def blocked(work):
-    path = Path(work) / 'installation.json'
-    if not path.exists():
-        return False  # Existing legacy install, never adopted/migrated implicitly.
     try:
-        value = _json(path.read_bytes())
-        return value.get('phase') not in RUNNABLE
+        state = read_installation(work)
+        return state is not None and state['phase'] not in RUNNABLE
     except (OSError, ValueError, UpdateError):
         return True
 
@@ -197,15 +198,20 @@ def read_installation(work):
     path = _safe_path(Path(work) / 'installation.json')
     if not path.exists():
         return None
-    if path.stat().st_size > 1024 * 1024:
+    raw = _bounded_file(path, 1024 * 1024)
+    if raw is None:
         raise UpdateError('INSTALLATION_JOURNAL_INVALID')
-    value = _json(path.read_bytes())
-    if (not isinstance(value, dict) or not re.fullmatch('[0-9a-f]{32}', str(value.get('tx', '')))
+    try:
+        value = _json(raw)
+    except RecursionError:
+        raise UpdateError('INSTALLATION_JOURNAL_INVALID') from None
+    if (not isinstance(value, dict) or not isinstance(value.get('tx'), str)
+            or not re.fullmatch('[0-9a-f]{32}', value['tx'])
             or not isinstance(value.get('items'), list)
-            or any(not isinstance(row, dict) or row.get('id') not in MANAGED
+            or any(not isinstance(row, dict) or not isinstance(row.get('id'), str) or row['id'] not in MANAGED
                    or type(row.get('had_old')) is not bool for row in value['items'])
             or len({row['id'] for row in value['items']}) != len(value['items'])
-            or value.get('schema') != 1
+            or type(value.get('schema')) is not int or value['schema'] != 1
             or value.get('phase') not in ('staged', 'switching', 'restoring') + RUNNABLE
             or (value.get('host_pending') is not None
                 and (value['host_pending'] != 'restore' or value['phase'] != 'restored'))
