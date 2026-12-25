@@ -1,31 +1,25 @@
+"""The local library opens without a per-title TMDb request or a cached copy of its routes."""
 import os
 
-from xbmcplugin import setContent
+import xbmc
+import xbmcplugin
 
-from lib.clients.tmdb.utils.utils import tmdb_get
-from lib.db.cached import cache
+from bobbi_platform.directory import DirectoryDelivery
+from lib.cinema.frontend_contract import parse_time
+from lib.db.cached import cache_profile, request_profile
 from lib.db.pickle_db import PickleDatabase
-from lib.utils.general.utils import (
-    remove_from_library,
-    set_media_infoTag,
-    set_pluging_category,
-)
+from lib.utils.general.utils import remove_from_library, set_media_infoTag, set_pluging_category
 from lib.utils.kodi.utils import (
-    get_addon_handle,
     ADDON_PATH,
-    add_directory_items_batch,
     apply_section_view,
     build_url,
-    end_of_directory,
+    get_addon_handle,
     make_list_item,
     notification,
     translation,
 )
-from lib.utils.views.last_titles import parse_time
 
-
-def _library_cache_key(mode):
-    return f"library_view|{mode}"
+PAGE_SIZE = 100
 
 
 def _is_stremio_library_item(data):
@@ -36,15 +30,11 @@ def _is_stremio_library_item(data):
     )
 
 
-def _normalize_library_mode(mode):
-    return "tv" if mode == "tv" else "movies"
-
-
-def _build_stremio_details(data, mode):
+def _local_details(title, data, mode):
     ids = data.get("ids", {})
     details = {
-        "title": data.get("title", ""),
-        "name": data.get("title", ""),
+        "title": title,
+        "name": title,
         "overview": data.get("overview", ""),
         "poster": data.get("poster", ""),
         "fanart": data.get("fanart", ""),
@@ -58,47 +48,10 @@ def _build_stremio_details(data, mode):
         "genres": data.get("genres", []),
     }
     if mode == "tv":
-        details["original_name"] = data.get("title", "")
+        details["original_name"] = title
     else:
-        details["original_title"] = data.get("title", "")
+        details["original_title"] = title
     return details
-
-
-def _build_tmdb_entry(title, data, mode):
-    ids = data.get("ids", {})
-    details_path = "tv_details" if mode == "tv" else "movie_details"
-    details = tmdb_get(details_path, ids.get("tmdb_id"))
-    if not details:
-        return None
-    return {"title": title, "data": data, "details": details, "is_stremio": False}
-
-
-def _build_stremio_entry(title, data, mode):
-    return {
-        "title": title,
-        "data": data,
-        "details": _build_stremio_details(data, mode),
-        "is_stremio": True,
-    }
-
-
-def _get_library_entries(items, mode):
-    cached_entries = cache.get(_library_cache_key(mode))
-    if cached_entries:
-        return cached_entries
-
-    entries = []
-    for title, data in items:
-        if _is_stremio_library_item(data):
-            entries.append(_build_stremio_entry(title, data, mode))
-            continue
-
-        entry = _build_tmdb_entry(title, data, mode)
-        if entry:
-            entries.append(entry)
-
-    cache.set(_library_cache_key(mode), entries)
-    return entries
 
 
 def _build_library_context_menu(title):
@@ -142,87 +95,128 @@ def _get_stremio_library_url(data, mode):
     return build_url("search", mode=mode, query=data.get("title", ""), ids=ids)
 
 
-def _get_library_item_url(entry, mode):
-    data = entry["data"]
-    ids = data.get("ids", {})
-    if entry["is_stremio"]:
-        return _get_stremio_library_url(data, mode)
-    if mode == "tv":
-        return build_url("show_seasons_details", ids=ids, mode=mode)
-    return build_url("search", mode=mode, query=entry["title"], ids=ids)
-
-
-def show_library_items(mode="tv"):
-    category = translation(90202) if mode == "tv" else translation(90203)
-    set_pluging_category(category)
-    setContent(get_addon_handle(), mode)
-
-    all_items = list(reversed(PickleDatabase().get_key("jt:lib").items()))
-    items = []
-    for title, data in all_items:
-        item_mode = data.get("mode")
-        if _library_mode_matches(item_mode, mode):
-            items.append((title, data))
-
-    items = sorted(items, key=parse_time, reverse=True)
-
-    directory_items = []
-    for entry in _get_library_entries(items, mode):
-        title = entry["title"]
-        data = entry["data"]
-        details = entry["details"]
-
-        list_item = make_list_item(label=title)
-        set_media_infoTag(list_item, data=details, mode=_normalize_library_mode(mode))
-        list_item.addContextMenuItems(_build_library_context_menu(title))
-
-        # Keep a simple local fallback icon for entries without artwork.
-        list_item.setArt({"icon": os.path.join(ADDON_PATH, "resources", "img", "trending.png")})
-
-        item_url = _get_library_item_url(entry, mode)
-        is_folder = mode == "tv"
-        if mode == "movies":
-            list_item.setProperty("IsPlayable", "true" if not entry["is_stremio"] else "false")
-        directory_items.append((item_url, list_item, is_folder))
-
-    add_directory_items_batch(directory_items)
-
-    end_of_directory(cache=False)
-    if mode == "tv":
-        apply_section_view("view.library", content_type="tvshows")
+def _library_card(title, data, mode):
+    stremio = _is_stremio_library_item(data)
+    item = make_list_item(label=title)
+    item.setArt({"icon": os.path.join(ADDON_PATH, "resources", "img", "trending.png")})
+    item.addContextMenuItems(_build_library_context_menu(title))
+    # Stored title and IDs own navigation. The ordinary card presenter
+    # overlays cached translations/art and queues any missing public data.
+    details = _local_details(data.get("title") or title, data, mode)
+    try:
+        set_media_infoTag(item, data=details, mode=mode)
+    except (AttributeError, TypeError, ValueError, RuntimeError, OSError):
+        item.getVideoInfoTag().setTitle(title)
+    if stremio:
+        url = _get_stremio_library_url(data, mode)
+    elif mode == "tv":
+        url = build_url("show_seasons_details", ids=data.get("ids", {}), mode=mode)
     else:
-        apply_section_view("view.library", content_type="movies")
+        url = build_url("search", mode=mode, query=title, ids=data.get("ids", {}))
+    if mode == "movies":
+        item.setProperty("IsPlayable", "false" if stremio else "true")
+    return url, item, mode == "tv"
+
+
+def _library_rows(items, mode, page, listing):
+    from bobbi_platform.artwork import image_batch
+    from lib.clients.tmdb.frontend_metadata import catalog_page
+
+    start = (page - 1) * PAGE_SIZE
+    visible = items[start:start + PAGE_SIZE]
+    kind = "tv" if mode == "tv" else "movie"
+    works = ((kind, data.get("ids", {}).get("tmdb_id")) for _, data in visible)
+    rows = []
+    with catalog_page(works), image_batch():
+        for title, data in visible:
+            if listing.cancelled():
+                return []
+            rows.append(_library_card(title, data, mode))
+    if start + PAGE_SIZE < len(items):
+        item = make_list_item(label=translation(90515))
+        item.setProperty("Bobbi.NextPage", "true")
+        action = "library_shows" if mode == "tv" else "library_movies"
+        rows.append((build_url(action, page=page + 1), item, True))
+    return rows
+
+
+def _clear_library(database, entries, listing):
+    from xbmcgui import Dialog
+    if not Dialog().yesno(translation(90201), translation(90691)):
+        return True
+    if not listing.active():
+        return False
+    for title, data in entries:
+        # A new search may have replaced the same title during confirmation.
+        database.delete_item_if("jt:lib", title, data, commit=False)
+    if not database.commit() or not listing.active():
+        return False
+    notification("", translation(90692 if entries else 90693))
+    return True
+
+
+def _entries(database, mode):
+    rows = database.get_key_checked("jt:lib")
+    return [(title, data) for title, data in reversed(rows.items())
+            if isinstance(data, dict) and isinstance(data.get("ids", {}), dict)
+            and _library_mode_matches(data.get("mode"), mode)]
+
+
+def show_library_items(mode, params):
+    from lib.clients.tmdb.frontend_metadata import flush
+    from lib.utils.simkl_indicators import apply_simkl_indicators
+
+    handle = get_addon_handle()
+    try:
+        binding = request_profile()
+    except (OSError, ValueError, RuntimeError):
+        if handle >= 0:
+            xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
+        return
+    monitor = xbmc.Monitor()
+    listing = DirectoryDelivery(
+        lambda rows: xbmcplugin.addDirectoryItems(handle, rows),
+        lambda ok: xbmcplugin.endOfDirectory(handle, succeeded=ok, cacheToDisc=False),
+        monitor.abortRequested, binding.is_current,
+        probe=(lambda: xbmcplugin.addDirectoryItems(handle, [])) if handle >= 0 else None,
+    )
+    try:
+        if mode not in ("tv", "movies") or listing.cancelled():
+            return
+        with cache_profile(binding):
+            database = PickleDatabase(profile_root=binding.root("plugin.video.bobbi"))
+            entries = _entries(database, mode)
+            if str(params.get("clear", "0")).lower() in ("1", "true", "yes"):
+                if not _clear_library(database, entries, listing):
+                    return
+                if handle < 0:
+                    xbmc.executebuiltin("Container.Refresh")
+                    return
+                entries = _entries(database, mode)
+            if listing.cancelled(boundary=True):
+                return
+            set_pluging_category(translation(90202 if mode == "tv" else 90203))
+            xbmcplugin.setContent(handle, mode)
+            entries.sort(key=parse_time, reverse=True)
+            page = max(1, int(params.get("page") or 1))
+            rows = _library_rows(entries, mode, page, listing)
+            if listing.cancelled(boundary=True):
+                return
+            if rows:
+                apply_simkl_indicators(rows)
+            if listing.publish(rows) and listing.active():
+                apply_section_view("view.library", content_type="tvshows" if mode == "tv" else "movies")
+                flush()
+    except (OSError, ValueError, RuntimeError):
+        if listing.active():
+            notification(translation(91636))
+    finally:
+        if handle >= 0 and not listing.closed:
+            listing.finish()
 
 
 def remove_library_item(params):
     title = params.get("title")
     if title:
         remove_from_library(title)
-        from xbmc import executebuiltin
-
-        executebuiltin("Container.Refresh")
-
-
-def clear_library_items(params):
-    mode = params.get("mode", "tv")
-    pickle_db = PickleDatabase()
-    library_items = dict(pickle_db.get_key("jt:lib") or {})
-    titles_to_remove = []
-    removed_count = 0
-    for title, data in library_items.items():
-        if _library_mode_matches(data.get("mode"), mode):
-            titles_to_remove.append(title)
-            removed_count += 1
-    for title in titles_to_remove:
-        pickle_db.delete_item("jt:lib", title, commit=False)
-    if titles_to_remove:
-        pickle_db.commit()
-
-    cache.delete(_library_cache_key("tv"))
-    cache.delete(_library_cache_key("movies"))
-
-    if removed_count:
-        notification("", translation(90692))
-    else:
-        notification("", translation(90693))
-    return removed_count
+        xbmc.executebuiltin("Container.Refresh")

@@ -26,15 +26,30 @@ def _pickle_db():
     return pickle_db
 
 
-def clear_continue_watching_history():
-    """Clear all Continue Watching entries from the shared database."""
+def _clear_history(keys, heading, message):
+    """Delete only the history the caller could see before confirmation."""
+    from xbmcgui import Dialog
+    from lib.db.cached import request_profile
     from lib.db.file_history import FACTS_KEY, KEY
+    from lib.db.pickle_db import PickleDatabase
 
-    db = _pickle_db()
-    if hasattr(db, "register_companion"):
-        db.register_companion(KEY, FACTS_KEY)
-    db.set_key("jt:lfh", {}, commit=False)
-    db.set_key(KEY, {})
+    binding = request_profile()
+    database = PickleDatabase(profile_root=binding.root("plugin.video.bobbi"))
+    database.register_companion(KEY, FACTS_KEY)
+    snapshot = database.get_keys_checked(keys)
+    if not binding.is_current() or not Dialog().yesno(heading, message):
+        return False
+    if not binding.is_current():
+        return False
+    for key, rows in snapshot.items():
+        for title, data in (rows or {}).items():
+            database.delete_item_if(key, title, data, commit=False)
+    return binding.is_current() and database.commit() and binding.is_current()
+
+
+def clear_continue_watching_history():
+    from lib.db.file_history import KEY
+    return _clear_history(("jt:lfh", KEY), translation(90112), translation(90110))
 
 
 def add_to_library(data):
@@ -42,17 +57,11 @@ def add_to_library(data):
     if not title:
         return
 
-    active_cache = _general_attr("cache", cache)
     _pickle_db().set_item(key="jt:lib", subkey=title, value=data)
-    active_cache.delete("library_view|tv")
-    active_cache.delete("library_view|movies")
 
 
 def remove_from_library(title):
-    active_cache = _general_attr("cache", cache)
     _pickle_db().delete_item(key="jt:lib", subkey=title)
-    active_cache.delete("library_view|tv")
-    active_cache.delete("library_view|movies")
 
 
 def is_in_library(title):
@@ -236,21 +245,9 @@ def clear_mdblist_cache():
 
 
 def clear_history_by_type(type="all", update=False):
-    from xbmcgui import Dialog
-
     tr = _general_attr("translation", translation)
-    msg = tr(90110) if update else tr(90111)
-    confirmed = Dialog().yesno(tr(90112), msg)
-    if confirmed:
-        if type == "lth":
-            keys = ["jt:lth"]
-        elif type == "lfh":
-            keys = ["jt:lfh"]
-        else:
-            keys = ["jt:lth", "jt:lfh"]
-
-        db = _pickle_db()
-        for key in keys:
-            db.set_key(key, {})
-
+    keys = {"lth": ("jt:lth",), "lfh": ("jt:lfh",)}.get(type, ("jt:lth", "jt:lfh"))
+    if _clear_history(keys, tr(90112), tr(90110 if update else 90111)):
         container_refresh()
+        return True
+    return False

@@ -30,20 +30,6 @@ from lib.utils.kodi.utils import (
 )
 
 
-def _maybe_clear_library(mode, params):
-    from lib.utils.views.library import clear_library_items
-
-    should_clear = str(params.get("clear", "0")).lower() in ("1", "true", "yes")
-    if not should_clear:
-        return
-
-    confirmed = Dialog().yesno(translation(90201), translation(90691))
-    if not confirmed:
-        return
-
-    clear_library_items({"mode": mode})
-
-
 def _render_menu(items, cache_listing=True):
     directory_items = []
     for item in items:
@@ -99,15 +85,13 @@ def remove_from_continue_watching(params):
 def library_shows(params):
     from lib.utils.views.library import show_library_items
 
-    _maybe_clear_library("tv", params)
-    show_library_items(mode="tv")
+    show_library_items("tv", params)
 
 
 def library_movies(params):
     from lib.utils.views.library import show_library_items
 
-    _maybe_clear_library("movies", params)
-    show_library_items(mode="movies")
+    show_library_items("movies", params)
 
 
 def library_calendar(params):
@@ -122,14 +106,9 @@ def remove_from_library(params):
 
 
 def clear_library(params):
-    from lib.utils.views.library import clear_library_items, show_library_items
+    from lib.utils.views.library import show_library_items
 
-    confirmed = Dialog().yesno(translation(90201), translation(90691))
-    if not confirmed:
-        return
-
-    clear_library_items(params)
-    show_library_items(mode=params.get("mode", "tv"))
+    show_library_items(params.get("mode", "tv"), dict(params, clear=True))
 
 
 def add_to_library(params):
@@ -247,8 +226,8 @@ def search_direct(params):
 
 
 def clear_history(params):
-    clear_history_by_type(type=params.get("type"))
-    notification(translation(90114))
+    if clear_history_by_type(type=params.get("type")):
+        notification(translation(90114))
 
 
 def clear_search_history(params):

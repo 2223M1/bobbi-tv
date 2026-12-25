@@ -65,9 +65,9 @@ def remove_continue_watching_item(params):
         return
     if params.get("title") == "__all__":
         from lib.utils.general.utils import clear_continue_watching_history
-        clear_continue_watching_history()
-        notification(translation(91001))
-        executebuiltin("Container.Refresh")
+        if clear_continue_watching_history():
+            notification(translation(91001))
+            executebuiltin("Container.Refresh")
 
 
 def _source_label(data):

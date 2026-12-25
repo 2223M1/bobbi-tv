@@ -2,7 +2,7 @@ import json
 import os
 
 from lib.cinema.frontend_contract import history_owner_prefix
-from lib.db.pickle_db import PickleDatabase
+from lib.db.pickle_db import pickle_db
 from lib.cinema.history_visibility import visible_history
 from lib.utils.general.utils import (
     format_season_episode,
@@ -20,15 +20,13 @@ from lib.utils.kodi.utils import (
     translation,
 )
 
-pickle_db = PickleDatabase()
-
 
 def show_last_files():
     set_pluging_category(translation(90071))
 
     directory_items = []
 
-    list_item = make_list_item(label="Clear Files")
+    list_item = make_list_item(label=translation(90112))
     list_item.setArt({"icon": os.path.join(ADDON_PATH, "resources", "img", "clear.png")})
     directory_items.append((build_url("clear_history", type="lfh"), list_item, True))
 

@@ -1,18 +1,17 @@
 import json
 
 import xbmc
-import xbmcaddon
 
 
 def kodilog(message, level=xbmc.LOGINFO):
     xbmc.log("[###JACKTOOKLOG###] " + str(message), level)
 
 
-ADDON = xbmcaddon.Addon()
-ADDON_PATH = ADDON.getAddonInfo("path")
-ADDON_ID = ADDON.getAddonInfo("id")
-ADDON_VERSION = ADDON.getAddonInfo("version")
-ADDON_NAME = ADDON.getAddonInfo("name")
+def __getattr__(name):
+    if name in ("ADDON", "ADDON_PATH", "ADDON_ID", "ADDON_VERSION", "ADDON_NAME"):
+        from lib.utils.kodi import utils
+        return getattr(utils, name)
+    raise AttributeError(name)
 
 
 def get_installed_addons(addon_type="", content="unknown", enabled="all"):

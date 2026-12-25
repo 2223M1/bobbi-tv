@@ -59,7 +59,7 @@ def test_search_title_and_library_update_match_two_commits_with_one_save(tmp_pat
         media_type='tv', library_data={'year': 2026, 'server': 'fixture'})
 
     assert len(calls) == 1
-    assert cache.keys == ['library_view|tv', 'library_view|movies']
+    assert cache.keys == []  # No second copy of library membership in SQLite.
     result = pickle_db.PickleDatabase(profile_root=tmp_path).database
     timestamp = 'Thu, 24 Dec 2026 09:00 AM'
     assert result['jt:lth']['Example Series'] == {

@@ -354,8 +354,6 @@ def set_watched_title(title, ids, mode, tg_data="", media_type="", library_data=
         payload.update(library_data)
 
     pickle_db.save_title(title, payload)
-    cache.delete("library_view|tv")
-    cache.delete("library_view|movies")
 
 
 def set_pluging_category(heading: str):

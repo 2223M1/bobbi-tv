@@ -62,7 +62,7 @@ def test_missing_cache_keeps_all_local_titles_timestamps_and_exact_routes(page):
     before = deepcopy(page.rows)
     history.show_last_titles(None)
     assert [item.label for _, item, _ in page.directory] == [
-        'Clear Titles', 'Original show — ' + before['Original show']['timestamp'],
+        '90112', 'Original show — ' + before['Original show']['timestamp'],
         'Original movie — ' + before['Original movie']['timestamp']]
     assert route(page.directory[1]) == ('show_seasons_details', dict(ids=before['Original show']['ids'], mode='tv'))
     assert route(page.directory[2]) == ('search', dict(ids=before['Original movie']['ids'], mode='movies', query='Original movie'))
@@ -134,7 +134,7 @@ def test_existing_page_boundaries_order_and_management_items_are_preserved(page,
     assert [entry[1].label for entry in entries] == [title + ' — ' + data['timestamp'] for title, data in expected]
     for entry, (title, data) in zip(entries, expected):
         assert route(entry) == ('search', dict(mode='movies', query=title, ids=data['ids']))
-        assert entry[1].menu == [('Delete from history', 'RunPlugin(' + history.build_url('delete_last_title_entry', title=title) + ')')]
+        assert entry[1].menu == [('90782', 'RunPlugin(' + history.build_url('delete_last_title_entry', title=title) + ')')]
     if next_page:
         assert route(page.directory[-1]) == ('titles_history', {'page': page_number + 1})
         assert page.directory[-1][1].properties['Bobbi.NextPage'] == 'true'

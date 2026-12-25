@@ -1,7 +1,7 @@
 import json
 import os
 
-from lib.db.pickle_db import PickleDatabase
+from lib.db.pickle_db import pickle_db
 from lib.jacktook.utils import kodilog
 from lib.utils.general.utils import parse_time, set_pluging_category
 from lib.utils.kodi.utils import (
@@ -14,8 +14,6 @@ from lib.utils.kodi.utils import (
     make_list_item,
     translation,
 )
-
-pickle_db = PickleDatabase()
 
 
 def delete_last_title_entry(params):
@@ -44,7 +42,7 @@ def show_last_titles(params):
     # Add "Clear Titles" button
     directory_items = []
 
-    list_item = make_list_item(label="Clear Titles")
+    list_item = make_list_item(label=translation(90112))
     list_item.setArt({"icon": os.path.join(ADDON_PATH, "resources", "img", "clear.png")})
     directory_items.append((build_url("clear_history", type="lth"), list_item, True))
 
@@ -76,7 +74,7 @@ def show_last_titles(params):
         list_item.addContextMenuItems(
             [
                 (
-                    "Delete from history",
+                    translation(90782),
                     f"RunPlugin({build_url('delete_last_title_entry', title=title)})",
                 )
             ]
@@ -104,7 +102,7 @@ def show_last_titles(params):
             )
 
     if end < total:
-        list_item = make_list_item(label="下一页")
+        list_item = make_list_item(label=translation(90515))
         list_item.setProperty("Bobbi.NextPage", "true")
         list_item.setArt({"icon": os.path.join(ADDON_PATH, "resources", "img", "nextpage.png")})
         directory_items.append((build_url("titles_history", page=page + 1), list_item, True))
