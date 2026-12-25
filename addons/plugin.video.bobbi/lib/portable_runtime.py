@@ -81,6 +81,20 @@ def _sync_host_ui_properties(*, force_locale=True, sys_root=Path('/sys'), platfo
     return _sync_android_locale(force=force_locale)
 
 
+def _standard_monitor(xbmc, report):
+    """A managed ZIP has the same idle jobs on stock Kodi as on the native host."""
+    try:
+        from bobbi_platform.ce_update_notice import supported
+        if supported():
+            from lib.services.background_service import CinemaMonitor
+            monitor = CinemaMonitor()
+            monitor.start()
+            return monitor, monitor.close
+    except (ImportError, AttributeError, OSError, RuntimeError, TypeError, ValueError):
+        report('MAINTENANCE_UNAVAILABLE')
+    return xbmc.Monitor(), None
+
+
 def main(capabilities=None):
     import xbmc
     from sqlite3 import Error as SQLiteError
@@ -194,17 +208,21 @@ def main(capabilities=None):
         if native:
             # Keep the original actor on the Kodi thread, including ordered
             # events, subtitles and continuation. No stock fake receipt path.
-            from lib.services.background_service import JacktookMOnitor
-            JacktookMOnitor().run_owner_loop(host=host, presentation_tick=tick_presentation)
+            from lib.services.background_service import NativePlaybackMonitor
+            NativePlaybackMonitor().run_owner_loop(host=host, presentation_tick=tick_presentation)
         else:
             from lib.services.standard_playback import StandardPlayback
             standard = StandardPlayback(host)
-            monitor = xbmc.Monitor()
-            while not host.stopping.is_set() and not monitor.waitForAbort(.1):
-                host.tick()
-                if not host.stopping.is_set():
-                    tick_presentation()
-                    standard.tick()
+            monitor, stop_maintenance = _standard_monitor(xbmc, report)
+            try:
+                while not host.stopping.is_set() and not monitor.waitForAbort(.1):
+                    host.tick()
+                    if not host.stopping.is_set():
+                        tick_presentation()
+                        standard.tick()
+            finally:
+                if stop_maintenance is not None:
+                    stop_maintenance()
     finally:
         try:
             if glass_watch is not None:

@@ -330,18 +330,121 @@ class DebridExpirationCheck:
             kodilog(f"Error in DebridExpirationCheck: {e}", level=xbmc.LOGERROR)
 
 
-class JacktookMOnitor(xbmc.Monitor):
+class CinemaMonitor(xbmc.Monitor):
+    """Own idle catalogue warming and signed updates on either playback path."""
+
     def __init__(self):
-        xbmc.Monitor.__init__(self)
-        from queue import Queue
-        self._playback_events = Queue(maxsize=128)
-        self._osd_taps = Queue(maxsize=12)
-        self._playback_event_overflow = False
+        super().__init__()
         self._owner_stopped = Event()
         self._auxiliary_thread = None
         self._auxiliary_status = 'NOT_STARTED'
         self._auxiliary_workers = []
         self._auto_update_wake = Event()
+
+    def start(self):
+        self._auxiliary_thread = Thread(target=self._start_auxiliary_services,
+                                        name='AuxiliaryStartup', daemon=True)
+        self._auxiliary_thread.start()
+
+    def close(self):
+        self._owner_stopped.set()
+        # Startup can still be registering child jobs. Drain it before taking
+        # the final child inventory; Kodi's addon abort wakes their stop loops.
+        if self._auxiliary_thread is not None:
+            xbmc.log('[BOBBI-SHUTDOWN] auxiliary startup join ' + self._auxiliary_status, xbmc.LOGINFO)
+            self._auxiliary_thread.join()
+        for worker in self._auxiliary_workers:
+            xbmc.log('[BOBBI-SHUTDOWN] auxiliary worker join ' + worker.name, xbmc.LOGINFO)
+            worker.join()
+        xbmc.log('[BOBBI-SHUTDOWN] auxiliary workers drained', xbmc.LOGINFO)
+
+    def _start_worker(self, target):
+        worker = Thread(target=target, daemon=True)
+        worker.start()
+        return worker
+
+    def _worker_monitor(self):
+        from bobbi_platform.stop_monitor import StopMonitor
+        return StopMonitor(self._owner_stopped, xbmc.Monitor())
+
+    def _start_auxiliary_services(self):
+        self._auxiliary_status = 'RUNNING'
+        try:
+            if self._owner_stopped.is_set() or self.abortRequested():
+                return
+            self._start_maintenance()
+            if not self._owner_stopped.is_set() and not self.abortRequested():
+                self._start_integrations()
+            self._auxiliary_status = 'STOPPED' if self._owner_stopped.is_set() else 'COMPLETE'
+        except Exception as error:
+            self._auxiliary_status = 'FAILED'
+            # Preserve a real diagnostic without copying provider credentials.
+            kodilog('Auxiliary startup failed: ' + type(error).__name__, level=xbmc.LOGERROR)
+
+    def _start_maintenance(self):
+        for job in (UpdateCheck(self._worker_monitor()),
+                    AutoUpdateCheck(self._worker_monitor(), self._auto_update_wake)):
+            self._auxiliary_workers.append(self._start_worker(job.run))
+        from lib.services.preloader import StartupPreloader
+        self._auxiliary_workers.append(StartupPreloader(self._worker_monitor()).run())
+
+    def _start_integrations(self):
+        """Additional services requiring the native installation."""
+
+    def onScreensaverActivated(self):
+        set_property_no_fallback(pause_services_prop, "true")
+        kodilog("PAUSING services due to device sleep", level=xbmc.LOGINFO)
+
+    def onScreensaverDeactivated(self):
+        clear_property(pause_services_prop)
+        self._auto_update_wake.set()
+        kodilog("UNPAUSING services due to device awake", level=xbmc.LOGINFO)
+
+    def onSettingsChanged(self):
+        clear_cached_settings()
+        from lib.utils.tmdb_init import ensure_tmdb_init
+
+        ensure_tmdb_init()
+        try:
+            from lib.portable_runtime import _sync_host_ui_properties
+            _sync_host_ui_properties(force_locale=True)
+        except Exception:
+            pass
+        kodilog(
+            "Cleared cached settings and refreshed TMDB language after Kodi settings change",
+            level=xbmc.LOGINFO,
+        )
+
+    def onNotification(self, sender, method, data):
+        # Generic OnPlay/OnStop and unknown item descriptors are never relayed
+        # as evidence about a desired request. Legacy playback keeps its own
+        # native Player callback path; exact playback uses the owner above.
+        if method == "System.OnSleep":
+            set_property_no_fallback(pause_services_prop, "true")
+            kodilog(
+                "PAUSING services due to device sleep",
+                level=xbmc.LOGINFO,
+            )
+        elif method in ("System.OnWake", "Other.System.OnWake"):
+            clear_property(pause_services_prop)
+            self._auto_update_wake.set()
+            kodilog(
+                "UNPAUSING services due to device awake",
+                level=xbmc.LOGINFO,
+            )
+        elif method == "Other.AutoUpdatePolicyChanged":
+            self._auto_update_wake.set()
+
+
+class NativePlaybackMonitor(CinemaMonitor):
+    """Serialise Kodi playback receipts and OSD commands on the owner thread."""
+
+    def __init__(self):
+        super().__init__()
+        from queue import Queue
+        self._playback_events = Queue(maxsize=128)
+        self._osd_taps = Queue(maxsize=12)
+        self._playback_event_overflow = False
         self._control = None
 
     def run_owner_loop(self, host=None, presentation_tick=None):
@@ -366,9 +469,7 @@ class JacktookMOnitor(xbmc.Monitor):
         try:
             # Bind the authoritative owner before optional startup work. A slow
             # migration/provider/helper must not prevent the IPC loop starting.
-            self._auxiliary_thread = Thread(target=self._start_auxiliary_services,
-                                            name='AuxiliaryStartup', daemon=True)
-            self._auxiliary_thread.start()
+            self.start()
             next_tick = 0.0
             idle_chunk = .05
             while not self.abortRequested() and (host is None or not host.stopping.is_set()):
@@ -433,53 +534,21 @@ class JacktookMOnitor(xbmc.Monitor):
                 xbmc.log('[BOBBI-SHUTDOWN] native control drained', xbmc.LOGINFO)
         except BaseException as error:
             errors.append(error)
-        # Startup can still be registering child jobs. Drain it before taking
-        # the final child inventory; Kodi's addon abort wakes their stop loops.
-        if self._auxiliary_thread is not None:
-            xbmc.log('[BOBBI-SHUTDOWN] auxiliary startup join ' + self._auxiliary_status, xbmc.LOGINFO)
-            self._auxiliary_thread.join()
-        for worker in self._auxiliary_workers:
-            xbmc.log('[BOBBI-SHUTDOWN] auxiliary worker join ' + worker.name, xbmc.LOGINFO)
-            worker.join()
-        xbmc.log('[BOBBI-SHUTDOWN] auxiliary workers drained', xbmc.LOGINFO)
+        super().close()
         if errors:
             raise errors[0]
 
-    def _start_worker(self, target):
-        worker = Thread(target=target, daemon=True)
-        worker.start()
-        return worker
-
-    def _worker_monitor(self):
-        from bobbi_platform.stop_monitor import StopMonitor
-        return StopMonitor(self._owner_stopped, xbmc.Monitor())
-
-    def _start_auxiliary_services(self):
-        self._auxiliary_status = 'RUNNING'
-        try:
-            self.startServices()
-            self._auxiliary_status = 'STOPPED' if self._owner_stopped.is_set() else 'COMPLETE'
-        except Exception as error:
-            self._auxiliary_status = 'FAILED'
-            # Preserve a real diagnostic without copying provider credentials.
-            kodilog('Auxiliary startup failed: ' + type(error).__name__, level=xbmc.LOGERROR)
-
-    def startServices(self):
+    def _start_integrations(self):
         if self._owner_stopped.is_set() or self.abortRequested():
             return
         # These existing modules import provider clients and database helpers.
         # Load them on the existing auxiliary thread, after owner socket bind.
         from lib.services.migrations import run_migrations
-        from lib.services.preloader import StartupPreloader
         operations = (
             lambda: (set_setting("addon_version", ADDON_VERSION)
                      if get_setting("addon_version") != ADDON_VERSION else None),
-            # Isolated invokers cannot share import-only warmup. Keep the real
-            # persistent catalog preloader below as the startup cache warmer.
             lambda: CheckKodiVersion().run(),
             lambda: DatabaseSetup().run(), run_migrations,
-            lambda: self._start_worker(UpdateCheck(self._worker_monitor()).run),
-            lambda: self._start_worker(AutoUpdateCheck(self._worker_monitor(), self._auto_update_wake).run),
             lambda: _start_optional_sync("lib.services.trakt_sync", "TraktSyncService",
                                          ("trakt_enabled", "is_trakt_auth"), monitor=self._worker_monitor()),
             lambda: _start_optional_sync("lib.services.simkl_sync", "SimklSyncService",
@@ -490,7 +559,7 @@ class JacktookMOnitor(xbmc.Monitor):
                                          ("nuvio_access_token", "nuvio_profile_id"), monitor=self._worker_monitor()),
             lambda: (self._start_worker(DebridExpirationCheck().run)
                      if get_setting("debrid_expiration_enabled") else None),
-            lambda: StartupPreloader(self._worker_monitor()).run(), lambda: DownloaderSetup().run(), TMDBHelperAutoInstall,
+            lambda: DownloaderSetup().run(), TMDBHelperAutoInstall,
         )
         for operation in operations:
             if self._owner_stopped.is_set() or self.abortRequested():
@@ -506,29 +575,6 @@ class JacktookMOnitor(xbmc.Monitor):
             AutoStartService().run()
         except Exception as e:
             kodilog(f"AutoStart failed: {e}", level=xbmc.LOGERROR)
-    def onScreensaverActivated(self):
-        set_property_no_fallback(pause_services_prop, "true")
-        kodilog("PAUSING services due to device sleep", level=xbmc.LOGINFO)
-
-    def onScreensaverDeactivated(self):
-        clear_property(pause_services_prop)
-        self._auto_update_wake.set()
-        kodilog("UNPAUSING services due to device awake", level=xbmc.LOGINFO)
-
-    def onSettingsChanged(self):
-        clear_cached_settings()
-        from lib.utils.tmdb_init import ensure_tmdb_init
-
-        ensure_tmdb_init()
-        try:
-            from lib.portable_runtime import _sync_host_ui_properties
-            _sync_host_ui_properties(force_locale=True)
-        except Exception:
-            pass
-        kodilog(
-            "Cleared cached settings and refreshed TMDB language after Kodi settings change",
-            level=xbmc.LOGINFO,
-        )
 
     def onNotification(self, sender, method, data):
         if sender == 'bobbi.osd' and (method == 'Other.BobbiRefresh' or
@@ -548,21 +594,4 @@ class JacktookMOnitor(xbmc.Monitor):
             except Full:
                 self._playback_event_overflow = True
             return
-        # Generic OnPlay/OnStop and unknown item descriptors are never relayed
-        # as evidence about a desired request. Legacy playback keeps its own
-        # native Player callback path; exact playback uses the owner above.
-        if method == "System.OnSleep":
-            set_property_no_fallback(pause_services_prop, "true")
-            kodilog(
-                "PAUSING services due to device sleep",
-                level=xbmc.LOGINFO,
-            )
-        elif method in ("System.OnWake", "Other.System.OnWake"):
-            clear_property(pause_services_prop)
-            self._auto_update_wake.set()
-            kodilog(
-                "UNPAUSING services due to device awake",
-                level=xbmc.LOGINFO,
-            )
-        elif method == "Other.AutoUpdatePolicyChanged":
-            self._auto_update_wake.set()
+        super().onNotification(sender, method, data)

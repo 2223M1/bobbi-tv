@@ -234,7 +234,8 @@ def check_auto_update(work, cancelled, dispatch, notify=None, *, installation=No
         return 'deferred'
     now_state = read_installation(installation)
     if (not now_state or now_state.get('tx') != tx or now_state['phase'] not in ('complete', 'restored')
-            or now_state.get('host_pending') or not auto_enabled(work)):
+            or now_state.get('host_pending') or not auto_enabled(work)
+            or selected_track(work) != track or installed_watermark(now_state) != watermark):
         return 'deferred'
     if offer['sequence'] <= watermark:
         return 'current'
@@ -251,5 +252,8 @@ def check_auto_update(work, cancelled, dispatch, notify=None, *, installation=No
         _AUTO_ATTEMPTS.pop(oldest, None)
     if callable(notify):
         notify(offer['tag'].upper())
+    if cancelled():
+        _AUTO_ATTEMPTS.pop(key, None)
+        return 'deferred'
     dispatch(offer['tag'].upper())
     return 'dispatched'

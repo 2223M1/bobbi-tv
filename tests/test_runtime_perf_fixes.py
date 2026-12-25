@@ -164,7 +164,7 @@ def test_owner_loop_drains_queued_pending_work_without_trailing_sleep(monkeypatc
     monkeypatch.setitem(sys.modules, 'lib.services.playback_control',
                         SimpleNamespace(PlaybackControlServer=FakeControl))
     mod = _load('bg_service_drain_test', 'addons/plugin.video.bobbi/lib/services/background_service.py')
-    actor = mod.JacktookMOnitor()
+    actor = mod.NativePlaybackMonitor()
     monkeypatch.setattr(actor, '_start_auxiliary_services', lambda: None)
 
     host = FakeHost()

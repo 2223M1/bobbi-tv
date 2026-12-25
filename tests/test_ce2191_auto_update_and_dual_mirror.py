@@ -635,3 +635,28 @@ def test_rls02_rls03_pre_handoff_idle_recheck_sequence_binding_and_entry_pending
         # Stale candidate b2 (seq=2 vs journal seq=3) was skipped cleanly, AND dialog informed user launcher sync is pending!
         assert ET.parse(env.addons / 'script.bobbi.start/addon.xml').getroot().get('version') == '1.0.0'
         assert st.dialogs and '启动器入口尚未同步' in st.dialogs[-1][1] and '重新打开' not in st.dialogs[-1][1]
+
+
+@pytest.mark.parametrize('boundary', ['track', 'watermark', 'playback'])
+def test_idle_offer_is_revoked_before_dispatch(tmp_path, boundary):
+    _write_journal(tmp_path)
+    stopped = []
+    def lookup(cancelled, *, track):
+        assert track == 'stable'
+        if boundary == 'track':
+            online.selected_track(tmp_path, 'preview')
+        if boundary == 'watermark':
+            _write_journal(tmp_path, high_watermark=2026102192)
+        return dict(tag='ce2191', sequence=2026102191)
+
+    def notify(tag):
+        assert boundary == 'playback'
+        stopped.append(True)
+
+    result = notice.check_auto_update(tmp_path, lambda: bool(stopped),
+        lambda tag: pytest.fail('stale update dispatched'), notify=notify, lookup=lookup)
+    assert result == 'deferred'
+    if boundary == 'playback':
+        dispatched = []
+        result = notice.check_auto_update(tmp_path, lambda: False, dispatched.append, lookup=lookup)
+        assert result == 'dispatched' and dispatched == ['CE2191']

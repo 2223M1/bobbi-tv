@@ -116,7 +116,7 @@ def resident(product, monkeypatch, tmp_path):
                 host.tick()
                 presentation_tick()
                 trace.snapshots.append(dict(product.state.props))
-    monkeypatch.setitem(sys.modules, 'lib.services.background_service', SimpleNamespace(JacktookMOnitor=NativeLoop))
+    monkeypatch.setitem(sys.modules, 'lib.services.background_service', SimpleNamespace(NativePlaybackMonitor=NativeLoop))
     trace.invoke = lambda: portable_runtime.main({'native_contract_available': trace.native})
     trace.account, trace.pans, trace.legacy = account, pans, legacy
     trace.host, trace.product, trace.db = host, product, db

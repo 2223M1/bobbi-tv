@@ -39,7 +39,7 @@ def test_idle_ticks_are_sparse_but_queued_work_runs_within_one_monitor_slice(mon
     spec=importlib.util.spec_from_file_location('idle_resident',path)
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     monkeypatch.setattr(module,'time',SimpleNamespace(monotonic=lambda:now[0]))
-    actor=module.JacktookMOnitor()
+    actor=module.NativePlaybackMonitor()
     monkeypatch.setattr(actor, '_start_auxiliary_services', lambda:None)
     actor.run_owner_loop(host=host)
     assert 4 <= len(ticks) <= 6
