@@ -137,5 +137,6 @@ def test_existing_page_boundaries_order_and_management_items_are_preserved(page,
         assert entry[1].menu == [('90782', 'RunPlugin(' + history.build_url('delete_last_title_entry', title=title) + ')')]
     if next_page:
         assert route(page.directory[-1]) == ('titles_history', {'page': page_number + 1})
+        assert page.directory[-1][1].label == '90515'
         assert page.directory[-1][1].properties['Bobbi.NextPage'] == 'true'
     assert page.rows == original

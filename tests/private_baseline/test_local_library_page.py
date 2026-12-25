@@ -45,6 +45,7 @@ def test_library_has_bounded_local_pages_and_keeps_unavailable_films(page):
     assert page.rendered == list(range(103, 3, -1))
     assert page.items[0][0] == ('search', dict(query='103', mode='movies', ids={'tmdb_id': 103}))
     assert page.items[-1][0] == ('library_movies', dict(page=2))
+    assert page.items[-1][1].getLabel() == '90515'
     library.show_library_items('movies', {'page': '2'})
     assert page.rendered == list(range(103, 0, -1))
     assert page.endings == [True, True] and page.actions == ['view', 'flush'] * 2

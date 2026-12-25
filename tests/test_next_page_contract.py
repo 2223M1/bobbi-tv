@@ -42,13 +42,21 @@ def test_anime_keeps_legacy_current_vs_target_page(action,page):
     assert row.label=='下一页' and row.props=={'Bobbi.NextPage':'true'}
 
 
-@pytest.mark.parametrize('path', ['utils/views/continue_watching.py','utils/views/last_titles.py',
+@pytest.mark.parametrize('path', ['utils/views/continue_watching.py','utils/views/last_titles.py','utils/views/library.py',
     'clients/mdblist/mdblist.py','nav/debrid.py'])
 def test_remaining_next_row_creators_publish_contract(path):
     tree=ast.parse((PLUGIN/path).read_text(encoding='utf-8'))
     calls=[node for node in ast.walk(tree) if isinstance(node,ast.Call)]
     assert any(isinstance(c.func,ast.Attribute) and c.func.attr=='setProperty'
         and [a.value for a in c.args if isinstance(a,ast.Constant)]==['Bobbi.NextPage','true'] for c in calls)
-    assert any(isinstance(n,ast.Constant) and n.value=='下一页' for n in ast.walk(tree))
+    if path in ('utils/views/last_titles.py', 'utils/views/library.py'):
+        assert any(isinstance(c.func, ast.Name) and c.func.id == 'translation'
+                   and [a.value for a in c.args if isinstance(a, ast.Constant)] == [90515] for c in calls)
+        for folder, label in [('resource.language.zh_cn', '下一页'), ('English', 'Next Page')]:
+            strings = PLUGIN.parent / 'resources' / 'language' / folder / 'strings.po'
+            entry = 'msgctxt "#90515"\nmsgid "Next Page"\nmsgstr "' + label + '"'
+            assert entry in strings.read_text(encoding='utf-8')
+    else:
+        assert any(isinstance(n, ast.Constant) and n.value == '下一页' for n in ast.walk(tree))
     assert not any(isinstance(n,ast.Constant) and isinstance(n.value,str)
         and n.value.startswith(('Next Page','Next (')) for n in ast.walk(tree))
