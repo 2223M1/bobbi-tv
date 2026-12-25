@@ -757,3 +757,60 @@ def test_r10_return_anchor_native_60_dropin_and_runtime_paths_verified(tmp_path,
     (native_dir / 'receipt.json').write_text(json.dumps(receipt_obj), encoding='utf-8')
     assert boot.verify_native_60_dropin(conf_path, storage) is None
 
+
+def test_stock_coreelec_kodi_without_native_60_dropin_qualifies_and_arms_opt_in(tmp_path, monkeypatch):
+    """Stock CoreELEC 21.3 kodi.bin qualifies with ZERO custom kodi.bin bind-mount (no 60-am6b-*.conf)."""
+    glass_host.clear_qualification_cache()
+    storage = tmp_path / 'storage'
+    stage_post_2185_install(storage, sequence=2026102255)
+    lib_dir = populate_qualified_lib_dir(tmp_path / 'usr_lib')
+    proc_dir = populate_qualified_proc(tmp_path / 'proc')
+    stock_kodi = tmp_path / 'stock_kodi.bin'
+    stock_kodi.write_bytes(build_synthetic_elf32(e_type=2, arm_attrs=build_arm_attributes(cpu_arch=10), salt=b'stock-ce213-r10'))
+    stock_sha = boot.sha(stock_kodi)
+    assert stock_sha not in (boot.KODI, boot.KODI_R10_RETURN_ANCHOR)
+
+    monkeypatch.setattr(gs, 'coreelec', lambda: True)
+    monkeypatch.setattr(gs.HostOptics, 'storage', storage)
+    monkeypatch.setattr(gs.HostOptics, 'exe', stock_kodi)
+    monkeypatch.setattr(gs.HostOptics, 'running', stock_kodi)
+    monkeypatch.setattr(gs.HostOptics, 'proc_root', proc_dir)
+    monkeypatch.setattr(gs.HostOptics, 'lib_dirs', (lib_dir,))
+    reloaded = []
+    monkeypatch.setattr(gs.HostOptics, 'systemctl_runner', staticmethod(lambda cmd: reloaded.append(cmd) or True))
+
+    host = gs.HostOptics(True)
+    dropins = host.inspect_dropins()
+    assert dropins['status'] == 'CLEAN'
+    assert dropins['available'] is True
+    assert dropins['native_60'] is None
+    assert host.available() is True
+
+    receipt = host.enable()
+    assert receipt['stage'] == 'confirmed'
+    assert receipt['native_60'] is None
+    assert reloaded == [['systemctl', 'daemon-reload']]
+    assert (storage / gs.DROP).read_bytes() == gs.UNIT
+    assert gs.WAVE5_HASH in gs.OLD_UNITS and gs.CE2254_HASH in gs.OLD_UNITS
+    assert boot.WAVE5_RENDERER != boot.PACKAGED_RENDERER
+
+    runtime_dir = tmp_path / 'run_glass'
+    runtime_dir.mkdir()
+    monkeypatch.delenv('LD_PRELOAD', raising=False)
+    boot.main(opt_in=True, storage=storage, exe=stock_kodi, runtime=runtime_dir, lib_dirs=(lib_dir,), proc_root=proc_dir)
+    loader_env = (runtime_dir / 'loader.env').read_text(encoding='ascii')
+    assert loader_env == f'LD_PRELOAD={runtime_dir / "libbobbi_liquid_glass.so"}\n'
+    assert boot.sha(runtime_dir / 'libbobbi_liquid_glass.so') == boot.PACKAGED_RENDERER
+
+
+def test_glass_settings_adopts_bobbi_core_ui_properties():
+    if str(ROOT / 'addons/script.module.bobbi.core/lib') not in sys.path:
+        sys.path.insert(0, str(ROOT / 'addons/script.module.bobbi.core/lib'))
+    from bobbi_core.ui_properties import GlassProperties
+    assert gs.PROP_STATE == GlassProperties.STATE
+    assert gs.PROP_LABEL == GlassProperties.STATE_LABEL
+    assert gs.PROP_DRAW_MODE == GlassProperties.DRAW_MODE
+    assert gs.PROP_LIVE_SURFACE == GlassProperties.LIVE_SURFACE
+    assert gs.PROP_OBSERVER == GlassProperties.OBSERVER
+
+

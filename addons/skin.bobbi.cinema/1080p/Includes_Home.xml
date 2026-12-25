@@ -341,7 +341,7 @@
       <width>192</width><height>288</height>
       <texture>bobbi/glass/rim-192x288.png</texture>
     </control>
-    <include content="ATVProgress"><param name="w">192</param><param name="h">288</param><param name="barw">160</param></include>
+    <include content="ATVProgress"><param name="w">192</param><param name="h">288</param><param name="barw">160</param><param name="bary">264</param></include>
   </include>
   <!-- premium TV CODA on-card bottom capsule progress bar (zero % numbers):
        16 px symmetric left/right/bottom inset, 7 px frosted capsule track + white fill + 14x7 min nub -->
@@ -349,33 +349,31 @@
     <param name="w">320</param>
     <param name="h">180</param>
     <param name="barw">288</param>
+    <param name="bary">156</param>
     <definition>
-      <control type="image">
-        <left>0</left><top>0</top><width>$PARAM[w]</width><height>$PARAM[h]</height>
-        <texture>bobbi/glass/progress-scrim-$PARAM[w]x$PARAM[h].png</texture>
-        <visible>!ListItem.IsPlaying + [Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)]</visible>
-      </control>
       <control type="group">
-        <left>16</left><top>$PARAM[h]</top>
-        <animation effect="slide" end="0,-24" time="0" condition="true">Conditional</animation>
+        <visible>!ListItem.IsPlaying + [Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)]</visible>
+        <control type="image">
+          <left>0</left><top>0</top><width>$PARAM[w]</width><height>$PARAM[h]</height>
+          <texture>bobbi/glass/progress-scrim-$PARAM[w]x$PARAM[h].png</texture>
+        </control>
         <control type="progress">
-          <left>0</left><top>0</top><width>$PARAM[barw]</width><height>7</height>
+          <left>16</left><top>$PARAM[bary]</top><width>$PARAM[barw]</width><height>7</height>
           <info>ListItem.Property(PercentPlayed)</info>
           <texturebg colordiffuse="52FFFFFF" border="4">bobbi/glass/progress-track.png</texturebg>
           <midtexture colordiffuse="FFFFFFFF" border="4">bobbi/glass/progress-fill.png</midtexture>
-          <visible>Integer.IsGreater(ListItem.Property(PercentPlayed),0) + !ListItem.IsPlaying</visible>
+          <visible>Integer.IsGreater(ListItem.Property(PercentPlayed),0)</visible>
         </control>
         <control type="progress">
-          <left>0</left><top>0</top><width>$PARAM[barw]</width><height>7</height>
+          <left>16</left><top>$PARAM[bary]</top><width>$PARAM[barw]</width><height>7</height>
           <info>ListItem.PercentPlayed</info>
           <texturebg colordiffuse="52FFFFFF" border="4">bobbi/glass/progress-track.png</texturebg>
           <midtexture colordiffuse="FFFFFFFF" border="4">bobbi/glass/progress-fill.png</midtexture>
-          <visible>String.IsEmpty(ListItem.Property(PercentPlayed)) + Integer.IsGreater(ListItem.PercentPlayed,0) + !ListItem.IsPlaying</visible>
+          <visible>String.IsEmpty(ListItem.Property(PercentPlayed))</visible>
         </control>
         <control type="image">
-          <left>0</left><top>0</top><width>14</width><height>7</height>
+          <left>16</left><top>$PARAM[bary]</top><width>14</width><height>7</height>
           <texture colordiffuse="FFFFFFFF">bobbi/glass/progress-nub.png</texture>
-          <visible>!ListItem.IsPlaying + [Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)]</visible>
         </control>
       </control>
       <control type="group">
@@ -747,12 +745,10 @@
   <include name="HomePageTrack">
     <param name="visible" /><param name="width" />
     <definition>
-      <control type="group">
+      <control type="image">
         <visible>$PARAM[visible]</visible>
-        <control type="image">
-          <left>-15</left><top>0</top><width>$PARAM[width]</width><height>28</height>
-          <texture diffuse="bobbi/glass/lg-pill.png" border="14,0,14,0">bobbi/glass/dots-pill-bg.png</texture>
-        </control>
+        <left>-15</left><top>0</top><width>$PARAM[width]</width><height>28</height>
+        <texture diffuse="bobbi/glass/lg-pill.png" border="14,0,14,0">bobbi/glass/dots-pill-bg.png</texture>
       </control>
     </definition>
   </include>
@@ -1000,7 +996,7 @@
           </control>
           <control type="label">
             <width min="1" max="170">auto</width><height>74</height>
-            <label>$VAR[HeroPlayLabel]</label><font>HeroPlay29</font>
+            <label>$INFO[Control.GetLabel(9681)]</label><font>HeroPlay29</font>
             <aligny>center</aligny><textcolor>FF0D0D0F</textcolor>
           </control>
         </control>

@@ -1,6 +1,7 @@
 """One read-only OSD projection; no worker, timer, search or playback action."""
 from copy import deepcopy
 from bobbi_core.next_episode_summary import label
+from bobbi_core.ui_properties import OsdProperties
 
 
 class Display:
@@ -21,21 +22,26 @@ class Display:
             return
         import xbmcgui
         window = xbmcgui.Window(10000)
-        if value == self.previous and (value is None or window.getProperty('Bobbi.Next.Adapter') == self.adapter):
+        if value == self.previous and (value is None or window.getProperty(OsdProperties.NEXT_ADAPTER) == self.adapter):
             return
         if value is None:
-            if window.getProperty('Bobbi.Next.Adapter') == self.adapter:
-                for key in ('Label', 'State', 'Revision', 'Adapter'):
-                    window.clearProperty('Bobbi.Next.' + key)
+            if window.getProperty(OsdProperties.NEXT_ADAPTER) == self.adapter:
+                for prop in (
+                    OsdProperties.NEXT_LABEL,
+                    OsdProperties.NEXT_STATE,
+                    OsdProperties.NEXT_REVISION,
+                    OsdProperties.NEXT_ADAPTER,
+                ):
+                    window.clearProperty(prop)
             self.previous = None
             return
         caption = label(value)
         # Window properties intentionally contain no owner IDs, account refs,
         # URLs or action tokens. The complete envelope remains process-local.
-        window.setProperty('Bobbi.Next.Adapter', self.adapter)
-        window.setProperty('Bobbi.Next.State', value['state'])
-        window.setProperty('Bobbi.Next.Label', caption)
-        window.setProperty('Bobbi.Next.Revision', str(self.revision + 1))
+        window.setProperty(OsdProperties.NEXT_ADAPTER, self.adapter)
+        window.setProperty(OsdProperties.NEXT_STATE, value['state'])
+        window.setProperty(OsdProperties.NEXT_LABEL, caption)
+        window.setProperty(OsdProperties.NEXT_REVISION, str(self.revision + 1))
         self.previous = deepcopy(value)
         self.revision += 1
 

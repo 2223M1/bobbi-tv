@@ -5,7 +5,6 @@ import os
 import re
 import sys
 import time
-import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta
 from typing import Any, Union
 from urllib.parse import quote, urlencode
@@ -29,8 +28,43 @@ from xbmcvfs import (
 )
 
 from bobbi_core.ui_properties import SettingsProperties
-from lib.db.cached import cache
 from lib.utils.kodi.logging import kodilog
+
+
+class _LazyCacheProxy:
+    """Defer importing lib.db.cached (and sqlite3/pickle) until cache is used."""
+
+    def _target(self):
+        from lib.db.cached import cache as _real_cache
+
+        return _real_cache
+
+    def get(self, *args, **kwargs):
+        return self._target().get(*args, **kwargs)
+
+    def set(self, *args, **kwargs):
+        return self._target().set(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        return self._target().delete(*args, **kwargs)
+
+    def delete_like(self, *args, **kwargs):
+        return self._target().delete_like(*args, **kwargs)
+
+    def clean_all(self, *args, **kwargs):
+        return self._target().clean_all(*args, **kwargs)
+
+    def close(self):
+        cached_mod = sys.modules.get("lib.db.cached")
+        if cached_mod is not None and hasattr(cached_mod, "cache"):
+            return cached_mod.cache.close()
+        return None
+
+    def __getattr__(self, name):
+        return getattr(self._target(), name)
+
+
+cache = _LazyCacheProxy()
 
 MOVIES_TYPE = "movies"
 SHOWS_TYPE = "tvshows"
@@ -55,10 +89,88 @@ def _get_jacktorr_addon():
     return None
 
 
-JACKTORR_ADDON = _get_jacktorr_addon()
+def _resolve_jacktorr_addon():
+    if "JACKTORR_ADDON" in globals():
+        return globals()["JACKTORR_ADDON"]
+    return _get_jacktorr_addon()
 
 
-ADDON = xbmcaddon.Addon()
+class _LazyAddonProxy:
+    """Zero-import-IO proxy resolving xbmcaddon.Addon() lazily on demand."""
+
+    def _target(self):
+        return xbmcaddon.Addon()
+
+    def __getattr__(self, name):
+        return getattr(self._target(), name)
+
+
+class _LazyPlayListProxy:
+    """Zero-import-IO proxy resolving xbmc.PlayList(PLAYLIST_VIDEO) on demand."""
+
+    def _target(self):
+        return xbmc.PlayList(xbmc.PLAYLIST_VIDEO)
+
+    def __getitem__(self, index):
+        return self._target()[index]
+
+    def __len__(self):
+        return len(self._target())
+
+    def __getattr__(self, name):
+        return getattr(self._target(), name)
+
+
+class _LazyProgressDialogProxy:
+    """Zero-import-IO proxy constructing xbmcgui.DialogProgress() on first use."""
+
+    def __init__(self):
+        self._dialog = None
+
+    def _target(self):
+        if self._dialog is None:
+            self._dialog = xbmcgui.DialogProgress()
+        return self._dialog
+
+    def close(self):
+        dialog = self._dialog
+        self._dialog = None
+        if dialog is not None:
+            return dialog.close()
+        return None
+
+    def __getattr__(self, name):
+        return getattr(self._target(), name)
+
+
+_LAZY_ADDON = _LazyAddonProxy()
+_LAZY_PLAYLIST = _LazyPlayListProxy()
+_LAZY_PROGRESS_DIALOG = _LazyProgressDialogProxy()
+
+
+def _get_addon():
+    override = globals().get("ADDON")
+    if override is not None:
+        return override
+    return _LAZY_ADDON
+
+
+def _get_addon_info(key: str) -> str:
+    return _get_addon().getAddonInfo(key)
+
+
+def _get_addon_id() -> str:
+    override = globals().get("ADDON_ID")
+    if isinstance(override, str) and override:
+        return override
+    return _get_addon_info("id") or "plugin.video.bobbi"
+
+
+def _get_addon_path() -> str:
+    override = globals().get("ADDON_PATH")
+    if isinstance(override, str) and override:
+        return override
+    return _get_addon_info("path")
 
 
 def get_addon_handle() -> int:
@@ -70,23 +182,11 @@ def get_addon_handle() -> int:
         return 0
 
 
-ADDON_PATH = ADDON.getAddonInfo("path")
-IMAGES_PATH = f"{ADDON_PATH}/resources/images/"
-DEFAULT_LOGO = f"{IMAGES_PATH}tv.png"
-ADDON_ICON = ADDON.getAddonInfo("icon")
-ADDON_ID = ADDON.getAddonInfo("id")
-ADDON_VERSION = ADDON.getAddonInfo("version")
-ADDON_NAME = ADDON.getAddonInfo("name")
-PLAYLIST = xbmc.PlayList(xbmc.PLAYLIST_VIDEO)
-
-progressDialog = xbmcgui.DialogProgress()
-
-
 def _get_addon_profile_path() -> str:
     override = globals().get("ADDON_PROFILE_PATH")
     if isinstance(override, str) and override:
         return override
-    return translate_path(ADDON.getAddonInfo("profile"))
+    return translate_path(_get_addon_info("profile"))
 
 
 def _get_changelog_path() -> str:
@@ -97,19 +197,42 @@ def _get_changelog_path() -> str:
 
 
 def __getattr__(name: str):
-    """Lazily resolve translated Kodi paths so importing utils.py does zero IO."""
+    """Lazily resolve Kodi singletons & paths so importing utils.py does zero IO."""
+    if name == "ADDON":
+        return _LAZY_ADDON
+    if name == "PLAYLIST":
+        return _LAZY_PLAYLIST
+    if name == "progressDialog":
+        return _LAZY_PROGRESS_DIALOG
+    if name == "JACKTORR_ADDON":
+        return _get_jacktorr_addon()
+    if name == "ADDON_PATH":
+        return _get_addon_path()
     if name == "ADDON_PROFILE_PATH":
-        return translate_path(ADDON.getAddonInfo("profile"))
+        return translate_path(_get_addon_info("profile"))
+    if name == "IMAGES_PATH":
+        return f"{_get_addon_path()}/resources/images/"
+    if name == "DEFAULT_LOGO":
+        return f"{_get_addon_path()}/resources/images/tv.png"
+    if name == "ADDON_ICON":
+        return _get_addon_info("icon")
+    if name == "ADDON_ID":
+        return _get_addon_id()
+    if name == "ADDON_VERSION":
+        return _get_addon_info("version")
+    if name == "ADDON_NAME":
+        return _get_addon_info("name")
     if name == "CHANGELOG_PATH":
         return translate_path("special://home/addons/plugin.video.bobbi/CHANGELOG.md")
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def get_jacktorr_setting(value, default=None):
-    if not JACKTORR_ADDON:
+    jacktorr_addon = _resolve_jacktorr_addon()
+    if not jacktorr_addon:
         notification(translation(30253))
         return
-    value = JACKTORR_ADDON.getSetting(value)
+    value = jacktorr_addon.getSetting(value)
     if not value:
         return default
     if isinstance(value, str):
@@ -143,6 +266,8 @@ def _profile_settings_xml_path() -> str:
 
 
 def rebuild_settings_snapshot():
+    import xml.etree.ElementTree as ET
+
     settings_dict = None
     try:
         profile_xml = _profile_settings_xml_path()
@@ -199,6 +324,8 @@ def _normalize_setting_value(val, default=None):
 def capture_settings(profile_root, current):
     """One entry-owned snapshot; never reads the interpreter's Window cache."""
     from pathlib import Path
+    import xml.etree.ElementTree as ET
+
     profile = Path(profile_root)
     if not profile.is_absolute() or current() is not True:
         raise ValueError('SEARCH_SETTINGS_PROFILE_UNAVAILABLE')
@@ -227,7 +354,7 @@ def get_setting(id, default=None):
     if val:
         return _normalize_setting_value(val, default)
 
-    val = ADDON.getSetting(id)
+    val = _get_addon().getSetting(id)
     if val:
         set_cached_setting_property(id, val)
         return _normalize_setting_value(val, default)
@@ -242,7 +369,7 @@ def get_setting_fresh(id, default=None):
         if val != "":
             return _normalize_setting_value(val, default)
 
-    val = ADDON.getSetting(id)
+    val = _get_addon().getSetting(id)
     if val:
         set_cached_setting_property(id, val)
         return _normalize_setting_value(val, default)
@@ -251,7 +378,7 @@ def get_setting_fresh(id, default=None):
 
 
 def set_setting(id, value):
-    ADDON.setSetting(id, value)
+    _get_addon().setSetting(id, value)
     set_cached_setting_property(id, value)
 
 
@@ -392,7 +519,7 @@ def logger(message, level=xbmc.LOGINFO):
 
 def get_url(**kwargs):
     argv = getattr(sys, "argv", None)
-    url = argv[0] if argv else f"plugin://{ADDON_ID}/"
+    url = argv[0] if argv else f"plugin://{_get_addon_id()}/"
     return f"{url}?{urlencode(kwargs)}"
 
 
@@ -429,7 +556,11 @@ def refresh():
     xbmc.executebuiltin("Container.Refresh")
 
 
-def notification(message, heading=ADDON_NAME, icon=ADDON_ICON, time=2000, sound=True):
+def notification(message, heading=None, icon=None, time=2000, sound=True):
+    if heading is None:
+        heading = _get_addon_info("name")
+    if icon is None:
+        icon = _get_addon_info("icon")
     xbmcgui.Dialog().notification(heading, message, icon, time, sound)
 
 
@@ -492,13 +623,13 @@ def build_url(action, **params):
         if isinstance(value, (dict, list)):
             params[key] = json.dumps(value)
     query = urlencode(params)
-    return f"plugin://{ADDON_ID}/?action={action}&{query}"
+    return f"plugin://{_get_addon_id()}/?action={action}&{query}"
 
 
 def url_for(action, **kwargs):
     qs_kwargs = dict(((k, v) for k, v in list(kwargs.items())))
     query = "?" + urlencode(qs_kwargs) if qs_kwargs else ""
-    return f"plugin://{ADDON_ID}/?action={action}&{query}"
+    return f"plugin://{_get_addon_id()}/?action={action}&{query}"
 
 
 def play_info_hash(info_hash):
@@ -545,7 +676,9 @@ def update_local_addons():
     sleep(2500)
 
 
-def disable_enable_addon(addon_id=ADDON_ID):
+def disable_enable_addon(addon_id=None):
+    if addon_id is None:
+        addon_id = _get_addon_id()
     try:
         xbmc.executeJSONRPC(
             json.dumps(
@@ -571,7 +704,9 @@ def disable_enable_addon(addon_id=ADDON_ID):
         pass
 
 
-def update_kodi_addons_db(addon_id=ADDON_ID):
+def update_kodi_addons_db(addon_id=None):
+    if addon_id is None:
+        addon_id = _get_addon_id()
     try:
         import sqlite3 as database
 
@@ -723,13 +858,14 @@ def save_view_id(view_key, view_id):
 def get_saved_view_id(view_key):
     view_id = get_property_no_fallback(get_view_property_key(view_key))
     if not view_id:
-        view_id = ADDON.getSetting(get_view_setting_key(view_key))
+        view_id = _get_addon().getSetting(get_view_setting_key(view_key))
     return str(view_id) if view_id else None
 
 
 def load_saved_view_properties():
+    addon = _get_addon()
     for view_key in SECTION_VIEW_KEYS:
-        view_id = ADDON.getSetting(get_view_setting_key(view_key))
+        view_id = addon.getSetting(get_view_setting_key(view_key))
         if view_id:
             set_saved_view_property(view_key, view_id)
 
@@ -772,10 +908,11 @@ def apply_section_view(view_key, content_type=""):
 
 
 def reset_saved_views():
+    addon = _get_addon()
     for view_key in SECTION_VIEW_KEYS:
         setting_key = get_view_setting_key(view_key)
         property_key = get_view_property_key(view_key)
-        ADDON.setSetting(setting_key, "")
+        addon.setSetting(setting_key, "")
         clear_property(property_key)
 
 
@@ -883,7 +1020,7 @@ def end_of_directory(cache=True, *, series_title=None):
 def _resolve_plugin_translation(id_value):
     code = int(id_value)
     try:
-        localized = ADDON.getLocalizedString(code)
+        localized = _get_addon().getLocalizedString(code)
         if isinstance(localized, str) and localized:
             return localized
     except Exception:

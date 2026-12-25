@@ -289,7 +289,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/utils/kodi/utils.py",
-        "line": 199,
+        "line": 324,
         "anchor": "def capture_settings(profile_root, current):"
       },
       "note": "Reads captured profile XML and installed defaults once; getter preserves normalization and rejects revoked profiles without Window/Addon fallback. No new settings store."
@@ -673,7 +673,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/ce_installer.py",
-        "line": 240,
+        "line": 241,
         "anchor": "class Installer:"
       },
       "note": "Reviewed responsibility declaration: Signed code update and program rollback, independent from database restore. Not a runtime test result."

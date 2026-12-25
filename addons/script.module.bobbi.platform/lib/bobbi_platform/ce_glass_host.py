@@ -519,6 +519,7 @@ def is_renderer_mapped(maps_path: Path, runtime_dir: Path, storage: Path) -> boo
                     boot.REFINED_RENDERER,
                     boot.CE2240_RENDERER,
                     boot.CE2254_RENDERER,
+                    boot.WAVE5_RENDERER,
                     boot.PACKAGED_RENDERER,
                 ):
                     return True

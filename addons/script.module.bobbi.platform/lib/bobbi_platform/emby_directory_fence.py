@@ -11,6 +11,7 @@ import time
 from urllib.parse import parse_qsl
 
 from bobbi_core.library_contract import LibraryError
+from bobbi_core.ui_properties import EmbyProperties
 from .pan_accounts import PanError
 
 PAGE = 20
@@ -18,7 +19,7 @@ MAX_PAGE = 10000
 HOME_RAIL_TOTAL_BUDGET_SECONDS = 6.0
 HOME_SOURCE_MAX_BUDGET_SECONDS = 4.5
 HOME_REGISTRY_TIMEOUT_SECONDS = 0.3
-FOCUS_TICKET_PROPERTY = 'Bobbi.Emby.FolderTicket'
+FOCUS_TICKET_PROPERTY = EmbyProperties.FOLDER_TICKET
 
 
 def profile_tag(root) -> str:
@@ -537,12 +538,18 @@ class EmbyHomeRailFence:
                     outcome = 'changed'
                     return outcome
                 now = self.clock()
-                if not cache.current(now):
+                if not cache.matches_revision():
                     outcome = 'changed'
                     return outcome
                 if not current():
                     return outcome
-                cached_pages = cache.read(now)
+                # If host runtime.json rotated at Kodi boot while the widget
+                # revision still matches, skip the disk cache and fall back to
+                # a live read instead of failing GetDirectory with succeeded=False.
+                if cache.current(now):
+                    cached_pages = cache.read(now)
+                else:
+                    cache.ticket = None
 
             for index, (source, rev) in enumerate(emby_sources):
                 if len(rows) >= PAGE:

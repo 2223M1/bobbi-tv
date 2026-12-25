@@ -892,12 +892,13 @@ static const char* g_glassFragSrc =
 /* ---------------- Per-Layer Lazy Offscreen ROI & Dual-Kawase Resources ---------------- */
 typedef struct {
     GLuint texSharp;       /* allocW x allocH (ROI-sized; omitted on GLES3 blit Tier>=1!) */
-    GLuint texHalf, fboHalf;
+    GLuint texHalf[2], fboHalf[2];     /* Ping-pong 1/2-res capture targets (zero cross-frame WAR stall) */
     GLuint texQtrTmp, fboQtrTmp;
     GLuint texEighth, fboEighth;
     GLuint texSixteenth, fboSixteenth; /* Allocated lazily ONLY when blurTier >= 2 */
     GLuint texEighthUp, fboEighthUp;   /* Tier >= 2 upsample target (avoids WAR hazard on fboEighth) */
-    GLuint texBlur, fboBlur;           /* Final 1/4 frosted target */
+    GLuint texBlur[2], fboBlur[2];     /* Ping-pong 1/4-res final frosted targets */
+    int activeBuf;         /* 0 or 1: published buffer read by execute_glass_draw */
 
     int allocW, allocH;
     int blurTierAlloc;     /* 0=half-only, 1=std 1/8, 2=deep 1/16 */
@@ -922,6 +923,7 @@ static struct {
     int isGles3;
     int hasDiscardExt;
     int blitSupported;
+    int blitVerifiedFbo;
 
     GLuint kawaseVbo;
 
@@ -970,15 +972,25 @@ static inline uint64_t mono_ns(void)
 static void free_slot_gpu(GlassSlot* sl, int contextAlive)
 {
     if (contextAlive) {
-        GLuint fbos[6] = {sl->fboHalf, sl->fboQtrTmp, sl->fboEighth, sl->fboSixteenth, sl->fboEighthUp, sl->fboBlur};
-        GLuint texs[7] = {sl->texSharp, sl->texHalf, sl->texQtrTmp, sl->texEighth, sl->texSixteenth, sl->texEighthUp, sl->texBlur};
-        for (int i = 0; i < 6; ++i)
+        GLuint fbos[8] = {
+            sl->fboHalf[0], sl->fboHalf[1], sl->fboQtrTmp, sl->fboEighth,
+            sl->fboSixteenth, sl->fboEighthUp, sl->fboBlur[0], sl->fboBlur[1]
+        };
+        GLuint texs[9] = {
+            sl->texSharp, sl->texHalf[0], sl->texHalf[1], sl->texQtrTmp, sl->texEighth,
+            sl->texSixteenth, sl->texEighthUp, sl->texBlur[0], sl->texBlur[1]
+        };
+        for (int i = 0; i < 8; ++i)
             if (fbos[i]) glDeleteFramebuffers(1, &fbos[i]);
-        for (int i = 0; i < 7; ++i)
+        for (int i = 0; i < 9; ++i)
             if (texs[i]) real_glDeleteTextures(1, &texs[i]);
     }
-    sl->texSharp = sl->texHalf = sl->texQtrTmp = sl->texEighth = sl->texSixteenth = sl->texEighthUp = sl->texBlur = 0;
-    sl->fboHalf = sl->fboQtrTmp = sl->fboEighth = sl->fboSixteenth = sl->fboEighthUp = sl->fboBlur = 0;
+    sl->texSharp = sl->texHalf[0] = sl->texHalf[1] = 0;
+    sl->texQtrTmp = sl->texEighth = sl->texSixteenth = sl->texEighthUp = 0;
+    sl->texBlur[0] = sl->texBlur[1] = 0;
+    sl->fboHalf[0] = sl->fboHalf[1] = sl->fboQtrTmp = sl->fboEighth = 0;
+    sl->fboSixteenth = sl->fboEighthUp = sl->fboBlur[0] = sl->fboBlur[1] = 0;
+    sl->activeBuf = 0;
     sl->allocW = sl->allocH = 0;
     sl->blurTierAlloc = -1;
     sl->valid = 0;
@@ -992,13 +1004,15 @@ static uint32_t slot_vram_kib(const GlassSlot* sl)
     uint64_t bytes = sl->texSharp ? ((uint64_t)sl->allocW * (uint64_t)sl->allocH * 4ULL) : 0ULL;
     int w2 = sl->allocW / 2 > 1 ? sl->allocW / 2 : 1;
     int h2 = sl->allocH / 2 > 1 ? sl->allocH / 2 : 1;
-    bytes += (uint64_t)w2 * (uint64_t)h2 * 4ULL; /* texHalf */
+    uint64_t halfCount = (sl->texHalf[0] ? 1ULL : 0ULL) + (sl->texHalf[1] ? 1ULL : 0ULL);
+    bytes += (uint64_t)w2 * (uint64_t)h2 * 4ULL * halfCount; /* texHalf[0..1] */
     if (sl->blurTierAlloc >= 1) {
         int w4 = sl->allocW / 4 > 1 ? sl->allocW / 4 : 1;
         int h4 = sl->allocH / 4 > 1 ? sl->allocH / 4 : 1;
         int w8 = sl->allocW / 8 > 1 ? sl->allocW / 8 : 1;
         int h8 = sl->allocH / 8 > 1 ? sl->allocH / 8 : 1;
-        bytes += (uint64_t)w4 * (uint64_t)h4 * 8ULL; /* texQtrTmp + texBlur */
+        uint64_t blurCount = (sl->texBlur[0] ? 1ULL : 0ULL) + (sl->texBlur[1] ? 1ULL : 0ULL);
+        bytes += (uint64_t)w4 * (uint64_t)h4 * 4ULL * (1ULL + blurCount); /* texQtrTmp + texBlur[0..1] */
         bytes += (uint64_t)w8 * (uint64_t)h8 * 4ULL; /* texEighth */
     }
     if (sl->blurTierAlloc >= 2) {
@@ -1110,6 +1124,7 @@ static int ensure_gpu_programs_locked(void)
         g_gpu.isGles3 = 0;
         g_gpu.hasDiscardExt = 0;
         g_gpu.blitSupported = 0;
+        g_gpu.blitVerifiedFbo = -1;
         g_gpu.programsReady = 0;
         g_progCount = 0;
         g_uboCount = 0;
@@ -1154,6 +1169,7 @@ static int ensure_gpu_programs_locked(void)
     g_gpu.isGles3 = (ver != NULL && strstr(ver, "OpenGL ES 3.") != NULL);
     g_gpu.hasDiscardExt = (exts != NULL && strstr(exts, "GL_EXT_discard_framebuffer") != NULL);
     g_gpu.blitSupported = (g_gpu.isGles3 && real_glBlitFramebuffer != NULL);
+    g_gpu.blitVerifiedFbo = -1;
 
     /* Upload one static 64-byte VBO for Kawase fullscreen passes */
     if (!g_gpu.kawaseVbo && real_glGenBuffers && real_glBindBuffer && real_glBufferData) {
@@ -1189,7 +1205,7 @@ static void discard_fbo_color(void)
 /* Lazy per-layer ROI-sized allocation; caller MUST hold internal GL pass! */
 static int ensure_slot_resources_locked(GlassSlot* sl, int reqW, int reqH, int reqTier, int needSharp)
 {
-    if (sl->texHalf && sl->allocW == reqW && sl->allocH == reqH && sl->blurTierAlloc >= reqTier) {
+    if (sl->texHalf[0] && sl->texHalf[1] && sl->allocW == reqW && sl->allocH == reqH && sl->blurTierAlloc >= reqTier) {
         if (!needSharp || sl->texSharp)
             return 1;
         real_glActiveTexture(GL_TEXTURE0);
@@ -1211,7 +1227,8 @@ static int ensure_slot_resources_locked(GlassSlot* sl, int reqW, int reqH, int r
     }
     int w2 = reqW / 2 > 1 ? reqW / 2 : 1;
     int h2 = reqH / 2 > 1 ? reqH / 2 : 1;
-    if (!make_fbo_tex(w2, h2, &sl->texHalf, &sl->fboHalf)) {
+    if (!make_fbo_tex(w2, h2, &sl->texHalf[0], &sl->fboHalf[0]) ||
+        !make_fbo_tex(w2, h2, &sl->texHalf[1], &sl->fboHalf[1])) {
         free_slot_gpu(sl, 1);
         while (glGetError() != GL_NO_ERROR) {}
         return 0;
@@ -1224,7 +1241,8 @@ static int ensure_slot_resources_locked(GlassSlot* sl, int reqW, int reqH, int r
         int h8 = reqH / 8 > 1 ? reqH / 8 : 1;
         if (!make_fbo_tex(w4, h4, &sl->texQtrTmp, &sl->fboQtrTmp) ||
             !make_fbo_tex(w8, h8, &sl->texEighth, &sl->fboEighth) ||
-            !make_fbo_tex(w4, h4, &sl->texBlur, &sl->fboBlur)) {
+            !make_fbo_tex(w4, h4, &sl->texBlur[0], &sl->fboBlur[0]) ||
+            !make_fbo_tex(w4, h4, &sl->texBlur[1], &sl->fboBlur[1])) {
             free_slot_gpu(sl, 1);
             while (glGetError() != GL_NO_ERROR) {}
             return 0;
@@ -1278,7 +1296,7 @@ static void poll_runtime_mode_and_dump_stats(void)
         int touched = 0;
         for (int s = 0; s < MAX_SLOTS; ++s) {
             GlassSlot* sl = &g_gpu.slots[s];
-            if ((sl->texSharp || sl->texHalf) && (g_stats.totalSwaps - sl->lastUsedSwap) > 1800) {
+            if ((sl->texSharp || sl->texHalf[0]) && (g_stats.totalSwaps - sl->lastUsedSwap) > 1800) {
                 if (!touched) {
                     begin_internal_gl_pass(&sv);
                     touched = 1;
@@ -1333,7 +1351,7 @@ static void poll_runtime_mode_and_dump_stats(void)
                 "\"mean_ms\":%.3f,\"p50_ms\":%.3f,\"p95_ms\":%.3f,\"p99_ms\":%.3f,"
                 "\"missed_vsync_frames\":%llu,\"missed_vsync_cycles\":%llu,"
                 "\"blur_runs\":%llu,\"blur_cache_hits\":%llu,\"motion_throttled_blurs\":%llu,"
-                "\"blit_enabled\":%d,\"submit_cpu_avg_us\":%.1f,"
+                "\"blit_enabled\":%d,\"ping_pong\":1,\"submit_cpu_avg_us\":%.1f,"
                 "\"capture_avg_us\":%.1f,\"vram_kib\":%u,"
                 "\"glass_quads_last_frame\":%d,\"roi\":[%d,%d,%d,%d],\"limited_range\":%d,"
                 "\"layers\":[",
@@ -1563,32 +1581,41 @@ static void execute_barrier_capture(const BobbiTag* tag)
     real_glDisableVertexAttribArray(2);
     real_glDisableVertexAttribArray(3);
 
+    int nextBuf = slot->valid ? (slot->activeBuf ^ 1) : 0;
     int w2 = glW / 2 > 1 ? glW / 2 : 1;
     int h2 = glH / 2 > 1 ? glH / 2 : 1;
     int blitted = 0;
 
     if (useBlitHalf) {
-        /* GLES 3.0+ fast path: hardware 1/2-res blit straight into slot->fboHalf
-         * (skips full-res texSharp VRAM, glCopyTexSubImage2D, and Pass 1 downsample). */
-        while (glGetError() != GL_NO_ERROR) {}
-        real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboHalf);
+        /* GLES 3.0+ fast path: hardware 1/2-res blit straight into ping-pong
+         * slot->fboHalf[nextBuf] (skips full-res texSharp, glCopyTexSubImage2D,
+         * Pass 1 downsample, and cross-frame Mali WAR stalls). Probe glGetError
+         * only once per (EGLContext, read FBO) so hot-path blits never stall. */
+        int probeError = (g_gpu.blitVerifiedFbo != (int)sv.fbo);
+        if (probeError)
+            while (glGetError() != GL_NO_ERROR) {}
+        real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboHalf[nextBuf]);
         discard_fbo_color();
         real_glBindFramebuffer(GL_READ_FRAMEBUFFER, sv.fbo);
-        real_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, slot->fboHalf);
         real_glBlitFramebuffer(glX, glY, glX + glW, glY + glH,
                                0, 0, w2, h2,
                                GL_COLOR_BUFFER_BIT, GL_LINEAR);
-        if (glGetError() == GL_NO_ERROR) {
+        if (!probeError) {
+            blitted = 1;
+        } else if (glGetError() == GL_NO_ERROR) {
+            g_gpu.blitVerifiedFbo = (int)sv.fbo;
             blitted = 1;
         } else {
             /* Driver rejected blit on this FBO format; disable blit and fall back cleanly. */
             g_gpu.blitSupported = 0;
+            g_gpu.blitVerifiedFbo = -1;
             while (glGetError() != GL_NO_ERROR) {}
             if (!ensure_slot_resources_locked(slot, glW, glH, reqTier, 1)) {
                 snprintf(slot->lastReason, sizeof(slot->lastReason), "gpu_alloc_fail");
                 end_internal_gl_pass(&sv);
                 return;
             }
+            nextBuf = slot->valid ? (slot->activeBuf ^ 1) : 0;
         }
     }
 
@@ -1600,8 +1627,8 @@ static void execute_barrier_capture(const BobbiTag* tag)
         if (real_glCopyTexSubImage2D)
             real_glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, glX, glY, glW, glH);
 
-        /* 2. Pass 1: Downsample 1/2 */
-        real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboHalf);
+        /* 2. Pass 1: Downsample 1/2 into ping-pong fboHalf[nextBuf] */
+        real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboHalf[nextBuf]);
         draw_kawase_pass(g_gpu.progDown, g_gpu.downTexLoc, g_gpu.downHalfPixLoc, g_gpu.downClampLoc,
                          slot->texSharp, glW, glH, w2, h2, 1.25f);
     }
@@ -1615,7 +1642,7 @@ static void execute_barrier_capture(const BobbiTag* tag)
         /* Pass 2: Downsample 1/4 */
         real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboQtrTmp);
         draw_kawase_pass(g_gpu.progDown, g_gpu.downTexLoc, g_gpu.downHalfPixLoc, g_gpu.downClampLoc,
-                         slot->texHalf, w2, h2, w4, h4, 1.35f);
+                         slot->texHalf[nextBuf], w2, h2, w4, h4, 1.35f);
 
         /* Pass 3: Downsample 1/8 */
         real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboEighth);
@@ -1639,12 +1666,13 @@ static void execute_barrier_capture(const BobbiTag* tag)
             blurSrcEighth = slot->texEighthUp ? slot->texEighthUp : slot->texEighth;
         }
 
-        /* Final Upsample 1/8 -> 1/4 silky frosted target */
-        real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboBlur);
+        /* Final Upsample 1/8 -> 1/4 silky frosted ping-pong target */
+        real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboBlur[nextBuf]);
         draw_kawase_pass(g_gpu.progUp, g_gpu.upTexLoc, g_gpu.upHalfPixLoc, g_gpu.upClampLoc,
                          blurSrcEighth, w8, h8, w4, h4, 1.40f);
     }
 
+    slot->activeBuf = nextBuf;
     slot->roiX = glX;
     slot->roiY = glY;
     slot->roiW = glW;
@@ -1732,7 +1760,8 @@ static int execute_glass_draw(const BobbiTag* tag, GLenum mode, GLsizei count, G
     }
 
     GlassSlot* slot = &g_gpu.slots[slotIdx];
-    if (!slot->valid || (!slot->texSharp && !slot->texHalf) || !g_gpu.programsReady)
+    int buf = slot->activeBuf & 1;
+    if (!slot->valid || (!slot->texSharp && !slot->texHalf[buf]) || !g_gpu.programsReady)
         return 0;
 
     int fbW = tls_vp[2] > 0 ? tls_vp[2] : 1920;
@@ -1785,12 +1814,12 @@ static int execute_glass_draw(const BobbiTag* tag, GLenum mode, GLsizei count, G
     real_glUniform1f(g_gpu.gDepthLoc, tls_depth);
 
     real_glActiveTexture(GL_TEXTURE0);
-    GLuint chosenSharp = slot->texSharp ? slot->texSharp : slot->texHalf;
+    GLuint chosenSharp = slot->texSharp ? slot->texSharp : slot->texHalf[buf];
     real_glBindTexture(GL_TEXTURE_2D, chosenSharp);
     glUniform1i(g_gpu.gTexSharpLoc, 0);
 
     real_glActiveTexture(GL_TEXTURE1);
-    GLuint chosenBlur = (tag->shapeOrRoi == 255 || !slot->texBlur) ? slot->texHalf : slot->texBlur;
+    GLuint chosenBlur = (tag->shapeOrRoi == 255 || !slot->texBlur[buf]) ? slot->texHalf[buf] : slot->texBlur[buf];
     real_glBindTexture(GL_TEXTURE_2D, chosenBlur);
     glUniform1i(g_gpu.gTexBlurLoc, 1);
 

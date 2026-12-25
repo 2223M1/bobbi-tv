@@ -6,6 +6,8 @@ from threading import Thread as _default_thread
 from urllib.parse import urlsplit as _default_urlsplit
 from uuid import uuid4 as _default_uuid4
 
+from bobbi_core.ui_properties import PlaybackProperties
+
 from . import (
     ACTIVE_PLAYER_SESSION_PROPERTY,
     HANDOFF_CONFIRMATION_POLL_MS,
@@ -157,12 +159,12 @@ def activate_playback_session(player, env=None):
     set_property = set_property_fn(env)
     if exact:
         set_property(active_prop, player.playback_session_id)
-        set_property("bobbi_cinema_selection", player.playback_session_id)
+        set_property(PlaybackProperties.SELECTION, player.playback_session_id)
         return True
     set_property(active_prop, player.playback_session_id)
     clear_property = clear_property_fn(env)
     clear_property(playnext_prop)
-    clear_property('bobbi_cinema_terminal')
+    clear_property(PlaybackProperties.TERMINAL)
     get_kodilog(env)(f"[PLAYER] Activated playback session {player.playback_session_id[:8]}")
     return True
 
@@ -298,7 +300,7 @@ def wait_for_video_start(player, env=None):
         cancelled = getattr(player, '_cinema_cancel', None)
         failed = bool(cancelled and cancelled.is_set())
         failed = failed or (player.data.get("selection_policy") == "exact" and
-                            get_property_fn(env)("bobbi_cinema_cancel") == player.playback_session_id)
+                            get_property_fn(env)(PlaybackProperties.CANCEL) == player.playback_session_id)
         try:
             if player.data.get('selection_policy') == 'exact':
                 owned_state = player.playback_client.owned_state
@@ -314,7 +316,7 @@ def wait_for_video_start(player, env=None):
                 failed = failed or (terminal.get('request_id') == player.playback_session_id
                                     and terminal.get('reason') in ('STOP', 'ERROR', 'CANCEL', 'SUPERSEDED'))
             else:
-                terminal = loads(get_property_fn(env)('bobbi_cinema_terminal') or '{}')
+                terminal = loads(get_property_fn(env)(PlaybackProperties.TERMINAL) or '{}')
                 failed = failed or (isinstance(terminal, dict)
                                     and terminal.get('session') == player.playback_session_id
                                     and terminal.get('end') is False)
@@ -324,14 +326,14 @@ def wait_for_video_start(player, env=None):
         if getattr(player, '_startup_failure_category', None) == 'prepared_ready':
             aborted = player.kodi_monitor.abortRequested()
             user_cancelled = bool(cancelled and cancelled.is_set()) or (
-                get_property_fn(env)('bobbi_cinema_cancel') == player.playback_session_id)
+                get_property_fn(env)(PlaybackProperties.CANCEL) == player.playback_session_id)
             if not aborted and not user_cancelled:
                 kodilog('[PLAYER] same-file 115 ready; BT resolver closed', level=get_xbmc(env).LOGINFO)
                 if player.on_error:
                     player.on_error()
                 aborted = player.kodi_monitor.abortRequested()
                 user_cancelled = bool(cancelled and cancelled.is_set()) or (
-                    get_property_fn(env)('bobbi_cinema_cancel') == player.playback_session_id)
+                    get_property_fn(env)(PlaybackProperties.CANCEL) == player.playback_session_id)
                 if not aborted and not user_cancelled:
                     return False
             player._startup_failure_category = 'aborted' if aborted else 'cancelled'
@@ -465,7 +467,7 @@ def handle_playback_start(player, env=None):
             current = False
         if current:
             player._record_cinema_handoff('DEFERRED')
-            set_property_fn(env)('bobbi_cinema_presentation_status', '视频正在播放，可通过播放控制返回视频')
+            set_property_fn(env)(PlaybackProperties.PRESENTATION_STATUS, '视频正在播放，可通过播放控制返回视频')
             try:
                 from lib.utils.kodi.utils import notification
                 notification('视频正在播放，可通过播放控制返回视频', heading='波比TV', time=4000)
@@ -489,7 +491,7 @@ def handle_playback_start(player, env=None):
             if exact:
                 player._presentation_result = dict(request_id=session,
                     native_instance=getattr(player, '_native_instance', None), phase='ATTEMPTING')
-                set_property_fn(env)("bobbi_cinema_started", json_dumps({
+                set_property_fn(env)(PlaybackProperties.STARTED, json_dumps({
                     "request_id": session,
                     "url_sha256": hashlib_mod.sha256(player.getPlayingFile().split("|", 1)[0].encode("utf-8")).hexdigest(),
                     "ids": player.data.get("ids", {}), "tv_data": player.data.get("tv_data", {}),
@@ -572,7 +574,7 @@ def handle_playback_start(player, env=None):
                 player._handoff_confirmed = True
                 player._presentation_finished = True
                 player._record_cinema_handoff('CONFIRMED')
-                set_property_fn(env)('bobbi_cinema_presentation_status', '')
+                set_property_fn(env)(PlaybackProperties.PRESENTATION_STATUS, '')
                 callback = getattr(player, 'on_handoff', None)
                 if callback:
                     callback()
@@ -604,7 +606,7 @@ def record_cinema_handoff(player, phase, env=None):
         result = {}
     player._presentation_result = dict(result, request_id=player.playback_session_id,
         native_instance=getattr(player, '_native_instance', None), phase=phase)
-    set_property('bobbi_cinema_handoff', json_dumps({
+    set_property(PlaybackProperties.HANDOFF, json_dumps({
         'request_id': player.playback_session_id, 'phase': phase,
         'fullscreen': bool(get_visibility(check)),
     }))
@@ -710,7 +712,7 @@ def handle_playback_stop(player, env=None):
 
     if player.data.get('selection_policy') != 'exact':
         _close_busy_dialog(env)()
-        clear_property_fn(env)("bobbi_next_dialog_action")
+        clear_property_fn(env)(PlaybackProperties.NEXT_DIALOG_ACTION)
     kodilog("[PLAYER] handle_playback_stop completed")
 
 
@@ -777,12 +779,13 @@ def start_cinema_preparation(player, pre_start=False, env=None):
         return
     cancel = getattr(player, '_cinema_cancel', None)
     if (cancel is None or cancel.is_set()
-            or get_property_fn(env)('bobbi_cinema_cancel') == player.playback_session_id
+            or get_property_fn(env)(PlaybackProperties.CANCEL) == player.playback_session_id
             or not player._owns_playback_session()):
         return
     try:
         from bobbi_core.preparation_client import source_intent, advance_intent
-        target = loads(get_property_fn(env)('bobbi_cinema_preparation_target' if pre_start else 'bobbi_cinema_target') or '{}')
+        target_prop = PlaybackProperties.PREPARATION_TARGET if pre_start else PlaybackProperties.TARGET
+        target = loads(get_property_fn(env)(target_prop) or '{}')
         selected_hash = player.data.get('info_hash')
         selected_hash = (selected_hash.lower() if isinstance(selected_hash, str)
                          and re_mod.fullmatch(r'[0-9a-fA-F]{40}', selected_hash) else None)
@@ -821,7 +824,7 @@ def start_cinema_preparation(player, pre_start=False, env=None):
     def current_session():
         return (player._cinema_cancel is cancel and not cancel.is_set()
                 and player.playback_session_id == session and player._owns_playback_session()
-                and get_property_fn(env)('bobbi_cinema_cancel') != session)
+                and get_property_fn(env)(PlaybackProperties.CANCEL) != session)
 
     def submit():
         try:
@@ -992,7 +995,7 @@ def wait_cinema_terminal(player, budget_seconds=0.5, env=None):
             else:
                 if not player._owns_playback_session():
                     return
-                event = loads(get_property_fn(env)('bobbi_cinema_terminal') or '{}')
+                event = loads(get_property_fn(env)(PlaybackProperties.TERMINAL) or '{}')
             if (player.playback_session_id != session or player._cinema_cancel is not cancel
                     or cancel.is_set()):
                 return
@@ -1056,7 +1059,7 @@ def cancel_playback(player, env=None):
         if not player._owns_playback_session():
             return
         player._cinema_cancel.set()
-        set_property_fn(env)("bobbi_cinema_cancel", player.playback_session_id)
+        set_property_fn(env)(PlaybackProperties.CANCEL, player.playback_session_id)
         call = player.playback_client.call
         try:
             call(dict(player._owner_context, operation='cancel'))

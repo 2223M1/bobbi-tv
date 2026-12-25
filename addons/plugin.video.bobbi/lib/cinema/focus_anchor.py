@@ -11,6 +11,32 @@ import json
 import re
 from urllib.parse import urlencode
 
+from bobbi_core.ui_properties import RailProperties
+
+_ACCOUNT_RAIL_ACTIONS = (
+    'action=personal_catalog',
+    'action=continue_watching_menu',
+    'action=emby_rail',
+)
+_EMBY_RAIL_ACTION = 'action=emby_rail'
+_PERSONAL_115_SCOPE_KEY = RailProperties.scope_key('115.personal')
+
+
+def _derive_account_rails():
+    """Derive account-scoped Home rails authoritatively from home_rails_meta."""
+    from bobbi_platform.home_rails_meta import HOME_RAIL_CONTENT, HOME_RAIL_KEYS
+
+    account_rails = tuple(
+        key for key in HOME_RAIL_KEYS
+        if any(marker in HOME_RAIL_CONTENT.get(key, '') for marker in _ACCOUNT_RAIL_ACTIONS)
+    )
+    emby_rails = tuple(
+        key for key in account_rails
+        if _EMBY_RAIL_ACTION in HOME_RAIL_CONTENT.get(key, '')
+    )
+    general_account_rails = tuple(key for key in account_rails if key not in emby_rails)
+    return account_rails, general_account_rails, emby_rails
+
 
 def opaque(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=True,
@@ -55,7 +81,7 @@ def resume_key(data):
 def revision_property(key):
     if not re.fullmatch('[a-z][a-z0-9_]{0,47}', key):
         raise ValueError('RAIL_KEY_INVALID')
-    return 'Bobbi.Rail.Revision.' + key
+    return RailProperties.revision_key(key)
 
 
 def bump(window, key):
@@ -79,8 +105,13 @@ class HomeRailLifecycle:
         self.host, self.window = host, window
         self.refresh = refresh
         self.providers = tuple(key for key, _ in PROVIDERS + SERVER_PROVIDERS)
+        (
+            self._account_rails,
+            self._general_account_rails,
+            self._emby_rails,
+        ) = _derive_account_rails()
         self.pans, self.unsubscribe, self.dirty = None, lambda: None, True
-        self._revoked = False
+        self._revoked_providers = set()
         self.clear()
         self.legacy_unsubscribe = host.accounts.subscribe(self.changed)
 
@@ -89,29 +120,37 @@ class HomeRailLifecycle:
         self.window.setProperty(key, value)
         return changed
 
-    def _bump_account_rails(self):
-        bump(self.window, 'personal_library')
-        bump(self.window, 'continue_watching')
-        bump(self.window, 'emby_resume')
-        bump(self.window, 'emby_recent')
+    def _bump_account_rails(self, changed_providers=None):
+        if changed_providers is None:
+            targets = self._account_rails
+        else:
+            targets = list(self._general_account_rails)
+            if 'emby' in changed_providers:
+                targets.extend(self._emby_rails)
+        for rail_key in targets:
+            bump(self.window, rail_key)
 
     def clear(self):
-        changed = self._set_prop('Bobbi.Rail.Scope.115.personal', '')
+        changed_providers = set(self._revoked_providers)
+        self._revoked_providers.clear()
+        if self._set_prop(_PERSONAL_115_SCOPE_KEY, ''):
+            changed_providers.add('115')
         for provider in self.providers:
-            changed = self._set_prop('Bobbi.Rail.Scope.' + provider, '') or changed
-            changed = self._set_prop('Bobbi.Rail.Account.' + provider, '') or changed
-        if changed or self._revoked:
-            self._revoked = False
-            self._bump_account_rails()
+            scope_changed = self._set_prop(RailProperties.scope_key(provider), '')
+            acct_changed = self._set_prop(RailProperties.account_key(provider), '')
+            if scope_changed or acct_changed:
+                changed_providers.add(provider)
+        if changed_providers:
+            self._bump_account_rails(changed_providers)
 
     def changed(self, previous, current):
         self.dirty = True
-        self._revoked = True
         provider = previous.get('provider', '115')
+        self._revoked_providers.add(provider)
         if provider == '115':
-            self.window.setProperty('Bobbi.Rail.Scope.115.personal', '')
-        self.window.setProperty('Bobbi.Rail.Scope.' + provider, '')
-        self.window.setProperty('Bobbi.Rail.Account.' + provider, '')
+            self.window.setProperty(_PERSONAL_115_SCOPE_KEY, '')
+        self.window.setProperty(RailProperties.scope_key(provider), '')
+        self.window.setProperty(RailProperties.account_key(provider), '')
 
     def tick(self):
         self._publish_scope()
@@ -129,20 +168,22 @@ class HomeRailLifecycle:
         # A callback during this pass leaves dirty=True for the next tick.
         self.dirty = False
         scope_key = None
-        changed = self._revoked
-        self._revoked = False
+        changed_providers = set(self._revoked_providers)
+        self._revoked_providers.clear()
         for provider in self.providers:
             accounts = self.host.accounts if provider == '115' else pans.accounts if pans else None
             if not accounts:
-                changed = self._set_prop('Bobbi.Rail.Scope.' + provider, '') or changed
-                changed = self._set_prop('Bobbi.Rail.Account.' + provider, '') or changed
+                scope_changed = self._set_prop(RailProperties.scope_key(provider), '')
+                acct_changed = self._set_prop(RailProperties.account_key(provider), '')
+                if scope_changed or acct_changed:
+                    changed_providers.add(provider)
                 continue
             # Commit and publication use the same account lock. Never
             # relabel a captured old reply with a newer account epoch.
             account = accounts.snapshot() if provider == '115' else accounts.snapshot(provider)
 
             def publish():
-                nonlocal scope_key, changed
+                nonlocal scope_key
                 if account['authenticated']:
                     if scope_key is None:
                         from lib.utils.views.personal_catalog import scope_key as _scope_key
@@ -154,12 +195,14 @@ class HomeRailLifecycle:
                     value = ''
                     acct = ''
                     personal_115 = '' if provider == '115' else None
-                changed = self._set_prop('Bobbi.Rail.Scope.' + provider, value) or changed
-                changed = self._set_prop('Bobbi.Rail.Account.' + provider, acct) or changed
+                updated = self._set_prop(RailProperties.scope_key(provider), value)
+                updated = self._set_prop(RailProperties.account_key(provider), acct) or updated
                 if provider == '115':
                     # Same original account owner, two explicit scope
                     # shapes. Preserve legacy share-card tokens unchanged.
-                    changed = self._set_prop('Bobbi.Rail.Scope.115.personal', personal_115) or changed
+                    updated = self._set_prop(_PERSONAL_115_SCOPE_KEY, personal_115) or updated
+                if updated:
+                    changed_providers.add(provider)
 
             if not account['authenticated']:
                 # Clearing grants no authority and needs no live source CAS.
@@ -171,8 +214,8 @@ class HomeRailLifecycle:
                 accounts.run_if_current(account, publish, authenticated=False)
             except (ValueError, RuntimeError):
                 self.changed(account, account)
-        if changed:
-            self._bump_account_rails()
+        if changed_providers:
+            self._bump_account_rails(changed_providers)
 
     def close(self):
         self.unsubscribe()

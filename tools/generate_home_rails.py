@@ -258,11 +258,10 @@ def _is_resume_rail(rail):
     )
 
 
-def _slot_at_ref(slot, rail, default_rail, *, guard_custom=False):
+def _slot_at_ref(slot, rail, default_rail):
     if rail['key'] == default_rail['key']:
         return f'$EXP[BobbiSlotDefault_{slot}]'
-    eq = f"String.IsEqual(Skin.String(BobbiRailSlot{slot}),{rail['key']})"
-    return f"$EXP[BobbiRailHasCustom] + {eq}" if guard_custom else eq
+    return f"String.IsEqual(Skin.String(BobbiRailSlot{slot}),{rail['key']})"
 
 
 def render(spec, title_source, *, root=ROOT):
@@ -311,9 +310,6 @@ def render(spec, title_source, *, root=ROOT):
             return _remembered(rail['control_id'])
     else:
         n_slots = len(rails)
-        ET.SubElement(doc, 'expression', {'name': 'BobbiRailHasCustom'}).text = ' | '.join(
-            f'!String.IsEmpty(Skin.String(BobbiRailSlot{s}))' for s in range(1, n_slots + 1)
-        )
         for r in rails:
             cid = r['control_id']
             ET.SubElement(doc, 'expression', {'name': f'BobbiRailVisible_{cid}'}).text = (
@@ -335,12 +331,12 @@ def render(spec, title_source, *, root=ROOT):
                 for o in rails if o['key'] != default_r['key']
             ]
             ET.SubElement(doc, 'expression', {'name': f'BobbiSlotDefault_{slot}'}).text = (
-                f"!$EXP[BobbiRailHasCustom] | String.IsEmpty(Skin.String(BobbiRailSlot{slot})) | !["
+                f"String.IsEmpty(Skin.String(BobbiRailSlot{slot})) | !["
                 + ' | '.join(others) + ']'
                 if others else 'true'
             )
             for r in rails:
-                at_ref = _slot_at_ref(slot, r, default_r, guard_custom=True)
+                at_ref = _slot_at_ref(slot, r, default_r)
                 if r['key'] == default_r['key']:
                     expr = f"!Skin.HasSetting(BobbiHideRail_{r['key']}) + {_has(r['control_id'])} + {at_ref}"
                 else:
@@ -349,8 +345,6 @@ def render(spec, title_source, *, root=ROOT):
             ordered_slot_rails = [default_r] + [r for r in rails if r['key'] != default_r['key']]
             ET.SubElement(doc, 'expression', {'name': f'BobbiSlot{slot}Focused'}).text = ' | '.join(
                 f"[{_focus(r['control_id'])} + {_slot_at_ref(slot, r, default_r)}]"
-                if r['key'] == default_r['key'] else
-                f"[$EXP[BobbiRailHasCustom] + {_focus(r['control_id'])} + {_slot_at_ref(slot, r, default_r)}]"
                 for r in ordered_slot_rails
             )
 
@@ -593,8 +587,6 @@ def render_hero(spec, *, root=ROOT):
             ordered_slot_rails = [default_r] + [r for r in rails if r['key'] != default_r['key']]
             ET.SubElement(doc, 'expression', {'name': f'BobbiSlot{slot}Current'}).text = ' | '.join(
                 f"[{_current(r['control_id'])} + {_slot_at_ref(slot, r, default_r)}]"
-                if r['key'] == default_r['key'] else
-                f"[$EXP[BobbiRailHasCustom] + {_current(r['control_id'])} + {_slot_at_ref(slot, r, default_r)}]"
                 for r in ordered_slot_rails
             )
         following = ET.SubElement(doc, 'variable', {'name': 'HomeNextRail'})
@@ -824,8 +816,10 @@ def render_nav(spec, *, root=ROOT):
 
     for idx, sp in enumerate(optional, start=1):
         key = sp['key']
+        other_slots = [f'$EXP[BobbiSpaceRaw_{s}_{key}]' for s in range(1, n_opt + 1) if s != idx]
+        not_other = f" + ![{' | '.join(other_slots)}]" if other_slots else ''
         ET.SubElement(doc, 'expression', {'name': f'BobbiSpaceFallback_{key}'}).text = (
-            f'$EXP[BobbiSpaceVis_{key}] + !$EXP[BobbiSpaceRaw_{idx}_{key}] + !$EXP[BobbiSpaceSeen_{n_opt}_{key}]'
+            f'$EXP[BobbiSpaceVis_{key}] + !$EXP[BobbiSpaceRaw_{idx}_{key}]{not_other}'
         )
 
     inc = ET.SubElement(doc, 'include', {'name': 'HomeSpaceItems'})

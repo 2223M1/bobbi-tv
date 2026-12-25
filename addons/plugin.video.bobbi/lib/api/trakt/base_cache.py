@@ -6,8 +6,8 @@ import time
 
 from xbmcvfs import translatePath
 
+from lib.utils.kodi import utils as _kodi_utils
 from lib.utils.kodi.utils import (
-    ADDON_PROFILE_PATH,
     clear_property,
     delete_file,
     dialog_ok,
@@ -17,24 +17,69 @@ from lib.utils.kodi.utils import (
     translation,
 )
 
-# The owner already resolved this path before starting auxiliary workers.
-# Constructing Addon during disable contends with Kodi's addon-manager lock.
-userdata_path = ADDON_PROFILE_PATH
-databases_path = os.path.join(userdata_path, "databases/")
-database_path_raw = os.path.join(userdata_path, "databases")
-trakt_db = translatePath(os.path.join(database_path_raw, "traktcache.db"))
-lists_db = translatePath(os.path.join(database_path_raw, "lists.db"))
-maincache_db = translatePath(os.path.join(database_path_raw, "maincache.db"))
-paginator_db = translatePath(os.path.join(database_path_raw, "paginator.db"))
 database_timeout = 20
 
-
-database_locations = {
-    "trakt_db": trakt_db,
-    "lists_db": lists_db,
-    "maincache_db": maincache_db,
-    "paginator_db": paginator_db,
+_DB_FILENAMES = {
+    "trakt_db": "traktcache.db",
+    "lists_db": "lists.db",
+    "maincache_db": "maincache.db",
+    "paginator_db": "paginator.db",
 }
+
+
+def _resolve_userdata_path():
+    override = globals().get("userdata_path")
+    if isinstance(override, str) and override:
+        return override
+    return _kodi_utils.ADDON_PROFILE_PATH
+
+
+def _resolve_databases_path():
+    override = globals().get("databases_path")
+    if isinstance(override, str) and override:
+        return override
+    return os.path.join(_resolve_userdata_path(), "databases/")
+
+
+def _resolve_database_path_raw():
+    override = globals().get("database_path_raw")
+    if isinstance(override, str) and override:
+        return override
+    return os.path.join(_resolve_userdata_path(), "databases")
+
+
+def _resolve_database_locations():
+    override = globals().get("database_locations")
+    if isinstance(override, dict):
+        return override
+    raw_dir = _resolve_database_path_raw()
+    return {
+        db_name: translatePath(os.path.join(raw_dir, filename))
+        for db_name, filename in _DB_FILENAMES.items()
+    }
+
+
+def _resolve_database_location(database_name):
+    override = globals().get("database_locations")
+    if isinstance(override, dict) and database_name in override:
+        return override[database_name]
+    filename = _DB_FILENAMES[database_name]
+    return translatePath(os.path.join(_resolve_database_path_raw(), filename))
+
+
+def __getattr__(name):
+    """Lazily resolve profile-bound Trakt DB paths so importing base_cache does zero IO."""
+    if name == "userdata_path":
+        return _resolve_userdata_path()
+    if name == "databases_path":
+        return _resolve_databases_path()
+    if name == "database_path_raw":
+        return _resolve_database_path_raw()
+    if name == "database_locations":
+        return _resolve_database_locations()
+    if name in _DB_FILENAMES:
+        return _resolve_database_location(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 integrity_check = {
     "trakt_db": ("trakt_data", "watched_status", "progress"),
@@ -68,15 +113,15 @@ BASE_DELETE = "DELETE FROM %s WHERE id = ?"
 
 
 def make_database(database_name):
-    dbcon = database.connect(database_locations[database_name])
+    dbcon = database.connect(_resolve_database_location(database_name))
     for command in table_creators[database_name]:
         dbcon.execute(command)
     dbcon.close()
 
 
 def setup_databases():
-    os.makedirs(databases_path, exist_ok=True)
-    for database_name, database_location in database_locations.items():
+    os.makedirs(_resolve_databases_path(), exist_ok=True)
+    for database_name, database_location in _resolve_database_locations().items():
         with contextlib.closing(database.connect(database_location)) as dbcon:
             for command in table_creators[database_name]:
                 dbcon.execute(command)
@@ -84,10 +129,11 @@ def setup_databases():
 
 
 def connect_database(database_name):
-    if not os.path.isfile(database_locations[database_name]):
+    location = _resolve_database_location(database_name)
+    if not os.path.isfile(location):
         setup_databases()
     dbcon = database.connect(
-        database_locations[database_name],
+        location,
         timeout=database_timeout,
         isolation_level=None,
         check_same_thread=False,
@@ -104,7 +150,7 @@ def get_timestamp(offset=0):
 
 def check_databases_integrity():
     def _process(database_name, tables):
-        database_location = database_locations[database_name]
+        database_location = _resolve_database_location(database_name)
         dbcon = None
         try:
             dbcon = database.connect(database_location)

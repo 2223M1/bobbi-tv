@@ -276,8 +276,174 @@ def test_auxiliary_thread_poll_intervals_are_relaxed():
         ('addons/script.module.bobbi.core/lib/bobbi_core/image_cache.py', "'poll_interval':.5"),
         ('addons/script.module.bobbi.core/lib/bobbi_core/share_stream.py', "'poll_interval': .5"),
         ('addons/script.module.bobbi.platform/lib/bobbi_platform/vod_hls.py', "'poll_interval':.5"),
-        ('addons/script.module.bobbi.platform/lib/bobbi_platform/emby_session.py', 'self._queue.get(timeout=1.0)'),
-        ('addons/script.module.bobbi.platform/lib/bobbi_platform/emby_session.py', 'select.select([raw_sock], [], [raw_sock], 1.0)'),
+        ('addons/script.module.bobbi.platform/lib/bobbi_platform/emby_session_reporter.py', 'self._queue.get(timeout=1.0)'),
+        ('addons/script.module.bobbi.platform/lib/bobbi_platform/emby_ws_client.py', 'select.select([raw_sock], [], [raw_sock], 1.0)'),
     ):
         text = (ROOT / rel).read_text(encoding='utf-8')
         assert needle in text, f'Missing relaxed idle poll interval {needle!r} in {rel}'
+
+
+def test_emby_session_decomposition_exports_and_import_orders(monkeypatch):
+    from bobbi_platform import emby_session, emby_session_reporter, emby_ws_client
+
+    facade_lines = (
+        ROOT / 'addons/script.module.bobbi.platform/lib/bobbi_platform/emby_session.py'
+    ).read_text(encoding='utf-8').splitlines()
+    assert len(facade_lines) < 750, f'emby_session.py should stay a slim facade+resolver, got {len(facade_lines)} lines'
+
+    for name in (
+        'WS_GUID', 'WS_MAX_CONTROL_BYTES', 'WS_MAX_FRAME_BYTES', 'WS_MAX_MESSAGE_BYTES',
+        'WS_MAX_FRAGMENTS', 'ws_accept_digest', 'verify_ws_handshake', 'build_ws_client_frame',
+        '_WSProtocolError', '_WSFrameStream', '_ws_send_frame', '_close_ws_resources',
+        'EmbyInvalidationHub',
+    ):
+        assert getattr(emby_session, name) is getattr(emby_ws_client, name)
+
+    for name in (
+        'TICKS_PER_SECOND', 'PENDING_STOP_TTL_SECONDS', 'ALLOWED_EVENT_NAMES',
+        'seconds_to_ticks', 'ticks_to_seconds', '_scope_key', '_server_progress_key',
+        '_ShutdownAbort', '_SessionSuperseded', 'EmbySessionReporter',
+    ):
+        assert getattr(emby_session, name) is getattr(emby_session_reporter, name)
+
+    # Monkeypatching emby_session._load_emby_client must propagate to both extracted modules.
+    seen = []
+    monkeypatch.setattr(emby_session, '_load_emby_client', lambda root, sid, gen: (seen.append((root, sid, gen)) or None, {}))
+    emby_ws_client._load_client(ROOT, 's1', 'g1')
+    emby_session_reporter._load_client(ROOT, 's2', 'g2')
+    assert seen == [(ROOT, 's1', 'g1'), (ROOT, 's2', 'g2')]
+
+    # Direct isolated import in any order must never raise circular ImportError.
+    import subprocess
+    for target in (
+        'import bobbi_platform.emby_ws_client as m; assert hasattr(m, "EmbyInvalidationHub")',
+        'import bobbi_platform.emby_session_reporter as m; assert hasattr(m, "EmbySessionReporter")',
+        'import bobbi_platform.emby_session as m; assert hasattr(m, "EmbyInvalidationHub") and hasattr(m, "EmbySessionReporter")',
+    ):
+        proc = subprocess.run(
+            [
+                sys.executable, '-I', '-c',
+                f'import sys; sys.path[:0] = sys.argv[1:3]; {target}',
+                str(ROOT / 'addons/script.module.bobbi.core/lib'),
+                str(ROOT / 'addons/script.module.bobbi.platform/lib'),
+            ],
+            capture_output=True, text=True, timeout=20,
+        )
+        assert proc.returncode == 0, proc.stderr
+
+
+def test_runtime_services_adopt_canonical_ui_properties():
+    from bobbi_core.ui_properties import OsdProperties, PlaybackProperties, ServiceProperties
+
+    checked = {
+        'addons/plugin.video.bobbi/lib/services/widget_refresh.py': (
+            ('ServiceProperties.PAUSE_SERVICES',),
+            (ServiceProperties.PAUSE_SERVICES,),
+        ),
+        'addons/plugin.video.bobbi/lib/services/playback_control.py': (
+            (
+                'PlaybackProperties.AUDIO_STATE',
+                'PlaybackProperties.PLAYBACK_STATE_OWNER',
+                'PlaybackProperties.SUBTITLE_STATE',
+                'PlaybackProperties.SUBTITLE_STATE_OWNER',
+                'PlaybackProperties.RESOLVER_TOKEN',
+            ),
+            (
+                PlaybackProperties.AUDIO_STATE,
+                PlaybackProperties.PLAYBACK_STATE_OWNER,
+                PlaybackProperties.SUBTITLE_STATE,
+                PlaybackProperties.SUBTITLE_STATE_OWNER,
+                PlaybackProperties.RESOLVER_TOKEN,
+            ),
+        ),
+        'addons/plugin.video.bobbi/lib/services/next_episode_summary.py': (
+            (
+                'OsdProperties.NEXT_ADAPTER',
+                'OsdProperties.NEXT_STATE',
+                'OsdProperties.NEXT_LABEL',
+                'OsdProperties.NEXT_REVISION',
+            ),
+            (
+                OsdProperties.NEXT_ADAPTER,
+                OsdProperties.NEXT_STATE,
+                OsdProperties.NEXT_LABEL,
+                OsdProperties.NEXT_REVISION,
+                'Bobbi.Next.',
+            ),
+        ),
+        'addons/plugin.video.bobbi/lib/playback/handoff_reconciler.py': (
+            (
+                'PlaybackProperties.SELECTION',
+                'PlaybackProperties.TERMINAL',
+                'PlaybackProperties.CANCEL',
+                'PlaybackProperties.PRESENTATION_STATUS',
+                'PlaybackProperties.STARTED',
+                'PlaybackProperties.HANDOFF',
+                'PlaybackProperties.NEXT_DIALOG_ACTION',
+                'PlaybackProperties.PREPARATION_TARGET',
+                'PlaybackProperties.TARGET',
+            ),
+            (
+                PlaybackProperties.SELECTION,
+                PlaybackProperties.TERMINAL,
+                PlaybackProperties.CANCEL,
+                PlaybackProperties.PRESENTATION_STATUS,
+                PlaybackProperties.STARTED,
+                PlaybackProperties.HANDOFF,
+                PlaybackProperties.NEXT_DIALOG_ACTION,
+                PlaybackProperties.PREPARATION_TARGET,
+                PlaybackProperties.TARGET,
+            ),
+        ),
+    }
+
+    for rel, (expected_refs, forbidden_literals) in checked.items():
+        src = (ROOT / rel).read_text(encoding='utf-8')
+        for ref in expected_refs:
+            assert ref in src, f'{rel} must reference {ref}'
+        tree = ast.parse(src)
+        string_literals = {
+            node.value
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        }
+        leaked = string_literals & set(forbidden_literals)
+        assert not leaked, f'{rel} still contains raw property string literals: {sorted(leaked)}'
+
+    # Verify runtime publish/clear of next_episode_summary.Display uses exact canonical keys.
+    props = {}
+
+    class _FakeWin:
+        def getProperty(self, key):
+            return props.get(key, '')
+
+        def setProperty(self, key, value):
+            props[key] = value
+
+        def clearProperty(self, key):
+            props.pop(key, None)
+
+    old_xbmcgui = sys.modules.get('xbmcgui')
+    sys.modules['xbmcgui'] = SimpleNamespace(Window=lambda wid: _FakeWin())
+    try:
+        from bobbi_core.next_episode_summary import NextResolution, project
+        from lib.services.next_episode_summary import Display
+        summary = project(
+            {'mode': 'tv', 'selection_policy': 'exact', '_emby_season_ref': '0' * 16, 'tv_data': {'season': 1, 'episode': 1}},
+            resolution=NextResolution('confirmed_end'),
+        )
+        assert summary['state'] == 'complete'
+        disp = Display('owned')
+        disp.publish(summary)
+        assert props[OsdProperties.NEXT_ADAPTER] == 'owned'
+        assert props[OsdProperties.NEXT_STATE] == 'complete'
+        assert props[OsdProperties.NEXT_REVISION] == '1'
+        assert props[OsdProperties.NEXT_LABEL]
+        disp.clear()
+        assert props == {}
+    finally:
+        if old_xbmcgui is None:
+            sys.modules.pop('xbmcgui', None)
+        else:
+            sys.modules['xbmcgui'] = old_xbmcgui
+

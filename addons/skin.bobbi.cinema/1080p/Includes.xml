@@ -563,11 +563,15 @@
         <control type="image">
           <left>55</left><top>55</top><width>50</width><height>50</height>
           <texture>bobbi/glass/avatar-disc.png</texture>
+          <visible>ControlGroup(9700).HasFocus()</visible>
+          <include>NavFade</include>
         </control>
         <control type="label">
           <left>120</left><top>55</top><width>132</width><height>50</height>
           <label>$LOCALIZE[31520]</label>
           <font>NavUser25</font><textcolor>text</textcolor><aligny>center</aligny>
+          <visible>ControlGroup(9700).HasFocus()</visible>
+          <include>NavFade</include>
         </control>
         <control type="label">
           <left>202</left><top>55</top><width>150</width><height>50</height>
@@ -605,7 +609,7 @@
         </control>
         <control type="list" id="9701">
           <left>45</left><top>160</top><width>320</width><height>702</height>
-          <animation type="Conditional" condition="$PARAM[home_nav] + $EXP[BobbiHomeSearchShortcut]">
+          <animation type="Conditional" condition="Control.IsVisible(9705)">
             <effect type="slide" start="0,0" end="0,78" time="0" />
           </animation>
           <orientation>vertical</orientation>

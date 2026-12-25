@@ -207,8 +207,8 @@ def test_page_geometry_from_expanded_ui_covers_every_absolute_selection():
 
     page_exprs = {e.get('name'): (e.text or '') for e in selectors.findall('expression')}
     slide_anims = [a for a in group.findall('animation') if a.get('effect') == 'slide']
-    track_groups = [g for g in group.findall("control[@type='group']") if g.findtext('visible')]
-    assert len(slide_anims) == 7 and len(track_groups) == 7
+    track_imgs = [g for g in group.findall("control[@type='image']") if g.findtext('visible')]
+    assert len(slide_anims) == 7 and len(track_imgs) == 7
     assert len(conveyor.findall('animation')) == 0  # Zero conveyor-window slide animations
 
     dot_groups = [g for g in conveyor.findall("control[@type='group']")
@@ -223,7 +223,7 @@ def test_page_geometry_from_expanded_ui_covers_every_absolute_selection():
         return matches[0]
 
     def active_track_w(size: int) -> int:
-        matches = [int(g.findtext('control/width')) for g in track_groups
+        matches = [int(g.findtext('width')) for g in track_imgs
                    if _eval_page_cond(g.findtext('visible'), 1, size, False, page_exprs)]
         assert len(matches) == 1
         return matches[0]

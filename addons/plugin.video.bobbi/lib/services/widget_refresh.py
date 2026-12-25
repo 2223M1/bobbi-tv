@@ -319,6 +319,7 @@ class WidgetRefreshService:
 
     def run(self):
         # Compatibility settings imports stay off the serialized owner thread.
+        from bobbi_core.ui_properties import ServiceProperties
         from lib.utils.kodi.utils import get_property, get_setting, kodilog
         monitor = self.monitor or xbmc.Monitor()
         player = xbmc.Player()
@@ -328,7 +329,7 @@ class WidgetRefreshService:
             try:
                 if xbmc.getSkinDir() == 'skin.bobbi.cinema':
                     if (not player.isPlayingVideo()
-                            and get_property('bobbi.pause_services') != 'true'):
+                            and get_property(ServiceProperties.PAUSE_SERVICES) != 'true'):
                         now_m = monotonic()
                         if xbmc.getCondVisibility('Window.IsActive(home)') and now_m >= next_local_due:
                             self.refresh_dependencies()
@@ -351,10 +352,11 @@ class WidgetRefreshService:
                 return
 
     def condition_check(self, player):
+        from bobbi_core.ui_properties import ServiceProperties
         from lib.utils.kodi.utils import get_property
         plugin = xbmc.getInfoLabel('Container.PluginName')
         return ('jacktook' in plugin or plugin == 'plugin.video.bobbi'
-                or player.isPlayingVideo() or get_property('bobbi.pause_services') == 'true'
+                or player.isPlayingVideo() or get_property(ServiceProperties.PAUSE_SERVICES) == 'true'
                 or self.next_refresh is None)
 
     def set_next_refresh(self, now):

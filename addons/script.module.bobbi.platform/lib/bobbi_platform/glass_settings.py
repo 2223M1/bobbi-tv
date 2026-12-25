@@ -56,7 +56,8 @@ SETTING = 'BobbiLiquidGlassEnabled'
 AUTO = 'BobbiLiquidGlassAuto'
 DISABLED = 'BobbiLiquidGlassDisabled'
 SKIN = 'skin.bobbi.cinema'
-GUARD_HASH = '91d9edcec1b6b080609659a8eb82b59a8c32f0e8bc8fe63a704eabcbf4432f3b'
+GUARD_HASH = '2de4f5e5dd11059ebb55304b5d2b6e5482ad17b9c1fa80346773c5d48a5195dd'
+WAVE5_HASH = '91d9edcec1b6b080609659a8eb82b59a8c32f0e8bc8fe63a704eabcbf4432f3b'
 CE2254_HASH = 'c4bcf36c5b3b6c78b6b4ce6459ae6112ff4d7eac50db9ac73956825e271131a1'
 CE2240_HASH = '7af6146ab37682a6391e40640eef7a44621bd397bc03a2fb63c2b04294356f54'
 PRE_R10_HASH = '5aa0da92b88ea36cb033f3750712d1179af1e59bd8eb773b10a9b301ebf3c605'
@@ -79,6 +80,7 @@ _STOCK_TPL = ('# Bobbi TV: user-enabled stock CE optics\n[Service]\n'
               'ExecStartPre=-/usr/bin/python3 -IB /storage/.local/share/bobbi-glass-optin/{}/ce_glass_boot.py'
               ' --stock-opt-in\nEnvironmentFile=-/run/bobbi-glass/loader.env\n')
 OLD_UNITS = {
+    WAVE5_HASH: _OPT_IN_TPL.format(WAVE5_HASH).encode('ascii'),
     CE2254_HASH: _OPT_IN_TPL.format(CE2254_HASH).encode('ascii'),
     CE2240_HASH: _OPT_IN_TPL.format(CE2240_HASH).encode('ascii'),
     PRE_R10_HASH: _OPT_IN_TPL.format(PRE_R10_HASH).encode('ascii'),
@@ -283,11 +285,22 @@ class HostOptics:
         )
 
 
-PROP_STATE = 'Bobbi.Glass.State'
-PROP_LABEL = 'Bobbi.Glass.StateLabel'
-PROP_DRAW_MODE = 'Bobbi.Glass.DrawMode'
-PROP_LIVE_SURFACE = 'Bobbi.Glass.LiveSurface'
-PROP_OBSERVER = 'Bobbi.Glass.Observer'
+try:
+    from bobbi_core.ui_properties import GlassProperties as _GlassProperties
+except ImportError:
+    class _GlassProperties:  # Standalone platform-only test harness fallback
+        STATE = 'Bobbi.Glass.State'
+        STATE_LABEL = 'Bobbi.Glass.StateLabel'
+        DRAW_MODE = 'Bobbi.Glass.DrawMode'
+        LIVE_SURFACE = 'Bobbi.Glass.LiveSurface'
+        OBSERVER = 'Bobbi.Glass.Observer'
+
+
+PROP_STATE = _GlassProperties.STATE
+PROP_LABEL = _GlassProperties.STATE_LABEL
+PROP_DRAW_MODE = _GlassProperties.DRAW_MODE
+PROP_LIVE_SURFACE = _GlassProperties.LIVE_SURFACE
+PROP_OBSERVER = _GlassProperties.OBSERVER
 
 
 class _GlassWindowState:

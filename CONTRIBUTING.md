@@ -65,5 +65,5 @@ python -B tools/check_repository.py ../build-source-check ../build-source-repeat
 
 Python 兼容导出、历史数据格式和插件 ID 可能有真实使用者。删除前先查调用者，再运行原有接口的行为回归。拆小文件本身不是目的，衡量重构是否有效的标准是职责更清晰、修改更局部、可测性更强且行为零回归。
 
-更多架构决策见 [ADR-0001](docs/adr/0001-coreelec-python-xml-and-optin-glass.md) 与 [ADR-0002](docs/adr/0002-deep-module-seams-and-profile-fencing.md)，工具脚本索引见 [tools/README.md](tools/README.md)，液态玻璃渲染管线见 [ui/liquid_glass/README.md](ui/liquid_glass/README.md)。
+更多架构决策见 [ADR-0001](docs/adr/0001-coreelec-python-xml-and-optin-glass.md)、[ADR-0002](docs/adr/0002-deep-module-seams-and-profile-fencing.md) 与 [ADR-0003](docs/adr/0003-stock-kodi-liquid-glass-and-lazy-runtime.md)，工具脚本索引见 [tools/README.md](tools/README.md)，液态玻璃渲染管线见 [ui/liquid_glass/README.md](ui/liquid_glass/README.md)。
 

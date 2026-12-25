@@ -69,29 +69,31 @@ class KodiNative:
             if self.presentation_receipt is not None:
                 import xbmcgui
                 from bobbi_core.playback_presentation import audio_status
+                from bobbi_core.ui_properties import PlaybackProperties
                 previous = self.presentation_receipt
                 window = xbmcgui.Window(10000)
                 if (not current or current.get('phase') != 'AV_STARTED'
                         or current.get('native_instance') != previous['native_instance']
                         or current.get('request_id') != previous['request_id']):
                     self.presentation_receipt = None
-                    window.clearProperty('AM6B.AudioState')
-                    window.clearProperty('AM6B.PlaybackStateOwner')
+                    window.clearProperty(PlaybackProperties.AUDIO_STATE)
+                    window.clearProperty(PlaybackProperties.PLAYBACK_STATE_OWNER)
                 else:
                     self.presentation_receipt = current
-                    window.setProperty('AM6B.AudioState', audio_status(current))
+                    window.setProperty(PlaybackProperties.AUDIO_STATE, audio_status(current))
             if receipt is not None:
                 import xbmcgui
+                from bobbi_core.ui_properties import PlaybackProperties
                 from lib.services.subtitle_fallback import receipt_key
                 window = xbmcgui.Window(10000)
-                owned_label = window.getProperty('AM6B.SubtitleStateOwner') == receipt['request_id']
+                owned_label = window.getProperty(PlaybackProperties.SUBTITLE_STATE_OWNER) == receipt['request_id']
                 same = (current and current.get('phase') == 'AV_STARTED'
                         and receipt_key(current)[:4] == receipt_key(receipt)[:4])
                 if not same:
                     self.subtitle_receipt = None
                     if owned_label:
-                        window.clearProperty('AM6B.SubtitleState')
-                        window.clearProperty('AM6B.SubtitleStateOwner')
+                        window.clearProperty(PlaybackProperties.SUBTITLE_STATE)
+                        window.clearProperty(PlaybackProperties.SUBTITLE_STATE_OWNER)
                 else:
                     # Poll may observe a manual change after the client has
                     # finished discovery. Preserve that same-sequence watermark.
@@ -99,8 +101,8 @@ class KodiNative:
                     if owned_label and current.get('subtitle_intent') != current.get('subtitle_auto_intent'):
                         label = '字幕已由你手动控制'
                         self.subtitle_label = label
-                        if window.getProperty('AM6B.SubtitleState') != label:
-                            window.setProperty('AM6B.SubtitleState', label)
+                        if window.getProperty(PlaybackProperties.SUBTITLE_STATE) != label:
+                            window.setProperty(PlaybackProperties.SUBTITLE_STATE, label)
 
     def close(self):
         try:
@@ -136,11 +138,12 @@ class KodiNative:
         """Resident read of one registered resolver, not client-supplied state."""
         import xbmc
         import xbmcgui
+        from bobbi_core.ui_properties import PlaybackProperties
         if type(dialog_id) is not int or not 10000 <= dialog_id < 100000:
             return None
         visible = bool(xbmc.getCondVisibility('Window.IsVisible({})'.format(dialog_id)))
         try:
-            matching = xbmcgui.Window(dialog_id).getProperty('AM6B.ResolverToken') == token
+            matching = xbmcgui.Window(dialog_id).getProperty(PlaybackProperties.RESOLVER_TOKEN) == token
         except RuntimeError:
             matching = False  # A destroyed window is not another owned window.
         return dict(visible=visible, matching=matching,
@@ -211,10 +214,11 @@ class KodiNative:
     def publish_playback_presentation(self, captured, view):
         """One resident publisher for the TV and browser's shared projection."""
         import xbmcgui
+        from bobbi_core.ui_properties import PlaybackProperties
         self.presentation_receipt = captured
         window = xbmcgui.Window(10000)
-        window.setProperty('AM6B.PlaybackStateOwner', captured['request_id'])
-        window.setProperty('AM6B.AudioState', view['audio_status'])
+        window.setProperty(PlaybackProperties.PLAYBACK_STATE_OWNER, captured['request_id'])
+        window.setProperty(PlaybackProperties.AUDIO_STATE, view['audio_status'])
 
     def subtitle(self, command):
         return self.rpc('Player.BobiSubtitle', command)
@@ -292,13 +296,14 @@ class KodiNative:
         if label is None:
             return False
         import xbmcgui
+        from bobbi_core.ui_properties import PlaybackProperties
         window = xbmcgui.Window(10000)
         # This service is the only writer. A client interpreter must never
         # compare-then-clear these properties across a newer request's write.
         self.subtitle_receipt = current
         self.subtitle_label = label
-        window.setProperty('AM6B.SubtitleStateOwner', current['request_id'])
-        window.setProperty('AM6B.SubtitleState', label)
+        window.setProperty(PlaybackProperties.SUBTITLE_STATE_OWNER, current['request_id'])
+        window.setProperty(PlaybackProperties.SUBTITLE_STATE, label)
         return True
 
     def set_torrent_context(self, request_id, file_identity, metadata):
