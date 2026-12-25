@@ -62,3 +62,16 @@ def test_incident_probe_stays_suspended_at_both_entries(tmp_path):
         exec(compile((root/'tools/ce_personal_smoke_remote.py').read_bytes(),'retired-probe','exec'),{'__name__':'__main__'})
     result=data();result['personal']['loading']=True
     assert not subject()(result)
+
+
+@pytest.mark.parametrize('name', ['keyboard', 'library'])
+def test_smoke_sources_still_stage_as_siblings_after_lab_move(name):
+    import runpy
+    tools = Path(__file__).resolve().parents[1] / 'tools'
+    resolve = runpy.run_path(str(tools / 'ce_keyboard_smoke.py'))['probe_files']
+    probe, preview = resolve(name)
+    assert probe == tools / 'ce_lab' / f'ce_{name}_smoke_remote.py'
+    assert preview == tools / 'ce_ui_preview_remote.py'
+    assert 'from ce_ui_preview_remote import framebuffer_png' in probe.read_text(encoding='utf8')
+    with pytest.raises(ValueError):
+        resolve('personal')

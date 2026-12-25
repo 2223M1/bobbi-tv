@@ -7,6 +7,19 @@ import sys
 import time
 
 
+def probe_files(name):
+    """Keep the local archive path separate from the Kodi import layout."""
+    if name not in ('keyboard', 'library'):
+        raise ValueError('Unsupported active smoke probe')
+    tools = Path(__file__).resolve().parent
+    entry = tools / 'ce_lab' / f'ce_{name}_smoke_remote.py'
+    preview = tools / 'ce_ui_preview_remote.py'
+    for path in (entry, preview):
+        if not path.is_file():
+            raise FileNotFoundError(path)
+    return entry, preview
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--transport-source',type=Path,required=True)
@@ -15,19 +28,19 @@ def main():
     args=parser.parse_args()
     if args.probe=='personal':
         parser.error('Personal probe suspended after native-control lifetime crash; use ce_ui_preview screenshot --window personal for read-only visual acceptance')
+    entry, preview = probe_files(args.probe)
     sys.path.insert(0,str(args.transport_source/'ui-redesign/runtime/ssh-python'))
     spec=importlib.util.spec_from_file_location('keyboard_wire',args.transport_source/'ui-redesign/tools/device_transport.py')
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     client,wire=module.connect()
     run='/storage/.kodi/temp/bobbi-'+args.probe+'-'+str(time.time_ns())
-    probe='ce_'+args.probe+'_smoke_remote.py'
     destination=args.output/Path(run).name
     destination.mkdir(parents=True)
     try:
         with client.open_sftp() as sftp:
             sftp.mkdir(run,mode=0o700)
-            for name in (probe,'ce_ui_preview_remote.py'):
-                sftp.put(str(Path(__file__).with_name(name)),run+'/'+name)
+            for path in (entry, preview):
+                sftp.put(str(path), run + '/' + path.name)
         remote='''import json,subprocess,time,pathlib
 from urllib.request import Request,build_opener,ProxyHandler
 def rpc(method):
@@ -45,7 +58,7 @@ while time.monotonic()<deadline:
  value=None;time.sleep(.2)
 print(json.dumps(value if value is not None else dict(passed=False,code='PROBE_TIMEOUT')))
 '''
-        rc,result,diag=wire.readonly(client,('RUN='+repr(run)+'\nPROBE='+repr(probe)+'\n'+remote).encode(),deadline_seconds=55)
+        rc,result,diag=wire.readonly(client,('RUN='+repr(run)+'\nPROBE='+repr(entry.name)+'\n'+remote).encode(),deadline_seconds=55)
         with client.open_sftp() as sftp:
             for name in ('keyboard-candidates.png','keyboard-selected.png','library-root.png','library-file.png','library-next.png',
                          'personal-directory.png','personal-page.png'):

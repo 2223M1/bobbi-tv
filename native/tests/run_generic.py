@@ -31,17 +31,9 @@ for name, files in tests:
 spec = importlib.util.spec_from_file_location('audio_harness', HERE/'run_original_audio_test.py')
 audio_harness = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(audio_harness)
-text = (source/'cores/VideoPlayer/VideoPlayer.cpp').read_text()
-comparator = text[text.index('class PredicateAudioFilter'):text.index('class PredicateSubtitlePriority')]
-# Generic Omega calls the no-argument overload; F9 calls the bool overload.
-prefix = audio_harness.PREFIX.replace('GetAudioLanguage(bool)', 'GetAudioLanguage(bool=false)')
-(run/'actual_audio_comparator.h').write_text(prefix+comparator)
-compiled = subprocess.run(['g++', '-std=c++17', '-O1', '-Wall', '-Wextra', '-Werror',
-    '-I'+str(source), '-I'+str(run), str(HERE/'original_audio_test.cpp'), '-o', str(run/'audio')],
-    capture_output=True, text=True, timeout=60)
-audio = subprocess.run([str(run/'audio')], capture_output=True, text=True, timeout=15) if not compiled.returncode else compiled
-report['tests'].append(dict(name='original_audio', passed=audio.returncode == 0,
-    output=compiled.stdout+compiled.stderr+audio.stdout+audio.stderr))
+audio = audio_harness.run_test(args.source, run)
+report['tests'].append(dict(name='original_audio', passed=audio['state'] == 'PASSED',
+    output=audio['compile_output'] + audio.get('output', '')))
 visibility_spec = importlib.util.spec_from_file_location('directory_visibility', HERE/'run_directory_visibility_test.py')
 visibility_harness = importlib.util.module_from_spec(visibility_spec)
 visibility_spec.loader.exec_module(visibility_harness)

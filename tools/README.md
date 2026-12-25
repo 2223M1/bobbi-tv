@@ -66,7 +66,7 @@
 
 ## 6. `tools/ce_lab/` — CoreELEC 硬件实验室与历史排查脚本
 
-[`tools/ce_lab/`](ce_lab/) 归档了 50 个零外部引用的单次实机探测、历史版本回退演练和专题诊断脚本，按主题分为：
+[`tools/ce_lab/`](ce_lab/) 收录实机探测、历史回退演练和专题诊断脚本。根目录的 `ce_keyboard_smoke.py` 会从这里读取键盘和片库探针，并与 `ce_ui_preview_remote.py` 一同放入隔离测试目录。个人片库旧探针继续停用。
 
 - **版本诊断与恢复演练**：`ce2023_*.py`、`ce2048_rollback_probe.py`、`ce_managed_recovery*.py`、`ce_recovery_diagnostics.py`、`ce_safe_mode_recover.py`、`ce_restart_idle.py`、`ce_restore_existing_cd2.py`、`ce_restore_legacy.py`、`ce_upgrade_preflight_probe.py`、`ce_verify_installed.py`、`ce_final_artifacts.py`
 - **环境、覆盖层与网络探针**：`ce_general_probe.py`、`ce_runtime_probe.py`、`ce_repository_network_probe.py`、`inspect_ce_native_overlay.py`、`inspect_ce_upstream.py`、`probe_ce_dependencies.py`、`probe_ce_entry_binding.py`、`probe_ce_migration.py`
