@@ -20,7 +20,6 @@ from .emby_directory_fence import (
     directory_cancelled,
     home_source_budget,
     profile_tag as _profile_tag,
-    publish_rows,
     resolve_emby_source,
     same_source as _same_source,
 )
@@ -245,10 +244,6 @@ def _directory_cancelled(plugin, handle, stopped, clock=None, *, window=None):
     )
 
 
-def _publish_rows(plugin, handle, rows, aborted):
-    return publish_rows(lambda batch: plugin.addDirectoryItems(handle, batch, len(batch)), rows, aborted)
-
-
 def _connection(source):
     return {
         'provider': 'emby',
@@ -309,12 +304,13 @@ class _KodiListingAdapter:
         self._plugin.endOfDirectory(self.handle, succeeded=succeeded, cacheToDisc=cache_to_disc)
 
 
-def execute(handle, params, store, item, *, previous=None, handoff=VISIBLE_PAGE_HANDOFF):
+def execute(handle, params, store, item, *, binding=None, previous=None, handoff=VISIBLE_PAGE_HANDOFF):
     import xbmc
     import xbmcgui
     import xbmcplugin
     from . import runtime
-    binding, dialog = ProfileBinding(), xbmcgui.Dialog()
+    binding = binding or ProfileBinding()
+    dialog = xbmcgui.Dialog()
     request = dict(params)
     action = params['action']
     play = action == 'emby_play'
@@ -341,7 +337,7 @@ def execute(handle, params, store, item, *, previous=None, handoff=VISIBLE_PAGE_
     fence = None
 
     try:
-        if browsing and aborted():
+        if (browsing and aborted()) or not binding.is_current():
             return
         root = binding.root()
         profile_tag = _profile_tag(root)

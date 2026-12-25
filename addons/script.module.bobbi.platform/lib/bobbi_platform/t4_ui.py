@@ -813,11 +813,11 @@ def _search_subscription(handle, params, dialog, source, generation, root, item,
     xbmcplugin.setContent(handle, 'files')
     _media_cards(xbmcplugin, handle)
     _search_properties(xbmcplugin, handle, source, generation, 'all', term)
-    xbmcplugin.addDirectoryItems(handle, rows, len(rows))
-    return True
+    require_current()
+    return xbmcplugin.addDirectoryItems(handle, rows, len(rows)) is not False
 
 
-def execute_directory(handle, params, store, item):
+def execute_directory(handle, params, store, item, *, binding=None):
     """Native Kodi directory views for T4 sites (posters, plots, filters, bounded pagination, owned playback)."""
     import time
     import xbmc
@@ -828,7 +828,7 @@ def execute_directory(handle, params, store, item):
     from .source_streams import local_media_url
 
     en = is_english()
-    binding = ProfileBinding()
+    binding = binding or ProfileBinding()
     dialog = xbmcgui.Dialog()
     action = params.get('action', 'browse')
     is_play = action == 't4_play'
@@ -844,6 +844,8 @@ def execute_directory(handle, params, store, item):
                 xbmcplugin.endOfDirectory(handle, succeeded=ok, cacheToDisc=False)
 
     try:
+        if not binding.is_current():
+            raise LibraryError('T4_CHANGED')
         root = binding.root()
         source, generation = store.source_snapshot(params.get('source', ''))
         if source.kind != 't4':
@@ -891,8 +893,8 @@ def execute_directory(handle, params, store, item):
             xbmcplugin.setPluginCategory(handle, source.name)
             xbmcplugin.setContent(handle, 'files')
             _media_cards(xbmcplugin, handle)
-            xbmcplugin.addDirectoryItems(handle, rows, len(rows))
-            finish(True)
+            require_current()
+            finish(xbmcplugin.addDirectoryItems(handle, rows, len(rows)) is not False)
             return
 
         site_idx_str = '0' if action == 'browse' else params.get('site', '')
@@ -1487,8 +1489,8 @@ def execute_directory(handle, params, store, item):
             _search_properties(xbmcplugin, handle, source, generation, site_idx_str, term)
         elif action == 't4_detail' and media_cards:
             _show_properties(xbmcplugin, handle, site, detail, vtitle, plot)
-        xbmcplugin.addDirectoryItems(handle, rows, len(rows))
-        finish(True)
+        require_current()
+        finish(xbmcplugin.addDirectoryItems(handle, rows, len(rows)) is not False)
     except SelectionChanged:
         finish(False)
     finally:

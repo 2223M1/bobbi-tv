@@ -122,17 +122,26 @@ class Registry:
         except (TypeError, KeyError):
             raise LibraryError('INVALID_SOURCE') from None
 
-    def sources(self):
+    def sources(self, *, kind=None):
+        """Keep large, unrelated catalog payloads out of server and VFS lookups."""
+        field = 'record' if kind is None else "CASE WHEN json_extract(record, '$.kind')=? THEN record END"
+        args = () if kind is None else (kind,)
         try:
-            rows = self.db.execute('SELECT id, record FROM sources ORDER BY rowid LIMIT ?', (MAX_SOURCES + 1,)).fetchall()
+            rows = self.db.execute(f'SELECT id, {field} FROM sources ORDER BY rowid LIMIT ?',
+                                   (*args, MAX_SOURCES + 1)).fetchall()
         except sqlite3.Error as error:
+            # Older Kodi SQLite builds without JSON1 can still read the same v1 store.
+            if kind is not None and 'no such function: json_extract' in str(error):
+                return tuple(source for source in self.sources() if source.kind == kind)
             raise self._storage_error(error) from None
         if len(rows) > MAX_SOURCES:
             raise LibraryError('TOO_MANY_SOURCES')
         sources = []
         for source_id, raw in rows:
+            if raw is None and kind is not None:
+                continue
             source = self._read(raw)
-            if source.id != source_id:
+            if source.id != source_id or (kind is not None and source.kind != kind):
                 raise LibraryError('INVALID_SOURCE')
             sources.append(source)
         return tuple(sources)
@@ -198,7 +207,7 @@ class Registry:
         remaining user just because somebody removed the foreground one.
         """
         marker = self.db.execute("SELECT value FROM metadata WHERE key='emby_active_source'").fetchone()
-        rows = [row for row in self.sources() if row.kind == 'media_server' and row.metadata['provider'] == 'emby']
+        rows = [row for row in self.sources(kind='media_server') if row.metadata['provider'] == 'emby']
         active = (next((row for row in rows if row.id == marker[0]), None) if marker else
                   rows[0] if len(rows) == 1 else None)
         rev = self.db.execute('SELECT value FROM metadata WHERE key=?',
@@ -419,32 +428,39 @@ class Registry:
             raise self._storage_error(error) from None
 
     def _source_snapshot(self, source_id):
-        source = self.get(source_id)
-        key = 'source_revision:' + source.id
-        row = self.db.execute('SELECT value FROM metadata WHERE key=?', (key,)).fetchone()
+        if not isinstance(source_id, str) or not re.fullmatch('[0-9a-f]{32}', source_id):
+            raise LibraryError('SOURCE_NOT_FOUND')
+        key = 'source_revision:' + source_id
+        # One SQLite statement pins record and revision to the same snapshot.
+        row = self.db.execute(
+            'SELECT s.record, m.value FROM sources s LEFT JOIN metadata m ON m.key=? WHERE s.id=?',
+            (key, source_id)).fetchone()
         if row is None:
-            if self.read_only:
-                raise LibraryError('STORAGE_UNAVAILABLE')
-            with self.db:
-                self.db.execute('BEGIN IMMEDIATE')
-                source = self.get(source_id)
-                if source.kind == 'media_server' and source.metadata.get('provider') == 'emby':
-                    secret = self._ensure_emby_secret(source.id, rotate=False)
-                    initial_rev = self._mint_emby_revision(secret, source.id)
-                else:
-                    initial_rev = secrets.token_hex(32)
-                self.db.execute('INSERT OR IGNORE INTO metadata VALUES (?,?)', (key, initial_rev))
-                row = self.db.execute('SELECT value FROM metadata WHERE key=?', (key,)).fetchone()
-        if type(row[0]) is not str or not re.fullmatch('[0-9a-f]{64}', row[0]):
-            raise LibraryError('INVALID_SOURCE')
-        # A concurrent save between the first two reads must not mix records.
+            raise LibraryError('SOURCE_NOT_FOUND')
+        if row[1] is not None:
+            source = self._read(row[0])
+            if source.id != source_id or type(row[1]) is not str or not re.fullmatch('[0-9a-f]{64}', row[1]):
+                raise LibraryError('INVALID_SOURCE')
+            return source, row[1]
+        if self.read_only:
+            raise LibraryError('STORAGE_UNAVAILABLE')
+        # Only a legacy source missing its epoch needs the writer lock.
         with self.db:
-            self.db.execute('BEGIN')
+            self.db.execute('BEGIN IMMEDIATE')
             source = self.get(source_id)
             revision = self.db.execute('SELECT value FROM metadata WHERE key=?', (key,)).fetchone()
-            if revision is None or type(revision[0]) is not str or not re.fullmatch('[0-9a-f]{64}', revision[0]):
+            if revision is not None:
+                token = revision[0]
+            else:
+                if source.kind == 'media_server' and source.metadata.get('provider') == 'emby':
+                    secret = self._ensure_emby_secret(source.id, rotate=False)
+                    token = self._mint_emby_revision(secret, source.id)
+                else:
+                    token = secrets.token_hex(32)
+                self.db.execute('INSERT INTO metadata VALUES (?,?)', (key, token))
+            if type(token) is not str or not re.fullmatch('[0-9a-f]{64}', token):
                 raise LibraryError('INVALID_SOURCE')
-            return source, revision[0]
+            return source, token
 
     def run_if_current(self, source, revision, write, *, read_only=False):
         """CAS publication only; callers must finish network I/O beforehand."""

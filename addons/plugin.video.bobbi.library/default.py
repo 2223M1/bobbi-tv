@@ -7,9 +7,11 @@ import xbmc
 import xbmcgui
 import xbmcplugin
 import xbmcvfs
-from bobbi_platform.library_ui import registry, message
-from bobbi_platform.libraries import (LibraryError, MAX_DIRECTORY_ITEMS, directory_items,
+from bobbi_platform.library_ui import message
+from bobbi_platform.paths import ProfileBinding
+from bobbi_platform.libraries import (Registry, LibraryError, MAX_DIRECTORY_ITEMS, directory_items,
                                       joined_path, relative_path)
+from bobbi_platform.directory import directory_cancelled, publish_rows
 from bobbi_platform.emby_directory_fence import VISIBLE_PAGE_HANDOFF
 from bobbi_platform.kodi import standard_handoff
 from bobbi_platform.playback import selected_identity
@@ -93,12 +95,12 @@ def item(label, target, folder=True, label2='', properties=None, info=None, *, p
     return target, row, folder
 
 
-def listing_with_metadata(path):
+def listing_with_metadata(path, page, cancelled):
     # Kodi already obtains size/date while listing SMB/NFS/WebDAV. A single
     # native listing replaces listdir + up to 200 separate remote Stat calls.
     if urlsplit(path).scheme not in ('smb', 'nfs', 'dav', 'davs'):
         try:
-            return local_listing(path)
+            return local_listing(path, page=page, cancelled=cancelled)
         except LibraryError:
             raise
         except OSError:
@@ -112,6 +114,18 @@ def listing_with_metadata(path):
         raise
     except (AttributeError, TypeError, ValueError, RuntimeError):
         return directory_items(*xbmcvfs.listdir(path), pointers=True), {}
+
+
+def _publish(handle, rows, binding):
+    stopped = xbmc.Monitor().abortRequested
+    accepted = publish_rows(lambda batch: xbmcplugin.addDirectoryItems(handle, batch, len(batch)),
+                            rows, lambda: stopped() or not binding.is_current())
+    # The GUI may have closed the handle during endOfDirectory. Never submit
+    # a second completion or issue a dialog for that abandoned listing.
+    try:
+        xbmcplugin.endOfDirectory(handle, succeeded=accepted, cacheToDisc=False)
+    except RuntimeError:
+        return
 
 
 def execute(handle, params):
@@ -147,8 +161,13 @@ def execute(handle, params):
         return
     store = None
     try:
-        store = registry(xbmcvfs.translatePath)
+        binding = ProfileBinding()
+        store = Registry(binding.root() / 'libraries.sqlite3')
+        binding.require_current()
         rows = []
+        stopped = xbmc.Monitor().abortRequested
+        aborted = directory_cancelled(
+            lambda: binding.is_current() and xbmcplugin.addDirectoryItems(handle, [], 0), stopped)
         category = _tr(32000, '云盘与片库', 'Cloud & Libraries')
         if action == 'root':
             if set(params) - {'action', 'kind'}:
@@ -187,9 +206,7 @@ def execute(handle, params):
                                             'Add, verify, or switch Emby / Jellyfin / Plex connections'),
                                  properties={'Bobbi.Library.Manage': 'true'}))
                 active_tag = _tr(32016, '当前浏览账号', 'Active Account')
-                for source in store.sources():
-                    if source.kind != 'media_server':
-                        continue
+                for source in store.sources(kind='media_server'):
                     kind, label2 = source_presentation(source)
                     if (source.metadata.get('provider') == 'emby'
                             and active_emby is not None and active_emby.id == source.id):
@@ -204,29 +221,31 @@ def execute(handle, params):
             'emby_page', 'emby_play', 'emby_search', 'emby_mark', 'emby_jump', 'emby_limit_notice',
             't4_site', 't4_cat', 't4_search', 't4_detail', 't4_play', 't4_line_queue',
         ):
-            source = store.get(params.get('source', ''))
+            source_id = params.get('source', '')
+            if action in ('play', 'play_pointer', 'catalog_search'):
+                source, revision = store.source_snapshot(source_id)
+            else:
+                source = store.get(source_id)
             if widget and source.kind != 'catalog':
                 # Even local-looking VFS paths may be network mounts. Open them on selection only.
                 rows = [item(source.name, route(action='browse', source=source.id))]
-                xbmcplugin.addDirectoryItems(handle, rows, len(rows))
-                xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
-                return
+                return _publish(handle, rows, binding)
             searched = action == 'catalog_search'
             if searched:
                 term = params.get('q', '')
                 if (set(params) - {'action', 'source', 'rev', 'q', 'offset'} or source.kind != 'catalog'
                         or not isinstance(term, str) or not 1 <= len(term.strip()) <= 120
-                        or not term.isprintable() or store.source_snapshot(source.id) != (source, params.get('rev'))):
+                        or not term.isprintable() or revision != params.get('rev')):
                     raise LibraryError('CATALOG_AUTHORITY_CHANGED')
             if action.startswith('emby_') or (action == 'browse' and source.kind == 'media_server'
                                               and source.metadata.get('provider') == 'emby'):
                 from bobbi_platform.emby_dynamic import execute as online
                 if action in ('browse', 'emby_page', 'emby_search'):
                     _media_cards(handle)
-                return online(handle, params, store, item, previous=previous)
+                return online(handle, params, store, item, binding=binding, previous=previous)
             if action.startswith('t4_') or (action == 'browse' and source.kind == 't4'):
                 from bobbi_platform.t4_ui import execute_directory as t4_directory
-                return t4_directory(handle, params, store, item)
+                return t4_directory(handle, params, store, item, binding=binding)
             if source.kind == 'media_server':
                 if action != 'browse' or set(params) - {'action', 'source'}:
                     raise LibraryError('INVALID_VALUE')
@@ -240,17 +259,12 @@ def execute(handle, params):
             if action in ('play', 'play_pointer'):
                 request = uuid4().hex
                 xbmcgui.Window(10000).setProperty(SELECTION, request)
-                revision = None
                 if action == 'play_pointer':
                     from bobbi_platform.source_pointers import read
                     from bobbi_platform.source_streams import local_media_url
-                    from bobbi_platform.paths import ProfileBinding
                     from bobbi_platform.owned_playback import library_source_scope, reserve_playback
                     from bobbi_core.playback_request import SelectionChanged
-                    binding = ProfileBinding()
-                    current, revision = store.source_snapshot(source.id)
-                    if current != source:
-                        raise LibraryError('SOURCE_STREAM_CHANGED')
+                    binding.require_current()
                     target, observation = read(source, relative)
                     origin = urlsplit(target)
                     if not xbmcgui.Dialog().yesno(
@@ -302,11 +316,7 @@ def execute(handle, params):
                             xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
                     return
                 elif source.kind == 'catalog':
-                    from bobbi_platform.paths import ProfileBinding
                     from bobbi_core.catalog_exchange import entry_key
-                    binding = ProfileBinding()
-                    current, revision = store.source_snapshot(source.id)
-                    if current != source:raise LibraryError('CATALOG_AUTHORITY_CHANGED')
                     if 'key' in params:
                         if set(params) != {'action','source','key'}:raise LibraryError('INVALID_VALUE')
                         chosen = next((e for e in source.items if entry_key(source.id,e)==params['key']),None)
@@ -325,12 +335,10 @@ def execute(handle, params):
                 def ready():
                     return (not xbmc.Monitor().abortRequested()
                             and xbmcgui.Window(10000).getProperty(SELECTION) == request
-                            and (store.get(source.id) == source if revision is None else
-                                 binding.is_current() and store.source_snapshot(source.id) == (source, revision)))
+                            and store.source_snapshot(source.id) == (source, revision)
+                            and binding.is_current())
                 handoff = standard_handoff(identity, handle, ready=ready)
                 value = {'url': url, 'title': title}
-                if action == 'play_pointer':
-                    value['_bobbi_start_over'] = True
                 result = handoff.submit(identity, value)
                 if not result['opened']:
                     xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
@@ -341,12 +349,12 @@ def execute(handle, params):
                 raise LibraryError('INVALID_VALUE') from None
             if offset < 0 or offset >= MAX_DIRECTORY_ITEMS or offset % PAGE_SIZE:
                 raise LibraryError('INVALID_VALUE')
-            aborted = xbmc.Monitor().abortRequested
+            page = slice(offset, offset + PAGE_SIZE)
             if source.kind == 'catalog':
                 needle = term.strip().casefold() if searched else ''
                 listing = ([e for e in source.items if needle in e.title.casefold()]
                            if searched else source.items)
-                for entry in listing[offset:offset + PAGE_SIZE]:
+                for entry in listing[page]:
                     if aborted():
                         break
                     label = entry.title + (' (%d)' % entry.year if entry.year else '')
@@ -360,9 +368,9 @@ def execute(handle, params):
                     path += '\\' if '\\' in path else '/'
                 if not xbmcvfs.exists(path):
                     raise LibraryError('SOURCE_UNAVAILABLE')
-                listing, metadata = listing_with_metadata(path)
+                listing, metadata = listing_with_metadata(path, page, aborted)
                 artwork = getattr(metadata, 'artwork', {})
-                for folder, name in listing[offset:offset + PAGE_SIZE]:
+                for folder, name in listing[page]:
                     if aborted():
                         break
                     child = relative + '/' + name if relative else name
@@ -384,17 +392,14 @@ def execute(handle, params):
                 )
         else:
             raise LibraryError('INVALID_VALUE')
-        if xbmc.Monitor().abortRequested():
+        if aborted(boundary=True):
             xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
             return
         xbmcplugin.setPluginCategory(handle, category)
         xbmcplugin.setContent(handle, 'files')
         if rows and not widget:
             _media_cards(handle)
-        if xbmcplugin.addDirectoryItems(handle, rows, len(rows)) is False:
-            xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
-            return
-        xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
+        return _publish(handle, rows, binding)
     except (LibraryError, OSError, RuntimeError, ValueError):
         if widget:
             xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)

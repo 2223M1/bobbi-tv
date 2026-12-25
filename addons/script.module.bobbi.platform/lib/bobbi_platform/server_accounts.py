@@ -69,8 +69,7 @@ class Accounts:
             if provider == 'emby':
                 active, _ = store.emby_binding()
                 return store.source_snapshot(active.id) if active else (None, None)
-            rows = [source for source in store.sources() if source.kind == 'media_server'
-                    and source.metadata['provider'] == provider]
+            rows = [source for source in store.sources(kind='media_server') if source.metadata['provider'] == provider]
             if len(rows) > 1:
                 raise PanError('PAN_ACCOUNT_ID_INVALID')
             return store.source_snapshot(rows[0].id) if rows else (None, None)

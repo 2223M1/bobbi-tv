@@ -129,9 +129,9 @@ def native_listing(response, path):
     return directory_items(dirs, files, pointers=True), metadata
 
 
-def local_listing(path):
-    """Local sources need not be registered for Kodi's remote-files API."""
-    dirs, files, metadata, images = [], [], _LocalMetadata(), {}
+def local_listing(path, *, page=slice(None), cancelled=lambda: False):
+    """Sort all names, then stat only visible video files and their sidecars."""
+    dirs, files, metadata, images = [], {}, _LocalMetadata(), {}
     # Embedded CE Python can use an ASCII filesystem codec. Kodi paths and
     # cloud filenames are UTF-8; a bytes scan avoids surrogate-escaped names
     # and also lets users enter a Chinese-named child directory. Windows keeps
@@ -141,28 +141,50 @@ def local_listing(path):
         scan_path = scan_path.encode('utf-8')
     with os.scandir(scan_path) as entries:
         for index, entry in enumerate(entries):
+            if index % 64 == 0 and cancelled():
+                return (), metadata
             if index >= MAX_DIRECTORY_ITEMS:
                 raise LibraryError('DIRECTORY_TOO_LARGE')
             try:
                 name = entry.name.decode('utf-8') if isinstance(entry.name, bytes) else entry.name
             except UnicodeDecodeError:
                 continue  # Invalid byte names cannot form a Kodi UTF-8 route.
-            folder = entry.is_dir()
-            (dirs if folder else files).append(name)
-            if not folder:
-                try:
-                    image = name.lower().endswith(_ART_EXTENSIONS)
-                    info = entry.stat(follow_symlinks=False) if image else entry.stat()
-                    metadata[name] = file_info(info.st_size, datetime.fromtimestamp(info.st_mtime).isoformat())
-                    if (image and _ordinary_file(info) and not any(c in name for c in '/\\:|?')
-                            and name.isprintable()):
-                        key = name.casefold()
-                        images[key] = name if key not in images else None
-                except OSError:
-                    pass
-    listing = directory_items(dirs, files, pointers=True)
+            if entry.is_dir():
+                dirs.append(name)
+            else:
+                files[name] = entry
+    listing = directory_items(dirs, list(files), pointers=True)
+    visible = listing[page]
+    for folder, name in visible:
+        if cancelled():
+            return (), metadata
+        if not folder:
+            try:
+                info = files[name].stat()
+                metadata[name] = file_info(info.st_size, datetime.fromtimestamp(info.st_mtime).isoformat())
+            except (OSError, ValueError, OverflowError):
+                pass
+
+    # Match case-insensitively, but never choose between ambiguous images.
+    # Validate each matching sidecar without following a symlink or junction.
+    stems = {name.casefold() if folder else name.rsplit('.', 1)[0].casefold()
+             for folder, name in visible}
+    wanted = {stem + suffix for stem in stems for suffix in ('', '-poster', '-thumb', '-fanart')}
+    for name, entry in files.items():
+        if not name.lower().endswith(_ART_EXTENSIONS):
+            continue
+        key = name.casefold()
+        if key.rsplit('.', 1)[0] not in wanted or not name.isprintable() or any(c in name for c in '/\\:|?'):
+            continue
+        if cancelled():
+            return (), metadata
+        try:
+            if _ordinary_file(entry.stat(follow_symlinks=False)):
+                images[key] = name if key not in images else None
+        except OSError:
+            pass
     if images:
         root = _local_art_root(scan_path)
         if root:
-            metadata.artwork = _local_artwork(root, listing, images)
+            metadata.artwork = _local_artwork(root, visible, images)
     return listing, metadata

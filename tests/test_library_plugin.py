@@ -85,7 +85,7 @@ def plugin(monkeypatch, tmp_path):
             state.closed += 1
             super().close()
 
-    monkeypatch.setattr(module, 'registry', lambda _: TrackedRegistry(state.path))
+    monkeypatch.setattr(module, 'Registry', lambda _: TrackedRegistry(state.path))
     state.module = module
     return state
 
@@ -160,7 +160,8 @@ def test_nested_directory_uses_kodi_folder_exists_semantics(plugin, monkeypatch,
     def folder_exists(path):
         checked.append(path)
         return path == expected  # Kodi treats a slashless path as a file.
-    def listing(path):
+    def listing(path, page, cancelled):
+        assert page == slice(0, 200) and not cancelled()
         listed.append(path)
         return ((False, 'film.mkv'),), {}
     monkeypatch.setattr(plugin.module.xbmcvfs, 'exists', folder_exists)
@@ -255,7 +256,7 @@ def test_lost_submission_acknowledgement_never_retries_or_sends_failure(plugin):
 def test_failed_registry_initialization_ends_play_resolver(plugin, monkeypatch):
     def unavailable(_):
         raise LibraryError('STORAGE_UNAVAILABLE')
-    monkeypatch.setattr(plugin.module, 'registry', unavailable)
+    monkeypatch.setattr(plugin.module, 'Registry', unavailable)
     with pytest.raises(LibraryError):
         plugin.module.execute(17, {'action': 'play', 'source': plugin.source.id, 'relative': 'film.mkv'})
     assert len(plugin.resolved) == 1 and plugin.resolved[0][1] is False
@@ -295,3 +296,70 @@ def test_catalog_metadata_no_media_probe(plugin):
     plugin.module.execute(17, {'action': 'browse', 'source': source.id})
     assert plugin.rows[0][1].info == {'size': 12345678, 'date': '21.10.2026'}
     assert not plugin.calls
+
+
+def test_profile_switch_while_building_nas_item_cancels_handoff(plugin, monkeypatch):
+    def switch():
+        monkeypatch.setattr(plugin.module.xbmcvfs, 'translatePath', lambda _: str(plugin.path.parent / 'B'))
+
+    plugin.on_make = switch
+    plugin.module.execute(17, dict(action='play', source=plugin.source.id, relative='film.mkv'))
+    assert len(plugin.resolved) == 1
+    assert plugin.resolved[0][1] is False
+    assert not plugin.resolved[0][2].path
+
+
+@pytest.mark.parametrize('point', ['setContent', 'setPluginCategory'])
+def test_profile_switch_in_directory_headers_never_posts_previous_rows(plugin, monkeypatch, point):
+    def switch(*args):
+        monkeypatch.setattr(plugin.module.xbmcvfs, 'translatePath', lambda _: str(plugin.path.parent / 'B'))
+
+    monkeypatch.setattr(plugin.module.xbmcplugin, point, switch)
+    plugin.module.execute(17, dict(action='browse', source=plugin.source.id))
+    assert not plugin.rows
+    assert len(plugin.ended) == 1 and not plugin.ended[0][1]['succeeded']
+
+
+def test_local_video_directory_reads_metadata_only_for_the_displayed_page(plugin, monkeypatch):
+    from contextlib import closing, nullcontext
+    from bobbi_platform import library_listing
+
+    source = vfs_source('Demo', str(plugin.path.parent))
+    with closing(Registry(plugin.path)) as store:
+        store.save(source)
+
+    inspected = []
+    class Entry:
+        def __init__(self, number):
+            self.name = f'{number:04d}.mkv'
+
+        def is_dir(self):
+            return False
+
+        def stat(self):
+            inspected.append(self.name)
+            return SimpleNamespace(st_size=123, st_mtime=1700000000)
+
+    def scan(path):
+        return nullcontext(Entry(i) for i in reversed(range(10000)))
+
+    monkeypatch.setattr(library_listing, 'os', SimpleNamespace(name='nt', fspath=str, scandir=scan))
+    for offset in (0, 200, 400):
+        plugin.rows.clear()
+        inspected.clear()
+        plugin.module.execute(17, dict(action='browse', source=source.id, offset=str(offset)))
+        assert len(plugin.rows) == 201
+        assert inspected == [f'{i:04d}.mkv' for i in range(offset, offset + 200)]
+        assert all(row[1].info['size'] == 123 for row in plugin.rows[:-1])
+
+
+def test_back_during_directory_build_is_sticky_and_suppresses_publication(plugin, monkeypatch):
+    batches = []
+    def post(handle, rows, total):
+        batches.append(total)
+        return False
+    monkeypatch.setattr(plugin.module.xbmcplugin, 'addDirectoryItems', post)
+    plugin.module.execute(17, dict(action='browse', source=plugin.source.id))
+    assert batches == [0]
+    assert not plugin.rows and not plugin.calls[-1][0] == 'dialog'
+    assert len(plugin.ended) == 1 and not plugin.ended[0][1]['succeeded']

@@ -118,8 +118,8 @@ class FakeStore:
         active = next(iter(self._sources.values()))[0] if self._sources else None
         return active, self._binding
 
-    def sources(self):
-        return [s for s, _ in self._sources.values()]
+    def sources(self, *, kind=None):
+        return [s for s, _ in self._sources.values() if kind is None or s.kind == kind]
 
     def source_snapshot(self, source_id):
         if source_id not in self._sources:

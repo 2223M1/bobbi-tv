@@ -12,6 +12,7 @@ from urllib.parse import parse_qsl
 
 from bobbi_core.library_contract import LibraryError
 from bobbi_core.ui_properties import EmbyProperties
+from .directory import directory_cancelled, publish_rows
 from .pan_accounts import PanError
 
 PAGE = 20
@@ -25,46 +26,6 @@ FOCUS_TICKET_PROPERTY = EmbyProperties.FOLDER_TICKET
 def profile_tag(root) -> str:
     """Display-route fence, not a credential; registered accounts still revalidate."""
     return sha256(str(root).encode('utf-8')).hexdigest()
-
-
-def directory_cancelled(probe_handle, stopped, clock=time.monotonic, *, cancel_read=None):
-    """Sticky, 50ms-throttled directory cancellation probe.
-
-    On Back, Kodi can mark the directory cancelled long before Monitor signals
-    shutdown. Probing via an empty batch reads that flag without creating rows.
-    Only probe before real rows are posted, never after endOfDirectory.
-    """
-    next_check = 0.0
-    cancelled = False
-
-    def check(*, boundary=False):
-        nonlocal next_check, cancelled
-        if cancelled or stopped():
-            return True
-        now = clock()
-        if boundary or now >= next_check:
-            next_check = now + 0.05
-            try:
-                cancelled = bool(
-                    (cancel_read is not None and cancel_read())
-                    or probe_handle() is False
-                )
-            except RuntimeError:
-                cancelled = True  # the listing handle has gone away
-        return cancelled
-
-    return check
-
-
-def publish_rows(submit_items, rows, aborted) -> bool:
-    """Submit directory rows once; never probe the handle again after submission."""
-    if aborted():
-        return False
-    try:
-        accepted = submit_items(rows)
-    except RuntimeError:
-        return False
-    return accepted is not False and not aborted()
 
 
 def same_source(store, source, revision) -> bool:
@@ -91,12 +52,11 @@ def home_source_budget(remaining: float, count: int, index: int) -> float:
 def collect_home_sources(store, stopped):
     active, binding = store.emby_binding()
     sources = []
-    for source in store.sources():
+    for source in store.sources(kind='media_server'):
         if stopped():
             break
         if (
-            source.kind != 'media_server'
-            or source.metadata.get('provider') != 'emby'
+            source.metadata.get('provider') != 'emby'
             or not source.password
         ):
             continue
@@ -372,17 +332,20 @@ class EmbyDirectoryFence:
         self.require_current()
         self.listing.set_category(category)
         self.listing.set_content(content)
+        # Both a fresh browse and a restore can lose their owner while Kodi
+        # processes the category and content callbacks.
+        if not self.is_source_current():
+            return False
         if self.restoring and (
             self.dismissed()
             or self.directory_revision() != self.read_revision
-            or not self.binding.is_current()
             or not same_source(self.store, self.source, self.revision)
             or self.compute_scope(self.read_revision) != self.scope
             or self.listing.focus_ticket() != self.focus
             or self.clock() >= previous.restore_until
         ):
             return False
-        if not publish_rows(self.listing.submit_items, rows, self.dismissed):
+        if not publish_rows(self.listing.submit_items, rows, lambda: self.dismissed() or not self.binding.is_current()):
             return False
         if targets:
             expires = previous.expires if self.restoring else self.clock() + 30
@@ -583,6 +546,10 @@ class EmbyHomeRailFence:
                 if not same_source(store, source, rev):
                     continue
 
+                # Remember a confirmed empty page separately from an absent
+                # source, a failed read or a nonempty page with invalid cards.
+                if not page_rows and cache is not None and cache.ticket is not None:
+                    pages[index] = []
                 start = len(rows)
                 for record in page_rows:
                     if cancelled():
@@ -643,7 +610,10 @@ class EmbyHomeRailFence:
                 if self.listing.has_handle:
                     published = finish_home_listing(self.listing, rows, succeeded, stopped)
                     if published and pages and cache is not None:
-                        cache.write(assembled, outcome != 'ok', pages, store, stopped)
+                        complete_empty = (outcome == 'ok' and not rows
+                                          and len(pages) == len(emby_sources))
+                        if rows or complete_empty:
+                            cache.write(assembled, outcome != 'ok' or complete_empty, pages, store, stopped)
                     if succeeded and not published:
                         outcome = None
             finally:

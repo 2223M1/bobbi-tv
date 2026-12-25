@@ -79,3 +79,27 @@ def test_catalog_rejects_invalid_optional_metadata(fields):
     row = dict(id='1',title='Film',url='https://example.org/video.mkv',**fields)
     with pytest.raises(LibraryError):
         import_catalog(json.dumps(dict(schema='bobbi-library-v1',name='Films',items=[row])))
+
+
+def test_cancelled_scan_never_stats_or_publishes_a_partial_page(monkeypatch):
+    from bobbi_platform import library_listing
+    total = []
+    def entries():
+        for i in range(10000):
+            total.append(i)
+            yield SimpleNamespace(name=f'{i}.mkv', is_dir=lambda: False,
+                                  stat=lambda: pytest.fail('metadata after cancellation'))
+
+    @contextmanager
+    def scan(_):
+        yield entries()
+    monkeypatch.setattr(library_listing.os, 'scandir', scan)
+    rows, info = local_listing('/example', cancelled=lambda: len(total) >= 30)
+    assert not rows and not info and 30 <= len(total) < 100
+
+
+def test_case_distinct_movies_keep_the_same_page_order():
+    from bobbi_platform.libraries import directory_items
+    names = ['movie.mkv', 'Movie.mkv', 'MOVIE.mkv']
+    expected = tuple((False, name) for name in sorted(names))
+    assert directory_items([], names) == directory_items([], names[::-1]) == expected

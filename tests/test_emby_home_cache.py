@@ -388,3 +388,81 @@ def test_registry_error_during_identity_uses_short_partial_ttl(home, monkeypatch
     assert failed and home.visit(section) == (0, 0., 1)
     home.now += emby_home_cache.PARTIAL_TTL + .01
     assert home.visit(section) == (6, .6, 2)
+
+
+@pytest.mark.parametrize('point', ['source_entry', 'setContent'])
+def test_emby_keeps_the_registry_profile_through_submission(home, plugin, monkeypatch, point):
+    from bobbi_platform import runtime
+    module = plugin.module
+    monkeypatch.setattr(runtime, 'bind_call', lambda *a: lambda *k: {})
+
+    def switch(*args):
+        monkeypatch.setattr(module.xbmcvfs, 'translatePath', lambda _: str(plugin.path.parent / 'B'))
+
+    def request(session, path, **kwargs):
+        home.calls.append(path)
+        if path == '/System/Info/Public':
+            return {'Id': 'server'}
+        if path == '/Users/a':
+            return {'Id': 'a'}
+        assert path == '/Users/a/Views'
+        return dict(Items=[dict(Id='aView', IsFolder=True, Type='CollectionFolder', Name='A only')],
+                    TotalRecordCount=1)
+
+    monkeypatch.setattr(server_http.Session, 'request', request)
+    if point == 'source_entry':
+        monkeypatch.setattr(module, '_media_cards', switch)
+    else:
+        monkeypatch.setattr(module.xbmcplugin, 'setContent', switch)
+    module.execute(17, dict(action='browse', source='a' * 32))
+    if point == 'source_entry':
+        assert not home.calls
+    else:
+        assert '/Users/a/Views' in home.calls
+    assert not plugin.rows
+    assert len(plugin.ended) == 1 and not plugin.ended[0][1]['succeeded']
+
+
+def test_empty_rail_is_short_lived_and_never_masks_failure_or_revision(home, plugin, monkeypatch):
+    request = server_http.Session.request
+    status = ['failed']
+
+    def empty(session, path, **kwargs):
+        result = request(session, path, **kwargs)
+        if '/Items' in path:
+            if status[0] == 'failed':
+                raise OSError('transient')
+            if status[0] == 'empty':
+                return {'Items': [], 'TotalRecordCount': 0}
+        return result
+
+    monkeypatch.setattr(server_http.Session, 'request', empty)
+    assert home.visit() == (3, .3, 0)
+    assert not home.file.exists()
+    status[0] = 'empty'
+    assert home.visit() == (3, .3, 0)
+    assert home.visit() == (0, 0., 0)
+    plugin.props['Bobbi.Rail.Revision.emby_resume'] = '2'
+    assert home.visit() == (3, .3, 0)
+    status[0] = 'populated'
+    home.now += 5.01
+    assert home.visit() == (3, .3, 1)
+
+
+def test_emby_rail_never_materializes_unrelated_catalog_items(home, plugin, monkeypatch):
+    from bobbi_platform.libraries import import_catalog
+    document = dict(schema='bobbi-library-v1', name='Other', items=[
+        dict(id=str(i), title=f'Film {i}', url=f'https://example.test/{i}.mkv') for i in range(2000)])
+    with closing(Registry(plugin.path)) as store:
+        store.save(import_catalog(json.dumps(document)))
+    read = Registry._read
+    decoded = []
+    def counted(raw):
+        source = read(raw)
+        if source.kind == 'catalog':
+            decoded.append(len(source.items))
+        return source
+    monkeypatch.setattr(Registry, '_read', staticmethod(counted))
+    assert home.visit() == (3, .3, 1)
+    assert home.visit() == (0, 0., 1)
+    assert decoded == []

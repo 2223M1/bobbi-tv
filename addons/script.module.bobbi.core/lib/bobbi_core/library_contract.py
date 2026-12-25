@@ -257,12 +257,14 @@ def directory_items(directories, files, *, pointers=False):
     if (not isinstance(directories, (list, tuple)) or not isinstance(files, (list, tuple))
             or len(directories) + len(files) > MAX_DIRECTORY_ITEMS):
         raise LibraryError('DIRECTORY_TOO_LARGE')
+    extensions = tuple(VIDEO_EXTENSIONS) + ((".strm",) if pointers else ())
     for folder, names in ((True, directories), (False, files)):
         for name in names:
             if (not isinstance(name, str) or not name or '/' in name or '\\' in name
                     or ':' in name or '|' in name or len(name) > 4096
                     or name in ('.', '..') or any(ord(c) < 32 or ord(c) == 127 for c in name)):
                 continue
-            if folder or name.lower().endswith(tuple(VIDEO_EXTENSIONS)) or pointers and name.lower().endswith('.strm'):
+            if folder or name.lower().endswith(extensions):
                 result.append((folder, name))
-    return tuple(sorted(set(result), key=lambda row: (not row[0], row[1].casefold())))
+    # Preserve page boundaries even for two names differing only in case.
+    return tuple(sorted(set(result), key=lambda row: (not row[0], row[1].casefold(), row[1])))

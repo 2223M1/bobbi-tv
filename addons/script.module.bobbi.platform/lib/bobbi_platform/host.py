@@ -238,8 +238,8 @@ class Host:
             from .libraries import Registry
             store = Registry(path, read_only=True, timeout=0.05)
             try:
-                sources = tuple((src.id, store.source_snapshot(src.id)[1]) for src in store.sources()
-                                if src.kind == 'media_server' and src.metadata.get('provider') == 'emby'
+                sources = tuple((src.id, store.source_snapshot(src.id)[1]) for src in store.sources(kind='media_server')
+                                if src.metadata.get('provider') == 'emby'
                                 and src.password)
             finally:
                 store.close()
