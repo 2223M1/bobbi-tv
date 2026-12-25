@@ -136,7 +136,7 @@ def frame(*, plugin='bobbi.library', cards=True, count=2, parent=True, focus=50,
         'String.IsEmpty(Container.Property(Bobbi.Search.State))': not state,
         'String.IsEmpty(Container.Property(Bobbi.SearchTerm))': not query,
         'Integer.IsGreater(Container(50).NumItems,0)': count > 0,
-        'Integer.IsGreater(Container(50).NumItems,1)': count > 1, 'ListItem.IsParentFolder': parent,
+        'ListItem.IsParentFolder': parent,
         'Control.IsVisible(50)': visible, 'Control.IsVisible(9080)': visible,
         **{f'Control.HasFocus({i})': focus == i for i in (50, 9080, 9241)},
     }
@@ -154,8 +154,6 @@ def frame(*, plugin='bobbi.library', cards=True, count=2, parent=True, focus=50,
 ])
 def test_only_the_current_ready_listing_can_skip_the_parent(pending):
     assert frame(**pending) == ('', [])
-    # A listing containing only the parent row (count == 1) must not call SetFocus(50,1,absolute).
-    assert frame(count=1) == ('new', [])
     handled, actions = frame()
     assert actions == ['SetFocus(50,1,absolute)']
     # Moving back to the parent on purpose must never bounce the user out.
@@ -185,3 +183,13 @@ def test_retry_only_after_layout_even_with_an_old_parent_still_visible(state):
     assert frame(**opts, handled='new') == ('new', [])
     assert frame(plugin='bobbi', cards=False, handled='new', ticket='retry', focus=9080) == (
         'retry', ['SetFocus(50,1,absolute)'])
+
+
+@pytest.mark.parametrize('focus', [50, 9080, 9241])
+def test_single_result_skips_parent_once_after_navigation_or_retry(focus):
+    # Kodi 21 CGUIBaseContainer::GetNumItems excludes the parent folder.
+    opts = dict(parent=True, focus=focus, query=focus == 9241)
+    assert frame(count=0, **opts) == ('', [])
+    ticket, actions = frame(count=1, **opts)
+    assert actions == ['SetFocus(50,1,absolute)']
+    assert frame(count=1, handled=ticket, **opts) == (ticket, [])
