@@ -330,3 +330,21 @@ def test_signed_complete_and_nested_entry_keep_every_pinned_notice(tmp_path, sig
     with SignedBundle(extracted, signing[1], 'coreelec') as signed:
         signed.check_all()
         notices.verify_bundle_notices(signed)
+
+
+def test_release_keeps_referenced_fonts_and_rejects_a_broken_fallback(tmp_path):
+    import xml.etree.ElementTree as ET
+    from build_release import files
+
+    skin = ROOT / 'addons/skin.bobbi.cinema'
+    used = {'fonts/' + n.text for n in ET.parse(skin / '1080p/Font.xml').iter('filename')}
+    delivered = files(skin)
+    assert {p for p in delivered if p.startswith('fonts/')} == used
+    assert {'fonts/Bobbi-Solid.ttf', 'fonts/BobbiTV-CCMedium.ttf'} <= used
+    assert sum((skin / name).stat().st_size for name in used) < 32 * 1024 * 1024
+    assert len(used) < len(list((skin / 'fonts').glob('*.ttf')))
+    broken = tmp_path / skin.name
+    (broken / '1080p').mkdir(parents=True)
+    (broken / '1080p/Font.xml').write_text('<fonts><fontset><font><filename>Missing.ttf</filename></font></fontset></fonts>')
+    with pytest.raises(ValueError, match='skin font reference'):
+        files(broken)

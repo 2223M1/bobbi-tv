@@ -51,6 +51,15 @@ def files(root):
                 continue
             result[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     require_clean(result, root.name)
+    if root.name == 'skin.bobbi.cinema':
+        # Source retains historical design inputs and their provenance. Ship
+        # every font used by a layout, including icon and fallback font sets.
+        fonts = {'fonts/' + (node.text or '').strip() for xml in root.glob('*/Font.xml')
+                 for node in ET.parse(xml).iter('filename')}
+        if not fonts or not fonts <= result.keys():
+            raise ValueError('Missing or invalid skin font reference')
+        result = {name: digest for name, digest in result.items()
+                  if not name.startswith('fonts/') or name in fonts}
     return result
 
 
