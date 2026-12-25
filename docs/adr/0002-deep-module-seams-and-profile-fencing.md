@@ -38,13 +38,14 @@
 - 依据删除测试（deletion test），全部 62 个 `addons/plugin.video.bobbi/` 下的 `sys.modules[__name__]` `bobbi_core` 透传别名均不承载独立语义，已全部删除；所有调用方与测试直接导入 `bobbi_core.*`，并由 `tests/test_architecture_boundaries.py` 强制防回归。
 - 导航门面 `lib/navigation.py` 仅保留面向 `router.py` 的领域路由入口并委托 `lib/nav/{catalog_menus,playback_actions,trackers_nuvio,settings_maintenance}.py`，避免大文件膨胀。
 
-### 3. Kodi 档案隔离与零导入期 I/O
+### 3. Kodi 档案隔离与按需加载
 
-- **`ProfileBoundCacheProxy` 与 `LazyPickleDatabase`（`lib/db/cached.py`、`lib/utils/general/utils.py`）**
+- **`ProfileBoundCacheProxy` 与 `LazyPickleDatabase`（`lib/db/cached.py`、`lib/db/pickle_db.py`）**
   - 模块导入阶段禁止触发 `translatePath`、目录创建、SQLite 打开或 `database.pickle` 反序列化。
-  - 首次访问时按当前活跃 **Kodi 档案**路径惰性绑定底层适配器；检测到 **Kodi 档案**切换时自动关闭旧句柄并重绑新档案，并在插件入口 `bobbi.py` 退出时显式关闭，为后续安全开启 `reuselanguageinvoker` 扫清进程级状态污染。
-- **领域归位**：将 `:playback_start` 领域清理逻辑从通用存储模块 `PickleDatabase`（`lib/db/pickle_db.py`）移入 `FileHistory`（`lib/db/file_history.py`），保持持久化基础模块的领域中立性。
-- **常驻轮询与单次 Tick 档案核对**：常驻主循环在单次 tick 内共享一次 **Kodi 档案**有效性验证（跨请求与跨提交仍坚持零缓存严格校验），既守住档案隔离红线，又消除空闲 CPU 抖动。
+  - 可复用的入口按当前档案绑定，新请求可以打开新档案。之前的待提交写入继续由原档案保管。入口关闭只释放干净的存储。
+- **观看与播放** 个人文件进度由 `FileHistory` 约束。普通片名历史与片库索引在一次数据库调用中写入。清空操作核对确认前的记录，跳过并发换新的行。
+- **每次提交都检查档案** 同一轮事件循环内也可能发生切档。列表接收结果、确认播放、续播和缓存最终写入之前分别检查原绑定。已撤销的绑定不会因切回原档案而恢复。
+- **程序恢复** 多个档案使用同一组已安装插件。安装日志、恢复锁和防降级高水位跟随主档案。通知、更新选择与观看记录跟随当前档案。
 
 ## 权衡与后果
 

@@ -8,7 +8,7 @@
 flowchart TB
     subgraph UI["表现与入口层（大屏皮肤 + Kodi 插件入口）"]
         SKIN["skin.bobbi.cinema<br/>1080p XML 布局 / 焦点 / 皮肤变量"]
-        PLUGIN["plugin.video.bobbi<br/>路由、选片、选源、播放适配、导航门面"]
+        PLUGIN["plugin.video.bobbi<br/>路由、选片、选源、播放适配与导航"]
         ENTRY["辅助插件<br/>library / torrent / start / setup / opensubtitles / repository / uisounds"]
         GLASS["ui/liquid_glass（可选）<br/>单文件 C GLES2 实时模糊与折射"]
     end
@@ -67,10 +67,11 @@ CoreELEC 正式发布包只包含 `addons/` 中的 13 个自研插件（外加 `
    - **注意**：`addons/skin.bobbi.cinema/1080p/` 中仍保留部分历史兼容皮肤文件；改动皮肤后务必运行 `python -B tools/generate_home_rails.py --check` 与对应皮肤行为回归。
 2. **路由与导航动作**
    - 所有插件动作在 [addons/plugin.video.bobbi/lib/router.py](addons/plugin.video.bobbi/lib/router.py) 的 `ROUTE_SPECS` 单点声明。
-   - 导航门面 [addons/plugin.video.bobbi/lib/navigation.py](addons/plugin.video.bobbi/lib/navigation.py) 将具体动作按领域拆分到 `addons/plugin.video.bobbi/lib/nav/`（`catalog_menus.py`、`playback_actions.py`、`trackers_nuvio.py`、`settings_maintenance.py`、`debrid.py`、`library_history.py`），同时保留向后兼容导出。
+   - 动作直接指向处理函数。目录、脚本和播放动作各自保留 Kodi 完成方式。六组菜单位于 `lib/nav/`。[navigation.py](addons/plugin.video.bobbi/lib/navigation.py) 只保留仍需协调多个动作的入口。新增路由要检查已保存链接、冷进程导入和目录结束次数。
+   - `DirectoryDelivery` 在发布前检查返回事件和档案。Kodi 拒收批次或结束回执丢失时，调用方不会再次提交。
 3. **选源搜索与展示**
-   - `_create_source_search`（[addons/plugin.video.bobbi/lib/search.py](addons/plugin.video.bobbi/lib/search.py)）与纯 Python 计划模块 [addons/plugin.video.bobbi/lib/search_planner.py](addons/plugin.video.bobbi/lib/search_planner.py) 一次性捕获当前 Kodi 档案、搜索设置、来源与作品身份；档案切换后旧搜索永久失效。
-   - `ProgressiveSearch` 负责并发调度、截止时间、取消、失败补查与资源回收；`SourceListSession` 负责候选接纳与排序快照。
+   - `_create_source_search`（[addons/plugin.video.bobbi/lib/search.py](addons/plugin.video.bobbi/lib/search.py)）与搜索计划模块 [addons/plugin.video.bobbi/lib/search_planner.py](addons/plugin.video.bobbi/lib/search_planner.py) 一次性捕获当前 Kodi 档案、搜索设置、来源与作品身份；档案切换后旧搜索永久失效。
+   - `ProgressiveSearch` 负责调度、截止时间、取消与失败补查。`SourceListSession` 每次内容变化都会对全池重新判断资格、排序和去重。纯追加时复用已有分数，作品身份或分享状态变化时重算。确认播放从会话重新取得片源。
    - 选源窗口 [addons/plugin.video.bobbi/lib/gui/source_select.py](addons/plugin.video.bobbi/lib/gui/source_select.py) 负责 Kodi 控件交互，纯 Python 的片源卡片格式化、质量/标签徽章、筛选与列表规划位于 [addons/plugin.video.bobbi/lib/sources/source_presenter.py](addons/plugin.video.bobbi/lib/sources/source_presenter.py)（不依赖 `xbmcgui`，可直接做纯单元测试）。
 4. **播放请求、状态裁决、播放器与字幕**
    - `portable_runtime.py` 按当前 Kodi 档案创建常驻 `Host` 并选择可用播放器适配：原生受控路径经 `PlaybackControlServer` 顺序分发给 `PlaybackAuthority`，标准原厂 Kodi 路径经 `StandardPlayback` 驱动。
@@ -79,9 +80,12 @@ CoreELEC 正式发布包只包含 `addons/` 中的 13 个自研插件（外加 `
    - GUI 里的“正在播放”和 Kodi 通用通知都不能代替实际文件核对；取消、换来源账号、晚到回调与自动连播下集都必须核对原播放请求。
 5. **个人片库、Emby 与惰性档案存储**
    - Emby 动态浏览与首页栏目逻辑以纯 Python `emby_directory_fence.py` 隔离核心裁决，由 `emby_dynamic.py` 与 `emby_session.py`（含 WebSocket 监听与进度上报子模块）适配 Kodi/HTTP；本地注册源与片库索引分别落在 `libraries.sqlite3`（`libraries.py`）和 `media-index.sqlite3`（`media_library_index.py`）。
-   - 缓存与观看记录通过零导入期 I/O 的惰性档案绑定代理（`ProfileBoundCacheProxy`、`LazyPickleDatabase`）按活跃 Kodi 档案访问；`PickleDatabase` 保持领域中立，`:playback_start` 规则归属 `FileHistory`，个人文件异步进度统一复用 `deferred_history.py` 的有界键合并写入器。
-6. **原厂 CoreELEC 实时液态玻璃（可选）**
-   - 皮肤 XML 通过 16×4 隐写标记图（绿色通道 LSB `BOBILG` + CRC-8）向面向原厂 `kodi.bin` 编译的单文件 ARMHF GLES2/GLES3 渲染器传递图层与模糊参数；`ce_glass_boot.py` 校验原厂宿主、清单与导出符号后写入 systemd drop-in 启用 `LD_PRELOAD`。完整管线见 [ui/liquid_glass/README.md](ui/liquid_glass/README.md)，设计决策见 [ADR-0003](docs/adr/0003-stock-kodi-liquid-glass-and-lazy-runtime.md)。
+   - `ProfileBoundCacheProxy` 按档案绑定 SQLite，`LazyPickleDatabase` 保留本档案尚未提交的写入。同一次搜索的片名与片库索引由 `save_title` 在同一档案内合并提交。切档会撤销已绑定的工作，不能把旧工作重定向到新档案。
+   - 旧版片名库按页组织本地记录。目录显示所需的公共元数据由 `frontend_metadata.catalog_page` 批读。缺少的海报与季卡交给 `MetadataQueue`。队列锁、待办文件、后台写入和刷新都归发起任务的档案。
+6. **安装、恢复与更新**
+   - 共享程序和恢复日志使用 `special://masterprofile`。自动更新偏好、通知和通道使用当前档案。恢复时区分已生效程序和防降级高水位。受管理的标准播放与原生播放共用 `CinemaMonitor` 的空闲任务。
+7. **可选实时玻璃**
+   - 主档案确认后，由 `HostOptics` 管理用户区启动项。`ce_glass_boot.py` 验证本次安装、宿主和材质，`RendererWatch` 核对当前窗口的绘制进展。原厂身份另按运行中二进制摘要核实。详见[渲染管线](ui/liquid_glass/README.md)和 [ADR-0003](docs/adr/0003-stock-kodi-liquid-glass-and-lazy-runtime.md)。
 
 ## 常见维护注意事项
 

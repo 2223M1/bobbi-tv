@@ -23,6 +23,16 @@ python -B -m pytest -q tests/test_watched_title_atomic.py tests/test_native_hist
 
 `tests/private_baseline` 使用继承的 Kodi 模拟环境。它和主测试、准备任务回归各自运行在独立解释器进程中，与 CI 保持一致。
 
+## 架构和入口验证
+
+代码行移动后运行 `python -B tools/refresh_ownership_lines.py` 并审查差异。锚点改名或重复时手动复核对应职责。新动作同时验证 Kodi 的成功、空目录、返回取消和拒收结果。入口测试在全新解释器中运行，覆盖首次写入和真实路由目标。
+
+```powershell
+python -B -m pytest -q tests/test_architecture_graph.py tests/test_navigation_decomposition.py
+python -B -m pytest -q tests/private_baseline/test_ce2081_lazy_providers.py tests/private_baseline/test_catalog_delivery.py
+python -B tools/architecture_graph.py --output ../bobbi-graph --manifest docs/architecture/ownership-manifest.json --fail-on-boundary
+```
+
 ## 完整回归
 
 ```powershell
@@ -42,7 +52,9 @@ node --test infra/diagnostics/intake.test.mjs
 ```powershell
 python -B tools/generate_home_rails.py
 python -B tools/generate_home_rails.py --check
+python -B tools/generate_source_rows.py --check
 python -B tools/appearance_snapshot.py
+python -B tools/update_glass_assets.py --check
 ```
 
 先检查布局、焦点、空状态和原版回退。确认改动后，用 `python -B tools/appearance_snapshot.py --record` 更新逐文件外观记录，提交时查看列出的具体差异。行为回归保持独立。
