@@ -33,7 +33,7 @@ def _cleanup_request_state():
                 pass
     general_mod = sys.modules.get("lib.utils.general.utils")
     if general_mod is not None:
-        pickle_obj = getattr(general_mod, "pickle_db", None)
+        pickle_obj = vars(general_mod).get("pickle_db")
         if pickle_obj is not None and hasattr(pickle_obj, "reset"):
             try:
                 pickle_obj.reset()

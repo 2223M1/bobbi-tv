@@ -340,110 +340,81 @@ class PickleDatabase:
 
 
 class LazyPickleDatabase:
-    """Zero-IO lazy proxy for PickleDatabase that tracks active Kodi profile.
+    """One foreground history store per active profile, opened on demand.
 
-    Constructing this proxy performs no translatePath, no mkdirs, and no
-    database.pickle read. The underlying PickleDatabase opens on first access
-    and automatically rebinds if the active Kodi profile changes while idle.
+    Keep failed writes with their owner. A later visit to that profile may
+    retry them, but another profile must never read or commit that journal.
     """
 
     def __init__(self, profile_root=None):
         self._profile_root = profile_root
         self._lock = threading.RLock()
-        self._db = None
-        self._bound_root = None
-        self._companions = {}
+        self._db = self._bound_root = None
+        self._deferred = {}
+        self._companions = set()
 
     @property
     def is_initialized(self):
         return self._db is not None
 
-    def register_companion(self, key: str, companion_key: str):
+    def register_companion(self, key, companion_key):
         with self._lock:
-            bucket = self._companions.setdefault(key, [])
-            if companion_key not in bucket:
-                bucket.append(companion_key)
+            self._companions.add((key, companion_key))
             if self._db is not None:
                 self._db.register_companion(key, companion_key)
 
-    def _ensure_db(self):
-        with self._lock:
-            if self._profile_root is not None:
-                if self._db is None:
-                    db = PickleDatabase(profile_root=self._profile_root)
-                    self._apply_companions(db)
-                    self._db = db
-                    self._bound_root = os.fspath(self._profile_root)
-                return self._db
-            import xbmcvfs
-            current_root = xbmcvfs.translatePath('special://profile/addon_data/plugin.video.bobbi')
-            norm_root = os.path.normcase(os.path.normpath(current_root)) if current_root else current_root
-            if self._db is not None and (self._bound_root == norm_root or self._db.has_pending()):
-                return self._db
-            db = PickleDatabase()
-            self._apply_companions(db)
-            self._db = db
-            self._bound_root = norm_root
-            return db
+    def _root(self):
+        if self._profile_root is not None:
+            return os.fspath(self._profile_root)
+        import xbmcvfs
+        path = xbmcvfs.translatePath('special://profile/addon_data/plugin.video.bobbi')
+        if not path or not os.path.isabs(path):
+            raise ValueError('PROFILE_ROOT_INVALID')
+        return os.path.normcase(os.path.normpath(path))
 
-    def _apply_companions(self, db):
-        for parent_key, companion_keys in self._companions.items():
-            for companion_key in companion_keys:
-                db.register_companion(parent_key, companion_key)
+    def _current(self):
+        root = self._root()
+        if root == self._bound_root:
+            return self._db
+
+        db = self._deferred.get(root)
+        if db is None:
+            db = PickleDatabase(profile_root=root)
+        for key, companion in self._companions:
+            db.register_companion(key, companion)
+        if self._root() != root:
+            raise ValueError('PROFILE_CHANGED')
+        if self._db is not None and self._db.has_pending():
+            self._deferred[self._bound_root] = self._db
+        self._deferred.pop(root, None)
+        self._db, self._bound_root = db, root
+        return db
 
     def reset(self):
-        """Release cached in-memory snapshot if clean (zero IO when uninitialized)."""
+        """Release clean snapshots without opening an unused database."""
         with self._lock:
             if self._db is not None and not self._db.has_pending():
-                self._db = None
-                self._bound_root = None
-
-    def set_item(self, key: str, subkey: str, value, commit: bool = True):
-        return self._ensure_db().set_item(key, subkey, value, commit=commit)
-
-    def get_item(self, key: str, subkey: str):
-        return self._ensure_db().get_item(key, subkey)
-
-    def delete_item(self, key: str, subkey: str, commit: bool = True):
-        return self._ensure_db().delete_item(key, subkey, commit=commit)
-
-    def delete_item_if(self, key, subkey, expected, commit=True):
-        return self._ensure_db().delete_item_if(key, subkey, expected, commit=commit)
-
-    def set_key(self, key: str, value, commit: bool = True):
-        return self._ensure_db().set_key(key, value, commit=commit)
-
-    def get_key(self, key: str):
-        return self._ensure_db().get_key(key)
-
-    def get_key_checked(self, key: str):
-        return self._ensure_db().get_key_checked(key)
-
-    def get_keys_checked(self, keys):
-        return self._ensure_db().get_keys_checked(keys)
-
-    def compare_and_set_key(self, key, expected, value):
-        return self._ensure_db().compare_and_set_key(key, expected, value)
-
-    def file_report(self, key, subkey, value, *, companion=None):
-        return self._ensure_db().file_report(key, subkey, value, companion=companion)
-
-    def file_report_result(self, key, subkey, value, *, companion=None):
-        return self._ensure_db().file_report_result(key, subkey, value, companion=companion)
-
-    def begin_file_session(self, key, subkey, transform, limit=500, *, after_mutate=None):
-        return self._ensure_db().begin_file_session(key, subkey, transform, limit=limit, after_mutate=after_mutate)
-
-    def commit(self):
-        return self._ensure_db().commit()
+                self._db = self._bound_root = None
 
     def has_pending(self):
         with self._lock:
-            return self._db.has_pending() if self._db is not None else False
+            return self.is_initialized and self._current().has_pending()
 
     @property
     def database(self):
-        return self._ensure_db().database
+        with self._lock:
+            return self._current().database
 
     def __getattr__(self, name):
-        return getattr(self._ensure_db(), name)
+        # Bind when called, even if a caller kept a reference to the method.
+        if name.startswith('_') or not callable(getattr(PickleDatabase, name, None)):
+            raise AttributeError(name)
+
+        def call(*args, **kwargs):
+            with self._lock:
+                return getattr(self._current(), name)(*args, **kwargs)
+
+        return call
+
+
+pickle_db = LazyPickleDatabase()

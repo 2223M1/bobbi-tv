@@ -6,6 +6,7 @@ import re
 import sys
 import time
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 from typing import Any, Union
 from urllib.parse import quote, urlencode
 
@@ -243,71 +244,55 @@ def get_jacktorr_setting(value, default=None):
     return value
 
 
-def _setting_cache_prop(setting_id: str) -> str:
-    return SettingsProperties.setting_key(setting_id)
-
-
-def _settings_snapshot_prop() -> str:
-    return SettingsProperties.SNAPSHOT
-
-
-def _load_settings_snapshot():
-    raw = Window(10000).getProperty(_settings_snapshot_prop())
-    if not raw:
-        return None
-    try:
-        return json.loads(raw)
-    except Exception:
-        return None
-
-
 def _profile_settings_xml_path() -> str:
     return os.path.join(_get_addon_profile_path(), "settings.xml")
 
 
-def rebuild_settings_snapshot():
+@lru_cache(maxsize=1)
+def _read_settings(path, stamp):
+    # Only this interpreter owns the values. Window(10000) is shared across
+    # profiles and must never contain a serialized copy of account settings.
+    if stamp is None:
+        return {}
     import xml.etree.ElementTree as ET
 
-    settings_dict = None
+    return {item.get("id"): item.get("value", item.text or "")
+            for item in ET.parse(path).getroot().iter("setting") if item.get("id")}
+
+
+def _load_settings_snapshot():
     try:
-        profile_xml = _profile_settings_xml_path()
-        if os.path.exists(profile_xml):
-            root = ET.parse(profile_xml).getroot()
-            settings_dict = {
-                item.get("id"): (item.text or "") for item in root.iter("setting") if item.get("id")
-            }
-        else:
-            settings_dict = {}
-        Window(10000).setProperty(_settings_snapshot_prop(), json.dumps(settings_dict))
-    except Exception:
+        path = _profile_settings_xml_path()
+        try:
+            info = os.stat(path)
+            stamp = (info.st_ino, info.st_size, info.st_mtime_ns)
+        except FileNotFoundError:
+            stamp = None
+        return _read_settings(path, stamp)
+    except (OSError, RuntimeError, ValueError, SyntaxError):
         return None
-    return settings_dict
+
+
+def rebuild_settings_snapshot():
+    _read_settings.cache_clear()
+    return _load_settings_snapshot()
 
 
 def get_cached_setting_property(setting_id: str):
-    settings_dict = _load_settings_snapshot()
-    if settings_dict is None:
-        settings_dict = rebuild_settings_snapshot()
-    if settings_dict is None:
-        return None
-    return settings_dict.get(setting_id, "")
+    values = _load_settings_snapshot()
+    return values.get(setting_id, "") if values is not None else None
 
 
 def set_cached_setting_property(setting_id: str, value: Any):
-    settings_dict = _load_settings_snapshot() or {}
-    settings_dict[setting_id] = str(value)
-    Window(10000).setProperty(_settings_snapshot_prop(), json.dumps(settings_dict))
-
-
-def clear_cached_setting_property(setting_id: str):
-    settings_dict = _load_settings_snapshot() or {}
-    if setting_id in settings_dict:
-        del settings_dict[setting_id]
-        Window(10000).setProperty(_settings_snapshot_prop(), json.dumps(settings_dict))
+    values = _load_settings_snapshot()
+    if values is not None:
+        values[setting_id] = str(value)
 
 
 def clear_cached_settings():
-    Window(10000).clearProperty(_settings_snapshot_prop())
+    _read_settings.cache_clear()
+    # Remove any unscoped snapshot left by an older resident.
+    Window(10000).clearProperty(SettingsProperties.SNAPSHOT)
 
 
 def _normalize_setting_value(val, default=None):
@@ -349,37 +334,28 @@ def capture_settings(profile_root, current):
     return read
 
 
+def _setting(values, key, default):
+    value = values.get(key) if values is not None else None
+    if not value:
+        value = _get_addon().getSetting(key)
+        if value and values is not None:
+            values[key] = value
+    return _normalize_setting_value(value, default)
+
+
 def get_setting(id, default=None):
-    val = get_cached_setting_property(id)
-    if val:
-        return _normalize_setting_value(val, default)
-
-    val = _get_addon().getSetting(id)
-    if val:
-        set_cached_setting_property(id, val)
-        return _normalize_setting_value(val, default)
-
-    return default
+    return _setting(_load_settings_snapshot(), id, default)
 
 
 def get_setting_fresh(id, default=None):
-    settings_dict = rebuild_settings_snapshot()
-    if settings_dict is not None:
-        val = settings_dict.get(id, "")
-        if val != "":
-            return _normalize_setting_value(val, default)
-
-    val = _get_addon().getSetting(id)
-    if val:
-        set_cached_setting_property(id, val)
-        return _normalize_setting_value(val, default)
-    clear_cached_setting_property(id)
-    return default
+    return _setting(rebuild_settings_snapshot(), id, default)
 
 
 def set_setting(id, value):
+    values = _load_settings_snapshot()
     _get_addon().setSetting(id, value)
-    set_cached_setting_property(id, value)
+    if values is not None:
+        values[id] = str(value)
 
 
 def get_property_no_fallback(prop: str):

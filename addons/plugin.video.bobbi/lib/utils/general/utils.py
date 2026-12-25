@@ -42,33 +42,6 @@ ADDON_PATH = os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 )
 
-class _LazyPickleDBRef:
-    """Defer importing lib.db.pickle_db (tempfile/shutil/pickle) until first use."""
-
-    def __init__(self):
-        self._db = None
-
-    @property
-    def is_initialized(self):
-        return self._db is not None and self._db.is_initialized
-
-    def _target(self):
-        if self._db is None:
-            from lib.db.pickle_db import LazyPickleDatabase
-
-            self._db = LazyPickleDatabase()
-        return self._db
-
-    def reset(self):
-        if self._db is not None:
-            self._db.reset()
-
-    def __getattr__(self, name):
-        return getattr(self._target(), name)
-
-
-pickle_db = _LazyPickleDBRef()
-
 PROVIDER_COLOR_MIN_BRIGHTNESS = 128
 
 URL_REGEX = r"^(?!\/)(rtmps?:\/\/|mms:\/\/|rtsp:\/\/|https?:\/\/|ftp:\/\/)?([^\/:]+:[^\/@]+@)?(www\.)?(?=[^\/:\s]+\.[^\/:\s]+)([^\/:\s]+\.[^\/:\s]+)(:\d+)?(\/[^#\s]*[\s\S]*)?(\?[^#\s]*)?(#.*)?$"
@@ -546,6 +519,7 @@ _LAZY_EXPORTS = {
     "safe_json_loads": ("lib.utils.general.ui_helpers", "safe_json_loads"),
     "normalize_tv_data": ("lib.utils.general.ui_helpers", "normalize_tv_data"),
     # Legacy re-exports resolved lazily for backward compatibility
+    "pickle_db": ("lib.db.pickle_db", "pickle_db"),
     "PickleDatabase": ("lib.db.pickle_db", "PickleDatabase"),
     "LazyPickleDatabase": ("lib.db.pickle_db", "LazyPickleDatabase"),
     "parse_time": ("lib.cinema.frontend_contract", "parse_time"),

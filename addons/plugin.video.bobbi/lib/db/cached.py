@@ -16,7 +16,7 @@ import xbmcaddon
 import xbmcgui
 
 from bobbi_core.ui_properties import SettingsProperties
-from lib.jacktook.utils import kodilog
+from lib.utils.kodi.logging import kodilog
 
 PY3 = sys.version_info.major >= 3
 if PY3:

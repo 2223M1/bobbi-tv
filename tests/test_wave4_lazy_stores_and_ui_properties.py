@@ -46,7 +46,7 @@ xbmc.LOGINFO = 1
 xbmc.LOGWARNING = 2
 xbmc.LOGERROR = 3
 xbmc.PLAYLIST_VIDEO = 1
-xbmc.PlayList = lambda kind: SimpleNamespace(kind=kind)
+xbmc.PlayList = _fail("xbmc.PlayList")
 xbmc.getCondVisibility = lambda expr: False
 xbmc.getSupportedMedia = lambda kind: ".mkv|.mp4"
 xbmc.log = lambda *a, **kw: None
@@ -66,7 +66,7 @@ class _Addon:
         }.get(key, "")
     def getSetting(self, key):
         return ""
-xbmcaddon.Addon = _Addon
+xbmcaddon.Addon = _fail("xbmcaddon.Addon")
 
 xbmcgui = ModuleType("xbmcgui")
 class _Window:
@@ -163,7 +163,7 @@ def test_profile_bound_cache_proxy_lazy_init_profile_switch_and_close(tmp_path, 
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(
         translatePath=lambda p: str(tmp_path / active['profile'] / 'plugin.video.bobbi')
     ))
-    monkeypatch.setitem(sys.modules, 'lib.jacktook.utils', SimpleNamespace(kodilog=lambda *a, **kw: None))
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.logging', SimpleNamespace(kodilog=lambda *a, **kw: None))
     if str(CORE) not in sys.path:
         monkeypatch.syspath_prepend(str(CORE))
 
@@ -392,3 +392,44 @@ def test_ui_properties_matches_kodi_utils_contracts():
     assert SettingsProperties.SNAPSHOT == 'bobbi.settings'
     assert SettingsProperties.setting_key('foo') == 'bobbi.setting.foo'
     assert SettingsProperties.view_key('view.movies') == 'bobbi.view.movies'
+
+
+def test_history_failed_save_survives_switch_without_sharing_data(tmp_path, monkeypatch):
+    profile = [tmp_path / 'A']
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(
+        translatePath=lambda _: str(profile[0]),
+        mkdirs=lambda p: Path(p).mkdir(parents=True, exist_ok=True),
+    ))
+    storage = _load('history_switch', 'addons/plugin.video.bobbi/lib/db/pickle_db.py')
+    db = storage.LazyPickleDatabase()
+    with monkeypatch.context() as failure:
+        def unavailable(*args):
+            raise OSError("full")
+        failure.setattr(storage, '_atomic_save', unavailable)
+        assert db.set_item('jt:lib', 'from A', 1) is False
+    db.reset()
+    profile[0] = tmp_path / 'B'
+    assert db.get_key('jt:lib') == {}
+    assert db.set_item('jt:lib', 'from B', 2)
+    assert storage.PickleDatabase(profile[0]).get_key('jt:lib') == {'from B': 2}
+    db.reset()
+    profile[0] = tmp_path / 'A'
+    assert db.get_key('jt:lib') == {'from A': 1}
+    assert db.commit() is True
+    assert storage.PickleDatabase(profile[0]).get_key('jt:lib') == {'from A': 1}
+
+
+def test_history_does_not_retranslate_the_database_during_open(tmp_path, monkeypatch):
+    paths = iter([tmp_path / 'A', tmp_path / 'B'])
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(
+        translatePath=lambda _: str(next(paths, tmp_path / 'B')),
+        mkdirs=lambda p: Path(p).mkdir(parents=True, exist_ok=True),
+    ))
+    storage = _load('history_change_on_open', 'addons/plugin.video.bobbi/lib/db/pickle_db.py')
+    db = storage.LazyPickleDatabase()
+    try:
+        db.set_item('jt:lib', 'from A', 1)
+    except ValueError as error:
+        assert str(error) == 'PROFILE_CHANGED'
+    assert storage.PickleDatabase(tmp_path / 'B').get_key('jt:lib') == {}
+    assert db.get_key('jt:lib') == {}

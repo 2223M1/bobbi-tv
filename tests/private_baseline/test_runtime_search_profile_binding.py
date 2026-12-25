@@ -381,7 +381,12 @@ def test_actual_search_settings_capture_b_and_retry_never_reloads_a_or_changed_x
     old_source = ast.parse(original('addons/plugin.video.bobbi/lib/utils/clients/utils.py'))
     old_builder = next(n for n in old_source.body if isinstance(n, ast.FunctionDef) and n.name == 'build_jackett_client')
     space = dict(vars(clients))
-    space['get_setting'] = utils.get_setting
+    # Model the former unscoped Window reader only in the negative control.
+    import json
+    space['get_setting'] = lambda key, default=None: json.loads(
+        window.getProperty('bobbi.settings')).get(key, default)
+    monkeypatch.setattr(utils, '_get_addon_profile_path', lambda: str(profile))
+    assert utils.get_setting('jackett_host') == 'http://b.invalid'
     exec(compile(ast.Module(body=[old_builder], type_ignores=[]), '<original-settings-builder>', 'exec'), space)
     stale = space['build_jackett_client']()
     assert stale.host == 'http://a.invalid' and stale.apikey == 'fixture-a'
@@ -480,3 +485,32 @@ def test_new_widget_reads_committed_cache_while_another_widget_holds_writer(tmp_
     finally:
         writer._conn.rollback()
         writer.close()
+
+
+def test_live_settings_never_carry_values_into_next_profile(monkeypatch, tmp_path):
+    from lib.utils.kodi import utils
+    from bobbi_core.ui_properties import SettingsProperties
+
+    active = ['A']
+    props = {}
+    window = SimpleNamespace(getProperty=lambda key: props.get(key, ''),
+        setProperty=props.__setitem__, clearProperty=lambda key: props.pop(key, None))
+    monkeypatch.setattr(utils, 'Window', lambda _: window)
+    monkeypatch.setattr(utils, '_get_addon_profile_path', lambda: str(tmp_path / active[0]))
+    for owner in ('A', 'B'):
+        profile = tmp_path / owner
+        profile.mkdir()
+        (profile / 'settings.xml').write_text(
+            f'<settings><setting id="source">private-{owner}</setting></settings>', 'utf8')
+    assert utils.get_setting('source') == 'private-A'
+    active[0] = 'B'
+    assert utils.get_setting('source') == 'private-B'
+    utils.set_cached_setting_property('source', 'updated-B')
+    assert utils.get_setting('source') == 'updated-B'
+    assert 'private-' not in props.get(SettingsProperties.SNAPSHOT, '')
+    assert 'updated-B' not in props.get(SettingsProperties.SNAPSHOT, '')
+    active[0] = 'A'
+    assert utils.get_setting('source') == 'private-A'
+    (tmp_path / 'A/settings.xml').write_text(
+        '<settings><setting id="source" value="changed-on-disk"/></settings>', 'utf8')
+    assert utils.get_setting('source') == 'changed-on-disk'

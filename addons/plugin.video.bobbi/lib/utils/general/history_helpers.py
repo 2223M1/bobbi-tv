@@ -22,9 +22,8 @@ def _pickle_db():
     mod = sys.modules.get("lib.utils.general.utils")
     if mod is not None and "pickle_db" in mod.__dict__:
         return mod.__dict__["pickle_db"]
-    from lib.db.pickle_db import LazyPickleDatabase
-
-    return LazyPickleDatabase()
+    from lib.db.pickle_db import pickle_db
+    return pickle_db
 
 
 def clear_continue_watching_history():
