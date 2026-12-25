@@ -517,7 +517,6 @@ def _page_control(root, rails):
         )
 
     geometry = ET.SubElement(root, 'include', name='HomePageGeometry')
-    ET.SubElement(root, 'include', name='HomePageWindow')
     dots = ET.SubElement(root, 'include', name='HomePageDots')
     travel = ET.SubElement(root, 'include', name='HomePageTravel')
 

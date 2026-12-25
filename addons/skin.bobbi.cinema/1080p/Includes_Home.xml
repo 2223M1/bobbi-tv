@@ -732,7 +732,6 @@
       <include>NavFade</include>
       <include>HomePageGeometry</include>
       <control type="group">
-        <include>HomePageWindow</include>
         <include>HomePageDots</include>
         <control type="image">
           <left>0</left><top>10</top><width>30</width><height>9</height>

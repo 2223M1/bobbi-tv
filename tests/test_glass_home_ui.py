@@ -808,3 +808,35 @@ def test_gles2_liquid_glass_steganographic_tags_and_barriers():
     home_inc = ET.parse(SKIN / '1080p/Includes_Home.xml').getroot()
     for tile_inc in ('HomeRailWide', 'MoreTile', 'LibraryTile'):
         assert 'lg-card-r24' not in ET.tostring(home_inc.find(f"include[@name='{tile_inc}']"), encoding='unicode')
+
+
+def test_glass_probe_pulse_keeps_smartredraw_alive_only_during_probe_and_no_empty_includes():
+    includes = ET.parse(SKIN / '1080p/Includes.xml').getroot()
+    pulse = includes.find("include[@name='LGProbePulse']")
+    assert pulse is not None
+    anim = pulse.find('animation')
+    assert anim is not None
+    assert anim.get('effect') == 'slide'
+    assert anim.get('pulse') == 'true'
+    assert 'String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),probe)' in (anim.get('condition') or '')
+    assert 'Skin.HasSetting(BobbiReduceMotion)' in (anim.get('condition') or '')
+    for name in ('LGBarrierScene', 'LGBarrierHero', 'LGBarrierNav',
+                 'LGBarrierSidebar', 'LGBarrierCC', 'LGBarrierModal'):
+        barrier = includes.find(f"include[@name='{name}']/control[@type='image']")
+        assert barrier is not None
+        assert any((inc.text or '').strip() == 'LGProbePulse' for inc in barrier.findall('include')), name
+    topbar = includes.find("include[@name='TopBar']/definition")
+    topbar_barriers = [c for c in topbar.findall("control[@type='image']")
+                       if 'lg-barrier-' in (c.findtext('texture') or '')]
+    assert len(topbar_barriers) == 2
+    for barrier in topbar_barriers:
+        assert any((inc.text or '').strip() == 'LGProbePulse' for inc in barrier.findall('include'))
+    # No empty <include name="..."/> definitions (Kodi logs "Skin has invalid include").
+    for name in ('Includes_HomeHero.generated.xml', 'Includes_HomeRails.generated.xml',
+                 'Includes_HomeNav.generated.xml', 'Includes_Home.xml', 'Includes.xml'):
+        root = ET.parse(SKIN / '1080p' / name).getroot()
+        empty = [inc.get('name') for inc in root.findall('include')
+                 if inc.get('name') and len(inc) == 0]
+        assert not empty, (name, empty)
+    assert 'HomePageWindow' not in (SKIN / '1080p/Includes_Home.xml').read_text(encoding='utf-8')
+

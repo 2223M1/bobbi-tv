@@ -373,7 +373,6 @@
       <param name="width" value="206" />
     </include>
   </include>
-  <include name="HomePageWindow" />
   <include name="HomePageDots">
     <include content="HomePageDot">
       <param name="left" value="0" />

@@ -220,11 +220,18 @@
   </include>
 
   <!-- ===== GLES 2.0 Real-Time Liquid Glass Layer Capture Barriers ===== -->
+  <!-- Zero-visual dirty-tick keepalive ONLY while DrawMode==probe so Kodi
+       smartredraw (algorithmdirtyregions=3) submits the 2nd advancing swap on
+       stationary qualified windows; stops immediately on live or classic. -->
+  <include name="LGProbePulse">
+    <animation effect="slide" start="0,0" end="4,0" time="100" pulse="true" condition="String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),probe) + [!Skin.HasSetting(BobbiReduceMotion) | Skin.HasSetting(BobbiReduceMotion)]">Conditional</animation>
+  </include>
   <include name="LGBarrierScene">
     <control type="image">
       <left>0</left><top>0</top><width>1</width><height>1</height>
       <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-scene.png</texture>
       <visible>$EXP[BobbiGlassCapture]</visible>
+      <include>LGProbePulse</include>
     </control>
   </include>
   <include name="LGBarrierHero">
@@ -232,6 +239,7 @@
       <left>0</left><top>0</top><width>1</width><height>1</height>
       <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-hero.png</texture>
       <visible>$EXP[BobbiGlassCapture]</visible>
+      <include>LGProbePulse</include>
     </control>
   </include>
   <include name="LGBarrierNav">
@@ -239,6 +247,7 @@
       <left>0</left><top>0</top><width>1</width><height>1</height>
       <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-nav1.png</texture>
       <visible>$EXP[BobbiGlassCapture] + !ControlGroup(9700).HasFocus()</visible>
+      <include>LGProbePulse</include>
     </control>
   </include>
   <include name="LGBarrierSidebar">
@@ -246,6 +255,7 @@
       <left>0</left><top>0</top><width>1</width><height>1</height>
       <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-sidebar.png</texture>
       <visible>$EXP[BobbiGlassCapture]</visible>
+      <include>LGProbePulse</include>
     </control>
   </include>
   <include name="LGBarrierCC">
@@ -253,6 +263,7 @@
       <left>0</left><top>0</top><width>1</width><height>1</height>
       <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-cc.png</texture>
       <visible>$EXP[BobbiGlassCapture]</visible>
+      <include>LGProbePulse</include>
     </control>
   </include>
   <!-- One focusable button per action. A background-only capture in classic
@@ -278,6 +289,7 @@
       <left>0</left><top>0</top><width>1</width><height>1</height>
       <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-modal.png</texture>
       <visible>$EXP[BobbiGlassCapture]</visible>
+      <include>LGProbePulse</include>
     </control>
   </include>
 
@@ -301,11 +313,13 @@
         <left>0</left><top>0</top><width>1</width><height>1</height>
         <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-nav1.png</texture>
         <visible>$EXP[BobbiGlassCapture] + !$PARAM[skip_nav_barrier] + [Control.IsEnabled(9731) | !ControlGroup(9700).HasFocus()]</visible>
+        <include>LGProbePulse</include>
       </control>
       <control type="image">
         <left>0</left><top>0</top><width>1</width><height>1</height>
         <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-sidebar.png</texture>
         <visible>$EXP[BobbiGlassCapture] + !Control.IsEnabled(9731) + ControlGroup(9700).HasFocus()</visible>
+        <include>LGProbePulse</include>
       </control>
       <include content="SideNav" condition="!Skin.HasSetting(BobbiNavTopBar)">
         <param name="down" value="$PARAM[down]" />
