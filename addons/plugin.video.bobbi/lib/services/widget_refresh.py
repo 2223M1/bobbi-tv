@@ -177,6 +177,8 @@ class WidgetRefreshService:
 
     def tick(self):
         """Owner thread: one bounded mailbox read and Window revision updates."""
+        if self.pending is None and self.mailbox.empty() and self._pending_container is None:
+            return
         if not self._profile_current():
             self.pending = None
             with self._container_lock:
@@ -311,7 +313,7 @@ class WidgetRefreshService:
             remaining = deadline - monotonic()
             if remaining <= 0:
                 return False
-            if monitor.waitForAbort(min(.1, remaining)):
+            if monitor.waitForAbort(min(1.0, remaining)):
                 return True
         return True
 
@@ -341,7 +343,11 @@ class WidgetRefreshService:
                         self.set_next_refresh(time())
             except Exception as error:
                 kodilog('WidgetRefresh error: ' + type(error).__name__, level=xbmc.LOGERROR)
-            if self._wait(monitor, seconds=1.0 if xbmc.getSkinDir() == 'skin.bobbi.cinema' else None):
+            if xbmc.getSkinDir() == 'skin.bobbi.cinema':
+                wait_seconds = min(1.0, self.interval) if self._active_emby_sources else self.interval
+            else:
+                wait_seconds = None
+            if self._wait(monitor, seconds=wait_seconds):
                 return
 
     def condition_check(self, player):

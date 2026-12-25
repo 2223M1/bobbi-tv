@@ -49,6 +49,22 @@ class ReleaseFontLoader:
         if work.exists():
             shutil.rmtree(work)
 
+    def prune_orphans(self, active_workspaces=()):
+        """Remove unreferenced 32-hex private extraction dirs left by prior crashes/failures."""
+        protected = {str(Path(path)) for path in active_workspaces if path}
+        removed = 0
+        for entry in islice(self.root.iterdir(), 256):
+            if (not re.fullmatch('[0-9a-f]{32}', entry.name)
+                    or entry.is_symlink() or not entry.is_dir()
+                    or str(entry) in protected):
+                continue
+            try:
+                self.release_workspace({'workspace': str(entry)})
+                removed += 1
+            except (OSError, ValueError):
+                continue
+        return removed
+
     def _guard(self):
         if self.allowed() is not True:
             raise InterruptedError('Font work paused for playback or shutdown')
@@ -182,9 +198,12 @@ class ReleaseFontLoader:
             self._guard()
             selection = select_fonts(plan['requirements'], fonts)
             required = {row['sha256'] for row in selection['selected']}
+            (work/'inputs.json').write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding='utf-8')
             return dict(state='FONT_INPUTS_NOT_NATIVE_OR_VISUAL_PROOF',
                         fonts=[row for row in fonts if row['sha256'] in required],
                         selection=selection, evidence=evidence, workspace=str(work))
-        finally:
-            # Exact download identities, no URL/credential. Keep failed partials.
-            (work/'inputs.json').write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding='utf-8')
+        except BaseException:
+            # Clean failed/paused/interrupted extraction trees so font-work/
+            # cannot accumulate unpacked archives or hit the 64-dir ceiling.
+            shutil.rmtree(work, ignore_errors=True)
+            raise

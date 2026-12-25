@@ -20,6 +20,8 @@ from bobbi_core.source_intent import checked_body, checked_target_offset
 EXTENSION = 'extension:next-discovery:schema'
 TABLE = 'next_discovery_jobs'
 MAX_JOBS = 512
+MAX_ATTEMPTS = 24
+MAX_CANCELLED_ATTEMPTS = 96
 
 
 def install_extension(ledger):
@@ -131,7 +133,7 @@ class DiscoveryQueue:
                 # A newly admitted current episode advances the same bounded
                 # job, not a second search/transfer. Revoke any old IO nonce;
                 # its late result cannot publish against this new anchor.
-                self.db.execute("UPDATE next_discovery_jobs SET payload=?,state='waiting',nonce='',result='{}',next_poll=?,updated=? WHERE id=?",
+                self.db.execute("UPDATE next_discovery_jobs SET payload=?,state='waiting',attempts=0,nonce='',result='{}',next_poll=?,updated=? WHERE id=?",
                                 (encoded, self.now(), self.now(), key))
                 self.ledger._audit('next_discovery_reanchored', None, {'job': key, 'task': task, 'media_id': next_media})
         return key
@@ -144,6 +146,10 @@ class DiscoveryQueue:
         return result
 
     def claim(self):
+        if not self.db.execute(
+                "SELECT 1 FROM next_discovery_jobs WHERE state='waiting' AND next_poll<=? LIMIT 1",
+                (self.now(),)).fetchone():
+            return None
         with self.ledger.transaction():
             if self.db.execute("SELECT 1 FROM next_discovery_jobs WHERE state='running'").fetchone():
                 return None
@@ -178,6 +184,15 @@ class DiscoveryQueue:
             row = self.get(key)
             if row['state'] != 'running' or row['nonce'] != nonce:
                 return False
+            exhausted = ((reason != 'CANCELLED' and row['attempts'] >= MAX_ATTEMPTS)
+                         or row['attempts'] >= MAX_CANCELLED_ATTEMPTS)
+            if exhausted:
+                self.db.execute(
+                    "UPDATE next_discovery_jobs SET state='exhausted',nonce='',updated=?,result=? WHERE id=?",
+                    (self.now(), encode({'reason': reason, 'exhausted': True}), key))
+                self.ledger._audit('next_discovery_exhausted', None,
+                                   {'job': key, 'reason': reason, 'attempts': row['attempts']})
+                return True
             delay = min(21600, 300 * 2 ** min(row['attempts'] - 1, 7))
             self.db.execute("UPDATE next_discovery_jobs SET state='waiting',nonce='',next_poll=?,updated=?,result=? WHERE id=?",
                 (self.now() + delay, self.now(), encode({'reason': reason}), key))

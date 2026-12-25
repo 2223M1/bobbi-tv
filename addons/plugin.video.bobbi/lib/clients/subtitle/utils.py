@@ -108,7 +108,7 @@ def subtitle_language_matches(language, target):
     language, target = language.strip().casefold().replace('_', '-'), target.strip().casefold().replace('_', '-')
     if not language or not target or target == 'none':
         return False
-    from lib.clients.subtitle.cinema import CHINESE_CODES
+    from bobbi_core.subtitle_language import CHINESE_CODES
     if target in CHINESE_CODES:
         return language in CHINESE_CODES
     return language == target

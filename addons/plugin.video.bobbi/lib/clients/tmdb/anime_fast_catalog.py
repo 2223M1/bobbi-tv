@@ -30,6 +30,7 @@ AM6B_ANIME_CATALOG_CACHE_TTL = timedelta(days=2)
 AM6B_ANIME_SEARCH_CACHE_TTL = timedelta(hours=4)
 AM6B_STREAMING_CATALOG_CACHE_TTL = timedelta(hours=24)
 AM6B_STREAMING_SEARCH_CACHE_TTL = timedelta(hours=1)
+AM6B_STREAMING_SEARCH_BUDGET_SECONDS = 8.0
 AM6B_OPEN_DETAIL_CACHE_TTL = timedelta(hours=24)
 _GLOBAL_OPEN_DETAIL_MEM = {}
 AM6B_ANIME_CATALOG_LANGUAGES = ("zh-CN", "zh-TW", "en-US")
@@ -985,6 +986,34 @@ def _keyboard_query(heading):
     return str(keyboard.getText() or "").strip()
 
 
+def _search_cancelled():
+    """Cooperative cancellation predicate for foreground TMDB streaming search."""
+    monitor = xbmc.Monitor() if hasattr(xbmc, "Monitor") else None
+    stopped = False
+
+    def check():
+        nonlocal stopped
+        if stopped:
+            return True
+        if monitor is not None:
+            try:
+                if monitor.abortRequested():
+                    stopped = True
+                    return True
+            except Exception:
+                stopped = True
+                return True
+        try:
+            if _window().getProperty("Bobbi.CancelRead") == "true":
+                stopped = True
+                return True
+        except Exception:
+            pass
+        return False
+
+    return check
+
+
 def handle_am6b_streaming_search(params):
     section = str(params.get("section") or "multi").lower()
     if section not in AM6B_SEARCH_SECTIONS:
@@ -1011,53 +1040,76 @@ def handle_am6b_streaming_search(params):
             xbmc.executebuiltin("ActivateWindow(1196)")
         return True
 
-    _ensure_tmdb_key()
-    if section in ("anime_tv", "anime_movie"):
-        submode = "tv" if section == "anime_tv" else "movies"
-        localized = _localized_anime_search(
-            query, submode, page, schedule_hydration=False
-        )
-        zh_data = localized.get("zh-CN")
-        zh_fallback_data = localized.get("zh-TW")
-        en_data = localized.get("en-US")
-        data = zh_data or zh_fallback_data or en_data
-        title_map = _am6b_build_catalog_title_map(
-            zh_data,
-            en_data,
-            submode,
-            zh_fallback_data=zh_fallback_data,
-        )
-        rendered = _render_directory(
+    cancelled = _search_cancelled()
+    if cancelled():
+        xbmcplugin.endOfDirectory(_plugin_handle(), succeeded=False, cacheToDisc=False)
+        return True
+
+    from bobbi_core.metadata_transport import request_budget
+    deadline = time.monotonic() + AM6B_STREAMING_SEARCH_BUDGET_SECONDS
+
+    try:
+        _ensure_tmdb_key()
+        if section in ("anime_tv", "anime_movie"):
+            submode = "tv" if section == "anime_tv" else "movies"
+            with request_budget(deadline, cancelled=cancelled, quiet=True):
+                localized = _localized_anime_search(
+                    query, submode, page, schedule_hydration=False
+                )
+            if cancelled():
+                xbmcplugin.endOfDirectory(_plugin_handle(), succeeded=False, cacheToDisc=False)
+                return True
+            zh_data = localized.get("zh-CN")
+            zh_fallback_data = localized.get("zh-TW")
+            en_data = localized.get("en-US")
+            data = zh_data or zh_fallback_data or en_data
+            title_map = _am6b_build_catalog_title_map(
+                zh_data,
+                en_data,
+                submode,
+                zh_fallback_data=zh_fallback_data,
+            )
+            rendered = _render_directory(
+                data,
+                lambda result: _anime_search_item(result, submode, title_map),
+                "搜索 · 动漫剧集" if submode == "tv" else "搜索 · 动漫电影",
+                "tvshows" if submode == "tv" else "movies",
+                next_action="am6b_streaming_search",
+                page=page,
+                next_params={"section": section, "query": query},
+                prompted=prompted,
+            )
+            # New Cinema searches open a query-bearing URL from the separate prompt
+            # action. Do not refresh an older bookmarked query-less interactive URL.
+            if not cancelled() and not (prompted and xbmc.getSkinDir() == 'skin.bobbi.cinema'):
+                _schedule_missing_search_locales(query, submode, page, localized)
+            return rendered
+
+        with request_budget(deadline, cancelled=cancelled, quiet=True):
+            data = _safe_fetch(
+                "{} search".format(section),
+                lambda: _load_streaming_page("search", section, page, query=query),
+            )
+        if cancelled():
+            xbmcplugin.endOfDirectory(_plugin_handle(), succeeded=False, cacheToDisc=False)
+            return True
+        forced_section = None if section == "multi" else section
+        return _render_directory(
             data,
-            lambda result: _anime_search_item(result, submode, title_map),
-            "搜索 · 动漫剧集" if submode == "tv" else "搜索 · 动漫电影",
-            "tvshows" if submode == "tv" else "movies",
+            lambda result: _generic_item(result, forced_section=forced_section),
+            {"movie":"搜索 · 电影（不含动画）", "tv":"搜索 · 剧集（不含动画）", "multi":"搜索 · 全部影视"}[section],
+            "videos" if section == "multi" else ("movies" if section == "movie" else "tvshows"),
             next_action="am6b_streaming_search",
             page=page,
             next_params={"section": section, "query": query},
             prompted=prompted,
         )
-        # New Cinema searches open a query-bearing URL from the separate prompt
-        # action. Do not refresh an older bookmarked query-less interactive URL.
-        if not (prompted and xbmc.getSkinDir() == 'skin.bobbi.cinema'):
-            _schedule_missing_search_locales(query, submode, page, localized)
-        return rendered
-
-    data = _safe_fetch(
-        "{} search".format(section),
-        lambda: _load_streaming_page("search", section, page, query=query),
-    )
-    forced_section = None if section == "multi" else section
-    return _render_directory(
-        data,
-        lambda result: _generic_item(result, forced_section=forced_section),
-        {"movie":"搜索 · 电影（不含动画）", "tv":"搜索 · 剧集（不含动画）", "multi":"搜索 · 全部影视"}[section],
-        "videos" if section == "multi" else ("movies" if section == "movie" else "tvshows"),
-        next_action="am6b_streaming_search",
-        page=page,
-        next_params={"section": section, "query": query},
-        prompted=prompted,
-    )
+    except Exception as error:
+        if not cancelled():
+            kodilog("AM6B streaming search failed: " + type(error).__name__, xbmc.LOGWARNING)
+        with contextlib.suppress(Exception):
+            xbmcplugin.endOfDirectory(_plugin_handle(), succeeded=False, cacheToDisc=False)
+        return True
 
 
 def warm_am6b_primary_catalogs(refresh_existing=False):

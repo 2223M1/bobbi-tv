@@ -37,7 +37,7 @@ from lib.clients.stremio.helpers import (
 )
 import time
 
-from lib.clients.stremio.protocol import (
+from bobbi_core.http_policy import (
     canonical_https_manifest_url,
     is_safe_https_url,
     read_bounded_http_body,

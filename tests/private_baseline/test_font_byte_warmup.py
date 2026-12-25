@@ -3,7 +3,7 @@ import hashlib
 
 import pytest
 
-from lib.cinema import font_cache as module
+from bobbi_core import font_cache as module
 from test_cinema_font_cache import cache, bound
 
 

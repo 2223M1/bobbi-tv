@@ -3,7 +3,7 @@ from copy import deepcopy
 
 import pytest
 
-from lib.cinema.subtitle_binding import (
+from bobbi_core.subtitle_binding import (
     binding, checked_video, prepared_video, same_file_timing, video_identity,
 )
 from legacy_subtitle_timing_evidence import six_window_timing
@@ -137,7 +137,7 @@ def test_legacy_timing_verdict_is_not_a_loading_gate():
 
 
 def test_ass_font_state_independent_of_video_and_chinese():
-    from lib.cinema.fonts import ass_font_requirements
+    from bobbi_core.fonts import ass_font_requirements
     raw = ('[Script Info]\n[V4+ Styles]\nFormat: Name,Fontname,Bold,Italic\n'
            'Style: Default,Test Font,0,0\n[Events]\nFormat: Start,End,Style,Text\n'
            'Dialogue: 0:00:01.00,0:00:03.00,Default,中文字幕\n').encode('utf-8')

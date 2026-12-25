@@ -345,6 +345,8 @@
     <definition>
       <control type="group">
         <width>320</width><height>76</height>
+        <visible>ControlGroup(9700).HasFocus()</visible>
+        <include>NavFade</include>
         <control type="image">
           <left>294</left><top>34</top><width>8</width><height>8</height>
           <texture colordiffuse="CCFFFFFF">bobbi/glass/dot-9.png</texture>

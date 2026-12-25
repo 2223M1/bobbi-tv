@@ -602,8 +602,9 @@ def test_show_window_guard_and_all_seven_runtime_status_states(tmp_path, monkeyp
     )
     assert (s6['state'], s6['label']) == ('fallback_unavailable', '实时玻璃暂不可用，已使用经典外观')
 
-    # Mapped renderer in /proc/<pid>/maps
+    # Mapped renderer in /proc/<pid>/maps (new process image after restart)
     (pid_dir / 'maps').write_text(f'b6f00000-b6f10000 r-xp 00000000 00:01 2 {lib_copy}\n', encoding='utf-8')
+    glass_host.clear_renderer_process_cache()
 
     # State 4: loaded_unverified (missing stats.json, or stats.json from prior PID / before proc start)
     s4_missing = glass_host.inspect_runtime_status(

@@ -145,40 +145,41 @@ def test_replaced_actor_window_is_not_a_second_shipped_flow():
 def test_internal_consumers_use_implementation_not_legacy_aliases():
     plugin = ROOT / 'addons/plugin.video.bobbi'
     cinema = plugin / 'lib/cinema'
-    aliases = set()
-    for path in cinema.glob('*.py'):
-        tree = ast.parse(path.read_text(encoding='utf-8'))
+    aliases = []
+    for path in plugin.rglob('*.py'):
+        text = path.read_text(encoding='utf-8')
+        tree = ast.parse(text)
         if any(isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                and node.func.id == '_import_module' and len(node.args) == 1
                and isinstance(node.args[0], ast.Constant)
                and str(node.args[0].value).startswith('bobbi_core.') for node in ast.walk(tree)):
-            aliases.add(path.stem)
-    assert len(aliases) == 57  # Same-module compatibility names, not duplicate owners.
-    # Preparation is now an actual one-operation Kodi adapter, not a core alias.
-    aliases.update(('preparation_client', 'playback_request', 'playback_ipc', 'prepared_protection'))
+            aliases.append(path.relative_to(plugin).as_posix())
+    assert aliases == [], f'Remove pass-through bobbi_core aliases: {aliases}'
+    # Preparation is an actual one-operation Kodi adapter, not a core alias.
+    stubs = {'preparation_client', 'playback_request', 'playback_ipc', 'prepared_protection'}
     for path in plugin.rglob('*.py'):
-        if path.parent == cinema and path.stem in aliases:
+        if path.parent == cinema and path.stem in stubs:
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
             if isinstance(node, ast.ImportFrom) and not node.level:
-                assert not (node.module == 'lib.cinema' and any(n.name in aliases for n in node.names)), path
-                assert node.module not in {'lib.cinema.' + name for name in aliases}, path
+                assert not (node.module == 'lib.cinema' and any(n.name in stubs for n in node.names)), path
+                assert node.module not in {'lib.cinema.' + name for name in stubs}, path
 
 
-def test_legacy_alias_retains_one_module_and_one_state_in_both_import_orders():
-    for order in ('legacy-first', 'core-first'):
-        script = '''
+def test_core_owner_loads_directly_without_legacy_alias_indirection():
+    script = '''
 import importlib, sys
 sys.path[:0] = sys.argv[1:3]
-names = ['lib.cinema.playback_owner', 'bobbi_core.playback_owner']
-if sys.argv[3] == 'core-first': names.reverse()
-first, second = (importlib.import_module(name) for name in names)
-assert first is second
-assert first.PlaybackOwner is second.PlaybackOwner
-first.compatibility_state_probe = object()
-assert second.compatibility_state_probe is first.compatibility_state_probe
+owner = importlib.import_module('bobbi_core.playback_owner')
+assert hasattr(owner, 'PlaybackOwner')
+try:
+    importlib.import_module('lib.cinema.playback_owner')
+except ModuleNotFoundError:
+    pass
+else:
+    raise AssertionError('Deleted compatibility alias should not remain importable')
 '''
-        result = subprocess.run([sys.executable, '-I', '-c', script,
-            str(ROOT / 'addons/plugin.video.bobbi'), str(ROOT / 'addons/script.module.bobbi.core/lib'),
-            order], capture_output=True, text=True, timeout=20)
-        assert result.returncode == 0, result.stderr
+    result = subprocess.run([sys.executable, '-I', '-c', script,
+        str(ROOT / 'addons/plugin.video.bobbi'), str(ROOT / 'addons/script.module.bobbi.core/lib')],
+        capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr

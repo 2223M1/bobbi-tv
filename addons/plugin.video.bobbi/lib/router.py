@@ -252,9 +252,16 @@ ROUTE_SPECS = (
     _spec("am6b_fast", {"am6b_refresh_season_cards": "hydrate"}, "lib.clients.tmdb.season_cards", completion="run_plugin", ensure_tmdb=False),
     _spec(
         "am6b_fast",
+        {"am6b_streaming_search": "handle_am6b_streaming_search"},
+        "lib.clients.tmdb.anime_fast_catalog",
+        completion="directory",
+        bypass_prepare_catalog=True,
+        ensure_tmdb=False,
+    ),
+    _spec(
+        "am6b_fast",
         {
             "am6b_streaming_catalog": "handle_am6b_streaming_catalog",
-            "am6b_streaming_search": "handle_am6b_streaming_search",
             "am6b_open_streaming_item": "handle_am6b_open_item",
             "am6b_refresh_anime_catalog": "hydrate_am6b_anime_catalog",
             "am6b_refresh_anime_search": "hydrate_am6b_anime_search",

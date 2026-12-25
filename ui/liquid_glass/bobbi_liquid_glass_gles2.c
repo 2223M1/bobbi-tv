@@ -44,6 +44,12 @@
 #ifndef GL_UNIFORM_BUFFER
 #define GL_UNIFORM_BUFFER 0x8A11
 #endif
+#ifndef GL_READ_FRAMEBUFFER
+#define GL_READ_FRAMEBUFFER 0x8CA8
+#endif
+#ifndef GL_DRAW_FRAMEBUFFER
+#define GL_DRAW_FRAMEBUFFER 0x8CA9
+#endif
 
 extern const char* __progname;
 
@@ -65,11 +71,16 @@ typedef void (*PFN_glUniform4f)(GLint, GLfloat, GLfloat, GLfloat, GLfloat);
 typedef void (*PFN_glUniform1f)(GLint, GLfloat);
 typedef void (*PFN_glUniformMatrix4fv)(GLint, GLsizei, GLboolean, const GLfloat*);
 typedef void (*PFN_glBindBuffer)(GLenum, GLuint);
+typedef void (*PFN_glGenBuffers)(GLsizei, GLuint*);
 typedef void (*PFN_glBufferData)(GLenum, GLsizeiptr, const void*, GLenum);
 typedef void (*PFN_glBufferSubData)(GLenum, GLintptr, GLsizeiptr, const void*);
 typedef void (*PFN_glBindBufferBase)(GLenum, GLuint, GLuint);
 typedef void (*PFN_glDeleteBuffers)(GLsizei, const GLuint*);
 typedef void (*PFN_glBindFramebuffer)(GLenum, GLuint);
+typedef void (*PFN_glBlitFramebuffer)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
+typedef void (*PFN_glInvalidateFramebuffer)(GLenum, GLsizei, const GLenum*);
+typedef void (*PFN_glDiscardFramebufferEXT)(GLenum, GLsizei, const GLenum*);
+typedef const GLubyte* (*PFN_glGetString)(GLenum);
 typedef void (*PFN_glViewport)(GLint, GLint, GLsizei, GLsizei);
 typedef void (*PFN_glScissor)(GLint, GLint, GLsizei, GLsizei);
 typedef void (*PFN_glEnable)(GLenum);
@@ -84,6 +95,7 @@ typedef void (*PFN_glDrawArrays)(GLenum, GLint, GLsizei);
 typedef void (*PFN_glShaderSource)(GLuint, GLsizei, const GLchar* const*, const GLint*);
 typedef EGLBoolean (*PFN_eglSwapBuffers)(EGLDisplay, EGLSurface);
 typedef EGLContext (*PFN_eglGetCurrentContext)(void);
+typedef void* (*PFN_eglGetProcAddress)(const char*);
 
 static PFN_glActiveTexture real_glActiveTexture = NULL;
 static PFN_glBindTexture real_glBindTexture = NULL;
@@ -102,11 +114,16 @@ static PFN_glUniform4f real_glUniform4f = NULL;
 static PFN_glUniform1f real_glUniform1f = NULL;
 static PFN_glUniformMatrix4fv real_glUniformMatrix4fv = NULL;
 static PFN_glBindBuffer real_glBindBuffer = NULL;
+static PFN_glGenBuffers real_glGenBuffers = NULL;
 static PFN_glBufferData real_glBufferData = NULL;
 static PFN_glBufferSubData real_glBufferSubData = NULL;
 static PFN_glBindBufferBase real_glBindBufferBase = NULL;
 static PFN_glDeleteBuffers real_glDeleteBuffers = NULL;
 static PFN_glBindFramebuffer real_glBindFramebuffer = NULL;
+static PFN_glBlitFramebuffer real_glBlitFramebuffer = NULL;
+static PFN_glInvalidateFramebuffer real_glInvalidateFramebuffer = NULL;
+static PFN_glDiscardFramebufferEXT real_glDiscardFramebufferEXT = NULL;
+static PFN_glGetString real_glGetString = NULL;
 static PFN_glViewport real_glViewport = NULL;
 static PFN_glScissor real_glScissor = NULL;
 static PFN_glEnable real_glEnable = NULL;
@@ -121,6 +138,7 @@ static PFN_glDrawArrays real_glDrawArrays = NULL;
 static PFN_glShaderSource real_glShaderSource = NULL;
 static PFN_eglSwapBuffers real_eglSwapBuffers = NULL;
 static PFN_eglGetCurrentContext real_eglGetCurrentContext = NULL;
+static PFN_eglGetProcAddress real_eglGetProcAddress = NULL;
 
 static void* g_glesLib = NULL;
 static void* g_eglLib = NULL;
@@ -179,11 +197,13 @@ static void ensure_symbols(void)
     real_glUniform1f = (PFN_glUniform1f)resolve_gles("glUniform1f", (void*)glUniform1f);
     real_glUniformMatrix4fv = (PFN_glUniformMatrix4fv)resolve_gles("glUniformMatrix4fv", (void*)glUniformMatrix4fv);
     real_glBindBuffer = (PFN_glBindBuffer)resolve_gles("glBindBuffer", (void*)glBindBuffer);
+    real_glGenBuffers = (PFN_glGenBuffers)resolve_gles("glGenBuffers", NULL);
     real_glBufferData = (PFN_glBufferData)resolve_gles("glBufferData", (void*)glBufferData);
     real_glBufferSubData = (PFN_glBufferSubData)resolve_gles("glBufferSubData", (void*)glBufferSubData);
     real_glBindBufferBase = (PFN_glBindBufferBase)resolve_gles("glBindBufferBase", (void*)glBindBufferBase);
     real_glDeleteBuffers = (PFN_glDeleteBuffers)resolve_gles("glDeleteBuffers", (void*)glDeleteBuffers);
     real_glBindFramebuffer = (PFN_glBindFramebuffer)resolve_gles("glBindFramebuffer", (void*)glBindFramebuffer);
+    real_glGetString = (PFN_glGetString)resolve_gles("glGetString", NULL);
     real_glViewport = (PFN_glViewport)resolve_gles("glViewport", (void*)glViewport);
     real_glScissor = (PFN_glScissor)resolve_gles("glScissor", (void*)glScissor);
     real_glEnable = (PFN_glEnable)resolve_gles("glEnable", (void*)glEnable);
@@ -198,6 +218,17 @@ static void ensure_symbols(void)
     real_glShaderSource = (PFN_glShaderSource)resolve_gles("glShaderSource", (void*)glShaderSource);
     real_eglSwapBuffers = (PFN_eglSwapBuffers)resolve_egl("eglSwapBuffers", (void*)eglSwapBuffers);
     real_eglGetCurrentContext = (PFN_eglGetCurrentContext)resolve_egl("eglGetCurrentContext", NULL);
+    real_eglGetProcAddress = (PFN_eglGetProcAddress)resolve_egl("eglGetProcAddress", NULL);
+
+    real_glBlitFramebuffer = (PFN_glBlitFramebuffer)resolve_gles("glBlitFramebuffer", NULL);
+    if (!real_glBlitFramebuffer && real_eglGetProcAddress)
+        real_glBlitFramebuffer = (PFN_glBlitFramebuffer)real_eglGetProcAddress("glBlitFramebuffer");
+    real_glInvalidateFramebuffer = (PFN_glInvalidateFramebuffer)resolve_gles("glInvalidateFramebuffer", NULL);
+    if (!real_glInvalidateFramebuffer && real_eglGetProcAddress)
+        real_glInvalidateFramebuffer = (PFN_glInvalidateFramebuffer)real_eglGetProcAddress("glInvalidateFramebuffer");
+    real_glDiscardFramebufferEXT = (PFN_glDiscardFramebufferEXT)resolve_gles("glDiscardFramebufferEXT", NULL);
+    if (!real_glDiscardFramebufferEXT && real_eglGetProcAddress)
+        real_glDiscardFramebufferEXT = (PFN_glDiscardFramebufferEXT)real_eglGetProcAddress("glDiscardFramebufferEXT");
 }
 
 __attribute__((constructor))
@@ -884,6 +915,11 @@ typedef struct {
 static struct {
     EGLContext ctx;
     int programsReady;
+    int isGles3;
+    int hasDiscardExt;
+    int blitSupported;
+
+    GLuint kawaseVbo;
 
     GLuint progDown;
     GLint downTexLoc, downHalfPixLoc, downClampLoc;
@@ -905,6 +941,9 @@ static struct {
     double frameMsRing[RING_N];
     int ringCount;
     int ringHead;
+    double nominalFrameMs;
+    double prevCadenceMs;
+    int steadyCadenceCount;
     uint64_t totalSwaps;
     uint64_t blurRuns;
     uint64_t blurCacheHits;
@@ -944,7 +983,7 @@ static uint32_t slot_vram_kib(const GlassSlot* sl)
 {
     if (!sl->allocW || !sl->allocH)
         return 0;
-    uint64_t bytes = (uint64_t)sl->allocW * (uint64_t)sl->allocH * 4ULL; /* texSharp */
+    uint64_t bytes = sl->texSharp ? ((uint64_t)sl->allocW * (uint64_t)sl->allocH * 4ULL) : 0ULL;
     int w2 = sl->allocW / 2 > 1 ? sl->allocW / 2 : 1;
     int h2 = sl->allocH / 2 > 1 ? sl->allocH / 2 : 1;
     bytes += (uint64_t)w2 * (uint64_t)h2 * 4ULL; /* texHalf */
@@ -1057,6 +1096,10 @@ static int ensure_gpu_programs_locked(void)
         for (int s = 0; s < MAX_SLOTS; ++s)
             free_slot_gpu(&g_gpu.slots[s], 0);
         g_gpu.progDown = g_gpu.progUp = g_gpu.progGlass = 0;
+        g_gpu.kawaseVbo = 0;
+        g_gpu.isGles3 = 0;
+        g_gpu.hasDiscardExt = 0;
+        g_gpu.blitSupported = 0;
         g_gpu.programsReady = 0;
         g_progCount = 0;
         g_uboCount = 0;
@@ -1095,24 +1138,70 @@ static int ensure_gpu_programs_locked(void)
     g_gpu.gColorLoc = real_glGetUniformLocation(g_gpu.progGlass, "u_color");
     g_gpu.gPeakLoc = real_glGetUniformLocation(g_gpu.progGlass, "u_peak");
 
+    /* Detect GLES 3.0+ & Mali tile-discard extensions once per context */
+    const char* ver = real_glGetString ? (const char*)real_glGetString(GL_VERSION) : NULL;
+    const char* exts = real_glGetString ? (const char*)real_glGetString(GL_EXTENSIONS) : NULL;
+    g_gpu.isGles3 = (ver != NULL && strstr(ver, "OpenGL ES 3.") != NULL);
+    g_gpu.hasDiscardExt = (exts != NULL && strstr(exts, "GL_EXT_discard_framebuffer") != NULL);
+    g_gpu.blitSupported = (g_gpu.isGles3 && real_glBlitFramebuffer != NULL);
+
+    /* Upload one static 64-byte VBO for Kawase fullscreen passes */
+    if (!g_gpu.kawaseVbo && real_glGenBuffers && real_glBindBuffer && real_glBufferData) {
+        static const float kKawaseVerts[4][4] = {
+            {-1.0f, -1.0f, 0.0f, 0.0f},
+            { 1.0f, -1.0f, 1.0f, 0.0f},
+            {-1.0f,  1.0f, 0.0f, 1.0f},
+            { 1.0f,  1.0f, 1.0f, 1.0f}
+        };
+        real_glGenBuffers(1, &g_gpu.kawaseVbo);
+        if (g_gpu.kawaseVbo) {
+            real_glBindBuffer(GL_ARRAY_BUFFER, g_gpu.kawaseVbo);
+            real_glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof(kKawaseVerts), kKawaseVerts, GL_STATIC_DRAW);
+            real_glBindBuffer(GL_ARRAY_BUFFER, 0);
+        }
+    }
+
     while (glGetError() != GL_NO_ERROR) {}
     g_gpu.programsReady = 1;
     return 1;
 }
 
-/* Lazy per-layer ROI-sized allocation; caller MUST hold internal GL pass! */
-static int ensure_slot_resources_locked(GlassSlot* sl, int reqW, int reqH, int reqTier)
+static void discard_fbo_color(void)
 {
-    if (sl->texSharp && sl->allocW == reqW && sl->allocH == reqH && sl->blurTierAlloc >= reqTier)
-        return 1;
+    static const GLenum att = GL_COLOR_ATTACHMENT0;
+    if (g_gpu.isGles3 && real_glInvalidateFramebuffer) {
+        real_glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &att);
+    } else if (g_gpu.hasDiscardExt && real_glDiscardFramebufferEXT) {
+        real_glDiscardFramebufferEXT(GL_FRAMEBUFFER, 1, &att);
+    }
+}
+
+/* Lazy per-layer ROI-sized allocation; caller MUST hold internal GL pass! */
+static int ensure_slot_resources_locked(GlassSlot* sl, int reqW, int reqH, int reqTier, int needSharp)
+{
+    if (sl->texHalf && sl->allocW == reqW && sl->allocH == reqH && sl->blurTierAlloc >= reqTier) {
+        if (!needSharp || sl->texSharp)
+            return 1;
+        real_glActiveTexture(GL_TEXTURE0);
+        sl->texSharp = make_rgba_tex(reqW, reqH);
+        while (glGetError() != GL_NO_ERROR) {}
+        return sl->texSharp != 0;
+    }
 
     free_slot_gpu(sl, 1);
     real_glActiveTexture(GL_TEXTURE0);
 
-    sl->texSharp = make_rgba_tex(reqW, reqH);
+    if (needSharp) {
+        sl->texSharp = make_rgba_tex(reqW, reqH);
+        if (!sl->texSharp) {
+            free_slot_gpu(sl, 1);
+            while (glGetError() != GL_NO_ERROR) {}
+            return 0;
+        }
+    }
     int w2 = reqW / 2 > 1 ? reqW / 2 : 1;
     int h2 = reqH / 2 > 1 ? reqH / 2 : 1;
-    if (!sl->texSharp || !make_fbo_tex(w2, h2, &sl->texHalf, &sl->fboHalf)) {
+    if (!make_fbo_tex(w2, h2, &sl->texHalf, &sl->fboHalf)) {
         free_slot_gpu(sl, 1);
         while (glGetError() != GL_NO_ERROR) {}
         return 0;
@@ -1170,13 +1259,13 @@ static void sample_runtime_mode(void)
 
 static void poll_runtime_mode_and_dump_stats(void)
 {
-    /* Reclaim VRAM from closed Sidebar/Modal layers idle for >180 swaps (~3s) */
+    /* Reclaim VRAM from closed Sidebar/Modal layers idle for >1800 swaps (~30s) */
     if ((g_stats.totalSwaps % 60) == 0 && g_gpu.programsReady) {
         SavedGLState sv;
         int touched = 0;
         for (int s = 0; s < MAX_SLOTS; ++s) {
             GlassSlot* sl = &g_gpu.slots[s];
-            if (sl->texSharp && (g_stats.totalSwaps - sl->lastUsedSwap) > 180) {
+            if ((sl->texSharp || sl->texHalf) && (g_stats.totalSwaps - sl->lastUsedSwap) > 1800) {
                 if (!touched) {
                     begin_internal_gl_pass(&sv);
                     touched = 1;
@@ -1267,6 +1356,7 @@ static void draw_kawase_pass(GLuint prog, GLint texLoc, GLint hpLoc, GLint clamp
                              GLuint srcTex, int srcW, int srcH, int dstW, int dstH,
                              float offsetScale)
 {
+    discard_fbo_color();
     real_glUseProgram(prog);
     real_glActiveTexture(GL_TEXTURE0);
     real_glBindTexture(GL_TEXTURE_2D, srcTex);
@@ -1279,14 +1369,21 @@ static void draw_kawase_pass(GLuint prog, GLint texLoc, GLint hpLoc, GLint clamp
 
     real_glViewport(0, 0, dstW, dstH);
 
-    static const float verts[4][4] = {
-        {-1.0f, -1.0f, 0.0f, 0.0f},
-        { 1.0f, -1.0f, 1.0f, 0.0f},
-        {-1.0f,  1.0f, 0.0f, 1.0f},
-        { 1.0f,  1.0f, 1.0f, 1.0f}
-    };
-    real_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), &verts[0][0]);
-    real_glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), &verts[0][2]);
+    if (g_gpu.kawaseVbo) {
+        real_glBindBuffer(GL_ARRAY_BUFFER, g_gpu.kawaseVbo);
+        real_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (const void*)0);
+        real_glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (const void*)(2 * sizeof(float)));
+    } else {
+        static const float verts[4][4] = {
+            {-1.0f, -1.0f, 0.0f, 0.0f},
+            { 1.0f, -1.0f, 1.0f, 0.0f},
+            {-1.0f,  1.0f, 0.0f, 1.0f},
+            { 1.0f,  1.0f, 1.0f, 1.0f}
+        };
+        real_glBindBuffer(GL_ARRAY_BUFFER, 0);
+        real_glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), &verts[0][0]);
+        real_glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), &verts[0][2]);
+    }
     real_glEnableVertexAttribArray(0);
     real_glEnableVertexAttribArray(1);
     real_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -1299,10 +1396,14 @@ static void compute_roi_rect_gl(int preset, int fbW, int fbH,
     int padY = (fbH * 56) / 1080;
     int kx = 0, ky = 0, kw = fbW, kh = fbH;
     switch (preset) {
-        case 1: /* Top nav + storefront category strip (0..320 + 56px halo) */
+        case 1: {
+            /* Top nav + storefront category strip (0..300 + 12px halo -> y<=312,
+             * clearing DirectoryPanel top=314 so poster grid scrolls never dirty Slot 1) */
+            int halo1 = (fbH * 12) / 1080;
             ky = 0;
-            kh = (fbH * 320) / 1080 + padY;
+            kh = (fbH * 300) / 1080 + halo1;
             break;
+        }
         case 2: /* Top bar + Hero action stage & page dots (0..736 + 56px halo) */
             ky = 0;
             kh = (fbH * 736) / 1080 + padY;
@@ -1381,13 +1482,14 @@ static void execute_barrier_capture(const BobbiTag* tag)
     g_stats.lastRoi[3] = glH;
 
     /* Determine exact dirty reason (or 0.00ms clean reuse!) */
+    int needSharpCached = (reqTier == 0 || !g_gpu.blitSupported || real_glBlitFramebuffer == NULL);
     const char* dirtyReason = NULL;
     if (!slot->valid) {
         dirtyReason = "cold_init";
     } else if (slot->fbW != fbW || slot->fbH != fbH) {
         dirtyReason = "resolution";
     } else if (slot->roiX != glX || slot->roiY != glY || slot->roiW != glW || slot->roiH != glH ||
-               slot->blurTierAlloc < reqTier) {
+               slot->blurTierAlloc < reqTier || (needSharpCached && !slot->texSharp)) {
         dirtyReason = "roi_change";
     } else if (slot->cachedTexHash != texKey) {
         dirtyReason = "tex_content";
@@ -1407,7 +1509,14 @@ static void execute_barrier_capture(const BobbiTag* tag)
     SavedGLState sv;
     begin_internal_gl_pass(&sv);
 
-    if (!ensure_gpu_programs_locked() || !ensure_slot_resources_locked(slot, glW, glH, reqTier)) {
+    if (!ensure_gpu_programs_locked()) {
+        snprintf(slot->lastReason, sizeof(slot->lastReason), "gpu_alloc_fail");
+        end_internal_gl_pass(&sv);
+        return; /* Seamless same-frame fallback to Kodi static textures! */
+    }
+
+    int useBlitHalf = (reqTier >= 1 && g_gpu.blitSupported && real_glBlitFramebuffer != NULL);
+    if (!ensure_slot_resources_locked(slot, glW, glH, reqTier, !useBlitHalf)) {
         snprintf(slot->lastReason, sizeof(slot->lastReason), "gpu_alloc_fail");
         end_internal_gl_pass(&sv);
         return; /* Seamless same-frame fallback to Kodi static textures! */
@@ -1421,20 +1530,48 @@ static void execute_barrier_capture(const BobbiTag* tag)
     real_glDisableVertexAttribArray(2);
     real_glDisableVertexAttribArray(3);
 
-    /* 1. Copy only [glX, glY, glW, glH] from caller FBO into compact (glW x glH) slot->texSharp */
-    real_glBindFramebuffer(GL_FRAMEBUFFER, sv.fbo);
-    real_glActiveTexture(GL_TEXTURE0);
-    real_glBindTexture(GL_TEXTURE_2D, slot->texSharp);
-    if (real_glCopyTexSubImage2D)
-        real_glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, glX, glY, glW, glH);
-
     int w2 = glW / 2 > 1 ? glW / 2 : 1;
     int h2 = glH / 2 > 1 ? glH / 2 : 1;
+    int blitted = 0;
 
-    /* 2. Pass 1: Downsample 1/2 */
-    real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboHalf);
-    draw_kawase_pass(g_gpu.progDown, g_gpu.downTexLoc, g_gpu.downHalfPixLoc, g_gpu.downClampLoc,
-                     slot->texSharp, glW, glH, w2, h2, 1.25f);
+    if (useBlitHalf) {
+        /* GLES 3.0+ fast path: hardware 1/2-res blit straight into slot->fboHalf
+         * (skips full-res texSharp VRAM, glCopyTexSubImage2D, and Pass 1 downsample). */
+        while (glGetError() != GL_NO_ERROR) {}
+        real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboHalf);
+        discard_fbo_color();
+        real_glBindFramebuffer(GL_READ_FRAMEBUFFER, sv.fbo);
+        real_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, slot->fboHalf);
+        real_glBlitFramebuffer(glX, glY, glX + glW, glY + glH,
+                               0, 0, w2, h2,
+                               GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        if (glGetError() == GL_NO_ERROR) {
+            blitted = 1;
+        } else {
+            /* Driver rejected blit on this FBO format; disable blit and fall back cleanly. */
+            g_gpu.blitSupported = 0;
+            while (glGetError() != GL_NO_ERROR) {}
+            if (!ensure_slot_resources_locked(slot, glW, glH, reqTier, 1)) {
+                snprintf(slot->lastReason, sizeof(slot->lastReason), "gpu_alloc_fail");
+                end_internal_gl_pass(&sv);
+                return;
+            }
+        }
+    }
+
+    if (!blitted) {
+        /* 1. Copy only [glX, glY, glW, glH] from caller FBO into compact (glW x glH) slot->texSharp */
+        real_glBindFramebuffer(GL_FRAMEBUFFER, sv.fbo);
+        real_glActiveTexture(GL_TEXTURE0);
+        real_glBindTexture(GL_TEXTURE_2D, slot->texSharp);
+        if (real_glCopyTexSubImage2D)
+            real_glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, glX, glY, glW, glH);
+
+        /* 2. Pass 1: Downsample 1/2 */
+        real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboHalf);
+        draw_kawase_pass(g_gpu.progDown, g_gpu.downTexLoc, g_gpu.downHalfPixLoc, g_gpu.downClampLoc,
+                         slot->texSharp, glW, glH, w2, h2, 1.25f);
+    }
 
     if (reqTier >= 1) {
         int w4 = glW / 4 > 1 ? glW / 4 : 1;
@@ -1551,7 +1688,7 @@ static int execute_glass_draw(const BobbiTag* tag, GLenum mode, GLsizei count, G
     }
 
     GlassSlot* slot = &g_gpu.slots[slotIdx];
-    if (!slot->valid || !slot->texSharp || !g_gpu.programsReady)
+    if (!slot->valid || (!slot->texSharp && !slot->texHalf) || !g_gpu.programsReady)
         return 0;
 
     int fbW = tls_vp[2] > 0 ? tls_vp[2] : 1920;
@@ -1604,7 +1741,8 @@ static int execute_glass_draw(const BobbiTag* tag, GLenum mode, GLsizei count, G
     real_glUniform1f(g_gpu.gDepthLoc, tls_depth);
 
     real_glActiveTexture(GL_TEXTURE0);
-    real_glBindTexture(GL_TEXTURE_2D, slot->texSharp);
+    GLuint chosenSharp = slot->texSharp ? slot->texSharp : slot->texHalf;
+    real_glBindTexture(GL_TEXTURE_2D, chosenSharp);
     glUniform1i(g_gpu.gTexSharpLoc, 0);
 
     real_glActiveTexture(GL_TEXTURE1);
@@ -2203,12 +2341,24 @@ void glDrawElements(GLenum mode, GLsizei count, GLenum type, const void* indices
     real_glDrawElements(mode, count, type, indices);
 }
 
+static double snap_display_interval_ms(double dtMs)
+{
+    static const double kRates[] = {16.6667, 20.0, 33.3667, 40.0, 41.7083};
+    for (int i = 0; i < (int)(sizeof(kRates) / sizeof(kRates[0])); ++i) {
+        if (fabs(dtMs - kRates[i]) <= 1.6)
+            return kRates[i];
+    }
+    return 0.0;
+}
+
 EGLBoolean eglSwapBuffers(EGLDisplay dpy, EGLSurface surface)
 {
     ensure_symbols();
     if (g_hookActive) {
         tls_isMainThread = 1;
         uint64_t now = mono_ns();
+        if (g_stats.nominalFrameMs <= 0.0)
+            g_stats.nominalFrameMs = 16.6667;
         if (g_stats.lastSwapNs != 0) {
             double dtMs = (double)(now - g_stats.lastSwapNs) / 1000000.0;
             /* Record active UI frames (< 120ms, excluding idle VSync sleep pauses) */
@@ -2218,9 +2368,21 @@ EGLBoolean eglSwapBuffers(EGLDisplay dpy, EGLSurface surface)
                 if (g_stats.ringCount < RING_N)
                     g_stats.ringCount++;
 
-                /* Track missed display refresh cycles relative to 60Hz (16.667ms) GUI cadence */
-                if (dtMs > 23.5) {
-                    int cycles = (int)lrint(dtMs / 16.6667) - 1;
+                /* Adapt nominal refresh period on steady 60/50/30/25/24p cadences */
+                double snapped = snap_display_interval_ms(dtMs);
+                if (snapped > 0.0 && fabs(snapped - g_stats.prevCadenceMs) < 0.1) {
+                    g_stats.steadyCadenceCount++;
+                    if (g_stats.steadyCadenceCount >= 3)
+                        g_stats.nominalFrameMs = snapped;
+                } else {
+                    g_stats.prevCadenceMs = snapped;
+                    g_stats.steadyCadenceCount = snapped > 0.0 ? 1 : 0;
+                }
+
+                /* Count missed display refreshes ONLY when glass actually drew this frame,
+                 * relative to the active display refresh cadence (never penalizing 24p video). */
+                if (g_stats.glassDrawsCurFrame > 0 && dtMs > g_stats.nominalFrameMs * 1.41) {
+                    int cycles = (int)lrint(dtMs / g_stats.nominalFrameMs) - 1;
                     if (cycles > 0) {
                         g_stats.missedVsyncFrames++;
                         g_stats.missedVsyncCycles += (uint64_t)cycles;

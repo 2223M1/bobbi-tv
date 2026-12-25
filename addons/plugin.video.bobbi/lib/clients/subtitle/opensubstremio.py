@@ -14,7 +14,7 @@ import requests
 import xbmc
 import xbmcgui
 
-from lib.clients.stremio.protocol import (
+from bobbi_core.http_policy import (
     build_resource_url,
     is_safe_http_url,
     request_with_safe_redirects,

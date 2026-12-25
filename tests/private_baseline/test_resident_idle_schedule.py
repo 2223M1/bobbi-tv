@@ -64,6 +64,10 @@ def test_playback_adapter_uses_fast_ticks_only_for_live_work():
     assert control.poll_interval()==.25
     owner.desired=dict(request_id='b',cancelled=False)
     assert control.poll_interval()==.01
+    owner.desired['resolver_failure']=dict(request_id='b',category='buffer_timeout')
+    assert control.poll_interval()==.25
+    owner.desired=dict(request_id='b',cancelled=False)
+    assert control.poll_interval()==.01
     owner.desired['cancelled']=True
     assert control.poll_interval()==.25
     owner.observed={'request_id':'a'}

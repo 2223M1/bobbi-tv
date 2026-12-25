@@ -28,7 +28,7 @@ from lib.clients.stremio.constants import (
     encode_selected_ids,
 )
 from bobbi_core.http_policy import read_bounded_http_body, resolved_http_addresses
-from lib.clients.stremio.protocol import (
+from bobbi_core.http_policy import (
     MAX_RESOURCE_JSON_BYTES,
     is_safe_http_url,
     request_with_safe_redirects,

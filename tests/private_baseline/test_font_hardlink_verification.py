@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-from lib.cinema import font_cache as module
+from bobbi_core import font_cache as module
 
 
 def fixture_plan(tmp_path):

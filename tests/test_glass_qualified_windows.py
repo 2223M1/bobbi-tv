@@ -369,6 +369,8 @@ def test_mapping_loss_and_recovery_require_new_proof(qualified_renderer, initial
     if initially_mapped:
         s.live()
     maps.write_bytes(b'')
+    gs.glass_host.clear_renderer_process_cache()
+    s.watch.process = None
     s.now += 4.1
     s.publish(12)
     assert s.tick() == 'classic'
@@ -376,16 +378,79 @@ def test_mapping_loss_and_recovery_require_new_proof(qualified_renderer, initial
     assert not s.properties.get('Bobbi.Glass.LiveSurface')
     assert s.properties.get('Bobbi.Glass.State') != 'live_active'
     maps.write_bytes(original)
-    # Limit /proc and library reads even when the renderer is absent.
-    s.now += 0.25
+    # Within the same PID, /proc/self/maps is cached once (no 4s mmap_lock polling).
+    s.now += 60.0
     assert s.tick() == 'classic'
-    s.now += 4
+    # After a simulated process restart (cache cleared + fresh watch process), new proof is required.
+    gs.glass_host.clear_renderer_process_cache()
+    s.watch.process = None
     s.publish(13)
     assert s.tick() == 'probe'
     assert s.tick() == 'probe'
     s.publish(14)
     assert s.tick() == 'live'
     assert s.requested
+
+
+def test_proc_maps_and_so_sha_are_verified_once_per_pid(qualified_renderer, monkeypatch):
+    s = qualified_renderer
+    gs.glass_host.clear_renderer_process_cache()
+    s.watch.process = None
+    map_reads = []
+    sha_calls = []
+    orig_mapped = gs.glass_host.is_renderer_mapped
+    orig_sha = gs.boot.sha
+
+    def count_mapped(*args, **kwargs):
+        map_reads.append(args[0])
+        return orig_mapped(*args, **kwargs)
+
+    def count_sha(path):
+        sha_calls.append(path)
+        return orig_sha(path)
+
+    monkeypatch.setattr(gs.glass_host, 'is_renderer_mapped', count_mapped)
+    monkeypatch.setattr(gs.boot, 'sha', count_sha)
+
+    s.live()
+    for step in range(1, 10):
+        s.now += 10.0
+        s.publish(11 + step)
+        assert s.tick() == 'live'
+        assert s.query()['state'] == 'live_active'
+    assert len(map_reads) == 1
+    assert len(sha_calls) == 1
+
+
+def test_transient_proc_maps_error_is_not_cached_and_retries(qualified_renderer, monkeypatch):
+    s = qualified_renderer
+    gs.glass_host.clear_renderer_process_cache()
+    s.watch.process = None
+    attempts = {'n': 0}
+    orig_mapped = gs.glass_host.is_renderer_mapped
+
+    def flaky_mapped(*args, **kwargs):
+        attempts['n'] += 1
+        if attempts['n'] == 1:
+            return None
+        return orig_mapped(*args, **kwargs)
+
+    monkeypatch.setattr(gs.glass_host, 'is_renderer_mapped', flaky_mapped)
+    s.publish(10)
+    assert s.tick() == 'classic'
+    assert s.watch.process is None
+    assert s.tick() == 'probe'
+    assert attempts['n'] == 2
+    s.publish(11)
+    assert s.tick() == 'live'
+    assert attempts['n'] == 2
+
+
+def test_glass_settings_lazy_home_exports_avoid_eager_module_coupling():
+    assert 'HOME_RAILS' not in gs.__dict__
+    assert 'manage_home_rails' not in gs.__dict__
+    assert gs.HOME_RAILS
+    assert callable(gs.manage_home_rails)
 
 
 def test_heartbeat_outage_during_probe_does_not_consume_recovery_time(qualified_renderer):

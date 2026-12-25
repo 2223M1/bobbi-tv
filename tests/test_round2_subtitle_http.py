@@ -23,10 +23,6 @@ def client_module(tmp_path, monkeypatch):
 
     stub('xbmc', LOGWARNING=2, LOGDEBUG=0, LOGINFO=1)
     stub('xbmcgui')
-    stub('lib.clients.stremio.protocol', build_resource_url=http_policy.build_resource_url,
-         is_safe_http_url=http_policy.is_safe_http_url,
-         request_with_safe_redirects=http_policy.request_with_safe_redirects,
-         response_json=http_policy.response_json)
     stub('lib.clients.subtitle.utils', get_language_code=lambda value: value,
          language_code_to_name=lambda value: value, slugify_title=lambda value: value,
          subtitle_language_matches=lambda *args: True)

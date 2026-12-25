@@ -1,14 +1,29 @@
 """Emby as an online Kodi directory. No scanner, history writer or player owner."""
-from dataclasses import dataclass
-from hashlib import sha256
-from secrets import token_hex
-import re
-from urllib.parse import parse_qsl, urlencode
 import time
+from urllib.parse import urlencode
 
 from bobbi_core.library_contract import LibraryError
 from bobbi_core.playback_request import SelectionChanged
 from bobbi_core.server_ref import identifier
+from .emby_directory_fence import (
+    EmbyDirectoryFence,
+    EmbyHomeRailFence,
+    FOCUS_TICKET_PROPERTY,
+    HOME_RAIL_TOTAL_BUDGET_SECONDS,
+    HOME_REGISTRY_TIMEOUT_SECONDS,
+    HOME_SOURCE_MAX_BUDGET_SECONDS,
+    MAX_PAGE,
+    PAGE,
+    VISIBLE_PAGE_HANDOFF,
+    VisiblePage,
+    collect_home_sources,
+    directory_cancelled,
+    home_source_budget,
+    profile_tag as _profile_tag,
+    publish_rows,
+    resolve_emby_source,
+    same_source as _same_source,
+)
 from .emby_session import TICKS_PER_SECOND, ticks_to_seconds
 from .i18n import is_english
 from .owned_playback import emby_source_scope, reserve_playback
@@ -17,14 +32,21 @@ from .pan_tokens import page_number
 from .paths import ProfileBinding
 from .server_emby import Client
 
-PAGE = 20
-MAX_PAGE = 10000
-HOME_RAIL_TOTAL_BUDGET_SECONDS = 6.0
-HOME_SOURCE_MAX_BUDGET_SECONDS = 4.5
 BASE = 'plugin://plugin.video.bobbi.library/?'
 FOLDERS = {'Folder', 'CollectionFolder', 'BoxSet', 'Series', 'Season', 'UserView'}
 LEAVES = {'Movie': 'movie', 'Episode': 'episode', 'Video': 'video', 'MusicVideo': 'musicvideo',
           'Trailer': 'video'}
+_FOCUS = FOCUS_TICKET_PROPERTY
+_VisiblePage = VisiblePage
+_home_source_budget = home_source_budget
+_home_sources = collect_home_sources
+take_visible_page = VISIBLE_PAGE_HANDOFF.take
+
+
+def __getattr__(name):
+    if name == '_visible_page':
+        return VISIBLE_PAGE_HANDOFF.peek()
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
 
 
 def _t(zh_text: str, en_text: str) -> str:
@@ -160,11 +182,6 @@ def projection(row):
     return ident, title, folder, info, tags.get('Primary') if type(tags) is dict else None
 
 
-def _profile_tag(root):
-    # A display-route fence, not a credential; the actual registered account is still revalidated.
-    return sha256(str(root).encode('utf-8')).hexdigest()
-
-
 def _card_playback(record, projected, source, revision, profile_tag, *, resume_on_open=False):
     """Read-only actions for this Emby item. Routes recheck profile, source and version on use."""
     ident, _, folder, info, _ = projected
@@ -213,44 +230,23 @@ def _content_type(media_types: list[str]) -> str:
     return 'videos'
 
 
-def _directory_cancelled(plugin, handle, stopped, clock=time.monotonic, *, window=None):
-    """Check Kodi's directory cancellation flag while a foreground read is pending.
-
-    On Back, Kodi can mark the directory cancelled long before it stops the
-    Python invoker. An empty batch returns that flag without creating a row.
-    Only probe before any real rows are posted, never after endOfDirectory.
-    """
-    next_check = 0.0
-    cancelled = False
-
-    def check(*, boundary=False):
-        nonlocal next_check, cancelled
-        if cancelled or stopped():
-            return True
-        now = clock()
-        if boundary or now >= next_check:
-            next_check = now + 0.05
-            try:
-                cancelled = ((window is not None and window.getProperty('Bobbi.CancelRead') == 'true')
-                             or plugin.addDirectoryItems(handle, [], 0) is False)
-            except RuntimeError:
-                cancelled = True  # the listing handle has gone away
-        return cancelled
-
-    return check
+def _directory_cancelled(plugin, handle, stopped, clock=None, *, window=None):
+    """Kodi listing cancellation adapter over the shared directory fence probe."""
+    cancel_read = (
+        (lambda: window.getProperty('Bobbi.CancelRead') == 'true')
+        if window is not None
+        else None
+    )
+    return directory_cancelled(
+        lambda: plugin.addDirectoryItems(handle, [], 0),
+        stopped,
+        clock=(lambda: time.monotonic()) if clock is None else clock,
+        cancel_read=cancel_read,
+    )
 
 
 def _publish_rows(plugin, handle, rows, aborted):
-    # Kodi can reject a directory whose owner went away during the request.
-    if aborted():
-        return False
-    try:
-        accepted = plugin.addDirectoryItems(handle, rows, len(rows))
-    except RuntimeError:
-        # A closed listing can raise before Monitor signals shutdown. Never
-        # probe again after attempting the non-empty submission.
-        return False
-    return accepted is not False and not aborted()
+    return publish_rows(lambda batch: plugin.addDirectoryItems(handle, batch, len(batch)), rows, aborted)
 
 
 def _connection(source):
@@ -263,49 +259,62 @@ def _connection(source):
     }
 
 
-# A reused Kodi invoker runs serially. Keep at most the visible display
-# projection, never a client, credential, Kodi object or raw server response.
-@dataclass
-class _VisiblePage:
-    scope: tuple
-    route: dict
-    cards: list
-    total: int
-    targets: dict
-    expires: float
-    restore: str = ''
-    restore_until: float = 0
+class _KodiListingAdapter:
+    """Production Kodi adapter satisfying the EmbyDirectoryFence listing port."""
+
+    def __init__(self, xbmc, xbmcplugin, handle: int, *, window=None, stopped=None):
+        self._xbmc = xbmc
+        self._plugin = xbmcplugin
+        self.handle = handle
+        self.window = window
+        self.has_handle = handle >= 0
+        self._stopped = stopped if stopped is not None else (
+            xbmc.Monitor().abortRequested if hasattr(xbmc, 'Monitor') else (lambda: False)
+        )
+
+    def is_aborted(self) -> bool:
+        return bool(self._stopped())
+
+    def cancel_read_active(self) -> bool:
+        return self.window is not None and self.window.getProperty('Bobbi.CancelRead') == 'true'
+
+    def dismissed(self) -> bool:
+        try:
+            return self.is_aborted() or self.cancel_read_active()
+        except RuntimeError:
+            return True
+
+    def make_cancel_probe(self, stopped, clock):
+        if not self.has_handle:
+            return stopped
+        return _directory_cancelled(self._plugin, self.handle, stopped, window=self.window)
+
+    def focus_ticket(self) -> str:
+        return self._xbmc.getInfoLabel(f'ListItem.Property({_FOCUS})')
+
+    @staticmethod
+    def set_item_property(card, key: str, value: str):
+        card.setProperty(key, value)
+
+    def set_category(self, category: str):
+        self._plugin.setPluginCategory(self.handle, category)
+
+    def set_content(self, content: str):
+        self._plugin.setContent(self.handle, content)
+
+    def submit_items(self, rows):
+        return self._plugin.addDirectoryItems(self.handle, rows, len(rows))
+
+    def end_directory(self, *, succeeded: bool, cache_to_disc: bool = False):
+        self._plugin.endOfDirectory(self.handle, succeeded=succeeded, cacheToDisc=cache_to_disc)
 
 
-_visible_page = None
-_FOCUS = 'Bobbi.Emby.FolderTicket'
-
-
-def _page_scope(binding, source, revision, read_revision):
-    from .runtime import _registration
-    if read_revision is None:
-        return None
-    try:
-        token = _registration(binding.root() / 'runtime.json')['token']
-        return (binding.root(), binding.root('plugin.video.bobbi'), sha256(token.encode()).digest(),
-                source.id, revision, source.metadata['server_id'], source.metadata['user_id'], read_revision)
-    except (OSError, ValueError, KeyError, RuntimeError):
-        return None
-
-
-def take_visible_page():
-    global _visible_page
-    previous, _visible_page = _visible_page, None
-    return previous
-
-
-def execute(handle, params, store, item, *, previous=None):
+def execute(handle, params, store, item, *, previous=None, handoff=VISIBLE_PAGE_HANDOFF):
     import xbmc
     import xbmcgui
     import xbmcplugin
     from . import runtime
     binding, dialog = ProfileBinding(), xbmcgui.Dialog()
-    global _visible_page
     request = dict(params)
     action = params['action']
     play = action == 'emby_play'
@@ -314,64 +323,29 @@ def execute(handle, params, store, item, *, previous=None):
     browsing = not (play or mark or notice_only)
     stopped = xbmc.Monitor().abortRequested
     window = xbmcgui.Window(10000) if browsing and handle >= 0 else None
-    aborted = (_directory_cancelled(xbmcplugin, handle, stopped, window=window)
-               if window is not None else stopped)
+    listing = _KodiListingAdapter(xbmc, xbmcplugin, handle, window=window, stopped=stopped)
+    aborted = (
+        _directory_cancelled(xbmcplugin, handle, stopped, window=window)
+        if window is not None
+        else stopped
+    )
 
     def cancelled_at_boundary():
         return aborted(boundary=True) if window is not None else stopped()
 
-    def dismissed():
-        # The directory handle cannot be queried after publication. Back may
-        # arrive inside the submit/end callbacks before Monitor observes it.
-        try:
-            return stopped() or (window is not None and window.getProperty('Bobbi.CancelRead') == 'true')
-        except RuntimeError:
-            return True
-
     from .optimization import observe
     started, outcome = time.monotonic(), None
-    # Terminal callbacks are single-shot in finally; failures stay succeeded=False.
     submitted = False
     succeeded = False
-    read_revision = None
-    scope = None
-    restoring = False
-    focus = ''
     root = None
+    fence = None
 
     try:
         if browsing and aborted():
             return
         root = binding.root()
         profile_tag = _profile_tag(root)
-        if 'profile' in params:
-            params = dict(params)
-            if params.pop('profile') != profile_tag:
-                raise PanError('PAN_ACCOUNT_CHANGED')
-        try:
-            if action == 'browse':
-                if set(params) != {'action', 'source'}:
-                    raise PanError('PAN_ROUTE_REJECTED')
-                source, rev = store.source_snapshot(params.get('source', ''))
-            elif hasattr(store, 'source_session_snapshot'):
-                req_rev = params.get('revision', '')
-                source, matched = store.source_session_snapshot(params.get('source', ''), req_rev)
-                if not matched:
-                    raise PanError('PAN_ACCOUNT_CHANGED')
-                _, rev = store.source_snapshot(source.id)
-            else:
-                req_rev = params.get('revision', '')
-                source, rev = store.source_snapshot(params.get('source', ''))
-                if req_rev != rev:
-                    raise PanError('PAN_ACCOUNT_CHANGED')
-        except LibraryError as exc:
-            raise PanError('PAN_ACCOUNT_CHANGED') from exc
-        if (
-            source.kind != 'media_server'
-            or source.metadata.get('provider') != 'emby'
-            or not source.password
-        ):
-            raise PanError('PAN_ACCOUNT_CHANGED')
+        source, rev, params = resolve_emby_source(store, action, params, profile_tag)
 
         saved = _connection(source)
         emby_scope = emby_source_scope(
@@ -381,21 +355,42 @@ def execute(handle, params, store, item, *, previous=None):
             user_id=saved['user_id'],
         )
 
-        def is_current_source() -> bool:
-            if aborted() or not binding.is_current():
-                return False
-            try:
-                if hasattr(store, 'source_session_snapshot'):
-                    cur_src, ok = store.source_session_snapshot(source.id, rev)
-                    return ok and cur_src == source
-                cur_src, cur_rev = store.source_snapshot(source.id)
-                return cur_src == source and cur_rev == rev
-            except LibraryError:
-                return False
+        def read_invalidation(source_id, generation):
+            snapshot = runtime.bind_call(root / 'runtime.json')(
+                'emby_invalidation_status',
+                {'source_id': source_id, 'generation': generation},
+                1.0,
+            )
+            return snapshot.get('revision') if isinstance(snapshot, dict) else None
 
-        def current():
-            if not is_current_source():
-                raise PanError('PAN_ACCOUNT_CHANGED')
+        def confirm_invalidation(source_id, generation, expected_revision):
+            runtime.bind_call(root / 'runtime.json')(
+                'emby_invalidation_status',
+                {
+                    'source_id': source_id,
+                    'generation': generation,
+                    'confirm': True,
+                    'expected_revision': expected_revision,
+                },
+                1.0,
+            )
+
+        fence = EmbyDirectoryFence(
+            listing=listing,
+            binding=binding,
+            store=store,
+            source=source,
+            revision=rev,
+            browsing=browsing,
+            aborted=aborted,
+            clock=lambda: time.monotonic(),
+            runtime_token_reader=lambda: runtime._registration(root / 'runtime.json')['token'],
+            invalidation_reader=read_invalidation,
+            invalidation_confirmer=confirm_invalidation,
+            handoff=handoff,
+        )
+        is_current_source = fence.is_source_current
+        current = fence.require_current
 
         def route(act, **fields):
             return link(action=act, source=source.id, revision=rev, profile=profile_tag, **fields)
@@ -663,50 +658,20 @@ def execute(handle, params, store, item, *, previous=None):
         if aborted():
             return
 
-        def directory_revision():
-            try:
-                snapshot = runtime.bind_call(root / 'runtime.json')(
-                    'emby_invalidation_status', {'source_id': source.id, 'generation': rev}, 1.0)
-                value = snapshot.get('revision') if isinstance(snapshot, dict) else None
-                if type(value) is int and value >= 0:
-                    return value
-            except Exception:
-                pass  # Live browsing still works without a Host.
-            return None
-
-        read_revision = directory_revision()
-        if aborted():
+        if not fence.prepare_browse_scope(previous, parent, params.get('revision', rev)):
             return
-        if window is not None and parent != 'search' and params.get('revision', rev) == rev:
-            scope = _page_scope(binding, source, rev, read_revision)
-            if previous and scope == previous.scope and time.monotonic() < previous.expires:
-                focus = xbmc.getInfoLabel(f'ListItem.Property({_FOCUS})')
         # The transport polls this script's monitor during DNS, connect and reads.
         # Keep registry/profile checks at the request and publication boundaries.
         client.session.cancelled = aborted
         with client.session.budget(15):
             client._identity(user_scoped_read=True)
-            # The socket poll is throttled. Back can arrive between two very
-            # fast requests, or while assembling the final card.
-            if cancelled_at_boundary():
+            if not fence.evaluate_restore_after_identity(previous, request):
                 return
-            current()
-            # Kodi reopens the parent on a failed child listing. Only the very
-            # next invocation may restore it, and only under the same focus.
-            restoring = bool(focus and previous.restore == focus and previous.route == request
-                             and time.monotonic() < previous.restore_until)
-            if restoring and (directory_revision() != read_revision
-                              or time.monotonic() >= previous.restore_until):
-                if cancelled_at_boundary():
-                    return
-                current()
-                restoring = False
-                scope = read_revision = None  # Do not acknowledge across invalidation.
-            if restoring:
+            if fence.restoring:
                 cards, total = previous.cards, previous.total
             else:
                 page_rows, total = client.page_rows(query, page, PAGE, display=True)
-        if not restoring:
+        if not fence.restoring:
             cards = []
             for record in page_rows:
                 if aborted():
@@ -794,35 +759,24 @@ def execute(handle, params, store, item, *, previous=None):
                         properties={'Bobbi.LimitNotice': 'true'},
                     )
                 )
-        targets = {}
-        if scope:
-            for url, card, folder in rows:
-                if folder:
-                    ticket = token_hex(16)
-                    card.setProperty(_FOCUS, ticket)
-                    targets[ticket] = dict(parse_qsl(url.partition('?')[2]))
-        if cancelled_at_boundary():
+        targets = fence.assign_tickets(rows)
+        if not fence.publish_browse(
+            rows,
+            category=source.name + ' · Emby',
+            content='videos' if parent == 'root' else _content_type(media_types),
+            targets=targets,
+            request=request,
+            cards=cards,
+            total=total,
+            previous=previous,
+        ):
             return
-        current()
-        xbmcplugin.setPluginCategory(handle, source.name + ' · Emby')
-        xbmcplugin.setContent(handle, 'videos' if parent == 'root' else _content_type(media_types))
-        if restoring and (dismissed() or directory_revision() != read_revision
-                          or not binding.is_current() or not _same_source(store, source, rev)
-                          or _page_scope(binding, source, rev, read_revision) != scope
-                          or xbmc.getInfoLabel(f'ListItem.Property({_FOCUS})') != focus
-                          or time.monotonic() >= previous.restore_until):
-            return
-        if not _publish_rows(xbmcplugin, handle, rows, dismissed):
-            return
-        if targets:
-            _visible_page = _VisiblePage(scope, request, cards, total, targets,
-                                         previous.expires if restoring else time.monotonic() + 30)
         succeeded = True
         outcome = 'ok'
     except SelectionChanged:
         outcome = 'changed'
     except (LibraryError, PanError, ValueError, OSError, RuntimeError) as error:
-        if browsing and (dismissed() or aborted() or str(error) == 'PAN_OPERATION_CANCELLED'):
+        if browsing and (listing.dismissed() or aborted() or str(error) == 'PAN_OPERATION_CANCELLED'):
             return
         if isinstance(error, PanError):
             # Loading the error UI imports the cloud providers on a cold invoker.
@@ -844,65 +798,19 @@ def execute(handle, params, store, item, *, previous=None):
                 xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
         elif browsing and handle >= 0 and not submitted:
             submitted = True
-            if not succeeded and focus and not previous.restore and previous.targets.get(focus) == request:
-                try:
-                    if not stopped() and window.getProperty('Bobbi.CancelRead') == 'true':
-                        previous.restore = focus
-                        previous.restore_until = min(previous.expires, time.monotonic() + 1)
-                        _visible_page = previous
-                except RuntimeError:
-                    pass  # The window can disappear before the terminal callback.
-            xbmcplugin.endOfDirectory(handle, succeeded=succeeded, cacheToDisc=False)
-            if dismissed():
-                outcome = None
-            elif succeeded and not restoring and root is not None and read_revision is not None:
-                try:
-                    runtime.bind_call(root / 'runtime.json')(
-                        'emby_invalidation_status',
-                        {'source_id': source.id, 'generation': rev, 'confirm': True,
-                         'expected_revision': read_revision},
-                        1.0,
-                    )
-                except Exception:
-                    pass
+            if fence is not None:
+                if fence.finish_browse(succeeded=succeeded, previous=previous, request=request):
+                    outcome = None
+            else:
+                xbmcplugin.endOfDirectory(handle, succeeded=succeeded, cacheToDisc=False)
+                if listing.dismissed():
+                    outcome = None
         if outcome is not None:
             try:
                 observe(root if root is not None else binding.root(),
                         'emby_play' if play else ('emby_mark' if mark else 'emby_browse'), outcome, started)
             except (OSError, ValueError, RuntimeError):
                 pass
-
-
-def _home_source_budget(remaining, count, index):
-    # In a multi-account widget reserve time for every remaining source.
-    # Cap one stalled account at a quarter of the entire rail's deadline.
-    if count == 1:
-        return min(HOME_SOURCE_MAX_BUDGET_SECONDS, remaining)
-    return min(HOME_RAIL_TOTAL_BUDGET_SECONDS / 4, remaining / (count - index))
-
-
-def _home_sources(store, stopped):
-    active, binding = store.emby_binding()
-    sources = []
-    for source in store.sources():
-        if stopped():
-            break
-        if source.kind != 'media_server' or source.metadata.get('provider') != 'emby' or not source.password:
-            continue
-        try:
-            sources.append(store.source_snapshot(source.id))
-        except LibraryError:
-            continue
-    if active is not None:
-        sources.sort(key=lambda row: row[0].id != active.id)  # Stable, active account first.
-    return sources, binding
-
-
-def _same_source(store, source, revision):
-    try:
-        return store.source_snapshot(source.id) == (source, revision)
-    except LibraryError:
-        return False
 
 
 def _home_card(record, data, source, revision, profile_tag, poster, *, resume, multi_source):
@@ -931,204 +839,65 @@ def _home_card(record, data, source, revision, profile_tag, poster, *, resume, m
     return (target, item, folder), info.get('mediatype', 'video')
 
 
-def _finish_home(plugin, handle, rows, succeeded, stopped):
-    # No cancellation probes after submission, even if the handle is lost.
-    published = False
-    try:
-        published = succeeded and _publish_rows(plugin, handle, rows, stopped)
-        return published
-    finally:
-        plugin.endOfDirectory(handle, succeeded=published, cacheToDisc=False)
-
-
 def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> None:
     """Populate Home Emby rails (`emby_resume` / `emby_recent`) with a single directory exit."""
     import xbmc
     import xbmcgui
     import xbmcplugin
     from .emby_artwork import poster_factory
+    from .emby_home_cache import HomeCache
     from .libraries import Registry
     from .optimization import observe
 
-    started = time.monotonic()
-    outcome = 'ok'
-    succeeded = False
-    root = None
-    store = None
-    rows = []
-    media_types = []
-    published_sources = []
-    emby_sources = []
-    cache = cached_pages = None
-    pages = {}
+    listing = _KodiListingAdapter(xbmc, xbmcplugin, handle)
+    posters = {}
 
-    stopped = xbmc.Monitor().abortRequested if hasattr(xbmc, 'Monitor') else lambda: False
-
-    try:
-        section = params.get('section', '')
-        if section not in ('resume', 'recent') or stopped():
-            return
-        try:
-            binding = ProfileBinding()
-            root = binding.root()
-        except (OSError, ValueError, RuntimeError):
-            return
-
-        profile_tag = _profile_tag(root)
+    def open_registry(root):
         reg_path = root / 'libraries.sqlite3'
         if not reg_path.is_file() and registry_factory is None:
-            succeeded = True
-            return
+            return None, False, True
+        if registry_factory is not None:
+            return registry_factory(), False, False
+        return Registry(reg_path, read_only=True, timeout=HOME_REGISTRY_TIMEOUT_SECONDS), True, False
 
-        store = registry_factory() if registry_factory is not None else Registry(reg_path, read_only=True, timeout=0.05)
-        emby_sources, browse_binding = _home_sources(store, stopped)
-        if stopped():
-            return
-        if not emby_sources:
-            succeeded = True
-            return
-
-        # Each Home widget owns its handle. A foreground Back belongs to another
-        # listing, and the monitor can remain live after Kodi drops this widget.
-        cancelled = _directory_cancelled(xbmcplugin, handle, stopped) if handle >= 0 else stopped
-
-        def current():
-            nonlocal outcome
-            if cancelled():
-                outcome = None
-                return False
-            if ((cache is not None and not cache.matches_revision())
-                    or not binding.is_current() or store.emby_binding()[1] != browse_binding):
-                outcome = 'changed'
-                return False
-            return True
-
-        multi_source = len(emby_sources) > 1
-        query = 'view:' + section
-        per_source_limit = min(PAGE, max(4, PAGE // len(emby_sources)))
-        rail_deadline = started + HOME_RAIL_TOTAL_BUDGET_SECONDS
-
-        # Only skin requests carry the revision maintained by WidgetRefresh.
-        # A direct listing or a host without runtime registration stays live.
-        rail = 'emby_' + section
-        if 'rail' in params:
-            if params['rail'] != rail:
-                outcome = 'changed'
-                return
-            from .emby_home_cache import HomeCache
-            try:
-                cache = HomeCache(binding, xbmcgui.Window(10000), rail, params.get('revision', ''),
-                                  browse_binding, emby_sources)
-            except (AttributeError, OSError, ValueError, TypeError, KeyError, RuntimeError):
-                outcome = 'changed'
-                return
-            now = time.monotonic()
-            if not cache.current(now):
-                outcome = 'changed'
-                return
+    def fetch_origin(source, revision, query, limit, budget, *, cancelled, current, store):
+        client = Client('emby', _connection(source))
+        client.session.cancelled = cancelled
+        with client.session.budget(budget):
+            client._identity(user_scoped_read=True)
             if not current():
-                return
-            cached_pages = cache.read(now)
+                return None  # Abandon the entire widget.
+            # Storage errors must reach the partial-result handler.
+            if store.source_snapshot(source.id) != (source, revision):
+                return []  # Only this source changed.
+            records, _ = client.page_rows(query, 1, limit, display=True)
+            return records
 
-        def fetch_page(source, revision, budget):
-            client = Client('emby', _connection(source))
-            client.session.cancelled = cancelled
-            with client.session.budget(budget):
-                client._identity(user_scoped_read=True)
-                if not current():
-                    return None  # Abandon the entire widget.
-                # Storage errors must reach the partial-result handler.
-                if store.source_snapshot(source.id) != (source, revision):
-                    return []  # Only this source changed.
-                records, _ = client.page_rows(query, 1, per_source_limit, display=True)
-                return records
+    def render_card(root, store, record, source, revision, tag, *, resume, multi_source):
+        data = projection(record)
+        if data is None:
+            return None
+        key = (source.id, revision)
+        poster = posters.get(key)
+        if poster is None:
+            poster = poster_factory(root, source.id, revision, store)
+            posters[key] = poster
+        return _home_card(
+            record, data, source, revision, tag, poster,
+            resume=resume, multi_source=multi_source,
+        )
 
-        for index, (source, rev) in enumerate(emby_sources):
-            if len(rows) >= PAGE:
-                break
-            if not current():
-                return
-            # A previous account's slow response can outlive the removal or
-            # reconfiguration of a non-active source. Never start its old client.
-            if not _same_source(store, source, rev):
-                continue
-            if cached_pages is not None:
-                page_rows = cached_pages.get(str(index), [])
-            else:
-                remaining = rail_deadline - time.monotonic()
-                if remaining <= 0.25:
-                    outcome = 'unavailable'
-                    break
-                budget = _home_source_budget(remaining, len(emby_sources), index)
-                try:
-                    page_rows = fetch_page(source, rev, budget)
-                except (PanError, LibraryError, ValueError, OSError) as error:
-                    if cancelled() or str(error) == 'PAN_OPERATION_CANCELLED':
-                        outcome = None
-                        return
-                    outcome = 'unavailable'
-                    continue
-
-            if page_rows is None or not current():
-                return
-            if not _same_source(store, source, rev):
-                continue
-
-            poster = poster_factory(root, source.id, rev, store)
-            start = len(rows)
-            for record in page_rows:
-                if cancelled():
-                    outcome = None
-                    return
-                if len(rows) >= PAGE or len(rows) - start >= per_source_limit:
-                    break
-                data = projection(record)
-                if data is None:
-                    continue
-                row, media_type = _home_card(record, data, source, rev, profile_tag, poster,
-                                             resume=section == 'resume', multi_source=multi_source)
-                rows.append(row)
-                media_types.append(media_type)
-                if cache is not None and cache.ticket is not None:
-                    pages.setdefault(index, []).append(record)
-            if len(rows) > start:
-                published_sources.append((source, rev, start, len(rows)))
-        # A later slow source may span a profile switch or invalidate an earlier account.
-        if not current():
-            return
-        # setContent itself can reenter Kodi. Finish all handle probes before
-        # that callback, then revalidate each source and the widget ownership.
-        if handle >= 0 and media_types:
-            try:
-                xbmcplugin.setContent(handle, _content_type(media_types))
-            except RuntimeError:
-                outcome = None
-                return
-        live_rows = []
-        for source, rev, lo, hi in published_sources:
-            if _same_source(store, source, rev):
-                live_rows.extend(rows[lo:hi])
-        if len(live_rows) != len(rows):
-            pages.clear()
-        rows = live_rows
-        # A slow failed sibling must not consume a successful page's entire
-        # partial TTL. Timestamp the assembled listing before publication.
-        assembled = time.monotonic()
-        if ((cache is not None and not cache.current(assembled))
-                or not binding.is_current() or store.emby_binding()[1] != browse_binding):
-            outcome = 'changed'
-            return
-        succeeded = True
-    finally:
-        try:
-            if handle >= 0:
-                published = _finish_home(xbmcplugin, handle, rows, succeeded, stopped)
-                if published and pages:
-                    cache.write(assembled, outcome != 'ok', pages, store, stopped)
-                if succeeded and not published:
-                    outcome = None
-        finally:
-            if store is not None and registry_factory is None:
-                store.close()
-        if emby_sources and outcome is not None and not stopped():
-            observe(root, 'emby_browse', outcome, started)
+    fence = EmbyHomeRailFence(
+        listing=listing,
+        binding_factory=ProfileBinding,
+        registry_opener=open_registry,
+        cache_factory=lambda binding, rail, rev, browse_binding, sources: HomeCache(
+            binding, xbmcgui.Window(10000), rail, rev, browse_binding, sources
+        ),
+        origin_fetcher=fetch_origin,
+        card_renderer=render_card,
+        content_type_fn=_content_type,
+        clock=lambda: time.monotonic(),
+        observer=observe,
+    )
+    fence.execute(params)

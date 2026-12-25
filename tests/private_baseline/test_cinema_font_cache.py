@@ -3,8 +3,8 @@ import sqlite3
 
 import pytest
 
-from lib.cinema.font_cache import FontCache, FONT_SCHEMA_KEY, install_schema
-from lib.cinema.ledger import Ledger
+from bobbi_core.font_cache import FontCache, FONT_SCHEMA_KEY, install_schema
+from bobbi_core.ledger import Ledger
 from test_cinema_fonts import font
 
 
@@ -99,7 +99,7 @@ def test_extracted_font_hash_mismatch_never_published(cache, tmp_path):
 
 
 def test_change_between_font_inspection_and_copy_never_enters_ledger(cache, tmp_path, monkeypatch):
-    from lib.cinema import font_cache
+    from bobbi_core import font_cache
     store, _ = cache
     path = tmp_path/'extracted.ttf'
     raw = font()

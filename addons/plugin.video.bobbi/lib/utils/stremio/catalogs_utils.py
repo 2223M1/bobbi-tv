@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from lib.clients.stremio.addon_client import StremioAddonCatalogsClient
-from lib.clients.stremio.protocol import cache_ttl_seconds, safe_cache_key
+from bobbi_core.http_policy import cache_ttl_seconds, safe_cache_key
 from lib.db.cached import cache
 from lib.utils.kodi.settings import get_cache_expiration, is_cache_enabled
 from lib.utils.kodi.utils import kodilog

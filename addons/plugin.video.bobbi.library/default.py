@@ -10,6 +10,7 @@ import xbmcvfs
 from bobbi_platform.library_ui import registry, message
 from bobbi_platform.libraries import (LibraryError, MAX_DIRECTORY_ITEMS, directory_items,
                                       joined_path, relative_path)
+from bobbi_platform.emby_directory_fence import VISIBLE_PAGE_HANDOFF
 from bobbi_platform.kodi import standard_handoff
 from bobbi_platform.playback import selected_identity
 from bobbi_platform.library_listing import source_presentation, native_listing, local_listing, file_info
@@ -31,8 +32,7 @@ def _media_cards(handle):
 def _take_emby_page():
     # A reused invoker must consume the previous page even when this call
     # aborts early, targets another provider or no longer has a source.
-    emby = sys.modules.get('bobbi_platform.emby_dynamic')
-    return emby.take_visible_page() if emby else None
+    return VISIBLE_PAGE_HANDOFF.take()
 
 
 def _dispatch(handle, params):

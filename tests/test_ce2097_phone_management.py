@@ -170,8 +170,10 @@ def http_server(phone, monkeypatch):
     module('lib.api.stremio.addon_manager',build_addon_instance_key=lambda value:'fixture')
     module('lib.clients.stremio.constants',STREMIO_ADDONS_CATALOGS_KEY='catalog',STREMIO_ADDONS_KEY='stream',
         STREMIO_TV_ADDONS_KEY='tv',STREMIO_USER_ADDONS='addons',decode_selected_ids=lambda value:[],encode_selected_ids=lambda value:value)
-    module('lib.clients.stremio.protocol',MAX_RESOURCE_JSON_BYTES=1024,is_safe_http_url=lambda value:False,
-        request_with_safe_redirects=lambda *args,**kw:None)
+    from bobbi_core import http_policy as _http_policy
+    monkeypatch.setattr(_http_policy, 'MAX_RESOURCE_JSON_BYTES', 1024)
+    monkeypatch.setattr(_http_policy, 'is_safe_http_url', lambda value: False)
+    monkeypatch.setattr(_http_policy, 'request_with_safe_redirects', lambda *args, **kw: None)
     module('lib.db.cached',cache=SimpleNamespace(get=lambda key:None,set=lambda *args:None))
     module('lib.utils.general.utils',USER_AGENT_HEADER={})
     module('lib.utils.kodi.utils',kodilog=lambda *args:None)

@@ -327,18 +327,23 @@ def render(spec, title_source, *, root=ROOT):
             )
             for r in rails:
                 at_ref = _slot_at_ref(slot, r, default_r)
-                ET.SubElement(doc, 'expression', {'name': f"BobbiSlot_{slot}_{r['key']}"}).text = (
-                    f"{at_ref} + !Skin.HasSetting(BobbiHideRail_{r['key']}) + {_has(r['control_id'])}"
-                )
+                if r['key'] == default_r['key']:
+                    expr = f"!Skin.HasSetting(BobbiHideRail_{r['key']}) + {_has(r['control_id'])} + {at_ref}"
+                else:
+                    expr = f"{at_ref} + !Skin.HasSetting(BobbiHideRail_{r['key']}) + {_has(r['control_id'])}"
+                ET.SubElement(doc, 'expression', {'name': f"BobbiSlot_{slot}_{r['key']}"}).text = expr
+            ordered_slot_rails = [default_r] + [r for r in rails if r['key'] != default_r['key']]
             ET.SubElement(doc, 'expression', {'name': f'BobbiSlot{slot}Focused'}).text = ' | '.join(
-                f"[{_focus(r['control_id'])} + {_slot_at_ref(slot, r, default_r)}]" for r in rails
+                f"[{_focus(r['control_id'])} + {_slot_at_ref(slot, r, default_r)}]" for r in ordered_slot_rails
             )
 
         focus = ET.SubElement(doc, 'variable', {'name': 'HomeContentFocus'})
         for r in rails:
             _value(focus, r['control_id'], f"{_remembered(r['control_id'])} + !Skin.HasSetting(BobbiHideRail_{r['key']}) + {_has(r['control_id'])}")
         for slot in range(1, n_slots + 1):
-            for r in rails:
+            default_r = rails[slot - 1]
+            ordered_slot_rails = [default_r] + [r for r in rails if r['key'] != default_r['key']]
+            for r in ordered_slot_rails:
                 _value(focus, r['control_id'], f"$EXP[BobbiSlot_{slot}_{r['key']}]")
         _value(focus, 9701, '$EXP[BobbiHomeUpdating]')
         _value(focus, 9870)
@@ -347,80 +352,103 @@ def render(spec, title_source, *, root=ROOT):
         for target_slot in range(n_slots - 1, 0, -1):
             below_terms = [f'$EXP[BobbiSlot{s}Focused]' for s in range(target_slot + 1, n_slots + 1)]
             below = below_terms[0] if len(below_terms) == 1 else '[' + ' | '.join(below_terms) + ']'
-            for r in rails:
-                _value(up, r['control_id'], f"{below} + $EXP[BobbiSlot_{target_slot}_{r['key']}]")
+            default_r = rails[target_slot - 1]
+            ordered_slot_rails = [default_r] + [r for r in rails if r['key'] != default_r['key']]
+            for r in ordered_slot_rails:
+                _value(up, r['control_id'], f"$EXP[BobbiSlot_{target_slot}_{r['key']}] + {below}")
         _value(up, 9681)
 
         down = ET.SubElement(doc, 'variable', {'name': 'HomeRailDown'})
         for target_slot in range(2, n_slots + 1):
             above_terms = [f'$EXP[BobbiSlot{s}Focused]' for s in range(1, target_slot)]
             above = above_terms[0] if len(above_terms) == 1 else '[' + ' | '.join(above_terms) + ']'
-            for r in rails:
-                _value(down, r['control_id'], f"{above} + $EXP[BobbiSlot_{target_slot}_{r['key']}]")
+            default_r = rails[target_slot - 1]
+            ordered_slot_rails = [default_r] + [r for r in rails if r['key'] != default_r['key']]
+            for r in ordered_slot_rails:
+                _value(down, r['control_id'], f"$EXP[BobbiSlot_{target_slot}_{r['key']}] + {above}")
         for r in rails:
             _value(down, r['control_id'], _focus(r['control_id']))
         _value(down, 9701)
 
-        def _stage_targets(remembered):
-            if remembered:
-                return [(r['control_id'], f"{_remembered(r['control_id'])} + !Skin.HasSetting(BobbiHideRail_{r['key']}) + {_has(r['control_id'])}") for r in rails]
-            return [(r['control_id'], f"$EXP[BobbiSlot_{slot}_{r['key']}]") for slot in range(1, n_slots + 1) for r in rails]
+    if not slot_mode:
+        for name in ('StageArt', 'StageMeta', 'StagePlot'):
+            variable = ET.SubElement(doc, 'variable', {'name': name})
+            for remembered in (True, False):
+                for i, condition in _stage_targets(remembered):
+                    item = f'Container({i}).ListItem'
+                    if name == 'StageArt':
+                        for field in ('fanart', 'tvshow.fanart'):
+                            _value(variable, f'$INFO[{item}.Art({field})]', condition + f' + !String.IsEmpty({item}.Art({field}))')
+                        _value(variable, f'$INFO[{item}.Art(thumb)]', condition)
+                    elif name == 'StageMeta':
+                        _value(variable, f'$INFO[{item}.Year]$INFO[{item}.Genre,   ·   ]$INFO[{item}.Rating,   ·   ★ ]', condition)
+                    else:
+                        _value(variable, f'$INFO[{item}.Plot]', condition)
 
-        def _progress_guard(rail):
-            return f"{_remembered(rail['control_id'])} + !Skin.HasSetting(BobbiHideRail_{rail['key']})"
+        progress = ET.SubElement(doc, 'variable', {'name': 'StageProgress'})
+        for rail in rails:
+            if _is_resume_rail(rail):
+                i = rail['control_id']
+                guard = _progress_guard(rail)
+                for field in ('Property(PercentPlayed)', 'PercentPlayed'):
+                    cond = f'{guard} + Integer.IsGreater(Container({i}).ListItem.{field},0)'
+                    if localized:
+                        _value(progress, f'$INFO[Container({i}).ListItem.{field}]% $LOCALIZE[31568]',
+                               f'String.IsEqual($LOCALIZE[31459],en) + {cond}')
+                        _value(progress, f'$LOCALIZE[31568] $INFO[Container({i}).ListItem.{field}]%', cond)
+                    else:
+                        _value(progress, f'已看 $INFO[Container({i}).ListItem.{field}]%', cond)
 
-    for name in ('StageArt', 'StageMeta', 'StagePlot'):
-        variable = ET.SubElement(doc, 'variable', {'name': name})
-        for remembered in (True, False):
-            for i, condition in _stage_targets(remembered):
-                item = f'Container({i}).ListItem'
-                if name == 'StageArt':
-                    for field in ('fanart', 'tvshow.fanart'):
-                        _value(variable, f'$INFO[{item}.Art({field})]', condition + f' + !String.IsEmpty({item}.Art({field}))')
-                    _value(variable, f'$INFO[{item}.Art(thumb)]', condition)
-                elif name == 'StageMeta':
-                    _value(variable, f'$INFO[{item}.Year]$INFO[{item}.Genre,   ·   ]$INFO[{item}.Rating,   ·   ★ ]', condition)
-                else:
-                    _value(variable, f'$INFO[{item}.Plot]', condition)
+        for i in ids:
+            for name in TITLES:
+                source = title_source.find(f"variable[@name='{name}']")
+                if source is None:
+                    raise ValueError('Missing handwritten title fallback: ' + name)
+                variable = copy.deepcopy(source)
+                variable.set('name', f'{name}_{i}')
+                if not localized:
+                    for child in list(variable):
+                        if (child.get('condition') or '').startswith('String.IsEqual($LOCALIZE[31459],en)'):
+                            variable.remove(child)
+                        elif child.text == '$LOCALIZE[31577]':
+                            child.text = '特别篇'
+                for node in variable.iter():
+                    node.attrib = {key: value.replace('ListItem.', f'Container({i}).ListItem.') for key, value in node.attrib.items()}
+                    if node.text:
+                        node.text = node.text.replace('ListItem.', f'Container({i}).ListItem.')
+                doc.append(variable)
 
-    progress = ET.SubElement(doc, 'variable', {'name': 'StageProgress'})
-    for rail in rails:
-        if _is_resume_rail(rail):
-            i = rail['control_id']
-            guard = _progress_guard(rail)
-            for field in ('Property(PercentPlayed)', 'PercentPlayed'):
-                cond = f'{guard} + Integer.IsGreater(Container({i}).ListItem.{field},0)'
-                if localized:
-                    _value(progress, f'$INFO[Container({i}).ListItem.{field}]% $LOCALIZE[31568]',
-                           f'String.IsEqual($LOCALIZE[31459],en) + {cond}')
-                    _value(progress, f'$LOCALIZE[31568] $INFO[Container({i}).ListItem.{field}]%', cond)
-                else:
-                    _value(progress, f'已看 $INFO[Container({i}).ListItem.{field}]%', cond)
+        for name in TITLES[:-1]:
+            variable = ET.SubElement(doc, 'variable', {'name': 'Stage' + name})
+            for remembered in (True, False):
+                for i, condition in _stage_targets(remembered):
+                    _value(variable, f'$VAR[{name}_{i}]', condition)
+    else:
+        # HomeContentFocus (label 9791) already resolves remembered rail, slot
+        # order, hidden rails and empty fallback. StagePlot and StageTitlePrimary
+        # read 9791 directly (8 branches each instead of 72) and unused legacy
+        # Stage* / per-rail title variants are omitted.
+        stage_plot = ET.SubElement(doc, 'variable', {'name': 'StagePlot'})
+        for r in rails:
+            i = r['control_id']
+            _value(stage_plot, f'$INFO[Container({i}).ListItem.Plot]', _current(i))
 
-    for i in ids:
-        for name in TITLES:
-            source = title_source.find(f"variable[@name='{name}']")
-            if source is None:
-                raise ValueError('Missing handwritten title fallback: ' + name)
-            variable = copy.deepcopy(source)
-            variable.set('name', f'{name}_{i}')
-            if not localized:
-                for child in list(variable):
-                    if (child.get('condition') or '').startswith('String.IsEqual($LOCALIZE[31459],en)'):
-                        variable.remove(child)
-                    elif child.text == '$LOCALIZE[31577]':
-                        child.text = '特别篇'
+        title_primary_source = title_source.find("variable[@name='TitlePrimary']")
+        if title_primary_source is None:
+            raise ValueError('Missing handwritten title fallback: TitlePrimary')
+        for i in ids:
+            variable = copy.deepcopy(title_primary_source)
+            variable.set('name', f'TitlePrimary_{i}')
             for node in variable.iter():
                 node.attrib = {key: value.replace('ListItem.', f'Container({i}).ListItem.') for key, value in node.attrib.items()}
                 if node.text:
                     node.text = node.text.replace('ListItem.', f'Container({i}).ListItem.')
             doc.append(variable)
 
-    for name in TITLES[:-1]:
-        variable = ET.SubElement(doc, 'variable', {'name': 'Stage' + name})
-        for remembered in (True, False):
-            for i, condition in _stage_targets(remembered):
-                _value(variable, f'$VAR[{name}_{i}]', condition)
+        stage_title = ET.SubElement(doc, 'variable', {'name': 'StageTitlePrimary'})
+        for r in rails:
+            i = r['control_id']
+            _value(stage_title, f'$VAR[TitlePrimary_{i}]', _current(i))
 
     ET.indent(doc, space='  ')
     return b'<?xml version="1.0" encoding="utf-8"?>\n' + ET.tostring(doc, encoding='utf-8') + b'\n'
@@ -507,16 +535,28 @@ def render_hero(spec, *, root=ROOT):
 
     if slot_mode:
         n_slots = len(rails)
+        ET.SubElement(doc, 'expression', {'name': 'BobbiAnyRailCurrent'}).text = ' | '.join(
+            _current(r['control_id']) for r in rails
+        )
         for slot in range(1, n_slots + 1):
             default_r = rails[slot - 1]
+            ordered_slot_rails = [default_r] + [r for r in rails if r['key'] != default_r['key']]
             ET.SubElement(doc, 'expression', {'name': f'BobbiSlot{slot}Current'}).text = ' | '.join(
-                f"[{_current(r['control_id'])} + {_slot_at_ref(slot, r, default_r)}]" for r in rails
+                f"[{_current(r['control_id'])} + {_slot_at_ref(slot, r, default_r)}]" for r in ordered_slot_rails
             )
         following = ET.SubElement(doc, 'variable', {'name': 'HomeNextRail'})
-        for cur_slot in range(1, n_slots):
-            for after_slot in range(cur_slot + 1, n_slots + 1):
-                for r in rails:
-                    _value(following, r['control_id'], f"$EXP[BobbiSlot{cur_slot}Current] + $EXP[BobbiSlot_{after_slot}_{r['key']}]")
+        for after_slot in range(2, n_slots + 1):
+            if after_slot - 1 <= (n_slots - after_slot + 1) + 1:
+                before_terms = [f'$EXP[BobbiSlot{s}Current]' for s in range(1, after_slot)]
+                before_expr = before_terms[0] if len(before_terms) == 1 else '[' + ' | '.join(before_terms) + ']'
+            else:
+                at_or_after = [f'$EXP[BobbiSlot{s}Current]' for s in range(n_slots, after_slot - 1, -1)]
+                tail = at_or_after[0] if len(at_or_after) == 1 else '[' + ' | '.join(at_or_after) + ']'
+                before_expr = f"$EXP[BobbiAnyRailCurrent] + !{tail}"
+            default_r = rails[after_slot - 1]
+            ordered_slot_rails = [default_r] + [r for r in rails if r['key'] != default_r['key']]
+            for r in ordered_slot_rails:
+                _value(following, r['control_id'], f"$EXP[BobbiSlot_{after_slot}_{r['key']}] + {before_expr}")
     else:
         following = ET.SubElement(doc, 'variable', {'name': 'HomeNextRail'})
         for index, i in enumerate(ids):
@@ -564,7 +604,7 @@ def render_hero(spec, *, root=ROOT):
                 p_cond = condition + f' + Integer.IsGreater(Container({i}).ListItem.{field},0)'
                 if localized:
                     _value(hint, f'$LOCALIZE[31566]  ·  $INFO[Container({i}).ListItem.{field}]% $LOCALIZE[31568]',
-                           f'String.IsEqual($LOCALIZE[31459],en) + {p_cond}')
+                           f'{p_cond} + String.IsEqual($LOCALIZE[31459],en)')
                     _value(hint, f'$LOCALIZE[31566]  ·  $LOCALIZE[31568] $INFO[Container({i}).ListItem.{field}]%', p_cond)
                 else:
                     _value(hint, f'按确定继续播放  ·  已看 $INFO[Container({i}).ListItem.{field}]%', p_cond)
@@ -585,7 +625,7 @@ def render_hero(spec, *, root=ROOT):
         if localized:
             _value(meta_line,
                    f'$LOCALIZE[31572] · S$INFO[{item}.Season]E$INFO[{item}.Episode]$INFO[{item}.Genre, · ]',
-                   f'String.IsEqual($LOCALIZE[31459],en) + {ep_cond}')
+                   f'{ep_cond} + String.IsEqual($LOCALIZE[31459],en)')
             _value(meta_line,
                    f'$LOCALIZE[31572] · 第$INFO[{item}.Season]季第$INFO[{item}.Episode]集$INFO[{item}.Genre, · ]',
                    ep_cond)
@@ -612,7 +652,7 @@ def render_hero(spec, *, root=ROOT):
             p_cond = cond + f' + Integer.IsGreater({item}.{field},0)'
             if localized:
                 _value(badge_lbl, f'$INFO[{item}.{field}]% $LOCALIZE[31568]',
-                       f'String.IsEqual($LOCALIZE[31459],en) + {p_cond}')
+                       f'{p_cond} + String.IsEqual($LOCALIZE[31459],en)')
                 _value(badge_lbl, f'$LOCALIZE[31568] $INFO[{item}.{field}]%', p_cond)
             else:
                 _value(badge_lbl, f'已看 $INFO[{item}.{field}]%', p_cond)
@@ -704,21 +744,31 @@ def render_nav(spec, *, root=ROOT):
             ET.SubElement(doc, 'expression', {'name': f'BobbiSpaceRaw_{slot}_{key}'}).text = raw_expr
 
     for slot in range(1, n_opt + 1):
+        default_key = optional[slot - 1]['key']
         for sp in optional:
             key = sp['key']
+            is_default = key == default_key
             if slot == 1:
                 seen_expr = f'$EXP[BobbiSpaceRaw_1_{key}]'
-                slot_expr = f'$EXP[BobbiSpaceVis_{key}] + $EXP[BobbiSpaceRaw_1_{key}]'
+                slot_expr = (
+                    f'$EXP[BobbiSpaceVis_{key}] + $EXP[BobbiSpaceRaw_1_{key}]'
+                    if is_default else
+                    f'$EXP[BobbiSpaceRaw_1_{key}] + $EXP[BobbiSpaceVis_{key}]'
+                )
             else:
                 seen_expr = f'$EXP[BobbiSpaceSeen_{slot - 1}_{key}] | $EXP[BobbiSpaceRaw_{slot}_{key}]'
-                slot_expr = f'$EXP[BobbiSpaceVis_{key}] + $EXP[BobbiSpaceRaw_{slot}_{key}] + !$EXP[BobbiSpaceSeen_{slot - 1}_{key}]'
+                slot_expr = (
+                    f'$EXP[BobbiSpaceVis_{key}] + $EXP[BobbiSpaceRaw_{slot}_{key}] + !$EXP[BobbiSpaceSeen_{slot - 1}_{key}]'
+                    if is_default else
+                    f'$EXP[BobbiSpaceRaw_{slot}_{key}] + $EXP[BobbiSpaceVis_{key}] + !$EXP[BobbiSpaceSeen_{slot - 1}_{key}]'
+                )
             ET.SubElement(doc, 'expression', {'name': f'BobbiSpaceSeen_{slot}_{key}'}).text = seen_expr
             ET.SubElement(doc, 'expression', {'name': f'BobbiSpaceSlot_{slot}_{key}'}).text = slot_expr
 
-    for sp in optional:
+    for idx, sp in enumerate(optional, start=1):
         key = sp['key']
         ET.SubElement(doc, 'expression', {'name': f'BobbiSpaceFallback_{key}'}).text = (
-            f'$EXP[BobbiSpaceVis_{key}] + !$EXP[BobbiSpaceSeen_{n_opt}_{key}]'
+            f'$EXP[BobbiSpaceVis_{key}] + !$EXP[BobbiSpaceRaw_{idx}_{key}] + !$EXP[BobbiSpaceSeen_{n_opt}_{key}]'
         )
 
     inc = ET.SubElement(doc, 'include', {'name': 'HomeSpaceItems'})

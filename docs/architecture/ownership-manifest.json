@@ -277,7 +277,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/search.py",
-        "line": 1817,
+        "line": 1069,
         "anchor": "def _create_source_search(params, query, ids, mode, media_type, tv_data,"
       },
       "note": "Entry shares one binding with catalog context, preparation, search/HTTP admission and query backend. Legacy debrid and external scraper internals are outside this assertion. Static declaration, not device acceptance."
@@ -301,7 +301,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/db/cached.py",
-        "line": 276,
+        "line": 277,
         "anchor": "class HybridCache(_BaseCache):"
       },
       "note": "Explicit database scopes L1 and the existing SQLite format. Strict reads distinguish unknown/corrupt configuration from absence; publication rechecks after serialization, locks and before COMMIT. Legacy unbound callers remain debt."
@@ -613,7 +613,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 959,
+        "line": 970,
         "anchor": "def close(self):"
       },
       "note": "Reviewed responsibility declaration: Profile-bound Host startup, service admission, draining and close. Not a runtime test result."
@@ -901,7 +901,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 950,
+        "line": 961,
         "anchor": "session_factory = partial(Session, lock_factory=InstanceLock,"
       },
       "note": "Platform composition injects lock, pairing, font decoder and actual resident Host owner_call into Session. Dispatch and lease checks bracket owner reads; core cannot discover a later runtime. Resource/lock ordering stays with PreparationHost/Session. Post-55b4f9b documentation supplement, absent from that frozen manifest/graph; not execution evidence."
@@ -985,7 +985,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 216,
+        "line": 217,
         "anchor": "file_facts=getattr(self.file_history, 'media_facts', None), profile_current=self.check_profile)"
       },
       "note": "The same captured Host profile fence is injected into the common CatalogService for every source port. Reviewed static responsibility, not device execution evidence."
@@ -1009,7 +1009,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/server_accounts.py",
-        "line": 337,
+        "line": 361,
         "anchor": "def register(self, provider, name, location='', secret='', expected_source=None, client_factory=None,"
       },
       "note": "Server registration uses the existing Registry and expected snapshot CAS after bounded identity verification; no second credential inventory or catalog database is added. Reviewed static responsibility, not device execution evidence."
@@ -1453,7 +1453,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/preparation_host.py",
-        "line": 349,
+        "line": 352,
         "anchor": "def _owner_read(self, body):"
       },
       "note": "Resident Session checks its lease before/after the actual Host owner callback. Font observation runs outside account CAS; only final local COMMIT uses Lease.commit. IO drains before SQLite and epoch-lock release. Post-55b4f9b documentation assertion, absent from that frozen manifest/graph; not execution or device evidence."
@@ -1477,7 +1477,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/ledger.py",
-        "line": 141,
+        "line": 144,
         "anchor": "def transaction(self, *, commit=None):"
       },
       "note": "The optional gate encloses only final SQLite COMMIT, not external owner observations or the transaction body. Font activation retains SQL/link rollback contexts; post-commit revocation is not represented as rollback. Post-55b4f9b documentation assertion, absent from that frozen manifest/graph; not execution or device evidence."
@@ -1693,7 +1693,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/db/pickle_db.py",
-        "line": 284,
+        "line": 285,
         "anchor": "def _commit(self, observed=None):"
       },
       "note": "The original writer lock and atomic save determine applied, ignored_stale, superseded_in_commit or failed for the exact staged operation. No submit-then-read inference, second journal, callback or network IO is introduced; later pending replay cannot revive a receipt. Static persistence responsibility, not lifecycle or remote authority."

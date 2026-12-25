@@ -1,7 +1,7 @@
 """Presentation stays bounded without changing qualification or routing."""
 from types import SimpleNamespace
 import pytest
-from lib.cinema.subtitle_projection import source_card_label, source_label
+from bobbi_core.subtitle_projection import source_card_label, source_label
 from lib.gui.source_select import _provider_display_name
 from lib.cinema.source_presentation import source_site_label
 

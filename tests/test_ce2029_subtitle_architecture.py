@@ -106,11 +106,6 @@ def test_current_stremio_manager_uses_current_client_and_real_response_parser(tm
     from bobbi_core import http_policy
     stub(monkeypatch, 'xbmc', LOGWARNING=2, LOGDEBUG=0)
     stub(monkeypatch, 'xbmcgui')
-    stub(monkeypatch, 'lib.clients.stremio.protocol',
-         build_resource_url=http_policy.build_resource_url,
-         is_safe_http_url=http_policy.is_safe_http_url,
-         request_with_safe_redirects=http_policy.request_with_safe_redirects,
-         response_json=http_policy.response_json)
     stub(monkeypatch, 'lib.clients.subtitle.utils', get_language_code=lambda value: value,
          language_code_to_name=lambda value: value, slugify_title=lambda value: value,
          subtitle_language_matches=lambda *args: True)

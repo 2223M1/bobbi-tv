@@ -39,6 +39,20 @@ class Accounts:
         self.path, self.plex, self.current = Path(root) / 'libraries.sqlite3', plex, current
         self.lock, self.listeners, self.observed = RLock(), [], {}
         self.observation_serial, self.observed_versions = 0, {}
+        self._poll_stamp = None
+        self._poll_versions = None
+
+    def _storage_stamp(self):
+        def _stat_pair(target):
+            try:
+                info = target.stat()
+                return (info.st_mtime_ns, info.st_size, info.st_ino)
+            except FileNotFoundError:
+                return None
+            except OSError:
+                return object()
+        wal = Path(str(self.path) + '-wal')
+        return (_stat_pair(self.path), _stat_pair(wal))
 
     def _registry(self, *, timeout=0):
         # Strong checks retain the actual SQLite CAS, but a busy Registry is
@@ -290,12 +304,19 @@ class Accounts:
                     self.listeners.remove(listener)
         return unsubscribe
 
-    def poll(self):
+    def poll(self, *, if_changed=False):
         with self.lock:
             versions = dict(self.observed_versions)
             providers = tuple(versions)
+            prev_stamp = self._poll_stamp
+            prev_versions = self._poll_versions
         if not providers:
             return
+        stamp = self._storage_stamp()
+        if (if_changed and prev_stamp is not None and stamp == prev_stamp
+                and prev_versions == versions
+                and (self.plex is None or self.plex.current())):
+            return True
         # One nonblocking, read-only opening for this observation pass. Busy
         # storage is not logout; authoritative operations still recheck their
         # full source/revision through require_current/run_if_current.
@@ -315,6 +336,9 @@ class Accounts:
                 provider = value['provider']
                 if self.observed_versions.get(provider) == versions[provider]:
                     self._notify(value)
+        with self.lock:
+            self._poll_stamp = stamp
+            self._poll_versions = dict(self.observed_versions)
         return True
 
     def _publish_edit(self, publish, current, write):

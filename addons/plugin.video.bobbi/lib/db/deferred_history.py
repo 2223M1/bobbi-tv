@@ -44,11 +44,19 @@ def defer_watched_file(data, *, profile_binding=None):
     except Exception:
         return False
     key = None
+    seq_field = '_file_history_sequence'
     try:
         from lib.db.file_history import coalescing_key
         key = coalescing_key(snapshot, root)
     except ImportError:
         pass
+    if key is None and not snapshot.get('_pan_file'):
+        req_id = snapshot.get('request_id')
+        legacy_seq = snapshot.get('_legacy_history_sequence')
+        if (isinstance(req_id, str) and len(req_id) == 32
+                and type(legacy_seq) is int and legacy_seq > 0):
+            key = ('legacy', str(root), req_id)
+            seq_field = '_legacy_history_sequence'
     with _admission:
         if profile_binding is not None:
             try:
@@ -58,8 +66,8 @@ def defer_watched_file(data, *, profile_binding=None):
             except Exception:
                 return False
         if _job is not None:
-            if (key is None or key != _job['key'] or snapshot['_file_history_sequence'] <=
-                    _job['latest']['_file_history_sequence']):
+            if (key is None or key != _job['key']
+                    or snapshot.get(seq_field, 0) <= _job['latest'].get(seq_field, 0)):
                 return False
             # Replace the complete incoming observation, including absence of
             # facts. Missing facts revoke; never fill them from the old job.
@@ -121,6 +129,9 @@ def _save(job):
                     _databases[root] = PickleDatabase(profile_root=root)
                 database = _databases[root]
                 _databases.move_to_end(root)
+                if '_legacy_history_sequence' in snapshot:
+                    snapshot = dict(snapshot)
+                    snapshot.pop('_legacy_history_sequence', None)
                 if set_watched_file(snapshot, database=database) is not True:
                     _diagnose('[CINEMA-HISTORY] save deferred; original and pending operations preserved')
             except Exception as error:

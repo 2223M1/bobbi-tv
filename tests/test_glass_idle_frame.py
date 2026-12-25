@@ -205,8 +205,12 @@ def test_new_observer_cannot_promote_an_expired_positive_sample(renderer):
 def test_expired_idle_frame_needs_a_renderer_that_is_still_present(renderer):
     renderer.live()
     renderer.let_sample_expire()
+    # A stationary live frame survives within the same PID (LD_PRELOAD is immutable),
+    # while explicit runtime shutdown (mode=0) or a new unmapped observer revokes it.
     maps = gs.HostOptics.proc_root / str(os.getpid()) / 'maps'
     maps.write_text('')
+    gs.glass_host.clear_renderer_process_cache()
+    renderer.watch.process = None
     assert renderer.tick() == 'classic'
     assert renderer.properties['Bobbi.Glass.State'] == 'classic'
     assert not renderer.properties['Bobbi.Glass.LiveSurface']

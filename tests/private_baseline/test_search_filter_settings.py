@@ -279,7 +279,11 @@ def original_definitions(path, names, namespace, revision=BASE):
     return scope
 
 
-def test_fixed_original_chain_observes_ambient_b_instead_of_requested_a(pipeline):
+def test_fixed_original_chain_observes_ambient_b_instead_of_requested_a(pipeline, monkeypatch):
+    import sys
+    from bobbi_core import pack_parser
+    # Frozen historical commit BASE imported the now-deleted pack_parser alias.
+    monkeypatch.setitem(sys.modules, 'lib.utils.parsers.pack_parser', pack_parser)
     read_a, _ = snapshot(configuration(codec_hevc_enabled=False))
     read_b, _ = snapshot(configuration(codec_hevc_enabled=True))
     builder_scope = original_definitions(LIB + 'utils/general/processors.py',

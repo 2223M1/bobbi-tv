@@ -66,20 +66,116 @@ class PreparedSourceUnavailable(RuntimeError):
     """The owned cloud object could not be verified for playback."""
 
 
+def _load_prepared_raw(session):
+    """Read bobi-prepared.json locally under the captured profile without an extra IPC."""
+    from bobbi_core.prepared_index import load as load_prepared_file
+    if hasattr(session, '_profile'):
+        session._profile()
+    try:
+        return load_prepared_file(
+            session.index_path,
+            account_current=lambda scope: scope == session.account,
+        )
+    except FileNotFoundError:
+        return {'titles': [], 'generation': 0}
+
+
+def _merge_prepared(data, prepared):
+    groups = {(str(t.get('tmdb_id')), t['kind']): dict(t, sources=list(t['sources'])) for t in data['titles']}
+    for title in prepared['titles']:
+        key = (str(title.get('tmdb_id')), title['kind'])
+        if key not in groups:
+            groups[key] = dict(title, sources=[])
+        additions = title['sources']
+        identifiers = {entry['key'] for entry in additions}
+        groups[key]['sources'] = additions + [entry for entry in groups[key]['sources'] if entry.get('key') not in identifiers]
+    if len(groups) > 1000:
+        raise ValueError('Combined library title budget exceeded')
+    return dict(data, titles=list(groups.values()), prepared_generation=prepared['generation'])
+
+
+def _load_session_index(session, *, defer_account_check=False):
+    """Load legacy + prepared indexes while coalescing redundant account_status IPCs."""
+    empty = {'schema_version': 1, 'titles': [], 'mount_root': '/storage/videos/Clouddrive/CloudDrive'}
+    if session is None:
+        return empty, True
+    if hasattr(session, '_profile'):
+        try:
+            session._profile()
+        except RuntimeError:
+            return empty, True
+    data = _load_legacy_index(session.root / 'bobi-library.json')
+    account_verified = False
+    is_real_session = hasattr(session, '_account') and hasattr(session, 'index_path')
+    use_raw_prepared = (
+        defer_account_check
+        and is_real_session
+        and load_prepared_index is _DEFAULT_LOAD_PREPARED_INDEX
+    )
+    try:
+        if use_raw_prepared:
+            prepared = _load_prepared_raw(session)
+        elif is_real_session and load_prepared_index is _DEFAULT_LOAD_PREPARED_INDEX:
+            try:
+                prepared = session.load_index()
+                # PreparedSession.load_index() verified account_status AFTER reading.
+                account_verified = True
+            except FileNotFoundError:
+                prepared = {'titles': [], 'generation': 0}
+        else:
+            prepared = load_prepared_index(session=session)
+        merged = _merge_prepared(data, prepared)
+    except RuntimeError:
+        # PreparedSession revokes with RuntimeError when profile/account changed.
+        return dict(data, titles=[]), True
+    except (OSError, ValueError, KeyError, TypeError):
+        # Do not make the user's original library inaccessible if the separate
+        # prepared snapshot is missing/corrupt. Never promote its invalid rows.
+        merged = data
+    if not merged.get('titles'):
+        return merged, True
+    if not defer_account_check and not account_verified:
+        if not session.account_current(session.account):
+            return dict(data, titles=[]), True
+        account_verified = True
+    return merged, account_verified
+
+
 def searchable_index(session):
     """The ready shelf is historical. A source picker needs a live transport."""
-    data = load_index(session=session)
+    if load_index is not _DEFAULT_LOAD_INDEX:
+        data = load_index(session=session)
+        account_verified = True
+    else:
+        data, account_verified = _load_session_index(session, defer_account_check=True)
     if not data.get('titles'):
         return data
-    try:
-        health = session.call('ping', {})
-        ready = (health.get('state') == 'RUNNING' and health.get('account') == session.account
-                 and (health.get('dependency') or {}).get('ready') is True)
-    except (AttributeError, OSError, RuntimeError, ValueError, TypeError):
-        ready = False
+    has_qualified = any(
+        s.get('state') == 'qualified'
+        for title in data['titles']
+        for s in title['sources']
+    )
+    has_legacy = any(
+        s.get('state') != 'qualified'
+        for title in data['titles']
+        for s in title['sources']
+    )
+    ready = False
+    if has_qualified:
+        try:
+            health = session.call('ping', {})
+            # PreparedSession.call('ping') already verified account_status inside host_call.
+            account_verified = True
+            ready = (health.get('state') == 'RUNNING' and health.get('account') == session.account
+                     and (health.get('dependency') or {}).get('ready') is True)
+        except (AttributeError, OSError, RuntimeError, ValueError, TypeError):
+            ready = False
+    if has_legacy and not account_verified:
+        if not session.account_current(session.account):
+            return dict(data, titles=[])
     # Legacy entries play from the mount; qualified entries require an owned
     # CD2 verification even when a similarly named local file exists.
-    mounted = os.path.isdir(os.path.join(data['mount_root'], '115open'))
+    mounted = os.path.isdir(os.path.join(data['mount_root'], '115open')) if has_legacy else False
     titles = []
     for title in data['titles']:
         sources = [s for s in title['sources'] if (ready if s.get('state') == 'qualified' else mounted)]
@@ -89,31 +185,15 @@ def searchable_index(session):
 
 
 def load_index(path=None, *, session=_CAPTURE):
-    session = _session(session) if path is None else session
-    if path is None and (session is None or not session.account_current(session.account)):
-        return {'schema_version': 1, 'titles': [], 'mount_root': '/storage/videos/Clouddrive/CloudDrive'}
-    data = _load_legacy_index(path if path is not None else session.root / 'bobi-library.json')
     if path is not None:
-        return data
-    if not session.account_current(session.account):
-        return dict(data, titles=[])
-    try:
-        prepared = load_prepared_index(session=session)
-        groups = {(str(t.get('tmdb_id')), t['kind']): dict(t, sources=list(t['sources'])) for t in data['titles']}
-        for title in prepared['titles']:
-            key = (str(title.get('tmdb_id')), title['kind'])
-            if key not in groups:
-                groups[key] = dict(title, sources=[])
-            additions = title['sources']
-            identifiers = {entry['key'] for entry in additions}
-            groups[key]['sources'] = additions + [entry for entry in groups[key]['sources'] if entry.get('key') not in identifiers]
-        if len(groups) > 1000:
-            raise ValueError('Combined library title budget exceeded')
-        return dict(data, titles=list(groups.values()), prepared_generation=prepared['generation'])
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
-        # Do not make the user's original library inaccessible if the separate
-        # prepared snapshot is missing/corrupt. Never promote its invalid rows.
-        return data
+        return _load_legacy_index(path)
+    session = _session(session)
+    data, _ = _load_session_index(session, defer_account_check=False)
+    return data
+
+
+_DEFAULT_LOAD_PREPARED_INDEX = load_prepared_index
+_DEFAULT_LOAD_INDEX = load_index
 
 
 def _load_legacy_index(path=None):

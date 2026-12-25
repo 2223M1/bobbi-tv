@@ -1319,7 +1319,7 @@ class JacktookPLayer(xbmc.Player):
                 elif status != 'QUEUED':
                     kodilog('[CinemaSubs] Native subtitle state: {}'.format(status))
                 return  # No unscoped subtitle stream/visibility fallback.
-            from lib.clients.subtitle.cinema import chinese_track
+            from bobbi_core.subtitle_language import chinese_track
             _, current, subtitles = self.get_player_streams()
             if (self.playback_session_id != session or not self._owns_playback_session()
                     or not self._matches_requested_playback()
@@ -2150,7 +2150,7 @@ class JacktookPLayer(xbmc.Player):
         if self.data.get('_pan_file') or not self._is_trakt_tracking_excluded():
             self._cinema_phase('HISTORY_SAVE_BEGIN')
             from lib.services.playback_history import submit_native
-            submit_native(self.data, deferred=getattr(self, '_cinema_natural_queued', False), save=set_watched_file,
+            submit_native(self.data, deferred=True, save=set_watched_file,
                           profile_binding=getattr(self, '_file_history_binding', None))
             self._cinema_phase('HISTORY_SAVE_END')
 
@@ -3282,7 +3282,7 @@ class JacktookPLayer(xbmc.Player):
         if not data.get('_pan_file') and self._is_trakt_tracking_excluded():
             return
         from lib.services.playback_history import submit_native
-        submit_native(data, reason='STARTED' if data.get('_pan_file') else None, save=set_watched_file,
+        submit_native(data, deferred=True, reason='STARTED' if data.get('_pan_file') else None, save=set_watched_file,
                       profile_binding=getattr(self, '_file_history_binding', None))
 
     def _is_live_tv(self):

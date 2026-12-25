@@ -109,7 +109,7 @@ def archive_origins(legacy, previous, profile, predecessor):
 
 def build(profile, predecessor, output, entry, root=None):
     root = root or Path(__file__).resolve().parents[1]
-    legacy_path = root/'ce-jsonrpc-schema-20261022/build_isolated.py'
+    legacy_path = root/'tests/fixtures/build_isolated.py'
     legacy = module('ce_frozen_schema_build', legacy_path)
     sha = legacy.sha
     previous = checked_predecessor(profile, predecessor, sha)

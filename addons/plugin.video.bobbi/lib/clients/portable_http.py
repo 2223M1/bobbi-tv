@@ -5,6 +5,7 @@ portably: a late worker keeps its slot until its session actually closes. The
 caller stops publishing at cancellation/deadline and never waits indefinitely
 for that worker, so repeated searches cannot create unlimited DNS threads.
 """
+import atexit
 import copy
 from hashlib import sha256
 import json
@@ -13,13 +14,94 @@ from pathlib import Path
 import queue
 from threading import Event, Lock, Thread
 import time
+from urllib.parse import urlsplit
+import weakref
 import xml.etree.ElementTree as ET
 import requests
 
 WORKERS = 4
 MAX_BATCH_BYTES = 16 * 1024 * 1024
 JOIN_SECONDS = .2
+INDEXER_TIMEOUT_BREAKER = 2
 _DUPLICATE_IO = object()
+_LIVE_POOLS = weakref.WeakSet()
+_LIVE_POOLS_LOCK = Lock()
+
+
+def _indexer_key(url):
+    if not isinstance(url, str):
+        return None
+    parts = urlsplit(url).path.split('/')
+    for idx, part in enumerate(parts):
+        if part == 'indexers' and idx + 1 < len(parts) and parts[idx + 1]:
+            return parts[idx + 1]
+    return None
+
+
+class _BatchSessionPool:
+    """Bounded per-batch HTTP Keep-Alive pool, closed cleanly on batch exit/shutdown."""
+    def __init__(self, template, maxsize=WORKERS):
+        self._template = template
+        self._is_requests = isinstance(template, requests.Session)
+        self._idle = queue.LifoQueue(maxsize=maxsize)
+        self._closed = False
+        self._lock = Lock()
+        with _LIVE_POOLS_LOCK:
+            _LIVE_POOLS.add(self)
+
+    def acquire(self):
+        try:
+            cached = self._idle.get_nowait()
+        except queue.Empty:
+            return _session(self._template)
+        if self._is_requests and isinstance(cached, requests.Session):
+            cached.cookies = self._template.cookies.copy()
+        return cached, True
+
+    def release(self, session, *, reusable=True):
+        if session is None:
+            return
+        close_now = not (reusable and self._is_requests and isinstance(session, requests.Session))
+        if not close_now:
+            with self._lock:
+                if self._closed:
+                    close_now = True
+                else:
+                    try:
+                        self._idle.put_nowait(session)
+                    except queue.Full:
+                        close_now = True
+        if close_now:
+            try:
+                session.close()
+            except Exception:
+                pass
+
+    def close(self):
+        with self._lock:
+            self._closed = True
+        while True:
+            try:
+                item = self._idle.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                item.close()
+            except Exception:
+                pass
+
+
+def _close_all_pools():
+    with _LIVE_POOLS_LOCK:
+        pools = tuple(_LIVE_POOLS)
+    for pool in pools:
+        try:
+            pool.close()
+        except Exception:
+            pass
+
+
+atexit.register(_close_all_pools)
 
 
 def _request_key(session, url):
@@ -162,23 +244,28 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
         raise ValueError('Invalid bounded HTTP timeout')
     if urls and not callable(slot_factory):
         raise ValueError('HTTP_ADMISSION_REQUIRED')
-    events, stop, byte_lock = queue.Queue(), Event(), Lock()
+    events, stop, byte_lock, breaker_lock = queue.Queue(), Event(), Lock(), Lock()
     used, active, threads = [0], {}, []
     pending = list(range(len(urls)))
     request_keys = [_request_key(session, url) for url in urls]
+    indexers = [_indexer_key(url) for url in urls]
+    indexer_timeouts = {}
+    tripped_indexers = set()
+    pool = _BatchSessionPool(session, maxsize=WORKERS)
 
     def stopped():
         return stop.is_set() or cancelled() or time.monotonic() >= deadline
 
     def fetch(ordinal, url, lease):
         local, owned = None, False
+        reusable = False
         event = ordinal, 'failed', 'request_or_parse_failed', None
         try:
             if stopped():
                 event = ordinal, 'skipped', 'caller_cancelled', None
                 return
             events.put((ordinal, 'started', 'request_start', None))
-            local, owned = _session(session)
+            local, owned = pool.acquire()
             remaining = deadline - time.monotonic()
             timeout = max(.01, min(remaining, request_timeout or 4.0))
             request_end = min(deadline, time.monotonic() + timeout)
@@ -206,6 +293,7 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
                     return
                 if declared and response.headers.get('Content-Encoding', 'identity') == 'identity' and len(body) != int(declared):
                     raise ValueError('short_read')
+                reusable = True
                 response._content = bytes(body)
                 response._content_consumed = True
                 _parse(body, mode, response)
@@ -220,19 +308,40 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
         finally:
             try:
                 if owned:
-                    local.close()
+                    pool.release(local, reusable=reusable and not stop.is_set())
             except Exception:
                 # Cleanup failure must not print an uncontrolled exception
                 # from a daemon thread or prevent releasing its admission.
                 pass
             finally:
+                # Update per-indexer breaker BEFORE releasing admission slot so
+                # refill() immediately skips remaining URLs for a tripped indexer.
+                idx = indexers[ordinal]
+                if idx is not None:
+                    with breaker_lock:
+                        if event[1] == 'succeeded':
+                            indexer_timeouts[idx] = 0
+                        elif event[1] == 'timed_out':
+                            indexer_timeouts[idx] = indexer_timeouts.get(idx, 0) + 1
+                            if indexer_timeouts[idx] >= INDEXER_TIMEOUT_BREAKER:
+                                tripped_indexers.add(idx)
                 # A DNS/socket/close stall retains this cross-interpreter slot.
                 lease.release()
                 events.put(event)
 
     def refill():
         for ordinal in list(pending):
-            if len(active) >= WORKERS or stopped():
+            if stopped():
+                break
+            idx = indexers[ordinal]
+            if idx is not None:
+                with breaker_lock:
+                    tripped = idx in tripped_indexers
+                if tripped:
+                    pending.remove(ordinal)
+                    events.put((ordinal, 'skipped', 'indexer_circuit_open', None))
+                    continue
+            if len(active) >= WORKERS:
                 break
             lease = slot_factory(request_keys[ordinal])
             if lease is _DUPLICATE_IO:
@@ -259,7 +368,7 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
     try:
         while not stopped():
             refill()
-            if not active:
+            if not active and events.empty():
                 if not pending:
                     return
                 stop.wait(min(.025, max(.001, deadline - time.monotonic())))
@@ -292,3 +401,4 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
         end = time.monotonic() + JOIN_SECONDS
         for thread in threads:
             thread.join(max(0, end - time.monotonic()))
+        pool.close()

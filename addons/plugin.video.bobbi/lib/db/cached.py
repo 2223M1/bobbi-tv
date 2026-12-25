@@ -1,3 +1,4 @@
+import atexit
 import os
 import pickle
 import sqlite3
@@ -414,8 +415,9 @@ class SQLiteCache(_BaseCache):
             self._conn.execute(f"PRAGMA {k}={v}")
         self._require_current()
         names = ('cached', 'cache_revision', 'cached_revision_insert',
-                 'cached_revision_update', 'cached_revision_delete')
-        if (self._conn.execute("SELECT count(*) FROM sqlite_master WHERE name IN (?,?,?,?,?)", names).fetchone()[0] == len(names)
+                 'cached_revision_update', 'cached_revision_delete',
+                 'idx_cached_expires')
+        if (self._conn.execute("SELECT count(*) FROM sqlite_master WHERE name IN (?,?,?,?,?,?)", names).fetchone()[0] == len(names)
                 and self._conn.execute("SELECT 1 FROM cache_revision WHERE singleton=1").fetchone()):
             return
         # Only first installation / migration needs a writer. DDL is idempotent
@@ -429,6 +431,7 @@ class SQLiteCache(_BaseCache):
             "expires TIMESTAMP NOT NULL"
             ")"
         )
+        self._conn.execute("CREATE INDEX IF NOT EXISTS idx_cached_expires ON `cached`(expires)")
         self._conn.execute("CREATE TABLE IF NOT EXISTS cache_revision ("
                            "singleton INTEGER PRIMARY KEY CHECK(singleton=1), "
                            "identity TEXT NOT NULL, revision INTEGER NOT NULL)")
@@ -697,3 +700,4 @@ class SQLiteCache(_BaseCache):
 
 
 cache = HybridCache()
+atexit.register(cache.close)

@@ -18,6 +18,8 @@ from bobbi_core.retention import PlaybackCoverage, cleanup_candidate
 SCHEMA = 2
 STATES = {"observed", "queued", "pending", "checking", "ready", "unavailable", "deleting", "recycled", "uncertain"}
 KINDS = {"video", "subtitle", "font", "attachment"}
+MAX_AUDIT_ROWS = 4096
+_AUDIT_PRUNE_INTERVAL = 128
 
 
 def encode(value):
@@ -54,6 +56,7 @@ def resource_id(file):
 class Ledger:
     def __init__(self, path, now=time.time):
         self.path, self.now = Path(path), now
+        self._audit_inserts = 0
         # A live observation is authority only on this owner connection. It is
         # not durable permission for a reopened ledger or another process.
         self._playback_observation = None
@@ -155,6 +158,13 @@ class Ledger:
     def _audit(self, action, rid, detail=None):
         self.db.execute("INSERT INTO audit(at,action,resource,detail) VALUES(?,?,?,?)",
                         (self.now(), action, rid, encode(detail or {})))
+        self._audit_inserts += 1
+        if self._audit_inserts >= _AUDIT_PRUNE_INTERVAL:
+            self._audit_inserts = 0
+            self.db.execute(
+                "DELETE FROM audit WHERE seq <= (SELECT MAX(seq) - ? FROM audit)",
+                (MAX_AUDIT_ROWS,),
+            )
 
     def _get(self, rid):
         row = self.db.execute("SELECT payload,revision FROM resources WHERE id=?", (rid,)).fetchone()

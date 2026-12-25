@@ -107,7 +107,10 @@ def test_actual_stop_method_cannot_report_error_as_watched(reason, completed, mo
     cls = next(n for n in ast.parse(path.read_text(encoding='utf-8')).body
                if isinstance(n, ast.ClassDef) and n.name == 'JacktookPLayer')
     method = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == 'handle_playback_stop')
+    from lib.db import deferred_history
     events = []
+    monkeypatch.setattr(deferred_history, 'defer_watched_file',
+                        lambda d, **kw: events.append(dict(d)) or True)
     scrobble = SimpleNamespace(trakt_pause_scrobble=lambda d: events.append('pause'),
                                trakt_stop_scrobble=lambda d: events.append('stop'))
     env = dict(kodilog=lambda *a, **kw:None, xbmc=SimpleNamespace(LOGINFO=1),

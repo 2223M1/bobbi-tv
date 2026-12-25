@@ -112,16 +112,11 @@ def test_legacy_subtitle_import_is_exactly_the_portable_class():
 
 
 def test_plugin_compatibility_import_keeps_the_same_portable_class(native_prepare, monkeypatch):
-    # Bootstrap is supplied by the normal plugin before its compatibility
-    # imports. Exercise the actual alias file, not a duplicated import string.
-    monkeypatch.setattr(sys.modules['lib.cinema'], '_shared', object(), raising=False)
+    # Legacy lib.cinema.subtitle_lookup shim has been retired; callers use
+    # bobbi_core.subtitle_lookup / bobbi_core.subtitle_lookup_portable directly.
     path = Path(__file__).resolve().parents[1] / 'addons/plugin.video.bobbi/lib/cinema/subtitle_lookup.py'
-    name = '_test_legacy_subtitle_lookup_import'
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    monkeypatch.setitem(sys.modules, name, module)
-    spec.loader.exec_module(module)
-    assert sys.modules[name].SubtitleLookup is subtitle_lookup_portable.SubtitleLookup
+    assert not path.exists()
+    assert subtitle_lookup.SubtitleLookup is subtitle_lookup_portable.SubtitleLookup
 
 
 @pytest.mark.parametrize('entry', ['legacy', 'portable'])

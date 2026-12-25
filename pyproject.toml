@@ -1,0 +1,9 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "unit: fast in-process unit tests with no Kodi or filesystem globals",
+    "skin: Kodi XML skin structure, rail generation, and appearance tests",
+    "integration: multi-module workflow tests with local SQLite or HTTP fixtures",
+    "private_baseline: isolated baseline suites using Kodi simulation stubs",
+    "release_gate: packaging, manifest, inventory, and release verification tests",
+]

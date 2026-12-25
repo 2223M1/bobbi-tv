@@ -58,6 +58,30 @@ class SubtitleFontPreparation:
                 dict(binding=plan['binding']['key'], state=state, attempts=plan['attempts'],
                      reason=detail.get('reason')))
 
+    def _release_workspace(self, result):
+        if isinstance(result, dict) and result.get('workspace'):
+            try:
+                self.loader.release_workspace(result)
+            except (OSError, ValueError):
+                import logging
+                logging.getLogger(__name__).warning('BOBBI_FONT_WORKSPACE_RETAINED')
+
+    def referenced_workspaces(self):
+        workspaces = set()
+        if isinstance(self.pending, dict):
+            cached = self.pending.get('cached_result')
+            if isinstance(cached, dict) and cached.get('workspace'):
+                workspaces.add(str(cached['workspace']))
+        for row in self.queue.db.execute(
+                "SELECT detail FROM subtitle_font_preparation WHERE state='DEFERRED_IMPORT' LIMIT 256"):
+            try:
+                result = json.loads(row[0]).get('result')
+                if isinstance(result, dict) and result.get('workspace'):
+                    workspaces.add(str(result['workspace']))
+            except (ValueError, TypeError, AttributeError):
+                continue
+        return workspaces
+
     def next_action(self):
         if self.pending is not None or self.allowed() is not True:
             return None
@@ -106,6 +130,11 @@ class SubtitleFontPreparation:
                         if not known['missing']:
                             plan['cached_result']=dict(state='EXISTING_FONT_INPUTS',fonts=[],cached_hashes=hashes)
             except (OSError,ValueError,KeyError,TypeError) as error:
+                if row['state'] == 'DEFERRED_IMPORT':
+                    try:
+                        self._release_workspace(json.loads(row['detail']).get('result'))
+                    except (ValueError, TypeError, AttributeError):
+                        pass
                 self._record(plan,'REJECTED_IDENTITY',dict(reason=type(error).__name__))
                 continue
             self.pending=deepcopy(plan)
@@ -137,6 +166,7 @@ class SubtitleFontPreparation:
         if plan.get('kind') == 'immutable_export':
             return self._complete_publication(plan, result)
         if result.get('state') not in {'EXISTING_FONT_INPUTS','FONT_INPUTS_NOT_NATIVE_OR_VISUAL_PROOF'}:
+            self._release_workspace(result)
             state='RETRY' if plan['attempts']<3 or result.get('state')=='PAUSED' else 'FONT_INPUTS_UNAVAILABLE'
             self._record(plan,state,dict(reason=result.get('reason',result.get('state'))),delay=60)
             return True
@@ -149,6 +179,7 @@ class SubtitleFontPreparation:
         revision=self.queue.db.execute('SELECT revision FROM subtitle_current WHERE binding_key=?',
             (plan['binding']['key'],)).fetchone()
         if revision is None:
+            self._release_workspace(result)
             self._record(plan,'REJECTED_IDENTITY',dict(reason='BINDING_RETIRED'))
             return True
         if revision['revision'] != plan['revision']:
@@ -158,37 +189,44 @@ class SubtitleFontPreparation:
             return True
         current=prepared_video(self.queue,plan['resource'],plan['video']['selected']['source_info_hash'])
         if current != plan['video']:
+            self._release_workspace(result)
             self._record(plan,'REJECTED_IDENTITY',dict(reason='VIDEO_CHANGED'))
             return True
         old=plan['binding']
-        self.store._release_proof(current,old['timing'])
-        raw=self.store._read(old)
-        hashes=list(result.get('cached_hashes',[]))
-        for item in result['fonts']:
-            if self.allowed() is not True:
-                self._record(plan,'DEFERRED_IMPORT',dict(result=result,reason='PLAYBACK_STARTED'),delay=5)
-                return True
-            record=self.cache.import_file(item['path'],'same_release_pack',current['release_key'],item['sha256'])
-            hashes.append(record['sha256'])
-        fonts=self.cache.bind(current['release_key'],raw,hashes)
-        bound=self.store.put(current,raw,old['extension'],old['language'],old['full_dialogue'],old['forced'],
-            old['origin'],timing=old['timing'],font_result=fonts,manual_intent=old['manual_intent'])
-        # Do not change video/subtitle admission or activate Kodi fonts.
-        # Content-only v2 subtitles may already be READY with missing fonts;
-        # the font inputs remain an independent rendering-quality result.
-        # A subsequent idle IO pass may publish immutable subtitle bytes;
-        # playback preflight still owns activation and readiness independently.
-        self._record(plan,'FONT_INPUTS_BOUND' if bound['fonts_ready'] else 'FONT_INPUTS_INCOMPLETE',
-            dict(reason=fonts['status'],font_hashes=bound['font_hashes'],subtitle_sha256=bound['subtitle_sha256'],
-                 binding_key=bound['key'],evidence=result.get('evidence',[]),native_activated=False))
+        try:
+            self.store._release_proof(current,old['timing'])
+            raw=self.store._read(old)
+            hashes=list(result.get('cached_hashes',[]))
+            incoming_bytes = sum(int(item.get('bytes', 0)) for item in result['fonts']
+                                 if isinstance(item.get('bytes'), int) and item.get('bytes') > 0)
+            if (incoming_bytes > 0 and hasattr(self.cache, 'needs_prune')
+                    and self.cache.needs_prune(extra_bytes=incoming_bytes)):
+                from bobbi_core.fonts import FONT_CACHE_SOFT_BYTES
+                self.cache.prune(self.allowed, limit=max(0, FONT_CACHE_SOFT_BYTES - incoming_bytes))
+            for item in result['fonts']:
+                if self.allowed() is not True:
+                    self._record(plan,'DEFERRED_IMPORT',dict(result=result,reason='PLAYBACK_STARTED'),delay=5)
+                    return True
+                record=self.cache.import_file(item['path'],'same_release_pack',current['release_key'],item['sha256'])
+                hashes.append(record['sha256'])
+            fonts=self.cache.bind(current['release_key'],raw,hashes)
+            bound=self.store.put(current,raw,old['extension'],old['language'],old['full_dialogue'],old['forced'],
+                old['origin'],timing=old['timing'],font_result=fonts,manual_intent=old['manual_intent'])
+            # Do not change video/subtitle admission or activate Kodi fonts.
+            # Content-only v2 subtitles may already be READY with missing fonts;
+            # the font inputs remain an independent rendering-quality result.
+            # A subsequent idle IO pass may publish immutable subtitle bytes;
+            # playback preflight still owns activation and readiness independently.
+            self._record(plan,'FONT_INPUTS_BOUND' if bound['fonts_ready'] else 'FONT_INPUTS_INCOMPLETE',
+                dict(reason=fonts['status'],font_hashes=bound['font_hashes'],subtitle_sha256=bound['subtitle_sha256'],
+                     binding_key=bound['key'],evidence=result.get('evidence',[]),native_activated=False))
+        except BaseException:
+            # Uncaught import/bind errors drop this result; never leak work/.
+            self._release_workspace(result)
+            raise
         # A deferred import still needs its extracted paths. Only a completed
         # binding has moved every selected font into the content-addressed cache.
-        if result.get('workspace'):
-            try:
-                self.loader.release_workspace(result)
-            except (OSError, ValueError):
-                import logging
-                logging.getLogger(__name__).warning('BOBBI_FONT_WORKSPACE_RETAINED')
+        self._release_workspace(result)
         return True
 
     def _publication_record(self, plan, result, retry=False):

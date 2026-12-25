@@ -79,7 +79,7 @@ def producer_request(monkeypatch, selection='bt'):
     monkeypatch.setattr('bobbi_torrent.backend.load_config', lambda: {})
     monkeypatch.setitem(sys.modules, 'lib.clients.tmdb.episode_order',
                         SimpleNamespace(selected_release_binding=lambda *args: None))
-    monkeypatch.setitem(sys.modules, 'lib.utils.player.episode_identity', episode_identity)
+    monkeypatch.setitem(sys.modules, 'bobbi_core.episode_identity', episode_identity)
     from bobbi_core.playback_request import Client
     client = Client(lambda body, **kw: dict(boot_id='fixture-boot', epoch=1,
         desired=dict(request_id=RID, cancelled=False, selection_identity=identity)))

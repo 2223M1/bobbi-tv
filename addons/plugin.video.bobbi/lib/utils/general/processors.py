@@ -17,7 +17,7 @@ def explicit_episode_conflict(title, season, episode):
     """
     # Reuse the existing pack parser for season sets/ranges. Bare anime
     # episode numbers remain unknown here; file-level mapping owns that proof.
-    from lib.utils.parsers.pack_parser import detect_pack_scope
+    from bobbi_core.pack_parser import detect_pack_scope
     title = str(title or '')
     normalized = re.sub(r'(?i)(?<![a-z0-9])(\d{1,2})x0*(\d{1,3})(?!\d)',
                         r'S\1E\2', title)
@@ -104,7 +104,7 @@ class BaseProcessBuilder:
         self._setting = get_setting if settings_getter is None else settings_getter
 
     def is_season_pack_candidate(self, title, season_num):
-        from lib.utils.parsers.pack_parser import detect_pack_scope
+        from bobbi_core.pack_parser import detect_pack_scope
         scope = detect_pack_scope(title, current_season=season_num)
         if scope['pack_type'] == 'mismatch':
             return False

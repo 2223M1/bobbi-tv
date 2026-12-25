@@ -82,6 +82,7 @@ class Host:
         self.emby_invalidation = None
         self.emby_sessions = None
         self._registry_mtime_ns = None
+        self._last_call_at = -10.0
         self.lock = Lock()
         self.engine_check = 0
         self.diagnostic_due, self.diagnostic_worker = time.monotonic() + 30, None
@@ -778,20 +779,29 @@ class Host:
         if (getattr(self.pans, 'servers', None) is not None or getattr(self, 'root', None) is not None) and time.monotonic() >= getattr(self, 'server_poll_due', float('inf')):
             self.server_poll_due = time.monotonic() + 1
             root = getattr(self, 'root', None)
+            stamp_changed = True
             if root is not None:
                 reg_path = root / 'libraries.sqlite3'
                 try:
-                    mtime_ns = reg_path.stat().st_mtime_ns if reg_path.is_file() else None
+                    info = reg_path.stat() if reg_path.is_file() else None
+                    reg_stamp = (info.st_mtime_ns, info.st_size) if info is not None else None
                 except OSError:
-                    mtime_ns = None
-                prev_mtime = getattr(self, '_registry_mtime_ns', None)
-                if mtime_ns != prev_mtime:
-                    if prev_mtime is not None:
+                    reg_stamp = None
+                prev_stamp = getattr(self, '_registry_mtime_ns', None)
+                stamp_changed = reg_stamp != prev_stamp
+                if stamp_changed:
+                    if prev_stamp is not None:
                         self.account_changes.set()
-                    self._registry_mtime_ns = mtime_ns
-            if getattr(self.pans, 'servers', None) is not None:
+                    self._registry_mtime_ns = reg_stamp
+            servers = getattr(self.pans, 'servers', None)
+            if servers is not None:
                 try:
-                    self.pans.servers.poll()  # Local Registry changes; never network IO.
+                    # Gate idle 1Hz SQLite polling on libraries.sqlite3 metadata
+                    # while keeping explicit initial/failed/rootless polls live.
+                    if root is not None and not stamp_changed:
+                        servers.poll(if_changed=True)
+                    else:
+                        servers.poll()  # Local Registry changes; never network IO.
                 except (ValueError, OSError, RuntimeError):
                     self.account_changes.set()
         # Revoke old scopes before accepting later opens/continuations. The
@@ -809,6 +819,7 @@ class Host:
                 job = self.calls.get_nowait()
             except Empty:
                 break
+            self._last_call_at = time.monotonic()
             with job.lock:
                 if job.cancelled or time.monotonic() >= job.deadline:
                     job.error = 'unavailable'
@@ -861,10 +872,10 @@ class Host:
                 self.diagnostic_worker = Thread(target=flush_one, args=(self.root,
                     lambda: not self.stopping.is_set() and self.check_profile()), name='bobbi-diagnostics', daemon=True)
                 self.diagnostic_worker.start()
-        if now < self.engine_check:
+        if now < self.engine_check or getattr(self, 'engine_worker', None) is not None:
             return
-        self.engine_check = now + 1
-        if self.engine_worker is None and (self.root / 'engine/enabled').is_file():
+        self.engine_check = now + 5
+        if (self.root / 'engine/enabled').is_file():
             def start_engine():
                 engine = None
                 try:
@@ -889,11 +900,11 @@ class Host:
     def _tick_catalog(self):
         now = time.monotonic()
         if now >= self.idle_check:
-            self.idle_check = now + .5
             try:
                 self.idle = self.idle_probe() is True
             except Exception:
                 self.idle = False
+            self.idle_check = now + (1.0 if (self.idle and not getattr(self, 'playing', True)) else .5)
         # Idle observation also throttles preparation when no catalogue runs.
         if self.refresh is None:
             return

@@ -137,14 +137,14 @@ def run(source, output, base_source=None):
     (work/'actual_scoped_actor.inc').write_text(actor)
     (work/'actual_scoped_messages.inc').write_text(messages)
     fixture = Path(__file__).with_name('scoped_actor_test.cpp')
-    legacy = Path(__file__).resolve().parent.parent/'ce-original-audio-handoff-20261022/tests/includes'
+    third_party = Path(__file__).resolve().parent/'third_party'
     binary = work/'scoped-actor-test'
     command = ['g++', '-std=c++17', '-O1', '-pthread', '-Wall', '-Wextra',
                *(['-DBOBBI_CE_SUBTITLE_SYNC'] if ce_subtitle else []),
                *(['-DBOBBI_USER_TRANSPORT'] if transport else []),
                '-Wno-unused-parameter', '-DTARGET_POSIX', '-I'+str(source/'xbmc'),
                *(['-I'+str(base/'xbmc')] if base else []),
-               '-I'+str(legacy), '-I'+str(work), str(fixture),
+               '-I'+str(third_party), '-I'+str(work), str(fixture),
                str(dependency(source, 'xbmc/utils/Variant.cpp', base)), '-o', str(binary)]
     compiled = subprocess.run(command, capture_output=True, text=True, timeout=90)
     report = dict(scope=__doc__, command=command, compiled=compiled.returncode == 0,

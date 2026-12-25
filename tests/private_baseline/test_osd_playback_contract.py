@@ -377,7 +377,7 @@ def test_ordinary_numeric_seek_uses_kodi_absolute_time_and_stays_on_selected_fil
     if switch:
         assert calls==[] and ui.notices==['rejected']
     else:
-        schema=Path(__file__).resolve().parents[2]/'native/ce-jsonrpc-schema-20261022/candidate/xbmc/interfaces/json-rpc/schema/methods.json'
+        schema=Path(__file__).resolve().parents[2]/'native/tests/fixtures/methods.json'
         variants=loads(schema.read_bytes())['Player.Seek']['params'][1]['type']
         assert any('time' in entry['properties'] and entry['properties']['time'].get('required') for entry in variants)
         assert calls==[('Player.Seek',{'playerid':1,'value':{'time':{'hours':0,'minutes':1,'seconds':12,'milliseconds':0}}})]

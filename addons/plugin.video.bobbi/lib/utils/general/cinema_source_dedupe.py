@@ -9,7 +9,7 @@ import unicodedata
 
 from bobbi_core.source_candidates import _INVALID_LOCATOR, _normalized_btih, playback_choices, raw_bt_hash
 from lib.domain.torrent import catalog_identity_matches
-from lib.utils.parsers.resolution import resolution_class
+from bobbi_core.resolution import resolution_class
 
 
 def _positive_bytes(value):

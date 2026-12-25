@@ -306,8 +306,10 @@ class ProgressiveSearch:
                             self.result_cache.put(indexer_key, name, raw)
                             saved = True
             except Exception as error:
-                _failure_diagnostic(error, self.session.epoch, ordinal)
-                if not self.scope_cancelled():
+                cancelled = self.scope_cancelled()
+                if not cancelled and getattr(error, 'code', '') != 'CANCELLED':
+                    _failure_diagnostic(error, self.session.epoch, ordinal)
+                if not cancelled:
                     state = 'TIMEOUT' if ('timeout' in type(error).__name__.casefold()
                         or getattr(error, 'code', '') in ('DEADLINE', 'CANCELLED')) else 'FAILED'
                     self.session.publish(self.session.epoch, provider, state=state, error=type(error).__name__)

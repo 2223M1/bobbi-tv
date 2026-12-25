@@ -31,7 +31,7 @@ def gate(chain):
                notification=lambda *a: None, translation=str, kodilog=lambda *a, **kw: None)
     chain.package('lib.cinema', LIB/'cinema')
     chain.stub('lib.cinema._shared')
-    for name in ('utils.parsers.title_parser', 'utils.parsers.pack_parser',
+    for name in ('utils.parsers.title_parser',
                  'utils.general.source_resolution', 'utils.general.anime_identity', 'utils.general.processors'):
         chain.load('lib.'+name, LIB.joinpath(*name.split('.')).with_suffix('.py'))
     tree = ast.parse((LIB/'search.py').read_text(encoding='utf-8'))

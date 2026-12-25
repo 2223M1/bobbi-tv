@@ -14,21 +14,21 @@ parser.add_argument('--output', type=Path, required=True)
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)
 run = Path(tempfile.mkdtemp(prefix='generic-', dir=args.output))
-legacy = HERE.parent/'ce-original-audio-handoff-20261022/tests'
+third_party = HERE/'third_party'
 source = args.source/'xbmc'
 report = {'scope': 'Generic Kodi production C++ helpers; host Linux ABI, not Android runtime', 'tests': []}
 tests = [
-    ('handoff_registry', [legacy/'handoff_registry_test.cpp', source/'utils/Variant.cpp', source/'cores/VideoSettings.cpp']),
+    ('handoff_registry', [HERE/'handoff_registry_test.cpp', source/'utils/Variant.cpp', source/'cores/VideoSettings.cpp']),
     ('handoff_file', [HERE/'handoff_file_test.cpp']),
     ('scoped_control', [HERE/'scoped_control_test.cpp', source/'utils/Variant.cpp']),
     ('completion_observation', [HERE/'completion_observation_test.cpp', source/'utils/Variant.cpp'])]
 for name, files in tests:
     command = ['g++', '-std=c++17', '-O1', '-pthread', '-DTARGET_POSIX', '-I'+str(source),
-               '-I'+str(legacy/'includes'), *map(str, files), '-o', str(run/name)]
+               '-I'+str(third_party), *map(str, files), '-o', str(run/name)]
     compiled = subprocess.run(command, capture_output=True, text=True, timeout=90)
     result = subprocess.run([str(run/name)], capture_output=True, text=True, timeout=20) if not compiled.returncode else compiled
     report['tests'].append(dict(name=name, passed=result.returncode == 0, output=compiled.stdout+compiled.stderr+result.stdout+result.stderr))
-spec = importlib.util.spec_from_file_location('audio_harness', legacy/'run_original_audio_test.py')
+spec = importlib.util.spec_from_file_location('audio_harness', HERE/'run_original_audio_test.py')
 audio_harness = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(audio_harness)
 text = (source/'cores/VideoPlayer/VideoPlayer.cpp').read_text()
@@ -37,7 +37,7 @@ comparator = text[text.index('class PredicateAudioFilter'):text.index('class Pre
 prefix = audio_harness.PREFIX.replace('GetAudioLanguage(bool)', 'GetAudioLanguage(bool=false)')
 (run/'actual_audio_comparator.h').write_text(prefix+comparator)
 compiled = subprocess.run(['g++', '-std=c++17', '-O1', '-Wall', '-Wextra', '-Werror',
-    '-I'+str(source), '-I'+str(run), str(legacy/'original_audio_test.cpp'), '-o', str(run/'audio')],
+    '-I'+str(source), '-I'+str(run), str(HERE/'original_audio_test.cpp'), '-o', str(run/'audio')],
     capture_output=True, text=True, timeout=60)
 audio = subprocess.run([str(run/'audio')], capture_output=True, text=True, timeout=15) if not compiled.returncode else compiled
 report['tests'].append(dict(name='original_audio', passed=audio.returncode == 0,

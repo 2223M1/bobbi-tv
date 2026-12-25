@@ -83,17 +83,28 @@ def toggle_dialog_copy(mode: str, *, cjk: bool | None = None) -> tuple[str, str]
     return ('开启液态玻璃？', TOGGLE_PROMPTS_ZH[mode]) if zh else ('Enable Liquid Glass?', TOGGLE_PROMPTS_EN[mode])
 
 _QUAL_CACHE: dict[tuple[str, ...], dict[str, object]] = {}
+_SO_SHA_CACHE: dict[tuple[str, int, int, int, int], str] = {}
+_PROCESS_CACHE: dict[tuple[str, int, str, str], tuple[int, bool, float | None]] = {}
 
 
 def clear_qualification_cache() -> None:
     _QUAL_CACHE.clear()
 
 
-def _ordinary(path: Path) -> None:
+def clear_renderer_process_cache() -> None:
+    """Clear per-PID /proc/self/maps and .so SHA-256 caches (for process restart tests)."""
+    _PROCESS_CACHE.clear()
+    _SO_SHA_CACHE.clear()
+
+
+def ordinary_path(path: Path) -> None:
     if path.is_symlink() or any(p.is_symlink() for p in path.parents):
         raise ValueError('GLASS_PATH_CHANGED')
     if path.exists() and not stat.S_ISREG(path.stat().st_mode):
         raise ValueError('GLASS_FILE_CHANGED')
+
+
+_ordinary = ordinary_path
 
 
 def _atomic_write_json(path: Path, payload: dict[str, object]) -> None:
@@ -302,7 +313,7 @@ def inspect_dropins(storage: Path, current_unit: bytes, old_units: dict[str, byt
     }
 
 
-def _bounded_daemon_reload(runner=None) -> bool:
+def daemon_reload(runner=None) -> bool:
     if runner is not None:
         return bool(runner(['systemctl', 'daemon-reload']))
     systemctl = shutil.which('systemctl')
@@ -319,6 +330,9 @@ def _bounded_daemon_reload(runner=None) -> bool:
         return proc.returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
+
+
+_bounded_daemon_reload = daemon_reload
 
 
 def execute_migration(
@@ -474,7 +488,17 @@ def _proc_start_epoch(proc_root: Path, pid: int, start_ticks: int) -> float | No
             return None
 
 
-def _is_renderer_mapped(maps_path: Path, runtime_dir: Path, storage: Path) -> bool | None:
+def _cached_so_sha(mapped_path: Path) -> str:
+    st = mapped_path.stat()
+    key = (str(mapped_path), st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+    digest = _SO_SHA_CACHE.get(key)
+    if digest is None:
+        digest = boot.sha(mapped_path)
+        _SO_SHA_CACHE[key] = digest
+    return digest
+
+
+def is_renderer_mapped(maps_path: Path, runtime_dir: Path, storage: Path) -> bool | None:
     try:
         lines = maps_path.read_text(encoding='utf-8', errors='replace').splitlines()
     except OSError:
@@ -491,23 +515,39 @@ def _is_renderer_mapped(maps_path: Path, runtime_dir: Path, storage: Path) -> bo
             continue
         if mapped_path.parent == runtime_dir or local_share in mapped_path.parents:
             try:
-                if boot.sha(mapped_path) in (boot.REFINED_RENDERER, boot.CE2240_RENDERER, boot.PACKAGED_RENDERER):
+                if _cached_so_sha(mapped_path) in (boot.REFINED_RENDERER, boot.CE2240_RENDERER, boot.PACKAGED_RENDERER):
                     return True
             except OSError:
                 continue
     return False
 
 
-def renderer_process(proc_root, pid, runtime_dir, storage):
-    # LD_PRELOAD is fixed for the lifetime of this Kodi process. Cache only this
-    # identity in the service; always read the current renderer heartbeat.
-    pid_dir = proc_root / str(pid)
+_is_renderer_mapped = is_renderer_mapped
+
+
+def renderer_process(proc_root, pid, runtime_dir, storage, *, use_cache: bool = True):
+    # LD_PRELOAD is immutable for the lifetime of a Linux process. Verify
+    # /proc/<pid>/maps and the renderer .so SHA-256 ONCE per PID instead of
+    # repeatedly taking kernel mmap_lock; transient /proc errors are not cached.
+    proc_path = Path(proc_root)
+    runtime_path = Path(runtime_dir)
+    storage_path = Path(storage)
+    pid_int = int(pid)
+    cache_key = (str(proc_path), pid_int, str(runtime_path), str(storage_path))
+    if use_cache:
+        cached = _PROCESS_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+    pid_dir = proc_path / str(pid_int)
     if not pid_dir.exists():
-        pid_dir = proc_root / 'self'
+        pid_dir = proc_path / 'self'
     ticks = _proc_start_ticks(pid_dir / 'stat')
-    mapped = _is_renderer_mapped(pid_dir / 'maps', Path(runtime_dir), Path(storage))
-    epoch = _proc_start_epoch(proc_root, pid, ticks) if mapped and ticks is not None else None
-    return ticks, mapped, epoch
+    mapped = is_renderer_mapped(pid_dir / 'maps', runtime_path, storage_path)
+    epoch = _proc_start_epoch(proc_path, pid_int, ticks) if mapped and ticks is not None else None
+    result = (ticks, mapped, epoch)
+    if use_cache and ticks is not None and mapped is not None:
+        _PROCESS_CACHE[cache_key] = result
+    return result
 
 
 def inspect_runtime_status(

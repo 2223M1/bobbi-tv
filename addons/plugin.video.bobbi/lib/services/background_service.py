@@ -404,8 +404,11 @@ class JacktookMOnitor(xbmc.Monitor):
                 # Zero means an infinite wait in this fork; use a finite value.
                 interval = getattr(control, 'poll_interval', lambda: .01)()
                 next_tick = time.monotonic() + interval
-                if self.waitForAbort(min(.05, interval)):
-                    break
+                if not (self._playback_event_overflow or not self._playback_events.empty()
+                        or not self._osd_taps.empty()
+                        or (host is not None and host.owner_work_pending())):
+                    if self.waitForAbort(min(.05, interval)):
+                        break
         finally:
             if osd is not None:
                 osd.window.clearProperty(TAP_SCOPE)

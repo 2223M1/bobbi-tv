@@ -2,35 +2,55 @@
 import hashlib
 import os
 from pathlib import Path
-import stat
 import tempfile
 import time
 import xml.etree.ElementTree as ET
 
 from . import ce_glass_boot as boot, ce_glass_host as glass_host
 from .ce_update_notice import coreelec
-from .home_rails_meta import (
-    HOME_DEFAULT_VISIBLE_SPACE_KEYS,
-    HOME_OPTIONAL_SPACE_KEYS,
-    HOME_RAIL_CONTROL_IDS,
-    HOME_RAIL_KEYS,
-    HOME_RAIL_SPECS,
-    HOME_RAIL_TITLES,
-    HOME_RAILS,
-    HOME_SPACE_KEYS,
-    HOME_SPACE_SPECS,
-    HOME_SPACE_TITLES,
-    HOME_SPACES,
-    rail_title,
-    space_title,
-)
-# Existing skins and scripts may still import home preferences from this module.
-from .home_preferences import (
-    apply_home_rail_prefs, apply_home_space_prefs, manage_home_rails, manage_home_spaces,
-    normalize_rail_order, normalize_space_order, read_home_rail_prefs, read_home_space_prefs,
-    reset_home_rails, reset_home_spaces, show_home_rails, show_home_spaces,
-)
 from .paths import ProfileBinding
+
+# Deprecated compatibility forwarding: home rail/space metadata and preferences
+# live in home_rails_meta / home_preferences, never eagerly imported here.
+_LEGACY_HOME_RAIL_EXPORTS = frozenset((
+    'HOME_DEFAULT_VISIBLE_SPACE_KEYS',
+    'HOME_OPTIONAL_SPACE_KEYS',
+    'HOME_RAIL_CONTROL_IDS',
+    'HOME_RAIL_KEYS',
+    'HOME_RAIL_SPECS',
+    'HOME_RAIL_TITLES',
+    'HOME_RAILS',
+    'HOME_SPACE_KEYS',
+    'HOME_SPACE_SPECS',
+    'HOME_SPACE_TITLES',
+    'HOME_SPACES',
+    'rail_title',
+    'space_title',
+))
+_LEGACY_HOME_PREF_EXPORTS = frozenset((
+    'apply_home_rail_prefs',
+    'apply_home_space_prefs',
+    'manage_home_rails',
+    'manage_home_spaces',
+    'normalize_rail_order',
+    'normalize_space_order',
+    'read_home_rail_prefs',
+    'read_home_space_prefs',
+    'reset_home_rails',
+    'reset_home_spaces',
+    'show_home_rails',
+    'show_home_spaces',
+))
+
+
+def __getattr__(name):
+    if name in _LEGACY_HOME_RAIL_EXPORTS:
+        from . import home_rails_meta
+        return getattr(home_rails_meta, name)
+    if name in _LEGACY_HOME_PREF_EXPORTS:
+        from . import home_preferences
+        return getattr(home_preferences, name)
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
 
 SETTING = 'BobbiLiquidGlassEnabled'
 AUTO = 'BobbiLiquidGlassAuto'
@@ -115,11 +135,7 @@ def _fresh_profile():
     return None
 
 
-def _ordinary(path):
-    if path.is_symlink() or any(p.is_symlink() for p in path.parents):
-        raise ValueError('GLASS_PATH_CHANGED')
-    if path.exists() and not stat.S_ISREG(path.stat().st_mode):
-        raise ValueError('GLASS_FILE_CHANGED')
+_ordinary = glass_host.ordinary_path
 
 
 def _matches(path, content):
@@ -168,7 +184,11 @@ class HostOptics:
         self.snapshot = self.storage / SNAPSHOT
 
     def mapped(self):
-        return bool(glass_host._is_renderer_mapped(self.proc_root / 'self/maps', boot.RUNTIME, self.storage))
+        _, is_mapped, _ = glass_host.renderer_process(
+            self.proc_root, os.getpid(), boot.RUNTIME, self.storage)
+        if is_mapped is not None:
+            return is_mapped is True
+        return bool(glass_host.is_renderer_mapped(self.proc_root / 'self/maps', boot.RUNTIME, self.storage))
 
     def inspect_dropins(self):
         return glass_host.inspect_dropins(self.storage, UNIT, OLD_UNITS)
@@ -230,7 +250,7 @@ class HostOptics:
                 _ordinary(snapshot)
                 if snapshot.exists() and boot.sha(snapshot) == digest:
                     snapshot.unlink()
-                glass_host._bounded_daemon_reload(self.systemctl_runner)
+                glass_host.daemon_reload(self.systemctl_runner)
                 break
 
     def runtime_status(self, *, opted_in=None, now=None, pid=None, cjk=None):
@@ -261,17 +281,79 @@ class HostOptics:
         )
 
 
+PROP_STATE = 'Bobbi.Glass.State'
+PROP_LABEL = 'Bobbi.Glass.StateLabel'
+PROP_DRAW_MODE = 'Bobbi.Glass.DrawMode'
+PROP_LIVE_SURFACE = 'Bobbi.Glass.LiveSurface'
+PROP_OBSERVER = 'Bobbi.Glass.Observer'
+
+
+class _GlassWindowState:
+    """Single Kodi Window(10000) adapter owning all Bobbi.Glass.* properties."""
+    __slots__ = ('window',)
+
+    def __init__(self, window):
+        self.window = window
+
+    def get(self, key):
+        return self.window.getProperty(key) or ''
+
+    def set_if_changed(self, key, value):
+        if self.window.getProperty(key) != value:
+            self.window.setProperty(key, value)
+
+    def publish_status(self, status):
+        self.set_if_changed(PROP_STATE, status['state'])
+        self.set_if_changed(PROP_LABEL, status['label'])
+
+    def publish_classic(self):
+        from .i18n import current_locale
+        zh, en = glass_host.RUNTIME_LABELS['classic']
+        self.publish_status({'state': 'classic', 'label': en if current_locale() == 'en_gb' else zh})
+
+    def publish_draw_mode(self, mode, surface=None):
+        live_surface = str(surface) if mode == 'live' else ''
+        if self.get(PROP_LIVE_SURFACE) != live_surface:
+            self.window.setProperty(PROP_LIVE_SURFACE, live_surface)
+        self.set_if_changed(PROP_DRAW_MODE, mode)
+        if mode == 'classic' and self.window.getProperty(PROP_STATE) == 'live_active':
+            self.publish_classic()
+
+    def set_observer(self, active):
+        owner = 'service' if active else ''
+        if self.get(PROP_OBSERVER) != owner:
+            self.window.setProperty(PROP_OBSERVER, owner)
+
+    def is_service_owned(self):
+        return self.window.getProperty(PROP_OBSERVER) == 'service'
+
+    def has_live_surface_claim(self):
+        return bool(self.window.getProperty(PROP_LIVE_SURFACE))
+
+    def is_live_for(self, surface):
+        return (self.is_service_owned()
+                and self.window.getProperty(PROP_DRAW_MODE) == 'live'
+                and self.window.getProperty(PROP_STATE) == 'live_active'
+                and self.window.getProperty(PROP_LIVE_SURFACE) == str(surface))
+
+    def is_locked_classic_fallback(self):
+        return (self.window.getProperty(PROP_DRAW_MODE) == 'classic'
+                and self.window.getProperty(PROP_STATE) == 'fallback_unavailable')
+
+    def is_live_draw_mode(self):
+        return self.window.getProperty(PROP_DRAW_MODE) == 'live'
+
+    def close(self):
+        self.window.setProperty(PROP_OBSERVER, '')
+        self.publish_draw_mode('classic')
+
+
 def _publish_classic(window):
-    from .i18n import current_locale
-    zh, en = glass_host.RUNTIME_LABELS['classic']
-    _publish_status(window, {'state': 'classic', 'label': en if current_locale() == 'en_gb' else zh})
+    _GlassWindowState(window).publish_classic()
 
 
 def _publish_status(window, status):
-    for key, value in (('Bobbi.Glass.State', status['state']),
-                       ('Bobbi.Glass.StateLabel', status['label'])):
-        if window.getProperty(key) != value:
-            window.setProperty(key, value)
+    _GlassWindowState(window).publish_status(status)
 
 
 def _is_master_profile():
@@ -291,14 +373,7 @@ def _draw_mode(status):
 
 
 def _publish_draw_mode(window, mode, surface=None):
-    live_surface = str(surface) if mode == 'live' else ''
-    if (window.getProperty('Bobbi.Glass.LiveSurface') or '') != live_surface:
-        window.setProperty('Bobbi.Glass.LiveSurface', live_surface)
-    key = 'Bobbi.Glass.DrawMode'
-    if window.getProperty(key) != mode:
-        window.setProperty(key, mode)
-    if mode == 'classic' and window.getProperty('Bobbi.Glass.State') == 'live_active':
-        _publish_classic(window)
+    _GlassWindowState(window).publish_draw_mode(mode, surface)
 
 
 # A mapped renderer can tint an unverified Python WindowXMLDialog before it has
@@ -360,7 +435,6 @@ class RendererWatch:
     def __init__(self):
         self.fresh = _fresh_profile()
         self.process = None
-        self.next_map_check = 0.0
         self.ce = coreelec()
         self._clear_frame()
         self.disabled = False
@@ -383,7 +457,7 @@ class RendererWatch:
         except (AttributeError, RuntimeError):
             return None
 
-    def _enable_default(self, xbmc, window):
+    def _enable_default(self, xbmc, state):
         binding, self.fresh = self.fresh, None
         if _requested(xbmc) or _has(xbmc, DISABLED):
             return
@@ -394,17 +468,17 @@ class RendererWatch:
         if same_profile():
             xbmc.executebuiltin('Skin.SetBool(' + AUTO + ')', True)
             if _has(xbmc, AUTO) and same_profile():
-                _publish_classic(window)
+                state.publish_classic()
 
     def _clear_frame(self):
         self.last_swaps, self.advancing, self.frame = None, False, None
         self.probe_since = None
 
     def _mapped(self):
-        # Bound both positive and negative results, including while stats advance.
-        now = time.monotonic()
-        if self.process is None or now >= self.next_map_check:
-            self.next_map_check = now + 4.0
+        # LD_PRELOAD mappings are fixed for the lifetime of this PID. Resolve
+        # /proc/<pid>/maps and the renderer .so SHA-256 once per process instead
+        # of polling kernel mmap_lock every 4 seconds; retry only on /proc error.
+        if self.process is None:
             self.process = glass_host.renderer_process(
                 HostOptics.proc_root, os.getpid(), boot.RUNTIME, HostOptics.storage)
         if self.process[0] is None or self.process[1] is None:
@@ -475,13 +549,13 @@ class RendererWatch:
     def tick(self):
         import xbmc
         import xbmcgui
-        window = xbmcgui.Window(10000)
+        state = _GlassWindowState(xbmcgui.Window(10000))
         mode, surface, observing = 'classic', None, False
         try:
             if (not self.ce and self.fresh is None) or xbmc.getSkinDir() != SKIN:
                 return
             if self.fresh is not None:
-                self._enable_default(xbmc, window)
+                self._enable_default(xbmc, state)
             if not self.ce or not _requested(xbmc) or not self._mapped():
                 return
             observing = True
@@ -490,12 +564,12 @@ class RendererWatch:
                 owned_86_present=False, runtime_dir=boot.RUNTIME,
                 process=self.process, max_stats_age_sec=4)
             # A settings query can revoke a surface between service polls.
-            if self.frame and self.frame[2] == 'live' and not window.getProperty('Bobbi.Glass.LiveSurface'):
+            if self.frame and self.frame[2] == 'live' and not state.has_live_surface_claim():
                 self._clear_frame()
             # Reading stats can span a dialog change. Only qualify the current window.
             surface = self._surface(xbmcgui)
             mode, status = self._surface_status(sample, surface)
-            _publish_status(window, status)
+            state.publish_status(status)
         finally:
             if mode == 'classic':
                 self._clear_frame()
@@ -503,16 +577,12 @@ class RendererWatch:
                 self.disabled, self.resume_until = False, 0.0
                 self.probe_window = None
                 self.probe_blocked = False
-            owner = 'service' if observing else ''
-            if (window.getProperty('Bobbi.Glass.Observer') or '') != owner:
-                window.setProperty('Bobbi.Glass.Observer', owner)
-            _publish_draw_mode(window, mode, surface)
+            state.set_observer(observing)
+            state.publish_draw_mode(mode, surface)
 
     def close(self):
         import xbmcgui
-        window = xbmcgui.Window(10000)
-        window.setProperty('Bobbi.Glass.Observer', '')
-        _publish_draw_mode(window, 'classic')
+        _GlassWindowState(xbmcgui.Window(10000)).close()
 
 
 def _awaiting_next_frame(status):
@@ -528,11 +598,8 @@ def _observed_status(status, gui, window):
     surface = RendererWatch._surface(gui)
     if not _qualified(surface):
         return _classic_surface(status)
-    if status['state'] == 'live_active' and not (
-            window.getProperty('Bobbi.Glass.Observer') == 'service'
-            and window.getProperty('Bobbi.Glass.DrawMode') == 'live'
-            and window.getProperty('Bobbi.Glass.State') == 'live_active'
-            and window.getProperty('Bobbi.Glass.LiveSurface') == str(surface)):
+    state = _GlassWindowState(window)
+    if status['state'] == 'live_active' and not state.is_live_for(surface):
         return _awaiting_next_frame(status)
     return status
 
@@ -555,22 +622,20 @@ def sync_runtime_property(host=None, *, opted_in=None):
     try:
         import xbmcgui
         window = xbmcgui.Window(10000)
+        state = _GlassWindowState(window)
         st = _observed_status(st, xbmcgui, window)
-        if (window.getProperty('Bobbi.Glass.Observer') == 'service'
-                and st['detail'] in ('STATS_EXPIRED','AWAITING_GLASS_DRAW',
-                                     'LIVE_RENDERING_CONFIRMED','RENDERER_RUNTIME_DISABLED',
+        if (state.is_service_owned()
+                and st['detail'] in ('STATS_EXPIRED', 'AWAITING_GLASS_DRAW',
+                                     'LIVE_RENDERING_CONFIRMED', 'RENDERER_RUNTIME_DISABLED',
                                      'AWAITING_NEXT_FRAME')):
             # The owner can compare observations on this surface; this
             # one-off query cannot. Explicit mode=0 and user-off still win.
-            if (window.getProperty('Bobbi.Glass.DrawMode') == 'classic'
-                    and window.getProperty('Bobbi.Glass.State') == 'fallback_unavailable'
-                    and st['detail'] != 'RENDERER_RUNTIME_DISABLED'):
+            if state.is_locked_classic_fallback() and st['detail'] != 'RENDERER_RUNTIME_DISABLED':
                 return _classic_surface(st)
-            if (st['detail'] != 'AWAITING_NEXT_FRAME'
-                    or window.getProperty('Bobbi.Glass.DrawMode') != 'live'):
+            if st['detail'] != 'AWAITING_NEXT_FRAME' or not state.is_live_draw_mode():
                 return st
-        _publish_status(window, st)
-        _publish_draw_mode(window, _draw_mode(st))
+        state.publish_status(st)
+        state.publish_draw_mode(_draw_mode(st))
     except (ImportError, AttributeError, RuntimeError):
         if st['state'] == 'live_active':
             return _awaiting_next_frame(st)

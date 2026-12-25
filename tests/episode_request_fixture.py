@@ -77,7 +77,7 @@ def produced_request(request_id, info_hash, season, episode, release_title,
         'lib.api.tmdbv3api.as_obj': SimpleNamespace(AsObj=type('FixtureAsObj', (), {})),
         'lib.api.tmdbv3api.tmdb': SimpleNamespace(TMDb=lambda: SimpleNamespace(language='zh-CN')),
         'lib.clients.tmdb.episode_order': SimpleNamespace(selected_release_binding=lambda *a: None),
-        'lib.utils.player.episode_identity': episode_identity,
+        'bobbi_core.episode_identity': episode_identity,
     }
     data = dict(selection_policy='exact', request_id=request_id, mode='tv', title=details['name'],
         ids={'tmdb_id': identifier}, tv_data=dict(season=season, episode=episode),

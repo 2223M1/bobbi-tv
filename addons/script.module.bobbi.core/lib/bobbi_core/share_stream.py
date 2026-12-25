@@ -1071,8 +1071,7 @@ class Handler(BaseHTTPRequestHandler):
         self.observation_state = owner.observation(entry)
         diagnostic = getattr(entry, 'diagnostic', None)
         self._next_peer_check = (0 if not head and diagnostic is None
-            and getattr(entry, 'iso_passthrough', False) and
-            entry.body.get('locator', '').startswith(('am6bqqdocs://', 'am6bsharelib://')) else None)
+            and entry.body.get('locator', '').startswith(('am6bqqdocs://', 'am6bsharelib://')) else None)
         if diagnostic is not None:
             self.observation_state.update(diagnostic_mode=diagnostic['mode'],
                 batch_budget_us=2000 if diagnostic['mode'] == 'open_range_microbatch' else 0)
@@ -1255,7 +1254,15 @@ class Handler(BaseHTTPRequestHandler):
             outcome = 'cancelled' if reason == 'SHARE_STOPPED' else 'failed'
             owner.report('STREAM_UNAVAILABLE')
             if not started and not getattr(self, 'progressive_started', False):
-                self.send_error(503)
+                status_code = 503
+                try:
+                    from bobbi_catalog.api import ShareError
+                    from bobbi_core.share_failure import PERMANENT
+                    if isinstance(exc, ShareError) and exc.code in PERMANENT:
+                        status_code = 410
+                except ImportError:
+                    pass
+                self.send_error(status_code)
             # After partial output close the socket; do not append an error
             # body or claim the remaining Content-Length reached a real EOF.
             self.close_connection = True

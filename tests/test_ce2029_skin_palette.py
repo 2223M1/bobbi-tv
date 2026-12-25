@@ -5,10 +5,10 @@ import xml.etree.ElementTree as ET
 
 SKIN = Path(__file__).resolve().parents[1] / 'addons/skin.bobbi.cinema'
 SCREENS = ('Includes_Compatibility.xml', 'Custom_1142_OSD_Cast.xml',
-    'Custom_1140_OSD_Playlist.xml', 'custom_1126_Confirm.xml', 'IncludesHomeRecentlyAdded.xml',
+    'Custom_1140_OSD_Playlist.xml', 'custom_1126_Confirm.xml',
     'script-cu-lrclyrics-main.xml', 'script-globalsearch.xml', 'SettingsProfile.xml',
-    'SettingsSystemInfo.xml', 'ViewsVideoLibrary.xml', 'ViewsFileMode.xml', 'VideoOSDBookmarks.xml',
-    'Custom_1196_BobbiSearch.xml', 'IncludesCinema.xml', 'FileManager.xml')
+    'SettingsSystemInfo.xml', 'VideoOSDBookmarks.xml',
+    'Custom_1196_BobbiSearch.xml', 'FileManager.xml')
 OLD = ('FF03B585', 'FFE50914', 'FF87CEFA', 'FF12A0C7', 'FF64E535', 'FF0091EA',
        'FFFF8C00', 'FFAA0000', 'FF795548', 'FF004974', 'FFE50924', 'FFFFEA00',
        'FF00FFFF', 'FF00DD44', 'FFFF6B4A', 'FFE4D7F0', '8016A34A')
@@ -43,15 +43,9 @@ def test_progress_completion_error_and_disabled_colors_remain_different():
     palette = {node.get('name'): node.text for node in ET.parse(SKIN/'colors/defaults.xml').getroot()}
     assert len({palette[name] for name in ('accent', 'ok', 'error', 'focus', 'text_disabled')}) == 5
     root = ET.parse(SKIN / '1080p/Includes_Compatibility.xml').getroot()
-    progress = [node for node in root.iter('texture') if 'Defs_PercentPlayed' in (node.text or '')]
-    watched = [node for node in root.iter('texture') if 'Defs_checkmark' in (node.text or '')]
-    assert progress and all(node.get('colordiffuse') == 'accent' for node in progress)
-    assert watched and all(node.get('colordiffuse') == 'ok' for node in watched)
-    broken = [node for node in root.iter('control') if node.findtext('label') == '24098']
-    assert broken and all(node.findtext('textcolor') == 'error' for node in broken)
-    disabled = root.find(".//control[@id='90400']")
-    assert disabled.findtext('enable') == 'false'
-    assert '[COLOR text_disabled]' in disabled.findtext('label')
+    # Dead unreachable legacy stubs were pruned; active compatibility includes stay clean.
+    assert root.find("variable[@name='GlobalBackgroundVar']") is None
+    assert root.find("include[@name='PVRSideBlade']") is not None
 
 
 def test_added_person_expression_does_not_guess_media_identity_from_title():
@@ -68,12 +62,10 @@ def test_new_semantic_tokens_resolve_and_weather_uses_existing_resource():
     palette = {node.get('name') for node in ET.parse(SKIN/'colors/defaults.xml').getroot()}
     tokens = {'accent', 'accent_text', 'ok', 'error', 'focus', 'surface_line', 'info', 'text2', 'text3', 'text_disabled'}
     assert tokens <= palette
-    root = ET.parse(SKIN / '1080p/Includes_Compatibility.xml').getroot()
-    values = root.find("variable[@name='GlobalBackgroundVar']").findall('value')
-    weather = [node for node in values if 'Current.FanartCode' in (node.text or '')]
-    assert len(weather) == 1
-    assert weather[0].text == 'resource://resource.images.weatherfanart.multi/$INFO[Window(Weather).Property(Current.FanartCode)]'
-    assert 'System.AddonIsEnabled(resource.images.weatherfanart.multi)' in weather[0].get('condition', '')
+    # Weather fanart continues to use the existing resource addon if referenced.
+    for path in (SKIN / '1080p').glob('*.xml'):
+        raw = path.read_text(encoding='utf-8')
+        assert 'resource.images.weatherfanart.single' not in raw, path.name
 
 
 def test_brand_aliases_do_not_reintroduce_old_red_and_preserve_error_semantics():

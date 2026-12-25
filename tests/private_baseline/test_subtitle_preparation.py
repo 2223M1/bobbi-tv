@@ -6,13 +6,13 @@ from uuid import uuid4
 
 import pytest
 
-from lib.cinema.ledger import Ledger
-from lib.cinema.preparation import PreparationQueue
-from lib.cinema.subtitle_preparation import SubtitlePreparation
-from lib.cinema.subtitle_store import SubtitleStore
-from lib.cinema.metadata_cache import MetadataCache
+from bobbi_core.ledger import Ledger
+from bobbi_core.preparation import PreparationQueue
+from bobbi_core.subtitle_preparation import SubtitlePreparation
+from bobbi_core.subtitle_store import SubtitleStore
+from bobbi_core.metadata_cache import MetadataCache
 from lib.cinema.prepared_protection import PreparedProtection
-from lib.cinema.prepared_resolver import PreparedResolver
+from bobbi_core.prepared_resolver import PreparedResolver
 from test_cinema_prepared_index_resolve import body
 from test_subtitle_pack import data, metadata, matcher
 from test_playback_authority import row
@@ -62,7 +62,7 @@ def subject(tmp_path, monkeypatch, matcher):
                 reads.append((url, start, end))
                 yield raw
             return chunks
-        monkeypatch.setattr('lib.cinema.subtitle_preparation.http_range_reader', reader)
+        monkeypatch.setattr('bobbi_core.subtitle_preparation.http_range_reader', reader)
         exports = []
         def export(s, r):
             exports.append(r['key'])

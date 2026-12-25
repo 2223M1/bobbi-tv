@@ -41,8 +41,7 @@ def test_weather_spinner_keeps_overlay_label_and_white_arrows_on_dark_background
 
 def test_legacy_button_focus_background_agrees_with_new_default_text():
     for name in ('Custom_1195_AM6BStreamingHub.xml', 'DialogPVRChannelManager.xml',
-                 'Includes_Compatibility.xml', 'SmartPlaylistEditor.xml', 'SmartPlaylistRule.xml',
-                 'IncludesGames.xml', 'IncludesHomeAM6BStreaming.xml'):
+                 'Includes_Compatibility.xml', 'SmartPlaylistEditor.xml', 'SmartPlaylistRule.xml'):
         for node in ET.parse(SKIN / name).iter('control'):
             if node.get('type') not in ('button', 'edit', 'radiobutton'):
                 continue

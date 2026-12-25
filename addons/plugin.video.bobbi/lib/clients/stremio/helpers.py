@@ -18,7 +18,7 @@ from lib.clients.stremio.constants import (
     STREMIO_USER_ADDONS,
     decode_selected_ids,
 )
-from lib.clients.stremio.protocol import is_safe_http_url
+from bobbi_core.http_policy import is_safe_http_url
 from lib.db.cached import cache
 from lib.utils.kodi.utils import kodilog
 

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <window type="dialog">
-  <defaultcontrol always="true">9810</defaultcontrol>
   <animation effect="fade" start="0" end="100" time="150" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowOpen</animation>
   <animation effect="fade" start="100" end="0" time="100" tween="cubic" easing="in" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowClose</animation>
   <controls>

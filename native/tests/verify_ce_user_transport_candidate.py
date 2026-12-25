@@ -181,7 +181,7 @@ def verify(build, actor_proof, negative_proof, profile):
     assert profile['build_kind'] == 'user_transport' and profile['deployment_authority'] is False, 'OFFLINE_PROFILE_ONLY'
     assert profile['required_actor_cases'] == list(CASES), 'PROFILE_ACTOR_CASES'
     assert profile['required_negative_controls'] == MUTANTS, 'PROFILE_NEGATIVE_CASES'
-    legacy = builder.module('user_transport_frozen_schema', ROOT/'ce-jsonrpc-schema-20261022/build_isolated.py')
+    legacy = builder.module('user_transport_frozen_schema', ROOT/'tests/fixtures/build_isolated.py')
     check_build(build, report, legacy.binary_method)
     predecessor = Path(profile['predecessor'])
     previous = builder.checked_predecessor(PROFILE, predecessor, sha)

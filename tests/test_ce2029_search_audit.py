@@ -30,7 +30,7 @@ def provider_gate(chain, monkeypatch):
                         sys.modules['lib.utils.kodi.utils'].get_setting)
     chain.package('lib.cinema', LIB/'cinema')
     chain.stub('lib.cinema._shared')
-    for name in ('utils.parsers.title_parser', 'utils.parsers.pack_parser',
+    for name in ('utils.parsers.title_parser',
                  'utils.general.source_resolution', 'utils.general.anime_identity',
                  'utils.general.processors'):
         chain.load('lib.'+name, LIB.joinpath(*name.split('.')).with_suffix('.py'))

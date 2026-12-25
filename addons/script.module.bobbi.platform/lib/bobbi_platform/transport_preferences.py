@@ -6,7 +6,7 @@ from pathlib import Path
 def load(root):
     path = Path(root) / 'share-transport.json'
     if not path.exists():
-        return False  # Untested installs retain the established block mode.
+        return True  # Progressive streaming avoids 8 MiB block open stalls; explicit 'block' stays supported.
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 256:
         raise ValueError('SHARE_PREFERENCE_INVALID')
     value = json.loads(path.read_text(encoding='utf-8'))

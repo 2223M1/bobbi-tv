@@ -1,84 +1,641 @@
-"""Compare shipped appearance files with a readable per-file review receipt.
+"""Semantic UI contract validator and binary visual-asset manifest check.
 
-Run without arguments to check. After reviewing a visual change, --record writes
-the new receipt. XML comments and the root addon's version have no visual effect.
-Rendering, focus and fallback behavior are tested separately through skin tests.
+Run without arguments to validate all semantic appearance contracts (XML parse,
+include/VAR/EXP/font integrity, focus graph, layout geometry, BOBILG glass tags,
+bilingual localization) plus the PNG artwork manifest. Use --record after
+intentionally changing PNG artwork. XML formatting, comments, Python modules,
+locales, and addon.xml versions are never SHA-locked here.
 """
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json
 from pathlib import Path
 import re
+import struct
 import sys
 import xml.etree.ElementTree as ET
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = Path('tests/fixtures/appearance.json')
-PATHS = ('addons/skin.bobbi.cinema',
-         'addons/plugin.video.bobbi/resources/skins/Default')
+ASSET_PATHS = (
+    'addons/skin.bobbi.cinema/media',
+    'addons/plugin.video.bobbi/resources/skins/Default/media',
+)
+SKIN_REL = Path('addons/skin.bobbi.cinema')
+PLUGIN_SKIN_DIRS = (
+    Path('addons/plugin.video.bobbi/resources/skins/Default/1080i'),
+    Path('addons/script.module.bobbi.platform/resources/skins/Default/1080i'),
+    Path('addons/script.bobbi.setup/resources/skins/Default/1080i'),
+)
+SPECIAL_SKIN_XMLS = frozenset({'Font.xml', 'Timers.xml', 'Pointer.xml', 'Includes.xml', 'Startup.xml', 'Home.xml'})
+BOBBI_FOCUS_WINDOWS = (
+    'Home.xml', 'MyVideoNav.xml', 'MyFavourites.xml', 'AddonBrowser.xml',
+    'MyMusicNav.xml', 'MyPics.xml', 'MyPrograms.xml', 'MyGames.xml',
+    'Settings.xml', 'SkinSettings.xml', 'SettingsCategory.xml',
+    'DialogButtonMenu.xml', 'DialogKeyboard.xml', 'DialogVideoInfo.xml',
+    'DialogContextMenu.xml', 'DialogSettings.xml', 'DialogAddonSettings.xml',
+    'VideoOSD.xml', 'Custom_1196_BobbiSearch.xml', 'Custom_1197_BobbiPersonal.xml',
+    'Custom_1198_BobbiAnime.xml', 'Custom_1199_HomeSection.xml',
+)
 
 
-def fingerprint(name, raw):
-    if name.endswith('.xml'):
-        if name.endswith('/addon.xml'):
-            raw, count = re.subn(rb'(<addon\s[^>]*\bversion=")[^"]*(")', rb'\1VERSION\2', raw, count=1)
-            if count != 1:
-                raise ValueError('Missing addon version in ' + name)
-        raw = ET.canonicalize(raw, with_comments=False).encode('utf-8')
-    return hashlib.sha256(raw).hexdigest()
-
-
-def capture(root=ROOT):
+def capture(root: Path = ROOT) -> dict[str, str]:
+    """Fingerprint genuine binary PNG visual assets only (never XML/code/locales)."""
     root = Path(root)
-    result = {}
-    for source in PATHS:
+    result: dict[str, str] = {}
+    for source in ASSET_PATHS:
         folder = root / source
         if not folder.is_dir():
-            raise ValueError('Appearance directory missing ' + source)
-        for path in sorted(folder.rglob('*')):
-            if '__pycache__' in path.parts or path.suffix == '.pyc':
-                continue
+            raise ValueError('Appearance artwork directory missing: ' + source)
+        for path in sorted(folder.rglob('*.png')):
             if path.is_symlink():
-                raise ValueError('Appearance symlink ' + str(path))
+                raise ValueError('Appearance symlink: ' + str(path))
             if path.is_file():
                 name = path.relative_to(root).as_posix()
-                result[name] = fingerprint(name, path.read_bytes())
+                result[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     return result
 
 
-def changes(expected, actual):
-    """Identify each changed file without reconstructing historical layouts."""
-    return {name: ('added' if name not in expected else
-                   'removed' if name not in actual else 'changed')
-            for name in sorted(expected.keys() | actual.keys())
-            if expected.get(name) != actual.get(name)}
+def changes(expected: dict[str, str], actual: dict[str, str]) -> dict[str, str]:
+    """Identify each added, removed, or changed PNG artwork file."""
+    return {
+        name: ('added' if name not in expected else
+               'removed' if name not in actual else 'changed')
+        for name in sorted(expected.keys() | actual.keys())
+        if expected.get(name) != actual.get(name)
+    }
 
 
-def load(path):
+def load(path: Path) -> dict[str, str]:
     return json.loads(Path(path).read_text(encoding='utf-8'))['files']
 
 
-def main(argv=None):
+def _crc8_bobilg(payload: bytes) -> int:
+    crc = 0x5A
+    for b_val in payload:
+        crc ^= b_val
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x07) & 0xFF if (crc & 0x80) else (crc << 1) & 0xFF
+    return crc
+
+
+def decode_bobilg_png(raw: bytes, label: str = '<png>') -> bytes:
+    """Decode and validate a 16x4 RGBA green-channel LSB BOBILG tag PNG."""
+    if raw[:8] != b'\x89PNG\r\n\x1a\n':
+        raise ValueError(f'{label}: invalid PNG signature')
+    pos = 8
+    idat = bytearray()
+    dims = None
+    while pos + 8 <= len(raw):
+        length = struct.unpack_from('>I', raw, pos)[0]
+        ctype = raw[pos + 4:pos + 8]
+        chunk = raw[pos + 8:pos + 8 + length]
+        pos += 12 + length
+        if ctype == b'IHDR':
+            dims = struct.unpack('>IIBBBBB', chunk)
+        elif ctype == b'IDAT':
+            idat.extend(chunk)
+        elif ctype == b'IEND':
+            break
+    if dims is None or dims[:4] != (16, 4, 8, 6):
+        raise ValueError(f'{label}: expected 16x4 8-bit RGBA, got {dims}')
+    decomp = zlib.decompress(bytes(idat))
+    stride = 16 * 4
+    prev = bytearray(stride)
+    pixels = bytearray()
+    idx = 0
+    for _ in range(4):
+        ftype = decomp[idx]
+        row = bytearray(decomp[idx + 1:idx + 1 + stride])
+        idx += 1 + stride
+        if ftype == 1:
+            for x in range(4, stride):
+                row[x] = (row[x] + row[x - 4]) & 0xFF
+        elif ftype == 2:
+            for x in range(stride):
+                row[x] = (row[x] + prev[x]) & 0xFF
+        elif ftype == 3:
+            for x in range(stride):
+                a = row[x - 4] if x >= 4 else 0
+                row[x] = (row[x] + ((a + prev[x]) >> 1)) & 0xFF
+        elif ftype == 4:
+            for x in range(stride):
+                a = row[x - 4] if x >= 4 else 0
+                b = prev[x]
+                c = prev[x - 4] if x >= 4 else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                row[x] = (row[x] + pr) & 0xFF
+        pixels.extend(row)
+        prev = row
+    msg = bytearray(16)
+    for i in range(64):
+        r, g, b, a = pixels[i * 4:i * 4 + 4]
+        if (r, b, a) != (255, 255, 255) or not (252 <= g <= 255):
+            raise ValueError(f'{label}: pixel {i} out of white/LSB range ({r},{g},{b},{a})')
+        msg[i >> 2] |= (g & 0x03) << ((3 - (i & 3)) * 2)
+    if bytes(msg[:6]) != b'BOBILG':
+        raise ValueError(f'{label}: missing BOBILG magic')
+    if _crc8_bobilg(bytes(msg[:15])) != msg[15]:
+        raise ValueError(f'{label}: BOBILG CRC-8 mismatch')
+    if msg[6] not in (1, 2):
+        raise ValueError(f'{label}: invalid BOBILG kind {msg[6]}')
+    return bytes(msg)
+
+
+def _parse_xml(path: Path) -> ET.Element:
+    return ET.fromstring(path.read_text(encoding='utf-8'))
+
+
+def _sub_params(value: str, params: dict[str, str]) -> str:
+    return re.sub(r'\$PARAM\[([^]]+)\]', lambda m: params.get(m[1], m[0]), value)
+
+
+def _load_skin_includes(skin_1080p: Path) -> tuple[set[str], dict[str, ET.Element]]:
+    loaded: set[str] = set()
+    defs: dict[str, ET.Element] = {}
+
+    def walk(filename: str) -> None:
+        if filename in loaded:
+            return
+        loaded.add(filename)
+        root = _parse_xml(skin_1080p / filename)
+        for child in root:
+            if child.tag == 'include' and child.get('file'):
+                walk(child.get('file'))
+            elif child.tag == 'include' and child.get('name'):
+                defs[child.get('name')] = child
+
+    walk('Includes.xml')
+    # Also scan window-local <include file="..."> declarations (e.g. Custom_1199 -> Includes_CustomSection.xml).
+    for xml_path in sorted(skin_1080p.glob('*.xml')):
+        root = _parse_xml(xml_path)
+        if root.tag == 'window':
+            for inc in root.iter('include'):
+                if inc.get('file'):
+                    walk(inc.get('file'))
+    return loaded, defs
+
+
+def validate_xml_integrity(root: Path = ROOT) -> list[str]:
+    """Validate XML parsing, zero orphan includes, and include/VAR/EXP/font resolution."""
+    root = Path(root)
+    skin_1080p = root / SKIN_REL / '1080p'
+    errors: list[str] = []
+
+    skin_docs: dict[str, tuple[str, ET.Element]] = {}
+    for xml_path in sorted(skin_1080p.glob('*.xml')):
+        raw = xml_path.read_text(encoding='utf-8')
+        try:
+            skin_docs[xml_path.name] = (raw, ET.fromstring(raw))
+        except ET.ParseError as exc:
+            errors.append(f'XML parse error in {xml_path.name}: {exc}')
+
+    plugin_docs: list[tuple[str, str, ET.Element]] = []
+    for rel_dir in PLUGIN_SKIN_DIRS:
+        folder = root / rel_dir
+        if not folder.is_dir():
+            continue
+        for xml_path in sorted(folder.glob('*.xml')):
+            raw = xml_path.read_text(encoding='utf-8')
+            try:
+                plugin_docs.append((xml_path.relative_to(root).as_posix(), raw, ET.fromstring(raw)))
+            except ET.ParseError as exc:
+                errors.append(f'XML parse error in {xml_path}: {exc}')
+
+    if errors:
+        return errors
+
+    loaded_includes, _ = _load_skin_includes(skin_1080p)
+    for name, (_, tree) in skin_docs.items():
+        if tree.tag != 'window' and name not in loaded_includes and name not in SPECIAL_SKIN_XMLS:
+            errors.append(f'Unloaded orphan skin XML: {name}')
+
+    defined_inc: set[str] = set()
+    defined_var: set[str] = set()
+    defined_exp: set[str] = set()
+    defined_font: set[str] = set()
+    unique_faces: set[tuple[str, str]] = set()
+
+    for name, (_, tree) in skin_docs.items():
+        if tree.tag == 'includes':
+            for node in tree:
+                nm = node.get('name')
+                if not nm:
+                    continue
+                if node.tag == 'include':
+                    defined_inc.add(nm)
+                elif node.tag == 'variable':
+                    defined_var.add(nm)
+                elif node.tag == 'expression':
+                    defined_exp.add(nm)
+        elif name == 'Font.xml':
+            for font in tree.findall('.//font'):
+                fn = (font.findtext('name') or '').strip()
+                ttf = (font.findtext('filename') or '').strip()
+                sz = (font.findtext('size') or '').strip()
+                if fn:
+                    defined_font.add(fn)
+                if ttf and sz:
+                    unique_faces.add((ttf, sz))
+                    if not (root / SKIN_REL / 'fonts' / ttf).is_file():
+                        errors.append(f'Font.xml references missing TTF: {ttf}')
+
+    if len(unique_faces) > 30:
+        errors.append(f'Font.xml exceeds ARM32 VSize face budget: {len(unique_faces)} unique (file,size) faces > 30')
+
+    for name, (raw, tree) in skin_docs.items():
+        for inc in tree.iter('include'):
+            if inc.get('file'):
+                if not (skin_1080p / inc.get('file')).is_file():
+                    errors.append(f'{name}: missing included file {inc.get("file")}')
+                if inc.get('content') and inc.get('content') not in defined_inc:
+                    errors.append(f'{name}: undefined include {inc.get("content")}')
+                continue
+            ref = inc.get('content') or (inc.text or '').strip()
+            if ref and '$PARAM[' not in ref and ref not in defined_inc:
+                errors.append(f'{name}: undefined include {ref}')
+        for ref in re.findall(r'\$(?:ESC)?VAR\[([^,\]]+)', raw):
+            if '$PARAM[' not in ref and ref not in defined_var:
+                errors.append(f'{name}: undefined $VAR[{ref}]')
+        for ref in re.findall(r'\$EXP\[([^\]]+)', raw):
+            if '$PARAM[' not in ref and ref not in defined_exp:
+                errors.append(f'{name}: undefined $EXP[{ref}]')
+        for node in tree.iter('font'):
+            if node.find('name') is not None:
+                continue
+            ref = (node.text or '').strip()
+            if ref and '$PARAM[' not in ref and ref not in defined_font:
+                errors.append(f'{name}: undefined <font>{ref}</font>')
+
+    for rel, raw, tree in plugin_docs:
+        for ref in re.findall(r'\$(?:ESC)?VAR\[([^,\]]+)', raw):
+            if '$PARAM[' not in ref and ref not in defined_var:
+                errors.append(f'{rel}: undefined $VAR[{ref}]')
+        for ref in re.findall(r'\$EXP\[([^\]]+)', raw):
+            if '$PARAM[' not in ref and ref not in defined_exp:
+                errors.append(f'{rel}: undefined $EXP[{ref}]')
+        for node in tree.iter('font'):
+            if node.find('name') is not None:
+                continue
+            ref = (node.text or '').strip()
+            if ref and '$PARAM[' not in ref and ref not in defined_font:
+                errors.append(f'{rel}: undefined <font>{ref}</font>')
+
+    return errors
+
+
+def validate_focus_graph(root: Path = ROOT) -> list[str]:
+    """Verify unconditional numeric focus targets resolve inside each window + empty-list guards."""
+    root = Path(root)
+    skin_1080p = root / SKIN_REL / '1080p'
+    _, defs = _load_skin_includes(skin_1080p)
+    errors: list[str] = []
+
+    def expand_window(node: ET.Element, params: dict[str, str], stack: tuple[str, ...]):
+        ids: set[str] = set()
+        edges: list[tuple[str, str, str, str | None]] = []
+        if node.tag == 'include' and (not node.get('file') or node.get('content')):
+            nm = _sub_params(node.get('content') or (node.text or '').strip(), params)
+            if nm in defs and nm not in stack:
+                defn = defs[nm]
+                args = {p.get('name'): _sub_params(p.get('default', p.text or ''), params) for p in defn.findall('param')}
+                args.update({p.get('name'): _sub_params(p.get('value', p.text or ''), params) for p in node.findall('param')})
+                body = defn.find('definition')
+                if body is None:
+                    body = defn
+                for child in body:
+                    if child.tag != 'param':
+                        ci, ce = expand_window(child, args, stack + (nm,))
+                        ids |= ci
+                        edges.extend(ce)
+            return ids, edges
+        if node.tag == 'control' and node.get('id'):
+            cid = _sub_params(node.get('id'), params)
+            if cid.isdecimal():
+                ids.add(cid)
+            for tag in ('onleft', 'onright', 'onup', 'ondown', 'onback'):
+                for edge in node.findall(tag):
+                    tgt = _sub_params((edge.text or '').strip(), params)
+                    cond = _sub_params(edge.get('condition'), params) if edge.get('condition') else None
+                    if tgt.isdecimal():
+                        edges.append((cid, tag, tgt, cond))
+        if node.tag == 'window':
+            dc = node.find('defaultcontrol')
+            if dc is not None and (dc.text or '').strip().isdecimal():
+                edges.append(('window', 'defaultcontrol', dc.text.strip(), None))
+        for child in node:
+            ci, ce = expand_window(child, params, stack)
+            ids |= ci
+            edges.extend(ce)
+        return ids, edges
+
+    for win_name in BOBBI_FOCUS_WINDOWS:
+        win_path = skin_1080p / win_name
+        if not win_path.is_file():
+            errors.append(f'Missing expected window XML: {win_name}')
+            continue
+        ids, edges = expand_window(_parse_xml(win_path), {}, ())
+        for src, tag, tgt, cond in edges:
+            if tgt in ids:
+                continue
+            if cond is not None:
+                # Statically false param-gated branch or optional-control guard
+                if re.search(r'(?:^|\+\s*)false(?:\s*\+|$)', cond):
+                    continue
+                if f'Control.IsVisible({tgt})' in cond:
+                    continue
+                if any(tok in cond for tok in ('$EXP[LibraryShelf]', '$EXP[PreviewSearch]', '$EXP[PreviewShow]', '$EXP[PreviewShowPlay]')):
+                    continue
+            errors.append(f'{win_name}: dead focus target {src}.{tag} -> {tgt} (cond={cond})')
+
+    for rel_dir in PLUGIN_SKIN_DIRS:
+        folder = root / rel_dir
+        if not folder.is_dir():
+            continue
+        for xml_path in sorted(folder.glob('*.xml')):
+            ids, edges = expand_window(_parse_xml(xml_path), {}, ())
+            for src, tag, tgt, cond in edges:
+                if tgt not in ids and (cond is None or f'Control.IsVisible({tgt})' not in cond):
+                    errors.append(f'{xml_path.name}: dead focus target {src}.{tag} -> {tgt}')
+
+    # Live empty-list focus guards (Control 50 & Control 9810)
+    myvideo = _parse_xml(skin_1080p / 'MyVideoNav.xml')
+    dc50 = myvideo.find('defaultcontrol')
+    if dc50 is not None and dc50.get('always') == 'true':
+        errors.append('MyVideoNav.xml: <defaultcontrol always="true">50 must not force empty list focus')
+
+    picker = _parse_xml(root / 'addons/script.module.bobbi.platform/resources/skins/Default/1080i/source-picker.xml')
+    dc9810 = picker.find('defaultcontrol')
+    if dc9810 is not None and dc9810.get('always') == 'true' and (dc9810.text or '').strip() == '9810':
+        errors.append('source-picker.xml: <defaultcontrol always="true">9810 must be removed (onInit sets focus)')
+
+    views = _parse_xml(skin_1080p / 'Includes_Views.xml')
+    for inc_name in ('StorefrontFilterStrip', 'PreviewPageControls', 'LibraryShelfNavigation'):
+        inc_node = views.find(f"include[@name='{inc_name}']")
+        if inc_node is None:
+            errors.append(f'Includes_Views.xml: missing include {inc_name}')
+            continue
+        for tag in ('ondown', 'onback', 'onright'):
+            for edge in inc_node.iter(tag):
+                if (edge.text or '').strip() == '50' and 'Integer.IsGreater(Container(50).NumItems,0)' not in (edge.get('condition') or ''):
+                    errors.append(f'Includes_Views.xml ({inc_name}): unguarded <{tag}>50</{tag}>')
+
+    timers = _parse_xml(skin_1080p / 'Timers.xml')
+    first_card = timers.find("timer[name='bobbi_first_card']")
+    if first_card is None:
+        errors.append('Timers.xml: missing bobbi_first_card timer')
+    else:
+        skip_action = next((a for a in first_card.findall('onstart') if (a.text or '').strip() == 'SetFocus(50,1,absolute)'), None)
+        if skip_action is None or 'Integer.IsGreater(Container(50).NumItems,1)' not in (skip_action.get('condition') or ''):
+            errors.append('Timers.xml: SetFocus(50,1,absolute) must be guarded by Integer.IsGreater(Container(50).NumItems,1)')
+
+    return errors
+
+
+def validate_layout_and_typography_contracts(root: Path = ROOT) -> list[str]:
+    """Verify key visual layout geometry, typography, and dialog contracts."""
+    root = Path(root)
+    skin = root / SKIN_REL
+    skin_1080p = skin / '1080p'
+    errors: list[str] = []
+
+    # 1. Palette tokens
+    colors = {c.get('name'): (c.text or '').strip() for c in _parse_xml(skin / 'colors/defaults.xml').iter('color')}
+    for token in ('classic_panel', 'glass_blur', 'focus', 'on_focus', 'accent', 'ok', 'error', 'text', 'text2', 'page_title'):
+        if token not in colors:
+            errors.append(f'colors/defaults.xml: missing semantic token {token}')
+    if colors.get('page_title') != 'FFCED1D8':
+        errors.append(f'colors/defaults.xml: page_title expected FFCED1D8, got {colors.get("page_title")!r}')
+
+    # 2. Control Center geometry & typography
+    cc = _parse_xml(skin_1080p / 'DialogButtonMenu.xml')
+    cc_group = cc.find(".//control[@id='9000']")
+    if cc_group is None or (cc_group.findtext('left'), cc_group.findtext('top'), cc_group.findtext('width')) != ('1421', '52', '437'):
+        errors.append('DialogButtonMenu.xml: Control Center cluster 9000 geometry drifted')
+    if len(cc.findall(".//control[@type='button']")) != 11:
+        errors.append('DialogButtonMenu.xml: expected 11 Control Center buttons')
+
+    # 3. DialogKeyboard gates & modal frame
+    kb_raw = (skin_1080p / 'DialogKeyboard.xml').read_text(encoding='utf-8')
+    kb_tree = ET.fromstring(kb_raw)
+    if 'true) + !Control.IsVisible(310)</visible>' not in kb_raw:
+        errors.append('DialogKeyboard.xml: missing !Control.IsVisible(310) visibility gate')
+    for row_id in ('312', '8100', '8001', '8002', '8003', '8004'):
+        row = kb_tree.find(f".//control[@id='{row_id}']")
+        if row is None or row.findtext('onleft') != 'noop' or row.findtext('onright') != '9000':
+            errors.append(f'DialogKeyboard.xml: control {row_id} must wire onleft=noop, onright=9000')
+    dialogs_tree = _parse_xml(skin_1080p / 'Includes_Dialogs.xml')
+    modal_textures = [
+        (tex.text or '').strip()
+        for tex in dialogs_tree.iter('texture')
+        if tex.get('diffuse') == 'bobbi/glass/lg-modal-panel.png'
+    ]
+    if len(modal_textures) < 3 or any(t != 'bobbi/glass/glass-modal.png' for t in modal_textures):
+        errors.append(f'Includes_Dialogs.xml: every lg-modal-panel texture must be bobbi/glass/glass-modal.png (got {modal_textures})')
+
+    # 4. Includes_Views row & grid width contracts
+    views_tree = _parse_xml(skin_1080p / 'Includes_Views.xml')
+    for row_inc in ('MenuRow', 'FileRow'):
+        inc_node = views_tree.find(f"include[@name='{row_inc}']")
+        widths = [w.text for w in inc_node.iter('width') if w.text == '1194'] if inc_node is not None else []
+        if len(widths) != 2:
+            errors.append(f'Includes_Views.xml: {row_inc} expected 2 labels with <width>1194</width> (got {len(widths)})')
+
+    # 5. Home hero / rail / SideNav performance & layout contracts
+    home = _parse_xml(skin_1080p / 'Home.xml')
+    vp = home.find(".//control[@id='9000']")
+    if vp is None or (vp.findtext('top'), vp.findtext('height')) != ('580', '420'):
+        errors.append('Home.xml: viewport 9000 geometry drifted')
+    inc_home = _parse_xml(skin_1080p / 'Includes_Home.xml')
+    for rail_inc in ('HomeRail', 'HomeRailWide'):
+        lst = inc_home.find(f"include[@name='{rail_inc}']/definition/control/control[@type='list']")
+        for layout in ('itemlayout', 'focusedlayout'):
+            vis = lst.find(f'{layout}/control').findtext('visible') if lst is not None else None
+            if vis != 'String.IsEqual(Control.GetLabel(9791),$PARAM[id]) | String.IsEqual(Control.GetLabel(9792),$PARAM[id])':
+                errors.append(f'Includes_Home.xml: {rail_inc}/{layout} missing 9791|9792 visibility gate')
+    inc_root = _parse_xml(skin_1080p / 'Includes.xml')
+    row_group = inc_root.find("include[@name='SideNavSpaceRow']/definition/control[@type='group']")
+    if row_group is None or row_group.findtext('visible') != 'ControlGroup(9700).HasFocus()':
+        errors.append('Includes.xml: SideNavSpaceRow must be gated on ControlGroup(9700).HasFocus()')
+
+    rails_gen = _parse_xml(skin_1080p / 'Includes_HomeRails.generated.xml')
+    hero_gen = _parse_xml(skin_1080p / 'Includes_HomeHero.generated.xml')
+    for var_name in ('StagePlot', 'StageTitlePrimary'):
+        v = rails_gen.find(f"variable[@name='{var_name}']")
+        if v is None or len(v) != 8:
+            errors.append(f'Includes_HomeRails.generated.xml: {var_name} must have 8 branches (got {len(v) if v is not None else None})')
+    hnr = hero_gen.find("variable[@name='HomeNextRail']")
+    if hnr is None or len(hnr) > 56:
+        errors.append(f'Includes_HomeHero.generated.xml: HomeNextRail exceeded 56-branch budget ({len(hnr) if hnr is not None else None})')
+
+    # 6. Plugin dialog geometry contracts
+    plugin_1080i = root / 'addons/plugin.video.bobbi/resources/skins/Default/1080i'
+    ssd = _parse_xml(plugin_1080i / 'source_select_direct.xml')
+    ssd_list = ssd.find(".//control[@id='1000']")
+    ssd_w764 = [
+        lbl for lbl in (ssd_list.iter('control') if ssd_list is not None else ())
+        if lbl.get('type') == 'label' and lbl.findtext('left') == '80' and lbl.findtext('width') == '764'
+    ]
+    if len(ssd_w764) != 8:
+        errors.append(f'source_select_direct.xml: expected 8 wide row labels with <width>764</width> (got {len(ssd_w764)})')
+
+    cd = _parse_xml(plugin_1080i / 'customdialog.xml')
+    coords = cd.find('coordinates')
+    top_group = cd.find('controls/control')
+    if (coords is None or (coords.findtext('width'), coords.findtext('height')) != ('1000', '520')
+            or top_group is None or (top_group.findtext('width'), top_group.findtext('height')) != ('1000', '520')):
+        errors.append('customdialog.xml: expected 1000x520 window coordinates and main group')
+    if (cd.findtext('defaultcontrol') or '').strip() != '32503':
+        errors.append('customdialog.xml: expected defaultcontrol 32503')
+
+    ss = _parse_xml(plugin_1080i / 'search_status.xml')
+    ss_modal = next(
+        (tex for tex in ss.iter('texture') if tex.get('diffuse') == 'bobbi/glass/lg-modal-panel.png'),
+        None,
+    )
+    if ss_modal is None or ss_modal.get('colordiffuse') != 'FF50545C' or ss_modal.get('border') != '46':
+        errors.append('search_status.xml: expected modal panel colordiffuse="FF50545C" border="46"')
+
+    return errors
+
+
+def validate_glass_tags_and_optin(root: Path = ROOT) -> list[str]:
+    """Validate every BOBILG 16x4 LSB PNG CRC-8 + mirror parity + BobbiGlassEnabled gating."""
+    root = Path(root)
+    skin_glass = root / SKIN_REL / 'media/bobbi/glass'
+    plugin_glass = root / 'addons/plugin.video.bobbi/resources/skins/Default/media/bobbi/glass'
+    errors: list[str] = []
+
+    lg_pngs = sorted(skin_glass.glob('lg-*.png'))
+    if len(lg_pngs) < 19:
+        errors.append(f'Expected >=19 lg-*.png tags, found {len(lg_pngs)}')
+    for png in lg_pngs:
+        raw = png.read_bytes()
+        mirror = plugin_glass / png.name
+        if not mirror.is_file() or mirror.read_bytes() != raw:
+            errors.append(f'Glass tag mirror mismatch: {png.name}')
+        try:
+            decode_bobilg_png(raw, png.name)
+        except ValueError as exc:
+            errors.append(str(exc))
+
+    vars_tree = _parse_xml(root / SKIN_REL / '1080p/Variables.xml')
+    enabled_expr = (vars_tree.findtext("expression[@name='BobbiGlassEnabled']") or '').strip()
+    if enabled_expr != '[Skin.HasSetting(BobbiLiquidGlassEnabled) | Skin.HasSetting(BobbiLiquidGlassAuto)]':
+        errors.append(f'Variables.xml: BobbiGlassEnabled must stay opt-in/auto gated (got {enabled_expr!r})')
+    capture_expr = (vars_tree.findtext("expression[@name='BobbiGlassCapture']") or '').strip()
+    if '$EXP[BobbiGlassEnabled]' not in capture_expr or 'Bobbi.Glass.DrawMode' not in capture_expr:
+        errors.append('Variables.xml: BobbiGlassCapture must require $EXP[BobbiGlassEnabled] and DrawMode')
+
+    for folder in (root / SKIN_REL / '1080p', root / 'addons/plugin.video.bobbi/resources/skins/Default/1080i'):
+        for xml_path in sorted(folder.glob('*.xml')):
+            for ctrl in _parse_xml(xml_path).iter('control'):
+                for tex in ctrl.findall('texture'):
+                    if 'lg-barrier-' not in (tex.text or ''):
+                        continue
+                    cond = ctrl.findtext('visible') or ''
+                    if tex.text.endswith('/lg-barrier-cc-backdrop.png'):
+                        if cond != '!$EXP[BobbiGlassCapture]':
+                            errors.append(f'{xml_path.name}: cc-backdrop barrier must gate on !$EXP[BobbiGlassCapture]')
+                    elif '$EXP[BobbiGlassCapture]' not in cond and not (
+                        'Bobbi.Glass.DrawMode' in cond and ',probe)' in cond and ',live)' in cond
+                    ):
+                        errors.append(f'{xml_path.name}: barrier {tex.text} missing glass capture gate')
+    return errors
+
+
+def validate_bilingual_localization(root: Path = ROOT) -> list[str]:
+    """Validate dual-language $LOCALIZE[31xxx/32xxx] coverage across zh_cn and en_gb."""
+    root = Path(root)
+    skin = root / SKIN_REL
+    errors: list[str] = []
+    locales: dict[str, dict[int, str]] = {}
+    for locale in ('zh_cn', 'en_gb'):
+        po_path = skin / 'language' / f'resource.language.{locale}' / 'strings.po'
+        if not po_path.is_file():
+            errors.append(f'Missing skin strings.po for {locale}')
+            continue
+        raw = po_path.read_text(encoding='utf-8')
+        keys = [int(k) for k in re.findall(r'^msgctxt\s+"#(\d+)"', raw, re.M)]
+        if len(keys) != len(set(keys)):
+            errors.append(f'Duplicate msgctxt IDs in {locale} strings.po')
+        entries: dict[int, str] = {}
+        for m in re.finditer(
+            r'msgctxt\s+"#(\d+)"\s+msgid\s+"((?:[^"\\]|\\.)*)"\s+msgstr\s+"((?:[^"\\]|\\.)*)"',
+            raw,
+        ):
+            cid = int(m.group(1))
+            entries[cid] = m.group(3) if m.group(3) else m.group(2)
+        locales[locale] = entries
+
+    if len(locales) == 2:
+        zh_keys, en_keys = set(locales['zh_cn']), set(locales['en_gb'])
+        if zh_keys != en_keys:
+            errors.append(f'zh_cn/en_gb PO key mismatch: only_zh={sorted(zh_keys - en_keys)[:5]} only_en={sorted(en_keys - zh_keys)[:5]}')
+        cjk_leaks = [
+            cid for cid, val in locales['en_gb'].items()
+            if 31000 <= cid <= 31999 and re.search(r'[\u4e00-\u9fff]', val)
+        ]
+        if cjk_leaks:
+            errors.append(f'CJK characters leaked into en_gb strings.po IDs: {cjk_leaks[:10]}')
+        for xml_path in sorted((skin / '1080p').glob('*.xml')):
+            raw = xml_path.read_text(encoding='utf-8')
+            for sid in re.findall(r'\$LOCALIZE\[(3[12]\d{3})\b', raw):
+                cid = int(sid)
+                if cid not in zh_keys or cid not in en_keys:
+                    errors.append(f'{xml_path.name}: missing $LOCALIZE[{cid}] in zh_cn/en_gb')
+    return errors
+
+
+def validate_semantics(root: Path = ROOT) -> list[str]:
+    """Run all semantic appearance contract validators."""
+    errors: list[str] = []
+    errors.extend(validate_xml_integrity(root))
+    errors.extend(validate_focus_graph(root))
+    errors.extend(validate_layout_and_typography_contracts(root))
+    errors.extend(validate_glass_tags_and_optin(root))
+    errors.extend(validate_bilingual_localization(root))
+    return errors
+
+
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--record', action='store_true', help='Record the reviewed current files')
+    parser.add_argument('--record', action='store_true', help='Record reviewed binary PNG artwork manifest')
     parser.add_argument('--root', type=Path, default=ROOT)
     parser.add_argument('--snapshot', type=Path, default=None)
+    parser.add_argument('--assets-only', action='store_true', help='Skip semantic XML checks and check PNG assets only')
     args = parser.parse_args(argv)
     target = args.snapshot or args.root / SNAPSHOT
     actual = capture(args.root)
     if args.record:
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(dict(schema=1, files=actual), ensure_ascii=False, indent=2) + '\n',
-                          encoding='utf-8', newline='\n')
-        print('Recorded', len(actual), 'appearance files in', target)
+        target.write_text(
+            json.dumps({'schema': 2, 'kind': 'visual-png-assets', 'files': actual}, ensure_ascii=False, indent=2) + '\n',
+            encoding='utf-8', newline='\n',
+        )
+        print('Recorded', len(actual), 'PNG artwork files in', target)
         return 0
+    failed = False
+    if not args.assets_only:
+        sem_errors = validate_semantics(args.root)
+        for err in sem_errors:
+            print('SEMANTIC:', err)
+        if sem_errors:
+            failed = True
     different = changes(load(target), actual)
     for name, reason in different.items():
         print(reason, name)
     if different:
-        print('Review these files, then record their intended appearance with --record.')
+        print('Review these PNG files, then record intended artwork changes with --record.')
+        failed = True
+    if failed:
         return 1
-    print('Appearance matches', len(actual), 'reviewed files')
+    print('Semantic contracts passed and', len(actual), 'PNG artwork assets match')
     return 0
 
 

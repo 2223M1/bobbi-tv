@@ -552,7 +552,20 @@ class FontCache:
         with self.ledger.transaction():
             self.ledger.db.execute("DELETE FROM font_leases WHERE owner=?", (owner,))
 
-    def prune(self, idle, limit=FONT_CACHE_SOFT_BYTES):
+    def total_bytes(self):
+        return sum(json.loads(row[0])["bytes"]
+                   for row in self.ledger.db.execute("SELECT payload FROM font_objects"))
+
+    def needs_prune(self, extra_bytes=0, limit=None):
+        if limit is None:
+            from bobbi_core import fonts as _fonts
+            limit = _fonts.FONT_CACHE_SOFT_BYTES
+        return self.total_bytes() + max(0, int(extra_bytes)) > limit
+
+    def prune(self, idle, limit=None):
+        if limit is None:
+            from bobbi_core import fonts as _fonts
+            limit = _fonts.FONT_CACHE_SOFT_BYTES
         if idle() is not True:
             return {"status": "PAUSED_DURING_PLAYBACK", "removed": []}
         with self.ledger.transaction():

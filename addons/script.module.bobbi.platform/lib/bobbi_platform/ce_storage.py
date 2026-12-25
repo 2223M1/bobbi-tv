@@ -385,7 +385,6 @@ class Maintenance:
             raise UpdateError('STORAGE_SESSION_REQUIRED')
         state = self.installer._read()
         rows = [(path, _identity(path, self.work)) for path in self._candidates()]
-        budget = [SCAN_FILES, SCAN_BYTES]
         device = self.work.stat().st_dev
         protected, complete, legacy = 0, True, 0
         unknown, unknown_bytes = 0, 0
@@ -396,9 +395,12 @@ class Maintenance:
                 complete = False
                 break
             if re.fullmatch('[a-f0-9]{32}', path.name):
-                size, known = footprint(path, budget, device)
+                # Bound each transaction tree independently so scanning many
+                # historic directories never exhausts the budget and locks out cleanup.
+                size, known = footprint(path, [SCAN_FILES, SCAN_BYTES], device)
                 receipt = retired_transaction(self.work, path.name, state) if known else None
-                preparing = preparation_transaction(self.work, path.name, state, budget) if known and not receipt else None
+                preparing = (preparation_transaction(self.work, path.name, state, [SCAN_FILES, SCAN_BYTES])
+                             if known and not receipt else None)
                 if receipt:
                     retired.append((path, receipt))
                     retired_bytes += size
@@ -412,7 +414,7 @@ class Maintenance:
                         unknown_bytes += size
                 complete = complete and known
                 if not state or path.name != state['tx']: legacy += 1
-        handoff, downloads_complete = footprint(self.work/'downloads', budget, device)
+        handoff, downloads_complete = footprint(self.work/'downloads', [SCAN_FILES, SCAN_BYTES], device)
         plan = dict(reclaimable_bytes=sum(identity[2] for _, identity in rows), files=len(rows),
                     free_bytes=shutil.disk_usage(self.work).free,
                     protected_transaction_bytes=protected, protected_sizes_complete=complete,

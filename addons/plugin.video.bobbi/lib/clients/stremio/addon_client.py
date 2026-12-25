@@ -11,7 +11,7 @@ from lib.api.stremio.models import Meta, MetaPreview, Stream
 from lib.clients.base import BaseClient, TorrentStream
 from lib.clients.stremio.helpers import get_addon_by_key, get_addon_display_name
 from lib.domain.stremio import classify, normalize_stream
-from lib.clients.stremio.protocol import (
+from bobbi_core.http_policy import (
     build_resource_url,
     cache_ttl_seconds,
     configured_addon_url_validator,

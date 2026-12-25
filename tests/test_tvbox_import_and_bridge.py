@@ -95,12 +95,10 @@ def import_server(monkeypatch, tmp_path):
         decode_selected_ids=lambda v: list(v or []),
         encode_selected_ids=lambda v: list(v),
     )
-    stub_mod(
-        'lib.clients.stremio.protocol',
-        MAX_RESOURCE_JSON_BYTES=65536,
-        is_safe_http_url=lambda u: True,
-        request_with_safe_redirects=lambda *a, **kw: None,
-    )
+    from bobbi_core import http_policy as _http_policy
+    monkeypatch.setattr(_http_policy, 'MAX_RESOURCE_JSON_BYTES', 65536)
+    monkeypatch.setattr(_http_policy, 'is_safe_http_url', lambda u: True)
+    monkeypatch.setattr(_http_policy, 'request_with_safe_redirects', lambda *a, **kw: None)
     stub_mod('lib.db.cached', cache=SimpleNamespace(get=lambda k: None, set=lambda *a, **kw: None))
     stub_mod('lib.utils.general.utils', USER_AGENT_HEADER={'User-Agent': 'test'})
     stub_mod('lib.utils.kodi.utils', kodilog=lambda *a: None, ADDON_PATH=str(PLUGIN), translation=lambda i: f'L{i}', notification=lambda *a: None)

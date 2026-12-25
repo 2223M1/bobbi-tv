@@ -3,3 +3,15 @@
 # A unified diff represents an empty, unchanged source line by a single
 # space. These byte-pinned CE inputs must keep that context marker.
 native/patches/ce-*.patch whitespace=-blank-at-eol
+
+# Generated skin XML (produced by tools/generate_home_rails.py)
+addons/skin.bobbi.cinema/1080p/*.generated.xml linguist-generated=true
+
+# Vendored, legacy, and non-primary-target directories
+third_party/** linguist-vendored=true
+native/tests/third_party/** linguist-vendored=true
+native/windows/** linguist-vendored=true
+android/** linguist-vendored=true
+native/android-host/** linguist-vendored=true
+addons/script.module.bobbi.platform/lib/bobbi_platform/_vendor/** linguist-vendored=true
+addons/plugin.video.bobbi/lib/vendor/** linguist-vendored=true

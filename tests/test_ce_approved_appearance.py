@@ -1,9 +1,15 @@
-"""Review today's shipped appearance, with failures localized to a file.
+"""Semantic skin, layout, focus-graph, glass-tag, and localization contracts.
 
-Focus, navigation, empty states, glass fallback and generated selectors have
-behavioral tests in test_skin_*, test_home_* and test_glass_*. The snapshot
-protects the remaining artwork and geometry without reversing years of edits.
+Replaces raw per-file XML/Python/locale SHA-256 locks with true semantic checks:
+- XML parse + <include>/$VAR/$EXP/<font> reference integrity & 0 orphan XMLs
+- Expanded focus-graph target resolution & empty-list guards (Control 50 / 9810)
+- Critical visual layout, Control Center, DialogKeyboard, Home, & dialog contracts
+- Glass 16x4 BOBILG LSB PNG CRC-8 + mirror parity + $EXP[BobbiGlassEnabled] gating
+- Dual-language $LOCALIZE[31xxx] coverage across zh_cn and en_gb
+- Binary PNG artwork manifest (without locking XML whitespace, comments, or code)
 """
+from __future__ import annotations
+
 import importlib.util
 import json
 from pathlib import Path
@@ -11,76 +17,133 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location('appearance_snapshot', ROOT/'tools/appearance_snapshot.py')
-snapshot = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(snapshot)
+SPEC = importlib.util.spec_from_file_location('appearance_snapshot', ROOT / 'tools/appearance_snapshot.py')
+snapshot = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(snapshot)
 
 
-def test_reviewed_appearance():
-    expected = snapshot.load(ROOT/snapshot.SNAPSHOT)
+def test_xml_parse_and_reference_integrity():
+    assert snapshot.validate_xml_integrity(ROOT) == []
+
+
+def test_focus_graph_targets_and_empty_list_guards():
+    assert snapshot.validate_focus_graph(ROOT) == []
+
+
+def test_critical_layout_and_typography_contracts():
+    assert snapshot.validate_layout_and_typography_contracts(ROOT) == []
+
+
+def test_glass_bobilg_crc8_and_optin_gating():
+    assert snapshot.validate_glass_tags_and_optin(ROOT) == []
+
+
+def test_bilingual_localize_31xxx_coverage():
+    assert snapshot.validate_bilingual_localization(ROOT) == []
+
+
+def test_png_visual_artwork_manifest_matches_and_excludes_non_artwork():
+    data = json.loads((ROOT / snapshot.SNAPSHOT).read_text(encoding='utf-8'))
+    assert data['schema'] == 2
+    expected = data['files']
+    assert expected and all(name.endswith('.png') for name in expected)
+    assert not any(name.endswith(('.xml', '.py', '.po', '.json', '.txt', '.xsp', '.conf')) for name in expected)
     different = snapshot.changes(expected, snapshot.capture(ROOT))
-    assert not different, '\n'.join(f'{reason} {name}' for name, reason in different.items())
+    assert not different, '\n'.join(f'{reason} {name}' for reason, name in different.items())
 
 
-@pytest.mark.parametrize('name, needle, changed', [
-    ('skin.bobbi.cinema/1080p/Includes_Views.xml',
-     b'<width>1194</width>', b'<width>1195</width>'),
-    ('skin.bobbi.cinema/colors/defaults.xml', b'FFCED1D8', b'FFCED1D9'),
-    ('plugin.video.bobbi/resources/skins/Default/1080i/source_select_direct.xml',
-     b'<width>764</width>', b'<width>763</width>'),
-    ('plugin.video.bobbi/resources/skins/Default/1080i/customdialog.xml',
-     b'<width>1000</width><height>520</height>', b'<width>1001</width><height>520</height>'),
-    ('plugin.video.bobbi/resources/skins/Default/1080i/customdialog.xml',
-     b'<defaultcontrol always="true">32503</defaultcontrol>', b'<defaultcontrol always="true">32502</defaultcontrol>'),
-    ('plugin.video.bobbi/resources/skins/Default/1080i/search_status.xml',
-     b'colordiffuse="FF50545C" border="46"', b'colordiffuse="FF50545D" border="46"'),
-    ('skin.bobbi.cinema/1080p/Variables.xml',
-     b'Skin.HasSetting(BobbiLiquidGlassAuto)', b'true'),
-    ('skin.bobbi.cinema/1080p/DialogKeyboard.xml',
-     b'true) + !Control.IsVisible(310)</visible>', b'true)</visible>'),
-    ('skin.bobbi.cinema/1080p/DialogKeyboard.xml',
-     b'<onleft>noop</onleft><onright>9000</onright>', b'<onleft>9000</onleft><onright>9000</onright>'),
-    ('skin.bobbi.cinema/1080p/Includes_Dialogs.xml',
-     b'bobbi/glass/glass-modal.png', b'bobbi/glass/modal-glass.png'),
+@pytest.mark.parametrize('rel_path, needle, mutated, check_fn, expected_substr', [
+    ('addons/skin.bobbi.cinema/1080p/Includes_Views.xml',
+     '<width>1194</width>', '<width>1195</width>',
+     'validate_layout_and_typography_contracts', '1194'),
+    ('addons/skin.bobbi.cinema/colors/defaults.xml',
+     'FFCED1D8', 'FFCED1D9',
+     'validate_layout_and_typography_contracts', 'FFCED1D8'),
+    ('addons/plugin.video.bobbi/resources/skins/Default/1080i/source_select_direct.xml',
+     '<width>764</width>', '<width>763</width>',
+     'validate_layout_and_typography_contracts', '764'),
+    ('addons/plugin.video.bobbi/resources/skins/Default/1080i/customdialog.xml',
+     '<width>1000</width><height>520</height>', '<width>1001</width><height>520</height>',
+     'validate_layout_and_typography_contracts', '1000x520'),
+    ('addons/plugin.video.bobbi/resources/skins/Default/1080i/customdialog.xml',
+     '<defaultcontrol always="true">32503</defaultcontrol>', '<defaultcontrol always="true">32502</defaultcontrol>',
+     'validate_layout_and_typography_contracts', '32503'),
+    ('addons/plugin.video.bobbi/resources/skins/Default/1080i/search_status.xml',
+     'colordiffuse="FF50545C" border="46"', 'colordiffuse="FF50545D" border="46"',
+     'validate_layout_and_typography_contracts', 'FF50545C'),
+    ('addons/skin.bobbi.cinema/1080p/Variables.xml',
+     '[Skin.HasSetting(BobbiLiquidGlassEnabled) | Skin.HasSetting(BobbiLiquidGlassAuto)]', 'true',
+     'validate_glass_tags_and_optin', 'BobbiGlassEnabled'),
+    ('addons/skin.bobbi.cinema/1080p/DialogKeyboard.xml',
+     'true) + !Control.IsVisible(310)</visible>', 'true)</visible>',
+     'validate_layout_and_typography_contracts', '310'),
+    ('addons/skin.bobbi.cinema/1080p/DialogKeyboard.xml',
+     '<onleft>noop</onleft><onright>9000</onright>', '<onleft>9000</onleft><onright>9000</onright>',
+     'validate_layout_and_typography_contracts', '9000'),
+    ('addons/skin.bobbi.cinema/1080p/Includes_Dialogs.xml',
+     'bobbi/glass/glass-modal.png', 'bobbi/glass/modal-glass.png',
+     'validate_layout_and_typography_contracts', 'glass-modal.png'),
+    ('addons/skin.bobbi.cinema/1080p/Home.xml',
+     '<include>HomeStage</include>', '<include>NonExistentIncludeXYZ</include>',
+     'validate_xml_integrity', 'undefined include NonExistentIncludeXYZ'),
+    ('addons/skin.bobbi.cinema/1080p/Home.xml',
+     '$VAR[HomeContentFocus]', '$VAR[UndefinedVarXYZ]',
+     'validate_xml_integrity', 'undefined $VAR[UndefinedVarXYZ]'),
+    ('addons/skin.bobbi.cinema/1080p/Home.xml',
+     '$EXP[BobbiHomeUpdating]', '$EXP[UndefinedExpXYZ]',
+     'validate_xml_integrity', 'undefined $EXP[UndefinedExpXYZ]'),
+    ('addons/skin.bobbi.cinema/1080p/Home.xml',
+     '<font>Hero60</font>', '<font>UndefinedFontXYZ</font>',
+     'validate_xml_integrity', 'undefined <font>UndefinedFontXYZ</font>'),
+    ('addons/skin.bobbi.cinema/1080p/MyVideoNav.xml',
+     '<defaultcontrol>50</defaultcontrol>', '<defaultcontrol always="true">50</defaultcontrol>',
+     'validate_focus_graph', 'always="true"'),
+    ('addons/skin.bobbi.cinema/1080p/DialogButtonMenu.xml',
+     '<ondown>9011</ondown>', '<ondown>999999</ondown>',
+     'validate_focus_graph', 'dead focus target'),
+    ('addons/skin.bobbi.cinema/1080p/Home.xml',
+     '$LOCALIZE[31560]', '$LOCALIZE[31999]',
+     'validate_bilingual_localization', '31999'),
 ])
-def test_snapshot_reports_the_exact_changed_file(monkeypatch, name, needle, changed):
-    target = ROOT/'addons'/name
-    read_bytes = Path.read_bytes
-    assert needle in read_bytes(target)
+def test_semantic_contracts_catch_real_visual_and_gating_regressions(
+    monkeypatch, rel_path, needle, mutated, check_fn, expected_substr
+):
+    target = ROOT / rel_path
+    orig_read_text = Path.read_text
+    assert needle in orig_read_text(target, encoding='utf-8')
 
-    def altered(path):
-        raw = read_bytes(path)
-        return raw.replace(needle, changed, 1) if path == target else raw
+    def patched_read_text(self, *args, **kwargs):
+        txt = orig_read_text(self, *args, **kwargs)
+        return txt.replace(needle, mutated, 1) if self == target else txt
 
-    monkeypatch.setattr(Path, 'read_bytes', altered)
-    expected = snapshot.load(ROOT/snapshot.SNAPSHOT)
-    assert snapshot.changes(expected, snapshot.capture(ROOT)) == {'addons/' + name: 'changed'}
-
-
-def test_xml_comments_and_addon_version_do_not_change_appearance():
-    before = b'<addon id="skin.bobbi.cinema" version="0.1.1"><extension point="skin" /></addon>'
-    after = before.replace(b'0.1.1', b'0.1.999').replace(b'<extension', b'<!-- review --> <extension')
-    # Keep whitespace stable. Layout text still belongs to the reviewed source.
-    after = after.replace(b'--> ', b'-->')
-    assert snapshot.fingerprint('skin/addon.xml', before) == snapshot.fingerprint('skin/addon.xml', after)
+    monkeypatch.setattr(Path, 'read_text', patched_read_text)
+    errors = getattr(snapshot, check_fn)(ROOT)
+    assert errors and any(expected_substr in err for err in errors), errors
 
 
-def test_added_and_removed_files_are_visible_to_review():
-    assert snapshot.changes({'old.xml':'a','same.xml':'b'}, {'new.xml':'c','same.xml':'b'}) == {
-        'new.xml':'added', 'old.xml':'removed'}
+def test_bobilg_decoder_rejects_corrupted_crc():
+    sample = (ROOT / 'addons/skin.bobbi.cinema/media/bobbi/glass/lg-sidebar.png').read_bytes()
+    decoded = snapshot.decode_bobilg_png(sample, 'lg-sidebar.png')
+    assert decoded[:6] == b'BOBILG'
+    with pytest.raises(ValueError):
+        snapshot.decode_bobilg_png(b'not-a-png', 'bad.png')
 
 
-def test_snapshot_check_and_record_use_the_same_interface(tmp_path):
-    folder = tmp_path/'source'
-    for name in snapshot.PATHS:
-        (folder/name).mkdir(parents=True)
-    path = folder/snapshot.PATHS[0]/'test.xml'
-    path.write_text('<includes><include name="Focus" /></includes>', encoding='utf-8')
-    target = tmp_path/'appearance.json'
-    args = ['--root', str(folder), '--snapshot', str(target)]
+def test_xml_whitespace_and_comments_do_not_trigger_artwork_manifest_drift(tmp_path):
+    for rel in snapshot.ASSET_PATHS:
+        (tmp_path / rel).mkdir(parents=True)
+    png = tmp_path / snapshot.ASSET_PATHS[0] / 'pill.png'
+    png.write_bytes(b'\x89PNG\r\n\x1a\nfake')
+    xml = tmp_path / 'addons/skin.bobbi.cinema/1080p/Home.xml'
+    xml.parent.mkdir(parents=True)
+    xml.write_text('<window><!-- comment --></window>', encoding='utf-8')
+    target = tmp_path / 'appearance.json'
+    args = ['--root', str(tmp_path), '--snapshot', str(target), '--assets-only']
     assert snapshot.main(args + ['--record']) == 0
     assert snapshot.main(args) == 0
-    path.write_text('<includes><include name="Changed" /></includes>', encoding='utf-8')
+    # Reformatting XML must NEVER break the PNG artwork manifest.
+    xml.write_text('<window>\n  <!-- reformatted -->\n</window>\n', encoding='utf-8')
+    assert snapshot.main(args) == 0
+    # Changing an actual PNG IS caught immediately.
+    png.write_bytes(b'\x89PNG\r\n\x1a\nchanged')
     assert snapshot.main(args) == 1
-    data = json.loads(target.read_text(encoding='utf-8'))
-    assert data['schema'] == 1

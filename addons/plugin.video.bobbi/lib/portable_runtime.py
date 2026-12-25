@@ -159,11 +159,32 @@ def main(capabilities=None):
             revisions.start()
         except Exception:
             host.report('HOME_PRESENTATION_UNAVAILABLE')
-        host.can_quiesce = lambda: not xbmc.Player().isPlaying()
+        player = xbmc.Player()
+        host.can_quiesce = lambda: not player.isPlaying()
         host.configure_preparation(plugin_root)
+        source_lib_state = {'next': 0.0, 'stamp': object()}
         def idle():
-            host.source_libraries.observe_host(host)
-            host.playing = xbmc.Player().isPlaying()
+            libraries = getattr(host, 'source_libraries', None)
+            if libraries is not None:
+                now = time.monotonic()
+                needs_clear = getattr(host, '_source_library', None) is None and host.refresh is not None and host.refresh_worker is None
+                if now >= source_lib_state['next'] or needs_clear:
+                    source_lib_state['next'] = now + 2.0
+                    settings_path = getattr(libraries, 'settings', None)
+                    if settings_path is None:
+                        stamp = object()
+                    else:
+                        try:
+                            info = settings_path.stat()
+                            stamp = (info.st_mtime_ns, info.st_size)
+                        except FileNotFoundError:
+                            stamp = None
+                        except OSError:
+                            stamp = object()
+                    if stamp != source_lib_state['stamp'] or needs_clear:
+                        libraries.observe_host(host)
+                        source_lib_state['stamp'] = stamp
+            host.playing = player.isPlaying()
             return not host.playing and xbmc.getGlobalIdleTime() >= 30
         # Remote refresh is attached lazily only after an explicit URL is saved.
         host.idle_probe = idle

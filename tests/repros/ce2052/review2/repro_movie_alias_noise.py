@@ -47,7 +47,7 @@ def main():
                    notification=lambda *a,**k:None, translation=str, kodilog=lambda *a,**k:None)
         chain.package('lib.cinema', lib/'cinema')
         chain.stub('lib.cinema._shared')
-        for name in ('utils.parsers.title_parser','utils.parsers.pack_parser',
+        for name in ('utils.parsers.title_parser',
                      'utils.general.source_resolution','utils.general.anime_identity',
                      'utils.general.processors','utils.general.cinema_source_rank'):
             chain.load('lib.'+name, lib.joinpath(*name.split('.')).with_suffix('.py'))

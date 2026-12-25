@@ -3,10 +3,10 @@ import sqlite3
 
 import pytest
 
-from lib.cinema.ledger import Ledger
-from lib.cinema.preparation import PreparationQueue
-from lib.cinema.prepared_index import document, load, publish, selected_cloud
-from lib.cinema.prepared_resolver import PreparedResolver
+from bobbi_core.ledger import Ledger
+from bobbi_core.preparation import PreparationQueue
+from bobbi_core.prepared_index import document, load, publish, selected_cloud
+from bobbi_core.prepared_resolver import PreparedResolver
 
 
 @pytest.fixture
@@ -63,7 +63,7 @@ def test_projection_roundtrip_and_account_filter(prepared):
 
 
 def test_projection_subtitle_identity_comes_from_qualified_source_tuple(prepared):
-    from lib.cinema.subtitle_binding import prepared_video
+    from bobbi_core.subtitle_binding import prepared_video
     q, resource, folder = prepared
     value = document(q, 'account')
     assert value['titles'][0]['sources'][0]['video_context'] == prepared_video(q, resource, 'a' * 40)

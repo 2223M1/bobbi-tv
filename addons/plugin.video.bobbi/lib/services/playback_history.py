@@ -90,6 +90,8 @@ def capture_start(data, client, owner_context, native_instance, binding, clock=t
 def snapshot(data, reason=None):
     if data.get('_pan_file'):
         data['_file_history_sequence'] = data.get('_file_history_sequence', 0) + 1
+    elif isinstance(data.get('request_id'), str) and len(data['request_id']) == 32:
+        data['_legacy_history_sequence'] = data.get('_legacy_history_sequence', 0) + 1
     value = deepcopy(data)
     if reason is not None:
         value['terminal_reason'] = reason

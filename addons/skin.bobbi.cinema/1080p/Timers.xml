@@ -9,7 +9,7 @@
     <stop>true</stop>
     <onstart>SetProperty(Bobbi.CardHandled,$INFO[Container.Property(Bobbi.FirstCard)],home)</onstart>
     <onstart condition="Control.IsVisible(9080) + !String.IsEmpty(Container.Property(Bobbi.Search.State)) + Control.HasFocus(50)">SetFocus(9080)</onstart>
-    <onstart condition="String.IsEmpty(Container.Property(Bobbi.Search.State)) + ListItem.IsParentFolder + [Control.HasFocus(50) | Control.HasFocus(9080) | [Control.HasFocus(9241) + !String.IsEmpty(Container.Property(Bobbi.SearchTerm))]]">SetFocus(50,1,absolute)</onstart>
+    <onstart condition="String.IsEmpty(Container.Property(Bobbi.Search.State)) + Integer.IsGreater(Container(50).NumItems,1) + ListItem.IsParentFolder + [Control.HasFocus(50) | Control.HasFocus(9080) | [Control.HasFocus(9241) + !String.IsEmpty(Container.Property(Bobbi.SearchTerm))]]">SetFocus(50,1,absolute)</onstart>
     <onstart condition="String.IsEmpty(Container.Property(Bobbi.Search.State)) + !ListItem.IsParentFolder + Control.HasFocus(9080)">SetFocus(50,0,absolute)</onstart>
     <onstart condition="String.IsEmpty(Container.Property(Bobbi.Search.State)) + !ListItem.IsParentFolder + Control.HasFocus(9241) + !String.IsEmpty(Container.Property(Bobbi.SearchTerm))">SetFocus(50)</onstart>
   </timer>

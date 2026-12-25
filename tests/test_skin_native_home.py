@@ -180,22 +180,23 @@ def test_personal_preview_is_data_only_not_an_offscreen_remote_focus_target():
     assert rail.findtext('enable') != 'false'
 
 
-@pytest.mark.parametrize('name', ('StageArt', 'StageMeta', 'StagePlot',
-                                 'StageTitlePrimary', 'StageTitleSecondary',
-                                 'StageSeasonLabel', 'StageEpisodeLabel', 'StageEpisodeTitle'))
+@pytest.mark.parametrize('name', ('StagePlot', 'StageTitlePrimary'))
 def test_stage_falls_back_when_the_remembered_row_becomes_empty(name):
     variable = document('Includes_HomeRails.generated.xml').find(f"variable[@name='{name}']")
-    for value in variable:
-        condition = value.get('condition', '')
-        if '.Property(BobbiRail)' in condition:
-            rail = re.search(r'Property\(BobbiRail\),(\d+)\)', condition)[1]
-            assert f'Integer.IsGreater(Container({rail}).NumItems,0)' in condition
-    fallbacks = [v for v in variable if '.Property(BobbiRail)' not in v.get('condition', '')
-                 and 'String.IsEmpty(' not in v.get('condition', '')]
-    for rail in RAILS:
-        other = 9830 if rail == 9810 else 9810
-        assert any(str(rail) in (v.text or '') and matches(v.get('condition'), populated=(rail,), remembered=other)
-                   for v in fallbacks)
+    assert variable is not None
+    # Active stage fields delegate fallback to HomeContentFocus via label 9791
+    # (8 direct branches instead of 72).
+    assert len(variable) == len(EXPANDED_RAILS)
+    for rail, value in zip(EXPANDED_RAILS, variable):
+        assert value.get('condition') == f'String.IsEqual(Control.GetLabel(9791),{rail})'
+        assert str(rail) in (value.text or '')
+    # Unused legacy Stage* and per-rail secondary title variables are pruned.
+    rails_doc = document('Includes_HomeRails.generated.xml')
+    for dead in ('StageArt', 'StageMeta', 'StageProgress', 'StageTitleSecondary',
+                 'StageSeasonLabel', 'StageEpisodeLabel', 'StageEpisodeTitle',
+                 'TitleSecondary_9810', 'SeasonLabel_9810', 'EpisodeLabel_9810',
+                 'EpisodeTitle_9810', 'EpisodeTitleSep_9810'):
+        assert rails_doc.find(f"variable[@name='{dead}']") is None
 
 
 def test_home_does_not_add_refresh_polling_new_addons_or_duplicate_content_requests():

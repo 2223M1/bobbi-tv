@@ -58,7 +58,10 @@ def test_home_hero_selector_work_grows_with_rail_count():
     for name, per_rail in budgets.items():
         assert len(tree.find(f"variable[@name='{name}']")) <= rails * per_rail
     # The preview remains independently available after the unused label is gone.
-    assert tree.find("variable[@name='HomeNextRail']") is not None
+    next_rail = tree.find("variable[@name='HomeNextRail']")
+    assert next_rail is not None
+    # Inverted after-slot compilation cuts HomeNextRail from N*(N-1)/2*N (224) to (N-1)*N (56).
+    assert len(next_rail) == (rails - 1) * rails
     home = ET.parse(ROOT/generator.SKIN/'Home.xml')
     assert home.find(".//control[@id='9790']") is None
     assert home.findtext(".//control[@id='9792']/label") == '$VAR[HomeNextRail]'

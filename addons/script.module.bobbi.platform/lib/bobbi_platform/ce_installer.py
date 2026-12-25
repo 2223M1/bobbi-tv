@@ -524,11 +524,15 @@ class Installer:
         self._revert_glass_opt_in(state)
         state['phase'] = 'complete'
         self._write(state)
-        from .ce_recovery import record_transaction
+        from .ce_recovery import record_transaction, prune_retired_backups
         try:
             record_transaction(self, state)
         except (OSError, ValueError, UpdateError):
             pass  # Missing retirement proof means protected, never disposable.
+        try:
+            prune_retired_backups(self, state)
+        except (OSError, ValueError, UpdateError):
+            pass  # Best-effort backup pruning never invalidates a completed install.
         self._cleanup_reverted_glass_snapshot(state)
 
     def _check_idle(self):

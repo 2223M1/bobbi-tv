@@ -79,7 +79,7 @@ def selected_release_binding(ids, tv_data, info_hash, title):
     from bobbi_core.candidate_titles import matches
     if not matches(title, _cinema_catalog_aliases(ids, 'tv'), 'tv', release_season=pair['season']):
         return None
-    from lib.utils.parsers.pack_parser import detect_pack_scope
+    from bobbi_core.pack_parser import detect_pack_scope
     from lib.utils.general.processors import explicit_episode_conflict
     scope = detect_pack_scope(title, pair['season'])
     if scope['pack_type'] == 'mismatch' or explicit_episode_conflict(title, pair['season'], pair['episode']):

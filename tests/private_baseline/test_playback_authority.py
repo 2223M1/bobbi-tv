@@ -6,8 +6,8 @@ from uuid import uuid4
 
 import pytest
 
-from lib.cinema.native_receipt import ReceiptHistory, receipt
-from lib.cinema.playback_authority import PlaybackAuthority
+from bobbi_core.native_receipt import ReceiptHistory, receipt
+from bobbi_core.playback_authority import PlaybackAuthority
 
 
 def row(request='', identity='', phase='AV_STARTED', **fields):
@@ -402,7 +402,7 @@ def test_native_player_destruction_preserves_verified_natural_terminal_for_child
 
 @pytest.mark.parametrize('change', ['epoch', 'gui', 'different-player', 'missing-state', 'late'])
 def test_cached_natural_terminal_is_not_permission_after_new_input_or_unknown_state(change, monkeypatch):
-    import lib.cinema.playback_authority as module
+    import bobbi_core.playback_authority as module
     clock = [100.0]
     monkeypatch.setattr(module, 'monotonic', lambda: clock[0])
     authority, native, args = playing()

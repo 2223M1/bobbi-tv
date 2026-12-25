@@ -6,11 +6,11 @@ import sqlite3
 
 import pytest
 
-from lib.cinema.subtitle_binding import binding
-from lib.cinema.subtitle_pack import select, timing, validate
-from lib.cinema.subtitle_store import SubtitleStore
-from lib.cinema.metadata_cache import MetadataCache
-from lib.cinema.ledger import Ledger
+from bobbi_core.subtitle_binding import binding
+from bobbi_core.subtitle_pack import select, timing, validate
+from bobbi_core.subtitle_store import SubtitleStore
+from bobbi_core.metadata_cache import MetadataCache
+from bobbi_core.ledger import Ledger
 from test_subtitle_binding import video
 
 

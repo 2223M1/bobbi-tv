@@ -340,6 +340,9 @@ class Session:
         self.future = self.owner = None
         self._waker, self._watched_futures = None, set()
         self.playing, self.next_work, self.next_fonts, self.next_publish = True, 0, 0, 0
+        self.next_font_prune = 0
+        self._published_changes = None
+        self._idle_backoff = 1.0
         try:
             self._initialize(Path(root))
         except BaseException:
@@ -485,7 +488,8 @@ class Session:
             searcher = JackettProtocol(c['jackett_endpoint'], _private(c['jackett_api_key_file']))
             self.discovery = NextDiscovery(self.queue, self.catalog, searcher,
                 lambda source, **kw: candidate_metadata(self.torrent_session, c['torrserver_endpoint'], source, **kw),
-                self.selector, self.metadata_cache, cancelled, may_discover=may_discover)
+                self.selector, self.metadata_cache, cancelled,
+                may_discover=lambda job: may_discover(job, playing=self.playing_probe))
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='bobbi-preparation-io')
         # Registered last: drain IO before closing providers/SQLite. Python3.8
         # has no cancel_futures; only one already-running future exists here.
@@ -513,6 +517,10 @@ class Session:
         # Local durable intake/status and immutable subtitle/font reads must
         # remain available during a transient CD2 health failure. Cloud IO is
         # still gated here and in tick(), and this account lease stays required.
+        if method in ('prepare', 'advance', 'catalog_prepare', 'resolve', 'catalog_resolve', 'font_preflight'):
+            self._idle_backoff = 1.0
+            self.next_work = 0
+            self.next_publish = 0
         if method in ('resolve', 'catalog_resolve') and not self.readiness.ready:
             return dict(state='unavailable', reason='cloud_dependency_not_ready', dependency=self.readiness.snapshot())
         if method == 'prepare':
@@ -637,7 +645,11 @@ class Session:
         now = time.monotonic()
         if now < self.next_publish:
             return
-        self.next_publish = now + 1
+        self.next_publish = now + getattr(self, '_idle_backoff', 1.0)
+        ledger = getattr(self, 'ledger', None)
+        changes = ledger.db.total_changes if ledger is not None else None
+        if changes is not None and self.generation >= 0 and getattr(self, '_published_changes', None) == changes:
+            return
         from .prepared_index import publish
         from .subtitle_projection import generation
         revision = generation(self.queue.db)
@@ -645,6 +657,8 @@ class Session:
             self.generation = publish(self.queue, self.snapshot_path, self.config['account'],
                                       account_scope=self.lease.scope)
             self.subtitle_revision = revision
+        if ledger is not None:
+            self._published_changes = ledger.db.total_changes
 
     def set_waker(self, wake):
         self._waker = wake
@@ -652,7 +666,7 @@ class Session:
     def poll_interval(self):
         """Wait for due work while keeping in-flight playback verification fast."""
         lanes = (self.protection_lane, self.font_preflight, self.resolve_lane, self.direct_resolve)
-        futures = {lane.future for lane in lanes if lane.future is not None}
+        futures = {getattr(lane, 'future', None) for lane in lanes} - {None}
         if self.future is not None:
             futures.add(self.future)
         if futures and self._waker is None:
@@ -664,11 +678,11 @@ class Session:
             self._watched_futures = futures
         now = time.monotonic()
         deadlines = [now + 1]
-        if self.protection_lane.future is None:
-            deadlines.append(self.protection_lane.due)
+        if getattr(self.protection_lane, 'future', None) is None:
+            deadlines.append(getattr(self.protection_lane, 'due', now + 1))
         if self.future is None:
             deadlines.append(self.next_work)
-            if self.font_cache and not self.playing:
+            if self.font_cache and not getattr(self, 'playing', False) and getattr(self.font_cache, '_byte_queue', True):
                 deadlines.append(self.next_fonts)
             if self.readiness.state not in ('CHECKING', 'ACCOUNT_MISMATCH'):
                 deadlines.append(self.readiness.next_check)
@@ -676,17 +690,32 @@ class Session:
                 deadlines.append(self.next_publish)
         return max(.05, min(1.0, min(deadlines) - now))
 
+    def _has_row(self, sql, params=()):
+        queue = getattr(self, 'queue', None)
+        if queue is None:
+            return True
+        return queue.db.execute(sql, params).fetchone() is not None
+
     def tick(self):
         self.lease.check()
+        now = time.monotonic()
+        was_playing = getattr(self, 'playing', False)
         self.playing = self.playing_probe() is not False
-        self.lease.commit(self.protection_lane.tick)
+        if was_playing and not self.playing:
+            self._idle_backoff = 1.0
+            self.next_work = 0
+        if getattr(self.protection_lane, 'future', None) is not None or now >= getattr(self.protection_lane, 'due', 0):
+            self.lease.commit(self.protection_lane.tick)
         # Font guards cross to the playback actor, which takes the same
         # account CAS. Keep observation outside that lock; only the final
         # SQL COMMIT is fenced, inside the existing link rollback scope.
-        self.font_preflight.tick()
-        self.lease.check()
-        self.lease.commit(lambda: self.resolve_lane.tick(allow_submit=self.readiness.ready))
-        self.lease.commit(lambda: self.direct_resolve.tick(allow_submit=self.readiness.ready))
+        if getattr(self.font_preflight, 'future', None) is not None or getattr(self.font_preflight, 'records', True):
+            self.font_preflight.tick()
+            self.lease.check()
+        if getattr(self.resolve_lane, 'future', None) is not None or getattr(self.resolve_lane, 'records', True):
+            self.lease.commit(lambda: self.resolve_lane.tick(allow_submit=self.readiness.ready))
+        if getattr(self.direct_resolve, 'future', None) is not None or getattr(self.direct_resolve, 'records', True):
+            self.lease.commit(lambda: self.direct_resolve.tick(allow_submit=self.readiness.ready))
         if self.future is not None:
             if not self.future.done():
                 return
@@ -697,57 +726,107 @@ class Session:
             except Exception as error:
                 self.lease.commit(lambda: self._failed(kind, value, error))
             self.future = self.owner = None
+            self._idle_backoff = 1.0
+            self.next_work = 0
             self.next_publish = 0
         if self.readiness.begin():
             self._submit('account', None, self.provider.account_scope)
             return
         now = time.monotonic()
+        font_work = getattr(self, 'font_work', None)
+        if (self.font_cache and not self.playing and hasattr(self.font_cache, 'needs_prune')
+                and now >= getattr(self, 'next_font_prune', 0)):
+            self.next_font_prune = now + 300
+            from . import fonts as _fonts
+            soft_limit = _fonts.FONT_CACHE_SOFT_BYTES
+            if self.font_cache.needs_prune(limit=(soft_limit * 9) // 10):
+                self.lease.commit(lambda: self.font_cache.prune(
+                    lambda: self.lease.valid() and not self.playing, limit=soft_limit))
+            if font_work is not None and font_work.pending is None:
+                font_work.loader.prune_orphans(font_work.referenced_workspaces())
         if self.font_cache and not self.playing and now >= self.next_fonts:
             self.next_fonts = now + 2
-            action = self.lease.commit(self.font_cache.next_byte_action)
-            if action:
-                self._submit('font_bytes', action, self.font_cache.warm_bytes, action,
-                             lambda: self.lease.valid() and not self.playing)
-                return
+            if getattr(self.font_cache, '_byte_queue', True):
+                action = self.lease.commit(self.font_cache.next_byte_action)
+                if action:
+                    self._submit('font_bytes', action, self.font_cache.warm_bytes, action,
+                                 lambda: self.lease.valid() and not self.playing)
+                    return
         # Durable local intent validation must not wait for cloud readiness:
         # unsaved TorrServer metadata can retire during a CD2 outage. This
         # admits a pending plan only, never a ready file or cloud submission.
         work_due = now >= self.next_work
+        delay = getattr(self, '_idle_backoff', 1.0)
         if work_due:
-            self.next_work = now + 1
-            intent = self.lease.commit(self.intake.take)
-            if intent:
-                self._submit('intent', intent, self._validate, intent)
-                return
+            self.next_work = now + delay
+            if self._has_row("SELECT 1 FROM preparation_intents WHERE state='queued' LIMIT 1"):
+                intent = self.lease.commit(self.intake.take)
+                if intent:
+                    self._idle_backoff = 1.0
+                    self.next_work = now + 1.0
+                    self._submit('intent', intent, self._validate, intent)
+                    return
         if not self.readiness.ready:
+            if work_due:
+                self._idle_backoff = min(10.0, delay * 2.0)
             return
         if now >= self.next_publish:
-            self.lease.commit(self._publish)
+            ledger = getattr(self, 'ledger', None)
+            if ledger is None or self.generation < 0 or getattr(self, '_published_changes', None) != ledger.db.total_changes:
+                self.lease.commit(self._publish)
+            else:
+                self.next_publish = now + getattr(self, '_idle_backoff', 1.0)
         if not work_due:
             return
         direct = self.lease.commit(self.direct_queue.next_action)
         if direct:
+            self._idle_backoff = 1.0
+            self.next_work = now + 1.0
             self._submit('direct', direct, self.direct_queue.perform, direct)
             return
-        action = self.lease.commit(lambda: self.worker.next_action(self.playing))
-        if action:
-            self._submit('worker', action, self.worker.perform, action)
-            return
-        if not self.playing:
-            for kind, component in (('subtitle', self.subtitles), ('subtitle_fonts', self.font_work)):
-                action = self.lease.commit(component.next_action) if component else None
-                if action:
-                    self._submit(kind, action, component.perform, action)
-                    return
-        if self.discovery:
-            action = self.lease.commit(self.discovery.claim)
+        if self._has_row("SELECT 1 FROM tasks WHERE state NOT IN ('ready','failed','suppressed') LIMIT 1"):
+            action = self.lease.commit(lambda: self.worker.next_action(self.playing))
             if action:
-                self._submit('discovery', action, self.discovery.perform, action)
+                self._idle_backoff = 1.0
+                self.next_work = now + 1.0
+                self._submit('worker', action, self.worker.perform, action)
                 return
+        has_bindings = self._has_row('SELECT 1 FROM prepared_bindings LIMIT 1')
         if not self.playing:
+            if has_bindings:
+                action = self.lease.commit(self.subtitles.next_action)
+                if action:
+                    self._idle_backoff = 1.0
+                    self.next_work = now + 1.0
+                    self._submit('subtitle', action, self.subtitles.perform, action)
+                    return
+            if (font_work is not None and self._has_row(
+                    "SELECT 1 FROM subtitle_preparation WHERE state IN "
+                    "('CANDIDATE_NOT_READY','READY_NOT_VISUAL_PROOF','STYLE_REVIEW_REQUIRED') LIMIT 1")):
+                action = self.lease.commit(font_work.next_action)
+                if action:
+                    self._idle_backoff = 1.0
+                    self.next_work = now + 1.0
+                    self._submit('subtitle_fonts', action, font_work.perform, action)
+                    return
+        discovery = getattr(self, 'discovery', None)
+        if (discovery is not None and self._has_row(
+                "SELECT 1 FROM next_discovery_jobs WHERE state='waiting' AND next_poll<=? LIMIT 1",
+                (self.queue.now(),))):
+            action = self.lease.commit(discovery.claim)
+            if action:
+                self._idle_backoff = 1.0
+                self.next_work = now + 1.0
+                self._submit('discovery', action, discovery.perform, action)
+                return
+        if not self.playing and has_bindings:
             action = self.lease.commit(self.profile_work.next_action)
             if action:
+                self._idle_backoff = 1.0
+                self.next_work = now + 1.0
                 self._submit('media_profile', action, self.profile_work.perform, action)
+                return
+        self._idle_backoff = min(10.0, delay * 2.0)
 
     def close(self):
         self.lease.revoked.set()

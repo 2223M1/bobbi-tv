@@ -127,11 +127,11 @@ def clear_preparation(installer, tx, proof):
 def clear_preparations(installer):
     """Startup/retry cleanup; caller holds installation.lock. Unknowns remain."""
     from .ce_storage import SCAN_FILES, SCAN_BYTES
-    budget, removed = [SCAN_FILES, SCAN_BYTES], 0
+    removed = 0
     for count, path in enumerate(installer.work.iterdir(), 1):
-        if count > SCAN_FILES or budget[0] <= 0 or budget[1] < 0:
+        if count > SCAN_FILES:
             break
-        proof = preparation_transaction(installer.work, path.name, installer._read(), budget)
+        proof = preparation_transaction(installer.work, path.name, installer._read(), [SCAN_FILES, SCAN_BYTES])
         if proof:
             clear_preparation(installer, path.name, proof)
             removed += 1
@@ -178,6 +178,41 @@ def retired_transaction(work, tx, state):
         return value
     except (OSError, ValueError, UpdateError):
         return None
+
+
+def prune_retired_backups(installer, state):
+    """Auto-prune retired <txid>/backup trees older than (current_tx, previous_tx).
+
+    Preserves current rollback (state['tx']), previous_tx, unreceipted legacy
+    directories, and complete.json receipts so storage maintenance remains valid.
+    """
+    from .ce_storage import SCAN_FILES
+    if not state or state.get('phase') != 'complete' or state.get('host_pending'):
+        return 0
+    pruned = 0
+    protected = {state['tx'], state.get('previous_tx')}
+    for count, path in enumerate(installer.work.iterdir(), 1):
+        if count > SCAN_FILES:
+            break
+        if path.name in protected or not re.fullmatch('[a-f0-9]{32}', path.name):
+            continue
+        receipt = retired_transaction(installer.work, path.name, state)
+        if not receipt:
+            continue
+        removable = [name for name in ('backup', 'abandoned') if name in receipt['trees']]
+        if not removable:
+            continue
+        remaining = {k: v for k, v in receipt['trees'].items() if k not in removable}
+        if not remaining:
+            continue
+        root = _safe_path(path)
+        for name in removable:
+            target = _safe_path(root / name)
+            if target.exists():
+                shutil.rmtree(target)
+        _atomic(root / 'complete.json', dict(receipt, trees=remaining))
+        pruned += 1
+    return pruned
 
 
 class RecoveryStore:

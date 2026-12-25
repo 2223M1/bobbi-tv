@@ -25,7 +25,7 @@ from lib.utils.general.utils import (
     torrent_clients,
 )
 from lib.utils.kodi.logging import summarize_locator_for_log
-from lib.utils.parsers.pack_parser import (
+from bobbi_core.pack_parser import (
     pack_scope_allows_transition,
     playback_pack_scope,
 )
@@ -415,7 +415,7 @@ def _jacktorr_cached_tv_identity(ids, diagnostic=None, require_anime=False):
     from lib.clients.tmdb.detail_cache import STALE, valid
     from lib.api.tmdbv3api.as_obj import AsObj
     from lib.api.tmdbv3api.tmdb import TMDb
-    from lib.utils.player.episode_identity import catalog_identity
+    from bobbi_core.episode_identity import catalog_identity
     diagnostic = diagnostic if type(diagnostic) is dict else None
     if diagnostic is not None:
         diagnostic.update(catalog_status='invalid_id', catalog_locales=[],
@@ -603,14 +603,14 @@ def get_jacktorr_url(magnet: str, url: str, data: Optional[Dict[str, Any]] = Non
                                   catalog_lookups=0, catalog_alias_count=0)
         if restricted_range:
             from bobbi_core.playback_request import unavailable
-            from lib.utils.player.episode_identity import bind_catalog_range_episode
+            from bobbi_core.episode_identity import bind_catalog_range_episode
             snapshot = (unavailable() if playback_client is None else playback_client).owned_state(request_id)
             catalog = _jacktorr_cached_tv_identity((data or {}).get('ids'), episode_diagnostic, require_anime=True)
             binding = bind_catalog_range_episode((data or {}).get('ids'), tv_data, request_id,
                 snapshot['desired']['selection_identity'], magnet or url, (data or {}).get('info_hash'), catalog=catalog)
         elif (data or {}).get('mode') == 'tv':
             from bobbi_core.playback_request import unavailable
-            from lib.utils.player.episode_identity import (bind_transport_episode,
+            from bobbi_core.episode_identity import (bind_transport_episode,
                 bind_selected_episode, bind_catalog_episode)
             snapshot = (unavailable() if playback_client is None else playback_client).owned_state(request_id)
             selection_identity = snapshot['desired']['selection_identity']

@@ -151,7 +151,7 @@ def test_automatic_choice_is_single_exact_and_revocable(window, monkeypatch, cas
 @pytest.mark.parametrize('case', ['current', 'changed', 'unmeasured', 'unbound', 'account_error'])
 def test_prepared_file_requires_current_account_and_bound_probe(prepared, window, monkeypatch, case):
     from bobbi_core import share_failure
-    from lib.cinema.prepared_index import document
+    from bobbi_core.prepared_index import document
     from lib.clients.bobbi_library import find_sources
     monkeypatch.setattr(share_failure, 'account_scope', lambda **kw: None)
     data = document(prepared[0], 'account')

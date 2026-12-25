@@ -32,7 +32,7 @@ def status(authority, child):
 
 @pytest.mark.parametrize('destroyed', [False, True])
 def test_eof_reserves_one_ui_only_request_before_slow_search(destroyed, monkeypatch):
-    import lib.cinema.playback_authority as module
+    import bobbi_core.playback_authority as module
     clock = [100.0]
     monkeypatch.setattr(module, 'monotonic', lambda: clock[0])
     authority, native, parent = ended()
@@ -51,7 +51,7 @@ def test_eof_reserves_one_ui_only_request_before_slow_search(destroyed, monkeypa
 
 
 def test_expired_cached_eof_cannot_create_picker(monkeypatch):
-    import lib.cinema.playback_authority as module
+    import bobbi_core.playback_authority as module
     clock = [100.0]
     monkeypatch.setattr(module, 'monotonic', lambda: clock[0])
     authority, native, parent = ended()

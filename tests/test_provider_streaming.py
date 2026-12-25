@@ -471,7 +471,7 @@ def test_real_tmdb_transport_without_close_preserves_success(chain,monkeypatch,f
     tmdb=chain.load('lib.api.tmdbv3api.tmdb',LIB/'api/tmdbv3api/tmdb.py')
     transport=chain.load('bobbi_core.metadata_transport',CORE/'metadata_transport.py')
     chain.stub('lib.api.tmdbv3api.objs.anime',_am6b_tokyo_today=lambda:None)
-    chain.stub('lib.cinema.episode_order',validate_group=lambda *a:None)
+    chain.stub('bobbi_core.episode_order',validate_group=lambda *a:None)
     payload={'id':123,'number_of_seasons':2}
     response=requests.Response();response.status_code=200;response._content=json.dumps(payload).encode()
     monkeypatch.setattr(transport,'request',lambda *a,**k:response)

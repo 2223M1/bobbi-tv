@@ -209,7 +209,7 @@ def test_real_producer_upgrades_existing_hash_numbering_using_cached_catalogue(m
     exec(compile(ast.Module(body=[function], type_ignores=[]), str(source), 'exec'), namespace)
     monkeypatch.setattr('bobbi_torrent.backend.load_config', lambda: {})
     monkeypatch.setitem(sys.modules, 'lib.clients.tmdb.episode_order', SimpleNamespace(selected_release_binding=lambda *a: None))
-    monkeypatch.setitem(sys.modules, 'lib.utils.player.episode_identity', episode_identity)
+    monkeypatch.setitem(sys.modules, 'bobbi_core.episode_identity', episode_identity)
     from bobbi_core.playback_request import Client
     client = Client(lambda body, **kw: dict(boot_id='fixture-boot', epoch=1,
         desired=dict(request_id=RID, cancelled=False, selection_identity='bt:' + HASH)))

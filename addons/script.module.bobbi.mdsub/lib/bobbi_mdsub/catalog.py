@@ -8,13 +8,18 @@ import hashlib
 import json
 from pathlib import Path
 import re
+from threading import Lock
 from urllib.parse import urlencode
 
 MAX_BYTES = 8 * 1024 * 1024
 MAX_FILES = 16000
+MAX_CACHED_CATALOGS = 4
 VIDEO_EXTENSIONS = {'.mp4', '.mkv', '.avi', '.webm', '.mov', '.m4v'}
 DEFAULT_INDEX = Path(__file__).resolve().parents[2] / 'resources' / 'catalog.json'
 _UNSAFE_CHARACTER = re.compile(r'[\x00-\x1f\x7f\\]')
+_CACHE_LOCK = Lock()
+# Map resolved path -> ((mtime_ns, size), validated_data, {tmdb_id: tuple(rows)}).
+_CATALOG_CACHE = {}
 
 
 def checked_path(path):
@@ -67,13 +72,46 @@ def validate(data):
     return data
 
 
+def _build_tmdb_index(data):
+    grouped = {}
+    for row in data['files']:
+        grouped.setdefault(row['tmdb_id'], []).append(row)
+    return {tid: tuple(rows) for tid, rows in grouped.items()}
+
+
+def clear_cache():
+    with _CACHE_LOCK:
+        _CATALOG_CACHE.clear()
+
+
 def load(path=None):
-    target = Path(path or DEFAULT_INDEX)
-    with target.open('rb') as stream:
-        raw = stream.read(MAX_BYTES + 1)
-    if len(raw) > MAX_BYTES:
+    target = Path(path or DEFAULT_INDEX).resolve()
+    stat = target.stat()
+    if stat.st_size > MAX_BYTES:
         raise ValueError('MDSUB_CATALOG_TOO_LARGE')
-    return validate(json.loads(raw))
+    stamp = (stat.st_mtime_ns, stat.st_size)
+    with _CACHE_LOCK:
+        cached = _CATALOG_CACHE.get(target)
+        if cached is not None and cached[0] == stamp:
+            return cached[1]
+        with target.open('rb') as stream:
+            raw = stream.read(MAX_BYTES + 1)
+        if len(raw) > MAX_BYTES:
+            raise ValueError('MDSUB_CATALOG_TOO_LARGE')
+        data = validate(json.loads(raw))
+        by_tmdb = _build_tmdb_index(data)
+        if target not in _CATALOG_CACHE and len(_CATALOG_CACHE) >= MAX_CACHED_CATALOGS:
+            _CATALOG_CACHE.pop(next(iter(_CATALOG_CACHE)))
+        _CATALOG_CACHE[target] = (stamp, data, by_tmdb)
+        return data
+
+
+def _indexed_rows(data, tmdb_id):
+    with _CACHE_LOCK:
+        for _, cached_data, by_tmdb in _CATALOG_CACHE.values():
+            if cached_data is data:
+                return by_tmdb.get(tmdb_id, ())
+    return None
 
 
 def find_sources(data, tmdb_id, mode, season=None, episode=None):
@@ -87,8 +125,12 @@ def find_sources(data, tmdb_id, mode, season=None, episode=None):
         if not re.fullmatch(r'[0-9]+', str(season)) or not re.fullmatch(r'[1-9][0-9]*', str(episode)):
             return []
         season, episode = int(season), int(episode)
-    return [dict(row) for row in data['files']
-            if row['tmdb_id'] == int(tmdb_id) and row['kind'] == kind
+    tid = int(tmdb_id)
+    rows = _indexed_rows(data, tid)
+    if rows is None:
+        rows = data['files']
+    return [dict(row) for row in rows
+            if row['tmdb_id'] == tid and row['kind'] == kind
             and (kind == 'movie' or row['season'] == season and episode in row['episodes'])]
 
 

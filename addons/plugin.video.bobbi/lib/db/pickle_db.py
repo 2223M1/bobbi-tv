@@ -79,7 +79,8 @@ def _atomic_save(path, database):
         stream.write(encoded)
         stream.flush()
         os.fsync(stream.fileno())
-    _read(temporary)
+    if os.stat(temporary).st_size != len(encoded):
+        raise OSError("History save size mismatch")
     os.replace(temporary, path)
     if os.name != "nt":
         directory_fd = os.open(os.path.dirname(path), os.O_RDONLY)

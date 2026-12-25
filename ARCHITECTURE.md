@@ -1,75 +1,90 @@
-# 波比 TV 架构
+# 波比 TV 架构导览
 
-从这里定位一条实际用户操作，再读相关 module。产品术语见 [GLOSSARY.md](GLOSSARY.md)，测试与构建见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+从这里按用户操作定位代码与责任归属。统一的产品术语见 [GLOSSARY.md](GLOSSARY.md)，开发与验证命令见 [CONTRIBUTING.md](CONTRIBUTING.md)，CoreELEC 纯插件与按需液态玻璃的架构决策见 [ADR-0001](docs/adr/0001-coreelec-python-xml-and-optin-glass.md)。
 
-## 发布给 CoreELEC 的内容
-
-主产品在 `addons/`。各插件的 ID 保持兼容，用户安装、账号和数据目录都依赖这些 ID。`third_party/addons/` 提供随包分发的依赖。
-
-| 目录 | 主要职责 | 从哪里开始 |
-| --- | --- | --- |
-| `plugin.video.bobbi` | 选片、选源和播放器适配 | `lib/router.py`、`lib/search.py`、`lib/portable_runtime.py` |
-| `script.module.bobbi.core` | 片源会话、播放状态与准备策略 | `lib/bobbi_core/source_list_session.py`、`progressive_search.py`、`playback_owner.py` |
-| `script.module.bobbi.platform` | Kodi、账号、存储和设备操作 | `lib/bobbi_platform/host.py`、`account_manager.py`、`paths.py` |
-| `skin.bobbi.cinema` | 大屏布局、焦点和原版材质 | `1080p/Home.xml`、`Includes_Home.xml` |
-| `plugin.video.bobbi.library` | 动态片库目录入口 | `default.py` |
-| `script.bobbi.start` | 安装入口与更新引导 | `default.py` |
-| `script.module.bobbi.mdsub` | 公开漫迪目录的精确作品匹配 | `lib/bobbi_mdsub/catalog.py` |
-| `ui/liquid_glass` | 可选 GLES2 实时绘制 | `bobbi_liquid_glass_gles2.c` |
-
-普通 CoreELEC 插件安装使用系统 Kodi。修改 Python 或皮肤不需要编译 Kodi。原生宿主与补丁有独立验证流程，见 [native/README.md](native/README.md)。
-
-## 选源怎样得到结果
+## 三层架构总览
 
 ```mermaid
-flowchart LR
-    Entry[选片入口] --> Search[搜索会话]
-    Search --> Local[精确本地目录]
-    Search --> Remote[远端搜索]
-    Local --> List[候选列表]
-    Remote --> List
-    List --> Choice[用户选择或自动选择]
-    Choice --> Playback[播放请求与实际文件核对]
+flowchart TB
+    subgraph UI["表现与入口层（大屏皮肤 + Kodi 插件入口）"]
+        SKIN["skin.bobbi.cinema<br/>1080p XML 布局 / 焦点 / 皮肤变量"]
+        PLUGIN["plugin.video.bobbi<br/>路由、选片、选源、播放适配、导航门面"]
+        ENTRY["辅助插件<br/>library / torrent / start / setup / opensubtitles / repository / uisounds"]
+        GLASS["ui/liquid_glass（可选）<br/>单文件 C GLES2 实时模糊与折射"]
+    end
+
+    subgraph PLATFORM["平台与设备适配层（script.module.bobbi.platform）"]
+        HOST["Host & ProfileBinding<br/>Kodi 档案隔离、本地控制服务、账号管理"]
+        EMBY["Emby / 网盘 / 本地存储<br/>emby_dynamic.py、libraries.py、catalog_service.py"]
+        INSTALL["安装更新与玻璃门禁<br/>ce_installer.py、ce_glass_boot.py、ce_glass_host.py"]
+    end
+
+    subgraph CORE["纯 Python 核心层（script.module.bobbi.core + 目录模块）"]
+        SEARCH["选源会话与调度<br/>progressive_search.py、source_list_session.py"]
+        PLAY["播放状态与准备策略<br/>playback_owner.py、playback_authority.py、playback_handlers/"]
+        INDEX["片库索引与目录匹配<br/>media_library_index.py、bobbi_catalog、bobbi_mdsub"]
+    end
+
+    SKIN --> PLUGIN
+    SKIN -. "16×4 BOBILG 标记 PNG" .-> GLASS
+    PLUGIN --> HOST
+    ENTRY --> HOST
+    PLUGIN --> SEARCH
+    HOST --> PLAY
+    EMBY --> INDEX
+    INSTALL -. "systemd LD_PRELOAD" .-> GLASS
 ```
 
-`_create_source_search` 捕获本次 Kodi 档案、搜索设置、来源和作品身份。读取期间保留同一个档案，切换后旧搜索永久撤销。`ProgressiveSearch` 负责并发、截止时间、取消、重试和资源回收。`SourceListSession` 负责接纳候选及展示快照。
+依赖方向由 [test_architecture_boundaries.py](tests/test_architecture_boundaries.py) 强制校验：`bobbi_core` 保持纯 Python（零 `xbmc*`、零 `bobbi_platform`、零 `plugin.video.bobbi` 反向导入），`bobbi_platform` 隔离 Kodi 与设备细节，不反向导入插件层。
 
-本地目录与远端查询共享调度。精确本地目录已经核对作品身份，结果直接进入会话，远端结果仍执行原有过滤。失败的远端设置不能抹掉独立本地结果。查询结束后继续等待已接纳的操作释放资源，避免取消后提前关闭仍在使用的缓存。
+## 13 个自研插件清单（`addons/`）
 
-这里的 seam 是搜索 module 的 interface。真实来源和受控测试来源是两个 adapter。测试从候选、取消与重试结果验证 depth，调度细节留在 implementation。这样 locality 集中在会话，leverage 同时覆盖选源窗口和后台预搜。
+CoreELEC 正式发布包只包含 `addons/` 中的 13 个自研插件（外加 `third_party/addons/` 随包依赖），直接运行在原厂 CoreELEC / Kodi 21 上，修改 Python 或皮肤不需要编译 Kodi。各插件 ID 保持向后兼容，用户安装、账号与数据目录都绑定这些 ID。
 
-## 播放怎样保持身份
+| 目录（`addons/`） | 职责 | 推荐起点 |
+| --- | --- | --- |
+| `plugin.video.bobbi` | 主视频插件：路由、选片、选源、导航、播放器与桌面控制适配 | `lib/router.py`、`lib/search.py`、`lib/navigation.py`、`lib/gui/source_select.py`、`lib/portable_runtime.py` |
+| `plugin.video.bobbi.library` | 动态片库目录插件（Emby / 个人片库入口） | `default.py` |
+| `plugin.video.bobbi.torrent` | 受控 BT 本地解析与播放入口 | `default.py`、`lib/bobbi_torrent/entry.py` |
+| `script.module.bobbi.core` | 纯 Python 核心：选源会话、播放状态裁决、准备策略、片库索引与字幕规则 | `lib/bobbi_core/source_list_session.py`、`progressive_search.py`、`playback_owner.py`、`playback_authority.py` |
+| `script.module.bobbi.platform` | Kodi 与设备适配：档案绑定、常驻 `Host`、账号管理、Emby 动态目录、在线安装回退与液态玻璃启动门禁 | `lib/bobbi_platform/host.py`、`account_manager.py`、`paths.py`、`emby_dynamic.py`、`ce_glass_boot.py` |
+| `script.module.bobbi.catalog` | 115 公开资源目录索引与检索模块 | `lib/bobbi_catalog/catalog.py` |
+| `script.module.bobbi.mdsub` | 公开漫迪字幕与片库的精确作品匹配 | `lib/bobbi_mdsub/catalog.py` |
+| `skin.bobbi.cinema` | 大屏影院皮肤：首页栏目、详情页、OSD、焦点逻辑与原版静态材质 | `1080p/Home.xml`、`1080p/Includes_Home.xml`、`1080p/Variables.xml` |
+| `script.bobbi.start` | CoreELEC 首次安装引导与完整包入口 | `default.py` |
+| `script.bobbi.setup` | 影院设置、在线更新检查、版本回退与诊断向导 | `default.py` |
+| `script.bobbi.opensubtitles` | 独立找中文字幕脚本插件 | `script.py` |
+| `repository.bobbi` | 官方在线插件源元数据定义 | `addon.xml` |
+| `resource.uisounds.bobbi-modern` | 影院遥控器界面音效资源包 | `addon.xml`、`resources/sounds.xml` |
 
-`portable_runtime.py` 创建当前档案的 Host，并选择可用的播放器适配。`Host` 处理本地请求和账号变化。原生路径由 `PlaybackControlServer` 顺序处理通知，标准 Kodi 路径由 `StandardPlayback` 处理。
+随 `script.module.bobbi.platform` 附带的唯一原生二进制是可选液态玻璃渲染器（源码位于 [ui/liquid_glass/bobbi_liquid_glass_gles2.c](ui/liquid_glass/bobbi_liquid_glass_gles2.c)，详细原理见 [ui/liquid_glass/README.md](ui/liquid_glass/README.md)）。跨平台 Kodi C++ 补丁与独立原生主机验证说明见 [native/README.md](native/README.md)。
 
-`PlaybackOwner` 保存期望与已观察的播放身份。GUI 里的“正在播放”和 Kodi 的通用通知都不足以证明具体文件已经开始。取消、换账号、晚到回调和下集交接仍要核对原请求。
+## 新人第一天上手地图（按用户路径查代码）
 
-后台空闲时稀疏执行。Kodi 通知仍在有限等待中派发，新请求无需等完整空闲周期。准备任务由请求、账号变化和操作完成唤醒，数据库扫描按到期时间执行。身份校验保留在每次提交处，未使用跨请求的身份缓存。
+1. **首页与大屏栏目**
+   - 栏目声明位于 [ui/rails/home_rails.json](ui/rails/home_rails.json)，由 [tools/generate_home_rails.py](tools/generate_home_rails.py) 生成 `addons/skin.bobbi.cinema/1080p/Includes_Home*.generated.xml` 和 `addons/script.module.bobbi.platform/lib/bobbi_platform/home_rails_meta.py`。
+   - 当前栏目焦点由 `HomeContentFocus`（控件 9791）提供，下栏预览由控件 9792 提供；只有当前栏目和预览栏处理卡片子树，避免其余栏目在空闲时消耗主线程 CPU。
+   - **注意**：`addons/skin.bobbi.cinema/1080p/` 中仍保留部分历史兼容皮肤文件；改动皮肤后务必运行 `python -B tools/generate_home_rails.py --check` 与对应皮肤行为回归。
+2. **路由与导航动作**
+   - 所有插件动作在 [addons/plugin.video.bobbi/lib/router.py](addons/plugin.video.bobbi/lib/router.py) 的 `ROUTE_SPECS` 单点声明。
+   - 导航门面 [addons/plugin.video.bobbi/lib/navigation.py](addons/plugin.video.bobbi/lib/navigation.py) 将具体动作按领域拆分到 `addons/plugin.video.bobbi/lib/nav/`（`catalog_menus.py`、`playback_actions.py`、`trackers_nuvio.py`、`settings_maintenance.py`、`debrid.py`、`library_history.py`），同时保留向后兼容导出。
+3. **选源搜索与展示**
+   - `_create_source_search`（[addons/plugin.video.bobbi/lib/search.py](addons/plugin.video.bobbi/lib/search.py)）捕获当前 Kodi 档案、搜索设置、来源与作品身份；档案切换后旧搜索永久失效。
+   - `ProgressiveSearch` 负责并发调度、截止时间、取消、失败补查与资源回收；`SourceListSession` 负责候选接纳与排序快照。
+   - 选源窗口 [addons/plugin.video.bobbi/lib/gui/source_select.py](addons/plugin.video.bobbi/lib/gui/source_select.py) 负责 Kodi 控件交互，纯 Python 的片源卡片格式化、质量/标签徽章、筛选与列表规划位于 [addons/plugin.video.bobbi/lib/sources/source_presenter.py](addons/plugin.video.bobbi/lib/sources/source_presenter.py)（不依赖 `xbmcgui`，可直接做纯单元测试）。
+4. **播放请求、状态裁决与字幕**
+   - `portable_runtime.py` 按当前 Kodi 档案创建常驻 `Host` 并选择可用播放器适配：原生受控路径经 `PlaybackControlServer` 顺序分发给 `PlaybackAuthority`，标准原厂 Kodi 路径经 `StandardPlayback` 驱动。
+   - `PlaybackOwner` 与 `PlaybackAuthority`（[addons/script.module.bobbi.core/lib/bobbi_core/playback_authority.py](addons/script.module.bobbi.core/lib/bobbi_core/playback_authority.py)）是唯一播放身份裁决者；具体操作按领域分布在 `addons/script.module.bobbi.core/lib/bobbi_core/playback_handlers/`（`session.py`、`windows.py`、`continuation.py`、`subtitles_segments.py`），通过显式分发表派发。
+   - GUI 里的“正在播放”和 Kodi 通用通知都不能代替实际文件核对；取消、换来源账号、晚到回调与自动连播下集都必须核对原播放请求。
+5. **个人片库、Emby 与观看记录**
+   - Emby 动态浏览与首页栏目逻辑位于 `addons/script.module.bobbi.platform/lib/bobbi_platform/emby_dynamic.py` 与 `emby_session.py`；本地注册源与片库索引分别落在 `libraries.sqlite3`（`libraries.py`）和 `media-index.sqlite3`（`media_library_index.py`）。
+   - 观看记录保留 `PickleDatabase` 兼容格式，以跨进程文件锁合并更新后原子替换。同一次搜索的片名历史与片库索引合并提交；个人文件进度通过有界异步通道按文件会话序号合并晚到回调。
+6. **液态玻璃实时渲染（可选）**
+   - 皮肤 XML 通过 16×4 隐写标记图（绿色通道 LSB `BOBILG` + CRC-8）向单文件 GLES2 渲染器传递图层与模糊参数；`ce_glass_boot.py` 校验宿主、清单与导出符号后写入 systemd drop-in 启用 `LD_PRELOAD`。完整 4 跳管线说明见 [ui/liquid_glass/README.md](ui/liquid_glass/README.md)。
 
-## 观看记录怎样保存
+## 常见维护注意事项
 
-`PickleDatabase` 保留兼容的数据格式，以跨进程锁合并操作，再原子替换文件。文件同步和目录同步保护掉电恢复，二者职责不同。
-
-一次搜索同时更新片名历史和片库索引，只提交一次。个人文件的播放回调通过现有异步写入通道保存，按文件会话序号合并晚到快照。原生与标准播放的队列容量和关闭方式不同，维护时保留各自的过载与排空规则。
-
-## 首页的手写与生成内容
-
-`ui/rails/home_rails.json` 声明栏目和导航目的地，`tools/generate_home_rails.py` 生成三个 `Includes_Home*.generated.xml` 以及 `home_rails_meta.py`。
-
-当前栏目由 `HomeContentFocus` 选择，控件 9791 提供其结果。背景、评分和播放文案都使用这个结果。9792 提供下栏预览。列表保持运行以接纳异步内容，只有当前栏目和预览栏处理卡片子树。
-
-调整栏目时修改声明，运行生成器并查看行为测试。生成器的 `--check` 只检查。外观逐文件快照由 `tools/appearance_snapshot.py` 管理，它报告具体变化文件，不再还原多轮历史补丁。
-
-## 液态玻璃怎样工作
-
-皮肤中的 16×4 标记 PNG 带有小型绘制标记。可选渲染器在 GLES2 上传与绘制调用中识别标记，捕获背景并进行模糊与折射。标记协议由生成工具、渲染器与回归共同核对。
-
-启动加载器核对用户偏好、宿主、渲染器与包内材质清单。运行观察再确认实际绘制状态。加载失败或运行失效时使用原版材质。变更关键 XML 后运行 `tools/update_glass_assets.py`，正常安装时由完整签名包更新相应安装身份。
-
-## 其他资料
-
-- [静态依赖图工具](docs/architecture/graph-tool.md) 用于查引用和保存静态证据。
-- `docs/architecture/` 内的旧验收材料按其版本阅读。
-- `native/ce-original-audio-handoff-20261022` 的测试夹具和 `native/ce-jsonrpc-schema-20261022` 的协议与编译工具仍被回归引用。
-- 已删除的独立实验可从 Git 的 `781c877` 查回。产品不会打包这些快照。
-
+- **跨层边界**：不要把 `xbmc*` 或 `bobbi_platform` 引入 `bobbi_core`；不要在 `bobbi_platform` 中反向导入 `plugin.video.bobbi/lib`。
+- **`Window(10000)` 属性**：首页与选源界面依赖多组 `Window(10000)` 属性键在皮肤 XML 与 Python 之间同步状态；不要将窗体属性当作播放控制或账号权限的唯一事实来源。
+- **直接导入核心模块**：原 `addons/plugin.video.bobbi/` 下所有 `sys.modules[__name__]` `bobbi_core` 透传别名均已清除（由 `test_architecture_boundaries.py` 强制防回归），业务与测试代码一律直接从 `bobbi_core.*` 导入。
+- **静态图与原生测试**：[静态依赖图工具](docs/architecture/graph-tool.md) 用于静态引用分析；跨平台 C++ 补丁的精简测试夹具统一放在 `native/tests/`，不再在仓库中保留整份 Kodi 源码副本。

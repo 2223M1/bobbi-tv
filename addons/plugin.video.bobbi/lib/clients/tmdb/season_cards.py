@@ -221,7 +221,7 @@ def _prepare_fetch():
     # on the owning thread BEFORE two workers can import the same alias.
     from importlib import import_module
     import_module('lib.api.tmdbv3api.objs.anime')
-    import_module('lib.cinema.episode_order')
+    import_module('bobbi_core.episode_order')
     import_module('lib.clients.tmdb.episode_order')
 
 
@@ -237,8 +237,10 @@ def _fetch(identifier, deadline):
 
     client = CardClient(obj_cached=False)
     def request(path, append=''):
-        if time.monotonic() + 6 > deadline or _playing():
-            raise TimeoutError('SEASON_CARD_BUDGET')
+        if _playing():
+            raise InterruptedError('SEASON_CARD_PLAYING')
+        if time.monotonic() + 6 > deadline:
+            raise InterruptedError('SEASON_CARD_BUDGET')
         params = dict(language='zh-CN')
         if append:
             params['append_to_response'] = append
@@ -258,14 +260,23 @@ def _fetch(identifier, deadline):
             candidates = [row for row in listing.get('results', []) if row.get('type') in (6, 7)
                           and 1 < row.get('group_count', 0) <= 100]
             orders = {}
+            incomplete = False
             if 0 < len(candidates) <= 2:
                 for row in candidates:
+                    if _playing() or time.monotonic() + 6 > deadline:
+                        incomplete = True
+                        break
                     try:
                         found = validate_group(identifier, listing, request('/tv/episode_group/' + row['id']))
                         orders[found['digest']] = found
                     except ValueError:
                         continue
-            if len(orders) == 1:
+                    except Exception:
+                        # Preserve Call #1 series details fallback if optional
+                        # episode_group lookup times out or fails.
+                        incomplete = True
+                        break
+            if not incomplete and len(orders) == 1:
                 order = next(iter(orders.values()))
     return latest_season(details, _am6b_tokyo_today(), order)
 
@@ -333,7 +344,11 @@ def _hydrate_owned():
                 view = _fetch(identifier, deadline)
                 delay = 6 * 3600
                 observed = time.time()
+            except InterruptedError:
+                return
             except Exception as error:
+                if _playing():
+                    return
                 view = previous.get('view')
                 delay = 5 * 60
                 observed = previous.get('observed_at', 0)

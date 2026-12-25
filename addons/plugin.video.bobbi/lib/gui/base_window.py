@@ -13,7 +13,7 @@ from lib.utils.debrid.debrid_utils import (
 )
 from lib.utils.general.utils import Indexer, IndexerType, truncate_text
 from lib.utils.kodi.logging import summarize_locator_for_log
-from lib.utils.parsers.pack_parser import detect_pack_scope
+from bobbi_core.pack_parser import detect_pack_scope
 from lib.utils.kodi.utils import ADDON, kodilog, translation
 from lib.clients.stremio.playback import resolve_stremio_playback_url
 
@@ -350,7 +350,7 @@ class BaseWindowMixin:
         if release_binding:
             playback_data['episode_binding'] = release_binding
         if playback_data.get("selection_policy") == "exact" and not playback_data.get("episode_binding"):
-            from lib.utils.player.episode_identity import bind_selected_episode
+            from bobbi_core.episode_identity import bind_selected_episode
             binding = bind_selected_episode(playback_data.get("ids"), tv_data, source.infoHash)
             if binding:
                 playback_data["episode_binding"] = binding

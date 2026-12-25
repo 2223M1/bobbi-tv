@@ -1109,12 +1109,6 @@ def test_u08_src03_stremio_never_downgrades_to_http_while_preserving_explicit_la
         decode_selected_ids=lambda v: list(v or []),
         encode_selected_ids=lambda v: list(v),
     )
-    stub_mod(
-        'lib.clients.stremio.protocol',
-        MAX_RESOURCE_JSON_BYTES=http_policy.MAX_RESOURCE_JSON_BYTES,
-        is_safe_http_url=http_policy.is_safe_http_url,
-        request_with_safe_redirects=http_policy.request_with_safe_redirects,
-    )
     stub_mod('lib.db.cached', cache=SimpleNamespace(get=lambda k: None, set=lambda *a, **kw: None))
     stub_mod('lib.utils.general.utils', USER_AGENT_HEADER={'User-Agent': 'test'})
     stub_mod('lib.utils.kodi.utils', kodilog=lambda msg, *a: logs.append(str(msg)))

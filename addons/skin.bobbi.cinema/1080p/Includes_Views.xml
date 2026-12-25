@@ -346,7 +346,9 @@
       <onup condition="Control.IsVisible(9050)">9050</onup>
       <onup condition="!Control.IsVisible(9050) + Skin.HasSetting(BobbiNavTopBar)">9701</onup>
       <onup condition="!Control.IsVisible(9050) + !Skin.HasSetting(BobbiNavTopBar)">noop</onup>
-      <ondown>50</ondown>
+      <ondown condition="Integer.IsGreater(Container(50).NumItems,0)">50</ondown>
+      <ondown condition="!Integer.IsGreater(Container(50).NumItems,0) + Control.IsVisible(9080)">9080</ondown>
+      <ondown condition="!Integer.IsGreater(Container(50).NumItems,0) + !Control.IsVisible(9080)">noop</ondown>
       <onleft condition="!Skin.HasSetting(BobbiNavTopBar)">9701</onleft>
       <onleft condition="Skin.HasSetting(BobbiNavTopBar)">noop</onleft>
       <onright>noop</onright>
@@ -525,7 +527,9 @@
         <onup condition="Skin.HasSetting(BobbiNavTopBar)">9701</onup>
         <onup condition="!Skin.HasSetting(BobbiNavTopBar)">noop</onup>
         <ondown condition="Control.IsVisible(9040)">9040</ondown>
-        <ondown condition="!Control.IsVisible(9040)">$PARAM[down]</ondown>
+        <ondown condition="!Control.IsVisible(9040) + Integer.IsGreater(Container($PARAM[down]).NumItems,0)">$PARAM[down]</ondown>
+        <ondown condition="!Control.IsVisible(9040) + !Integer.IsGreater(Container($PARAM[down]).NumItems,0) + Control.IsVisible(9080)">9080</ondown>
+        <ondown condition="!Control.IsVisible(9040) + !Integer.IsGreater(Container($PARAM[down]).NumItems,0) + !Control.IsVisible(9080)">noop</ondown>
         <onleft condition="!Skin.HasSetting(BobbiNavTopBar)">9701</onleft>
         <onleft condition="Skin.HasSetting(BobbiNavTopBar)">noop</onleft>
         <onright>noop</onright>
@@ -1516,7 +1520,12 @@
         <texturefocus border="38,0,38,0" colordiffuse="focus">bobbi/glass/capsule-76.png</texturefocus>
         <texturenofocus>-</texturenofocus>
         <onleft>9701</onleft><onup>9701</onup><onright>noop</onright>
-        <ondown>50</ondown><onback>50</onback>
+        <ondown condition="Integer.IsGreater(Container(50).NumItems,0)">50</ondown>
+        <ondown condition="!Integer.IsGreater(Container(50).NumItems,0) + Control.IsVisible(9080)">9080</ondown>
+        <ondown condition="!Integer.IsGreater(Container(50).NumItems,0) + !Control.IsVisible(9080)">noop</ondown>
+        <onback condition="Integer.IsGreater(Container(50).NumItems,0)">50</onback>
+        <onback condition="!Integer.IsGreater(Container(50).NumItems,0) + Control.IsVisible(9080)">9080</onback>
+        <onback condition="!Integer.IsGreater(Container(50).NumItems,0) + !Control.IsVisible(9080)">9701</onback>
         <onclick>RunPlugin(&quot;plugin://plugin.video.bobbi.library/?action=t4_search&amp;edit=1&amp;source=$INFO[Container.Property(Bobbi.SearchSource)]&amp;rev=$INFO[Container.Property(Bobbi.SearchRev)]&amp;site=$INFO[Container.Property(Bobbi.SearchSite)]&quot;)</onclick>
       </control>
       <control type="image">
@@ -1569,7 +1578,10 @@
         <texturenofocus colordiffuse="DEFFFFFF" border="38,0,38,0">bobbi/glass/capsule-76.png</texturenofocus>
         <include content="Lift"><param name="zoom">104</param></include>
         <onleft>9701</onleft><onright>noop</onright><onup>9701</onup>
-        <ondown>50</ondown><onback>50</onback>
+        <ondown condition="Integer.IsGreater(Container(50).NumItems,0)">50</ondown>
+        <ondown condition="!Integer.IsGreater(Container(50).NumItems,0)">noop</ondown>
+        <onback condition="Integer.IsGreater(Container(50).NumItems,0)">50</onback>
+        <onback condition="!Integer.IsGreater(Container(50).NumItems,0)">9701</onback>
         <onclick>SetFocus(50)</onclick><onclick>Action(Select)</onclick>
       </control>
       <control type="label">
@@ -1632,7 +1644,10 @@
         <left>45</left><top>160</top><width>320</width><height>396</height><itemgap>3</itemgap>
         <orientation>vertical</orientation>
         <onup>9701</onup><ondown>noop</ondown><onleft>9701</onleft>
-        <onright>50</onright><onback>50</onback>
+        <onright condition="Integer.IsGreater(Container(50).NumItems,0)">50</onright>
+        <onright condition="!Integer.IsGreater(Container(50).NumItems,0)">noop</onright>
+        <onback condition="Integer.IsGreater(Container(50).NumItems,0)">50</onback>
+        <onback condition="!Integer.IsGreater(Container(50).NumItems,0)">9701</onback>
         <include content="ShelfLink">
           <param name="id">9251</param><param name="label">$LOCALIZE[31529]</param>
           <param name="action">Container.Update(&quot;plugin://plugin.video.bobbi.library/?action=root&quot;)</param>

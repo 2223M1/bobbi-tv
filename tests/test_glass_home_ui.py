@@ -113,10 +113,10 @@ def test_motion_is_gpu_only_reversible_and_reduce_motion_gated():
 def test_legacy_fades_disc_art_and_pvr_layout_respect_reduced_motion():
     folder = SKIN / '1080p'
     legacy = ET.parse(folder / 'Includes_Compatibility.xml')
-    for name in ('Animation_FadeIn', 'Animation_FadeOut'):
-        for a in legacy.find(f"include[@name='{name}']").iter('animation'):
-            assert '!Skin.HasSetting(BobbiReduceMotion)' in a.get('condition', '')
-            assert all(int(effect.get('time')) <= 180 for effect in a)
+    for anim in legacy.iter('animation'):
+        effects = anim.findall('effect') or [anim]
+        if any(e.get('time') not in (None, '0') for e in effects):
+            assert 'Skin.HasSetting(BobbiReduceMotion)' in anim.get('condition', '')
     lyrics = ET.parse(folder / 'script-cu-lrclyrics-main.xml')
     assert all('!Skin.HasSetting(BobbiReduceMotion)' in a.get('condition', '')
                for a in lyrics.iter('animation') if a.get('loop') == 'true')

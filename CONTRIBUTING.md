@@ -63,5 +63,7 @@ python -B tools/check_repository.py ../build-source-check ../build-source-repeat
 
 每项重构覆盖完整用户路径，测试通过后独立提交。保留取消、账号切换、晚到结果、失败重试和回退用例。性能结论记录版本、样本数量、场景和实测值。主机测试、设备测试和预期收益分别写明。
 
-Python 兼容导出、历史数据格式和插件 ID 可能有真实使用者。删除前先查调用者，再运行原有 interface 的行为回归。只有文件变短，无法证明 module 的 depth 或系统性能得到改善。
+Python 兼容导出、历史数据格式和插件 ID 可能有真实使用者。删除前先查调用者，再运行原有接口的行为回归。拆小文件本身不是目的，衡量重构是否有效的标准是职责更清晰、修改更局部、可测性更强且行为零回归。
+
+更多架构决策见 [ADR-0001](docs/adr/0001-coreelec-python-xml-and-optin-glass.md)，液态玻璃渲染管线见 [ui/liquid_glass/README.md](ui/liquid_glass/README.md)。
 

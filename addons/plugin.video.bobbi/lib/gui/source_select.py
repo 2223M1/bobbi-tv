@@ -1,7 +1,6 @@
 import contextlib
 from copy import deepcopy
 import json
-import re
 import threading
 from time import monotonic
 from uuid import uuid4
@@ -13,17 +12,26 @@ import xbmcgui
 from lib.clients.stremio.constants import STREMIO_ADDON_ALIASES_KEY
 from lib.db.cached import cache
 from lib.domain.torrent import TorrentStream
-from lib.cinema.source_presentation import source_site_label, source_status
 from lib.cinema import source_facets, source_filters
 from lib.cinema.source_facets import (
-    addon_key as _source_addon_key, filter_label as _source_filter_label,
-    has_chinese_candidate as _has_chinese_candidate, plain_label as _plain_source_label,
-    quality_key as _quality_key, show_release_group as _show_release_group,
+    addon_key as _source_addon_key,
+    plain_label as _plain_source_label,
+    quality_key as _quality_key,
+    show_release_group as _show_release_group,
     source_quality as _source_quality,
 )
-from lib.utils.general.release_quality import cinema_quality_order, release_filename, release_quality
-from lib.utils.general.source_resolution import source_resolution, source_resolution_label
-from lib.utils.general.source_platform import DELIVERY, delivery_key, source_libraries, source_platform_label
+from lib.sources import source_presenter
+from lib.sources.source_presenter import (
+    THEMES,
+    get_source_indexer_label as _get_source_indexer_label,
+    manual_source_limit as _manual_source_limit,
+    plain_addon_card as _plain_addon_card,
+    plain_source_badges as _plain_source_badges,
+    provider_display_name as _provider_display_name,
+    source_card_fields as _source_card_fields,
+)
+from lib.utils.general.release_quality import cinema_quality_order
+from lib.utils.general.source_platform import DELIVERY
 from lib.gui.base_window import (
     ACTION_NAV_BACK,
     ACTION_PREVIOUS_MENU,
@@ -48,7 +56,6 @@ from lib.utils.debrid.debrid_utils import (
 )
 from lib.utils.debrid.qrcode_utils import make_qrcode
 from lib.utils.general.utils import (
-    IndexerType,
     extract_publish_date,
     format_season_episode,
     get_colored_languages,
@@ -69,56 +76,15 @@ from lib.utils.kodi.utils import (
     set_property,
     translation,
 )
-from lib.utils.parsers.title_parser import (
-    detect_chinese_subtitle_kind,
-    clean_display_title,
-    extract_release_group,
-    parse_release_badges,
-)
-
-THEMES = {
-    "0": {"card_bg": "FF362e33", "card_focus": "992A3E5C", "card_accent": "FF00559D"},
-    "1": {"card_bg": "FF000000", "card_focus": "FF1A1A1A", "card_accent": "FF333333"},
-    "2": {"card_bg": "FF1A0B2E", "card_focus": "994D004D", "card_accent": "FF00F3FF"},
-    "3": {"card_bg": "FF1B261B", "card_focus": "992D402D", "card_accent": "FF7CFC00"},
-    "4": {"card_bg": "FF141414", "card_focus": "992B2510", "card_accent": "FFD4AF37"},
-}
+from lib.utils.parsers.title_parser import parse_release_badges
 
 
 def _quality_labels():
-    # The persisted keys name a resolution family, not a verified scan mode.
-    return {'4k': '4K', '1080p': '1080', '720p': '720', 'n/a': _tr(91990, '其他')}
+    return source_presenter.quality_labels(_tr)
 
 
 def _quality_tabs(sources, active=None, context=None):
-    from collections import Counter
-    counts = Counter(_quality_key(_source_quality(source, context)) for source in sources)
-    return [(_tr(91989, '全部'), '__all__', len(sources))] + [
-        (label, key, counts[key]) for key, label in _quality_labels().items() if counts[key] or key == active]
-
-
-def _plain_source_badges(value):
-    text = _plain_source_label(value)
-    text = re.sub(r'(?i)(?:\b(?:VIDEO|AUDIO|FORMAT|SOURCE|HDR|LANG|NOTE|EDITION)|视频|音频|封装|版本)\s*[:：]\s*', '', text)
-    text = re.sub(r'\b(?:DV|DOLBY VISION)\b', '杜比视界', text, flags=re.I)
-    text = re.sub(r'\bATMOS\b', 'Atmos', text, flags=re.I)
-    return ' · '.join(dict.fromkeys(part.strip() for part in re.split(r'[·•|]+', text) if part.strip()))
-
-
-def _manual_source_limit(sources, limit):
-    """Apply one display budget after the complete, provider-neutral ranking."""
-    return sources[:limit]
-
-
-def _source_card_fields(template, skin):
-    if skin == 'skin.bobbi.cinema' and template in ('source_select.xml', 'source_select_direct.xml'):
-        # Bundled XML, its quality variable, selection identity and diagnostics.
-        # Other skins/templates retain the complete legacy property contract.
-        return frozenset(('type_plain', 'title', 'chinese_subtitles', 'badges_plain',
-            'release_group', 'size', 'seeders', 'languages_plain', 'source_site',
-            'recommendation_status', 'quality_plain', 'source_key', 'peers',
-            'status_plain', 'recommendation_reason', 'version_hint'))
-    return None
+    return source_presenter.quality_tabs(sources, active, context, translate=_tr)
 
 
 class _CardUpdate:
@@ -146,57 +112,9 @@ class _CardUpdate:
         self.previous.update(self.values)
 
 
-def _provider_display_name(value):
-    """Translate presentation only, never rewrite the provider or resolver type."""
-    plain = _plain_source_label(value)
-    translated = {'Torrent': 'BT种子', 'Direct': '直连资源', 'Debrid': '离线服务'}.get(plain, plain)
-    return source_site_label(translated, 'Direct')
-
-
-def _get_source_indexer_label(source: TorrentStream, aliases: Dict, *, hide_unnamed=False) -> str:
-    platform = source_platform_label(source)
-    if platform != source.indexer:
-        return platform
-    current_alias = aliases.get(source.addonKey) if isinstance(aliases, dict) else ""
-    if current_alias:
-        if source.addonInstanceLabel and source.addonName:
-            return source.addonInstanceLabel.replace(source.addonName, current_alias, 1)
-        return current_alias
-    if source.addonInstanceLabel:
-        return source.addonInstanceLabel
-    if source.indexer in ('', IndexerType.STREMIO_DEBRID):
-        # Legacy or partial rows can carry a manifest name without an instance label.
-        from bobbi_core.library_labels import visible_name
-        return visible_name(source.addonName) or ('' if hide_unnamed else source.indexer)
-    return source.indexer
-
-
-def _plain_addon_card(source):
-    # An HTTP stream from an add-on is tagged "Stremio"; its indexer is the
-    # manifest's short name. Never infer that type from a particular site name.
-    if (source.debridType or source.addedToDebrid or source.infoHash or source.sourceLibraries
-            or source.shareState or source.shareFailure or source.preparedResourceId):
-        return False
-    if source.type == IndexerType.STREMIO_DEBRID:
-        return bool(source.addonKey and source.url and source.isCached)
-    return (source.type == IndexerType.DIRECT and source.indexer == 'Stremio'
-            and not str(source.guid or '').startswith(('sharelib:', 'qqdocs:')))
-
-
 def _addon_filter_options(sources):
     """Keep a configured plugin instance separate from its abbreviated indexer."""
-    from collections import Counter
-    from bobbi_core.library_labels import visible_name
-    aliases = cache.get(STREMIO_ADDON_ALIASES_KEY)
-    names = {}
-    for source in sources:
-        key = _source_addon_key(source)
-        if key:
-            names[key] = (visible_name(_get_source_indexer_label(source, aliases))
-                          or visible_name(getattr(source, 'addonName', '')) or '来源插件')
-    counts = Counter(name.casefold() for name in names.values())
-    return [('addon', key, name[:111].rstrip() + ' · ' + key[:6] if counts[name.casefold()] > 1 else name)
-            for key, name in sorted(names.items(), key=lambda p:(p[1].casefold(), p[0]))]
+    return source_presenter.addon_filter_options(sources, aliases=cache.get(STREMIO_ADDON_ALIASES_KEY))
 
 
 class _SourcePicker:
@@ -293,9 +211,7 @@ class _SourcePicker:
         self._quality_keys = []
         self.setProperty("playback_error", self.last_error)
         theme_index = get_setting("source_select_theme", "0")
-        theme = THEMES.get(str(theme_index), THEMES["0"])
-        if xbmc.getSkinDir() == "skin.bobbi.cinema":
-            theme = {"card_bg": "FF18181C", "card_focus": "FF34343C", "card_accent": "FFF4F4F5"}
+        theme = source_presenter.resolve_theme(theme_index, xbmc.getSkinDir())
         self.setProperty("style.card_bg", theme["card_bg"])
         self.setProperty("style.card_focus", theme["card_focus"])
         self.setProperty("style.card_accent", theme["card_accent"])
@@ -606,29 +522,17 @@ class _SourcePicker:
 
     def _eligible_for_auto_play(self, source, context):
         """Only independently bound personal files can skip manual selection."""
-        from lib.domain.torrent import OwnedFile
-        from lib.utils.general.cinema_source_rank import automatic_filename_matches, source_preference
-
-        if source.type != 'Direct' or source.isPack or source.shareFailure:
-            return False
+        from lib.clients.owned_sources import target_for
         session = self.source_session
-        years = getattr(session, 'movie_years', None)
-        preference = source_preference(source, context, movie_years=years)
-        if not preference['catalog_match'] or preference['caution']:
-            return False
-        if not preference['resolution'] or preference['resolution'] != session.auto_quality:
-            return False
-        if not automatic_filename_matches(source, context, years):
-            return False
-
-        if isinstance(source, OwnedFile):
-            from lib.clients.owned_sources import target_for
-            # The catalogue clips filenames at 160 characters.
-            if len(source.title) >= 160 or not getattr(session, 'indexed_transport', None):
-                return False
-            target = target_for(context['ids'], context['mode'], context.get('tv_data', {}))
-            return source.match.get('target') == target
-        return bool(preference['measured'] and session.auto_prepared)
+        return source_presenter.is_eligible_for_auto_play(
+            source,
+            context,
+            auto_quality=getattr(session, 'auto_quality', None),
+            movie_years=getattr(session, 'movie_years', None),
+            indexed_transport=getattr(session, 'indexed_transport', None),
+            auto_prepared=getattr(session, 'auto_prepared', None),
+            owned_target_fn=target_for,
+        )
 
     def _unique_auto_play_choice(self):
         snapshot = self.source_session.snapshot(full=True, pin_focus=False)
@@ -820,34 +724,23 @@ class _SourcePicker:
 
     def _filtered_rows(self, rows):
         rules = getattr(self, '_filters', {})
-        active = rules.get('source')
-        if active and active[0] in ('library', 'addon'):
-            name = (next((n for row in rows if (n := source_libraries(row).get(active[1]))), None)
-                    if active[0] == 'library' else
-                    next((n for _, key, n in _addon_filter_options(rows) if key == active[1]), None))
-            if name and name != active[2]:
-                rules['source'] = (active[0], active[1], name)
-                self._filter_summary = source_filters.summary(rules)
-        return source_facets.filtered(rows, rules, getattr(self, 'item_information', {}))
+        filtered_rows, updated_summary = source_presenter.filter_sources(
+            rows,
+            rules,
+            getattr(self, 'item_information', {}),
+            aliases=cache.get(STREMIO_ADDON_ALIASES_KEY),
+        )
+        if updated_summary is not None:
+            self._filter_summary = updated_summary
+        return filtered_rows
 
     def _change_filter(self, kind, value=None, label=None):
-        rules = dict(getattr(self, '_filters', {}))
-        if kind == 'reset':
-            rules.clear()
-        elif kind == 'clear_axis' and value in source_filters.AXIS.values():
-            rules.pop(value, None)
-        elif kind in ('clear_source', 'clear_type'):
-            rules.pop('source' if kind == 'clear_source' else 'type', None)
-        elif kind == 'quality_tab' and value == '__all__':
-            rules.pop('quality', None)
-        else:
-            if kind == 'quality_tab':
-                label = _quality_labels().get(value, label)
-            rule = source_filters.choice(kind, value, label)
-            if not rule:
-                return
-            rules[source_filters.AXIS[kind]] = rule
-        self._last_filter_menu = source_filters.menu_kind(kind) if kind in source_filters.AXIS else None
+        mutated = source_presenter.mutate_filter_rules(
+            getattr(self, '_filters', {}), kind, value, label, translate=_tr
+        )
+        if mutated is None:
+            return
+        rules, self._last_filter_menu, align_active = mutated
         self._filters = rules
         self.filter_applied = bool(rules)
         self.filtered_sources = self._filtered_rows(self.sources) if rules else None
@@ -862,35 +755,19 @@ class _SourcePicker:
         elif getattr(self, '_preferences', True) is None:
             notification('筛选仅对本次生效，未能保存到当前用户')
         # Only an explicit change of resolution should move an existing cursor.
-        self.populate_qualities_header(align_active=kind in ('reset', 'quality', 'quality_tab')
-                                       or (kind == 'clear_axis' and value == 'quality'))
+        self.populate_qualities_header(align_active=align_active)
         # The filter menu is part of this picker interaction. Keep the visible
         # file by identity when narrowing or broadening, even if its rank moves.
         self.populate_sources_list(incremental=True, filter_change=True)
         self.setFocusId(1000 if self.list_sources else 1400)
 
     def _library_options(self):
-        active = getattr(self, '_filters', {}).get('source')
-        known = source_filters.catalog_options(getattr(self, '_catalog_source', None))
-        current = {}
-        for source in self.sources:
-            current.update(source_libraries(source))
-        if active and active[0] == 'library':
-            known.setdefault(active[1], active[2])
-        # Current-title matches first, followed by sites and other configured libraries.
-        def options(libraries):
-            return [('library', key, name) for key, name in sorted(libraries.items(), key=lambda p:(p[1].casefold(),p[0]))]
-        sites = sorted({_source_filter_label(s) for s in self.sources
-                        if not _source_addon_key(s) and _source_filter_label(s)})
-        stations = {key: label for row in self.sources for key, label in
-                    (getattr(row, 'sourceStations', {}) or {}).items()}
-        result = (options(current) + [('station', key, label) for key, label in
-                  sorted(stations.items(), key=lambda p:(p[1].casefold(), p[0]))]
-                  + _addon_filter_options(self.sources) + [('indexer', site, site) for site in sites]
-                  + options({k:v for k,v in known.items() if k not in current}))
-        if active and not any(rule[:2] == active[:2] for rule in result):
-            result.append(active)
-        return result
+        return source_presenter.build_library_filter_options(
+            self.sources,
+            active_source=getattr(self, '_filters', {}).get('source'),
+            known_libraries=source_filters.catalog_options(getattr(self, '_catalog_source', None)),
+            aliases=cache.get(STREMIO_ADDON_ALIASES_KEY),
+        )
 
     def _facet_counts(self, axis):
         return source_facets.counts(self.sources, getattr(self, '_filters', {}), axis,
@@ -979,25 +856,13 @@ class _SourcePicker:
                     self._change_filter(*rows[position])
                 return
 
-        def get_unique(attr):
-            if attr == 'quality':
-                return sorted(set(_source_quality(s, getattr(self, 'item_information', {})) for s in self.sources))
-            return sorted(set(getattr(s, attr) for s in self.sources if getattr(s, attr)))
-
-        def get_release_groups():
-            groups = {}
-            for source in group_sources:
-                release_group = extract_release_group(source.title)
-                if release_group:
-                    groups.setdefault(release_group.casefold(), set()).add(release_group)
-            return [
-                sorted(groups[key], key=lambda group: (group.isupper(), group.islower(), group))[0]
-                for key in sorted(groups)
-            ]
-
         value_lists = {
-            'quality': lambda: get_unique('quality'), 'type': lambda: get_unique('type'),
-            'provider': get_release_groups, 'release_group': get_release_groups,
+            'quality': lambda: source_presenter.unique_source_values(
+                self.sources, 'quality', getattr(self, 'item_information', {})
+            ),
+            'type': lambda: source_presenter.unique_source_values(self.sources, 'type'),
+            'provider': lambda: source_presenter.extract_release_groups(group_sources),
+            'release_group': lambda: source_presenter.extract_release_groups(group_sources),
             'language': self._get_all_languages,
         }
         axis = source_filters.AXIS.get(selected_type)
@@ -1080,43 +945,9 @@ class _SourcePicker:
                     self._resolve_item(chosen)
             return
 
-        if selected_source.type == IndexerType.TORRENT:
-            menu_items.extend(
-                [
-                    translation(90365),
-                    translation(90359),
-                    translation(90082),
-                    translation(90744),
-                ]
-            )
-            menu_actions.extend(
-                [
-                    "download_to_debrid",
-                    "add_to_torrserver",
-                    "subtitle_download",
-                    "upload_subtitle",
-                ]
-            )
-        elif selected_source.type in (IndexerType.DIRECT, IndexerType.STREMIO_DEBRID):
-            menu_items.extend([translation(90083), translation(90082), translation(90744)])
-            menu_actions.extend(["download_file", "subtitle_download", "upload_subtitle"])
-        else:
-            menu_items.extend(
-                [
-                    translation(90084),
-                    translation(90083),
-                    translation(90082),
-                    translation(90744),
-                ]
-            )
-            menu_actions.extend(
-                [
-                    "pack_select",
-                    "download_file",
-                    "subtitle_download",
-                    "upload_subtitle",
-                ]
-            )
+        spec = source_presenter.context_menu_actions(selected_source)
+        menu_items = [translation(label_id) for label_id, _ in spec]
+        menu_actions = [action_key for _, action_key in spec]
 
         response = xbmcgui.Dialog().contextmenu(menu_items)
         if response < 0 or response >= len(menu_actions):
@@ -1181,55 +1012,42 @@ class _SourcePicker:
             if self.filter_applied and self.filtered_sources is not None
             else self.sources
         )
-        key_for = (self.source_session.key if getattr(self, 'source_session', None)
-                   else lambda source: str(id(source)))
+        key_for = session.key if session else (lambda source: str(id(source)))
         cards = getattr(self, '_rendered_cards', {}) if incremental else {}
         card_values = getattr(self, '_rendered_card_values', {}) if incremental else {}
-        keys = list(previous_keys)
         if not incremental:
             self._cursor_after_bind = None
             self.display_list.reset()  # Explicit filter/reopen, never provider publication.
         selected_key = self._source_cursor()[0] if incremental else None
-        selected_position = keys.index(selected_key) if selected_key in keys else 0
+        selected_position = list(previous_keys).index(selected_key) if selected_key in previous_keys else 0
         context = getattr(self, 'item_information', {})
         ordered = cinema_quality_order(context)
-        if getattr(self, 'source_session', None):
-            candidates = self.list_sources
-            self.list_sources = _manual_source_limit(candidates, self.source_session.limit)
-            # If the cursor's still-eligible file crossed the display cutoff,
-            # reserve the last row for it during this interaction.
-            if (ordered or filter_change) and selected_key and len(candidates) > len(self.list_sources):
-                if not any(key_for(row) == selected_key for row in self.list_sources):
-                    keep = next((row for row in candidates[len(self.list_sources):]
-                                 if key_for(row) == selected_key), None)
-                    if keep is not None:
-                        self.list_sources[-1] = keep
-        recommended_key = getattr(self, '_recommended_key', None)
-        if self.filter_applied:
-            eligible = self.filtered_sources or []
-            if not any(key_for(s) == recommended_key for s in eligible):
-                recommended_key = next((key_for(s) for s in eligible if not getattr(s, 'shareFailure', '')), None)
-        desired = {key_for(source): source for source in self.list_sources}
-        rebound = False
-        # Kodi can append but cannot insert into a ControlList. A changed
-        # order needs one bind; reuse its native items and their field caches.
-        surviving = [key for key in keys if key in desired]
-        reorder = (ordered or filter_change) and incremental and list(desired)[:len(surviving)] != surviving
-        # An explicit filter returns control to this picker. Do not expose a
-        # partly updated list while the filter callback is still rendering.
-        reorder |= filter_change and incremental and len(surviving) != len(keys)
-        for position in range(len(keys) - 1, -1, -1):
-            if keys[position] not in desired:
-                removed_key = keys.pop(position)
-                cards.pop(removed_key)
-                card_values.pop(removed_key, None)
-                if not reorder:
-                    self.display_list.removeItem(position)
-                rebound = True
-        if reorder:
-            keys = list(desired)
-        else:
-            keys += [key for key in desired if key not in cards]
+        if session is not None:
+            self.list_sources = source_presenter.apply_display_budget(
+                self.list_sources,
+                session.limit,
+                selected_key=selected_key,
+                key_for=key_for,
+                preserve_selected=bool(ordered or filter_change),
+            )
+        keys, desired, removed_positions, reorder, recommended_key = source_presenter.plan_incremental_list_order(
+            previous_keys,
+            self.list_sources,
+            key_for=key_for,
+            incremental=incremental,
+            ordered=ordered,
+            filter_change=filter_change,
+            recommended_key=getattr(self, '_recommended_key', None),
+            filter_applied=self.filter_applied,
+            filtered_sources=self.filtered_sources,
+        )
+        rebound = bool(removed_positions)
+        for position in removed_positions:
+            removed_key = previous_keys[position]
+            cards.pop(removed_key, None)
+            card_values.pop(removed_key, None)
+            if not reorder:
+                self.display_list.removeItem(position)
         self.list_sources = [desired[key] for key in keys]
         aliases = {}
         render_inputs = None
@@ -1240,17 +1058,13 @@ class _SourcePicker:
                 render_inputs = deepcopy((context, aliases))
         reuse = (render_inputs is not None and render_inputs == getattr(self, '_rendered_filter_inputs', None))
 
-        chinese_subtitle_count = sum(
-            1 for source in self.list_sources if _has_chinese_candidate(source)
-        )
+        chinese_subtitle_count = source_presenter.count_chinese_candidates(self.list_sources)
         self.setProperty("chinese_subtitle_count", str(chinese_subtitle_count) if chinese_subtitle_count else "")
         self.setProperty("source_count", str(len(self.list_sources)))
 
-        from bobbi_core.subtitle_projection import source_card_label
         from lib.clients.catalog_providers import provider_for
-        from lib.utils.general.cinema_source_rank import chinese_subtitle_preference, source_preference
-        filename_hint = _tr(91987, '文件名标注：{}')
-        probe_hint = _tr(91988, '文件探测：{}')
+        card_fields = getattr(self, '_card_fields', None)
+        movie_years = getattr(session, 'movie_years', None)
         menu_items = []
         rendered_recommended = None
         for position, source in enumerate(self.list_sources):
@@ -1265,142 +1079,32 @@ class _SourcePicker:
                     and _plain_addon_card(source)
                     and recommended == (key == previous_recommended)):
                 continue
-            release = release_filename(source.title, context)
-            video = release_quality(release) if ordered else None
-            info = parse_release_badges(release, video_tags=(video.codec, video.hdr) if video else None)
             if key not in cards:
                 cards[key] = xbmcgui.ListItem(label=source.title)
                 menu_items.append(cards[key])
             elif cards[key].getLabel() != source.title:
                 cards[key].setLabel(source.title)
-            menu_item = _CardUpdate(cards[key], card_values.setdefault(key, {}),
-                                    getattr(self, '_card_fields', None))
-            if getattr(self, 'source_session', None):
-                menu_item.setProperty('source_key', self.source_session.key(source))
-            menu_item.setProperty("title", source.title)
-            if menu_item.fields is None or "display_title" in menu_item.fields:
-                menu_item.setProperty("display_title", source.title if release != source.title else clean_display_title(release))
-            menu_item.setProperty("codec", info["codec"])
-            menu_item.setProperty("audio", info["audio"])
-            menu_item.setProperty("hdr_info", info["badges"])
-            # The template already prints resolution, size and subtitles.
-            # Keep filename HDR claims distinct from measured file properties.
-            dynamic = video.dynamic_label if video else _plain_source_badges(info['hdr'])
-            badges = (video.origin_label if video else info['source'],
-                      filename_hint.format(dynamic) if dynamic else '',
-                      *(info[k] for k in ('edition', 'codec', 'audio', 'lang_detail', 'format', 'note')))
-            menu_item.setProperty("badges_plain", _plain_source_badges(' • '.join(filter(None, badges))))
-            release_group = info["release_group"] or ""
-            subtitle_evidence = chinese_subtitle_preference(source)[1]
-            if provider_for(source):
-                menu_item.setProperty('source_provenance', '、'.join(source_libraries(source).values()) or source.subindexer)
-            elif not subtitle_evidence:
-                subtitle_evidence = detect_chinese_subtitle_kind(
-                    source.title, stream_subtitles=getattr(source, "streamSubtitles", None),
-                    metadata=getattr(source, "stremioMetadata", None))
-            chinese_subtitles = source_card_label(source) or subtitle_evidence
-            menu_item.setProperty("chinese_subtitle_detail", subtitle_evidence)
-            show_group = _show_release_group(context, source)
-            menu_item.setProperty("release_group", release_group if show_group else "")
-            menu_item.setProperty("show_release_group", "true" if show_group else "false")
-            menu_item.setProperty("provider_raw", release_group)
-            menu_item.setProperty("chinese_subtitles", chinese_subtitles)
-            menu_item.setProperty(
-                "has_chinese_subtitles", "true" if chinese_subtitles else "false"
+            card_props = source_presenter.format_source_card(
+                source,
+                context=context,
+                ordered=ordered,
+                recommended=recommended,
+                aliases=aliases,
+                fields=card_fields,
+                source_key=session.key(source) if session else None,
+                movie_years=movie_years,
+                is_catalog_provider=bool(provider_for(source)),
+                translate=_tr,
+                provider_color=get_provider_color,
+                random_color=get_random_color,
+                colored_languages=get_colored_languages,
+                size_formatter=bytes_to_human_readable,
+                source_status_fn=get_source_status,
+                publish_date_fn=extract_publish_date,
+                parse_badges_fn=parse_release_badges,
             )
-            plugin_route = delivery_key(source) if source.type == IndexerType.STREMIO_DEBRID else ''
-            if source.type == IndexerType.TORRENT:
-                if source.addedToDebrid and source.debridType:
-                    provider_name = source.debridType
-                else:
-                    provider_name = source.type or source.subindexer
-            elif source.type == IndexerType.DEBRID:
-                provider_name = source.debridType or source.type
-            elif source.type == IndexerType.STREMIO_DEBRID:
-                if source.debridType:
-                    provider_name = source.debridType
-                elif plugin_route in ('direct', 'bt'):
-                    provider_name = IndexerType.DIRECT if plugin_route == 'direct' else IndexerType.TORRENT
-                elif source.isCached and not source.infoHash:
-                    provider_name = source.type
-                else:
-                    provider_name = source.subindexer or source.type
-            elif source.type == IndexerType.DIRECT:
-                provider_name = source_platform_label(source) or source.type
-            else:
-                provider_name = source.debridType or source.type
-            indexer_label = _get_source_indexer_label(source, aliases)
-            display_indexer = source_site_label(indexer_label, source.type)
-            stations = getattr(source, 'sourceStations', {}) or {}
-            if source.type == 'Torrent' and (stations or source.indexer == 'Jackett'):
-                display_indexer = '、'.join(sorted(set(stations.values())))
-            library_names = source_libraries(source)
-            if library_names:
-                display_indexer = source_platform_label(source)
-                names = library_names.values()
-                if display_indexer in ('Emby', 'Jellyfin'):
-                    # Filter choices include the server to disambiguate libraries.
-                    # The source row already displays it once after the library names.
-                    suffix = ' · ' + display_indexer
-                    names = [name[:-len(suffix)] if name.endswith(suffix) else name for name in names]
-                provider_name = '、'.join(names)
-            type_plain = provider_name if library_names else _provider_display_name(provider_name)
-            if not library_names and type_plain == display_indexer == IndexerType.STREMIO_DEBRID:
-                display_indexer = _get_source_indexer_label(source, aliases, hide_unnamed=True)
-            if type_plain == display_indexer:
-                if not library_names and source.type == IndexerType.DIRECT and delivery_key(source) == 'direct':
-                    type_plain = _provider_display_name(IndexerType.DIRECT)
-                if type_plain == display_indexer:
-                    display_indexer = ''
-            menu_item.setProperty("type", get_provider_color(provider_name))
-            menu_item.setProperty("indexer", get_random_color(display_indexer or indexer_label))
-            menu_item.setProperty("source_site", display_indexer)
-            menu_item.setProperty("guid", source.guid)
-            menu_item.setProperty("infoHash", source.infoHash)
-            size = int(source.size)
-            menu_item.setProperty("size", bytes_to_human_readable(size) if size > 0 else '')
-            menu_item.setProperty("seeders", str(source.seeders) if source.seeders and not source.isCached else '')
-            menu_item.setProperty("peers", str(source.peers) if source.peers and not source.isCached else '')
-            languages = source_filters.language_labels(source, display=True)
-            if menu_item.fields is None:
-                menu_item.setProperty("fullLanguages", get_colored_languages(languages))
-            # The primary provider field is intentionally the release/encode
-            # group, not the indexer website.  The source site remains available
-            # separately as a low-priority diagnostic label.
-            menu_item.setProperty("provider", get_random_color(release_group) if release_group else '')
-            menu_item.setProperty("publishDate", extract_publish_date(source.publishDate))
-            if ordered:
-                facts = source_resolution(source, release=release)
-                quality = source_resolution_label(source, facts, release=release)
-            else:
-                quality = source_resolution_label(source, release=release)
-            menu_item.setProperty("quality", quality if ordered else source.quality)
-            menu_item.setProperty("quality_plain", quality)
-            menu_item.setProperty("type_plain", type_plain)
-            menu_item.setProperty("languages_plain", ' '.join(languages))
-            if menu_item.fields is None:
-                plugin_url = source.type == IndexerType.STREMIO_DEBRID and not source.debridType
-                menu_item.setProperty("status", '' if plugin_url else get_source_status(source))
-            status = source_status(source)
-            menu_item.setProperty("status_plain", status)
-            preference = (source_preference(source, context, movie_years=getattr(self.source_session, 'movie_years', None))
-                          if recommended else None)
-            recommendation = '推荐' if preference and not preference['caution'] and not status else ''
-            menu_item.setProperty("recommendation", recommendation)
-            menu_item.setProperty("recommendation_reason", preference["reason"] if preference else "")
-            hint = []
-            if ordered and facts.dimensions:
-                hint.append(probe_hint.format(facts.dimensions))
-            if getattr(source, 'sourceReleaseNote', '') and library_names:
-                from bobbi_core.library_labels import release_note, visible_name
-                from lib.clients.owned_sources import OwnedFile
-                note = (visible_name(source.sourceReleaseNote) if isinstance(source, OwnedFile)
-                        else release_note(source.sourceReleaseNote))
-                if note:
-                    hint.append(_tr(91878, '来源备注：') + note)
-            menu_item.setProperty("version_hint", ' · '.join(hint))
-            menu_item.setProperty("recommendation_status", status or recommendation)
-            menu_item.setProperty("isPack", str(source.isPack))
+            menu_item = _CardUpdate(cards[key], card_values.setdefault(key, {}), card_fields)
+            menu_item.values.update(card_props)
             menu_item.flush()
 
         if reorder:
@@ -1418,12 +1122,9 @@ class _SourcePicker:
             # Structural updates enqueue a full native bind, despite preserving
             # our ListItems. Always enqueue the matching selection after that
             # bind; reading the old position cannot tell whether it was consumed.
-            # A withdrawn card keeps its nearest surviving ordinal, never plays.
-            # A deliberately chosen filter excluding that file starts at the
-            # first eligible result; asynchronous withdrawal keeps its ordinal.
-            fallback = 0 if filter_change else min(selected_position, len(keys) - 1)
-            position = keys.index(selected_key) if selected_key in keys else fallback
-            self._cursor_after_bind = (selected_key, position) if selected_key in keys else None
+            position, self._cursor_after_bind = source_presenter.resolve_cursor_after_rebind(
+                keys, selected_key, selected_position, filter_change=filter_change
+            )
             self.display_list.selectItem(position)
 
     def _refresh_sources_list(self) -> None:
@@ -1873,11 +1574,7 @@ class _SourcePicker:
             del resume_window
 
     def _get_all_languages(self):
-        all_languages = {}
-        for s in self.sources:
-            for name in source_filters.language_labels(s):
-                all_languages.setdefault(name.casefold(), name)
-        return sorted(all_languages.values(), key=str.casefold)
+        return source_presenter.collect_all_languages(self.sources)
 
 
 class SourceSelect(_SourcePicker, BaseWindow):

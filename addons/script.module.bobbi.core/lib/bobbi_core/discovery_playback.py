@@ -69,9 +69,27 @@ def admitted(job, replies):
         return False
 
 
-def may_discover(job):
-    """At most 1 s total, fixed loopback, fixed read-only RPC, bounded replies."""
+def may_discover(job, *, playing=None, rpc=None):
+    """At most 1 s total; prefer in-process state over raw loopback TCP 9090."""
     deadline = time.monotonic() + 1.0
+    if callable(playing):
+        try:
+            if playing() is False:
+                return True
+        except Exception:
+            return False
+        if not callable(rpc):
+            return False
+    if callable(rpc):
+        try:
+            replies = {}
+            for index, (method, params) in enumerate(MESSAGES, 1):
+                if time.monotonic() >= deadline:
+                    return False
+                replies[index] = rpc(method, params)
+            return time.monotonic() <= deadline and admitted(job, replies)
+        except Exception:
+            return False
     try:
         with socket.create_connection(('127.0.0.1', 9090), timeout=0.3) as connection:
             for index, (method, params) in enumerate(MESSAGES, 1):

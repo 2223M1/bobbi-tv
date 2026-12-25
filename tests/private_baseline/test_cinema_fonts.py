@@ -3,7 +3,7 @@ import struct
 
 import pytest
 
-from lib.cinema.fonts import ass_font_requirements, cache_eviction_candidates, inspect_font, select_fonts
+from bobbi_core.fonts import ass_font_requirements, cache_eviction_candidates, inspect_font, select_fonts
 
 
 def font(names=("Test Font", "测试字体"), weight=400, italic=False, offset=0):
