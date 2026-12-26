@@ -10,7 +10,7 @@ import pytest
 
 SKIN = Path(__file__).resolve().parents[1] / 'addons/skin.bobbi.cinema/1080p'
 RAILS = (9810, 9830, 9840, 9850, 9860)
-EXPANDED_RAILS = (9810, 9815, 9825, 9830, 9840, 9850, 9860, 9820)
+EXPANDED_RAILS = (9810, 9825, 9830, 9840, 9850, 9860, 9820, 9816, 9817)
 
 
 @lru_cache(maxsize=None)
@@ -27,7 +27,7 @@ def _expressions():
     }
 
 
-def matches(expression, populated=(), focus=0, remembered=0, updating=(), hidden=(), slots=None, position=0):
+def matches(expression, populated=(), focus=0, remembered=0, updating=(), hidden=(), slots=None, position=0, ranks=None):
     """Evaluate only the skin's navigation predicates, not Kodi presentation state."""
     if expression is None:
         return True
@@ -54,6 +54,8 @@ def matches(expression, populated=(), focus=0, remembered=0, updating=(), hidden
                         lambda m: str(int(m[1]) == remembered), expression)
     expression = re.sub(r'Integer\.Is(Greater|Less)\(Control\.GetLabel\(9796\),(\d+)\)',
                         lambda m: str(position > int(m[2]) if m[1] == 'Greater' else position < int(m[2])), expression)
+    expression = re.sub(r'Integer.IsEqual\(Control.GetLabel\((99\d+)\),(\d+)\)',
+                        lambda m: str(ranks[m[1]] == int(m[2])), expression)
     # Every predicate above reduces to a boolean; reject unsupported syntax.
     assert re.fullmatch(r'(?:True|False|[\s+|!\[\]])+', expression), expression
     expression = expression.replace('+', ' and ').replace('|', ' or ')
@@ -61,12 +63,26 @@ def matches(expression, populated=(), focus=0, remembered=0, updating=(), hidden
     return eval(expression.strip(), {'__builtins__': {}}, {})
 
 
+@lru_cache(maxsize=None)
+def rail_ranks(populated, hidden):
+    root = document('Includes_HomeRails.generated.xml')
+    ranks = {}
+    for rail in EXPANDED_RAILS:
+        node = root.find(f"variable[@name='BobbiRailRank_{rail}']")
+        ranks[str(rail + 100)] = int(next(x.text for x in node if matches(
+            x.get('condition'), populated=populated, hidden=hidden)))
+    return ranks
+
+
 def destination(name, **state):
+    state.setdefault('hidden', ('BobbiPinned1', 'BobbiPinned2'))
+    state['ranks'] = rail_ranks(tuple(state.get('populated', ())), state['hidden'])
     if name in ('HomeRailUp', 'HomeRailDown'):
         state['position'] = destination('HomeFocusedPosition', **state)
     variable = document('Includes_HomeRails.generated.xml').find(f"variable[@name='{name}']")
-    return int(next(value.text for value in variable
-                    if matches(value.get('condition'), **state)))
+    result = next(value.text for value in variable if matches(value.get('condition'), **state))
+    label = re.fullmatch(r'\$INFO\[Control.GetLabel\((99\d+)\)\]', result)
+    return state['ranks'][label[1]] if label else int(result)
 
 
 @pytest.mark.parametrize('available', tuple(product((False, True), repeat=len(RAILS))))
@@ -191,7 +207,7 @@ def test_stage_falls_back_when_the_remembered_row_becomes_empty(name):
     variable = document('Includes_HomeRails.generated.xml').find(f"variable[@name='{name}']")
     assert variable is not None
     # Active stage fields delegate fallback to HomeContentFocus via label 9791
-    # (8 direct branches instead of 72).
+    # (one direct branch per possible rail).
     assert len(variable) == len(EXPANDED_RAILS)
     for rail, value in zip(EXPANDED_RAILS, variable):
         assert value.get('condition') == f'String.IsEqual(Control.GetLabel(9791),{rail})'
@@ -210,9 +226,9 @@ def test_home_does_not_add_refresh_polling_new_addons_or_duplicate_content_reque
     assert root.findtext(".//control[@id='9000']/include") == 'HomeRails'
     rails = [node for node in document('Includes_HomeRails.generated.xml').iter('include')
              if node.get('content') in {'HomeRail', 'HomeRailWide'}]
-    assert len(rails) == 8
+    assert len(rails) == 9
     assert [node.find("param[@name='id']").get('value') for node in rails] == [
-        '9810', '9815', '9825', '9830', '9840', '9850', '9860', '9820']
+        '9810', '9825', '9830', '9840', '9850', '9860', '9820', '9816', '9817']
     assert root.find('defaultcontrol').get('always') == 'false'
     assert not any('Refresh' in (node.text or '') or 'AlarmClock' in (node.text or '')
                    for node in root.iter())

@@ -3,13 +3,14 @@
   "slot_preferences": true,
   "rails": [
     {"key": "continue_watching", "control_id": 9810, "label_id": 31550, "title": "继续观看", "title_en": "Continue Watching", "layout": "wide", "route": "continue_watching", "params": {}, "limit": 20, "preloaditems": 2},
-    {"key": "emby_resume", "control_id": 9815, "label_id": 31551, "title": "继续观看 · Emby", "title_en": "Continue Watching · Emby", "layout": "wide", "route": "emby_rail", "params": {"section": "resume"}, "limit": 20, "preloaditems": 2},
-    {"key": "emby_recent", "control_id": 9825, "label_id": 31552, "title": "最近添加 · Emby", "title_en": "Recently Added · Emby", "layout": "poster", "route": "emby_rail", "params": {"section": "recent"}, "limit": 20, "preloaditems": 2},
+    {"key": "emby_recent", "control_id": 9825, "label_id": 31552, "title": "最近添加 · 媒体服务器", "title_en": "Recently Added · Media Servers", "layout": "poster", "route": "emby_rail", "params": {"section": "recent"}, "limit": 20, "preloaditems": 2},
     {"key": "popular_tv", "control_id": 9830, "label_id": 31553, "title": "热门电视节目", "title_en": "Popular TV Shows", "layout": "poster", "route": "catalog", "params": {"section": "tv", "page": 1}, "limit": 20, "preloaditems": 2},
     {"key": "popular_movies", "control_id": 9840, "label_id": 31554, "title": "热门电影", "title_en": "Popular Movies", "layout": "poster", "route": "catalog", "params": {"section": "movie", "page": 1}, "limit": 20, "preloaditems": 2},
     {"key": "current_anime", "control_id": 9850, "label_id": 31555, "title": "当季新番", "title_en": "Seasonal Anime", "layout": "poster", "route": "anime_catalog", "params": {"category": "current_quarter"}, "limit": 20, "preloaditems": 2},
     {"key": "anime_movies", "control_id": 9860, "label_id": 31556, "title": "动漫电影", "title_en": "Anime Movies", "layout": "poster", "route": "anime_catalog", "params": {"category": "movies_new"}, "limit": 20, "preloaditems": 2},
-    {"key": "personal_library", "control_id": 9820, "label_id": 31557, "title": "资料库", "title_en": "Library", "layout": "wide", "route": "personal_catalog", "params": {"mode": "rail"}, "limit": 20, "preloaditems": 2}
+    {"key": "personal_library", "control_id": 9820, "label_id": 31557, "title": "资料库", "title_en": "Library", "layout": "wide", "route": "personal_catalog", "params": {"mode": "rail"}, "limit": 20, "preloaditems": 2},
+    {"key": "pinned_1", "control_id": 9816, "label_id": 31558, "title": "钉选栏目 1", "title_en": "Pinned Row 1", "layout": "poster", "route": "pinned", "params": {"slot": 1}, "limit": 20, "preloaditems": 2},
+    {"key": "pinned_2", "control_id": 9817, "label_id": 31559, "title": "钉选栏目 2", "title_en": "Pinned Row 2", "layout": "poster", "route": "pinned", "params": {"slot": 2}, "limit": 20, "preloaditems": 2}
   ],
   "spaces": [
     {"key": "home", "label_id": 31521, "title": "主页", "title_en": "Home", "icon": "house", "disc": "focus", "fixed": true, "default_visible": true, "route": "window_home", "params": {}},

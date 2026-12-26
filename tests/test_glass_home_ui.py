@@ -16,7 +16,7 @@ SPEC = importlib.util.spec_from_file_location('home_rails_generator_atv', ROOT /
 generator = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(generator)
 PROTECTED = {'9000', '9700', '9701', '9730', '9791',
-             '9810', '9815', '9820', '9825', '9830', '9840', '9850', '9860',
+             '9810', '9820', '9825', '9830', '9840', '9850', '9860',
              '9870', '9871', '9872'}
 
 
@@ -322,7 +322,7 @@ def test_glass26_concentric_corners_and_liquid_glass_translucency():
 def test_tvapp_card_grid_on_card_progress_bar_and_caption_typography():
     home_inc = ET.parse(SKIN / '1080p/Includes_Home.xml').getroot()
     # 5-up 320x180 wide cards @ x=80,440,800,1160,1520 (+ 40 px right peek @ x=1880..1920), y=793..973
-    wide_list = home_inc.find("include[@name='HomeRailWide']//control[@type='list']")
+    wide_list = generator.expanded_home(ROOT, (ROOT / generator.OUTPUT).read_bytes(), selected={}).find(".//control[@id='9810']")
     assert (wide_list.findtext('left'), wide_list.findtext('top'),
             wide_list.findtext('width')) == ('60', '193', '1860')
     assert wide_list.find('itemlayout').get('width') == '360'

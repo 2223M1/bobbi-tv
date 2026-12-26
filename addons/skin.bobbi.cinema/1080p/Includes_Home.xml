@@ -106,12 +106,22 @@
     </definition>
   </include>
 
+  <!-- Compact density keeps the art masks, focus animation and native hit targets
+       together. At standard density Kodi omits the transform entirely. -->
+  <include name="HomeCardScale">
+    <param name="zoom" />
+    <definition>
+      <animation effect="zoom" start="100" end="$PARAM[zoom]" center="0,0" time="0" condition="true">Conditional</animation>
+    </definition>
+  </include>
+
   <!-- poster rail (2:3): 8-up 192x288 @ x=80..1840 (+ 48 px 9th-card right peek), y=772..1060 -->
   <include name="HomeRail">
     <param name="id" />
     <param name="title" />
     <param name="content" />
     <param name="key" />
+    <param name="pitch">224</param>
     <param name="limit">20</param>
     <param name="preloaditems">2</param>
     <param name="vis">String.IsEqual(Control.GetLabel(9791),$PARAM[id]) | String.IsEqual(Control.GetLabel(9792),$PARAM[id])</param>
@@ -160,13 +170,13 @@
           <onleft>SetFocus(9701)</onleft>
           <onright>noop</onright>
           <onfocus>SetProperty(BobbiRail,$PARAM[id],Home)</onfocus>
-          <onfocus>SetProperty(TMDbHelper.Blur.Fallback,$ESCVAR[HeroArt],Home)</onfocus>
           <onback condition="Skin.HasSetting(BobbiNavTopBar) + !Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">SetFocus($PARAM[id],0,absolute)</onback>
           <onback condition="!Skin.HasSetting(BobbiNavTopBar) | Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">SetFocus(9701)</onback>
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
-          <itemlayout width="224" height="324">
+          <itemlayout width="$PARAM[pitch]" height="324">
             <control type="group">
               <visible>$PARAM[vis]</visible>
+              <include condition="Skin.HasSetting(BobbiCompactHome)" content="HomeCardScale"><param name="zoom">80</param></include>
               <left>16</left><top>16</top>
               <control type="group">
                 <visible>!$EXP[BobbiIsMore] + !$EXP[BobbiRailRecovery]</visible>
@@ -176,9 +186,10 @@
               <include content="HomeRailStateCard"><param name="w">192</param><param name="h">288</param></include>
             </control>
           </itemlayout>
-          <focusedlayout width="224" height="324">
+          <focusedlayout width="$PARAM[pitch]" height="324">
             <control type="group">
               <visible>$PARAM[vis]</visible>
+              <include condition="Skin.HasSetting(BobbiCompactHome)" content="HomeCardScale"><param name="zoom">80</param></include>
               <left>16</left><top>16</top>
               <include content="Lift"><param name="center">96,144</param><param name="zoom">106</param></include>
               <control type="group">
@@ -216,6 +227,7 @@
     <param name="title" />
     <param name="content" />
     <param name="key" />
+    <param name="pitch">360</param>
     <param name="limit">20</param>
     <param name="preloaditems">2</param>
     <param name="vis">String.IsEqual(Control.GetLabel(9791),$PARAM[id]) | String.IsEqual(Control.GetLabel(9792),$PARAM[id])</param>
@@ -253,13 +265,13 @@
           <onleft>SetFocus(9701)</onleft>
           <onright>noop</onright>
           <onfocus>SetProperty(BobbiRail,$PARAM[id],Home)</onfocus>
-          <onfocus>SetProperty(TMDbHelper.Blur.Fallback,$ESCVAR[HeroArt],Home)</onfocus>
           <onback condition="Skin.HasSetting(BobbiNavTopBar) + !Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">SetFocus($PARAM[id],0,absolute)</onback>
           <onback condition="!Skin.HasSetting(BobbiNavTopBar) | Integer.IsEqual(Container($PARAM[id]).CurrentItem,1)">SetFocus(9701)</onback>
           <include content="HomeRailMotion"><param name="id" value="$PARAM[id]" /></include>
-          <itemlayout width="360" height="287">
+          <itemlayout width="$PARAM[pitch]" height="287">
             <control type="group">
               <visible>$PARAM[vis]</visible>
+              <include condition="Skin.HasSetting(BobbiCompactHome)" content="HomeCardScale"><param name="zoom">84</param></include>
               <left>20</left><top>20</top>
               <control type="group">
                 <visible>!$EXP[BobbiIsMore] + !$EXP[BobbiRailRecovery]</visible>
@@ -273,9 +285,10 @@
               <include content="HomeRailStateCard"><param name="w">320</param><param name="h">180</param></include>
             </control>
           </itemlayout>
-          <focusedlayout width="360" height="287">
+          <focusedlayout width="$PARAM[pitch]" height="287">
             <control type="group">
               <visible>$PARAM[vis]</visible>
+              <include condition="Skin.HasSetting(BobbiCompactHome)" content="HomeCardScale"><param name="zoom">84</param></include>
               <left>20</left><top>20</top>
               <control type="group">
                 <visible>!$EXP[BobbiIsMore] + !$EXP[BobbiRailRecovery]</visible>

@@ -2,33 +2,38 @@
 
 HOME_RAIL_SPECS = (
     ('continue_watching', 9810, '继续观看', 'wide'),
-    ('emby_resume', 9815, '继续观看 · Emby', 'wide'),
-    ('emby_recent', 9825, '最近添加 · Emby', 'poster'),
+    ('emby_recent', 9825, '最近添加 · 媒体服务器', 'poster'),
     ('popular_tv', 9830, '热门电视节目', 'poster'),
     ('popular_movies', 9840, '热门电影', 'poster'),
     ('current_anime', 9850, '当季新番', 'poster'),
     ('anime_movies', 9860, '动漫电影', 'poster'),
     ('personal_library', 9820, '资料库', 'wide'),
+    ('pinned_1', 9816, '钉选栏目 1', 'poster'),
+    ('pinned_2', 9817, '钉选栏目 2', 'poster'),
 )
 HOME_RAIL_I18N_SPECS = (
     ('continue_watching', '继续观看', 'Continue Watching', 31550),
-    ('emby_resume', '继续观看 · Emby', 'Continue Watching · Emby', 31551),
-    ('emby_recent', '最近添加 · Emby', 'Recently Added · Emby', 31552),
+    ('emby_recent', '最近添加 · 媒体服务器', 'Recently Added · Media Servers', 31552),
     ('popular_tv', '热门电视节目', 'Popular TV Shows', 31553),
     ('popular_movies', '热门电影', 'Popular Movies', 31554),
     ('current_anime', '当季新番', 'Seasonal Anime', 31555),
     ('anime_movies', '动漫电影', 'Anime Movies', 31556),
     ('personal_library', '资料库', 'Library', 31557),
+    ('pinned_1', '钉选栏目 1', 'Pinned Row 1', 31558),
+    ('pinned_2', '钉选栏目 2', 'Pinned Row 2', 31559),
 )
 HOME_RAIL_CONTENT = {
     'continue_watching': 'plugin://plugin.video.bobbi/?action=continue_watching_menu',
-    'emby_resume': 'plugin://plugin.video.bobbi/?action=emby_rail&section=resume',
     'emby_recent': 'plugin://plugin.video.bobbi/?action=emby_rail&section=recent',
     'popular_tv': 'plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&section=tv&page=1',
     'popular_movies': 'plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&section=movie&page=1',
     'current_anime': 'plugin://plugin.video.bobbi/?action=search_item&api=tmdb&mode=anime&submode=tv&category=Anime_Current_Quarter',
     'anime_movies': 'plugin://plugin.video.bobbi/?action=search_item&api=tmdb&mode=anime&submode=movies&category=Anime_Movies_New',
     'personal_library': 'plugin://plugin.video.bobbi/?action=personal_catalog&mode=rail',
+}
+HOME_PIN_SLOTS = {
+    'pinned_1': 'BobbiPinned1',
+    'pinned_2': 'BobbiPinned2',
 }
 HOME_RAILS = tuple((key, title) for key, _, title, _ in HOME_RAIL_SPECS)
 HOME_RAIL_KEYS = tuple(key for key, _, _, _ in HOME_RAIL_SPECS)

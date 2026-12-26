@@ -2,6 +2,7 @@
 from .home_rails_meta import (
     HOME_DEFAULT_VISIBLE_SPACE_KEYS,
     HOME_OPTIONAL_SPACE_KEYS,
+    HOME_PIN_SLOTS,
     HOME_RAIL_CONTROL_IDS,
     HOME_RAIL_KEYS,
     HOME_RAIL_SPECS,
@@ -57,13 +58,24 @@ def normalize_rail_order(raw_slots: list[str] | tuple[str, ...], *, rail_specs=H
 def read_home_rail_prefs(get_bool, get_string, *, rail_specs=HOME_RAIL_SPECS) -> tuple[list[str], set[str]]:
     keys, _ = _spec_index(rail_specs)
     raw_slots = [get_string(f'BobbiRailSlot{slot}') for slot in range(1, len(keys) + 1)]
-    order = normalize_rail_order(raw_slots, rail_specs=rail_specs)
     hidden = {key for key in keys if get_bool(f'BobbiHideRail_{key}')}
+    if 'continue_watching' in hidden and not get_bool('BobbiHideRail_emby_resume'):
+        hidden.discard('continue_watching')
+        if 'emby_resume' in raw_slots:
+            raw_slots = ['continue_watching' if k == 'emby_resume' else '' if k == 'continue_watching' else k
+                         for k in raw_slots]
+    order = normalize_rail_order(raw_slots, rail_specs=rail_specs)
     return order, hidden
 
 
+def _resume_choice(get_bool):
+    local = not get_bool('BobbiHideRail_continue_watching')
+    servers = not get_bool('BobbiHideRail_emby_resume')
+    return 'all' if local == servers else 'local' if local else 'servers'
+
+
 def apply_home_rail_prefs(order: list[str], hidden: set[str], set_bool, set_string, reset_setting,
-                          *, rail_specs=HOME_RAIL_SPECS) -> None:
+                          *, rail_specs=HOME_RAIL_SPECS, resume='all') -> None:
     """Persist validated slot order and hide flags to Skin settings only (zero XML writes)."""
     keys, _ = _spec_index(rail_specs)
     clean_order = normalize_rail_order(order, rail_specs=rail_specs)
@@ -76,46 +88,83 @@ def apply_home_rail_prefs(order: list[str], hidden: set[str], set_bool, set_stri
             set_string(slot_name, key)
     for key in keys:
         hide_name = f'BobbiHideRail_{key}'
-        if key in hidden:
+        if key in hidden or (key == 'continue_watching' and resume == 'servers'):
             set_bool(hide_name, True)
         else:
             reset_setting(hide_name)
+    if 'continue_watching' in keys:
+        if 'continue_watching' in hidden or resume == 'local':
+            set_bool('BobbiHideRail_emby_resume', True)
+        else:
+            reset_setting('BobbiHideRail_emby_resume')
 
 
 def manage_home_rails(dialog, get_bool, get_string, set_bool, set_string, reset_setting,
-                      is_current=lambda: True, *, rail_specs=HOME_RAIL_SPECS, english: bool = False) -> bool:
+                      is_current=lambda: True, *, rail_specs=HOME_RAIL_SPECS, english: bool = False,
+                      choose_pin=None) -> bool:
     if not is_current():
         return False
     keys, titles = _spec_index(rail_specs)
     use_meta_titles = rail_specs is HOME_RAIL_SPECS
     order, hidden = read_home_rail_prefs(get_bool, get_string, rail_specs=rail_specs)
+    resume = _resume_choice(get_bool)
+    compact = get_bool('BobbiCompactHome')
+    slots = HOME_PIN_SLOTS if choose_pin else {}
+    pin_titles = {key: get_string(slot + 'Title') if get_bool(slot) else '' for key, slot in slots.items()}
+    edits = {}
+
+    def pin(key):
+        selected = choose_pin()
+        if selected and is_current():
+            edits[key] = selected
+            pin_titles[key] = selected.title
+            hidden.discard(key)
+
+    def title(key):
+        return pin_titles.get(key) or (rail_title(key, english=english) if use_meta_titles else titles[key])
+
     dirty = False
     save_requested = False
     while is_current():
         rows = []
         for idx, key in enumerate(order, start=1):
-            disp_title = rail_title(key, english=english) if use_meta_titles else titles[key]
+            disp_title = title(key)
+            if key in slots and not pin_titles[key]:
+                rows.append(f'{idx}. ＋ {disp_title}')
+                continue
             if english:
                 state_lbl = 'Hidden' if key in hidden else 'Visible'
             else:
                 state_lbl = '已隐藏' if key in hidden else '显示中'
             rows.append(f'{idx}. {disp_title}  ·  {state_lbl}')
+        if choose_pin:
+            density = ('Compact' if compact else 'Standard') if english else ('紧凑' if compact else '标准')
+            rows.append(('Home density · ' if english else '主页密度 · ') + density)
+        reset_index = len(rows)
         rows.append('Restore Default Order & Show All' if english else '恢复默认顺序与全部显示')
         rows.append('Save & Apply' if english else '完成并保存')
         pick = dialog.select('Edit Home Rows' if english else '编辑主页栏目', rows)
-        if pick < 0:
+        if pick < 0 or not is_current():
             break
-        if pick == len(order):
-            order = list(keys)
-            hidden = set()
+        if choose_pin and pick == len(order):
+            compact = not compact
             dirty = True
             continue
-        if pick == len(order) + 1:
+        if pick == reset_index:
+            order = list(keys)
+            hidden = set()
+            resume = 'all'
+            dirty = True
+            continue
+        if pick == reset_index + 1:
             save_requested = True
             break
         if 0 <= pick < len(order):
             chosen_key = order[pick]
-            chosen_title = rail_title(chosen_key, english=english) if use_meta_titles else titles[chosen_key]
+            chosen_title = title(chosen_key)
+            if chosen_key in slots and not pin_titles[chosen_key]:
+                pin(chosen_key)
+                continue
             if english:
                 vis_action = 'Show Row' if chosen_key in hidden else 'Hide Row'
                 ops = [(vis_action, 'toggle')]
@@ -132,10 +181,30 @@ def manage_home_rails(dialog, get_bool, get_string, set_bool, set_string, reset_
                 if pick + 1 < len(order):
                     ops.append(('下移一位', 'down'))
                 ops.append(('返回栏目列表', 'back'))
+            if chosen_key in slots:
+                ops[-1:-1] = [('Change Source' if english else '更换来源', 'pin'),
+                              ('Unpin' if english else '取消钉选', 'unpin')]
+            elif chosen_key == 'continue_watching':
+                ops.insert(-1, ('Choose Sources' if english else '选择进度来源', 'resume'))
             sub = dialog.select(chosen_title, [lbl for lbl, _ in ops])
-            if 0 <= sub < len(ops):
+            if 0 <= sub < len(ops) and is_current():
                 op = ops[sub][1]
-                if op == 'toggle':
+                if op == 'pin':
+                    pin(chosen_key)
+                elif op == 'unpin':
+                    edits[chosen_key] = None
+                    pin_titles[chosen_key] = ''
+                    hidden.discard(chosen_key)
+                elif op == 'resume':
+                    choices = (['All Sources', 'Local History Only', 'Media Servers Only'] if english else
+                               ['全部来源', '仅本机历史', '仅媒体服务器'])
+                    values = ('all', 'local', 'servers')
+                    selected = dialog.select(chosen_title, choices, preselect=values.index(resume))
+                    if 0 <= selected < len(choices):
+                        resume = values[selected]
+                        hidden.discard(chosen_key)
+                        dirty = True
+                elif op == 'toggle':
                     if chosen_key in hidden:
                         hidden.discard(chosen_key)
                     else:
@@ -147,8 +216,16 @@ def manage_home_rails(dialog, get_bool, get_string, set_bool, set_string, reset_
                 elif op == 'down':
                     order[pick + 1], order[pick] = order[pick], order[pick + 1]
                     dirty = True
-    if save_requested and dirty and is_current():
-        return _save_current(apply_home_rail_prefs, order, hidden, (set_bool, set_string, reset_setting), is_current, rail_specs=rail_specs)
+    if save_requested and (dirty or edits) and is_current():
+        def apply(order, hidden, flag, string, reset):
+            if edits:
+                from .home_pins import apply_pin
+                for key, value in edits.items():
+                    apply_pin(slots[key], value, flag, string, reset)
+            if choose_pin and compact != get_bool('BobbiCompactHome'):
+                flag('BobbiCompactHome', True) if compact else reset('BobbiCompactHome')
+            apply_home_rail_prefs(order, hidden, flag, string, reset, rail_specs=rail_specs, resume=resume)
+        return _save_current(apply, order, hidden, (set_bool, set_string, reset_setting), is_current)
     return False
 
 
@@ -169,8 +246,19 @@ def show_home_rails(dialog):
     binding = ProfileBinding()
     get_bool, get_string, set_bool, set_string, reset_setting = _kodi_skin_accessors()
     is_current = lambda: binding.is_current() and xbmc.getSkinDir() == 'skin.bobbi.cinema'
-    manage_home_rails(dialog, get_bool, get_string, set_bool, set_string, reset_setting,
-                      is_current, english=is_english_ui(xbmc.getInfoLabel))
+    from .home_pins import choose_pin
+    english = is_english_ui(xbmc.getInfoLabel)
+    def config():
+        return tuple(get_bool(k) for k in ('BobbiCompactHome', *HOME_PIN_SLOTS.values()))
+    initial = config()
+    changed = manage_home_rails(dialog, get_bool, get_string, set_bool, set_string, reset_setting,
+                                is_current, english=english,
+                                choose_pin=lambda: choose_pin(dialog, binding, is_current, english=english))
+    # Kodi resolves conditional includes when the window opens. Only a live
+    # Home needs an explicit rebuild after an include condition changes.
+    if changed and is_current() and initial != config() and xbmc.getCondVisibility('Window.IsActive(home)'):
+        xbmc.executebuiltin('ReloadSkin()')
+    return changed
 
 
 def reset_home_rails(dialog=None):

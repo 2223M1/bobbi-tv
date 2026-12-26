@@ -253,13 +253,16 @@ def test_only_committed_static_xml_is_loaded_at_runtime():
 def test_schema_v2_compiles_localized_rails_and_13_spaces_with_home_fixed_first():
     current = spec()
     assert current['schema'] == 2
-    assert len(current['rails']) == 8
+    assert len(current['rails']) == 9
     assert len(current['spaces']) == 13
     assert all('label_id' in r and 'title_en' in r for r in current['rails'])
     raw, hero, nav, py_raw = generator.full_outputs(ROOT)
     rails_tree = ET.fromstring(raw)
-    for row, rail in zip(rails_tree.find("include[@name='HomeRails']").findall('include'), current['rails']):
-        assert params(row)['title'] == f"$LOCALIZE[{rail['label_id']}]"
+    for row, rail in zip(rails_tree.find("include[@name='HomeRails']/definition").findall('include'), current['rails']):
+        if rail['route'] == 'pinned':
+            assert params(row)['title'] == f"$INFO[Skin.String(BobbiPinned{rail['params']['slot']}Title)]"
+        else:
+            assert params(row)['title'] == f"$LOCALIZE[{rail['label_id']}]"
     nav_tree = ET.fromstring(nav)
     items = list(nav_tree.iter('item'))
     assert len([i for i in items if i.find("property[@name='space_key']") is not None]) == 13

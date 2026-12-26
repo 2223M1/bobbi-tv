@@ -1,0 +1,151 @@
+"""Profile-owned row editing, optional provider creation and old Home migrations."""
+from itertools import product
+from types import SimpleNamespace
+from urllib.parse import parse_qs
+import xml.etree.ElementTree as ET
+
+import pytest
+
+from test_home_slot_rails_and_capsules import ROOT, generator, _eval_var
+from bobbi_platform import home_pins, home_preferences as prefs
+from bobbi_platform.libraries import Registry, Source
+
+
+def editor(settings, selections, chosen=None, *, current=lambda: True, writes=None):
+    selections = iter(selections)
+    def write(name, value=None):
+        if writes is not None:
+            writes.append((name, value))
+        if value:
+            settings[name] = value
+        else:
+            settings.pop(name, None)
+    dialog = SimpleNamespace(select=lambda *_a, **_kw: next(selections))
+    return prefs.manage_home_rails(dialog, lambda k: bool(settings.get(k)), lambda k: settings.get(k, ''),
+                                   write, write, write, current, choose_pin=lambda: chosen)
+
+
+@pytest.mark.parametrize('compact,first,second', tuple(product((False, True), repeat=3)))
+def test_only_bound_rows_have_controls_and_native_providers(compact, first, second):
+    config = dict(BobbiCompactHome=compact, BobbiPinned1=first, BobbiPinned2=second)
+    home = generator.expanded_home(ROOT, (ROOT / generator.OUTPUT).read_bytes(), selected=config)
+    ids = {int(c.get('id')) for c in home.iter('control') if c.get('id')}
+    assert 9815 not in ids
+    assert len(home.findall(".//control[@id='9000']//content")) == 7 + first + second
+    for cid, bound in ((9816, first), (9817, second)):
+        assert (cid in ids) is bound and (cid + 100 in ids) is bound
+    for cid, pitch, scale in ((9810, 300 if compact else 360, 84), (9830, 180 if compact else 224, 80)):
+        listing = home.find(f".//control[@id='{cid}']")
+        assert listing.findtext('preloaditems') == '2'
+        assert listing.find('content').get('limit') == '20'
+        for layout in ('itemlayout', 'focusedlayout'):
+            row = listing.find(layout)
+            assert int(row.get('width')) == pitch
+            assert bool(row.findall(f"control/animation[@center='0,0'][@end='{scale}']")) is compact
+
+
+@pytest.mark.parametrize('local,server', tuple(product((False, True), repeat=2)))
+def test_legacy_visibility_and_server_only_slot_survive_save(local, server):
+    saved = {'BobbiRailSlot1': 'continue_watching', 'BobbiRailSlot2': 'popular_tv',
+             'BobbiRailSlot3': 'emby_resume', 'BobbiHideRail_continue_watching': not local,
+             'BobbiHideRail_emby_resume': not server}
+    tree = ET.parse(ROOT / generator.OUTPUT)
+    expressions = {e.get('name'): e.text for e in tree.findall('expression')}
+    for _ in range(2):
+        state = dict(counts={9810: 4, 9830: 2, 9816: 99}, bools=saved, strings=saved)
+        url = _eval_var(tree, 'BobbiRailFeed_9810', expressions, state)
+        order, hidden = prefs.read_home_rail_prefs(saved.get, saved.get)
+        assert ('continue_watching' in hidden) is (not local and not server)
+        assert bool(url) == (local or server)
+        assert ('&local_resume=0' in url) is (server and not local)
+        assert ('&server_resume=0' in url) is (local and not server)
+        assert _eval_var(tree, 'HomeContentFocus', expressions, state) == ('9810' if local else '9830')
+        assert order[0] == ('popular_tv' if server and not local else 'continue_watching')
+        assert editor(saved, [len(order), len(order) + 2])  # Change density only.
+
+
+def test_pin_and_density_wait_for_explicit_save_then_allow_replacement_and_removal():
+    settings = {}
+    first = prefs.HOME_RAIL_KEYS.index('pinned_1')
+    count = len(prefs.HOME_RAIL_KEYS)
+    pin = home_pins.Pin('wall', '', '影视海报库 · 最近添加')
+    assert not editor(settings, [first, count, -1], pin)
+    assert not settings
+    assert editor(settings, [first, count, count + 2], pin)
+    assert settings == {'BobbiPinned1': True, 'BobbiPinned1Kind': 'wall', 'BobbiPinned1Title': pin.title,
+                        'BobbiCompactHome': True}
+    next_pin = home_pins.Pin('library', 'a' * 32, '客厅')
+    assert editor(settings, [first, 3, count + 2], next_pin)
+    assert settings['BobbiPinned1Query'] == 'a' * 32
+    assert editor(settings, [first, 4, count, count + 2])
+    assert not settings
+
+
+def test_profile_revocation_interrupts_pin_writes_before_the_row_becomes_visible():
+    writes = []
+    settings = {}
+    first = prefs.HOME_RAIL_KEYS.index('pinned_1')
+    assert not editor(settings, [first, len(prefs.HOME_RAIL_KEYS) + 2], home_pins.Pin('library', 'a'*32, 'USB'),
+                      current=lambda: len(writes) < 2, writes=writes)
+    assert writes == [('BobbiPinned1', None), ('BobbiPinned1Kind', 'library')]
+    assert not settings.get('BobbiPinned1')
+
+
+def choose(path, choices, text=(), active=lambda: True):
+    choices, text = iter(choices), iter(text)
+    dialog = SimpleNamespace(select=lambda *_: next(choices), input=lambda *a, **kw: next(text), ok=lambda *_: None)
+    return home_pins.choose_pin(dialog, SimpleNamespace(root=lambda: path), active)
+
+
+def test_typed_collection_and_shortcuts_need_no_registry(tmp_path):
+    assert choose(tmp_path, [2]).kind == 'drives'
+    assert choose(tmp_path, [3]).kind == 'wall'
+    assert choose(tmp_path, [4], ['1&action=play']) is None
+    pin = choose(tmp_path, [4], ['42', 'x),RunScript(bad)[COLOR red]'])
+    assert pin == ('collection', '42', '电影合集 42')
+    assert not list(tmp_path.iterdir())
+
+
+def test_local_and_server_pins_keep_only_validated_opaque_ids(tmp_path, monkeypatch):
+    from bobbi_platform import emby_dynamic
+    registry = Registry(tmp_path / 'libraries.sqlite3')
+    server = Source('a'*32, '客厅', 'media_server', 'https://home.example.test', password='private-session',
+                    metadata={'schema': 1, 'provider': 'emby', 'server_id': 's1', 'user_id': 'u1'})
+    try:
+        registry.save(server, activate_emby=registry.emby_binding()[1])
+        registry.save(Source('b'*32, 'USB', 'vfs', '/var/media/secret-name/'))
+        called = []
+        def libraries(store, source, *, current):
+            assert store.read_only and source == server and current()
+            called.append(True)
+            return [('library_a', '精选')]
+        monkeypatch.setattr(emby_dynamic, 'libraries', libraries, raising=False)
+        assert choose(tmp_path, [1, 0]) == ('library', 'b'*32, 'USB')
+        pin = choose(tmp_path, [0, 0, 1])
+        assert parse_qs(pin.query) == dict(provider=['emby'], source=[server.id], section=['collections'])
+        assert not called
+        pin = choose(tmp_path, [0, 0, 2, 0])
+        assert parse_qs(pin.query) == dict(provider=['emby'], source=[server.id], section=['library'], library=['library_a'])
+        assert pin.title == '客厅 · 精选' and called == [True]
+        assert 'private-session' not in str(pin) and 'home.example' not in str(pin)
+        monkeypatch.setattr(emby_dynamic, 'libraries', lambda *_a, **_kw: [('a&action=play', 'name')])
+        assert choose(tmp_path, [0, 0, 2]) is None
+    finally:
+        registry.close()
+
+
+@pytest.mark.parametrize('kind,action', [('drives', 'home_drives'), ('library', 'home_browse'),
+    ('wall', 'personal_catalog'), ('collection', 'handle_collection_details'), ('server', 'emby_rail')])
+def test_generated_routes_are_closed_and_hidden_or_unbound_pins_never_fetch(kind, action):
+    tree = ET.parse(ROOT / generator.OUTPUT)
+    state = dict(strings={'BobbiPinned1Kind': kind}, bools={})
+    feed = lambda: _eval_var(tree, 'BobbiRailFeed_9816', {}, state)
+    assert not feed()
+    state['bools']['BobbiPinned1'] = True
+    assert feed().startswith('plugin://plugin.video.bobbi') and '?action=' + action in feed()
+    state['bools']['BobbiHideRail_pinned_1'] = True
+    assert not feed()
+    state['bools'].clear()
+    state['bools']['BobbiPinned1'] = True
+    state['strings']['BobbiPinned1Kind'] = 'plugin://evil/'
+    assert not feed()
