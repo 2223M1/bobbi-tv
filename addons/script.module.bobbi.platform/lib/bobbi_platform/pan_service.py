@@ -921,6 +921,8 @@ class PanService:
         fields = set(body)
         if action == 'pan_status' and not body:
             return self.status()
+        if action == 'pan_server_activate' and fields == {'source_id', 'generation', 'expected'}:
+            return self.servers.activate_server(**body, publish=self._server_publish)
         if action == 'pan_server_activate_emby' and fields == {'source_id', 'generation', 'expected'}:
             return self.servers.activate_emby(**body, publish=self._server_publish)
         if action == 'pan_emby_direct' and fields - {'authenticated', 'open_session'} in (
