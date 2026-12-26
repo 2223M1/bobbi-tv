@@ -15,7 +15,7 @@ from bobbi_platform.i18n import is_english
 from bobbi_platform.osd_media import track_format, timeline
 from bobbi_platform.osd_versions import version_count
 from lib.services.osd_session import Video, submit_version, observation
-from lib.services.osd_playback import SEEK_SECONDS, seek_value, step_chapter
+from lib.services.osd_playback import SEEK_SECONDS, confirm_stop, seek_value, step_chapter
 from lib.services.osd_tracks import Tracks, WINDOWS, PAGE
 
 _PUBLISHED = (Keys.VERSIONS, Keys.CHAPTERS, Keys.MARKERS, Keys.SOURCE_AUDIO, Keys.AUDIO_BADGE,
@@ -313,9 +313,7 @@ class StockOSD:
         if self.kodi.getCondVisibility('Skin.HasSetting(backstopplay)'):
             stop(True)
         else:
-            from lib.services.osd_playback import _tr
-            self._modal('confirm', lambda dialog: dialog.yesno(
-                _tr(91201, '播放控制'), _tr(91209, '确定关闭播放吗？')), stop, require)
+            self._modal('confirm', confirm_stop, stop, require)
 
     def _require(self, video, token):
         if (not self._ours() or self.video is not video or self.window.getProperty(Keys.TAP_SCOPE) != token

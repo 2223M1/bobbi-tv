@@ -83,7 +83,7 @@ def _enable(dialog, host, before, switch):
                     'Other devices on this LAN can discover services. You can leave this off and enter the IP manually.')
     else:
         return
-    if not dialog.yesno(title, message):
+    if not dialog.yesno(title, message, t('取消', 'Cancel'), t('启用', 'Enable')):
         return
     if not host.current() or RemoteStatus.inspect(host.info, host.rpc) != before or not host.can_manage_device():
         return
@@ -141,7 +141,8 @@ def show(dialog, host):
         if action == 'settings':
             if dialog.yesno(t('打开 Kodi 服务设置？', 'Open Kodi service settings?'),
                             t('在“控制”中保留 HTTP 认证，设置专用密码。允许其他系统控制会开放无密码访问，仅限可信网络。',
-                              'In Control, keep HTTP authentication on and set a unique password. Other systems can control Kodi without a password if allowed. Trusted LAN only.')) and host.current():
+                              'In Control, keep HTTP authentication on and set a unique password. Other systems can control Kodi without a password if allowed. Trusted LAN only.'),
+                            t('取消', 'Cancel'), t('打开设置', 'Open Settings')) and host.current():
                 # Kodi's native category focuses Control and keeps credential
                 # prompts and unauthenticated LAN access under Kodi's own UI.
                 host.execute('ActivateWindow(ServiceSettings,control)')

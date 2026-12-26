@@ -591,7 +591,8 @@ def test_actual_stock_fallback_confirmation_does_not_stop_a_replacement(pad, mon
         assert action == 'standard_playback'
         return pad.actor.dispatch(body)
     monkeypatch.setattr(playback_client, 'capture_transport', lambda: (binding, None, call))
-    def change(*_):
+    def change(*args):
+        assert args[2:] in (('取消', '停止播放'), ('Cancel', 'Stop'))
         pad.actor.player.onAVStarted()
         return True
     pad.dialog.yesno = change

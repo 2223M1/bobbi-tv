@@ -31,6 +31,8 @@ def test_only_confirming_an_enable_can_arm_stock(yes, mode):
     assert len(dialog.questions) == 1
     assert events == ([] if not yes else ['arm', True] if mode == 'stock' else [True])
     assert ('可撤销' in dialog.questions[0][1]) == (mode == 'stock')
+    assert dialog.questions[0][2:] == ('取消', '开启')
+    assert s.glass_host.toggle_dialog_copy(mode, cjk=False)[2:] == ('Cancel', 'Enable')
     s.toggle(dialog, Host(), lambda:True, events.append, lambda:True)
     assert len(dialog.questions) == 1 and events[-2:] == [False, 'disarm']
 

@@ -169,7 +169,10 @@ def show(dialog, host, *, restore):
                   t('仅保存到本机，覆盖上次备份。', 'Replace the previous local backup.'))
         explanation = detail + '\n' + notice + t('不含账号、来源、观看记录或遥控权限。',
                                               ' Accounts, sources, history and remote permissions are excluded.')
-        if not host.writable() or not dialog.yesno(title + '?', explanation) or not host.writable():
+        action = t('恢复', 'Restore') if restore else t('备份', 'Back Up')
+        if not host.writable() or not dialog.yesno(title, explanation, t('取消', 'Cancel'), action):
+            return
+        if not host.writable():
             return
         if restore:
             if target.read() != existing or not prefs.restore(before, saved, host.writable):

@@ -36,6 +36,7 @@ def test_backup_has_only_explicit_prefs_and_validated_layout_then_restore_on_dev
     device.playback.update(silent_resume='false', auto_play='false', token='NEW')
     menu(device, '恢复当前档案')
     assert device.dialog.events[-2][2] == '已恢复并核对。'
+    assert [e[3:] for e in device.dialog.events if e[0] == 'confirm'] == [('取消', '备份'), ('取消', '恢复')]
     assert device.flags['BobbiNavTopBar'] and device.flags['BobbiCompactHome']
     assert device.flags['BobbiHideRail_popular_movies'] and device.flags['BobbiShowSpace_media_servers']
     assert device.slots['BobbiRailSlot1'] == 'personal_library' and device.slots['BobbiSpaceSlot1'] == 'anime'
@@ -201,6 +202,10 @@ def test_packaged_keyboard_maps_have_real_stock_actions_and_restore_previous_fil
     assert device.commands == ['Action(ReloadKeymaps)']
     menu(device, '按键预设', '还原原有按键')
     assert not device.keymap.exists() and user.read_text() == 'KEEP'
+    menus = [e for e in device.dialog.events if e[:2] == ('menu', '遥控器按键预设')]
+    assert menus[0][2][0] == '原有按键 · 当前'
+    assert preset in menus[1][2][menus[1][3]['preselect']] and ' · 当前' in repr(menus[1])
+    assert [e[4] for e in device.dialog.events if e[0] == 'confirm'] == ['应用', '还原']
     assert device.commands == ['Action(ReloadKeymaps)'] * 2
 
 

@@ -77,9 +77,12 @@ TOGGLE_PROMPTS_EN = {
 }
 
 
-def toggle_dialog_copy(mode: str, *, cjk: bool | None = None) -> tuple[str, str]:
+def toggle_dialog_copy(mode: str, *, cjk: bool | None = None) -> tuple[str, str, str, str]:
     zh = is_cjk_locale() if cjk is None else bool(cjk)
-    return ('开启液态玻璃？', TOGGLE_PROMPTS_ZH[mode]) if zh else ('Enable Liquid Glass?', TOGGLE_PROMPTS_EN[mode])
+    if zh:
+        return '开启液态玻璃？', TOGGLE_PROMPTS_ZH[mode], '取消', '开启'
+    return 'Enable Liquid Glass?', TOGGLE_PROMPTS_EN[mode], 'Cancel', 'Enable'
+
 
 def activation_notice(reloaded: bool, *, cjk: bool | None = None) -> tuple[str, str]:
     zh = is_cjk_locale() if cjk is None else bool(cjk)

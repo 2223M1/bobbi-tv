@@ -66,9 +66,14 @@ def _notice(status):
     Dialog().notification(_tr(91201, '播放控制'), _tr(*messages.get(status, (91208, '当前操作不可用'))))
 
 
+def confirm_stop(dialog):
+    from bobbi_platform.i18n import action_labels
+    return dialog.yesno(_tr(91201, '播放控制'), _tr(91209, '确定关闭播放吗？'),
+                        *action_labels('停止播放', 'Stop'))
+
+
 def _confirm(xbmc, dialog):
-    return xbmc.getCondVisibility('Skin.HasSetting(backstopplay)') or dialog.yesno(
-        _tr(91201, '播放控制'), _tr(91209, '确定关闭播放吗？'))
+    return xbmc.getCondVisibility('Skin.HasSetting(backstopplay)') or confirm_stop(dialog)
 
 
 def run(bobbi_osd):

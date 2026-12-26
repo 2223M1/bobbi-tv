@@ -122,7 +122,11 @@ def choose(dialog, host, extras):
         active = 0
     if not host.writable():
         return
-    pick = dialog.select(title, [name for name, _ in options], preselect=active)
+    labels = [name for name, _ in options]
+    if before is None:
+        labels[active] = t('原有按键', 'Original keymap')
+    labels[active] += t(' · 当前', ' · Current')
+    pick = dialog.select(title, labels, preselect=active)
     if not 0 <= pick < len(options) or pick == active or not host.writable():
         return
     label, data = options[pick]
@@ -130,9 +134,11 @@ def choose(dialog, host, extras):
         scope = t('Kodi 主档案的按键会被其他档案继承。', 'Other profiles inherit the master keymap.')
     else:
         scope = t('仅更改当前档案。', 'Only this profile changes.')
-    if not dialog.yesno(label + '?', scope + '\n' + t(
-            '只处理 bobbi_remote.xml。使用现有驱动，不匹配时可返回这里还原。',
-            'Only bobbi_remote.xml changes. This uses existing drivers. Return here to undo it.')):
+    action = t('还原', 'Restore') if data is None else t('应用', 'Apply')
+    message = scope + '\n' + t(
+        '只更改 bobbi_remote.xml。若按键不匹配，可在这里还原。',
+        'Only bobbi_remote.xml changes. Return here to restore the previous mapping.')
+    if not dialog.yesno(label, message, t('取消', 'Cancel'), action):
         return
     target.replace(before, data, host.writable)
     if not host.current():

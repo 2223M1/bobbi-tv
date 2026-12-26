@@ -39,8 +39,9 @@ class Screen:
     def textviewer(self, heading, message):
         self.events.append(('details', heading, message))
 
-    def yesno(self, heading, message):
-        self.events.append(('confirm', heading, message))
+    def yesno(self, heading, message, cancel, action):
+        assert cancel in ('取消', 'Cancel') and action and action not in ('是', 'Yes', 'OK')
+        self.events.append(('confirm', heading, message, cancel, action))
         return self.confirm()
 
 

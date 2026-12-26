@@ -220,7 +220,7 @@ msgstr "切换到波比影院？"
 
 msgctxt "#32052"
 msgid "Choose \"Yes\" to keep the skin after switching. Unconfirmed changes revert automatically."
-msgstr "切换后请选择“保留”。未确认会自动返回原皮肤。"
+msgstr "切换后，若 Kodi 询问是否保持皮肤，请选“是”。超时会自动返回原皮肤。"
 
 msgctxt "#32053"
 msgid "Stop video playback before updating."

@@ -4,7 +4,7 @@ import xbmcgui
 import xbmcvfs
 from bobbi_platform.capabilities import probe
 from bobbi_platform.environment import load_config, private_path, save_config
-from bobbi_platform.i18n import tr as _plat_tr
+from bobbi_platform.i18n import action_labels, tr as _plat_tr
 from bobbi_platform.kodi import rpc, standard_handoff
 from bobbi_platform.playback import selected_identity
 from bobbi_platform.pairing import load as load_pairing, save as save_pairing
@@ -127,6 +127,7 @@ def pair_helper(dialog, path):
             _tr(32018, '安装 BT 后台？', 'Install BT Backend?'),
             _tr(32019, '需下载约 63 MB，仅在本机运行。不改 CD2 或系统服务。',
                 'Downloads about 63 MB and runs locally only. Does not modify CD2 or system services.'),
+            *action_labels('安装', 'Install'),
         ):
             return
         progress = xbmcgui.DialogProgress()
@@ -484,8 +485,9 @@ def main():
                 continue
             if first_run or dialog.yesno(
                 _tr(32051, '切换到波比影院？', 'Switch to bobbi Cinema?'),
-                _tr(32052, '切换后请选择“保留”。未确认会自动返回原皮肤。',
+                _tr(32052, '切换后，若 Kodi 询问是否保持皮肤，请选“是”。超时会自动返回原皮肤。',
                     'Choose "Yes" to keep the skin after switching. Unconfirmed changes revert automatically.'),
+                *action_labels('切换皮肤', 'Switch Skin'),
             ):
                 if not menu_profile.is_current() or xbmc.Player().isPlaying() or blocked(installation_root()):
                     return

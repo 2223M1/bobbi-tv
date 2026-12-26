@@ -127,9 +127,10 @@ def _eject(dialog, host, volume):
     if not host.can_manage_device():
         dialog.ok(title, t('请先停止播放，并在已解锁的主档案中操作。', 'Stop playback and use an unlocked master profile.'))
         return
-    if not dialog.yesno(title + '?', volume.label + '\n' + t(
+    if not dialog.yesno(title, volume.label + '\n' + t(
             '请先结束所有读写。仅卸载这个分区，盘内文件和片库入口保留。',
-            'Finish all transfers first. Only this partition will be unmounted. Files and library entries are kept.')):
+            'Finish all transfers first. Only this partition will be unmounted. Files and library entries are kept.'),
+            t('取消', 'Cancel'), t('弹出', 'Eject')):
         return
     if not host.can_manage_device() or volume not in discover() or not host.can_manage_device():
         raise ValueError('USB_CHANGED')
