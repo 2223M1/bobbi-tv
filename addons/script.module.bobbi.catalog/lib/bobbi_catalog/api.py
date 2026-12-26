@@ -268,12 +268,12 @@ class Client:
         return dict(fid=fid, name=name, size=size,
                     resolved=url + '|User-Agent=' + urllib.parse.quote(self.ua, safe=''))
 
-    def list_directory(self, share, parent, offset, limit, deadline, cancelled=None):
+    def list_directory(self, share, parent, offset, limit, deadline, cancelled=None, *, fresh=False):
         if (not re.fullmatch(r'\d{1,32}', str(parent)) or type(offset) is not int or offset < 0
                 or type(limit) is not int or not 1 <= limit <= 100):
             raise ShareError('invalid_locator')
         data = self.get('/share/snap', share, dict(cid=str(parent), offset=offset, limit=limit),
-                        deadline, cancelled)
+                        deadline, cancelled, **({'no_cache': True} if fresh else {}))
         values = data.get('list')
         if not isinstance(values, list) or len(values) > limit:
             raise ShareError('invalid_response')

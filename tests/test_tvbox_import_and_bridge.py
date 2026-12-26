@@ -109,7 +109,7 @@ def import_server(monkeypatch, tmp_path):
 
     assert phone_mod.MAX_BODY == 8192
 
-    server = HTTPServer(('127.0.0.1', 0), web_mod.StremioRequestHandler)
+    server = HTTPServer(('127.0.0.1', 0), web_mod.PhoneRequestHandler)
     origin = f'http://127.0.0.1:{server.server_port}'
     manager = phone_mod.PhoneManagement(
         {'local_scope': 'source_import'},
@@ -316,7 +316,8 @@ def test_phone_upload_valid_t4_commits_only_after_tv_confirmation(import_server,
             self.url = kw['url']
 
         def doModal(self):
-            code = self.url.split('#')[1]
+            assert '#' not in self.url
+            code = active_srv['server'].phone_management.pairing_url.split('#')[1]
             _, hdrs, sess = post_fn('/manage/api/pair', {'code': code})
             auth = {'Cookie': hdrs['Set-Cookie'].split(';')[0], 'X-Bobbi-CSRF': sess['csrf']}
             uid = 'd4' * 16
@@ -360,7 +361,7 @@ def test_phone_upload_valid_t4_commits_only_after_tv_confirmation(import_server,
         finally:
             conn.close()
 
-    orig_ws = import_server.web_mod.StremioWebServer
+    orig_ws = import_server.web_mod.PhoneServer
 
     class EphemeralWS(orig_ws):
         def __init__(self, port=8081, phone_management=None):
@@ -385,8 +386,8 @@ def test_phone_upload_valid_t4_commits_only_after_tv_confirmation(import_server,
     monkeypatch.setitem(sys.modules, 'lib.gui.qr_progress_dialog', SimpleNamespace(QRProgressDialog=DummyQR))
     monkeypatch.setitem(sys.modules, 'lib.utils.debrid.qrcode_utils', SimpleNamespace(make_qrcode=lambda u: '/tmp/q.png'))
 
-    launcher = _load_mod('lib.clients.stremio.manage_phone', PLUGIN / 'lib/clients/stremio/manage_phone.py')
-    monkeypatch.setattr(launcher, 'StremioWebServer', EphemeralWS)
+    launcher = _load_mod('lib.services.companion_drop', PLUGIN / 'lib/services/companion_drop.py')
+    monkeypatch.setattr(launcher, 'PhoneServer', EphemeralWS)
     monkeypatch.setattr(launcher, 'get_local_ip', lambda: '127.0.0.1')
 
     assert launcher.source_import_manage_phone({}) is True
@@ -490,7 +491,7 @@ def test_router_dispatches_source_import_manage_phone_without_tmdb_init(monkeypa
     ended = []
     monkeypatch.setitem(
         sys.modules,
-        'lib.clients.stremio.manage_phone',
+        'lib.services.companion_drop',
         SimpleNamespace(source_import_manage_phone=lambda p: called.append(dict(p)) or True),
     )
     monkeypatch.setitem(
@@ -498,7 +499,7 @@ def test_router_dispatches_source_import_manage_phone_without_tmdb_init(monkeypa
         'xbmcplugin',
         SimpleNamespace(endOfDirectory=lambda h, succeeded=True, cacheToDisc=True: ended.append((h, succeeded, cacheToDisc))),
     )
-    assert router.ROUTE_BY_ACTION['source_import_manage_phone'].module == 'lib.clients.stremio.manage_phone'
+    assert router.ROUTE_BY_ACTION['source_import_manage_phone'].module == 'lib.services.companion_drop'
 
     monkeypatch.setattr(sys, 'argv', ['plugin://plugin.video.bobbi/', '-1', '?action=source_import_manage_phone'])
     router.addon_router()

@@ -244,14 +244,13 @@ def classify_t4_url_input(raw_location: str) -> str:
     return t4.endpoint(trimmed)
 
 
-def _subscription_address(dialog, value, *, phone=False):
+def _subscription_address(dialog, value):
     if not re.match(r'^https?://', value.strip(), re.I):
         return classify_t4_url_input(value)
     url, upgrade = t4.subscription_url(value.strip())
-    if phone or upgrade:
+    if upgrade:
         u = urlsplit(url)
-        title = (tr(None, '改用 HTTPS 读取订阅？', 'Try this subscription over HTTPS?') if upgrade
-                 else tr(None, '读取手机发送的订阅？', 'Read the subscription from your phone?'))
+        title = tr(None, '改用 HTTPS 读取订阅？', 'Try this subscription over HTTPS?')
         body = u.scheme + '://' + u.netloc + '\n' + tr(
             None, '只读取配置，核对后再保存。', 'Read the configuration now. Review before saving.')
         if not dialog.yesno(title, body):
@@ -519,7 +518,7 @@ def add(dialog, vfs, store, previous=None, *, _handoff=None):
         [
             ('Enter Subscription URL (supports Yatse paste)' if en else '输入订阅网址（支持 Yatse 粘贴）', 'url'),
             ('Select Local / USB / Shared JSON File' if en else '选择本机 / U盘 / 共享 JSON 文件', 'file'),
-            ('Send a URL or File via Phone QR' if en else '手机扫码发送订阅网址或配置文件', 'phone'),
+            ('Upload a configuration file via Phone QR' if en else '手机扫码上传配置文件', 'phone'),
             ('Connect Native WebDAV / AList or Emby Server Instead' if en else '改连原生 WebDAV / AList 或 Emby 媒体服', 'native_handoff'),
         ],
     )

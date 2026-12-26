@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import sys
 from threading import Thread
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 
@@ -157,29 +157,11 @@ def test_history_summary_is_read_only_scoped_and_unknown_duration_stays_unknown(
 
 @pytest.fixture
 def http_server(phone, monkeypatch):
-    # Preserve existing Stremio helpers, substituting only unrelated Kodi/cache
-    # dependencies. Requests below execute the production HTTP handler.
-    def module(name, **values):
-        value=ModuleType(name)
-        value.__dict__.update(values)
-        monkeypatch.setitem(sys.modules,name,value)
-        return value
-    for name in ('lib','lib.services','lib.api','lib.api.stremio','lib.clients','lib.clients.stremio',
-                 'lib.db','lib.utils','lib.utils.general','lib.utils.kodi'):
-        package=module(name);package.__path__=[]
-    module('lib.api.stremio.addon_manager',build_addon_instance_key=lambda value:'fixture')
-    module('lib.clients.stremio.constants',STREMIO_ADDONS_CATALOGS_KEY='catalog',STREMIO_ADDONS_KEY='stream',
-        STREMIO_TV_ADDONS_KEY='tv',STREMIO_USER_ADDONS='addons',decode_selected_ids=lambda value:[],encode_selected_ids=lambda value:value)
-    from bobbi_core import http_policy as _http_policy
-    monkeypatch.setattr(_http_policy, 'MAX_RESOURCE_JSON_BYTES', 1024)
-    monkeypatch.setattr(_http_policy, 'is_safe_http_url', lambda value: False)
-    monkeypatch.setattr(_http_policy, 'request_with_safe_redirects', lambda *args, **kw: None)
-    module('lib.db.cached',cache=SimpleNamespace(get=lambda key:None,set=lambda *args:None))
-    module('lib.utils.general.utils',USER_AGENT_HEADER={})
-    module('lib.utils.kodi.utils',kodilog=lambda *args:None)
+    # The paired HTTP transport has no Kodi or Stremio dependencies.
+    monkeypatch.syspath_prepend(str(PLUGIN))
     monkeypatch.setitem(sys.modules,'lib.services.phone_management',phone.module)
     web=load('webserver_phone_fixture','lib/services/webserver.py')
-    server=HTTPServer(('127.0.0.1',0),web.StremioRequestHandler)
+    server=HTTPServer(('127.0.0.1',0),web.PhoneRequestHandler)
     phone.manager.origin='http://127.0.0.1:%d'%server.server_port
     phone.manager.host='127.0.0.1:%d'%server.server_port
     server.phone_management=phone.manager

@@ -356,7 +356,7 @@ def test_phone_non_t4_review_can_be_withdrawn_at_confirmation(import_server, mon
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _: str(plat)))
     monkeypatch.setitem(sys.modules, 'lib.gui.qr_progress_dialog', SimpleNamespace(QRProgressDialog=object))
     monkeypatch.setitem(sys.modules, 'lib.utils.debrid.qrcode_utils', SimpleNamespace(make_qrcode=lambda _: ''))
-    launcher = _load_mod('tvbox_phone_ui', PLUGIN / 'lib/clients/stremio/manage_phone.py')
+    launcher = _load_mod('tvbox_phone_ui', PLUGIN / 'lib/services/companion_drop.py')
     submitted = server.manager.review_import()
     dialog = Dialog(choices=[0])
 

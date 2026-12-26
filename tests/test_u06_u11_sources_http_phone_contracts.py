@@ -737,6 +737,8 @@ def test_u07_src02_4500_episodes_bounded_pagination_single_tx_and_native_filters
     raw_cfg = json.dumps(cfg).encode('utf-8')
     store = Registry(tmp_path / 'libraries.sqlite3')
 
+    # The running host is needed for import as well as playback when the private Kodi stubs are loaded.
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Monitor=lambda: SimpleNamespace(abortRequested=lambda: False)))
     # Verify SRC-GAP-02: t4_ui.add reaches lives export when lives > 0
     live_txt = '央视,#genre#\nCCTV1,https://t4.example.invalid/cctv1.m3u8\n'.encode('utf-8')
     monkeypatch.setattr(paths, 'ProfileBinding', lambda: SimpleNamespace(root=lambda: tmp_path, is_current=lambda: True, require_current=lambda: None))
@@ -803,7 +805,6 @@ def test_u07_src02_4500_episodes_bounded_pagination_single_tx_and_native_filters
 
     monkeypatch.setattr(t4_ui, 'read', wire_4500)
     rendered = []
-    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Monitor=lambda: SimpleNamespace(abortRequested=lambda: False)))
     monkeypatch.setitem(
         sys.modules,
         'xbmcgui',
@@ -1086,41 +1087,21 @@ def test_u08_src03_stremio_never_downgrades_to_http_while_preserving_explicit_la
       NEVER trigger an http:// fallback retry, and secret paths/queries never enter logs.
     - Explicit LAN http://192.168.x.x/... remains supported, while public cleartext http:// is rejected.
     """
-    import importlib.util
     import json
-    from types import ModuleType, SimpleNamespace
-    from bobbi_core import http_policy
-
-    plugin_root = REPO_ROOT / 'addons/plugin.video.bobbi'
-    logs = []
-
-    def stub_mod(name, **attrs):
-        m = ModuleType(name)
-        m.__dict__.update(attrs)
-        monkeypatch.setitem(sys.modules, name, m)
-
-    stub_mod('lib.api.stremio.addon_manager', build_addon_instance_key=lambda a: 'id|0')
-    stub_mod(
-        'lib.clients.stremio.constants',
-        STREMIO_ADDONS_CATALOGS_KEY='c',
-        STREMIO_ADDONS_KEY='s',
-        STREMIO_TV_ADDONS_KEY='t',
-        STREMIO_USER_ADDONS='u',
-        decode_selected_ids=lambda v: list(v or []),
-        encode_selected_ids=lambda v: list(v),
-    )
-    stub_mod('lib.db.cached', cache=SimpleNamespace(get=lambda k: None, set=lambda *a, **kw: None))
-    stub_mod('lib.utils.general.utils', USER_AGENT_HEADER={'User-Agent': 'test'})
-    stub_mod('lib.utils.kodi.utils', kodilog=lambda msg, *a: logs.append(str(msg)))
-
-    spec = importlib.util.spec_from_file_location('u08_webserver', plugin_root / 'lib/services/webserver.py')
-    web = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(web)
-
-    monkeypatch.setattr(http_policy.socket, 'getaddrinfo', lambda *a: [(2, 1, 6, '', ('8.8.8.8', 443))])
-    monkeypatch.setattr(web.socket, 'getaddrinfo', lambda host, *a: (
-        [(2, 1, 6, '', ('192.168.1.50', 80))] if host == 'lan-box.local' else [(2, 1, 6, '', ('8.8.8.8', 443))]
-    ))
+    from types import SimpleNamespace
+    from bobbi_core import source_intake
+    from bobbi_platform.paths import ProfileBinding
+    _setup_plugin_test_env(monkeypatch, tmp_path)
+    from lib.clients.stremio import addon_selection as native
+    binding = ProfileBinding(lambda addon: tmp_path / addon)
+    logs, saved = [], {}
+    dialog = SimpleNamespace(ok=lambda *args: logs.append(str(args)))
+    monkeypatch.setattr(native, 'kodilog', lambda *args: logs.append(str(args)))
+    monkeypatch.setattr(native, 'translation', str)
+    monkeypatch.setattr(native, 'get_int_setting', lambda *_: 5)
+    monkeypatch.setattr(native, 'cache', SimpleNamespace(get=saved.get, set=lambda k,v,*_:saved.__setitem__(k,v)))
+    kind, url = source_intake.address('stremio://addon.example.invalid/SYNTHETIC_SECRET_TOKEN/manifest.json?key=TOP_SECRET')
+    assert kind == 'stremio'
 
     for failure_kind in ('tls', 'timeout', 'http404', 'bad_json'):
         attempts = []
@@ -1144,11 +1125,9 @@ def test_u08_src03_stremio_never_downgrades_to_http_while_preserving_explicit_la
                 close=lambda: None,
             )
 
-        monkeypatch.setattr(web, 'request_with_safe_redirects', fake_redirect_get)
-        resolved, manifest, err = web.prepare_stremio_addon(
-            'stremio://addon.example.invalid/SYNTHETIC_SECRET_TOKEN/manifest.json?key=TOP_SECRET'
-        )
-        assert resolved is None and manifest is None and err == 'STREMIO_MANIFEST_UNAVAILABLE'
+        monkeypatch.setattr(native, 'request_with_safe_redirects', fake_redirect_get)
+        assert native.install_manifest(dialog, url, binding) is False
+        assert not saved
         assert attempts == ['https://addon.example.invalid/SYNTHETIC_SECRET_TOKEN/manifest.json?key=TOP_SECRET']
 
     assert all('SYNTHETIC_SECRET_TOKEN' not in line and 'TOP_SECRET' not in line for line in logs)
@@ -1167,13 +1146,13 @@ def test_u08_src03_stremio_never_downgrades_to_http_while_preserving_explicit_la
             iter_content=lambda chunk_size=8192: [raw_ok], close=lambda: None,
         )
 
-    monkeypatch.setattr(web, 'request_with_safe_redirects', permitted_lan_get)
-    res_lan, man_lan, err_lan = web.prepare_stremio_addon('http://192.168.1.50:7000/manifest.json')
-    assert err_lan is None and res_lan == 'http://192.168.1.50:7000/manifest.json' and man_lan['id'] == 'lan.addon'
-
-    lan_calls.clear()
-    res_pub_http, _, err_pub_http = web.prepare_stremio_addon('http://addon.example.invalid/manifest.json')
-    assert res_pub_http is None and err_pub_http == 'STREMIO_MANIFEST_UNAVAILABLE' and lan_calls == []
+    monkeypatch.setattr(native, 'request_with_safe_redirects', permitted_lan_get)
+    lan = 'http://192.168.1.50:7000/manifest.json'
+    assert native.install_manifest(dialog, lan, binding)
+    assert saved[native.STREMIO_USER_ADDONS][0]['transportUrl'] == lan
+    assert lan_calls == [lan]
+    assert not native.install_manifest(dialog, 'http://addon.example.invalid/manifest.json', binding)
+    assert lan_calls == [lan]
 
 
 def test_u08_src04_src06_streaming_limits_redirect_close_nuvio_and_debrid_dedup(monkeypatch):
@@ -1979,172 +1958,43 @@ def test_u09_emby_http_gateway_subset_and_strm_finite_boundaries(tmp_path, monke
 
 
 # ==============================================================================
-# U10 · Paired Phone Stremio Byte-Budget Paging & Scoped Subtitle Upload
+# U10 · Native Stremio management and scoped subtitle upload
 # ==============================================================================
 
 
-def test_u10_src05_stremio_list_utf8_byte_budget_12_chinese_and_65_addons_crud(tmp_path, monkeypatch):
-    """Inverted witness test_stremio_list_budget_has_no_paging_recovery + CT-PHONE-LIST (F-SRC-05-1..4):
-    - 12 addons with 600-Chinese-char descriptions, 28 addons with 600-Chinese-char descriptions,
-      and 65 short addons are 100% reachable across pages without REPLY_TOO_LARGE or 64-item truncation.
-    - Every reply is strictly <= 16,384 UTF-8 bytes.
-    - Full addon IDs (including item #65) remain intact for stremio_detail, stremio_toggle, and stremio_remove.
-    - Pairing, Origin, CSRF, and ProfileBinding boundaries remain enforced.
-    """
-    import importlib
-    from bobbi_platform.paths import ProfileBinding
-
-    _setup_plugin_test_env(monkeypatch, tmp_path=tmp_path)
-    ws_mod = importlib.import_module('lib.services.webserver')
-    pm_mod = importlib.import_module('lib.services.phone_management')
-
-    kv_store = {}
-    monkeypatch.setattr(
-        ws_mod,
-        'cache',
-        SimpleNamespace(
-            get=lambda k: kv_store.get(k),
-            set=lambda k, v, *a: kv_store.__setitem__(k, v),
-        ),
-    )
-
-    profile_live = [True]
-    binding = ProfileBinding(lambda addon='plugin.video.bobbi': tmp_path)
-    monkeypatch.setattr(binding, 'is_current', lambda: profile_live[0])
-
-    manager = pm_mod.PhoneManagement(
-        {'local_scope': 'stremio_addons'},
-        'http://127.0.0.1:8081',
-        scopes=pm_mod.STREMIO_SCOPES,
-        profile_binding=binding,
-    )
-    hdrs = {'Host': '127.0.0.1:8081', 'Origin': 'http://127.0.0.1:8081'}
-
-    # Unpaired / bad Origin / bad CSRF checks (CT-PHONE-AUTH / F-SRC-05-4)
-    with pytest.raises(pm_mod.PhoneError, match='PAIRING_REQUIRED'):
-        manager.handle('/manage/api', hdrs, pm_mod.encode({'action': 'stremio_list', 'params': {}}))
-
-    paired, cookie = manager.handle(
-        '/manage/api/pair',
-        hdrs,
-        pm_mod.encode({'code': manager.pairing_url.split('#')[1]}),
-    )
-    auth_hdrs = {
-        **hdrs,
-        'Cookie': cookie.split(';')[0],
-        'X-Bobbi-CSRF': paired['csrf'],
-    }
-    with pytest.raises(pm_mod.PhoneError, match='ORIGIN_FORBIDDEN'):
-        manager.handle('/manage/api', {**auth_hdrs, 'Origin': 'http://evil.invalid'}, pm_mod.encode({'action': 'stremio_list', 'params': {}}))
-    with pytest.raises(pm_mod.PhoneError, match='CSRF_REJECTED'):
-        manager.handle('/manage/api', {**auth_hdrs, 'X-Bobbi-CSRF': 'x' * 43}, pm_mod.encode({'action': 'stremio_list', 'params': {}}))
-
-    def rpc(action, params):
-        res, _ = manager.handle('/manage/api', auth_hdrs, pm_mod.encode({'action': action, 'params': params}))
-        raw_bytes = pm_mod.encode(res)
-        assert len(raw_bytes) <= pm_mod.MAX_REPLY, f'{action} exceeded 16KB: {len(raw_bytes)}'
-        return res
-
-    def collect_all_pages():
-        collected = []
-        off = 0
-        seen_offsets = set()
-        pages = 0
-        while True:
-            assert off not in seen_offsets
-            seen_offsets.add(off)
-            reply = rpc('stremio_list', {} if off == 0 else {'offset': off})
-            pages += 1
-            collected.extend(reply['items'])
-            if reply.get('next_offset') is None:
-                break
-            assert reply['next_offset'] > off
-            off = reply['next_offset']
-        return collected, pages
-
-    # Case 1: Exact witness of 12 addons with 600 Chinese chars each
-    long_desc = '中' * 600
-    kv_store['stremio_user_addons'] = [
-        {
-            'transportName': 'custom',
-            'transportUrl': f'https://addon{i}.example.invalid/secret-token-{i}/manifest.json',
-            'manifest': {
-                'id': f'org.chinese.long.{i}',
-                'name': f'中文长简介源 {i}',
-                'version': '1.0.0',
-                'description': long_desc,
-                'resources': ['stream'],
-                'types': ['movie'],
-            },
-        }
-        for i in range(12)
-    ]
-    items_12, _ = collect_all_pages()
-    assert len(items_12) == 12
-    assert all('secret-token' not in json.dumps(it) for it in items_12)
-    # Full description readable on demand via stremio_detail
-    detail_0 = rpc('stremio_detail', {'id': items_12[0]['id']})
-    assert detail_0['addon']['description'] == long_desc
-
-    # Case 2: 28 addons with 600 Chinese chars + long names forcing multi-page UTF-8 byte-budget split
-    kv_store['stremio_user_addons'] = [
-        {
-            'transportName': 'custom',
-            'transportUrl': f'https://heavy{i}.example.invalid/manifest.json',
-            'manifest': {
-                'id': f'org.chinese.heavy.identifier.{i:03d}',
-                'name': ('超长中文名称测试插件' * 8) + f'-{i:03d}',
-                'version': '2.3.4',
-                'description': '繁' * 600,
-                'resources': ['stream', 'catalog'],
-                'types': ['movie', 'series'],
-            },
-        }
-        for i in range(28)
-    ]
-    items_28, pages_28 = collect_all_pages()
-    assert pages_28 >= 2
-    assert [it['id'] for it in items_28] == [ws_mod.build_addon_instance_key(a) for a in kv_store['stremio_user_addons']]
-
-    # Case 3: 65 custom addons (previously truncated at [:64]!) -> item #65 reachable and supports toggle & remove!
-    kv_store['stremio_user_addons'] = [
-        {
-            'transportName': 'custom',
-            'transportUrl': f'https://short{i}.example.invalid/manifest.json',
-            'manifest': {
-                'id': f'org.short.addon.{i:03d}',
-                'name': f'Short Addon {i:03d}',
-                'version': '1.0',
-                'description': f'Desc {i:03d}',
-                'resources': ['stream'],
-                'types': ['movie'],
-            },
-        }
-        for i in range(65)
-    ]
-    assert len(ws_mod.list_stremio_addons()) == 65
-    items_65, pages_65 = collect_all_pages()
-    assert pages_65 >= 2
-    assert len(items_65) == 65
-    id_65 = items_65[64]['id']
-    assert id_65.startswith('org.short.addon.064|')
-
-    assert rpc('stremio_toggle', {'id': id_65, 'category': 'stream', 'enabled': True})['success'] is True
-    assert rpc('stremio_remove', {'id': id_65})['success'] is True
-    items_after, _ = collect_all_pages()
-    assert len(items_after) == 64 and all(it['id'] != id_65 for it in items_after)
-
-    # Profile switch revokes session immediately
-    profile_live[0] = False
-    with pytest.raises(pm_mod.PhoneError, match='ACCOUNT_OR_SERVICE_CHANGED'):
-        rpc('stremio_list', {})
+@pytest.mark.parametrize('count', [12, 28, 65])
+def test_u10_src05_native_stremio_management_keeps_all_addons_and_private_urls(tmp_path, monkeypatch, count):
+    """A long list stays on TV. Selecting the last row removes only that exact instance."""
+    from types import SimpleNamespace
+    _setup_plugin_test_env(monkeypatch, tmp_path)
+    from lib.clients.stremio import addon_selection as native
+    captured = []
+    addons = [dict(transportName='custom', transportUrl=f'https://site.invalid/secret-{i}/manifest.json',
+                   manifest=dict(id=f'custom.{i}', name=f'来源 {i}', description='片' * 600))
+              for i in range(count)]
+    keys = [native.build_addon_instance_key(item) for item in addons]
+    saved = {native.STREMIO_USER_ADDONS: addons, native.STREMIO_ADDONS_KEY:native.encode_selected_ids(keys)}
+    monkeypatch.setattr(native, 'cache', SimpleNamespace(get=saved.get, set=lambda k,v,*_:saved.__setitem__(k,v)))
+    monkeypatch.setattr(native, '_clear_aliases_for_addon_keys', lambda keys: None)
+    monkeypatch.setattr(native, 'translation', str)
+    def choose(title, options, **kwargs):
+        captured.extend(options)
+        return [count-1]
+    monkeypatch.setattr(native, 'xbmcgui', SimpleNamespace(
+        ListItem=lambda **kw:SimpleNamespace(**kw, setArt=lambda _:None),
+        Dialog=lambda:SimpleNamespace(multiselect=choose, ok=lambda *a:None)))
+    native.remove_custom_stremio_addon()
+    assert [item.label for item in captured] == [f'来源 {i}' for i in range(count)]
+    assert 'secret-' not in repr(captured)
+    assert saved[native.STREMIO_USER_ADDONS] == addons[:-1]
+    assert list(native.decode_selected_ids(saved[native.STREMIO_ADDONS_KEY])) == keys[:-1]
 
 
 def test_u10_root_subtitle_parser_bounded_malformed_and_paired_scope_a_to_b_isolation(tmp_path, monkeypatch):
     """Inverted witness reproduce_legacy_paths.py::multipart_worker + CT-SUBTITLE-UPLOAD (F-ROOT-SUBTITLE-PARSER-1..4):
     - Missing header terminator (with or without closing boundary), missing end boundary, negative/zero/oversized
       Content-Length, and truncated stream all terminate in < 0.2s with bounded bytes read.
-    - Paired StremioWebServer + PhoneManagement(SUBTITLE_UPLOAD_SCOPES) rejects unpaired/bad-CSRF/bad-Origin,
+    - Paired PhoneServer + PhoneManagement(SUBTITLE_UPLOAD_SCOPES) rejects unpaired/bad-CSRF/bad-Origin,
       accepts valid Chinese UTF-8/BOM subtitles after prior malformed attempts, stops cleanly, and guarantees
       that A -> B selection/playback switch, cancel, or revoke NEVER installs A's subtitle onto B.
     """
@@ -2197,14 +2047,11 @@ def test_u10_root_subtitle_parser_bounded_malformed_and_paired_scope_a_to_b_isol
     ]
     t_start = time.monotonic()
     for hdrs, raw_body in malformed_cases:
-        handler = object.__new__(sub_mod.SubtitleUploadHandler)
-        handler.headers = hdrs
-        handler.rfile = BytesIO(raw_body)
-        fname, err = handler._parse_multipart()
+        fname, err = sub_mod.parse_bounded_multipart(hdrs, BytesIO(raw_body))
         assert fname is None and isinstance(err, str) and err
     assert time.monotonic() - t_start < 0.25
 
-    # 2. Live loopback paired StremioWebServer + PhoneManagement(SUBTITLE_UPLOAD_SCOPES)
+    # 2. Live loopback paired PhoneServer + PhoneManagement(SUBTITLE_UPLOAD_SCOPES)
     binding = ProfileBinding(lambda addon='plugin.video.bobbi': tmp_path / addon)
     target_a = 'a' * 32
     target_b = 'b' * 32
@@ -2228,7 +2075,7 @@ def test_u10_root_subtitle_parser_bounded_malformed_and_paired_scope_a_to_b_isol
         profile_binding=binding,
         target_current=lambda: active_target[0] == target_a,
     )
-    srv = ws_mod.StremioWebServer(port=free_port, phone_management=manager)
+    srv = ws_mod.PhoneServer(port=free_port, phone_management=manager)
     srv.start()
     assert srv.is_running
     try:
@@ -2618,6 +2465,7 @@ def test_u11_import_input_guards_upload_timeouts_orphan_sweep_and_handoff_lifecy
     staging_dir.mkdir(parents=True, exist_ok=True)
     orphan_part = staging_dir / ('deadbeef' * 4 + '.part')
     orphan_part.write_bytes(b'leftover-from-crash')
+    os.utime(orphan_part, (1, 1))
     assert orphan_part.is_file()
 
     binding = ProfileBinding(lambda addon='script.module.bobbi.platform': plat_dir)

@@ -2332,12 +2332,12 @@ msgid "Skip Recap"
 msgstr "Skip Recap"
 
 msgctxt "#90162"
-msgid "Manage from Phone"
-msgstr "Manage from Phone"
+msgid "Paste a link or code"
+msgstr ""
 
 msgctxt "#90163"
-msgid "Start a local web server and show a QR code to manage Stremio sources from your phone"
-msgstr "Start a local web server and show a QR code to manage Stremio sources from your phone"
+msgid "Paste the manifest into the Kodi keyboard on TV or in your remote app."
+msgstr ""
 
 msgctxt "#90200"
 msgid "Continue Watching"
@@ -5604,7 +5604,7 @@ msgid "Allow Phone Management for Current Library?"
 msgstr ""
 
 msgctxt "#91272"
-msgid "Use a trusted network. Anyone scanning can browse and organize this library and cancel scans, but cannot read cloud credentials. Playback control needs separate approval. Access ends after 15 minutes or when you close the QR window. Scans continue."
+msgid "Use a trusted network. Anyone scanning can browse and organize this library and cancel scans. Use a Kodi remote to control playback. Access ends after 15 minutes or when you close the QR window. Scans continue."
 msgstr ""
 
 msgctxt "#91273"
@@ -5652,11 +5652,11 @@ msgid "Use only on a trusted LAN. Anyone scanning can view, add, toggle, or remo
 msgstr ""
 
 msgctxt "#91284"
-msgid "Allow phone to add sources?"
+msgid "Allow phone file upload?"
 msgstr ""
 
 msgctxt "#91285"
-msgid "Send a link, code or file over your home network. Confirm and sign in on TV. Closing the QR window ends phone access."
+msgid "Upload a library or subscription file on a trusted home network. Review it on TV. Paste links with the Kodi remote keyboard. Closing this QR window ends access."
 msgstr ""
 
 msgctxt "#91286"
@@ -5720,7 +5720,7 @@ msgid "bobbi TV · Library Organizer"
 msgstr ""
 
 msgctxt "#91301"
-msgid "Edits stay local. Viewing or controlling playback needs separate TV approval. Closing the TV QR code ends access."
+msgid "Library edits stay on this device. Cloud files are untouched. Closing the TV QR window ends access."
 msgstr ""
 
 msgctxt "#91302"
@@ -5924,7 +5924,7 @@ msgid "Reload Current Revisions"
 msgstr ""
 
 msgctxt "#91352"
-msgid "If access expires or you switch accounts, open Phone Management on your TV and scan the QR code again. You can only control playback authorized for this session."
+msgid "After expiry or an account change, scan a new QR code on TV. Use Yatse or the official Kodi Remote for playback."
 msgstr ""
 
 msgctxt "#91353"
@@ -7288,8 +7288,8 @@ msgid "Review upload"
 msgstr "Review upload"
 
 msgctxt "#91958"
-msgid "Waiting for a link, code or file from your phone."
-msgstr "Waiting for a link, code or file from your phone."
+msgid "Waiting for a library or subscription file from your phone."
+msgstr ""
 
 msgctxt "#91959"
 msgid "Saved on TV"
@@ -7405,4 +7405,8 @@ msgstr ""
 
 msgctxt "#92009"
 msgid "No titles indexed yet"
+msgstr ""
+
+msgctxt "#92070"
+msgid "Automatic match"
 msgstr ""

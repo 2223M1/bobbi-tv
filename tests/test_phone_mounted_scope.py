@@ -65,7 +65,7 @@ def test_mounted_grant_cannot_expand_browser_scope(mounted, action, params):
 def test_mounted_grant_does_not_advertise_an_unusable_native_playback_permission(mounted):
     with pytest.raises(mounted.module.PhoneError, match='ACTION_FORBIDDEN'):
         mounted.module.PhoneManagement(mounted.expected, 'http://127.0.0.1:8081',
-            rpc=lambda *args,**kwargs: {}, scopes=mounted.module.SCOPES|mounted.module.PLAYBACK_SCOPES)
+            rpc=lambda *args,**kwargs: {}, scopes=mounted.module.SCOPES | {'playback_read', 'playback_control'})
 
 
 def test_old_native_grant_cannot_read_or_modify_mounted_files(phone, cd2):
@@ -139,10 +139,12 @@ def test_registered_scope_change_revokes_old_mounted_pairing(mounted, cd2, chang
 
 
 @pytest.mark.parametrize('approved', [False, True])
-def test_mounted_phone_pairing_requires_explicit_tv_source_namespace_approval(phone, monkeypatch, approved):
+def test_mounted_phone_pairing_requires_explicit_tv_source_namespace_approval(phone, monkeypatch, approved, tmp_path):
+    monkeypatch.setitem(sys.modules, "xbmcvfs", SimpleNamespace(translatePath=lambda name: str(tmp_path / name.rsplit("/", 1)[-1])))
     expected = dict(reference_kind='mounted_path', source_id='a'*32, namespace='b'*64, generation='')
     prompts, grants, events = [], [], []
-    manager = SimpleNamespace(pairing_url='http://127.0.0.1:8081/manage#synthetic', revoke=lambda:events.append('revoke'))
+    manager = SimpleNamespace(origin='http://127.0.0.1:8081', active=lambda: True, committed_subtitle=None,
+                              pairing_url='http://127.0.0.1:8081/manage#synthetic', revoke=lambda:events.append('revoke'))
     server = SimpleNamespace(start=lambda:events.append('start'), is_running=True, stop=lambda:events.append('stop'))
     qr = SimpleNamespace(setup=lambda **kwargs:None, doModal=lambda:events.append('modal'))
     def confirm(title, body):
@@ -151,7 +153,7 @@ def test_mounted_phone_pairing_requires_explicit_tv_source_namespace_approval(ph
     modules = {
         'xbmcgui': SimpleNamespace(Dialog=lambda:SimpleNamespace(yesno=confirm,select=lambda *args:0)),
         'lib.gui.qr_progress_dialog': SimpleNamespace(QRProgressDialog=lambda *args:qr),
-        'lib.services.webserver': SimpleNamespace(StremioWebServer=lambda **kwargs:server, get_local_ip=lambda:'127.0.0.1'),
+        'lib.services.webserver': SimpleNamespace(PhoneServer=lambda **kwargs:server, get_local_ip=lambda:'127.0.0.1'),
         'lib.utils.debrid.qrcode_utils': SimpleNamespace(make_qrcode=lambda value:''),
         'lib.utils.kodi.utils': SimpleNamespace(ADDON_PATH='',kodilog=lambda *args:None,translation=lambda value:value),
         'lib.services.phone_management': SimpleNamespace(SCOPES=phone.module.SCOPES,
@@ -159,7 +161,7 @@ def test_mounted_phone_pairing_requires_explicit_tv_source_namespace_approval(ph
     }
     for name, module in modules.items():
         monkeypatch.setitem(sys.modules, name, module)
-    path = Path(__file__).resolve().parents[1] / 'addons/plugin.video.bobbi/lib/clients/stremio/manage_phone.py'
+    path = Path(__file__).resolve().parents[1] / 'addons/plugin.video.bobbi/lib/services/companion_drop.py'
     spec = importlib.util.spec_from_file_location('explicit_tv_phone_pairing', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

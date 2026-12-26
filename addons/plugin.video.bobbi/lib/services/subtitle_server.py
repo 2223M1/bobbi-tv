@@ -11,25 +11,15 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import re
-import socket
 import time
 from urllib.parse import unquote
 import uuid
-
-from lib.utils.kodi.utils import ADDON_PROFILE_PATH, kodilog
 
 MAX_SUBTITLE_BYTES = 2 * 1024 * 1024
 MAX_MULTIPART_OVERHEAD = 16 * 1024
 MAX_MULTIPART_PARTS = 8
 READ_CHUNK_BYTES = 16 * 1024
 SUBTITLE_EXTENSIONS = {".srt", ".ass", ".ssa", ".sub", ".vtt", ".txt"}
-
-
-def _ensure_upload_dir(base_dir: str | Path | None = None) -> str:
-    root = str(base_dir) if base_dir is not None else ADDON_PROFILE_PATH
-    upload_dir = os.path.join(root, "Subtitles", "uploads")
-    os.makedirs(upload_dir, exist_ok=True)
-    return upload_dir
 
 
 def sanitize_subtitle_filename(raw_filename: str) -> str:
@@ -241,25 +231,3 @@ def parse_bounded_multipart(
         pos = next_pos
 
     return None, "No file found in upload"
-
-
-class SubtitleUploadHandler:
-    """Compatibility shim preserving bounded `_parse_multipart()` for legacy witness checks."""
-
-    headers: dict = {}
-    rfile = None
-
-    def _parse_multipart(self):
-        return parse_bounded_multipart(self.headers, self.rfile)
-
-
-def get_local_ip():
-    """Get the machine's LAN IP address."""
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        ip = s.getsockname()[0]
-        s.close()
-        return ip
-    except Exception:
-        return "127.0.0.1"

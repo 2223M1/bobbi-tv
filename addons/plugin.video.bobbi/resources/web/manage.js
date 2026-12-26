@@ -30,7 +30,7 @@
   const LABEL_SPECS = {
     queued:[91353,'排队中'], running:[91354,'扫描中'], completed:[91355,'扫描完成'], failed:[91356,'未完成'],
     canceled:[91357,'已取消'], interrupted:[91358,'已中断'], unmatched:[91323,'待匹配'], ambiguous:[91324,'身份不明确'],
-    proposed:[91325,'文件名建议'], confirmed:[91326,'人工确认'], ignored:[91327,'已忽略'], ready:[91359,'可提交'],
+    proposed:[91325,'文件名建议'], auto_matched:[92070,'自动匹配'], confirmed:[91326,'人工确认'], ignored:[91327,'已忽略'], ready:[91359,'可提交'],
     conflict:[91360,'版本冲突，请刷新'], applied:[91361,'已保存'], cancel_requested:[91362,'已请求取消，等待后台确认']
   };
   function labelOf(key) {
@@ -54,9 +54,7 @@
   let authGeneration = 0, authClosed = false;
   let operation = null, viewGeneration = 0, candidateGeneration = 0, candidateRequest = null, candidateTimer = null;
   let pollTimer=null, pollUntil=0, pollDelay=5000, jobsActive=true;
-  let grantedScopes=[], playbackBusy=false;
-  const playbackOperations=[];
-  const PLAYBACK_INSTANCE=['boot_id','epoch','request_id','native_instance','file_sha256','selection_epoch'];
+  let grantedScopes=[];
   let supplementParent=null;
   const FILTER_INPUTS=['keyword','state','mediaKind','availability','sort'];
   const requests = new Set(), receipts = [];
@@ -99,15 +97,11 @@
     document.title = pageTitle;
     const setIfPresent = (id, code, zh) => { const el = byId(id); if (el) el.textContent = t(code, zh); };
     setIfPresent('pageTitle', 91300, '波比 TV · 片库整理');
-    setIfPresent('pageIntro', 91301, '仅改本地描述，云端文件不变。查看或控制播放需电视单独授权。关闭电视二维码即撤销授权。');
+    setIfPresent('pageIntro', 91301, '片库整理只修改本机描述，云端文件保持原样。关闭电视上的二维码即撤销授权。');
     setIfPresent('itemsTab', 91303, '作品整理');
     setIfPresent('sourcesTab', 91304, '来源');
     setIfPresent('jobsTab', 91305, '后台任务');
     setIfPresent('historyTab', 91306, '继续观看');
-    setIfPresent('playbackTab', 91307, '正在播放');
-    setIfPresent('stremioTab', 91308, 'Stremio 插件源');
-    setIfPresent('sourceImportTab', 91309, '导入配置');
-    setIfPresent('subtitleUploadTab', 91310, '上传字幕');
     setIfPresent('refresh', 91311, '刷新');
     setIfPresent('revoke', 91312, '结束授权');
     const kw = byId('keyword');
@@ -122,7 +116,7 @@
     ]);
     updateSelectOptions('state', [91321, '整理状态'], [
       ['', 91322, '全部状态'], ['unmatched', 91323, '待匹配'], ['ambiguous', 91324, '身份不明确'],
-      ['proposed', 91325, '文件名建议'], ['confirmed', 91326, '人工确认'], ['ignored', 91327, '已忽略']
+      ['proposed', 91325, '文件名建议'], ['auto_matched', 92070, '自动匹配'], ['confirmed', 91326, '人工确认'], ['ignored', 91327, '已忽略']
     ]);
     updateSelectOptions('availability', [91328, '来源状态'], [
       ['', 91329, '全部来源状态'], ...AVAILABILITY_OPTIONS
@@ -144,10 +138,14 @@
     setIfPresent('cancelPlan', 91349, '停止后续批次');
     setIfPresent('retry', 91350, '核对原提交');
     setIfPresent('reviewAgain', 91351, '读取当前修订重新核对');
-    setIfPresent('pageFooter', 91352, '授权过期或切换账号后，请在电视上打开「手机详细管理」重新扫码。只能控制本次授权的播放。');
-    if(grantedScopes.includes('source_import')) {
+    setIfPresent('pageFooter', 91352, '授权过期或切换账号后，请在电视上重新扫码。控制播放请使用 Yatse 或 Kodi 官方遥控器。');
+    if(grantedScopes.includes('subtitle_upload')) {
+      document.title=byId('pageTitle').textContent=bi('波比 TV · 上传字幕','Bobbi TV · Upload subtitles');
+      byId('pageIntro').textContent=bi('字幕仅用于电视上所选的片源。','The subtitle is for the selected source on TV only.');
+      byId('pageFooter').textContent=bi('关闭电视上的二维码会结束手机授权。','Closing the QR window on TV ends phone access.');
+    } else if(grantedScopes.includes('source_import')) {
       document.title=byId('pageTitle').textContent=bi('波比 TV · 添加来源','Bobbi TV · Add source');
-      byId('pageIntro').textContent=bi('发送地址或文件，在电视上确认并登录。','Send a link or file. Confirm and sign in on TV.');
+      byId('pageIntro').textContent=bi('在电视上核对文件。粘贴地址请用 Kodi 遥控器键盘。','Review the file on TV. Paste links with the Kodi remote keyboard.');
       byId('pageFooter').textContent=bi('关闭电视上的二维码会结束手机授权。','Closing the QR window on TV ends phone access.');
     }
   }
@@ -281,7 +279,6 @@
     try {
       const session = await post('/manage/api/session', {});
       if (authClosed || generation !== authGeneration) return false;
-      recoverPlayback(session);
       return applyLocale(session, true);
     } catch (error) {
       return false;
@@ -366,23 +363,6 @@
     if(candidateRequest)candidateRequest.abort();candidateRequest=null;
   }
   function unknown() {return batch && ['unknown','unknown_expired'].includes(batch.phase);}
-  function playbackUnknown(record) {return ['queued','unknown'].includes(record.status);}
-  function samePlayback(one,two) {return one&&two&&PLAYBACK_INSTANCE.every(key=>one[key]===two[key]);}
-  function playbackPending(expected) {return playbackOperations.some(record=>playbackUnknown(record)&&samePlayback(record.command.expected,expected));}
-  function recoverPlayback(session) {
-    for(const saved of session.playback_operations||[]) {
-      const record=playbackOperations.find(row=>row.command.command_id===saved.command.command_id);
-      if(record)playbackResult(record,{command_id:saved.command.command_id,status:saved.status});
-      else playbackOperations.push({command:frozen(saved.command),status:saved.status});
-    }
-  }
-  function playbackResult(record,result) {
-    const valid=result&&(!result.command_id||result.command_id===record.command.command_id);
-    record.status=valid&&['queued','unknown','applied','rejected','failed'].includes(result.status)?result.status:'unknown';
-  }
-  function playbackResultText(record) {return ({applied:t(91370,'原生播放器已执行。'),rejected:t(91371,'播放状态已变化，操作未执行。'),
-    failed:t(91372,'播放器执行失败。'),queued:t(91373,'原操作已排队，结果尚未确认。')})[record.status]||
-    t(91374,'原操作结果未知；回执可能尚未到达或已过期。可只读核对，同实例不会重复提交。');}
   function controls() {
     const locked=Boolean(busy)||authClosed;
     for(const control of ['keyword','state','mediaKind','availability','sort','search','clearFilters'])byId(control).disabled=locked;
@@ -397,7 +377,6 @@
   function closeAuthorization() {
     authGeneration++;authClosed=true;csrf='';batch=null;busy=null;lastPreviewCardsData=null;lastRowsRender=null;clearLiveUpdaters();
     supplementParent=null;
-    playbackOperations.length=0;
     cancelCandidates();if(operation)operation.canceled=true;
     clearTimeout(pollTimer);pollTimer=null;
     requests.forEach(request=>request.abort());
@@ -587,7 +566,7 @@
     const editors=[];
     for(const item of rows) {
       const evidence=(item.candidates||[])[0]||{},mapping=item.mapping||{},card=node('article',undefined,'card');
-      card.append(node('h3',item.file.name),bindText(node('small'),()=>t(91404,'当前修订 %d · 原描述 %s',item.revision,mapping.title||t(91405,'未绑定'))));
+      card.append(node('h3',fileLabel(item.file)),bindText(node('small'),()=>t(91404,'当前修订 %d · 原描述 %s',item.revision,mapping.title||t(91405,'未绑定'))));
       const keep=field(card,()=>t(91406,'加入本轮'),'checkbox');
       keep.checked=!item.file.truncated&&item.state!=='ambiguous'&&item.available!==false&&evidence.season!=null&&evidence.episode!=null&&
         titleHint(item.file.name).toLowerCase()===titleHint(anchor.file.name).toLowerCase()&&
@@ -615,9 +594,12 @@
     }));
     status(()=>t(91416,'已读取本轮第 %d–%d 个同目录文件%s尚未自动确认或提交。',start+1,start+rows.length,next!==null?bi('；尚有后续轮次。','; more pages remain. '):bi('。','. ')));
   }
+  function fileLabel(file) {
+    return file.disc_title || file.name || file.file_name;
+  }
   function itemCard(item) {
     clearLiveUpdaters();
-    const card=node('article',undefined,'card');card.append(node('h2',item.file.name));
+    const card=node('article',undefined,'card');card.append(node('h2',fileLabel(item.file)));
     card.append(bindText(node('small'),()=>item.file.parent+(item.file.truncated?t(91417,'（显示已截短）'):'')));
     card.append(bindText(node('p'),()=>t(91418,'%s · 修订 %d',labelOf(item.state),item.revision)));
     if (item.available === false) card.append(bindText(node('p',undefined,'error'),()=>t(91419,'当前来源未发现此文件；本地描述和观看记录仍保留。')));
@@ -627,6 +609,17 @@
         if(parts.length)card.append(bindText(node('small',undefined,'muted'),()=>bi('文件名：%s','From filename: %s',parts.join(' · '))));
       }
       else if(hint.origin==='server' && hint.description) card.append(bindText(node('small',undefined,'muted'),()=>bi('服务器描述：%s','Server description: %s',[hint.description.title,hint.description.year].filter(Boolean).join(' · '))));
+    }
+    if(item.state==='auto_matched'&&item.automatic&&!item.mapping){
+      const value=item.automatic;
+      // Display evidence only. Never prefill manual edits, a parent selection or a write command.
+      card.append(bindText(node('p',undefined,'muted'),()=>{
+        const source={nfo:'NFO',server:bi('服务器','Server'),tag:bi('文件标签','File tag'),
+          public_cache:bi('公开资料','Public metadata')}[item.reason];
+        const episode=value.kind==='tv'&&Number.isInteger(value.season)&&Number.isInteger(value.episode)
+          ?'S'+String(value.season).padStart(2,'0')+'E'+String(value.episode).padStart(2,'0'):'';
+        return [source,value.title,episode,value.tmdb_id?'TMDb '+value.tmdb_id:''].filter(Boolean).join(' · ');
+      }));
     }
     const current=item.mapping||{};
     const action=select(card,()=>t(91420,'操作'),[
@@ -714,12 +707,15 @@
     if(announce)status(()=>t(91450,'仅按需读取此原文件。候选只是建议，修改仍需逐项预览。'));
   }
   function summaryCard(row) {
-    const card=node('article',undefined,'card');card.append(node('h2',row.display_title),
+    const folderDisc=['BDMV','DVD'].includes(row.disc);
+    const title=folderDisc&&row.display_title===row.file_name?fileLabel(row):row.display_title;
+    const card=node('article',undefined,'card');card.append(node('h2',title),
       node('small',t(91451,'%s · %d 个原文件 · %s',labelOf(row.review_state),row.variant_count,availabilityLabel(row.availability))));
     if(row.entity_kind==='file') {
       const names=(row.sources||[]).map(source=>source.name);
       if(row.source_total>names.length)names.push(bi('等 %d 个来源','and %d sources',row.source_total));
-      card.append(node('p',[row.version_label,row.file_name,row.file_size==null?'':row.file_size.toLocaleString()+bi(' 字节',' bytes'),...names].filter(Boolean).join(' · ')));
+      card.append(node('p',[row.version_label,row.disc,fileLabel(row)===title?'':fileLabel(row),
+        folderDisc||row.file_size==null?'':row.file_size.toLocaleString()+bi(' 字节',' bytes'),...names].filter(Boolean).join(' · ')));
       if(row.truncated)card.append(node('small',bi('显示已截短，原始名称与整理记录保留。','Display truncated; original name and review record kept.')));
     }
     const direct=row.entity_kind==='file'||row.entity_kind==='work'&&row.media_kind==='unknown';
@@ -789,259 +785,13 @@
     }
     return card;
   }
-  async function loadPlayback() {
-    const generation=viewGeneration;
-    const session=await post('/manage/api/session',{});
-    if(authClosed||generation!==viewGeneration)return;
-    applyLocale(session, false);
-    recoverPlayback(session);
-    const value=await rpc('playback_presentation',{});
-    if(authClosed||generation!==viewGeneration)return;
-    renderPlayback(value,generation);
-  }
-  function renderPlayback(value,generation) {
-    function renderPlaybackDom() {
-      clearLiveUpdaters();
-      const card=node('article',undefined,'card');byId('rows').replaceChildren(card);
-      byId('previous').disabled=true;byId('next').disabled=true;
-      const receiptsPanel=node('section');
-      function renderReceipts() {
-        receiptsPanel.replaceChildren();
-        for(const record of playbackOperations) {
-          const receipt=node('div',undefined,'card');
-          const label=({
-            seek:bi('跳转播放位置','Seek position'),audio_stream:bi('选择音轨','Select audio track'),
-            manual_subtitle_stream:bi('选择字幕','Select subtitle'),subtitle_visible:bi('切换字幕显示','Toggle subtitles'),
-            user_pause:t(91465,'暂停'),user_resume:t(91466,'继续播放'),user_stop:t(91467,'停止')
-          })[record.command.action];
-          const identified=value.available===true&&value.expected;
-          const current=identified&&samePlayback(record.command.expected,value.expected);
-          receipt.append(node('small',label+(identified?(current?bi('（当前播放）',' (Current)'):bi('（先前播放）',' (Previous)')):bi('（播放归属待核对）',' (Scope pending)'))+
-            bi(' · 操作编号 ',' · ID ')+record.command.command_id),node('p',playbackResultText(record)));
-          if(playbackUnknown(record))receipt.append(button(bi('核对这次播放操作','Check This Playback Command'),async()=>{
-            if(playbackBusy||authClosed||generation!==viewGeneration)return;
-            playbackBusy=true;
-            try {playbackResult(record,await rpc('playback_receipt',{
-              expected:record.command.expected,command_id:record.command.command_id}));}
-            catch(error) {if(!authClosed)record.status='unknown';}
-            finally {playbackBusy=false;}
-            if(!authClosed&&generation===viewGeneration)await load();
-          }));
-          if(playbackUnknown(record)&&identified&&!current){
-            receipt.append(node('small',bi('移除只清除本次授权的核对记录，不能撤销原操作；原操作仍可能已经执行。','Removing clears only this session receipt and does not undo the command.')));
-            receipt.append(button(bi('移除此条记录','Forget Receipt'),async()=>{
-              if(playbackBusy||authClosed||generation!==viewGeneration)return;
-              playbackBusy=true;let removed=false;
-              try {
-                const fresh=await rpc('playback_presentation',{});
-                if(authClosed||generation!==viewGeneration)return;
-                if(fresh.available===true&&fresh.expected&&!samePlayback(record.command.expected,fresh.expected)){
-                  const result=await rpc('playback_forget',{
-                    expected:record.command.expected,command_id:record.command.command_id});
-                  if(result.status!=='forgotten'||authClosed||generation!==viewGeneration)return;
-                  const index=playbackOperations.indexOf(record);
-                  if(index>=0){playbackOperations.splice(index,1);removed=true;}
-                }
-              } finally {playbackBusy=false;}
-              if(!authClosed&&generation===viewGeneration){
-                await load();
-                if(!removed)status(()=>bi('当前无法核实为先前播放，已保留原操作记录。','Cannot verify as a previous playback; receipt kept.'),true);
-              }
-            }));
-          }
-          receiptsPanel.append(receipt);
-        }
-      }
-      renderReceipts();
-      if(!value.available){card.append(node('p',t(91463,'手机无法查看或控制这次播放，请在电视上操作。')),receiptsPanel);status(()=>t(91464,'播放控制不可用'));return;}
-      const expected=frozen(JSON.parse(JSON.stringify(value.expected)));
-      const permitted=grantedScopes.includes('playback_control');
-      const pending=playbackPending(expected), full=playbackOperations.filter(playbackUnknown).length>=8;
-      const editable=permitted&&!pending&&!full;
-      const pbControls=[];
-      let used=false;
-      card.append(node('h2',t(91307,'正在播放')));
-      for(const detail of [value.audio_status,value.subtitle_status])if(detail)card.append(node('p',detail));
-      if(!permitted)card.append(node('small',bi('本次只授权查看；如需控制，请在电视重新选择权限。','Read-only permission granted; reopen on TV to enable playback control.')));
-      else if(full)card.append(node('small',bi('待核对记录已满。可核对原回执，或移除先前播放记录后再操作。','Pending receipt journal full; check receipts or forget settled ones first.')));
-      else if(pending)card.append(node('small',bi('请先核对上次操作。刷新不会重发，确认结果前无法再次控制这次播放。','Check the previous action before using playback controls again. Refreshing won’t resend it.')));
-      const commandStatus=node('p');
-      async function send(action,params) {
-        if(!editable||used||playbackBusy||playbackPending(expected)||generation!==viewGeneration||authClosed)return;
-        used=true;playbackBusy=true;pbControls.forEach(control=>control.disabled=true);
-        while(playbackOperations.length>=8){
-          const settled=playbackOperations.findIndex(record=>!playbackUnknown(record));
-          if(settled<0){playbackBusy=false;return;}
-          playbackOperations.splice(settled,1);
-        }
-        const command=frozen({expected,command_id:id(),action,params});
-        const record={command,status:'unknown'};playbackOperations.push(record);
-        try {
-          let result=await rpc('playback_command',command);
-          playbackResult(record,result);
-          for(let attempt=0;playbackUnknown(record)&&attempt<6;attempt++) {
-            commandStatus.textContent=bi('已发送，等待原生播放器确认…','Sent; awaiting player confirmation…');
-            await new Promise(resolve=>setTimeout(resolve,500));
-            if(generation!==viewGeneration||authClosed)return;
-            result=await rpc('playback_receipt',{expected,command_id:command.command_id});
-            playbackResult(record,result);
-          }
-          if(generation!==viewGeneration||authClosed)return;
-          commandStatus.textContent=playbackResultText(record);status(()=>playbackResultText(record),record.status!=='applied');
-          // A receipt settles this command. Only a fresh TV snapshot can
-          // authorize the next one; never toggle transport locally or resend.
-          if(!playbackUnknown(record)){
-            let fresh;
-            try {fresh=await rpc('playback_presentation',{});}
-            catch(error){
-              if(!authClosed&&generation===viewGeneration)
-                status(()=>playbackResultText(record)+bi('请刷新以读取当前播放状态。',' Refresh to read the current playback state.'),true);
-              return;
-            }
-            if(authClosed||generation!==viewGeneration)return;
-            renderPlayback(fresh,++viewGeneration);
-            status(()=>playbackResultText(record),record.status!=='applied');
-          }
-        } catch(error) {
-          if(generation===viewGeneration&&!authClosed){commandStatus.textContent=bi('连接中断或结果未知，请刷新核对；不会自动重发。','Connection interrupted or outcome unknown; refresh to check (never auto-resent).');status(()=>commandStatus.textContent,true);}
-        } finally {playbackBusy=false;if(!authClosed&&generation===viewGeneration)renderReceipts();}
-      }
-      const transportReady=value.transport_protocol===1;
-      card.append(node('p',transportReady?({paused:bi('已暂停','Paused'),playing:bi('播放中','Playing')})[value.transport_state]||bi('播放状态未确认','Transport state unconfirmed'):
-        bi('内核尚未提供安全的暂停、继续和停止控制。','Kernel does not expose safe pause/resume/stop controls.')));
-      for(const [label,action,capability] of [[t(91465,'暂停'),'user_pause','can_pause'],
-        [t(91466,'继续播放'),'user_resume','can_resume'],[t(91467,'停止'),'user_stop','can_stop']]){
-        const supported=transportReady&&value[capability]===true;
-        const control=button(label,()=>{if(supported)return send(action,{});});
-        control.disabled=!editable||!supported;pbControls.push(control);card.append(control);
-      }
-      function timeLabel(ms){const seconds=Math.max(0,Math.floor(ms/1000));return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');}
-      const slider=node('input');slider.type='range';slider.min='0';slider.max=String(Math.max(0,value.duration_ms-1));slider.step='1000';slider.value=String(value.position_ms);
-      slider.disabled=!editable||!value.can_seek;slider.setAttribute('aria-label',t(91468,'播放进度'));
-      const position=node('p',timeLabel(value.position_ms)+' / '+timeLabel(value.duration_ms));
-      slider.addEventListener('input',()=>position.textContent=timeLabel(Number(slider.value))+' / '+timeLabel(value.duration_ms));
-      slider.addEventListener('change',()=>send('seek',{position_ms:Number(slider.value)}));
-      pbControls.push(slider);card.append(position,slider);
-      function tracks(title,rows,action,truncated) {
-        card.append(node('h3',title));
-        rows.forEach(row=>{
-          const choose=button((row.selected?'✓ ':'')+(row.name||row.language||bi('轨道 %d','Track %d',row.index+1)),()=>send(action,{index:row.index,stream_key:row.stream_key}));
-          choose.disabled=!editable;pbControls.push(choose);card.append(choose);
-        });
-        if(truncated)card.append(node('small',bi('轨道较多，其余请在电视选择。','List truncated; select remaining tracks on TV.')));
-      }
-      tracks(t(91469,'音轨'),value.audio,'audio_stream',value.audio_truncated);
-      tracks(t(91470,'字幕'),value.subtitles,'manual_subtitle_stream',value.subtitles_truncated);
-      const visibility=button(value.subtitle_visible?t(91471,'关闭字幕'):t(91472,'显示字幕'),()=>send('subtitle_visible',{visible:!value.subtitle_visible}));
-      visibility.disabled=!editable;pbControls.push(visibility);card.append(visibility);
-      if(value.chapters.length){card.append(node('h3',bi('原生章节','Chapters')));value.chapters.forEach(chapter=>{
-        const choose=button((chapter.name||bi('章节','Chapter'))+' · '+timeLabel(chapter.position_ms),()=>send('seek',{position_ms:chapter.position_ms}));
-        choose.disabled=!editable||!value.can_seek;pbControls.push(choose);card.append(choose);
-      });}
-      if(editable)card.append(commandStatus);
-      card.append(receiptsPanel);status(()=>bi('已更新播放状态','Playback status updated'));
-    }
-    lastRowsRender = renderPlaybackDom;
-    renderPlaybackDom();
-  }
-  function isHttpOrHttpsLogo(value) {
-    return typeof value==='string'&&/^https?:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?(?:\/[^\s"'<>\\]*)?$/i.test(value);
-  }
-  function isAllowedRenderedLogo(value) {
-    return typeof value==='string'&&/^https:\/\/image\.tmdb\.org\/[A-Za-z0-9/_.-]{1,240}\.(?:jpg|jpeg|png|webp)$/i.test(value);
-  }
-  function stremioCard(addon) {
-    const addonId=String(addon.id||''), card=node('article',undefined,'card');
-    card.append(bindText(node('h3'),()=>(addon.name||bi('未命名插件','Unnamed Add-on'))+(addon.version?' v'+addon.version:'')));
-    card.append(bindText(node('small'),()=>bi('标识：','ID: ')+addonId+(addon.host?bi(' · 来源主机：',' · Host: ')+addon.host:'')));
-    if(addon.logo_rejected===true||(addon.logo&&!isHttpOrHttpsLogo(addon.logo))) {
-      card.append(bindText(node('small',undefined,'error'),()=>bi('已拒绝非 HTTP(S) 图标地址','Rejected non-HTTP(S) logo URL')));
-    } else if(addon.logo&&isAllowedRenderedLogo(addon.logo)) {
-      const img=node('img');img.src=addon.logo;img.alt=addon.name||'';img.loading='lazy';img.referrerPolicy='no-referrer';img.width=48;card.append(img);
-    }
-    const descNode=addon.description?node('p',addon.description,'muted'):null;
-    if(descNode)card.append(descNode);
-    const caps=addon.capabilities||{}, selected=addon.selected||{}, row=node('div',undefined,'row');
-    if(addon.description_truncated===true&&descNode) {
-      row.append(button(()=>bi('查看完整简介','Full Description'),async()=>{
-        const detail=await rpc('stremio_detail',{id:addonId});
-        if(detail&&detail.addon&&typeof detail.addon.description==='string') {
-          descNode.textContent=detail.addon.description;
-        }
-      }));
-    }
-    [['stream',()=>bi('视频源','Streams')],['catalog',()=>bi('目录','Catalogs')],['tv',()=>bi('直播','Live TV')]].forEach(([catKey,catLabel])=>{
-      if(!caps[catKey])return;
-      const enabled=Boolean(selected[catKey]);
-      row.append(button(()=>(enabled?bi('✓ 已启用 · ','✓ Enabled · '):bi('未启用 · ','Disabled · '))+catLabel(),async()=>{
-        await rpc('stremio_toggle',{id:addonId,category:catKey,enabled:!enabled});
-        await loadStremio();
-      }));
-    });
-    row.append(button(()=>t(91477,'移除此插件源'),async()=>{
-      if(!confirm(bi('确认移除此自定义插件源？','Remove this custom add-on?')))return;
-      await rpc('stremio_remove',{id:addonId});
-      await loadStremio();
-    }));
-    card.append(row);
-    return card;
-  }
-  async function loadStremio() {
-    const page=viewGeneration;
-    let value=await rpc('stremio_list',offset>0?{offset}:{});
-    if(page!==viewGeneration)return;
-    let items=value.items||[];
-    if(!items.length&&offset>0) {
-      pageIndex=Math.max(0,pageIndex-1);
-      offset=pageStarts[pageIndex]||0;
-      value=await rpc('stremio_list',offset>0?{offset}:{});
-      if(page!==viewGeneration)return;
-      items=value.items||[];
-    }
-    nextOffset=value.next_offset==null?null:value.next_offset;
-    byId('previous').disabled=offset===0;
-    byId('next').disabled=nextOffset==null;
-    clearLiveUpdaters();
-    lastRowsRender = null;
-    const addCard=node('section',undefined,'card');
-    addCard.append(bindText(node('h2'),()=>t(91473,'添加自定义 Stremio 插件源')),
-      bindText(node('p',undefined,'muted'),()=>bi('仅向当前配置添加自定义 Manifest，页面不回显已保存地址中的凭据参数。','Adds custom Manifest URLs to current profile without echoing saved URL credentials.')));
-    const urlInput=field(addCard,()=>t(91474,'Manifest 地址（https:// 或 stremio://）'),'url','');urlInput.maxLength=2048;
-    const previewBox=node('div'), actions=node('div',undefined,'row');
-    actions.append(button(()=>t(91475,'校验 Manifest'),async()=>{
-      const rawUrl=urlInput.value.trim();
-      if(!rawUrl)throw new Error(bi('请输入 Manifest 地址。','Enter a Manifest URL.'));
-      const checked=await rpc('stremio_validate',{url:rawUrl});
-      if(page!==viewGeneration)return;
-      const info=checked.manifest||{};
-      previewBox.replaceChildren(bindText(node('p'),()=>bi('校验通过：','Validated: ')+(info.name||info.id||bi('未知名称','Unknown'))+(info.version?' v'+info.version:'')));
-      status(()=>bi('Manifest 校验通过，可点击添加。','Manifest validated; ready to add.'));
-    }),button(()=>t(91476,'添加插件源'),async()=>{
-      const rawUrl=urlInput.value.trim();
-      if(!rawUrl)throw new Error(bi('请输入 Manifest 地址。','Enter a Manifest URL.'));
-      await rpc('stremio_add',{url:rawUrl});
-      urlInput.value='';
-      await loadStremio();
-      status(()=>bi('已添加自定义插件源。','Custom add-on added.'));
-    }));
-    addCard.append(actions,previewBox);
-    const totalCount=Number.isInteger(value.total)?value.total:items.length;
-    byId('rows').replaceChildren(addCard,...(items.length?items.map(stremioCard):[bindText(node('p'),()=>bi('当前暂无自定义 Stremio 插件源。','No custom Stremio add-ons configured.'))]));
-    status(()=>bi('已读取 Stremio 插件源 · 第 %d 页（本页 %d 项，共 %d 项）。','Loaded Stremio add-ons · Page %d (%d on page, %d total).',pageIndex+1,items.length,totalCount));
-  }
   function canReviewImport(diag) {
-    return Boolean(diag?.ok&&(diag.url_only||diag.personal_catalog||diag.can_save||diag.pending_count||diag.alist_needs_server||diag.missing_base_count||diag.collection_count));
+    return Boolean(diag?.ok&&(diag.personal_catalog||diag.can_save||diag.pending_count||diag.alist_needs_server||diag.missing_base_count||diag.collection_count));
   }
   function renderImportDiagnosis(box, diag) {
     box.replaceChildren();
     if(!diag)return;
     const card=node('article',undefined,'card');
-    if(diag.url_only) {
-      card.append(bindText(node('h3'),()=>diag.ok?bi('已发送到电视','Sent to TV'):bi('无法识别地址','Invalid address')),
-        bindText(node('p'),()=>diag.ok?bi('在电视选择“核对上传”继续。登录信息只在电视填写。','Choose Review upload on TV to continue. Enter sign-in details on TV only.'):
-          bi('请检查地址或分享码，不要在地址里填写账号密码。','Check the link or code. Leave credentials out of the address.')));
-      box.append(card);return;
-    }
     if(diag.personal_catalog) {
       card.append(bindText(node('h3'),()=>bi('个人片库','Personal catalog')));
       card.append(bindText(node('p'),()=>diag.ok
@@ -1075,7 +825,7 @@
       '%d 个站点尚需扩展。请连接已配置这些站点的 T3 服务，或跳过这些站点。订阅网址不能代替服务地址。',
       '%d sites need an extension. Connect a matching T3 service or skip these sites. A subscription URL cannot serve as a T3 service.',diag.pending_count)));
     if(diag.alist_needs_server||diag.pending_count)card.append(bindText(node('p',undefined,'muted'),()=>bi(
-      '如需补充地址，可展开上方“服务地址”后重新发送。','To supply URLs from your phone, open Service URLs above and send again.')));
+      '如需补充地址，可展开上方“高级选项”后重新发送。','To supply URLs from your phone, open Advanced above and send again.')));
     if(c.lives)card.append(bindText(node('p',undefined,'muted'),()=>bi('本次不导入 %d 个直播入口。','This import skips %d live entries.',c.lives)));
     if(canReviewImport(diag))card.append(bindText(node('p'),()=>bi('在电视选择“核对上传”。保存前可在这里撤回。','Choose Review upload on TV. You can withdraw here before saving.')));
     else card.append(bindText(node('p'),()=>bi('请检查站点地址或选择其他配置。','Check the site addresses or choose another configuration.')));
@@ -1087,13 +837,10 @@
     byId('previous').disabled=true;byId('next').disabled=true;
     clearLiveUpdaters(); lastRowsRender = null;
     const uploadCard=node('section',undefined,'card');
-    uploadCard.append(bindText(node('h2'),()=>bi('你要添加什么？','What would you like to add?')));
+    uploadCard.append(bindText(node('h2'),()=>bi('上传片库或订阅文件','Upload a library or subscription file')));
     const fileLabel=node('label'), fileInput=node('input');
-    const baseInput=field(uploadCard,()=>bi('地址或片库分享码','Address or library code'),'password','');
-    baseInput.placeholder=bi('订阅、媒体服务器或共享目录','Subscription, server or shared folder');
-    baseInput.maxLength=2048;baseInput.autocomplete='off';baseInput.inputMode='url';baseInput.spellcheck=false;baseInput.autocapitalize='none';
     fileInput.type='file';fileInput.accept='.json,.xlsx,.txt,.png,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-    fileLabel.append(fileInput);bindLabel(fileLabel,fileInput,()=>bi('或选择片库、订阅文件 · 最大 2 MB','Or choose a library or subscription file · Up to 2 MB'));uploadCard.append(fileLabel);
+    fileLabel.append(fileInput);bindLabel(fileLabel,fileInput,()=>bi('选择文件 · 最大 2 MB','Choose a file · Up to 2 MB'));uploadCard.append(fileLabel);
     const removeFile=button(()=>bi('移除文件','Remove file'),async()=>{fileInput.value='';removeFile.hidden=true;});
     removeFile.hidden=true;
     fileInput.addEventListener('change',()=>{removeFile.hidden=!fileInput.files?.length;});
@@ -1108,13 +855,12 @@
       input.maxLength=2048;input.autocomplete='off';input.inputMode='url';input.spellcheck=false;input.autocapitalize='none';
     }
     uploadCard.append(services);
-    const clearFields=()=>{baseInput.value='';original.value='';alistInput.value='';bridgeInput.value='';};
+    const clearFields=()=>{original.value='';alistInput.value='';bridgeInput.value='';};
     clearImportAddresses=clearFields;
     const progressText=node('small'), resultBox=node('div'), actions=node('div',undefined,'row');
     let activeUploadId=cur.upload_id||null;
     const finished={saved:()=>bi('已保存到电视。','Saved on TV.'),unchanged:()=>bi('电视已有相同片库，无需更改。','The TV already has this catalog.'),
       declined:()=>bi('电视未保存这次更改。','These changes were not saved on TV.'),failed:()=>bi('电视未能保存，请在电视查看原因。','Could not save. Check the TV for details.'),
-      on_tv:()=>bi('电视已接收，请在电视上完成设置。','Accepted. Finish setup on TV.'),
       withdrawn:()=>bi('已撤回，电视未保存。','Withdrawn. Nothing was saved on TV.')};
     function paintReview(receipt) {
       if(page!==viewGeneration||!activeUploadId||receipt.upload_id!==activeUploadId)return false;
@@ -1145,20 +891,18 @@
     withdraw.disabled=!activeUploadId;
     const send=button(()=>t(91479,'发送到电视'),async()=>{
       const chosen=fileInput.files&&fileInput.files[0];
-      const url=baseInput.value.trim();
-      if(!chosen&&!url)throw new Error(bi('请粘贴地址或选择文件。','Paste an address or choose a file.'));
-      if(chosen&&url)throw new Error(bi('请只发送一项。要补全文件里的相对路径，请把网址移到高级选项。','Send one item. Move a file’s base URL to Advanced.'));
-      if(!chosen&&original.value.trim())throw new Error(bi('原订阅网址只用于文件，请清空该项或选择文件。','The original URL applies to a file. Clear it or choose a file.'));
-      if(chosen&&(chosen.size<1||chosen.size>2097152))throw new Error(bi('文件大小须在 1 B 到 2 MB 之间。','File size must be between 1 B and 2 MB.'));
-      const rawBuf=chosen?new Uint8Array(await chosen.arrayBuffer()):new TextEncoder().encode(url);
+      if(!chosen)throw new Error(bi('请选择文件。粘贴地址请在电视上选择“粘贴地址或分享码”。','Choose a file. To paste a link, choose Paste a link or code on TV.'));
+      if(!/\.(json|xlsx|txt|png)$/i.test(chosen.name))throw new Error(bi('请选择 JSON、Excel、TXT 或 PNG 配置文件。','Choose a JSON, Excel, TXT or PNG file.'));
+      if(chosen.size<1||chosen.size>2097152)throw new Error(bi('文件大小须在 1 B 到 2 MB 之间。','File size must be between 1 B and 2 MB.'));
+      const rawBuf=new Uint8Array(await chosen.arrayBuffer());
       const digest=sha256Hex(rawBuf);
       progressText.textContent=bi('正在准备发送…','Preparing to send…');
       const began=await rpc('source_import_begin',{
         upload_id:id(),
-        file_name:chosen?(chosen.name||'config.json').slice(0,128):'tvbox.url',
+        file_name:chosen.name.slice(-128),
         total_bytes:rawBuf.length,
         sha256:digest,
-        base_url:chosen?original.value.trim():'',
+        base_url:original.value.trim(),
         ...(alistInput.value.trim()?{alist_url:alistInput.value.trim()}:{}),
         ...(bridgeInput.value.trim()?{bridge_url:bridgeInput.value.trim()}:{})
       });
@@ -1174,7 +918,7 @@
       }
       const committed=await rpc('source_import_commit',{upload_id:uploadId});
       clearFields();
-      progressText.textContent=chosen?bi('文件已送达。','File delivered.'):'';
+      progressText.textContent=bi('文件已送达。','File delivered.');
       renderImportDiagnosis(resultBox,committed.diagnosis);
       status(()=>canReviewImport(committed.diagnosis)?bi('已送达，等待电视核对。','Delivered. Review on TV.'):bi('电视片库未更改。','TV library unchanged.'));
       if(canReviewImport(committed.diagnosis))pollReview(uploadId,Date.now()+180000);
@@ -1193,7 +937,7 @@
     actions.append(checkResult,withdraw);
     uploadCard.append(progressText,send,actions);
     if(cur.state==='committed'&&cur.diagnosis) {
-      progressText.textContent=cur.diagnosis.url_only?'':bi('文件已送达。','File delivered.');
+      progressText.textContent=bi('文件已送达。','File delivered.');
       renderImportDiagnosis(resultBox,cur.diagnosis);
     }
     byId('rows').replaceChildren(uploadCard,resultBox);
@@ -1323,8 +1067,6 @@
     byId('filters').classList.toggle('hidden',tab!=='items');
     byId('editorRows').classList.add('hidden');byId('rows').classList.remove('hidden');editing=null;
     byId('back').disabled=tab!=='items'||!trail.length;
-    if(tab==='playback'){await loadPlayback();return;}
-    if(tab==='stremio'){await loadStremio();return;}
     if(tab==='sourceImport'){await loadSourceImport();return;}
     if(tab==='subtitleUpload'){await loadSubtitleUpload();return;}
     if(tab==='items') {
@@ -1366,9 +1108,9 @@
     status(()=>t(91489,'已读取当前状态 · 第 %d 页。关闭浏览器不会取消后台任务。',pageIndex+1));
     if(currentTab==='jobs') {updateJobCapsule(rows);jobsActive=rows.some(row=>['queued','running'].includes(row.state));pollDelay=5000;scheduleJobs(!automatic);}
   }
-  ['items','sources','jobs','history','playback','stremio','sourceImport','subtitleUpload'].forEach(name=>byId(name+'Tab').addEventListener('click',()=>guarded(async()=>{tab=name;resetPage();await load();})));
+  ['items','sources','jobs','history'].forEach(name=>byId(name+'Tab').addEventListener('click',()=>guarded(async()=>{tab=name;resetPage();await load();})));
   byId('refresh').addEventListener('click',()=>guarded(async()=>{
-    if(hasServerLocale&&csrf){try{const s=await post('/manage/api/session',{});applyLocale(s,false);recoverPlayback(s);}catch(e){}}
+    if(hasServerLocale&&csrf){try{const s=await post('/manage/api/session',{});applyLocale(s,false);}catch(e){}}
     await load();
   }));
   for(const control of ['state','mediaKind'])byId(control).addEventListener('change',()=>guarded(async()=>{resetQuery();await load();}));
@@ -1568,21 +1310,20 @@
     csrf=session.csrf;mountedSource=session.source_id||null;
     grantedScopes=session.scopes||[];
     applyLocale(session, false);
-    recoverPlayback(session);
     const hasCatalog=!session.scopes||grantedScopes.includes('catalog_read');
-    for(const item of ['itemsTab','sourcesTab','jobsTab'])byId(item).classList.toggle('hidden',!hasCatalog);
+    if(!hasCatalog&&!grantedScopes.includes('source_import')&&!grantedScopes.includes('subtitle_upload')){
+      closeAuthorization();
+      status(()=>bi('请在电视上重新授权。粘贴地址或控制播放请使用 Kodi 遥控器。','Pair again on TV. Use a Kodi remote for pasting links and controlling playback.'),true);
+      return;
+    }
+    for(const item of ['libraryTabs','pageNavigation'])byId(item).classList.toggle('hidden',!hasCatalog);
     byId('jobCapsule').classList.toggle('hidden',!hasCatalog);
     if(hasCatalog)updateJobCapsule();
     byId('batch').classList.toggle('hidden',!hasCatalog);
-    byId('playbackTab').classList.toggle('hidden',!grantedScopes.includes('playback_read'));
-    byId('stremioTab').classList.toggle('hidden',!grantedScopes.includes('stremio_addons'));
-    byId('sourceImportTab').classList.toggle('hidden',!grantedScopes.includes('source_import')||grantedScopes.length===1);
-    byId('subtitleUploadTab').classList.toggle('hidden',!grantedScopes.includes('subtitle_upload'));
-    if(!hasCatalog&&grantedScopes.includes('stremio_addons'))tab='stremio';
     if(!hasCatalog&&grantedScopes.includes('source_import'))tab='sourceImport';
     if(!hasCatalog&&grantedScopes.includes('subtitle_upload'))tab='subtitleUpload';
     if(mountedSource){byId('clearSource').disabled=true;byId('clearSource').textContent=t(91340,'当前授权已固定来源');}
-    byId('historyTab').classList.toggle('hidden',!hasCatalog||['mounted','local','network','stremio','source_import','subtitle_upload'].includes(session.catalog_kind));
+    byId('historyTab').classList.toggle('hidden',!hasCatalog||['mounted','local','network'].includes(session.catalog_kind));
     byId('workspace').classList.remove('hidden');await load();
   });
 })();

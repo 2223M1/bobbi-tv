@@ -8,7 +8,6 @@ from io import BytesIO
 from pathlib import Path
 import sys
 from threading import Event
-from types import ModuleType
 
 import pytest
 
@@ -23,12 +22,6 @@ TARGET, FIRST, OTHER = 'a' * 32, 'b' * 32, 'c' * 32
 def phone(monkeypatch, tmp_path):
     for relative in ('script.module.bobbi.core/lib', 'script.module.bobbi.platform/lib', 'plugin.video.bobbi'):
         monkeypatch.syspath_prepend(str(ROOT / 'addons' / relative))
-    # Supply just the Kodi settings shim used by subtitle_server, not a mock
-    # writer or part of the production pairing / authorization implementation.
-    kodi = ModuleType('lib.utils.kodi.utils')
-    kodi.ADDON_PROFILE_PATH = str(tmp_path)
-    kodi.kodilog = lambda *_: None
-    monkeypatch.setitem(sys.modules, kodi.__name__, kodi)
     selected = ROOT / SOURCE
     spec = importlib.util.spec_from_file_location('lib.services.phone_management', selected)
     pm = importlib.util.module_from_spec(spec)
@@ -67,7 +60,7 @@ def phone(monkeypatch, tmp_path):
         command('begin', upload_id=uid, file_name='Test.srt', total_bytes=len(SUBTITLE),
                 sha256=sha256(SUBTITLE).hexdigest(), target_id=TARGET)
         command('chunk', upload_id=uid, offset=0, data_b64=base64.b64encode(SUBTITLE).decode('ascii'))
-        return Path(manager._staged_subtitle['path'])
+        return Path(manager._staged['path'])
 
     return manager, command, stage, pm.PhoneError
 

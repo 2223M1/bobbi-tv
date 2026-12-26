@@ -97,18 +97,15 @@ def _server(dialog, store, kind, address, binding):
                          current=binding.require_current)
 
 
-def accept_phone_handoff(dialog, kind, address):
-    target = (_t('片库分享码', 'Library code') if kind == 'code' else urlsplit(address).netloc)
-    return dialog.yesno(_t('在电视上继续添加？', 'Continue setup on TV?'), target + '\n' +
-                        _t('接收后请在电视上完成设置。手机将不能再撤回。',
-                           'Finish setup on TV. Your phone can no longer withdraw once accepted.'))
-
-
 def connect(dialog, store, binding, kind, address, source_store=None):
-    """For explicit destinations only. Passwords never enter the phone or URL."""
+    """Continue an approved setup on TV. Always collect credentials separately."""
     binding.require_current()
-    if kind in ('emby', 'jellyfin', 'server'):
+    if kind == 'url':
+        return _subscription(dialog, store, binding, address, source_store)
+    if kind in ('emby', 'jellyfin', 'plex', 'server'):
         return _server(dialog, store, kind, address, binding)
+    if kind == 'alist':
+        kind = 'webdav'
     if kind in ('smb', 'nfs', 'webdav'):
         source = library_ui._network(dialog, kind, address=address)
         return library_ui.confirm_folder(dialog, store, source, binding.require_current)
@@ -147,17 +144,7 @@ def _other_address(dialog, store, binding, address, source_store):
     return connect(dialog, store, binding, kind, address, source_store) if kind else False
 
 
-def paste(dialog, store, binding, source_store):
-    value = dialog.input(_t('粘贴网址、共享目录或片库分享码', 'Paste a URL, shared folder or library code'))
-    if not value:
-        return False
-    kind, address = source_intake.address(value)
-    if kind != 'url':
-        return connect(dialog, store, binding, kind, address, source_store)
-    url = t4_ui._subscription_address(dialog, address)
-    if not url:
-        return False
-    binding.require_current()
+def _subscription(dialog, store, binding, url, source_store):
     expected = t4_ui.import_snapshot(store, url)
     try:
         raw, effective = t4_ui._read_subscription(dialog, url)
@@ -258,9 +245,9 @@ def choose(dialog, vfs, store, source_store, handoff):
     binding = ProfileBinding()
     rows = [
         ('paste', _t('粘贴地址或分享码', 'Paste a link or code'),
-         _t('自动识别订阅、片库和共享目录', 'Recognize subscriptions, libraries and shared folders')),
-        ('phone_catalog', _t('用手机添加', 'Add from phone'),
-         _t('扫码发送地址或文件', 'Scan to send a link or file')),
+         _t('支持 Yatse 和 Kodi 官方遥控器的手机键盘', 'Use the Yatse or official Kodi Remote keyboard')),
+        ('phone_catalog', _t('从手机上传文件', 'Upload a file from your phone'),
+         _t('扫码上传片库或订阅文件，在电视上核对', 'Scan to upload a library or subscription file, then review on TV')),
         ('server', _t('连接媒体服务器', 'Connect a media server'), 'Emby · Jellyfin · Plex'),
         ('cloud', _t('登录网盘', 'Sign in to a cloud drive'),
          _t('选择网盘，扫码登录或管理账号', 'Choose a drive, sign in or manage accounts')),
@@ -296,7 +283,11 @@ def choose(dialog, vfs, store, source_store, handoff):
         binding.require_current()
         try:
             if focus == 'paste':
-                saved = paste(dialog, store, binding, source_store)
+                # Prompt inside the plugin so the text never enters a RunPlugin URL.
+                import xbmc
+                xbmc.executebuiltin('RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_paste_intake)')
+                handoff.append('NAVIGATED')
+                return False
             elif focus == 'file':
                 saved = from_file(dialog, vfs, store, binding)
             elif focus == 'local':

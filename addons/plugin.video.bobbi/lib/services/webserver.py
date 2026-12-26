@@ -1,43 +1,12 @@
-"""
-Local web server for paired phone management (/manage).
-
-Exposes bounded HTTP transport for PhoneManagement and internal Stremio
-custom-addon helpers invoked strictly through paired PhoneManagement scopes.
-"""
-
+"""On-demand, paired LAN transport for file drops and catalog review."""
+import errno
 import ipaddress
-import json
 import os
-import re
 import socket
 import threading
 import time
-from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import urljoin, urlsplit, urlunsplit
 
-import requests
-
-from lib.api.stremio.addon_manager import build_addon_instance_key
-from lib.clients.stremio.constants import (
-    STREMIO_ADDONS_CATALOGS_KEY,
-    STREMIO_ADDONS_KEY,
-    STREMIO_TV_ADDONS_KEY,
-    STREMIO_USER_ADDONS,
-    decode_selected_ids,
-    encode_selected_ids,
-)
-from bobbi_core.http_policy import read_bounded_http_body, resolved_http_addresses
-from bobbi_core.http_policy import (
-    MAX_RESOURCE_JSON_BYTES,
-    is_safe_http_url,
-    request_with_safe_redirects,
-)
-from lib.db.cached import cache
-from lib.utils.general.utils import USER_AGENT_HEADER
-from lib.utils.kodi.utils import kodilog
-
-_CACHE_EXPIRY = timedelta(days=365 * 20)
 _WEB_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
     "resources",
@@ -45,350 +14,7 @@ _WEB_DIR = os.path.join(
 )
 
 
-def _get_user_addons():
-    """Return list of custom addon dicts from cache."""
-    return [a for a in (cache.get(STREMIO_USER_ADDONS) or []) if a.get("transportName") == "custom"]
-
-
-def _get_selected_ids():
-    """Return dict of selected addon IDs per category."""
-    result = {}
-    for key, label in [
-        (STREMIO_ADDONS_KEY, "stream"),
-        (STREMIO_ADDONS_CATALOGS_KEY, "catalog"),
-        (STREMIO_TV_ADDONS_KEY, "tv"),
-    ]:
-        result[label] = decode_selected_ids(cache.get(key))
-    return result
-
-
-def _addon_capabilities(manifest):
-    """Determine stream/catalog/tv capabilities from a manifest dict."""
-
-    def supports_searchable_stream(prefixes):
-        normalized = {str(prefix).rstrip(":") for prefix in (prefixes or []) if prefix}
-        return not normalized or bool(normalized.intersection({"tt", "tmdb"}))
-
-    resources = manifest.get("resources", []) if isinstance(manifest, dict) else []
-    types = manifest.get("types", []) if isinstance(manifest, dict) else []
-    manifest_prefixes = manifest.get("idPrefixes", []) if isinstance(manifest, dict) else []
-    is_stream = False
-    is_catalog = False
-    is_tv = False
-
-    for res in resources:
-        if isinstance(res, dict):
-            res_name = res.get("name")
-            res_types = res.get("types", types)
-            res_prefixes = res.get("idPrefixes", manifest_prefixes)
-
-            if res_name == "stream":
-                if any(
-                    t in res_types for t in ("movie", "series", "anime")
-                ) and supports_searchable_stream(res_prefixes):
-                    is_stream = True
-                if any(t in res_types for t in ("tv", "channel")):
-                    is_tv = True
-            if res_name == "catalog":
-                is_catalog = True
-
-        elif isinstance(res, str):
-            if res == "stream":
-                if any(
-                    t in types for t in ("movie", "series", "anime")
-                ) and supports_searchable_stream(manifest_prefixes):
-                    is_stream = True
-                if any(t in types for t in ("tv", "channel")):
-                    is_tv = True
-            if res == "catalog":
-                is_catalog = True
-
-    return {"stream": is_stream, "catalog": is_catalog, "tv": is_tv}
-
-
-def _normalize_manifest_url(url):
-    normalized = url.strip()
-    if not normalized:
-        return ""
-
-    if normalized.startswith("stremio://"):
-        normalized = normalized.replace("stremio://", "https://", 1)
-
-    parts = urlsplit(normalized)
-    path = parts.path or ""
-    if not path.endswith("/manifest.json"):
-        if path.endswith("/"):
-            path = f"{path}manifest.json"
-        else:
-            path = f"{path}/manifest.json"
-
-    return urlunsplit((parts.scheme, parts.netloc, path, parts.query, parts.fragment))
-
-
-def _is_local_or_private_host(url):
-    """Whether the URL host is an IP literal or resolves to a private/loopback address."""
-    host = (urlsplit(url).hostname or "").lower()
-    if not host:
-        return False
-    try:
-        ip = ipaddress.ip_address(host)
-        return ip.is_private or ip.is_loopback
-    except ValueError:
-        pass
-
-    try:
-        addresses = resolved_http_addresses(url)
-    except (OSError, UnicodeError):
-        return False
-
-    if not addresses:
-        return False
-
-    return all(_is_local_ip(address) for address in addresses)
-
-
-def _is_local_ip(address):
-    try:
-        ip = ipaddress.ip_address(address)
-    except ValueError:
-        return False
-    return ip.is_private or ip.is_loopback
-
-
-def _safe_url_description(url):
-    parts = urlsplit(str(url or ""))
-    if parts.scheme and parts.hostname:
-        return f"{parts.scheme}://{parts.hostname}/<redacted>"
-    return "<redacted URL>"
-
-
-def _allowed_manifest_url(url, *, resolve_dns=True):
-    parts = urlsplit(url)
-    if (parts.scheme not in {"http", "https"} or not parts.hostname
-            or parts.username or parts.password or parts.fragment):
-        return False
-    if not resolve_dns:
-        return True  # Syntax only; the complete per-hop check belongs to the GET deadline.
-    if parts.scheme == "http":
-        return _is_local_or_private_host(url)
-    return is_safe_http_url(url) or _is_local_or_private_host(url)
-
-
-def stremio_logo_status(raw_logo, transport_url=""):
-    """Validate manifest logo URL protocol without exposing credentials or executing scripts."""
-    if raw_logo is None or raw_logo == "":
-        return "", False
-    if type(raw_logo) is not str or len(raw_logo) > 1024 or re.search(r'[\x00-\x20\x7f"\'<>\\]', raw_logo):
-        return "", True
-    raw_parts = urlsplit(raw_logo)
-    scheme = raw_parts.scheme.lower()
-    if scheme and scheme not in ("http", "https"):
-        return "", True
-    if not scheme:
-        if raw_logo.startswith("//") or not transport_url:
-            return "", True
-        candidate = urljoin(transport_url, raw_logo)
-    else:
-        candidate = raw_logo
-    parts = urlsplit(candidate)
-    if (
-        parts.scheme.lower() not in ("http", "https")
-        or not parts.hostname
-        or parts.username
-        or parts.password
-        or parts.fragment
-    ):
-        return "", True
-    if (
-        parts.scheme.lower() == "https"
-        and parts.hostname.lower() == "image.tmdb.org"
-        and re.fullmatch(r"/[A-Za-z0-9/_.-]{1,240}\.(?:jpg|jpeg|png|webp)", parts.path, re.IGNORECASE)
-        and not parts.query
-    ):
-        return urlunsplit(("https", "image.tmdb.org", parts.path, "", "")), False
-    return "", False
-
-
-def format_stremio_addon(addon, selected=None):
-    """Project minimal browser-safe addon metadata without transportUrl secrets."""
-    manifest = addon.get("manifest") if isinstance(addon.get("manifest"), dict) else {}
-    transport_url = str(addon.get("transportUrl") or "")
-    addon_key = str(build_addon_instance_key(addon))
-    caps = _addon_capabilities(manifest)
-    safe_logo, logo_rejected = stremio_logo_status(manifest.get("logo"), transport_url)
-    host = (urlsplit(transport_url).hostname or "")[:255]
-    raw_types = manifest.get("types") if isinstance(manifest.get("types"), list) else []
-    types = [t for t in raw_types if type(t) is str and len(t) <= 32 and not re.search(r"[\x00-\x1f\x7f]", t)][:8]
-    if selected is None:
-        sel = dict(caps)
-    else:
-        sel = {cat: addon_key in selected.get(cat, []) for cat in ("stream", "catalog", "tv")}
-    return {
-        "id": addon_key[:512],
-        "name": str(manifest.get("name") or manifest.get("id") or "Unknown")[:240],
-        "description": str(manifest.get("description") or "")[:600],
-        "version": str(manifest.get("version") or "")[:64],
-        "host": host,
-        "logo": safe_logo,
-        "logo_rejected": logo_rejected,
-        "types": types,
-        "capabilities": caps,
-        "selected": sel,
-    }
-
-
-def _fetch_manifest(url):
-    session = requests.Session()
-    session.trust_env = False
-    resp = None
-    deadline = time.monotonic() + 10.0
-    try:
-        if not _allowed_manifest_url(url, resolve_dns=False):
-            raise ValueError("manifest destination rejected")
-        kodilog(f"[WebServer] Fetching Stremio manifest: {_safe_url_description(url)}")
-        headers = dict(USER_AGENT_HEADER)
-        headers.setdefault("Accept-Encoding", "identity")
-        resp = request_with_safe_redirects(
-            session.get,
-            url,
-            validator=_allowed_manifest_url,
-            headers=headers,
-            timeout=10,
-            deadline=deadline,
-            stream=True,
-        )
-        resp.raise_for_status()
-        if not _allowed_manifest_url(resp.url, resolve_dns=False):
-            raise ValueError("manifest redirect rejected")
-        raw = read_bounded_http_body(resp, max_bytes=MAX_RESOURCE_JSON_BYTES, deadline=deadline)
-        manifest = json.loads(raw.decode("utf-8"))
-        if not isinstance(manifest, dict):
-            raise ValueError("manifest invalid")
-        return resp, manifest, None
-    except ValueError as ex:
-        return None, None, str(ex) or type(ex).__name__
-    except Exception as ex:
-        return None, None, type(ex).__name__
-    finally:
-        if resp is not None and hasattr(resp, "close"):
-            resp.close()
-        session.close()
-
-
-def prepare_stremio_addon(url):
-    """Fetch and validate a manifest URL without mutating cache."""
-    url = (url or "").strip()
-    if not url:
-        return None, None, "STREMIO_URL_REQUIRED"
-    normalized = _normalize_manifest_url(url)
-    resp, manifest, error = _fetch_manifest(normalized)
-    if error or not resp or not isinstance(manifest, dict):
-        kodilog(f"[WebServer] Manifest fetch failed: {error}")
-        return None, None, "STREMIO_MANIFEST_UNAVAILABLE"
-    if not manifest.get("id") and not manifest.get("name"):
-        return None, None, "STREMIO_MANIFEST_INVALID"
-    _, logo_rejected = stremio_logo_status(manifest.get("logo"), resp.url)
-    if logo_rejected:
-        return None, None, "STREMIO_LOGO_REJECTED"
-    return resp.url, manifest, None
-
-
-def commit_stremio_addon(resolved_url, manifest):
-    """Persist an already-validated Stremio manifest into current profile cache."""
-    addon_key = build_addon_instance_key({"manifest": manifest, "transportUrl": resolved_url})
-    user_addons = list(cache.get(STREMIO_USER_ADDONS) or [])
-    if any(build_addon_instance_key(a) == addon_key for a in user_addons):
-        return None, "STREMIO_ADDON_EXISTS"
-    caps = _addon_capabilities(manifest)
-    if caps["stream"]:
-        _add_to_selection(STREMIO_ADDONS_KEY, addon_key)
-    if caps["catalog"]:
-        _add_to_selection(STREMIO_ADDONS_CATALOGS_KEY, addon_key)
-    if caps["tv"]:
-        _add_to_selection(STREMIO_TV_ADDONS_KEY, addon_key)
-    custom_addon = {
-        "manifest": manifest,
-        "transportUrl": resolved_url,
-        "transportName": "custom",
-    }
-    user_addons.append(custom_addon)
-    cache.set(STREMIO_USER_ADDONS, user_addons, _CACHE_EXPIRY)
-    return custom_addon, None
-
-
-def list_stremio_addons(*, summary=False):
-    selected = _get_selected_ids()
-    out = []
-    for addon in _get_user_addons():
-        item = format_stremio_addon(addon, selected=selected)
-        if summary and len(item["description"]) > 160:
-            item["description"] = item["description"][:160] + "…"
-            item["description_truncated"] = True
-        out.append(item)
-    return out
-
-
-def get_stremio_addon(addon_id):
-    selected = _get_selected_ids()
-    for addon in _get_user_addons():
-        if build_addon_instance_key(addon) == addon_id:
-            return format_stremio_addon(addon, selected=selected)
-    return None
-
-
-def remove_stremio_addon(addon_id):
-    """Remove custom addon by instance key from caches; returns True if removed."""
-    user_addons = list(cache.get(STREMIO_USER_ADDONS) or [])
-    new_addons = [
-        a for a in user_addons
-        if not (a.get("transportName") == "custom" and build_addon_instance_key(a) == addon_id)
-    ]
-    if len(new_addons) == len(user_addons):
-        return False
-    cache.set(STREMIO_USER_ADDONS, new_addons, _CACHE_EXPIRY)
-    for cache_key in (
-        STREMIO_ADDONS_KEY,
-        STREMIO_ADDONS_CATALOGS_KEY,
-        STREMIO_TV_ADDONS_KEY,
-    ):
-        selected = cache.get(cache_key)
-        if selected:
-            keys = decode_selected_ids(selected)
-            filtered = [k for k in keys if k != addon_id]
-            if len(filtered) != len(keys):
-                cache.set(cache_key, encode_selected_ids(filtered), _CACHE_EXPIRY)
-    return True
-
-
-def toggle_stremio_addon(addon_id, category, enabled):
-    """Toggle category selection for an existing custom addon."""
-    if not any(build_addon_instance_key(a) == addon_id for a in _get_user_addons()):
-        return False
-    key_map = {
-        "stream": STREMIO_ADDONS_KEY,
-        "catalog": STREMIO_ADDONS_CATALOGS_KEY,
-        "tv": STREMIO_TV_ADDONS_KEY,
-    }
-    cache_key = key_map.get(category)
-    if not cache_key:
-        return False
-    keys = list(decode_selected_ids(cache.get(cache_key)))
-    if enabled and addon_id not in keys:
-        keys.append(addon_id)
-    elif not enabled and addon_id in keys:
-        keys.remove(addon_id)
-    cache.set(cache_key, encode_selected_ids(keys), _CACHE_EXPIRY)
-    return True
-
-
-def _add_to_selection(cache_key, addon_id):
-    keys = list(decode_selected_ids(cache.get(cache_key)))
-    if addon_id not in keys:
-        keys.append(addon_id)
-        cache.set(cache_key, encode_selected_ids(keys), _CACHE_EXPIRY)
-
-
-class StremioRequestHandler(BaseHTTPRequestHandler):
+class PhoneRequestHandler(BaseHTTPRequestHandler):
     """Serves paired PhoneManagement routes only; legacy anonymous CRUD is retired."""
 
     def log_message(self, format, *args):
@@ -488,6 +114,8 @@ class StremioRequestHandler(BaseHTTPRequestHandler):
                 return
             if self.headers.get("Transfer-Encoding") is not None:
                 raise PhoneError("INVALID_REQUEST", 400)
+            if len(self.headers.get_all("Content-Length", [])) != 1:
+                raise PhoneError("REQUEST_TOO_LARGE", 413)
             ctype = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
             if self.path == "/manage/api/subtitle-multipart" and ctype == "multipart/form-data":
                 handler = self
@@ -537,7 +165,16 @@ class StremioRequestHandler(BaseHTTPRequestHandler):
         self._management_reply(dict(error="ORIGIN_FORBIDDEN"), 403)
 
 
-class StremioWebServer:
+class _Server(HTTPServer):
+    allow_reuse_address = False
+    allow_reuse_port = False
+
+    def handle_error(self, request, client_address):
+        # No traceback from a disconnected client or a request containing private data.
+        return
+
+
+class PhoneServer:
     """Threaded HTTP server requiring an explicit PhoneManagement grant."""
 
     def __init__(self, port=8081, phone_management=None):
@@ -552,15 +189,28 @@ class StremioWebServer:
         if self._server:
             return
         try:
-            self._server = HTTPServer(("0.0.0.0", self.port), StremioRequestHandler)
+            grant = self.phone_management
+            ip = grant.host.rsplit(":", 1)[0]
+            try:
+                self._server = _Server((ip, self.port), PhoneRequestHandler)
+            except OSError as error:
+                if (error.errno != errno.EADDRINUSE and getattr(error, 'winerror', None) != 10048
+                        or grant.local_scope != 'subtitle_upload'):
+                    raise
+                # Keep a concurrent library session open. Bind first, then advertise
+                # that exact port before any challenge or request can leave this thread.
+                self._server = _Server((ip, 0), PhoneRequestHandler)
             self.port = self._server.server_port
+            grant.host = f"{ip}:{self.port}"
+            grant.origin = "http://" + grant.host
             self._server.phone_management = self.phone_management
-            self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+            self._thread = threading.Thread(target=self._server.serve_forever, args=(.15,), daemon=True)
             self._thread.start()
-            kodilog(f"[WebServer] Started paired management server on port {self.port}")
-        except Exception as e:
-            kodilog(f"[WebServer] Failed to start: {e}")
-            self._server = None
+        except (OSError, RuntimeError):
+            if self._server:
+                self._server.server_close()
+            self._server = self._thread = None
+            self.phone_management.revoke()
 
     def stop(self):
         if self.phone_management is not None:
@@ -568,9 +218,9 @@ class StremioWebServer:
         if self._server:
             self._server.shutdown()
             self._server.server_close()
+            self._thread.join()
             self._server = None
             self._thread = None
-            kodilog("[WebServer] Stopped")
 
     @property
     def is_running(self):
@@ -578,12 +228,22 @@ class StremioWebServer:
 
 
 def get_local_ip():
-    """Get the machine's LAN IP address."""
+    """Prefer Kodi's LAN adapter. Never advertise a loopback or public listener."""
+    def private(value):
+        ip = ipaddress.IPv4Address(value)
+        return str(ip) if ip.is_private and not (ip.is_loopback or ip.is_unspecified or ip.is_link_local) else None
+
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        ip = s.getsockname()[0]
-        s.close()
-        return ip
-    except Exception:
-        return "127.0.0.1"
+        import xbmc
+        ip = private(xbmc.getIPAddress())
+        if ip:
+            return ip
+    except (ImportError, AttributeError, ValueError, RuntimeError, OSError):
+        pass
+    try:
+        # UDP connect asks the local routing table for its preferred interface.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("192.0.2.1", 80))
+            return private(sock.getsockname()[0])
+    except (OSError, ValueError):
+        return None

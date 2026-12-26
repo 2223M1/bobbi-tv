@@ -329,7 +329,7 @@ def test_phone_network_grant_is_single_scope_and_credentials_revoke_it(phone, ne
             invoke(phone, action, args)
     with pytest.raises(phone.module.PhoneError, match='ACTION_FORBIDDEN'):
         phone.module.PhoneManagement(expected, 'http://127.0.0.1:8081', rpc=rpc,
-            scopes=phone.module.SCOPES | phone.module.PLAYBACK_SCOPES)
+            scopes=phone.module.SCOPES | {'playback_read', 'playback_control'})
     store = Registry(network[0].root / 'libraries.sqlite3')
     store.save(replace(network[1], password='new-password'))
     store.close()

@@ -1,355 +1,458 @@
-"""Loopback HTTP and launcher regression suite for R01 (PB-02) & R02 (PB-04)."""
-from http.client import HTTPConnection
-from http.server import HTTPServer
-import importlib.util
+"""Drive the public Kodi route with synthetic keyboard input, local storage and a loopback Host."""
+from contextlib import closing
 import json
 from pathlib import Path
 import sys
-from threading import Event, Thread
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 
-from bobbi_platform.paths import ProfileBinding
+from bobbi_core import source_intake
+from bobbi_core.library_contract import LibraryError
+from bobbi_platform import i18n, library_ui, source_library_ui, source_setup, t4_ui
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / 'addons' / 'plugin.video.bobbi'
+PLUGIN = ROOT / 'addons/plugin.video.bobbi'
+BTIH = 'b' * 40
+MAGNET = 'magnet:?xt=urn:btih:' + BTIH + '&dn=private-name&tr=https%3A%2F%2Ftracker.invalid%2Fprivate-token'
+SHARE = 'https://115.com/s/sprivate123?password=ABCD#cid=7'
+MANIFEST = 'stremio://example.invalid/private-token/manifest.json?key=private-query'
 
 
-def _load(name, relative_path):
-    spec = importlib.util.spec_from_file_location(name, PLUGIN / relative_path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+@pytest.mark.parametrize('raw,kind,expected', [
+    ('192.168.1.8:32400', 'plex', 'http://192.168.1.8:32400'),
+    ('https://media.invalid/plex/web/index.html#!/home', 'plex', 'https://media.invalid/plex'),
+    ('https://media.invalid/emby/web/index.html#!/home', 'emby', 'https://media.invalid/emby'),
+    ('https://media.invalid/jellyfin/web/', 'jellyfin', 'https://media.invalid/jellyfin'),
+    ('192.168.3.3:5244', 'alist', 'http://192.168.3.3:5244/dav'),
+    ('https://media.invalid/openlist', 'alist', 'https://media.invalid/openlist/dav'),
+    ('webdavs://nas.lan/films', 'webdav', 'davs://nas.lan/films/'),
+    ('https://example.invalid/show.mpeg?sig=1', 'video', 'https://example.invalid/show.mpeg?sig=1'),
+    ('https://alist.example.invalid', 'alist', 'https://alist.example.invalid/dav'),
+    ('https://media.invalid:32400/web/index.html#!/server/01/details?key=%2Ftest', 'plex', 'https://media.invalid:32400'),
+    ('stremio://example.invalid/custom', 'stremio', 'https://example.invalid/custom/manifest.json'),
+    (MANIFEST, 'stremio', MANIFEST.replace('stremio:', 'https:')),
+    (SHARE, 'share115', SHARE),
+    (MAGNET, 'magnet', MAGNET),
+])
+def test_offline_recognition_preserves_only_the_requested_authority(raw, kind, expected):
+    assert source_intake.address(raw) == (kind, expected)
+
+
+@pytest.mark.parametrize('raw', [
+    'magnet:?dn=private', 'magnet:?xt=urn:btih:bad', MAGNET + '&xt=urn:btih:' + BTIH,
+    MAGNET + '#trailer', MAGNET + '\n', 'stremio://u:p@example.invalid/manifest.json',
+    'stremio://localhost/manifest.json', 'https://115.com/s/sprivate123?password=a&password=b',
+    'https://115.com/s/sprivate123?password=invalid+value', 'https://115.com/s/bad',
+    'https://secret:password@media.invalid/plex', 'nfs://nas/share/../secret',
+    'https://media.invalid:32400/web?X-Plex-Token=private', 'https://media.invalid/jellyfin?api_key=private',
+])
+def test_bad_keyboard_input_is_closed_and_redacted(raw):
+    with pytest.raises(LibraryError, match='^INVALID_LOCATION$'):
+        source_intake.address(raw)
+
+
+class Dialog:
+    def __init__(self):
+        self.inputs, self.choices, self.answers, self.messages = [], [], [], []
+
+    def input(self, prompt, **kwargs):
+        self.messages.append(prompt)
+        return self.inputs.pop(0)
+
+    def select(self, prompt, rows, **kwargs):
+        self.messages.append((prompt, rows))
+        return self.choices.pop(0)
+
+    def yesno(self, title, body):
+        self.messages.append((title, body))
+        return self.answers.pop(0) if self.answers else True
+
+    def ok(self, *args):
+        self.messages.append(args)
+
+    textviewer = ok
 
 
 @pytest.fixture
-def stremio_env(monkeypatch, tmp_path):
-    profile_dir = [tmp_path / 'profile_A']
-    binding = ProfileBinding(lambda addon: profile_dir[0] / addon)
+def keyboard(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(PLUGIN))
+    monkeypatch.syspath_prepend(str(ROOT / 'addons/script.module.bobbi.catalog/lib'))
+    from lib import router
+    dialog = Dialog()
+    state = SimpleNamespace(dialog=dialog, root=tmp_path/'A', calls=[], ends=[], played=[], logs=[])
+    def translate(path):
+        return str(state.root / path.rsplit('/', 1)[-1])
+    def item(**kwargs):
+        props = {}
+        return SimpleNamespace(**kwargs, properties=props, setProperty=props.__setitem__,
+                               getVideoInfoTag=SimpleNamespace)
+    progress = SimpleNamespace(create=lambda *args:None, close=lambda:None, iscanceled=lambda:False)
+    state.xbmc = SimpleNamespace(
+        Monitor=lambda:SimpleNamespace(abortRequested=lambda:False),
+        Player=lambda:SimpleNamespace(play=lambda url,row:state.played.append((url,row))),
+        executebuiltin=state.calls.append, log=lambda *args:state.logs.append(args))
+    state.gui = SimpleNamespace(Dialog=lambda:dialog, ListItem=item, DialogProgress=lambda:progress)
+    monkeypatch.setitem(sys.modules, 'xbmc', state.xbmc)
+    monkeypatch.setitem(sys.modules, 'xbmcgui', state.gui)
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=translate))
+    monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(
+        endOfDirectory=lambda handle, **opts:state.ends.append((handle, opts)),
+        setResolvedUrl=lambda *_:pytest.fail('A keyboard action has no playable directory item')))
+    monkeypatch.setattr(i18n, 'current_locale', lambda:'zh_cn')
+    monkeypatch.setattr(source_library_ui, 'operation', lambda task, **kwargs:task(10**12,lambda:False))
+    monkeypatch.setattr(source_setup, 'operation', source_library_ui.operation)
+    monkeypatch.setattr(t4_ui, 'read', lambda *_:pytest.fail('Unexpected subscription fetch'))
+    monkeypatch.setattr(library_ui, '_credential_input', lambda *args, **kw:'')
+    def open_route(value, action='bobbi_paste_intake', handle=-1, more=''):
+        dialog.inputs.insert(0, value)
+        monkeypatch.setattr(sys, 'argv', ['plugin://plugin.video.bobbi/',str(handle),'?action='+action+more])
+        return router.addon_router(prepare_catalog=lambda:pytest.fail('No catalog startup for keyboard'))
+    def sources():
+        with closing(library_ui.registry(translate)) as store:
+            return store.sources()
+    state.run, state.sources, state.translate = open_route, sources, translate
+    return state
 
-    secret_url = 'https://stremio.example.invalid/TOKEN_DO_NOT_LEAK_998877/manifest.json'
-    store = {
-        'user': [
-            dict(
-                transportName='custom',
-                transportUrl=secret_url,
-                manifest=dict(
-                    id="existing.addon'quote",
-                    name='Existing Synthetic Addon',
-                    version='1.0.0',
-                    description='Synthetic stream addon',
-                    resources=['stream'],
-                    types=['movie'],
-                ),
-            )
-        ],
-        'streams': ["existing.addon'quote|0123456789abcdef"],
-        'catalogs': [],
-        'tv': [],
-    }
 
-    class FakeCache:
-        def get(self, key):
-            value = store.get(key)
-            return json.loads(json.dumps(value)) if value is not None else None
+@pytest.mark.parametrize('value', ['', 'not a link', 'https://x.invalid/private.json', MAGNET, SHARE, MANIFEST,
+                                  'https://media.invalid/plex', 'smb://nas.lan/share', 'B1-'+'a'*32])
+def test_cancel_or_unknown_text_does_no_network_or_writes(keyboard, value, monkeypatch):
+    from bobbi_platform import runtime
+    monkeypatch.setattr(runtime, 'bind_call', lambda *_:pytest.fail('No Host before consent'))
+    keyboard.dialog.answers = [False]
+    assert keyboard.run(value) is False
+    assert not list(keyboard.root.rglob('*.sqlite3'))
+    assert not keyboard.sources() and not keyboard.played and not keyboard.calls
+    assert not keyboard.logs and 'private' not in repr(keyboard.dialog.messages)
 
-        def set(self, key, value, *args, **kwargs):
-            store[key] = json.loads(json.dumps(value))
 
-    def stub_module(mod_name, **attrs):
-        mod = ModuleType(mod_name)
-        mod.__dict__.update(attrs)
-        monkeypatch.setitem(sys.modules, mod_name, mod)
-        return mod
+def test_http_upgrade_never_connects_until_approved(keyboard):
+    keyboard.dialog.answers = [False]
+    assert not keyboard.run('http://例子.invalid/sub')
+    assert 'HTTPS' in str(keyboard.dialog.messages[-1])
+    assert not list(keyboard.root.rglob('*.sqlite3'))
 
-    def instance_key(addon):
-        manifest = addon.get('manifest') or {}
-        aid = manifest.get('id') or 'unknown'
-        return f'{aid}|0123456789abcdef'
 
-    fetch_gate = dict(enter=Event(), release=Event(), payload=None)
-    fetch_gate['release'].set()
+def test_router_accepts_no_source_parameters_and_never_passes_secrets_to_commands(keyboard):
+    assert not keyboard.run('', more='&url=https%3A%2F%2Fexample.invalid%2Fprivate')
+    assert not keyboard.dialog.messages and not keyboard.logs and not keyboard.calls
+    assert not keyboard.run('invalid', handle=4)
+    assert keyboard.ends == [(4, dict(succeeded=False, cacheToDisc=False))]
 
-    def fake_redirect_get(getter, target_url, **kwargs):
-        fetch_gate['enter'].set()
-        assert fetch_gate['release'].wait(3)
-        payload = fetch_gate['payload'] or dict(
-            id='new.synthetic.addon',
-            name='New Synthetic Addon',
-            version='2.1.0',
-            description='Added via paired session',
-            resources=['stream', 'catalog'],
-            types=['movie', 'series'],
-        )
-        raw = json.dumps(payload).encode('utf-8')
-        return SimpleNamespace(
-            url=target_url,
-            raise_for_status=lambda: None,
-            iter_content=lambda chunk_size=8192: [raw],
-        )
 
-    stub_module('lib.api.stremio.addon_manager', build_addon_instance_key=instance_key)
-    stub_module(
-        'lib.clients.stremio.constants',
-        STREMIO_ADDONS_CATALOGS_KEY='catalogs',
-        STREMIO_ADDONS_KEY='streams',
-        STREMIO_TV_ADDONS_KEY='tv',
-        STREMIO_USER_ADDONS='user',
-        decode_selected_ids=lambda v: list(v or []),
-        encode_selected_ids=lambda v: list(v),
-    )
-    from bobbi_core import http_policy as _http_policy
-    monkeypatch.setattr(_http_policy, 'MAX_RESOURCE_JSON_BYTES', 65536)
-    monkeypatch.setattr(_http_policy, 'is_safe_http_url', lambda u: u.startswith('https://'))
-    monkeypatch.setattr(_http_policy, 'request_with_safe_redirects', fake_redirect_get)
-    stub_module('lib.db.cached', cache=FakeCache())
-    stub_module('lib.utils.general.utils', USER_AGENT_HEADER={'User-Agent': 'test'})
-    stub_module('lib.utils.kodi.utils', kodilog=lambda *a: None, ADDON_PATH=str(PLUGIN), translation=lambda i: f'L{i}', notification=lambda *a: None)
+@pytest.mark.parametrize('provider', ['emby', 'jellyfin', 'plex'])
+def test_keyboard_forwards_exact_server_to_existing_signin(keyboard, monkeypatch, provider):
+    from bobbi_platform import server_ui
+    received = []
+    def register(dialog, store, *, address, selected, quick, current):
+        current()
+        received.append((address, selected, quick))
+        return True
+    monkeypatch.setattr(server_ui, 'add', register)
+    url = 'https://media.invalid/' + provider
+    assert keyboard.run(url + '/web/index.html#!/home')
+    assert received == [(url, provider, True)]
+    assert keyboard.calls == ['Container.Refresh']
 
-    phone_mod = _load('lib.services.phone_management', 'lib/services/phone_management.py')
-    monkeypatch.setitem(sys.modules, 'lib.services.phone_management', phone_mod)
-    web_mod = _load('lib.services.webserver', 'lib/services/webserver.py')
-    monkeypatch.setitem(sys.modules, 'lib.services.webserver', web_mod)
 
-    server = HTTPServer(('127.0.0.1', 0), web_mod.StremioRequestHandler)
-    origin = f'http://127.0.0.1:{server.server_port}'
-    manager = phone_mod.PhoneManagement(
-        {'local_scope': 'stremio_addons'},
-        origin,
-        scopes=phone_mod.STREMIO_SCOPES,
-        profile_binding=binding,
-    )
-    server.phone_management = manager
-    worker = Thread(target=server.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True)
-    worker.start()
+@pytest.mark.parametrize('value,root', [
+    ('smb://nas.lan/Movies', 'smb://nas.lan/Movies/'),
+    ('nfs://nas.lan/video', 'nfs://nas.lan/video/'),
+    ('https://media.invalid/dav/Films', 'davs://media.invalid/dav/Films/'),
+    ('192.168.1.90:5244', 'dav://192.168.1.90:5244/dav/'),
+])
+def test_native_network_source_is_saved_to_original_registry(keyboard, value, root):
+    assert keyboard.run(value)
+    saved, = keyboard.sources()
+    assert saved.kind == 'vfs' and saved.location == root
+    assert keyboard.calls == ['Container.Refresh']
 
-    def request(path, body=None, headers=None, method='POST'):
-        conn = HTTPConnection('127.0.0.1', server.server_port, timeout=3)
-        try:
-            raw_body = phone_mod.encode(body) if body is not None else (b'{}' if method == 'POST' else None)
-            merged = {'Host': f'127.0.0.1:{server.server_port}'}
-            if method == 'POST':
-                merged['Content-Type'] = 'application/json'
-                merged['Origin'] = origin
-            if headers:
-                merged.update(headers)
-            conn.request(method, path, body=raw_body, headers=merged)
-            resp = conn.getresponse()
-            return resp.status, dict(resp.getheaders()), resp.read()
-        finally:
-            conn.close()
 
+def test_library_code_uses_webdav_without_publishing_the_code(keyboard, monkeypatch):
+    from bobbi_platform import catalog_transfer
+    calls = []
+    monkeypatch.setattr(catalog_transfer,'transfer',
+        lambda dialog, store, *, code, current:calls.append((code,current())) or True)
+    code = 'B1-' + 'a'*32
+    assert keyboard.run(code)
+    assert calls == [(code, None)]
+    assert code not in repr((keyboard.dialog.messages, keyboard.logs, keyboard.calls))
+
+
+def test_direct_link_is_a_catalog_entry_not_a_raw_player_command(keyboard):
+    url = 'https://media.invalid/video.mkv?sig=private-key'
+    keyboard.dialog.inputs = ['A film']
+    assert keyboard.run(url)
+    source, = keyboard.sources()
+    assert source.kind == 'catalog' and source.items[0].url == url
+    assert not keyboard.played and 'private-key' not in repr((keyboard.dialog.messages, keyboard.logs, keyboard.calls))
+
+
+def test_subscription_reads_once_after_consent_and_saves_after_review(keyboard, monkeypatch):
+    url = 'https://example.invalid/films.json?token=private'
+    reads=[]
+    def read(address, *args):
+        reads.append(address)
+        assert len(keyboard.dialog.messages) >= 2
+        return json.dumps(dict(sites=[dict(type=1, key='one', name='Films', api='https://films.invalid/vod')])).encode()
+    monkeypatch.setattr(t4_ui, 'read', read)
+    keyboard.dialog.answers = [True, False]
+    assert not keyboard.run(url) and not keyboard.sources()
+    assert keyboard.run(url)
+    assert reads == [url, url] and keyboard.sources()[0].kind == 't4'
+    assert 'private' not in repr((keyboard.dialog.messages, keyboard.logs, keyboard.calls))
+
+
+def test_profile_switch_while_keyboard_or_confirmation_is_open_cancels(keyboard, monkeypatch):
+    def changed(title, body):
+        keyboard.root = keyboard.root.parent / 'B'
+        return True
+    monkeypatch.setattr(keyboard.dialog, 'yesno', changed)
+    assert not keyboard.run('nfs://nas.lan/Movies')
+    assert not keyboard.calls and not keyboard.sources()
+    keyboard.root = keyboard.root.parent / 'A'
+    assert not keyboard.sources()
+
+
+@pytest.fixture
+def native(keyboard, monkeypatch):
+    from test_u06_u11_sources_http_phone_contracts import _setup_plugin_test_env
+    # Load Kodi-dependent Stremio helpers with their normal Kodi shims only.
+    with monkeypatch.context() as environment:
+        _setup_plugin_test_env(environment, keyboard.root)
+        from lib.clients.stremio import addon_selection
+    keyboard.cache = {}
+    monkeypatch.setattr(addon_selection, 'translation', str)
+    monkeypatch.setattr(addon_selection, 'cache', SimpleNamespace(get=keyboard.cache.get,
+        set=lambda key, value, *_:keyboard.cache.__setitem__(key, value)))
+    monkeypatch.setattr(addon_selection, 'kodilog', lambda *args:keyboard.logs.append(args))
+    return addon_selection
+
+
+@pytest.mark.parametrize('action', ['bobbi_paste_intake', 'bobi_paste_intake', 'add_custom_stremio_addon', 'stremio_manage_phone'])
+def test_native_stremio_import_has_one_keyboard_one_manifest_and_no_http_listener(keyboard, native, action, monkeypatch):
+    from lib.services import webserver
+    monkeypatch.setattr(webserver.PhoneServer, 'start', lambda *_:pytest.fail('Website started'))
+    fetched = []
+    def fetch(address, binding):
+        binding.require_current()
+        fetched.append(address)
+        return dict(id='example', name='Custom', types=['anime', 'tv'], resources=['stream','catalog']), address
+    monkeypatch.setattr(native, '_fetch_manifest', fetch)
+    assert keyboard.run(MANIFEST, action)
+    assert fetched == [MANIFEST.replace('stremio:', 'https:')]
+    assert len(keyboard.cache[native.STREMIO_USER_ADDONS]) == 1
+    for key in (native.STREMIO_ADDONS_KEY,native.STREMIO_ADDONS_CATALOGS_KEY,native.STREMIO_TV_ADDONS_KEY):
+        assert len(native.decode_selected_ids(keyboard.cache[key])) == 1
+    assert not keyboard.run(MANIFEST, action)
+    assert len(keyboard.cache[native.STREMIO_USER_ADDONS]) == 1
+    assert 'private' not in repr((keyboard.logs, keyboard.dialog.messages, keyboard.calls, sys.argv))
+
+
+@pytest.mark.parametrize('case', ['switched', 'error', 'bad_logo'])
+def test_native_stremio_never_commits_an_untrusted_or_late_reply(keyboard, native, case, monkeypatch):
+    def fetch(address, binding):
+        if case == 'switched':
+            keyboard.root = keyboard.root.parent / 'B'
+        if case == 'error':
+            raise OSError(address)
+        logo = 'javascript:private' if case == 'bad_logo' else ''
+        return dict(id='example', logo=logo, resources=['catalog']), address
+    monkeypatch.setattr(native, '_fetch_manifest', fetch)
+    assert not keyboard.run(MANIFEST)
+    assert not keyboard.cache and not keyboard.calls
+    assert 'private' not in repr((keyboard.logs, keyboard.dialog.messages))
+
+
+@pytest.fixture
+def resident(keyboard, monkeypatch):
+    from bobbi_platform.host import Host
+    from bobbi_platform.account_manager import AccountManager
+    from bobbi_platform.standard_session import StandardSession
+    from bobbi_platform.paths import ProfileBinding
+    binding = ProfileBinding()
+    host = Host(binding.root(), profile_current=binding.is_current)
+    host.accounts = AccountManager(binding.root() / 'test-account.json')
+    host.accounts.install(dict(app='os_linux', cookies=dict(UID='12345_A', CID='demo', SEID='demo')),
+                          host.accounts.snapshot())
+    owner = StandardSession(host.accounts)
+    monkeypatch.setattr(host, '_owner_request', lambda command, **kwargs:owner.dispatch(command))
+    host.runtime.start()
     try:
-        yield SimpleNamespace(
-            request=request,
-            server=server,
-            manager=manager,
-            phone_mod=phone_mod,
-            web_mod=web_mod,
-            store=store,
-            secret_url=secret_url,
-            profile_dir=profile_dir,
-            fetch_gate=fetch_gate,
-            tmp_path=tmp_path,
-        )
+        yield host, owner
     finally:
-        manager.revoke()
-        server.shutdown()
-        server.server_close()
-        worker.join(2)
+        host.close()
 
 
-def test_r01_01_02_anonymous_legacy_routes_and_unpaired_server_rejected_without_mutation(stremio_env):
-    before = json.loads(json.dumps(stremio_env.store))
-    with pytest.raises(ValueError, match='PHONE_MANAGEMENT_REQUIRED'):
-        stremio_env.web_mod.StremioWebServer(port=0, phone_management=None)
-
-    for manager_state in (stremio_env.manager, None):
-        stremio_env.server.phone_management = manager_state
-        status, headers, body = stremio_env.request('/api/addons', method='GET', headers={'Origin': 'https://evil.invalid'})
-        assert status == 404
-        assert 'Access-Control-Allow-Origin' not in headers
-        assert b'TOKEN_DO_NOT_LEAK_998877' not in body
-
-        del_status, del_headers, _ = stremio_env.request('/api/addons/existing', method='DELETE', headers={'Origin': 'https://evil.invalid'})
-        assert del_status == 404
-        assert 'Access-Control-Allow-Origin' not in del_headers
-
-        root_status, _, _ = stremio_env.request('/', method='GET')
-        assert root_status == 404
-
-        opt_status, opt_headers, _ = stremio_env.request('/api/addons', method='OPTIONS')
-        assert opt_status == 403
-        assert 'Access-Control-Allow-Origin' not in opt_headers
-
-    assert stremio_env.store == before
-    assert not (PLUGIN / 'resources' / 'web' / 'index.html').exists()
-
-
-def test_r01_03_04_origin_csrf_redacted_crud_and_logo_protocol_gate(stremio_env):
-    code = stremio_env.manager.pairing_url.split('#')[1]
-    status, headers, raw = stremio_env.request('/manage/api/pair', body={'code': code})
-    assert status == 200
-    session = json.loads(raw)
-    assert session['scopes'] == ['stremio_addons']
-    cookie = headers['Set-Cookie'].split(';')[0]
-    csrf = session['csrf']
-
-    # Wrong Origin or missing/wrong CSRF rejected; no cache side effects
-    before = json.loads(json.dumps(stremio_env.store))
-    assert stremio_env.request(
-        '/manage/api',
-        body={'action': 'stremio_remove', 'params': {'id': "existing.addon'quote|0123456789abcdef"}},
-        headers={'Cookie': cookie, 'X-Bobbi-CSRF': csrf, 'Origin': 'http://evil.invalid'},
-    )[0] == 403
-    assert stremio_env.request(
-        '/manage/api',
-        body={'action': 'stremio_remove', 'params': {'id': "existing.addon'quote|0123456789abcdef"}},
-        headers={'Cookie': cookie, 'X-Bobbi-CSRF': 'wrong'},
-    )[0] == 403
-    # Unrelated catalog scope rejected
-    assert stremio_env.request(
-        '/manage/api',
-        body={'action': 'catalog_items', 'params': {}},
-        headers={'Cookie': cookie, 'X-Bobbi-CSRF': csrf},
-    )[0] == 403
-    assert stremio_env.store == before
-
-    auth = {'Cookie': cookie, 'X-Bobbi-CSRF': csrf}
-    # List redacts transportUrl while keeping exact host and ID
-    status, _, raw = stremio_env.request('/manage/api', body={'action': 'stremio_list', 'params': {}}, headers=auth)
-    assert status == 200
-    listed = json.loads(raw)
-    assert b'TOKEN_DO_NOT_LEAK_998877' not in raw
-    assert 'transportUrl' not in listed['items'][0]
-    assert listed['items'][0]['id'] == "existing.addon'quote|0123456789abcdef"
-    assert listed['items'][0]['host'] == 'stremio.example.invalid'
-
-    # Reject non-HTTP(S) manifest logo at validation/add boundary (R02-03)
-    stremio_env.fetch_gate['payload'] = dict(
-        id='bad.logo.addon',
-        name='Bad Logo',
-        logo='javascript:alert(1)',
-        resources=['stream'],
-        types=['movie'],
-    )
-    bad_status, _, bad_raw = stremio_env.request(
-        '/manage/api',
-        body={'action': 'stremio_add', 'params': {'url': 'https://good.example.invalid/manifest.json'}},
-        headers=auth,
-    )
-    assert bad_status == 400 and json.loads(bad_raw)['error'] == 'STREMIO_LOGO_REJECTED'
-    assert len(stremio_env.store['user']) == 1
-
-    # Add, toggle, and remove synthetic addon
-    stremio_env.fetch_gate['payload'] = None
-    add_status, _, add_raw = stremio_env.request(
-        '/manage/api',
-        body={'action': 'stremio_add', 'params': {'url': 'https://addon.example.invalid/SECRET_KEY_2/manifest.json'}},
-        headers=auth,
-    )
-    assert add_status == 200
-    assert b'SECRET_KEY_2' not in add_raw
-    added = json.loads(add_raw)['addon']
-    assert added['id'] == 'new.synthetic.addon|0123456789abcdef'
-
-    tog_status, _, _ = stremio_env.request(
-        '/manage/api',
-        body={'action': 'stremio_toggle', 'params': {'id': added['id'], 'category': 'stream', 'enabled': False}},
-        headers=auth,
-    )
-    assert tog_status == 200
-    assert added['id'] not in stremio_env.store['streams']
-
-    rem_status, _, _ = stremio_env.request(
-        '/manage/api',
-        body={'action': 'stremio_remove', 'params': {'id': added['id']}},
-        headers=auth,
-    )
-    assert rem_status == 200
-    assert len(stremio_env.store['user']) == 1
-
-
-@pytest.mark.parametrize('reason', ['qr_closed', 'profile_switched'])
-def test_r01_05_revoked_or_switched_inflight_add_never_commits_to_cache(stremio_env, reason):
-    code = stremio_env.manager.pairing_url.split('#')[1]
-    status, headers, raw = stremio_env.request('/manage/api/pair', body={'code': code})
-    assert status == 200
-    auth = {'Cookie': headers['Set-Cookie'].split(';')[0], 'X-Bobbi-CSRF': json.loads(raw)['csrf']}
-
-    stremio_env.fetch_gate['enter'].clear()
-    stremio_env.fetch_gate['release'].clear()
-    outcomes = []
-
-    def inflight_add():
-        outcomes.append(
-            stremio_env.request(
-                '/manage/api',
-                body={'action': 'stremio_add', 'params': {'url': 'https://late.example.invalid/manifest.json'}},
-                headers=auth,
-            )
-        )
-
-    t = Thread(target=inflight_add)
-    t.start()
-    assert stremio_env.fetch_gate['enter'].wait(3)
-
-    if reason == 'qr_closed':
-        stremio_env.manager.revoke()
+@pytest.mark.parametrize('case', ['play', 'cancel', 'takeover', 'helper_error'])
+def test_paste_magnet_selects_once_and_cannot_open_for_a_newer_request(keyboard, resident, monkeypatch, case):
+    from lib import portable
+    from bobbi_platform.torrserver import Cancelled, TorrServerError, VideoFile
+    host, owner = resident
+    calls = []
+    def select(info_hash, *, magnet, choose_file, cancelled, **opts):
+        calls.append((info_hash, magnet))
+        if case == 'helper_error':
+            raise TorrServerError('INVALID_PAIRING')
+        files = [VideoFile(1, 'one.mkv', 1111), VideoFile(2, 'two.mkv', 2222)]
+        selected = choose_file(files)
+        if not selected:
+            raise Cancelled('FILE_CHOICE_CANCELLED')
+        assert selected.id == 2
+        if case == 'takeover':
+            owner.select('c' * 32, host.accounts.snapshot())
+        return dict(url='http://127.0.0.1:8090/stream/2', info_hash=info_hash,
+                    file_path=selected.path, file_id=selected.id)
+    monkeypatch.setattr(portable, 'local_client', lambda:SimpleNamespace(select_source=select))
+    monkeypatch.setattr(portable, 'xbmcgui', keyboard.gui)
+    keyboard.dialog.choices = [-1 if case == 'cancel' else 1]
+    assert keyboard.run(MAGNET) is (case == 'play')
+    assert calls == [(BTIH, MAGNET)]
+    assert 'private' not in repr((keyboard.logs, keyboard.played, keyboard.calls, owner.current))
+    if case == 'play':
+        assert len(keyboard.played) == 1 and keyboard.played[0][1].label == 'two.mkv'
+        assert owner.current['state'] == 'submitted'
     else:
-        stremio_env.profile_dir[0] = stremio_env.tmp_path / 'profile_B'
-
-    stremio_env.fetch_gate['release'].set()
-    t.join(3)
-    assert not t.is_alive()
-    assert outcomes[0][0] == 401
-    assert len(stremio_env.store['user']) == 1
+        assert not keyboard.played
+        if case == 'takeover':
+            assert owner.current['request_id'] == 'c' * 32 and owner.current['state'] == 'selected'
 
 
-def test_stremio_manage_phone_launcher_uses_paired_grant_and_revokes_on_close(stremio_env, monkeypatch):
-    captured = {}
+@pytest.mark.parametrize('case', ['play', 'cancel', 'changed_file', 'changed_account', 'changed_profile'])
+def test_paste_115_lists_then_rechecks_exact_selection_with_no_public_grant(keyboard, resident, monkeypatch, case):
+    from bobbi_catalog.api import Client
+    host, owner = resident
+    calls = []
+    def read(self, path, share, params, deadline, cancelled=None, no_cache=False):
+        assert share == {'code':'sprivate123','password':'ABCD'}
+        calls.append((path, params))
+        if path == '/share/snap':
+            assert no_cache and params['cid'] == '7'
+            if case == 'changed_account' and len(calls) == 2:
+                host.accounts.logout(host.accounts.snapshot())
+            if case == 'changed_profile':
+                keyboard.root = keyboard.root.parent / 'B'
+            size = 1001 if case == 'changed_file' and len(calls) > 1 else 1000
+            return dict(count=2, list=[dict(fid=43, n='note.txt', s=77), dict(fid=44, n='Movie.mkv', s=size)])
+        assert path == '/os_linux/2.0/share/downurl'
+        assert params['file_id'] == '44'
+        return dict(fid=44, fn='Movie.mkv', fs=1000, url='https://cdn.115.com/secret?token=private')
+    monkeypatch.setattr(Client, 'get', read)
+    keyboard.dialog.choices = [-1 if case == 'cancel' else 0]
+    assert keyboard.run(SHARE) is (case == 'play')
+    assert len(calls) == (1 if case in ('cancel','changed_profile') else 2)
+    assert 'private' not in repr((keyboard.logs, keyboard.dialog.messages, keyboard.calls, keyboard.played, owner.current))
+    if case != 'play':
+        assert not keyboard.played and host.streams is None
+        return
+    assert keyboard.played[0][0].startswith('http://127.0.0.1:')
+    entry = next(iter(host.streams.records.values()))
+    assert entry.grant().startswith('https://cdn.115.com/')
+    assert 'private' not in repr(entry.body)
+    host.accounts.logout(host.accounts.snapshot())
+    assert entry.cancelled()
+    with pytest.raises(OSError):
+        entry.grant()
 
-    class DummyQR:
-        def __init__(self, *args):
-            pass
 
-        def setup(self, **kwargs):
-            captured['setup'] = kwargs
+def test_source_picker_and_devices_menu_open_the_same_action_without_source_text(keyboard, monkeypatch):
+    from bobbi_platform import cloud_hub, source_picker
+    from bobbi_platform import cd2_mounts, local_spider
+    monkeypatch.setattr(source_picker,'available',lambda:False)
+    monkeypatch.setattr(cd2_mounts,'discover',lambda:())
+    monkeypatch.setattr(local_spider,'installed_sites',lambda:())
+    keyboard.dialog.choices = [0]
+    handoff = []
+    assert source_setup.choose(keyboard.dialog,None,None,None,handoff) is False
+    assert handoff == ['NAVIGATED']
+    for action in ('device:paste','device:stremio_phone'):
+        assert cloud_hub._dispatch_action(action,keyboard.dialog,None) == cloud_hub.NAVIGATED
+    assert keyboard.calls == ['RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_paste_intake)']*3
 
-        def doModal(self):
-            captured['live_during_modal'] = not captured['server'].phone_management.closed
 
-    class DummyServer:
-        is_running = True
+def test_first_keyboard_cancel_starts_no_store_browser_or_provider_runtime(tmp_path):
+    """Exercise the literal cold route in a fresh interpreter, with no production modules preloaded."""
+    import subprocess
+    script = """
+import sys
+from types import SimpleNamespace
+sys.path[:0] = sys.argv[1:4]
+root = sys.argv[4]
+sys.argv = ['plugin://plugin.video.bobbi/','-1','?action=bobbi_paste_intake']
+prompts = []
+def input(prompt):
+    prompts.append(prompt)
+    return ''
+sys.modules['xbmc'] = SimpleNamespace(getInfoLabel=lambda key:'Chinese (Simplified)')
+sys.modules['xbmcgui'] = SimpleNamespace(Dialog=lambda:SimpleNamespace(input=input))
+sys.modules['xbmcvfs'] = SimpleNamespace(translatePath=lambda name:root+'/'+name.rsplit('/',1)[-1])
+from lib.router import addon_router
+assert addon_router() is False
+assert len(prompts)==1 and 'Yatse' in prompts[0]
+assert not {'lib.services.webserver','lib.services.phone_management','bobbi_platform.library_ui',
+            'lib.clients.stremio.addon_selection','bobbi_platform.runtime','requests','sqlite3','http.server'} & set(sys.modules)
+"""
+    result = subprocess.run([sys.executable,'-I','-B','-c',script,str(PLUGIN),
+        str(ROOT/'addons/script.module.bobbi.core/lib'),str(ROOT/'addons/script.module.bobbi.platform/lib'),str(tmp_path)],
+        timeout=10, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert not list(tmp_path.iterdir())
 
-        def __init__(self, port=8081, phone_management=None):
-            captured['port'] = port
-            captured['manager'] = phone_management
-            self.phone_management = phone_management
-            captured['server'] = self
 
-        def start(self):
-            captured['started'] = True
+def test_115_pagination_and_folders_never_turn_an_unselected_row_into_playback(keyboard, resident, monkeypatch):
+    from bobbi_catalog.api import Client
+    folders = []
+    def read(self, path, share, params, deadline, cancelled=None, no_cache=False):
+        assert path == '/share/snap' and no_cache
+        cursor = params['cid'], params['offset']
+        folders.append(cursor)
+        if cursor == ('7', 0):
+            return dict(count=13, list=[dict(fid=str(n+1), n=f'Skip {n}.mkv', s=900) for n in range(12)])
+        if cursor == ('7', 12):
+            return dict(count=13, list=[dict(cid='42', n='Feature')])
+        assert cursor == ('42', 0)
+        return dict(count=1, list=[dict(fid='511', n='Selected.mkv', s=12345)])
+    monkeypatch.setattr(Client, 'get', read)
+    keyboard.dialog.choices = [12, 0, 0]
+    assert keyboard.run(SHARE)
+    assert folders == [('7',0),('7',12),('42',0),('42',0)]
+    assert len(keyboard.played)==1 and keyboard.played[0][1].label=='Selected.mkv'
 
-        def stop(self):
-            self.phone_management.revoke()
-            captured['stopped'] = True
 
-    monkeypatch.setitem(
-        sys.modules,
-        'xbmcgui',
-        SimpleNamespace(Dialog=lambda: SimpleNamespace(yesno=lambda *a: True)),
-    )
-    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda p: str(stremio_env.tmp_path / p.rsplit('/', 1)[-1])))
-    monkeypatch.setitem(sys.modules, 'lib.gui.qr_progress_dialog', SimpleNamespace(QRProgressDialog=DummyQR))
-    monkeypatch.setitem(sys.modules, 'lib.utils.debrid.qrcode_utils', SimpleNamespace(make_qrcode=lambda u: '/tmp/qr.png'))
-    monkeypatch.setattr(stremio_env.web_mod, 'StremioWebServer', DummyServer)
-    monkeypatch.setattr(stremio_env.web_mod, 'get_local_ip', lambda: '192.168.1.50')
+def test_115_sign_in_is_explicit_and_only_the_new_authenticated_account_can_read(keyboard, resident, monkeypatch):
+    from bobbi_catalog.api import Client
+    from bobbi_platform import pan_ui
+    host, owner = resident
+    host.accounts.logout(host.accounts.snapshot())
+    original = host._dispatch
+    logins = []
+    def dispatch(action, body):
+        if action == 'pan_status':
+            return dict(providers=[dict(provider='115')])
+        return original(action,body)
+    monkeypatch.setattr(host,'_dispatch',dispatch)
+    def sign_in(row, dialog):
+        logins.append(row['provider'])
+        host.accounts.install(dict(app='os_linux',cookies=dict(UID='54321_B', CID='example', SEID='example')),
+                              host.accounts.snapshot())
+        return True
+    monkeypatch.setattr(pan_ui,'login',sign_in)
+    def read(self, path, share, params, deadline, cancelled=None, no_cache=False):
+        assert self.account_scope == host.accounts.snapshot()
+        return dict(count=1, list=[dict(fid='511', n='Selected.mkv', s=12345)])
+    monkeypatch.setattr(Client, 'get', read)
+    keyboard.dialog.answers = [True, False]
+    assert not keyboard.run(SHARE)
+    assert not logins and not keyboard.played
+    keyboard.dialog.choices = [0]
+    assert keyboard.run(SHARE)
+    assert logins == ['115']
+    assert owner.current['account'] == host.accounts.snapshot()
 
-    launcher = _load('lib.clients.stremio.manage_phone', 'lib/clients/stremio/manage_phone.py')
-    assert launcher.stremio_manage_phone({}) is True
-    assert captured['manager'].scopes == stremio_env.phone_mod.STREMIO_SCOPES
-    assert '/manage#' in captured['setup']['url']
-    assert captured['live_during_modal'] is True
-    assert captured['stopped'] is True and captured['manager'].closed is True
+
+def test_public_share_registration_cannot_forge_a_paste_selection(keyboard, resident):
+    host, _ = resident
+    with pytest.raises(ValueError, match='SHARE_FIELDS'):
+        host.dispatch('share_open', dict(account=host.accounts.snapshot(), _paste=dict(row={'fid':'7'})))
+    assert not host.streams.records
