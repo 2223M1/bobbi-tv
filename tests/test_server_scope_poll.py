@@ -330,3 +330,13 @@ def test_late_poll_cannot_replace_newer_observation_even_empty_scope_aba(account
     else:
         assert accounts.observed['emby']['generation'] != initial['generation']
         assert accounts.observed['emby'] == events[-1][1]
+
+
+def test_shutdown_wakes_socket_before_http_owners_close_the_descriptor():
+    from types import SimpleNamespace
+    from bobbi_platform.emby_ws_client import _close_ws_resources
+    events = []
+    sock = SimpleNamespace(shutdown=lambda *_: events.append('wake'), close=lambda: events.append('close'))
+    _close_ws_resources(dict(sock=sock, conn=SimpleNamespace(close=lambda: events.append('connection')),
+                             reply=SimpleNamespace(close=lambda: events.append('reply'))))
+    assert events[0] == 'wake' and set(events) == {'wake', 'reply', 'connection', 'close'}

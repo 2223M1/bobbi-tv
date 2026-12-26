@@ -76,13 +76,10 @@ def producer_request(monkeypatch, selection='bt'):
         _jacktorr_cached_tv_identity=lambda *args, **kwargs: range_context['catalog'],
         _log_jacktorr_episode_binding=lambda *args: None)
     exec(compile(ast.Module(body=[function], type_ignores=[]), str(source), 'exec'), namespace)
-    monkeypatch.setattr('bobbi_torrent.backend.load_config', lambda: {})
+    monkeypatch.setattr('bobbi_torrent.backend.playback_config', lambda: {})
     monkeypatch.setitem(sys.modules, 'lib.clients.tmdb.episode_order',
                         SimpleNamespace(selected_release_binding=lambda *args: None))
     monkeypatch.setitem(sys.modules, 'bobbi_core.episode_identity', episode_identity)
-    from bobbi_core.playback_request import Client
-    client = Client(lambda body, **kw: dict(boot_id='fixture-boot', epoch=1,
-        desired=dict(request_id=RID, cancelled=False, selection_identity=identity)))
     data = dict(selection_policy='exact', request_id=RID, mode='tv',
         ids={'tmdb_id': 68272}, tv_data={'season': 1, 'episode': 1},
         title='Flip Flappers', source_title=TITLE,
@@ -92,7 +89,7 @@ def producer_request(monkeypatch, selection='bt'):
     data['episode_binding'] = episode_identity.bind_selected_episode(data['ids'], data['tv_data'], HASH)
     make = namespace['get_jacktorr_url']
     url = make(locator if selection == 'bt' else '', locator if selection != 'bt' else '', data,
-               playback_client=client)
+               playback_client=None)
     request = parse_request([url.split('?', 1)[0], '1', '?' + url.split('?', 1)[1]])
     binding = json.loads(request['episode_binding'])
     assert binding['candidate_scope'] == 'unscoped-range-v1'

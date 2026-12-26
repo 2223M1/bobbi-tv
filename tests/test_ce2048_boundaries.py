@@ -9,20 +9,32 @@ import pytest
 from bobbi_platform.ce_installer import MANAGED, program_tree
 from bobbi_platform.updates import UpdateError
 from test_ce_general_installer import signing, environment, package
+from test_standard_navigation_entry import entry
 
 
-def test_actual_local_back_during_ipc_recovery_never_dispatches():
-    root = Path(__file__).resolve().parents[1]
-    result = subprocess.run([sys.executable, '-X', 'utf8', str(root/'tests/repros/ce2047_local_cancel.py'),
-        '--repo', str(root), '--expect-dispatches', '0'], capture_output=True, text=True, timeout=15)
-    assert result.returncode == 0, result.stdout+result.stderr
-    assert json.loads(result.stdout)['dispatches'] == []
-
-
-def test_actual_optional_subtitle_and_final_phase_cancel_both_dispatch_forms():
-    result=subprocess.run([sys.executable,'-X','utf8',str(Path(__file__).with_name('ce2048_late_cancel_probe.py'))],
-        capture_output=True,text=True,timeout=15)
-    assert result.returncode==0,result.stdout+result.stderr
+@pytest.mark.parametrize('direct', [False, True], ids=['resolved-url', 'direct-player'])
+@pytest.mark.parametrize('stage', ['subtitles', 'register', 'make_item', 'final_check'])
+def test_late_local_back_cancels_both_stock_handoff_forms(entry, monkeypatch, direct, stage):
+    from threading import Event
+    cancelled = Event()
+    original = entry.stock.JacktookPLayer.__init__
+    def initialize(self, **kwargs):
+        original(self, cancel_event=cancelled, **kwargs)
+    monkeypatch.setattr(entry.stock.JacktookPLayer, '__init__', initialize)
+    def incoming(action, body):
+        op = body.get('operation')
+        if ((stage == 'subtitles' and op == 'subtitle_start')
+                or (stage == 'register' and op == 'register')
+                or (stage == 'final_check' and op == 'current' and entry.handoffs)):
+            cancelled.set()
+    entry.after_dispatch = incoming
+    if stage == 'make_item':
+        entry.make_hook = cancelled.set
+    entry.invoke(dict(selection_policy='exact', type='Direct', direct_playback_handoff=direct,
+                      url='https://fixture.invalid/sample.mkv'))
+    assert cancelled.is_set() and not entry.opened
+    assert entry.session.current['cancel'].is_set()
+    assert not entry.session.current.get('position')
 
 
 def test_shipped_requests_real_header_body_cancel_and_deadline():

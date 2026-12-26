@@ -80,9 +80,13 @@ class JacktookPLayer:
             data['subtitles_path'] = result['subtitles_path']
         identity = selected_identity(data.get('url'))
         handle = -1 if data.get('direct_playback_handoff') else get_addon_handle()
-        handoff = standard_handoff(identity, handle, ready=lambda: not self._cinema_cancel.is_set()
-            and (not manual or manual.current(data))
-            and call('standard_playback', dict(operation='current', request_id=request)).get('current') is True)
+        def ready():
+            if self._cinema_cancel.is_set() or (manual and not manual.current(data)):
+                return False
+            current = call('standard_playback', dict(operation='current', request_id=request))
+            return current.get('current') is True and not self._cinema_cancel.is_set()
+
+        handoff = standard_handoff(identity, handle, ready=ready)
         try:
             result = handoff.submit(identity, data)
             self._resolution_answered = result['opened']

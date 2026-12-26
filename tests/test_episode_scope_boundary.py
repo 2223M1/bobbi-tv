@@ -207,17 +207,14 @@ def test_real_producer_upgrades_existing_hash_numbering_using_cached_catalogue(m
         _get_jacktorr_category=lambda mode: 'tv', _log_jacktorr_episode_binding=lambda *a: None,
         _jacktorr_cached_tv_identity=lambda *a, **k: calls.append('cache') or catalog)
     exec(compile(ast.Module(body=[function], type_ignores=[]), str(source), 'exec'), namespace)
-    monkeypatch.setattr('bobbi_torrent.backend.load_config', lambda: {})
+    monkeypatch.setattr('bobbi_torrent.backend.playback_config', lambda: {})
     monkeypatch.setitem(sys.modules, 'lib.clients.tmdb.episode_order', SimpleNamespace(selected_release_binding=lambda *a: None))
     monkeypatch.setitem(sys.modules, 'bobbi_core.episode_identity', episode_identity)
-    from bobbi_core.playback_request import Client
-    client = Client(lambda body, **kw: dict(boot_id='fixture-boot', epoch=1,
-        desired=dict(request_id=RID, cancelled=False, selection_identity='bt:' + HASH)))
     ids, tv = {'tmdb_id': catalog['tmdb_id']}, dict(season=season, episode=1)
     data = dict(ids=ids, tv_data=tv, selection_policy='exact', request_id=RID, mode='tv',
         info_hash=HASH, source_title=title,
         episode_binding=episode_identity.bind_selected_episode(ids, tv, HASH))
-    url = namespace['get_jacktorr_url']('magnet:?xt=urn:btih:' + HASH, '', data, playback_client=client)
+    url = namespace['get_jacktorr_url']('magnet:?xt=urn:btih:' + HASH, '', data, playback_client=None)
     query = parse_request([url.split('?', 1)[0], '1', '?' + url.split('?', 1)[1]])
     proof = json.loads(query['episode_binding'])
     assert calls == ['cache'] and proof['version'] == 2

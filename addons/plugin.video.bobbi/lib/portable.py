@@ -393,8 +393,8 @@ def manual_modal(window, base_modal):
             if accepted.get('subtitles_path'):
                 data['subtitles_path'] = accepted['subtitles_path']
             def ready():
-                return (still_selected() and (not manual or manual.current(data)) and _control(window, 'standard_playback',
-                    dict(operation='current', request_id=request_id)).get('current') is True)
+                return (still_selected() and (not manual or manual.current(data))
+                        and current_request() and still_selected())
             # Manual single handoff; no background retry or claim of startup.
             handle = -1 if window.item_information.get('direct_playback_handoff') else get_addon_handle()
             handoff = standard_handoff(identity, handle, ready=ready)

@@ -3,7 +3,7 @@
 
 Real AccountManager, Host callback/dispatch, QQdocs Client search/resolve,
 SQLite, Binding, TorrentStream, ranking, SourceListSession, and the unmodified
-SourceSelect.doModal method execute. GUI/native transport and remote HTTP
+SourceSelect.doModal method execute. Kodi presentation and remote HTTP
 responses are doubles. No real account, device, or external request is used.
 --expect current-bug returns zero only when the documented residual reproduces.
 --expect fixed returns zero only when old-account annotations clear while the
@@ -24,7 +24,7 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Event
 import time
-from types import SimpleNamespace, ModuleType
+from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
@@ -42,16 +42,13 @@ def picker_modal(gui_path):
     tree = ast.parse(gui_path.read_text(encoding='utf-8'))
     classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
     dialog = classes['SourceSelect']
-    # Older revisions define doModal directly. Follow the shared picker only
-    # when it is the dialog's first base, never an unrelated window's method.
-    owners = [dialog]
-    if dialog.bases and isinstance(dialog.bases[0], ast.Name) and dialog.bases[0].id == '_SourcePicker':
-        owners.append(classes['_SourcePicker'])
-    for owner in owners:
-        for node in owner.body:
-            if isinstance(node, ast.FunctionDef) and node.name == 'doModal':
-                return owner.name, node
-    raise AssertionError('SourceSelect.doModal not found on the dialog or its shared picker')
+    # The stock dialog owns its selection. Only the Kodi superclass is supplied.
+    dialog.bases = [ast.Name(id='Shell', ctx=ast.Load())]
+    dialog.body = [n for n in dialog.body if isinstance(n, ast.FunctionDef) and n.name == 'doModal']
+    assert len(dialog.body) == 1
+    tree.body = [dialog]
+    ast.fix_missing_locations(tree)
+    return compile(tree, str(gui_path), 'exec')
 
 
 def run_case(repo, root, transition, modules):
@@ -144,39 +141,45 @@ def run_case(repo, root, transition, modules):
             session.status()
             first_clear = state()
             assert first_clear['failure'] == '' and first_clear['recommended']
-            # Execute the production GUI controller method; only its widget,
-            # resolver window shell, and native snapshot transport are replaced.
-            gui_path = repo/'addons/plugin.video.bobbi/lib/gui/source_select.py'
-            owner, method = picker_modal(gui_path)
+            from bobbi_platform.standard_session import StandardSession
+            stock = StandardSession(manager)
+            request = 'c' * 32
+            stock.select(request, scope_b)
             records = {}
-            class ResolverWindow:
-                def __init__(self, *args, source, **kwargs):
-                    assert kwargs['playback_client'] is playback_client
-                    self.source = source
-                    self.error_message = 'fixture revoked'
-                    self.user_cancelled = False
-                    self.startup_failure_category = ''
-                    self.playback_info = None
-                    self.resolution_answered = False
-                def doModal(self, *args):
-                    self.share_failure = grant(self.source, 'c'*32)
-                    records['binding_failure'] = self.share_failure
-                    return False
-            namespace = dict(ResolverWindow=ResolverWindow, ADDON_PATH='fixture',
-                             get_property=lambda name:'c'*32, notification=lambda *a, **k:None)
-            exec(compile(ast.Module(body=[method], type_ignores=[]), str(gui_path), 'exec'), namespace)
-            native = ModuleType('lib.native_support'); native.available = lambda:True
-            playback_client = SimpleNamespace(read_snapshot=lambda: {})
-            obj = SimpleNamespace(source_session=session, source_pump=None, item_information={'request_id':'c'*32},
-                                  _resolution_answered=False, position=0, resolved=False,
-                                  setProperty=lambda *args:None, playback_client=playback_client)
+            class Shell:
+                def doModal(self):
+                    raise AssertionError('Progressive source picker must retain the live candidate pool')
+            gui_path = repo/'addons/plugin.video.bobbi/lib/gui/source_select.py'
+            namespace = dict(Shell=Shell)
+            exec(picker_modal(gui_path), namespace)
+            obj = namespace['SourceSelect']()
+            obj.source_session, obj.source_pump, obj.position = session, None, 0
+            obj.item_information = dict(context, request_id=request, _account=scope_b)
+            obj.setProperty = lambda *args: None
+            def resolve(source):
+                records['binding_failure'] = grant(source, request)
+                raise failure.failure_error(records['binding_failure'])
+            obj._ensure_playback_info = resolve
+            def dispatch(action, body, **kwargs):
+                assert action == 'standard_playback'
+                if body['operation'] == 'subtitle_start':
+                    return {'state':'pending'}
+                assert body['operation'] in ('current', 'cancel')
+                return stock.dispatch(body)
+            session.indexed_transport = (SimpleNamespace(is_current=lambda: True, root=lambda: root), None, dispatch)
+            callbacks = {
+                'xbmc': SimpleNamespace(Monitor=lambda: SimpleNamespace(abortRequested=lambda: False)),
+                'xbmcgui': SimpleNamespace(Dialog=lambda: SimpleNamespace(ok=lambda *args: None),
+                    Window=lambda _: SimpleNamespace(getProperty=lambda name: request if name=='bobbi.portable_selection' else '')),
+                'lib.utils.kodi.utils': SimpleNamespace(get_addon_handle=lambda: -1),
+            }
             passes = []
             def window():
                 if not passes:
                     passes.append(1)
                     captured = session.capture(session.epoch, key)
                     assert captured is not None
-                    obj._pending_selection = (captured, {})
+                    obj._pending_selection = captured
                     return
                 records['after_retry_before_transition'] = state()
                 assert not session.confirmed, 'The real doModal method must reopen after failure'
@@ -192,13 +195,15 @@ def run_case(repo, root, transition, modules):
                 records['after_second_transition'] = state()
                 obj._pending_selection = None
             obj._run_progressive_window = window
-            with patch.dict(sys.modules, {'lib.native_support':native}):
-                result = namespace['doModal'](obj)
+            with patch.dict(sys.modules, callbacks):
+                result = obj.doModal()
+            assert stock.current['state']=='retired'
+            stock.close()
             assert result is False and 'binding_failure' in records, 'Manual retry must fail and return to the picker'
             fresh = query() if manager.snapshot()['authenticated'] else None
             final = records['after_second_transition']
             expected_keys = sorted([key, bt_key])
-            return dict(transition=transition, source_select_doModal_executed=True, doModal_owner=owner, doModal_result=result,
+            return dict(transition=transition, source_select_doModal_executed=True, doModal_owner=type(obj).__name__, doModal_result=result,
                         old_epoch=scope_a['epoch'], intermediate_epoch=scope_b['epoch'], current_epoch=manager.snapshot()['epoch'],
                         host_account_callback_seen=host.account_changes.is_set(), before=before, first_clear=first_clear,
                         **records, fresh_query_failure=fresh.shareFailure if fresh else None,
@@ -250,7 +255,7 @@ def main():
         if not (observed if args.expect=='current-bug' else fixed):
             violations.append(row['transition']+': expected '+args.expect+' contract not satisfied')
     paths = ['addons/script.module.bobbi.core/lib/bobbi_core/source_list_session.py',
-             'addons/plugin.video.bobbi/lib/gui/source_select.py']
+             'addons/plugin.video.bobbi/lib/gui/source_select.py', 'addons/plugin.video.bobbi/lib/portable.py']
     receipt = dict(source_commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=repo,text=True).strip(),
                    source_sha256={path:hashlib.sha256((repo/path).read_bytes()).hexdigest() for path in paths},
                    expect=args.expect, contract_passed=not violations, violations=violations,

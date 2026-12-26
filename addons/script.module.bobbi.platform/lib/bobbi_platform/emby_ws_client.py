@@ -274,6 +274,14 @@ def _ws_send_frame(raw_sock, frame: bytes, stop_ev: Event, global_stop: Event) -
 
 
 def _close_ws_resources(holder: dict) -> None:
+    # Wake select before the response or connection closes the underlying fd.
+    # Closing first can leave the worker asleep until the entire join deadline.
+    sock = holder.get('sock')
+    if sock is not None:
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
     attempt = holder.get('attempt')
     if attempt is not None and hasattr(attempt, 'abort'):
         try:
@@ -292,12 +300,7 @@ def _close_ws_resources(holder: dict) -> None:
             conn.close()
         except Exception:
             pass
-    sock = holder.get('sock')
     if sock is not None:
-        try:
-            sock.shutdown(socket.SHUT_RDWR)
-        except Exception:
-            pass
         try:
             sock.close()
         except Exception:

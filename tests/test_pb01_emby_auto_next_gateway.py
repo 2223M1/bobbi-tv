@@ -387,6 +387,7 @@ def test_standard_consumer_auto_next_prefetch_then_gateway_handoff_and_user_take
     # Avoid real HistoryWriter thread touching disk during this focused contract test.
     monkeypatch.setattr(std_mod, 'HistoryWriter', lambda *a, **kw: SimpleNamespace(save=lambda *_: True, close=lambda: None))
     actor = std_mod.StandardPlayback(env.host)
+    actor.session.next_policy = lambda prefetch: True  # Explicitly enable prefetch and automatic next.
     actor.session.clock = lambda: clock[0]
     try:
         # 1. Start E03 on standard session & observe near-end (1150 / 1200s -> 50s remaining <= 120s).
