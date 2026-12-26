@@ -60,12 +60,12 @@ def bind_call(path):
         raise ValueError('Absolute runtime path required')
     token = _registration(path)['token']
     revoked = False
-    def bound(action, body, timeout=3):
+    def bound(action, body, timeout=3, *, cancelled=None):
         nonlocal revoked
         if revoked:
             raise OSError('RUNTIME_INSTANCE_CHANGED')
         try:
-            return call(action, body, timeout=timeout, path=path, expected_token=token)
+            return call(action, body, timeout=timeout, path=path, expected_token=token, cancelled=cancelled)
         except OSError as error:
             if str(error) == 'RUNTIME_INSTANCE_CHANGED':
                 revoked = True
@@ -83,7 +83,33 @@ def _bound_registration(path, token):
         raise OSError('RUNTIME_INSTANCE_CHANGED') from None
 
 
-def call(action, body, timeout=3, *, path=None, expected_token=None):
+def _directory_reply(port, raw, headers, timeout, cancelled):
+    """One loopback POST. Back releases the invoker, Host retains its request lease."""
+    from http.client import HTTPConnection, HTTPException
+    from select import select
+    from time import monotonic
+    deadline = monotonic() + timeout
+    connection = HTTPConnection('127.0.0.1', port, timeout=min(timeout, .3))
+    try:
+        if cancelled():
+            raise InterruptedError('Directory closed')
+        connection.request('POST', '/control', body=raw, headers=headers)
+        while not select([connection.sock], [], [], .05)[0]:
+            if cancelled():
+                raise InterruptedError('Directory closed')
+            if monotonic() >= deadline:
+                raise TimeoutError('Directory timed out')
+        with connection.getresponse() as response:
+            if response.status != 200:
+                raise OSError('Directory unavailable')
+            return response.read(MAX_MESSAGE_BYTES + 1)
+    except HTTPException:
+        raise OSError('Directory unavailable') from None
+    finally:
+        connection.close()
+
+
+def call(action, body, timeout=3, *, path=None, expected_token=None, cancelled=None):
     if (path is None) != (expected_token is None):
         raise ValueError('Runtime binding requires path and token')
     if path is None:
@@ -96,10 +122,15 @@ def call(action, body, timeout=3, *, path=None, expected_token=None):
     raw = encode_message({'action': action, 'body': body})
     if len(raw) > MAX_MESSAGE_BYTES:
         raise ValueError('Local request too large')
-    request = Request('http://127.0.0.1:%d/control' % data['port'], data=raw,
-        headers={'Authorization': 'Bearer ' + data['token'], 'Content-Type': 'application/json'})
-    with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=timeout) as response:
-        reply = response.read(MAX_MESSAGE_BYTES + 1)
+    headers = {'Authorization': 'Bearer ' + data['token'], 'Content-Type': 'application/json'}
+    if cancelled is not None:
+        if expected_token is None or action not in ('pan_directory', 'library_directory'):
+            raise ValueError('Bound directory read required')
+        reply = _directory_reply(data['port'], raw, headers, timeout, cancelled)
+    else:
+        request = Request('http://127.0.0.1:%d/control' % data['port'], data=raw, headers=headers)
+        with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=timeout) as response:
+            reply = response.read(MAX_MESSAGE_BYTES + 1)
     if expected_token is not None:
         _bound_registration(path, expected_token)
     if len(reply) > MAX_MESSAGE_BYTES:

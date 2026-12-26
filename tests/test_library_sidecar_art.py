@@ -23,6 +23,7 @@ def test_sibling_art_for_movies_folder_and_pointer_keeps_paging_and_metadata(plu
     source = vfs_source('Local', str(root))
     with closing(Registry(plugin.path)) as store:
         store.save(source)
+        _, revision = store.source_snapshot(source.id)
     monkeypatch.setattr(plugin.module, 'PAGE_SIZE', 2)
     monkeypatch.setattr(plugin.module.xbmcvfs, 'listdir', lambda *_: pytest.fail('second scan'))
     plugin.module.execute(17, {'action': 'browse', 'source': source.id})
@@ -45,7 +46,7 @@ def test_sibling_art_for_movies_folder_and_pointer_keeps_paging_and_metadata(plu
     assert film[1].art['thumb'] == film[1].art['poster'] == str(root / 'B.jpg')
     assert pointer[1].art == {'icon': 'DefaultVideo.png', 'thumb': str(root / 'C-thumb.png')}
     assert dict(parse_qsl(urlsplit(pointer[0]).query)) == {
-        'action': 'play_pointer', 'source': source.id, 'relative': 'C.strm'}
+        'action': 'play_pointer', 'source': source.id, 'relative': 'C.strm', 'rev': revision}
     assert not plugin.calls
 
 

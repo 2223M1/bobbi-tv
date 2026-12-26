@@ -124,13 +124,14 @@ class PanService:
         # Account switches/cancellation never wait for this network lock.
         self.client_locks = {key: Lock() for key, _ in PROVIDERS + SERVER_PROVIDERS}
         self.directory_cache = OrderedDict()
-        self.directory_revision = 0
+        self.folder_revisions = OrderedDict()
         self.streams = None
         self.cancelled_streams = OrderedDict()
         self.play_tickets = OrderedDict()
         self.play_file_refs = {}
         self.cancelled_attempts = OrderedDict()
         self.directory_pages = OrderedDict()
+        self.directory = None
         self.location_hints = OrderedDict()
         self.relocation_states = OrderedDict()
         self.history_play_receipts = OrderedDict()
@@ -567,6 +568,17 @@ class PanService:
         with self.lock:
             self.location_hints.pop((scope_key(expected), ref_id, parent), None)
 
+    def directory_revision(self, expected, parent, *, refresh=False):
+        """A refresh or eviction can retire only that account's folder chain."""
+        with self.lock:
+            key = scope_key(expected), parent
+            if refresh or key not in self.folder_revisions:
+                self.folder_revisions[key] = uuid4().hex
+            self.folder_revisions.move_to_end(key)
+            while len(self.folder_revisions) > 256:
+                self.folder_revisions.popitem(last=False)
+            return self.folder_revisions[key]
+
     def locate_file(self, expected, ref, *, operation):
         """Verified provider by-ID lookup; accelerates finding, never replaces prepare_play."""
         from bobbi_core.file_ref import from_selected, same_file, validate
@@ -581,7 +593,7 @@ class PanService:
                 raise PanError('PAN_SERVICE_CLOSED')
             self.accounts.require_current(expected)
             operation.check()
-            revision = self.directory_revision
+            revision = self.directory_revision(expected, ref['parent'])
         with self._using_client(expected, operation) as client:
             locate = getattr(client, 'locate_file', None)
             if not callable(locate):
@@ -602,7 +614,7 @@ class PanService:
                 raise PanError('PAN_SERVICE_CLOSED')
             def publish_result():
                 operation.check()
-                if revision != self.directory_revision:
+                if revision != self.directory_revision(expected, ref['parent']):
                     raise PanError('PAN_PAGE_EXPIRED')
                 self.directory_cache[cache_key] = (self.clock(), deepcopy(result))
                 self.directory_cache.move_to_end(cache_key)
@@ -640,19 +652,20 @@ class PanService:
                     raise PanError('PAN_PAGE_EXPIRED')
                 snapshot, offset = continuation.split('.')
                 value = self.directory_pages.get(snapshot)
-                if (value is None or value[1] != cache_key or value[2] != self.directory_revision
+                if (value is None or value[1] != cache_key or value[2] != self.directory_revision(expected, parent)
                         or not 0 < int(offset) < len(value[3]['items'])):
                     raise PanError('PAN_PAGE_EXPIRED')
                 return self._slice_directory(value[3], cache_key, value[2], snapshot, int(offset))
             if refresh:
                 # A new first page invalidates the entire folder's previous
                 # page/marker chain, not just the one page being requested.
-                self.directory_revision += 1
-                self.directory_pages.clear()
+                for token, snapshot in tuple(self.directory_pages.items()):
+                    if snapshot[1][:2] == cache_key[:2]:
+                        del self.directory_pages[token]
                 for key in tuple(self.directory_cache):
                     if key[:2] == cache_key[:2]:
                         del self.directory_cache[key]
-            revision = self.directory_revision
+            revision = self.directory_revision(expected, parent, refresh=refresh)
             cached = self.directory_cache.get(cache_key)
             if not refresh and cached is not None and self.clock() - cached[0] < 20:
                 self.directory_cache.move_to_end(cache_key)
@@ -671,7 +684,7 @@ class PanService:
                 active_operation.check()
                 # A read already in flight when a refresh starts may finish,
                 # but must not repopulate the freshly invalidated page cache.
-                if revision != self.directory_revision:
+                if revision != self.directory_revision(expected, parent):
                     raise PanError('PAN_PAGE_EXPIRED')
                 reply = self._slice_directory(result, cache_key, revision)
                 self.directory_cache[cache_key] = (self.clock(), deepcopy(result))
@@ -787,7 +800,7 @@ class PanService:
         return at_origin(saved['location'], url) and headers == Session(
             expected['provider'], saved['location'], saved['token']).headers()
 
-    def prepare_play(self, expected, selected, request_id=None):
+    def prepare_play(self, expected, selected, request_id=None, *, directory_key=None):
         from .pan_stream import body
         expected = scope(expected, authenticated=True)
         ticket = _attempt_id(request_id) if request_id is not None else uuid4().hex
@@ -802,7 +815,8 @@ class PanService:
             # account's directory, not an arbitrary locator supplied by a URL.
             prefix = scope_key(expected)
             matched_key = next((key for key, (_, value) in self.directory_cache.items()
-                                if key[0] == prefix and selected in value['items']), None)
+                                if (directory_key is None or key == directory_key)
+                                and key[0] == prefix and selected in value['items']), None)
             if matched_key is None:
                 raise PanError('PAN_PLAY_EXPIRED')
             parent = matched_key[1]
@@ -921,6 +935,12 @@ class PanService:
         fields = set(body)
         if action == 'pan_status' and not body:
             return self.status()
+        if action == 'pan_directory':
+            with self.lock:
+                if self.directory is None:
+                    from .pan_directory import DriveDirectory
+                    self.directory = DriveDirectory(self)
+            return self.directory.dispatch(body)
         if action == 'pan_server_activate_emby' and fields == {'source_id', 'generation', 'expected'}:
             return self.servers.activate_emby(**body, publish=self._server_publish)
         if action == 'pan_emby_direct' and fields - {'authenticated', 'open_session'} in (
@@ -1057,6 +1077,9 @@ class PanService:
             self.closed = True
             self.directory_cache.clear()
             self.directory_pages.clear()
+            self.folder_revisions.clear()
+            if self.directory is not None:
+                self.directory.close()
             self.location_hints.clear()
             for state in self.relocation_states.values():
                 state['cancelled_event'].set()

@@ -19,6 +19,8 @@ MAX_DIRECTORY_ITEMS = 10000
 SCHEMES = frozenset(('smb', 'nfs', 'dav', 'davs'))
 VIDEO_EXTENSIONS = frozenset(('.mkv', '.mp4', '.m4v', '.mov', '.avi', '.webm', '.ts',
     '.m2ts', '.mpg', '.mpeg', '.vob', '.wmv', '.flv', '.iso'))
+_VIDEO_SUFFIXES = tuple(VIDEO_EXTENSIONS)
+_INVALID_NAME = re.compile(r'[/\\:|\x00-\x1f\x7f]')
 
 
 class LibraryError(ValueError):
@@ -251,20 +253,23 @@ def joined_path(source, relative=''):
     return source.location + relative.replace('/', '\\') if '\\' in source.location else source.location + relative
 
 
+def directory_item(folder, name, *, pointers=False):
+    """One safe child, also used by the bounded local page iterator."""
+    if (not isinstance(name, str) or not name or len(name) > 4096
+            or name in ('.', '..') or _INVALID_NAME.search(name)):
+        return False
+    return folder or name.lower().endswith(_VIDEO_SUFFIXES) or (pointers and name.lower().endswith('.strm'))
+
+
 def directory_items(directories, files, *, pointers=False):
     """Only single-level listing, with no .strm/plugin execution or recursion."""
     result = []
     if (not isinstance(directories, (list, tuple)) or not isinstance(files, (list, tuple))
             or len(directories) + len(files) > MAX_DIRECTORY_ITEMS):
         raise LibraryError('DIRECTORY_TOO_LARGE')
-    extensions = tuple(VIDEO_EXTENSIONS) + ((".strm",) if pointers else ())
     for folder, names in ((True, directories), (False, files)):
         for name in names:
-            if (not isinstance(name, str) or not name or '/' in name or '\\' in name
-                    or ':' in name or '|' in name or len(name) > 4096
-                    or name in ('.', '..') or any(ord(c) < 32 or ord(c) == 127 for c in name)):
-                continue
-            if folder or name.lower().endswith(extensions):
+            if directory_item(folder, name, pointers=pointers):
                 result.append((folder, name))
     # Preserve page boundaries even for two names differing only in case.
     return tuple(sorted(set(result), key=lambda row: (not row[0], row[1].casefold(), row[1])))

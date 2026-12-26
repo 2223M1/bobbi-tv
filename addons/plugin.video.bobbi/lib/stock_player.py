@@ -68,7 +68,14 @@ class JacktookPLayer:
         handle = -1 if data.get('direct_playback_handoff') else get_addon_handle()
         handoff = standard_handoff(identity, handle, ready=lambda: not self._cinema_cancel.is_set()
             and call('standard_playback', dict(operation='current', request_id=request)).get('current') is True)
-        result = handoff.submit(identity, data)
-        self._resolution_answered = result['opened']
+        try:
+            result = handoff.submit(identity, data)
+            self._resolution_answered = result['opened']
+        except Exception:
+            # A lost Kodi acknowledgement is not permission to resolve again.
+            if handle >= 0 and handoff.state == 'submission_unknown':
+                self._resolution_answered = True
+                self._startup_failure_category = 'submission_unknown'
+            raise
         # No on_started/on_handoff callbacks: standard submission is not a
         # scoped AV-start or fullscreen confirmation. Kodi controls playback.

@@ -1,4 +1,5 @@
 import importlib.util
+from contextlib import closing
 import json
 from pathlib import Path
 import sys
@@ -113,10 +114,12 @@ def test_root_lists_sources_without_network_or_credentials(plugin):
 
 def test_browse_filters_files_and_routes_only_local_ids(plugin):
     plugin.files += ['execute.py', 'remote.strm']
+    with closing(Registry(plugin.path)) as store:
+        _, revision = store.source_snapshot(plugin.source.id)
     plugin.module.execute(17, {'action': 'browse', 'source': plugin.source.id})
     assert len(plugin.rows) == 3
     assert dict(parse_qsl(urlsplit(plugin.rows[2][0]).query)) == {
-        'action': 'play_pointer', 'source': plugin.source.id, 'relative': 'remote.strm'}
+        'action': 'play_pointer', 'source': plugin.source.id, 'relative': 'remote.strm', 'rev': revision}
     assert plugin.rows[0][1].label == 'Season 1' and plugin.rows[0][2]
     target, row, folder = plugin.rows[1]
     assert not folder and row.properties['IsPlayable'] == 'true'
@@ -124,7 +127,7 @@ def test_browse_filters_files_and_routes_only_local_ids(plugin):
     assert row.info['size'] == -1  # missing metadata is not a zero-byte file
     assert 'test-secret' not in target
     assert dict(parse_qsl(urlsplit(target).query)) == {
-        'action': 'play', 'source': plugin.source.id, 'relative': 'film.mkv'}
+        'action': 'play', 'source': plugin.source.id, 'relative': 'film.mkv', 'rev': revision}
     assert plugin.category == 'NAS'
     assert plugin.calls[0][0] == 'listdir' and not plugin.resolved
 
@@ -200,6 +203,31 @@ def test_chosen_nas_file_is_handed_off_once_not_downloaded(plugin):
     assert handle == 17 and success is True
     assert item.path == 'smb://user:test-secret@nas.example/Movies/Season%201/first.mkv'
     assert not plugin.calls and not plugin.ended and plugin.closed == 1
+
+
+def test_old_nas_page_does_not_follow_saved_credentials_through_a_b_a(plugin):
+    from dataclasses import replace
+    plugin.module.execute(17, dict(action='browse', source=plugin.source.id))
+    folder, movie = [dict(parse_qsl(urlsplit(url).query)) for url, _, _ in plugin.rows]
+    with closing(Registry(plugin.path)) as store:
+        store.save(replace(plugin.source, password='updated'))
+        store.save(plugin.source)
+    plugin.calls.clear()
+    with pytest.raises(LibraryError, match='CATALOG_AUTHORITY_CHANGED'):
+        plugin.module.execute(17, folder)
+    with pytest.raises(LibraryError, match='CATALOG_AUTHORITY_CHANGED'):
+        plugin.module.execute(17, movie)
+    assert not plugin.calls and len(plugin.resolved) == 1 and plugin.resolved[0][1] is False
+
+
+def test_source_removed_during_nas_read_prevents_headers_from_publishing_files(plugin, monkeypatch):
+    def read(path):
+        with closing(Registry(plugin.path)) as store:
+            store.remove(plugin.source.id)
+        return [], ['old.mkv']
+    monkeypatch.setattr(plugin.module.xbmcvfs, 'listdir', read)
+    plugin.module.execute(17, dict(action='browse', source=plugin.source.id))
+    assert not plugin.rows and not plugin.ended[0][1]['succeeded']
 
 
 def test_catalog_selection_resolves_exact_entry_not_first(plugin):

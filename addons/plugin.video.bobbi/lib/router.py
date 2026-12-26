@@ -221,6 +221,7 @@ ROUTE_SPECS = (
     _spec("direct", {"personal_catalog_open": "single"}, "lib.pan_playback", completion="directory", ensure_tmdb=False),
     _spec("direct", {"personal_catalog_manage": "manage"}, "lib.utils.views.personal_catalog", completion="script_or_dialog", ensure_tmdb=False),
     _spec("direct", {"pan_play": "play", "pan_history_play": "resume"}, "lib.pan_playback", completion="directory", ensure_tmdb=False),
+    _spec("direct", {"pan_vfs_play": "play"}, "lib.pan_playback", bypass_prepare_catalog=True, ensure_tmdb=False),
     _spec("direct", {"am6b_helper_pick": "helper_pick"}, "lib.clients.maintainable_ui", completion="script_or_dialog", ensure_tmdb=False),
     _spec("direct", {"am6b_home": "handle", "am6b_discovery": "handle", "bobbi_setup": "handle"}, "lib.clients.maintainable_ui", completion="directory", ensure_tmdb=False),
     _spec("direct", {"bobbi_order_episodes": "show_order_episodes"}, "lib.clients.tmdb.episode_order", completion="directory", ensure_tmdb=False),

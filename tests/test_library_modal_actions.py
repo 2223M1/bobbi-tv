@@ -20,10 +20,11 @@ def assert_action(row):
     assert not hasattr(item, 'info')  # Not a zero-byte video or a playable action.
 
 
-def test_root_modal_entries_use_kodi_script_action_not_folder_resolution(plugin):
+def test_root_management_is_an_action_and_personal_drives_are_browsable(plugin):
     plugin.module.execute(17, {})
-    for row in (plugin.rows[0], plugin.rows[2]):
-        assert_action(row)
+    assert_action(plugin.rows[0])
+    assert plugin.rows[2][2] is True
+    assert plugin.rows[2][1].properties['Bobbi.Library.Open'] == plugin.rows[2][0]
     assert plugin.rows[1][2] is True  # NAS is still a real directory.
     assert plugin.rows[3][2] is True  # Indexed library is still a directory.
 
@@ -105,9 +106,14 @@ def test_server_browser_is_also_an_action_and_closes_its_registry(plugin, monkey
     assert not plugin.ended and not plugin.rows and not plugin.resolved
 
 
-@pytest.mark.parametrize('action', ['manage', 'native_files'])
-def test_old_saved_folder_routes_still_complete_their_existing_directory_handle(plugin, monkeypatch, action):
-    monkeypatch.setitem(sys.modules, 'bobbi_platform.pan_ui', SimpleNamespace(choose_files=lambda _: None))
-    plugin.module.execute(17, {'action': action})
+def test_old_saved_management_folder_still_completes_its_existing_directory_handle(plugin):
+    plugin.module.execute(17, {'action': 'manage'})
     assert plugin.ended == [((17,), {'succeeded': False, 'cacheToDisc': False})]
     assert not plugin.resolved
+
+
+def test_saved_drive_folder_keeps_management_reachable_with_host_offline(plugin):
+    plugin.module.execute(17, {'action': 'native_files'})
+    assert plugin.ended == [((17,), {'succeeded': True, 'cacheToDisc': False})]
+    assert_action(plugin.rows[-1])
+    assert not plugin.calls and not plugin.resolved

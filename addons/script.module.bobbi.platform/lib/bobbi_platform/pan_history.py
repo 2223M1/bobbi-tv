@@ -135,6 +135,9 @@ def prepare_file_play(service, ref, expected, request_id, publish=None, *,
     binding = _receipt_binding(expected, ref)
     pagination = descriptor(expected['provider']).pagination
 
+    def folder_revision():
+        return service.directory_revision(expected, ref['parent'])
+
     def live():
         with service.lock:
             if (service.closed or request_id in service.cancelled_streams
@@ -177,7 +180,7 @@ def prepare_file_play(service, ref, expected, request_id, publish=None, *,
                 raise PanError('PAN_SELECTION_CANCELLED')
             if (state['request_id'] != request_id or state['ref_id'] != ref['id']
                     or state['parent'] != ref['parent']
-                    or state['directory_revision'] != service.directory_revision):
+                    or state['directory_revision'] != folder_revision()):
                 raise PanError('PAN_PAGE_EXPIRED')
             if state['pages_scanned'] >= MAX_TOTAL_PAGES:
                 raise PanError('PAN_BUDGET_EXHAUSTED')
@@ -299,7 +302,7 @@ def prepare_file_play(service, ref, expected, request_id, publish=None, *,
                     if pagination == 'page':
                         refreshed_folder = True
                         with service.lock:
-                            dir_revision = service.directory_revision
+                            dir_revision = folder_revision()
                         if observed_total[0] is not None:
                             expected_total[0] = observed_total[0]
                         checked_pages[(hint_page, hint_size)] = last_result
@@ -340,7 +343,7 @@ def prepare_file_play(service, ref, expected, request_id, publish=None, *,
             if (pagination == 'page' and (page, scan_size) in checked_pages
                     and dir_revision is not None):
                 with service.lock:
-                    same_rev = service.directory_revision == dir_revision
+                    same_rev = folder_revision() == dir_revision
                 if same_rev:
                     cached_result = checked_pages[(page, scan_size)]
                     if not cached_result.get('has_more'):
@@ -354,7 +357,7 @@ def prepare_file_play(service, ref, expected, request_id, publish=None, *,
             if do_refresh:
                 refreshed_folder = True
                 with service.lock:
-                    dir_revision = service.directory_revision
+                    dir_revision = folder_revision()
             if observed_total[0] is not None:
                 if expected_total[0] is None:
                     expected_total[0] = observed_total[0]
@@ -386,9 +389,9 @@ def prepare_file_play(service, ref, expected, request_id, publish=None, *,
         with service.lock:
             if service.closed or request_id in service.cancelled_streams or request_id in service.cancelled_relocations:
                 raise PanError('PAN_SELECTION_CANCELLED')
-            if dir_revision is not None and service.directory_revision != dir_revision:
+            if dir_revision is not None and folder_revision() != dir_revision:
                 raise PanError('PAN_PAGE_EXPIRED')
-            rev = dir_revision if dir_revision is not None else service.directory_revision
+            rev = dir_revision if dir_revision is not None else folder_revision()
             token = uuid4().hex
             state = dict(
                 token=token,
