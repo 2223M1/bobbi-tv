@@ -26,7 +26,7 @@
 
 只有规范的第一页 URL 可命中。参数变化、取消、缓存失效或字段不合法时，原有目录协议仍负责请求。切换档案、离开影院和主动刷新会撤销此前的内容。首页先读本地快照。已有可用快照时，所有已启用栏目同时放行。如果没有一条公开栏目可用，先启动继续观看、资料库、媒体服务器和用户钉选。已有内容、调整过首行或隐藏了继续观看的档案直接放行推荐。空档案在首页停留三秒且空闲两秒后加载推荐。六秒后只要仍在首页、没打开弹窗也没在播放，就可以加载。此流程只控制首次挂载，不影响手动打开影视墙。初次读取失败时，Kodi 的计时器会在三秒后放行。
 
-[原厂目录窗口](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/windows/GUIMediaWindow.cpp#L1575-L1607) 将插件刷新消息排到窗口初始化之后。皮肤仅在首次取得焦点且确认有子项时跳过父目录。若弹窗、载入或刷新还未结束，交给计时器。两条路径消费同一份目录标记，后续主动返回上一级不会被弹回。
+[原厂目录窗口](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/windows/GUIMediaWindow.cpp#L1575-L1607) 将插件刷新消息排到窗口初始化之后。[原厂控件](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/guilib/GUIControl.cpp#L317-L324) 先安排焦点动画，随后记录焦点状态。影院将一个不改变透明度的零时长焦点动作[排到渲染队列](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/guilib/GUIControl.cpp#L702-L727)，让 [OnFocus 回调](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/guilib/GUIControl.cpp#L791-L797) 在焦点生效后检查目录，不改变画面亮度。皮肤仅在首次取得焦点且确认有子项时跳过父目录。若弹窗、载入或刷新还未结束，交给计时器。两条路径消费同一份目录标记，后续主动返回上一级不会被弹回。
 
 原厂 Kodi 在弹窗上层仍可报告主页处于活动状态。同一个控件编号在不同窗口中可能有不同含义。后台刷新、自动更新和焦点恢复都要检查 `System.HasVisibleModalDialog`。[Kodi 18 起弃用的旧条件](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/GUIInfoManager.cpp#L9833-L9835) 在 21.3 上会静默返回假。原厂兼容检查会拒绝仍使用旧条件的安装包。
 

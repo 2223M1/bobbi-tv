@@ -65,7 +65,8 @@ def test_programme_page_returns_to_the_selected_episode_and_search_stays_scoped(
 
 def test_library_and_programme_transforms_reset_when_leaving_the_page():
     panel = VIEWS.find("include[@name='DirectoryPanel']/control[@id='50']")
-    transforms = [(n.get('condition'), n.get('start'), n.get('end')) for n in panel.findall('animation')]
+    transforms = [(n.get('condition'), n.get('start'), n.get('end')) for n in panel.findall('animation')
+                  if n.text == 'Conditional']
     source_grid = '$EXP[LibraryShelf] + !$EXP[LibraryShelfWall]'
     assert transforms == [('$EXP[PreviewShow]', '0,0', '0,290'),
                           (source_grid, '100', '80'), (source_grid, '0,0', '0,-102'),

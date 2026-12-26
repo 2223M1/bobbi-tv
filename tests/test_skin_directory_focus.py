@@ -272,3 +272,14 @@ def test_missing_focus_repair_requires_a_delivered_bobbi_directory_without_a_mod
                     'Integer.IsGreater(Container(50).NumItems,0)': number==50,
                     'String.IsEmpty(Container.Property(Bobbi.Search.State))': number!=9080}
         assert [a.text for a in timer.findall('onstart') if enabled(a.get('condition'), controls)] == [f'SetFocus({number})']
+
+
+def test_first_card_checks_the_bound_list_after_focus_without_a_visual_fade():
+    view = ET.parse(SKIN/'Includes_Views.xml')
+    panel = view.find("include[@name='DirectoryPanel']/control[@id='50']")
+    focus = [a for a in panel.findall('animation') if a.text=='Focus']
+    assert len(focus)==1
+    assert focus[0].get('effect')=='fade' and focus[0].get('reversible')=='false'
+    assert focus[0].get('start')==focus[0].get('end')=='100'
+    assert focus[0].get('time')=='0' and focus[0].get('delay')=='1'
+    assert all('DirectoryFirstFocus' in c.get('condition','') for c in panel.findall('onfocus'))
