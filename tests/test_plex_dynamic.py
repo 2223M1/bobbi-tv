@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, parse_qsl, urlsplit
 
 import pytest
 
-from bobbi_core.library_contract import Source
+from bobbi_core.library_contract import LibraryError, Source
 from bobbi_platform.emby_dynamic import execute, execute_home_rail, projection
 from bobbi_platform.emby_session import EmbyInvalidationHub, EmbySessionReporter
 from bobbi_platform.emby_ws_client import ws_accept_digest
@@ -23,6 +23,7 @@ from bobbi_platform.libraries import Registry
 from bobbi_platform.pan_accounts import PanError
 from bobbi_platform.server_plex import Client, notification
 from bobbi_platform.source_streams import SourceStreams, local_media_url
+from bobbi_platform.standard_session import StandardSession
 from test_emby_primary_artwork import PNG
 from test_library_plugin import plugin
 
@@ -46,6 +47,7 @@ def video(key='42', kind='movie'):
 @pytest.fixture
 def pms():
     state = SimpleNamespace(calls=[], writes=[], item=video(), size=100, sid='pms1', invalid_offset=False,
+                            headers_only=False, mixed_hub=False,
                             before=lambda path: None)
 
     class Handler(BaseHTTPRequestHandler):
@@ -62,7 +64,7 @@ def pms():
             assert 'fixture-secret' not in self.path
             assert self.headers.get('X-Plex-Token') == (None if path == '/identity' else 'fixture-secret')
             assert self.headers.get('X-Plex-Client-Identifier') == 'a' * 32
-            value, status, raw = None, 200, b''
+            value, status, raw, pagination = None, 200, b'', {}
             if path == '/:/websocket/notifications':
                 assert not args and self.headers.get('Upgrade') == 'websocket'
                 self.send_response(101)
@@ -90,15 +92,24 @@ def pms():
                     for row in items:
                         row['type'] = 'collection'
                 value = dict(librarySectionID=1, totalSize=41, offset=start + int(state.invalid_offset), Metadata=items)
+                pagination = {'X-Plex-Container-Start': start, 'X-Plex-Container-Total-Size': 41}
+                if state.headers_only:
+                    value = dict(librarySectionID=1, size=len(items), Metadata=items)
             elif path == '/library/metadata/3/children':
                 row = dict(video('4', 'episode'), grandparentTitle='Story', parentIndex=1, index=2,
                            parentRatingKey='3', grandparentRatingKey='2', grandparentGuid='tmdb://425')
                 value = dict(size=1, Metadata=[row])
             elif path == '/hubs/continueWatching':
                 value = dict(Hub=[
-                    dict(hubIdentifier='home.continue', Metadata=[video(), video(), dict(video('91'), source='commercial')]),
+                    dict(hubIdentifier='home.continue', Metadata=[
+                        dict(video(), source='server://pms1/com.plexapp.plugins.library'),
+                        dict(video('91'), source='provider://tv.plex.vod'),
+                        dict(video('92'), source='server://other/com.plexapp.plugins.library')]),
                     dict(hubIdentifier='home.ondeck', Metadata=[video('43', 'episode')]),
                     dict(hubIdentifier='ad', Metadata=[video('44')])])
+                if state.mixed_hub:
+                    value['Hub'].pop(1)
+                    value['Hub'][0]['Metadata'].extend([video('45', 'episode'), dict(video('46', 'episode'), viewOffset=0)])
             elif path == '/hubs/search':
                 value = dict(Hub=[dict(Metadata=[video(), dict(video('45'), key='https://wrong.invalid/')]),
                                   dict(Directory=[dict(ratingKey='7', type='show', title='Series')])])
@@ -118,6 +129,8 @@ def pms():
             if value is not None:
                 raw = json.dumps(dict(MediaContainer=value)).encode()
             self.send_response(status)
+            for key, val in pagination.items():
+                self.send_header(key, str(val))
             if status == 206:
                 self.send_header('Content-Range', f'bytes {start}-{end}/{state.size}')
                 self.send_header('Content-Type', 'video/x-matroska')
@@ -162,6 +175,10 @@ def test_gateway_serves_real_range_and_revokes_the_old_address(tmp_path, registe
     with closing(SourceStreams(tmp_path, lambda: True)) as gateway:
         result = gateway.open(body)
         assert [h.get('Range') for _, path, _, h in pms.calls if '/library/parts/' in path] == ['bytes=0-0']
+        pms.size += 1
+        with pytest.raises(LibraryError, match='SOURCE_STREAM_CHANGED'):
+            gateway.open(dict(body, request_id='c' * 32))
+        pms.size -= 1
         url = local_media_url(result)
         assert 'fixture-secret' not in str(result) and pms.base not in str(result)
         assert result['identity_mode'] == 'strong_etag' and url.endswith('video.mkv')
@@ -271,13 +288,40 @@ def test_kodi_directory_to_pinned_library_and_hub_resume_uses_only_local_routes(
         assert not is_folder and params['id'] == '42' and params['resume_mode'] == 'resume'
         assert card.properties['IsPlayable'] == 'true' and card.properties['PercentPlayed'] == '42'
         assert not any('/library/metadata/42' in path for _, path, *_ in pms.calls)
-        plugin.module.execute(17, params)
+        session = StandardSession(host.playback_accounts)
+        host.bind_owner(session.dispatch)
+        # The standard owner drains Kodi requests on the resident thread.
+        invoker = Thread(target=plugin.module.execute, args=(17, params), daemon=True)
+        invoker.start()
+        deadline = time.monotonic() + 6
+        while invoker.is_alive() and time.monotonic() < deadline:
+            host.tick()
+            invoker.join(.01)
+        assert not invoker.is_alive()
         assert plugin.resolved[-1][:2] == (17, True)
         played = plugin.resolved[-1][2]
         assert '/stream/' in played.path and 'fixture-' not in played.path and '|' not in played.path
         assert float(played.properties['StartOffset']) == 42
+        assert session.current['request_id'] == played.properties['bobbi.standard.request']
+        data = session.current['data']
+        assert data['_owned_source']['provider'] == 'plex' and data['_owned_source']['media_source_id'] == '84'
+        assert data['_osd']['chapters'] == [[0, 'Chapter 1']]
+        assert data['_osd']['markers'] == dict(intro=1000, after_intro=5200, credits=90000)
+        assert data['_osd']['audio'] == ['Atmos']
+        assert '/private' not in str(data) and 'fixture-secret' not in str(data)
         assert not pms.writes and not (tmp_path / 'media-index.sqlite3').exists()
         assert not list(tmp_path.rglob('MyVideos*.db'))
+
+
+def test_switching_back_does_not_revive_old_plex_page_play_or_mark_urls(plugin, registered):
+    pms = registered
+    for source in (replace(pms.source, id='c' * 32, metadata=dict(pms.source.metadata, user_id='2')), pms.source):
+        pms.store.save(source, activate_server=pms.store.server_binding('plex')[1])
+    assert pms.store.source_snapshot(pms.source.id)[1] != pms.generation
+    for route in (dict(action='emby_page', parent='folder:section_1'), dict(action='emby_play', id='42'),
+                  dict(action='emby_mark', id='42', op='played')):
+        plugin.module.execute(17, dict(route, source=pms.source.id, revision=pms.generation))
+    assert not pms.calls and not plugin.rows and not any(ok for _, ok, _ in plugin.resolved)
 
 
 def test_standard_directory_cards_one_read_per_page_and_safe_art(pms):
@@ -303,6 +347,9 @@ def test_standard_directory_cards_one_read_per_page_and_safe_art(pms):
     pms.invalid_offset = True
     with pytest.raises(PanError, match='REPLY_INVALID'):
         client.page_rows('folder:section_1', 2, 20)
+    pms.headers_only = True
+    page, total = client.page_rows('folder:section_1', 2, 20)
+    assert total == 41 and page[0]['Id'] == '20' and page[-1]['Id'] == '39'
 
 
 def test_only_local_hubs_and_no_detail_requests(pms):
@@ -317,11 +364,14 @@ def test_only_local_hubs_and_no_detail_requests(pms):
         with pytest.raises(PanError):
             pms.client.page_rows(parent, 1, 20)
     assert len(pms.calls) == len(views)
+    pms.mixed_hub = True
+    [next_episode], total = pms.client.page_rows('view:nextup', 1, 20)
+    assert total == 1 and next_episode['Id'] == '46'
 
 
 def test_exact_part_selection_tracks_and_segments(pms):
     detail = pms.client._item('42')
-    assert pms.calls[-1][2] == dict(includeMarkers=['1'], includeChapters=['1'])
+    assert pms.calls[-1][2] == dict(includeMarkers=['1'], includeChapters=['1'], includeGuids=['1'])
     assert detail['RunTimeTicks'] == 1000000000
     assert detail['IntroEndPositionTicks'] == 52000000 and detail['CreditsStartPositionTicks'] == 900000000
     assert detail['Chapters'] == [dict(StartPositionTicks=0, Name='Chapter 1')]
@@ -334,16 +384,10 @@ def test_exact_part_selection_tracks_and_segments(pms):
     assert sub['Language'] == 'zho' and sub['IsExternal'] and sub['IsForced']
     grant = pms.client.prepare_playback('42', '84')
     assert grant['size'] == 100 and not any('/library/parts/' in call[1] for call in pms.calls)
-    opened = pms.client.open_playback_session('42', '84')
-    assert opened['url'] == pms.base + '/library/parts/84/735/file.mkv'
-    assert opened['size'] == 100 and opened['if_match'] == '"edition1"'
-    assert opened['identity_mode'] == 'strong_etag' and 'fixture-secret' not in str(opened)
+    assert grant['url'] == pms.base + '/library/parts/84/735/file.mkv' and 'fixture-secret' not in str(grant)
     for invalid in ('42', '82', '85'):
         with pytest.raises(PanError, match='FILE_CHANGED'):
-            pms.client.open_playback_session('42', invalid)
-    pms.size += 1
-    with pytest.raises(PanError, match='FILE_CHANGED'):
-        pms.client.open_playback_session('42', '84')
+            pms.client.prepare_playback('42', invalid)
     parts = pms.item['Media'][0]['Part']
     parts.append(dict(parts[0], id=85, key='/library/parts/85/735/file.mkv'))
     detail = pms.client._item('42')
@@ -351,13 +395,17 @@ def test_exact_part_selection_tracks_and_segments(pms):
 
 
 def _body(pms):
-    opened = pms.client.open_playback_session('42', '84')
+    opened = pms.client.prepare_playback('42', '84')
     return dict(ItemId='42', MediaSourceId='84', PlaySessionId=opened['play_session_id'],
                 Baseline=dict(PlaybackPositionTicks=420000000, Played=False), PositionTicks=470001111)
 
 
 def test_timeline_posts_only_confirmed_ms_and_uses_session_header(pms):
     body = _body(pms)
+    with pytest.raises(PanError, match='PAN_ACCOUNT_CHANGED'):
+        pms.client.report_playback('start', body)
+    assert not pms.writes
+    pms.client.before_write = lambda: None
     for ev, state in [('start', 'playing'), ('progress', 'paused'), ('stop', 'stopped')]:
         pms.client.report_playback(ev, dict(body, IsPaused=ev == 'progress'))
         method, query = pms.writes[-1]
@@ -378,6 +426,7 @@ def test_timeline_posts_only_confirmed_ms_and_uses_session_header(pms):
                                     'multi', 'cancel', 'origin', 'missing-session', 'no-clock', 'wrong-duration'])
 def test_no_write_after_conflict_or_untrusted_selection(pms, change):
     body = _body(pms)
+    pms.client.before_write = lambda: pytest.fail('Invalid playback reached the write fence')
     item = pms.item
     if change == 'other-device':
         item['viewOffset'] += 1000

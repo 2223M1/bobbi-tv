@@ -109,13 +109,24 @@ class Link:
         self.pin, self.code = number(pin.get('id'), 1), pin['code']
         lifetime = min(180, number(pin.get('expiresIn', 120), 1))
         self.pin_expires = self.host.clock() + lifetime
+        self.poll_retries = 2
         self.phase = 'poll'
         return dict(code=self.code, expires=lifetime)
 
     def poll(self):
         if self.host.clock() >= self.pin_expires:
             raise PanError('PAN_QR_EXPIRED')
-        value = self.cloud.request('/api/v2/pins/' + str(self.pin))
+        try:
+            value = self.cloud.request('/api/v2/pins/' + str(self.pin))
+        except PanError as error:
+            if str(error) == 'PAN_SERVER_NOT_FOUND':
+                raise PanError('PAN_QR_EXPIRED') from None
+            if str(error) != 'PAN_NETWORK_ERROR' or self.poll_retries == 0:
+                raise
+            # Retry only the next scheduled read. Never repeat a POST or
+            # an uncertain save, and never extend the code's original TTL.
+            self.poll_retries -= 1
+            return dict(waiting=True)
         if (type(value) is not dict or value.get('id') != self.pin or value.get('code', self.code) != self.code
                 or value.get('clientIdentifier', self.source_id) != self.source_id):
             raise PanError('PAN_REPLY_INVALID')
@@ -124,8 +135,7 @@ class Link:
         if not value.get('authToken'):
             return dict(waiting=True)
         secret = token(value['authToken'])
-        self.cloud = self._session(PLEX_ACCOUNT, secret)
-        account = self.cloud.request('/api/v2/user')
+        account = self._session(PLEX_ACCOUNT, secret).request('/api/v2/user')
         if type(account) is not dict:
             raise PanError('PAN_REPLY_INVALID')
         owner = ident(account.get('id'))

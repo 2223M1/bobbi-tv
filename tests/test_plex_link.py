@@ -5,6 +5,7 @@ from io import BytesIO
 import json
 import sys
 from types import SimpleNamespace
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -221,6 +222,26 @@ def test_cancel_before_first_worker_request_never_opens_a_pin(app):
         app.host.dispatch('pan_plex_link', dict(step='start', attempt=attempt, source_id=None, generation=None,
                           binding=[None, None, None], address='', discovered_id=''))
     assert not app.wire.requests and app.host.plex_link is None
+
+
+def test_only_a_transient_pin_read_is_retried_within_the_original_lifetime(app):
+    app.command('start')
+    def fail(_):
+        raise OSError()
+    app.wire.before = fail
+    for _ in range(2):
+        assert app.command('poll') == dict(waiting=True)
+    with pytest.raises(PanError, match='NETWORK_ERROR'):
+        app.command('poll')
+    assert [row[0] for row in app.wire.requests] == ['POST', 'GET', 'GET', 'GET']
+    app.wire.before = lambda _: None
+    app.command('start')
+    def expired(_):
+        raise HTTPError('https://plex.tv', 404, 'expired', None, BytesIO())
+    app.wire.before = expired
+    with pytest.raises(PanError, match='QR_EXPIRED'):
+        app.command('poll')
+    assert not app.store.sources()
 
 
 @pytest.mark.parametrize('address', ['https://alien.invalid', 'http://192.168.8.9:32400',

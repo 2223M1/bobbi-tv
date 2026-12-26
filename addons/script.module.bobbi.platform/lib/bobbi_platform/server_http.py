@@ -275,6 +275,19 @@ class Session:
                     pending.extend((child, depth + 1) for child in node.values())
                 elif type(node) is list:
                     pending.extend((child, depth + 1) for child in node)
+            if (self.provider == 'plex' and query and 'X-Plex-Container-Size' in query
+                    and type(value) is dict and type(value.get('MediaContainer')) is dict):
+                # PMS may send only the pagination headers. If both forms
+                # exist they must describe the same window of the library.
+                container = value['MediaContainer']
+                for suffix, field in (('Start', 'offset'), ('Total-Size', 'totalSize')):
+                    fields = reply.headers.get_all('X-Plex-Container-' + suffix, [])
+                    if not fields:
+                        continue
+                    if len(fields) != 1 or not re.fullmatch('[0-9]{1,18}', fields[0]):
+                        raise PanError('PAN_REPLY_INVALID')
+                    if container.setdefault(field, int(fields[0])) != int(fields[0]):
+                        raise PanError('PAN_REPLY_INVALID')
             return value
         except PanError:
             raise
