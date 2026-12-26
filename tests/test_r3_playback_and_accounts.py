@@ -12,7 +12,7 @@ import pytest
 
 from bobbi_core.file_ref import from_selected
 from bobbi_core.library_contract import Item, LibraryError, Source, vfs_source
-from bobbi_core.playback_authority import PlaybackAuthority
+from bobbi_platform.standard_session import StandardSession
 from bobbi_platform import account_dialog, cloud_hub, library_ui, server_ui
 from bobbi_platform.account_manager import AccountManager
 from bobbi_platform.catalog_service import CatalogService
@@ -99,15 +99,12 @@ def _switch_emby(servers, store, target):
 
 
 def test_r3_pb01_indexed_emby_stream_and_authority_survive_switches_and_revoke_on_real_changes(tmp_path):
-    from test_playback_authority import Native, row
-
     profile_live = [True]
     servers, store, pans, playback, a, b = _make_emby_pair(tmp_path, current=lambda: profile_live[0])
     registered = store.save_directory('Existing Emby Movies', a, 'root')
     catalog = CatalogService(tmp_path, pans)
-    native = Native()
-    authority = PlaybackAuthority(native)
-    authority.configure_accounts(playback)
+    events = []
+    session = StandardSession(playback, observer=events.append)
     try:
         task = catalog.start_scan(a, registered['id'])['task_id']
         catalog.worker.join(3)
@@ -122,33 +119,17 @@ def test_r3_pb01_indexed_emby_stream_and_authority_survive_switches_and_revoke_o
         seen = []
         pans.streams.session_factory = lambda: Upstream(seen)
 
-        snapshot = authority.dispatch(dict(operation='snapshot'))
-        state = authority.dispatch(dict(
-            operation='select',
-            boot_id=snapshot['boot_id'],
-            epoch=snapshot['epoch'],
-            request_id='1' * 32,
-            selection_identity='server-file',
-            account_scope=a,
-        ))
-        args = dict(boot_id=state['boot_id'], epoch=state['epoch'], request_id='1' * 32)
-        assert authority.dispatch(dict(
-            args,
-            operation='bind_file',
-            selection_identity='server-file',
-            file_identity='server-file|part',
-            url_sha256='b' * 64,
-            file_evidence='USER_CONFIRMED_FILE',
-        )) == {'bound': True}
-        assert authority.dispatch(dict(args, operation='claim_start', route='player_play'))['status'] == 'CLAIMED'
-        native.current = row('1' * 32, 'server-file|part', url_sha256='b' * 64)
-        authority.refresh()
+        session.select(ticket, a)
+        assert session.register(ticket, dict(request_id=ticket, _account=a, url=ready['url']))['accepted']
+        assert session.observe(ticket, ready['url'], 1., 3600.)
 
-        # Switch default browse account 25 times back and forth: admitted stream & authority stay live!
+        # Repeated changes to the default browsing user never retarget this file.
         for idx in range(25):
             _switch_emby(servers, store, b if idx % 2 == 0 else a)
-            authority.account_changed()
-            assert not authority.owner.desired['cancelled']
+            session.tick(playing=True)
+            assert session.current_request(ticket)
+            assert session.observe(ticket, ready['url'], idx + 2., 3600.)
+            assert session.current['account'] == a
             status, _, body = read(ready['url'])
             assert status == 206 and body == b'cdef'
 
@@ -172,16 +153,21 @@ def test_r3_pb01_indexed_emby_stream_and_authority_survive_switches_and_revoke_o
         assert status_prof in (404, 503) and body_prof != b'cdef'
         profile_live[0] = True
 
-        # Password/token change on A revokes A's retained playback scope and stops PlaybackAuthority!
+        # Retire only the original request and stop serving its ranges. Stock
+        # Kodi has no conditional global Stop and does not need one here.
         src_a, rev_a = store.source_snapshot(a['source_id'])
         store.save(replace(src_a, password='rotated-secret'), expected_snapshot=(src_a, rev_a))
         assert not playback.is_current(a)
-        authority.account_changed()
-        assert authority.owner.desired['cancelled']
-        assert native.commands[-1]['action'] == 'stop'
+        session.tick(playing=True)
+        assert not session.current_request(ticket)
+        assert not session.observe(ticket, ready['url'], 22., 3600.)
+        terminal = [event for event in events if event['event'] == 'TERMINAL']
+        assert len(terminal) == 1 and terminal[0]['reason'] == 'ACCOUNT_CHANGED'
+        assert terminal[0]['request_id'] == ticket
         status_after_pw, _, body_after_pw = read(ready['url'])
         assert status_after_pw in (404, 503) and body_after_pw != b'cdef'
     finally:
+        session.close()
         catalog.close()
         pans.close()
         store.close()
