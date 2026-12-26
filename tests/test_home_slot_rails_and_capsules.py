@@ -497,6 +497,7 @@ def test_switch_emby_account_invalidates_both_cached_home_rails_even_at_same_ser
 
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
         getCondVisibility=lambda _: True, getInfoLabel=lambda _: ''))
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(getCurrentWindowId=lambda: 10000))
     spec = importlib.util.spec_from_file_location('home_rail_widget_refresh',
         ROOT / 'addons/plugin.video.bobbi/lib/services/widget_refresh.py')
     refresh = importlib.util.module_from_spec(spec)

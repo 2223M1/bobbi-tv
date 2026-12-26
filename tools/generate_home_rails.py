@@ -693,6 +693,9 @@ def render_hero(spec, *, root=ROOT):
         item = f'Container({i}).ListItem'
         for field in ('fanart', 'tvshow.fanart'):
             _value(art, f'$INFO[{item}.Art({field})]', condition + f' + !String.IsEmpty({item}.Art({field}))')
+        if rail['route'] == 'continue_watching':
+            _value(art, 'bobbi/welcome-coast.jpg',
+                   condition + f' + String.IsEqual({item}.Property(Bobbi.Resume.Action),add)')
         if rail['layout'] == 'wide' and _is_resume_rail(rail):
             _value(art, f'$INFO[{item}.Art(thumb)]', condition + f' + !String.IsEmpty({item}.Art(thumb))')
     for position in range(8):
@@ -723,14 +726,17 @@ def render_hero(spec, *, root=ROOT):
             prop = f'Container({i}).ListItem.Property(Bobbi.Resume.Action)'
             status.append(f'[{condition} + !String.IsEmpty({prop})]')
             for action, glyph, label, message in (
-                ('add', 'plus', (31563, '添加来源'), (31996, '按确定添加网盘、媒体服务器、本地目录或 U 盘')),
+                ('add', 'plus', (31563, '添加来源'), (31996, '连接你的网盘、媒体服务器、本地目录或 U 盘')),
                 ('retry', 'refresh', (31978, '重试'), (31579, '按确定重试')),
             ):
                 selected = f'{condition} + String.IsEqual({prop},{action})'
                 _value(icon, f'bobbi/glass/icons/{glyph}.png', selected)
                 _value(play_lbl, f'$LOCALIZE[{label[0]}]' if localized else label[1], selected)
                 _value(hint, f'$LOCALIZE[{message[0]}]' if localized else message[1], selected)
-                _value(caption, f'$INFO[Container({i}).ListItem.Label]', selected)
+                title = '$INFO[Container(%d).ListItem.Label]' % i
+                if action == 'add':
+                    title = '$LOCALIZE[31998]' if localized else '波比影院'
+                _value(caption, title, selected)
         _value(caption, f'{rtitle}  ·  $INFO[Container({i}).ListItem.Label]', condition)
         if rail['route'] == 'personal_catalog':
             _value(hint, '$LOCALIZE[31565]' if localized else '按确定打开  ·  网盘与 NAS 在「我的」里添加或管理', condition)

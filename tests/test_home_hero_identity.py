@@ -88,3 +88,13 @@ def test_empty_home_and_failed_history_use_an_action_without_playback_controls()
     assert group.find(".//control[@id='9681']") is not None
     secondary = group.find("control[visible='!$EXP[BobbiHeroStatus]']")
     assert secondary is not None and secondary.find(".//control[@id='9684']") is not None
+
+
+def test_selected_profile_art_precedes_the_offline_welcome_plate():
+    xml = ET.fromstring(generator.render_hero(generator.load_spec(ROOT / generator.SPEC)))
+    values = list(xml.find("variable[@name='HeroArt']"))
+    plate, = (v for v in values if v.text == 'bobbi/welcome-coast.jpg')
+    assert (ROOT / generator.SKIN.parent / 'media' / plate.text).is_file()
+    assert 'String.IsEqual(Container(9810).ListItem.Property(Bobbi.Resume.Action),add)' in plate.get('condition')
+    assert any('Container(9810).ListItem.Art(fanart)' in v.text for v in values[:values.index(plate)])
+    assert all('Container(9810)' in v.get('condition') for v in values if 'welcome-coast' in v.text)

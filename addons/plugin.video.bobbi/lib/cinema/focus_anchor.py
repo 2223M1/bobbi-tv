@@ -126,7 +126,7 @@ class HomeRailLifecycle:
         self.window.setProperty(key, value)
         return changed
 
-    def _bump_account_rails(self, changed_providers=None, *, closing=False):
+    def _bump_account_rails(self, changed_providers=None):
         if changed_providers is None:
             targets = self._account_rails
         else:
@@ -137,13 +137,6 @@ class HomeRailLifecycle:
         for rail_key in targets:
             bump(self.window, rail_key)
         from bobbi_platform.home_rails_meta import HOME_PIN_SLOTS
-        if closing:
-            # Supersede in-flight requests without re-entering the skin lock
-            # Kodi holds while it waits for this service on a profile switch.
-            # An unbound slot has no provider to wake.
-            for key in HOME_PIN_SLOTS:
-                bump(self.window, key)
-            return
         try:
             from xbmc import getCondVisibility
         except ImportError:
@@ -163,8 +156,11 @@ class HomeRailLifecycle:
             acct_changed = self._set_prop(RailProperties.account_key(provider), '')
             if scope_changed or acct_changed:
                 changed_providers.add(provider)
-        if changed_providers:
-            self._bump_account_rails(changed_providers, closing=closing)
+        # A logout on a live page needs replacement rows. When Kodi unloads
+        # the skin, clear the same authority but do not submit new requests
+        # to the departing profile. Kodi aborts its existing directory handles.
+        if changed_providers and not closing:
+            self._bump_account_rails(changed_providers)
 
     def changed(self, previous, current):
         self.dirty = True

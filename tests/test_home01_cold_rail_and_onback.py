@@ -83,10 +83,19 @@ def test_unauthenticated_cold_boot_does_not_fire_spurious_revision_bumps(monkeyp
     controller.tick()
     assert props["Bobbi.Rail.Scope.quark"]
     assert props["Bobbi.Rail.Revision.continue_watching"] == "1"
-    # Logging out / closing MUST revoke and bump again.
-    controller.close()
+    # Logout on the active UI still refreshes. Unloading it must revoke
+    # without sending another directory request to the closing service.
+    pans.change("quark", account_id="", epoch=2, authenticated=False)
+    controller.tick()
     assert props["Bobbi.Rail.Scope.quark"] == ""
     assert props["Bobbi.Rail.Revision.continue_watching"] == "2"
+    pans.change("quark", account_id="quark:" + "b" * 64, epoch=3, authenticated=True)
+    controller.tick()
+    assert props["Bobbi.Rail.Scope.quark"]
+    assert props["Bobbi.Rail.Revision.continue_watching"] == "3"
+    controller.close()
+    assert props["Bobbi.Rail.Scope.quark"] == ""
+    assert props["Bobbi.Rail.Revision.continue_watching"] == "3"
 
 
 def test_continue_watching_menu_bypasses_legacy_prepare_catalog(monkeypatch):

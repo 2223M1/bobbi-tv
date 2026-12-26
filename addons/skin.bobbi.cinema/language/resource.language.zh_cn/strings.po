@@ -2473,9 +2473,13 @@ msgid "Show"
 msgstr "打开字幕"
 
 msgctxt "#31996"
-msgid "Press OK to add a cloud drive, media server, local folder or USB drive"
-msgstr "按确定添加网盘、媒体服务器、本地目录或 U 盘"
+msgid "Connect a cloud drive, media server, local folder or USB drive"
+msgstr "连接你的网盘、媒体服务器、本地目录或 U 盘"
 
 msgctxt "#31997"
 msgid "Free memory"
 msgstr "可用内存"
+
+msgctxt "#31998"
+msgid "Bobbi Cinema"
+msgstr "波比影院"
