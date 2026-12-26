@@ -234,6 +234,12 @@ def main():
             pass
         return
     dialog = xbmcgui.Dialog()
+    if len(sys.argv) > 1 and sys.argv[1] in ('device_health', 'remote_setup', 'device_tools'):
+        if len(sys.argv) != 2:
+            raise ValueError('INVALID_DEVICE_ACTION')
+        from bobbi_platform.device_tools import show
+        show(dialog, sys.argv[1])
+        return
     if sys.argv[1:] == ['ui_sound_volume']:
         from bobbi_platform.ui_sounds import show_volume
         show_volume(dialog)
@@ -342,10 +348,12 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == 'updates':
         show_updates(dialog)
         return
+    from bobbi_platform.paths import ProfileBinding
+    menu_profile = ProfileBinding()
     system = 'android' if xbmc.getCondVisibility('System.Platform.Android') else 'kodi'
     capabilities = probe(rpc, system)
     helper = helper_state(pair_path)
-    while not xbmc.Monitor().abortRequested():
+    while menu_profile.is_current() and not xbmc.Monitor().abortRequested():
         from bobbi_platform.library_ui import registry
         library_store = None
         try:
@@ -357,18 +365,24 @@ def main():
             if library_store is not None:
                 library_store.close()
         rows = steps(capabilities, config['library_root'], helper, library_count)
+        if xbmc.getSkinDir() == 'skin.bobbi.cinema':
+            rows.insert(0, ('home_layout', _tr(32073, '首页布局', 'Home layout')))
         if sys.argv[1:] == ['first_run'] and capabilities.get('standard_playback') is True:
             # Keep Kodi's normal confirmation. Optional sources and BT setup
             # must not hide the shortest route into an already usable cinema.
             rows.sort(key=lambda row: row[0] != 'cinema')
-        if xbmc.getSkinDir() == 'skin.bobbi.cinema':
-            rows.insert(0, ('home_layout', _tr(32073, '首页布局', 'Home layout')))
         rows.append(('ui_sound_volume', _tr(32099, '界面音效音量', 'Interface sound volume')))
+        rows.insert(1, ('remote_setup', _tr(32105, '手机遥控 · Yatse / iOS', 'Phone remote · Yatse / iOS')))
+        rows.append(('device_tools', _tr(32107, 'USB、遥控器与档案备份', 'USB, remotes & profile backup')))
         choice = dialog.select(_tr(32035, '影院设置', 'Cinema Setup'), [label for _, label in rows])
-        if choice < 0:
+        if not 0 <= choice < len(rows) or not menu_profile.is_current():
             return
         action = rows[choice][0]
-        if action == 'home_layout':
+        if action in ('remote_setup', 'device_tools'):
+            from bobbi_platform.device_tools import show
+            if show(dialog, action) == 'NAVIGATED':
+                return
+        elif action == 'home_layout':
             from bobbi_platform.home_layout_presets import show_home_layout
             show_home_layout(dialog)
         elif action == 'ui_sound_volume':

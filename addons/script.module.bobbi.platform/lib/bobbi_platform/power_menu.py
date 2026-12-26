@@ -130,7 +130,8 @@ def open_interface_language() -> bool:
 def _read_sysfs_line(path: Path) -> str:
     try:
         if path.is_file():
-            return path.read_text(encoding='utf-8', errors='replace').splitlines()[0].strip()
+            with path.open('r', encoding='utf-8', errors='replace') as stream:
+                return stream.readline(256).strip()
     except OSError:
         pass
     return ''
@@ -160,7 +161,8 @@ def collect_display_summary(*, get_info=None, rpc_call=None, sysfs_root: Path = 
                 screen_mode = str(mode_val['value'])
         except (OSError, RuntimeError, ValueError):
             pass
-    hdmi_mode = _read_sysfs_line(sysfs_root / 'amhdmitx/amhdmitx0/disp_mode') or 'N/A'
+    hdmi_mode = (_read_sysfs_line(sysfs_root / 'amhdmitx/amhdmitx0/disp_mode')
+                 or _read_sysfs_line(sysfs_root / 'display/mode') or 'N/A')
     fb_axis = _read_sysfs_line(sysfs_root / 'graphics/fb0/window_axis') or 'N/A'
     return {
         'gui_resolution': gui_res,

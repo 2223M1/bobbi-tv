@@ -425,3 +425,19 @@ msgstr "无法确认音量。请在 Kodi 的“系统 → 音频”中检查界�
 msgctxt "#32104"
 msgid "GUI sounds are off or no sound theme is selected. Open Kodi audio settings?"
 msgstr "Kodi 已关闭界面音效或未选择音效包。要打开系统音频设置吗？"
+
+msgctxt "#32105"
+msgid "Phone remote · Yatse / iOS"
+msgstr "手机遥控 · Yatse / iOS"
+
+msgctxt "#32106"
+msgid "Device health check"
+msgstr "一键设备体检"
+
+msgctxt "#32107"
+msgid "USB, remotes & profile backup"
+msgstr "USB、遥控器与档案备份"
+
+msgctxt "#32108"
+msgid "Paste a link or share code"
+msgstr "粘贴地址或分享码"

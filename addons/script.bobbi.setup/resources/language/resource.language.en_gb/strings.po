@@ -425,3 +425,19 @@ msgstr ""
 msgctxt "#32104"
 msgid "GUI sounds are off or no sound theme is selected. Open Kodi audio settings?"
 msgstr ""
+
+msgctxt "#32105"
+msgid "Phone remote · Yatse / iOS"
+msgstr ""
+
+msgctxt "#32106"
+msgid "Device health check"
+msgstr ""
+
+msgctxt "#32107"
+msgid "USB, remotes & profile backup"
+msgstr ""
+
+msgctxt "#32108"
+msgid "Paste a link or share code"
+msgstr ""

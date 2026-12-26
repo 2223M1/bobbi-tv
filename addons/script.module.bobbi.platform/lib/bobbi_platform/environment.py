@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 from urllib.parse import urlsplit
 
@@ -12,6 +13,72 @@ DEFAULTS = {
     'audio': 'original', 'subtitles': 'zh', 'transcode': False,
     'library_root': '', 'cd2_url': '', 'helper_url': '',
 }
+
+
+def coreelec(os_release=Path('/etc/os-release')):
+    """Identify the host without importing installation or update code."""
+    if sys.platform != 'linux':
+        return False
+    try:
+        return any(line.strip().lower() in ('id=coreelec', 'id="coreelec"', "id='coreelec'")
+                   for line in os_release.read_text(encoding='utf-8').splitlines())
+    except (OSError, UnicodeError):
+        return False
+
+
+class DeviceSession:
+    """Hold the profile and skin that opened this dialog, including during confirmation."""
+
+    def __init__(self):
+        import xbmc
+        import xbmcvfs
+        from .i18n import is_english
+        from .kodi import rpc
+        from .paths import ProfileBinding
+
+        self.binding = ProfileBinding()
+        self._translate = xbmcvfs.translatePath
+        self.profile = self._root('profile')
+        self.master = self._root('masterprofile')
+        self.english = is_english()
+        self.info = xbmc.getInfoLabel
+        self.rpc = rpc
+        self.execute = xbmc.executebuiltin
+        self._skin = xbmc.getSkinDir
+        self.skin = self._skin()
+        self._visible = xbmc.getCondVisibility
+        self._abort = xbmc.Monitor().abortRequested
+        self._playing = xbmc.Player().isPlaying
+        self._revoked = False
+
+    def _root(self, key):
+        path = Path(self._translate('special://' + key + '/'))
+        if not path.is_absolute():
+            raise ValueError('PROFILE_UNAVAILABLE')
+        return path.resolve()
+
+    def text(self, zh, en):
+        return en if self.english else zh
+
+    def current(self):
+        if self._revoked:
+            return False
+        try:
+            self._revoked = (self._abort() or self._skin() != self.skin
+                             or self._root('profile') != self.profile or self._root('masterprofile') != self.master
+                             or not self.binding.is_current())
+        except (OSError, RuntimeError, ValueError):
+            self._revoked = True
+        return not self._revoked
+
+    def writable(self):
+        if not self.current():
+            return False
+        unlocked = self._visible('System.HasLocks') is False or self._visible('System.IsMaster') is True
+        return unlocked and not self._playing() and self.current()
+
+    def can_manage_device(self):
+        return self.profile == self.master and self.writable()
 
 
 def private_path(translate, relative=''):

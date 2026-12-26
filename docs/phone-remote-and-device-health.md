@@ -1,0 +1,40 @@
+# 手机遥控与设备体检
+
+安装后可直接进入波比影院。需要手机输入时，在电视上打开「设置 → 账号与来源 → 手机遥控 · Yatse / iOS」。使用 Kodi 默认皮肤时，也可直接打开「影院设置」里的手机遥控。
+
+## 连接手机
+
+1. 让手机和电视盒子连到同一个可信家庭网络。打开向导的「连接步骤与设置状态」，核对盒子的 IP 和实际 HTTP 端口。Kodi 默认使用 8080，已改过端口就沿用当前值。
+2. 选择「设置密码和应用控制」，进入 Kodi 的「服务 → 控制」。保留「要求认证」，设置专用用户名和密码。开启 HTTP 遥控时，Kodi 会要求确认。已设好密码的用户也可以在主档案里直接选「启用 Kodi 认证遥控」。
+3. 在 Android 的 Yatse 或 iOS 的 Official Kodi Remote 中添加 Kodi，输入 IP、端口和刚才的用户名密码，在手机上测试连接。若不想手动输入地址，可以在向导里选择启用 Zeroconf 自动发现。MAC 可供支持网络唤醒的设备使用。
+4. 在向导中选择「试用手机键盘」，或从电视的「设置 → 账号与来源 → 粘贴地址或分享码」进入。出现 Kodi 输入框后，使用手机遥控的键盘输入。没有自动弹出键盘时，在遥控应用里打开键盘，或直接使用电视输入框。上传片库或配置文件另有入口。
+
+**请勿将遥控端口暴露给公网。** HTTP 不加密。完整遥控可能还需要在「服务 → 控制」中允许本机和其他系统的应用控制 Kodi。其他系统使用的 JSON-RPC TCP（默认 9090）和 EventServer UDP（默认 9777）无需密码，同一网络的人都可能操作 Kodi。向导显示这些开关，是否启用由你在 Kodi 原生设置中决定。在公共网络、访客网络或不确定谁能接入时，保持关闭。向导只回读设置，实际连通性、端口和网络唤醒请用手机验证。
+
+详见 [Kodi 控制设置](https://kodi.wiki/view/Settings/Services/Control)、[Kodi 21.3 服务开关](https://github.com/xbmc/xbmc/blob/21.3-Omega/system/settings/settings.xml) 和 [Yatse 连接指南](https://www.yatse.tv/wiki/configure-kodi-remote-control-access)。
+
+## 可选的 Yatse 快捷指令
+
+在 Android Yatse 的自定义指令面板点「+」，选 **Built-In**。显示名可自定，指令栏逐条粘贴下面的完整内容，包含括号。部分自定义功能或按键绑定可能需要 Unlocker。免费用户和 iOS 用户可以通过电视上的相应菜单操作。这里提供可输入的指令清单，没有附带未经设备验证的 `.yac` 导出包。操作方法见 [Yatse 自定义指令](https://www.yatse.tv/wiki/yatse-custom-commands)。
+
+| 目的 | Built-In 指令 |
+| --- | --- |
+| 搜索 | `RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_search_prompt&section=multi)` |
+| 粘贴地址或分享码 | `RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_paste_intake)` |
+| 播放时找中文字幕 | `RunScript(script.bobbi.opensubtitles)` |
+| 一键设备体检 | `RunScript(script.bobbi.setup,device_health)` |
+| 播放信息与 DV FEL/MEL 信号 | `ActivateWindow(PlayerProcessInfo)` |
+| 波比皮肤的字幕轨道 | `ActivateWindow(1144)` |
+| 波比皮肤的音轨 | `ActivateWindow(1145)` |
+| VS10 菜单，需波比皮肤和设备支持 | `ActivateWindow(1116)` |
+| 控制中心 | `ActivateWindow(ShutdownMenu)` |
+
+字幕、轨道和信号信息请在视频播放时打开。播放信息仅显示播放器可提供的数据，无法据此认定电视接收到了完整信号。
+
+## 设备体检、USB 和恢复
+
+- 打开「设置 → 更新与系统 → 一键设备体检」，查看本机报告的 HDMI、HDR、杜比视界、直通设置、CEC、遥控设置、可用空间及液态玻璃状态。未获取的数据标为「未报告」。体检不启动播放、探测网络或修改设置。
+- 在 CoreELEC 上插入 U 盘，在「资料库 → 添加来源 → 本机 / U盘 / 已保存目录」选择检测到的分区。也可从「USB、遥控器与档案备份 → USB 存储」添加。系统盘、网络挂载、存在嵌套挂载或设备身份不明的目录不会提供弹出操作。仍可使用普通目录选择器。
+- 弹出前先停止播放并结束拷贝。在已解锁的主档案中选中分区，选择「安全弹出」。每次仅处理一个分区，所有分区均已卸载后再拔盘。未确认卸载时请勿拔盘。
+- 选择「遥控器按键预设」可应用 Ugoos UR02、CMCC 或 Zidoo V12。预设只使用驱动已经识别的按键。选择「还原原有按键」可撤销。Kodi 会让其他档案继承主档案映射，子档案可单独覆盖。已有自定义 `bobbi_remote.xml` 会保留。详见 [Kodi 21.3 的按键映射加载顺序](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/input/keymaps/ButtonTranslator.cpp#L68-L72)。
+- 选择「备份当前档案偏好」保存在本机，同一档案保留最近一份。恢复时选择「恢复当前档案偏好」。备份包含常用播放开关，使用波比皮肤时还包括内置栏目顺序、显隐、导航和界面偏好。账号、密码、网址、来源、钉选内容、观看记录、远控权限和 Kodi 系统设置不会进入备份。删除整个档案也会删除其本地备份。
