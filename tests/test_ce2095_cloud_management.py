@@ -102,7 +102,7 @@ def test_details_library_navigation_closes_both_parent_menus(context, monkeypatc
     context.selections = [3, 2, 1]  # Hub -> details -> real library manager -> open.
     assert cloud_hub.show(context.dialog) is True
     assert len(context.shown) == 3
-    assert context.builtins == ['ActivateWindow(Videos,plugin://plugin.video.bobbi.library/,return)']
+    assert context.builtins == ['ActivateWindow(Videos,plugin://plugin.video.bobbi.library/)']
 
 
 def test_preparation_details_reuses_existing_read_only_task_observer(ui, monkeypatch):

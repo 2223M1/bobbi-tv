@@ -550,7 +550,45 @@ def public_page(host):
     assert 'Bobbi.PublicPage' not in host.directory
 
 
-SCENARIOS = (pages, public_boot, public_page, accounts, exits, workers, installation, pressure, search_imports, repeated)
+def first_source(host):
+    gui = sys.modules['xbmcgui']
+    picks = iter(['cancel', 'paste', 'switched', 'broken'])
+    opened, prompts, errors = [], [], []
+    class Window:
+        def __init__(self, name, *_):
+            assert name == 'source-picker.xml'
+        def doModal(self):
+            opened.append(set(sys.modules))
+            key = next(picks)
+            if key == 'cancel':
+                return
+            if key == 'broken':
+                self.failed = True
+                return
+            self.result = ('quick', 'paste')
+            if key == 'switched':
+                host.profile = 'B'
+    gui.WindowXMLDialog = Window
+    gui.Dialog = lambda: SimpleNamespace(
+        ok=lambda *args: errors.append(args),
+        input=lambda title: prompts.append((host.profile,title)) or '',
+        select=lambda *a, **kw: -1)
+    for _ in range(3):
+        host.invoke('action=bobbi_add_source', handle=-1)
+    assert host.profile == 'B' and len(opened) == 3
+    assert len(prompts) == 1 and prompts[0][0] == 'A' and 'Yatse' in prompts[0][1]
+    assert len(errors) == 1 and not host.commands and not list(host.root.rglob('*.sqlite3'))
+    # When the skin cannot display the picker, retain ordinary Kodi setup.
+    host.invoke('action=bobbi_add_source', handle=-1)
+    assert len(opened) == 4 and not host.commands
+    for stack in opened:
+        assert not stack.intersection({'bobbi_platform.library_ui', 'bobbi_platform.libraries',
+                                       'bobbi_platform.server_ui', 'bobbi_platform.source_setup',
+                                       'bobbi_platform.t4_ui', 'bobbi_platform.pan_accounts',
+                                       'bobbi_platform.local_spider'})
+
+
+SCENARIOS = (pages, first_source, public_boot, public_page, accounts, exits, workers, installation, pressure, search_imports, repeated)
 
 if __name__ == '__main__':
     for name in ('TMDB_LANGUAGE', 'TMDB_API_KEY', 'TMDB_SESSION_ID'):

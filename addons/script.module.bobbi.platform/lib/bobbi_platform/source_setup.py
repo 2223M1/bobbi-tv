@@ -12,7 +12,7 @@ from .source_library_ui import operation
 _ICONS = {'paste':'plus', 'phone_catalog':'control-center', 'server':'tv', 'cloud':'cloud',
           'folder':'folder', 'file':'download', 'manual':'sliders', 'local':'puzzle',
           'smb':'drive', 'nfs':'drive-outline', 'webdav':'cloud-outline', 'cd2':'stack',
-          'library':'search', 'discover':'search', 'retry':'refresh'}
+          'library':'search', 'discover':'search', 'browse_zeroconf':'drive-outline', 'retry':'refresh'}
 
 
 def _t(zh, en):
@@ -227,22 +227,35 @@ def _nearby(dialog, store, binding, handoff):
 
 
 def _network_browser(dialog, store, binding, scheme):
-    path = dialog.browse(0, _t('选择共享文件夹', 'Choose a shared folder'), 'files',
-                         '', False, False, scheme + '://')
-    if not path or path == scheme + '://':
+    """Ask stock Kodi for a concrete share, never persist a discovery alias."""
+    # An empty category includes Kodi's automatic network locations. "files"
+    # only requests configured sources and may discard the starting URI.
+    start = scheme + '://'
+    path = dialog.browse(0, _t('选择共享文件夹', 'Choose a shared folder'), '', '', False, False, start)
+    if not path or path == start:
         return False
     binding.require_current()
+    if scheme == 'zeroconf' and path.startswith(start):
+        dialog.ok(_t('请选择共享中的文件夹', 'Choose a folder inside the share'),
+                  _t('先打开设备，再选取影片目录。也可以返回粘贴完整地址。',
+                     'Open the device, then choose a video folder. You can also paste an address.'))
+        return False
     root, user, password = library_ui.split_location(path)
     parts = urlsplit(root)
-    if parts.scheme != scheme or not parts.hostname or not parts.path.strip('/'):
+    allowed = ('smb', 'nfs', 'dav', 'davs') if scheme == 'zeroconf' else (scheme,)
+    if parts.scheme not in allowed or not parts.hostname or not parts.path.strip('/'):
         raise LibraryError('INVALID_LOCATION')
-    source = library_ui.vfs_source(parts.netloc[:80], root, user, password)
+    if parts.scheme in ('dav', 'davs') or user or password:
+        # Discard credentials supplied by the browser. The shared flow asks
+        # afresh and requires consent for any unencrypted WebDAV connection.
+        source = library_ui.connect_share(dialog, root)
+        binding.require_current()
+    else:
+        source = library_ui.vfs_source(parts.netloc[:80], root)
     return library_ui.confirm_folder(dialog, store, source, binding.require_current)
 
 
-def choose(dialog, vfs, store, source_store, handoff):
-    from . import source_picker, source_sections
-    binding = ProfileBinding()
+def _native_rows(local):
     rows = [
         ('paste', _t('粘贴地址或分享码', 'Paste a link or code'),
          _t('支持 Yatse 和 Kodi 官方遥控器的手机键盘', 'Use the Yatse or official Kodi Remote keyboard')),
@@ -255,31 +268,40 @@ def choose(dialog, vfs, store, source_store, handoff):
          _t('本机、U 盘或家庭共享', 'This device, USB or home network')),
         ('file', _t('从文件导入', 'Import a file'),
          _t('选择片库表格或订阅配置', 'Library spreadsheet or subscription file')),
+        ('browse_zeroconf', _t('浏览附近的共享', 'Find nearby shares'), 'SMB · NFS · WebDAV'),
         ('manual', _t('更多方式', 'More options'),
          _t('手动选择来源类型', 'Choose a source type manually')),
     ]
-    from .local_spider import installed_sites
-    local = installed_sites()
     if local:
         rows.insert(-1, ('local', _t('使用本机扩展', 'Use installed extension'),
                          _t('可添加 %d 个站点', '%d sites available') % len(local)))
     rows.insert(-1, ('discover', _t('查找媒体服务器', 'Find media servers'), 'Emby · Jellyfin · Plex'))
-    panels = source_sections.setup(local, bool(library_ui.cd2_mounts.discover())) if source_picker.available() else None
-    position = None
-    focus = None
+    return rows
+
+
+def _selections(dialog, menu):
+    """Continue after the first choice; remember a section only for this dialog session."""
+    while menu.panels:
+        if not menu.position:
+            return
+        yield menu.position[1]
+        menu.select()
+    rows, focus = _native_rows(menu.local), None
     while True:
-        binding.require_current()
-        if panels:
-            try:
-                position = source_picker.select(_t('添加来源', 'Add source'), panels, position)
-            except RuntimeError:
-                panels = None
-                continue
-            focus = position[1] if position else None
-        else:
-            focus = _pick(dialog, _t('添加来源', 'Add source'), rows, focus)
+        menu.binding.require_current()
+        focus = _pick(dialog, _t('添加来源', 'Add source'), rows, focus)
         if not focus:
-            return False
+            return
+        yield focus
+
+
+def choose(dialog, vfs, store, source_store, handoff, *, menu=None):
+    from .source_sections import AddMenu
+    if menu is None:
+        menu = AddMenu(ProfileBinding())
+        menu.select()
+    binding = menu.binding
+    for focus in _selections(dialog, menu):
         binding.require_current()
         try:
             if focus == 'paste':
@@ -291,11 +313,11 @@ def choose(dialog, vfs, store, source_store, handoff):
             elif focus == 'file':
                 saved = from_file(dialog, vfs, store, binding)
             elif focus == 'local':
-                raw = t4.compact({'sites': [dict(key=key, api='local', type=3) for key in local]}).encode()
+                raw = t4.compact({'sites': [dict(key=key, api='local', type=3) for key in menu.local]}).encode()
                 saved = t4_ui.save_config(dialog, store, binding, raw, '', '', (None, None), None, operation)
             elif focus == 'discover':
                 saved = _nearby(dialog, store, binding, handoff)
-            elif focus in ('browse_smb', 'browse_nfs'):
+            elif focus in ('browse_smb', 'browse_nfs', 'browse_zeroconf'):
                 saved = _network_browser(dialog, store, binding, focus[7:])
             elif focus in ('server', 'jellyfin', 'emby', 'plex'):
                 saved = _server(dialog, store, focus, '', binding)
@@ -323,3 +345,4 @@ def choose(dialog, vfs, store, source_store, handoff):
                 return saved
         except LibraryError as exc:
             dialog.ok(_t('未添加来源', 'Source not added'), library_ui.message(exc))
+    return False

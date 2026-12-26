@@ -183,5 +183,5 @@ def test_index_browse_navigation_closes_all_parent_management_menus(context, mon
     assert cloud_hub.show(context.dialog) is True
     assert len(context.builtins) == 1
     assert context.builtins[0].startswith('ActivateWindow(Videos,plugin://plugin.video.bobbi.library/')
-    assert context.builtins[0] == 'ActivateWindow(Videos,plugin://plugin.video.bobbi.library/,return)'
+    assert context.builtins[0] == 'ActivateWindow(Videos,plugin://plugin.video.bobbi.library/)'
     assert not context.store.sources()  # Opening management must not register/scan a mount.

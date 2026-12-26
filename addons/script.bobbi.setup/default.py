@@ -249,8 +249,8 @@ def main():
         show(dialog)
         return
     if sys.argv[1:] == ['add_source']:
-        from bobbi_platform.library_ui import manage_outcome
-        manage_outcome(add_only=True)
+        from bobbi_platform.source_sections import start_add
+        start_add()
         return
     if sys.argv[1:] == ['home_rails']:
         from bobbi_platform.home_preferences import show_home_rails

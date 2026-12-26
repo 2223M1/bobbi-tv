@@ -1,24 +1,11 @@
 """Bobbi's two-pane chooser. Other skins use the existing native Kodi dialogs."""
-from dataclasses import dataclass
+from collections import namedtuple
 
 from .i18n import tr
 
 
-@dataclass(frozen=True)
-class Row:
-    key: str
-    title: str
-    detail: str
-    icon: str
-
-
-@dataclass(frozen=True)
-class Section:
-    key: str
-    title: str
-    caption: str
-    icon: str
-    rows: tuple
+Row = namedtuple('Row', 'key title detail icon')
+Section = namedtuple('Section', 'key title caption icon rows')
 
 
 def available():

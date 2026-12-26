@@ -141,7 +141,7 @@ def open_library(dialog):
                'Repair using the full bobbi TV release bundle; saved sources are kept.'),
         )
         return False
-    xbmc.executebuiltin('ActivateWindow(Videos,plugin://plugin.video.bobbi.library/,return)')
+    xbmc.executebuiltin('ActivateWindow(Videos,plugin://plugin.video.bobbi.library/)')
     return True
 
 
@@ -255,7 +255,11 @@ def _saved_share(dialog, binding):
     if not 0 <= selected < len(shares):
         return None
     binding.require_current()
-    root = list(shares)[selected]
+    return connect_share(dialog, list(shares)[selected])
+
+
+def connect_share(dialog, root):
+    """Use a concrete, credential-free share selected in the current Kodi profile."""
     scheme = urlsplit(root).scheme
     return _network(dialog, 'webdav' if scheme in ('dav', 'davs') else scheme, address=root)
 
@@ -493,7 +497,7 @@ def check_source(dialog, vfs, source):
         )
 
 
-def manage_outcome(legacy_root='', *, add_only=False):
+def manage_outcome(legacy_root='', *, add_only=False, menu=None):
     import xbmc
     import xbmcgui
     import xbmcvfs
@@ -504,7 +508,8 @@ def manage_outcome(legacy_root='', *, add_only=False):
     changed = False
     navigated = False
     try:
-        binding = ProfileBinding()
+        binding = menu.binding if menu is not None else ProfileBinding()
+        binding.require_current()
         store = registry(xbmcvfs.translatePath)
         binding.require_current()
         from .source_libraries import capture
@@ -527,7 +532,7 @@ def manage_outcome(legacy_root='', *, add_only=False):
             handoff = []
             if not xbmc.Monitor().abortRequested():
                 binding.require_current()
-                changed = choose(dialog, xbmcvfs, store, source_store, handoff) or changed
+                changed = choose(dialog, xbmcvfs, store, source_store, handoff, menu=menu) or changed
                 navigated = 'NAVIGATED' in handoff
             return NAVIGATED if navigated else CHANGED if changed else CANCELLED
         from .source_sections import choose_library

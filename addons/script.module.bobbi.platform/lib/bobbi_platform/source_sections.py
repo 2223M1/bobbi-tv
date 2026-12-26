@@ -7,9 +7,71 @@ def _t(zh, en):
     return tr(None, zh, en)
 
 
+class AddMenu:
+    """One picker session. Opening or cancelling it never opens an account or database."""
+
+    def __init__(self, binding):
+        from . import cd2_mounts, source_picker
+        self.binding = binding
+        self.local = _local_sites()
+        self.panels = setup(self.local, bool(cd2_mounts.discover())) if source_picker.available() else None
+        self.position = None
+
+    def select(self):
+        from . import source_picker
+        self.binding.require_current()
+        if self.panels:
+            try:
+                self.position = source_picker.select(_t('添加来源', 'Add source'), self.panels, self.position)
+            except RuntimeError:
+                self.panels = None  # Use the native Kodi dialog on this visit.
+        self.binding.require_current()
+
+
+def _local_sites():
+    # The optional companion imports process, HTTP and subscription support.
+    # Avoid the import entirely on ordinary installations.
+    try:
+        import xbmc
+        if not xbmc.getCondVisibility('System.AddonIsEnabled(script.module.bobbi.spiders)'):
+            return {}
+    except (ImportError, AttributeError, RuntimeError):
+        return {}
+    from .local_spider import installed_sites
+    return installed_sites()
+
+
+def start_add(paste=None):
+    """Render the common first screen before the optional clients are needed."""
+    import xbmc
+    from .paths import ProfileBinding
+    monitor = xbmc.Monitor()
+    if monitor.abortRequested():
+        return False
+    try:
+        menu = AddMenu(ProfileBinding())
+        menu.select()
+        if monitor.abortRequested() or menu.panels and not menu.position:
+            return False
+        if menu.position and menu.position[1] == 'paste' and paste:
+            return paste({})
+        from .library_ui import manage_outcome
+        menu.binding.require_current()
+        return manage_outcome(add_only=True, menu=menu)
+    except (OSError, ValueError, RuntimeError):
+        # A profile change must never open the old selection under a new owner.
+        if not monitor.abortRequested():
+            import xbmcgui
+            xbmcgui.Dialog().ok(_t('添加来源', 'Add source'),
+                                _t('请在当前档案重新打开。', 'Reopen in the current profile.'))
+        return False
+
+
 def setup(local, mounted):
     search = Row('discover', _t('查找媒体服务器', 'Find media servers'),
                  _t('在当前网络查找 Emby、Jellyfin 和 Plex', 'Find Emby, Jellyfin and Plex on this network'), 'search')
+    shared = Row('browse_zeroconf', _t('浏览附近的共享', 'Find nearby shares'),
+                 _t('通过 Kodi 发现 SMB、NFS 或 WebDAV 目录', 'Browse SMB, NFS or WebDAV with Kodi'), 'drive-outline')
     phone = Row('phone_catalog', _t('从手机上传文件', 'Upload a file from your phone'),
                 _t('扫码上传片库或订阅文件，在电视上核对', 'Scan to upload a library or subscription file, then review on TV'), 'control-center')
     paste = Row('paste', _t('粘贴地址或分享码', 'Paste a link or code'),
@@ -22,8 +84,8 @@ def setup(local, mounted):
     network = Row('browse_smb', _t('浏览家庭共享', 'Browse shared folders'), 'Windows · NAS · SMB', 'drive')
     nfs = Row('browse_nfs', _t('浏览网络文件夹', 'Browse network folders'), 'Linux · NAS · NFS', 'drive-outline')
     groups = [
-        Section('quick', _t('快速添加', 'Quick Add'), _t('用遥控器粘贴地址，或扫码上传文件。', 'Paste using your remote or scan to upload a file.'), 'plus',
-                (paste, phone, file, search)),
+        Section('quick', _t('快速添加', 'Quick Add'), _t('用遥控器粘贴地址，或查找附近的设备。', 'Paste a link or find a device on your network.'), 'plus',
+                (paste, search, shared, file, phone)),
         Section('server', _t('媒体服务器', 'Media Servers'),
                 _t('查找附近的服务器，或选择要登录的服务。', 'Find a nearby server or choose a service.'), 'tv',
                 (search, Row('emby', 'Emby', _t('输入服务器地址，支持多个账号', 'Enter a server address and sign in'), 'play-outline'),

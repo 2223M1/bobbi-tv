@@ -3,7 +3,6 @@ from contextlib import closing, suppress
 import re
 from types import SimpleNamespace
 from urllib.parse import urlsplit
-from uuid import uuid4
 
 from bobbi_platform.i18n import tr
 from bobbi_platform.paths import ProfileBinding
@@ -120,6 +119,7 @@ def _play(dialog, kind, address, binding):
         if not picked:
             return False
 
+    from uuid import uuid4
     request_id = uuid4().hex
     monitor = xbmc.Monitor()
 
@@ -173,8 +173,8 @@ def add_source(params):
     """Give an empty Home card the same local picker as Setup, without a second script."""
     if set(params) - {'action'}:
         return False
-    from bobbi_platform.library_ui import manage_outcome
-    return manage_outcome(add_only=True)
+    from bobbi_platform.source_sections import start_add
+    return start_add(open_keyboard)
 
 
 def open_keyboard(params):

@@ -157,5 +157,5 @@ def test_open_library_leaves_hub_instead_of_covering_the_destination(library_con
     monkeypatch.setattr(cloud_hub, 'status', lambda: dict(authenticated=True,
                        preparation={'state': 'NOT_CONFIGURED'}))
     assert cloud_hub.show(state.dialog) is True
-    assert state.builtins == ['ActivateWindow(Videos,plugin://plugin.video.bobbi.library/,return)']
+    assert state.builtins == ['ActivateWindow(Videos,plugin://plugin.video.bobbi.library/)']
     assert len(state.shown) == 2

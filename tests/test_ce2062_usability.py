@@ -56,7 +56,7 @@ def test_add_then_open_library_does_not_queue_a_second_refresh(context):
     context.inputs = ['nas.local/Movies', 'My NAS', '']
     context.confirmations = [True]
     assert library_ui.manage() is True
-    assert context.builtins == ['ActivateWindow(Videos,plugin://plugin.video.bobbi.library/,return)']
+    assert context.builtins == ['ActivateWindow(Videos,plugin://plugin.video.bobbi.library/)']
     assert len(context.store.sources()) == 1
     assert context.store.sources()[0].location == 'smb://nas.local/Movies/'
 
@@ -64,7 +64,7 @@ def test_add_then_open_library_does_not_queue_a_second_refresh(context):
 def test_migrate_then_open_library_does_not_queue_a_second_refresh(context):
     context.selections = [1]
     assert library_ui.manage('/storage/videos') is True
-    assert context.builtins == ['ActivateWindow(Videos,plugin://plugin.video.bobbi.library/,return)']
+    assert context.builtins == ['ActivateWindow(Videos,plugin://plugin.video.bobbi.library/)']
     assert len(context.store.sources()) == 1
 
 

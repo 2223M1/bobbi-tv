@@ -64,7 +64,7 @@ def skin(monkeypatch):
 def test_page_memory_and_stale_click(monkeypatch, skin):
     def drive(w):
         w.onInit()
-        assert w.focus == 9810 and w.actions.pos == 1
+        assert w.focus == 9810 and w.actions.pos == 4
         w.onAction(NS(getId=lambda:92))
         assert w.focus == 9800 and not w.closed
         w.navigation.selectItem(1)
@@ -74,7 +74,7 @@ def test_page_memory_and_stale_click(monkeypatch, skin):
         w.actions.selectItem(3)
         w.navigation.selectItem(0)
         w.onClick(9810)
-        assert not w.closed and w.result is None and w.actions.pos == 1
+        assert not w.closed and w.result is None and w.actions.pos == 4
         w.onClick(9810)
         assert w.closed
     monkeypatch.setattr(Window,'doModal',drive,raising=False)
@@ -97,7 +97,7 @@ def test_group_actions_and_art_exist():
     assert not {'local','cd2'} & {r.key for g in missing for r in g.rows}
     groups = model.setup(['available'],True)
     assert len({g.key for g in groups}) == len(groups)
-    assert [r.key for r in groups[0].rows] == ['paste','phone_catalog','file','discover']
+    assert [r.key for r in groups[0].rows] == ['paste','discover','browse_zeroconf','file','phone_catalog']
     icons = ROOT / 'skin.bobbi.cinema/media'
     for g in groups:
         assert len({r.key for r in g.rows}) == len(g.rows) <= 5

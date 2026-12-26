@@ -167,3 +167,65 @@ def test_paste_ambiguous_response_still_offers_manual_choice(monkeypatch):
     d=SimpleNamespace(select=lambda *args:0)
     monkeypatch.setattr(server_ui,'add',lambda *args,**kw:kw['selected']=='emby')
     assert source_setup._server(d,None,'server',BASE,BINDING)
+
+
+@pytest.mark.parametrize('protocol', ['smb', 'nfs', 'dav', 'davs'])
+def test_browse_kodi_nearby_uses_auto_locations_and_never_imports_secrets(monkeypatch, protocol):
+    ui = source_setup.library_ui
+    seen, prompts, consents = [], [], []
+    auth = '' if protocol == 'nfs' else 'device:never-copy@'
+    location = f'{protocol}://box.local/Movies/'
+    def browse(*args):
+        assert args[0] == 0 and args[2:] == ('', '', False, False, 'zeroconf://')
+        return location.replace('://', '://' + auth)
+    def confirm(dialog, store, source, check):
+        check()
+        seen.append((source.location,source.username,source.password))
+        return True
+    monkeypatch.setattr(ui, '_credential_input', lambda *a, **kw: prompts.append(a) or '')
+    monkeypatch.setattr(ui, 'confirm_folder', confirm)
+    dialog = SimpleNamespace(browse=browse,yesno=lambda *a: consents.append(a) or True)
+    assert source_setup._network_browser(dialog,None,BINDING,'zeroconf')
+    assert seen == [(location, '', '')] and 'never-copy' not in repr([prompts,consents])
+    assert len(prompts) == int(protocol != 'nfs')
+    assert len(consents) == int(protocol == 'dav')
+
+
+@pytest.mark.parametrize('path', ['', 'zeroconf://', 'zeroconf://_webdav._tcp.%40local.%40Films',
+                                  'dav://nas.local/Movies/'])
+def test_kodi_share_cancel_alias_or_declining_plaintext_never_saves(monkeypatch, path):
+    ui = source_setup.library_ui
+    monkeypatch.setattr(ui,'_credential_input',lambda *_: '')
+    dialog = SimpleNamespace(browse=lambda *args:path,ok=lambda *args:None,yesno=lambda *args:False)
+    store = SimpleNamespace(save=lambda *_:pytest.fail('Unconfirmed share'))
+    assert not source_setup._network_browser(dialog,store,BINDING,'zeroconf')
+
+
+@pytest.mark.parametrize('path', ['smb://nas.local/', 'ftp://nas.local/Movies/',
+                                   'plugin://arbitrary/Movies/', '/storage/Other/', 'dav://nas.local/dav/%2e%2e/private'])
+def test_discovery_never_saves_a_different_source_type_or_a_server_root(path):
+    with pytest.raises(LibraryError):
+        source_setup._network_browser(SimpleNamespace(browse=lambda *a:path), None, BINDING, 'zeroconf')
+
+
+def test_changed_profile_during_native_browse_or_credentials_never_opens_confirmation(monkeypatch):
+    ui = source_setup.library_ui
+    active = True
+    def current():
+        if not active:
+            raise ValueError('PROFILE_CHANGED')
+    def revoked(*args):
+        nonlocal active
+        active = False
+        return ''
+    monkeypatch.setattr(ui, 'confirm_folder', lambda *_:pytest.fail('stale confirmation'))
+    path = 'davs://nas.local/Films/'
+    binding = SimpleNamespace(require_current=current)
+    dialog = SimpleNamespace(browse=lambda *args:revoked() or path)
+    with pytest.raises(ValueError,match='PROFILE_CHANGED'):
+        source_setup._network_browser(dialog, None, binding, 'zeroconf')
+    active = True
+    dialog.browse = lambda *args: path
+    monkeypatch.setattr(ui, '_credential_input', revoked)
+    with pytest.raises(ValueError,match='PROFILE_CHANGED'):
+        source_setup._network_browser(dialog, None, binding, 'zeroconf')
