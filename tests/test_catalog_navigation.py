@@ -17,35 +17,63 @@ SKIN = ROOT/'addons/skin.bobbi.cinema/1080p'
 def detail_actions(identifier):
     """Expand the real small action include, preserving button action order."""
     button = ET.parse(SKIN/'DialogVideoInfo.xml').find(".//control[@id='%s']" % identifier)
-    definition = ET.parse(SKIN/'Includes.xml').find("include[@name='DetailFolderNavigation']")
+    definitions = {inc.get('name'): inc for name in ('Includes.xml', 'Includes_Views.xml')
+                   for inc in ET.parse(SKIN/name).findall('include[@name]')}
     actions = []
-    for node in button:
-        if node.tag == 'onclick':
-            actions.append((node.get('condition', 'true'), node.text))
-        elif node.tag == 'include' and node.get('content') == 'DetailFolderNavigation':
-            params = {row.get('name'): row.text or '' for row in definition.findall('param')}
-            params.update({row.get('name'): row.text or '' for row in node.findall('param')})
-            for row in definition.find('definition').findall('onclick'):
-                condition, action = row.get('condition', 'true'), row.text
-                for key, value in params.items():
-                    condition = condition.replace('$PARAM[' + key + ']', value)
-                    action = action.replace('$PARAM[' + key + ']', value)
-                actions.append((condition, action))
+    def expand(parent, args):
+        def fill(value):
+            for key, arg in args.items():
+                value = value.replace('$PARAM[' + key + ']', arg)
+            return value
+        for node in parent:
+            if node.tag == 'onclick':
+                actions.append((fill(node.get('condition', 'true')), fill(node.text)))
+            elif node.tag == 'include' and node.get('content') in ('DetailFolderNavigation', 'DetailInlineTab'):
+                definition = definitions[node.get('content')]
+                params = {row.get('name'): row.text or '' for row in definition.findall('param')}
+                params.update({row.get('name'): fill(row.text or '') for row in node.findall('param')})
+                expand(definition.find('definition'), params)
+    expand(button, {})
     return actions
 
 
-def selected_actions(identifier, *, videos, folder=True, bobbi=True, library=False):
+def selected_actions(identifier, *, videos, folder=True, bobbi=True, library=False, active=True,
+                     ready=False, loading=False, allowed=True):
     values = {'true': True, 'Window.IsVisible(videos)': videos, 'ListItem.IsFolder': folder,
               'String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/)': bobbi,
-              'String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi.library/)': library}
+              'String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi.library/)': library,
+              '$EXP[DetailVersions]': active, '$EXP[DetailCast]': active, '$EXP[DetailRelated]': active,
+              '$EXP[DetailInlineReady]': ready, 'Container(9880).IsUpdating': loading,
+              'Integer.IsGreater(Container(9880).NumItems,0)': ready,
+              '$EXP[DetailInlineTarget]': allowed, '$EXP[DetailInlineLeaf]': allowed and not folder,
+              'Container(9880).ListItem.IsFolder': folder}
     def matches(condition):
         return all(not values[part[1:]] if part.startswith('!') else values[part]
                    for part in condition.split(' + '))
     return [action for condition, action in detail_actions(identifier) if matches(condition)]
 
 
+@pytest.mark.parametrize('identifier, pane', [('985', 'versions'), ('984', 'cast'), ('988', 'related')])
+def test_first_click_expands_inline_loading_cannot_navigate_and_second_click_enters_ready_list(identifier, pane):
+    assert selected_actions(identifier, videos=True, active=False) == [
+        f'SetProperty(Bobbi.Detail.Pane,{pane},movieinformation)']
+    assert selected_actions(identifier, videos=True, loading=True) == ['noop']
+    assert selected_actions(identifier, videos=True, ready=True) == ['SetFocus(9880)']
+
+
+def test_inline_selection_captures_native_card_and_drops_untrusted_targets():
+    assert selected_actions('9880', videos=False, folder=False) == [
+        'SetProperty(Bobbi.Detail.Target,"$INFO[Container(9880).ListItem.FilenameAndPath]",home)',
+        'Dialog.Close(movieinformation,true)',
+        'RunPlugin("$INFO[Window(Home).Property(Bobbi.Detail.Target)]")',
+        'ClearProperty(Bobbi.Detail.Target,home)']
+    for folder in (False, True):
+        assert selected_actions('9880', videos=False, folder=folder, allowed=False) == ['noop']
+
+
 @pytest.mark.parametrize('identifier,source', [
     ('981', '$INFO[ListItem.FilenameAndPath]'),
+    ('9880', '$INFO[Container(9880).ListItem.FilenameAndPath]'),
     ('985', '$INFO[ListItem.Property(Bobbi.Catalog.Variants)]'),
     ('984', '$INFO[ListItem.Property(Bobbi.Relationships)]')])
 @pytest.mark.parametrize('videos', [True, False])

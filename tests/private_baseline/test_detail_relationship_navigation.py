@@ -150,3 +150,54 @@ def test_missing_picture_and_empty_results_remain_navigable(page):
 def test_invalid_relationship_identity_starts_no_metadata_work(page, value):
     people.PeopleClient.relationships(dict(id=value, kind='movie'))
     assert not page.calls and not page.rows and page.ended
+
+
+@pytest.fixture
+def inline(page, monkeypatch):
+    from bobbi_platform import paths
+    page.live = True
+    monkeypatch.setattr(paths, 'ProfileBinding', lambda: SimpleNamespace(is_current=lambda: page.live))
+    monkeypatch.setattr(people, 'apply_section_view', lambda *_a, **_kw: pytest.fail('widget changed a directory view'))
+    return page
+
+
+@pytest.mark.parametrize('kind', ('movie', 'tv'))
+def test_inline_recommendations_use_one_bounded_page_and_preserve_relevance(inline, kind):
+    inline.data = dict(results=[dict(id=i, title='作品', name='作品') for i in [42, 2, 2, *range(3, 40)]])
+    people.PeopleClient.relationships(dict(id='42', kind=kind, pane='related'))
+    assert inline.calls == [(kind + '_recommendations', dict(id=42, page=1))]
+    assert [params(row[0])['id'] for row in inline.rows] == [str(i) for i in range(2, 22)]
+    assert all(row[2] == (kind == 'tv') for row in inline.rows)
+    assert len(inline.local_calls) == 1 and inline.ended == [dict(cache=False)]
+
+
+def test_inline_actors_keep_role_and_person_identity(inline):
+    inline.data = dict(id=42, credits=dict(cast=[dict(id=99, name='演员甲', character='角色乙')]))
+    people.PeopleClient.relationships(dict(id='42', kind='movie', pane='cast'))
+    assert len(inline.calls) == 1
+    url, item, folder = inline.rows[0]
+    assert folder and params(url)['person_id'] == '99'
+    assert (item.label, item.label2) == ('演员甲', '角色乙')
+
+
+@pytest.mark.parametrize('pane', ('cast', 'related'))
+@pytest.mark.parametrize('state', ('cancel', 'switch', 'error', 'empty'))
+def test_inline_late_or_failed_fetch_cannot_publish_cards_or_navigate(inline, pane, state):
+    inline.data = dict(id=42, credits=dict(cast=[dict(id=1, name='旧档案')]), results=[dict(id=3, title='旧档案')])
+    if state == 'cancel':
+        inline.during_fetch = lambda: setattr(inline, 'aborted', True)
+    elif state == 'switch':
+        inline.during_fetch = lambda: setattr(inline, 'live', False)
+    elif state == 'error':
+        inline.data = OSError('offline')
+    else:
+        inline.data = dict(id=42)
+    people.PeopleClient.relationships(dict(id=42, kind='movie', pane=pane))
+    assert not inline.rows and not inline.local_calls
+    assert inline.ended == [dict(cache=False)]
+
+
+def test_pinned_collection_never_changes_the_active_view(inline):
+    inline.data = dict(id=9, parts=[dict(id=6, title='合集成员')])
+    collections.TmdbCollections.add_collection_details(dict(collection_id=9, rail='pinned_1'))
+    assert [params(row[0])['id'] for row in inline.rows] == ['6']

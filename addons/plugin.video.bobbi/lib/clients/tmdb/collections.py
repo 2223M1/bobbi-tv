@@ -48,7 +48,8 @@ class TmdbCollections(BaseTmdbClient):
             relationship_failure('handle_collection_details', route_params)
             return
         relationship_works([dict(movie, media_type='movie') for movie in collection.get('parts', [])
-                            if isinstance(movie, dict)], 'handle_collection_details', route_params)
+                            if isinstance(movie, dict)], 'handle_collection_details', route_params,
+                           widget=bool(params.get('rail')))
 
     @staticmethod
     def _add_collection_item(collection):

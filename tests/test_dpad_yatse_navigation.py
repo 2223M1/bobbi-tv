@@ -108,15 +108,36 @@ def test_dialog_video_info_removes_scrollbar_trap_and_preserves_horizontal_actio
     play_btn = root.find(".//control[@id='981']")
     assert play_btn.findtext('onup') == 'noop'
     assert [(e.get('condition'), e.text) for e in play_btn.findall('ondown')] == [
-        ('Integer.IsGreater(Container(50).NumItems,0)', '50'),
-        ('!Integer.IsGreater(Container(50).NumItems,0)', 'noop'),
+        ('$EXP[DetailInlineReady]', '9880'),
+        ('$EXP[DetailNativeCast]', '50'),
+        ('!$EXP[DetailInlineReady] + !$EXP[DetailNativeCast]', 'noop'),
     ]
     actions = root.find(".//control[@id='9000']")
     assert actions.findtext('onup') == 'noop'
-    for cid in ('985', '984'):
+    for cid in ('985', '984', '988'):
         btn = actions.find(f"control[@id='{cid}']")
         assert btn.find('onleft') is None
         assert btn.find('onup') is None
+        assert btn.find('onfocus') is None
+        assert btn.find("include[@content='DetailInlineTab']") is not None
+    inline = root.find(".//control[@id='9880']")
+    assert inline.findtext('content') == '$VAR[DetailInlineFeed]'
+    assert inline.findtext('enable') == '$EXP[DetailInlineReady]'
+    for direction in ('onup', 'onleft', 'onback'):
+        assert inline.findtext(direction) == 'SetFocus($VAR[DetailInlineOrigin])'
+    for direction in ('ondown', 'onright'):
+        assert inline.findtext(direction) == 'noop'
+    for when in ('onload', 'onunload'):
+        assert root.findtext(when) == 'ClearProperty(Bobbi.Detail.Pane,movieinformation)'
+    views = ET.parse(SKIN / 'Includes_Views.xml')
+    origin = views.find("variable[@name='DetailInlineOrigin']")
+    assert [value.text for value in origin] == ['985', '984', '988', '981']
+    assert all(f'Control.IsVisible({v.text})' in v.get('condition') for v in origin[:-1])
+    feed = views.find("variable[@name='DetailInlineFeed']")
+    assert all(v.get('condition') and '$EXP[DetailHas' in v.get('condition') for v in feed)
+    assert [v.text for v in feed] == ['$INFO[ListItem.Property(Bobbi.Catalog.Variants)]',
+        '$INFO[ListItem.Property(Bobbi.Relationships)]&pane=cast',
+        '$INFO[ListItem.Property(Bobbi.Relationships)]&pane=related']
     scrollbar = root.find(".//control[@id='983']")
     assert scrollbar.findtext('ondown') == '981'
     plot = root.find(".//control[@id='4']")

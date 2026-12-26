@@ -78,6 +78,28 @@ def qualified_renderer(tmp_path, monkeypatch):
     assert state.properties[DRAW_MODE] == 'classic'
 
 
+def test_playing_cast_has_its_own_native_probe_and_no_helper_or_transport_actions(qualified_renderer):
+    from pathlib import Path
+    import xml.etree.ElementTree as ET
+    folder = Path(__file__).resolve().parents[1] / 'addons/skin.bobbi.cinema/1080p'
+    source = (folder / 'Custom_1142_OSD_Cast.xml').read_text(encoding='utf-8')
+    assert all(term not in source for term in (
+        'TMDbHelper', 'embuary', 'plugin://', 'RunScript(', 'Pause', 'PlayMedia(', 'AlarmClock('))
+    root = ET.fromstring(source)
+    assert root.findtext('defaultcontrol') == '6000'
+    assert root.find("controls/include[.='LGBarrierModal']") is not None
+    assert root.find(".//texture[@diffuse='bobbi/glass/lg-modal-panel.png']") is not None
+    button = root.find(".//control[@id='6000']")
+    assert button.findtext('onclick') == button.findtext('onback') == 'Dialog.Close(1142)'
+    for ident in (6503, 6504):
+        assert button.find(f"onup[.='{ident}']") is not None
+        assert root.findtext(f".//control[@id='{ident}']/onback") == '6000'
+    cast = ET.parse(folder / 'Includes_Views.xml').find("variable[@name='BobbiPlayingCast']")
+    assert [v.text for v in cast] == ['$INFO[VideoPlayer.CastAndRole]', '$INFO[VideoPlayer.Cast]', '$LOCALIZE[31843]']
+    qualified_renderer.surface[:] = 12005, 11142
+    qualified_renderer.live()
+
+
 @pytest.mark.parametrize('base', [10004, 10035])
 @pytest.mark.parametrize('dialog', [-1, 0, 9999])
 def test_settings_glass_follows_only_visible_navigation(qualified_renderer, base, dialog):
