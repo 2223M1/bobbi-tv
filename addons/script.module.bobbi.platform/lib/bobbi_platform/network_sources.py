@@ -90,8 +90,9 @@ class NetworkPort(MountedPort):
         finally:
             store.close()
 
-    def scope(self, source_id):
-        return self.describe(source_id)[1]
+    # The registered revision is also the network descriptor's generation.
+    # Unlike mounted storage, describe() only reads the local registry.
+    registration = describe
 
     def snapshot(self, expected):
         current = self.scope(expected['source_id'])

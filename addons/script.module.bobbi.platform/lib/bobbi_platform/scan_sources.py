@@ -151,9 +151,13 @@ class MountedPort:
         finally:
             store.close()
 
+    def registration(self, source_id):
+        """Name and scope share one registry read. No filesystem or playback checks."""
+        source = self.source(source_id)
+        return source, self.source_scope(source)
+
     def scope(self, source_id):
-        """Local descriptor permission; no FUSE call or playback authority."""
-        return self.source_scope(self.source(source_id))
+        return self.registration(source_id)[1]
 
     @staticmethod
     def source_scope(source):

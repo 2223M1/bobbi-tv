@@ -127,13 +127,19 @@ class MountedCatalog:
         args = {key: value for key, value in body.items() if key != 'source_id'}
         namespace = args.pop('namespace', None)
         generation = args.pop('generation', None)
-        scope = port.scope(identifier(body['source_id']))
+        source_id = identifier(body['source_id'])
+        named = action == 'catalog_mount_scope' and args.get('include_label') is True
+        if named:
+            args.pop('include_label')
+            source, scope = port.registration(source_id)
+        else:
+            scope = port.scope(source_id)
         if namespace is not None and namespace != scope['namespace']:
             raise ValueError('CATALOG_AUTHORITY_CHANGED')
         if generation is not None and generation != scope['generation']:
             raise ValueError('CATALOG_AUTHORITY_CHANGED')
         if action == 'catalog_mount_scope' and not args:
-            return scope
+            return dict(scope, display_label=source.name) if named else scope
         if (action == 'catalog_mount_jobs' and set(args) <= {'task', 'offset', 'limit'} or
                 action == 'catalog_mount_cancel' and set(args) == {'task_id'}):
             # These operations use the registered source and persisted task

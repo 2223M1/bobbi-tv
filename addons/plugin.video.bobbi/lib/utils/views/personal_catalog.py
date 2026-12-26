@@ -124,11 +124,23 @@ def typed_action(expected, suffix):
 
 def mounted_for(params, rpc):
     """Resolve a registered descriptor without turning its old observation into a permit."""
-    expected = rpc(typed_action(params, 'scope'), dict(source_id=params['source']))
+    return _registration(params, rpc)[0]
+
+
+def _registration(params, rpc, *, named=False):
+    body = dict(source_id=params['source'])
+    if named:
+        body['include_label'] = True
+    expected = dict(rpc(typed_action(params, 'scope'), body))
+    # The name is for display only. It never enters identity, commands or URLs.
+    label = expected.pop('display_label', '')
+    if label:
+        from bobbi_platform.catalog_ui import plain_label
+        label = plain_label(label) if '://' not in label else ''
     if (params.get('namespace') not in (None, expected['namespace'])
             or params.get('scope') not in (None, scope_key(expected))):
         raise ValueError('CATALOG_AUTHORITY_CHANGED')
-    return expected
+    return expected, label
 
 
 def query_page(rpc, expected, **values):
@@ -261,9 +273,13 @@ def manage(params=None, rpc=None):
     if not params.get('provider') and not params.get('source'):
         return catalog_ui.manage(scope_check=binding.require_current)
     try:
-        expected = (mounted_for(params, rpc) if params.get('source') else account_for(params,
-            [scope(row['account'], authenticated=True) for row in rpc('pan_status', {})['providers']
-             if 'provider' in row['account'] and row['account'].get('authenticated')]))
+        name = ''
+        if params.get('source'):
+            expected, name = _registration(params, rpc, named=params.get('mode') == 'scan')
+        else:
+            expected = account_for(params, [scope(row['account'], authenticated=True)
+                for row in rpc('pan_status', {})['providers']
+                if 'provider' in row['account'] and row['account'].get('authenticated')])
         context = catalog_ui._review_context(expected, binding=binding, rpc=rpc)
         if params.get('mode') == 'batch':
             from .catalog_batch import run
@@ -328,8 +344,9 @@ def manage(params=None, rpc=None):
         if mode in ('scan', 'cancel') and expected.get('reference_kind') in TYPED_KINDS:
             body = request_scope(expected)
             if mode == 'scan':
+                message = _tr(91578, '只建立本机作品索引，不移动或修改原文件。')
                 if not xbmcgui.Dialog().yesno(_tr(91577, '扫描当前已登记来源？'),
-                                              _tr(91578, '只建立本机作品索引，不移动或修改原文件。')):
+                                              name + '\n' + message if name else message):
                     return
                 rpc(typed_action(expected, 'scan'), body)
             else:
@@ -835,6 +852,8 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
         if not mounted and not params.get('provider') and len(accounts) == 1 and not mounts:
             params = dict(params, provider=accounts[0]['provider'], scope=scope_key(accounts[0]))
         if not mounted and not params.get('provider'):
+            if mode == 'index_sources':
+                category = _tr(92072, '管理片库来源')
             if not rail and mode != 'index_sources':
                 if (accounts or mounts) and mode != 'owned':
                     entry(_tr(91601, '全部作品'), route(action='personal_catalog', wall='1'))
@@ -866,7 +885,14 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
             if mode != 'index_sources':
                 entry(_tr(91592, '已有聚合片库'), route(action='bobbi_library'))
         else:
-            account = mounted_for(params, rpc) if mounted else account_for(params, accounts)
+            menu = mode == '' and not params.get('view') and not params.get('search')
+            if mounted:
+                account, label = _registration(params, rpc, named=menu)
+            else:
+                account = account_for(params, accounts)
+                label = NAMES.get(account['provider'], '')
+            if menu and label:
+                category = label
             if mode == 'owned':
                 identity = params.get('metadata_key', '')
                 if not re.fullmatch(r'tmdb:(movie|tv):[1-9]\d{0,8}', identity):
@@ -906,7 +932,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                 base['mode'] = 'review'
             if not params.get('view') and mode in ('', 'review') and not params.get('search'):
                 if mounted and mode != 'review':
-                    entry(_tr(91603, '扫描 / 更新当前已登记来源'), route(action='personal_catalog_manage',
+                    entry(_tr(91603, '扫描此来源'), route(action='personal_catalog_manage',
                         mode='scan', **scope_params(account)), False, glyph='scan')
                 if not params.get('source_id'):
                     entry(_tr(92071, '批量整理片库'), route(action='personal_catalog_manage',

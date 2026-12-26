@@ -1,4 +1,5 @@
 """One real renderer for native and typed scopes; metadata has no file authority."""
+from contextlib import closing
 from dataclasses import replace
 from copy import deepcopy
 import importlib.util
@@ -106,7 +107,9 @@ def test_mounted_menu_exposes_shared_management_and_explicit_scan(cd2, mounted_u
     mounted_ui.catalog.execute(dict(source=source.id), 17, mounted_ui.dispatch)
     routes = [dict(parse_qsl(urlsplit(target).query)) for target, _, _ in mounted_ui.plugin.rows]
     scoped = [row for row in routes if row.get('action') == 'personal_catalog_manage']
+    assert mounted_ui.plugin.category == source.name
     assert [row.get('mode') for row in scoped] == ['scan', 'batch', 'search', 'filters', None]
+    assert all('display_label' not in route and 'include_label' not in route for route in routes)
     assert [item.properties['Bobbi.Catalog.Glyph'] for _, item, _ in mounted_ui.plugin.rows[:2]] == ['scan', 'edit']
     assert all(not folder for _, _, folder in mounted_ui.plugin.rows[:2])
     assert all(row['source'] == source.id and len(row['namespace']) == 64 for row in scoped)
@@ -361,3 +364,20 @@ def test_episode_projection_does_not_mix_adjacent_work_or_season(real_metadata):
         identifier = int(descriptor['metadata_key'].split(':')[-1])
         assert item.art['poster'].endswith('/work%d-season%d.jpg' % (identifier, descriptor['season']))
         assert item.art['thumb'].endswith('/work%d-season%d-episode2.jpg' % (identifier, descriptor['season']))
+
+
+def test_rendered_source_name_has_no_authority_and_scan_rechecks_the_local_label(cd2, mounted_ui, monkeypatch):
+    owner, source, _, _ = cd2
+    calls = []
+    monkeypatch.setattr(sys.modules['xbmcgui'], 'Dialog', lambda: SimpleNamespace(
+        yesno=lambda title, body: calls.append(body) or False))
+    label = 'Office [CR] Films'
+    with closing(Registry(owner.root / 'libraries.sqlite3')) as store:
+        store.save(replace(source, name=label))
+    raw = owner.dispatch('catalog_mount_scope', dict(source_id=source.id))
+    displayed = owner.dispatch('catalog_mount_scope', dict(source_id=source.id,include_label=True))
+    assert displayed.pop('display_label') == label and displayed == raw and 'name' not in raw
+    mounted_ui.catalog.manage(dict(mode='scan', source=source.id), mounted_ui.dispatch)
+    assert len(calls) == 1 and 'Office ［CR］ Films' in calls[0]
+    assert str(source.location) not in calls[0]
+    assert all(not cmd.endswith('_scan') for cmd, _ in mounted_ui.calls)

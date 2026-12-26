@@ -6728,7 +6728,7 @@ msgid "Search Library"
 msgstr ""
 
 msgctxt "#91603"
-msgid "Scan / Update Current Registered Source"
+msgid "Scan this source"
 msgstr ""
 
 msgctxt "#91604"
@@ -7413,4 +7413,8 @@ msgstr ""
 
 msgctxt "#92071"
 msgid "Organize library"
+msgstr ""
+
+msgctxt "#92072"
+msgid "Manage library sources"
 msgstr ""

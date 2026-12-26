@@ -1,4 +1,5 @@
 """Six native buttons, one verified track table. Changing page never reopens Kodi."""
+import re
 from uuid import uuid4
 
 from bobbi_core.ui_properties import OsdProperties as Keys
@@ -24,19 +25,50 @@ def _text(value):
     return ' '.join(value[:100].split()).replace('[', '［').replace(']', '］')
 
 
-def _row(row, current, en):
+# Kodi may add a layout to the supplied title, e.g. "Commentary - FLAC 5.1(side)".
+# Only hide a second description when the reported codec and channel count agree.
+_LAYOUT = re.compile(r'(?:(.+?) )?(mono|stereo|[1-9]\.[0-9](?:\([a-z]+\))?)', re.I)
+
+
+def _audio_label(title, codec, count):
+    display = 'PCM' if codec.startswith('PCM_') else {'TRUEHD': 'TrueHD'}.get(codec, codec)
+    channels = f'{count} ch' if type(count) is int and 0 < count <= 64 else ''
+    prefix, _, suffix = title.rpartition(' - ')
+    if suffix.casefold() == '0 channels':
+        title = prefix
+    match = _LAYOUT.fullmatch(suffix)
+    if match and channels:
+        family, layout = match.groups()
+        layout = layout.casefold()
+        size = {'stereo': 2, 'mono': 1}.get(layout)
+        if size is None:
+            size = int(layout[0]) + int(layout[2])
+        if size == count and (not family or (display and family.upper().split('-')[0] == display.upper())):
+            title = prefix
+            display = ' '.join(filter(None, (family or display, layout)))
+            channels = ''
+    # Drop the prefix only for a complete repeated field. Keep additions like
+    # "TrueHD Atmos" or the edition name, even on a track with the same codec.
+    label, _, rest = title.partition(' · ')
+    if label and label.casefold() in (codec.casefold(), display.split(' ')[0].casefold()):
+        title = rest
+    return display, channels, title
+
+
+def _row(row, current, en, *, audio=False):
     language = _text(row.get('language')) or 'UND'
     names = _LANG.get(language.casefold().split('-')[0], (language, language))
+    name, codec = _text(row.get('name')), _text(row.get('codec')).upper()
     channels = row.get('channels')
-    parts = [names[en], _text(row.get('name')), _text(row.get('codec')).upper(),
-             f'{channels} ch' if type(channels) is int and 0 < channels <= 64 else '']
+    details = _audio_label(name, codec, channels) if audio else (name, codec)
+    parts = [names[en], *details]
     if row.get('isforced') is True:
         parts.append(('强制', 'Forced')[en])
     if row.get('isimpaired') is True:
         parts.append('SDH')
     caption = ' · '.join(dict.fromkeys(x for x in parts if x))
     prefix = ('当前 · ', 'Current · ')[en] if current == row['index'] else ''
-    return row['index'], f"{prefix}{row['index'] + 1}   {caption}", ' '.join((*names, language, caption)).casefold()
+    return row['index'], f"{prefix}{row['index'] + 1}   {caption}", ' '.join((*names, language, name, codec, caption)).casefold()
 
 
 class Tracks:
@@ -46,7 +78,7 @@ class Tracks:
         self.seen = snapshot(rpc, kind, 'standard', observed=(video.player_id, video.file_key))
         current = None if self.seen['visible'] is False else self.seen['current']
         self.en = is_english()
-        self.rows = [_row(row, current, self.en) for row in self.seen['rows']]
+        self.rows = [_row(row, current, self.en, audio=kind == 'audio') for row in self.seen['rows']]
         self.filtered = self.rows
         self.page = next((i // PAGE for i, row in enumerate(self.rows) if row[0] == current), 0)
         self.view = ''

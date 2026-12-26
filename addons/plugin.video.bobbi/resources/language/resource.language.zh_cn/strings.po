@@ -6724,8 +6724,8 @@ msgid "Search Library"
 msgstr "搜索片库"
 
 msgctxt "#91603"
-msgid "Scan / Update Current Registered Source"
-msgstr "扫描 / 更新当前已登记来源"
+msgid "Scan this source"
+msgstr "扫描此来源"
 
 msgctxt "#91604"
 msgid "Organize Works & Scan Jobs"
@@ -7410,3 +7410,7 @@ msgstr "自动匹配"
 msgctxt "#92071"
 msgid "Organize library"
 msgstr "批量整理片库"
+
+msgctxt "#92072"
+msgid "Manage library sources"
+msgstr "管理片库来源"

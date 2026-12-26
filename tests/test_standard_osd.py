@@ -823,3 +823,27 @@ def test_managed_osd_uses_existing_monitor_and_unregisters_before_its_visit_ends
     assert callbacks[1] is None and len(callbacks) == 2
     callbacks[0]('xbmc', 'Player.OnAVStart')
     assert controls.generation == 1
+
+
+@pytest.mark.parametrize('name,codec,count,expected', [
+    ('FLAC · Silence A - FLAC 5.1(side)', 'flac', 6, 'FLAC 5.1(side) · Silence A'),
+    ('TrueHD · Silence B - TrueHD 5.1(side)', 'truehd', 6, 'TrueHD 5.1(side) · Silence B'),
+    ('PCM · Silence C - 0 channels', 'pcm_s24le', 2, 'PCM · 2 ch · Silence C'),
+    ('Silence A - AAC-LC stereo', 'aac', 2, 'AAC-LC stereo · Silence A'),
+    ('Commentary - AAC 5.1', 'aac', 2, 'AAC · 2 ch · Commentary - AAC 5.1'),
+    ('DTS:X', 'dts', 6, 'DTS · 6 ch · DTS:X'),
+    ('TrueHD Atmos', 'truehd', 8, 'TrueHD · 8 ch · TrueHD Atmos'),
+    ('FLAC', 'flac', 6, 'FLAC · 6 ch'),
+    ('https://private.invalid/TITLE', 'aac', 0, 'AAC'),
+])
+def test_stock_audio_caption_compacts_only_matching_kodi_evidence(pad, name, codec, count, expected):
+    from lib.services.osd_tracks import _row
+    track = dict(index=2,language='chi',name=name,channels=count,codec=codec)
+    old = deepcopy(track)
+    key, caption, search = _row(track,2,False,audio=True)
+    assert key == 2 and caption == '当前 · 3   中文 · ' + expected
+    assert codec in search and 'private.invalid' not in search and track == old
+    if '://' not in name:
+        assert name.casefold() in search
+    if '0 channels' in name:
+        assert '0 channels' in _row(track, 1, True)[1]
