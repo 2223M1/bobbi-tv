@@ -1,0 +1,40 @@
+"""Raw server response -> selected media hints -> actual stock admission payload."""
+from copy import deepcopy
+
+import pytest
+
+from bobbi_platform import osd_media
+from bobbi_platform.owned_playback import OwnedPlaybackReservation
+from bobbi_platform.runtime import MAX_MESSAGE_BYTES, encode_message
+
+
+@pytest.mark.parametrize('codec,label,expected', [
+    ('TrueHD', 'Dolby Atmos', 'Atmos'), ('dca', 'DTS:X', 'DTS:X'),
+    ('DTS-HD MA', 'Atmos', ''), ('AAC', 'Atmos', ''), ('eac3', '7.1', ''),
+    ('truehd_atmos', '', 'Atmos'), ('dtshd_ma_x', '', 'DTS:X')])
+def test_label_must_match_the_actual_track(codec, label, expected):
+    assert osd_media.track_format(codec, label) == expected
+
+
+@pytest.mark.parametrize('plot_size,with_titles', [(24, True), (13500, False)])
+def test_chapters_are_optional_but_the_selected_file_is_not(plot_size, with_titles):
+    observed = []
+    def call(action, body):
+        if body['operation'] == 'current':
+            return {'current': True}
+        observed.append(body['data'])
+        assert len(encode_message(dict(action=action, body=body))) <= MAX_MESSAGE_BYTES
+        return {'accepted': True}
+
+    reservation = OwnedPlaybackReservation(binding=None, playback_client=None, host_call=call,
+        adapter='standard', request_id='1' * 32, selection_identity='item', account_scope={})
+    media = dict(Id='A', RunTimeTicks=60_000_000_000,
+                 Chapters=[dict(Name='字' * 55, StartPositionTicks=i * 100_000_000) for i in range(80)])
+    hints = osd_media.server_projection(dict(MediaSources=[media, dict(Id='B')]), 'A')
+    before = deepcopy(hints)
+    reservation.submit(-1, '/movie.mkv', title='Movie', source_meta={'media_source_id': 'A'},
+                       osd=hints, info={'plot': 'p' * plot_size}, resolve_fn=lambda *a: None,
+                       play_fn=lambda *a: None, item_factory=lambda *a: object())
+    assert observed[0]['_owned_source']['media_source_id'] == 'A' and hints == before
+    assert observed[0]['_osd']['versions'] == 2
+    assert bool(observed[0]['_osd'].get('chapters')) is with_titles

@@ -1,0 +1,158 @@
+"""Small per-file OSD hints. Never put a media URL or server response in skin properties."""
+import re
+
+from bobbi_core.server_ref import identifier
+
+
+_MAX_MS = 864_000_000
+_MAX_CHAPTERS = 80
+_MAX_AUDIO = 24
+# Only the first portion of a remote reply is considered. Leave room in the
+# 16 KiB playback registration for art, identity and continuation metadata.
+_TITLE_BYTES = 1800
+
+
+def _text(value, limit=128):
+    if not isinstance(value, str):
+        return ''
+    text = ' '.join(value[:limit].split()).replace('[', '［').replace(']', '］')
+    if '://' in text or re.search(r'(api[_-]?key|token|password)\s*=', text, re.I):
+        return ''
+    return text
+
+
+def audio_format(*signals):
+    """Require explicit object-audio evidence. TrueHD, E-AC-3 and MA alone say nothing."""
+    text = ' '.join(_text(signal) for signal in signals).casefold()
+    atmos = re.search(r'(?<![a-z0-9])atmos(?![a-z0-9])|(?:truehd|eac3)atmos\b', text)
+    dtsx = re.search(r'(?<![a-z0-9])(?:dts[\s:_-]*x|dtshd_ma_x)(?![a-z0-9])', text)
+    if bool(atmos) == bool(dtsx):
+        return ''
+    return 'Atmos' if atmos else 'DTS:X'
+
+
+def track_format(codec, *labels):
+    """A filename or arbitrary track label cannot turn stereo AAC into Atmos."""
+    badge = audio_format(codec, *labels)
+    if not badge or audio_format(codec):
+        return badge
+    base = re.sub('[^a-z0-9+]', '', _text(codec).casefold())
+    if badge == 'DTS:X':
+        return badge if base.startswith(('dts', 'dca')) else ''
+    return badge if base.startswith(('truehd', 'dolbytruehd', 'eac3', 'dd+', 'ac4')) else ''
+
+
+def _ms(ticks):
+    if type(ticks) is int and 0 <= ticks < _MAX_MS * 10000:
+        return ticks // 10000
+    return None
+
+
+def _chapters(source):
+    rows = source.get('Chapters')
+    titles, budget = {}, _TITLE_BYTES
+    if isinstance(rows, list):
+        for row in rows[:_MAX_CHAPTERS]:
+            at = _ms(row.get('StartPositionTicks')) if isinstance(row, dict) else None
+            if at is None or at in titles:
+                continue
+            raw = _text(row.get('Name'), 56).encode('utf8', 'ignore')[:budget]
+            budget -= len(raw)
+            titles[at] = raw.decode('utf8', 'ignore')
+    return [[at, titles[at]] for at in sorted(titles)]
+
+
+def _markers(source):
+    rows = source.get('Markers')
+    intro = source.get('IntroStartPositionTicks'), source.get('IntroEndPositionTicks')
+    credits = source.get('CreditsStartPositionTicks')
+    if isinstance(rows, list):
+        for row in rows[:32]:
+            if not isinstance(row, dict):
+                continue
+            if row.get('Type') == 'Intro':
+                intro = row.get('StartPositionTicks'), row.get('EndPositionTicks')
+            if row.get('Type') == 'Credits':
+                credits = row.get('StartPositionTicks')
+    start, end = map(_ms, intro)
+    result = {}
+    if start is not None and end is not None and start < end:
+        result.update(intro=start, after_intro=end)
+    if _ms(credits):
+        result['credits'] = _ms(credits)
+    return result
+
+
+def _audio(media):
+    streams = media.get('MediaStreams')
+    if not isinstance(streams, list) or len(streams) > 256:
+        return []
+    tracks = [row for row in streams if isinstance(row, dict) and row.get('Type') == 'Audio']
+    if len(tracks) > _MAX_AUDIO:
+        return []
+    result = []
+    for track in tracks:
+        codec = _text(track.get('Codec'), 20)
+        badge = track_format(codec, track.get('Profile'), track.get('DisplayTitle'))
+        if badge and badge not in result:
+            result.append(badge)
+    return result
+
+
+def server_projection(detail, media_source_id):
+    """Extract bounded display data only for the selected file, never another cut."""
+    media = detail.get('MediaSources') if isinstance(detail, dict) else None
+    if not isinstance(media, list) or not 1 <= len(media) <= 256:
+        return {}
+    try:
+        ids = [identifier(row.get('Id')) for row in media]
+    except (AttributeError, TypeError, ValueError):
+        return {}
+    if len(set(ids)) != len(ids) or media_source_id not in ids:
+        return {}
+    selected = media[ids.index(media_source_id)]
+    # With several different edits an item-level chapter table can belong
+    # to another file. Require the server to identify the exact timeline.
+    source = {**detail, **selected} if len(media) == 1 or detail.get('MediaSourceId') == media_source_id else selected
+    return dict(versions=len(ids), chapters=_chapters(source), markers=_markers(source),
+                audio=_audio(selected), duration_ms=_ms(source.get('RunTimeTicks')) or 0)
+
+
+def timeline(hints, seconds):
+    """Return validated seek points plus the percentage pairs Kodi ranges consumes."""
+    if not isinstance(hints, dict) or type(seconds) not in (float, int) or not 0 < seconds < _MAX_MS / 1000:
+        return [], '', ''
+    duration = int(seconds * 1000)
+    declared = hints.get('duration_ms')
+    if type(declared) is int and declared > 0 and abs(declared - duration) > 3000:
+        return [], '', ''  # Don't transplant markers from a different edit.
+
+    def valid(ms):
+        return type(ms) is int and 0 <= ms < duration
+
+    chapters = hints.get('chapters')
+    points = {}
+    if isinstance(chapters, list):
+        for row in chapters[:_MAX_CHAPTERS]:
+            if isinstance(row, list) and len(row) == 2 and valid(row[0]):
+                points.setdefault(row[0], ('chapter', _text(row[1], 56)))
+    markers = hints.get('markers')
+    spans = []
+    if isinstance(markers, dict):
+        start, end, credits = (markers.get(key) for key in ('intro', 'after_intro', 'credits'))
+        if valid(start) and valid(end) and start < end:
+            spans.extend((start, end))
+            points[start] = ('intro', '')
+            points[end] = ('after_intro', '')
+        if valid(credits) and credits and (not spans or credits >= spans[-1]):
+            spans.extend((credits, duration))
+            points[credits] = ('credits', '')
+
+    def csv(times):
+        return ','.join(f'{100 * at / duration:.5f}' for at in times)
+
+    rows = [(at, *points[at]) for at in sorted(points)]
+    # Kodi renders only the left texture for zero-length ranges. Like
+    # Player.Chapters, emit adjacent spans whose right ends are the marks.
+    edges = [0] + [at for at in sorted(points) if at > 0]
+    return rows, csv(t for pair in zip(edges, edges[1:]) for t in pair), csv(spans)

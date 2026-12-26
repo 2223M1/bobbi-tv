@@ -273,6 +273,7 @@ class OwnedPlaybackReservation:
         start_over: bool = False,
         subtitles: list[str] | None = None,
         next_candidate: dict | None = None,
+        osd: dict | None = None,
     ) -> dict:
         raw_url = url.partition('|')[0]
         check_media({'url': raw_url})
@@ -308,6 +309,8 @@ class OwnedPlaybackReservation:
             data['mime'] = mime
         if subtitles:
             data['subtitles_path'] = list(subtitles[:4])
+        if osd and self.adapter == 'standard':
+            data['_osd'] = deepcopy(osd)
         if next_candidate is not None:
             data['_owned_next'] = deepcopy(next_candidate)
             if (
@@ -342,6 +345,7 @@ class OwnedPlaybackReservation:
         start_over: bool = False,
         subtitles: list[str] | None = None,
         next_candidate: dict | None = None,
+        osd: dict | None = None,
         ready=None,
         resolve_fn=None,
         play_fn=None,
@@ -366,6 +370,7 @@ class OwnedPlaybackReservation:
             start_over=start_over,
             subtitles=subtitles,
             next_candidate=next_candidate,
+            osd=osd,
         )
         raw_url = url.partition('|')[0]
         handoff_id = selected_identity(f'{self.request_id}\n{raw_url}')
@@ -389,10 +394,17 @@ class OwnedPlaybackReservation:
                 {'request_id': self.request_id, 'account': deepcopy(self.account_scope), 'data': deepcopy(data)},
             )
         elif self.adapter == 'standard':
-            reg = self.host_call(
-                'standard_playback',
-                {'operation': 'register', 'request_id': self.request_id, 'data': data},
-            )
+            body = {'operation': 'register', 'request_id': self.request_id, 'data': data}
+            if data.get('_osd'):
+                from .runtime import encode_message, MAX_MESSAGE_BYTES
+                # Optional chapter names must never displace the selected
+                # file identity or push a previously valid registration over budget.
+                message = {'action': 'standard_playback', 'body': body}
+                if len(encode_message(message)) > MAX_MESSAGE_BYTES:
+                    data['_osd'].pop('chapters', None)
+                    if len(encode_message(message)) > MAX_MESSAGE_BYTES:
+                        data.pop('_osd')
+            reg = self.host_call('standard_playback', body)
             if not isinstance(reg, dict) or reg.get('accepted') is not True:
                 raise SelectionChanged('STANDARD_REGISTRATION_REJECTED')
             if reg.get('subtitles_path'):
