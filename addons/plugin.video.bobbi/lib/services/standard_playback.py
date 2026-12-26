@@ -298,6 +298,11 @@ class StandardPlayback:
             def onPlayBackError(self):
                 parent.event('ERROR')
         self.player = Player()
+        self.watch_sync = None
+        if hasattr(host, 'subscribe_playback'):
+            from lib.playback.watch_sync import WatchSync
+            self.watch_sync = WatchSync(host)
+            host.subscribe_playback(self.watch_sync.observe)
         host.bind_owner(self.dispatch)
         host.playback = self  # Host owns final draining AND the runtime lease.
 
@@ -581,7 +586,8 @@ class StandardPlayback:
             if job:
                 job['cancel'].set()
         self.subtitle_pending = None
-        for close in (self.clear_subtitle_state, self.session.close, self.history.close):
+        sync = getattr(self, 'watch_sync', None)
+        for close in ((sync.close,) if sync else ()) + (self.clear_subtitle_state, self.session.close, self.history.close):
             try:
                 close()
             except BaseException as error:

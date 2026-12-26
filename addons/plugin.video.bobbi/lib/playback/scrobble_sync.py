@@ -103,19 +103,37 @@ def is_live_tv(player):
     return bool(player.data.get("is_live_tv"))
 
 
+def tracking_target(data):
+    """Allowlist only the public work identity. Never queue a title, path or locator."""
+    if not isinstance(data, dict) or data.get('is_live_tv') or data.get('is_informational_placeholder'):
+        return None
+    ids, mode = data.get('ids'), data.get('mode')
+    if not isinstance(ids, dict) or mode not in ('movies', 'tv'):
+        return None
+
+    def number(value):
+        if type(value) is str and len(value) <= 10 and value.strip().isascii() and value.strip().isdigit():
+            value = int(value)
+        return value if type(value) is int and 0 <= value < 10**10 else None
+
+    tmdb = number(ids.get('tmdb_id'))
+    if not tmdb:
+        return None
+    result = dict(mode=mode, ids=dict(tmdb_id=tmdb))
+    if mode == 'tv':
+        tv = data.get('tv_data')
+        if not isinstance(tv, dict):
+            return None
+        season, episode = number(tv.get('season')), number(tv.get('episode'))
+        if season is None or not episode:
+            return None
+        result['tv_data'] = dict(season=season, episode=episode)
+    return result
+
+
 def has_trakt_tracking_identity(player):
-    ids = player.data.get("ids")
-    if not isinstance(ids, dict) or not player._is_positive_integer(ids.get("tmdb_id")):
-        return False
-    mode = player.data.get("mode")
-    if mode == "movies":
-        return True
-    if mode != "tv":
-        return False
-    tv_data = player.data.get("tv_data")
-    return isinstance(tv_data, dict) and all(
-        player._is_positive_integer(tv_data.get(key)) for key in ("season", "episode")
-    )
+    target = tracking_target(player.data)
+    return bool(target and target.get('tv_data', {}).get('season') != 0)
 
 
 def is_trakt_tracking_excluded(player):
@@ -127,20 +145,7 @@ def is_trakt_tracking_excluded(player):
 
 
 def has_simkl_tracking_identity(player):
-    ids = player.data.get("ids")
-    if not isinstance(ids, dict) or not player._is_positive_integer(ids.get("tmdb_id")):
-        return False
-    mode = player.data.get("mode")
-    if mode == "movies":
-        return True
-    if mode != "tv":
-        return False
-    tv_data = player.data.get("tv_data")
-    return (
-        isinstance(tv_data, dict)
-        and player._is_non_negative_integer(tv_data.get("season"))
-        and player._is_positive_integer(tv_data.get("episode"))
-    )
+    return tracking_target(player.data) is not None
 
 
 def is_simkl_tracking_excluded(player):

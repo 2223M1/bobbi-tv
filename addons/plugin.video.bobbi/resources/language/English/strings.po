@@ -4676,7 +4676,7 @@ msgid "Yamtrack base URL"
 msgstr ""
 
 msgctxt "#90961"
-msgid "Yamtrack webhook token"
+msgid "Yamtrack API v1 token"
 msgstr ""
 
 msgctxt "#90962"

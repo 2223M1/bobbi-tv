@@ -12,6 +12,24 @@ def rpc(method, params=None):
     return response['result']
 
 
+def _resume_percent(data):
+    """A selected Continue Watching row may supply a percentage before AV start."""
+    if (data.get('selection_policy') != 'exact' or any(data.get(k) for k in
+            ('_pan_file', '_owned_source', '_mounted_path', '_bobbi_start_over', 'playnext_context', 'autoplay'))):
+        return None
+    fields = [('_bobbi_resume_percent', 100)] if '_bobbi_resume_percent' in data else [
+        (k, cap) for k, cap in (('trakt_resume_progress', 80), ('simkl_resume_progress', 100),
+                                ('nuvio_resume_percent', 95)) if k in data]
+    if len(fields) != 1:
+        return None
+    key, limit = fields[0]
+    try:
+        percent = float(data[key]) if type(data[key]) in (str, int, float) else 0
+    except (ValueError, OverflowError):
+        return None
+    return percent if 0 < percent < limit else None
+
+
 def make_item(url, data):
     import xbmcgui
     raw_url = url.partition('|')[0]
@@ -78,6 +96,10 @@ def make_item(url, data):
                 tag.setResumePoint(float(resume_pos), total_dur)
             except TypeError:
                 tag.setResumePoint(float(resume_pos))
+    elif resume_pos is None:
+        percent = _resume_percent(data)
+        if percent is not None:
+            item.setProperty('StartPercent', str(percent))
     # Do not override global audio/HDR/codec/refresh-rate/OSD settings. Original
     # language and Chinese preference are a first-run user-confirmed setting.
     _ = raw_url
