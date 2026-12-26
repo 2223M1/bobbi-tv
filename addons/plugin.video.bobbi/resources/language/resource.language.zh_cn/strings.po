@@ -4672,8 +4672,8 @@ msgid "Yamtrack base URL"
 msgstr "Yamtrack 服务地址"
 
 msgctxt "#90961"
-msgid "Yamtrack webhook token"
-msgstr "Yamtrack Webhook 令牌"
+msgid "Yamtrack API v1 token"
+msgstr "Yamtrack API v1 令牌"
 
 msgctxt "#90962"
 msgid "MDbList"
