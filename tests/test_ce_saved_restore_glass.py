@@ -216,8 +216,8 @@ def _load_ce2209_glass_settings(ce2209_sources, storage: Path, ce2209_boot_path:
         sha=boot.sha,
         RUNTIME=boot.RUNTIME,
         PACKAGED_FILE=boot.PACKAGED_FILE,
-        OPT_IN_SEQUENCES=boot.OPT_IN_SEQUENCES,
-        ZIP_JUKU_CONVERGENCE=boot.ZIP_JUKU_CONVERGENCE,
+        OPT_IN_SEQUENCES=tuple(range(2026102180, 2026102186)),
+        ZIP_JUKU_CONVERGENCE=2026102185,
         _release=boot._release,
         opted_in=boot.opted_in,
         verified_module=boot.verified_module,
@@ -286,16 +286,6 @@ def test_saved_restore_to_ce2209_reverts_owned_86_and_allows_old_ui_reenable(
     active_snapshot.parent.mkdir(parents=True, exist_ok=True)
     active_snapshot.write_bytes(active_boot_bytes)
 
-    # Coexisting verified 60 native drop-in must remain untouched throughout.
-    drop_60, conf_60 = _stage_verified_native_60(env.storage)
-    gen_dir = env.storage / '.local/share/bobbi-native/gen-r10'
-    monkeypatch.setattr(boot, 'KODI_R10_RETURN_ANCHOR', hashlib.sha256((gen_dir / 'kodi.bin').read_bytes()).hexdigest())
-    monkeypatch.setattr(
-        boot,
-        'KNOWN_NATIVE_LAUNCH_SHAS',
-        boot.KNOWN_NATIVE_LAUNCH_SHAS | {hashlib.sha256((gen_dir / 'launch.py').read_bytes()).hexdigest()},
-    )
-
     # Negative baseline before saved restore: CE2209 UI classifies future 86 as FOREIGN_86.
     old_mod = _load_ce2209_glass_settings(ce2209_sources, env.storage, env.addons / ce_installer._GLASS_BOOT_REL)
     old_host = old_mod.HostOptics(True)
@@ -331,8 +321,7 @@ def test_saved_restore_to_ce2209_reverts_owned_86_and_allows_old_ui_reenable(
     assert not active_snapshot.exists()
     assert ('systemctl', 'daemon-reload') in env.reload_calls
 
-    # Native 60 drop-in, user data, and user's glass preference are untouched.
-    assert drop_60.read_bytes() == conf_60
+    # User data and the viewer's appearance choice must survive.
     assert (env.user / 'watching').read_text(encoding='utf-8') == 'user-history'
     assert boot.opted_in(env.kodi / 'userdata') is True
 
@@ -342,7 +331,7 @@ def test_saved_restore_to_ce2209_reverts_owned_86_and_allows_old_ui_reenable(
     restored_old_host.systemctl_runner = lambda cmd: reloads.append(tuple(cmd)) or True
     after = restored_old_host.inspect_dropins()
     assert after['available'] is True
-    assert after['status'] == 'VERIFIED_60'
+    assert after['status'] == 'CLEAN'
     assert after['conflicts'] == []
 
     monkeypatch.setattr(restored_old_host, 'available', lambda: True)
@@ -351,7 +340,7 @@ def test_saved_restore_to_ce2209_reverts_owned_86_and_allows_old_ui_reenable(
     assert env.drop_86.read_bytes() == old_mod.UNIT
     ce2209_snapshot = env.storage / ce_installer._GLASS_OPTIN_DIR_REL / CE2209_GUARD_HASH / 'ce_glass_boot.py'
     assert hashlib.sha256(ce2209_snapshot.read_bytes()).hexdigest() == CE2209_GUARD_HASH
-    assert drop_60.read_bytes() == conf_60
+    assert not (env.drop_dir / '60-am6b-subtitle284.conf').exists()
     assert ('systemctl', 'daemon-reload') in reloads
 
 

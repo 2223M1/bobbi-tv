@@ -92,6 +92,8 @@ def test_missing_stale_and_redirected_packages_fail_closed(tmp_path, damage):
 
 @pytest.mark.parametrize(('name', 'value'), [
     ('Code.py', b'case alias'), ('../outside.py', b''), ('dir//a.py', b''), ('unsafe\\alias.py', b''),
+    ('probe.py', b'rpc("Player.BobiState", {})'), ('command.xml', b'Player.OnBobiWindow'),
+    ('setup.py', b'request("System.BobiAndroid")'),
     ('system/addon-manifest.xml', b'<addons/>'), ('userdata/guisettings.xml', b'<settings/>'),
     ('bin/kodi.bin', b'payload'), ('host/kodi.exe', b'payload'), ('lib/arm64-v8a/libkodi.so', b'payload'),
     ('resources/libbobbi_liquid_glass.so', b'wrong path'), ('lib/host.patch', b'diff'),
@@ -160,7 +162,9 @@ def test_current_checkout_delivers_a_kodi_zip_without_host_sources_or_an_ssh_dep
     meta = ET.parse(ROOT / 'addons/script.bobbi.start/addon.xml').getroot()
     assert meta.find("./extension[@point='xbmc.python.script']").get('library') == 'default.py'
     assert {node.get('addon') for node in meta.findall('./requires/import')} == {'xbmc.python', 'script.module.pycryptodome'}
-    assert not (ROOT / 'native').exists()
+    # An upgraded checkout may retain empty directories and ignored bytecode.
+    assert not [path for path in (ROOT / 'native').rglob('*') if path.is_file()
+                and not (path.suffix == '.pyc' and '__pycache__' in path.parts)]
     for name in ('ce_native_update.py', 'configure_windows_acceptance.py', 'restore_native_client.py'):
         assert not (ROOT / 'tools' / name).exists()
     for base in ('addons', 'third_party/addons'):

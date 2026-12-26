@@ -480,8 +480,7 @@ class KodiHost:
         while True:
             try:
                 reply = call('playback', {'operation': 'snapshot'}, timeout=.3)
-                if isinstance(reply, dict) and (reply.get('adapter') == 'standard'
-                        or (isinstance(reply.get('boot_id'), str) and 'desired' in reply)):
+                if isinstance(reply, dict) and reply.get('adapter') == 'standard':
                     return
             except (OSError, ValueError, RuntimeError):
                 pass

@@ -27,6 +27,7 @@ _HOST_ACTION = re.compile(
     rb'|(?:/usr/lib/kodi/|/flash/|system/addon-manifest\.xml)[^\n]{0,140}(?:\.write_(?:bytes|text)\(|[\'"](?:wb?|ab?)[\'"])'
     rb'|(?:copy(?:2|file)?|rename|replace|symlink|link)\([^\n]{0,240},\s*[\'"]/(?:usr/lib/kodi|flash)/'
     rb'|(?:^|\n)\s*(?:diff --git a/xbmc/|--- a/xbmc/))', re.I)
+_PRIVATE_PLAYER = re.compile(rb'\b(?:Player|System)\.(?:On)?Bobi[A-Z_]', re.I)
 _PRELOAD = re.compile(
     rb'\bLD_PRELOAD\s*=|[\'"]LD_PRELOAD[\'"]\s*(?:\]\s*=|:)|\bputenv\s*\(\s*[\'"]LD_PRELOAD[\'"]', re.I)
 
@@ -81,6 +82,8 @@ def _payload(name, data):
                 r'skin\.bobbi\.cinema/extras/(?:ur02|cmbremote|zidoo)/[^/]+', name))):
         raise ValueError('Host, executable or unreviewed member in stock Kodi package: ' + name)
     if path.suffix in ('.py', '.xml', '.js', '.conf'):
+        if _PRIVATE_PLAYER.search(data):
+            raise ValueError('Private Kodi player method in ' + name)
         if _HOST_ACTION.search(data):
             raise ValueError('Host replacement instruction in ' + name)
         if name == GLASS_BOOT:

@@ -169,9 +169,9 @@ def test_internal_consumers_use_implementation_not_legacy_aliases():
 def test_core_owner_loads_directly_without_legacy_alias_indirection():
     script = '''
 import importlib, sys
-sys.path[:0] = sys.argv[1:3]
-owner = importlib.import_module('bobbi_core.playback_owner')
-assert hasattr(owner, 'PlaybackOwner')
+sys.path[:0] = sys.argv[1:]
+owner = importlib.import_module('bobbi_platform.standard_session')
+assert hasattr(owner, 'StandardSession')
 try:
     importlib.import_module('lib.cinema.playback_owner')
 except ModuleNotFoundError:
@@ -180,6 +180,7 @@ else:
     raise AssertionError('Deleted compatibility alias should not remain importable')
 '''
     result = subprocess.run([sys.executable, '-I', '-c', script,
-        str(ROOT / 'addons/plugin.video.bobbi'), str(ROOT / 'addons/script.module.bobbi.core/lib')],
+        str(ROOT / 'addons/plugin.video.bobbi'), str(ROOT / 'addons/script.module.bobbi.core/lib'),
+        str(ROOT / 'addons/script.module.bobbi.platform/lib')],
         capture_output=True, text=True, timeout=20)
     assert result.returncode == 0, result.stderr

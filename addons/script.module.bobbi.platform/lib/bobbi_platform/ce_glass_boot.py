@@ -8,42 +8,10 @@ import struct
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-KODI = 'b0b6ffeeefdd464f36793fd55f24c1fcdf74c909db8729a9e0d3214280617d08'
-KODI_R10_RETURN_ANCHOR = '1d6741b90dd6aa40e090bd5b4c761fce20f7339cf640ffcdb903deb7e292f615'
 # CoreELEC 21.3-Omega, Amlogic-ng.arm, published SYSTEM from the official tar.
 STOCK_CE213_AMLOGIC_NG = '855ad0dcae612ad3590b1962ef8d0239bedbc2badd28d97cc49bf79fc73e528e'
-# Older locally reviewed R10 image. Its on-disk binary has private Player.Bobi methods.
-KODI_R10_EMBEDDED = '793194b0e506a61ab2f1a065fb7dd0395c80d281fe853e48f1150adbc2879b2e'
-RENDERER = '489981a67e828f23ac866d22ca3ac4223c095d2382d23e684dc6a6c649b52dd7'
-REFINED = 2026102159
-REFINED_EOF = 2026102160
-REFINED_OSD = 2026102161
-REFINED_PICKER = 2026102162
-REFINED_INSTALLER = 2026102163
-REFINED_DIAGNOSTIC = 2026102164
-REFINED_UPDATES = 2026102165
-BRANDED = 2026102166
-BRANDED_SELECTION = 2026102167
-BRANDED_LABEL = 2026102168
-OPTICS = 2026102169
-SLATE = 2026102170
-SURFACES = 2026102171
-CONTROL_CENTER = 2026102172
-CONTROL_CENTER_TYPE = 2026102173
-APPROVED_CC = 2026102174
-PACKAGED_GLASS = 2026102175
-ZIP_UPDATE = 2026102177
-ZIP_CRYPTO = 2026102178
-ZIP_TEXTURE_KEYS = 2026102179
-ZIP_OPT_IN = 2026102180
-ZIP_STABLE = 2026102181
-ZIP_UPDATE_FEED = 2026102182
-ZIP_GITCODE = 2026102183
-ZIP_DYNAMIC_LIBRARY = 2026102184
-ZIP_JUKU_CONVERGENCE = 2026102185
-OPT_IN_SEQUENCES = (ZIP_OPT_IN, ZIP_STABLE, ZIP_UPDATE_FEED, ZIP_GITCODE, ZIP_DYNAMIC_LIBRARY, ZIP_JUKU_CONVERGENCE)
-STOCK_SEQUENCES = (ZIP_TEXTURE_KEYS, *OPT_IN_SEQUENCES)
-PACKAGED_SEQUENCES = (PACKAGED_GLASS, ZIP_UPDATE, ZIP_CRYPTO, *STOCK_SEQUENCES)
+# Starting with CE2186 each signed ZIP carries its complete optical manifest.
+FIRST_MANIFEST_SEQUENCE = 2026102186
 PACKAGED_FILE = Path('script.module.bobbi.platform/resources/renderer/ce-armhf/libbobbi_liquid_glass.so')
 GLASS_ASSETS_FILE = Path('script.module.bobbi.platform/resources/renderer/glass_assets.json')
 GLASS_PROTOCOL = 'bobilg-16x4-v2'
@@ -55,57 +23,13 @@ GLASS_REQUIRED_ADDONS = (
 )
 DEFAULT_LIB_DIRS = (Path('/usr/lib'), Path('/lib'))
 
-BRANDED_SEQUENCES = (BRANDED, BRANDED_SELECTION, BRANDED_LABEL, OPTICS, SLATE, SURFACES, CONTROL_CENTER, CONTROL_CENTER_TYPE, APPROVED_CC, *PACKAGED_SEQUENCES)
-REFINED_SEQUENCES = (REFINED, REFINED_EOF, REFINED_OSD, REFINED_PICKER, REFINED_INSTALLER, REFINED_DIAGNOSTIC, REFINED_UPDATES)
 REFINED_RENDERER = 'd09f0df617dd7be20ccb6250c920a1c1d8433aac68ccac123a53ae176d99f330'
 CE2240_RENDERER = '43ce08d19e4b876df9d60c81185344b80a1b868a30eeaa81df7167929ccac399'
 CE2254_RENDERER = '412845696b3370d7e190ee4045138cda46855bd6f8d2c7c99a0c7bc9a37c0647'
 WAVE5_RENDERER = '2bd2a0984b64447968842ea55a2355213e6e5a92bf897bb632e6e3035a6d4289'
 PACKAGED_RENDERER = '4fecd295d4c184ffa675e6ee34f1eaa6102a260cd0d373d7f18bb30dacd2bd75'
 CE2254_PROBE_RENDERER = '7e9f6382a02166cb5dfcfe60d482058301c097394f635cfc57efdf1cc1be35ec'
-SIDEBAR_MARKER = 'fe299cbb759a663fc65df4c4eb45b58c29b7d9e6d00fd8a899f85a55e8fa7e07'
-REFINED_FILES = {
-    'skin.bobbi.cinema/media/bobi/atv/lg-barrier-sidebar.png': SIDEBAR_MARKER,
-    'plugin.video.bobbi/resources/skins/Default/media/bobi/atv/lg-barrier-sidebar.png': SIDEBAR_MARKER,
-    'skin.bobbi.cinema/1080p/Includes_Views.xml': '1bbbcd289a8288e001818050f69cb35ebaeea797e79bfd64fa4d5b4ba8935df7',
-    'plugin.video.bobbi/resources/skins/Default/1080i/source_select.xml': '9f1abc8edebf6b7da0da730eae944f7f10581192d3c6b422adae6dc34b967840',
-}
-SOURCE_SELECT = 'plugin.video.bobbi/resources/skins/Default/1080i/source_select.xml'
-BRANDED_FILES = {
-    'skin.bobbi.cinema/media/bobbi/glass/lg-barrier-sidebar.png': SIDEBAR_MARKER,
-    'plugin.video.bobbi/resources/skins/Default/media/bobbi/glass/lg-barrier-sidebar.png': SIDEBAR_MARKER,
-    'skin.bobbi.cinema/1080p/Includes_Views.xml': '756f2f571ebd19f4acf3a846cf8a6e9f2c1e0e2e3098c7717ac45281130aed2d',
-    SOURCE_SELECT: '326e8a92d6b5dd08db96b8b655acfcc9667f98e557b6b509dfef1e9a3548a431',
-}
-OPTICS_FILES = {**BRANDED_FILES, **{
-    f'{prefix}/{name}': digest
-    for prefix in ('skin.bobbi.cinema/media/bobbi/glass',
-                   'plugin.video.bobbi/resources/skins/Default/media/bobbi/glass')
-    for name, digest in (('lg-sidebar.png', 'b995b4a9297117d5faf2ab5ba3b0cee9ab758ab6099246ff78c6e89f32bff019'),
-                         ('lg-cc-tile.png', '9aa6ea400aaa867a5736854b9e9b8a017939145273e8997324c6d0f1918234ca'),
-                         ('lg-cc-pill.png', '716a96e409cdb355f77415e3ad710b921b54ba69359a4b2068eb7663b7fd2d96'),
-                         ('sidebar-classic.png', '2970218656fe548e949b536d5d93d9d5ea6af824834c2ce5f9c427c3e63bf146'))
-}}
-
-SLATE_FILES = {path: '394b449f1995bfcf318eed6d7c4772143dd1bb900658ec7c197754c12d56310a'
-               if path.endswith('/sidebar-classic.png') else digest
-               for path, digest in OPTICS_FILES.items()}
-
-KNOWN_NATIVE_LAUNCH_SHAS = frozenset({
-    '087c9d344ff4e97a469bd82778ec2d262aee2514970096cf17fe040a51f33130',
-    '5f0d942f9d79ee87f700601d4bb48d7d975b690024bdeb3f56518d3801abd51b',
-    'b878104fae9ae9a0f823a0888db9f49658609c1860ac4fe51c6fe512f2fdafba',
-    '8ef01e1eb6882f550e229b2791e285459fcfecafe0a13a0bfb4813afa976f42d',
-    'd5e79b1b33053cdb811246fa4108ffdcb885b20657d8c4ce17951a60e0cf4195',
-    '1865a5a768cfaa90f3a7029f05215f2b1a8b974f801be8f15c1464cb23377e2b',
-    '19892f25bcaa7654f265a7a78348a2716be440c407fe7c9b8911df512170bb34',
-    '0363e51e488cc1bf83319c5014ace55ff49f08f5f043c706260a06038dd942b2',
-    'bade1c68f64d5388b4bb0854ed500a8b2cf7b327e3c888bd8a9991e312af63ea',
-    '69d1ecc308758b2ecd04f74e79987c67c50595cde828bccc2127a9f5c4ece875',
-    '4260bc887f91f003646dbd7cc38349fc86f92393767cced3d01c9e1b9cec5e6c',
-    'ee10700212ad2f13811aecc4583cab8a4172bcc7af04d0fa342532798100893a',
-    '9cee1958d28c140e4a03fb64e2785c4564b8c7c043146a0af939976bfe0efb9c',
-})
+RUNTIME = Path('/run/bobbi-glass')
 
 REQUIRED_GLES2_SYMBOLS = (
     'glActiveTexture',
@@ -165,124 +89,6 @@ REQUIRED_GLES2_SYMBOLS = (
 )
 OPTIONAL_GLES3_UBO_SYMBOL = 'glBindBufferBase'
 REQUIRED_EGL_SYMBOLS = ('eglGetCurrentContext', 'eglSwapBuffers')
-
-_NATIVE_60_RE = re.compile(
-    r'^\[Service\]\n'
-    r'BindReadOnlyPaths=(?P<base1>/[^\n:]+)/kodi\.bin:/usr/lib/kodi/kodi\.bin\n'
-    r'ExecStart=\n'
-    r'ExecStart=/usr/bin/python3 (?P<base2>/[^\n ]+)/launch\.py --standalone -fs \$KODI_ARGS \$KODI_DEBUG\n$'
-)
-
-
-def material_checks(sequence):
-    if sequence in (APPROVED_CC, *PACKAGED_SEQUENCES):
-        checks = dict(material_checks(CONTROL_CENTER_TYPE))
-        if sequence in PACKAGED_SEQUENCES:
-            checks[SOURCE_SELECT] = '3c04f88eabef6cd8499faa86a3c478cf4818ce0dbf4f2c4d8cee0ed08c376481'
-        checks['skin.bobbi.cinema/1080p/Includes_Views.xml'] = 'f0da6eab796428e857a5b340c4c55631ad71ece94075478fc135425febb1f984'
-        checks['skin.bobbi.cinema/1080p/DialogButtonMenu.xml'] = 'ea95a719e0b8accaa56fff890579047bac8304d88a4c176c60ae574e57321ded'
-        if sequence in OPT_IN_SEQUENCES:
-            checks['skin.bobbi.cinema/1080p/DialogButtonMenu.xml'] = '23ef058a9bc0f9a520a76439032d3d76682c2d8751d847665b21514cd1509900'
-        checks['skin.bobbi.cinema/1080p/Font.xml'] = 'ed4c81100eaffa640b1b39b658ef1ac8830534cd1cf8802515c2c3ba5a4ca73f'
-        checks['skin.bobbi.cinema/fonts/BobbiTV-CCMedium.ttf'] = '66f0be92e169b502b43e078a796f887f56f98a5daecdb644167d133f4d0ab49d'
-        for prefix in ('skin.bobbi.cinema/media/bobbi/glass/', 'plugin.video.bobbi/resources/skins/Default/media/bobbi/glass/'):
-            for name, digest in (
-                ('cc-power-208x208.png', '1ddbab0d677425456d5db302b1385439cfcfac8607d9f197f6ef17e979749fb2'),
-                ('cc-pill-208x96.png', '0c38b103a60814de9b466900885425f70c0a0bb0ea270eef86b433815a5f2f28'),
-                ('lg-cc-power-r48.png', 'd5f1c404281ad6d825324a2366a04ab76f810720d999c6e2ab2ba269d6625b6f'),
-            ):
-                checks[prefix + name] = digest
-        return checks
-    if sequence in (CONTROL_CENTER, CONTROL_CENTER_TYPE):
-        return {**SLATE_FILES, **{
-            path.replace('sidebar-classic.png', name): digest
-            for path in SLATE_FILES if path.endswith('/sidebar-classic.png')
-            for name, digest in (
-                ('lg-barrier-cc-backdrop.png', '6684ba2c457564872cfc13ad5629f1b8cc2f601019c3711019c3711016328286bcc926fc'[:64] if False else '6684ba2c457564872cfc13ad5629f1b8cc2f601019c3711016328286bcc926fc'),
-                ('lg-cc-matte-soften.png', 'd7d978a595b27286fcadbe13b15aea77edab49108bd2ef74552a990fefd1bf9e'),
-                ('lg-cc-soften.png', '1b0d82a406f04a551e86261d1b59e1c17b885bde7bcc6b83dc87663ffdc77696'),
-                ('lg-cc-power-r56.png', 'b0ab8285d0aa5c4f297316282f787dd25c0a0efd1826c2433a42204b57ab03ca'),
-                ('cc-power-251x242.png', '475d672900c2b3951e19db61b2279b57163579ab675494e133f15ec5d6ac881f'),
-                ('cc-pill-251x112.png', '61f007bfa9e5696d13ac1d741e82bd0163c4fcff728e9afa7246a9f6a6417df0'),
-            )
-        }}
-    if sequence == SURFACES:
-        return {**SLATE_FILES, **{
-            path.replace('sidebar-classic.png', 'cc-power-251x238.png'):
-                '4984a3c85ab0471f9f6ca491319f1414195a6d4c9447ff30c5feed7568a2dc5f'
-            for path in SLATE_FILES if path.endswith('/sidebar-classic.png')
-        }}
-    if sequence == SLATE:
-        return SLATE_FILES
-    if sequence == OPTICS:
-        return OPTICS_FILES
-    return BRANDED_FILES if sequence in BRANDED_SEQUENCES else REFINED_FILES
-
-
-PRODUCTS = {
-    ZIP_JUKU_CONVERGENCE: {'skin.bobbi.cinema': '0.1.40', 'plugin.video.bobbi': '0.1.98',
-                           'script.module.bobbi.core': '0.1.89', 'script.module.bobbi.platform': '0.1.99'},
-    ZIP_DYNAMIC_LIBRARY: {'skin.bobbi.cinema': '0.1.39', 'plugin.video.bobbi': '0.1.97',
-                          'script.module.bobbi.core': '0.1.88', 'script.module.bobbi.platform': '0.1.98'},
-    ZIP_GITCODE: {'skin.bobbi.cinema': '0.1.39', 'plugin.video.bobbi': '0.1.97',
-                  'script.module.bobbi.core': '0.1.87', 'script.module.bobbi.platform': '0.1.97'},
-    ZIP_UPDATE_FEED: {'skin.bobbi.cinema': '0.1.39', 'plugin.video.bobbi': '0.1.97',
-                      'script.module.bobbi.core': '0.1.87', 'script.module.bobbi.platform': '0.1.96'},
-    ZIP_STABLE: {'skin.bobbi.cinema': '0.1.39', 'plugin.video.bobbi': '0.1.97',
-                 'script.module.bobbi.core': '0.1.87', 'script.module.bobbi.platform': '0.1.95'},
-    ZIP_OPT_IN: {'skin.bobbi.cinema': '0.1.38', 'plugin.video.bobbi': '0.1.97',
-                 'script.module.bobbi.core': '0.1.87', 'script.module.bobbi.platform': '0.1.94'},
-    ZIP_TEXTURE_KEYS: {'skin.bobbi.cinema': '0.1.37', 'plugin.video.bobbi': '0.1.96',
-                       'script.module.bobbi.core': '0.1.87', 'script.module.bobbi.platform': '0.1.93'},
-    ZIP_CRYPTO: {'skin.bobbi.cinema': '0.1.36', 'plugin.video.bobbi': '0.1.96',
-                 'script.module.bobbi.core': '0.1.87', 'script.module.bobbi.platform': '0.1.93'},
-    ZIP_UPDATE: {'skin.bobbi.cinema': '0.1.36', 'plugin.video.bobbi': '0.1.96',
-                 'script.module.bobbi.core': '0.1.87', 'script.module.bobbi.platform': '0.1.92'},
-    PACKAGED_GLASS: {'skin.bobbi.cinema': '0.1.35', 'plugin.video.bobbi': '0.1.95',
-                     'script.module.bobbi.core': '0.1.87', 'script.module.bobbi.platform': '0.1.91'},
-    APPROVED_CC: {'skin.bobbi.cinema': '0.1.35', 'plugin.video.bobbi': '0.1.95',
-                  'script.module.bobbi.core': '0.1.87', 'script.module.bobbi.platform': '0.1.90'},
-    CONTROL_CENTER_TYPE: {'skin.bobbi.cinema': '0.1.34', 'plugin.video.bobbi': '0.1.94',
-                          'script.module.bobbi.core': '0.1.87', 'script.module.bobbi.platform': '0.1.90'},
-    CONTROL_CENTER: {'skin.bobbi.cinema': '0.1.33', 'plugin.video.bobbi': '0.1.94',
-                     'script.module.bobbi.core': '0.1.87', 'script.module.bobbi.platform': '0.1.90'},
-    SURFACES: {'skin.bobbi.cinema': '0.1.32', 'plugin.video.bobbi': '0.1.93',
-               'script.module.bobbi.core': '0.1.87', 'script.module.bobbi.platform': '0.1.90'},
-    SLATE: {'skin.bobbi.cinema': '0.1.31', 'plugin.video.bobbi': '0.1.92',
-            'script.module.bobbi.core': '0.1.87', 'script.module.bobbi.platform': '0.1.90'},
-    OPTICS: {'skin.bobbi.cinema': '0.1.30', 'plugin.video.bobbi': '0.1.91',
-             'script.module.bobbi.core': '0.1.87', 'script.module.bobbi.platform': '0.1.90'},
-    BRANDED_LABEL: {'skin.bobbi.cinema': '0.1.29', 'plugin.video.bobbi': '0.1.90',
-                    'script.module.bobbi.core': '0.1.87', 'script.module.bobbi.platform': '0.1.90'},
-    BRANDED_SELECTION: {'skin.bobbi.cinema': '0.1.29', 'plugin.video.bobbi': '0.1.89',
-                        'script.module.bobbi.core': '0.1.87', 'script.module.bobbi.platform': '0.1.90'},
-    BRANDED: {'skin.bobbi.cinema': '0.1.29', 'plugin.video.bobbi': '0.1.89',
-              'script.module.bobbi.core': '0.1.86', 'script.module.bobbi.platform': '0.1.90'},
-    2026102156: {'skin.bobbi.cinema': '0.1.25', 'plugin.video.bobbi': '0.1.82',
-                 'script.module.bobbi.core': '0.1.83', 'script.module.bobbi.platform': '0.1.84'},
-    2026102157: {'skin.bobbi.cinema': '0.1.25', 'plugin.video.bobbi': '0.1.83',
-                 'script.module.bobbi.core': '0.1.84', 'script.module.bobbi.platform': '0.1.85'},
-    2026102158: {'skin.bobbi.cinema': '0.1.25', 'plugin.video.bobbi': '0.1.83',
-                 'script.module.bobbi.core': '0.1.84', 'script.module.bobbi.platform': '0.1.86'},
-    REFINED: {'skin.bobbi.cinema': '0.1.26', 'plugin.video.bobbi': '0.1.84',
-              'script.module.bobbi.core': '0.1.84', 'script.module.bobbi.platform': '0.1.86'},
-    REFINED_EOF: {'skin.bobbi.cinema': '0.1.26', 'plugin.video.bobbi': '0.1.85',
-                 'script.module.bobbi.core': '0.1.84', 'script.module.bobbi.platform': '0.1.86'},
-    REFINED_OSD: {'skin.bobbi.cinema': '0.1.27', 'plugin.video.bobbi': '0.1.86',
-                 'script.module.bobbi.core': '0.1.85', 'script.module.bobbi.platform': '0.1.86'},
-    REFINED_PICKER: {'skin.bobbi.cinema': '0.1.28', 'plugin.video.bobbi': '0.1.87',
-                    'script.module.bobbi.core': '0.1.85', 'script.module.bobbi.platform': '0.1.86'},
-    REFINED_INSTALLER: {'skin.bobbi.cinema': '0.1.28', 'plugin.video.bobbi': '0.1.87',
-                       'script.module.bobbi.core': '0.1.85', 'script.module.bobbi.platform': '0.1.87'},
-    REFINED_DIAGNOSTIC: {'skin.bobbi.cinema': '0.1.28', 'plugin.video.bobbi': '0.1.87',
-                        'script.module.bobbi.core': '0.1.85', 'script.module.bobbi.platform': '0.1.88'},
-    REFINED_UPDATES: {'skin.bobbi.cinema': '0.1.28', 'plugin.video.bobbi': '0.1.88',
-                     'script.module.bobbi.core': '0.1.85', 'script.module.bobbi.platform': '0.1.89'},
-}
-MODULE = Path('/storage/.local/share/bobbi-glass/2026102156/libbobi_liquid_glass.so')
-REFINED_MODULE = MODULE.parent.parent / str(REFINED) / MODULE.name
-BRANDED_MODULE = MODULE.parent.parent / str(BRANDED) / 'libbobbi_liquid_glass.so'
-RUNTIME = Path('/run/bobbi-glass')
 
 
 def sha(path):
@@ -800,73 +606,15 @@ def verify_glass_assets(addons):
     return data, manifest_sha
 
 
-def verify_native_60_dropin(conf_path, storage=Path('/storage')):
-    """Verify exact Bobbi 60-am6b-subtitle284.conf + receipt.json + launch.py + kodi.bin ownership."""
-    conf_path = Path(conf_path)
-    storage = Path(storage)
-    if _ordinary_file(conf_path, limit=4096) is None:
-        return None
-    try:
-        raw = conf_path.read_bytes()
-        text = raw.decode('ascii')
-    except (OSError, UnicodeDecodeError):
-        return None
-    match = _NATIVE_60_RE.fullmatch(text)
-    if not match or match.group('base1') != match.group('base2'):
-        return None
-    base_str = match.group('base1')
-    storage_posix = storage.as_posix().rstrip('/')
-    allowed_prefixes = ('/storage/.local/share/bobbi-native/', f'{storage_posix}/.local/share/bobbi-native/')
-    gen_name = None
-    for prefix in allowed_prefixes:
-        if base_str.startswith(prefix):
-            tail = base_str[len(prefix):]
-            if re.fullmatch(r'[A-Za-z0-9._-]+', tail):
-                gen_name = tail
-                break
-    if gen_name is None:
-        return None
-
-    base_dir = storage / '.local/share/bobbi-native' / gen_name
-    if base_dir.is_symlink() or any(p.is_symlink() for p in base_dir.parents) or not base_dir.is_dir():
-        return None
-    receipt_path = base_dir / 'receipt.json'
-    launch_path = base_dir / 'launch.py'
-    kodi_path = base_dir / 'kodi.bin'
-    if (_ordinary_file(receipt_path, limit=16384) is None
-            or _ordinary_file(launch_path, limit=16384) is None
-            or _ordinary_file(kodi_path, limit=128 * 1024 * 1024) is None):
-        return None
-    try:
-        receipt = json.loads(receipt_path.read_bytes().decode('utf-8'))
-        launch_bytes = launch_path.read_bytes()
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return None
-    if not isinstance(receipt, dict) or receipt.get('state') != 'applied':
-        return None
-    allowed_kodi = (KODI, KODI_R10_RETURN_ANCHOR)
-    conf_sha = hashlib.sha256(raw).hexdigest()
-    receipt_kodi = receipt.get('new_sha256')
-    if receipt.get('new_conf_sha256') != conf_sha or receipt_kodi not in allowed_kodi:
-        return None
-    launch_sha = hashlib.sha256(launch_bytes).hexdigest()
-    if (launch_sha not in KNOWN_NATIVE_LAUNCH_SHAS
-            or b"os.execv('/usr/lib/kodi/kodi.sh'" not in launch_bytes
-            or b'LD_PRELOAD' in launch_bytes):
-        return None
-    kodi_sha = sha(kodi_path)
-    if kodi_sha != receipt_kodi:
-        return None
-    return {
-        'generation': gen_name,
-        'base_dir': str(base_dir),
-        'conf_sha256': conf_sha,
-        'launch_sha256': launch_sha,
-        'kodi_sha256': kodi_sha,
-    }
+def changes_kodi_startup(name, raw):
+    """Never share an optical loader with a different Kodi executable or launcher."""
+    return name == '60-am6b-subtitle284.conf' or any(marker in raw for marker in (
+        b'LD_PRELOAD', b'bobbi-glass', b'EnvironmentFile', b'ExecStart',
+        b'BindReadOnlyPaths', b'BindPaths', b'RootImage', b'RootDirectory',
+    ))
 
 
-def _dropins_safe_for_boot(dropin_dir, storage):
+def _dropins_safe_for_boot(dropin_dir):
     if not dropin_dir.exists():
         return True
     if dropin_dir.is_symlink() or any(p.is_symlink() for p in dropin_dir.parents):
@@ -880,109 +628,48 @@ def _dropins_safe_for_boot(dropin_dir, storage):
             continue
         if _ordinary_file(conf, limit=32768) is None:
             return False
-        if conf.name == '60-am6b-subtitle284.conf':
-            if verify_native_60_dropin(conf, storage) is None:
-                return False
-            continue
-        content = conf.read_bytes()
-        if any(tok in content for tok in (b'LD_PRELOAD', b'bobbi-glass', b'EnvironmentFile', b'ExecStart', b'ExecStartPre')):
+        if changes_kodi_startup(conf.name, conf.read_bytes()):
             return False
     return True
 
 
 def verified_module(state, addons, executable, module=None, *, installation=None, lib_dirs=None, proc_root=Path('/proc')):
-    """Select the renderer from one snapshot; the legacy ABI cannot draw the new tags."""
+    """Only the renderer and material set in a completed Kodi ZIP can load."""
     try:
         data = _release(state, installation)
-        if data is None:
+        if data is None or data['sequence'] < FIRST_MANIFEST_SEQUENCE:
             return None
-        sequence = data['sequence']
-        if type(sequence) is not int:
+        if (installation is None or data.get('phase') not in ('complete', 'restored')
+                or _record(installation) != data):
             return None
-
-        if sequence > ZIP_JUKU_CONVERGENCE:
-            if (installation is None or data.get('phase') not in ('complete', 'restored')
-                    or _record(installation) != data):
-                return None
-            versions = data.get('versions')
-            if not isinstance(versions, dict) or any(req not in versions for req in GLASS_REQUIRED_ADDONS):
-                return None
-            for ident, version in versions.items():
-                if not isinstance(ident, str) or not isinstance(version, str):
-                    return None
-                row = ET.parse(addons / ident / 'addon.xml').getroot()
-                if (row.get('id'), row.get('version')) != (ident, version):
-                    return None
-            if verify_glass_assets(addons) is None:
-                return None
-            packaged = addons / PACKAGED_FILE
-            if module is not None and module != packaged:
-                return None
-            if _ordinary_file(packaged, limit=512 * 1024) is None or sha(packaged) != PACKAGED_RENDERER:
-                return None
-            qual = qualify_host(executable, packaged, lib_dirs=lib_dirs, proc_root=proc_root)
-            if not qual['ok']:
-                return None
-            if _release(state, installation) == data:
-                return packaged
-            return None
-
-        versions = PRODUCTS.get(sequence)
-        if not versions or any(data['versions'].get(k) != v for k, v in versions.items()):
+        versions = data.get('versions')
+        if not isinstance(versions, dict) or any(req not in versions for req in GLASS_REQUIRED_ADDONS):
             return None
         for ident, version in versions.items():
-            row = ET.parse(addons / ident / 'addon.xml').getroot()
+            if (not isinstance(ident, str) or not re.fullmatch('[a-z0-9][a-z0-9._-]{0,126}', ident)
+                    or not isinstance(version, str)):
+                return None
+            metadata = addons / ident / 'addon.xml'
+            if _ordinary_file(metadata, limit=1024*1024) is None:
+                return None
+            row = ET.parse(metadata).getroot()
             if (row.get('id'), row.get('version')) != (ident, version):
                 return None
-        refined = sequence in REFINED_SEQUENCES or sequence in BRANDED_SEQUENCES
-        materials = material_checks(sequence)
-        if refined and any(sha(addons / name) != expected for name, expected in materials.items()):
+        if verify_glass_assets(addons) is None:
             return None
-        if sequence in PACKAGED_SEQUENCES:
-            packaged = addons / PACKAGED_FILE
-            if module is not None and module != packaged:
-                return None
-            if packaged.is_symlink() or any(p.is_symlink() for p in packaged.parents):
-                return None
-            module = packaged
-        else:
-            module = module or (BRANDED_MODULE if sequence in BRANDED_SEQUENCES else REFINED_MODULE if refined else MODULE)
-
-        with Path(executable).open('rb') as handle:
-            exe_magic = handle.read(4)
-        use_elf_qual = lib_dirs is not None or (sequence in OPT_IN_SEQUENCES and exe_magic == b'\x7fELF')
-        if use_elf_qual:
-            completed_install = (
-                sequence in STOCK_SEQUENCES
-                and installation is not None
-                and data.get('phase') == 'complete'
-                and _record(installation) == data
-            )
-            host = sha(executable)
-            if not (host == KODI or completed_install):
-                return None
-            if not qualify_host(executable, module, lib_dirs=lib_dirs,
-                                expected_renderer_sha=(REFINED_RENDERER if refined else RENDERER),
-                                proc_root=proc_root)['ok']:
-                return None
-            if _release(state, installation) == data:
-                return module
+        packaged = addons / PACKAGED_FILE
+        if module is not None and module != packaged:
             return None
-
-        host = sha(executable)
-        legacy_install = (host == KODI_R10_EMBEDDED and sequence in STOCK_SEQUENCES
-                         and installation is not None and data.get('phase') == 'complete'
-                         and _record(installation) == data)
-        if (sha(module) == (REFINED_RENDERER if refined else RENDERER) and (host == KODI or legacy_install)
-                and _release(state, installation) == data):
-            return module
+        if _ordinary_file(packaged, limit=512 * 1024) is None or sha(packaged) != PACKAGED_RENDERER:
+            return None
+        qual = qualify_host(executable, packaged, lib_dirs=lib_dirs, proc_root=proc_root)
+        if not qual['ok']:
+            return None
+        if _release(state, installation) == data:
+            return packaged
+        return None
     except (OSError, ET.ParseError, ValueError, KeyError, TypeError, AttributeError):
-        pass
-    return None
-
-
-def eligible(state, addons, executable, module):
-    return verified_module(state, addons, executable, module) is not None
+        return None
 
 
 def runtime_copy(module, runtime):
@@ -1023,12 +710,10 @@ def main(*, opt_in=False, stock_opt_in=False, storage=Path('/storage'),
     env.unlink(missing_ok=True)
     if os.environ.get('LD_PRELOAD'):
         return
-    user_opt_in = bool(opt_in or stock_opt_in)
-    if user_opt_in:
-        if not opted_in(storage / '.kodi/userdata'):
-            return
-        if not _dropins_safe_for_boot(storage / '.config/system.d/kodi.service.d', storage):
-            return
+    if not (opt_in or stock_opt_in) or not opted_in(storage / '.kodi/userdata'):
+        return
+    if not _dropins_safe_for_boot(storage / '.config/system.d/kodi.service.d'):
+        return
     addons = storage / '.kodi/addons'
     module = verified_module(
         storage / '.local/share/bobbi-private-updates/state.json',
@@ -1039,13 +724,12 @@ def main(*, opt_in=False, stock_opt_in=False, storage=Path('/storage'),
         proc_root=proc_root,
     )
     packaged = addons / PACKAGED_FILE
-    if user_opt_in and module != packaged:
+    if module != packaged:
         return
-    if module == packaged:
-        try:
-            module = runtime_copy(module, runtime)
-        except OSError:
-            return  # Missing optional optics must never prevent Kodi starting.
+    try:
+        module = runtime_copy(module, runtime)
+    except OSError:
+        return  # Missing optional optics must never prevent Kodi starting.
     if module is not None:
         with env.open('x', encoding='ascii') as fd:
             fd.write('LD_PRELOAD=' + str(module) + '\n')

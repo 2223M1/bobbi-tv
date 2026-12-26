@@ -58,7 +58,8 @@ SETTING = 'BobbiLiquidGlassEnabled'
 AUTO = 'BobbiLiquidGlassAuto'
 DISABLED = 'BobbiLiquidGlassDisabled'
 SKIN = 'skin.bobbi.cinema'
-GUARD_HASH = '3906d9351749e1ffd35edee01951e20505b6070058778ca6ff130f54e5b65a97'
+GUARD_HASH = '7e5ca0ce06ecc778943979d6df6baf64748d54d499add35bdda492fdf94da704'
+CE2255_HASH = '3906d9351749e1ffd35edee01951e20505b6070058778ca6ff130f54e5b65a97'
 CE2254_PROBE_HASH = '2de4f5e5dd11059ebb55304b5d2b6e5482ad17b9c1fa80346773c5d48a5195dd'
 WAVE5_HASH = '91d9edcec1b6b080609659a8eb82b59a8c32f0e8bc8fe63a704eabcbf4432f3b'
 CE2254_HASH = 'c4bcf36c5b3b6c78b6b4ce6459ae6112ff4d7eac50db9ac73956825e271131a1'
@@ -83,6 +84,7 @@ _STOCK_TPL = ('# Bobbi TV: user-enabled stock CE optics\n[Service]\n'
               'ExecStartPre=-/usr/bin/python3 -IB /storage/.local/share/bobbi-glass-optin/{}/ce_glass_boot.py'
               ' --stock-opt-in\nEnvironmentFile=-/run/bobbi-glass/loader.env\n')
 OLD_UNITS = {
+    CE2255_HASH: _OPT_IN_TPL.format(CE2255_HASH).encode('ascii'),
     CE2254_PROBE_HASH: _OPT_IN_TPL.format(CE2254_PROBE_HASH).encode('ascii'),
     WAVE5_HASH: _OPT_IN_TPL.format(WAVE5_HASH).encode('ascii'),
     CE2254_HASH: _OPT_IN_TPL.format(CE2254_HASH).encode('ascii'),
@@ -216,17 +218,6 @@ class HostOptics:
         addons = self.storage / '.kodi/addons'
         state = self.storage / '.local/share/bobbi-private-updates/state.json'
         journal = self.storage / '.kodi/userdata/addon_data/script.bobbi.start/installation.json'
-        release = boot._release(state, journal)
-        if (release is None or not journal.exists() or release.get('phase') not in ('complete', 'restored')
-                or (release['sequence'] not in boot.OPT_IN_SEQUENCES
-                    and release['sequence'] <= boot.ZIP_JUKU_CONVERGENCE)):
-            return False
-        with self.exe.open('rb') as handle:
-            exe_magic = handle.read(4)
-        if (release['sequence'] <= boot.ZIP_JUKU_CONVERGENCE
-                and (self.lib_dirs is not None or exe_magic == b'\x7fELF')):
-            if not self.qualify()['ok']:
-                return False
         return boot.verified_module(
             state, addons, self.exe, installation=journal,
             lib_dirs=self.lib_dirs, proc_root=self.proc_root,

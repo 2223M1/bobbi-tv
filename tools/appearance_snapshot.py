@@ -419,6 +419,10 @@ def home_condition_sizes(rails, hero):
             if node is None:
                 raise ValueError('Missing Home variable ' + name)
             result[name] = sum(len(expand(item.get('condition', ''))) for item in node)
+    for node in rails.findall('variable'):
+        name = node.get('name', '')
+        if name.startswith('BobbiRailRank_'):
+            result[name] = sum(len(expand(item.get('condition', ''))) for item in node)
     return result
 
 
@@ -448,8 +452,13 @@ def validate_layout_and_typography_contracts(root: Path = ROOT) -> list[str]:
     # 3. DialogKeyboard gates & modal frame
     kb_raw = (skin_1080p / 'DialogKeyboard.xml').read_text(encoding='utf-8')
     kb_tree = ET.fromstring(kb_raw)
-    if 'true) + !Control.IsVisible(310)</visible>' not in kb_raw:
-        errors.append('DialogKeyboard.xml: missing !Control.IsVisible(310) visibility gate')
+    side = kb_tree.find(".//control[@id='9000']")
+    actions = [] if side is None else [
+        item.findtext("param[@name='id']") for item in side.findall("include[@content='KbSideButton']")]
+    if (actions != ['300', '301', '512', '309'] or 'BobbiVoice.' in kb_raw
+            or kb_tree.find(".//control[@id='310'][@type='radiobutton']") is None
+            or kb_tree.find(".//control[@id='308']") is None or 'SendClick(10103,308)' not in kb_raw):
+        errors.append('DialogKeyboard.xml: preserve Kodi confirm, cancel, clear, layout and password controls')
     for row_id in ('312', '8100', '8001', '8002', '8003', '8004'):
         row = kb_tree.find(f".//control[@id='{row_id}']")
         if row is None or row.findtext('onleft') != 'noop' or row.findtext('onright') != '9000':
@@ -490,13 +499,16 @@ def validate_layout_and_typography_contracts(root: Path = ROOT) -> list[str]:
 
     rails_gen = _parse_xml(skin_1080p / 'Includes_HomeRails.generated.xml')
     hero_gen = _parse_xml(skin_1080p / 'Includes_HomeHero.generated.xml')
+    rows = json.loads((root / 'ui/rails/home_rails.json').read_text(encoding='utf-8'))['rails']
     for var_name in ('StagePlot', 'StageTitlePrimary'):
         v = rails_gen.find(f"variable[@name='{var_name}']")
-        if v is None or len(v) != 8:
-            errors.append(f'Includes_HomeRails.generated.xml: {var_name} must have 8 branches (got {len(v) if v is not None else None})')
+        if v is None or len(v) != len(rows):
+            errors.append(f'Includes_HomeRails.generated.xml: {var_name} needs one branch per declared row')
     try:
         sizes = home_condition_sizes(rails_gen, hero_gen)
-        if not all(sizes.values()) or sum(sizes.values()) > 135_000:
+        if any('BobbiRailRank_' + str(row['control_id']) not in sizes for row in rows):
+            errors.append('Home navigation: missing rank for a declared row')
+        if not all(sizes.values()) or sum(sizes.values()) > 65_000:
             errors.append(f'Home navigation expanded condition budget exceeded or empty: {sizes}')
     except (KeyError, ValueError) as error:
         errors.append(f'Home navigation: {error}')

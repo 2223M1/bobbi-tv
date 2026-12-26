@@ -281,13 +281,13 @@ def test_post_2185_generation_decoupled_from_products_with_strict_asset_and_elf_
     """R3-GLASS-ARTIFACT-C01: sequence > 2026102185 works without PRODUCTS entry, fails on tampered asset."""
     storage = tmp_path / 'storage'
     addons, state, journal = stage_post_2185_install(storage, sequence=2026102299)
-    assert 2026102299 not in boot.PRODUCTS
+    assert 2026102299 >= boot.FIRST_MANIFEST_SEQUENCE
 
     lib_dir = populate_qualified_lib_dir(tmp_path / 'usr_lib', include_ubo_symbol=False)
     proc_dir = populate_qualified_proc(tmp_path / 'proc')
     exe = tmp_path / 'kodi.bin'
     exe.write_bytes(build_synthetic_elf32(e_type=2, arm_attrs=build_arm_attributes(), salt=b'other-ce-firmware'))
-    assert boot.sha(exe) not in (boot.KODI, boot.STOCK_CE213_AMLOGIC_NG)
+    assert boot.sha(exe) != boot.STOCK_CE213_AMLOGIC_NG
 
     resolved = boot.verified_module(state, addons, exe, installation=journal, lib_dirs=(lib_dir,), proc_root=proc_dir)
     assert resolved == addons / boot.PACKAGED_FILE
@@ -320,7 +320,7 @@ def test_cpu_abi_separation_and_host_cpu_qualification_matrix(tmp_path):
     # 2) ARMv8+NEON host + stripped kodi.bin WITHOUT .ARM.attributes (non-allowlisted SHA) -> QUALIFIED!
     exe_stripped = tmp_path / 'kodi_stripped.bin'
     exe_stripped.write_bytes(build_synthetic_elf32(e_type=2, arm_attrs=None, salt=b'arbitrary-ce-build'))
-    assert boot.sha(exe_stripped) not in (boot.KODI, boot.STOCK_CE213_AMLOGIC_NG)
+    assert boot.sha(exe_stripped) != boot.STOCK_CE213_AMLOGIC_NG
     r2 = glass_host.qualify_host_cached(exe_stripped, renderer, lib_dirs=(lib_dir,), proc_root=proc_v8)
     assert r2['ok'] is True
     assert r2['reason'] == 'QUALIFIED'
@@ -416,8 +416,8 @@ def test_elf_abi_soname_glibc_and_symbol_negative_controls_and_cache_invalidatio
     assert res_invalidated['reason'] == 'MISSING_VERSION:libc.so.6:GLIBC_2.34'
 
 
-def test_verified_60_coexistence_and_85_quarantine_with_real_box_evidence_and_crash_recovery(tmp_path, monkeypatch):
-    """R3-GLASS-MIGRATE-C01..C04: Real box 60 + 85 migration, crash recovery, foreign zero-touch, and boot preload."""
+def test_stock_migration_quarantines_old_optics_and_can_resume_after_disk_full(tmp_path, monkeypatch):
+    """Recover only the verified old optics entry on a clean stock installation."""
     storage = tmp_path / 'storage'
     addons, _state, _journal = stage_post_2185_install(storage, sequence=2026102186)
     lib_dir = populate_qualified_lib_dir(tmp_path / 'usr_lib')
@@ -425,49 +425,16 @@ def test_verified_60_coexistence_and_85_quarantine_with_real_box_evidence_and_cr
 
     drop_dir = storage / '.config/system.d/kodi.service.d'
     drop_dir.mkdir(parents=True, exist_ok=True)
-    native_dir = storage / '.local/share/bobbi-native/2026102154-life'
-    native_dir.mkdir(parents=True, exist_ok=True)
     legacy_glass_dir = storage / '.local/share/bobbi-glass/2026102168'
     legacy_glass_dir.mkdir(parents=True, exist_ok=True)
-
-    native_kodi_bytes = build_synthetic_elf32(e_type=2, arm_attrs=build_arm_attributes(), salt=b'native-b0b6')
-    native_kodi_sha = hashlib.sha256(native_kodi_bytes).hexdigest()
-    monkeypatch.setattr(boot, 'KODI', native_kodi_sha)
-    (native_dir / 'kodi.bin').write_bytes(native_kodi_bytes)
-
-    box_60 = RAW_BOX_DIR / '60-am6b-subtitle284.conf'
-    box_launch = RAW_BOX_DIR / 'native__storage__.local__share__bobbi-native__2026102154-life__launch.py'
-    box_receipt = RAW_BOX_DIR / 'native__storage__.local__share__bobbi-native__2026102154-life__receipt.json'
-    box_85 = RAW_BOX_DIR / '85-bobbi-r19-glass.conf'
-    box_svc = RAW_BOX_DIR / 'glass__storage__.local__share__bobbi-glass__2026102168__ce_service.py'
-    if all(p.is_file() for p in (box_60, box_launch, box_receipt, box_85, box_svc)):
-        conf_60_bytes = box_60.read_bytes()
-        launch_bytes = box_launch.read_bytes()
-        receipt_obj = json.loads(box_receipt.read_text(encoding='utf-8'))
-        conf_85_bytes = box_85.read_bytes()
-        svc_2168_bytes = box_svc.read_bytes()
-    else:
-        conf_60_bytes = (
-            b'[Service]\n'
-            b'BindReadOnlyPaths=/storage/.local/share/bobbi-native/2026102154-life/kodi.bin:/usr/lib/kodi/kodi.bin\n'
-            b'ExecStart=\n'
-            b'ExecStart=/usr/bin/python3 /storage/.local/share/bobbi-native/2026102154-life/launch.py --standalone -fs $KODI_ARGS $KODI_DEBUG\n'
-        )
-        launch_bytes = b"import os, sys\nos.execv('/usr/lib/kodi/kodi.sh', ['/usr/lib/kodi/kodi.sh', *sys.argv[1:]])\n"
-        monkeypatch.setattr(boot, 'KNOWN_NATIVE_LAUNCH_SHAS', boot.KNOWN_NATIVE_LAUNCH_SHAS | {hashlib.sha256(launch_bytes).hexdigest()})
-        receipt_obj = {'state': 'applied', 'new_conf_sha256': hashlib.sha256(conf_60_bytes).hexdigest()}
-        conf_85_bytes = glass_host.legacy_85_unit_bytes(2026102168, '/storage')
-        svc_2168_bytes = b'# ce_service 2168\n'
-        monkeypatch.setattr(glass_host, 'KNOWN_CE_SERVICE_SHAS', glass_host.KNOWN_CE_SERVICE_SHAS | {hashlib.sha256(svc_2168_bytes).hexdigest()})
-
-    receipt_obj['new_sha256'] = native_kodi_sha
-    (drop_dir / '60-am6b-subtitle284.conf').write_bytes(conf_60_bytes)
-    (native_dir / 'launch.py').write_bytes(launch_bytes)
-    (native_dir / 'receipt.json').write_text(json.dumps(receipt_obj), encoding='utf-8')
+    conf_85_bytes = glass_host.legacy_85_unit_bytes(2026102168, '/storage')
+    svc_2168_bytes = b'# ce_service 2168\n'
+    monkeypatch.setattr(glass_host, 'KNOWN_CE_SERVICE_SHAS',
+                        glass_host.KNOWN_CE_SERVICE_SHAS | {hashlib.sha256(svc_2168_bytes).hexdigest()})
     (drop_dir / '85-bobbi-r19-glass.conf').write_bytes(conf_85_bytes)
     (legacy_glass_dir / 'ce_service.py').write_bytes(svc_2168_bytes)
-
-    exe_path = native_dir / 'kodi.bin'
+    exe_path = tmp_path / 'kodi.bin'
+    exe_path.write_bytes(build_synthetic_elf32(e_type=2, arm_attrs=build_arm_attributes()))
     daemon_reloads = []
     monkeypatch.setattr(gs, 'coreelec', lambda: True)
     monkeypatch.setattr(gs.HostOptics, 'storage', storage)
@@ -498,9 +465,7 @@ def test_verified_60_coexistence_and_85_quarantine_with_real_box_evidence_and_cr
     assert final_receipt['daemon_reloaded'] is True
     assert daemon_reloads == [['systemctl', 'daemon-reload']]
     assert (drop_dir / '86-bobbi-opt-in-glass.conf').read_bytes() == gs.UNIT
-    assert (drop_dir / '60-am6b-subtitle284.conf').read_bytes() == conf_60_bytes
-    assert (native_dir / 'launch.py').read_bytes() == launch_bytes
-    assert (native_dir / 'kodi.bin').read_bytes() == native_kodi_bytes
+    assert not (drop_dir / '60-am6b-subtitle284.conf').exists()
 
     # Boot time ExecStartPre (--opt-in and --stock-opt-in alias) loads renderer into runtime tmpfs!
     runtime_dir = tmp_path / 'run_bobbi_glass'
@@ -516,7 +481,7 @@ def test_verified_60_coexistence_and_85_quarantine_with_real_box_evidence_and_cr
     assert not (drop_dir / '86-bobbi-opt-in-glass.conf').exists()
     assert not (drop_dir / '85-bobbi-r19-glass.conf').exists()
     assert (storage / glass_host.QUARANTINE_REL).read_bytes() == conf_85_bytes
-    assert (drop_dir / '60-am6b-subtitle284.conf').read_bytes() == conf_60_bytes
+    assert not (drop_dir / '60-am6b-subtitle284.conf').exists()
 
     # Foreign/modified 60 or 85 or 90-custom.conf must be FOREIGN_CONFLICT with zero file changes!
     (drop_dir / '85-bobbi-r19-glass.conf').write_bytes(conf_85_bytes + b'# user edit\n')
@@ -712,49 +677,23 @@ def test_show_window_guard_and_all_seven_runtime_status_states(tmp_path, monkeyp
         assert 'RunScript(script.bobbi.setup,liquid_glass_status)' in onloads
 
 
-def test_legacy_overlay_receipt_is_not_a_stock_kodi_identity(tmp_path, monkeypatch):
-    """Read-only migration must distinguish a historical overlay from stock Kodi."""
-    assert boot.KODI_R10_RETURN_ANCHOR != boot.STOCK_CE213_AMLOGIC_NG
-    assert gs.PRE_R10_HASH in gs.OLD_UNITS
-
+@pytest.mark.parametrize('name,command', [
+    ('60-am6b-subtitle284.conf', 'Description=old-host'),
+    ('90-custom.conf', 'BindReadOnlyPaths=/storage/another:/usr/lib/kodi/kodi.bin'),
+    ('20-launch.conf', 'ExecStart=/storage/launcher'),
+    ('99-custom.conf', 'RootDirectory=/storage/other'),
+])
+def test_overlay_excludes_optics_without_changing_the_user_unit(tmp_path, name, command):
     storage = tmp_path / 'storage'
-    drop_dir = storage / '.config/system.d/kodi.service.d'
-    drop_dir.mkdir(parents=True, exist_ok=True)
-    native_dir = storage / '.local/share/bobbi-native/2026102235-r10'
-    native_dir.mkdir(parents=True, exist_ok=True)
-
-    r10_bytes = build_synthetic_elf32(e_type=2, arm_attrs=build_arm_attributes(), salt=b'r10-return-anchor')
-    r10_sha = hashlib.sha256(r10_bytes).hexdigest()
-    monkeypatch.setattr(boot, 'KODI_R10_RETURN_ANCHOR', r10_sha)
-    (native_dir / 'kodi.bin').write_bytes(r10_bytes)
-
-    conf_bytes = (
-        b'[Service]\n'
-        b'BindReadOnlyPaths=/storage/.local/share/bobbi-native/2026102235-r10/kodi.bin:/usr/lib/kodi/kodi.bin\n'
-        b'ExecStart=\n'
-        b'ExecStart=/usr/bin/python3 /storage/.local/share/bobbi-native/2026102235-r10/launch.py --standalone -fs $KODI_ARGS $KODI_DEBUG\n'
-    )
-    launch_bytes = b"import os, sys\nos.execv('/usr/lib/kodi/kodi.sh', ['/usr/lib/kodi/kodi.sh', *sys.argv[1:]])\n"
-    monkeypatch.setattr(boot, 'KNOWN_NATIVE_LAUNCH_SHAS', boot.KNOWN_NATIVE_LAUNCH_SHAS | {hashlib.sha256(launch_bytes).hexdigest()})
-    receipt_obj = {
-        'state': 'applied',
-        'new_conf_sha256': hashlib.sha256(conf_bytes).hexdigest(),
-        'new_sha256': r10_sha,
-    }
-    conf_path = drop_dir / '60-am6b-subtitle284.conf'
-    conf_path.write_bytes(conf_bytes)
-    (native_dir / 'launch.py').write_bytes(launch_bytes)
-    (native_dir / 'receipt.json').write_text(json.dumps(receipt_obj), encoding='utf-8')
-
-    verified = boot.verify_native_60_dropin(conf_path, storage)
-    assert verified is not None
-    assert verified['kodi_sha256'] == r10_sha
-    assert verified['generation'] == '2026102235-r10'
-
-    # Fail closed if receipt points to R9 while disk holds R10
-    receipt_obj['new_sha256'] = boot.KODI
-    (native_dir / 'receipt.json').write_text(json.dumps(receipt_obj), encoding='utf-8')
-    assert boot.verify_native_60_dropin(conf_path, storage) is None
+    folder = storage / '.config/system.d/kodi.service.d'
+    folder.mkdir(parents=True)
+    raw = ('[Service]\n' + command + '\n').encode()
+    path = folder / name
+    path.write_bytes(raw)
+    status = glass_host.inspect_dropins(storage, gs.UNIT, gs.OLD_UNITS)
+    assert not status['available'] and status['status'] == 'FOREIGN_CONFLICT'
+    assert not boot._dropins_safe_for_boot(folder)
+    assert path.read_bytes() == raw and list(folder.iterdir()) == [path]
 
 
 def test_stock_coreelec_kodi_without_native_60_dropin_qualifies_and_arms_opt_in(tmp_path, monkeypatch):
@@ -767,7 +706,7 @@ def test_stock_coreelec_kodi_without_native_60_dropin_qualifies_and_arms_opt_in(
     stock_kodi = tmp_path / 'stock_kodi.bin'
     stock_kodi.write_bytes(build_synthetic_elf32(e_type=2, arm_attrs=build_arm_attributes(cpu_arch=10), salt=b'stock-ce213-r10'))
     stock_sha = boot.sha(stock_kodi)
-    assert stock_sha not in (boot.KODI, boot.KODI_R10_RETURN_ANCHOR)
+    assert stock_sha != boot.STOCK_CE213_AMLOGIC_NG  # Synthetic ELF verifies ABI only.
 
     monkeypatch.setattr(gs, 'coreelec', lambda: True)
     monkeypatch.setattr(gs.HostOptics, 'storage', storage)
@@ -782,12 +721,12 @@ def test_stock_coreelec_kodi_without_native_60_dropin_qualifies_and_arms_opt_in(
     dropins = host.inspect_dropins()
     assert dropins['status'] == 'CLEAN'
     assert dropins['available'] is True
-    assert dropins['native_60'] is None
+    assert 'native_60' not in dropins
     assert host.available() is True
 
     receipt = host.enable()
     assert receipt['stage'] == 'confirmed'
-    assert receipt['native_60'] is None
+    assert 'native_60' not in receipt
     assert reloaded == [['systemctl', 'daemon-reload']]
     assert (storage / gs.DROP).read_bytes() == gs.UNIT
     assert gs.WAVE5_HASH in gs.OLD_UNITS and gs.CE2254_HASH in gs.OLD_UNITS

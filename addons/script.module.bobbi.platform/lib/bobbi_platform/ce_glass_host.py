@@ -36,7 +36,6 @@ KNOWN_CE_SERVICE_SHAS = frozenset({
 })
 
 LEGACY_85_NAME = '85-bobbi-r19-glass.conf'
-NATIVE_60_NAME = '60-am6b-subtitle284.conf'
 OWNED_86_NAME = '86-bobbi-opt-in-glass.conf'
 LEGACY_85_SEQUENCES = tuple(range(2026102156, 2026102180))
 
@@ -252,7 +251,6 @@ def inspect_dropins(storage: Path, current_unit: bytes, old_units: dict[str, byt
             'available': True,
             'owned_86': None,
             'legacy_85': None,
-            'native_60': None,
             'conflicts': [],
         }
     if drop_dir.is_symlink() or any(p.is_symlink() for p in drop_dir.parents):
@@ -260,7 +258,6 @@ def inspect_dropins(storage: Path, current_unit: bytes, old_units: dict[str, byt
 
     owned_86 = None
     legacy_85 = None
-    native_60 = None
     conflicts: list[str] = []
 
     for conf in sorted(drop_dir.glob('*.conf')):
@@ -282,15 +279,8 @@ def inspect_dropins(storage: Path, current_unit: bytes, old_units: dict[str, byt
                 conflicts.append(f'{LEGACY_85_NAME}:UNVERIFIED_85')
             else:
                 legacy_85 = verified_85
-        elif conf.name == NATIVE_60_NAME:
-            verified_60 = boot.verify_native_60_dropin(conf, storage)
-            if verified_60 is None:
-                conflicts.append(f'{NATIVE_60_NAME}:UNVERIFIED_60')
-            else:
-                native_60 = verified_60
-        else:
-            if any(tok in raw for tok in (b'LD_PRELOAD', b'bobbi-glass', b'EnvironmentFile', b'ExecStart', b'ExecStartPre')):
-                conflicts.append(f'{conf.name}:FOREIGN_DROPIN')
+        elif boot.changes_kodi_startup(conf.name, raw):
+            conflicts.append(f'{conf.name}:FOREIGN_DROPIN')
 
     if conflicts:
         status = 'FOREIGN_CONFLICT'
@@ -298,8 +288,6 @@ def inspect_dropins(storage: Path, current_unit: bytes, old_units: dict[str, byt
         status = 'MIGRATABLE_85'
     elif owned_86 is not None:
         status = 'OWNED_86'
-    elif native_60 is not None:
-        status = 'VERIFIED_60'
     else:
         status = 'CLEAN'
 
@@ -308,7 +296,6 @@ def inspect_dropins(storage: Path, current_unit: bytes, old_units: dict[str, byt
         'available': not conflicts,
         'owned_86': owned_86,
         'legacy_85': legacy_85,
-        'native_60': native_60,
         'conflicts': conflicts,
     }
 
@@ -383,7 +370,6 @@ def execute_migration(
         'guard_hash': guard_hash,
         'unit_sha256': hashlib.sha256(unit_bytes).hexdigest(),
         'legacy_85': legacy_85,
-        'native_60': inspection['native_60'],
         'daemon_reloaded': False,
     }
     _atomic_write_json(receipt_path, receipt)
