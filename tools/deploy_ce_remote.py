@@ -323,13 +323,13 @@ def stopped(units=UNITS):
 
 
 def running_native_sha256():
-    from bobbi_core.runtime_paths import native_executable_sha256
+    from bobbi_platform.ce_glass_boot import sha
     pids = command('pidof', 'kodi.bin').split()
     if len(pids) != 1 or not re.fullmatch(r'[1-9][0-9]{0,9}', pids[0]):
         raise RuntimeError('CE_NATIVE_PROCESS_NOT_UNIQUE')
     # Keep the proc magic-link object: .resolve() would reopen a potentially
     # different inode from the controller's namespace, not the running Kodi.
-    return native_executable_sha256(Path('/proc') / pids[0] / 'exe')
+    return sha(Path('/proc') / pids[0] / 'exe')
 
 
 def identity(config):
@@ -426,7 +426,6 @@ def upgrade_profile_snapshot(check_stopped=True):
     """Stopped-owner sentinels, never re-migrate an already-owned account epoch."""
     from ce_state_migration import plain, digest
     from bobbi_platform.account_manager import validate_snapshot, account_id
-    from bobbi_core.runtime_paths import known_ce_native
     if check_stopped:
         stopped()
     for name in ('plugin.video.bobbi', 'script.module.bobbi.platform', 'skin.bobbi.cinema'):
@@ -441,12 +440,8 @@ def upgrade_profile_snapshot(check_stopped=True):
         raise ValueError('CE_UPGRADE_ACCOUNT_MISMATCH')
     if not scope['authenticated'] and value != {'_account': scope}:
         raise ValueError('CE_UPGRADE_ACCOUNT_MISMATCH')
-    marker = plain(PROFILES / 'plugin.video.bobbi/runtime-paths.json', file=True)
-    abi = json.loads(marker.read_text())
-    if (not isinstance(abi, dict) or set(abi) != {'schema', 'subtitle_abi', 'native_sha256'}
-            or type(abi['schema']) is not int or abi['schema'] != 1
-            or abi['subtitle_abi'] != 'ce-f9' or not known_ce_native(abi['native_sha256'])):
-        raise ValueError('CE_UPGRADE_NATIVE_ABI')
+    # A stock profile has no custom-host ABI marker. Keep legacy files as
+    # opaque sentinels so neither deployment nor rollback can rewrite them.
     names = ('script.module.bobbi.platform/115-os_linux.json',
              'script.module.bobbi.platform/pan-accounts-v1.json',
              'script.module.bobbi.platform/preparation.json',
@@ -745,6 +740,7 @@ def main(run, mode):
         config = json.loads(CONFIG.read_text())
         sys.path.insert(0, config['python_library_directory'])
     from bobbi_platform.maintenance_lease import CoreELECLease
+    from bobbi_platform.ce_glass_boot import STOCK_CE213_AMLOGIC_NG
     from bobbi_platform.offline_updates import SignedBundle, load_trust
     from ce_state_migration import sqlite_backup
     WORK.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -759,11 +755,12 @@ def main(run, mode):
             require_clean_transaction()
         if mode == 'rollback':
             from bobbi_platform.offline_updates import rollback_engine
-            # New receipts bind rollback to the native host that preceded this
-            # program generation. Restore its overlay first, not legacy plugins
-            # under a newer native ABI selector they do not recognize.
-            if receipt.get('native_before') and running_native_sha256() != receipt['native_before']:
-                raise ValueError('CE_RESTORE_PREVIOUS_NATIVE_BEFORE_PROGRAM_ROLLBACK')
+            # This attended AM6B+ controller only changes add-ons on the
+            # reviewed official host. It never asks to restore a binary overlay.
+            if receipt.get('native_before') and (
+                    receipt['native_before'] != STOCK_CE213_AMLOGIC_NG
+                    or running_native_sha256() != receipt['native_before']):
+                raise ValueError('CE_ROLLBACK_HOST_CHANGED')
             # Reject an old run before masking/stopping services or changing UI flags.
             check = rollback_engine(load_trust(), 'coreelec', KODI / 'addons', WORK, lease.idle, lease.commit)
             phase, rollback_admitted_generation, _ = program_phase(check, receipt)
@@ -773,10 +770,9 @@ def main(run, mode):
             receipt['rollback_services_before'] = {unit: {key: command('systemctl', 'show', unit,
                 '--property=' + key, '--value') for key in ('ActiveState', 'UnitFileState')} for unit in units}
         else:
-            from bobbi_core.runtime_paths import known_ce_native
             receipt['native_before'] = running_native_sha256()
-            if not known_ce_native(receipt['native_before']):
-                raise ValueError('CE_NATIVE_BUILD_CHANGED')
+            if receipt['native_before'] != STOCK_CE213_AMLOGIC_NG:
+                raise ValueError('CE_OFFICIAL_HOST_REQUIRED')
             if mode == 'deploy':
                 identity(config)
             elif mode == 'upgrade':

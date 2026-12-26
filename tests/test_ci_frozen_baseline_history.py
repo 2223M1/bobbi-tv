@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_primary_and_kodi_jobs_execute_historical_controls():
     workflow = (ROOT / '.github/workflows/verify.yml').read_text(encoding='utf-8')
-    primary = workflow.split('\n  verify:\n', 1)[1].split('\n  native-contracts:', 1)[0]
+    primary = workflow.split('\n  verify:\n', 1)[1].split('\n  glass-regression:', 1)[0]
     assert 'python -m pytest -q -rs tests ' in primary
     assert 'python -m pytest -q -rs tests/private_baseline ' in primary
 

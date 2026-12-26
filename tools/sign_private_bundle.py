@@ -2,6 +2,7 @@
 import argparse
 import base64
 import hashlib
+from io import BytesIO
 import json
 from pathlib import Path
 import re
@@ -19,6 +20,7 @@ from bobbi_platform.updates import MAX_ARCHIVE, MAX_MANIFEST, _safe_path
 
 def checked_components(directory, built, trust):
     """Validate every member before reading, then retain exactly checked bytes."""
+    from check_stock_kodi import check_component
     if isinstance(built, dict) and (built.get('channel') == 'source-check'
                                    or built.get('installable') is False):
         raise ValueError('Source-check artifacts cannot be signed or installed')
@@ -52,6 +54,9 @@ def checked_components(directory, built, trust):
             blob = stream.read(row['bytes'] + 1)
         if len(blob) != row['bytes'] or hashlib.sha256(blob).hexdigest() != row['sha256']:
             raise ValueError('Built component changed before signing')
+        # Inspect precisely the bytes retained for signing, never a reopened path.
+        with zipfile.ZipFile(BytesIO(blob)) as archive:
+            check_component(archive, row['id'], row['version'])
         checked.append((row, blob))
     return checked
 

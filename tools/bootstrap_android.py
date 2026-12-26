@@ -228,10 +228,9 @@ def main():
     lock = json.loads(LOCK.read_text())
     gradle, env = prepare(lock)
     if args.action == 'build':
-        repository = ROOT / 'repository/repository.bobbi/repository.bobbi-0.1.0.zip'
-        if not repository.is_file():
-            raise ValueError('Build the Kodi repository first')
-        shutil.copyfile(repository, ANDROID / 'app/src/main/assets/repository.bobbi.zip')
+        from android_helper_package import repository_archive
+        _, verified = repository_archive(ROOT)
+        (ANDROID / 'app/src/main/assets/repository.bobbi.zip').write_bytes(verified)
         subprocess.run([str(gradle), '--no-daemon', '--console=plain', 'testDebugUnitTest',
                         'lintRelease' if args.release else 'lintDebug',
                         'assembleRelease' if args.release else 'assembleDebug'], cwd=ANDROID, env=env, check=True, timeout=1800)

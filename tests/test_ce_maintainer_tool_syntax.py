@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 
 TOOLS = ('ce_attended_player_action.py', 'ce_bt_test_preflight.py',
-         'ce_entry_device.py', 'ce_handoff_observe.py', 'ce_native_generation_probe.py',
-         'ce_native_update.py', 'ce_playback_log_probe.py', 'ce_preparation_status.py',
+         'ce_entry_device.py', 'ce_handoff_observe.py', 'check_stock_kodi.py',
+         'ce_transport_mode.py', 'ce_playback_log_probe.py', 'ce_preparation_status.py',
          'ce_preparation_diagnose.py', 'ce_preparation_readonly.py', 'ce_startup_logging.py',
          'ce_transport_readiness_probe.py', 'ce_115_direct_start.py', 'ce_115_direct_kodi.py',
          'ce_115_direct_remote.py', 'ce_115_direct_trial.py')

@@ -4,6 +4,12 @@
 
 > **维护规则**：根目录下所有被 `.github/workflows/verify.yml`、`tests/` 或发布手册引用的脚本保持路径稳定，不随意改名或移动。
 
+## 支持范围
+
+用户在原厂 CoreELEC 21.x / Kodi 21 Omega 里直接安装完整 ZIP，无须 SSH、编译宿主、刷机或替换系统文件。随包插件使用 Python 3.11+ 和 Kodi 插件接口。安装器保留符合下限的 Kodi 自管依赖，HTTP 兼容范围由 [运行时策略](../release/http-runtime-policy.json) 和实际消费端测试共同约束。
+
+`check_stock_kodi.py` 对照已审查的源码清单核对 ZIP、插件身份和文件摘要，拒绝混入宿主程序、补丁、替换命令、链接或新原生库。唯一允许的原生库是经材质清单核验的可选 ARMhf GLES 液态玻璃渲染器。语言包单独核验来源。检查过程只读构建目录，不接触 Kodi 档案或系统插件清单。
+
 ## 1. 构建、打包与发布
 
 | 脚本 | 用途 |
@@ -27,6 +33,7 @@
 | --- | --- |
 | `architecture_graph.py` | 离线静态依赖图与跨层边界检查器（`--fail-on-boundary`，详见 [graph-tool.md](../docs/architecture/graph-tool.md)） |
 | `check_release_versions.py` | 对比已发布 `current.json` 检查变更插件版本号是否按规则递增 |
+| `check_stock_kodi.py` | 执行 `python -B tools/check_stock_kodi.py dist/repository-check --source-check` 验证非安装用组件。正式构建、签名前和发布准备阶段复用同一套检查 |
 | `check_repository.py` | 逐字节比对两次构建产物，验证可重现构建一致性 |
 | `check_http_runtime_matrix.py` | 在 Kodi 最低运行时基线与随包依赖下验证 HTTP 契约 |
 | `vendor_licenses.py` | 校验第三方随包依赖许可证声明（离线门禁） |
@@ -52,14 +59,14 @@
 ## 4. TVBox、Android 与依赖维护辅助
 
 - **TVBox 本地扩展服务**：`serve_tvbox_spiders.py`、`build_tvbox_extension.py`、`tvbox_local_worker.py`、`tvbox_module.mjs`
-- **Android 预览与签名**：`bootstrap_android.py`、`prepare_android_design.py`、`package_android_preview.py`、`sign_android.py`、`verify_android_apk.py`
-- **第三方资源与私有维护**：`vendor_fonts.py`、`vendor_kodi.py`、`vendor_qr.py`、`private_maintenance.py`、`verify_remote.py`、`approved_xbt.py`、`audit_private_artifacts.py`、`audit_upstream_findings.py`、`configure_windows_acceptance.py`、`export_baseline.py`、`export_public_catalogs.py`、`finalize_public_sources.py`、`import_private_regression.py`、`inspect_port.py`、`integrate_private_delta.py`、`materialize_source.py`、`repair_internal_imports.py`、`restore_native_client.py`、`restore_private_assets.py`
+- **独立 Android 助手和验证**　`bootstrap_android.py`、`android_helper_package.py`、`prepare_android_design.py`、`package_android_preview.py`、`sign_android.py`、`verify_android_apk.py`。助手只使用两个已锁定 ABI 的本机 BT 引擎，插件源 ZIP 跟随稳定索引。Kodi 由用户单独安装。
+- **第三方资源与维护**　`vendor_fonts.py`、`vendor_official_addons.py`、`vendor_kodi.py`、`vendor_qr.py`、`private_maintenance.py`、`verify_remote.py`、`approved_xbt.py`、`audit_private_artifacts.py`、`audit_upstream_findings.py`、`export_baseline.py`、`export_public_catalogs.py`、`finalize_public_sources.py`、`import_private_regression.py`、`inspect_port.py`、`integrate_private_delta.py`、`materialize_source.py`、`repair_internal_imports.py`、`restore_private_assets.py`
 
 ## 5. 受测试覆盖的 CoreELEC 实机验收与演练工具
 
 以下脚本被 `tests/` 或运维手册（[am6b-viewing-regression.md](../docs/operations/am6b-viewing-regression.md)）直接引用，保留在 `tools/` 根目录：
 
-- **部署与迁移**：`deploy_ce_candidate.py`、`deploy_ce_remote.py`、`inspect_ce_deployment.py`、`ce_state_migration.py`、`ce_native_update.py`、`ce_native_generation_probe.py`、`ce_entry_device.py`
+- **部署与迁移**：`deploy_ce_candidate.py`、`deploy_ce_remote.py`、`inspect_ce_deployment.py`、`ce_state_migration.py`、`ce_entry_device.py`
 - **基础探针与界面预览**：`probe_ce_candidate.py`、`ce_check_live_glass.py`、`ce_incident_remote.py`、`ce_ui_preview.py`、`ce_ui_preview_remote.py`、`ce_keyboard_smoke.py`、`ce_subtitle_layout.py`、`home_menu_trace.py`
 - **播放、片库与准备验收**：`ce_playback_trial.py`、`ce_trial_campaign.py`、`ce_trial_metrics.py`、`ce_trial_remote.py`、`ce_trial_cases.json`、`ce_standard_real.py`、`ce_standard_real_remote.py`、`ce_attended_player_action.py`、`ce_handoff_observe.py`、`ce_playback_log_probe.py`、`ce_startup_logging.py`、`ce_transport_mode.py`、`ce_transport_readiness_probe.py`、`ce_catalog_health.py`、`ce_personal_catalog_health.py`、`ce_personal_smoke_remote.py`、`ce_preparation_status.py`、`ce_preparation_diagnose.py`、`ce_preparation_readonly.py`
 - **115 直连、EBML 与 BT 故障注入**：`ce_115_direct_kodi.py`、`ce_115_direct_remote.py`、`ce_115_direct_start.py`、`ce_115_direct_trial.py`、`ce_cloud_ebml_directory.py`、`ce_cloud_qualification_candidate.py`、`ce_ebml_directory.py`、`ce_bt_test_preflight.py`、`ce_torr_fault.py`、`ce_torr_fault_pause.py`、`ce_torr_fault_remote.py`、`ce_torr_fault_watchdog.py`
@@ -68,6 +75,6 @@
 
 [`tools/ce_lab/`](ce_lab/) 收录实机探测、历史回退演练和专题诊断脚本。根目录的 `ce_keyboard_smoke.py` 会从这里读取键盘和片库探针，并与 `ce_ui_preview_remote.py` 一同放入隔离测试目录。个人片库旧探针继续停用。
 
-- **版本诊断与恢复演练**：`ce2023_*.py`、`ce2048_rollback_probe.py`、`ce_managed_recovery*.py`、`ce_recovery_diagnostics.py`、`ce_safe_mode_recover.py`、`ce_restart_idle.py`、`ce_restore_existing_cd2.py`、`ce_restore_legacy.py`、`ce_upgrade_preflight_probe.py`、`ce_verify_installed.py`、`ce_final_artifacts.py`
-- **环境、覆盖层与网络探针**：`ce_general_probe.py`、`ce_runtime_probe.py`、`ce_repository_network_probe.py`、`inspect_ce_native_overlay.py`、`inspect_ce_upstream.py`、`probe_ce_dependencies.py`、`probe_ce_entry_binding.py`、`probe_ce_migration.py`
-- **选片、字幕、图片与界面实验**：`ce_addon_browser.py`、`ce_bilingual_trial.py`、`ce_continuation_trial.py`、`ce_font_archive_trial.py`、`ce_grant_probe.py`、`ce_identity_review.py`、`ce_image_benchmark.py`、`ce_image_probe.py`、`ce_keyboard_smoke_remote.py`、`ce_library_smoke_remote.py`、`ce_navigation_cache_probe.py`、`ce_navigation_probe.py`、`ce_operator_trial.py`、`ce_parity_catalog.py`、`ce_parity_probe.py`、`ce_recent_terminal_probe.py`、`ce_search_trace.py`、`ce_standard_fixture*.py`、`ce_subtitle_content_probe.py`、`ce_subtitle_layout_probe.py`、`ce_subtitle_margin.py`、`ce_ui_smoke*.py`、`check_trial_identities.py`、`probe_ce_final_works.py`、`probe_ce_new_work_candidates.py`、`probe_ce_test_identities.py`
+- **版本诊断与恢复演练**：`ce2023_*.py`、`ce2048_rollback_probe.py`、`ce_managed_recovery*.py`、`ce_recovery_diagnostics.py`、`ce_restart_idle.py`、`ce_restore_existing_cd2.py`、`ce_upgrade_preflight_probe.py`、`ce_verify_installed.py`、`ce_final_artifacts.py`
+- **环境、覆盖层与网络探针**：`ce_general_probe.py`、`ce_runtime_probe.py`、`ce_repository_network_probe.py`、`inspect_ce_upstream.py`、`probe_ce_dependencies.py`、`probe_ce_entry_binding.py`、`probe_ce_migration.py`
+- **选片、字幕、图片与界面实验**：`ce_addon_browser.py`、`ce_continuation_trial.py`、`ce_font_archive_trial.py`、`ce_grant_probe.py`、`ce_identity_review.py`、`ce_image_benchmark.py`、`ce_image_probe.py`、`ce_keyboard_smoke_remote.py`、`ce_library_smoke_remote.py`、`ce_navigation_cache_probe.py`、`ce_navigation_probe.py`、`ce_operator_trial.py`、`ce_parity_catalog.py`、`ce_parity_probe.py`、`ce_recent_terminal_probe.py`、`ce_search_trace.py`、`ce_standard_fixture*.py`、`ce_subtitle_content_probe.py`、`ce_subtitle_layout_probe.py`、`ce_subtitle_margin.py`、`ce_ui_smoke*.py`、`check_trial_identities.py`、`probe_ce_final_works.py`、`probe_ce_new_work_candidates.py`、`probe_ce_test_identities.py`

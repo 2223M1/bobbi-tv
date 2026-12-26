@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import zipfile
+from android_helper_package import check_layout
 from prepare_android_design import FONTS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def check_contents(path, lock):
     with zipfile.ZipFile(path) as archive:
+        check_layout(archive, lock, ROOT)
         names = archive.namelist()
         if len(names) != len(set(names)) or 'AndroidManifest.xml' not in names or 'classes.dex' not in names:
             raise ValueError('Invalid APK inventory')
@@ -30,9 +32,6 @@ def check_contents(path, lock):
         for filename, expected in FONTS.items():
             if hashlib.sha256(archive.read('assets/fonts/' + filename)).hexdigest() != expected:
                 raise ValueError('Packaged cinema font differs from reviewed input')
-        repository = ROOT / 'repository/repository.bobbi/repository.bobbi-0.1.0.zip'
-        if archive.read('assets/repository.bobbi.zip') != repository.read_bytes():
-            raise ValueError('Bundled Kodi installer does not match repository build')
     return sorted(engines)
 
 

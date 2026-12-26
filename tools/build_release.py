@@ -12,6 +12,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 import zipfile
 from delivery_policy import require_clean
+from check_stock_kodi import check_component
 from generate_home_rails import check_generated
 from generate_source_rows import sync_source_rows
 from update_glass_assets import DEFAULT_OUT_REL, build_manifest, render_manifest_bytes
@@ -174,6 +175,7 @@ def build(destination, *, source_check=False):
                 {LOCAL_RESOURCE[1]: local_resource}
                 if addon == LOCAL_RESOURCE[0] and local_resource is not None else None)
         with zipfile.ZipFile(output) as packaged:
+            check_component(packaged, addon, version)
             verify_component_archive(addon, packaged)
         output.with_suffix(output.suffix + '.sha256').write_text(
             hashlib.sha256(output.read_bytes()).hexdigest(), encoding='ascii')

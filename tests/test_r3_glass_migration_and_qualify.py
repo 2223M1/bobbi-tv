@@ -712,10 +712,9 @@ def test_show_window_guard_and_all_seven_runtime_status_states(tmp_path, monkeyp
         assert 'RunScript(script.bobbi.setup,liquid_glass_status)' in onloads
 
 
-def test_r10_return_anchor_native_60_dropin_and_runtime_paths_verified(tmp_path, monkeypatch):
-    """R10 return-anchor host binary is accepted by verify_native_60_dropin and runtime_paths, and fails closed on mismatch."""
-    from bobbi_core.runtime_paths import known_ce_native
-    assert known_ce_native(boot.KODI_R10_RETURN_ANCHOR) is True
+def test_legacy_overlay_receipt_is_not_a_stock_kodi_identity(tmp_path, monkeypatch):
+    """Read-only migration must distinguish a historical overlay from stock Kodi."""
+    assert boot.KODI_R10_RETURN_ANCHOR != boot.STOCK_CE213_AMLOGIC_NG
     assert gs.PRE_R10_HASH in gs.OLD_UNITS
 
     storage = tmp_path / 'storage'
