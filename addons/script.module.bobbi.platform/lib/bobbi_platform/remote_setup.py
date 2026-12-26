@@ -142,7 +142,9 @@ def show(dialog, host):
             if dialog.yesno(t('打开 Kodi 服务设置？', 'Open Kodi service settings?'),
                             t('在“控制”中保留 HTTP 认证，设置专用密码。允许其他系统控制会开放无密码访问，仅限可信网络。',
                               'In Control, keep HTTP authentication on and set a unique password. Other systems can control Kodi without a password if allowed. Trusted LAN only.')) and host.current():
-                host.execute('ActivateWindow(ServiceSettings)')
+                # Kodi's native category focuses Control and keeps credential
+                # prompts and unauthenticated LAN access under Kodi's own UI.
+                host.execute('ActivateWindow(ServiceSettings,control)')
                 return 'NAVIGATED'
         elif action in ('http', 'discovery'):
             _enable(dialog, host, state, action)

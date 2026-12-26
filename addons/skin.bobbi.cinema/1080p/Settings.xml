@@ -286,6 +286,16 @@
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),playback_av)</visible>
         </item>
         <item>
+          <label>$LOCALIZE[31943]</label>
+          <onclick>ActivateWindow(PlayerSettings,videoplayer.adjustrefreshrate)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),playback_av)</visible>
+        </item>
+        <item>
+          <label>$LOCALIZE[31944]</label>
+          <onclick>ActivateWindow(SystemSettings,audio)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),playback_av)</visible>
+        </item>
+        <item>
           <label>$LOCALIZE[31637]</label>
           <property name="Bobbi.Value">$VAR[BobbiOSDAutoCloseLabel]</property>
           <onclick>Skin.ToggleSetting(OSDAutoClose)</onclick>

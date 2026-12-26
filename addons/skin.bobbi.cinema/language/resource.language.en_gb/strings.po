@@ -2502,3 +2502,11 @@ msgstr ""
 msgctxt "#31948"
 msgid "Kodi passthrough"
 msgstr ""
+
+msgctxt "#31943"
+msgid "Match video refresh rate"
+msgstr ""
+
+msgctxt "#31944"
+msgid "Audio output and passthrough"
+msgstr ""

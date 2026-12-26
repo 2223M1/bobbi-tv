@@ -14,6 +14,10 @@ def test_settings_fit_without_scrolling_and_paste_precedes_the_remaining_file_tr
     clicks = [item.findtext('onclick') for item in items]
     for action in ('device_health', 'remote_setup', 'device_tools'):
         assert clicks.count(f'RunScript(script.bobbi.setup,{action})') == 1
+    av = [n.findtext('onclick') for n in items if 'playback_av' in n.findtext('visible','')]
+    assert av[1:3] == ['ActivateWindow(PlayerSettings,videoplayer.adjustrefreshrate)',
+                       'ActivateWindow(SystemSettings,audio)']
+    assert {'ActivateWindow(PlayerSettings)','ActivateWindow(SystemSettings)'} <= set(av)
     assert clicks[0] == 'RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_paste_intake)'
     assert clicks[1] == 'RunScript(script.bobbi.setup,remote_setup)'
     assert clicks[2] == 'RunPlugin(plugin://plugin.video.bobbi/?action=source_import_manage_phone)'
@@ -159,7 +163,7 @@ def test_absent_or_unprotected_http_can_only_open_native_settings(device, authen
     device.run('remote_setup')
     assert not any('启用 Kodi 认证' in row for row in device.dialog.events[0][2])
     assert not device.writes
-    assert device.commands == ['ActivateWindow(ServiceSettings)']
+    assert device.commands == ['ActivateWindow(ServiceSettings,control)']
 
 
 @pytest.mark.parametrize('field', ['rpc_accept', 'persist'])

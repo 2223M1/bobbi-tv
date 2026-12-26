@@ -2503,3 +2503,11 @@ msgstr "本机解码"
 msgctxt "#31948"
 msgid "Kodi passthrough"
 msgstr "Kodi 正在直通"
+
+msgctxt "#31943"
+msgid "Match video refresh rate"
+msgstr "匹配影片刷新率"
+
+msgctxt "#31944"
+msgid "Audio output and passthrough"
+msgstr "音频输出与直通"
