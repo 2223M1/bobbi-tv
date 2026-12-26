@@ -122,7 +122,7 @@ def enabled(expr, values):
 
 def frame(*, plugin='bobbi.library', cards=True, count=2, parent=True, focus=50, query=False,
           state='', visible=True, active=True, modal=False, busy=False, updating=False,
-          ticket='new', handled='', onfocus=False):
+          ticket='new', handled='', onfocus=False, index=None):
     values = {
         'True': True, 'False': False,
         'Window.IsActive(videos)': active, 'Container.IsUpdating': updating,
@@ -136,7 +136,8 @@ def frame(*, plugin='bobbi.library', cards=True, count=2, parent=True, focus=50,
         'String.IsEmpty(Container.Property(Bobbi.Search.State))': not state,
         'String.IsEmpty(Container.Property(Bobbi.SearchTerm))': not query,
         'Integer.IsGreater(Container(50).NumItems,0)': count > 0,
-        'ListItem.IsParentFolder': parent,
+        'Container(50).ListItem.IsParentFolder': parent,
+        'Integer.IsEqual(Container(50).CurrentItem,0)': parent if index is None else index==0,
         'Control.IsVisible(50)': visible, 'Control.IsVisible(9080)': visible,
         **{f'Control.HasFocus({i})': focus == i for i in (50, 9080, 9241)},
     }
@@ -176,7 +177,12 @@ def test_only_the_current_ready_listing_can_skip_the_parent(pending):
     (dict(focus=9241, query=True), ['SetFocus(50,1,absolute)']),
     (dict(focus=9241, query=True, parent=False), ['SetFocus(50)']),
     (dict(focus=9080), ['SetFocus(50,1,absolute)']),
-    (dict(focus=9080, parent=False), ['SetFocus(50,0,absolute)']),
+    (dict(focus=9080, parent=False), ['SetFocus(50)']),
+    # Return from a zero-result screen after the third poster has already
+    # been restored. Kodi briefly reports the old parent flag on a frame.
+    (dict(focus=9080, parent=False, index=3), ['SetFocus(50)']),
+    (dict(focus=9080, parent=True, index=3), ['SetFocus(50)']),
+    (dict(focus=50, parent=True, index=3), []),
 ])
 def test_restored_row_toolbar_query_and_retry(options, expected):
     handled, actions = frame(**options)

@@ -1178,7 +1178,7 @@
       <animation effect="zoom" center="1880,0" start="100,100" end="80,110" time="0" reversible="false" condition="$EXP[LibraryShelfWall]">Conditional</animation>
       <animation effect="slide" start="0,0" end="0,-205" time="0" reversible="false" condition="$EXP[LibraryShelfWall]">Conditional</animation>
       <onfocus condition="$EXP[DirectoryFirstFocus]">SetProperty(Bobbi.CardHandled,$INFO[Container.Property(Bobbi.FirstCard)],home)</onfocus>
-      <onfocus condition="$EXP[DirectoryFirstFocus] + ListItem.IsParentFolder">SetFocus(50,1,absolute)</onfocus>
+      <onfocus condition="$EXP[DirectoryFirstFocus] + Container(50).ListItem.IsParentFolder + Integer.IsEqual(Container(50).CurrentItem,0)">SetFocus(50,1,absolute)</onfocus>
       <onleft condition="$EXP[LibraryShelf] + $EXP[ShelfServer]">9252</onleft>
       <onleft condition="$EXP[LibraryShelf] + !$EXP[ShelfServer]">9251</onleft>
       <onup condition="$EXP[LibraryShelf]">9701</onup>
