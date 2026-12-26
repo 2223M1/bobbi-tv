@@ -39,8 +39,12 @@ def attach(owner, monitor):
                 controls.notify(sender, method)
 
         controls = StockOSD(owner, monitor, xbmcgui.Window(10000), rpc, xbmc, xbmcgui)
-        controls.listener = Input()
         controls.start()
+        if hasattr(monitor, 'bind_input'):
+            monitor.bind_input(controls.notify)
+            controls.listener = monitor
+        else:
+            controls.listener = Input()
         return controls
     except (ImportError, AttributeError, OSError, RuntimeError, TypeError, ValueError):
         return None
@@ -115,6 +119,8 @@ class StockOSD:
         owned = self._ours()
         self.closed = True
         self.events.clear()
+        if getattr(self, 'listener', None) is self.monitor:
+            self.monitor.bind_input(None)
         self.listener = None
         if owned:
             self._clear(Keys.RESIDENT, Keys.STOCK, Keys.NEXT_SCOPE, Keys.NEXT_STREAM_PANEL, Keys.TAP_SCOPE,

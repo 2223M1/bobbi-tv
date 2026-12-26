@@ -971,5 +971,7 @@ class Host:
             # The installer still has its independent 15-second refusal bound.
             raise errors[0]
         self.owner = self.preparation = self.engine = None
+        # Close over no Kodi player after this interpreter has left its loop.
+        self.can_quiesce = self.idle_probe = None
         self._shutdown_complete = True
         self.runtime.lease.close()

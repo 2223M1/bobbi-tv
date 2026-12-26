@@ -12,8 +12,8 @@ def updates_check_addon(automatic=False, monitor=None):
     from bobbi_platform.ce_update_notice import NoticeProfile, check
     binding = NoticeProfile()
     work = binding.root('script.bobbi.start')
-    player = xbmc.Player()
     monitor = monitor or xbmc.Monitor()
+    player = getattr(monitor, 'player', None) or xbmc.Player()
     def cancelled():
         return (monitor.abortRequested() or player.isPlaying() or xbmc.getGlobalIdleTime() < 30
                 or xbmc.getCondVisibility('System.HasModalDialog') or not binding.is_current())

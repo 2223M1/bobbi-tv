@@ -55,7 +55,8 @@ def resident(product, monkeypatch, tmp_path):
         def abortRequested(self): return False
         def waitForAbort(self, seconds): time.sleep(seconds); return False
     def sampler(**kw):
-        value = service_type(monitor=WorkerMonitor(), interval=.005, **kw)
+        kw['monitor'] = WorkerMonitor()
+        value = service_type(interval=.005, **kw)
         close = value.close
         def close_and_record():
             trace.close_entered.set()
@@ -208,7 +209,8 @@ def test_native_skin_switch_retires_each_visit_but_keeps_the_stock_player(reside
         elif state.ticks == 3:
             active[0] = 'skin.estuary'
 
-    def monitor(xbmc, report):
+    def monitor(xbmc, report, player):
+        assert player is old.player
         sessions.append('start')
         return xbmc.Monitor(), lambda: sessions.append('stop')
 

@@ -59,13 +59,13 @@ def _sync_host_ui_properties(*, sys_root=Path('/sys'), platform_name=None):
         pass
 
 
-def _standard_monitor(xbmc, report):
+def _standard_monitor(xbmc, report, player=None):
     """Only an installed generation may run maintenance and signed update checks."""
     try:
         from bobbi_platform.ce_update_notice import supported
         if supported():
             from lib.services.background_service import CinemaMonitor
-            monitor = CinemaMonitor()
+            monitor = CinemaMonitor(player)
             monitor.start()
             return monitor, monitor.close
     except (ImportError, AttributeError, OSError, RuntimeError, TypeError, ValueError):
@@ -118,7 +118,9 @@ def main():
         host.report('FILE_HISTORY_UNAVAILABLE')
     try:
         host.start()
-        player = xbmc.Player()
+        from lib.services.standard_playback import StandardPlayback
+        playback = StandardPlayback(host)
+        player = getattr(playback, 'player', None) or xbmc.Player()
         host.can_quiesce = lambda: not player.isPlaying()
         host.configure_preparation(plugin_root)
         source_lib_state = {'next': 0.0, 'stamp': object()}
@@ -146,8 +148,7 @@ def main():
             return not host.playing and xbmc.getGlobalIdleTime() >= 30
         # Remote refresh is attached lazily only after an explicit URL is saved.
         host.idle_probe = idle
-        from lib.services.standard_playback import StandardPlayback
-        _run(host, StandardPlayback(host), xbmc, report)
+        _run(host, playback, xbmc, report)
     finally:
         host.close()
 
@@ -175,16 +176,17 @@ def _run(host, player, xbmc, report):
             if active:
                 from lib.services.standard_osd import attach
                 _sync_host_ui_properties()
-                home = _open_home(host, visit)
+                native = player.player
+                monitor, stop = _standard_monitor(xbmc, report, native)
+                if stop:
+                    visit.callback(stop)
+                home = _open_home(host, visit, monitor, native)
                 try:
                     from bobbi_platform.glass_settings import RendererWatch
                     glass = RendererWatch()
                     visit.callback(_close_optional, glass, report)
                 except Exception:
                     report('GLASS_OBSERVER_UNAVAILABLE')
-                monitor, stop = _standard_monitor(xbmc, report)
-                if stop:
-                    visit.callback(stop)
                 osd = attach(player, monitor)
                 if osd:
                     visit.callback(osd.close)
@@ -239,13 +241,14 @@ def _restore_estuary_text():
     return True
 
 
-def _open_home(host, visit):
+def _open_home(host, visit, monitor, player):
     try:
         import xbmcgui
         from lib.cinema.focus_anchor import HomeRailLifecycle
         from lib.services.widget_refresh import WidgetRefreshService
         window = xbmcgui.Window(10000)
-        revisions = WidgetRefreshService(host=host, window=window, seed_initial=True)
+        revisions = WidgetRefreshService(host=host, window=window, seed_initial=True,
+                                         monitor=monitor, player=player)
         visit.callback(revisions.close)
         home = HomeRailLifecycle(host, window, refresh=revisions.tick)
         visit.callback(_close_optional, home, host.report)

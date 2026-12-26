@@ -110,7 +110,7 @@ class AutoUpdateCheck:
                     continue
                 work = binding.root('script.bobbi.start')
                 sync_update_properties(work, installation=binding.installation)
-                player = xbmc.Player()
+                player = getattr(monitor, 'player', None) or xbmc.Player()
 
                 def cancelled():
                     return (
@@ -219,8 +219,10 @@ class DebridExpirationCheck:
 class CinemaMonitor(xbmc.Monitor):
     """Own idle catalogue warming, enabled account sync and signed updates."""
 
-    def __init__(self):
+    def __init__(self, player=None):
         super().__init__()
+        self._player = player
+        self._on_input = None
         self._owner_stopped = Event()
         self._auxiliary_thread = None
         self._auxiliary_status = 'NOT_STARTED'
@@ -232,7 +234,11 @@ class CinemaMonitor(xbmc.Monitor):
                                         name='AuxiliaryStartup', daemon=True)
         self._auxiliary_thread.start()
 
+    def bind_input(self, callback):
+        self._on_input = callback
+
     def close(self):
+        self._on_input = None
         self._owner_stopped.set()
         # Startup can still be registering child jobs. Drain it before taking
         # the final child inventory; Kodi's addon abort wakes their stop loops.
@@ -242,6 +248,7 @@ class CinemaMonitor(xbmc.Monitor):
         for worker in self._auxiliary_workers:
             xbmc.log('[BOBBI-SHUTDOWN] auxiliary worker join ' + worker.name, xbmc.LOGINFO)
             worker.join()
+        self._player = None
         xbmc.log('[BOBBI-SHUTDOWN] auxiliary workers drained', xbmc.LOGINFO)
 
     def _start_worker(self, target):
@@ -251,7 +258,7 @@ class CinemaMonitor(xbmc.Monitor):
 
     def _worker_monitor(self):
         from bobbi_platform.stop_monitor import StopMonitor
-        return StopMonitor(self._owner_stopped, xbmc.Monitor())
+        return StopMonitor(self._owner_stopped, self, self._player)
 
     def _start_auxiliary_services(self):
         self._auxiliary_status = 'RUNNING'
@@ -322,6 +329,8 @@ class CinemaMonitor(xbmc.Monitor):
         )
 
     def onNotification(self, sender, method, data):
+        if self._on_input is not None:
+            self._on_input(sender, method)
         # Player state belongs to the file-bound standard session.
         if method == "System.OnSleep":
             set_property_no_fallback(pause_services_prop, "true")

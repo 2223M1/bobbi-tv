@@ -800,3 +800,22 @@ def test_first_key_during_video_pumps_callbacks_but_returns_to_idle_after_stop(p
     assert not pad.reads and not pad.actions
     pad.notify('Player.OnStop', 'xbmc')
     assert not pad.osd.wait() and waits[-1] == .1
+
+
+def test_managed_osd_uses_existing_monitor_and_unregisters_before_its_visit_ends(pad, monkeypatch):
+    from lib.services import standard_osd
+    pad.osd.close()
+    callbacks = []
+    bound = SimpleNamespace(bind_input=callbacks.append)
+    class NoExtraMonitors:
+        def __init__(self):
+            pytest.fail('A second native monitor would register redundant playback callbacks')
+    monkeypatch.setattr(sys.modules['xbmc'], 'Monitor', NoExtraMonitors)
+    controls = standard_osd.attach(pad.actor, bound)
+    assert controls.listener is bound
+    callbacks[0]('xbmc', 'Player.OnAVStart')
+    assert controls.generation == 1
+    controls.close()
+    assert callbacks[1] is None and controls.listener is None
+    callbacks[0]('xbmc', 'Player.OnAVStart')
+    assert controls.generation == 1

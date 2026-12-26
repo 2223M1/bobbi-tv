@@ -52,7 +52,7 @@ class StartupPreloader:
         from lib.utils.tmdb_init import ensure_tmdb_init
         ensure_tmdb_init()
         monitor = self.monitor or xbmc.Monitor()
-        player = xbmc.Player()
+        player = getattr(monitor, 'player', None) or xbmc.Player()
 
         if monitor.waitForAbort(AM6B_PRELOAD_STARTUP_GRACE_SECONDS):
             return

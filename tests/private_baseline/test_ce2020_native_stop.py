@@ -10,7 +10,13 @@ import time
 def test_managed_stock_kodi_runs_one_set_of_idle_jobs_and_drains_them(monkeypatch):
     from bobbi_platform import ce_update_notice as notice
     from lib import portable_runtime
+    from threading import get_ident
+    registrations = []
+    owner = get_ident()
     class Monitor:
+        def __init__(self):
+            registrations.append(get_ident())
+
         def abortRequested(self):
             return False
     xbmc = sys.modules['xbmc']
@@ -39,10 +45,14 @@ def test_managed_stock_kodi_runs_one_set_of_idle_jobs_and_drains_them(monkeypatc
     monkeypatch.setitem(sys.modules, 'lib.services.preloader', SimpleNamespace(
         StartupPreloader=lambda monitor: SimpleNamespace(run=lambda: preload(monitor))))
     reports = []
-    actor, close = portable_runtime._standard_monitor(xbmc, reports.append)
+    player = object()
+    actor, close = portable_runtime._standard_monitor(xbmc, reports.append, player)
     assert type(actor) is service.CinemaMonitor and not reports
     try:
         assert all(event.wait(2) for event in entered)
+        assert registrations == [owner]
+        worker = actor._worker_monitor()
+        assert worker.monitor is actor and worker.player is player
         assert not actor._auto_update_wake.is_set()
         actor.onNotification('bobbi.setup', 'Other.AutoUpdatePolicyChanged', '')
         assert actor._auto_update_wake.is_set()

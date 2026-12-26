@@ -224,10 +224,13 @@ def test_repeated_close_and_late_callback_cannot_submit_again(disk):
     data = disk.begin()
     disk.observe(99)
     actor = disk.product.actor
+    # Kodi may hold a pending callback past the owner's last strong reference.
+    pending = actor.player.onPlayBackEnded
     actor.close()
+    assert actor.player is None
     before = disk.read(data)
     disk.product.state.playing = False
-    actor.player.onPlayBackEnded()
+    pending()
     actor.tick()
     actor.close()
     assert disk.read(data) == before

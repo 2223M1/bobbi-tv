@@ -367,6 +367,8 @@ class StandardPlayback:
         parent = self
         class Player(xbmc.Player):
             def onAVStarted(self):
+                if parent.closed:
+                    return
                 parent.av_generation += 1
                 parent.stream_revision += 1
                 try:
@@ -375,7 +377,8 @@ class StandardPlayback:
                 except (ImportError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
                     pass  # Kodi's initial selection remains valid if preferences are unavailable.
             def onAVChange(self):
-                parent.stream_revision += 1
+                if not parent.closed:
+                    parent.stream_revision += 1
             def onPlayBackEnded(self):
                 parent.event('ENDED')
             def onPlayBackStopped(self):
@@ -627,6 +630,8 @@ class StandardPlayback:
         self.subtitle_worker.start()
 
     def event(self, kind):
+        if getattr(self, 'closed', False):
+            return
         # Callback captures the association established by actual AV samples
         # once on entry. Overflow records THIS captured request/epoch for the
         # serial resident tick; a callback thread never retires a newer session.
@@ -723,6 +728,8 @@ class StandardPlayback:
                 self.session.retire('EVENT_OVERFLOW')
 
     def tick(self):
+        if self.closed:
+            return
         self._subtitles()
         playing = self.player.isPlaying()
         while True:
@@ -813,5 +820,8 @@ class StandardPlayback:
                     worker.join()
                 except BaseException as error:
                     errors.append(error)
+        # Break the native callback -> owner -> player cycle before Kodi
+        # destroys this profile's Python interpreter.
+        self.player = None
         if errors:
             raise errors[0]

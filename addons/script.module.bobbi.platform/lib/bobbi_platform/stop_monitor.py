@@ -3,8 +3,10 @@ import time
 
 
 class StopMonitor:
-    def __init__(self, stopping, monitor):
-        self.stopping, self.monitor = stopping, monitor
+    def __init__(self, stopping, monitor, player=None):
+        # Kodi registers both objects for callbacks on their creating thread.
+        # Workers share the resident's handles and perform read-only probes.
+        self.stopping, self.monitor, self.player = stopping, monitor, player
 
     def abortRequested(self):
         return self.stopping.is_set() or self.monitor.abortRequested()

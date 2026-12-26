@@ -16,9 +16,9 @@ def _on_home():
 
 
 class WidgetRefreshService:
-    def __init__(self, monitor=None, host=None, window=None, interval=10, seed_initial=False):
+    def __init__(self, monitor=None, host=None, window=None, interval=10, seed_initial=False, player=None):
         self.monitor, self.host, self.window = monitor, host, window
-        self.interval = interval
+        self.interval, self.player = interval, player
         self.seed_initial = bool(seed_initial)
         self.public_interval = self.public_due = None
         self.stop = Event()
@@ -95,6 +95,9 @@ class WidgetRefreshService:
 
     def start(self):
         if self.worker is None and not self.stop.is_set():
+            from bobbi_platform.stop_monitor import StopMonitor
+            self.monitor = StopMonitor(self.stop, self.monitor or xbmc.Monitor())
+            self.player = self.player or xbmc.Player()
             worker = Thread(target=self.run, name='WidgetRefresh', daemon=True)
             worker.start()
             self.worker = worker
@@ -361,10 +364,8 @@ class WidgetRefreshService:
 
     def run(self):
         from bobbi_core.ui_properties import ServiceProperties
-        from bobbi_platform.stop_monitor import StopMonitor
         from lib.utils.kodi.utils import get_property, kodilog
-        monitor = self.monitor or StopMonitor(self.stop, xbmc.Monitor())
-        player = xbmc.Player()
+        monitor, player = self.monitor, self.player
         next_local_due = 0.0
         while not self.stop.is_set() and not monitor.abortRequested():
             try:
