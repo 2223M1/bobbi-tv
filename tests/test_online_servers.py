@@ -1,0 +1,201 @@
+"""Public directory, loopback origin and playback reporter for both server protocols."""
+from contextlib import closing
+from time import monotonic, sleep
+from urllib.parse import parse_qsl, urlsplit
+from urllib.request import Request, urlopen
+
+import pytest
+
+from bobbi_platform import emby_dynamic
+from bobbi_platform.emby_session import EmbyInvalidationHub, EmbySessionReporter, TICKS_PER_SECOND
+from bobbi_platform.libraries import Registry
+from bobbi_platform.pan_accounts import PanError
+from bobbi_platform.server_emby import Client
+from bobbi_platform.server_online import connection
+from test_emby_playback_closed_loop import emby_env
+from test_emby_primary_artwork import PNG
+from test_library_plugin import plugin
+
+pytestmark = pytest.mark.parametrize('emby_env', ('emby', 'jellyfin'), indirect=True)
+
+
+def params(url):
+    return dict(parse_qsl(urlsplit(url).query))
+
+
+def open_page(plugin, env, route):
+    plugin.rows.clear()
+    before = len(plugin.ended)
+    with closing(Registry(plugin.path)) as registry:
+        emby_dynamic.execute(17, route, registry, plugin.module.item)
+    assert not env.dialogs
+    assert len(plugin.ended) == before + 1 and plugin.ended[-1][1] == dict(succeeded=True, cacheToDisc=False)
+    for target, row, folder in plugin.rows:
+        assert target.startswith('plugin://plugin.video.bobbi.library/?')
+        assert env.srv.base not in target and 'token-' not in target
+        assert 'token-' not in repr(row.art)
+        assert folder or row.properties['IsPlayable'] == 'true'
+    return [(params(url), row, folder) for url, row, folder in plugin.rows]
+
+
+def test_browse_library_sections_and_pinned_page_without_index(plugin, emby_env, monkeypatch):
+    env = emby_env
+    provider = env.src_a.metadata['provider']
+    env.srv.items['ua', '1001']['ImageTags'] = {'Primary': 'poster_v1'}
+    monkeypatch.setattr(plugin.module.xbmcgui.ListItem, 'addContextMenuItems',
+                        lambda self, items: setattr(self, 'menu', items), raising=False)
+    rows = open_page(plugin, env, dict(action='browse', source=env.src_a.id))
+    links = {route.get('parent'): route for route, _, _ in rows}
+    assert {'recent', 'resume', 'nextup', 'favorites', 'genres', 'collections', 'folder:films'} <= links.keys()
+    for section, path, key, value in (
+        ('nextup', '/Shows/NextUp', 'UserId', 'ua'), ('favorites', '/Users/ua/Items', 'Filters', 'IsFavorite'),
+        ('collections', '/Users/ua/Items', 'IncludeItemTypes', 'BoxSet'),
+        ('folder:films', '/Users/ua/Items', 'ParentId', 'films'),
+    ):
+        before = len(env.srv.queries)
+        open_page(plugin, env, links[section])
+        assert len(env.srv.queries) == before + 3
+        endpoint, args = env.srv.queries[-1]
+        assert endpoint == path and args[key] == [value] and args['Limit'] == ['20']
+    genre, _, folder = open_page(plugin, env, links['genres'])[0]
+    assert folder and genre['parent'] == 'genre:drama'
+    movie, card, _ = open_page(plugin, env, genre)[0]
+    assert env.srv.queries[-1][1]['GenreIds'] == ['drama']
+    assert movie['source'] == env.src_a.id and movie['id'] == '1001'
+    similar = next(action for _, action in card.menu if 'similar%3A' in action)
+    open_page(plugin, env, params(similar.split('"')[1]))
+    assert env.srv.queries[-1][0] == '/Items/1001/Similar'
+    # An explicitly selected non-default connection gets its own posters.
+    with urlopen(card.art['poster'], timeout=3) as image:
+        assert image.read() == PNG
+    assert all(token == 'token-a' for _, _, token, _ in env.srv.calls)
+
+    with closing(Registry(plugin.path)) as store:
+        assert emby_dynamic.libraries(store, env.src_a) == (('films', 'Films'),)
+        with pytest.raises(PanError, match='ACCOUNT_CHANGED'):
+            emby_dynamic.libraries(store, env.src_a, current=lambda: False)
+    plugin.props['Bobbi.Rail.Revision.pinned_1'] = '1'
+    pin = dict(provider=provider, source=env.src_a.id, rail='pinned_1', revision='1',
+               section='library', library='films')
+    plugin.rows.clear()
+    emby_dynamic.execute_home_rail(17, pin)
+    assert len(plugin.rows) == 2 and plugin.rows[0][1].label == 'Shared Movie (ua)'
+    count = len(env.srv.calls)
+    plugin.rows.clear()
+    emby_dynamic.execute_home_rail(17, pin)
+    assert len(plugin.rows) == 2 and len(env.srv.calls) == count
+    # Retarget the same slot without changing revision. Its cache key still changes.
+    plugin.rows.clear()
+    emby_dynamic.execute_home_rail(17, dict(pin, library='season2'))
+    assert [row.label for _, row, _ in plugin.rows] == ['Episode 3', 'Episode 4']
+    assert len(env.srv.calls) == count + 3
+    assert not (env.tmp_path / 'media-index.sqlite3').exists()
+    assert not list(env.tmp_path.rglob('MyVideos*.db'))
+
+
+def test_exact_disc_gateway_and_sibling_validation(plugin, emby_env):
+    env = emby_env
+    movie = env.srv.items['ua', '1001']
+    first, second = movie['MediaSources']
+    first.update(VideoType='Iso', Path='/movie.iso')
+    second.update(VideoType='BluRay', Path='/movie/BDMV/STREAM/00001.m2ts')
+    movie['MediaSources'].append(dict(second, Id='folder', Path='/movie/BDMV/index.bdmv'))
+    env.srv.media_etags.update(v4k='"iso"', v1080='"m2ts"')
+    client = Client(env.src_a.metadata['provider'], connection(env.src_a))
+    scanned = client.list_files('item:1001')
+    assert [row['name'] for row in scanned['items']] == ['movie.iso', '00001.m2ts']
+    assert scanned['excluded_versions'] == {'unsupported': 1}
+    for index, suffix in enumerate(('.iso', '.m2ts')):
+        env.picks[:] = [index]
+        count = len(env.srv.media_requests)
+        with closing(Registry(plugin.path)) as store:
+            emby_dynamic.execute(17, dict(action='emby_play', id='1001', source=env.src_a.id,
+                                         revision=env.rev_a), store, plugin.module.item)
+        _, ok, item = plugin.resolved[-1]
+        assert ok and not env.dialogs
+        assert env.srv.media_requests[count:] == [((first, second)[index]['Id'], 'bytes=0-0', None)]
+        assert item.path.startswith('http://127.0.0.1:') and item.path.endswith(suffix)
+        assert 'token-' not in item.path and '|' not in item.path
+        with urlopen(Request(item.path, headers={'Range': 'bytes=1-3'}), timeout=4) as reply:
+            assert reply.status == 206 and reply.read() == b'xxx'
+        rid = item.properties['bobbi.standard.request']
+        data = env.host.owned_tracks[rid]['data']
+        assert data['_owned_source']['provider'] == env.src_a.metadata['provider']
+        assert data['_owned_source']['media_source_id'] == (first, second)[index]['Id']
+        assert all(token == 'token-a' for _, _, token, _ in env.srv.calls)
+    with pytest.raises(PanError, match='UNSUPPORTED'):
+        client.open_playback_session('1001', 'folder', authenticated=True)
+
+
+def test_progress_rechecks_live_user_state_and_never_blindly_overwrites(plugin, emby_env):
+    env = emby_env
+    user = env.srv.items['ua', '1001']['UserData']
+    current = [True]
+    meta = dict(provider=env.src_a.metadata['provider'], server_id='srv1', user_id='ua',
+                source_id=env.src_a.id, source_generation=env.rev_a, item_id='1001',
+                media_source_id='v4k', initial_ticks=str(user['PlaybackPositionTicks']), initial_played='0')
+    hub = EmbyInvalidationHub(env.tmp_path)
+    reporter = EmbySessionReporter(env.tmp_path, hub, start_worker=False, current=lambda: current[0])
+
+    def event(request, kind, position):
+        assert reporter.on_playback_event(dict(event=kind, request_id=request, duration=3600, position=position,
+            observed_clock=True, reason='STOP', data={'_owned_source': meta.copy()}))
+        reporter.drain_once()
+
+    def writes():
+        return [path for method, path, _, _ in env.srv.calls if method == 'POST']
+
+    try:
+        event('first', 'AV_START', 905)
+        event('first', 'PROGRESS', 180)  # A genuine backward seek is permitted.
+        assert user['PlaybackPositionTicks'] == 180 * TICKS_PER_SECOND
+        user.update(Played=False, PlaybackPositionTicks=0)  # Reset on another client.
+        event('first', 'PROGRESS', 240)
+        event('first', 'TERMINAL', 260)
+        assert user['PlaybackPositionTicks'] == 0
+        assert writes() == ['/Sessions/Playing', '/Sessions/Playing/Progress']
+        event('stale', 'AV_START', 30)
+        assert len(writes()) == 2  # Already changed between selection and AV_START.
+        meta.update(initial_ticks='0')
+        event('new', 'AV_START', 0)
+        current[0] = False
+        event('new', 'TERMINAL', 531)
+        assert len(writes()) == 3
+        assert all(token == 'token-a' for _, _, token, _ in env.srv.calls)
+        assert not env.srv.items['ub', '1001']['UserData']['Played']
+    finally:
+        reporter.close()
+        hub.close()
+
+
+def test_two_users_share_one_socket_worker_and_only_positive_index_hints(plugin, emby_env):
+    env = emby_env
+    hints = []
+    hub = EmbyInvalidationHub(env.tmp_path, observe_server=lambda *args: hints.append(args))
+    a = env.src_a.id, env.rev_a
+    b = env.src_b.id, env.rev_b
+
+    def wait_for(predicate):
+        deadline = monotonic() + 4
+        while not predicate() and monotonic() < deadline:
+            sleep(.01)
+        assert predicate()
+
+    try:
+        for key in (a, b):
+            hub.ensure_ws_listener(*key)
+        wait_for(lambda: all(hub.snapshot(*key)['ws_connected'] for key in (a, b)))
+        start = [hub.snapshot(*key)['revision'] for key in (a, b)]
+        env.srv.push_ws_json({'MessageType': 'UserDataChanged', 'Data': {'UserId': 'ub', 'UserDataList': []}})
+        wait_for(lambda: hub.snapshot(*b)['revision'] > start[1])
+        assert hub.snapshot(*a)['revision'] == start[0] and not hints
+        env.srv.push_ws_json({'MessageType': 'LibraryChanged', 'Data': {'ItemsUpdated': ['abc'], 'ItemsRemoved': ['def']}})
+        wait_for(lambda: len(hints) == 2)
+        assert set(hints) == {(*a, ('abc',)), (*b, ('abc',))}
+        assert len({entry[1] for entry in hub._ws_workers.values()}) == 1
+        hub.retain_ws_listeners({b})
+        wait_for(lambda: not hub.snapshot(*a)['ws_connected'])
+        assert hub.snapshot(*b)['ws_connected']
+        assert len(env.srv.calls) == 2  # No periodic HTTP metadata probes.
+    finally:
+        assert hub.close()
