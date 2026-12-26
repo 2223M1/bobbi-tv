@@ -306,10 +306,43 @@ class StandardPlayback:
         host.bind_owner(self.dispatch)
         host.playback = self  # Host owns final draining AND the runtime lease.
 
+    def _resource_snapshot(self):
+        """Read the currently attached prepared file. Never grant a player command."""
+        from hashlib import sha256
+        from bobbi_platform.standard_subtitle_ui import request_id
+
+        unknown = {'state': 'unknown'}
+        row = self.session.current
+        try:
+            if not self.player.isPlaying():
+                # A submitted handoff may still be opening, or Kodi may be
+                # seeking while the playback clock is temporarily unavailable.
+                if row and row['state'] in ('submitted', 'playing'):
+                    return unknown
+                return {'state': 'idle'}
+            if not row or row['state'] != 'playing' or not self.player.isPlayingVideo():
+                return unknown
+            request = row['request_id']
+            resource = row['data'].get('prepared_resource_id')
+            if (not resource or self.bound != request or self.bound_epoch != row['generation']
+                    or request_id(self.player) != request):
+                return unknown
+            url = self.player.getPlayingFile()
+            if (not url or url != row['data']['url'].partition('|')[0]
+                    or request_id(self.player) != request or not self.session.current_request(request)
+                    or self.session.current is not row):
+                return unknown
+            return dict(state='playing', request_id=request, resource_id=resource,
+                        url_sha256=sha256(url.encode('utf-8')).hexdigest())
+        except (RuntimeError, AttributeError, TypeError, OSError, ValueError):
+            return unknown
+
     def dispatch(self, body):
         if self.closed:
             raise RuntimeError('STANDARD_PLAYBACK_CLOSED')
         operation = body.get('operation')
+        if operation == 'resource_snapshot' and len(body) == 1:
+            return self._resource_snapshot()
         if operation == 'select':
             self.clear_subtitle_state()
             from bobbi_platform.prepared_sessions import from_host

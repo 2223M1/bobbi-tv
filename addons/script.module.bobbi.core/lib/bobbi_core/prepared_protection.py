@@ -1,6 +1,6 @@
 """Durable prepared-file protection, never playback or watched authority.
 
-All SQLite work runs on the preparation owner. Native observations come from
+All SQLite work runs on the preparation owner. Kodi observations come from
 the bounded local read-only lane. Unknown playback closes the recycle gate.
 """
 import hashlib
@@ -13,7 +13,6 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 from bobbi_core.ledger import encode
-from bobbi_core.native_receipt import receipt
 from bobbi_core.prepared_index import MOUNT_ROOT
 
 SCHEMA_KEY = 'extension:prepared-playback-protection:schema'
@@ -73,9 +72,11 @@ class PreparedProtection:
     def owner(request):
         return 'prepared-play:' + request
 
-    def arm(self, plan):
+    def arm(self, plan, *, playback_url=None):
+        from .prepared_transport import playback_path
         body, item = plan['body'], plan['file']
-        url_hash = hashlib.sha256((MOUNT_ROOT + item['cloud_path']).encode('utf-8')).hexdigest()
+        path = playback_path(MOUNT_ROOT, dict(path=item['cloud_path'], _playback_url=playback_url))
+        url_hash = hashlib.sha256(path.encode('utf-8')).hexdigest()
         resource_hash = hashlib.sha256(item['resource_id'].encode('utf-8')).hexdigest()
         binding = dict(url_sha256=url_hash, identities=[
             'bt:' + body['source_info_hash'] + '|transport:' + url_hash,
@@ -103,53 +104,37 @@ class PreparedProtection:
     def observe(self, snapshot, age=0):
         # Fail closed even if a transaction fails before the final observation.
         self._gate(False)
-        # An absent/unsupported native interface is not an idle player.
-        valid = (isinstance(snapshot, dict) and type(snapshot.get('protocol')) is int
-                 and snapshot['protocol'] == 1 and 'playback' in snapshot)
-        fresh = type(age) in (int, float) and math.isfinite(age) and 0 <= age <= 10
-        valid = valid and fresh
-        raw = snapshot.get('playback') if valid else None
-        current = receipt(raw) if raw is not None else None
-        valid = valid and (raw is None or current is not None)
-        active = current if current and current['phase'] != 'TERMINAL' else None
-        db, now, matched = self.ledger.db, self.ledger.now(), False
+        if (type(age) not in (int, float) or not math.isfinite(age) or not 0 <= age <= 10
+                or type(snapshot) is not dict):
+            return
+        idle = snapshot == {'state': 'idle'}
+        if not idle and (snapshot.get('state') != 'playing'
+                or set(snapshot) != {'state', 'request_id', 'resource_id', 'url_sha256'}):
+            return
+        db, now = self.ledger.db, self.ledger.now()
         with self.ledger.transaction():
             rows = db.execute('SELECT * FROM prepared_playback_protection').fetchall()
+            if not idle and not any(
+                    row['request'] == snapshot['request_id'] and row['resource'] == snapshot['resource_id']
+                    and json.loads(row['payload'])['url_sha256'] == snapshot['url_sha256'] for row in rows):
+                return  # External or unverified playback cannot release another request's lease.
             for row in rows:
-                binding = json.loads(row['payload'])
-                same = (active and active['request_id'] == row['request']
-                        and active['url_sha256'] == binding['url_sha256']
-                        and active['file_identity'] in binding['identities']
-                        and binding.get('native_instance', active['native_instance']) == active['native_instance'])
-                if same:
-                    previous_sequence = binding.get('sequence', -1)
-                    if active['sequence'] < previous_sequence:
-                        valid = False
-                        continue
-                    matched = True
-                    binding.update(native_instance=active['native_instance'], sequence=active['sequence'])
-                    encoded = encode(binding)
-                    if encoded != row['payload']:
-                        db.execute('UPDATE prepared_playback_protection SET payload=? WHERE request=?',
-                                   (encoded, row['request']))
+                if not idle and row['request'] == snapshot['request_id']:
                     lease = db.execute('SELECT purpose,expires FROM leases WHERE resource=? AND owner=?',
                                        (row['resource'], self.owner(row['request']))).fetchone()
-                    # The 90s durable lease remains protected between 5s native
+                    # The 90s durable lease remains protected between 5s Kodi
                     # observations. Renew with 60s still remaining, not on every
                     # identical paused/playing receipt. No fsync policy change.
                     if lease is None or lease['purpose'] != 'playback' or lease['expires'] <= now + 60:
                         db.execute('INSERT INTO leases VALUES(?,?,?,?) ON CONFLICT(resource,owner) '
                                    'DO UPDATE SET purpose=excluded.purpose,expires=excluded.expires',
                                    (row['resource'], self.owner(row['request']), 'playback', now + 90))
-                elif valid and row['startup_until'] <= now:
+                elif row['startup_until'] <= now:
                     db.execute('DELETE FROM leases WHERE resource=? AND owner=?',
                                (row['resource'], self.owner(row['request'])))
                     db.execute('DELETE FROM prepared_playback_protection WHERE request=?', (row['request'],))
-            # Unknown/unregistered playback pauses deletion rather than guessing
-            # its file from a title, playerid or reusable URL alone.
-        # Neither IO completion delay nor slow COMMIT renews the age of the
-        # actual native observation. Freshness expires even after a long stall.
-        self._gate(bool(valid and (not active or matched)), at=now-age if fresh else now)
+        # Slow IO does not extend the observation's freshness window.
+        self._gate(True, at=now-age)
 
 
 class ProtectionLane:

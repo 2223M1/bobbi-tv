@@ -94,5 +94,5 @@ class PreparedResolver:
         result['video_context'] = prepared_video(self.queue, current['resource_id'], body['source_info_hash'])
         if self.protection is not None:
             # Establish durable protection before finish releases the probe.
-            self.protection.arm(plan)
+            self.protection.arm(plan, playback_url=result.get('playback_url'))
         return result

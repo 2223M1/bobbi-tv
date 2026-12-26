@@ -414,7 +414,7 @@ class Ledger:
                 observation = self.playback_observation() or {}
                 if (observation.get('known') is not True
                         or not 0 <= self.now() - observation.get('at', 0) <= 10):
-                    raise ValueError('Current native playback protection unavailable; recycling paused')
+                    raise ValueError('Current Kodi playback protection unavailable; recycling paused')
             gate = self.db.execute("SELECT value FROM settings WHERE key='recycle_gate'").fetchone()
             gate = json.loads(gate[0]) if gate else {}
             if (gate.get("account") != record["account"] or not gate.get("at")
