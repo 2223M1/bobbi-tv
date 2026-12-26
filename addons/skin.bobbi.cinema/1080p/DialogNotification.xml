@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <window>
   <zorder>3</zorder>
-  <coordinates><left>1240</left><top>48</top></coordinates>
+  <coordinates><left>1152</left><top>60</top></coordinates>
   <include content="PanelOpen"><param name="slide">28,0</param></include>
   <controls>
     <!-- Kodi GUIDialogKaiToast binds IDs 401/402; keep them as plain non-fadelabel controls outside the filtered group so suppressed toasts never stall AllLabelsShown() -->
@@ -17,15 +17,15 @@
       <!-- Arctic Fuse 3 HUD mutual exclusion + suppress Kodi EventServer 60s UDP idle reconnect toasts ("Remote control" / Yatse) -->
       <visible>!String.IsEqual(Control.GetLabel(401),$LOCALIZE[33200]) + !String.IsEqual(Control.GetLabel(402),$LOCALIZE[33200]) + !String.IsEqual(Control.GetLabel(402),$LOCALIZE[790]) + !String.IsEqual(Control.GetLabel(401),$LOCALIZE[790]) + !String.IsEqual(Control.GetLabel(401),Yatse) + !String.Contains(Control.GetLabel(402),Yatse) + !Window.IsActive(DialogVolumeBar.xml) + !Window.IsActive(DialogExtendedProgressBar.xml)</visible>
       <control type="image">
-        <left>-40</left><top>-40</top><width>700</width><height>196</height>
+        <left>-40</left><top>-40</top><width>768</width><height>196</height>
         <texture border="64">bobbi/glass/modal-shadow.png</texture>
       </control>
       <control type="image">
-        <left>0</left><top>0</top><width>620</width><height>116</height>
+        <left>0</left><top>0</top><width>688</width><height>116</height>
         <texture colordiffuse="$VAR[BobbiMattePanelColor]" border="46">bobbi/glass/modal-glass.png</texture>
       </control>
       <control type="image">
-        <left>0</left><top>0</top><width>620</width><height>116</height>
+        <left>0</left><top>0</top><width>688</width><height>116</height>
         <texture colordiffuse="glass_rim" border="46">bobbi/glass/modal-glass-rim.png</texture>
       </control>
       <control type="image">
@@ -37,14 +37,14 @@
         <aspectratio>keep</aspectratio>
       </control>
       <control type="fadelabel">
-        <left>108</left><top>20</top><width>484</width><height>40</height>
+        <left>108</left><top>20</top><width>552</width><height>40</height>
         <font>Label28</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
         <animation effect="slide" end="0,18" time="0" condition="String.IsEmpty(Control.GetLabel(402))">Conditional</animation>
         <scroll>true</scroll><scrollout>false</scrollout><pauseatend>2000</pauseatend>
         <info>Control.GetLabel(401)</info>
       </control>
       <control type="fadelabel">
-        <left>108</left><top>60</top><width>484</width><height>36</height>
+        <left>108</left><top>60</top><width>552</width><height>36</height>
         <font>Meta22</font><textcolor>$VAR[BobbiPanelCaption]</textcolor><aligny>center</aligny>
         <animation effect="slide" end="0,-20" time="0" condition="String.IsEmpty(Control.GetLabel(401))">Conditional</animation>
         <scroll>true</scroll><scrollout>false</scrollout><pauseatend>2000</pauseatend>

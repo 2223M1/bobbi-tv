@@ -134,7 +134,8 @@ class Dialogs:
         self.onselect = None
         self.onyes = None
 
-    def ok(self, *args):
+    def notification(self, *args, time, sound):
+        assert not sound and 4000 <= time <= 8000
         self.messages.append(args)
 
     def select(self, *args):
@@ -329,3 +330,11 @@ def test_two_independent_invocations_do_not_share_lock(tmp_path):
     assert (tmp_path / "manual-source.lock").exists()
     with ui.InvocationLock(str(tmp_path)):
         pass
+
+
+def test_empty_search_keeps_video_focus_and_uses_a_silent_notice(tmp_path):
+    run, rpc, dialogs, provider, calls, progresses = harness(tmp_path)
+    provider.search = lambda *args: []
+    assert run() == 'empty'
+    assert not calls and not provider.downloads and len(dialogs.messages) == 1
+    assert '原字幕保留' in dialogs.messages[0][1]

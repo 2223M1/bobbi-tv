@@ -17,6 +17,7 @@ def main():
     class SubtitleBinding(ProfileBinding):
         ADDONS = ProfileBinding.ADDONS + ('script.bobbi.opensubtitles',)
 
+    monitor = xbmc.Monitor()
     binding = SubtitleBinding()
     addon = xbmcaddon.Addon()
     try:
@@ -40,8 +41,9 @@ def main():
         binding.require_current()
         api_key = addon.getSetting('api_key')
     except (OSError, RuntimeError, ValueError, TypeError, AttributeError):
-        if binding.is_current():
-            xbmcgui.Dialog().notification(addon.getLocalizedString(32027), addon.getLocalizedString(32009))
+        if not monitor.abortRequested() and binding.is_current():
+            xbmcgui.Dialog().notification(addon.getLocalizedString(32027), addon.getLocalizedString(32009),
+                                          time=5500, sound=False)
         return
 
     def provider(directory):
@@ -50,7 +52,7 @@ def main():
         from resources.lib.shared_search import SharedSearch
         return SharedSearch(binding.root('plugin.video.bobbi'), root, binding.is_current)
 
-    return run(rpc, xbmcgui.Dialog(), xbmcgui.DialogProgress, xbmc.Monitor(),
+    return run(rpc, xbmcgui.Dialog(), xbmcgui.DialogProgress, monitor,
                provider, profile, root=root, visit=visit, current=binding.is_current)
 
 

@@ -217,6 +217,13 @@ def run(rpc, dialogs, progress_factory, monitor, provider_factory, state_directo
         root, visit, *, clock=time.monotonic, lock_factory=InvocationLock, current=lambda: True):
     """Only an explicit choice can load an inspected file, once per invocation."""
     heading = _heading()
+
+    def notice(message):
+        # Empty and failed searches need no decision. Never hold the video,
+        # foreground focus or the invocation lock waiting for an OK button.
+        if not monitor.abortRequested() and current() is True:
+            dialogs.notification(heading, message, time=5500, sound=False)
+
     try:
         if current() is not True:
             return 'cancelled'
@@ -238,8 +245,8 @@ def run(rpc, dialogs, progress_factory, monitor, provider_factory, state_directo
             if not isinstance(choices, list) or len(choices) > 20 or any(not isinstance(c, dict) for c in choices):
                 raise ValueError("PROVIDER_CANDIDATES_INVALID")
             if not choices:
-                dialogs.ok(heading, _tr(32021, "未找到中文字幕，原字幕保留。",
-                                        "No Chinese subtitles found; existing subtitles are kept."))
+                notice(_tr(32021, "未找到中文字幕，原字幕保留。",
+                           "No Chinese subtitles found; existing subtitles are kept."))
                 return "empty"
             selected = dialogs.select(
                 heading + _tr(32022, " · 选择后下载", " · Select to Download"),
@@ -277,10 +284,9 @@ def run(rpc, dialogs, progress_factory, monitor, provider_factory, state_directo
                 return "loaded"
             return "cancelled"
     except AlreadyRunning:
-        dialogs.ok(heading, _tr(32026, "已有字幕搜索窗口，请先完成或取消上次操作。",
-                                "Another subtitle search window is active; finish or cancel it first."))
+        notice(_tr(32026, "已有字幕搜索窗口，请先完成或取消上次操作。",
+                   "Another subtitle search window is active; finish or cancel it first."))
         return "busy"
     except (ContextUnavailable, RuntimeError, ValueError, TypeError, OSError) as error:
-        if not monitor.abortRequested():
-            dialogs.ok(heading, _failure(error))
+        notice(_failure(error))
         return "failed"

@@ -131,3 +131,18 @@ def test_real_script_entry_keeps_stock_adapter_and_binds_once(visit, tmp_path, m
     assert script.main() == 'loaded'
     assert captures == [tmp_path / 'script.module.bobbi.platform' / 'runtime.json']
     assert len(visit.state.subtitles) == 1 and Path(visit.state.subtitles[0]).parent == root
+
+
+@pytest.mark.parametrize('change', ['profile','shutdown','valid'])
+def test_unavailable_subtitle_result_never_blocks_or_crosses_profiles(visit, tmp_path, change):
+    def offline(*args):
+        if change == 'profile':
+            visit.profile = False
+        if change == 'shutdown':
+            visit.monitor.abortRequested = lambda: True
+        raise OSError('provider unavailable')
+
+    visit.provider.search = offline
+    assert run(visit, tmp_path) == 'failed'
+    assert len(visit.dialogs.messages) == int(change == 'valid')
+    assert not visit.state.subtitles and not visit.actions

@@ -332,3 +332,18 @@ def test_directory_heading_clears_back_button_filters_and_first_row():
     # The public wall keeps its extra strip of 66 pt actions.
     wall = stage.find("control/control[@type='grouplist']")
     assert bounds(wall,(x,top))[3] <= bounds(control(view,9040))[1]
+
+
+def test_notifications_respect_the_visible_safe_area_and_fit_the_text():
+    toast = ET.parse(SKIN/'DialogNotification.xml')
+    origin = tuple(int(toast.findtext('coordinates/'+name)) for name in ('left','top'))
+    group = toast.find("controls/control[@type='group']")
+    face = next(c for c in group.findall('control') if (c.findtext('texture') or '').endswith('/modal-glass.png'))
+    frame = bounds(face, origin)
+    within(frame)
+    lines = [bounds(c, origin) for c in group.findall("control[@type='fadelabel']")]
+    assert len(lines) == 2
+    separate([bounds(control(toast,400), origin), *lines])
+    for line in lines:
+        within(line)
+        assert frame[0] < line[0] and line[2] <= frame[2] - 24
