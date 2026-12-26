@@ -30,6 +30,7 @@ def play_selection(data, resolve, *, client):
     for key in ('_selection_context', '_parent_request_id', '_continuation_token'):
         selected.pop(key, None)
     submitted = False
+    player = None
     try:
         result = call('standard_playback', dict(operation='select', request_id=request, account=account))
         if not isinstance(result, dict) or result.get('request_id') != request:
@@ -45,9 +46,9 @@ def play_selection(data, resolve, *, client):
         submitted = player._resolution_answered
         return submitted
     finally:
-        # Even if Kodi lost the reply, retire only our pending observation.
-        # Never resubmit the URL or send a global transport command.
-        if not submitted:
+        # Once Kodi may have accepted the URL, keep observing this one
+        # request until a matching first frame, explicit stop or timeout.
+        if not submitted and getattr(player, '_startup_failure_category', None) != 'submission_unknown':
             try:
                 call('standard_playback', dict(operation='cancel', request_id=request))
             except (OSError, RuntimeError, ValueError, KeyError, TypeError):

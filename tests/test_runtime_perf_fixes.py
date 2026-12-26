@@ -280,7 +280,6 @@ def test_cached_creates_expires_index_and_registers_atexit(tmp_path, monkeypatch
 def test_deferred_legacy_history_coalesces_fast_start_stop_and_strips_seq(tmp_path, monkeypatch):
     from threading import Event
     deferred = _load('legacy_coalesce_deferred', 'addons/plugin.video.bobbi/lib/db/deferred_history.py')
-    submission = _load('legacy_coalesce_submit', 'addons/plugin.video.bobbi/lib/services/playback_history.py')
     storage = _load('legacy_coalesce_pickle', 'addons/plugin.video.bobbi/lib/db/pickle_db.py')
     monkeypatch.setitem(sys.modules, 'lib.db.deferred_history', deferred)
     monkeypatch.setitem(sys.modules, 'lib.db.pickle_db', storage)
@@ -310,11 +309,10 @@ def test_deferred_legacy_history_coalesces_fast_start_stop_and_strips_seq(tmp_pa
     monkeypatch.setattr(deferred, 'Thread', tracked_thread)
     data = dict(request_id='c' * 32, title='Movie', current_time=1, total_time=100)
     try:
-        assert submission.submit_native(data, deferred=True, save=lambda *a: pytest.fail('sync fallback'))
+        assert deferred.defer_watched_file(dict(data, _legacy_history_sequence=1))
         assert entered.wait(2)
         data['current_time'] = 88
-        assert submission.submit_native(data, deferred=True, reason='STOP',
-                                        save=lambda *a: pytest.fail('sync fallback'))
+        assert deferred.defer_watched_file(dict(data, _legacy_history_sequence=2, terminal_reason='STOP'))
         release.set()
         for w in workers:
             w.join(3)

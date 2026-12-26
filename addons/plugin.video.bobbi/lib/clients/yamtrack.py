@@ -30,8 +30,7 @@ def send_watched_state(data):
     """Legacy observers share the same bounded, non-redirecting write."""
     import time
     from datetime import datetime, timezone
-    from lib.playback.scrobble_sync import tracking_target
-    from lib.playback.watch_sync import _accounts, _post
+    from lib.playback.watch_sync import _accounts, _post, tracking_target
     from bobbi_platform.paths import ProfileBinding
     binding = ProfileBinding()
     target = tracking_target(data)

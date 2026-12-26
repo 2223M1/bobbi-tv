@@ -263,7 +263,11 @@ def test_unknown_kodi_submission_is_single_shot_without_native_commands(entry):
     entry.send_error = OSError('Kodi submission reply lost')
     entry.invoke()
     assert len(entry.opened) == 1 and entry.handoffs[0].state == 'submission_unknown'
-    assert operations(entry).count('select') == operations(entry).count('cancel') == 1
+    assert operations(entry).count('select') == 1 and 'cancel' not in operations(entry)
+    row = entry.session.current
+    assert row['state'] == 'submitted'
+    assert entry.session.observe(row['request_id'], DATA['url'], 1, 100)
+    assert row['state'] == 'playing'
     assert not any(action == 'playback' for action, body in entry.calls)
     assert len(entry.notifications) == 1
 

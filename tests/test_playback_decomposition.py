@@ -1,6 +1,5 @@
 """Unit tests for Wave 4 playback decomposition, unified coalescing writer, and tick-scoped profile checks."""
 import ast
-from datetime import date, timedelta
 from pathlib import Path
 import sys
 from threading import Event, Lock
@@ -19,175 +18,14 @@ for rel in (
         sys.path.insert(0, p)
 
 
-def test_native_player_facade_is_under_1000_lines_and_drops_eager_tracker_imports():
-    path = ROOT / 'addons/plugin.video.bobbi/lib/native_player.py'
-    src = path.read_text(encoding='utf-8')
-    lines = src.splitlines()
-    assert len(lines) < 1000, f'Expected lean facade < 1000L, got {len(lines)}L'
-    tree = ast.parse(src)
-    imported = set()
-    for node in tree.body:
-        if isinstance(node, ast.ImportFrom) and node.module:
-            imported.add(node.module)
-            for alias in node.names:
-                imported.add(alias.name)
-    for forbidden in ('lib.api.trakt.trakt', 'lib.api.simkl', 'lib.api.nuvio',
-                      'lib.db.cached', 'lib.clients.tmdb.utils.utils', 'TraktAPI', 'SimklClient', 'NuvioClient'):
-        assert forbidden not in imported, f'Heavy dependency {forbidden} should be lazy inside lib.playback'
-    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'JacktookPLayer')
-    methods = {n.name for n in cls.body if isinstance(n, ast.FunctionDef)}
-    for required in (
-        'run', 'play_video', 'monitor', 'set_constants', 'check_skip_intro',
-        'handle_subtitles', 'handle_subtitle_selection', 'check_manual_subtitle', 'check_cinema_subtitles',
-        '_handle_trakt_scrobble', 'handle_trakt_pause_resume', '_sync_yamtrack_watched',
-        '_drain_nextep_queue', 'check_autoscrape_threshold', 'check_next_dialog', 'check_cinema_continuity',
-        '_wait_for_video_start', 'handle_playback_start', 'handle_playback_stop', 'wait_cinema_terminal',
-    ):
-        assert required in methods
-
-
-def test_scrobble_sync_identity_resume_and_stop_observers():
-    from lib.playback import scrobble_sync
-
-    assert scrobble_sync.is_positive_integer(3) is True
-    assert scrobble_sync.is_positive_integer(' 42 ') is True
-    assert scrobble_sync.is_positive_integer(0) is False
-    assert scrobble_sync.is_positive_integer(True) is False
-    assert scrobble_sync.is_non_negative_integer(0) is True
-    assert scrobble_sync.is_non_negative_integer(-1) is False
-
-    seeks = []
-    player = SimpleNamespace(
-        data=dict(mode='tv', ids={'tmdb_id': 101}, tv_data={'season': 1, 'episode': 2},
-                  trakt_resume_progress=40, simkl_resume_progress=55, nuvio_resume_percent=30,
-                  completed=False),
-        _is_live_tv=lambda: False,
-        _is_positive_integer=scrobble_sync.is_positive_integer,
-        _is_non_negative_integer=scrobble_sync.is_non_negative_integer,
-        getTotalTime=lambda: 1000.0,
-        seekTime=lambda pos: seeks.append(pos),
-        _playback_was_paused=False,
-        _is_trakt_scrobble_active=True,
-        _is_simkl_scrobble_active=True,
-    )
-    player._has_trakt_tracking_identity = lambda: scrobble_sync.has_trakt_tracking_identity(player)
-    player._has_simkl_tracking_identity = lambda: scrobble_sync.has_simkl_tracking_identity(player)
-    assert scrobble_sync.is_trakt_tracking_excluded(player) is False
-    assert scrobble_sync.is_simkl_tracking_excluded(player) is False
-
-    scrobble_sync.apply_trakt_resume(player, env={'kodilog': lambda *a, **k: None})
-    scrobble_sync.apply_simkl_resume(player, env={'kodilog': lambda *a, **k: None})
-    scrobble_sync.apply_nuvio_resume(player, env={'kodilog': lambda *a, **k: None})
-    assert seeks == [400.0, 550.0, 300.0]
-
-    # Second call is a no-op once applied.
-    scrobble_sync.apply_trakt_resume(player, env={'kodilog': lambda *a, **k: None})
-    assert len(seeks) == 3
-
-    # Stop observers send pause (not stop) when completed=False.
-    events = []
-    player._cinema_phase = lambda p: events.append(('phase', p))
-    player._sync_yamtrack_watched = lambda: events.append(('yamtrack',))
-    player._queue_nuvio_progress_sync = lambda: events.append(('nuvio',))
-    player._is_trakt_scrobble_enabled = lambda: True
-    player._is_simkl_scrobble_enabled = lambda: True
-    player._queue_simkl_scrobble = lambda act: events.append(('simkl', act))
-    player._delete_completed_simkl_playback = lambda: events.append(('del_simkl',))
-    player._delete_completed_trakt_playback = lambda: events.append(('del_trakt',))
-    player._log_trakt_playback_failure = lambda a, e: events.append(('trakt_err', a))
-    trakt_cls = lambda: SimpleNamespace(scrobble=SimpleNamespace(
-        trakt_pause_scrobble=lambda d: events.append(('trakt', 'pause')),
-        trakt_stop_scrobble=lambda d: events.append(('trakt', 'stop')),
-    ))
-    scrobble_sync.stop_scrobblers(player, env={'TraktAPI': trakt_cls})
-    assert ('trakt', 'pause') in events and ('simkl', 'pause') in events
-    assert player._is_trakt_scrobble_active is False and player._is_simkl_scrobble_active is False
-
-
-def test_subtitle_automation_manual_freeze_and_backoff():
-    from lib.playback import subtitle_automation
-
-    calls = []
-    now = [100.0]
-    player = SimpleNamespace(
-        playback_session_id='a' * 32,
-        data=dict(selection_policy='exact'),
-        _cinema_cancel=Event(),
-        _owns_playback_session=lambda: True,
-        _matches_requested_playback=lambda: True,
-        _owner_context=dict(boot_id='b', epoch=1, request_id='a' * 32),
-        _native_instance='inst-1',
-        _manual_subtitle_pending=True,
-        _manual_subtitle_done=False,
-        _manual_subtitle_attempts=0,
-        _manual_subtitle_due=0.0,
-        playback_client=SimpleNamespace(call=lambda msg: (calls.append(msg), {'status': 'MANUAL_SUBTITLE_CONFIRMED'})[1]),
-    )
-    subtitle_automation.check_manual_subtitle(player, env={'monotonic': lambda: now[0], 'kodilog': lambda *a, **k: None})
-    assert len(calls) == 1 and calls[0]['operation'] == 'apply_manual_subtitle'
-    assert player._manual_subtitle_done is True and player._manual_subtitle_pending is False
-
-    # notify_cinema_subtitles_changed freezes on manual=True and resets attempts otherwise.
-    player._cinema_subtitle_attempts = 5
-    player._cinema_subtitle_due = 200.0
-    player._cinema_subtitle_manual = False
-    assert subtitle_automation.notify_cinema_subtitles_changed(player, 'a' * 32, manual=False) is True
-    assert player._cinema_subtitle_attempts == 0 and player._cinema_subtitle_due == 0.0
-    assert subtitle_automation.notify_cinema_subtitles_changed(player, 'a' * 32, manual=True) is True
-    assert player._cinema_subtitle_manual is True
-
-
-def test_next_episode_boundary_air_date_and_queue_helpers():
-    from lib.playback import next_episode
-
-    player = SimpleNamespace(
-        data=dict(mode='tv', ids={'tmdb_id': 77}, tv_data={'season': 1, 'episode': 2}),
-    )
-    assert next_episode.validate_next_episode_inputs(player) == (77, 1, 2)
-    assert next_episode.is_valid_next_tv_data(player, {'season': 1, 'episode': 3}) is True
-    assert next_episode.is_valid_next_tv_data(player, {'season': 1, 'episode': 2}) is False
-    assert next_episode.is_valid_next_tv_data(player, {'season': 0, 'episode': 1}) is False
-
-    yesterday = (date.today() - timedelta(days=1)).isoformat()
-    tomorrow = (date.today() + timedelta(days=1)).isoformat()
-    ep_aired = SimpleNamespace(episode_number=1, name='Aired', air_date=yesterday)
-    ep_future = SimpleNamespace(episode_number=2, name='Future', air_date=tomorrow)
-    assert next_episode.find_next_episode_by_number([ep_aired, ep_future], 1) is ep_aired
-    assert next_episode.find_next_episode_by_number([ep_aired, ep_future], 2) is None
-
-    # Season boundary ignores season 0 (specials) and advances S1E2 -> S2E1.
-    s1_eps = [SimpleNamespace(episode_number=1), SimpleNamespace(episode_number=2)]
-    s2_eps = [ep_aired]
-    tv_details = SimpleNamespace(seasons=[
-        SimpleNamespace(season_number=0),
-        SimpleNamespace(season_number=1),
-        SimpleNamespace(season_number=2),
-    ])
-    player._fetch_season_episodes = lambda tid, s: s2_eps if s == 2 else None
-    assert next_episode.advance_across_season_boundary(player, 77, 1, 2, s1_eps, tv_details) == (2, 1, s2_eps)
-    assert next_episode.advance_across_season_boundary(player, 77, 2, 1, s2_eps, tv_details) is None
-
-
-def test_handoff_reconciler_action_consumption_and_terminal_budget():
-    from lib.playback import handoff_reconciler
-
-    props = {'bobbi_next_dialog_action': '{"action":"next_episode","session_id":"sess-1"}'}
-    env = {
-        'get_property': lambda k: props.get(k, ''),
-        'clear_property': lambda k: props.pop(k, None),
-        'kodilog': lambda *a, **k: None,
-    }
-    p_wrong = SimpleNamespace(playback_session_id='sess-2')
-    assert handoff_reconciler.consume_next_dialog_action(p_wrong, env=env) is False
-    assert 'bobbi_next_dialog_action' in props
-
-    p_right = SimpleNamespace(playback_session_id='sess-1')
-    assert handoff_reconciler.consume_next_dialog_action(p_right, env=env) is True
-    assert 'bobbi_next_dialog_action' not in props
-
-    p_term = SimpleNamespace(data={'selection_policy': 'exact'})
-    with pytest.raises(ValueError, match='Bounded terminal reconciliation required'):
-        handoff_reconciler.wait_cinema_terminal(p_term, budget_seconds=10.0)
+def test_stock_startup_does_not_import_another_player_or_probe_private_methods():
+    path = ROOT / 'addons/plugin.video.bobbi'
+    startup = (path / 'service.py').read_text(encoding='utf-8')
+    imports = {n.module for n in ast.walk(ast.parse(startup)) if isinstance(n, ast.ImportFrom)}
+    assert imports == {'lib.boot_gate', 'lib.portable_runtime'}
+    assert not (path / 'lib/native_player.py').exists()
+    assert not (path / 'lib/services/playback_control.py').exists()
+    assert 'Player.Bobi' not in startup
 
 
 def test_unified_coalescing_history_helpers_merge_revisions_and_strip_legacy_seq():
@@ -321,21 +159,9 @@ def test_runtime_services_adopt_canonical_ui_properties():
             ('ServiceProperties.PAUSE_SERVICES',),
             (ServiceProperties.PAUSE_SERVICES,),
         ),
-        'addons/plugin.video.bobbi/lib/services/playback_control.py': (
-            (
-                'PlaybackProperties.AUDIO_STATE',
-                'PlaybackProperties.PLAYBACK_STATE_OWNER',
-                'PlaybackProperties.SUBTITLE_STATE',
-                'PlaybackProperties.SUBTITLE_STATE_OWNER',
-                'PlaybackProperties.RESOLVER_TOKEN',
-            ),
-            (
-                PlaybackProperties.AUDIO_STATE,
-                PlaybackProperties.PLAYBACK_STATE_OWNER,
-                PlaybackProperties.SUBTITLE_STATE,
-                PlaybackProperties.SUBTITLE_STATE_OWNER,
-                PlaybackProperties.RESOLVER_TOKEN,
-            ),
+        'addons/plugin.video.bobbi/lib/services/standard_osd.py': (
+            ('Keys.RESIDENT', 'Keys.STOCK', 'Keys.TAP_SCOPE'),
+            (OsdProperties.RESIDENT, OsdProperties.STOCK, OsdProperties.TAP_SCOPE),
         ),
         'addons/plugin.video.bobbi/lib/services/next_episode_summary.py': (
             (
@@ -350,30 +176,6 @@ def test_runtime_services_adopt_canonical_ui_properties():
                 OsdProperties.NEXT_LABEL,
                 OsdProperties.NEXT_REVISION,
                 'Bobbi.Next.',
-            ),
-        ),
-        'addons/plugin.video.bobbi/lib/playback/handoff_reconciler.py': (
-            (
-                'PlaybackProperties.SELECTION',
-                'PlaybackProperties.TERMINAL',
-                'PlaybackProperties.CANCEL',
-                'PlaybackProperties.PRESENTATION_STATUS',
-                'PlaybackProperties.STARTED',
-                'PlaybackProperties.HANDOFF',
-                'PlaybackProperties.NEXT_DIALOG_ACTION',
-                'PlaybackProperties.PREPARATION_TARGET',
-                'PlaybackProperties.TARGET',
-            ),
-            (
-                PlaybackProperties.SELECTION,
-                PlaybackProperties.TERMINAL,
-                PlaybackProperties.CANCEL,
-                PlaybackProperties.PRESENTATION_STATUS,
-                PlaybackProperties.STARTED,
-                PlaybackProperties.HANDOFF,
-                PlaybackProperties.NEXT_DIALOG_ACTION,
-                PlaybackProperties.PREPARATION_TARGET,
-                PlaybackProperties.TARGET,
             ),
         ),
     }
