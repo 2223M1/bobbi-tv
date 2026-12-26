@@ -193,6 +193,25 @@ def test_auto_only_offers_ce_launcher_after_explicit_settings_action(kodi, monke
     assert installs == (['arm'] if confirm else [])
 
 
+@pytest.mark.parametrize('automatic', [True, False])
+@pytest.mark.parametrize('reloaded,expected', [(True, '重启 Kodi'), (False, '盒子下次启动')])
+def test_first_enable_reports_the_actual_activation_path(kodi, monkeypatch, automatic, reloaded, expected):
+    kodi.ce = True
+    kodi.flags = {AUTO} if automatic else {OFF}
+    notices = []
+    monkeypatch.setattr(gs, '_is_master_profile', lambda: True)
+    monkeypatch.setattr(gs.HostOptics, 'mapped', lambda _: False)
+    monkeypatch.setattr(gs.HostOptics, 'available', lambda _: True)
+    monkeypatch.setattr(gs.HostOptics, 'enable', lambda _: dict(stage='confirmed', daemon_reloaded=reloaded))
+    monkeypatch.setattr(gs.glass_host, 'is_cjk_locale', lambda: True)
+    prompt = lambda *args: '用户区' in args[1] and '可撤销' in args[1]
+    gs.show(SimpleNamespace(select=lambda *_: 0, yesno=prompt,
+                            notification=lambda title, message: notices.append(message)))
+    assert kodi.flags == {gs.SETTING}
+    assert len(notices) == 1 and expected in notices[0]
+    assert not any('Restart' in event or 'Reboot' in event for event in kodi.events)
+
+
 def test_profile_change_during_launcher_qualification_keeps_automatic_preference(kodi, monkeypatch):
     kodi.ce = True
     kodi.flags = {AUTO}

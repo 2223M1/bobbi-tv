@@ -1,4 +1,4 @@
-"""CoreELEC Liquid Glass qualification cache, legacy 85/60 migration, and 7-state runtime status."""
+"""CoreELEC glass qualification, owned startup configuration and rendering status."""
 from __future__ import annotations
 
 import hashlib
@@ -65,13 +65,13 @@ RUNTIME_LABELS = {
 }
 
 TOGGLE_PROMPTS_ZH = {
-    'stock': '这台 CoreELEC 支持实时折射。将为 Kodi 添加可撤销的启动项，不更换内核、不自动重启。重启盒子后生效；关闭此开关会移除该启动项。',
+    'stock': '在用户区为 Kodi 添加可撤销的启动项，下次启动时加载实时折射。保留原厂 Kodi，不会自动重启。关闭后移除该启动项。',
     'live': '本机已加载实时渲染器。现在启用液态玻璃？不会修改系统启动项。',
     'material': '实时玻璃暂不可用，当前使用经典外观。可用时自动开启？',
 }
 
 TOGGLE_PROMPTS_EN = {
-    'stock': 'This CoreELEC host supports live refraction. A revocable Kodi startup drop-in will be configured without replacing the kernel or restarting automatically. Restart to activate; turning this off removes the drop-in.',
+    'stock': 'Add a removable Kodi startup setting in user storage to load live refraction at next start? Kodi stays original and will not restart automatically. Turning this off removes the setting.',
     'live': 'Live renderer is already loaded in this process. Enable Liquid Glass now without modifying startup drop-ins?',
     'material': 'Live glass is unavailable. Keep the classic appearance and enable glass when available?',
 }
@@ -80,6 +80,13 @@ TOGGLE_PROMPTS_EN = {
 def toggle_dialog_copy(mode: str, *, cjk: bool | None = None) -> tuple[str, str]:
     zh = is_cjk_locale() if cjk is None else bool(cjk)
     return ('开启液态玻璃？', TOGGLE_PROMPTS_ZH[mode]) if zh else ('Enable Liquid Glass?', TOGGLE_PROMPTS_EN[mode])
+
+def activation_notice(reloaded: bool) -> tuple[str, str]:
+    if is_cjk_locale():
+        return '液态玻璃', ('已保存，重启 Kodi 后验证实时折射' if reloaded else '已保存，盒子下次启动时验证实时折射')
+    return 'Liquid Glass', ('Restart Kodi to check live refraction.' if reloaded else
+                            'Saved. Live refraction will be checked when the device next starts.')
+
 
 _QUAL_CACHE: dict[tuple[str, ...], dict[str, object]] = {}
 _SO_SHA_CACHE: dict[tuple[str, int, int, int, int], str] = {}

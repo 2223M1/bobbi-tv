@@ -792,7 +792,7 @@ def toggle(dialog, host, enabled, apply, current, *, apply_automatic=None):
     mode = host.mode()
     if mode != 'stock' and apply_automatic is not None:
         apply = apply_automatic
-    _confirm_enable(dialog, host, mode, apply, lambda: current() and not enabled())
+    return _confirm_enable(dialog, host, mode, apply, lambda: current() and not enabled())
 
 
 def _confirm_enable(dialog, host, mode, apply, current):
@@ -800,11 +800,11 @@ def _confirm_enable(dialog, host, mode, apply, current):
         return
     if not current() or host.mode() != mode or not current():
         return
-    if mode == 'stock':
-        host.enable()
+    receipt = host.enable() if mode == 'stock' else None
     if current():
         apply(True)
-    elif mode == 'stock':
+        return receipt
+    if mode == 'stock':
         host.disable()
 
 
@@ -847,17 +847,20 @@ def show(dialog):
 
     if not current():
         return
+    receipt = None
     if still_auto():
         action = _automatic_action(dialog, host, still_auto)
         if action == 'stock' and still_auto():
-            _confirm_enable(dialog, host, 'stock', apply, still_auto)
+            receipt = _confirm_enable(dialog, host, 'stock', apply, still_auto)
         elif action == 'off' and still_auto():
             apply(False)
     else:
-        toggle(dialog, host, lambda: _requested(xbmc), apply, current,
-               apply_automatic=lambda on: apply(on, automatic=True))
+        receipt = toggle(dialog, host, lambda: _requested(xbmc), apply, current,
+                         apply_automatic=lambda on: apply(on, automatic=True))
     if not current():
         return
+    if receipt and receipt.get('stage') == 'confirmed' and _has(xbmc, SETTING):
+        dialog.notification(*glass_host.activation_notice(receipt.get('daemon_reloaded') is True))
     try:
         sync_runtime_property(host)
     except Exception:

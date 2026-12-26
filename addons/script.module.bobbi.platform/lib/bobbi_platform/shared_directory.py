@@ -7,7 +7,6 @@ from urllib.parse import urlsplit
 from bobbi_core.library_contract import SCHEMES, LibraryError, MAX_DIRECTORY_ITEMS, joined_path, relative_path
 from .libraries import Registry
 from .library_listing import media_listing, native_listing
-from .runtime import MAX_MESSAGE_BYTES, bind_call, encode_message
 
 
 def kodi_listing(path):
@@ -41,6 +40,7 @@ class SharedDirectory:
         return record
 
     def read(self, source, rev, relative, offset, limit):
+        from .runtime import MAX_MESSAGE_BYTES, encode_message
         key = source, rev, relative_path(relative)
         if (type(offset) is not int or not 0 <= offset < MAX_DIRECTORY_ITEMS
                 or type(limit) is not int or not 1 <= limit <= 200):
@@ -80,6 +80,9 @@ def read_page(binding, source, revision, relative, offset, limit, cancelled):
     runtime = binding.root() / 'runtime.json'
     if not runtime.is_file():
         return None  # The library also runs independently of the optional Host.
+    # The standalone directory needs no HTTP service. Resolve its transport
+    # only for this request, after confirming that a Host is registered.
+    from .runtime import bind_call
     binding.require_current()
     try:
         result = bind_call(runtime)('library_directory',
