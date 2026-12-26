@@ -116,10 +116,10 @@ def test_startup_does_not_schedule_removed_background_refresh(tmp_path, monkeypa
         translatePath=lambda value: str(tmp_path / value.rsplit('/', 1)[-1])))
     monkeypatch.setitem(sys.modules, 'bobbi_platform.kodi', SimpleNamespace(rpc=lambda *a: None))
     monkeypatch.setitem(sys.modules, 'bobbi_core.runtime_paths', SimpleNamespace(
-        configure=lambda *a, **k: None, native_subtitle_abi=lambda *a: None))
+        configure=lambda *a, **k: None))
     monkeypatch.setitem(sys.modules, 'lib.services.standard_playback', SimpleNamespace(
         StandardPlayback=lambda host: None))
-    runtime.main({'native_contract_available': False})
+    runtime.main()
     assert closed == [True]
     assert host.idle_probe() is True and host.playing is False
     playback[0] = True

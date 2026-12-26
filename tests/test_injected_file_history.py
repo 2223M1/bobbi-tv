@@ -147,9 +147,10 @@ def composition(database, monkeypatch):
     binding = ProfileBinding(lambda addon: root / 'A' / addon)
     monkeypatch.setitem(sys.modules, 'bobbi_platform.paths', SimpleNamespace(ProfileBinding=lambda: binding))
     monkeypatch.setitem(sys.modules, 'bobbi_core.runtime_paths', SimpleNamespace(
-        configure=lambda *args, **kwargs: None, native_subtitle_abi=lambda caps: None))
+        configure=lambda *args, **kwargs: None))
     monkeypatch.setitem(sys.modules, 'lib.db.file_history', history)
     monkeypatch.setitem(sys.modules, 'lib.db.pickle_db', storage)
+    monkeypatch.setitem(sys.modules, 'bobbi_platform.ce_update_notice', SimpleNamespace(supported=lambda: False))
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
         log=lambda value, level: state.reports.append(value), LOGINFO=1,
         Player=lambda: SimpleNamespace(isPlaying=lambda: False),
@@ -185,7 +186,7 @@ def composition(database, monkeypatch):
 
 
 def test_portable_composition_injects_fixed_root_adapter(composition):
-    composition.subject.main({'native_contract_available': False})
+    composition.subject.main()
     state = composition.state
     assert state.started and state.playback and state.closed
     assert len(state.created) == 1
@@ -209,7 +210,7 @@ def test_history_composition_failure_does_not_stop_portable_playback(composition
         raise failure('controlled history assembly failure')
 
     monkeypatch.setattr(composition.storage, 'PickleDatabase', unavailable)
-    composition.subject.main({'native_contract_available': False})
+    composition.subject.main()
     state = composition.state
     assert attempted == [composition.binding.root('plugin.video.bobbi')]
     assert state.created[0]['file_history'] is None

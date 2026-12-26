@@ -1,24 +1,15 @@
-import os
 import time
 from threading import Event, Thread
 
 import xbmc
-import xbmcaddon
-import xbmcvfs
 
 from lib.utils.kodi.settings import update_delay
 from lib.utils.kodi.utils import (
-    ADDON_VERSION,
     clear_cached_settings,
     clear_property,
-    dialog_ok,
-    get_kodi_version,
     get_setting,
     kodilog,
     set_property_no_fallback,
-    set_setting,
-    translatePath,
-    translation,
 )
 
 pause_services_prop = "bobbi.pause_services"
@@ -50,24 +41,6 @@ def updates_check_addon(*args, **kwargs):
     # Keep the existing updater and test seam; import only on its auxiliary job.
     from lib.updater import updates_check_addon as update
     return update(*args, **kwargs)
-
-
-class CheckKodiVersion:
-    def run(self):
-        kodilog("Checking Kodi version...")
-        if get_kodi_version() < 20:
-            dialog_ok(
-                heading=xbmcaddon.Addon().getAddonInfo("name"),
-                line1=translation(90559),
-            )
-
-
-class DatabaseSetup:
-    def run(self):
-        from lib.api.nuvio_store import setup_nuvio_database
-        from lib.api.trakt.base_cache import setup_databases
-        setup_databases()
-        setup_nuvio_database()
 
 
 class UpdateCheck:
@@ -179,94 +152,6 @@ class AutoUpdateCheck:
                 delay = 300
 
 
-def TMDBHelperAutoInstall():
-    import lib.cinema  # Bootstrap the independently packaged core in Kodi.
-    from bobbi_core.deployment import PINNED_RUNTIME
-
-    if PINNED_RUNTIME:
-        # The coordinated installer owns the reviewed profile-level adapter.
-        # Startup must never rewrite another pinned addon's resources or replace
-        # a user's player configuration with the upstream legacy adapter.
-        kodilog("Pinned AM6B profile: automatic TMDBHelper player sync disabled.")
-        return
-
-    bobbi_select_path = "special://home/addons/plugin.video.bobbi/bobbi.select.json"
-
-    if not xbmcvfs.exists(bobbi_select_path):
-        kodilog("bobbi.select.json file not found!", level=xbmc.LOGERROR)
-        return
-
-    target_addons = [
-        "plugin.video.themoviedb.helper",
-        "plugin.video.tmdb.bingie.helper",
-    ]
-
-    source_content = _read_text_file(bobbi_select_path)
-    if source_content is None:
-        kodilog("Unable to read bundled bobbi.select.json", level=xbmc.LOGERROR)
-        return
-
-    for addon_id in target_addons:
-        # Query Kodi's installed-addon condition before constructing Addon().
-        # Kodi logs an Unknown addon exception internally before Python can catch
-        # RuntimeError, so exception-only probing pollutes every service start.
-        if not xbmc.getCondVisibility(f"System.HasAddon({addon_id})"):
-            kodilog(
-                f"{addon_id} is optional and not installed; skipping player-file sync.",
-                level=xbmc.LOGINFO,
-            )
-            continue
-        _ = xbmcaddon.Addon(addon_id)
-
-        tmdb_helper_path = (
-            f"special://home/addons/{addon_id}/resources/players/bobbi.select.json"
-        )
-
-        target_content = _read_text_file(tmdb_helper_path)
-        if target_content == source_content:
-            continue
-
-        target_dir = os.path.dirname(translatePath(tmdb_helper_path))
-        if target_dir and not xbmcvfs.exists(target_dir):
-            xbmcvfs.mkdirs(target_dir)
-
-        if xbmcvfs.exists(tmdb_helper_path):
-            xbmcvfs.delete(tmdb_helper_path)
-
-        ok = xbmcvfs.copy(bobbi_select_path, tmdb_helper_path)
-        if ok:
-            kodilog(
-                f"Installed or updated bobbi.select.json file for {addon_id}!",
-                level=xbmc.LOGINFO,
-            )
-        else:
-            kodilog(
-                f"Error installing bobbi.select.json file for {addon_id}!",
-                level=xbmc.LOGERROR,
-            )
-
-
-def _read_text_file(path):
-    translated_path = translatePath(path)
-    if not translated_path or not os.path.exists(translated_path):
-        return None
-
-    try:
-        with open(translated_path, encoding="utf-8") as file_obj:
-            return file_obj.read()
-    except OSError as error:
-        kodilog(f"Failed to read {path}: {error}", level=xbmc.LOGERROR)
-        return None
-
-
-class DownloaderSetup:
-    def run(self):
-        download_dir = get_setting("download_dir")
-        translated_path = translatePath(download_dir)
-        if not xbmcvfs.exists(translated_path):
-            xbmcvfs.mkdir(translated_path)
-
-
 class DebridExpirationCheck:
     def run(self):
         kodilog("Debrid Expiration Check Service Started...", level=xbmc.LOGINFO)
@@ -331,7 +216,7 @@ class DebridExpirationCheck:
 
 
 class CinemaMonitor(xbmc.Monitor):
-    """Own idle catalogue warming and signed updates on either playback path."""
+    """Own idle catalogue warming, enabled account sync and signed updates."""
 
     def __init__(self):
         super().__init__()
@@ -389,7 +274,27 @@ class CinemaMonitor(xbmc.Monitor):
         self._auxiliary_workers.append(StartupPreloader(self._worker_monitor()).run())
 
     def _start_integrations(self):
-        """Additional services requiring the native installation."""
+        """Start only the integrations explicitly enabled for this profile."""
+        operations = (
+            lambda: _start_optional_sync("lib.services.trakt_sync", "TraktSyncService",
+                                         ("trakt_enabled", "is_trakt_auth"), monitor=self._worker_monitor()),
+            lambda: _start_optional_sync("lib.services.simkl_sync", "SimklSyncService",
+                                         ("simkl_enabled", "simkl_authenticated"),
+                                         ("simkl_access_token",), monitor=self._worker_monitor()),
+            lambda: _start_optional_sync("lib.services.nuvio_sync", "NuvioSyncService",
+                                         ("nuvio_enabled", "nuvio_authenticated"),
+                                         ("nuvio_access_token", "nuvio_profile_id"), monitor=self._worker_monitor()),
+            lambda: (self._start_worker(DebridExpirationCheck().run)
+                     if get_setting("debrid_expiration_enabled") else None),
+        )
+        for operation in operations:
+            if self._owner_stopped.is_set() or self.abortRequested():
+                return
+            worker = operation()
+            if worker is not None:
+                self._auxiliary_workers.append(worker)
+        if get_setting("auto_start_jacktook", False) and not self._owner_stopped.is_set():
+            xbmc.executebuiltin("RunAddon(plugin.video.bobbi)")
 
     def onScreensaverActivated(self):
         set_property_no_fallback(pause_services_prop, "true")
@@ -407,7 +312,7 @@ class CinemaMonitor(xbmc.Monitor):
         ensure_tmdb_init()
         try:
             from lib.portable_runtime import _sync_host_ui_properties
-            _sync_host_ui_properties(force_locale=True)
+            _sync_host_ui_properties()
         except Exception:
             pass
         kodilog(
@@ -416,9 +321,7 @@ class CinemaMonitor(xbmc.Monitor):
         )
 
     def onNotification(self, sender, method, data):
-        # Generic OnPlay/OnStop and unknown item descriptors are never relayed
-        # as evidence about a desired request. Legacy playback keeps its own
-        # native Player callback path; exact playback uses the owner above.
+        # Player state belongs to the file-bound standard session.
         if method == "System.OnSleep":
             set_property_no_fallback(pause_services_prop, "true")
             kodilog(
@@ -434,164 +337,3 @@ class CinemaMonitor(xbmc.Monitor):
             )
         elif method == "Other.AutoUpdatePolicyChanged":
             self._auto_update_wake.set()
-
-
-class NativePlaybackMonitor(CinemaMonitor):
-    """Serialise Kodi playback receipts and OSD commands on the owner thread."""
-
-    def __init__(self):
-        super().__init__()
-        from queue import Queue
-        self._playback_events = Queue(maxsize=128)
-        self._osd_taps = Queue(maxsize=12)
-        self._playback_event_overflow = False
-        self._control = None
-
-    def run_owner_loop(self, host=None, presentation_tick=None):
-        from lib.services.playback_control import PlaybackControlServer
-        control = PlaybackControlServer(events=self._playback_events, host=host)
-        self._control = control
-        from lib.services.osd_playback import client, resident_tap, TAP_SCOPE
-        try:
-            osd = client()
-            osd.call = control.authority.dispatch  # Already on the resident owner thread.
-            osd.window.clearProperty(TAP_SCOPE)
-            osd.window.setProperty('Bobbi.OSD.Resident', 'true')
-        except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
-            osd = None  # Optional OSD setup must not prevent playback boot.
-        if host is not None:
-            host.playback = self
-            control.authority.configure_accounts(getattr(host, 'playback_accounts', host.accounts))
-            host.bind_owner(control.authority.dispatch, control.authority.account_changed)
-            control.native.subtitle_fallback.share_provider = host.sidecar_candidate
-            control.native.subtitle_fallback.accounts = host.accounts
-        xbmc.log('[BOBBI-OWNER-BOOT] playback socket bound; entering owner loop', xbmc.LOGINFO)
-        try:
-            # Bind the authoritative owner before optional startup work. A slow
-            # migration/provider/helper must not prevent the IPC loop starting.
-            self.start()
-            next_tick = 0.0
-            idle_chunk = .05
-            while not self.abortRequested() and (host is None or not host.stopping.is_set()):
-                pending = (self._playback_event_overflow or not self._playback_events.empty()
-                           or not self._osd_taps.empty()
-                           or (host is not None and host.owner_work_pending()))
-                remaining = next_tick - time.monotonic()
-                if remaining > 0 and not pending:
-                    # Kodi delivers Python notifications while this thread waits.
-                    # Pump them at least every 100 ms when idle (50 ms when active).
-                    if self.waitForAbort(min(idle_chunk, remaining)):
-                        break
-                    continue
-                if host is not None and not host.check_profile():
-                    break
-                if self._playback_event_overflow:
-                    # Never keep issuing playback actions after losing ordering.
-                    raise RuntimeError('Playback receipt queue overflow; owner stopped')
-                control.tick()
-                if not self._osd_taps.empty():
-                    try:
-                        command = self._osd_taps.get_nowait()
-                        if osd is not None:
-                            resident_tap(osd, command)
-                    except (RuntimeError, OSError, ValueError, KeyError, TypeError):
-                        xbmc.log('[bobbi] OSD command unavailable', xbmc.LOGWARNING)
-                if host is not None:
-                    host.tick()
-                if presentation_tick is not None:
-                    presentation_tick()
-                # Kodi dispatches pending Python notifications in waitForAbort,
-                # not abortRequested or Python's selector.select. Keep this on
-                # the owner interpreter/thread so window/terminal events reach
-                # the ordered queue even when no IPC client is connected.
-                # Zero means an infinite wait in this fork; use a finite value.
-                interval = getattr(control, 'poll_interval', lambda: .01)()
-                idle_chunk = .10 if interval >= .25 else .05
-                next_tick = time.monotonic() + interval
-                if not (self._playback_event_overflow or not self._playback_events.empty()
-                        or not self._osd_taps.empty()
-                        or (host is not None and host.owner_work_pending())):
-                    if self.waitForAbort(min(idle_chunk, interval)):
-                        break
-        finally:
-            if osd is not None:
-                osd.window.clearProperty(TAP_SCOPE)
-                osd.window.clearProperty('Bobbi.OSD.Resident')
-            self._owner_stopped.set()
-            if host is not None:
-                host.bind_owner(None)
-            if host is None:
-                self.close()
-
-    def close(self):
-        self._owner_stopped.set()
-        errors = []
-        try:
-            if self._control is not None:
-                xbmc.log('[BOBBI-SHUTDOWN] native control begin', xbmc.LOGINFO)
-                self._control.close()
-                self._control = None
-                xbmc.log('[BOBBI-SHUTDOWN] native control drained', xbmc.LOGINFO)
-        except BaseException as error:
-            errors.append(error)
-        super().close()
-        if errors:
-            raise errors[0]
-
-    def _start_integrations(self):
-        if self._owner_stopped.is_set() or self.abortRequested():
-            return
-        # These existing modules import provider clients and database helpers.
-        # Load them on the existing auxiliary thread, after owner socket bind.
-        from lib.services.migrations import run_migrations
-        operations = (
-            lambda: (set_setting("addon_version", ADDON_VERSION)
-                     if get_setting("addon_version") != ADDON_VERSION else None),
-            lambda: CheckKodiVersion().run(),
-            lambda: DatabaseSetup().run(), run_migrations,
-            lambda: _start_optional_sync("lib.services.trakt_sync", "TraktSyncService",
-                                         ("trakt_enabled", "is_trakt_auth"), monitor=self._worker_monitor()),
-            lambda: _start_optional_sync("lib.services.simkl_sync", "SimklSyncService",
-                                         ("simkl_enabled", "simkl_authenticated"),
-                                         ("simkl_access_token",), monitor=self._worker_monitor()),
-            lambda: _start_optional_sync("lib.services.nuvio_sync", "NuvioSyncService",
-                                         ("nuvio_enabled", "nuvio_authenticated"),
-                                         ("nuvio_access_token", "nuvio_profile_id"), monitor=self._worker_monitor()),
-            lambda: (self._start_worker(DebridExpirationCheck().run)
-                     if get_setting("debrid_expiration_enabled") else None),
-            lambda: DownloaderSetup().run(), TMDBHelperAutoInstall,
-        )
-        for operation in operations:
-            if self._owner_stopped.is_set() or self.abortRequested():
-                return
-            worker = operation()
-            if isinstance(worker, Thread):
-                self._auxiliary_workers.append(worker)
-        if self._owner_stopped.is_set() or self.abortRequested():
-            return
-        try:
-            from lib.services.autostart import AutoStartService
-
-            AutoStartService().run()
-        except Exception as e:
-            kodilog(f"AutoStart failed: {e}", level=xbmc.LOGERROR)
-
-    def onNotification(self, sender, method, data):
-        if sender == 'bobbi.osd' and (method == 'Other.BobbiRefresh' or
-                (len(method) < 80 and method.startswith('Other.BobbiTap.'))):
-            from queue import Full
-            try:
-                self._osd_taps.put_nowait(method)
-            except Full:
-                pass  # Never delay a live input or replay it on a later player.
-            return
-        if sender == 'xbmc' and method in ('Player.OnBobiState', 'Player.OnBobiWindow', 'Player.OnBobiControl'):
-            from queue import Full
-            try:
-                if not isinstance(data, str) or len(data) > 16384:
-                    return
-                self._playback_events.put_nowait((sender, method, data))
-            except Full:
-                self._playback_event_overflow = True
-            return
-        super().onNotification(sender, method, data)

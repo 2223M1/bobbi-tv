@@ -88,7 +88,7 @@ xbmc=types.SimpleNamespace(Monitor=Monitor,Player=Player,getGlobalIdleTime=lambd
 sys.modules['xbmc']=xbmc
 sys.modules['xbmcvfs']=types.SimpleNamespace(translatePath=lambda p:str(Path(sys.argv[1])/p.split('/')[-1]))
 from lib.portable_runtime import main
-main({'native_contract_available':False})
+main()
 assert 'lib.native_player' not in sys.modules
 assert 'bobbi_core.preparation_host' not in sys.modules
 assert 'bobbi_platform.native_engine' not in sys.modules

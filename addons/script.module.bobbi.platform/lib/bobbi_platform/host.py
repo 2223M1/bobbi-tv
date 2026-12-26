@@ -1,14 +1,8 @@
-"""Portable host with lazy capabilities and one account/renewable-stream owner.
-
-The stock host needs no CD2, ffprobe, BT engine, proxy or native player. When
-native Kodi is present its existing playback actor stays on the Kodi thread;
-HTTP workers only enqueue bounded requests to that actor.
-"""
+"""A profile-bound stock Kodi host. HTTP workers submit bounded requests to the playback owner."""
 from pathlib import Path
 from queue import Empty, Full, Queue
 from threading import Event, Lock, Thread
 import time
-from uuid import uuid4
 
 from .account_manager import AccountManager, AccountError
 from .runtime import Runtime
@@ -47,9 +41,9 @@ class _Call:
 
 
 class Host:
-    def __init__(self, root, report=lambda code: None, stream_factory=None, native_rpc=None,
+    def __init__(self, root, report=lambda code: None, stream_factory=None,
                  profile_current=None, plugin_root=None, file_history=None, plex_binding=None,
-                 subtitle_root=None, native_return_anchor=False, catalog_titles=None):
+                 subtitle_root=None, catalog_titles=None):
         self.root, self.report = Path(root), report
         self.profile_current = profile_current or (lambda: True)
         self.plugin_root = Path(plugin_root) if plugin_root is not None else None
@@ -63,8 +57,7 @@ class Host:
         self.catalog_titles = catalog_titles
         self.plex_binding, self.server_poll_due = plex_binding, 0
         self.profile_revoked = False
-        self.stream_factory, self.native_rpc = stream_factory, native_rpc
-        self.native_return_anchor = bool(native_return_anchor and native_rpc is not None)
+        self.stream_factory = stream_factory
         self.accounts = self.streams = self.engine = self.images = None
         self.pans = None  # Optional native providers; never replaces the 115 owner.
         self.source_streams = None  # Optional STRM/T4; no listener or IO at startup.
@@ -77,7 +70,8 @@ class Host:
         self.preparation_attempted = False
         self.preparation_root = None
         self.playing = True
-        self.calls, self.revocations = Queue(maxsize=32), Queue(maxsize=32)
+        self.calls = Queue(maxsize=32)
+        self._owner_wake = Event()
         self.account_changes = Event()
         self._account_retry = False
         self.owner_account_changed = None
@@ -129,23 +123,10 @@ class Host:
             self.report('IMAGE_SERVICE_UNAVAILABLE')
 
     def _account_changed(self, previous, current):
-        # Account callbacks may run on an HTTP worker. Playback and native
-        # barrier revocation stay on the existing serialized Kodi owner.
-        self.account_changes.set()  # Coalesced current-scope check cannot overflow.
-        # This subscriber is registered before ShareStream's own revoke hook.
-        # Collect only our unique old stream URLs, never a global player ID.
-        streams = self.streams
-        if streams is None:
-            return
-        with streams.lock:
-            hashes = {e.transport_hash for e in streams.records.values()
-                      if e.scope == previous and e.transport_hash}
-        if hashes:
-            try:
-                self.revocations.put_nowait(hashes)
-            except Full:
-                self.report('ACCOUNT_STOP_QUEUE_FULL')
-                # Stream revocation still runs. Never substitute global Stop.
+        # Each stream owner revokes its own leases. Kodi has no conditional
+        # global Stop, so a late account callback must never stop a new film.
+        self.account_changes.set()
+        self._owner_wake.set()
 
     def _shares(self):
         with self.lock:
@@ -192,23 +173,8 @@ class Host:
                 self.pans = PanService(self.root, self.accounts, servers=ServerAccounts(
                     self.root, plex=self.plex_binding,
                     current=lambda: not self.stopping.is_set() and self.check_profile()))
-                self.pan_unsubscribe = self.pans.accounts.subscribe(self._pan_account_changed)
+                self.pan_unsubscribe = self.pans.accounts.subscribe(self._account_changed)
             return self.pans
-
-    def _pan_account_changed(self, previous, current):
-        # Same serialized playback owner as 115. No global player Stop from
-        # an HTTP worker, and no revocation of another provider's selection.
-        self.account_changes.set()
-        streams = self.pans.streams if self.pans is not None else None
-        if streams is None:
-            return
-        with streams.lock:
-            hashes = {e.transport_hash for e in streams.records.values() if e.scope == previous and e.transport_hash}
-        if hashes:
-            try:
-                self.revocations.put_nowait(hashes)
-            except Full:
-                self.report('PAN_STOP_QUEUE_FULL')
 
     def _catalog(self):
         if self.catalog is not None and not self.stopping.is_set():
@@ -339,6 +305,7 @@ class Host:
         job = _Call(body, lifecycle=lifecycle, admission=admission)
         try:
             self.calls.put_nowait(job)
+            self._owner_wake.set()
         except Full:
             raise OSError('NATIVE_OWNER_BUSY') from None
         if not job.done.wait(max(0, job.deadline - time.monotonic())):
@@ -704,31 +671,10 @@ class Host:
                 raise ValueError('PRIVATE_TRANSPORT_PROOF_REQUIRED')
             if (body.get('operation') == 'playback_presentation' and body.get('include_owner') is True
                     and set(body) == {'operation', 'include_owner'}
-                    and self.owner is not None and self.native_rpc is None):
-                # Positive stock-adapter capability, not a fallback from a
-                # failed native read. This never creates or calls an owner.
+                    and self.owner is not None):
                 return dict(available=False, mode='standard', transport='standard',
                             reason='NATIVE_KODI_INTERACTION')
-            if body.get('operation') == 'transport_capture':
-                # Re-read the SAME already completed verification, off the
-                # Kodi owner thread and before its short account-CAS commit.
-                # A client-supplied ready flag or cached title is never proof.
-                from bobbi_core.transport_handoff import VerifiedTransportTarget
-                if self.preparation is None or self.native_rpc is None:
-                    raise ValueError('TRANSPORT_PREPARATION_UNAVAILABLE')
-                scope = self.accounts.require_current(body.get('account_scope'))
-                verification = body.get('prepared_verification')
-                if (not isinstance(verification, dict)
-                        or verification.get('request_id') != body.get('request_id')):
-                    raise ValueError('TRANSPORT_VERIFICATION_REQUEST')
-                result = self.preparation.request('resolve', verification, scope)
-                if result.get('state') != 'ready':
-                    return dict(authorized=False, state='NOT_READY')
-                proof = VerifiedTransportTarget(result, verification, scope)
-                body = dict(body)
-                body.pop('prepared_verification')
-                body['_verified_transport'] = proof
-            if action == 'standard_playback' and self.native_rpc is None:
+            if action == 'standard_playback':
                 if body.get('operation') == 'current':
                     # Read-only; the resident rechecks the request and account
                     # when it can run, including after a directory transition.
@@ -749,7 +695,7 @@ class Host:
             # bridge never fabricates a completed file, subtitle or font proof.
             scope = self.accounts.require_current(body['account'])
             if body['method'] in ('prepare', 'advance'):
-                # Only a native-owner snapshot can grant automatic preparation.
+                # Only the bound player can grant automatic preparation.
                 # UI properties and a manual file choice cannot manufacture it.
                 snapshot = self._owner_request({'operation': 'snapshot'})
                 desired = snapshot.get('desired') or {}
@@ -762,33 +708,11 @@ class Host:
                     raise ValueError('PREPARATION_CURRENT_VERIFIED_SELECTION_REQUIRED')
             return self.preparation.request(body['method'], body['body'], scope)
         if action == 'status' and not body:
-            return dict(ready=True, version='0.1.0', native_owner=self.owner is not None and self.native_rpc is not None,
-                        quiesce_protocol=1,
-                        return_anchor_protocol=(1 if self.owner is not None and self.native_rpc is not None
-                                                and self.native_return_anchor else 0),
-                        playback_adapter=('starting' if self.owner is None else
-                                          'native' if self.native_rpc is not None else 'standard'),
+            return dict(ready=True, version='0.1.0', quiesce_protocol=1,
+                        playback_adapter='starting' if self.owner is None else 'standard',
                         preparation=self.preparation is not None, shares=self.streams is not None,
                         account=self.accounts.snapshot())
         raise ValueError('UNSUPPORTED_ACTION')
-
-    def _conditional_stop(self, hashes):
-        if self.native_rpc is None:
-            return False  # Standard Kodi has no atomic expected-instance Stop.
-        from bobbi_core.native_receipt import receipt
-        state = self.native_rpc('Player.BobiState', {})
-        if (not isinstance(state, dict) or state.get('protocol') != 1
-                or type(state.get('selection_epoch')) is not int or state['selection_epoch'] < 0):
-            return False
-        current = receipt(state.get('playback'))
-        if (current is None or current['phase'] not in ('OPEN', 'AV_STARTED')
-                or current['url_sha256'] not in hashes):
-            return False
-        command = dict(native_instance=current['native_instance'], user_intent=current['user_intent'],
-                       expected_sequence=current['sequence'], selection_epoch=state['selection_epoch'],
-                       action='stop', command_id=uuid4().hex)
-        result = self.native_rpc('Player.BobiControl', command)
-        return isinstance(result, dict) and result.get('queued') is True
 
     def subscribe_playback(self, listener):
         with self.lock:
@@ -822,9 +746,19 @@ class Host:
             except Exception:
                 pass
 
+    def wait_for_work(self, monitor):
+        """Wake for a local request without polling Kodi more often while idle."""
+        self._owner_wake.clear()
+        # A producer between clear and wait either left queued work or set
+        # the event. Nobody else consumes this queue.
+        if not self.owner_work_pending() and not self.stopping.is_set():
+            self._owner_wake.wait(.099)
+        # Kodi 21 pumps Python callbacks here. A zero timeout waits forever.
+        return monitor.waitForAbort(.001)
+
     def owner_work_pending(self):
         """Queued work bypasses the resident's idle interval without doing IO."""
-        return (not self.calls.empty() or not self.revocations.empty()
+        return (not self.calls.empty()
                 or (self.owner_account_changed is not None and self.account_changes.is_set()))
 
     def tick(self):
@@ -905,15 +839,6 @@ class Host:
                 job.done.set()
         if self.stopping.is_set():
             return
-        for _ in range(8):
-            try:
-                hashes = self.revocations.get_nowait()
-            except Empty:
-                break
-            try:
-                self._conditional_stop(hashes)
-            except (ValueError, OSError, RuntimeError):
-                self.report('ACCOUNT_STOP_UNAVAILABLE')
         self._tick_catalog()
         self._tick_preparation()
         # Import/start the optional native BT engine only after explicit local

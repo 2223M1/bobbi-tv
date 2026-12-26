@@ -132,7 +132,7 @@ class StockOSD:
     def wait(self):
         """Same 100 ms sleep as the original host while no OSD is in use."""
         if time.monotonic() >= self.awake_until:
-            return self.monitor.waitForAbort(.1)
+            return self.owner.host.wait_for_work(self.monitor)
         deadline = time.monotonic() + .1
         while True:
             remaining = deadline - time.monotonic()
@@ -140,9 +140,9 @@ class StockOSD:
                 return False
             if self.monitor.waitForAbort(min(.016, remaining)):
                 return True
+            if self.owner.host.owner_work_pending():
+                return False
             if self.events or self.finished:
-                if self.owner.host.owner_work_pending():
-                    return False
                 self.process()
 
     def process(self):

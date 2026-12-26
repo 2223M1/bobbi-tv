@@ -54,6 +54,7 @@ def pad(product, monkeypatch):
         sub=0, audio=0, choices=[], dialog=SimpleNamespace(), gui=current_thread())
     p.host.check_profile = lambda: view.profile
     p.host.owner_work_pending = lambda: view.pending
+    p.host.wait_for_work = lambda monitor: monitor.waitForAbort(.1)
     p.host.source_streams = SimpleNamespace(revoke=view.revoked.append)
     p.host.root = Path('profile')
     p.host.dispatch = lambda *a: pytest.fail('Opening an OSD must never contact the server')

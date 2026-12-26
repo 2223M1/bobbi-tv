@@ -27,7 +27,7 @@ class FencedCall:
         # Exercise real Host methods without creating a runtime socket or files.
         self.host = host = Host.__new__(Host)
         host.calls = ObservedQueue()
-        host.revocations = Queue(maxsize=32)
+        host._owner_wake = Event()
         host.stopping = Event()
         host.pans = None  # No constructed PanService/server registry in this owner-only harness.
         host.account_changes = Event()
@@ -172,9 +172,8 @@ def test_current_call_dispatches_after_admission_check_returns(fenced):
 
 
 class HeldStandardCall(FencedCall):
-    def __init__(self, operation, *, native=False, emby=True, wait_point='owner'):
+    def __init__(self, operation, *, emby=True, wait_point='owner'):
         super().__init__(False, wait_point)
-        self.host.native_rpc = object() if native else None
         self.account_live, self.profile_live = True, True
         self.host.accounts = self
         self.session = StandardSession(self)
@@ -229,11 +228,9 @@ def test_stock_emby_select_acknowledges_same_job_after_admission_window():
     assert call.session.generation == 1
 
 
-@pytest.mark.parametrize('native,emby,wait_point', [
-    (True, True, 'owner'), (False, False, 'owner'), (False, True, 'profile'),
-])
-def test_select_never_extends_native_non_emby_or_stock_pre_admission(native, emby, wait_point):
-    call = HeldStandardCall('select', native=native, emby=emby, wait_point=wait_point)
+@pytest.mark.parametrize('emby,wait_point', [(False, 'owner'), (True, 'profile')])
+def test_select_never_extends_unadmitted_work_or_non_server_calls(emby, wait_point):
+    call = HeldStandardCall('select', emby=emby, wait_point=wait_point)
     call.start()
     try:
         call.caller.join(.8)

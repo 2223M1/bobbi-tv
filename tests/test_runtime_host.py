@@ -63,39 +63,17 @@ def test_expired_owner_request_never_dispatches_late(tmp_path):
         h.close()
 
 
-def native_state(hash_value='a' * 64):
-    return dict(protocol=1, selection_epoch=7, playback=dict(protocol=1,
-        native_instance='11111111-2222-3333-4444-555555555555', request_id='b' * 32,
-        file_identity='share:fixture', url_sha256=hash_value, phase='AV_STARTED',
-        sequence=12, user_intent=3, paused=False))
-
-
-def test_revocation_stop_is_atomic_expected_native_instance_not_global_player(tmp_path):
-    calls = []
-    def rpc(method, body):
-        calls.append((method, body))
-        return native_state() if method == 'Player.BobiState' else {'queued': True}
-    h = Host(tmp_path, native_rpc=rpc)
+def test_switch_only_revokes_current_session_without_a_global_stop(tmp_path):
+    host, observed = Host(tmp_path), []
+    host.start()
     try:
-        assert not h._conditional_stop({'c' * 64})
-        assert len(calls) == 1
-        assert h._conditional_stop({'a' * 64})
-        method, command = calls[-1]
-        assert method == 'Player.BobiControl'
-        assert command['action'] == 'stop' and command['expected_sequence'] == 12
-        assert command['selection_epoch'] == 7 and command['user_intent'] == 3
-        assert command['native_instance'] == native_state()['playback']['native_instance']
-        assert not any(method == 'Player.Stop' for method, body in calls)
+        host.bind_owner(lambda _: pytest.fail('no command may be sent'), lambda: observed.append(True))
+        host._account_changed({}, {})
+        host._account_changed({}, {})
+        host.tick()
+        assert observed == [True] and not host.owner_work_pending()
     finally:
-        h.close()
-
-
-def test_stock_host_never_synthesizes_native_stop(tmp_path):
-    h = Host(tmp_path)
-    try:
-        assert h._conditional_stop({'a' * 64}) is False
-    finally:
-        h.close()
+        host.close()
 
 
 def test_catalog_phases_continue_without_minute_gap_and_shutdown_cancels(tmp_path):

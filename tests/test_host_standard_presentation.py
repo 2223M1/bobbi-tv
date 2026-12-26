@@ -1,6 +1,4 @@
 """Stock OSD capability is explicit, never inferred from a failed native read."""
-from threading import Thread
-import time
 
 import pytest
 
@@ -45,41 +43,6 @@ def test_only_exact_owner_capability_query_gets_standard_reply(tmp_path, body):
     host._owner_request = lambda request: seen.append(request) or {'from_owner': True}
     assert host.dispatch('playback', body) == {'from_owner': True}
     assert seen == [body]
-
-
-def test_native_read_failure_never_becomes_standard_capability(tmp_path):
-    native_calls, results, errors = [], [], []
-
-    def native_rpc(method, body):
-        native_calls.append((method, body))
-        raise OSError('controlled native outage')
-
-    host = Host(tmp_path, native_rpc=native_rpc)
-    host.accounts = object()
-    host.bind_owner(lambda body: native_rpc('Player.BobiState', {}))
-
-    def query():
-        try:
-            results.append(host.dispatch('playback', dict(PRESENTATION)))
-        except OSError as error:
-            errors.append(error)
-
-    caller = Thread(target=query)
-    caller.start()
-    try:
-        deadline = time.monotonic() + 1
-        while host.calls.empty() and time.monotonic() < deadline:
-            time.sleep(.001)
-        assert not host.calls.empty()
-        host.tick()
-        caller.join(1)
-        assert not caller.is_alive()
-        assert not results and len(errors) == 1
-        assert str(errors[0]) == 'NATIVE_OWNER_UNAVAILABLE'
-        assert native_calls == [('Player.BobiState', {})]
-    finally:
-        host.close()
-        caller.join(1)
 
 
 def test_standard_capability_still_obeys_profile_fence(tmp_path):

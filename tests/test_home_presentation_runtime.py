@@ -1,9 +1,4 @@
-"""Actual portable main, scopes and dependency worker across both adapters.
-
-Host/Kodi IO are doubles. StandardPlayback and shared presentation remain real.
-The native composition uses a controlled loop; the actual native callback is
-also exercised by private_baseline/test_ce2020_native_stop.py.
-"""
+"""Actual stock playback loop, presentation and dependency worker. Only host IO is simulated."""
 from copy import deepcopy
 import sqlite3
 import sys
@@ -34,7 +29,7 @@ def resident(product, monkeypatch, tmp_path):
     pans = Accounts({'quark': account})
     host.accounts, host.pans = legacy, SimpleNamespace(accounts=pans)
     trace = SimpleNamespace(ticks=0, limit=4, closed=False, snapshots=[],
-        native=False, host_hook=lambda: None, read_hook=lambda: None,
+        host_hook=lambda: None, read_hook=lambda: None,
         history={'jt:lfh': {}, 'files': {}}, sampler=None, history_read=Event(),
         close_entered=Event(), worker_alive_at_host_close=None)
     trace.path = tmp_path/'history.pkl'
@@ -93,7 +88,7 @@ def resident(product, monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, 'bobbi_platform.paths', SimpleNamespace(
         ProfileBinding=TestProfileBinding))
     monkeypatch.setitem(sys.modules, 'bobbi_core.runtime_paths', SimpleNamespace(
-        configure=lambda *a, **kw: None, native_subtitle_abi=lambda *a: None))
+        configure=lambda *a, **kw: None))
     xbmc = sys.modules['xbmc']
     monkeypatch.setattr(xbmc, 'log', lambda *a: None, raising=False)
     monkeypatch.setattr(xbmc, 'LOGINFO', 1, raising=False)
@@ -110,14 +105,7 @@ def resident(product, monkeypatch, tmp_path):
     monkeypatch.setattr(product.actor, 'tick', standard_tick)
     monkeypatch.setitem(sys.modules, 'lib.services.standard_playback', SimpleNamespace(
         StandardPlayback=lambda h: product.actor))
-    class NativeLoop:
-        def run_owner_loop(self, host, presentation_tick):
-            while trace.ticks < trace.limit:
-                host.tick()
-                presentation_tick()
-                trace.snapshots.append(dict(product.state.props))
-    monkeypatch.setitem(sys.modules, 'lib.services.background_service', SimpleNamespace(NativePlaybackMonitor=NativeLoop))
-    trace.invoke = lambda: portable_runtime.main({'native_contract_available': trace.native})
+    trace.invoke = portable_runtime.main
     trace.account, trace.pans, trace.legacy = account, pans, legacy
     trace.host, trace.product, trace.db = host, product, db
     yield trace
@@ -126,11 +114,9 @@ def resident(product, monkeypatch, tmp_path):
     db.close()
 
 
-@pytest.mark.parametrize('native', [False, True], ids=['standard', 'native'])
-def test_real_main_publishes_scopes_local_revisions_and_drains_on_close(resident, native):
+def test_real_main_publishes_scopes_local_revisions_and_drains_on_close(resident):
     from lib.utils.views.personal_catalog import scope_key
     state = resident
-    state.native = native
     state.product.state.props['Bobbi.Rail.Revision.popular_tv'] = '77'
     revoked = []
     def on_tick():
@@ -166,10 +152,8 @@ def test_real_main_publishes_scopes_local_revisions_and_drains_on_close(resident
     assert not state.product.state.opened and not state.product.state.subtitles
 
 
-@pytest.mark.parametrize('native', [False, True], ids=['standard', 'native'])
-def test_slow_history_does_not_block_owner_and_shutdown_waits_for_reader(resident, native):
+def test_slow_history_does_not_block_owner_and_shutdown_waits_for_reader(resident):
     state = resident
-    state.native = native
     release, errors = Event(), []
     def read():
         assert release.wait(2), 'test must release controlled slow history'
@@ -194,10 +178,8 @@ def test_slow_history_does_not_block_owner_and_shutdown_waits_for_reader(residen
         owner.join(3)
 
 
-@pytest.mark.parametrize('native', [False, True], ids=['standard', 'native'])
-def test_held_catalog_lock_does_not_block_owner_or_worker_drain(resident, native):
+def test_held_catalog_lock_does_not_block_owner_or_worker_drain(resident):
     state = resident
-    state.native = native
     state.host_hook = lambda: until(lambda: 'continue_watching' in state.sampler.observed) if state.ticks == 1 else None
     with state.host.catalog.index.lock:
         state.invoke()

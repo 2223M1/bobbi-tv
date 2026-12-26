@@ -41,137 +41,56 @@ def _load(name, relative):
     return module
 
 
-def test_resolver_failure_and_idle_ipc_poll_interval(monkeypatch):
-    from lib.services import playback_control
-    now = [100.0]
-    monkeypatch.setattr(playback_control.time, 'monotonic', lambda: now[0])
-    control = playback_control.PlaybackControlServer.__new__(playback_control.PlaybackControlServer)
-    owner = SimpleNamespace(desired=dict(request_id='a' * 32, cancelled=False,
-                                         resolver_failure={'request_id': 'a' * 32, 'category': 'buffer_timeout'}),
-                            observed=None, terminal=None)
-    control.authority = SimpleNamespace(owner=owner)
-    control.selector = None
-    control.refresh_pending = False
-    control.clients = {}
-    control.host = SimpleNamespace(calls=SimpleNamespace(empty=lambda: True))
-    # Pre-AV resolver_failure and idle periodic IPC must stay at 0.25s (never lock at 100 Hz).
-    assert control.poll_interval() == .25
-    # Active pre-AV selection (without resolver_failure) stays at 0.01s.
-    owner.desired = dict(request_id='b' * 32, cancelled=False)
-    assert control.poll_interval() == .01
-
-
-def test_owner_loop_drains_queued_pending_work_without_trailing_sleep(monkeypatch):
-    from threading import Event
-
-    waits, tick_waits = [], []
-
-    class Monitor:
-        def __init__(self):
-            pass
-
-        def abortRequested(self):
-            return False
-
-        def waitForAbort(self, seconds):
+def test_stock_owner_wait_wakes_on_queued_work_and_pumps_kodi_once(tmp_path):
+    from threading import Event, Thread
+    from bobbi_platform.host import Host
+    host = Host(tmp_path)
+    entered = Event()
+    armed = Event()
+    waits, callbacks, delivered = [], [], []
+    class TestWake:
+        def clear(self):
+            armed.clear()
+        def set(self):
+            armed.set()
+        def wait(self, seconds):
             waits.append(seconds)
-            return True
+            entered.set()
+            assert armed.wait(2)
+    host._owner_wake = TestWake()
+    monitor = SimpleNamespace(waitForAbort=lambda seconds: callbacks.append(seconds) or False)
+    host.bind_owner(lambda value: value)
+    def submit():
+        assert entered.wait(2)
+        delivered.append(host._owner_request({'operation':'snapshot'}))
+    producer = Thread(target=submit)
+    try:
+        producer.start()
+        assert not host.wait_for_work(monitor)
+        assert host.owner_work_pending()
+        assert not host.wait_for_work(monitor)
+        host.tick()
+        producer.join(2)
+        assert delivered == [{'operation': 'snapshot'}]
+        assert waits == [.099]
+        assert callbacks == [.001, .001]
+        assert not host.owner_work_pending()
+    finally:
+        armed.set()
+        host.close()
+        producer.join(2)
 
-    class FakeControl:
-        def __init__(self, events=None, host=None):
-            self.authority = SimpleNamespace(dispatch=lambda *a: None,
-                                             configure_accounts=lambda *a: None,
-                                             account_changed=lambda: None)
-            self.native = SimpleNamespace(subtitle_fallback=SimpleNamespace())
 
-        def poll_interval(self):
-            return .25
-
-        def tick(self):
-            pass
-
-        def close(self):
-            pass
-
-    class FakeHost:
-        def __init__(self):
-            self.stopping = Event()
-            self.accounts = object()
-            self.playback_accounts = self.accounts
-            self.sidecar_candidate = lambda *a: None
-            self.pending_count = 1
-            self.host_ticks = 0
-
-        def bind_owner(self, *args):
-            pass
-
-        def check_profile(self):
-            return True
-
-        def owner_work_pending(self):
-            return self.pending_count > 0
-
-        def tick(self):
-            self.host_ticks += 1
-            tick_waits.append(len(waits))
-            if self.host_ticks == 1:
-                # A second IPC call arrives while tick #1 is executing.
-                self.pending_count = 1
-            else:
-                self.pending_count = 0
-                self.stopping.set()
-
-    if 'xbmc' in sys.modules:
-        monkeypatch.setattr(sys.modules['xbmc'], 'Monitor', Monitor)
-    else:
-        monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
-            Monitor=Monitor, log=lambda *a, **k: None,
-            LOGDEBUG=0, LOGINFO=1, LOGWARNING=2, LOGERROR=3,
-        ))
-        monkeypatch.setitem(sys.modules, 'xbmcaddon', SimpleNamespace(
-            Addon=lambda *a, **k: SimpleNamespace(
-                getAddonInfo=lambda key='': '', getSetting=lambda key='': '',
-                setSetting=lambda *a, **k: None, getLocalizedString=lambda key=0: '',
-            ),
-        ))
-        monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(
-            translatePath=lambda path: path, exists=lambda path: False,
-        ))
-        monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(
-            Window=lambda *a, **k: SimpleNamespace(
-                setProperty=lambda *a, **k: None, clearProperty=lambda *a, **k: None,
-                getProperty=lambda *a, **k: '',
-            ),
-        ))
-        monkeypatch.setitem(sys.modules, 'lib.utils.kodi.settings', SimpleNamespace(
-            update_delay=lambda: 60,
-        ))
-        monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(
-            ADDON_VERSION='0.0.0', clear_cached_settings=lambda: None,
-            clear_property=lambda *a, **k: None, dialog_ok=lambda *a, **k: None,
-            get_kodi_version=lambda: 21, get_setting=lambda *a, **k: '',
-            kodilog=lambda *a, **k: None, set_property_no_fallback=lambda *a, **k: None,
-            set_setting=lambda *a, **k: None, translatePath=lambda path: path,
-            translation=lambda key=0: '',
-        ))
-        monkeypatch.setitem(sys.modules, 'lib.services.osd_playback', SimpleNamespace(
-            TAP_SCOPE='Bobbi.OSD.Tap',
-            client=lambda: SimpleNamespace(window=SimpleNamespace(
-                clearProperty=lambda *a: None, setProperty=lambda *a: None,
-            )),
-            resident_tap=lambda *a: None,
-        ))
-    monkeypatch.setitem(sys.modules, 'lib.services.playback_control',
-                        SimpleNamespace(PlaybackControlServer=FakeControl))
-    mod = _load('bg_service_drain_test', 'addons/plugin.video.bobbi/lib/services/background_service.py')
-    actor = mod.NativePlaybackMonitor()
-    monkeypatch.setattr(actor, '_start_auxiliary_services', lambda: None)
-
-    host = FakeHost()
-    actor.run_owner_loop(host=host)
-    assert host.host_ticks == 2
-    # Both tick #1 and tick #2 ran with zero trailing waitForAbort sleeps between them.
-    assert tick_waits == [0, 0]
+def test_stock_wait_pumps_abort_even_when_signal_precedes_wait(tmp_path):
+    from bobbi_platform.host import Host
+    host = Host(tmp_path)
+    host.bind_owner(lambda body: None, account_changed=lambda: None)
+    try:
+        host._account_changed({}, {})
+        assert host.owner_work_pending()
+        assert host.wait_for_work(SimpleNamespace(waitForAbort=lambda seconds: seconds > 0))
+    finally:
+        host.close()
 
 
 def test_server_accounts_poll_if_changed_skips_unchanged_sqlite(tmp_path, monkeypatch):
