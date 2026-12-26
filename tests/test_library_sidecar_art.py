@@ -84,6 +84,7 @@ def test_scan_matches_once_and_skips_links_reparse_points_and_special_files(monk
     import posixpath
     fake = SimpleNamespace(name='posix', fspath=os.fspath, path=posixpath, scandir=scan, lstat=lstat)
     monkeypatch.setattr(library_listing, 'os', fake)
+    monkeypatch.setattr(library_listing.local_sidecars, 'os', fake)
     listing, metadata = library_listing.local_listing('/mnt/影视/')
     assert len(listing) == 245 and len(metadata.artwork) == 240
     assert metadata.artwork['影片1.mkv']['thumb'] == '/mnt/影视/影片1.jpg'
@@ -98,7 +99,7 @@ def test_scan_matches_once_and_skips_links_reparse_points_and_special_files(monk
 
 @pytest.mark.parametrize('path', ['smb://user:secret@server/Movies/', '//server/share/', 'relative/', '/a/../b/'])
 def test_nonlocal_or_ambiguous_roots_cannot_publish_artwork(path):
-    assert not library_listing._local_art_root(path)
+    assert not library_listing.local_sidecars.checked_directory(path)
 
 
 def test_remote_listing_uses_one_existing_call_and_never_exposes_credentials(plugin, monkeypatch):

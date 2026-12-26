@@ -1,8 +1,8 @@
-"""Narrow container-header facts for large-attachment ordinary qualification.
+"""Bounded Matroska headers for media qualification and local chapter times.
 
 Not a demuxer, whole-file validator, release profile, or subtitle/font reader.
 Only the continuous Segment prefix through its first Cluster is covered. All
-actual reads belong to the caller's one existing RangeBudget and probe lane.
+I/O belongs to the caller. Local refinement sees only a byte prefix in memory.
 """
 import math
 import struct
@@ -66,6 +66,7 @@ class Headers:
     def __init__(self, budget, minimum_attachments):
         self.budget, self.minimum_attachments = budget, minimum_attachments
         self.elements = self.metadata_bytes = self.atoms = 0
+        self.chapter_times = ()
         self.initial_requests,self.initial_bytes=budget.requests,budget.count
         self.initial_time=budget.clock()
         self.stage,self.last_element='prefix',None
@@ -291,6 +292,8 @@ class Headers:
 
     def chapters(self,data):
         editions=0
+        visible = []
+        hidden = False
         def atom(value,depth):
             self.atoms+=1
             if self.atoms>256: unsupported()
@@ -313,6 +316,9 @@ class Headers:
             if 0x91 not in seen: unsupported()
             start=uint(seen[0x91])
             if 0x92 in seen and uint(seen[0x92])<start: unsupported()
+            # ChapterTimeStart is in nanoseconds, independent of TimestampScale.
+            if depth == 2 and not uint(seen.get(0x98, b'\x00')) and uint(seen.get(0x4598, b'\x01')):
+                visible.append(start // 1_000_000)
         for ident,body in self.children(data):
             if ident in SKIP: continue
             if ident!=0x45b9: unsupported()
@@ -328,8 +334,12 @@ class Headers:
                 seen.add(key)
                 parsed=uint(value)
                 if key==0x45dd and parsed!=0: unsupported()
+                if key == 0x45bd and parsed:
+                    hidden = True
                 if key in {0x45bd,0x45db} and parsed not in (0,1): unsupported()
         if not editions: unsupported()
+        if editions == 1 and not hidden and len(visible) == self.atoms:
+            self.chapter_times = tuple(visible)
 
     def seeks(self,data):
         result=[]
@@ -413,3 +423,33 @@ def inspect_headers(budget,minimum_attachments):
     except UnsupportedLayout as error:
         error.stage,error.element_id=headers.stage,headers.last_element
         raise
+
+
+def refine_chapters(prefix, size, seconds, markers):
+    """Refine a complete native timeline only when all timestamps agree.
+
+    No seeking outside the supplied in-memory prefix. Only one flat edition
+    starting at zero is eligible. The public qualification result is unchanged.
+    """
+    from .media_probe import ProbeError, RangeBudget
+
+    def read(start, end):
+        if end >= len(prefix):
+            unsupported()
+        yield prefix[start:end+1]
+
+    try:
+        headers = Headers(RangeBudget(size, read, lambda: False), 0)
+        facts = headers.inspect()
+    except (ProbeError, ValueError, OverflowError):
+        return markers
+    times = headers.chapter_times
+    if (abs(facts['duration'] - seconds) > .05 or len(times) != len(markers) + 1
+            or not times or times[0] != 0 or times[-1] >= seconds * 1000):
+        return markers
+    # Omega publishes whole-second chapter positions as percentage pairs.
+    # Allow a few milliseconds for their floating-point round trip.
+    for previous, stamp, shown in zip(times, times[1:], markers):
+        if stamp <= previous or abs((stamp // 1000) * 1000 - shown) > 4:
+            return markers
+    return times[1:]

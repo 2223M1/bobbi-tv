@@ -1,6 +1,7 @@
 """Visible local pages, offline metadata, disc handoff and large-directory seek."""
 from contextlib import closing, nullcontext
 from io import StringIO
+import os
 import posixpath
 import stat
 from threading import Event
@@ -153,7 +154,8 @@ def test_mounted_cloud_folders_do_not_open_nfo_bodies_but_local_disks_do(monkeyp
                            lstat=lambda _: SimpleNamespace(st_mode=stat.S_IFDIR))
     mounts = '20 0 0:1 / / rw - ext4 /dev/fixed rw\n21 20 8:1 / /media rw - ' + mount + '\n'
     monkeypatch.setattr(library_listing, 'os', fake)
-    monkeypatch.setattr(library_listing, 'open', lambda *_a, **_kw: StringIO(mounts), raising=False)
+    monkeypatch.setattr(library_listing.local_sidecars, 'os', fake)
+    monkeypatch.setattr(local_sidecars, 'open', lambda *_a, **_kw: StringIO(mounts), raising=False)
     opened = []
     monkeypatch.setattr(local_sidecars, 'read_nfo',
                         lambda path: opened.append(path) or dict(title='Test film'))
@@ -252,3 +254,66 @@ def test_back_while_kodi_reads_a_share_releases_invoker_before_late_reply(plugin
         release.set()
         host.close()
     assert finished.is_set() and not plugin.rows and len(plugin.ended) == 1
+
+
+def test_chapter_reader_excludes_remote_files_before_stat(monkeypatch):
+    from bobbi_platform import local_sidecars as side
+    fake = SimpleNamespace(name='posix', path=posixpath, lstat=lambda _: pytest.fail('remote stat'))
+    mounts = ('20 0 0:1 / / rw - ext4 /dev/fixed rw\n'
+              '21 20 8:1 / /media/Cloud\\040Box rw - fuse.clouddrive cloudfs rw\n'
+              '22 20 8:2 / /media/NAS\\011Films rw - cifs //server/films rw\n')
+    monkeypatch.setattr(side, 'os', fake)
+    monkeypatch.setattr(side, 'open', lambda *a, **kw: StringIO(mounts), raising=False)
+    monkeypatch.setattr(side, '_read', lambda *a, **kw: pytest.fail('unexpected read'))
+    assert side.local_storage('/storage/video.mkv', seek=True)
+    marks = (10000,)
+    for path in ('/media/Cloud Box/A.mkv', '/media/NAS\tFilms/B.mkv', 'smb://share/A.mkv',
+                 'https://example.invalid/C.mkv', '//share/A.mkv', '/tmp/../media/A.mkv', '/a.mp4'):
+        assert side.local_chapters(path, 24., marks) is marks
+
+
+@pytest.mark.skipif(os.name != 'posix', reason='POSIX native chapter refinement')
+def test_chapter_reader_handles_real_files_and_declines_links_and_fifo(tmp_path, monkeypatch):
+    from bobbi_platform import local_sidecars as side
+    from test_matroska_qualification import chapter_prefix
+    monkeypatch.setattr(side, 'local_storage', lambda *a, **kw: True)
+    folder = tmp_path / '本地'
+    folder.mkdir()
+    film = folder / 'A.mkv'
+    prefix, size = chapter_prefix()
+    with film.open('wb') as f:
+        f.write(prefix)
+        f.truncate(size)
+    marks = (10000,)
+    assert side.local_chapters(str(film), 1500., marks) == (10500,)
+    directory_link = tmp_path / 'alias'
+    directory_link.symlink_to(folder, target_is_directory=True)
+    file_link = tmp_path / 'alias.mkv'
+    file_link.symlink_to(film)
+    pipe = tmp_path / 'pipe.mkv'
+    os.mkfifo(pipe)
+    for unsafe in (directory_link / 'A.mkv', file_link, pipe):
+        assert side.local_chapters(str(unsafe), 1500., marks) is marks
+
+
+@pytest.mark.parametrize('changed', ['size', 'name'])
+def test_skip_sidecar_if_changed_during_read(tmp_path, monkeypatch, changed):
+    from bobbi_platform import local_sidecars as side
+    film = tmp_path / 'A.nfo'
+    film.write_text('<movie><title>A</title></movie>', encoding='utf-8')
+    assert side.read_nfo(film)['title'] == 'A'
+    substitute = tmp_path / 'other.nfo'
+    substitute.write_bytes(film.read_bytes())
+    def changed_open(path, flags):
+        if changed == 'size':
+            with film.open('ab') as f:
+                f.write(b' ')
+        return os.open(path, flags)
+    def changed_stat(path, **kw):
+        if changed == 'name' and calls:
+            return os.stat(substitute, **kw)
+        calls.append(path)
+        return os.stat(path, **kw)
+    calls = []
+    monkeypatch.setattr(side, 'os', SimpleNamespace(**{**vars(os), 'stat': changed_stat, 'open': changed_open}))
+    assert side.read_nfo(film) is None

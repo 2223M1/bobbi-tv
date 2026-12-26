@@ -275,3 +275,30 @@ def test_worker_injection_preserves_profile_and_direct_subtitle_paths():
     assert CloudQualifier.__init__.__defaults__[-1] is media.probe
     direct=(ROOT/'addons/script.module.bobbi.core/lib/bobbi_core/direct_cloud_io.py').read_text(encoding='utf-8')
     assert 'result = probe(self.qualifier.binary' in direct and 'qualification_probe' not in direct
+
+
+def chapter_prefix(*, edition_flags=b'', extra=b'', copies=1, start=10_500_000_000):
+    first = elem(0xb6, integer(0x73c4, 1) + integer(0x91, 0))
+    second = elem(0xb6, integer(0x73c4, 2) + integer(0x91, start) + extra)
+    edition = elem(0x45b9, integer(0x45bc, 1) + edition_flags + first + second)
+    source = Sparse(chapters_data=elem(mkv.CHAPTERS, edition * copies), attachments=0)
+    return b''.join(block for _, block in source.pieces), source.size
+
+
+def test_only_recover_subsecond_chapter_time_when_all_kodi_marks_agree():
+    prefix, size = chapter_prefix()
+    assert mkv.refine_chapters(prefix, size, 1500., (10000,)) == (10500,)
+    assert mkv.refine_chapters(prefix, size, 1500., (10001,)) == (10500,)
+    for data, duration, marks in [(prefix[:-5], 1500., (10000,)), (prefix, 1498., (10000,)),
+                                  (prefix, 1500., (11000,)), (prefix, 1500., (10000, 20000))]:
+        assert mkv.refine_chapters(data, size, duration, marks) is marks
+
+
+@pytest.mark.parametrize('options', [
+    dict(edition_flags=integer(0x45bd, 1)), dict(edition_flags=integer(0x45dd, 1)),
+    dict(extra=integer(0x98, 1)), dict(extra=integer(0x4598, 0)),
+    dict(extra=elem(0xb6, integer(0x91, 11_000_000_000))), dict(copies=2), dict(start=0),
+])
+def test_do_not_project_an_ambiguous_edition_onto_kodi(options):
+    prefix, size = chapter_prefix(**options)
+    assert mkv.refine_chapters(prefix, size, 1500., (10000,)) == (10000,)

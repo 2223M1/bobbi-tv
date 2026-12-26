@@ -23,8 +23,15 @@ def step_chapter(action, player, kodi, require, seek_current, rows=()):
     forward = action == 'chapter_next'
     points = [at for at, _, _ in rows]
     if not points and not kodi.getCondVisibility('Integer.IsGreater(Playlist.Length(video),1)'):
+        duration = player.getTotalTime()
         points = chapter_marks(kodi.getInfoLabel('Player.Chapters'),
-                               kodi.getInfoLabel('Player.ChapterCount'), player.getTotalTime())
+                               kodi.getInfoLabel('Player.ChapterCount'), duration)
+        if points:
+            path = player.getPlayingFile()
+            require()
+            if path.startswith('/'):
+                from bobbi_platform.local_sidecars import local_chapters
+                points = local_chapters(path, duration, points)
     if not points:
         # Retain stock queue navigation and unchaptered file handling.
         require()

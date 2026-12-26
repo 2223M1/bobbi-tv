@@ -96,8 +96,28 @@ def test_saved_action_and_resident_paths_are_exclusive():
 ])
 def test_saved_chapter_command_uses_stock_queue_or_the_bound_file(sidebar,multi,boundaries,expected):
     kodi = sys.modules['xbmc']
-    kodi.Player=lambda: SimpleNamespace(getTotalTime=lambda:24.,getTime=lambda:3.)
+    kodi.Player=lambda: SimpleNamespace(getTotalTime=lambda:24.,getTime=lambda:3.,
+                                       getPlayingFile=lambda:sidebar.filename)
     kodi.getCondVisibility=lambda cond: multi and 'Playlist.Length(video)' in cond
     kodi.getInfoLabel={'Player.Chapters':boundaries, 'Player.ChapterCount':'02'}.__getitem__
     sidebar.run('chapter_next')
     assert sidebar.calls==[expected]
+
+
+@pytest.mark.parametrize('changed', [None, 'proof', 'filename'])
+def test_single_native_seek_keeps_subseconds_and_rechecks_the_bound_file(sidebar, monkeypatch, changed):
+    from bobbi_platform import local_sidecars
+    kodi = sys.modules['xbmc']
+    kodi.Player = lambda: SimpleNamespace(getTotalTime=lambda: 24.021, getTime=lambda: 2.918,
+                                         getPlayingFile=lambda: sidebar.filename)
+    kodi.getInfoLabel = {'Player.Chapters': '0.00000,41.63024', 'Player.ChapterCount': '02'}.__getitem__
+    def refine(path, seconds, points):
+        assert (path, seconds, points) == ('/movie-A.mkv', 24.021, (10000,))
+        if changed:
+            setattr(sidebar, changed, 'b' * 64 if changed == 'proof' else '/movie-B.mkv')
+        return (10500,)
+    monkeypatch.setattr(local_sidecars, 'local_chapters', refine)
+    sidebar.run('chapter_next')
+    target = dict(hours=0, minutes=0, seconds=10, milliseconds=500)
+    assert sidebar.calls == ([] if changed else [('Player.Seek', dict(playerid=1, value={'time': target}))])
+    assert sidebar.notices == (['unavailable'] if changed else [])

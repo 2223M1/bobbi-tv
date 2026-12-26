@@ -42,7 +42,7 @@ def mount_records():
             fields = before.split()
             if len(fields) < 6:
                 continue
-            path = re.sub(r'\\(040|011|012|134)', lambda m: chr(int(m.group(1), 8)), fields[4])
+            path = cd2_mounts.mount_path(fields[4])
             if path in allowed:
                 result.append(dict(path=path, generation=typed_ref.digest(boot, before, after)))
         return tuple(result)

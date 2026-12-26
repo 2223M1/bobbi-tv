@@ -7,6 +7,7 @@ from urllib.parse import unquote, urlsplit
 
 from bobbi_core.library_contract import SCHEMES, directory_item, public_vfs_path
 from .libraries import LibraryError, MAX_DIRECTORY_ITEMS, directory_items
+from . import local_sidecars
 
 
 class _LocalMetadata(dict):
@@ -19,32 +20,6 @@ class _LocalMetadata(dict):
 
 
 _ART_EXTENSIONS = ('.jpg', '.png', '.webp')
-
-
-def _ordinary_file(info):
-    return stat.S_ISREG(info.st_mode) and not (
-        getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
-
-
-def _local_art_root(path):
-    """Check ancestors once per listing, without resolving symlinks or junctions."""
-    text = path.decode('utf-8') if isinstance(path, bytes) else path
-    if (not os.path.isabs(text) or text.startswith(('//', '\\\\')) or '://' in text
-            or any(c in text for c in ('|', '?', '\r', '\n')) or '..' in text.replace('\\', '/').split('/')):
-        return ''
-    current = os.path.normpath(path)
-    ancestors = []
-    while os.path.dirname(current) != current:
-        ancestors.append(current)
-        current = os.path.dirname(current)
-    try:
-        for parent in reversed(ancestors):
-            info = os.lstat(parent)
-            if not stat.S_ISDIR(info.st_mode) or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-                return ''
-    except OSError:
-        return ''
-    return text
 
 
 def _local_artwork(root, listing, images):
@@ -182,10 +157,10 @@ def verify_disc(path):
         raise LibraryError('INVALID_MEDIA_URL')
     if urlsplit(path).scheme not in SCHEMES:
         native = path.encode('utf-8') if os.name == 'posix' else path
-        if not _local_art_root(os.path.dirname(native)):
+        if not local_sidecars.checked_directory(os.path.dirname(native)):
             raise LibraryError('INVALID_MEDIA_URL')
         info = os.lstat(native)
-        if not _ordinary_file(info) or not info.st_size:
+        if not local_sidecars.ordinary_file(info) or not info.st_size:
             raise LibraryError('INVALID_MEDIA_URL')
 
 
@@ -210,10 +185,10 @@ def _disc_file(root, folder):
     for marker in candidates:
         try:
             folder_path = _path(root, folder)
-            if not _local_art_root(folder_path):
+            if not local_sidecars.checked_directory(folder_path):
                 return ''
             info = os.lstat(_path(folder_path, marker))
-            if _ordinary_file(info) and info.st_size > 0:
+            if local_sidecars.ordinary_file(info) and info.st_size > 0:
                 return folder + '/' + marker
         except OSError:
             continue
@@ -240,7 +215,7 @@ def _sidecars(root, visible, candidates, metadata, cancelled, fallback):
             continue
         try:
             info = entry.stat(follow_symlinks=False)
-            if _ordinary_file(info):
+            if local_sidecars.ordinary_file(info):
                 if key.endswith('.nfo'):
                     documents[key] = (name, info.st_size) if key not in documents else None
                 else:
@@ -249,7 +224,7 @@ def _sidecars(root, visible, candidates, metadata, cancelled, fallback):
             continue
     if not images and not documents:
         return
-    safe = _local_art_root(root)
+    safe = local_sidecars.checked_directory(root)
     if not safe:
         return
     if images:
@@ -262,9 +237,8 @@ def _sidecars(root, visible, candidates, metadata, cancelled, fallback):
                     art.setdefault(key, os.path.join(safe, match))
             if 'poster' in art:
                 art.setdefault('thumb', art['poster'])
-    if not documents or not _local_storage(safe):
+    if not documents or not local_sidecars.local_storage(safe):
         return
-    from .local_sidecars import read_nfo
     remaining = 2 * 1024 * 1024
     for folder, name in visible:
         if cancelled():
@@ -276,39 +250,10 @@ def _sidecars(root, visible, candidates, metadata, cancelled, fallback):
             document = documents.get('movie.nfo')
         if document and 0 < document[1] <= remaining:
             remaining -= document[1]
-            data = read_nfo(_path(root, document[0]))
+            data = local_sidecars.read_nfo(_path(root, document[0]))
             if data:
                 metadata.setdefault(name, {}).update({
                     k: data[k] for k in ('title', 'year', 'season', 'episode') if data.get(k) is not None})
-
-
-def _local_storage(path):
-    """No NFO body reads on mounted network or cloud filesystems."""
-    if os.name != 'posix':
-        return True
-    try:
-        from .cd2_mounts import MAX_BYTES
-        with open('/proc/self/mountinfo', encoding='utf-8') as stream:
-            raw = stream.read(MAX_BYTES + 1)
-        if len(raw) > MAX_BYTES:
-            return False
-        nearest, local = -1, False
-        for line in raw.splitlines():
-            mount, _, fields = line.partition(' - ')
-            prefix = mount.split()[4].replace(r'\040', ' ').rstrip('/')
-            if len(prefix) <= nearest or not (path.rstrip('/') == prefix or path.startswith(prefix + '/')):
-                continue
-            nearest = len(prefix)
-            kind, device, options = fields.split(' ', 2)
-            # NTFS/exFAT USB disks can be block-backed FUSE. WSL exposes its
-            # local drive letters over 9p, distinct from a remote 9p share.
-            disk = kind in ('fuseblk', 'fuse.ntfs-3g', 'fuse.exfat') and device.startswith('/dev/')
-            drive = (kind == '9p' and len(device) == 6 and device[1:] == r':\134'
-                     and 'aname=drvfs;' in options and 'trans=fd' in options)
-            local = disk or drive or not kind.startswith(('fuse', 'nfs', 'cifs', 'smb', 'dav', '9p'))
-        return local
-    except (OSError, IndexError, ValueError):
-        return False
 
 
 def local_listing(path, *, page=slice(None), cancelled=lambda: False, after=''):
@@ -369,7 +314,7 @@ def local_listing(path, *, page=slice(None), cancelled=lambda: False, after=''):
         return (), metadata
     if len(discs) == 1:
         info = discs[0].stat(follow_symlinks=False)
-        if _ordinary_file(info) and info.st_size > 0:
+        if local_sidecars.ordinary_file(info) and info.st_size > 0:
             return ((False, _name(discs[0])),), metadata
     listing = tuple((not is_file, name) for (is_file, _, name), _ in window)
     visible = listing[page]
