@@ -4,6 +4,7 @@
   <depth>DepthDialog</depth>
   <controls>
     <include>DialogScrim</include>
+    <include>LGBarrierModal</include>
     <control type="group">
       <left>160</left><top>60</top><width>1600</width><height>960</height>
       <include content="PanelOpen"><param name="slide">0,16</param></include>
@@ -11,14 +12,7 @@
         <left>-48</left><top>-48</top><width>1696</width><height>1056</height>
         <texture border="64">bobbi/glass/modal-shadow.png</texture>
       </control>
-      <control type="image">
-        <left>0</left><top>0</top><width>1600</width><height>960</height>
-        <texture colordiffuse="$VAR[BobbiMattePanelColor]" border="46">bobbi/glass/modal-glass.png</texture>
-      </control>
-      <control type="image">
-        <left>0</left><top>0</top><width>1600</width><height>960</height>
-        <texture colordiffuse="glass_rim" border="46">bobbi/glass/modal-glass-rim.png</texture>
-      </control>
+      <include content="BobbiModalFace"><param name="w">1600</param><param name="h">960</param></include>
       <control type="image">
         <left>20</left><top>20</top><width>420</width><height>920</height>
         <texture colordiffuse="14FFFFFF" border="26">bobbi/glass/row-glass.png</texture>

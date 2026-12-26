@@ -414,10 +414,15 @@ _GLASS_WINDOWS = frozenset((
     10025,  # MyVideoNav (DirectoryChrome + Toolbar + SideNav / TopNav)
     10040,  # AddonBrowser
     10060,  # MyFavourites
+    10100,  # DialogConfirm (yes/no)
     10103,  # DialogKeyboard
     10111,  # DialogButtonMenu (Control Center)
+    10116,  # DialogPlayerProcessInfo
     10123,  # OSDVideoSettings (DialogSettings)
     10124,  # OSDAudioSettings (DialogSettings)
+    10126,  # FileBrowser
+    10140,  # DialogAddonSettings
+    10147,  # DialogTextViewer
     10159,  # OSDSubtitleSettings (DialogSettings)
     10502,  # MyMusicNav
     10821,  # MyGames
@@ -431,6 +436,7 @@ _GLASS_WINDOWS = frozenset((
     11198,  # Custom_1198_BobbiAnime
     11199,  # Custom_1199_HomeSection
     12000,  # DialogSelect
+    12002,  # DialogConfirm (OK)
     12003,  # DialogVideoInfo
     12901,  # VideoOSD
 ))

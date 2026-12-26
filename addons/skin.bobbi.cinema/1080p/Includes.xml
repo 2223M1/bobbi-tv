@@ -346,10 +346,11 @@
     <param name="w">144</param>
     <param name="h">56</param>
     <param name="visible">true</param>
+    <param name="optics">bobbi/glass/lg-nav-pill.png</param>
     <definition>
       <control type="image">
         <left>$PARAM[x]</left><top>$PARAM[y]</top><width>$PARAM[w]</width><height>$PARAM[h]</height>
-        <texture diffuse="bobbi/glass/lg-nav-pill.png" border="28,0,28,0">bobbi/glass/glass-pill-56.png</texture>
+        <texture diffuse="$PARAM[optics]" border="28,0,28,0">bobbi/glass/glass-pill-56.png</texture>
         <visible>$PARAM[visible]</visible>
       </control>
     </definition>

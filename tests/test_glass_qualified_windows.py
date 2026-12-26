@@ -585,3 +585,36 @@ def test_only_manifest_listed_dialog_receives_its_own_modal_frame(qualified_rend
     s.surface[1] = 13002
     s.publish(15, glass_slots_last_frame=8)
     assert s.tick() == 'classic' and not props[DRAW_MODE]
+
+
+@pytest.mark.parametrize('dialog,source', [
+    (10100, 'DialogConfirm.xml'), (12002, 'DialogConfirm.xml'),
+    (10116, 'DialogPlayerProcessInfo.xml'), (10126, 'FileBrowser.xml'),
+    (10140, 'DialogAddonSettings.xml'), (10147, 'DialogTextViewer.xml'),
+    (11144, 'Includes_OSD.xml'), (11145, 'Includes_OSD.xml'),
+])
+def test_material_and_capture_share_a_layer_and_fallback_is_exclusive(qualified_renderer, dialog, source):
+    from pathlib import Path
+    import xml.etree.ElementTree as ET
+    folder = Path(__file__).resolve().parents[1] / 'addons/skin.bobbi.cinema/1080p'
+    panel = ET.parse(folder / source).getroot()
+    parent = panel.find("include[@name='StreamPicker']/definition") if dialog in (11144, 11145) else panel.find("controls")
+    assert parent.find("include[.='LGBarrierModal']") is not None
+    assert parent.find(".//include[@content='BobbiModalFace']") is not None
+    face = ET.parse(folder / 'Includes_Dialogs.xml').find("include[@name='BobbiModalFace']/definition")
+    assert face[0].findtext('visible') == '$EXP[BobbiGlassCapture]'
+    assert face[0].find('texture').get('diffuse') == 'bobbi/glass/lg-modal-panel.png'
+    assert face[1].findtext('visible') == '!$EXP[BobbiGlassCapture]'
+    assert face[1].find(".//texture[@diffuse]") is None
+    qualified_renderer.surface[:] = 12005, dialog
+    qualified_renderer.live()
+
+
+def test_video_osd_uses_its_own_scene_instead_of_a_hidden_navigation_bar():
+    from pathlib import Path
+    import xml.etree.ElementTree as ET
+    folder = Path(__file__).resolve().parents[1] / 'addons/skin.bobbi.cinema/1080p'
+    screen = ET.parse(folder / 'VideoOSD.xml')
+    assert screen.find(".//include[.='LGBarrierScene']") is not None
+    chips = screen.findall(".//include[@content='GlassCapsule']")
+    assert chips and all(x.findtext("param[@name='optics']") == 'bobbi/glass/lg-osd-pill.png' for x in chips)

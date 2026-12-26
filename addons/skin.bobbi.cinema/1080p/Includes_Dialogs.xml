@@ -1,5 +1,31 @@
 <?xml version='1.0' encoding='utf-8'?>
 <includes>
+  <!-- Keep the original readable face until this surface can be sampled.
+       The parent owns the barrier, before its panel animation and shadow. -->
+  <include name="BobbiModalFace">
+    <param name="w" /><param name="h" />
+    <param name="rim">glass_rim</param>
+    <definition>
+      <control type="image">
+        <width>$PARAM[w]</width><height>$PARAM[h]</height>
+        <texture diffuse="bobbi/glass/lg-modal-panel.png" border="46">bobbi/glass/glass-modal.png</texture>
+        <visible>$EXP[BobbiGlassCapture]</visible>
+      </control>
+      <control type="group">
+        <width>$PARAM[w]</width><height>$PARAM[h]</height>
+        <visible>!$EXP[BobbiGlassCapture]</visible>
+        <control type="image">
+          <width>$PARAM[w]</width><height>$PARAM[h]</height>
+          <texture colordiffuse="$VAR[BobbiMattePanelColor]" border="46">bobbi/glass/modal-glass.png</texture>
+        </control>
+        <control type="image">
+          <width>$PARAM[w]</width><height>$PARAM[h]</height>
+          <texture colordiffuse="$PARAM[rim]" border="46">bobbi/glass/modal-glass-rim.png</texture>
+        </control>
+      </control>
+    </definition>
+  </include>
+
   <include name="BobbiToggleTextures">
     <textureradioonfocus>bobbi/glass/toggle-on.png</textureradioonfocus>
     <textureradioonnofocus>bobbi/glass/toggle-on.png</textureradioonnofocus>
