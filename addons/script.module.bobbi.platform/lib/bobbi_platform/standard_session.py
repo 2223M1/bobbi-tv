@@ -121,6 +121,15 @@ class StandardSession:
             if self.current_request(body['request_id']):
                 self.retire('CANCELLED')
             return {'cancelled': True}
+        if operation == 'preparation_current':
+            from bobbi_core.preparation_client import playback_intent
+            row = self.current
+            if (not row or row['state'] != 'playing' or row['progress_observed'] is None
+                    or row['account'] != body.get('account') or not self.current_request(row['request_id'])):
+                return False
+            target = playback_intent(row['data'])
+            return bool(target and target == body.get('intent')
+                        and body.get('method') == ('advance' if 'resource_id' in target else 'prepare'))
         if operation == 'snapshot':
             row = self.current
             data = row.get('data') or {} if row else {}

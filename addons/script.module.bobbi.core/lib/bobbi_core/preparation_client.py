@@ -199,3 +199,52 @@ def advance_intent(data):
         return message
     except (ValueError, KeyError, TypeError):
         return None
+
+
+def playback_intent(data):
+    """A preparation task must describe the exact file verified for playback."""
+    if (not isinstance(data, dict) or data.get('selection_policy') != 'exact'
+            or data.get('file_evidence') != 'AUTO_VERIFIED_FILE'):
+        return None
+    if data.get('prepared_resource_id'):
+        return advance_intent(data)
+    if data.get('resolved_backend') != 'local_torrserver':
+        return None
+    try:
+        torrent = data['_torrent']
+        chosen = torrent['file']
+        if (torrent['info_hash'] != data['info_hash'] or chosen['id'] != data['file_id']
+                or chosen['path'] != data['torrent_path']):
+            return None
+        target = dict(request_id=data['request_id'], session=data['request_id'],
+                      source_info_hash=torrent['info_hash'], torrent_file_id=chosen['id'],
+                      torrent_path=chosen['path'], torrent_file_bytes=chosen['length'])
+        return source_intent(dict(data, is_torrent=True), target)
+    except (KeyError, ValueError, TypeError):
+        return None
+
+
+def submit_verified(session, intent, cancel):
+    """Retry a lost reply only after confirmed absence on the same bound session."""
+    request = intent['request_id']
+    method = 'advance' if 'resource_id' in intent else 'prepare'
+    for delay in (0, .25, 1):
+        if cancel.wait(delay):
+            return False
+        try:
+            if delay:
+                result = session.call('status', {'request_id': request})
+                if not isinstance(result, dict) or result.get('request_id') != request:
+                    continue
+                if result.get('state') != 'absent':
+                    return result.get('state') in ('queued', 'validating', 'accepted')
+            if cancel.is_set():
+                return False
+            result = session.call(method, intent)
+            if isinstance(result, dict) and result.get('request_id') == request:
+                return result.get('state') in ('queued', 'validating', 'accepted')
+        except OSError:
+            continue
+        except (RuntimeError, TypeError, ValueError):
+            break
+    return False

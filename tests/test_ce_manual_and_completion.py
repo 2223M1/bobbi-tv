@@ -130,14 +130,28 @@ def test_preparation_checks_real_actor_snapshot(tmp_path, evidence, request_id, 
     host, calls, replies = Host(tmp_path), [], []
     host.start()
     scope = host.accounts.install(credential('42'), host.accounts.snapshot())
-    host.bind_owner(lambda body: dict(desired=dict(request_id=RID, cancelled=cancelled,
-                                                  file_evidence=evidence)))
+    from bobbi_core.preparation_client import playback_intent
+    session = StandardSession(host.accounts)
+    session.select(RID, scope)
+    data = dict(request_id=RID, _account=scope, url='http://127.0.0.1/movie.mkv',
+        title='Movie', source_title='Movie', ids=dict(tmdb_id=42), mode='movies',
+        _torrent=dict(info_hash=HASH, file=dict(id=1, path='Movie.mkv', length=1000)),
+        file_id=1, torrent_path='Movie.mkv', info_hash=HASH, resolved_backend='local_torrserver',
+        selection_policy='exact', file_evidence=evidence)
+    assert session.register(RID, data)['accepted']
+    assert session.observe(RID, data['url'], 1, 100)
+    if cancelled:
+        session.retire('STOPPED')
+    target = playback_intent(dict(data, file_evidence='AUTO_VERIFIED_FILE'))
+    assert target
+    target['request_id'] = request_id
+    host.bind_owner(session.dispatch)
     host.bind_preparation(SimpleNamespace(
         request=lambda *args: calls.append(args) or {'accepted': True}, close=lambda: None))
     def invoke():
         try:
             replies.append(host.dispatch('preparation', dict(method='prepare', protocol=IPC_PROTOCOL,
-                account=scope, body=dict(request_id=request_id))))
+                account=scope, body=target)))
         except ValueError as error:
             replies.append(str(error))
     try:

@@ -1,148 +1,44 @@
-"""Keep one preparation transport and avoid owner IPC for local no-op retries.
-
-The native method bodies and Host/Session account admission are production code.
-Only the transport and worker scheduling are substituted by the shared fixture.
-No real device, network account, or native player is controlled by these tests.
-"""
-from copy import deepcopy
-import importlib.util
+"""Exercise preparation checkpoints and cancellation on the original stock session."""
 import socket
-import sys
-from threading import Event, Thread
-import time
+from threading import Event
 
 import pytest
 
-from test_ce2029_lifecycle_audit import native_prepare
-from test_accounts import credential
-from bobbi_core import preparation_client, subtitle_lookup_portable
+from test_ce2029_lifecycle_audit import stock_prepare
+from bobbi_core import preparation_client
 import bobbi_platform.runtime as runtime
 
 
-def configure_kind(p, kind):
-    if kind == 'mdsub':
-        p.player.data.update(is_torrent=False, direct_source=dict(provider='mdsub',
-            guid='mdsub:' + 'c' * 64, locator='https://pan.mdsub.top/api/raw?fixture',
-            title='Fixture.2025.mkv', size=16384))
-    return '_direct_prepare_' if kind == 'mdsub' else '_cinema_prepare_'
-
-
-def count_owner_reads(p):
-    original = p.player._owns_playback_session
+@pytest.mark.parametrize('response', ['absent', 'late', 'pending', 'unknown', 'cancelled'])
+def test_only_original_negative_receipt_authorizes_retry(response):
+    cancel = Event()
+    intent = {'request_id': 'a'*32}
     calls = []
-    def owned():
-        calls.append(True)
-        return original()
-    p.player._owns_playback_session = owned
-    return calls
-
-
-@pytest.mark.parametrize('kind', ['bt', 'mdsub'])
-@pytest.mark.parametrize('gate', ['exhausted', 'deferred'])
-def test_hundred_noop_ticks_do_not_query_native_owner(native_prepare, kind, gate):
-    p = native_prepare
-    prefix = configure_kind(p, kind)
-    if gate == 'exhausted':
-        setattr(p.player, prefix + 'attempts', 6)
-    else:
-        setattr(p.player, prefix + 'due', p.clock[0] + 30)
-    owner_reads = count_owner_reads(p)
-    for _ in range(100):
-        p.player.start_cinema_preparation()
-    assert not p.calls
-    assert len(owner_reads) == 0, {'ticks': 100, 'owner_reads': len(owner_reads), 'kind': kind, 'gate': gate}
-
-
-@pytest.mark.parametrize('kind', ['bt', 'mdsub'])
-@pytest.mark.parametrize('state', ['current', 'superseded', 'cancelled', 'switched'])
-def test_due_work_still_requires_owner_and_original_account(native_prepare, kind, state):
-    p = native_prepare
-    prefix = configure_kind(p, kind)
-    p.player.data['_account'] = deepcopy(p.initial)
-    setattr(p.player, prefix + 'due', p.clock[0])
-    if state == 'superseded':
-        p.player._owns_playback_session = lambda: False
-    elif state == 'cancelled':
-        p.player._cinema_cancel.set()
-    elif state == 'switched':
-        p.accounts.install(credential('456'), p.initial)
-    owner_reads = count_owner_reads(p)
-    p.player.start_cinema_preparation()
-    if kind == 'mdsub':
-        assert not p.calls and not owner_reads
-    elif state == 'current':
-        assert p.calls == [('catalog_prepare' if kind == 'mdsub' else 'prepare', p.initial)]
-        assert owner_reads
-    else:
-        assert not p.calls
-        assert owner_reads if state != 'cancelled' else not owner_reads
-    assert not getattr(p.player, prefix + 'sent', False)  # fixture deliberately loses the first intake reply
-
-
-@pytest.mark.parametrize('kind', ['bt', 'mdsub'])
-@pytest.mark.parametrize('late', ['cancel', 'superseded', 'switched'])
-def test_status_absent_is_not_authority_to_submit_after_late_change(native_prepare, monkeypatch, kind, late):
-    p = native_prepare
-    prefix = configure_kind(p, kind)
-    p.player.data['_account'] = deepcopy(p.initial)
-    setattr(p.player, prefix + 'attempts', 1)
-    setattr(p.player, prefix + 'due', p.clock[0])
-    status_method = 'catalog_status' if kind == 'mdsub' else 'status'
-    original = runtime.call
-    def transport(action, body, **kwargs):
-        result = original(action, body, **kwargs)
-        if action == 'preparation' and body['method'] == status_method:
-            assert result['state'] == 'absent'
-            if late == 'cancel':
-                p.player._cinema_cancel.set()
-            elif late == 'superseded':
-                p.player._owns_playback_session = lambda: False
-            else:
-                p.accounts.install(credential('456'), p.initial)
-        return result
-    monkeypatch.setattr(runtime, 'call', transport)
-    p.player.start_cinema_preparation()
-    assert p.calls == ([] if kind == 'mdsub' else [(status_method, p.initial)])
-    assert not getattr(p.player, prefix + 'sent', False)
-
-
-def test_subtitle_lookup_drains_worker_and_discards_late_success():
-    began, release, closed = Event(), Event(), Event()
-    def call(method, body, timeout):
-        began.set()
-        assert release.wait(2)
-        return {'state': 'ready', 'request_id': body['request_id']}
-    lookup = subtitle_lookup_portable.SubtitleLookup(call=call)
-    closer = Thread(target=lambda: (lookup.close(), closed.set()), daemon=True)
-    try:
-        assert lookup.request({'request_id': 'A'}) == {'state': 'pending'}
-        assert began.wait(1)
-        closer.start()
-        deadline = time.monotonic() + 1
-        while not lookup.stopped and time.monotonic() < deadline:
-            time.sleep(.001)
-        assert lookup.stopped
-        assert not closed.wait(.03)
-        assert lookup.request({'request_id': 'B'})['reason'] == 'SUBTITLE_LOOKUP_STOPPED'
-        release.set()
-        assert closed.wait(1)
-        assert not lookup.worker.is_alive()
-        lookup.tick()
-        assert lookup.result is None
-    finally:
-        release.set()
-        if closer.ident is not None:
-            closer.join(2)
-        lookup.close()
+    class Session:
+        def call(self, method, body):
+            calls.append(method)
+            if len(calls) == 1:
+                raise TimeoutError('lost reply')
+            if method == 'status':
+                if response == 'cancelled':
+                    cancel.set()
+                if response == 'unknown':
+                    return None
+                return dict(request_id='b'*32 if response == 'late' else intent['request_id'],
+                            state='pending' if response == 'pending' else 'absent')
+            return dict(request_id=intent['request_id'], state='queued')
+    assert preparation_client.submit_verified(Session(), intent, cancel) is (response == 'absent')
+    assert calls.count('prepare') == (2 if response == 'absent' else 1)
+    assert calls[1] == 'status'
 
 
 @pytest.mark.parametrize('scoped', [False, True])
-def test_explicit_unix_path_is_rejected_without_any_transport(native_prepare, monkeypatch, scoped):
+def test_explicit_unix_path_is_rejected_without_any_transport(stock_prepare, monkeypatch, scoped):
     def forbidden(*args, **kwargs):
         pytest.fail('legacy request must not open a socket or silently use current host')
     monkeypatch.setattr(socket, 'socket', forbidden)
     monkeypatch.setattr(runtime, 'call', forbidden)
-    kwargs = {'expected_account': native_prepare.initial} if scoped else {}
+    kwargs = {'expected_account': stock_prepare.initial} if scoped else {}
     with pytest.raises(ValueError, match='host transport'):
         preparation_client.call('status', {}, socket_path='fixture-unused.sock', **kwargs)
 

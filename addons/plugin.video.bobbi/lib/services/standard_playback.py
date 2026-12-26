@@ -307,6 +307,7 @@ class StandardPlayback:
         self.next_display.clear()
         self.closed = False
         self.prepared_request = None
+        self.prepare_worker = None
         self.prepared_session = None
         self.events = Queue(maxsize=64)
         self.bound = ''
@@ -349,6 +350,33 @@ class StandardPlayback:
             host.subscribe_playback(self.watch_sync.observe)
         host.bind_owner(self.dispatch)
         host.playback = self  # Host owns final draining AND the runtime lease.
+
+    def _prepare_after_start(self, row):
+        """Only a configured, account-bound preparation owner can accept work."""
+        if row.get('prepare_checked') or row['progress_observed'] is None:
+            return
+        if self.prepare_worker and self.prepare_worker.is_alive():
+            return
+        row['prepare_checked'] = True
+        prepared = self.prepared_session
+        if (prepared is None or self.prepared_request != row['request_id']
+                or not getattr(self.host, 'preparation', None) or not row['account'].get('authenticated')):
+            return
+        from bobbi_core.preparation_client import playback_intent, submit_verified
+        intent = playback_intent(row['data'])
+        if intent is None:
+            return
+
+        def work():
+            try:
+                confirmed = submit_verified(prepared, intent, row['cancel'])
+            except Exception:
+                confirmed = False  # Optional work must not stop the player.
+            if not confirmed and not row['cancel'].is_set():
+                self.host.report('PREPARATION_NOT_CONFIRMED')
+        worker = Thread(target=work, name='BobbiPreparation', daemon=True)
+        worker.start()
+        self.prepare_worker = worker
 
     def _resource_snapshot(self):
         """Read the currently attached prepared file. Never grant a player command."""
@@ -683,6 +711,7 @@ class StandardPlayback:
                     if self.session.observe(request, url, position, duration):
                         self.bound = request
                         self.bound_epoch = self.session.current['generation']
+                        self._prepare_after_start(self.session.current)
             except RuntimeError:
                 pass  # Opening/seeking is not evidence of end or error.
         self.session.tick(playing=self.player.isPlaying())
@@ -707,11 +736,12 @@ class StandardPlayback:
                 close()
             except BaseException as error:
                 errors.append(error)
-        if self.subtitle_worker:
-            try:
-                self.subtitle_worker.join()
-            except BaseException as error:
-                errors.append(error)
+        for worker in (self.subtitle_worker, self.prepare_worker):
+            if worker:
+                try:
+                    worker.join()
+                except BaseException as error:
+                    errors.append(error)
         if errors:
             raise errors[0]
 

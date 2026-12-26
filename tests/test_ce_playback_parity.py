@@ -1,33 +1,19 @@
-"""Execute production player methods against real local admission, without Kodi or network.
-
-AST extraction avoids importing the whole UI/debrid stack; the method bodies
-are compiled unchanged from native_player.py, not reimplemented by fixtures.
-This is local contract coverage, not an AV or device acceptance claim.
-"""
-import ast
-import json
-from pathlib import Path
-import re
-import sys
-from threading import Event
-from types import MethodType, ModuleType, SimpleNamespace
+"""Real standard session, opt-in local intake and file-level handoff."""
+from types import SimpleNamespace
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'addons/script.module.bobbi.core/lib'))
-sys.path.insert(0, str(ROOT / 'addons/plugin.video.bobbi'))
-from bobbi_core import preparation_client, direct_cloud_client
 from bobbi_core.account_readiness import AccountReadiness
 from bobbi_core.ledger import Ledger
 from bobbi_core.preparation_intake import Intake
 from bobbi_core.preparation_host import Session, Lease
 from test_accounts import logged_in
+from test_standard_product import product, selected, handoff
 
 
 @pytest.fixture
 def parity(tmp_path, monkeypatch):
-    clock, logs, notices = [1000.0], [], []
+    clock = [1000.0]
     accounts, scope = logged_in(tmp_path)
     ledger = Ledger(tmp_path / 'resources.sqlite')
     session = object.__new__(Session)
@@ -40,158 +26,62 @@ def parity(tmp_path, monkeypatch):
                    title='Fixture', release_title='Fixture.2025'),
         selected=dict(source_info_hash='b' * 40, torrent_file_id=1,
                       torrent_path='Fixture.2025.mkv', torrent_file_bytes=1000))
-    source = ast.parse((ROOT / 'addons/plugin.video.bobbi/lib/native_player.py').read_text(encoding='utf-8'))
-    cls = next(n for n in source.body if isinstance(n, ast.ClassDef) and n.name == 'JacktookPLayer')
-    names = {'start_cinema_preparation', '_preparation_diagnostic'}
-    methods = [n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name in names]
-    class InlineThread:
-        def __init__(self, target, **kwargs):
-            self.target = target
-        def start(self):
-            self.target()
-    env = dict(monotonic=lambda: clock[0], loads=json.loads, re=re, Thread=InlineThread,
-        get_property=lambda key: '', kodilog=lambda value, **kw: logs.append(value),
-        notification=lambda value, **kw: notices.append(value),
-        xbmc=SimpleNamespace(LOGWARNING=2, LOGINFO=1))
-    exec(compile(ast.Module(body=methods, type_ignores=[]), str(ROOT / 'addons/plugin.video.bobbi/lib/native_player.py'), 'exec'), env)
-    player = SimpleNamespace(data={'selection_policy': 'exact', '_account': dict(scope)}, _cinema_cancel=Event(),
-        playback_session_id=intent['request_id'], current=True)
-    player._owns_playback_session = lambda: player.current
-    for name in names:
-        setattr(player, name, MethodType(env[name], player))
-    for name in ('lib', 'lib.cinema'):
-        if name not in sys.modules:
-            stub = ModuleType(name)
-            if name == 'lib':
-                stub.__path__ = [str(ROOT / 'addons/plugin.video.bobbi/lib')]
-            monkeypatch.setitem(sys.modules, name, stub)
-    monkeypatch.setitem(sys.modules, 'bobbi_core.preparation_client', preparation_client)
-    monkeypatch.setattr(preparation_client, 'source_intent', lambda *args: intent)
-    monkeypatch.setattr(preparation_client, 'advance_intent', lambda *args: None)
-    calls = []
-    def call(method, body, *, expected_account):
-        accounts.require_current(expected_account)
-        calls.append((method, dict(body)))
-        return session.dispatch(method, body)
-    monkeypatch.setattr(preparation_client, 'call', call)
-    player.prepared_session = SimpleNamespace(
-        capture_account=lambda *a, **kw: preparation_client.capture_account(*a, **kw),
-        call=lambda *a, **kw: preparation_client.call(*a, **kw))
-    result = SimpleNamespace(player=player, session=session, accounts=accounts, scope=scope,
-        ledger=ledger, clock=clock, logs=logs, notices=notices, calls=calls, call=call, intent=intent)
     try:
-        yield result
+        yield SimpleNamespace(ledger=ledger, session=session, scope=scope, accounts=accounts, intent=intent)
     finally:
         ledger.close()
 
 
-def retry(value):
-    value.clock[0] = value.player._cinema_prepare_due
-    value.player.start_cinema_preparation()
-
-
-def test_manual_selection_rejection_does_not_retry_or_claim_cloud_ready(parity, monkeypatch):
-    from bobbi_platform.runtime import ServiceRejected
-    attempts = []
-    def denied(*args, **kwargs):
-        attempts.append(args)
-        raise ServiceRejected('Selected file is not eligible')
-    monkeypatch.setattr(preparation_client, 'call', denied)
-    parity.player.start_cinema_preparation()
-    for _ in range(8):
-        parity.clock[0] += 60
-        parity.player.start_cinema_preparation()
-    assert len(attempts) == 1 and len(parity.notices) == 1
-    assert not getattr(parity.player, '_cinema_prepare_sent', False)
-    assert not getattr(parity.player, '_cinema_prepare_ticket', None)
-
-
-def test_cd2_unverified_still_accepts_exact_local_intent_and_does_not_submit_cloud(parity):
+@pytest.mark.parametrize('change', ['none', 'manual', 'single', 'disabled', 'missing_id', 'file_mismatch', 'direct'])
+def test_only_verified_matching_stock_video_can_submit_once(product, parity, change):
     p = parity
-    p.player.start_cinema_preparation()
-    assert p.player._cinema_prepare_sent and p.player._cinema_prepare_ticket == p.intent['request_id']
-    assert p.session.intake.status(p.intent['request_id'])['state'] == 'queued'
-    assert [c[0] for c in p.calls] == ['prepare']
-    assert p.ledger.db.execute('SELECT COUNT(*) FROM tasks').fetchone()[0] == 0
-    assert not p.session.readiness.ready
+    product.account.update(p.scope)
+    data = selected(product)
+    file = dict(id=1, path='Fixture.2025.mkv', length=1000)
+    data.update(mode='movies', ids={'tmdb_id':1}, title='Fixture', source_title='Fixture.2025',
+                resolved_backend='local_torrserver', info_hash='b'*40, file_id=1, torrent_path=file['path'],
+                _torrent=dict(info_hash='b'*40, file=file))
+    if change in ('manual', 'single'):
+        data['file_evidence'] = 'SOLE_ELIGIBLE_FILE' if change == 'single' else 'USER_CONFIRMED_FILE'
+    elif change == 'missing_id':
+        data['ids'] = {}
+    elif change == 'file_mismatch':
+        data['file_id'] = 2
+    elif change == 'direct':
+        data['resolved_backend'] = 'direct'
+    owner = product.actor
+    owner.host.preparation = p.session if change != 'disabled' else None
+    calls = []
+    def call(method, body):
+        calls.append(method)
+        # Each thread opens its own connection, as in the actual preparation host.
+        assert body == p.intent
+        with Ledger(p.ledger.path) as ledger:
+            return Intake(ledger).accept(body)
+    owner.prepared_session = SimpleNamespace(call=call)
+    assert not calls
+    handoff(product, data)
+    if owner.prepare_worker:
+        owner.prepare_worker.join(2)
+        assert not owner.prepare_worker.is_alive()
+    for _ in range(100):
+        owner.tick()
+    assert calls == (['prepare'] if change == 'none' else [])
+    if calls:
+        assert p.session.intake.status(data['request_id'])['state'] == 'queued'
+        assert p.ledger.db.execute('SELECT COUNT(*) FROM tasks').fetchone()[0] == 0
+        assert not p.session.readiness.ready
 
 
-def test_lost_acceptance_receipt_is_recovered_by_status_without_second_intake(parity, monkeypatch):
-    p = parity
-    def transport(method, body, *, expected_account):
-        result = p.call(method, body, expected_account=expected_account)
-        if method == 'prepare':
-            raise OSError('fixture reply lost after local commit')
-        return result
-    monkeypatch.setattr(preparation_client, 'call', transport)
-    p.player.start_cinema_preparation()
-    assert not getattr(p.player, '_cinema_prepare_sent', False)
-    retry(p)
-    assert p.player._cinema_prepare_sent
-    assert [c[0] for c in p.calls] == ['prepare', 'status']
-    assert p.ledger.db.execute('SELECT COUNT(*) FROM preparation_intents').fetchone()[0] == 1
-
-
-def test_explicit_absent_allows_same_idempotent_intent_after_lost_request(parity, monkeypatch):
-    p, first = parity, [True]
-    def transport(method, body, *, expected_account):
-        p.accounts.require_current(expected_account)
-        if first[0]:
-            first[0] = False
-            p.calls.append((method, dict(body)))
-            raise OSError('fixture request never arrived')
-        return p.call(method, body, expected_account=expected_account)
-    monkeypatch.setattr(preparation_client, 'call', transport)
-    p.player.start_cinema_preparation()
-    retry(p)
-    assert p.player._cinema_prepare_sent
-    assert [c[0] for c in p.calls] == ['prepare', 'status', 'prepare']
-    assert p.calls[0][1] == p.calls[2][1] == p.intent
-
-
-@pytest.mark.parametrize('invalid', [{}, {'state': 'unavailable'},
-    {'request_id': 'b' * 32, 'state': 'queued'}, {'request_id': 'a' * 32, 'state': 'absent'}])
-def test_invalid_acceptance_never_latches_sent_or_ticket(parity, monkeypatch, invalid):
-    monkeypatch.setattr(preparation_client, 'call', lambda *args, **kwargs: invalid)
-    parity.player.start_cinema_preparation()
-    assert not getattr(parity.player, '_cinema_prepare_sent', False)
-    assert not getattr(parity.player, '_cinema_prepare_ticket', None)
-
-
-@pytest.mark.parametrize('status', ['timeout', 'empty', 'none', 'unavailable', 'wrong_id'])
-def test_unknown_status_never_blindly_replays_and_exhaustion_is_visible(parity, monkeypatch, status):
-    p, called = parity, []
-    def transport(method, body, *, expected_account):
-        p.accounts.require_current(expected_account)
-        called.append(method)
-        if method == 'prepare' or status == 'timeout':
-            raise OSError('fixture uncertain IPC')
-        return {'empty': {}, 'none': None, 'unavailable': {'state': 'unavailable'},
-                'wrong_id': {'request_id': 'b' * 32, 'state': 'absent'}}[status]
-    monkeypatch.setattr(preparation_client, 'call', transport)
-    p.player.start_cinema_preparation()
-    for _ in range(7):
-        retry(p)
-    assert called == ['prepare'] + ['status'] * 5
-    assert not getattr(p.player, '_cinema_prepare_sent', False)
-    assert len(p.notices) == 1 and '重新选择此片源检查' in p.notices[0]
-
-
-@pytest.mark.parametrize('operation', ['subtitle', 'font_preflight'])
-def test_cached_subtitle_and_font_local_lane_survive_cd2_outage(parity, operation):
+def test_cached_font_lane_survives_cd2_outage(parity):
     p, calls = parity, []
-    p.session.subtitles = SimpleNamespace(for_playback=lambda body: calls.append(body) or {'state': 'ready'})
     p.session.font_cache = True
-    p.session.font_preflight = SimpleNamespace(request=lambda body: calls.append(body) or {'state': 'pending'})
-    result = p.session.dispatch(operation, {'fixture': True})
-    assert result['state'] in ('ready', 'pending')
-    if operation == 'subtitle':
-        assert result['account_scope'] == p.scope and result['account_scope'] is not p.scope
-    assert calls == [{'fixture': True}]
+    p.session.font_preflight = SimpleNamespace(request=lambda body: calls.append(body) or {'state':'pending'})
+    assert p.session.dispatch('font_preflight', {'fixture':True})['state'] == 'pending'
     p.accounts.logout(p.scope)
     with pytest.raises(RuntimeError, match='REVOKED'):
-        p.session.dispatch(operation, {'fixture': True})
-    assert len(calls) == 1
+        p.session.dispatch('font_preflight', {'fixture':True})
+    assert calls == [{'fixture': True}]
 
 
 def test_cloud_resolution_remains_blocked_while_dependency_unverified(parity):
@@ -220,15 +110,3 @@ def test_local_font_warming_remains_idle_only_and_independent_of_cd2(parity, pla
         assert calls[0][-1]() is True
         parity.accounts.logout(parity.scope)
         assert calls[0][-1]() is False
-
-
-@pytest.mark.parametrize('phase', ['before_start', 'after_start', 'after_account_change'])
-def test_public_catalog_does_not_start_or_retry_a_cloud_transfer(parity, phase):
-    p = parity
-    p.player.data.update(is_torrent=False, direct_source={'provider':'mdsub'}, url='https://public.example.invalid/episode')
-    if phase == 'after_account_change':
-        p.accounts.logout(p.scope)
-    for _ in range(8):
-        p.player.start_cinema_preparation(pre_start=phase == 'before_start')
-        p.clock[0] += 20
-    assert not p.calls and not p.notices

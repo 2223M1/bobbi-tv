@@ -13,26 +13,12 @@ import pytest
 
 from bobbi_core import preparation_client as client
 from bobbi_core.capabilities import descriptor
-from bobbi_core.subtitle_lookup_portable import SubtitleLookup
 from bobbi_platform import prepared_sessions, runtime
 from bobbi_platform.host import Host
 from test_accounts import logged_in, credential
 
 ROOT = Path(__file__).resolve().parents[1]
 ACCOUNT = dict(account_id='115:' + 'a' * 64, epoch=1, authenticated=True)
-
-
-def receipt(**changes):
-    return dict(dict(native_instance='instance-a', request_id='a' * 32,
-        file_identity='file-a', url_sha256='b' * 64,
-        subtitle_intent=0, subtitle_auto_intent=0), **changes)
-
-
-def drain(lookup):
-    if lookup.worker is not None:
-        lookup.worker.join(2)
-        assert not lookup.worker.is_alive()
-    lookup.tick()
 
 
 def test_actual_core_io_never_imports_platform_or_kodi(monkeypatch):
@@ -63,160 +49,31 @@ def test_actual_core_io_never_imports_platform_or_kodi(monkeypatch):
     assert [body['method'] for action, body in requests if action == 'preparation'] == ['status', 'font_preflight', 'resolve']
 
 
-@pytest.mark.parametrize('initial', [None, 'error'])
-def test_same_receipt_failed_capture_never_adopts_later_login(initial):
-    captures, calls, available = [], [], [False]
-    def capture(row):
-        captures.append(get_ident())
-        if not available[0]:
-            if initial == 'error':
-                raise OSError('unavailable')
-            return None
-        def call(method, body, timeout):
-            calls.append((get_ident(), body['request_id']))
-            return dict(state='ready')
-        return call
-    owner = get_ident()
-    lookup = SubtitleLookup(capture=capture)
-    try:
-        row = receipt()
-        assert lookup.request(row)['state'] == 'unavailable'
-        available[0] = True
-        assert lookup.request(row)['state'] == 'unavailable'
-        assert captures == [owner] and not calls and lookup.worker is None
-        changed = receipt(subtitle_intent=1, subtitle_auto_intent=1)
-        assert lookup.request(changed)['state'] == 'pending'
-        drain(lookup)
-        assert lookup.request(changed)['state'] == 'ready'
-        # Result consumption clears the job key, never the account-binding slot.
-        assert lookup.key is None
-        assert lookup.request(changed)['state'] == 'pending'
-        drain(lookup)
-        assert captures == [owner, owner]
-        assert all(thread != owner for thread, _ in calls)
-    finally:
-        lookup.close()
-
-
-def test_latest_slot_and_cancellation_discard_stale_worker_even_on_aba():
-    begun, release = Event(), Event()
-    captures = []
-    def capture(row):
-        number = len(captures)
-        captures.append(row['native_instance'])
-        def call(method, body, timeout):
-            if number == 0:
-                begun.set()
-                assert release.wait(2)
-            return dict(state='ready', binding=number)
-        return call
-    lookup = SubtitleLookup(capture=capture)
-    try:
-        assert lookup.request(receipt())['state'] == 'pending'
-        assert begun.wait(1)
-        lookup.request(receipt(native_instance='instance-b'))
-        lookup.request(receipt())
-        release.set()
-        drain(lookup)  # old A may complete, but cannot publish into new A's slot.
-        drain(lookup)
-        assert lookup.request(receipt()) == dict(state='ready', binding=2)
-        lookup.cancel()
-        assert lookup.request(receipt())['state'] == 'unavailable'
-        assert captures == ['instance-a', 'instance-b', 'instance-a']
-        assert lookup.request(receipt(subtitle_intent=1))['state'] == 'pending'
-        drain(lookup)
-        assert len(captures) == 4
-    finally:
-        release.set()
-        lookup.close()
-
-
-@pytest.fixture
-def native_host(tmp_path, monkeypatch):
-    monkeypatch.syspath_prepend(str(ROOT / 'addons/plugin.video.bobbi'))
-    from lib.services.playback_control import PlaybackControlServer
-    accounts, scope = logged_in(tmp_path)
-    profile = [True]
-    host = Host(tmp_path / 'platform', plugin_root=tmp_path / 'plugin', profile_current=lambda: profile[0])
+def test_prepared_access_cannot_rebind_after_logout_and_profile_return(tmp_path, monkeypatch):
+    accounts, first = logged_in(tmp_path)
+    active = [True]
+    host = Host(tmp_path / 'platform', plugin_root=tmp_path / 'plugin', profile_current=lambda: active[0])
     host.accounts = accounts
-    calls, captures = [], []
-    original = accounts.snapshot
-    def snapshot():
-        captures.append(get_ident())
-        return original()
-    monkeypatch.setattr(accounts, 'snapshot', snapshot)
-    def request(method, body, expected):
-        accounts.require_current(expected)
-        calls.append((method, dict(expected), get_ident()))
-        return dict(component=descriptor(), state='ready', account_scope=dict(expected))
-    host.preparation = SimpleNamespace(request=request)
-    control = PlaybackControlServer(path=None, host=host)
-    native = control.native
-    native.subtitle_fallback.accounts = accounts
-    try:
-        yield SimpleNamespace(native=native, host=host, accounts=accounts, scope=scope,
-            calls=calls, captures=captures, profile=profile)
-    finally:
-        control.close()
-
-
-def test_real_native_captures_actual_host_on_owner_and_never_rebinds_after_account_change(native_host, monkeypatch):
-    p = native_host
-    owner = get_ident()
-    monkeypatch.setattr(prepared_sessions, 'capture', lambda *a, **kw: pytest.fail('Resident host must not use locator'))
-    monkeypatch.setattr(runtime, 'call', lambda *a, **kw: pytest.fail('Resident host must not use HTTP locator'))
-    assert p.native.subtitle_lookup.request(receipt())['state'] == 'pending'
-    assert p.captures[0] == owner
-    drain(p.native.subtitle_lookup)
-    assert p.native.subtitle_lookup.request(receipt())['account_scope'] == p.scope
-    assert p.calls[0][2] != owner
-    p.accounts.logout(p.scope)
-    p.accounts.install(credential(), p.accounts.snapshot())
-    current = p.accounts.snapshot()
-    assert current != p.scope
-    p.native.subtitle_lookup.request(receipt())
-    drain(p.native.subtitle_lookup)
-    assert p.native.subtitle_lookup.request(receipt())['state'] == 'unavailable'
-    assert len(p.calls) == 1
-    next_row = receipt(native_instance='instance-b')
-    p.native.subtitle_lookup.request(next_row)
-    drain(p.native.subtitle_lookup)
-    assert p.native.subtitle_lookup.request(next_row)['account_scope'] == current
-    assert len(p.calls) == 2
-
-
-def test_logged_out_native_keeps_fallback_and_same_slot_cancellation(native_host):
-    p = native_host
-    p.accounts.logout(p.scope)
-    fallback = []
-    p.native.subtitle_fallback.request = lambda row: fallback.append(row) or dict(state='candidate', origin='fixture')
-    assert p.native.external_subtitle(receipt()) == dict(state='candidate', origin='fixture')
-    assert p.native.subtitle_lookup.worker is None and not p.calls
-    p.accounts.install(credential(), p.accounts.snapshot())
-    assert p.native.external_subtitle(receipt())['state'] == 'candidate'
-    assert not p.calls
-    row = receipt(subtitle_intent=1)
-    p.native.external_subtitle(row)
-    drain(p.native.subtitle_lookup)
-    p.native.cancel_external_subtitle_lookup()
-    assert p.native.subtitle_lookup.request(row)['state'] == 'unavailable'
-    assert p.native.subtitle_fallback.cancel.is_set()
-    assert len(fallback) == 3
-
-
-def test_real_native_profile_revoke_cannot_return_to_old_host(native_host):
-    p = native_host
-    p.native.subtitle_lookup.request(receipt())
-    drain(p.native.subtitle_lookup)
-    p.native.subtitle_lookup.request(receipt())
-    p.profile[0] = False
-    p.native.subtitle_lookup.request(receipt())
-    drain(p.native.subtitle_lookup)
-    assert p.native.subtitle_lookup.request(receipt())['state'] == 'unavailable'
-    p.profile[0] = True
-    p.native.subtitle_lookup.request(receipt(native_instance='instance-b'))
-    assert p.native.subtitle_lookup.worker is None
-    assert len(p.calls) == 1
+    seen = []
+    def serve(method, body, account):
+        seen.append((method, account))
+        return dict(component=descriptor(), state='ready', account_scope=dict(account))
+    host.preparation = SimpleNamespace(request=serve)
+    bound = prepared_sessions.from_host(host, first)
+    assert bound.call('status', {})['account_scope'] == first
+    accounts.logout(first)
+    second = accounts.install(credential(), accounts.snapshot())
+    assert second != first
+    with pytest.raises(RuntimeError):
+        bound.call('status', {})
+    fresh = prepared_sessions.from_host(host, second)
+    active[0] = False
+    with pytest.raises(RuntimeError):
+        fresh.call('status', {})
+    active[0] = True
+    with pytest.raises(RuntimeError):
+        fresh.call('status', {})
+    assert seen == [('status', first)]
 
 
 def test_inflight_runtime_token_replacement_permanently_revokes_bound_session(tmp_path):

@@ -1,4 +1,4 @@
-"""Independent account-generation audit through the native preparation client.
+"""Independent account-generation audit through the standard playback preparation client.
 
 Only Kodi method importing and the IPC transport/owner queue are substituted.
 AccountManager, Host admission, client scope selection, Session, Intake and
@@ -25,7 +25,7 @@ from bobbi_core import preparation_client, direct_cloud, direct_cloud_client
 from bobbi_core.account_readiness import AccountReadiness
 from bobbi_core.capabilities import descriptor
 from bobbi_core.ledger import Ledger
-from bobbi_core.playback_owner import PlaybackOwner
+from bobbi_platform.standard_session import StandardSession
 from bobbi_core.preparation_host import Lease, Session
 from bobbi_core.preparation_intake import Intake
 from bobbi_platform.host import Host
@@ -35,18 +35,22 @@ from test_accounts import credential, logged_in
 
 
 @pytest.fixture
-def native_prepare(tmp_path, monkeypatch):
+def stock_prepare(tmp_path, monkeypatch):
     accounts, initial = logged_in(tmp_path)
-    clock, notices, logs, calls = [100.], [], [], []
+    calls = []
     host = Host(tmp_path / 'host')
     host.accounts = accounts
-    native = PlaybackOwner(boot_id='fixture-native')
     request = 'a' * 32
-    snapshot = native.select(native.boot_id, 0, request, 'bt:' + 'b' * 40)
-    native.bind_file(native.boot_id, snapshot['epoch'], request,
-                     'bt:' + 'b' * 40, 'bt:' + 'b' * 40 + '|file')
-    # Bypass only actor queue scheduling, retaining actual native owner state.
-    host._owner_request = lambda body: native.snapshot()
+    actor = StandardSession(accounts)
+    data = dict(request_id=request, selection_policy='exact', mode='movies',
+                ids={'tmdb_id': 1}, title='Fixture', source_title='Fixture.2025', _account=initial,
+                resolved_backend='local_torrserver', url='http://127.0.0.1/fixture.mkv',
+                file_evidence='AUTO_VERIFIED_FILE', info_hash='b'*40, file_id=1, torrent_path='Fixture.2025.mkv',
+                _torrent=dict(info_hash='b'*40, file=dict(id=1, path='Fixture.2025.mkv', length=16384)))
+    actor.select(request, initial)
+    assert actor.register(request, data)['accepted']
+    assert actor.observe(request, data['url'], 1., 120.)
+    host._owner_request = actor.dispatch
     accounts.subscribe(host._account_changed)
     ledgers, queues = [], []
     sessions = {}
@@ -96,132 +100,77 @@ def native_prepare(tmp_path, monkeypatch):
                 stub.__path__ = [str(ROOT / 'addons/plugin.video.bobbi/lib')]
             monkeypatch.setitem(sys.modules, name, stub)
     monkeypatch.setitem(sys.modules, 'bobbi_core.preparation_client', preparation_client)
-    path = ROOT / 'addons/plugin.video.bobbi/lib/native_player.py'
-    source = ast.parse(path.read_text(encoding='utf-8'))
-    cls = next(n for n in source.body if isinstance(n, ast.ClassDef) and n.name == 'JacktookPLayer')
-    names = {'start_cinema_preparation', '_preparation_diagnostic'}
-    methods = [n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name in names]
-    data = dict(request_id=request, selection_policy='exact', is_torrent=True, mode='movie',
-                ids={'tmdb_id': 1}, title='Fixture', source_title='Fixture.2025',
-                info_hash='b' * 40)
-    target = dict(request_id=request, session=request, source_info_hash='b' * 40,
-                  torrent_file_id=1, torrent_path='Fixture.2025.mkv', torrent_file_bytes=16384)
-
-    class InlineThread:
-        def __init__(self, target, **kwargs): self.target = target
-        def start(self): self.target()
-
-    env = dict(monotonic=lambda: clock[0], loads=json.loads, re=re, Thread=InlineThread,
-        get_property=lambda key: json.dumps(target) if key == 'bobbi_cinema_target' else '',
-        kodilog=lambda value, **kwargs: logs.append(value),
-        notification=lambda value, **kwargs: notices.append(value),
-        xbmc=SimpleNamespace(LOGINFO=1, LOGWARNING=2))
-    exec(compile(ast.Module(body=methods, type_ignores=[]), str(path), 'exec'), env)
-    player = SimpleNamespace(data=data, playback_session_id=request, _cinema_cancel=Event())
     from bobbi_platform.prepared_sessions import PreparedSession
-    player.prepared_session = PreparedSession(tmp_path,
-        lambda *a, **kw: runtime.call(*a, **kw), initial, host.check_profile)
-    player._owns_playback_session = lambda: not native.snapshot()['desired']['cancelled']
-    for name in names:
-        setattr(player, name, MethodType(env[name], player))
-    state = SimpleNamespace(accounts=accounts, initial=initial, host=host, native=native,
-        player=player, clock=clock, calls=calls, session_for=session_for, logs=logs)
+    prepared = PreparedSession(tmp_path, lambda *a, **kw: runtime.call(*a, **kw), initial, host.check_profile)
+    state = SimpleNamespace(accounts=accounts, initial=initial, host=host, actor=actor, data=data,
+        prepared=prepared, calls=calls, session_for=session_for, lost=lost)
     try:
         yield state
     finally:
-        for queue in queues: queue.close()
-        for ledger in ledgers: ledger.close()
+        actor.close()
+        for queue in queues:
+            queue.close()
+        for ledger in ledgers:
+            ledger.close()
 
 
-@pytest.mark.parametrize('kind', ['bt', 'mdsub'])
 @pytest.mark.parametrize('transition', ['renewal', 'switch', 'logout_return'])
-def test_lost_intake_retry_cannot_transfer_old_playback_work_to_new_account(native_prepare, kind, transition):
-    p = native_prepare
-    if kind == 'mdsub':
-        p.player.data.update(is_torrent=False, direct_source=dict(provider='mdsub',
-            guid='mdsub:' + 'c' * 64, locator='https://pan.mdsub.top/api/raw?fixture',
-            title='Fixture.2025.mkv', size=16384))
-    p.player.start_cinema_preparation()
-    method = 'catalog_prepare' if kind == 'mdsub' else 'prepare'
-    assert p.calls == ([] if kind == 'mdsub' else [(method, p.initial)])
-    assert not getattr(p.player, '_direct_prepare_sent' if kind == 'mdsub' else '_cinema_prepare_sent', False)
-    if transition == 'renewal':
-        after = p.accounts.install(credential(suffix='new-session'), p.initial)
-        assert after == p.initial
-    elif transition == 'switch':
-        after = p.accounts.install(credential('456'), p.initial)
-    else:
-        p.accounts.logout(p.initial)
-        after = p.accounts.install(credential(), p.accounts.snapshot())
-        assert after['account_id'] == p.initial['account_id'] and after != p.initial
-    p.clock[0] += 30
-    p.player.start_cinema_preparation()
-    # Changing the cloud account is not a user Stop for the independent BT or
-    # public HTTP playback. Only its old cloud side work must lose admission.
-    assert not p.player._cinema_cancel.is_set()
-    assert p.player._owns_playback_session()
-    if kind == 'mdsub':
-        assert not p.calls
-    elif transition == 'renewal':
-        assert [m for m, _ in p.calls].count(method) == 1
-        assert getattr(p.player, '_direct_prepare_sent' if kind == 'mdsub' else '_cinema_prepare_sent')
-    else:
-        assert not [(m, scope) for m, scope in p.calls if scope == after], (
-            'old playback background work was rebound to a new account generation', p.calls)
+def test_unconfirmed_durable_intent_never_repeats_or_follows_another_account(stock_prepare, transition, monkeypatch):
+    p = stock_prepare
+    call = runtime.call
+    def lost_then_rotate(action, body, **kwargs):
+        try:
+            return call(action, body, **kwargs)
+        except OSError:
+            if transition == 'renewal':
+                p.accounts.install(credential(suffix='renewed'), p.initial)
+            elif transition == 'switch':
+                p.accounts.install(credential('456'), p.initial)
+            else:
+                p.accounts.logout(p.initial)
+                p.accounts.install(credential(), p.accounts.snapshot())
+            raise
+    monkeypatch.setattr(runtime, 'call', lost_then_rotate)
+    intent = preparation_client.playback_intent(p.data)
+    assert intent and p.lost == [True]
+    outcome = preparation_client.submit_verified(p.prepared, intent, Event())
+    assert outcome is (transition == 'renewal')
+    assert p.calls == [('prepare', p.initial)] + ([('status', p.initial)] if outcome else [])
+    assert p.session_for(p.initial).intake.status(intent['request_id'])['state'] == 'queued'
 
 
-@pytest.mark.parametrize('kind', ['bt', 'mdsub'])
-@pytest.mark.parametrize('scope_state', ['selected', 'unknown', 'legacy_retry'])
-def test_existing_or_unknown_playback_scope_never_adopts_new_account(native_prepare, kind, scope_state):
-    p = native_prepare
-    if kind == 'mdsub':
-        p.player.data.update(is_torrent=False, direct_source=dict(provider='mdsub',
-            guid='mdsub:' + 'c' * 64, locator='https://pan.mdsub.top/api/raw?fixture',
-            title='Fixture.2025.mkv', size=16384))
-    if scope_state == 'selected':
-        p.player.data['_account'] = deepcopy(p.initial)
-    elif scope_state == 'unknown':
-        p.player.data['_account'] = None
-    else:
-        setattr(p.player, '_direct_prepare_attempts' if kind == 'mdsub' else '_cinema_prepare_attempts', 1)
-    p.accounts.install(credential('456'), p.initial)
-    p.player.start_cinema_preparation()
+@pytest.mark.parametrize('field', ['request', 'file', 'evidence', 'cancelled', 'stale_account', 'profile'])
+def test_recheck_before_preparation_requires_the_original_current_file(stock_prepare, field):
+    p = stock_prepare
+    intent = preparation_client.playback_intent(p.data)
+    if field == 'request':
+        intent['request_id'] = 'd' * 32
+    if field == 'file':
+        intent['selected']['torrent_path'] = 'other.mkv'
+    if field == 'evidence':
+        p.actor.current['data']['file_evidence'] = 'USER_CONFIRMED_FILE'
+    if field == 'cancelled':
+        p.actor.retire('CANCELLED')
+    if field == 'stale_account':
+        p.accounts.install(credential('456'), p.initial)
+    if field == 'profile':
+        p.host.profile_current = lambda: False
+    assert not preparation_client.submit_verified(p.prepared, intent, Event())
     assert not p.calls
-    assert not p.player._cinema_cancel.is_set()
-    assert p.player._owns_playback_session()
-
-
-def test_failed_initial_capture_is_retained_not_replaced_by_later_login(native_prepare, monkeypatch):
-    p, calls = native_prepare, []
-    original = runtime.call
-    def unavailable(action, body, **kwargs):
-        calls.append(action)
-        if action == 'account_status':
-            raise OSError('fixture status transport unavailable')
-        return original(action, body, **kwargs)
-    monkeypatch.setattr(runtime, 'call', unavailable)
-    p.player.start_cinema_preparation()
-    assert p.player.data['_account'] is None
-    monkeypatch.setattr(runtime, 'call', original)
-    p.accounts.install(credential('456'), p.initial)
-    p.clock[0] = p.player._cinema_prepare_due
-    p.player.start_cinema_preparation()
-    assert calls == ['account_status'] and not p.calls
-    assert not p.player._cinema_cancel.is_set()
 
 
 @pytest.mark.parametrize('method', ['prepare', 'advance', 'status', 'resolve', 'font_preflight',
                                     'catalog_prepare', 'catalog_status', 'catalog_resolve'])
-def test_explicit_client_scope_is_not_replaced_even_before_first_host_call(native_prepare, method):
-    p = native_prepare
+def test_explicit_client_scope_is_not_replaced_even_before_first_host_call(stock_prepare, method):
+    p = stock_prepare
     p.accounts.install(credential('456'), p.initial)
     with pytest.raises(AccountError, match='ACCOUNT_CHANGED'):
         preparation_client.call(method, {}, expected_account=p.initial, host_call=runtime.call)
     assert not p.calls
 
 
-def test_capture_returns_copies_without_importing_current_account(native_prepare, monkeypatch):
-    p = native_prepare
+def test_capture_returns_copies_without_importing_current_account(stock_prepare, monkeypatch):
+    p = stock_prepare
     data = {'_account': deepcopy(p.initial)}
     def forbidden(*args, **kwargs):
         pytest.fail('existing scope must not query current account')
@@ -234,25 +183,25 @@ def test_capture_returns_copies_without_importing_current_account(native_prepare
 
 
 @pytest.mark.parametrize('scope', [None, {}, {'epoch': 1}])
-def test_invalid_explicit_scope_never_becomes_default_account(native_prepare, scope):
+def test_invalid_explicit_scope_never_becomes_default_account(stock_prepare, scope):
     with pytest.raises(AccountError, match='ACCOUNT_SCOPE_INVALID'):
         preparation_client.call('status', {}, expected_account=scope)
-    assert not native_prepare.calls
+    assert not stock_prepare.calls
 
 
-def test_explicit_scope_cannot_fall_back_to_unscoped_legacy_socket(native_prepare):
+def test_explicit_scope_cannot_fall_back_to_unscoped_legacy_socket(stock_prepare):
     with pytest.raises(ValueError, match='Account-scoped'):
         preparation_client.call('status', {}, socket_path='fixture-unused.sock',
-                                expected_account=native_prepare.initial)
-    assert not native_prepare.calls
+                                expected_account=stock_prepare.initial)
+    assert not stock_prepare.calls
 
 
 @pytest.mark.parametrize('operation', ['resolve', 'catalog_resolve', 'font_preflight'])
 @pytest.mark.parametrize('transition', ['renewal', 'switch', 'logout_return'])
-def test_retrying_read_clients_keep_original_scope_through_real_host(native_prepare, monkeypatch,
+def test_retrying_read_clients_keep_original_scope_through_real_host(stock_prepare, monkeypatch,
                                                                     operation, transition):
-    p = native_prepare
-    data = p.player.data
+    p = stock_prepare
+    data = p.data
     entry = dict(key='c' * 64, state='ready', prepared_source_info_hash='b' * 40,
         prepared_file_id='123', path='/Fixture.mkv', bytes=16384, prepared_version_key='d' * 64,
         proof='fixture-proof', source={'size': 16384}, file={'path': '/Fixture.mkv'})
@@ -311,10 +260,10 @@ def source_functions(relative, names, namespace):
 
 
 @pytest.mark.parametrize('representation', ['pending_direct', 'prepared_mirror', 'prepared_bt'])
-def test_same_account_next_episode_preserves_scope_into_real_prepare_or_resolve(native_prepare, monkeypatch,
+def test_same_account_next_episode_preserves_scope_into_real_prepare_or_resolve(stock_prepare, monkeypatch,
                                                                               representation):
-    p = native_prepare
-    current = dict(p.player.data, mode='tv', tv_data={'season': 1, 'episode': 1}, is_torrent=False,
+    p = stock_prepare
+    current = dict(p.data, mode='tv', tv_data={'season': 1, 'episode': 1}, is_torrent=False,
         _account=deepcopy(p.initial), source_title='Fixture.S01E01.Group.mkv',
         prepared_version_key='d' * 64, prepared_source_info_hash='b' * 40,
         direct_source=dict(provider='mdsub', guid='mdsub:' + 'a' * 64,
@@ -381,43 +330,3 @@ def test_same_account_next_episode_preserves_scope_into_real_prepare_or_resolve(
             version_key=following['prepared_version_key']))
         assert preparation_client.resolve_entry(prepared, index, following, host_call=runtime.call) == following
         assert p.calls == [('resolve', p.initial)]
-
-
-@pytest.mark.parametrize('url', ['https://public.example.invalid/movie.mkv',
-                               'plugin://plugin.video.bobbi.torrent/play'])
-@pytest.mark.parametrize('continuation', [False, True])
-def test_failed_scope_capture_does_not_block_independent_native_video_entry(native_prepare, monkeypatch, url,
-                                                                          continuation):
-    p = native_prepare
-    path = ROOT / 'addons/plugin.video.bobbi/lib/native_player.py'
-    tree = ast.parse(path.read_text(encoding='utf-8'))
-    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'JacktookPLayer')
-    method = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == 'run')
-    played = []
-    env = dict(kodilog=lambda *a, **k: None, xbmc=SimpleNamespace(LOGWARNING=2),
-               close_busy_dialog=lambda: None, make_listing=lambda data: dict(data))
-    exec(compile(ast.Module(body=[method], type_ignores=[]), str(path), 'exec'), env)
-    player = SimpleNamespace(_cinema_cancel=Event(), _was_superseded=False)
-    def constants(data):
-        player.data = dict(data)
-        player.url = data['url']
-    player.set_constants = constants
-    player._activate_playback_session = lambda: True
-    player._cinema_phase = lambda phase: None
-    player.clear_playback_properties = lambda: None
-    player._is_trakt_tracking_excluded = lambda: True
-    player._drain_nextep_queue = lambda: False
-    player.play_video = lambda item: played.append(item['url'])
-    player.run_error = lambda error: pytest.fail('independent video failed: ' + type(error).__name__)
-    requests = []
-    def unavailable(*args, **kwargs):
-        requests.append(args)
-        raise OSError('fixture account status unavailable')
-    monkeypatch.setattr(runtime, 'call', unavailable)
-    player.prepared_session = SimpleNamespace(capture_account=lambda data, allow_capture:
-        preparation_client.capture_account(data, allow_capture, host_call=unavailable))
-    env['run'](player, dict(selection_policy='exact', url=url, mode='movie', playnext_context=continuation))
-    assert played == [url]
-    assert player.data['_account'] is None
-    assert not player._cinema_cancel.is_set()
-    assert len(requests) == (0 if continuation else 1)

@@ -6,7 +6,6 @@ import time
 
 from .account_manager import AccountManager, AccountError
 from .runtime import Runtime
-from bobbi_core.file_evidence import PLAY_ONCE_EVIDENCE
 from bobbi_core.server_ref import PROVIDERS as SERVER_PROVIDERS
 
 
@@ -704,16 +703,10 @@ class Host:
             # bridge never fabricates a completed file, subtitle or font proof.
             scope = self.accounts.require_current(body['account'])
             if body['method'] in ('prepare', 'advance'):
-                # Only the bound player can grant automatic preparation.
-                # UI properties and a manual file choice cannot manufacture it.
-                snapshot = self._owner_request({'operation': 'snapshot'})
-                desired = snapshot.get('desired') or {}
-                if (not isinstance(body['body'], dict)
-                        or body['body'].get('request_id') != desired.get('request_id')
-                        or desired.get('cancelled')
-                        or (snapshot.get('adapter') == 'standard'
-                            and desired.get('file_evidence') != 'AUTO_VERIFIED_FILE')
-                        or desired.get('file_evidence') in PLAY_ONCE_EVIDENCE):
+                # This exact automatic selection must already have a matching
+                # Kodi item and playback clock. Never adopt a replacement login.
+                check = dict(operation='preparation_current', method=body['method'], account=scope, intent=body['body'])
+                if self._owner_request(check) is not True:
                     raise ValueError('PREPARATION_CURRENT_VERIFIED_SELECTION_REQUIRED')
             return self.preparation.request(body['method'], body['body'], scope)
         if action == 'status' and not body:

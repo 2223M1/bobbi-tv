@@ -262,4 +262,5 @@ def test_emby_rail_bypasses_prepare_catalog_and_fast_exits_without_registry(monk
 
 def test_addon_version_write_is_skipped_when_already_current():
     src = (ROOT / "addons/plugin.video.bobbi/lib/services/background_service.py").read_text(encoding="utf-8")
-    assert 'if get_setting("addon_version") != ADDON_VERSION else None' in src
+    assert 'set_setting("addon_version"' not in src
+    assert "set_setting('addon_version'" not in src
