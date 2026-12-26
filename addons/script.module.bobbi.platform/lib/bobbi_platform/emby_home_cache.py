@@ -33,8 +33,11 @@ def _card(record):
     # can contain authenticated streams, filenames and embedded HTTP headers.
     card = {k: record[k] for k in ('ProductionYear', 'IndexNumber', 'ParentIndexNumber', 'RunTimeTicks')
             if type(record.get(k)) is int and 0 <= record[k] < 2**63}
-    if record['Type'] not in ('Movie', 'Episode') or record.get('IsFolder') is True:
+    if record['Type'] not in ('Movie', 'Episode', 'Series', 'Season', 'BoxSet', 'Genre', 'Folder',
+                              'CollectionFolder', 'UserView', 'MusicVideo', 'Video'):
         raise ValueError
+    if record.get('IsFolder') is True:
+        card['IsFolder'] = True
     card.update(Id=identifier(record['Id']), Type=record['Type'])
     for key, limit in (('Name', 512), ('SeriesName', 512), ('Overview', 4096)):
         if isinstance(record.get(key), str):
@@ -70,13 +73,13 @@ def _cache_body(created, partial, pages, sources):
 class HomeCache:
     """A cache miss always falls back to the normal authenticated page read."""
 
-    def __init__(self, profile, window, rail, revision, binding, sources):
+    def __init__(self, profile, window, rail, revision, binding, sources, *, view=()):
         root = profile.root()
         self.path = root / (rail + '.cache')
         self.window = window
         self.prop = 'Bobbi.Rail.Revision.' + rail
         self.revision = revision
-        self.scope = json.dumps([str(root), str(profile.root('plugin.video.bobbi')), rail, revision, binding,
+        self.scope = json.dumps([str(root), str(profile.root('plugin.video.bobbi')), rail, revision, binding, view,
                                  [(s.id, rev) for s, rev in sources]]).encode()
         try:
             self.key = _key(root, self.scope)
@@ -146,8 +149,9 @@ class HomeCache:
         # No Kodi handle probes after endOfDirectory. A switch during
         # publication invalidates even a successfully submitted listing.
         try:
+            from .emby_directory_fence import same_emby_binding
             if (self.ticket is None or self.path.is_symlink() or stopped() or not self.profile.is_current()
-                    or store.emby_binding()[1] != self.binding
+                    or not same_emby_binding(store, self.binding)
                     or any(store.source_snapshot(s.id) != (s, rev) for s, rev in self.sources)):
                 return
             body = _cache_body(created, partial, pages, self.sources)

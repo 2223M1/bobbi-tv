@@ -13,6 +13,7 @@ from uuid import uuid4
 from .account_manager import AccountManager, AccountError
 from .runtime import Runtime
 from bobbi_core.file_evidence import PLAY_ONCE_EVIDENCE
+from bobbi_core.server_ref import PROVIDERS as SERVER_PROVIDERS
 
 
 _OWNER_ADMISSION = .25
@@ -225,12 +226,20 @@ class Host:
                 raise ValueError('RUNTIME_NOT_READY')
             if self.emby_invalidation is None:
                 from .emby_session import EmbyInvalidationHub
-                self.emby_invalidation = EmbyInvalidationHub(self.root)
+                self.emby_invalidation = EmbyInvalidationHub(self.root, observe_server=self._observe_server)
             if playback and self.emby_sessions is None:
                 from .emby_session import EmbySessionReporter
-                self.emby_sessions = EmbySessionReporter(self.root, self.emby_invalidation)
+                self.emby_sessions = EmbySessionReporter(self.root, self.emby_invalidation, current=self.check_profile)
                 self.playback_observers.append(self.emby_sessions.on_playback_event)
             return self.emby_invalidation, self.emby_sessions
+
+    def _observe_server(self, source_id, generation, item_ids):
+        """A push is only a refresh hint. Never create an index just for online browsing."""
+        if self.stopping.is_set() or not self.check_profile():
+            return
+        if self.catalog is None and not (self.root / 'media-index.sqlite3').is_file():
+            return
+        self._catalog().observe_server(source_id, generation, item_ids)
 
     def emby_widget_sources(self):
         """Worker-only snapshot. Never expose credentials to the widget, even transiently."""
@@ -241,7 +250,7 @@ class Host:
             store = Registry(path, read_only=True, timeout=0.05)
             try:
                 sources = tuple((src.id, store.source_snapshot(src.id)[1]) for src in store.sources(kind='media_server')
-                                if src.metadata.get('provider') == 'emby'
+                                if src.metadata.get('provider') in SERVER_PROVIDERS
                                 and src.password)
             finally:
                 store.close()
@@ -252,12 +261,14 @@ class Host:
     def emby_widget_revision(self, source_id, generation):
         hub, _ = self._emby_runtime(playback=False)
         hub.ensure_ws_listener(source_id, generation)
-        return hub.poll_server_digest(source_id, generation)['revision']
+        # A visible widget samples memory only. A missing WebSocket must not
+        # turn every Kodi idle tick into an authenticated server poll.
+        return hub.snapshot(source_id, generation)['revision']
 
     def _maybe_attach_emby_observer(self, data):
         if isinstance(data, dict):
             meta = data.get('_owned_source')
-            if isinstance(meta, dict) and meta.get('provider') == 'emby':
+            if isinstance(meta, dict) and meta.get('provider') in SERVER_PROVIDERS:
                 self._emby_runtime()
 
     def bind_owner(self, dispatch, account_changed=None):
@@ -604,7 +615,16 @@ class Host:
                 raise PanError('PAN_ACCOUNT_CHANGED')
             hub, _ = self._emby_runtime(playback=False)
             sid, gen = scope_val['source_id'], scope_val['generation']
-            client, _ = _load_emby_client(self.root, sid, gen)
+            client, saved = _load_emby_client(self.root, sid, gen)
+            if (any(saved[key] != scope_val.get(key) for key in ('provider', 'server_id', 'user_id'))
+                    or saved['provider'] == 'plex' and op in ('favorite', 'unfavorite')):
+                raise PanError('PAN_SCOPE_INVALID')
+            def before_write():
+                if (self.stopping.is_set() or not self.check_profile()
+                        or self.playback_accounts is None or not self.playback_accounts.is_current(scope_val)):
+                    raise PanError('PAN_ACCOUNT_CHANGED')
+
+            client.before_write = before_write
             try:
                 with client.session.budget(8):
                     if op in ('played', 'unplayed'):
@@ -747,7 +767,7 @@ class Host:
             data_obj = payload.get('data')
             meta = payload.get('source_meta') or (data_obj.get('_owned_source') if isinstance(data_obj, dict) else None)
             req_id = payload.get('request_id')
-            if isinstance(meta, dict) and meta.get('provider') == 'emby' and isinstance(req_id, str) and req_id:
+            if isinstance(meta, dict) and meta.get('provider') in SERVER_PROVIDERS and isinstance(req_id, str) and req_id:
                 record_now = False
                 with self.lock:
                     if req_id not in self._emby_av_recorded:

@@ -244,6 +244,18 @@ class Registry:
         sources, bindings = self._server_bindings()
         return tuple((source, bindings[source.metadata['provider']][0] is source) for source in sources)
 
+    def server_selections(self):
+        """Small, credential-free home fence. Avoid decoding the registry on every card."""
+        try:
+            rows = self.db.execute(
+                "SELECT m.key, m.value, r.value FROM metadata m "
+                "LEFT JOIN metadata r ON r.key='source_revision:' || m.value "
+                "WHERE m.key IN ('emby_active_source','jellyfin_active_source','plex_active_source') "
+                "ORDER BY m.key")
+            return tuple(rows)
+        except sqlite3.Error as error:
+            raise self._storage_error(error) from None
+
     def emby_art_key(self):
         """Profile-private signing key. Only the first page with artwork creates it."""
         key = 'emby_art_signing_v1'

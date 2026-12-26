@@ -49,6 +49,7 @@ from .libraries import Registry
 from .owned_playback import emby_source_scope, register_next_resolver
 from .pan_accounts import PanError
 from .server_emby import Client, static_original_url
+from .server_online import connection, initial_progress, online_client
 
 
 def _load_emby_client(root: Path, source_id: str, generation: str, *, session_factory=None) -> tuple[Client, dict]:
@@ -71,22 +72,11 @@ def _load_emby_client(root: Path, source_id: str, generation: str, *, session_fa
                 raise PanError('PAN_ACCOUNT_CHANGED') from exc
             except OSError as exc:
                 raise PanError('PAN_STORAGE_UNAVAILABLE') from exc
-    if (
-        not matched_gen
-        or src.kind != 'media_server'
-        or src.metadata.get('provider') != 'emby'
-        or not src.password
-    ):
+    if not matched_gen:
         raise PanError('PAN_ACCOUNT_CHANGED')
-    saved = {
-        'provider': 'emby',
-        'location': src.location,
-        'token': src.password,
-        'server_id': src.metadata['server_id'],
-        'user_id': src.metadata['user_id'],
-    }
+    saved = connection(src)
     session = session_factory(saved) if session_factory is not None else None
-    return Client('emby', saved, session=session), saved
+    return online_client(saved, session=session), saved
 
 
 MAX_SEASON_LOOKUP_PAGE = 10000
@@ -417,6 +407,10 @@ def resolve_next_episode_result(
     try:
         root_path = Path(root_str)
         client, saved = _load_emby_client(root_path, source_id, generation)
+        provider = saved.get('provider', 'emby')
+        if any(meta.get(key, saved.get(key)) != saved.get(key)
+               for key in ('server_id', 'user_id')) or meta.get('provider', provider) != provider:
+            return NextResolution('error', detail='PAN_ACCOUNT_CHANGED')
         raw_series_id = spec.get('series_id') or meta.get('series_id')
         raw_item_id = spec.get('item_id') or meta.get('item_id')
         series_id = raw_series_id if isinstance(raw_series_id, str) and raw_series_id else None
@@ -539,13 +533,14 @@ def resolve_next_episode_result(
     ticks = detail.get('RunTimeTicks')
     duration = (ticks // TICKS_PER_SECOND) if type(ticks) is int and ticks > 0 else 0
     scope = emby_source_scope(
-        source_id=source_id,
+        provider=provider, source_id=source_id,
         generation=generation,
         server_id=saved['server_id'],
         user_id=saved['user_id'],
     )
     owned_source = {
-        'provider': 'emby',
+        'provider': provider,
+        **initial_progress(detail),
         'server_id': saved['server_id'],
         'user_id': saved['user_id'],
         'source_id': source_id,

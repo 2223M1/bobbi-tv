@@ -13,6 +13,7 @@ from urllib.request import Request
 import zlib
 
 from bobbi_core.artwork import _configuration
+from bobbi_core.server_ref import PROVIDERS
 from .libraries import Registry
 from .server_http import Session, address
 
@@ -93,7 +94,16 @@ def poster_factory(root, source_id, generation, store):
             return ''
         if sign is None:
             try:
-                sign = _signer(store.emby_art_key())
+                try:
+                    key = store.emby_art_key()
+                except ValueError:
+                    # The first visible poster may come from a read-only Home
+                    # listing. Bootstrap the key once under the same profile.
+                    if not getattr(store, 'read_only', False):
+                        raise
+                    with closing(Registry(root / 'libraries.sqlite3', timeout=0)) as writable:
+                        key = writable.emby_art_key()
+                sign = _signer(key)
             except (OSError, ValueError):
                 sign = False
         if not sign:
@@ -178,19 +188,31 @@ def thumbnail_type(raw, declared):
 
 def fetch_primary(source, item, tag, deadline, current):
     """Verify the user-scoped item still advertises this tag, then GET the fixed image route."""
-    session = Session('emby', source.location, source.password)
+    provider = source.metadata['provider']
+    if provider == 'plex':
+        from .server_online import connection, online_client
+        client = online_client(connection(source))
+        session = client.session
+    else:
+        session = Session(provider, source.location, source.password)
     if not _has_verified_primary_tag(source, item, tag):
         with session.budget(max(.01, deadline-time.monotonic())):
-            data = session.request('/Users/' + source.metadata['user_id'] + '/Items/' + item,
-                                   query={'EnableImageTypes':'Primary', 'ImageTypeLimit':1})
+            if provider == 'plex':
+                data = client._item(item)
+            else:
+                data = session.request('/Users/' + source.metadata['user_id'] + '/Items/' + item,
+                                       query={'EnableImageTypes': 'Primary', 'ImageTypeLimit': 1})
         if (not isinstance(data, dict) or data.get('Id') != item or type(data.get('ImageTags')) is not dict
                 or data['ImageTags'].get('Primary') != tag or not current()):
             raise ValueError('IMAGE_CHANGED')
         note_verified_primary_tag(source.location, source.password, source.metadata['user_id'], item, tag)
     elif not current():
         raise ValueError('IMAGE_CHANGED')
-    url = address(session.base, '/Items/' + item + '/Images/Primary') + '?' + urlencode({
-        'tag':tag, 'MaxWidth':440, 'MaxHeight':660})
+    if provider == 'plex':
+        url = address(session.base, '/library/metadata/' + item + '/thumb/' + tag)
+    else:
+        url = address(session.base, '/Items/' + item + '/Images/Primary') + '?' + urlencode({
+            'tag': tag, 'MaxWidth': 440, 'MaxHeight': 660})
     req = Request(url, headers=dict(session.headers(), Accept='image/jpeg, image/png, image/webp',
                   **{'Accept-Encoding':'identity', 'Cache-Control':'no-store'}))
     with session.opener.open(req, timeout=min(4, max(.01, deadline - time.monotonic()))) as reply:
@@ -226,9 +248,11 @@ def reader(root, current, fetch=fetch_primary):
             with closing(Registry(root / 'libraries.sqlite3', read_only=True)) as store:
                 if not hmac.compare_digest(match[5], _signer(store.emby_art_key())(path.rsplit('/', 1)[0])):
                     raise ValueError('IMAGE_SCOPE')
-                source, (_, sid, rev) = store.emby_binding()
-            if (source is None or (sid, rev) != (source_id, generation) or source.kind != 'media_server'
-                    or source.metadata['provider'] != 'emby'):
+                # The signature names one account, including non-default
+                # accounts represented in a mixed Home rail.
+                source, rev = store.source_snapshot(source_id)
+            if (rev != generation or source.kind != 'media_server' or not source.password
+                    or source.metadata['provider'] not in PROVIDERS):
                 raise ValueError('IMAGE_SCOPE')
             return source
         source = snapshot()

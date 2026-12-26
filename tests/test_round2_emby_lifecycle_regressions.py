@@ -118,6 +118,8 @@ def test_progress_storage_retry_waits_and_retains_latest_position(tmp_path):
         request=lambda path, **kw: sent.append((path, kw['data']['PositionTicks'])),
     ))
 
+    client._item = lambda _: {'UserData': {'Played': False, 'PlaybackPositionTicks': 0}}
+
     def load(*_args):
         if blocked[0]:
             blocked_calls.append(clock[0])
@@ -247,7 +249,8 @@ def test_standard_unavailable_clock_does_not_clear_remote_resume(tmp_path, valid
 def test_observed_zero_is_still_a_valid_start_over(tmp_path):
     sent = []
     client = SimpleNamespace(session=SimpleNamespace(budget=lambda *_: nullcontext(),
-        request=lambda path, **kw: sent.append((path, kw['data']['PositionTicks']))))
+        request=lambda path, **kw: sent.append((path, kw['data']['PositionTicks']))),
+        _item=lambda _: {'UserData': {'PlaybackPositionTicks': 0, 'Played': False}})
     hub = mod.EmbyInvalidationHub(tmp_path)
     reporter = mod.EmbySessionReporter(tmp_path, hub, client_loader=lambda *_: (client, {}),
                                        start_worker=False)
@@ -291,8 +294,11 @@ def test_uncertain_stopped_requires_exact_complete_baseline(tmp_path, position, 
             raise PanError('PAN_NETWORK_ERROR')
         sent.append(path)
 
+    # The failure happens on Stopped. Only the *retry* sees the changed or
+    # incomplete remote state. Earlier reads establish the real baseline.
+    remote = {'PlaybackPositionTicks': position * mod.TICKS_PER_SECOND, 'Played': False}
     client = SimpleNamespace(session=SimpleNamespace(budget=lambda *_: nullcontext(), request=request),
-                             _item=lambda _iid: {'UserData': fresh})
+                             _item=lambda _iid: {'UserData': remote})
     hub = mod.EmbyInvalidationHub(tmp_path)
     reporter = mod.EmbySessionReporter(tmp_path, hub, client_loader=lambda *_: (client, {}),
                                        start_worker=False)
@@ -303,6 +309,7 @@ def test_uncertain_stopped_requires_exact_complete_baseline(tmp_path, position, 
         reporter.on_playback_event(_event('TERMINAL', 900))
         reporter.drain_once(flush_pending=False)
         assert reporter._pending_stops
+        remote = fresh
         blocked[0] = False
         sent.clear()
         reporter._flush_pending_stops()

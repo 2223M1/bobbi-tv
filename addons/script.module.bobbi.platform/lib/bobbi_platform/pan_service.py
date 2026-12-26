@@ -9,6 +9,7 @@ from threading import Event, Lock, RLock
 import time
 from uuid import uuid4
 
+from bobbi_core.server_ref import PROVIDERS as SERVERS
 from .pan_accounts import PROVIDERS, SERVER_PROVIDERS, PanAccounts, PanError, scope, scope_key
 from .pan_115_accounts import Accounts
 from .pan_providers import DESCRIPTORS, descriptor
@@ -94,7 +95,7 @@ class _StreamAccounts:
 
     def subscribe(self, listener):
         def _on_change(previous, current):
-            if type(previous) is dict and previous.get('provider') == 'emby':
+            if type(previous) is dict and previous.get('provider') in SERVERS:
                 # Browse-only Emby switches do not revoke admitted Emby source streams;
                 # real credential edits, source removal, or logout will fail is_session_current.
                 if previous.get('authenticated') and not self.servers.is_session_current(previous):
@@ -149,7 +150,7 @@ class PanService:
         for state in tuple(self.relocation_states.values()):
             if state['expected'] == previous:
                 state['cancelled_event'].set()
-        if (type(previous) is dict and previous.get('provider') == 'emby'
+        if (type(previous) is dict and previous.get('provider') in SERVERS
                 and previous.get('authenticated') and self.streams is not None
                 and not self.servers.is_session_current(previous)):
             with self.streams.lock:
@@ -718,8 +719,8 @@ class PanService:
             import json
             subject = json.dumps([expected['server_id'], expected['user_id']], separators=(',', ':'))
             op_scope = dict(
-                provider='emby',
-                account_id='emby:' + hashlib.sha256(subject.encode('ascii')).hexdigest(),
+                provider=expected['provider'],
+                account_id=expected['provider'] + ':' + hashlib.sha256(subject.encode('ascii')).hexdigest(),
                 authenticated=True,
                 epoch=0,
                 source_id=expected['source_id'],
@@ -783,12 +784,12 @@ class PanService:
             return False
         saved = self._stream_accounts.credentials(expected)
         from .server_http import Session, at_origin
-        if value['provider'] == 'emby' and 'If-Match' in headers:
+        if 'If-Match' in headers:
             headers = dict(headers)
             if not re.fullmatch(r'"[!#-~]{1,128}"', headers.pop('If-Match')):
                 return False
         return at_origin(saved['location'], url) and headers == Session(
-            expected['provider'], saved['location'], saved['token']).headers()
+            expected['provider'], saved['location'], saved['token'], device_id=saved.get('device_id')).headers()
 
     def prepare_play(self, expected, selected, request_id=None):
         from .pan_stream import body
@@ -851,10 +852,10 @@ class PanService:
             self.accounts.require_current(expected)
             if request in self.cancelled_streams:
                 raise PanError('PAN_SELECTION_CANCELLED')
-            if expected['provider'] == 'emby':
-                saved = self.servers.credentials(expected)
+            saved = self.servers.credentials(expected) if expected['provider'] in SERVERS else None
+            if saved and 'user_token' not in saved:  # Legacy Plex is bound to the live settings.
                 stream_scope = emby_source_scope(
-                    source_id=expected['source_id'],
+                    provider=expected['provider'], source_id=expected['source_id'],
                     generation=expected['generation'],
                     server_id=saved['server_id'],
                     user_id=saved['user_id'],
@@ -874,7 +875,7 @@ class PanService:
         with self.lock:
             if self.closed or entry.cancelled() or request in self.cancelled_streams:
                 raise PanError('PAN_SELECTION_CANCELLED')
-            if expected['provider'] == 'emby' and entry.pinned_original:
+            if stream_scope.get('kind') == 'emby_source' and entry.pinned_original:
                 from .source_media_http import content_fingerprint
                 url, tag = entry.pinned_original
                 fingerprint = content_fingerprint(url, body['size'], tag)
@@ -890,7 +891,7 @@ class PanService:
         expected = scope(expected, authenticated=True)
         _attempt_id(request)
         with self.lock:
-            if expected['provider'] == 'emby':
+            if expected['provider'] in SERVERS:
                 self.servers.require_session_current(expected)
             else:
                 self.accounts.require_current(expected)
@@ -899,9 +900,10 @@ class PanService:
                     entry = self.streams.records.get(request)
                     if entry is not None:
                         same_scope = entry.scope == expected or (
-                            expected['provider'] == 'emby'
+                            expected['provider'] in SERVERS
                             and type(entry.scope) is dict
                             and entry.scope.get('kind') == 'emby_source'
+                            and entry.scope.get('provider') == expected['provider']
                             and entry.scope.get('source_id') == expected['source_id']
                             and entry.scope.get('generation') == expected['generation']
                         )
@@ -945,7 +947,9 @@ class PanService:
                     authenticated=authenticated,
                     open_session=open_session,
                 )
-            expected = scope(body['expected'], 'emby', authenticated=True)
+            expected = scope(body['expected'], authenticated=True)
+            if expected['provider'] not in ('emby', 'jellyfin'):
+                raise PanError('PAN_SCOPE_INVALID')
             with self.scan_operation(expected, kind='metadata', max_requests=7, seconds=24) as operation:
                 with self._using_client(expected, operation) as client:
                     result = (
@@ -1012,7 +1016,7 @@ class PanService:
         if (
             not isinstance(source_scope, dict)
             or source_scope.get('kind') != 'emby_source'
-            or source_scope.get('provider') != 'emby'
+            or source_scope.get('provider') not in ('emby', 'jellyfin')
             or not isinstance(source_scope.get('source_id'), str)
             or not re.fullmatch(r'[0-9a-f]{32}', source_scope['source_id'])
             or not isinstance(source_scope.get('generation'), str)
@@ -1035,14 +1039,14 @@ class PanService:
         if (
             not matched
             or src.kind != 'media_server'
-            or src.metadata.get('provider') != 'emby'
+            or src.metadata.get('provider') != source_scope['provider']
             or src.metadata.get('server_id') != source_scope['server_id']
             or src.metadata.get('user_id') != source_scope['user_id']
             or not src.password
         ):
             raise PanError('PAN_ACCOUNT_CHANGED')
         saved = self.servers._credentials(src)
-        client = self.client_factory('emby', saved)
+        client = self.client_factory(saved['provider'], saved)
         with _budget(client, 24):
             result = (
                 client.open_playback_session(item_id, media_id, authenticated=authenticated)
