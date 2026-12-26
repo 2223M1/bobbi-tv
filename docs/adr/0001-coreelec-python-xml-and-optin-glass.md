@@ -1,6 +1,6 @@
 # ADR-0001：CoreELEC 发布采用纯 Python + XML 插件与按需启用的单文件 GLES2 液态玻璃
 
-- **状态**：已采纳（现行 CoreELEC 21 / Kodi 21 发布基线）
+原厂插件和可选玻璃的原则仍有效。保留独立补丁及双播放器的决定已经由 [ADR-0004](0004-stock-kodi-only.md) 取代。下文记录当时的取舍。
 - **决策范围**：CoreELEC 正式更新包（`script.bobbi.start-*.zip` 与签名组件包）的交付形态与原生补丁边界
 
 ## 背景
@@ -36,4 +36,4 @@
 
 - [架构导览](../../ARCHITECTURE.md)
 - [液态玻璃实时渲染管线](../../ui/liquid_glass/README.md)
-- [原生宿主与补丁构建说明](../../native/README.md)
+- [原厂 Kodi 的安装与播放边界](0004-stock-kodi-only.md)

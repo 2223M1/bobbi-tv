@@ -1,6 +1,6 @@
 # ADR-0003 · 保留原厂 Kodi，独立验证实时玻璃和播放适配
 
-本决策已采纳。它补充了 [ADR-0001](0001-coreelec-python-xml-and-optin-glass.md) 与 [档案边界](0002-deep-module-seams-and-profile-fencing.md)。
+[ADR-0004](0004-stock-kodi-only.md) 取代第一项中的双播放器决策。[ADR-0005](0005-stock-kodi-plugin-invocations.md) 取代第四项中的主插件解释器决策。外观验证和 [档案隔离](0002-deep-module-seams-and-profile-fencing.md) 仍然适用。
 
 ## 需要解决的问题
 

@@ -275,6 +275,30 @@ def test_local_receipt_metadata_preserves_mixed_outcomes_without_external_ci_dep
         assert receipt["device_contacted"] is False
 
 
+def test_retired_scenario_sources_are_resolvable_in_the_previous_release():
+    """Keep archived evidence distinct from tests of the current program."""
+    root = TOOL.parents[1]
+    coverage = architecture_document("interaction-coverage.json")
+    retired = coverage["retired_sources"]
+    base = retired["commit"]
+    assert base == "a76aa307a41f743d5438f5d72d611afd45a8e1bb"
+    paths = {p for scenario in coverage["scenarios"] for p in scenario["related_tests"]}
+    paths.update(row["pytest_file"] for run in coverage["local_execution_evidence"]["executions"]
+                 for row in run["selected_test_classes"])
+    assert set(retired["blobs"]) == {p for p in paths if not (root / p).is_file()}
+    for path in paths - retired["blobs"].keys():
+        repository_file(path)
+    for path, digest in retired["blobs"].items():
+        assert path.startswith(("tests/", "native/tests/")) and ".." not in path
+        assert re.fullmatch(r"[0-9a-f]{40}", digest)
+    # Source exports and shallow clones may lack the historical Git objects.
+    if (root / ".git").exists() and subprocess.run(
+            ["git", "cat-file", "-e", base], cwd=root, stderr=subprocess.DEVNULL).returncode == 0:
+        rows = subprocess.check_output(["git", "ls-tree", "-r", base, "--", *retired["blobs"]],
+                                       cwd=root, text=True)
+        assert {line.split("\t")[1]: line.split()[2] for line in rows.splitlines()} == retired["blobs"]
+
+
 def test_local_execution_references_are_reciprocal_and_counts_stay_inside_each_receipt():
     coverage = architecture_document("interaction-coverage.json")
     scenarios = {scenario["id"]: scenario for scenario in coverage["scenarios"]}
@@ -290,7 +314,8 @@ def test_local_execution_references_are_reciprocal_and_counts_stay_inside_each_r
         selected = execution["selected_test_classes"]
         assert selected and len({row["class_name"] for row in selected}) == len(selected)
         for row in selected:
-            repository_file(row["pytest_file"])
+            if row["pytest_file"] not in coverage["retired_sources"]["blobs"]:
+                repository_file(row["pytest_file"])
             assert row["class_name"] == row["pytest_file"][:-3].replace("/", ".") or row["class_name"].startswith(
                 row["pytest_file"][:-3].replace("/", ".") + ".")
             assert_reported_counts(row["reported"])

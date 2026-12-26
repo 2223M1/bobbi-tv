@@ -2,11 +2,25 @@
   "schema": 1,
   "baseline_commit": "6cd23ee627977139e16ee7b37440665f436393cb",
   "source": "Bobbi-Architecture-Convergence-Grand-Convergence-20261113.zip/Grand-Convergence/coverage-map.json",
-  "scope": "Latest offline candidate42a3729/2136 has frozen regression/build/static-graph evidence but is not deployed: read-only capacity fails and cleanup awaits approval. Device checkpoint remains35b9d61/2135. All110 scenario objects and all historical mappings stay unchanged; offline test counts do not establish complete system interaction coverage.",
-  "offline_candidate_checkpoint": {"record": "docs/architecture/validation-42a3729.json","commit": "42a3729db8de519346c1ebf9c1dc6d0cc1cd1cd1","tree": "1124dbe30c3eaf2af59f850ca4d44bb39a8a000d","sequence": 2026102136,"unique_cases": 11287,"combined_passed": 11286,"xfailed": 1,"unresolved_ordinary_skips": 0,"posix_executions_overlap": 435,"deployed": false,"device_blocker": "SpaceRequired; narrow rebuildable-cache cleanup awaits explicit approval","scenario_statuses_changed": false,"qualification": "Offline frozen candidate only; current deployed checkpoint below is unchanged."},
-  "previous_frozen_validation_record": "docs/architecture/validation-2acdba8.json",
+  "scope": "Historical checkpoints only. All 110 scenario descriptions, receipts, counts and original mappings are preserved. Use retired_sources to look up paths removed since CE2255. Current add-on ownership and tests are in ownership-manifest.json and release/capability-matrix.json.",
+  "offline_candidate_checkpoint": {
+    "record": "docs/architecture/archive/validation-42a3729.json",
+    "commit": "42a3729db8de519346c1ebf9c1dc6d0cc1cd1cd1",
+    "tree": "1124dbe30c3eaf2af59f850ca4d44bb39a8a000d",
+    "sequence": 2026102136,
+    "unique_cases": 11287,
+    "combined_passed": 11286,
+    "xfailed": 1,
+    "unresolved_ordinary_skips": 0,
+    "posix_executions_overlap": 435,
+    "deployed": false,
+    "device_blocker": "SpaceRequired; narrow rebuildable-cache cleanup awaits explicit approval",
+    "scenario_statuses_changed": false,
+    "qualification": "Offline frozen candidate only; current deployed checkpoint below is unchanged."
+  },
+  "previous_frozen_validation_record": "docs/architecture/archive/validation-2acdba8.json",
   "frozen_checkpoint": {
-    "record": "docs/architecture/validation-35b9d61.json",
+    "record": "docs/architecture/archive/validation-35b9d61.json",
     "commit": "35b9d61ebb9429f5b15e3b882efbfc9c022bd6ad",
     "tree": "1bb4ba7c7a683a177bba9821035ed534ebc169b4",
     "targeted_tests_passed": 470,
@@ -19,7 +33,7 @@
     "qualification": "All110 original scenarios and mappings/refs unchanged.470 targeted executions are not a full-suite count; UA and wrapper suites overlap and are not added. Latest frozen static graph and full suite belong to2134."
   },
   "e58718b_checkpoint": {
-    "record": "docs/architecture/validation-e58718b.json",
+    "record": "docs/architecture/archive/validation-e58718b.json",
     "commit": "e58718b783adb0803b0812db03bfd5d7f21d0b73",
     "tree": "a4878a097ae19d8881c7da0326fb89af4065764d",
     "main_unique_cases": 10443,
@@ -41,7 +55,7 @@
     "qualification": "Existing scenario device=not_run_current_revision refers to the exact original cross-module scenario, not separately recorded installation or bounded observations. All110 scenario objects,83 partial local mappings,27 candidate-only mappings and original execution refs remain unchanged. Historical2128 OSD/native proof is not current-generation full acceptance; no performance improvement is claimed."
   },
   "ff0422c_checkpoint": {
-    "record": "docs/architecture/validation-ff0422c.json",
+    "record": "docs/architecture/archive/validation-ff0422c.json",
     "commit": "ff0422cff75b58b72053898057d8b87356eea85c",
     "tree": "ad8a4f130fe5be709049c16011fb2af321908ee8",
     "offline_record_sha256": "b8b12c3615ae38f9bf8a4cbe4511da2f2ab23229501df36f37c5457de0be38b8",
@@ -62,7 +76,7 @@
     "qualification": "Existing scenario device=not_run_current_revision concerns the exact original cross-module scenario, not the separately recorded installation or bounded device observations. The 83 partial local mappings and 27 candidate-only mappings remain unchanged. Only receipts listed in validation-ff0422c.json are included. Narrow OSD does not cover tempo, two independent 09/10 reads, full controls or new-instance recovery; all exact scenario statuses remain unchanged."
   },
   "2acdba8_checkpoint": {
-    "record": "docs/architecture/validation-2acdba8.json",
+    "record": "docs/architecture/archive/validation-2acdba8.json",
     "commit": "2acdba84f80f16d7e5452d93dace88396f7d3527",
     "tree": "fce770a51c5aac9c151b5c1e61ffb742edc87e96",
     "main_unique_cases": 11116,
@@ -3182,5 +3196,27 @@
         ]
       }
     ]
+  },
+  "retired_sources": {
+    "commit": "a76aa307a41f743d5438f5d72d611afd45a8e1bb",
+    "qualification": "Paths in the original scenarios and receipts that have since been removed. Blobs identify the last published CE2255 baseline for source lookup. They do not pin the old JUnit executions to that revision or establish current test coverage.",
+    "blobs": {
+      "native/tests/scoped_actor_test.cpp": "10448dc432025d2ecb81a9bffd7ab621baa4ec58",
+      "native/tests/test_android_native_proof.py": "e8678827302d2281cfa1768aa731f215c60ac915",
+      "native/tests/test_ci_gate.py": "c33787a14f7a7d62ac4bfa8a69781b71dcba34ef",
+      "tests/private_baseline/test_ce2090_monitor_handoff.py": "2cd660f3c03db501d4e69d00cceb89ac379c1051",
+      "tests/private_baseline/test_ce2090_owned_handoff.py": "a3d3fa8d11a56782ac8a00e451d3914990ad4108",
+      "tests/private_baseline/test_ce2095_next_picker_authority.py": "56e3ebde8be77773d8bb1b9e3b840062950c1dc6",
+      "tests/private_baseline/test_native_bt_next_handoff.py": "03eba0fa5afb7f5a896793f76b2f9843726d891f",
+      "tests/private_baseline/test_playback_authority.py": "7e08f0372312755ebd4d809aa2475601f7bb9185",
+      "tests/private_baseline/test_playback_command_ack.py": "9a69e3c82c28383440d57cfcf7187617571aff27",
+      "tests/private_baseline/test_playback_presentation.py": "44fef65dd3b4439834fc688c81797fe026e8cd6c",
+      "tests/private_baseline/test_transport_recovery.py": "d3937aef49dfebab775d884cec4494ca1f0c6001",
+      "tests/private_baseline/test_transport_recovery_diagnostics.py": "3ffc7b27b83fb110e6d2f2345f3211df024abf3b",
+      "tests/private_baseline/test_user_transport_presentation.py": "ba932b1c4d5fb15d245600b8f5bfa4072e53816f",
+      "tests/private_baseline/test_user_transport_window_intent.py": "5e9d46bb1613dc86764ed6e4541e74fd68d14890",
+      "tests/test_ce_native_user_transport_profile.py": "3a9644284a9bc436ea195566a922bd325e424800",
+      "tests/test_native_completion_observation.py": "b577737a17b7009db39eade6f6cf7c3a9e3b3dcd"
+    }
   }
 }

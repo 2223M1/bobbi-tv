@@ -49,12 +49,12 @@
     {
       "id": "state:player",
       "kind": "state",
-      "label": "Playback instance/selection, command ledger, native observation reconciliation"
+      "label": "Request-scoped selection, observed player item, clock, termination and next episode in the stock player"
     },
     {
       "id": "state:grant",
       "kind": "state",
-      "label": "TV-approved bounded phone grant; command correlation only, not playback truth"
+      "label": "Short-lived TV-approved file upload or catalog review grant. No browser playback controls."
     },
     {
       "id": "lifecycle:history-writer",
@@ -62,9 +62,9 @@
       "label": "Captured-root bounded history queue with same-session saturation coalescing; admission and drain attempts are not durability"
     },
     {
-      "id": "lifecycle:native-history-lane",
+      "id": "lifecycle:history-saturation",
       "kind": "lifecycle",
-      "label": "Existing non-daemon native history lane; latest complete report for the same file/session only, not a second queue"
+      "label": "Latest complete observation per exact file and generation, on saturation of the single history queue"
     },
     {
       "id": "lifecycle:install",
@@ -84,7 +84,7 @@
     {
       "id": "protocol:playback-read",
       "kind": "protocol",
-      "label": "Read-only native snapshot/projection; no refresh or window reconciliation"
+      "label": "Observed stock player identity and current path, scoped to the request"
     },
     {
       "id": "protocol:playback-bound-client",
@@ -137,14 +137,14 @@
       "label": "Registered provider + server/user identity + source revision; credentials remain private"
     },
     {
-      "id": "responsibility:emby-dynamic",
+      "id": "responsibility:online-directory",
       "kind": "responsibility",
-      "label": "Current-page Emby metadata and exact-version direct handoff to Kodi, without a local video index"
+      "label": "Current-page Emby, Jellyfin and Plex data, with original copy selection and per-account revocation"
     },
     {
       "id": "protocol:server-provider",
       "kind": "protocol",
-      "label": "Plex/Jellyfin/Emby adapters reuse native PanService/FileRef/CatalogService; originals only, no exact resume claim"
+      "label": "Emby, Jellyfin and Plex share registry ownership, scoped file references and authorized original-byte streams"
     },
     {
       "id": "protocol:server-http",
@@ -159,17 +159,17 @@
     {
       "id": "responsibility:historical-media-facts",
       "kind": "responsibility",
-      "label": "Injected read-only exact-native-FileRef duration and dependent startup stream observations; no media probe or output/HDR proof"
+      "label": "Read-only exact-file observations captured after attributable Kodi playback, independent from display or HDMI negotiation"
     },
     {
       "id": "protocol:osd-control",
       "kind": "protocol",
-      "label": "Bobbi-owned script/list routes consume resident playback projection and submit captured commands; no second player owner"
+      "label": "Resident stock OSD consumes Kodi notifications. Saved script actions validate context separately."
     },
     {
       "id": "state:osd-correlation",
       "kind": "state",
-      "label": "Profile-scoped pending command correlation, stored before IPC and reconciled by receipt; never playback truth or replay authority"
+      "label": "A visible track menu is bound to a visit and the original indices. A late dialog cannot switch a different item."
     },
     {
       "id": "responsibility:owned-deployment",
@@ -195,23 +195,68 @@
       "id": "protocol:catalog-route-values",
       "kind": "protocol",
       "label": "Stable saved catalog URL/scope values shared by plugin and independent platform entry; no account discovery or playback authority"
+    },
+    {
+      "id": "lifecycle:plugin-call",
+      "kind": "lifecycle",
+      "label": "A fresh invocation owns its application modules. Reuse is constrained by installation and worker lifetime."
+    },
+    {
+      "id": "protocol:paste",
+      "kind": "protocol",
+      "label": "One stock Kodi keyboard accepts a source. The matching adapter requests confirmation."
+    },
+    {
+      "id": "lifecycle:companion-drop",
+      "kind": "lifecycle",
+      "label": "Only an explicit file transfer or review opens the local listener. Closing the grant retires its pending file."
+    },
+    {
+      "id": "responsibility:device-health",
+      "kind": "responsibility",
+      "label": "Read-only device and remote checks remain separate from setup consent."
+    },
+    {
+      "id": "protocol:remote",
+      "kind": "protocol",
+      "label": "Guide the remote through supported Kodi controls and re-read explicit service changes."
+    },
+    {
+      "id": "responsibility:owned-picker",
+      "kind": "responsibility",
+      "label": "A single catalog query projects candidates. Each playback route must prove the current file separately."
+    },
+    {
+      "id": "responsibility:match",
+      "kind": "responsibility",
+      "label": "Unambiguous private metadata and offline names can classify a work. A manual correction wins."
+    },
+    {
+      "id": "responsibility:resume",
+      "kind": "responsibility",
+      "label": "Merge scoped local and server history before pagination. Each winning row retains its own progress and version."
+    },
+    {
+      "id": "lifecycle:server-invalidation",
+      "kind": "lifecycle",
+      "label": "One shared WebSocket event loop invalidates provider state and closes sockets before joining."
     }
   ],
   "edges": [
     {
       "source": "file:addons/script.module.bobbi.platform/lib/bobbi_platform/emby_dynamic.py",
-      "target": "responsibility:emby-dynamic",
+      "target": "responsibility:online-directory",
       "kind": "implements",
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/emby_dynamic.py",
-        "line": 1,
-        "anchor": "\"\"\"Emby as an online Kodi directory. No scanner, history writer or player owner.\"\"\""
+        "line": 347,
+        "anchor": "def execute(handle, params, store, item, *, binding=None, previous=None, handoff=VISIBLE_PAGE_HANDOFF):"
       },
-      "note": "Native Kodi directory backed by user-scoped server requests. No scanner or server progress writer on this route."
+      "note": "The directory command validates its scope before publishing a bounded page."
     },
     {
-      "source": "responsibility:emby-dynamic",
+      "source": "responsibility:online-directory",
       "target": "file:tests/test_emby_dynamic_directory.py",
       "kind": "covered_by",
       "status": "candidate",
@@ -223,28 +268,28 @@
       "note": "Static coverage map for dynamic navigation, pagination, metadata refresh, version selection, revocation and single direct handoff."
     },
     {
-      "source": "file:addons/plugin.video.bobbi/lib/db/deferred_history.py",
-      "target": "lifecycle:native-history-lane",
-      "kind": "owned_lifecycle",
+      "source": "file:addons/plugin.video.bobbi/lib/services/standard_playback.py",
+      "target": "lifecycle:history-saturation",
+      "kind": "implements",
       "status": "confirmed",
       "evidence": {
-        "path": "addons/plugin.video.bobbi/lib/db/deferred_history.py",
-        "line": 25,
-        "anchor": "def defer_watched_file(data, *, profile_binding=None):"
+        "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
+        "line": 55,
+        "anchor": "def _coalesce(self, key, snapshot):"
       },
-      "note": "One existing worker and database pending journal. Only the exact root/FileRef/generation/session/request accepts a strictly newer complete snapshot; missing facts revoke rather than inherit. Revision check and lane release share admission lock. Different requests still fail admission; this is not a universal lossless queue or standard queue-saturation fix. Static responsibility, not device proof."
+      "note": "Only the latest complete snapshot from the same file, request, generation, session and profile can replace a job."
     },
     {
-      "source": "lifecycle:native-history-lane",
+      "source": "lifecycle:history-saturation",
       "target": "file:tests/test_native_history_coalescing.py",
       "kind": "covered_by",
       "status": "candidate",
       "evidence": {
         "path": "tests/test_native_history_coalescing.py",
-        "line": 1,
-        "anchor": "\"\"\"One native writer job retains only its exact session's latest report."
+        "line": 100,
+        "anchor": "def test_full_history_queue_keeps_original_start_and_latest_terminal_together(started, reason, position):"
       },
-      "note": "Production native method bodies, history adapter, thread barriers and disk reopen cover same-job STOP/EOF, backward seek, original-root drainage, stale generations, facts and finish/start failures. Boundary player/Kodi doubles remain; not real cloud or device acceptance."
+      "note": "Static test mapping only. Execution and device acceptance require independent evidence."
     },
     {
       "source": "lifecycle:history-writer",
@@ -260,15 +305,15 @@
     },
     {
       "source": "protocol:playback-read",
-      "target": "file:tests/private_baseline/test_playback_presentation_account_lock.py",
+      "target": "file:tests/test_stock_resource_protection.py",
       "kind": "covered_by",
       "status": "candidate",
       "evidence": {
-        "path": "tests/private_baseline/test_playback_presentation_account_lock.py",
-        "line": 1,
-        "anchor": "\"\"\"Real account/stream fences with controlled native IO, not device timing proof.\"\"\""
+        "path": "tests/test_stock_resource_protection.py",
+        "line": 62,
+        "anchor": "def test_unconfirmed_snapshot_can_neither_refresh_nor_unlock_recycling(product, prepared_item, field):"
       },
-      "note": "Only pure playback_presentation releases account CAS for native state/subtitles/status IO, then rechecks the original scope and profile. Mutations and ledger-recovering receipts retain CAS. Profile filesystem latency is not bounded here; real stream guards with native Event doubles establish lock structure, not the cause or resolution of a device stall."
+      "note": "Static test mapping only. Execution and device acceptance require independent evidence."
     },
     {
       "source": "file:addons/plugin.video.bobbi/lib/search.py",
@@ -277,7 +322,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/search.py",
-        "line": 1016,
+        "line": 999,
         "anchor": "def _create_source_search(params, query, ids, mode, media_type, tv_data,"
       },
       "note": "Entry shares one binding with catalog context, preparation, search/HTTP admission and query backend. Legacy debrid and external scraper internals are outside this assertion. Static declaration, not device acceptance."
@@ -325,7 +370,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/runtime_paths.py",
-        "line": 177,
+        "line": 11,
         "anchor": "class ProfilePath(os.PathLike):"
       },
       "note": "Explicit concrete root replaces process-global profile and Kodi/home discovery. Verified CE native selector/export ABI remains; no new native binary behavior is claimed."
@@ -337,7 +382,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.bobbi.opensubtitles/script.py",
-        "line": 6,
+        "line": 5,
         "anchor": "def main():"
       },
       "note": "Independent script captures its state directory, plugin export root, API key and one Host transport before UI/provider work. Failed capture does not discover a later owner; browse checks original profile/playback."
@@ -469,7 +514,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_ui.py",
-        "line": 696,
+        "line": 714,
         "anchor": "def manage_scope(expected, dialog=None, context=None, *, phone_launcher=None):"
       },
       "note": "Shared scope menu invokes only the explicit phone launcher; missing capability cannot create a grant. Existing phone launcher and PhoneManagement remain authorization owners."
@@ -493,7 +538,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_ui.py",
-        "line": 527,
+        "line": 545,
         "anchor": "def _open_catalog(expected, **query):"
       },
       "note": "Independent platform entry preserves synchronous ActivateWindow and the sole plugin directory renderer without importing that renderer. Saved legacy management URL compatibility remains."
@@ -541,7 +586,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/media_library_index.py",
-        "line": 884,
+        "line": 902,
         "anchor": "def batch(self, task, refs, checkpoint, scanned, descriptions=None):"
       },
       "note": "Optional sidecar uses the same scan page transaction and checkpoint, existing candidates storage, no additional writer or schema table. Selected/FileRef stay unchanged."
@@ -553,7 +598,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_server_descriptions.py",
-        "line": 340,
+        "line": 344,
         "anchor": "def test_actual_baseline_reader_writer_scan_undo_transfer_and_upgrade_roundtrip(scene, legacy):"
       },
       "note": "Static mapping to actual baseline reader/writer sequential reopen and manual undo/transfer coverage. The local execution is separately bound; no mixed-version concurrent-writer or device claim."
@@ -565,7 +610,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/libraries.py",
-        "line": 26,
+        "line": 27,
         "anchor": "class Registry:"
       },
       "note": "Reviewed responsibility declaration: libraries.sqlite3: registered sources and saved views. Not a runtime test result."
@@ -601,7 +646,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_service.py",
-        "line": 48,
+        "line": 50,
         "anchor": "class CatalogService:"
       },
       "note": "Reviewed responsibility declaration: One CatalogService traversal worker, cancel and drain. Not a runtime test result."
@@ -613,7 +658,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 971,
+        "line": 909,
         "anchor": "def close(self):"
       },
       "note": "Reviewed responsibility declaration: Profile-bound Host startup, service admission, draining and close. Not a runtime test result."
@@ -631,16 +676,16 @@
       "note": "Reviewed responsibility declaration: Sticky profile binding; retired A binding does not revive after A-B-A. Not a runtime test result."
     },
     {
-      "source": "file:addons/script.module.bobbi.core/lib/bobbi_core/playback_authority.py",
+      "source": "file:addons/script.module.bobbi.platform/lib/bobbi_platform/standard_session.py",
       "target": "state:player",
       "kind": "owns_state",
       "status": "confirmed",
       "evidence": {
-        "path": "addons/script.module.bobbi.core/lib/bobbi_core/playback_authority.py",
-        "line": 74,
-        "anchor": "class PlaybackAuthority:"
+        "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/standard_session.py",
+        "line": 29,
+        "anchor": "class StandardSession:"
       },
-      "note": "Reviewed responsibility declaration: Playback instance/selection, command ledger, native observation reconciliation. Not a runtime test result."
+      "note": "One per Host. A selection requires an attributed player observation before progress is saved."
     },
     {
       "source": "file:addons/plugin.video.bobbi/lib/services/phone_management.py",
@@ -649,10 +694,10 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/phone_management.py",
-        "line": 445,
+        "line": 302,
         "anchor": "class PhoneManagement:"
       },
-      "note": "Reviewed responsibility declaration: TV-approved bounded phone grant; command correlation only, not playback truth. Not a runtime test result."
+      "note": "TV-scoped grant with independent revocation and expiry. No browser permission to control the player."
     },
     {
       "source": "file:addons/plugin.video.bobbi/lib/services/standard_playback.py",
@@ -664,7 +709,7 @@
         "line": 12,
         "anchor": "class HistoryWriter:"
       },
-      "note": "One existing Queue and worker retain at most 32 queued plus one in-flight job. Only saturation coalesces a strictly newer complete report for the same captured root/FileRef/generation/session/request; different identities still refuse admission. Revision and retirement share admission locking; close verifies admitted reports were attempted, not durably saved. The shared FileHistory key also serves the existing native lane; no new queue or history authority. Static responsibility, not device proof."
+      "note": "One bounded queue and one writer per profile owner. A full queue coalesces only a newer same-session observation. Closing wakes an idle worker and drains all accepted reports."
     },
     {
       "source": "file:addons/script.module.bobbi.platform/lib/bobbi_platform/ce_installer.py",
@@ -673,7 +718,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/ce_installer.py",
-        "line": 271,
+        "line": 272,
         "anchor": "class Installer:"
       },
       "note": "Reviewed responsibility declaration: Signed code update and program rollback, independent from database restore. Not a runtime test result."
@@ -685,7 +730,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/ce_update_notice.py",
-        "line": 137,
+        "line": 124,
         "anchor": "def check(work, cancelled, notify, *, lookup=latest, legacy_settings=None, installation=None):"
       },
       "note": "The idle worker observes the shared installer journal and the active profile’s track. Notification receipts and preferences stay in that profile. Only the installer can commit a signed update."
@@ -721,22 +766,22 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/phone_management.py",
-        "line": 729,
+        "line": 536,
         "anchor": "def handle(self, path, headers, raw):"
       },
       "note": "Reviewed responsibility declaration: Browser action allowlist -> PhoneManagement -> bound Host transport. Not a runtime test result."
     },
     {
-      "source": "file:addons/script.module.bobbi.core/lib/bobbi_core/playback_authority.py",
+      "source": "file:addons/plugin.video.bobbi/lib/services/standard_playback.py",
       "target": "protocol:playback-read",
       "kind": "protocol_handler",
       "status": "confirmed",
       "evidence": {
-        "path": "addons/script.module.bobbi.core/lib/bobbi_core/playback_authority.py",
-        "line": 535,
-        "anchor": "def _read_playback(self, include_owner=False, recover_command=None, include_start_facts=False):"
+        "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
+        "line": 411,
+        "anchor": "def _resource_snapshot(self):"
       },
-      "note": "Read-only projection never refreshes or reconciles windows. Default presentation adds no video IO; explicit startup observation brackets the optional currentvideostream read with typed native identity/intent receipts and reuses profile/account fences. Failure preserves the prior audio/subtitle observation and the existing wire budget. The API's video index may be cached for one second; metadata is not actual output/HDR/transcode proof, and caller timeout does not interrupt native IO. Static responsibility, not device evidence."
+      "note": "A matching Kodi item and path protect prepared resources. Unknown ownership defers recycling."
     },
     {
       "source": "file:addons/script.module.bobbi.core/lib/bobbi_core/media_library_index.py",
@@ -745,7 +790,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/media_library_index.py",
-        "line": 1328,
+        "line": 1465,
         "anchor": "def apply(self, expected, request_id, commands):"
       },
       "note": "Reviewed responsibility declaration: Preview -> transactional revalidation -> idempotent receipt -> undo. Not a runtime test result."
@@ -757,7 +802,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_compatibility.py",
-        "line": 218,
+        "line": 225,
         "anchor": "def check_program(userdata, root, expected_digest=None, master_addon_data=None):"
       },
       "note": "Reviewed responsibility declaration: All registered profile schemas versus retained or incoming code, before mutation. Not a runtime test result."
@@ -812,15 +857,15 @@
     },
     {
       "source": "state:player",
-      "target": "file:tests/private_baseline/test_playback_presentation.py",
+      "target": "file:tests/test_standard_session.py",
       "kind": "covered_by",
       "status": "candidate",
       "evidence": {
-        "path": "tests/private_baseline/test_playback_presentation.py",
-        "line": 1,
-        "anchor": "\"\"\"Production owner boundary; simulated native responses, not device proof.\"\"\""
+        "path": "tests/test_standard_session.py",
+        "line": 38,
+        "anchor": "def test_submission_is_not_av_start_and_wrong_file_cannot_attach(actor):"
       },
-      "note": "Related static test mapping only. Consult source-bound execution receipts for actual coverage."
+      "note": "Static test mapping only. Execution and device acceptance require independent evidence."
     },
     {
       "source": "state:grant",
@@ -829,10 +874,10 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_phone_playback_recovery.py",
-        "line": 1,
-        "anchor": "\"\"\"Reload recovery retains correlation, never a second playback authority.\"\"\""
+        "line": 9,
+        "anchor": "def test_reload_or_replayed_user_stop_never_reaches_the_owner(phone, action, state):"
       },
-      "note": "Related static test mapping only. Consult source-bound execution receipts for actual coverage."
+      "note": "Static test mapping only. Execution and device acceptance require independent evidence."
     },
     {
       "source": "protocol:review-write",
@@ -901,7 +946,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 962,
+        "line": 900,
         "anchor": "session_factory = partial(Session, lock_factory=InstanceLock,"
       },
       "note": "Platform composition injects lock, pairing, font decoder and actual resident Host owner_call into Session. Dispatch and lease checks bracket owner reads; core cannot discover a later runtime. Resource/lock ordering stays with PreparationHost/Session. Post-55b4f9b documentation supplement, absent from that frozen manifest/graph; not execution evidence."
@@ -949,7 +994,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/source_libraries.py",
-        "line": 68,
+        "line": 65,
         "anchor": "def capture_context(binding=None):"
       },
       "note": "Capture source consent, ShareReader, catalog cache and credential path before query/window workers. Core query consumers receive this context explicitly. Reviewed static responsibility, not device execution evidence."
@@ -961,7 +1006,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 57,
+        "line": 51,
         "anchor": "self.source_libraries = (Store(self.plugin_root, active=self.check_profile)"
       },
       "note": "Resident Host injects its captured plugin root and sticky profile predicate; source consent is not process-global. Reviewed static responsibility, not device execution evidence."
@@ -973,7 +1018,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_service.py",
-        "line": 141,
+        "line": 238,
         "anchor": "def _profile(self):"
       },
       "note": "Invoke the composition callback outside catalog/account publication locks; use the latch-only check inside locks. Revocation cancels admissions/publication permanently while allowing terminal drainage in the old database. Reviewed static responsibility, not device execution evidence."
@@ -985,10 +1030,10 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 217,
-        "anchor": "file_facts=getattr(self.file_history, 'media_facts', None), profile_current=self.check_profile)"
+        "line": 194,
+        "anchor": "opened = CatalogService(self.root, pans, playing=lambda: self.playing,"
       },
-      "note": "The same captured Host profile fence is injected into the common CatalogService for every source port. Reviewed static responsibility, not device execution evidence."
+      "note": "One captured profile boundary for built-in, local, network, server and mounted catalog sources."
     },
     {
       "source": "file:addons/script.module.bobbi.platform/lib/bobbi_platform/server_accounts.py",
@@ -997,7 +1042,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/server_accounts.py",
-        "line": 37,
+        "line": 38,
         "anchor": "class Accounts:"
       },
       "note": "Read registered sources and random Registry revisions. Provider/server/user identity and source generation bind queries, receipts and publication; Plex settings binding is separately sticky and profile-bound. Background polling uses one nonblocking read-only Registry and observation serial CAS, without turning unknown storage into a logout. Strong admission retains fresh configuration CAS. Reviewed static responsibility, not device execution evidence."
@@ -1009,7 +1054,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/server_accounts.py",
-        "line": 360,
+        "line": 369,
         "anchor": "def register(self, provider, name, location='', secret='', expected_source=None, client_factory=None,"
       },
       "note": "Server registration uses the existing Registry and expected snapshot CAS after bounded identity verification; no second credential inventory or catalog database is added. Reviewed static responsibility, not device execution evidence."
@@ -1021,7 +1066,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/pan_service.py",
-        "line": 116,
+        "line": 117,
         "anchor": "self.accounts = Accounts(native, legacy, servers)"
       },
       "note": "Server account adapters join the existing native provider/account owner, cache, operation budget and stream/ticket paths. They are not typed network_path references. Reviewed static responsibility, not device execution evidence."
@@ -1033,7 +1078,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/server_plex.py",
-        "line": 43,
+        "line": 83,
         "anchor": "class Client:"
       },
       "note": "Enumerates every media/version/part with reversible identity and resolves original bytes through the common native provider lane. No remux/transcode claim is made. Reviewed static responsibility, not device execution evidence."
@@ -1069,7 +1114,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/server_http.py",
-        "line": 55,
+        "line": 57,
         "anchor": "class Session:"
       },
       "note": "Credentials stay in origin-bound headers with size/deadline limits and redirect rejection. Optional explicit methods/statuses/empty replies preserve the original GET/POST JSON defaults; a lost response is never retried. These transport options enable no progress writer or automatic synchronization and export no credential-bearing playback locator. Static responsibility, not device evidence."
@@ -1081,7 +1126,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/network_sources.py",
-        "line": 62,
+        "line": 64,
         "anchor": "class NetworkPort(MountedPort):"
       },
       "note": "Requires explicit complete native directory limits and exact metadata; Registry generation CAS fences publication. Rechecks are bounded parent listings, not fake stat or content identity. Experimental and device_verified=False. Reviewed static responsibility, not device execution evidence."
@@ -1093,7 +1138,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/network_sources.py",
-        "line": 123,
+        "line": 125,
         "anchor": "def open_scan(self, authority, cancel=None, seconds=1800, max_pages=1200, max_items=12000):"
       },
       "note": "Provides a bounded page session to the single CatalogService worker. Cancellation is between I/O; blocked Kodi VFS calls cannot be preempted, and incomplete scans cannot infer deletion. Reviewed static responsibility, not device execution evidence."
@@ -1117,7 +1162,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 61,
+        "line": 55,
         "anchor": "self.file_history = file_history  # Profile-bound adapter supplied by plugin composition."
       },
       "note": "Plugin composition owns FileHistory construction. Host injects its optional media_facts callable into CatalogService/MediaIndex; platform never imports plugin lib.db. Reviewed static responsibility, not device execution evidence."
@@ -1129,7 +1174,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
-        "line": 303,
+        "line": 474,
         "anchor": "self.prepared_session = from_host(self.host, body.get('account'))"
       },
       "note": "Standard playback captures PreparedSession at request admission and keeps that same session for continuation; a missing session is not replaced by an ambient lookup. Reviewed static responsibility, not device execution evidence."
@@ -1240,43 +1285,43 @@
         "line": 5,
         "anchor": "def main(argv=None):"
       },
-      "note": "Owned script validates its arguments and boot gate before invoking the OSD client. Installed through plugin.video.bobbi, not a modified upstream script.skinvariables copy. Static deployment responsibility, not installed-device proof."
+      "note": "Validate the saved script action and boot gate before applying direct Kodi controls."
     },
     {
-      "source": "file:addons/plugin.video.bobbi/lib/router.py",
+      "source": "file:addons/plugin.video.bobbi/lib/services/standard_osd.py",
       "target": "protocol:osd-control",
       "kind": "protocol_handler",
       "status": "confirmed",
       "evidence": {
-        "path": "addons/plugin.video.bobbi/lib/router.py",
-        "line": 201,
-        "anchor": "_spec(\"osd\", (\"osd_streams\",), completion=\"directory\", bypass_prepare_catalog=True, ensure_tmdb=False, custom=_custom_osd_streams),"
+        "path": "addons/plugin.video.bobbi/lib/services/standard_osd.py",
+        "line": 126,
+        "anchor": "def notify(self, sender, method):"
       },
-      "note": "osd_streams renders read-only captured stream rows; osd_apply forwards the original row token. Both routes are owned product code and do not load vendor player helpers. Static routing declaration."
+      "note": "The resident listener filters the sender and gesture before scheduling work on its owner."
     },
     {
-      "source": "file:addons/plugin.video.bobbi/lib/services/osd_playback.py",
+      "source": "file:addons/plugin.video.bobbi/lib/services/standard_osd.py",
       "target": "protocol:osd-control",
       "kind": "implements",
       "status": "confirmed",
       "evidence": {
-        "path": "addons/plugin.video.bobbi/lib/services/osd_playback.py",
-        "line": 35,
-        "anchor": "class Client:"
+        "path": "addons/plugin.video.bobbi/lib/services/standard_osd.py",
+        "line": 79,
+        "anchor": "class StockOSD:"
       },
-      "note": "The OSD is a client of resident playback presentation/command/receipt operations. Managed commands retain captured instance, sequence and stream identity; unavailable or malformed projection does not authorize global native fallback. Static contract, not device control certification."
+      "note": "The existing service hosts the OSD. Player commands use stock APIs."
     },
     {
-      "source": "file:addons/plugin.video.bobbi/lib/services/osd_playback.py",
+      "source": "file:addons/plugin.video.bobbi/lib/services/standard_osd.py",
       "target": "state:osd-correlation",
       "kind": "owns_state",
       "status": "confirmed",
       "evidence": {
-        "path": "addons/plugin.video.bobbi/lib/services/osd_playback.py",
-        "line": 89,
-        "anchor": "def submit(self, captured):"
+        "path": "addons/plugin.video.bobbi/lib/services/standard_osd.py",
+        "line": 437,
+        "anchor": "def _open_tracks(self, kind, token):"
       },
-      "note": "Pending command is stored before IPC, under the OSD lock. Unknown same-instance delivery blocks resend; receipt reconciliation never rebases the original capture. Window properties are command correlation/presentation, not playback state authority. Static ownership declaration."
+      "note": "The track chooser publishes just the current snapshot and page, preserving actual indices."
     },
     {
       "source": "file:addons/plugin.video.bobbi/lib/services/osd_playback.py",
@@ -1285,10 +1330,10 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/osd_playback.py",
-        "line": 123,
-        "anchor": "def client():"
+        "line": 53,
+        "anchor": "binding, _, call = capture_transport()"
       },
-      "note": "One captured profile root supplies the bound runtime call, pending-property namespace and osd.lock path. A new ambient profile is not adopted during this client lifetime. Static scope declaration."
+      "note": "A saved command captures its profile and live request before a confirmation dialog."
     },
     {
       "source": "file:addons/skin.bobbi.cinema/1080p/Includes_OSD.xml",
@@ -1297,10 +1342,10 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/skin.bobbi.cinema/1080p/Includes_OSD.xml",
-        "line": 352,
-        "anchor": "<onclick condition=\"$EXP[BobbiCurrentStreamPanel]\">RunScript(plugin.video.bobbi,bobbi_osd=apply,token=$INFO[ListItem.Property(bobbi_command)])</onclick>"
+        "line": 431,
+        "anchor": "<onclick>NotifyAll(bobbi.osd,BobbiPick.$PARAM[slot].$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</onclick>"
       },
-      "note": "Skin submits the selected row's captured token through the Bobbi-owned script extension. The accompanying stream directory is plugin.video.bobbi osd_streams, not the preserved upstream helper. Static XML route only."
+      "note": "A track button returns a bounded slot and visit to the resident monitor."
     },
     {
       "source": "file:addons/plugin.video.bobbi/addon.xml",
@@ -1340,15 +1385,15 @@
     },
     {
       "source": "protocol:osd-control",
-      "target": "file:tests/private_baseline/test_osd_playback_contract.py",
+      "target": "file:tests/test_standard_osd.py",
       "kind": "covered_by",
       "status": "candidate",
       "evidence": {
-        "path": "tests/private_baseline/test_osd_playback_contract.py",
-        "line": 558,
-        "anchor": "def test_owned_script_passes_original_capture_to_real_client("
+        "path": "tests/test_standard_osd.py",
+        "line": 271,
+        "anchor": "def test_stream_popover_page_find_clear_and_choose_use_original_indices(pad):"
       },
-      "note": "Static test mapping for owned script/router-to-client paths, shared phone projection, original tokens, stale scope and reply-loss handling. Not an execution result or installed-device control proof."
+      "note": "Static test mapping only. Execution and device acceptance require independent evidence."
     },
     {
       "source": "protocol:osd-control",
@@ -1357,10 +1402,10 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_skin_player_controls.py",
-        "line": 89,
+        "line": 94,
         "anchor": "def test_track_selection_preserves_pause_and_uses_bobbi_owned_stream_adapter():"
       },
-      "note": "Static XML contract mapping for the owned stream adapter. Does not establish on-device rendering, focus behavior or actual stream selection."
+      "note": "Static test mapping only. Execution and device acceptance require independent evidence."
     },
     {
       "source": "responsibility:owned-deployment",
@@ -1369,7 +1414,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/private_baseline/test_osd_playback_contract.py",
-        "line": 769,
+        "line": 144,
         "anchor": "def test_owned_script_declares_runtime_dependencies_and_vendor_is_not_bobbi_owner():"
       },
       "note": "Static mapping for owned script extension/dependencies and absence of Bobbi OSD ownership in vendor modules. Signed-package fixture execution and deployed-device acceptance are separately recorded, not implied by this mapping."
@@ -1381,7 +1426,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/private_baseline/test_osd_playback_contract.py",
-        "line": 641,
+        "line": 43,
         "anchor": "def test_real_release_zip_contains_owned_osd_and_matches_reviewed_inventory(packaged_osd):"
       },
       "note": "Static mapping for the real release archiver over the complete plugin: exact reviewed inventory, ZIP contents/hashes, owned script extension and core/platform dependencies. Fixture execution must be cited separately; this is not a deployed package receipt."
@@ -1393,7 +1438,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/private_baseline/test_osd_playback_contract.py",
-        "line": 657,
+        "line": 59,
         "anchor": "def test_signed_install_preserves_upstream_and_installed_owned_osd_still_runs("
       },
       "note": "Static mapping for the real ZIP/signature/Installer/dependency path with original or newer script.skinvariables preserved byte-for-byte. The fixture loads installed owned OSD/router/boot-gate code, renders captured tokens and submits once; Kodi/native are simulated, so neither this mapping nor a passing run certifies a device."
@@ -1423,28 +1468,28 @@
       "note": "Static mapping for ownership-vector transition, preserved upstream code and independent userdata. Not an execution receipt or deployed upgrade/rollback certification."
     },
     {
-      "source": "file:addons/plugin.video.bobbi/lib/services/playback_control.py",
+      "source": "file:addons/plugin.video.bobbi/lib/services/standard_playback.py",
       "target": "state:prepared-session",
       "kind": "captures",
       "status": "confirmed",
       "evidence": {
-        "path": "addons/plugin.video.bobbi/lib/services/playback_control.py",
-        "line": 21,
-        "anchor": "def capture_preparation(receipt):"
+        "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
+        "line": 474,
+        "anchor": "self.prepared_session = from_host(self.host, body.get('account'))"
       },
-      "note": "Native subtitle lookup captures the actual Host/account on the owner thread. Same-receipt failure and cancellation do not recapture later login or profile. Post-55b4f9b documentation assertion, absent from that frozen manifest/graph; not execution or device evidence."
+      "note": "Capture the active account at playback admission. Later login cannot take over this request."
     },
     {
-      "source": "file:addons/script.module.bobbi.core/lib/bobbi_core/subtitle_lookup_portable.py",
+      "source": "file:addons/plugin.video.bobbi/lib/services/standard_playback.py",
       "target": "state:prepared-session",
       "kind": "consumes",
       "status": "confirmed",
       "evidence": {
-        "path": "addons/script.module.bobbi.core/lib/bobbi_core/subtitle_lookup_portable.py",
-        "line": 34,
-        "anchor": "call = self.capture(deepcopy(receipt))"
+        "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
+        "line": 384,
+        "anchor": "def _prepare_after_start(self, row):"
       },
-      "note": "Each lookup slot keeps the captured callback and binding-object identity; stale worker completion cannot publish after cancellation or A-B-A. Post-55b4f9b documentation assertion, absent from that frozen manifest/graph; not execution or device evidence."
+      "note": "Background preparation is allowed only after attributable progress on the same request and account."
     },
     {
       "source": "file:addons/script.module.bobbi.core/lib/bobbi_core/preparation_host.py",
@@ -1453,7 +1498,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/preparation_host.py",
-        "line": 352,
+        "line": 350,
         "anchor": "def _owner_read(self, body):"
       },
       "note": "Resident Session checks its lease before/after the actual Host owner callback. Font observation runs outside account CAS; only final local COMMIT uses Lease.commit. IO drains before SQLite and epoch-lock release. Post-55b4f9b documentation assertion, absent from that frozen manifest/graph; not execution or device evidence."
@@ -1465,7 +1510,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/prepared_protection.py",
-        "line": 157,
+        "line": 142,
         "anchor": "def __init__(self, protection, read, clock=time.monotonic):"
       },
       "note": "The core protection lane requires an injected callable before starting its worker. Missing or failed observation is unknown, not idle; core never finds a current runtime. Post-55b4f9b documentation assertion, absent from that frozen manifest/graph; not execution or device evidence."
@@ -1489,22 +1534,22 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/playback_client.py",
-        "line": 14,
+        "line": 18,
         "anchor": "def capture_transport(*, binding=None):"
       },
       "note": "Entry composition captures ProfileBinding and runtime registration once, with pre/post checks and unchanged call budget. Failed capture is retained without later Host discovery. Post-55b4f9b documentation assertion, absent from that frozen manifest/graph; not execution or device evidence."
     },
     {
-      "source": "file:addons/script.module.bobbi.core/lib/bobbi_core/playback_request.py",
+      "source": "file:addons/script.module.bobbi.platform/lib/bobbi_platform/playback_client.py",
       "target": "protocol:playback-bound-client",
       "kind": "implements",
       "status": "confirmed",
       "evidence": {
-        "path": "addons/script.module.bobbi.core/lib/bobbi_core/playback_request.py",
-        "line": 310,
-        "anchor": "class Client:"
+        "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/playback_client.py",
+        "line": 8,
+        "anchor": "class PlaybackClient(NamedTuple):"
       },
-      "note": "The Client carries one injected transport through nested reads, claim receipt reconciliation and continuations. It owns no selection state and needs no optional PreparedSession or cloud account. Post-55b4f9b documentation assertion, absent from that frozen manifest/graph; not execution or device evidence."
+      "note": "The immutable transport stores a binding and the captured Host callback."
     },
     {
       "source": "state:prepared-session",
@@ -1513,10 +1558,10 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_preparation_injection.py",
-        "line": 163,
-        "anchor": "def test_real_native_captures_actual_host_on_owner_and_never_rebinds_after_account_change(native_host, monkeypatch):"
+        "line": 52,
+        "anchor": "def test_prepared_access_cannot_rebind_after_logout_and_profile_return(tmp_path, monkeypatch):"
       },
-      "note": "Static mapping for actual owner-thread capture, failed-slot retention, cancellation and stale subtitle publication. Post-55b4f9b documentation assertion, absent from that frozen manifest/graph; not execution or device evidence."
+      "note": "Static test mapping only. Execution and device acceptance require independent evidence."
     },
     {
       "source": "lifecycle:preparation",
@@ -1525,10 +1570,10 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_preparation_owner_binding.py",
-        "line": 146,
-        "anchor": "def test_account_scoped_font_guard_succeeds_through_real_queue_without_outer_account_lock(account_font_actor):"
+        "line": 126,
+        "anchor": "def test_account_scoped_font_guard_succeeds_through_real_queue_without_outer_account_lock(prepared_fonts):"
       },
-      "note": "Static mapping for actual Host queue/account fencing, font commit revocation and IO/SQLite/epoch-lock close order. Post-55b4f9b documentation assertion, absent from that frozen manifest/graph; not execution or device evidence."
+      "note": "Static test mapping only. Execution and device acceptance require independent evidence."
     },
     {
       "source": "lifecycle:preparation",
@@ -1561,7 +1606,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_server_scope_poll.py",
-        "line": 136,
+        "line": 137,
         "anchor": "def test_metadata_select_late_lock_keeps_real_owner_queue_alive(accounts, monkeypatch):"
       },
       "note": "Static mapping for real SQLite late locks, real Host queue and selected PlaybackAuthority preservation, unknown-not-logout, fresh strong CAS and serial ABA fencing. Not proof of the device incident's unique cause. Post-55b4f9b documentation assertion, absent from that frozen manifest/graph; not execution or device evidence."
@@ -1585,10 +1630,10 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_playback_client_binding.py",
-        "line": 75,
-        "anchor": "def test_core_import_and_actual_bound_operations_never_discover_platform_or_kodi():"
+        "line": 113,
+        "anchor": "def test_real_runtime_profile_a_b_a_never_retargets_or_revives_old_client(tmp_path, monkeypatch):"
       },
-      "note": "Static mapping for actual core algorithms, fixed callback retries/receipts/deadlines, profile/runtime revocation and plain torrent without preparation. Post-55b4f9b documentation assertion, absent from that frozen manifest/graph; not execution or device evidence."
+      "note": "Static test mapping only. Execution and device acceptance require independent evidence."
     },
     {
       "source": "protocol:playback-bound-client",
@@ -1597,10 +1642,10 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_playback_client_flows.py",
-        "line": 114,
-        "anchor": "def test_manual_navigation_entry_passes_one_binding_through_resolve_and_player(monkeypatch, entry):"
+        "line": 52,
+        "anchor": "def test_resume_picker_and_search_entry_do_not_recapture_inherited_failure(monkeypatch, inherited):"
       },
-      "note": "Static mapping for legacy operations and entry/resolve/player propagation, including inherited failure; not completion of every standard transport path. Post-55b4f9b documentation assertion, absent from that frozen manifest/graph; not execution or device evidence."
+      "note": "Static test mapping only. Execution and device acceptance require independent evidence."
     },
     {
       "source": "protocol:playback-bound-client",
@@ -1609,10 +1654,10 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_playback_client_torrent_tool.py",
-        "line": 126,
-        "anchor": "def test_real_torrent_entry_captures_once_and_opens_without_prepared_session(surface, monkeypatch):"
+        "line": 159,
+        "anchor": "def test_real_stock_player_runs_controlled_bt_and_preserves_the_manual_file(surface, tmp_path, monkeypatch):"
       },
-      "note": "Static mapping for actual torrent/tool constructors, original request validation and shared view/select/bind/cancel client. Post-55b4f9b documentation assertion, absent from that frozen manifest/graph; not execution or device evidence."
+      "note": "Static test mapping only. Execution and device acceptance require independent evidence."
     },
     {
       "source": "protocol:playback-bound-client",
@@ -1621,7 +1666,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_mounted_playback_binding.py",
-        "line": 149,
+        "line": 147,
         "anchor": "def test_default_cd2_and_local_capture_once_and_keep_existing_two_second_owner_budget(bound_mount):"
       },
       "note": "Static mapping for fixed mounted/local entry RPC, lost select reply, cleanup and profile/Host ABA. Loopback and fake Kodi do not certify real mounts. Post-55b4f9b documentation assertion, absent from that frozen manifest/graph; not execution or device evidence."
@@ -1633,10 +1678,10 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/osd_playback.py",
-        "line": 318,
-        "anchor": "def transport(owner, view, action):"
+        "line": 32,
+        "anchor": "def run(bobbi_osd):"
       },
-      "note": "Pause/resume/stop capture the original expectation before confirmation and use the same playback command authority. Unsupported managed binaries fail closed. External/standard, music and LiveTV retain explicitly non-atomic native interaction; arbitrary speed/tempo is not covered. Static routing declaration, not device proof."
+      "note": "Saved actions compare visit and player before and after the dialog. No retry on uncertain delivery."
     },
     {
       "source": "protocol:osd-control",
@@ -1645,34 +1690,34 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/private_baseline/test_osd_user_transport.py",
-        "line": 116,
-        "anchor": "def test_refresh_recovers_original_stop_after_player_destroyed_without_control("
+        "line": 49,
+        "anchor": "def test_choice_does_not_rebase_after_dialog(sidebar, action, field, value):"
       },
-      "note": "Refresh queries only the original retained command under the existing OSD lock, even after player destruction. Corrupt/unknown/lost replies retain pending; original final receipt cannot clear a replacement capture. Local actor/native simulation, not an actual skin/device interaction claim."
+      "note": "Static test mapping only. Execution and device acceptance require independent evidence."
     },
     {
       "source": "protocol:playback-read",
-      "target": "file:tests/private_baseline/test_user_transport_presentation.py",
+      "target": "file:tests/test_standard_osd.py",
       "kind": "covered_by",
       "status": "candidate",
       "evidence": {
-        "path": "tests/private_baseline/test_user_transport_presentation.py",
-        "line": 93,
-        "anchor": "def test_stop_lost_reply_recovers_retained_original_result_after_select_without_lifecycle_writes(transport):"
+        "path": "tests/test_standard_osd.py",
+        "line": 195,
+        "anchor": "def test_old_transport_cannot_control_new_scope(pad, change):"
       },
-      "note": "The sole authority retains original account/profile/boot command ledgers across selection. Native terminal stop evidence may settle only its original scope without lifecycle/window control. Final ledger retirement requires proved-obsolete scope; queued/unknown are never evicted. Static test mapping; native compilation and device observations are separate evidence."
+      "note": "Static test mapping only. Execution and device acceptance require independent evidence."
     },
     {
       "source": "protocol:playback-read",
-      "target": "file:tests/private_baseline/test_playback_command_ack.py",
+      "target": "file:tests/test_standard_osd.py",
       "kind": "covered_by",
       "status": "candidate",
       "evidence": {
-        "path": "tests/private_baseline/test_playback_command_ack.py",
-        "line": 57,
-        "anchor": "def test_uncertain_ack_retains_original_and_only_exact_execution_proof_can_settle("
+        "path": "tests/test_standard_osd.py",
+        "line": 312,
+        "anchor": "def test_late_or_stale_track_never_applies_or_closes_another_dialog(pad, change):"
       },
-      "note": "A synchronous ACK must contain the exact original command ID and strict queued boolean. Missing, malformed, foreign or lost ACK remains unknown; only original full-scope execution evidence settles it. This mapping does not claim actual native or phone acceptance."
+      "note": "Static test mapping only. Execution and device acceptance require independent evidence."
     },
     {
       "source": "lifecycle:history-writer",
@@ -1705,10 +1750,10 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_file_history_results.py",
-        "line": 1,
-        "anchor": "\"\"\"Real existing pickle journal: persistence receipts are not write authority.\"\"\""
+        "line": 128,
+        "anchor": "def test_actual_writer_reaches_committed_result_branch(database, monkeypatch):"
       },
-      "note": "Actual atomic IO and common native/standard adapter paths cover stale versus applied results, same-commit supersession, failed pending replay, bool compatibility and exception-isolated/reentrant sinks outside the lock. Receipts describe commit-time facts only. Static offline test mapping, not device or remote synchronization evidence."
+      "note": "Static test mapping only. Execution and device acceptance require independent evidence."
     },
     {
       "source": "file:addons/script.module.bobbi.platform/lib/bobbi_platform/server_progress.py",
@@ -1717,7 +1762,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/server_progress.py",
-        "line": 69,
+        "line": 86,
         "anchor": "def inspect_progress(catalog, history, expected, object_id):"
       },
       "note": "Internal explicit read reuses injected FileHistory, existing CatalogService/MediaIndex and provider metadata budgets; it rechecks profile/account/source generation, exact FileRef/mapping and pending history without holding index locks over HTTP. Server progress is item-level only, always experimental with resume_allowed/write_allowed false. No UI/IPC route, polling, local overwrite, remote writer, automatic synchronization or new authority is registered."
@@ -1741,22 +1786,22 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_playback_video_facts.py",
-        "line": 1,
-        "anchor": "\"\"\"Real owner/history/display seams with simulated native IO, not device proof.\"\"\""
+        "line": 22,
+        "anchor": "def test_video_fence_through_real_start_history_restart_and_readonly_catalog(scene):"
       },
-      "note": "Real owner/history/display paths with simulated native reads cover typed identity/intent fences, zero added default IO, optional errors, wire limits, profile/account revocation, missing/replaced facts and frozen old-reader fallback. The existing history row remains v1; neither these tests nor the snapshot prove actual video output or a hard native IO deadline. Static test mapping only."
+      "note": "Static test mapping only. Execution and device acceptance require independent evidence."
     },
     {
-      "source": "file:addons/script.module.bobbi.platform/lib/bobbi_platform/owned_playback.py",
+      "source": "file:addons/plugin.video.bobbi/lib/services/standard_playback.py",
       "target": "lifecycle:host",
       "kind": "owned_lifecycle",
       "status": "confirmed",
       "evidence": {
-        "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/owned_playback.py",
-        "line": 533,
-        "anchor": "class OwnedNextCoordinator:"
+        "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
+        "line": 331,
+        "anchor": "class StandardPlayback:"
       },
-      "note": "Host-owned coordinator tracks and cancels native next-episode summary prefetch and continuation probes, draining before runtime.lease release. Static responsibility declaration, not device proof."
+      "note": "The current resident owner coordinates callbacks, subtitles, active item protection, prefetch and bounded history."
     },
     {
       "source": "file:addons/script.module.bobbi.platform/lib/bobbi_platform/server_ui.py",
@@ -1765,10 +1810,10 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/server_ui.py",
-        "line": 126,
-        "anchor": "def activate_emby_account(dialog, store, source):"
+        "line": 133,
+        "anchor": "def activate_server_account(dialog, store, source):"
       },
-      "note": "Explicit TV UI action delegates default-browse Emby switching to Host pan_server_activate_emby CAS and re-reads Registry.emby_binding() on uncertain transport errors; never mutates server tokens directly or auto-activates another user on active source removal."
+      "note": "Activate the explicitly chosen server account using the registered provider and revision."
     },
     {
       "source": "state:server-account",
@@ -1801,7 +1846,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/background_service.py",
-        "line": 333,
+        "line": 218,
         "anchor": "class CinemaMonitor(xbmc.Monitor):"
       },
       "note": "The two playback adapters share idle checks, policy wakeups and cancellation. This monitor cannot commit an installation."
@@ -1841,6 +1886,258 @@
         "anchor": "def _content_changed(self, *, append_only=False):"
       },
       "note": "Per-row scores survive append-only publication. A new identity, strict proof or share change invalidates them."
+    },
+    {
+      "source": "file:addons/plugin.video.bobbi/bobbi.py",
+      "target": "lifecycle:plugin-call",
+      "kind": "implements",
+      "status": "confirmed",
+      "evidence": {
+        "path": "addons/plugin.video.bobbi/bobbi.py",
+        "line": 159,
+        "anchor": "def _invoke():"
+      },
+      "note": "A fresh invocation owns its application modules. Reuse is constrained by installation and worker lifetime."
+    },
+    {
+      "source": "lifecycle:plugin-call",
+      "target": "file:tests/test_plugin_invoker.py",
+      "kind": "covered_by",
+      "status": "candidate",
+      "evidence": {
+        "path": "tests/test_plugin_invoker.py",
+        "line": 473,
+        "anchor": "def test_repeated_plugin_entry(case, tmp_path):"
+      },
+      "note": "Candidate mapping. See the execution record for actual results."
+    },
+    {
+      "source": "file:addons/plugin.video.bobbi/lib/services/paste_intake.py",
+      "target": "protocol:paste",
+      "kind": "implements",
+      "status": "confirmed",
+      "evidence": {
+        "path": "addons/plugin.video.bobbi/lib/services/paste_intake.py",
+        "line": 172,
+        "anchor": "def open_keyboard(params):"
+      },
+      "note": "One stock Kodi keyboard accepts a source. The matching adapter requests confirmation."
+    },
+    {
+      "source": "protocol:paste",
+      "target": "file:tests/test_source_setup.py",
+      "kind": "covered_by",
+      "status": "candidate",
+      "evidence": {
+        "path": "tests/test_source_setup.py",
+        "line": 32,
+        "anchor": "def test_classify_paste(raw,kind,expected):"
+      },
+      "note": "Candidate mapping. See the execution record for actual results."
+    },
+    {
+      "source": "file:addons/plugin.video.bobbi/lib/services/companion_drop.py",
+      "target": "lifecycle:companion-drop",
+      "kind": "implements",
+      "status": "confirmed",
+      "evidence": {
+        "path": "addons/plugin.video.bobbi/lib/services/companion_drop.py",
+        "line": 28,
+        "anchor": "class CompanionDrop:"
+      },
+      "note": "Only an explicit file transfer or review opens the local listener. Closing the grant retires its pending file."
+    },
+    {
+      "source": "lifecycle:companion-drop",
+      "target": "file:tests/test_companion_drop.py",
+      "kind": "covered_by",
+      "status": "candidate",
+      "evidence": {
+        "path": "tests/test_companion_drop.py",
+        "line": 74,
+        "anchor": "def test_pending_file_never_outlives_grant_or_original_profile(drop, name, data, change):"
+      },
+      "note": "Candidate mapping. See the execution record for actual results."
+    },
+    {
+      "source": "file:addons/script.module.bobbi.platform/lib/bobbi_platform/device_health.py",
+      "target": "responsibility:device-health",
+      "kind": "implements",
+      "status": "confirmed",
+      "evidence": {
+        "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/device_health.py",
+        "line": 106,
+        "anchor": "def report(info, rpc, profile, *, english, sys_root=Path('/sys')):"
+      },
+      "note": "Read-only device and remote checks remain separate from setup consent."
+    },
+    {
+      "source": "responsibility:device-health",
+      "target": "file:tests/test_device_health_remote.py",
+      "kind": "covered_by",
+      "status": "candidate",
+      "evidence": {
+        "path": "tests/test_device_health_remote.py",
+        "line": 54,
+        "anchor": "def test_device_health_has_no_storage_or_configuration_side_effects(device):"
+      },
+      "note": "Candidate mapping. See the execution record for actual results."
+    },
+    {
+      "source": "file:addons/script.module.bobbi.platform/lib/bobbi_platform/remote_setup.py",
+      "target": "protocol:remote",
+      "kind": "implements",
+      "status": "confirmed",
+      "evidence": {
+        "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/remote_setup.py",
+        "line": 102,
+        "anchor": "def show(dialog, host):"
+      },
+      "note": "Guide the remote through supported Kodi controls and re-read explicit service changes."
+    },
+    {
+      "source": "protocol:remote",
+      "target": "file:tests/test_device_health_remote.py",
+      "kind": "covered_by",
+      "status": "candidate",
+      "evidence": {
+        "path": "tests/test_device_health_remote.py",
+        "line": 110,
+        "anchor": "def test_explicit_consent_only_enables_one_stock_switch_then_reads_it_back(device, switch, label):"
+      },
+      "note": "Candidate mapping. See the execution record for actual results."
+    },
+    {
+      "source": "file:addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_picker.py",
+      "target": "responsibility:owned-picker",
+      "kind": "implements",
+      "status": "confirmed",
+      "evidence": {
+        "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_picker.py",
+        "line": 109,
+        "anchor": "def discover(host, target, provider=None):"
+      },
+      "note": "A single catalog query projects candidates. Each playback route must prove the current file separately."
+    },
+    {
+      "source": "responsibility:owned-picker",
+      "target": "file:tests/test_owned_source_picker.py",
+      "kind": "covered_by",
+      "status": "candidate",
+      "evidence": {
+        "path": "tests/test_owned_source_picker.py",
+        "line": 141,
+        "anchor": "def test_one_lookup_covers_every_server_and_drive_without_remote_io(tmp_path):"
+      },
+      "note": "Candidate mapping. See the execution record for actual results."
+    },
+    {
+      "source": "file:addons/script.module.bobbi.core/lib/bobbi_core/catalog_match.py",
+      "target": "responsibility:match",
+      "kind": "implements",
+      "status": "confirmed",
+      "evidence": {
+        "path": "addons/script.module.bobbi.core/lib/bobbi_core/catalog_match.py",
+        "line": 97,
+        "anchor": "def automatic(ref, candidates, description):"
+      },
+      "note": "Unambiguous private metadata and offline names can classify a work. A manual correction wins."
+    },
+    {
+      "source": "responsibility:match",
+      "target": "file:tests/test_catalog_autoclassification.py",
+      "kind": "covered_by",
+      "status": "candidate",
+      "evidence": {
+        "path": "tests/test_catalog_autoclassification.py",
+        "line": 37,
+        "anchor": "def test_nfo_is_private_scan_evidence_and_never_overwrites_a_manual_correction(local):"
+      },
+      "note": "Candidate mapping. See the execution record for actual results."
+    },
+    {
+      "source": "file:addons/plugin.video.bobbi/lib/utils/views/continue_watching.py",
+      "target": "responsibility:resume",
+      "kind": "implements",
+      "status": "confirmed",
+      "evidence": {
+        "path": "addons/plugin.video.bobbi/lib/utils/views/continue_watching.py",
+        "line": 234,
+        "anchor": "def show_continue_watching(params=None):"
+      },
+      "note": "Merge scoped local and server history before pagination. Each winning row retains its own progress and version."
+    },
+    {
+      "source": "responsibility:resume",
+      "target": "file:tests/private_baseline/test_merged_resume.py",
+      "kind": "covered_by",
+      "status": "candidate",
+      "evidence": {
+        "path": "tests/private_baseline/test_merged_resume.py",
+        "line": 164,
+        "anchor": "def test_cold_home_does_no_network_and_hot_home_combines_three_servers_and_original_actions(scene):"
+      },
+      "note": "Candidate mapping. See the execution record for actual results."
+    },
+    {
+      "source": "file:addons/script.module.bobbi.platform/lib/bobbi_platform/emby_ws_client.py",
+      "target": "lifecycle:server-invalidation",
+      "kind": "implements",
+      "status": "confirmed",
+      "evidence": {
+        "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/emby_ws_client.py",
+        "line": 693,
+        "anchor": "def _ws_loop(self):"
+      },
+      "note": "One shared WebSocket event loop invalidates provider state and closes sockets before joining."
+    },
+    {
+      "source": "lifecycle:server-invalidation",
+      "target": "file:tests/test_plex_dynamic.py",
+      "kind": "covered_by",
+      "status": "candidate",
+      "evidence": {
+        "path": "tests/test_plex_dynamic.py",
+        "line": 232,
+        "anchor": "def test_notifications_fall_back_after_404_and_invalidate_on_the_shared_socket(tmp_path, registered):"
+      },
+      "note": "Candidate mapping. See the execution record for actual results."
+    },
+    {
+      "source": "protocol:server-provider",
+      "target": "file:tests/test_plex_dynamic.py",
+      "kind": "covered_by",
+      "status": "candidate",
+      "evidence": {
+        "path": "tests/test_plex_dynamic.py",
+        "line": 195,
+        "anchor": "def test_reporter_commits_or_stops_at_the_last_verified_user_state(tmp_path, registered, change):"
+      },
+      "note": "Conflict handling and reporter protocol mapping. No external server is required for this test."
+    },
+    {
+      "source": "responsibility:owned-deployment",
+      "target": "file:tests/test_stock_kodi_delivery.py",
+      "kind": "covered_by",
+      "status": "candidate",
+      "evidence": {
+        "path": "tests/test_stock_kodi_delivery.py",
+        "line": 160,
+        "anchor": "def test_current_checkout_delivers_a_kodi_zip_without_host_sources_or_an_ssh_dependency():"
+      },
+      "note": "Delivery verification covers the addon tree and untrusted archive members."
+    },
+    {
+      "source": "state:player",
+      "target": "file:tests/test_ce2048_boundaries.py",
+      "kind": "covered_by",
+      "status": "candidate",
+      "evidence": {
+        "path": "tests/test_ce2048_boundaries.py",
+        "line": 17,
+        "anchor": "def test_late_local_back_cancels_both_stock_handoff_forms(entry, monkeypatch, direct, stage):"
+      },
+      "note": "Last-moment cancellation at both stock handoff boundaries."
     }
   ],
   "boundaries": [
