@@ -64,12 +64,29 @@
 
 ## 5. 受测试覆盖的 CoreELEC 实机验收与演练工具
 
+### 原厂播放器观察与现场按键
+
+以下操作只用于已获授权的独占测试盒子，普通用户安装和播放不需要这些工具。盒端使用 Kodi 自带的回环 TCP JSON-RPC（默认端口 9090）。工具不会打开网络服务，不要求开启局域网匿名访问。
+
+```sh
+python -B tools/ce_handoff_observe.py --transport-source "$LAB" --seconds 3 --output observed.json
+python -B tools/ce_attended_player_action.py --transport-source "$LAB" --file-sha256 "$FILE_SHA256" --action pause --output pause.json
+python -B tools/ce_attended_player_action.py --transport-source "$LAB" --file-sha256 "$FILE_SHA256" --action resume --output resume.json
+```
+
+`LAB` 指向已配置的实验室传输工具目录。先从 `observed.json` 的 `samples[].video.file_sha256` 取当前文件摘要。有请求编号时加上 `--request` 核对。选音轨用 `--action audio-index --audio-index 0`，选字幕用 `--action subtitle-index --subtitle-index 0`，序号须以当前轨道列表为准。跳转可用 `--action seek-percent --percent 50`。停止用 `--action stop`。每条命令都使用新输出文件。
+
+- `ce_stock_player.py` 读取 [Kodi 21.3 公开播放接口](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/interfaces/json-rpc/schema/methods.json)，核对同一个播放项，在回执里保留摘要和可用的请求编号。缺少播放器、存在多个播放器、文件变化或等待超时均阻止发令。
+- `ce_stock_control.py` 一次只发一条现场指令。原厂 Kodi 没有供外部命令使用的原子实例校验。响应丢失后不重发，看到播放器空闲也无法判定停止原因。续播观察只记录切片，不据此宣称自动续播成功。
+- `ce_115_direct_trial.py` 与 `ce_115_direct_start.py` 针对新的普通选源记录使用 `--target-version 2`。保留的请求、账号、历史和资料库文件必须一致。观察结束后由现场操作者停止播放。
+- `ce_torr_fault.py` 只核对本地 BT 后台、当前文件及准备状态。不会暂停进程、发送信号或注入故障。真实 EventServer 按键时序仍由 `ce_incident_remote.py` 采集。
+
 以下脚本被 `tests/` 或运维手册（[am6b-viewing-regression.md](../docs/operations/am6b-viewing-regression.md)）直接引用，保留在 `tools/` 根目录：
 
 - **部署与迁移**：`deploy_ce_candidate.py`、`deploy_ce_remote.py`、`inspect_ce_deployment.py`、`ce_state_migration.py`、`ce_entry_device.py`
 - **基础探针与界面预览**：`probe_ce_candidate.py`、`ce_check_live_glass.py`、`ce_incident_remote.py`、`ce_ui_preview.py`、`ce_ui_preview_remote.py`、`ce_keyboard_smoke.py`、`ce_subtitle_layout.py`、`home_menu_trace.py`
 - **播放、片库与准备验收**：`ce_playback_trial.py`、`ce_trial_campaign.py`、`ce_trial_metrics.py`、`ce_trial_remote.py`、`ce_trial_cases.json`、`ce_standard_real.py`、`ce_standard_real_remote.py`、`ce_attended_player_action.py`、`ce_handoff_observe.py`、`ce_playback_log_probe.py`、`ce_startup_logging.py`、`ce_transport_mode.py`、`ce_transport_readiness_probe.py`、`ce_catalog_health.py`、`ce_personal_catalog_health.py`、`ce_personal_smoke_remote.py`、`ce_preparation_status.py`、`ce_preparation_diagnose.py`、`ce_preparation_readonly.py`
-- **115 直连、EBML 与 BT 故障注入**：`ce_115_direct_kodi.py`、`ce_115_direct_remote.py`、`ce_115_direct_start.py`、`ce_115_direct_trial.py`、`ce_cloud_ebml_directory.py`、`ce_cloud_qualification_candidate.py`、`ce_ebml_directory.py`、`ce_bt_test_preflight.py`、`ce_torr_fault.py`、`ce_torr_fault_pause.py`、`ce_torr_fault_remote.py`、`ce_torr_fault_watchdog.py`
+- **115 直连、EBML 与 BT 观察**　`ce_115_direct_kodi.py`、`ce_115_direct_remote.py`、`ce_115_direct_start.py`、`ce_115_direct_trial.py`、`ce_cloud_ebml_directory.py`、`ce_cloud_qualification_candidate.py`、`ce_ebml_directory.py`、`ce_bt_test_preflight.py`、`ce_torr_fault.py`、`ce_torr_fault_remote.py`
 
 ## 6. `tools/ce_lab/` — CoreELEC 硬件实验室与历史排查脚本
 
@@ -77,4 +94,4 @@
 
 - **版本诊断与恢复演练**：`ce2023_*.py`、`ce2048_rollback_probe.py`、`ce_managed_recovery*.py`、`ce_recovery_diagnostics.py`、`ce_restart_idle.py`、`ce_restore_existing_cd2.py`、`ce_upgrade_preflight_probe.py`、`ce_verify_installed.py`、`ce_final_artifacts.py`
 - **环境、覆盖层与网络探针**：`ce_general_probe.py`、`ce_runtime_probe.py`、`ce_repository_network_probe.py`、`inspect_ce_upstream.py`、`probe_ce_dependencies.py`、`probe_ce_entry_binding.py`、`probe_ce_migration.py`
-- **选片、字幕、图片与界面实验**：`ce_addon_browser.py`、`ce_continuation_trial.py`、`ce_font_archive_trial.py`、`ce_grant_probe.py`、`ce_identity_review.py`、`ce_image_benchmark.py`、`ce_image_probe.py`、`ce_keyboard_smoke_remote.py`、`ce_library_smoke_remote.py`、`ce_navigation_cache_probe.py`、`ce_navigation_probe.py`、`ce_operator_trial.py`、`ce_parity_catalog.py`、`ce_parity_probe.py`、`ce_recent_terminal_probe.py`、`ce_search_trace.py`、`ce_standard_fixture*.py`、`ce_subtitle_content_probe.py`、`ce_subtitle_layout_probe.py`、`ce_subtitle_margin.py`、`ce_ui_smoke*.py`、`check_trial_identities.py`、`probe_ce_final_works.py`、`probe_ce_new_work_candidates.py`、`probe_ce_test_identities.py`
+- **选片、字幕、图片与界面实验**：`ce_addon_browser.py`、`ce_font_archive_trial.py`、`ce_grant_probe.py`、`ce_identity_review.py`、`ce_image_benchmark.py`、`ce_image_probe.py`、`ce_keyboard_smoke_remote.py`、`ce_library_smoke_remote.py`、`ce_navigation_cache_probe.py`、`ce_navigation_probe.py`、`ce_parity_catalog.py`、`ce_parity_probe.py`、`ce_recent_terminal_probe.py`、`ce_search_trace.py`、`ce_standard_fixture*.py`、`ce_subtitle_content_probe.py`、`ce_subtitle_layout_probe.py`、`ce_subtitle_margin.py`、`ce_ui_smoke*.py`、`check_trial_identities.py`、`probe_ce_final_works.py`、`probe_ce_new_work_candidates.py`、`probe_ce_test_identities.py`

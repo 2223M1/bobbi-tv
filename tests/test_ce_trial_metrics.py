@@ -55,7 +55,7 @@ def test_remote_generation_is_bounded_readonly_and_scrubs_trace(tmp_path):
     exec(compile(ast.Module(body=definitions,type_ignores=[]),'metrics-definitions','exec'),namespace)
     row=namespace['trace_line'](b'prefix {"event":"share_read","phase":"fetch_end","len":13,"url":"secret","token":"secret"}')
     assert row == dict(phase='fetch_end',len=13)
-    assert 'mode=ro' in code and 'Player.BobiControl' not in code and 'Input.' not in code
+    assert 'mode=ro' in code and 'Player.Stop' not in code and 'Input.' not in code
     assert 'write_text' not in code and 'DROP' not in code
     args.source_tree='HEAD'
     with pytest.raises(ValueError,match='SOURCE_TREE'):

@@ -89,6 +89,28 @@ def test_complete_ledger_qualifies_only_process_evidence_without_p95(fixture):
     assert 'not first rendered frames' in result['qualification']
 
 
+def test_stock_campaign_pairs_request_and_fingerprint_without_snapshot_instance(fixture):
+    fixture.manifest['expected']['subtitle'].pop('external_sha256')
+    def startup(value):
+        result = value['result']
+        result['record'].pop('native_instance')
+        result['record']['file_sha256'] = 'b' * 64
+        for row in result['samples']:
+            row['phase'] = 'VIDEO_ACTIVE'
+            row['video'] = dict(request_id=row.pop('native')['request_id'], file_sha256='b' * 64, playerid=1)
+    def metric(value):
+        for row in value['result']['samples']:
+            row['player'].pop('native_instance')
+            row['player']['file_sha256'] = 'b' * 64
+    for i in range(1, 11):
+        fixture.change(i, 'startup', startup)
+        fixture.change(i, 'metrics', metric)
+    assert fixture.run()['accepted']
+    fixture.change(6, 'metrics', lambda value: value['result']['samples'][1]['player'].update(file_sha256='f' * 64))
+    changed = fixture.run()
+    assert not changed['accepted'] and 'METRICS_OWNER_UNPROVEN' in changed['attempts'][5]['reasons']
+
+
 def test_all_ten_failures_are_retained_and_not_filtered_out(fixture):
     for i in range(1, 11):
         fixture.change(i, 'startup', lambda value: value.update(exit_code=1, trial_exit_code=1))
@@ -224,4 +246,4 @@ def test_template_is_not_mistaken_for_evidence_and_tool_has_no_device_controller
         campaign.validate(campaign.template())
     source = (ROOT / 'tools/ce_trial_campaign.py').read_text()
     assert 'transport.connect' not in source and 'wire.readonly' not in source
-    assert 'Player.BobiControl' not in source and 'Input.Select' not in source
+    assert 'Player.Stop' not in source and 'Input.Select' not in source

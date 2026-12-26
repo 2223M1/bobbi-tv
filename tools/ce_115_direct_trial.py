@@ -11,6 +11,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import re
 import sys
 
 import ce_115_direct_remote as remote
@@ -37,8 +38,17 @@ def target_from_baseline(path, version=1):
         mode = 'movies' if test['kind'] == 'movie' else 'tv'
         season, episode = (0, 0) if mode == 'movies' else (test.get('season'), test.get('episode'))
         remote.require(type(season) is int and type(episode) is int, 'TARGET_INVALID')
+        identity = record.get('selection_identity')
+        if identity is None:
+            file_sha = record.get('file_sha256')
+            observations = [point['video'] for point in (result.get('samples') or [])
+                            if isinstance(point, dict) and point.get('phase') == 'VIDEO_ACTIVE' and point.get('video')]
+            remote.require(re.fullmatch('[0-9a-f]{64}', str(file_sha)) and observations and all(
+                isinstance(item, dict) and item.get('request_id') == record.get('request_id') and item.get('file_sha256') == file_sha
+                for item in observations), 'TARGET_INVALID')
+            identity = 'observed:' + file_sha
         return remote.checked_target(dict(schema=2, baseline_sha256=hashlib.sha256(raw).hexdigest(),
-            request_id=record.get('request_id'), selection_identity=record.get('selection_identity'),
+            request_id=record.get('request_id'), selection_identity=identity,
             source_key=card.get('Container(1000).ListItem.Property(source_key)'),
             title=card.get('Container(1000).ListItem.Label'), size=None,
             media='%s:%s:%s:%s' % (mode, test['tmdb_id'], season, episode), year=test.get('year')))
@@ -83,7 +93,8 @@ def execute_inspect(source, output, target, sender=dispatch):
         stream.flush()
         import os
         os.fsync(stream.fileno())
-    code = 'import sys\nsys.dont_write_bytecode=True\n' + Path(remote.__file__).read_text(encoding='utf-8')
+    from ce_stock_player import stock_source
+    code = 'import sys\nsys.dont_write_bytecode=True\n' + stock_source() + Path(remote.__file__).read_text(encoding='utf-8')
     code += '\nprint(json.dumps(remote_entry(' + repr(dict(operation='inspect', target=target)) + ')))\n'
     try:
         result = sender(source, code)

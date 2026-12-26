@@ -22,18 +22,8 @@ def control_function(name='unsupported_control_evidence'):
     return namespace
 
 
-def f9_schema():
-    def fields(**params):
-        return dict(params=[dict(name=name, **value) for name, value in params.items()])
-    return dict(methods={
-        'Player.BobiControl': fields(native_instance={'type': 'string'},
-            action={'type': 'string', 'enum': ['stop', 'pause', 'resume']}),
-        'Player.BobiSubtitle': fields(native_instance={'type': 'string'},
-            subtitle_intent={'type': 'integer', 'minimum': 0}, index={'type': 'integer', 'minimum': 0}),
-        'Player.Seek': fields(playerid={'type': 'integer'}, value={'type': 'object'}),
-        'Player.SetSubtitle': fields(playerid={'type': 'integer'}, subtitle={'type': 'string'}),
-        'Settings.SetSettingValue': fields(setting={'type': 'string'}, value={'type': 'any'}),
-    })
+def public_schema():
+    return dict(methods={key: {} for key in ('Player.Seek', 'Player.SetSubtitle', 'Settings.SetSettingValue')})
 
 
 def test_previous_cancelled_source_is_not_new_picker_failure():
@@ -51,25 +41,24 @@ def test_owned_cancel_accepts_matching_state_without_second_global_back(already_
     after = copy.deepcopy(before)
     after['desired']['cancelled'] = True
     calls = []
-    namespace.update(state=lambda _: (before, {}, {}), snapshot=lambda: after,
+    namespace.update(state=lambda _: (before, [], {}), snapshot=lambda: after, rpc=lambda method: [],
                      call=lambda value: calls.append(value) or {'cancelled': False})
     assert namespace['cancel_pending']({'request_id':'request'}) is True
     assert len(calls) == (0 if already_cancelled else 1)
     if calls:
-        assert calls[0] == dict(operation='cancel', boot_id='boot', epoch=2, request_id='request')
+        assert calls[0] == dict(operation='cancel', request_id='request')
 
 
-@pytest.mark.parametrize('changed', ['epoch','request','not_cancelled'])
+@pytest.mark.parametrize('changed', ['active','request','not_cancelled'])
 def test_owned_cancel_readback_cannot_claim_a_different_request(changed):
     namespace = control_function('cancel_pending')
     before = dict(boot_id='boot', epoch=2, desired=dict(request_id='request', cancelled=False))
     after = copy.deepcopy(before)
     after['desired']['cancelled'] = changed != 'not_cancelled'
-    if changed == 'epoch': after['epoch'] += 1
     if changed == 'request': after['desired']['request_id'] = 'another'
-    namespace.update(state=lambda _: (before, {}, {}), snapshot=lambda: after,
-                     call=lambda _: {'cancelled': True})
-    with pytest.raises(AssertionError):
+    namespace.update(state=lambda _: (before, [], {}), snapshot=lambda: after,
+                     rpc=lambda method: [1] if changed=='active' else [], call=lambda _: {'cancelled': True})
+    with pytest.raises(RuntimeError):
         namespace['cancel_pending']({'request_id':'request'})
 
 
@@ -77,7 +66,7 @@ def test_owned_cancel_readback_cannot_claim_a_different_request(changed):
 def test_unsupported_controls_only_read_schema_and_never_claim_pass(operation):
     namespace = control_function()
     calls = []
-    playback = dict(native_instance='n' * 36, request_id='r' * 32)
+    playback = dict(file_sha256='a' * 64, request_id='r' * 32)
     record = dict(request_id='r' * 32)
     original = copy.deepcopy(record)
     def state(value, require=False):
@@ -87,22 +76,22 @@ def test_unsupported_controls_only_read_schema_and_never_claim_pass(operation):
     def rpc(method, params):
         calls.append(method)
         assert method == 'JSONRPC.Introspect'  # No global Player/Settings mutation.
-        return f9_schema()
+        return public_schema()
     namespace.update(state=state, rpc=rpc)
     result = namespace['unsupported_control_evidence'](record, operation)
     assert calls == ['state', 'JSONRPC.Introspect', 'state']
     assert record == original
     assert result['state'] == 'not_tested' and result['passed'] is None
     assert result['mutation_performed'] is False and result['operation'] == operation
-    assert result['observed_protocol']['Player.BobiControl']['action']['enum'] == ['stop', 'pause', 'resume']
-    assert result['observed_protocol']['Player.BobiSubtitle']['index']['minimum'] == 0
+    assert result['observed_protocol'] == {name: True for name in public_schema()['methods']}
+    assert not result['atomic_instance_bound']
 
 
 def test_future_schema_does_not_silently_authorize_an_unreviewed_action():
     namespace = control_function()
-    value = dict(native_instance='n' * 36, request_id='r' * 32)
-    schema = f9_schema()
-    schema['methods']['Player.BobiControl']['params'][1]['enum'].append('seek')
+    value = dict(file_sha256='a' * 64, request_id='r' * 32)
+    schema = public_schema()
+    schema['methods']['Player.OtherAction'] = {}
     namespace.update(state=lambda *a, **kw: ({}, {}, value), rpc=lambda *a: schema)
     result = namespace['unsupported_control_evidence']({}, 'seek')
     assert result['state'] == 'not_tested' and result['mutation_performed'] is False
@@ -110,17 +99,17 @@ def test_future_schema_does_not_silently_authorize_an_unreviewed_action():
 
 def test_selection_change_during_read_does_not_produce_same_instance_evidence():
     namespace = control_function()
-    replies = iter([dict(native_instance='a' * 36, request_id='r' * 32),
-                    dict(native_instance='b' * 36, request_id='r' * 32)])
-    namespace.update(state=lambda *a, **kw: ({}, {}, next(replies)), rpc=lambda *a: f9_schema())
-    with pytest.raises(AssertionError, match='OTHER_INSTANCE'):
+    replies = iter([dict(file_sha256='a' * 64, request_id='r' * 32),
+                    dict(file_sha256='b' * 64, request_id='r' * 32)])
+    namespace.update(state=lambda *a, **kw: ({}, {}, next(replies)), rpc=lambda *a: public_schema())
+    with pytest.raises(RuntimeError, match='PLAYBACK_CHANGED'):
         namespace['unsupported_control_evidence']({}, 'manual_off')
 
 
 def test_invalid_protocol_evidence_is_not_reported_as_successful_inspection():
     namespace = control_function()
     namespace.update(state=lambda *a, **kw: ({}, {}, {}), rpc=lambda *a: {'methods': []})
-    with pytest.raises(AssertionError, match='CONTROL_SCHEMA_UNAVAILABLE'):
+    with pytest.raises(ValueError, match='CONTROL_SCHEMA_UNAVAILABLE'):
         namespace['unsupported_control_evidence']({}, 'font_switch')
 
 

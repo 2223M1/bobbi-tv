@@ -64,7 +64,7 @@ def test_owner_unavailable_reply_keeps_only_controlled_cause_without_retry(failu
     def open_request(request, timeout):
         requests.append(request)
         assert request.url == 'http://127.0.0.1:12345/control'
-        assert json.loads(request.data) == {'action': 'playback', 'body': {'operation': 'snapshot'}}
+        assert json.loads(request.data) == {'action': 'standard_playback', 'body': {'operation': 'snapshot'}}
         assert timeout == .3
         if len(requests) > failure_at:
             reply = {'ok': False, 'error': {'message': private, 'token': 'private-reply-secret'}}
@@ -299,7 +299,7 @@ def test_sample_brackets_separate_rpc_observation_times_without_more_device_read
         return clock[0]
     def state(record, observe=None):
         clock[0] += .2
-        return {'desired': {'request_id': 'request'}}, {}, {'phase': 'AV_STARTED'}
+        return {'desired': {'request_id': 'request'}}, [1], {'phase': 'VIDEO_ACTIVE', 'playerid': 1}
     def rpc(method, params=None):
         calls.append(method)
         clock[0] += .3
@@ -311,7 +311,7 @@ def test_sample_brackets_separate_rpc_observation_times_without_more_device_read
         if method == 'XBMC.GetInfoBooleans':
             return {'Player.Caching': False}
         return {}
-    ns.update(state=state, rpc=rpc, re=re, time=SimpleNamespace(monotonic=monotonic),
+    ns.update(state=state, rpc=rpc, re=re, stock_same=lambda a,b:True, stock_item=lambda rpc,pid:rpc('Player.GetItem'), time=SimpleNamespace(monotonic=monotonic),
               Path=lambda _: SimpleNamespace(read_text=lambda: 'vdec channel 0 statistics:\n device name : h264\nframe count : 24\n'))
     value = ns['sample']({'request_id': 'request'})
     times = value['observation_times']
@@ -319,6 +319,6 @@ def test_sample_brackets_separate_rpc_observation_times_without_more_device_read
     ordered = ('player_time_started', 'player_time_completed', 'caching_started', 'caching_completed',
                'decoder_started', 'decoder_completed', 'sample_completed')
     assert all(times[first] < times[last] for first, last in zip(ordered, ordered[1:]))
-    assert calls == ['Player.GetActivePlayers', 'Player.GetProperties', 'XBMC.GetInfoBooleans',
-                     'XBMC.GetInfoLabels', 'GUI.GetProperties']
+    assert calls == ['Player.GetProperties', 'XBMC.GetInfoBooleans',
+                     'XBMC.GetInfoLabels', 'GUI.GetProperties', 'Player.GetItem']
     assert value['seconds'] == 1 and value['decoder_counters']['frame count'] == 24

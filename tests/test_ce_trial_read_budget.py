@@ -105,8 +105,8 @@ def test_interrupted_metrics_retains_partial_samples_and_failure():
     assert 'private' not in json.dumps(result)
 
 
-CHANNELS = ('OWNER_SNAPSHOT', 'NATIVE_STATE', 'ACTIVE_PLAYERS', 'PLAYER_PROPERTIES',
-            'CACHING', 'LABELS', 'GUI', 'DECODER')
+CHANNELS = ('OWNER_SNAPSHOT', 'ACTIVE_PLAYERS', 'PLAYER_ITEM', 'PLAYER_PROPERTIES',
+            'CACHING', 'LABELS', 'GUI', 'DECODER', 'PLAYER_RECHECK')
 
 
 def startup_capture(failed_channel=None):
@@ -117,7 +117,6 @@ def startup_capture(failed_channel=None):
              if isinstance(node,ast.FunctionDef) and node.name in names]
     clock, seen = [0.0], []
     request = 'a'*32
-    native = '11111111-1111-1111-1111-111111111111'
     def read(channel, value):
         seen.append(channel)
         clock[0] += .25
@@ -127,8 +126,6 @@ def startup_capture(failed_channel=None):
     def snapshot():
         return read('OWNER_SNAPSHOT', {'desired':{'request_id':request}})
     replies = {
-        'Player.BobiState': ('NATIVE_STATE', {'playback':{'request_id':request,
-            'native_instance':native,'phase':'AV_STARTED','sequence':2}}),
         'Player.GetActivePlayers': ('ACTIVE_PLAYERS', [{'playerid':1,'type':'video'}]),
         'Player.GetProperties': ('PLAYER_PROPERTIES', {'time':{'hours':0,'minutes':0,'seconds':1,'milliseconds':0},
             'totaltime':{'hours':0,'minutes':20,'seconds':0,'milliseconds':0},'speed':1}),
@@ -136,13 +133,21 @@ def startup_capture(failed_channel=None):
         'XBMC.GetInfoLabels': ('LABELS', {}),
         'GUI.GetProperties': ('GUI', {'currentwindow':{'id':12005}}),
     }
-    ns = dict(re=re, snapshot=snapshot, rpc=lambda method,*_:read(*replies[method]),
+    def rpc(method, *args):
+        if method == 'Player.GetItem':
+            return read('PLAYER_RECHECK' if 'PLAYER_ITEM' in seen else 'PLAYER_ITEM',
+                        {'item':{'file':'https://private.invalid/video','uniqueid':{'bobbi_request':request}}})
+        return read(*replies[method])
+    ns = dict(re=re, snapshot=snapshot, rpc=rpc,
         save=lambda _:None, Path=lambda _:SimpleNamespace(read_text=lambda:read('DECODER',
             'vdec channel 0 statistics:\n device name : h264\nframe count : 24\n')),
         time=SimpleNamespace(monotonic=lambda:clock[0],
             sleep=lambda seconds:clock.__setitem__(0,clock[0]+seconds)))
     exec(compile(ast.Module(body=nodes,type_ignores=[]), str(source), 'exec'), ns)
-    trace, error = ns['capture_startup_trace']({'request_id':request,'native_instance':native},budget=.5)
+    common = {}
+    exec((ROOT / 'tools/ce_stock_player.py').read_text(encoding='utf-8'), common)
+    ns.update({name: common[name] for name in ('stock_item', 'stock_track', 'stock_same')})
+    trace, error = ns['capture_startup_trace']({'request_id':request},budget=.5)
     return trace, error, seen
 
 
@@ -165,7 +170,7 @@ def test_successful_startup_trace_retains_bounded_per_read_observations():
     assert error is None and len(trace) == 1
     assert seen == list(CHANNELS)
     observations = trace[0]['read_observations']
-    assert len(observations) == 8 and all(entry['status'] == 'ok' for entry in observations)
+    assert len(observations) == len(CHANNELS) and all(entry['status'] == 'ok' for entry in observations)
     assert all(entry['elapsed_seconds'] == .25 for entry in observations)
     assert 'url' not in json.dumps(observations) and 'private' not in json.dumps(observations)
 

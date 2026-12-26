@@ -1,4 +1,4 @@
-"""No device calls: single-opener, existing authority and exact-stop boundaries."""
+"""No device calls. Verify single opens, stock registration and operator Stop."""
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -27,19 +27,40 @@ def test_error_locations_do_not_emit_exception_text_or_source():
     assert 'https://' not in json.dumps(value)
 
 
-def test_scoped_select_uses_existing_wire_with_old_ce2035_helper():
-    calls = []
-    runtime = kodi.Runtime.__new__(kodi.Runtime)
-    runtime.monitor = SimpleNamespace(abortRequested=lambda: False)
-    runtime.abort_requested = runtime.monitor.abortRequested
-    runtime.protocol = SimpleNamespace(
-        select=lambda state, request, identity: pytest.fail('Legacy unscoped helper must not be called'),
-        call=lambda message: calls.append(message) or {'accepted': True})
+def test_one_stock_client_owns_selection_registration_and_pending_cancel(monkeypatch, tmp_path):
+    from bobbi_platform import playback_client
     account = dict(account_id='115:' + 'a' * 64, epoch=3, authenticated=True)
-    assert runtime.select({'boot_id': 'boot', 'epoch': 2}, 'd' * 32, 'transport:' + 'a' * 64,
-                          account) == {'accepted': True}
-    assert calls == [dict(operation='select', boot_id='boot', epoch=2, request_id='d' * 32,
-                          selection_identity='transport:' + 'a' * 64, account_scope=account)]
+    calls, captures = [], []
+    desired = {}
+    def host(action, body):
+        if action == 'account_status':
+            return account
+        assert action == 'standard_playback'
+        op = body['operation']
+        calls.append(op)
+        if op == 'snapshot':
+            return dict(adapter='standard', desired=desired.copy())
+        if op == 'select':
+            assert body == dict(operation='select', request_id=REQUEST, account=account)
+            desired.update(request_id=REQUEST, cancelled=False)
+            return dict(request_id=REQUEST, generation=1)
+        if op == 'register':
+            data = body['data']
+            assert data['_account'] == account and data['url'] == ADDRESS and data['request_id'] == REQUEST
+            return dict(accepted=True)
+        assert op == 'cancel' and body['request_id'] == REQUEST
+        desired.update(cancelled=True)
+        return dict(cancelled=True)
+    monkeypatch.setattr(playback_client, 'capture', lambda: captures.append(1) or SimpleNamespace(host_call=host))
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Monitor=lambda: SimpleNamespace(abortRequested=lambda: False)))
+    runtime = kodi.Runtime(tmp_path)
+    runtime.rpc = lambda method: [] if method == 'Player.GetActivePlayers' else pytest.fail(method)
+    owner, observed, players = runtime.view()
+    assert not players and not observed.get('playback')
+    assert runtime.select(owner, REQUEST, 'identity', account)['desired']['request_id'] == REQUEST
+    assert runtime.bind(REQUEST, 'identity', ADDRESS) == {'request_id': REQUEST}
+    assert runtime.cancel_pending(dict(request_id=REQUEST)) == dict(performed=True, acknowledged=True)
+    assert captures == [1] and calls == ['snapshot', 'snapshot', 'select', 'snapshot', 'register', 'snapshot', 'cancel', 'snapshot']
 
 
 @pytest.mark.parametrize('duration', [0, -0.1])
@@ -59,7 +80,6 @@ def test_positive_sample_delay_still_observes_abort():
 
 
 REQUEST = 'd' * 32
-INSTANCE = '12345678-1234-1234-1234-123456789abc'
 UA = 'original user agent/+?=&'
 ADDRESS = 'https://safe.115cdn.com/example?opaque=signed' + '|User-Agent=' + quote(UA, safe='')
 
@@ -75,7 +95,7 @@ class FakeRuntime:
                           catalog_scope={key: 'a' * 64 for key in ('profile_sha256',
                               'source_config_sha256', 'endpoint_sha256', 'source_generation_sha256')})
         self.authority = dict(boot_id='boot', epoch=1, desired=None, observed=None, terminal=None)
-        self.native = dict(selection_epoch=7, playback=None)
+        self.view_state = dict(playback=None)
         self.players = []
         self.after_resolve = self.after_select = self.after_bind = None
         self.open_timeout = False
@@ -85,7 +105,7 @@ class FakeRuntime:
         return self.aborted
 
     def view(self):
-        return deepcopy((self.authority, self.native, self.players))
+        return deepcopy((self.authority, self.view_state, self.players))
     def inspect(self, target):
         self.calls.append('inspect')
         return dict(self.proof)
@@ -112,7 +132,6 @@ class FakeRuntime:
         self.calls.append('select')
         assert snapshot['epoch'] == self.authority['epoch'] and account == self.scope
         self.authority.update(epoch=2, desired=dict(request_id=request, cancelled=False, selection_identity=identity))
-        self.native['selection_epoch'] += 1
         result = deepcopy(self.authority)
         if self.after_select:
             self.after_select()
@@ -139,7 +158,6 @@ def start(runtime):
 
 def new_selection(runtime):
     runtime.authority.update(epoch=3, desired=dict(request_id='e' * 32, cancelled=False))
-    runtime.native['selection_epoch'] += 1
 
 
 def test_real_address_and_original_pipe_ua_pass_unchanged_to_single_open():
@@ -167,10 +185,10 @@ def test_preexisting_player_rejects_before_resolver_or_selection():
     assert runtime.calls == []
 
 
-def test_pending_native_open_without_active_player_still_rejected():
+def test_pending_selection_without_active_player_still_rejected():
     runtime = FakeRuntime()
-    runtime.native['playback'] = dict(phase='OPEN', native_instance=INSTANCE)
-    with pytest.raises(shared.DiagnosticError, match='NATIVE_NOT_TERMINAL'):
+    runtime.authority['desired'] = dict(request_id=REQUEST, cancelled=False)
+    with pytest.raises(shared.DiagnosticError, match='ACTIVE_SELECTION'):
         start(runtime)
     assert not runtime.calls
 
@@ -235,35 +253,30 @@ def test_generated_launch_collect_and_stop_compile_without_executing():
     assert code.count('subprocess.run(') == 1
     assert 'RunScript(' in code and 'Player.Open' not in code
     compile(driver.collect_code(params), 'collect', 'exec')
-    compile(driver.stop_code(dict(params, native_instance=INSTANCE)), 'stop', 'exec')
+    compile(driver.stop_code(dict(params, file_sha256='c' * 64)), 'stop', 'exec')
 
 
-def test_stop_is_exact_instance_sequence_epoch_command_and_no_retry():
-    row = dict(phase='AV_STARTED', native_instance=INSTANCE, request_id=REQUEST,
-               file_identity='exact', user_intent=2, sequence=9)
-    authority = dict(boot_id='boot', epoch=4, desired=dict(request_id=REQUEST, cancelled=False))
-    native = dict(selection_epoch=12, playback=row)
-    record = dict(owner_context=dict(boot_id='boot', epoch=4, request_id=REQUEST),
-                  request_id=REQUEST, native_instance=INSTANCE, file_identity='exact')
-    calls, saved = [], []
-    def rpc(method, params=None):
-        calls.append((method, params))
-        raise TimeoutError('lost ACK')
-    fake = SimpleNamespace(view=lambda: (authority, native, [{'playerid':1}]), save=lambda r: saved.append(dict(r)), rpc=rpc)
+def test_attended_stop_persists_one_attempt_before_a_lost_reply(tmp_path, monkeypatch):
+    record = dict(run_id='d' * 32, request_id=REQUEST, file_sha256='b' * 64)
+    (tmp_path / 'result.json').write_text(json.dumps(record))
+    program = driver.stop_code(record)
+    before, after = program.split('folder = Path(', 1)
+    calls = []
+    def lost(*args, **kwargs):
+        assert json.loads((tmp_path / 'attended-stop.json').read_text())['state'] == 'unconfirmed'
+        calls.append(kwargs)
+        raise TimeoutError()
+    namespace = {}
+    exec(before, namespace)
+    namespace.update(Path=lambda _: tmp_path, stock_action=lost)
     with pytest.raises(TimeoutError):
-        kodi.Runtime.stop(fake, record)
-    assert len(calls) == 1 and calls[0][0] == 'Player.BobiControl'
-    params = calls[0][1]
-    assert {k: params[k] for k in ('native_instance','user_intent','expected_sequence','selection_epoch','action')} == dict(
-        native_instance=INSTANCE,user_intent=2,expected_sequence=9,selection_epoch=12,action='stop')
-    assert saved[0]['stop_state'] == 'unconfirmed'
-    authority['desired']['request_id'] = 'f' * 32
-    with pytest.raises(shared.DiagnosticError, match='OTHER_REQUEST'):
-        kodi.Runtime.stop(fake, record)
-    assert len(calls) == 1
+        exec('folder = Path(' + after, namespace)
+    with pytest.raises(FileExistsError):
+        exec('folder = Path(' + after, namespace)
+    assert calls == [dict(request=REQUEST, file_sha256='b' * 64)]
 
 
-def test_tagged_item_uses_original_native_contract_and_address(monkeypatch):
+def test_tagged_item_uses_standard_request_property_and_original_address(monkeypatch):
     properties, plays = {}, []
     class Item:
         def __init__(self, **kwargs):
@@ -271,12 +284,12 @@ def test_tagged_item_uses_original_native_contract_and_address(monkeypatch):
         def setProperty(self, key, value):
             properties[key] = value
         def getVideoInfoTag(self):
-            return SimpleNamespace(setResumePoint=lambda *args: None)
+            return SimpleNamespace(setResumePoint=lambda *args: None, setUniqueID=lambda *args: None)
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(ListItem=Item))
-    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Player=lambda: SimpleNamespace(play=lambda *args, **kwargs: plays.append((args, kwargs)))))
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Player=lambda: SimpleNamespace(isPlaying=lambda: False, play=lambda *args, **kwargs: plays.append((args, kwargs)))))
     kodi.Runtime.play(SimpleNamespace(abort_requested=lambda: False, catalog_binding={},
-        require_catalog_scope=lambda scope: None), ADDRESS, REQUEST, 'identity')
-    assert properties['bobitv.request_id'] == REQUEST and properties['bobitv.file_identity'] == 'identity'
+        require_catalog_scope=lambda scope: None, dispatch=lambda *a, **k: {"current": True}), ADDRESS, REQUEST, 'identity')
+    assert properties['bobbi.standard.request'] == REQUEST and 'bobitv.file_identity' not in properties
     assert properties['StartOffset'] == properties['StartPercent'] == '0'
     assert len(plays) == 1 and plays[0][0][0] == ADDRESS
 
@@ -301,7 +314,7 @@ def test_pending_cleanup_never_cancels_new_selection():
         calls.append(message)
         return dict(boot_id='boot', epoch=3, observed=None,
                     desired=dict(request_id='f' * 32, cancelled=False))
-    fake = SimpleNamespace(protocol=SimpleNamespace(call=call))
+    fake = SimpleNamespace(dispatch=lambda op: call({'operation':op}))
     assert kodi.Runtime.cancel_pending(fake, dict(request_id=REQUEST)) == {'performed': False}
     assert calls == [{'operation': 'snapshot'}]
 
@@ -335,16 +348,14 @@ def test_abort_after_open_pending_fsync_prevents_the_only_opener():
     assert not any(isinstance(call, tuple) for call in runtime.calls)
 
 
-def test_real_bind_receives_live_abort_callback():
-    runtime = FakeRuntime()
-    observed = []
-    def bind(request, identity, address, cancelled, route):
-        assert not cancelled()
-        runtime.aborted = True
-        observed.append((cancelled(), route))
-    runtime.protocol = SimpleNamespace(bind_and_claim=bind)
-    kodi.Runtime.bind(runtime, REQUEST, 'identity', ADDRESS)
-    assert observed == [(True, 'player_play')]
+def test_registration_aborts_before_a_host_call():
+    runtime = kodi.Runtime.__new__(kodi.Runtime)
+    runtime.abort_requested = lambda: True
+    runtime.account = lambda: {}
+    runtime.scope = {}
+    runtime.protocol = SimpleNamespace(host_call=lambda *a: pytest.fail('No registration after abort'))
+    with pytest.raises(kodi.HostAbort):
+        runtime.bind(REQUEST, 'identity', ADDRESS)
 
 
 def test_bounded_wait_observes_abort_without_sleep_or_player_action():
@@ -364,7 +375,7 @@ def test_abort_in_player_construction_never_calls_player_play(monkeypatch):
     runtime = FakeRuntime()
     plays = []
     item = SimpleNamespace(setProperty=lambda *args: None,
-        getVideoInfoTag=lambda: SimpleNamespace(setResumePoint=lambda *args: None))
+        getVideoInfoTag=lambda: SimpleNamespace(setResumePoint=lambda *args: None, setUniqueID=lambda *args: None))
     def player():
         runtime.aborted = True
         return SimpleNamespace(play=lambda *args, **kwargs: plays.append(args))
@@ -375,10 +386,10 @@ def test_abort_in_player_construction_never_calls_player_play(monkeypatch):
     assert plays == []
 
 
-def test_scope_change_before_native_opener_never_calls_player_play(monkeypatch):
+def test_scope_change_before_kodi_opener_never_calls_player_play(monkeypatch):
     plays = []
     item = SimpleNamespace(setProperty=lambda *args: None,
-        getVideoInfoTag=lambda: SimpleNamespace(setResumePoint=lambda *args: None))
+        getVideoInfoTag=lambda: SimpleNamespace(setResumePoint=lambda *args: None, setUniqueID=lambda *args: None))
     def changed(scope):
         raise shared.DiagnosticError('STATE_CHANGED')
     runtime = SimpleNamespace(abort_requested=lambda: False, catalog_binding={}, require_catalog_scope=changed)

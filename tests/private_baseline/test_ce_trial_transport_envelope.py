@@ -1,4 +1,4 @@
-"""Full local CLI with the real STOP authority chain; no SSH/device access."""
+"""Full local CLI with the stock operator Stop script; no SSH/device access."""
 from frozen_history import source_bytes
 from copy import deepcopy
 import hashlib
@@ -9,7 +9,7 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
-from test_ce_trial_stop_original import chain, scene, transport
+from test_ce_trial_stop_original import chain
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -83,8 +83,8 @@ def test_connect_failure_retains_unproved_stage_without_dispatch(cli_chain, prio
     state = cli_chain
     if prior_original:
         state.chain.settle()
-        assert state.chain.run()['stopped'] is True
-    before = len(state.chain.native.commands)
+        assert state.chain.run()['idle_observed'] is True
+    before = len(state.chain.commands)
     result = state.run(fail='connect')
     assert result.escaped is None and result.code == 2 and len(result.files) == 1
     assert result.value['exit_code'] == result.value['trial_exit_code'] == 2
@@ -92,7 +92,7 @@ def test_connect_failure_retains_unproved_stage_without_dispatch(cli_chain, prio
     assert result.value['transport_errors'] == [dict(phase='connect', error='OSError')]
     assert result.value['transport_cleanup_attention'] is False
     assert result.value['result']['state'] == 'unproved' and result.value['result']['stopped'] is None
-    assert state.calls == ['connect'] and len(state.chain.native.commands) == before
+    assert state.calls == ['connect'] and len(state.chain.commands) == before
     assert 'sensitive' not in result.files[0].read_text(encoding='utf-8')
 
 
@@ -102,7 +102,7 @@ def test_lost_ssh_reply_is_unproved_then_only_original_receipt_is_recovered(cli_
     state.chain.settle()
     first = state.run(fail='execute', close_error=close_error)
     assert first.escaped is None and first.code == 2
-    assert first.observed[0]['stopped'] is True  # Reply existed remotely but was lost.
+    assert first.observed[0]['idle_observed'] is True  # Reply existed remotely but was lost.
     assert first.value['result']['state'] == 'unproved'
     errors = [dict(phase='execute', error='TimeoutError')]
     if close_error:
@@ -112,9 +112,9 @@ def test_lost_ssh_reply_is_unproved_then_only_original_receipt_is_recovered(cli_
     state.chain.requests.clear()
     recovered = state.run()
     assert recovered.escaped is None and recovered.code == 0
-    assert not recovered.value['result']['stop']['dispatch_attempted']
-    assert all(message['operation'] == 'playback_receipt' for message in state.chain.requests)
-    assert state.chain.path.read_bytes() == original and len(state.chain.native.commands) == 1
+    assert recovered.value['result']['retry_allowed'] is False
+    assert not state.chain.requests
+    assert state.chain.path.read_bytes() == original and len(state.chain.commands) == 1
 
 
 @pytest.mark.parametrize('status,code', [('applied', 0), ('failed', 1), ('unknown', 2)])
@@ -131,8 +131,8 @@ def test_close_failure_preserves_exact_obtained_original_and_reports_cleanup_att
     assert result.value['transport_errors'] == [dict(phase='close', error='OSError')]
     assert result.value['transport_cleanup_attention'] is True
     assert result.display['transport_cleanup_attention'] is True
-    assert result.display['result']['stop'] == result.value['result']['stop']
-    assert len(state.chain.native.commands) == 1 and state.calls == ['connect', 'execute', 'close']
+    assert result.display['result']['state'] == result.value['result']['state']
+    assert len(state.chain.commands) == 1 and state.calls == ['connect', 'execute', 'close']
     assert 'sensitive' not in result.files[0].read_text(encoding='utf-8')
 
 
@@ -158,7 +158,7 @@ def test_non_stop_transport_failure_keeps_exit_one_and_retains_observation(cli_c
     assert result.value['transport_errors'][0]['phase'] == phase
     if phase == 'close':
         assert result.value['result'] == observed
-    assert not cli_chain.chain.native.commands and not cli_chain.chain.path.exists()
+    assert not cli_chain.chain.commands and not cli_chain.chain.path.exists()
 
 
 @pytest.mark.parametrize('phase', ['connect', 'close'])
@@ -173,7 +173,7 @@ def test_actual_frozen_cli_loses_envelope_for_the_same_failure_injection(cli_cha
                            close_error=phase == 'close')
     assert isinstance(result.escaped, OSError) and result.files == [] and result.stdout == ''
     if phase == 'close':
-        assert result.observed[0]['stopped'] is True and len(cli_chain.chain.native.commands) == 1
+        assert result.observed[0]['idle_observed'] is True and len(cli_chain.chain.commands) == 1
 
 
 @pytest.mark.parametrize('phase', ['connect', 'execute', 'trace'])
@@ -188,5 +188,5 @@ def test_exit_classifier_distinguishes_unproved_transport_from_explicit_original
 
 def test_cli_help_distinguishes_connection_loss_and_cleanup_attention():
     help_text = ' '.join(driver.build_parser().format_help().split())
-    assert 'unproved including connection/response loss' in help_text
-    assert 'Cleanup attention is separate' in help_text
+    assert 'never retries' in help_text
+    assert 'Idle is not terminal cause evidence' in help_text

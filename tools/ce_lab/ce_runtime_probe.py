@@ -9,11 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REMOTE = r'''
 import json,pathlib,time,urllib.request,urllib.parse,subprocess,xml.etree.ElementTree as ET
 root=pathlib.Path('/storage/.kodi')
-def rpc(method,params=None):
-    request=urllib.request.Request('http://127.0.0.1:8080/jsonrpc',json.dumps(dict(jsonrpc='2.0',id=1,method=method,params=params or {})).encode(),{'Content-Type':'application/json'})
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request,timeout=5) as response:
-        result=json.load(response)
-    return result.get('result',{'rpc_error':result.get('error',{}).get('code')})
+rpc=stock_rpc
 out={'mode':MODE,'timestamp':time.time()}
 if MODE=='metadata':
     import sys
@@ -38,7 +34,7 @@ else:
     out['players']=rpc('Player.GetActivePlayers')
     out['gui']=rpc('GUI.GetProperties',{'properties':['currentwindow','currentcontrol','skin']})
     out['application']=rpc('Application.GetProperties',{'properties':['version','name']})
-    out['native']=rpc('Player.BobiState')
+    out['video']=stock_video(rpc, ('time','totaltime','speed','percentage','currentaudiostream','currentsubtitle')) if any(p.get('type')=='video' for p in out['players']) else None
     out['services']={name:subprocess.check_output(['systemctl','show',name,'--property=ActiveState','--value']).decode().strip() for name in ('kodi.service','bobitv-preparation.service')}
     out['programs']={}
     for name in ('plugin.video.bobbi','plugin.video.bobbi.torrent','plugin.video.jacktorr',
@@ -102,10 +98,9 @@ else:
                 if action=='account_status':
                     host_scope=result
                     out['host_account_status']={k:result.get(k) for k in ('authenticated','epoch')}
-                    identity=(out.get('native',{}).get('playback') or {}).get('file_identity','')
+                    observed_request=(out.get('video') or {}).get('request_id')
                     import re,sqlite3
-                    match=re.match(r'prepared:([0-9a-f]{64})(?:\||$)',identity)
-                    if (match or SOURCE_HASH) and result.get('authenticated') and str(result.get('account_id','')).startswith('115:'):
+                    if (observed_request or SOURCE_HASH) and result.get('authenticated') and str(result.get('account_id','')).startswith('115:'):
                         state=root/'userdata/addon_data/plugin.video.bobbi/preparation'/(result['account_id'][4:]+'-'+str(result['epoch']))/'resources.sqlite'
                         out['current_prepared_database_present']=state.is_file()
                         if state.is_file():
@@ -116,12 +111,12 @@ else:
                                     fonts=db.execute('SELECT b.media_id,f.state,f.attempts,f.detail FROM prepared_bindings b JOIN tasks t ON t.id=b.task JOIN subtitle_font_preparation f ON f.resource=b.resource WHERE t.source_hash=? ORDER BY b.media_id LIMIT 32',(SOURCE_HASH,)).fetchall()
                                     out['trial_subtitle_fonts']=[dict(media_id=r[0],state=r[1],attempts=r[2],reason=json.loads(r[3] or '{}').get('reason'),font_count=len(json.loads(r[3] or '{}').get('font_hashes',[]))) for r in fonts]
                                 row=db.execute('SELECT s.state,s.attempts,s.detail FROM subtitle_preparation s JOIN prepared_playback_protection p ON p.resource=s.resource WHERE p.request=?',
-                                    (out['native']['playback']['request_id'],)).fetchone() if match else None
+                                    (observed_request,)).fetchone() if observed_request else None
                                 if row:
                                     detail=json.loads(row[2])
                                     out['current_prepared_subtitle']={'state':row[0],'attempts':row[1],
                                         'reason':detail.get('reason'),'matcher_policy':detail.get('matcher_policy'),
-                                        'font_activation_current_request':detail.get('font_activation',{}).get('request_id')==out['native']['playback']['request_id'],
+                                        'font_activation_current_request':detail.get('font_activation',{}).get('request_id')==observed_request,
                                         'font_activation_count':len(detail.get('font_activation',{}).get('font_hashes',[])),
                                         'font_inputs_complete':detail.get('font_activation',{}).get('inputs_complete'),
                                         'missing_font_count':detail.get('font_activation',{}).get('missing_count'),
@@ -130,7 +125,7 @@ else:
                     out['preparation_ping']={k:result.get(k) for k in ('ok','state','component')}
                     out['preparation_ping']['current_account']=result.get('account')==host_scope
                 else:
-                    out['host_status']={k:result.get(k) for k in ('ready','version','native_owner','preparation','shares')}
+                    out['host_status']={k:result.get(k) for k in ('ready','version','preparation','shares')}
             except Exception as error:out['host_'+action]={'error':type(error).__name__}
     log=(root/'temp/kodi.log').read_text(errors='replace').splitlines()[-1800:]
     out['bobbi_stages']=[line.split('[bobbi]',1)[1][:180] for line in log if '[bobbi]' in line and not any(word in line.lower() for word in ('http','token','cookie','password','apikey','api_key'))][-40:]
@@ -161,9 +156,10 @@ def main():
     spec=importlib.util.spec_from_file_location('ce_probe_transport',args.transport_source/'ui-redesign/tools/device_transport.py')
     transport=importlib.util.module_from_spec(spec)
     spec.loader.exec_module(transport)
+    common=(ROOT/'tools/ce_stock_player.py').read_text(encoding='utf-8')+'\n'
     client,wire=transport.connect()
     try:
-        rc,result,diagnostic=wire.readonly(client,('MODE='+repr(args.mode)+'\nSOURCE_HASH='+repr(args.source_hash)+'\n'+REMOTE).encode(),deadline_seconds=30)
+        rc,result,diagnostic=wire.readonly(client,('MODE='+repr(args.mode)+'\nSOURCE_HASH='+repr(args.source_hash)+'\n'+common+REMOTE).encode(),deadline_seconds=30)
     finally:client.close()
     output=args.report or ROOT/'review-evidence'/('ce-runtime-'+args.mode+'.json')
     output.parent.mkdir(parents=True,exist_ok=True)

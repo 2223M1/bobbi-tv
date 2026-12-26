@@ -62,7 +62,8 @@ def checked_target(target):
             'title', 'size', 'media', 'year'}, 'TARGET_INVALID')
         require(all(isinstance(target[key], str) and re.fullmatch(pattern, target[key]) is not None
             for key, pattern in (('baseline_sha256', '[0-9a-f]{64}'), ('request_id', '[0-9a-f]{32}'),
-                ('selection_identity', 'transport:[0-9a-f]{64}'), ('source_key', '[0-9a-f]{64}'))), 'TARGET_INVALID')
+                ('selection_identity', '(?:transport|observed):[0-9a-f]{64}'), ('source_key', '[0-9a-f]{64}'))), 'TARGET_INVALID')
+        require(not target['selection_identity'].startswith('observed:') or target['size'] is None, 'TARGET_INVALID')
         require(type(target['title']) is str and 0 < len(target['title']) <= 1024
             and not any(ord(c) < 32 or ord(c) == 127 for c in target['title'])
             and type(target['year']) is int and 1880 <= target['year'] <= 2200
@@ -189,15 +190,13 @@ def bounded_document(path, limit):
 
 
 def profile_status():
-    request = urllib.request.Request('http://127.0.0.1:8080/jsonrpc',
-        json.dumps(dict(jsonrpc='2.0', id=1, method='Profiles.GetCurrentProfile')).encode(),
-        {'Content-Type': 'application/json'})
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=3) as response:
-        raw = response.read(65537)
-    require(len(raw) <= 65536, 'RPC_REJECTED')
-    value = json.loads(raw)
-    require('error' not in value and type(value.get('result')) is dict, 'RPC_REJECTED')
-    return value['result']
+    if 'stock_rpc' in globals():
+        read = stock_rpc
+    else:
+        from ce_stock_player import stock_rpc as read
+    value = read('Profiles.GetCurrentProfile')
+    require(type(value) is dict, 'RPC_REJECTED')
+    return value
 
 
 def profile_scope(root, status=None):
@@ -372,15 +371,19 @@ def primitive_history(raw):
         raise DiagnosticError('HISTORY_INVALID') from None
 
 
-def history_proof(root, target, row, account):
-    mode, tmdb, season, episode = media_fields(target)
+def _history_item(root, target):
     path = Path(root) / 'userdata/addon_data/plugin.video.bobbi/database.pickle'
     require(path.is_file() and not path.is_symlink() and path.stat().st_size <= 64 * 1024 * 1024, 'HISTORY_INVALID')
     history = primitive_history(path.read_bytes())
     found = [item for item in history.get('jt:lfh', {}).values()
              if isinstance(item, dict) and item.get('request_id') == target['request_id']]
     require(len(found) == 1, 'HISTORY_MISMATCH')
-    item = found[0]
+    return found[0]
+
+
+def history_proof(root, target, row, account):
+    mode, tmdb, season, episode = media_fields(target)
+    item = _history_item(root, target)
     pointer = item.get('_share') or {}
     require(pointer.get('locator') == row['locator'] and pointer.get('guid') == row['guid']
             and pointer.get('title') == row['name'] and pointer.get('size') == row['size']
@@ -418,9 +421,19 @@ def checked_account(account):
 
 
 def inspect(root, target, account_status=None, status=None):
+    checked_target(target)
     account_status = account_status or (lambda: control('account_status', {}))
     scope = catalog_scope(root, status)
     before = checked_account(account_status())
+    if target['selection_identity'].startswith('observed:'):
+        # Kodi reports a resolved path, not the catalog locator. Bind the
+        # locator only through the exact retained request in this account.
+        item = _history_item(root, target)
+        pointer = item.get('_share') or {}
+        locator = pointer.get('locator')
+        require(isinstance(locator, str) and 0 < len(locator) <= 4096, 'HISTORY_MISMATCH')
+        require((pointer.get('account') or item.get('_account')) == before, 'ACCOUNT_CHANGED')
+        target = checked_target(dict(target, selection_identity='transport:' + digest(locator)))
     row = retained_tuple(root, target, scope, status)
     proof = history_proof(root, target, row, before)
     require(account_status() == before, 'ACCOUNT_CHANGED')

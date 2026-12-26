@@ -60,7 +60,7 @@ ACTION_TAGS = {'onclick', 'altclick', 'onload', 'onunload', 'onfocus',
 
 
 def remap(text):
-    """Only addon identifiers change; native Player.Bobi* names stay exact."""
+    """Only remap add-on identifiers. Leave Kodi built-ins intact."""
     text = re.sub(r'\bskin\.(?!bobbi\.)[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b', 'skin.bobbi.cinema', text)
     for old, new in IDS.items():
         text = text.replace(old, new)
@@ -247,7 +247,7 @@ def sanitize(source, output):
               'excluded': excluded, 'modifications': modifications,
               'input_sha256': originals,
               'output_sha256': {n: hashlib.sha256(b).hexdigest() for n, b in sorted(payloads.items())},
-              'native_protocol_names': 'Player.Bobi* preserved unchanged',
+              'player': 'stock Kodi',
               'pending': ['real Kodi/Android layout and playback verification']}
     payloads['sanitization-manifest.json'] = (json.dumps(report, indent=2, ensure_ascii=False) + '\n').encode('utf-8')
     output.mkdir(parents=True)

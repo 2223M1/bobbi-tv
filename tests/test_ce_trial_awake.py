@@ -20,8 +20,6 @@ def functions():
 def test_observation_includes_both_wake_consumers(screensaver, dpms):
     scope = functions()
     def rpc(method, params=None):
-        if method == 'Player.BobiState':
-            return dict(gui_generation=1, gui_user_intent=0)
         if method == 'GUI.GetProperties':
             return dict(currentwindow={'id': 13001})
         if method == 'XBMC.GetInfoLabels':
@@ -62,5 +60,5 @@ def test_awake_owned_picker_uses_one_back_and_observed_home():
         state['now'] += seconds
     scope.update(rpc=rpc, gui_observation=view, assert_picker_idle=lambda _: None,
                  time=SimpleNamespace(monotonic=lambda: state['now'], sleep=sleep))
-    assert scope['prepare_home']({})['generation'] == 2
+    assert scope['prepare_home']({})['window'] == 10000
     assert calls == ['Input.Back']
