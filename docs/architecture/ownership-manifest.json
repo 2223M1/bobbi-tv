@@ -502,7 +502,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_ui.py",
-        "line": 98,
+        "line": 99,
         "anchor": "def review_item(dialog, expected, item, source_id=None, context=None, *, candidate_tools=None):"
       },
       "note": "Candidate adapter is passed through single/group/continued rounds while the original two-value review context, profile binding and receipt workflow remain unchanged. Missing candidate service is reported locally."
@@ -514,7 +514,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_ui.py",
-        "line": 747,
+        "line": 755,
         "anchor": "def manage_scope(expected, dialog=None, context=None, *, organize=None, phone_launcher=None):"
       },
       "note": "The shared scope menu prefers the supplied TV organizer. Only the explicit phone launcher may start a phone grant. PhoneManagement owns its authorization."
@@ -538,7 +538,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_ui.py",
-        "line": 578,
+        "line": 586,
         "anchor": "def _open_catalog(expected, **query):"
       },
       "note": "Independent platform entry preserves synchronous ActivateWindow and the sole plugin directory renderer without importing that renderer. Saved legacy management URL compatibility remains."
@@ -1318,7 +1318,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_osd.py",
-        "line": 436,
+        "line": 434,
         "anchor": "def _open_tracks(self, kind, token):"
       },
       "note": "The track chooser publishes just the current snapshot and page, preserving actual indices."
@@ -1330,7 +1330,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/osd_playback.py",
-        "line": 95,
+        "line": 100,
         "anchor": "binding, _, call = capture_transport()"
       },
       "note": "A saved command captures its profile and live request before a confirmation dialog."
@@ -1678,7 +1678,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/osd_playback.py",
-        "line": 74,
+        "line": 79,
         "anchor": "def run(bobbi_osd):"
       },
       "note": "Saved actions compare visit and player before and after the dialog. No retry on uncertain delivery."
@@ -1810,7 +1810,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/server_ui.py",
-        "line": 134,
+        "line": 137,
         "anchor": "def activate_server_account(dialog, store, source):"
       },
       "note": "Activate the explicitly chosen server account using the registered provider and revision."
@@ -1918,7 +1918,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/paste_intake.py",
-        "line": 180,
+        "line": 185,
         "anchor": "def open_keyboard(params):"
       },
       "note": "One stock Kodi keyboard accepts a source. The matching adapter requests confirmation."
