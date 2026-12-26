@@ -441,8 +441,8 @@ def manage_outcome(legacy_root='', *, add_only=False):
             online = source_store.current()
             cards = store.catalog_cards()
             sources = sorted(store.sources(), key=lambda s: not cards.get(s.id, (False, ''))[0])
-            active_emby = store.emby_binding()[0]
-            position = choose_library(dialog, sources, cards, active_emby, online, position)
+            active_ids = {source.id for source, selected in store.server_directory() if selected}
+            position = choose_library(dialog, sources, cards, active_ids, online, position)
             if not position:
                 return CHANGED if changed else CANCELLED
             try:

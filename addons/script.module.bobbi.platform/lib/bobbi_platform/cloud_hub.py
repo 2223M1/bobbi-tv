@@ -206,8 +206,8 @@ def _servers_summary():
     store = None
     try:
         store = registry(xbmcvfs.translatePath)
-        servers = [s for s in store.sources() if s.kind == 'media_server']
-        active_emby = store.emby_binding()[0]
+        servers = store.server_directory()
+        active = [source.name for source, selected in servers if selected]
     except Exception:
         return 'Emby / Jellyfin / Plex'
     finally:
@@ -215,8 +215,9 @@ def _servers_summary():
             store.close()
     if not servers:
         return 'None saved' if en else '未保存连接'
-    if active_emby is not None:
-        return ('%d saved · Active %s' % (len(servers), active_emby.name)) if en else ('已存 %d 个 · 当前 %s' % (len(servers), active_emby.name))
+    if active:
+        names = ' / '.join(active)
+        return ('%d saved · Active %s' % (len(servers), names)) if en else ('已存 %d 个 · 当前 %s' % (len(servers), names))
     return ('%d saved' % len(servers)) if en else ('已存 %d 个连接' % len(servers))
 
 
@@ -339,16 +340,14 @@ def _manage_servers_domain(dialog):
         store = registry(xbmcvfs.translatePath)
         while not monitor.abortRequested():
             en = is_english()
-            servers = [s for s in store.sources() if s.kind == 'media_server']
-            active_emby = store.emby_binding()[0]
+            states = store.server_directory()
+            servers = [source for source, _ in states]
             rows = [
                 ('+ Add Media Server · Emby / Jellyfin / Plex' if en else '＋ 添加媒体服务器 · Emby / Jellyfin / Plex'),
                 ('Browse All Media Servers' if en else '浏览全部媒体服务器'),
             ]
-            for src in servers:
+            for src, is_active in states:
                 prov = provider_labels.get(src.metadata.get('provider'), 'Media Server' if en else '媒体服务器')
-                is_active = (src.metadata.get('provider') == 'emby'
-                             and active_emby is not None and active_emby.id == src.id)
                 active_tag = (' · Active Account' if en else ' · 当前浏览账号') if is_active else ''
                 rows.append(src.name + ' · ' + prov + active_tag)
             keys = ['add', 'browse'] + [('server', s.id) for s in servers]

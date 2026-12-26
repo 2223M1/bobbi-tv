@@ -60,29 +60,30 @@ def collect_home_sources(store, stopped, provider='all', source_id=''):
     else:
         selected, binding = store.emby_binding()
         active = {selected.id} if selected else set()
-    sources = []
     if source_id:
-        # A pin names one server. Never open, or fall back to, a different one.
+        # A pin names one server. Never open or fall back to a different one.
         source, rev = store.source_snapshot(source_id)
-        candidates = (source,)
-    else:
-        candidates = store.sources(kind='media_server')
+        if (source.kind != 'media_server' or not source.password or stopped()
+                or provider not in ('all', source.metadata.get('provider'))):
+            return [], binding
+        return [(source, rev)], binding
+    candidates = [source for source in store.sources(kind='media_server') if source.password
+                  and source.metadata.get('provider') in PROVIDERS
+                  and provider in ('all', source.metadata['provider'])]
+    candidates.sort(key=lambda source: source.id not in active)
+    # Resolve at most six live revisions before a fetch, even when a profile
+    # has saved every supported connection. Explicit pins bypass this cap.
+    sources = []
     for source in candidates:
-        if stopped():
+        if stopped() or len(sources) >= HOME_MAX_SOURCES:
             break
-        if source.kind != 'media_server' or not source.password:
-            continue
-        kind = source.metadata.get('provider')
-        if kind not in PROVIDERS or provider not in ('all', kind):
-            continue
         try:
-            sources.append((source, rev) if source_id else store.source_snapshot(source.id))
+            selected, revision = store.source_snapshot(source.id)
         except LibraryError:
             continue
-    sources.sort(key=lambda row: row[0].id not in active)
-    # Give up to six sources a chance to fill a sparse page. A dedicated
-    # pin always bypasses this aggregate limit.
-    return sources[:HOME_MAX_SOURCES], binding
+        if selected == source:
+            sources.append((source, revision))
+    return sources, binding
 
 
 # A reused Kodi invoker runs serially. Keep at most the visible display

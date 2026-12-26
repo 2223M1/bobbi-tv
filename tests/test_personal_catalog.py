@@ -108,12 +108,10 @@ def test_file_card_describes_what_select_can_do_before_identity_check(catalog, p
     params = dict(provider=provider, scope=catalog.catalog.scope_key(catalog.account), view='files')
     catalog.catalog.execute(params, 17, catalog.rpc)
     item = catalog.rows[0][1]
-    if provider == 'emby':
-        assert item.properties['Bobbi.Catalog.ActionLabel'] == '播放本文件'
-        assert '历史进度仅供查看' not in item.label2
-    else:
-        assert item.properties['Bobbi.Catalog.ActionLabel'] == '从头播放本文件'
-        assert '历史进度仅供查看' in item.label2
+    # Selecting a card revalidates the actual file. Only a later successful
+    # observation may offer a resume point, consistently for all servers.
+    assert item.properties['Bobbi.Catalog.ActionLabel'] == '播放本文件'
+    assert '历史进度仅供查看' not in item.label2
 
 
 def test_cursor_stale_restarts_once_and_keeps_query(catalog):

@@ -432,9 +432,6 @@ def _append_page(entry, account, query, page, mode, source_name=''):
         else:
             detail += ' · ' + ({'local_path': _tr(91609, '本地'), 'network_path': _tr(91610, '网络目录（实验）')}.get(account.get('reference_kind'), 'CD2') + _tr(91611, ' · 从头播放，不继承旧路径进度') if mounted else
                               NAMES.get(account['provider'], account['provider']))
-            from bobbi_core.server_ref import resumable
-            if not mounted and account['provider'] != 'emby' and not resumable(account):
-                detail += _tr(91612, ' · 从头播放，历史进度仅供查看')
             from bobbi_core.catalog_display import file_description
             descriptions = [file_description(card)]
             sources = card.get('sources') or []
@@ -471,8 +468,7 @@ def _append_page(entry, account, query, page, mode, source_name=''):
             _tr(91618, '整理原文件') if mode == 'review' and card['entity_kind'] == 'file' else
             _tr(91621, '播放本文件') if not folder and card['entity_kind'] != 'file' else
             (_tr(91619, '从头播放本文件') if mounted else
-             _tr(91621, '播放本文件') if account.get('provider') == 'emby' else
-             _tr(91619, '从头播放本文件') if account.get('provider') in SERVER_PROVIDERS else
+             _tr(91621, '播放本文件') if account.get('provider') in SERVER_PROVIDERS else
              _tr(91620, '继续播放本文件') if card['entity_id'] in progress else _tr(91621, '播放本文件'))
             if card['entity_kind'] == 'file' else
             _tr(91622, '选择文件版本') if card['entity_kind'] == 'episode' or card.get('media_kind') == 'movie' else

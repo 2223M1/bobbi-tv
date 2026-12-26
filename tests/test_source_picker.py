@@ -108,16 +108,16 @@ def test_group_actions_and_art_exist():
 def test_saved_sources_use_identity_no_login_data_and_no_old_offsets(monkeypatch):
     emby = NS(kind='media_server', id='a', name='Same', metadata={'provider':'emby','user_id':'secret'})
     other = NS(kind='media_server',id='b', name='Same', metadata={'provider':'jellyfin'})
-    groups, order = model.library([emby,other], {'a':(True,'path')}, emby, NS(name='Shared'))
+    groups, order = model.library([emby,other], {'a':(True,'path')}, {'a','b'}, NS(name='Shared'))
     assert [r.key for r in order] == ['add','open','source:a','source:b','online','tasks']
     assert 'secret' not in repr(groups) and 'path' not in repr(groups)
     assert groups[1].rows[0].detail.startswith('Emby · ')
-    assert groups[1].rows[1].detail == 'Jellyfin'
+    assert groups[1].rows[1].detail.startswith('Jellyfin · ')
     assert groups[0].rows[0].key == 'open'
     assert model.library([],{},None,None)[0][0].rows[0].key == 'add'
     monkeypatch.setattr(ui,'available',lambda:False)
     d = NS(select=lambda *args:2)
-    assert model.choose_library(d,[other,emby],{},emby,None,None)[1] == 'source:b'
+    assert model.choose_library(d,[other,emby],{},{'a'},None,None)[1] == 'source:b'
 
 
 def test_picker_geometry_and_reduced_motion():
