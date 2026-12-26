@@ -43,7 +43,7 @@
             <visible>Player.SeekEnabled</visible>
           </item>
           <item>
-            <label>$LOCALIZE[31749]</label><label2>$VAR[ResolutionLabel]$INFO[VideoPlayer.VideoCodec,  ·  ]  ·  $VAR[HDRLabel]</label2><icon>bobbi/glass/icons/info.png</icon>
+            <label>$LOCALIZE[31749]</label><label2>$VAR[ResolutionLabel]$INFO[VideoPlayer.VideoCodec,  ·  ]$VAR[HDRLabel,  ·  ]</label2><icon>bobbi/glass/icons/info.png</icon>
             <onclick>ActivateWindow(playerprocessinfo)</onclick>
           </item>
           <item>

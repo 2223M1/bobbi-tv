@@ -323,14 +323,16 @@
     <value condition="!String.IsEmpty(VideoPlayer.OriginalTitle) + !String.IsEqual(VideoPlayer.OriginalTitle,VideoPlayer.Title)">$INFO[VideoPlayer.OriginalTitle]$INFO[VideoPlayer.Year,  ·  ]</value>
     <value>$INFO[VideoPlayer.Year]</value>
   </variable>
+  <expression name="BobbiHasHDRInfo">!String.IsEmpty(Player.Process(video.source.hdr.type)) | Integer.IsGreater(Player.Process(video.dovi.profile),0) | String.IsEqual(Player.Process(video.dovi.el.type),FEL) | String.IsEqual(Player.Process(video.dovi.el.type),MEL) | String.StartsWith(Player.Process(video.dovi.el.type),Full) | String.StartsWith(Player.Process(video.dovi.el.type),Minimum)</expression>
   <variable name="HDRLabel">
     <value condition="Integer.IsGreater(Player.Process(video.dovi.profile),0) + String.IsEmpty(Player.Process(video.source.hdr.type))">$LOCALIZE[31799]</value>
     <value condition="String.IsEqual(Player.Process(video.source.hdr.type),dolbyvision)">$LOCALIZE[31799]</value>
     <value condition="String.IsEqual(Player.Process(video.source.hdr.type),hdr10)">HDR10</value>
     <value condition="String.StartsWith(Player.Process(video.source.hdr.type),hdr10)">HDR10+</value>
     <value condition="String.IsEqual(Player.Process(video.source.hdr.type),hlg)">HLG</value>
+    <value condition="String.IsEqual(Player.Process(video.source.hdr.type),sdr)">SDR</value>
     <value condition="!String.IsEmpty(Player.Process(video.source.hdr.type))">$INFO[Player.Process(video.source.hdr.type)]</value>
-    <value>SDR</value>
+    <value condition="$EXP[BobbiHasHDRInfo]">$LOCALIZE[31799]</value>
   </variable>
   <variable name="ResolutionLabel">
     <!-- Kodi reports resolution classes. Decoder surfaces can include alignment padding. -->

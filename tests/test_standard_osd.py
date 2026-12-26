@@ -715,3 +715,25 @@ def test_skip_intro_preference_is_checked_before_display_and_again_at_tap(pad):
     pad.skip_intro = False
     pad.tap('skip_intro')
     assert not pad.actions
+
+
+def test_open_and_first_tap_delivered_with_av_start_are_not_lost(pad):
+    # Kodi can deliver both announcements in one owner wait. The unconsumed
+    # token belongs to the new popup. An older active visit must still retire.
+    previous = pad.open()
+    first = pad.props[K.NEXT_SCOPE]
+    pad.osd.notify('xbmc', 'Player.OnAVStart')
+    pad.props[K.TAP_SCOPE] = first
+    pad.osd.notify('bobbi.osd', 'Other.BobbiRefresh')
+    pad.osd.notify('bobbi.osd', 'Other.BobbiTap.stop.' + previous)
+    pad.osd.notify('bobbi.osd', 'Other.BobbiTap.toggle_pause.' + first)
+    pad.osd.process()
+    assert pad.actions == [('Player.PlayPause', dict(playerid=1, play=False))]
+    assert pad.props[K.NEXT_SCOPE] not in (previous, first)
+
+
+def test_no_sdr_or_layer_claim_when_signal_evidence_is_absent():
+    variables = ET.parse(SKIN / 'Variables.xml')
+    for name in ('HDRLabel', 'BobbiEnhancementLayer'):
+        values = variables.find(f"variable[@name='{name}']")
+        assert all(value.get('condition') or not value.text for value in values)
