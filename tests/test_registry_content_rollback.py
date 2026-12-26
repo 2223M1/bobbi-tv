@@ -46,6 +46,9 @@ def package(raw):
 
 @pytest.mark.parametrize('records,required',[
     ([{'kind':'t4'}], {'t4'}),
+    ([{'kind':'media_server','metadata':{'provider':'jellyfin'}}]*2, {'multi_server_v2'}),
+    ([{'kind':'media_server','metadata':{'provider':'plex'}}]*2, {'multi_server_v2'}),
+    ([{'kind':'media_server','metadata':{'provider':'plex', 'schema':2}}], {'multi_server_v2'}),
     ([{'kind':'media_server','metadata':{'provider':'emby'}}]*2, {'multi_emby'}),
     ([{'kind':'t4'}] + [{'kind':'media_server','metadata':{'provider':'emby'}}]*2, {'t4','multi_emby'}),
 ])
@@ -61,7 +64,7 @@ def test_shared_code_cannot_drop_profile_specific_reader(tmp_path, records, requ
             with pytest.raises(guard.CatalogCompatibilityError, match='EXPLICIT_OFFLINE_RESTORE'):
                 op()
         assert before == (path.read_bytes(), Path(str(path)+'-wal').read_bytes())
-        new = b"REGISTRY_READ_FEATURES = ('multi_emby', 't4')\n"+old
+        new = b"REGISTRY_READ_FEATURES = ('multi_emby', 'multi_server_v2', 't4')\n"+old
         program(target, new)
         guard.check_program(userdata, target)
         guard.check_bundle(userdata, package(new))
@@ -74,9 +77,24 @@ def test_shared_code_cannot_drop_profile_specific_reader(tmp_path, records, requ
 def test_legacy_profile_does_not_require_new_code(tmp_path):
     userdata = tmp_path/'userdata'
     writer, _ = fixture(userdata, [{'kind':'vfs'}, {'kind':'catalog'},
+                            {'kind':'media_server','metadata':{'provider':'plex','schema':1}},
+                            {'kind':'media_server','metadata':{'provider':'jellyfin'}},
                             {'kind':'media_server','metadata':{'provider':'emby'}}])
     try:
         guard.check_program(userdata, tmp_path/'no-new-reader')
         assert not guard.registry_requirements(userdata)
+    finally:
+        writer.close()
+
+
+@pytest.mark.parametrize('metadata', [
+    {'provider': 'unknown'}, {'provider': 'plex', 'schema': 3},
+    {'provider': 'plex', 'schema': True}, {'provider': 'plex', 'schema': '2'},
+])
+def test_unsupported_registry_is_never_declared_legacy_compatible(tmp_path, metadata):
+    writer, _ = fixture(tmp_path, [{'kind': 'media_server', 'metadata': metadata}])
+    try:
+        with pytest.raises(guard.CatalogCompatibilityError):
+            guard.registry_requirements(tmp_path)
     finally:
         writer.close()

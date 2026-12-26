@@ -125,7 +125,7 @@ def registry_requirements(userdata, master_addon_data=None):
                 sizes = db.execute('SELECT length(CAST(record AS BLOB)) FROM sources LIMIT 33').fetchall()
                 if len(sizes) > 32 or any(type(n) is not int or not 0 < n <= 4 * 1024**2 for n, in sizes):
                     raise ValueError()
-                emby = 0
+                media_servers = set()
                 for raw, in db.execute('SELECT record FROM sources LIMIT 32'):
                     record = json.loads(raw)
                     kind = record['kind']
@@ -137,13 +137,20 @@ def registry_requirements(userdata, master_addon_data=None):
                         if isinstance(sites, list) and any(isinstance(s, dict) and 'protocol' in s for s in sites):
                             required.add('tvbox_protocols')
                     elif kind == 'media_server':
-                        provider = record['metadata']['provider']
-                        if provider == 'emby':
-                            emby += 1
+                        metadata = record['metadata']
+                        provider = metadata['provider']
+                        schema = metadata.get('schema', 1)
+                        if provider not in ('emby', 'jellyfin', 'plex') or type(schema) is not int:
+                            raise ValueError()
+                        if provider == 'plex' and schema == 2:
+                            required.add('multi_server_v2')
+                        elif schema != 1:
+                            raise ValueError()
+                        if provider in media_servers:
+                            required.add('multi_emby' if provider == 'emby' else 'multi_server_v2')
+                        media_servers.add(provider)
                     elif kind not in ('catalog', 'vfs'):
                         raise ValueError()
-                if emby > 1:
-                    required.add('multi_emby')
         except (OSError, TypeError, ValueError, KeyError, RecursionError, sqlite3.Error):
             raise CatalogCompatibilityError('CE_REGISTRY_FORMAT_REQUIRES_EXPLICIT_OFFLINE_RESTORE') from None
     return required
