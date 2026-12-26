@@ -40,7 +40,9 @@ class Remote:
         self.check('pick')
         return self.picks.pop(0)
 
-    def yesno(self, title, text):
+    def yesno(self, title, text, *buttons):
+        if title == '扫描当前已登记来源？':
+            assert buttons == ('取消', '扫描')
         self.check('confirm')
         return self.consent
 

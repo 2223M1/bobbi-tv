@@ -38,7 +38,9 @@ def tv(index, monkeypatch):
                 state.lose_reply = False
                 raise OSError('response dropped after the real database commit')
         return result
-    def yesno(title, message):
+    def yesno(title, message, *buttons):
+        if title in ('确认分批保存？', '继续下一批？'):
+            assert buttons == ('取消', '保存' if title == '确认分批保存？' else '继续保存')
         if state.confirm:
             return state.confirm(title, message)
         return title != '需要逐项调整季集？'

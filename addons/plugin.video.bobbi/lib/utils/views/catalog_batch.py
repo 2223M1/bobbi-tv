@@ -3,7 +3,7 @@ from bobbi_core import catalog_review
 from bobbi_core.catalog_query import opaque
 from bobbi_core.typed_ref import KINDS as PATH_KINDS
 from bobbi_platform import catalog_ui
-from bobbi_platform.i18n import tr
+from bobbi_platform.i18n import action_labels, tr
 
 _COUNT = 20
 _MAX = 100
@@ -134,7 +134,8 @@ def choose_scope(dialog, candidates, unavailable, check):
         from bobbi_platform.library_ui import open_library
         if dialog.yesno(_t('还没有可整理的来源', 'No libraries ready'),
                         _t('先添加或检查资料库来源，打开文件夹后选择扫描。现在打开资料库吗？',
-                           'Add or check a library source, then choose Scan in the folder. Open Library?')):
+                           'Add or check a library source, then choose Scan in the folder. Open Library?'),
+                        *action_labels('打开资料库', 'Open Library')):
             check()
             open_library(dialog)
         return None
@@ -155,7 +156,7 @@ def scan(dialog, expected, context, name=''):
         message = catalog_ui.plain_label(name) + '\n' + message
     binding.require_current()
     if dialog.yesno(tr(91577, '扫描当前已登记来源？', 'Scan this registered source?',
-                       addon_id='plugin.video.bobbi'), message):
+                       addon_id='plugin.video.bobbi'), message, *action_labels('扫描', 'Scan')):
         binding.require_current()
         invoke('catalog_scan')
         catalog_ui._jobs(dialog, expected, context=context)

@@ -24,7 +24,9 @@ def ui(monkeypatch, tmp_path):
         state.events.append(('input', title))
         return state.inputs.pop(0)
 
-    def yesno(title, message):
+    def yesno(title, message, *buttons):
+        if title in ('确认分批保存？', '继续下一批？'):
+            assert buttons == ('取消', '保存' if title == '确认分批保存？' else '继续保存')
         state.events.append(('confirm', title))
         state.prompts.append((title, message))
         return state.confirmations.pop(0)

@@ -209,7 +209,9 @@ def candidates(ui, monkeypatch):
         ui.multi.append((title, labels, preselect))
         return preselect
 
-    def yesno(title, message):
+    def yesno(title, message, *buttons):
+        if title in ('确认分批保存？', '继续下一批？'):
+            assert buttons == ('取消', '保存' if title == '确认分批保存？' else '继续保存')
         ui.confirmations.append(title)
         return title not in ('需要逐项调整季集？', '继续整理本剧？')
 
@@ -248,7 +250,7 @@ def test_candidate_selection_or_confirmation_cancel_never_writes(candidates, can
     state = candidates
     state.seed(1)
     state.choices, state.inputs = [0, -1 if cancel_at == 'candidate' else 0], ['Show']
-    state.dialog.yesno = lambda title, message: state.confirmations.append(title) or False
+    state.dialog.yesno = lambda title, message, *buttons: state.confirmations.append(title) or False
     state.catalog.manage(state.params)
     assert state.fetches and not applied(state)
     assert not state.choices and not state.inputs and not state.messages
@@ -266,7 +268,7 @@ def test_single_item_continuation_keeps_candidate_adapter_for_group(candidates):
     state = candidates
     state.seed(2)
     state.choices, state.inputs = [0, 0], ['Show']
-    state.dialog.yesno = lambda title, message: title != '需要逐项调整季集？'
+    state.dialog.yesno = lambda title, message, *buttons: title != '需要逐项调整季集？'
     result = state.catalog.manage(state.params)
     assert result['saved'] == 1  # The entry still returns its original single-item receipt.
     assert [len(body['commands']) for body in applied(state)] == [1, 2]
