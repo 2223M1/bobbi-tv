@@ -590,40 +590,33 @@ def test_first_empty_server_snapshot_opens_the_library_without_waiting_or_readdi
     assert len(st.commands) == 1
 
 
-def test_empty_worker_only_settles_its_own_visible_loading_message(scene, monkeypatch):
-    import xbmc
+def test_empty_fill_keeps_the_library_action_and_never_reopens_the_directory(scene):
     st = scene
     st.window = 10025
     st.folder = 'plugin://plugin.video.bobbi/?action=continue_watching_menu'
     st.history.set_key('jt:lfh', {})
     st.add(items=[])
-    original = xbmc.getInfoLabel
-    monkeypatch.setattr(xbmc, 'getInfoLabel', lambda key:
-        'history_loading' if key == 'Container.Property(Bobbi.Search.State)' else original(key))
     assert st.show('directory') == []
     st.fill()
-    assert st.props[REV] == '7' and st.commands[-1] == 'Container.Refresh'
+    assert st.props[REV] == '7' and 'Container.Refresh' not in st.commands
     assert st.show('directory') == []
-    assert len(st.commands) == 2 and st.requests == ['a']
+    assert len(st.commands) == 1 and st.requests == ['a']
 
 
 @pytest.mark.parametrize('blocker,value', [
     ('modal', 10100), ('modal', 12000), ('scrolling', True), ('updating', True),
 ])
-def test_empty_resume_does_not_reload_behind_a_modal_or_move_a_browsing_list(scene, monkeypatch, blocker, value):
-    import xbmc
+def test_new_cards_do_not_reload_behind_a_modal_or_move_a_browsing_list(scene, blocker, value):
     st = scene
     st.window = 10025
     st.folder = 'plugin://plugin.video.bobbi/?action=continue_watching_menu&visit=' + 'b' * 32
     st.history.set_key('jt:lfh', {})
-    st.add(items=[])
-    original = xbmc.getInfoLabel
-    monkeypatch.setattr(xbmc, 'getInfoLabel', lambda key:
-        'history_loading' if key == 'Container.Property(Bobbi.Search.State)' else original(key))
+    st.add()
     assert st.show('directory', visit='b' * 32) == []
     setattr(st, blocker, value)
     st.fill()
     assert len(st.requests) == 1 and 'Container.Refresh' not in st.commands
+    assert st.props[REV] == '8'
 
 
 @pytest.mark.parametrize('branch', ['continue_watching','emby_resume'])

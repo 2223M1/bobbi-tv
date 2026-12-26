@@ -116,17 +116,11 @@ def warm(params):
             return
         with closing(ResumePage(binding, window, stopped, expected=scope)) as page:
             page.read()
-            waiting = owner[0] == 10025 and xbmc.getInfoLabel(
-                'Container.Property(Bobbi.Search.State)') == 'history_loading'
-            if ((page.rows or (waiting and page.outcome == 'ok'))
-                    and page.current() and page.cache is not None
+            if (page.rows and page.current() and page.cache is not None
                     and (page.cache.written or page.cache.expires is not None) and not stopped()):
-                # The server cache belongs to emby_resume. Bumping that key
-                # would invalidate our own result and cause an endless reload.
-                if page.rows:
-                    bump(window, 'continue_watching')
-                # A confirmed empty response can retire the foreground's
-                # progress message without invalidating any Home providers.
+                # An empty fill leaves the local listing untouched. Refresh
+                # only for new cards and never invalidate our own server cache.
+                bump(window, 'continue_watching')
                 if (owner[0] == 10025 and len(owner) == 2 and binding.is_current() and _surface(xbmc, xbmcgui) == owner
                         # IsTopMost tests dialogs. On a plain Kodi 21 Videos
                         # window it stays false even with no dialog open.
@@ -354,7 +348,7 @@ class ResumeListing:
     def publish(self, rows):
         if self.destination is not None and not rows and not self.empty_state:
             outcome = self.server.outcome if self.server else None
-            self.empty_state = {'unavailable': 'history_error', 'cold': 'history_loading'}.get(outcome, 'history')
+            self.empty_state = 'history_error' if outcome == 'unavailable' else 'history'
         if not self.delivery.publish(rows):
             return False
         if self.server is not None and self.server.outcome == 'cold' and self.delivery.active():

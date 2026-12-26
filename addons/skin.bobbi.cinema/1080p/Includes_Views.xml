@@ -1,8 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <includes>
   <variable name="ResultsEmptyTitle">
-    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),history)">$LOCALIZE[31854]</value>
-    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),history_loading)">$LOCALIZE[31854]</value>
+    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),history)">$LOCALIZE[31550]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),history_error)">$LOCALIZE[31855]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),unavailable)">$LOCALIZE[31980]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),unindexed)">$LOCALIZE[31972]</value>
@@ -13,7 +12,6 @@
   </variable>
   <variable name="ResultsEmptyHint">
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),history)">$LOCALIZE[31857]</value>
-    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),history_loading)">$LOCALIZE[31857]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),history_error)">$LOCALIZE[31579]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),unavailable)">$LOCALIZE[31579]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),unindexed)">$LOCALIZE[31973]</value>
@@ -24,7 +22,6 @@
   </variable>
   <variable name="ResultsEmptyButton">
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),history)">$LOCALIZE[31525]</value>
-    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),history_loading)">$LOCALIZE[31525]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),history_error)">$LOCALIZE[31978]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),unavailable)">$LOCALIZE[31978]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),unindexed)">$LOCALIZE[31974]</value>

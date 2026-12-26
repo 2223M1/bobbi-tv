@@ -615,7 +615,7 @@ def empty_timeline(host):
 
     from contextlib import closing
     assert host.invoke(query, before=seed) == []
-    assert len(stacks)==1 and host.directory['Bobbi.Search.State']=='history_loading'
+    assert len(stacks)==1 and host.directory['Bobbi.Search.State']=='history'
     assert len([s for s in reads if 'Skin.HasSetting(' in s]) <= 10
     assert not stacks[0].intersection({'bobbi_platform.cloud115',
         'bobbi_platform.server_emby','bobbi_platform.emby_session','bobbi_platform.emby_ws_client',
