@@ -718,7 +718,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/ce_installer.py",
-        "line": 293,
+        "line": 301,
         "anchor": "class Installer:"
       },
       "note": "Reviewed responsibility declaration: Signed code update and program rollback, independent from database restore. Not a runtime test result."
@@ -1846,7 +1846,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/background_service.py",
-        "line": 218,
+        "line": 219,
         "anchor": "class CinemaMonitor(xbmc.Monitor):"
       },
       "note": "The two playback adapters share idle checks, policy wakeups and cancellation. This monitor cannot commit an installation."

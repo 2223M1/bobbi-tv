@@ -58,7 +58,8 @@ SETTING = 'BobbiLiquidGlassEnabled'
 AUTO = 'BobbiLiquidGlassAuto'
 DISABLED = 'BobbiLiquidGlassDisabled'
 SKIN = 'skin.bobbi.cinema'
-GUARD_HASH = '7e5ca0ce06ecc778943979d6df6baf64748d54d499add35bdda492fdf94da704'
+GUARD_HASH = '9f102047d81f5338e053c9f20ae6821f0524826f852131f6396f3540d96bf8c5'
+EARLY_PREVIEW_HASH = '7e5ca0ce06ecc778943979d6df6baf64748d54d499add35bdda492fdf94da704'
 CE2255_HASH = '3906d9351749e1ffd35edee01951e20505b6070058778ca6ff130f54e5b65a97'
 CE2254_PROBE_HASH = '2de4f5e5dd11059ebb55304b5d2b6e5482ad17b9c1fa80346773c5d48a5195dd'
 WAVE5_HASH = '91d9edcec1b6b080609659a8eb82b59a8c32f0e8bc8fe63a704eabcbf4432f3b'
@@ -84,6 +85,7 @@ _STOCK_TPL = ('# Bobbi TV: user-enabled stock CE optics\n[Service]\n'
               'ExecStartPre=-/usr/bin/python3 -IB /storage/.local/share/bobbi-glass-optin/{}/ce_glass_boot.py'
               ' --stock-opt-in\nEnvironmentFile=-/run/bobbi-glass/loader.env\n')
 OLD_UNITS = {
+    EARLY_PREVIEW_HASH: _OPT_IN_TPL.format(EARLY_PREVIEW_HASH).encode('ascii'),
     CE2255_HASH: _OPT_IN_TPL.format(CE2255_HASH).encode('ascii'),
     CE2254_PROBE_HASH: _OPT_IN_TPL.format(CE2254_PROBE_HASH).encode('ascii'),
     WAVE5_HASH: _OPT_IN_TPL.format(WAVE5_HASH).encode('ascii'),
@@ -199,6 +201,11 @@ class HostOptics:
         if is_mapped is not None:
             return is_mapped is True
         return bool(glass_host.is_renderer_mapped(self.proc_root / 'self/maps', boot.RUNTIME, self.storage))
+
+    def running_packaged_renderer(self):
+        digest = glass_host.mapped_renderer_digest(
+            self.proc_root / 'self/maps', boot.RUNTIME, self.storage, verify_inode=True)
+        return digest == boot.PACKAGED_RENDERER
 
     def inspect_dropins(self):
         return glass_host.inspect_dropins(self.storage, UNIT, OLD_UNITS)
@@ -368,6 +375,7 @@ class _GlassWindowState:
 
     def close(self):
         self.window.setProperty(PROP_OBSERVER, '')
+        self.window.setProperty(PROP_REQUESTED, '')
         self.publish_draw_mode('classic')
 
 

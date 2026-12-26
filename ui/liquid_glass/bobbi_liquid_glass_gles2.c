@@ -32,6 +32,7 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -339,7 +340,14 @@ typedef struct {
 #define MAX_TAGS 256
 #define MAX_SLOTS 4
 static BobbiTag g_tags[MAX_TAGS];
-static volatile int g_tagCount = 0;
+static atomic_int g_tagCount;
+
+/* The mutex owns the entries. Draws with no tagged textures need only
+ * a race-free empty check, including while another thread unloads a skin. */
+static inline int tag_count(void)
+{
+    return atomic_load_explicit(&g_tagCount, memory_order_relaxed);
+}
 static pthread_mutex_t g_tagMutex = PTHREAD_MUTEX_INITIALIZER;
 
 static uint8_t crc8_calc(const uint8_t* data, int len)
@@ -395,7 +403,8 @@ static void register_tag(GLuint texId, const BobbiTag* tag)
     if (texId == 0)
         return;
     pthread_mutex_lock(&g_tagMutex);
-    for (int i = 0; i < g_tagCount; ++i) {
+    int count = tag_count();
+    for (int i = 0; i < count; ++i) {
         if (g_tags[i].texId == texId) {
             g_tags[i] = *tag;
             g_tags[i].texId = texId;
@@ -403,9 +412,9 @@ static void register_tag(GLuint texId, const BobbiTag* tag)
             return;
         }
     }
-    if (g_tagCount < MAX_TAGS) {
-        g_tags[g_tagCount] = *tag;
-        g_tags[g_tagCount].texId = texId;
+    if (count < MAX_TAGS) {
+        g_tags[count] = *tag;
+        g_tags[count].texId = texId;
         g_tagCount++;
     }
     pthread_mutex_unlock(&g_tagMutex);
@@ -413,12 +422,13 @@ static void register_tag(GLuint texId, const BobbiTag* tag)
 
 static void unregister_tex(GLuint texId)
 {
-    if (texId == 0 || g_tagCount == 0)
+    if (texId == 0 || tag_count() == 0)
         return;
     pthread_mutex_lock(&g_tagMutex);
-    for (int i = 0; i < g_tagCount; ++i) {
+    int count = tag_count();
+    for (int i = 0; i < count; ++i) {
         if (g_tags[i].texId == texId) {
-            g_tags[i] = g_tags[g_tagCount - 1];
+            g_tags[i] = g_tags[count - 1];
             g_tagCount--;
             break;
         }
@@ -428,11 +438,12 @@ static void unregister_tex(GLuint texId)
 
 static int lookup_tag(GLuint texId, BobbiTag* out)
 {
-    if (texId == 0 || g_tagCount == 0)
+    if (texId == 0 || tag_count() == 0)
         return 0;
     int found = 0;
     pthread_mutex_lock(&g_tagMutex);
-    for (int i = 0; i < g_tagCount; ++i) {
+    int count = tag_count();
+    for (int i = 0; i < count; ++i) {
         if (g_tags[i].texId == texId) {
             *out = g_tags[i];
             found = 1;
@@ -534,6 +545,14 @@ static __thread GLenum tls_blendSrcA = GL_ONE_MINUS_DST_ALPHA;
 static __thread GLenum tls_blendDstA = GL_ONE;
 static __thread uint32_t tls_attribEnabledMask = 0;
 static __thread AttribShadow tls_attribs[8];
+/* A saved GL binding can outlive the client's vertex storage. Trust only a
+ * pointer submitted for this draw, never one retained for restoring state. */
+static __thread uint32_t tls_submittedAttribs;
+static __thread uint32_t tls_drawAttribs;
+static __thread GLuint tls_pixelUnpackBuffer;
+#ifndef GL_PIXEL_UNPACK_BUFFER
+#define GL_PIXEL_UNPACK_BUFFER 0x88EC
+#endif
 
 static __thread float tls_proj[16] = {
     2.0f / 1919.0f, 0, 0, 0,
@@ -1292,19 +1311,23 @@ static void sample_runtime_mode(void)
 
 static void poll_runtime_mode_and_dump_stats(void)
 {
-    /* Reclaim VRAM from closed Sidebar/Modal layers idle for >1800 swaps (~30s) */
-    if ((g_stats.totalSwaps % 60) == 0 && g_gpu.programsReady) {
+    /* Switching away frees the whole backdrop on the first untagged frame.
+     * Keep warm layers between dialogs in the same skin for up to 30 seconds.
+     * An unrelated EGL context can reuse the same numeric handle values. */
+    const int unloaded = tag_count() == 0 && !g_stats.glassDrawsLastFrame;
+    if ((unloaded || (g_stats.totalSwaps % 60) == 0) && g_gpu.programsReady
+            && real_eglGetCurrentContext && real_eglGetCurrentContext() == g_gpu.ctx) {
         SavedGLState sv;
         int touched = 0;
         for (int s = 0; s < MAX_SLOTS; ++s) {
             GlassSlot* sl = &g_gpu.slots[s];
-            if ((sl->texSharp || sl->texHalf[0]) && (g_stats.totalSwaps - sl->lastUsedSwap) > 1800) {
+            if ((sl->texSharp || sl->texHalf[0]) && (unloaded || g_stats.totalSwaps - sl->lastUsedSwap > 1800)) {
                 if (!touched) {
                     begin_internal_gl_pass(&sv);
                     touched = 1;
                 }
                 free_slot_gpu(sl, 1);
-                snprintf(sl->lastReason, sizeof(sl->lastReason), "idle_gc");
+                snprintf(sl->lastReason, sizeof(sl->lastReason), "%s", unloaded ? "skin_closed" : "idle_gc");
             }
         }
         if (touched)
@@ -1359,7 +1382,7 @@ static void poll_runtime_mode_and_dump_stats(void)
                 "\"glass_quads_last_frame\":%d,\"glass_slots_last_frame\":%u,"
                 "\"roi\":[%d,%d,%d,%d],\"limited_range\":%d,"
                 "\"layers\":[",
-                (int)getpid(), g_runtimeEnabled, g_tagCount,
+                (int)getpid(), g_runtimeEnabled, tag_count(),
                 (unsigned long long)g_stats.totalSwaps, n,
                 n > 0 ? (sum / (double)n) : 0.0, p50, p95, p99,
                 (unsigned long long)g_stats.missedVsyncFrames,
@@ -1696,14 +1719,15 @@ static int extract_quad_bounds(GLsizei indexCount, GLenum idxType, const void* i
             posIdx = (GLuint)p->locPos;
     }
     const AttribShadow* pa = &tls_attribs[posIdx];
-    if (!pa->valid || !pa->ptr || pa->vbo || tls_curElemBuf || pa->type != GL_FLOAT || !indices || indexCount < 4)
+    if (!(tls_drawAttribs & (1u << posIdx)) || !pa->valid || !pa->ptr || pa->vbo
+            || tls_curElemBuf || pa->type != GL_FLOAT || pa->size < 2 || pa->size > 4
+            || pa->stride < 0 || pa->stride > 1024 || !indices || indexCount < 4 || indexCount > 96)
         return 0;
     int stride = pa->stride ? pa->stride : (int)(pa->size * (GLint)sizeof(float));
     const uint8_t* base = (const uint8_t*)pa->ptr;
 
     float minX = 1e9f, minY = 1e9f, maxX = -1e9f, maxY = -1e9f;
-    int limit = indexCount > 96 ? 96 : indexCount;
-    for (int i = 0; i < limit; ++i) {
+    for (int i = 0; i < indexCount; ++i) {
         uint32_t vIdx = 0;
         if (idxType == GL_UNSIGNED_SHORT)
             vIdx = ((const uint16_t*)indices)[i];
@@ -1714,7 +1738,10 @@ static int extract_quad_bounds(GLsizei indexCount, GLenum idxType, const void* i
         else
             return 0;
 
-        const float* v = (const float*)(base + vIdx * (uint32_t)stride);
+        if (vIdx >= 256)
+            return 0; /* Only Kodi GUI quads and nine-slice meshes. */
+        float v[2];
+        memcpy(v, base + vIdx * (uint32_t)stride, sizeof(v));
         if (v[0] < minX) minX = v[0];
         if (v[0] > maxX) maxX = v[0];
         if (v[1] < minY) minY = v[1];
@@ -1913,7 +1940,7 @@ void glTexImage2D(GLenum target, GLint level, GLint internalformat,
         GLuint curTex = current_bound_tex2d();
         if (curTex != 0) {
             bump_tex_epoch(curTex);
-            if (width == 16 && height == 4 && type == GL_UNSIGNED_BYTE && pixels) {
+            if (!tls_pixelUnpackBuffer && width == 16 && height == 4 && type == GL_UNSIGNED_BYTE && pixels) {
                 BobbiTag tag;
                 if (decode_bobbilg_16x4((const uint8_t*)pixels, format, &tag))
                     register_tag(curTex, &tag);
@@ -2077,6 +2104,7 @@ void glBindBuffer(GLenum target, GLuint buffer)
     if (g_hookActive && !tls_inInternalPass) {
         if (target == GL_ARRAY_BUFFER) tls_curArrayBuf = buffer;
         else if (target == GL_ELEMENT_ARRAY_BUFFER) tls_curElemBuf = buffer;
+        else if (target == GL_PIXEL_UNPACK_BUFFER) tls_pixelUnpackBuffer = buffer;
         else if (target == GL_UNIFORM_BUFFER) tls_curUniformBuf = buffer;
     }
     real_glBindBuffer(target, buffer);
@@ -2134,6 +2162,11 @@ void glDeleteBuffers(GLsizei n, const GLuint* buffers)
     ensure_symbols();
     if (g_hookActive && !tls_inInternalPass && buffers) {
         for (GLsizei i = 0; i < n; ++i) {
+            if (buffers[i] == 0) continue;
+            if (tls_curArrayBuf == buffers[i]) tls_curArrayBuf = 0;
+            if (tls_curElemBuf == buffers[i]) tls_curElemBuf = 0;
+            if (tls_curUniformBuf == buffers[i]) tls_curUniformBuf = 0;
+            if (tls_pixelUnpackBuffer == buffers[i]) tls_pixelUnpackBuffer = 0;
             UboMatrices* u = get_ubo_entry(buffers[i], 0);
             if (u) u->valid = 0;
             for (int a = 0; a < 8; ++a) {
@@ -2249,6 +2282,7 @@ void glVertexAttribPointer(GLuint index, GLint size, GLenum type, GLboolean norm
         tls_attribs[index].ptr = pointer;
         tls_attribs[index].vbo = tls_curArrayBuf;
         tls_attribs[index].valid = 1;
+        tls_submittedAttribs |= 1u << index;
     }
     real_glVertexAttribPointer(index, size, type, normalized, stride, pointer);
 }
@@ -2264,8 +2298,10 @@ void glEnableVertexAttribArray(GLuint index)
 void glDisableVertexAttribArray(GLuint index)
 {
     ensure_symbols();
-    if (g_hookActive && !tls_inInternalPass && index < 8)
+    if (g_hookActive && !tls_inInternalPass && index < 8) {
         tls_attribEnabledMask &= ~(1u << index);
+        tls_submittedAttribs &= ~(1u << index);
+    }
     real_glDisableVertexAttribArray(index);
 }
 
@@ -2320,24 +2356,6 @@ static void fold_scene_draw_hashes(GLsizei count, int hasIndices, GLenum idxType
     uint32_t ep0 = tls_boundTex[0] ? get_tex_epoch(tls_boundTex[0]) : 0;
     uint32_t ep1 = tls_boundTex[1] ? get_tex_epoch(tls_boundTex[1]) : 0;
 
-    float v0x = 0.0f, v0y = 0.0f;
-    int hasV0 = 0;
-    if (!gotBounds) {
-        GLuint posIdx = 0;
-        if (tls_curProg != 0) {
-            ProgInfo* p = get_prog_info(tls_curProg, 0);
-            if (p && p->locPos >= 0 && p->locPos < 8)
-                posIdx = (GLuint)p->locPos;
-        }
-        const AttribShadow* pa = &tls_attribs[posIdx];
-        if (pa->valid && pa->ptr && pa->vbo == 0 && pa->type == GL_FLOAT) {
-            const float* v0 = (const float*)pa->ptr;
-            v0x = v0[0];
-            v0y = v0[1];
-            hasV0 = 1;
-        }
-    }
-
     uint32_t colR = quantize_color_f32(tls_unicol[0]);
     uint32_t colG = quantize_color_f32(tls_unicol[1]);
     uint32_t colB = quantize_color_f32(tls_unicol[2]);
@@ -2369,9 +2387,6 @@ static void fold_scene_draw_hashes(GLsizei count, int hasIndices, GLenum idxType
             fnv1a_f32(gh, rawMinY);
             fnv1a_f32(gh, rawMaxX);
             fnv1a_f32(gh, rawMaxY);
-        } else if (hasV0) {
-            fnv1a_f32(gh, v0x);
-            fnv1a_f32(gh, v0y);
         }
 
         uint64_t* th = &tls_roiTexHash[p];
@@ -2387,7 +2402,8 @@ static void fold_scene_draw_hashes(GLsizei count, int hasIndices, GLenum idxType
 void glDrawArrays(GLenum mode, GLint first, GLsizei count)
 {
     ensure_symbols();
-    if (g_hookActive && !tls_inInternalPass && tls_isMainThread)
+    tls_submittedAttribs = tls_drawAttribs = 0;
+    if (g_hookActive && !tls_inInternalPass && tls_isMainThread && tag_count())
         fold_scene_draw_hashes(count, 0, 0, NULL);
     real_glDrawArrays(mode, first, count);
 }
@@ -2395,7 +2411,10 @@ void glDrawArrays(GLenum mode, GLint first, GLsizei count)
 void glDrawElements(GLenum mode, GLsizei count, GLenum type, const void* indices)
 {
     ensure_symbols();
-    if (!g_hookActive || tls_inInternalPass || !tls_isMainThread) {
+    tls_drawAttribs = tls_submittedAttribs & tls_attribEnabledMask;
+    tls_submittedAttribs = 0;
+    if (!g_hookActive || tls_inInternalPass || !tls_isMainThread || !tag_count()) {
+        tls_glassDiffuseThisDraw = 0;
         real_glDrawElements(mode, count, type, indices);
         return;
     }
@@ -2487,6 +2506,7 @@ EGLBoolean eglSwapBuffers(EGLDisplay dpy, EGLSurface surface)
         int quads = g_stats.glassDrawsCurFrame;
         g_stats.glassDrawsCurFrame = 0;
         tls_armedSlots = 0;
+        tls_submittedAttribs = tls_drawAttribs = 0;
         for (int p = 0; p < NUM_ROI_PRESETS; ++p) {
             tls_roiGeomHash[p] = FNV1A_INIT;
             tls_roiTexHash[p] = FNV1A_INIT;

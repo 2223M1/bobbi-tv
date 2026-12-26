@@ -393,6 +393,23 @@ int main(int argc, char **argv) {
     assert(g_stats.missedVsyncFrames == missed + 24);
     test_mode = "unknown";
     assert(display_interval_ms() == 0.0);
+
+    /* A retained pointer isn't current after the array was disabled or a
+     * frame was presented. A subsequent draw must explicitly provide it. */
+    assert(!tls_submittedAttribs && !tls_drawAttribs);
+    assert(slot_vram_kib(&g_gpu.slots[3]) > 0);
+    unregister_tex(test_barrier);
+    unregister_tex(test_diffuse);
+    assert(tag_count() == 0);
+    test_now += 1000000000ULL;
+    assert(draw_frame(display, surface, "unloaded") == 0);
+    for (int i = 0; i < MAX_SLOTS; ++i)
+        assert(!g_gpu.slots[i].valid && slot_vram_kib(&g_gpu.slots[i]) == 0);
+    register_tag(test_barrier, &barrier);
+    register_tag(test_diffuse, &glass);
+    test_now += 16666667ULL;
+    assert(draw_frame(display, surface, "after-visit") == 1);
+    assert(slot_vram_kib(&g_gpu.slots[3]) > 0 && glGetError() == GL_NO_ERROR);
     printf("{\"gles\":%d,\"tail_pixel_verified\":true,\"failed_swap_excluded\":true,"
            "\"cadence_60_24_verified\":true,\"capture_path\":\"%s\"}\n", requested,
            requested == 3 ? "blit_and_rejected_blit_copy" : "es2_copy");
