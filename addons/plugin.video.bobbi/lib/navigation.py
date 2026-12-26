@@ -2,7 +2,6 @@
 import json
 
 from lib.clients.stremio.playback import resolve_stremio_playback_url
-from lib.player import JacktookPLayer
 from lib.utils.kodi.utils import (
     ADDON_VERSION,
     CHANGELOG_PATH,
@@ -102,30 +101,6 @@ def _reselect_cached_torrent(data, params):
     return True
 
 
-def _resume_failure_still_current(player, data):
-    if (
-        getattr(player, "_startup_failed_for_reselect", False) is not True
-        or getattr(player, "_start_notified", False)
-        or getattr(player, "_was_superseded", False)
-    ):
-        return False
-    if data.get("selection_policy") == "exact":
-        try:
-            failure = getattr(player, "_startup_failure_receipt", None)
-            if failure:
-                return player._read_startup_failure() == failure
-            snapshot = player.playback_client.call({"operation": "snapshot"})
-            owner = player._owner_context
-            return (
-                snapshot["boot_id"] == owner["boot_id"]
-                and snapshot["epoch"] == owner["epoch"]
-                and (snapshot.get("desired") or {}).get("request_id") == data.get("request_id")
-            )
-        except (OSError, RuntimeError, ValueError, KeyError, AttributeError):
-            return False
-    return player._owns_playback_session()
-
-
 def play_media(params):
     data = json.loads(params["data"])
     continuing = params.get("continue_watching") == "true"
@@ -156,54 +131,22 @@ def play_media(params):
             percent = progress(data)
             if 0 < percent < 100:
                 data["_bobbi_resume_percent"] = percent
-    return _play_selected(data, params, continuing=continuing)
+    return _play_selected(data)
 
 
 def play_from_pack(params):
     return _play_selected(json.loads(params["data"]))
 
 
-def _play_selected(data, params=None, *, continuing=False):
-    """Capture once. Pack selections have no parent search to reopen."""
-    from lib.player import play_standard_navigation, reserve_navigation_entry
+def _play_selected(data):
+    from bobbi_platform.playback_client import capture
+    from lib.player import play_selection
 
-    player_options = None
     try:
-        data, playback_client, player_options = reserve_navigation_entry(data)
-        if player_options["playback_adapter"] == "standard":
-            if not play_standard_navigation(
-                data, playback_client, player_options, resolve_stremio_playback_url
-            ):
-                notification("本次未确认打开所选片源，请返回后重试。")
-            return
-    except (OSError, RuntimeError, ValueError):
-        notification(
-            "本次播放未完成确认，不会自动重试。"
-            if player_options and player_options["playback_adapter"] == "standard"
-            else "播放请求未能建立，请返回后重试。"
-        )
-        return
-    data = resolve_stremio_playback_url(data, playback_client=playback_client)
-    if not data:
-        if params is None:
-            return
-        notification(translation(90144))
-        fallback_params = _resume_search_params(json.loads(params["data"]), params)
-        has_search_identity = bool(fallback_params["query"]) and bool(
-            json.loads(fallback_params["ids"])
-        )
-        if not has_search_identity:
-            kodilog("play_media: cannot fall back to search, missing query/ids")
-            return
-        kodilog("play_media: playback URL resolution failed, falling back to search")
-        from lib.search import run_search_entry
-
-        run_search_entry(fallback_params, playback_client=playback_client)
-        return
-    player = JacktookPLayer(playback_client=playback_client, **player_options)
-    player.run(data=data)
-    if continuing and _resume_failure_still_current(player, data):
-        _open_resume_picker(data, params, playback_client=playback_client)
+        if not play_selection(data, resolve_stremio_playback_url, client=capture()):
+            notification("本次未确认打开所选片源，请返回后重试。")
+    except (OSError, RuntimeError, TypeError, ValueError):
+        notification("本次播放未完成确认，不会自动重试。")
 
 
 def addon_update(params):

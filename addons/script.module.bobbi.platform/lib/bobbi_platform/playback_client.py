@@ -2,8 +2,12 @@
 import time
 from math import isfinite
 
-from bobbi_core.playback_ipc import call
-from bobbi_core.playback_request import Client, unavailable
+from typing import NamedTuple
+
+
+class PlaybackClient(NamedTuple):
+    binding: object
+    host_call: object
 
 
 def capture(*, binding=None):
@@ -12,11 +16,7 @@ def capture(*, binding=None):
 
 
 def capture_transport(*, binding=None):
-    """One Host for navigation's adapter query and the selected playback API.
-
-    The generic callback is not native playback authority. Standard callers
-    retain their existing select/current/handoff contract and IO budgets.
-    """
+    """Keep the captured profile and registration through the final Kodi handoff."""
     try:
         from .paths import ProfileBinding
         from .runtime import bind_call
@@ -25,7 +25,7 @@ def capture_transport(*, binding=None):
         host_call = bind_call(binding.root() / 'runtime.json')
         binding.require_current()
     except (ImportError, OSError, ValueError, TypeError, RuntimeError):
-        return None, unavailable(), unavailable_host_call
+        return None, PlaybackClient(None, unavailable_host_call), unavailable_host_call
 
     def guarded(action, body, timeout=3):
         if type(timeout) not in (int, float) or not isfinite(timeout) or timeout <= 0:
@@ -39,12 +39,7 @@ def capture_transport(*, binding=None):
         binding.require_current()
         return result
 
-    def bound(message, timeout=.3):
-        if type(timeout) not in (int, float) or not 0 < timeout <= .3:
-            raise ValueError('Bounded playback timeout required')
-        return call(message, timeout=timeout, host_call=guarded)
-
-    return binding, Client(bound), guarded
+    return binding, PlaybackClient(binding, guarded), guarded
 
 
 def unavailable_host_call(*args, **kwargs):

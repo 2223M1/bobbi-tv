@@ -26,7 +26,7 @@ from lib.db.cached import cache, HybridCache
 from lib.domain.torrent import TorrentStream
 from lib.gui.custom_dialogs import source_select
 from lib.gui.search_status_window import SearchStatusWindow
-from lib.player import JacktookPLayer
+from lib.stock_player import JacktookPLayer
 from lib.search_planner import (
     BUILTIN_INDEXER_SETTINGS,
     MAX_SEARCH_WORKERS,
@@ -410,47 +410,30 @@ def _handle_super_quick_play(params: dict, *, playback_client=_CAPTURE_PLAYBACK)
         from bobbi_platform.playback_client import capture
         playback_client = capture()
 
+    cached = dict(cached_torrent) if isinstance(cached_torrent, Mapping) else payload_from_torrent(cached_torrent)
+    if not cached or str(cached.get("url", "")).startswith("plugin://"):
+        # A one-use add-on URL is not a durable media reference. Reopen the picker.
+        return False
+
+    def resolve(source, *, playback_client):
+        resolved = _resolve_cached_source(source, params, playback_client=playback_client)
+        if not resolved:
+            return None
+        for key in ("simkl_session_id", "simkl_resume_progress", "trakt_playback_id",
+                    "trakt_resume_progress", "nuvio_resume_percent"):
+            if key in params:
+                resolved[key] = params[key]
+        return {**source, **resolved}
+
     def play_cached_source() -> bool:
-        def play(data: dict) -> None:
-            for key in (
-                "simkl_session_id",
-                "simkl_resume_progress",
-                "trakt_playback_id",
-                "trakt_resume_progress",
-                "nuvio_resume_percent",
-            ):
-                if key in params:
-                    data[key] = params[key]
-            player = JacktookPLayer(playback_client=playback_client)
-            player.run(data=data)
-
-        cached_url = cached_torrent.get("url") if isinstance(cached_torrent, Mapping) else None
-        if isinstance(cached_url, str) and cached_url.startswith("plugin://"):
-            play(dict(cached_torrent))
-            return True
-
+        from lib.player import play_selection
         try:
-            source = playback_client.reserve_ui_entry(cached_torrent) if isinstance(cached_torrent, Mapping) else cached_torrent
-            playback_info = _resolve_cached_source(source, params, playback_client=playback_client)
-            if playback_info and isinstance(source, Mapping) and source.get('_ui_reserved_request'):
-                playback_info.update(request_id=source['request_id'],
-                                     _ui_reserved_request=source['_ui_reserved_request'])
+            if not play_selection(cached, resolve, client=playback_client):
+                notification(translation(90144))
         except StremioPlaybackError as error:
-            kodilog(
-                f"stremio_playback_error phase=super_quick_play code={error.code}",
-                xbmc.LOGWARNING,
-            )
             notification(error.user_message)
-            return True
-        except Exception:
+        except (OSError, RuntimeError, ValueError, TypeError):
             notification(translation(90144))
-            return True
-
-        if not playback_info:
-            notification(translation(90144))
-            return True
-
-        play(playback_info)
         return True
 
     if get_setting("silent_resume", False):
@@ -1637,10 +1620,9 @@ def auto_play(
     if playback_context:
         playback_info.update(playback_context)
 
-    player = JacktookPLayer(playback_client=playback_client)
+    player = JacktookPLayer(host_call=playback_client.host_call)
     player.run(data=playback_info)
-    del player
-    return True
+    return player._resolution_answered
 
 
 def add_task_if_enabled_managed(

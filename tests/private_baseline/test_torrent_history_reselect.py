@@ -17,7 +17,7 @@ def navigation(monkeypatch):
     source = ROOT / 'addons/plugin.video.bobbi/lib/navigation.py'
     tree = ast.parse(source.read_text(encoding='utf-8'))
     names = {'_resume_search_params', '_open_resume_picker', '_reselect_cached_torrent',
-             '_resume_failure_still_current', 'play_media', '_play_selected'}
+             'play_media', '_play_selected'}
     body = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
     calls = SimpleNamespace(searches=[], notices=[], reservations=[])
     namespace = dict(json=json, notification=calls.notices.append, _CAPTURE_PLAYBACK=object())
@@ -30,15 +30,10 @@ def navigation(monkeypatch):
     search = ModuleType('lib.search')
     search.run_search_entry = calls.searches.append
     monkeypatch.setitem(sys.modules, search.__name__, search)
-    request = ModuleType('bobbi_core.playback_request')
-    def reserve(data):
+    def reserve(data, *args, **kwargs):
         calls.reservations.append(data)
         raise AssertionError('A stored one-use child URL must never be reserved or opened')
-    request.reserve_ui_entry = reserve
-    monkeypatch.setitem(sys.modules, request.__name__, request)
-    ipc = ModuleType('bobbi_core.playback_ipc')
-    ipc.call = lambda message: (_ for _ in ()).throw(AssertionError('Unexpected authority mutation/read'))
-    monkeypatch.setitem(sys.modules, ipc.__name__, ipc)
+    monkeypatch.setitem(sys.modules, 'lib.player', SimpleNamespace(play_selection=reserve))
     return namespace, calls
 
 
@@ -98,23 +93,3 @@ def test_unrelated_playback_routes_are_not_intercepted(navigation, url):
     api, calls = navigation
     assert api['_reselect_cached_torrent'](stored(url=url), {}) is False
     assert not calls.notices and not calls.searches
-
-
-@pytest.mark.parametrize('same', [True, False])
-def test_bt_failure_recheck_uses_read_only_helper_not_incomplete_parent_context(navigation, same):
-    api, _ = navigation
-    receipt = {'request_id': 'a' * 32, 'file_identity': 'bound-file'}
-    original = dict(boot_id='boot', epoch=2, request_id='a' * 32)
-    reads = []
-    player = SimpleNamespace(_startup_failed_for_reselect=True, _start_notified=False,
-        _was_superseded=False, _startup_failure_receipt=receipt, _owner_context=deepcopy(original),
-        _read_startup_failure=lambda: reads.append(True) or (receipt if same else None))
-    assert api['_resume_failure_still_current'](player, stored()) is same
-    assert reads == [True] and player._owner_context == original
-
-
-def test_superseded_failure_never_reopens_picker(navigation):
-    api, _ = navigation
-    player = SimpleNamespace(_startup_failed_for_reselect=True, _start_notified=False,
-        _was_superseded=True, _read_startup_failure=lambda: pytest.fail('Superseded read'))
-    assert api['_resume_failure_still_current'](player, stored()) is False

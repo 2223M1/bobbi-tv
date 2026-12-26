@@ -6,7 +6,7 @@ from xbmcgui import ListItem
 
 def play_autoscraped(params):
     from lib.db.cached import cache
-    from lib.player import JacktookPLayer
+    from lib.stock_player import JacktookPLayer
     from lib.utils.kodi.settings import auto_play_enabled
     from lib.utils.player.utils import get_autoscrape_cache_key
 

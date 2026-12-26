@@ -35,11 +35,11 @@ def entry(request, tmp_path, monkeypatch):
         return value
     # Exercise real modules without leaving a first-import cache or a patched
     # dependency in another suite's plugin/Kodi interpreter.
-    product = module('lib.player', 'lib/player.py')
+    module('lib.player', 'lib/player.py')
     stock = module('lib.stock_player', 'lib/stock_player.py')
     module('lib.services.standard_playback', 'lib/services/standard_playback.py')
     state = SimpleNamespace(profile='A', adapter='standard', calls=[], captures=[], bindings=[],
-        opened=[], notifications=[], resolutions=[], native_players=[], handoffs=[], wire=[],
+        opened=[], notifications=[], resolutions=[], handoffs=[], wire=[],
         after_dispatch=None, resolve_hook=None, make_hook=None, send_error=None, on_notice=None,
         account=dict(ACCOUNT), desired=None, entry=request.param)
     def require(value, authenticated=False):
@@ -56,12 +56,6 @@ def entry(request, tmp_path, monkeypatch):
         elif action == 'standard_playback':
             result = ({'state': 'pending'} if body['operation'] == 'subtitle_start'
                       else state.session.dispatch(body))
-        elif action == 'playback' and state.adapter == 'native':
-            if body['operation'] == 'select':
-                state.desired = dict(request_id=body['request_id'], cancelled=False)
-            else:
-                assert body['operation'] == 'snapshot'
-            result = dict(boot_id='native-fixture', epoch=4, desired=state.desired)
         else:
             pytest.fail('Unexpected capability: ' + action)
         if state.after_dispatch:
@@ -96,18 +90,9 @@ def entry(request, tmp_path, monkeypatch):
     monkeypatch.setattr(playback_client, 'capture_transport', capture)
     monkeypatch.setattr(runtime, 'profile', lambda **kw: pytest.fail('Dynamic runtime discovery'))
     monkeypatch.setattr(prepared_sessions, 'capture', lambda *a, **kw: pytest.fail('Ordinary media needs no prepared capture'))
-    monkeypatch.setitem(sys.modules, 'lib.native_support', SimpleNamespace(
-        available=lambda: pytest.fail('Adapter must not be rediscovered')))
     monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(get_addon_handle=lambda: 17))
     monkeypatch.setitem(sys.modules, 'lib.search', SimpleNamespace(
         run_search_entry=lambda *a, **kw: pytest.fail('Standard failure must not reopen another entry')))
-    class NativePlayer:
-        def __init__(self, *, playback_client):
-            self.playback_client = playback_client
-            state.native_players.append(self)
-        def run(self, data):
-            state.opened.append(('native', deepcopy(data)))
-    monkeypatch.setitem(sys.modules, 'lib.native_player', SimpleNamespace(JacktookPLayer=NativePlayer))
     def handoff(identity, handle, **options):
         def make_item(url, data):
             if state.make_hook:
@@ -131,7 +116,7 @@ def entry(request, tmp_path, monkeypatch):
         state.notifications.append(message)
         if state.on_notice:
             state.on_notice()
-    namespace = dict(json=json, notification=notice, JacktookPLayer=product.JacktookPLayer,
+    namespace = dict(json=json, notification=notice,
         resolve_stremio_playback_url=resolve)
     source = PLUGIN / 'lib/navigation.py'
     tree = ast.parse(source.read_text(encoding='utf-8'))
@@ -168,29 +153,10 @@ def test_exact_standard_uses_real_select_once_and_needs_no_prepared_session(entr
     assert selected['data']['_account'] == ACCOUNT and selected['data']['request_id'] == selected['request_id']
     assert not {'boot_id', 'epoch', '_selection_context'} & selected['data'].keys()
     assert entry.handoffs[0].state == 'submitted'
-    with pytest.raises(OSError):
-        entry.resolutions[0][1].read_snapshot()  # No native capability for stock resolution.
+    assert entry.resolutions[0][1].host_call is entry.captures[0][2]
 
 
-def test_native_entry_keeps_real_client_and_existing_reserve_algorithm(entry):
-    entry.adapter = 'native'
-    entry.invoke()
-    assert len(entry.captures) == 1 and not entry.notifications
-    assert [(action, body.get('operation')) for action, body in entry.calls] == [
-        ('status', None), ('playback', 'snapshot'), ('playback', 'select')]
-    assert entry.resolutions[0][1] is entry.native_players[0].playback_client is entry.captures[0][1]
-    assert entry.opened[0][1]['_selection_context']['boot_id'] == 'native-fixture'
-    assert all(0 < timeout <= .3 for action, body, timeout in entry.wire if action == 'playback')
-
-
-def test_native_non_exact_control_keeps_no_reservation_behavior(entry):
-    entry.adapter = 'native'
-    entry.invoke({key: value for key, value in DATA.items() if key != 'selection_policy'})
-    assert [action for action, body in entry.calls] == ['status']
-    assert len(entry.opened) == 1 and not entry.notifications
-
-
-@pytest.mark.parametrize('adapter', ['starting', 'unknown', None])
+@pytest.mark.parametrize('adapter', ['native', 'starting', 'unknown', None])
 def test_only_positive_bound_host_adapter_can_choose_player(entry, adapter):
     entry.adapter = adapter
     entry.invoke()
