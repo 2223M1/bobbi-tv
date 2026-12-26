@@ -45,6 +45,9 @@ def window(monkeypatch):
     monkeypatch.setattr(extras.BaseWindow, 'setProperty', prop)
     monkeypatch.setattr(extras.ExtrasWindow, 'getControl', control)
     monkeypatch.setattr(extras.ExtrasWindow, 'getControlList', control)
+    # Modules imported during onInit may keep a direct reference to Thread.
+    # Replace only this window's namespace, never the process-wide module.
+    monkeypatch.setattr(extras, 'threading', SimpleNamespace(**vars(extras.threading)))
     monkeypatch.setattr(extras.threading, 'Thread', lambda target, args, **kw:
         SimpleNamespace(start=lambda: state.jobs.append((target, args))))
     monkeypatch.setattr(extras, 'execute_builtin', state.commands.append)
