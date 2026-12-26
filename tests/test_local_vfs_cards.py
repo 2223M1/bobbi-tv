@@ -1,5 +1,8 @@
 """Visible local pages, offline metadata, disc handoff and large-directory seek."""
 from contextlib import closing, nullcontext
+from io import StringIO
+import posixpath
+import stat
 from threading import Event
 import time
 from types import SimpleNamespace
@@ -130,6 +133,33 @@ def test_nfo_consumes_only_visible_matching_local_files_and_never_external_image
     assert card.art == {'icon': 'DefaultVideo.png'}
     assert 'A.4K.mkv' in card.label2
     assert params(plugin.rows[0][0])['relative'] == 'A.4K.mkv'
+
+
+@pytest.mark.parametrize('mount,allowed', [
+    ('fuseblk /dev/sda1 rw', True),
+    ('fuse.exfat /dev/mmcblk1p1 rw', True),
+    (r'9p D:\134 rw,aname=drvfs;path=D:\;cache=0x5,trans=fd', True),
+    ('9p share rw,trans=tcp', False),
+    ('fuse.clouddrive cloudfs rw', False),
+    ('nfs4 server:/video rw', False),
+    ('cifs //server/media rw', False),
+])
+def test_mounted_cloud_folders_do_not_open_nfo_bodies_but_local_disks_do(monkeypatch, mount, allowed):
+    from bobbi_platform import local_sidecars
+    entries = [SimpleNamespace(name=name, is_dir=lambda: False,
+               stat=lambda **kwargs: SimpleNamespace(st_mode=stat.S_IFREG, st_size=128, st_mtime=1700000000))
+               for name in (b'Demo.mkv', b'Demo.nfo')]
+    fake = SimpleNamespace(name='posix', fspath=str, path=posixpath, scandir=lambda _: nullcontext(entries),
+                           lstat=lambda _: SimpleNamespace(st_mode=stat.S_IFDIR))
+    mounts = '20 0 0:1 / / rw - ext4 /dev/fixed rw\n21 20 8:1 / /media rw - ' + mount + '\n'
+    monkeypatch.setattr(library_listing, 'os', fake)
+    monkeypatch.setattr(library_listing, 'open', lambda *_a, **_kw: StringIO(mounts), raising=False)
+    opened = []
+    monkeypatch.setattr(local_sidecars, 'read_nfo',
+                        lambda path: opened.append(path) or dict(title='Test film'))
+    _, metadata = library_listing.local_listing('/media/Films')
+    assert bool(opened) is allowed
+    assert bool(metadata['Demo.mkv'].get('title')) is allowed
 
 
 def test_local_page_seek_past_ten_thousand_and_insert_before_cursor_does_not_repeat(plugin, tmp_path, monkeypatch):

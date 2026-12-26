@@ -293,14 +293,22 @@ def _local_storage(path):
             raw = stream.read(MAX_BYTES + 1)
         if len(raw) > MAX_BYTES:
             return False
+        nearest, local = -1, False
         for line in raw.splitlines():
-            mount, _, kind = line.partition(' - ')
-            if kind.startswith(('fuse', 'nfs', 'cifs', 'smb', 'dav', '9p')):
-                prefix = mount.split()[4].replace(r'\040', ' ')
-                if path.rstrip('/') == prefix or path.startswith(prefix.rstrip('/') + '/'):
-                    return False
-        return True
-    except (OSError, IndexError, UnicodeError):
+            mount, _, fields = line.partition(' - ')
+            prefix = mount.split()[4].replace(r'\040', ' ').rstrip('/')
+            if len(prefix) <= nearest or not (path.rstrip('/') == prefix or path.startswith(prefix + '/')):
+                continue
+            nearest = len(prefix)
+            kind, device, options = fields.split(' ', 2)
+            # NTFS/exFAT USB disks can be block-backed FUSE. WSL exposes its
+            # local drive letters over 9p, distinct from a remote 9p share.
+            disk = kind in ('fuseblk', 'fuse.ntfs-3g', 'fuse.exfat') and device.startswith('/dev/')
+            drive = (kind == '9p' and len(device) == 6 and device[1:] == r':\134'
+                     and 'aname=drvfs;' in options and 'trans=fd' in options)
+            local = disk or drive or not kind.startswith(('fuse', 'nfs', 'cifs', 'smb', 'dav', '9p'))
+        return local
+    except (OSError, IndexError, ValueError):
         return False
 
 
