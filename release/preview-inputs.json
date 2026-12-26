@@ -285,6 +285,7 @@
       "lib/bobbi_core/progressive_search.py",
       "lib/bobbi_core/project_metadata.py",
       "lib/bobbi_core/provider_cache.py",
+      "lib/bobbi_core/rail_properties.py",
       "lib/bobbi_core/release_font_loader.py",
       "lib/bobbi_core/release_identity.py",
       "lib/bobbi_core/release_media_profile.py",

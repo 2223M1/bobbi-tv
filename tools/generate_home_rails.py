@@ -393,20 +393,22 @@ def render(spec, title_source, *, root=ROOT):
             item.set('condition', f'Skin.HasSetting({_pin(rail)})')
         if slot_mode:
             # An empty provider URL does not enqueue a Kodi directory job.
-            # Gate only explicit hides, never lists that are still populating.
+            # Hold requests during the first local read only. Providers stay
+            # mounted after that, including while the user moves between rows.
             name = f"BobbiRailFeed_{rail['control_id']}"
             feed = ET.SubElement(doc, 'variable', name=name)
             key = rail['key']
             revision = f'&rail={key}&revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.{key})]'
-            enabled = _enabled(rail)
+            ready = '!String.IsEqual(Window(Home).Property(Bobbi.Home.Starting),true) + '
+            enabled = ready + _enabled(rail)
             if _pin(rail):
                 _pin_feeds(feed, rail, enabled, revision)
             else:
                 if rail['key'] == 'continue_watching':
                     _value(feed, url + '&server_resume=0' + revision,
-                           '!Skin.HasSetting(BobbiHideRail_continue_watching) + Skin.HasSetting(BobbiHideRail_emby_resume)')
+                           ready + '!Skin.HasSetting(BobbiHideRail_continue_watching) + Skin.HasSetting(BobbiHideRail_emby_resume)')
                     _value(feed, url + '&local_resume=0' + revision,
-                           'Skin.HasSetting(BobbiHideRail_continue_watching) + !Skin.HasSetting(BobbiHideRail_emby_resume)')
+                           ready + 'Skin.HasSetting(BobbiHideRail_continue_watching) + !Skin.HasSetting(BobbiHideRail_emby_resume)')
                 _value(feed, url + revision, enabled)
             url = f'$VAR[{name}]'
         params = [('id', rail['control_id']), ('key', rail['key']), ('title', _rail_label_expr(rail)),

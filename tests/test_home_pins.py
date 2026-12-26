@@ -190,3 +190,16 @@ def test_generated_routes_are_closed_and_hidden_or_unbound_pins_never_fetch(kind
     state['bools']['BobbiPinned1'] = True
     state['strings']['BobbiPinned1Kind'] = 'plugin://evil/'
     assert not feed()
+
+
+def test_first_home_waits_for_the_local_reader_with_a_bounded_fallback():
+    tree = ET.parse(ROOT / generator.OUTPUT)
+    feeds = [v.get('name') for v in tree.findall('variable') if v.get('name').startswith('BobbiRailFeed_')]
+    assert len(feeds) == 9
+    for name in feeds:
+        assert not _eval_var(tree, name, {}, dict(starting=True))
+    assert _eval_var(tree, 'BobbiRailFeed_9830', {}, dict(starting=False))
+    timers = ET.parse(ROOT / 'addons/skin.bobbi.cinema/1080p/Timers.xml')
+    timer = next(t for t in timers.iter('timer') if t.findtext('name') == 'bobbi_shelf_start')
+    assert 'Skin.TimerElapsedSecs(bobbi_shelf_start),3' in timer.findtext('stop')
+    assert timer.findtext('onstop') == 'ClearProperty(Bobbi.Home.Starting,home)'

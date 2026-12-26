@@ -60,6 +60,8 @@ def _eval_kodi_bool(expr: str, expressions: dict[str, str], state: dict) -> bool
         return True
     if s == 'false':
         return False
+    if s == 'String.IsEqual(Window(Home).Property(Bobbi.Home.Starting),true)':
+        return state.get('starting', False)
 
     m = re.fullmatch(r'\$EXP\[(\w+)\]', s)
     if m:
