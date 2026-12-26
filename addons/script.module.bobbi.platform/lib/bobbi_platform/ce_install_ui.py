@@ -443,16 +443,19 @@ class KodiHost:
         if not capabilities.get('standard_playback'):
             raise UpdateError('PLAYER_API_UNAVAILABLE:' + ','.join(capabilities.get('errors', [])))
 
-    def activate(self, versions):
+    def activate(self, versions, *, profile_guard=None):
         self.close()
         for name in sorted(versions, key=lambda n: n == 'plugin.video.bobbi'):
             if not (self.details(name) or {}).get('enabled'):
+                if profile_guard:
+                    profile_guard()
                 try:
                     rpc('Addons.SetAddonEnabled', {'addonid': name, 'enabled': True})
                 except RuntimeError as error:
                     raise UpdateError('COMPONENT_ENABLE_FAILED:' + name) from error
-        if set(versions).issubset(self.enabled()):
-            self.ensure_running()
+        if not set(versions).issubset(self.enabled()):
+            raise UpdateError('HOST_ACTIVATION_NOT_CONFIRMED')
+        self.ensure_running(profile_guard=profile_guard)
 
     def restore(self, skin, enabled):
         self.close()
@@ -472,19 +475,23 @@ class KodiHost:
             self._runtime_lease = None
             lease.close()
 
-    def ensure_running(self):
+    def ensure_running(self, *, profile_guard=None):
         """Confirm a live owner-thread reply, not merely Kodi's enabled flag."""
         from .runtime import call
         from .instance_lock import InstanceLock
         deadline, launched = time.monotonic() + 15, False
         while True:
+            if profile_guard:
+                profile_guard()
             try:
                 reply = call('playback', {'operation': 'snapshot'}, timeout=.3)
                 if isinstance(reply, dict) and reply.get('adapter') == 'standard':
                     return
             except (OSError, ValueError, RuntimeError):
                 pass
-            if not launched:
+            # A new profile is only attaching to installed programs. Let
+            # Kodi finish enabling the service without disabling it again.
+            if not launched and profile_guard is None:
                 lease = InstanceLock(str(profile(name='runtime.json')) + '.lock')
                 try:
                     lease.acquire()
@@ -1051,6 +1058,43 @@ MIN_AUTO_IDLE_SECONDS = 20
 
 class _StartProfileBinding(ProfileBinding):
     ADDONS = ('script.bobbi.start',)
+
+
+def _profile_activation_needed(host, state):
+    # Kodi tracks enabled add-ons separately in each independent profile.
+    # An unavailable component must not hide recovery or manual installation.
+    if not state or not state.get('sequence') or installed_sequence(state) is None:
+        return False
+    try:
+        return any((host.details(name) or {}).get('enabled') is False for name in (
+            'script.bobbi.setup', 'plugin.video.bobbi', 'skin.bobbi.cinema'))
+    except UpdateError:
+        return False
+
+
+def _enable_in_profile(installer, host, state, dialog):
+    """Attach one Kodi profile without installing, rolling back or changing the journal."""
+    binding = _StartProfileBinding()
+
+    def guard():
+        if (host.monitor.abortRequested() or not binding.is_current()
+                or binding.root('script.bobbi.start') != installer.preferences):
+            raise UpdateError('DEPENDENCY_PREPARATION_CANCELLED')
+        host.check_idle()
+
+    guard()
+    if not dialog.yesno(tr('menu_enable', host=host), tr('profile_enable', host=host)):
+        return False
+    with _Lock(installer.work / 'installation.lock'):
+        guard()
+        versions = state.get('versions')
+        if (installer._read() != state or installed_sequence(state) is None
+                or not isinstance(versions, dict) or set(versions) != MANAGED):
+            raise UpdateError('INSTALLATION_RECOVERY_REQUIRED')
+        host.verify(versions)
+        host.activate(versions, profile_guard=guard)
+        guard()
+    return True
 
 
 _ENTRY_BOOTSTRAP_FILES = (
@@ -1847,8 +1891,9 @@ def main(payload=None, online=False, storage=False, auto=False):
             return
         stage = 'menu'
         state = installer._read()
+        attach = not (storage or online) and _profile_activation_needed(host, state)
         actions = [
-            tr('menu_settings', host=host),
+            tr('menu_enable' if attach else 'menu_settings', host=host),
             tr('menu_install_local', host=host),
             tr('menu_rollback', host=host),
             tr('menu_return_kodi', host=host),
@@ -1860,6 +1905,11 @@ def main(payload=None, online=False, storage=False, auto=False):
         first = state is None and not host.details('plugin.video.bobbi')
         choice = 5 if storage else (4 if online or (first and not (payload and Path(payload).is_file())) else (
             1 if first else dialog.select(tr('menu_title', host=host), actions)))
+        if choice == 0 and attach:
+            stage = 'settings'
+            if not _enable_in_profile(installer, host, state, dialog):
+                return
+            first = True
         if choice == 7:
             from .online_updates import selected_track, TRACKS
             current = selected_track(installer.preferences)

@@ -69,6 +69,12 @@ STRINGS = {
     ),
     'menu_title': (32925, '波比 TV', 'Bobbi TV'),
     'menu_settings': (32926, '影院设置', 'Cinema settings'),
+    'menu_enable': (32991, '在当前档案启用影院', 'Enable cinema in this profile'),
+    'profile_enable': (
+        32992,
+        '已安装波比 TV。要为当前 Kodi 档案启用整套影院组件和依赖吗？\n无需重新安装，也不会复制账号或观看记录。',
+        'Enable the installed Bobbi TV add-ons and their dependencies in this Kodi profile?\nNo reinstall is needed. Accounts and viewing history will stay in place.',
+    ),
     'menu_install_local': (32927, '安装本地完整包', 'Install local full package'),
     'menu_rollback': (32928, '恢复上一版本', 'Restore previous version'),
     'menu_return_kodi': (32929, '返回 Kodi 界面', 'Return to Kodi interface'),
