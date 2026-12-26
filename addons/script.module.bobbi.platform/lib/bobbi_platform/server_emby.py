@@ -69,35 +69,38 @@ def _rows(value, key):
 
 class Client:
     def __init__(self, provider, saved, session=None):
+        if provider not in ('emby', 'jellyfin'):
+            raise PanError('PAN_PROVIDER_INVALID')
         self.provider = provider
         self.saved = saved
+        self.before_write = lambda: None
         self.session = session or Session(provider, saved['location'], saved['token'])
 
     def __repr__(self):
         return '<Jellyfin/Emby library: credentials hidden>'
 
-    def verify(self):
-        if self.provider == 'emby':
-            # A password handshake identifies the user. Only legacy/imported
-            # tokens with no bound ID require the optional self-discovery API.
-            info = self.session.request('/System/Info/Public')
-            uid = self.saved.get('user_id')
-            user = self.session.request('/Users/' + _id(uid) if uid else '/Users/Me')
-        else:
+    def _server_info(self):
+        if self.provider == 'jellyfin':
             try:
-                info = self.session.request('/System/Info')
+                return self.session.request('/System/Info')
             except PanError as exc:
                 if str(exc) != 'PAN_SERVER_FORBIDDEN':
                     raise
-                info = self.session.request('/System/Info/Public')
-            user = self.session.request('/Users/Me')
+        return self.session.request('/System/Info/Public')
+
+    def verify(self):
+        info = self._server_info()
+        # Emby password login may not expose /Me. Jellyfin always verifies the
+        # token owner rather than relying on permission to view another user.
+        uid = self.saved.get('user_id') if self.provider == 'emby' else None
+        user = self.session.request('/Users/' + _id(uid) if uid else '/Users/Me')
         if type(info) is not dict or type(user) is not dict:
             raise PanError('PAN_REPLY_INVALID')
         return _id(info.get('Id')), _id(user.get('Id'))
 
     def _identity(self, *, user_scoped_read=False):
         operation = getattr(self.session, 'operation', None)
-        reusable = (self.provider == 'emby' and user_scoped_read and
+        reusable = (user_scoped_read and
                     getattr(operation, 'kind', None) == 'scan' and getattr(operation, 'expected', None))
         identity = (self.saved['server_id'], self.saved['user_id'])
         binding = (operation.expected.get('source_id'), operation.expected.get('generation'), *identity) if reusable else None
@@ -105,7 +108,7 @@ class Client:
             # The following authenticated /Users/<captured user>/... request
             # checks access on EVERY page. Check the server on every page too;
             # only the redundant user metadata GET is leased to this scan.
-            info = self.session.request('/System/Info/Public')
+            info = self._server_info()
             if type(info) is not dict or _id(info.get('Id')) != identity[0]:
                 raise PanError('PAN_ACCOUNT_ID_INVALID')
             return
@@ -122,10 +125,24 @@ class Client:
             raise PanError('PAN_MEDIA_UNSUPPORTED')  # AdditionalParts are not alternate versions.
         return item
 
+    @staticmethod
+    def _finite_video(media):
+        """An ISO or explicit M2TS can be streamed. A disc directory cannot."""
+        if media.get('IsInfiniteStream') or media.get('RequiresOpening') or media.get('LiveStreamId'):
+            return False
+        kind = str(media.get('VideoType') or 'VideoFile').lower()
+        path = str(media.get('Path') or '').replace(chr(92), '/').lower()
+        if kind == 'videofile':
+            return not path.endswith(('/bdmv', '.bdmv', '/video_ts', '.ifo', '/'))
+        if media.get('Protocol') != 'File':
+            return False
+        if kind in ('iso', 'bluray', 'dvd') and path.endswith('.iso'):
+            return True
+        return kind in ('bluray', 'bdmv') and path.endswith('.m2ts')
+
     def _file(self, entry, media):
         mid = _id(media.get('Id'))
-        if (media.get('Protocol') != 'File' or media.get('IsInfiniteStream') is True
-                or media.get('RequiresOpening') is True or media.get('VideoType', 'VideoFile') != 'VideoFile'):
+        if media.get('Protocol') != 'File' or not self._finite_video(media) or media.get('RequiredHttpHeaders'):
             raise PanError('PAN_MEDIA_UNSUPPORTED')
         path = media.get('Path')
         if type(path) is not str:
@@ -154,65 +171,85 @@ class Client:
                 excluded[reason] = excluded.get(reason, 0) + 1
         return rows, excluded
 
+    def _page_request(self, parent, offset, size, episode_order):
+        user = self.saved['user_id']
+        path = '/Users/' + user
+        if parent == 'root':
+            return path + '/Views', None
+        query = dict(StartIndex=offset, Limit=size, EnableTotalRecordCount='true')
+        if parent.startswith('folder:'):
+            query.update(ParentId=_id(parent[7:]), Recursive='false')
+            if episode_order:
+                query.update(IncludeItemTypes='Episode', SortBy='ParentIndexNumber,IndexNumber,SortName',
+                             SortOrder='Ascending')
+            return path + '/Items', query
+        if not parent.startswith('view:') or getattr(getattr(self.session, 'operation', None), 'kind', None) == 'scan':
+            raise PanError('PAN_DIRECTORY_UNAVAILABLE')
+        view = parent[5:]
+        if view == 'nextup':
+            return '/Shows/NextUp', dict(query, UserId=user)
+        if view == 'genres':
+            return '/Genres', dict(query, UserId=user, IncludeItemTypes='Movie,Series')
+        if view.startswith('similar:'):
+            if offset:
+                raise PanError('PAN_PAGE_INVALID')
+            # Similar has Limit but no StartIndex. Never offer a repeating page.
+            return '/Items/' + _id(view[8:]) + '/Similar', dict(UserId=user, Limit=size)
+        if view == 'resume':
+            return path + '/Items/Resume', dict(query, MediaTypes='Video')
+        query.update(Recursive='true', SortBy='SortName', SortOrder='Ascending')
+        if view == 'recent':
+            query.update(IncludeItemTypes='Movie,Episode', SortBy='DateCreated,SortName', SortOrder='Descending')
+        elif view == 'favorites':
+            query.update(IncludeItemTypes='Movie,Series,Episode,BoxSet', Filters='IsFavorite')
+        elif view == 'collections':
+            query.update(IncludeItemTypes='BoxSet')
+        elif view.startswith('genre:'):
+            query.update(IncludeItemTypes='Movie,Series', GenreIds=_id(view[6:]))
+        elif view.startswith('search:'):
+            query.update(SearchTerm=text(view[7:], 120), IncludeItemTypes='Movie,Series,Episode')
+        else:
+            raise PanError('PAN_DIRECTORY_UNAVAILABLE')
+        return path + '/Items', query
+
     def page_rows(self, parent, page, size, *, display=False, episode_order=False):
-        """One server page. Online Kodi presentation never opens the optional local index."""
+        """One bounded page without an index or per-row lookups."""
         page_number(page, size)
         offset = (page - 1) * size
-        root = parent == 'root'
-        view = self.provider == 'emby' and parent.startswith('view:')
-        if not root and not view and not parent.startswith('folder:'):
-            raise PanError('PAN_DIRECTORY_UNAVAILABLE')
-        query = dict(StartIndex=offset, Limit=size, Recursive='false', EnableTotalRecordCount='true')
-        route = '/Views' if root else '/Items'
-        if view:
-            if getattr(getattr(self.session, 'operation', None), 'kind', None) == 'scan':
-                raise PanError('PAN_DIRECTORY_UNAVAILABLE')  # Dynamic view is not a scan scope.
-            query.update(Recursive='true', IncludeItemTypes='Movie,Episode')
-            if parent == 'view:recent':
-                query.update(SortBy='DateCreated,SortName', SortOrder='Descending')
-            elif parent == 'view:resume':
-                route = '/Items/Resume'
-                query.update(MediaTypes='Video')
-            elif parent.startswith('view:search:'):
-                query.update(SearchTerm=text(parent[len('view:search:'):], 120),
-                             IncludeItemTypes='Movie,Series,Episode', SortBy='SortName', SortOrder='Ascending')
-            else:
-                raise PanError('PAN_DIRECTORY_UNAVAILABLE')
-        elif not root:
-            query['ParentId'] = _id(parent[7:])
-            if episode_order and self.provider == 'emby':
-                query.update(
-                    IncludeItemTypes='Episode',
-                    SortBy='ParentIndexNumber,IndexNumber,SortName',
-                    SortOrder='Ascending',
-                )
-        if display and not root:
-            query.update(Fields='Overview,Genres,ProductionYear,RunTimeTicks,UserData', EnableImageTypes='Primary', ImageTypeLimit=1)
-        path = '/Users/' + self.saved['user_id'] + route
-        with_versions = display and not root and self.provider == 'emby'
-        # Emby can return just the primary cut even with MediaSources requested.
-        # Asking for both fields keeps the per-page request bounded, without item lookups.
-        try:
-            value = self.session.request(path, query=(dict(query, Fields=query['Fields'] + ',MediaSources,AlternateMediaSources')
-                if with_versions else None if root else query))
-        except ReplyTooLarge:
-            if not with_versions:
-                raise
-            # Extensive track metadata must not make the original lightweight page disappear.
-            # Keep the same deadline and account; the detail request still verifies on click.
+        path, query = self._page_request(parent, offset, size, episode_order)
+        with_versions = display and query is not None and parent != 'view:genres'
+        if display and query is not None:
+            # Jellyfin validates ItemFields as an enum. UserData and RunTimeTicks
+            # are DTO properties, not field names accepted by that binder.
+            query.update(Fields='Overview,Genres,ProviderIds', EnableUserData='true',
+                         EnableImageTypes='Primary', ImageTypeLimit=1)
+        if with_versions:
+            fields = query['Fields'] + ',MediaSources'
+            if self.provider == 'emby':
+                fields += ',AlternateMediaSources'
+            try:
+                value = self.session.request(path, query=dict(query, Fields=fields))
+            except ReplyTooLarge:
+                # Retry without tracks on the same deadline. Re-read on selection.
+                value = self.session.request(path, query=query)
+                for row in _rows(value, 'Items'):
+                    row.pop('MediaSources', None)
+        else:
             value = self.session.request(path, query=query)
-            for row in _rows(value, 'Items'):
-                row.pop('MediaSources', None)
-        rows, total = _rows(value, 'Items'), number(value.get('TotalRecordCount'))
-        # Views may ignore StartIndex/Limit; locally slice its bounded list.
-        if root:
+        rows = _rows(value, 'Items')
+        if parent.startswith('view:similar:'):
+            total = len(rows)
+        else:
+            total = number(value.get('TotalRecordCount'))
+        if parent == 'root':
             if total != len(rows):
                 raise PanError('PAN_REPLY_INVALID')
             rows = rows[offset:offset + size]
-        if len(rows) != min(size, max(0, total - offset)):
+        if (len(rows) != min(size, max(0, total - offset)) or offset > total
+                or len({_id(row.get('Id')) for row in rows}) != len(rows)):
             raise PanError('PAN_REPLY_INVALID')
-        if offset > total or len({_id(row.get('Id')) for row in rows}) != len(rows):
-            raise PanError('PAN_REPLY_INVALID')
+        if parent == 'view:genres':
+            rows = [dict(row, Type='Genre', IsFolder=True) for row in rows]
         return rows, total
 
     def season_episode_page(self, season_id, page, size):
@@ -221,8 +258,6 @@ class Client:
 
     def season_episodes_from(self, series_id, season_id, start_item_id, size=20):
         """Targeted Emby episode slice starting at start_item_id in season episode order."""
-        if self.provider != 'emby':
-            raise PanError('PAN_PROVIDER_INVALID')
         page_number(1, size)
         sid, seas_id, start_id = _id(series_id), _id(season_id), _id(start_item_id)
         query = dict(
@@ -231,7 +266,7 @@ class Client:
             StartItemId=start_id,
             Limit=size,
             EnableTotalRecordCount='true',
-            Fields='Overview,Genres,ProductionYear,RunTimeTicks,UserData',
+            Fields='Overview,Genres', EnableUserData='true',
             EnableImageTypes='Primary',
             ImageTypeLimit=1,
         )
@@ -318,8 +353,6 @@ class Client:
         return matching[0]
 
     def _probe_direct_media(self, item_id, media_id, *, authenticated=False, is_playback=False):
-        if self.provider != 'emby':
-            raise PanError('PAN_PROVIDER_INVALID')
         if type(authenticated) is not bool:
             raise PanError('PAN_ROUTE_REJECTED')
         entry, mid = _id(item_id), _id(media_id)
@@ -334,9 +367,8 @@ class Client:
         else:
             current = self._playback_source(entry, mid)
         for media in (chosen, current):
-            if (media.get('Protocol') not in ('Http', 'File') or media.get('IsInfiniteStream')
-                    or media.get('RequiresOpening') or media.get('RequiredHttpHeaders')
-                    or media.get('VideoType', 'VideoFile') != 'VideoFile' or media.get('LiveStreamId')):
+            if (media.get('Protocol') not in ('Http', 'File') or not self._finite_video(media)
+                    or media.get('RequiredHttpHeaders')):
                 raise PanError('PAN_MEDIA_UNSUPPORTED')
         if chosen.get('Protocol') != current['Protocol'] or chosen.get('Path') != current.get('Path'):
             raise PanError('PAN_FILE_CHANGED')
@@ -369,6 +401,9 @@ class Client:
         for declared in (chosen.get('Size'), current.get('Size')):
             if declared is not None and number(declared, 1) != size:
                 raise PanError('PAN_FILE_CHANGED')
+        suffix = str(current.get('Path') or '').lower()
+        if current['Protocol'] == 'File' and suffix.endswith(('.iso', '.m2ts')):
+            observation['extension'] = suffix.rsplit('.', 1)[1]
         return url, mime, play_session_id, observation
 
     def direct_original(self, item_id, media_id, *, authenticated=False):
@@ -384,12 +419,11 @@ class Client:
 
     def set_played(self, item_id, played):
         """Explicit manual/EOF played toggle on server UserData."""
-        if self.provider != 'emby':
-            raise PanError('PAN_PROVIDER_INVALID')
         if type(played) is not bool:
             raise PanError('PAN_ROUTE_REJECTED')
         entry = _id(item_id)
         self._identity()
+        self.before_write()
         self.session.request(
             '/Users/' + self.saved['user_id'] + '/PlayedItems/' + entry,
             method='POST' if played else 'DELETE',
@@ -400,12 +434,11 @@ class Client:
 
     def set_favorite(self, item_id, favorite):
         """Explicit manual favorite toggle on server UserData."""
-        if self.provider != 'emby':
-            raise PanError('PAN_PROVIDER_INVALID')
         if type(favorite) is not bool:
             raise PanError('PAN_ROUTE_REJECTED')
         entry = _id(item_id)
         self._identity()
+        self.before_write()
         self.session.request(
             '/Users/' + self.saved['user_id'] + '/FavoriteItems/' + entry,
             method='POST' if favorite else 'DELETE',
@@ -448,8 +481,6 @@ class Client:
         from bobbi_core.source_endpoint import endpoint as media_endpoint
         from .source_media_http import _origin_key
 
-        if self.provider != 'emby':
-            raise PanError('PAN_PROVIDER_INVALID')
         entry, mid = _id(item_id), _id(media_id)
         self._identity()
         detail = self._item(entry)

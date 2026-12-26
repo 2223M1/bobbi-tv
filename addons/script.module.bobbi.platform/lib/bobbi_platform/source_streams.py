@@ -7,7 +7,7 @@ from threading import Lock, local
 from urllib.parse import urlencode, urlsplit
 
 from bobbi_core.library_contract import LibraryError, direct_url
-from bobbi_core.server_ref import identifier
+from bobbi_core.server_ref import PROVIDERS, identifier
 from bobbi_core.share_stream import ShareStream
 from bobbi_core.t4 import ALLOWED_HEADERS
 from .libraries import Registry
@@ -110,13 +110,14 @@ class SourceStreams:
     def _validate_emby_selection(self, source, selection):
         if (
             source.kind != 'media_server'
-            or source.metadata.get('provider') != 'emby'
+            or source.metadata.get('provider') not in PROVIDERS
             or not source.password
             or not isinstance(selection, dict)
             or not ({'kind', 'server_id', 'user_id', 'item_id', 'media_source_id'} <= set(selection) <= {
                 'kind', 'server_id', 'user_id', 'item_id', 'media_source_id', 'open_session',
             })
             or selection.get('kind') not in ('emby_http', 'emby_file')
+            or source.metadata['provider'] == 'plex' and selection['kind'] != 'emby_file'
             or type(selection.get('open_session', False)) is not bool
         ):
             raise LibraryError('SOURCE_STREAM_INVALID')
@@ -134,8 +135,10 @@ class SourceStreams:
     def _make_origin_policy(self, body):
         selection = body['selection']
         kind = selection.get('kind')
+        original = body.get('upstream')
 
         def verify_hop(target_url: str) -> None:
+            nonlocal original
             live_source = self.source(body)
             if kind == 'strm':
                 return
@@ -154,7 +157,17 @@ class SourceStreams:
                 _, _, item, media, _ = self._validate_emby_selection(live_source, selection)
                 # A server credential can only reach this exact static API.
                 # Redirects, custom HTTP paths and alternate versions fail before IO.
-                if target_url != static_original_url(live_source.location, item, media):
+                if live_source.metadata['provider'] == 'plex':
+                    from .server_http import at_origin
+                    if original is None:
+                        path = target_url[len(live_source.location):]
+                        if (not at_origin(live_source.location, target_url)
+                                or not re.fullmatch(r'/library/parts/' + re.escape(media) + r'/[0-9]+/[^/?#]+', path)):
+                            raise LibraryError('SOURCE_STREAM_CHANGED')
+                        original = target_url
+                else:
+                    original = static_original_url(live_source.location, item, media)
+                if target_url != original:
                     raise LibraryError('SOURCE_STREAM_CHANGED')
                 return
             if kind == 'emby_http':
@@ -194,16 +207,9 @@ class SourceStreams:
                 raise LibraryError('SOURCE_STREAM_CHANGED')
             return url, {}, selection['relative'].rsplit('/', 1)[-1][:-5], None, ''
         if source.kind == 'media_server' and selection.get('kind') in ('emby_http', 'emby_file'):
-            from .server_emby import Client
-            srv_id, usr_id, itm_id, med_id, open_sess = self._validate_emby_selection(source, selection)
-            saved = {
-                'provider': 'emby',
-                'location': source.location,
-                'token': source.password,
-                'server_id': srv_id,
-                'user_id': usr_id,
-            }
-            client = Client('emby', saved)
+            from .server_online import connection, online_client
+            _, _, itm_id, med_id, open_sess = self._validate_emby_selection(source, selection)
+            client = online_client(connection(source))
             try:
                 with client.session.budget(16):
                     if selection['kind'] == 'emby_file':
@@ -212,7 +218,9 @@ class SourceStreams:
                         resolved = client.open_playback_session(itm_id, med_id, authenticated=True)
                         # open_playback_session(authenticated=True) rejects HTTP
                         # MediaSources and only probes the canonical static URL.
-                        return (resolved['url'], client.session.headers(), '', None,
+                        extension = resolved.get('extension')
+                        filename = 'video.' + extension if extension in ('iso', 'm2ts') else ''
+                        return (resolved['url'], client.session.headers(), filename, resolved.get('size'),
                                 resolved['play_session_id'])
                     resolved = client.resolve_gateway_http(itm_id, med_id, is_playback=open_sess)
             except PanError as exc:
@@ -272,7 +280,8 @@ class SourceStreams:
     def headers(body, url, headers):
         allowed = ALLOWED_STREAM_HEADER_NAMES
         if body.get('selection', {}).get('kind') == 'emby_file':
-            allowed = allowed | {'X-Emby-Token'}
+            allowed = allowed | {'X-Emby-Token', 'Authorization', 'X-Plex-Token', 'X-Plex-Client-Identifier',
+                                 'X-Plex-Product', 'X-Plex-Platform', 'X-Plex-Version'}
         if digest(url) != body['target'] or not (set(headers) <= allowed):
             return False
         mode = body.get('identity_mode', 'strong_etag')
@@ -292,7 +301,7 @@ class SourceStreams:
         # Resolve outside the admission lock. Never transmit credentials or a
         # target URL across the runtime control socket or the Kodi plugin route.
         try:
-            url, headers, _, declared_size, play_session_id = self.resolve(request)
+            url, headers, filename, declared_size, play_session_id = self.resolve(request)
             origin_policy(url)
             if request['selection'].get('kind')=='t4' and urlsplit(url).path.lower().endswith('.m3u8'):
                 from .vod_hls import VodHls
@@ -335,6 +344,8 @@ class SourceStreams:
         if ext not in ('mkv', 'mp4', 'm4v', 'avi', 'ts', 'm2ts', 'webm', 'iso'):
             ext = urlsplit(url).path.rsplit('.', 1)[-1].lower()
         name = 'video.' + ext if ext in ('mkv', 'mp4', 'm4v', 'avi', 'ts', 'm2ts', 'webm', 'iso') else 'video.bin'
+        if request['selection'].get('kind') == 'emby_file' and filename in ('video.iso', 'video.m2ts'):
+            name = filename
         stream_headers = {'User-Agent': 'BobbiTV', **headers}
         if identity_mode == 'strong_etag':
             stream_headers['If-Match'] = tag
@@ -452,7 +463,7 @@ def open_emby_http_gateway_playback(
                     cand_origin = tstore.pop_blocked_origin(source_id, generation, reservation.request_id)
             if not cand_origin or not dialog.yesno(
                 '允许连接外部媒体域名？',
-                f'此 Emby 片源位于 {cand_origin}，是否允许当前来源按需读取（不会发送 Emby 凭据）？',
+                f'此片源位于 {cand_origin}，是否允许当前来源按需读取（不会发送服务器凭据）？',
             ):
                 return None
             require_current()

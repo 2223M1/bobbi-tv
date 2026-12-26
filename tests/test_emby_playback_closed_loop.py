@@ -48,8 +48,9 @@ def _ws_text_frame(text: str) -> bytes:
 class DualUserEmbyFixture:
     """Loopback HTTP + RFC 6455 WebSocket Emby server supporting multiple isolated users."""
 
-    def __init__(self):
+    def __init__(self, provider='emby'):
         self.lock = Lock()
+        self.queries = []
         self.calls: list[tuple[str, str, str, object]] = []
         self.ws_enabled = True
         self.ws_sockets: list[socket.socket] = []
@@ -131,14 +132,20 @@ class DualUserEmbyFixture:
                 path = parsed.path
                 query = parse_qs(parsed.query)
                 token = self.headers.get('X-Emby-Token', '')
+                if provider == 'jellyfin':
+                    assert not token and 'token-' not in self.path
+                    token = self.headers.get('Authorization', '').removeprefix('MediaBrowser Token="').removesuffix('"')
+                    assert token in fixture.users
+                    assert not {'AlternateMediaSources', 'UserData', 'RunTimeTicks'} & set(query.get('Fields', [''])[0].split(','))
                 clen = int(self.headers.get('Content-Length') or '0')
                 body_raw = self.rfile.read(clen) if clen > 0 else b''
                 body_json = json.loads(body_raw.decode('utf-8')) if body_raw else None
 
                 with fixture.lock:
                     fixture.calls.append((self.command, path, token, body_json))
+                    fixture.queries.append((path, query))
 
-                if path == '/embywebsocket':
+                if path == ('/socket' if provider == 'jellyfin' else '/embywebsocket'):
                     if token in fixture.auth_revoked_tokens or token not in fixture.users:
                         self.send_response(401)
                         self.send_header('Content-Length', '0')
@@ -195,11 +202,28 @@ class DualUserEmbyFixture:
                 user = fixture.users[token]
                 uid = user['user_id']
 
-                if path == '/System/Info/Public':
+                if path == ('/System/Info' if provider == 'jellyfin' else '/System/Info/Public'):
                     self._json({'Id': user['server_id']})
                     return
-                if path == f'/Users/{uid}':
+                if path == ('/Users/Me' if provider == 'jellyfin' else f'/Users/{uid}'):
                     self._json({'Id': uid})
+                    return
+                if path == f'/Users/{uid}/Views':
+                    self._json({'Items': [dict(Id='films', Name='Films', Type='CollectionFolder', IsFolder=True)],
+                                'TotalRecordCount': 1})
+                    return
+                if path in ('/Shows/NextUp', '/Genres', '/Items/1001/Similar'):
+                    assert query['UserId'] == [uid]
+                    row = dict(Id='drama', Name='Drama') if path == '/Genres' else fixture.items[(uid, 'ep3')]
+                    self._json({'Items': [row], 'TotalRecordCount': 1})
+                    return
+                if path == '/Items/1001/Images/Primary':
+                    from test_emby_primary_artwork import PNG
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'image/png')
+                    self.send_header('Content-Length', str(len(PNG)))
+                    self.end_headers()
+                    self.wfile.write(PNG)
                     return
                 if path == f'/Users/{uid}/Items/Resume':
                     rows = [
@@ -328,8 +352,9 @@ class DualUserEmbyFixture:
 
 
 @pytest.fixture
-def emby_env(plugin, tmp_path, monkeypatch):
-    srv = DualUserEmbyFixture()
+def emby_env(plugin, tmp_path, monkeypatch, request):
+    provider = getattr(request, 'param', 'emby')
+    srv = DualUserEmbyFixture(provider)
     store = Registry(plugin.path)
     src_a = Source(
         'a' * 32,
@@ -337,7 +362,7 @@ def emby_env(plugin, tmp_path, monkeypatch):
         'media_server',
         srv.base,
         password='token-a',
-        metadata={'schema': 1, 'provider': 'emby', 'server_id': 'srv1', 'user_id': 'ua'},
+        metadata={'schema': 1, 'provider': provider, 'server_id': 'srv1', 'user_id': 'ua'},
     )
     src_b = Source(
         'b' * 32,
@@ -345,10 +370,10 @@ def emby_env(plugin, tmp_path, monkeypatch):
         'media_server',
         srv.base,
         password='token-b',
-        metadata={'schema': 1, 'provider': 'emby', 'server_id': 'srv1', 'user_id': 'ub'},
+        metadata={'schema': 1, 'provider': provider, 'server_id': 'srv1', 'user_id': 'ub'},
     )
     store.save(src_a)
-    store.save(src_b, activate_emby=store.emby_binding()[1])
+    store.save(src_b, activate_server=store.server_binding(provider)[1])
     rev_a = store.source_snapshot(src_a.id)[1]
     rev_b = store.source_snapshot(src_b.id)[1]
     store.close()
@@ -586,6 +611,8 @@ def test_lost_stop_ack_checks_server_userdata_without_reposting_and_offline_conf
 
         # Case 2: Network fails BEFORE Stopped reaches server; external client marks item Unplayed (0 ticks)
         req2 = '2' * 32
+        # The second play opens against the first one's confirmed position.
+        meta = dict(meta, initial_ticks=str(450 * TICKS_PER_SECOND))
         srv.fail_stop_network = True
         reporter.on_playback_event({
             'event': 'AV_START', 'request_id': req2, 'position': 450.0, 'duration': 3600.0,

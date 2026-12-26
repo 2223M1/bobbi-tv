@@ -1,4 +1,4 @@
-"""Emby as an online Kodi directory. No scanner, history writer or player owner."""
+"""Emby, Jellyfin and Plex as one online Kodi directory. No scanner, history writer or player owner."""
 import time
 from urllib.parse import urlencode
 
@@ -26,13 +26,14 @@ from .emby_directory_fence import (
 from .emby_session import TICKS_PER_SECOND, ticks_to_seconds
 from .i18n import is_english
 from .owned_playback import emby_source_scope, reserve_playback
-from .pan_accounts import PanError
+from .pan_accounts import PanError, SERVER_PROVIDERS
+from .server_online import connection, initial_progress, online_client
 from .pan_tokens import page_number
 from .paths import ProfileBinding
 from .server_emby import Client
 
 BASE = 'plugin://plugin.video.bobbi.library/?'
-FOLDERS = {'Folder', 'CollectionFolder', 'BoxSet', 'Series', 'Season', 'UserView'}
+FOLDERS = {'Folder', 'CollectionFolder', 'BoxSet', 'Series', 'Season', 'UserView', 'Genre'}
 LEAVES = {'Movie': 'movie', 'Episode': 'episode', 'Video': 'video', 'MusicVideo': 'musicvideo',
           'Trailer': 'video'}
 _FOCUS = FOCUS_TICKET_PROPERTY
@@ -102,8 +103,8 @@ def menu_account(store, source):
     if not callable(getattr(store, 'sources', None)):
         return ''
     server = source.metadata.get('server_id')
-    accounts = sorted((s for s in store.sources() if server and s.kind == 'media_server'
-        and s.metadata.get('provider') == 'emby' and s.metadata.get('server_id') == server
+    accounts = sorted((s for s in store.sources(kind='media_server') if server and s.kind == 'media_server'
+        and s.metadata.get('provider') == source.metadata['provider'] and s.metadata.get('server_id') == server
         and s.metadata.get('user_id') and s.password), key=lambda s:s.id)
     if len({s.metadata['user_id'] for s in accounts}) < 2:
         return ''
@@ -194,7 +195,8 @@ def _card_playback(record, projected, source, revision, profile_tag, *, resume_o
             pass
     can_resume = not folder and seconds > 0 and single
     fields = dict(source=source.id, revision=revision, profile=profile_tag)
-    target = (link(action='emby_page', parent='folder:' + ident, **fields) if folder else
+    prefix = 'genre:' if record.get('Type') == 'Genre' else 'folder:'
+    target = (link(action='emby_page', parent=prefix + ident, **fields) if folder else
               link(action='emby_play', id=ident, **fields,
                    **({'resume_mode': 'resume'} if resume_on_open and can_resume else {})))
     props = {'Bobbi.Emby.Authority': 'emby_server', 'Bobbi.Emby.SourceId': source.id,
@@ -244,14 +246,45 @@ def _directory_cancelled(plugin, handle, stopped, clock=None, *, window=None):
     )
 
 
-def _connection(source):
-    return {
-        'provider': 'emby',
-        'location': source.location,
-        'token': source.password,
-        'server_id': source.metadata['server_id'],
-        'user_id': source.metadata['user_id'],
-    }
+def _query(parent, term, *, token):
+    if parent == 'search':
+        if (not 1 <= len(term) <= 120 or not term.isprintable() or token and token in term
+                or '://' in term or any(field in term.lower() for field in ('api_key=', 'token=', 'password='))):
+            raise PanError('PAN_ROUTE_REJECTED')
+        return 'view:search:' + term
+    if term:
+        raise PanError('PAN_ROUTE_REJECTED')
+    if parent == 'root':
+        return parent
+    if parent in ('recent', 'resume', 'nextup', 'favorites', 'collections', 'genres'):
+        return 'view:' + parent
+    kind, _, value = parent.partition(':')
+    if kind in ('folder', 'genre', 'similar'):
+        return ('' if kind == 'folder' else 'view:') + kind + ':' + identifier(value)
+    raise PanError('PAN_ROUTE_REJECTED')
+
+
+def libraries(store, source, *, current=lambda: True):
+    """Read validated library IDs for the home editor, only on explicit demand."""
+    before = store.source_snapshot(source.id)
+    if before[0] != source or not current():
+        raise PanError('PAN_ACCOUNT_CHANGED')
+    client = online_client(connection(source), emby_factory=Client)
+    client.session.cancelled = lambda: not current()
+    libraries = []
+    with client.session.budget(8):
+        client._identity(user_scoped_read=True)
+        for page in range(1, 14):  # /Views is bounded to 256 rows by the wire adapter.
+            if not current() or store.source_snapshot(source.id) != before:
+                raise PanError('PAN_ACCOUNT_CHANGED')
+            rows, total = client.page_rows('root', page, PAGE, display=True)
+            libraries.extend((identifier(row['Id']), clean(row.get('Name'), 128))
+                             for row in rows if row.get('IsFolder') and clean(row.get('Name'), 128))
+            if page * PAGE >= total:
+                break
+    if not current() or store.source_snapshot(source.id) != before:
+        raise PanError('PAN_ACCOUNT_CHANGED')
+    return tuple(libraries)
 
 
 class _KodiListingAdapter:
@@ -335,6 +368,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
     succeeded = False
     root = None
     fence = None
+    label = _t('媒体服务器', 'Media Server')
 
     try:
         if (browsing and aborted()) or not binding.is_current():
@@ -343,8 +377,11 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
         profile_tag = _profile_tag(root)
         source, rev, params = resolve_emby_source(store, action, params, profile_tag)
 
-        saved = _connection(source)
+        saved = connection(source)
+        provider = saved['provider']
+        label = dict(SERVER_PROVIDERS)[provider]
         emby_scope = emby_source_scope(
+            provider=provider,
             source_id=source.id,
             generation=rev,
             server_id=saved['server_id'],
@@ -398,10 +435,10 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                 raise PanError('PAN_ROUTE_REJECTED')
             submitted = True
             dialog.ok(
-                'Emby',
+                label,
                 _t(
-                    '当前单次平铺列表已达上限（前 10,000 页 / 200,000 项）。\n请使用「搜索 Emby」输入更精确的关键词，或从媒体库按「剧集 → 季」分级进入浏览完整内容。',
-                    'Reached the single flat-list browse cap (first 10,000 pages / 200,000 items).\nUse "Search Emby" with a narrower keyword, or browse via Library -> Series -> Season to reach all items.',
+                    '当前单次平铺列表已达上限（前 10,000 页 / 200,000 项）。\n请使用「搜索」输入更精确的关键词，或从媒体库按「剧集 → 季」分级进入浏览完整内容。',
+                    'Reached the single flat-list browse cap (first 10,000 pages / 200,000 items).\nUse "Search" with a narrower keyword, or browse via Library -> Series -> Season to reach all items.',
                 ),
             )
             outcome = 'ok'
@@ -412,12 +449,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                 raise PanError('PAN_ROUTE_REJECTED')
             j_parent = params.get('parent', 'root')
             j_term = params.get('term', '')
-            if j_parent == 'search' and not 1 <= len(j_term) <= 120 or j_term and j_parent != 'search':
-                raise PanError('PAN_ROUTE_REJECTED')
-            if j_parent not in ('root', 'recent', 'resume', 'search'):
-                if not j_parent.startswith('folder:'):
-                    raise PanError('PAN_ROUTE_REJECTED')
-                j_parent = 'folder:' + identifier(j_parent[7:])
+            _query(j_parent, j_term, token=source.password)
             try:
                 max_allowed = min(MAX_PAGE, max(1, int(params.get('max_page', str(MAX_PAGE)))))
             except ValueError as exc:
@@ -433,7 +465,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
             if not raw_str:
                 return
             if not raw_str.isdigit() or not (1 <= int(raw_str) <= max_allowed):
-                dialog.ok('Emby', _t(f'请输入 1 到 {max_allowed} 之间的有效页码。', f'Please enter a valid page between 1 and {max_allowed}.'))
+                dialog.ok(label, _t(f'请输入 1 到 {max_allowed} 之间的有效页码。', f'Please enter a valid page between 1 and {max_allowed}.'))
                 return
             current()
             j_fields = dict(parent=j_parent, page=int(raw_str))
@@ -462,7 +494,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
             outcome = 'ok'
             return
 
-        client = Client('emby', saved)
+        client = online_client(saved, emby_factory=Client)
         rows = []
         if play:
             if set(params) - {'action', 'source', 'revision', 'id', 'resume_mode'} or 'id' not in params:
@@ -473,7 +505,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
             entry = identifier(params['id'])
 
             with reserve_playback(
-                f'emby://{source.id}/{entry}',
+                f'{provider}://{source.id}/{entry}',
                 emby_scope,
                 binding=binding,
                 allow_starting=True,
@@ -495,13 +527,13 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                 labels = version_labels(versions)
                 current()
                 reservation.require_current()
-                index = 0 if len(ids) == 1 else dialog.select(_t('选择 Emby 文件版本', 'Select Emby Media Version'), labels)
+                index = 0 if len(ids) == 1 else dialog.select(_t(f'选择 {label} 文件版本', f'Select {label} Media Version'), labels)
                 if not 0 <= index < len(ids):
                     return
                 current()
                 reservation.require_current()
 
-                resume_sec, played_flag, _, raw_ticks = _user_state(detail)
+                resume_sec, _, _, _ = _user_state(detail)
                 start_over = True
                 chosen_resume = 0.0
                 if resume_sec > 0 and len(ids) == 1:
@@ -548,7 +580,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                     start_over, chosen_resume = True, 0.0
 
                 source_meta = {
-                    'provider': 'emby',
+                    'provider': provider,
                     'server_id': saved['server_id'],
                     'user_id': saved['user_id'],
                     'source_id': source.id,
@@ -556,8 +588,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                     'item_id': entry,
                     'media_source_id': ids[index],
                     'play_session_id': str(result.get('play_session_id') or ''),
-                    'initial_ticks': str(raw_ticks),
-                    'initial_played': '1' if played_flag else '0',
+                    **initial_progress(detail),
                     'identity_mode': str(result.get('identity_mode') or ''),
                     'content_fingerprint': str(result.get('content_fingerprint') or ''),
                 }
@@ -583,7 +614,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                             chosen_resume, start_over = cut_resume, False
 
                 proj = projection(detail)
-                title = proj[1] if proj else clean(detail.get('Name'), 512, 'Emby')
+                title = proj[1] if proj else clean(detail.get('Name'), 512, label)
                 info = proj[3] if proj else {'title': title, 'mediatype': 'video'}
                 art_dict = {}
                 if proj and proj[4]:
@@ -640,17 +671,11 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
         page_number(page, PAGE)
         term = params.get('term', '')
         if action == 'emby_search':
-            term = dialog.input(_t('搜索 Emby 电影、剧集或单集', 'Search Emby Movies, Series, or Episodes')).strip()
+            term = dialog.input(_t(f'搜索 {label} 电影、剧集或单集', f'Search {label} Movies, Series, or Episodes')).strip()
             if not term:
                 return
             parent = 'search'
-        if parent == 'search' and not 1 <= len(term) <= 120 or term and parent != 'search':
-            raise PanError('PAN_ROUTE_REJECTED')
-        query = {'root': 'root', 'recent': 'view:recent', 'resume': 'view:resume', 'search': 'view:search:' + term}.get(parent)
-        if query is None:
-            if not parent.startswith('folder:'):
-                raise PanError('PAN_ROUTE_REJECTED')
-            query = 'folder:' + identifier(parent[7:])
+        query = _query(parent, term, token=source.password)
         if aborted():
             return
 
@@ -685,7 +710,12 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
         if parent == 'root' and page == 1:
             rows += [item(_t('最近新增', 'Recently Added'), route('emby_page', parent='recent')),
                      item(_t('服务器的继续观看', 'Continue Watching (Server)'), route('emby_page', parent='resume')),
-                     item(_t('搜索 Emby', 'Search Emby'), route('emby_search'))]
+                     item(_t(f'搜索 {label}', f'Search {label}'), route('emby_search')),
+                     item(_t('接着看下一集', 'Next Up'), route('emby_page', parent='nextup')),
+                     item(_t('合集', 'Collections'), route('emby_page', parent='collections'))]
+            if provider != 'plex':
+                rows += [item(_t('收藏', 'Favorites'), route('emby_page', parent='favorites')),
+                         item(_t('按类型浏览', 'Genres'), route('emby_page', parent='genres'))]
         from .emby_artwork import poster_factory
         poster = poster_factory(root, source.id, rev, store)
         media_types = []
@@ -713,12 +743,16 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                         (_t('标记为未看', 'Mark as Unwatched') if played_flag else _t('标记为已看', 'Mark as Watched')),
                         f'RunPlugin({route("emby_mark", id=ident, op="unplayed" if played_flag else "played")})',
                     ))
-                    ctx.append((
-                        (_t(f'从 {account_label} 的收藏中移除', f'Remove from Favorites for {account_label}') if fav_flag else
-                         _t(f'加入 {account_label} 的收藏', f'Add to Favorites for {account_label}')) if account_label else
-                        (_t('取消 Emby 收藏', 'Remove Emby Favorite') if fav_flag else _t('加入 Emby 收藏', 'Add to Emby Favorites')),
-                        f'RunPlugin({route("emby_mark", id=ident, op="unfavorite" if fav_flag else "favorite")})',
-                    ))
+                    if provider != 'plex':
+                        ctx.append((
+                            (_t(f'从 {account_label} 的收藏中移除', f'Remove from Favorites for {account_label}') if fav_flag else
+                             _t(f'加入 {account_label} 的收藏', f'Add to Favorites for {account_label}')) if account_label else
+                            (_t(f'取消 {label} 收藏', f'Remove {label} Favorite') if fav_flag else _t(f'加入 {label} 收藏', f'Add to {label} Favorites')),
+                            f'RunPlugin({route("emby_mark", id=ident, op="unfavorite" if fav_flag else "favorite")})',
+                        ))
+                    if info.get('mediatype') in ('movie', 'tvshow', 'episode'):
+                        similar = route('emby_page', parent='similar:' + ident)
+                        ctx.append((_t('相似推荐', 'More Like This'), f'Container.Update("{similar}")'))
                 if ctx:
                     row[1].addContextMenuItems(ctx)
             rows.append(row)
@@ -758,7 +792,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
         targets = fence.assign_tickets(rows)
         if not fence.publish_browse(
             rows,
-            category=source.name + ' · Emby',
+            category=source.name + ' · ' + label,
             content='videos' if parent == 'root' else _content_type(media_types),
             targets=targets,
             request=request,
@@ -786,7 +820,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
         outcome = {'PAN_ACCOUNT_CHANGED': 'changed', 'PAN_AUTH_REQUIRED': 'auth',
                    'PAN_SERVER_UNAUTHORIZED': 'auth',
                    'PAN_MEDIA_UNSUPPORTED': 'unsupported', 'PAN_NETWORK_ERROR': 'unavailable'}.get(str(error), 'failed')
-        dialog.ok('Emby', message)
+        dialog.ok(label, message)
     finally:
         if play:
             if not submitted:
@@ -857,7 +891,7 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
         return Registry(reg_path, read_only=True, timeout=HOME_REGISTRY_TIMEOUT_SECONDS), True, False
 
     def fetch_origin(source, revision, query, limit, budget, *, cancelled, current, store):
-        client = Client('emby', _connection(source))
+        client = online_client(connection(source), emby_factory=Client)
         client.session.cancelled = cancelled
         with client.session.budget(budget):
             client._identity(user_scoped_read=True)
@@ -888,7 +922,8 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
         binding_factory=ProfileBinding,
         registry_opener=open_registry,
         cache_factory=lambda binding, rail, rev, browse_binding, sources: HomeCache(
-            binding, xbmcgui.Window(10000), rail, rev, browse_binding, sources
+            binding, xbmcgui.Window(10000), rail, rev, browse_binding, sources,
+            view=tuple(params.get(key, '') for key in ('section', 'provider', 'source', 'library')),
         ),
         origin_fetcher=fetch_origin,
         card_renderer=render_card,

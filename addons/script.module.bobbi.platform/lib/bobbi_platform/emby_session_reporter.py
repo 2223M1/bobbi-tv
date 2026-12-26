@@ -17,6 +17,7 @@ import time
 from typing import TYPE_CHECKING
 
 from bobbi_core.library_contract import LibraryError
+from bobbi_core.server_ref import PROVIDERS
 from . import emby_version_resume
 from .pan_accounts import PanError
 
@@ -86,8 +87,10 @@ class EmbySessionReporter:
         client_loader=None,
         clock=time.monotonic,
         start_worker: bool = True,
+        current=lambda: True,
     ):
         self.root = Path(root)
+        self.current = current
         self.invalidation = invalidation
         self.client_loader = client_loader or (lambda sid, gen: _load_client(self.root, sid, gen))
         self.clock = clock
@@ -228,7 +231,9 @@ class EmbySessionReporter:
             return False
         data = payload.get('data')
         meta = data.get('_owned_source') if isinstance(data, dict) else None
-        if not isinstance(meta, dict) or meta.get('provider') != 'emby':
+        if (not isinstance(meta, dict) or meta.get('provider') not in PROVIDERS
+                or not all(isinstance(meta.get(key), str) and meta[key] for key in (
+                    'source_id', 'source_generation', 'server_id', 'user_id', 'item_id', 'media_source_id'))):
             return False
         req_id = payload.get('request_id')
         if not isinstance(req_id, str) or not req_id:
@@ -503,6 +508,88 @@ class EmbySessionReporter:
             if item['event'] == 'TERMINAL' and str(exc) == 'STORAGE_UNAVAILABLE':
                 self._defer_storage_retry(item)
 
+    def _bound_client(self, meta, req_id, pending=None):
+        """Recheck profile, source epoch and request ownership at the actual write."""
+        if not self.current():
+            raise PanError('PAN_ACCOUNT_CHANGED')
+        client, saved = self.client_loader(meta['source_id'], meta['source_generation'])
+        if any(saved.get(key, meta[key]) != meta[key] for key in ('provider', 'server_id', 'user_id')):
+            raise PanError('PAN_ACCOUNT_CHANGED')
+
+        def before_write():
+            if self._done.is_set():
+                raise _ShutdownAbort()
+            if not self.current():
+                raise PanError('PAN_ACCOUNT_CHANGED')
+            # A switch of the default browsing account is harmless. A changed
+            # credential, source removal or replacement invalidates this lease.
+            _, latest = self.client_loader(meta['source_id'], meta['source_generation'])
+            if latest != saved or not self.current():
+                raise PanError('PAN_ACCOUNT_CHANGED')
+            with self._lock:
+                live = self._sessions.get(req_id)
+                if (self._done.is_set() or live is not None and live.get('server_superseded')
+                        or pending is not None and self._pending_stops.get(req_id) is not pending
+                        or live is None and pending is None):
+                    raise _SessionSuperseded()
+
+        client.before_write = before_write
+        return client
+
+    def _read_baseline(self, client, req_id, meta, pending=None):
+        from .server_progress import playback_baseline
+        detail = self._call_http(client, req_id, 'read_progress', lambda: client._item(meta['item_id']),
+                                 pending=pending)
+        return playback_baseline(detail, meta)
+
+    def _report(self, client, req_id, sess, meta, event, body, *, pending=None):
+        """Read, compare, then submit one observed clock. Never take max(position)."""
+        baseline = sess.get('baseline_userdata')
+        if meta['provider'] == 'plex':
+            # PMS revalidates both the account and single Part in its timeline adapter.
+            if baseline is None:
+                raise PanError('PAN_FILE_CHANGED')
+            payload = dict(body, Baseline=baseline, DurationTicks=sess['duration_ticks'])
+            self._call_http(client, req_id, '/:/timeline',
+                            lambda: client.report_playback(event, payload), pending=pending)
+        else:
+            observed = self._read_baseline(client, req_id, meta, pending)
+            if baseline is not None and observed != baseline:
+                raise PanError('PAN_FILE_CHANGED')
+            if baseline is None:
+                # A legacy session without an initial snapshot must first prove
+                # complete UserData. A retry can never establish a new baseline.
+                if event != 'start' or pending is not None:
+                    raise PanError('PAN_FILE_CHANGED')
+                baseline = observed
+                sess['initial_played'] = baseline['Played']
+            path = '/Sessions/Playing' + {'start': '', 'progress': '/Progress', 'stop': '/Stopped'}[event]
+            client.before_write()
+            self._call_http(client, req_id, path, lambda: client.session.request(
+                path, data=body, method='POST', success_statuses=(200, 204), empty_response=True),
+                pending=pending)
+        if event != 'stop':
+            # Some servers acknowledge a Playing event before persisting its
+            # position. Only a confirmed old value or this exact new one is ours.
+            expected = dict(Played=baseline['Played'], PlaybackPositionTicks=body['PositionTicks'])
+            observed = self._read_baseline(client, req_id, meta, pending)
+            if meta['provider'] == 'plex':
+                expected['PlaybackPositionTicks'] = expected['PlaybackPositionTicks'] // 10_000 * 10_000
+            if observed != baseline and observed != expected:
+                raise PanError('PAN_FILE_CHANGED')
+            sess['baseline_userdata'] = observed
+            sess['last_ticks'] = body['PositionTicks']
+            sess['started_sent'] = True
+
+    def _conflict(self, req_id, meta):
+        with self._lock:
+            self._pending_stops.pop(req_id, None)
+            sess = self._sessions.get(req_id)
+            if sess is not None:
+                sess.update(server_superseded=True, reconciled='conflict_discarded')
+        self.invalidation.notify_event(meta['source_id'], meta['source_generation'],
+                                       item_ids=[meta['item_id']], kind='ProgressConflict')
+
     def _process_event(self, item: dict) -> None:
         if self._done.is_set():
             raise _ShutdownAbort()
@@ -535,7 +622,8 @@ class EmbySessionReporter:
                 return
             if event_kind == 'AV_START' and sess.get('started_sent'):
                 return
-            if event_kind == 'TERMINAL' and (sess.get('stopped_acked') or sess.get('reconciled') is not None):
+            if event_kind == 'TERMINAL' and (sess.get('stopped_acked')
+                    or sess.get('reconciled') is not None and not sess.get('server_superseded')):
                 return
             needs_playing_first = not sess.get('started_sent')
 
@@ -573,12 +661,8 @@ class EmbySessionReporter:
             stop_body['PlaySessionId'] = meta['play_session_id']
 
         try:
-            client, saved = self.client_loader(meta['source_id'], meta['source_generation'])
-            if isinstance(saved, dict) and (
-                (saved.get('server_id') and saved['server_id'] != meta.get('server_id'))
-                or (saved.get('user_id') and saved['user_id'] != meta.get('user_id'))
-            ):
-                raise PanError('PAN_ACCOUNT_CHANGED')
+            client = self._bound_client(meta, req_id)
+            sess['duration_ticks'] = seconds_to_ticks(item['duration'])
         except PanError as exc:
             code = str(exc)
             if code == 'PAN_STORAGE_UNAVAILABLE':
@@ -605,48 +689,10 @@ class EmbySessionReporter:
         try:
             with client.session.budget(6):
                 if needs_playing_first:
-                    self._call_http(
-                        client,
-                        req_id,
-                        '/Sessions/Playing',
-                        lambda: client.session.request(
-                            '/Sessions/Playing',
-                            data=body,
-                            method='POST',
-                            success_statuses=(200, 204),
-                            empty_response=True,
-                        ),
-                    )
-                    with self._lock:
-                        sess['started_sent'] = True
-                        sess['last_ticks'] = pos_ticks
-                        sess['baseline_userdata'] = {
-                            'PlaybackPositionTicks': pos_ticks,
-                            'Played': bool(sess.get('initial_played', False)),
-                        }
-                if event_kind == 'AV_START':
-                    pass
-                elif event_kind == 'PROGRESS':
-                    ev_name = item['trigger'] if item['trigger'] in ALLOWED_EVENT_NAMES else 'TimeUpdate'
-                    body['EventName'] = ev_name
-                    self._call_http(
-                        client,
-                        req_id,
-                        '/Sessions/Playing/Progress',
-                        lambda: client.session.request(
-                            '/Sessions/Playing/Progress',
-                            data=body,
-                            method='POST',
-                            success_statuses=(200, 204),
-                            empty_response=True,
-                        ),
-                    )
-                    with self._lock:
-                        sess['last_ticks'] = pos_ticks
-                        sess['baseline_userdata'] = {
-                            'PlaybackPositionTicks': pos_ticks,
-                            'Played': bool(sess.get('initial_played', False)),
-                        }
+                    self._report(client, req_id, sess, meta, 'start', body)
+                if event_kind == 'PROGRESS':
+                    body['EventName'] = item['trigger'] if item['trigger'] in ALLOWED_EVENT_NAMES else 'TimeUpdate'
+                    self._report(client, req_id, sess, meta, 'progress', body)
                 elif event_kind == 'TERMINAL':
                     self._send_stop_with_readback(client, req_id, sess, meta, stop_body, item['reason'])
         except _ShutdownAbort:
@@ -657,7 +703,9 @@ class EmbySessionReporter:
             if self._done.is_set():
                 raise _ShutdownAbort() from None
             code = str(exc)
-            if code == 'PAN_SERVER_UNAUTHORIZED':
+            if code in ('PAN_FILE_CHANGED', 'PAN_ACCOUNT_CHANGED'):
+                self._conflict(req_id, meta)
+            elif code == 'PAN_SERVER_UNAUTHORIZED':
                 with self._lock:
                     self._auth_halted_scopes.add(skey)
                     for k in [k for k, v in self._pending_stops.items() if _scope_key(v['meta']) == skey]:
@@ -685,37 +733,13 @@ class EmbySessionReporter:
         *,
         pending=None,
     ) -> None:
-        self._call_http(
-            client,
-            req_id,
-            '/Sessions/Playing/Stopped',
-            lambda: client.session.request(
-                '/Sessions/Playing/Stopped',
-                data=stop_body,
-                method='POST',
-                success_statuses=(200, 204),
-                empty_response=True,
-            ),
-            pending=pending,
-        )
-        # Bounded readback verification (R09-03, R09-04): never re-triggers playback.
+        self._report(client, req_id, sess, meta, 'stop', stop_body, pending=pending)
         try:
-            fresh = self._call_http(
-                client,
-                req_id,
-                f"/Users/{meta['user_id']}/Items/{meta['item_id']}",
-                lambda: client._item(meta['item_id']),
-                pending=pending,
-            )
-            udata = fresh.get('UserData') if isinstance(fresh, dict) else None
-            if reason == 'NATURAL_EOF' and isinstance(udata, dict) and udata.get('Played') is not True:
-                self._call_http(
-                    client,
-                    req_id,
-                    f"/Users/{meta['user_id']}/PlayedItems/{meta['item_id']}",
-                    lambda: client.set_played(meta['item_id'], True),
-                    pending=pending,
-                )
+            fresh = self._read_baseline(client, req_id, meta, pending)
+            if reason == 'NATURAL_EOF' and not fresh['Played'] and meta['provider'] != 'plex':
+                if fresh['PlaybackPositionTicks'] == stop_body['PositionTicks'] or fresh == sess.get('baseline_userdata'):
+                    self._call_http(client, req_id, 'mark_completed',
+                                    lambda: client.set_played(meta['item_id'], True), pending=pending)
         except _ShutdownAbort:
             raise
         except PanError:
@@ -747,6 +771,7 @@ class EmbySessionReporter:
             self._pending_stops[req_id] = {
                 'meta': deepcopy(meta),
                 'scope': _scope_key(meta),
+                'duration_ticks': self._sessions.get(req_id, {}).get('duration_ticks', 0),
                 'play_session_id': str(meta.get('play_session_id') or ''),
                 'stop_body': deepcopy(stop_body),
                 'reason': reason,
@@ -779,12 +804,7 @@ class EmbySessionReporter:
                     self._pending_stops.pop(req_id, None)
                     continue
             try:
-                client, saved = self.client_loader(meta['source_id'], meta['source_generation'])
-                if isinstance(saved, dict) and (
-                    (saved.get('server_id') and saved['server_id'] != meta.get('server_id'))
-                    or (saved.get('user_id') and saved['user_id'] != meta.get('user_id'))
-                ):
-                    raise PanError('PAN_ACCOUNT_CHANGED')
+                client = self._bound_client(meta, req_id, entry)
             except PanError as exc:
                 if str(exc) == 'PAN_STORAGE_UNAVAILABLE':
                     entry['storage_waits'] = int(entry.get('storage_waits') or 0) + 1
@@ -799,21 +819,7 @@ class EmbySessionReporter:
             try:
                 with client.session.budget(6):
                     # Check server UserData FIRST before replaying an uncertain/offline Stopped (REV-09 #4, #10):
-                    fresh = self._call_http(
-                        client,
-                        req_id,
-                        f"/Users/{meta['user_id']}/Items/{meta['item_id']}",
-                        lambda: client._item(meta['item_id']),
-                        pending=entry,
-                    )
-                    udata = fresh.get('UserData') if isinstance(fresh, dict) else None
-                    if (not isinstance(udata, dict)
-                            or type(udata.get('PlaybackPositionTicks')) is not int
-                            or udata['PlaybackPositionTicks'] < 0
-                            or type(udata.get('Played')) is not bool):
-                        with self._lock:
-                            self._pending_stops.pop(req_id, None)
-                        continue
+                    udata = self._read_baseline(client, req_id, meta, entry)
                     srv_ticks = udata['PlaybackPositionTicks']
                     srv_played = udata['Played']
                     with self._lock:
@@ -824,6 +830,8 @@ class EmbySessionReporter:
                             'initial_played': False,
                         }
                     baseline = entry.get('baseline_userdata')
+                    sess['baseline_userdata'] = baseline
+                    sess.setdefault('duration_ticks', entry.get('duration_ticks', 0))
 
                     # 1. Effect already observed on server: reconcile as effect_observed without re-POSTing
                     #    or claiming a specific POST/PlaySessionId ACK.
@@ -876,21 +884,7 @@ class EmbySessionReporter:
                     if not sess.get('started_sent'):
                         playing_body = dict(entry['stop_body'], IsPaused=False, CanSeek=True, PlayMethod='DirectPlay')
                         playing_body.pop('Failed', None)
-                        self._call_http(
-                            client,
-                            req_id,
-                            '/Sessions/Playing',
-                            lambda: client.session.request(
-                                '/Sessions/Playing',
-                                data=playing_body,
-                                method='POST',
-                                success_statuses=(200, 204),
-                                empty_response=True,
-                            ),
-                            pending=entry,
-                        )
-                        with self._lock:
-                            sess['started_sent'] = True
+                        self._report(client, req_id, sess, meta, 'start', playing_body, pending=entry)
                     self._send_stop_with_readback(
                         client, req_id, sess, meta, entry['stop_body'], entry['reason'], pending=entry)
                     self.invalidation.mark_confirmed(meta['source_id'], meta['source_generation'], offline=False)
@@ -899,7 +893,9 @@ class EmbySessionReporter:
             except _SessionSuperseded:
                 continue
             except PanError as exc:
-                if str(exc) == 'PAN_SERVER_UNAUTHORIZED':
+                if str(exc) in ('PAN_FILE_CHANGED', 'PAN_ACCOUNT_CHANGED'):
+                    self._conflict(req_id, meta)
+                elif str(exc) == 'PAN_SERVER_UNAUTHORIZED':
                     with self._lock:
                         self._auth_halted_scopes.add(skey)
                         self._pending_stops.pop(req_id, None)

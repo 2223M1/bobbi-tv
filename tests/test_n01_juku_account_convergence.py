@@ -103,6 +103,9 @@ def test_n01b_emby_multi_account_ui_switch_inflight_playback_isolation_and_remov
 
     def session_factory(saved):
         def _req(path, **kw):
+            if path == f"/Users/{saved['user_id']}/Items/movie-42":
+                assert saved['user_id'] == 'ua'
+                return {'Id': 'movie-42', 'UserData': {'PlaybackPositionTicks': 0, 'Played': False}}
             reported_sessions.append((saved['user_id'], path, kw.get('data', {}).get('PositionTicks')))
             return {}
 
