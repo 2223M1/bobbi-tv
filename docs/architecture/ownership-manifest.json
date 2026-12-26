@@ -658,7 +658,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 909,
+        "line": 916,
         "anchor": "def close(self):"
       },
       "note": "Reviewed responsibility declaration: Profile-bound Host startup, service admission, draining and close. Not a runtime test result."
@@ -946,7 +946,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 900,
+        "line": 907,
         "anchor": "session_factory = partial(Session, lock_factory=InstanceLock,"
       },
       "note": "Platform composition injects lock, pairing, font decoder and actual resident Host owner_call into Session. Dispatch and lease checks bracket owner reads; core cannot discover a later runtime. Resource/lock ordering stays with PreparationHost/Session. Post-55b4f9b documentation supplement, absent from that frozen manifest/graph; not execution evidence."
@@ -2122,7 +2122,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_stock_kodi_delivery.py",
-        "line": 160,
+        "line": 162,
         "anchor": "def test_current_checkout_delivers_a_kodi_zip_without_host_sources_or_an_ssh_dependency():"
       },
       "note": "Delivery verification covers the addon tree and untrusted archive members."
