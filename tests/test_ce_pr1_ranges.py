@@ -12,7 +12,8 @@ from bobbi_core.episode_revision import compatible_pair, continuation_family
 from bobbi_core.catalog_release import release_envelope
 from bobbi_core.source_intent import verified_intents
 from bobbi_core.torrent_selection import select_exact_file
-from bobbi_core.playback_owner import PlaybackOwner
+from bobbi_platform.standard_session import StandardSession
+from types import SimpleNamespace
 from bobbi_torrent.backend import Backend
 from bobbi_torrent.resolver import Resolver
 
@@ -107,15 +108,14 @@ def test_single_combined_file_is_play_once_and_owner_cannot_upgrade_it(token):
     assert not choices
     assert result['file_evidence'] == 'SOLE_ELIGIBLE_FILE'
     assert not owner.targets  # No automatic preparation notification.
-    actor = PlaybackOwner('boot')
-    actor.select('boot', 0, RID, 'bt:' + HASH)
-    args = ('boot', 1, RID)
-    assert actor.bind_file(*args, 'bt:' + HASH, 'file', result['file_evidence'])
-    assert not actor.bind_file(*args, 'bt:' + HASH, 'file', 'AUTO_VERIFIED_FILE')
-    assert actor.claim_start(*args, 'resolved_url')
-    assert actor.observe_started(*args, 'native', 'file')
-    assert actor.observe_terminal('native', 'NATURAL_EOF')
-    assert not actor.consume_next(*args, 'native')
+    actor = StandardSession(SimpleNamespace(require_current=lambda *a, **kw: None, is_current=lambda _: True))
+    actor.select(RID, {})
+    data = dict(request_id=RID, _account={}, url='http://127.0.0.1/range.mkv', file_evidence=result['file_evidence'])
+    assert actor.register(RID, data)['accepted']
+    assert not actor.register(RID, dict(data, file_evidence='AUTO_VERIFIED_FILE'))['accepted']
+    assert actor.observe(RID, data['url'], 100., 100.)
+    assert actor.terminal(RID, 'ENDED') and not actor.current['next_data']
+    actor.close()
 
 
 @pytest.mark.parametrize('revision', ['v2', 'v10'])

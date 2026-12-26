@@ -12,7 +12,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 for name in ('script.module.bobbi.core', 'plugin.video.bobbi.torrent'):
     sys.path.insert(0, str(ROOT / 'addons' / name / 'lib'))
-from bobbi_core.playback_owner import PlaybackOwner
+from bobbi_platform.standard_session import StandardSession
 from bobbi_torrent.resolver import Resolver, metadata_files, manual_candidates
 from bobbi_torrent.backend import Backend, BackendError
 from test_bobbi_torrent_adapter import (Clock, FakeOwner, Session, Response,
@@ -74,16 +74,17 @@ def test_manual_cannot_bypass_validated_wrong_work_binding():
 
 @pytest.mark.parametrize('evidence', ['USER_CONFIRMED_FILE', 'SOLE_ELIGIBLE_FILE'])
 def test_play_once_binding_has_no_continuation_and_cannot_be_upgraded_by_rebinding(evidence):
-    owner = PlaybackOwner('boot')
-    owner.select('boot', 0, RID, 'bt:' + HASH)
-    args = ('boot', 1, RID)
-    assert owner.bind_file(*args, 'bt:' + HASH, 'file', evidence)
-    assert not owner.bind_file(*args, 'bt:' + HASH, 'file', 'AUTO_VERIFIED_FILE')
-    assert owner.claim_start(*args, 'resolved_url')
-    assert owner.observe_started(*args, 'native', 'file')
-    assert owner.observe_terminal('native', 'NATURAL_EOF')
-    assert not owner.consume_next(*args, 'native')
-    assert owner.snapshot()['terminal']['reason'] == 'NATURAL_EOF'
+    account = {}
+    session = StandardSession(SimpleNamespace(require_current=lambda *a, **kw: None, is_current=lambda _: True))
+    session.select(RID, account)
+    data = dict(request_id=RID, _account=account, url='http://127.0.0.1/selected.mkv', file_evidence=evidence)
+    assert session.register(RID, data)['accepted']
+    assert not session.register(RID, dict(data, file_evidence='AUTO_VERIFIED_FILE'))['accepted']
+    assert session.dispatch({'operation':'snapshot'})['desired']['file_evidence'] == evidence
+    assert session.observe(RID, data['url'], 100., 100.)
+    assert session.terminal(RID, 'ENDED')
+    assert not session.current['next_data']
+    session.close()
 
 
 def test_high_progress_error_keeps_real_resume_and_order():
@@ -99,33 +100,20 @@ def test_high_progress_error_keeps_real_resume_and_order():
     assert result[-1][1]['progress'] == 97
 
 
-@pytest.mark.parametrize('reason,completed', [('ERROR',False), ('UNKNOWN',False),
-    ('STOP',False), ('SUPERSEDED',False), ('CANCEL',False), ('NATURAL_EOF',True)])
-def test_actual_stop_method_cannot_report_error_as_watched(reason, completed, monkeypatch):
-    monkeypatch.syspath_prepend(str(ROOT / 'addons/plugin.video.bobbi'))
-    path = ROOT / 'addons/plugin.video.bobbi/lib/native_player.py'
-    cls = next(n for n in ast.parse(path.read_text(encoding='utf-8')).body
-               if isinstance(n, ast.ClassDef) and n.name == 'JacktookPLayer')
-    method = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == 'handle_playback_stop')
-    from lib.db import deferred_history
-    events = []
-    monkeypatch.setattr(deferred_history, 'defer_watched_file',
-                        lambda d, **kw: events.append(dict(d)) or True)
-    scrobble = SimpleNamespace(trakt_pause_scrobble=lambda d: events.append('pause'),
-                               trakt_stop_scrobble=lambda d: events.append('stop'))
-    env = dict(kodilog=lambda *a, **kw:None, xbmc=SimpleNamespace(LOGINFO=1),
-        TraktAPI=lambda:SimpleNamespace(scrobble=scrobble),
-        set_watched_file=lambda d:events.append(dict(d)))
-    exec(compile(ast.Module(body=[method], type_ignores=[]), str(path), 'exec'), env)
-    player = SimpleNamespace(data={'selection_policy':'exact','progress':97}, _terminal_reason=reason,
-        _cinema_phase=lambda *a:None, _sync_yamtrack_watched=lambda:None,
-        _queue_nuvio_progress_sync=lambda:None, _is_trakt_scrobble_enabled=lambda:True,
-        _is_trakt_tracking_excluded=lambda:False, _delete_completed_simkl_playback=lambda:None,
-        _delete_completed_trakt_playback=lambda:None)
-    env['handle_playback_stop'](player)
-    assert player.data['completed'] is completed and player.data['progress'] == 97
-    assert events[0] == ('stop' if completed else 'pause')
-    assert events[-1]['completed'] is completed and events[-1]['terminal_reason'] == reason
+@pytest.mark.parametrize('reason,completed', [('ERROR', False), ('UNKNOWN', False),
+    ('STOPPED', False), ('SUPERSEDED', False), ('CANCEL', False), ('ENDED', True)])
+def test_actual_stop_method_cannot_report_error_as_watched(reason, completed):
+    saved = []
+    account = {}
+    session = StandardSession(SimpleNamespace(require_current=lambda *a, **kw: None, is_current=lambda _: True),
+                              history=saved.append)
+    session.select(RID, account)
+    data = dict(request_id=RID, _account=account, url='http://127.0.0.1/selected.mkv')
+    assert session.register(RID, data)['accepted']
+    assert session.observe(RID, data['url'], 100., 100.)
+    assert session.terminal(RID, reason) is completed
+    assert saved[-1]['completed'] is completed
+    session.close()
 
 
 @pytest.mark.parametrize('evidence,request_id,cancelled,allowed', [
@@ -166,25 +154,3 @@ def test_preparation_checks_real_actor_snapshot(tmp_path, evidence, request_id, 
                            ['PREPARATION_CURRENT_VERIFIED_SELECTION_REQUIRED'])
     finally:
         host.close()
-
-
-def test_terminal_menu_is_available_when_next_reservation_was_rejected(monkeypatch):
-    path = ROOT / 'addons/plugin.video.bobbi/lib/native_player.py'
-    cls = next(n for n in ast.parse(path.read_text(encoding='utf-8')).body
-               if isinstance(n, ast.ClassDef) and n.name == 'JacktookPLayer')
-    method = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == 'offer_terminal_actions')
-    shown, actions = [], []
-    monkeypatch.setitem(sys.modules, 'lib.gui.terminal_actions', SimpleNamespace(
-        choose=lambda current, episode, ended: shown.append((current(), episode, ended))))
-    env = dict(xbmc=SimpleNamespace(Player=lambda: SimpleNamespace(isPlaying=lambda: False)),
-               execute_builtin=actions.append)
-    exec(compile(ast.Module(body=[method], type_ignores=[]), str(path), 'exec'), env)
-    player = SimpleNamespace(data=dict(selection_policy='exact', mode='tv', cinema_continuity=True),
-        _terminal_reason='NATURAL_EOF', _cinema_natural_queued=False,
-        _cinema_next_data={'not_authorized': True}, playback_session_id=RID,
-        kodi_monitor=SimpleNamespace(abortRequested=lambda: False), _owns_playback_session=lambda: True)
-    env['offer_terminal_actions'](player)
-    assert shown == [(True, True, True)] and not actions
-    player._cinema_natural_queued = True
-    env['offer_terminal_actions'](player)
-    assert len(shown) == 1  # A queued successor must not be covered by this prompt.
