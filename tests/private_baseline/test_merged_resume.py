@@ -536,6 +536,25 @@ def test_first_page_refresh_preserves_directory_owner_and_never_sets_focus(scene
     assert st.show('directory') == ['Server', 'Local']
 
 
+@pytest.mark.parametrize('arrival', ['same_page', 'different_page', 'back_after_arrival'])
+def test_getdirectory_handoff_accepts_only_the_requested_page_and_never_the_previous_folder(scene, arrival):
+    st = scene
+    st.window = 10025
+    parent = 'plugin://plugin.video.bobbi/?action=personal_catalog'
+    st.folder = parent
+    st.add()
+    st.show('directory', page=2)
+    st.folder = ('plugin://plugin.video.bobbi/?action=continue_watching_menu&page='
+                 + ('3' if arrival == 'different_page' else '2'))
+    if arrival == 'back_after_arrival':
+        st.fetch_hook = lambda _: setattr(st, 'folder', parent)
+    st.fill()
+    assert st.requests == ([] if arrival == 'different_page' else ['a'])
+    assert ('Container.Refresh' in st.commands) is (arrival == 'same_page')
+    assert st.props[REV] == ('8' if arrival == 'same_page' else '7')
+    assert (st.root / 'emby_resume.cache').exists() is (arrival == 'same_page')
+
+
 def test_duplicate_titles_and_untrustworthy_episode_ids_keep_distinct_records(scene):
     st = scene
     a = remote('Same', 91, episode=1)

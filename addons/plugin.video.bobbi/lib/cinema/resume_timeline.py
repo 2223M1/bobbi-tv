@@ -22,10 +22,28 @@ def _hidden(xbmc, key):
     return xbmc.getCondVisibility('Skin.HasSetting(BobbiHideRail_' + key + ')') is True
 
 
+def _directory_tag(params):
+    # Kodi assigns the new path only after GetDirectory returns. Compare
+    # normalized paging and filters without persisting a user's folder path.
+    values = dict(params, action='continue_watching_menu', page=str(params.get('page') or 1))
+    return sha256(json.dumps(values, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
 def _surface(xbmc, xbmcgui):
     window = xbmcgui.getCurrentWindowId()
     path = xbmc.getInfoLabel('Container.FolderPath') if window == 10025 else ''
+    if path.startswith('plugin://plugin.video.bobbi/?'):
+        from urllib.parse import parse_qsl
+        params = dict(parse_qsl(path.partition('?')[2]))
+        if params.get('action') == 'continue_watching_menu':
+            return [window, _directory_tag(params)]
     return [window, sha256(path.encode('utf-8')).hexdigest()]
+
+
+def _same_surface(owner, current):
+    if len(owner) == 3 and current == [10025, owner[2]]:
+        owner[:] = current  # One-way handoff. Back cannot reactivate the old page.
+    return owner == current or (len(owner) == 3 and owner[:2] == current)
 
 
 def _pending(window):
@@ -70,7 +88,10 @@ def warm(params):
         request = _pending(window)
         if not request or request[0] != ticket or request[2] != 'queued':
             return
-        _, deadline, _, scope, owner, revision = request
+        _, deadline, _, scope, original, revision = request
+        if not isinstance(original, list) or len(original) not in (2, 3):
+            return
+        owner = original.copy()
         revoked = False
 
         def stopped():
@@ -78,7 +99,7 @@ def warm(params):
             if not revoked:
                 revoked = bool(monitor.abortRequested() or time.monotonic() >= deadline
                                or not binding.is_current() or _hidden(xbmc, 'emby_resume')
-                               or _surface(xbmc, xbmcgui) != owner or window.getProperty(_REVISION) != revision
+                               or not _same_surface(owner, _surface(xbmc, xbmcgui)) or window.getProperty(_REVISION) != revision
                                or (running and window.getProperty(Rail.RESUME_WARM) != running))
             return revoked
 
@@ -96,7 +117,7 @@ def warm(params):
                 # The server cache belongs to emby_resume. Bumping that key
                 # would invalidate our own result and cause an endless reload.
                 bump(window, 'continue_watching')
-                if (owner[0] == 10025 and binding.is_current() and _surface(xbmc, xbmcgui) == owner
+                if (owner[0] == 10025 and len(owner) == 2 and binding.is_current() and _surface(xbmc, xbmcgui) == owner
                         and xbmc.getCondVisibility('Window.IsTopMost(videos) + !System.HasModalDialog + !Container.Scrolling')
                         and xbmc.getInfoLabel('Container.FolderPath').startswith(
                             'plugin://plugin.video.bobbi/?action=continue_watching_menu')):
@@ -235,6 +256,8 @@ class ResumeListing:
         self.revision = params.get('revision', self.window.getProperty(_REVISION))
         self.local = params.get('local_resume') != '0' and not _hidden(xbmc, 'continue_watching')
         self.servers = params.get('server_resume') != '0' and not _hidden(xbmc, 'emby_resume')
+        self.destination = (None if params.get('rail') or params.get('resume_preview') == 'true'
+                            else _directory_tag(params))
         self.owner = None
         self.server = None
         self.scopes = {}
@@ -248,7 +271,7 @@ class ResumeListing:
         return (self.monitor.abortRequested() is True or self.window.getProperty(_REVISION) != self.revision
                 or (self.local and _hidden(self.xbmc, 'continue_watching'))
                 or (self.servers and _hidden(self.xbmc, 'emby_resume'))
-                or (self.owner is not None and self.owner != _surface(self.xbmc, self.gui)))
+                or (self.owner is not None and not _same_surface(self.owner, _surface(self.xbmc, self.gui))))
 
     def current(self):
         return (self.binding.is_current() and all(self.window.getProperty(k) == value for k, value in self.scopes.items())
@@ -269,6 +292,8 @@ class ResumeListing:
         if self.servers and (self.binding.root() / 'libraries.sqlite3').is_file():
             from bobbi_platform.emby_dynamic import ResumePage
             self.owner = _surface(self.xbmc, self.gui)
+            if self.destination:
+                self.owner.append(self.destination)
             self.server = ResumePage(self.binding, self.window, self.stopped)
             self.server.read()
             if self.server.succeeded:
