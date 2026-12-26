@@ -1,15 +1,12 @@
-"""Small observed start snapshot; not source probing or playback authority.
+"""Read-only Kodi stream facts for the exact personal file that started.
 
-Only selected streams at this observation are retained. Optional video facts
-come from a separately fenced native read, not a filename or output mode.
-Catalog counts are not container completeness; subtitle origin, rendering,
-output and transcode mode remain unknown. Missing attributes never inherit.
+Counts describe the player's current catalogue, not every stream in a container.
+No filename, provider badge or output mode is used to fill in missing values.
 """
 from copy import deepcopy
+from hashlib import sha256
 import math
 import re
-
-from .playback_presentation import expected
 
 FIELDS = frozenset(('audio_count', 'subtitle_count', 'audio', 'subtitle', 'subtitle_visible'))
 OBSERVATION_FIELDS = frozenset(('schema', 'observation_key', 'recorded_at', 'expected',
@@ -20,7 +17,8 @@ def _text(value, maximum):
     if value is None:
         return None
     if (type(value) is not str or not 0 < len(value) <= maximum
-            or re.search(r'[\x00-\x1f\x7f]', value) or '://' in value):
+            or re.search(r'[\x00-\x1f\x7f]', value) or '://' in value
+            or re.search(r'\\|^\s*/|(?:token|password|api[_-]?key|authorization)\s*[:=]', value, re.I)):
         raise ValueError('PLAYBACK_START_FACTS_INVALID')
     return value
 
@@ -69,81 +67,64 @@ def video(value):
     return dict(value)
 
 
-def video_observation(properties, before, selection_epoch, after):
-    """Global GetProperties is evidence only inside one native receipt fence.
+def _selected(properties, catalogue, active, limit, fields):
+    rows, selected = properties[catalogue], properties[active]
+    if type(rows) is not list or len(rows) > limit or selected is not None and type(selected) is not dict:
+        raise ValueError('PLAYBACK_START_FACTS_INVALID')
+    seen = {}
+    for row in rows:
+        index = row.get('index') if type(row) is dict else None
+        if type(index) is not int or not 0 <= index < limit or index in seen:
+            raise ValueError('PLAYBACK_START_FACTS_INVALID')
+        seen[index] = row
+    if not selected:
+        return len(rows), None
+    index = selected.get('index')
+    if type(index) is not int or index not in seen:
+        raise ValueError('PLAYBACK_START_FACTS_INVALID')
+    row = seen[index]
+    # Kodi reports both the selected track and the whole list in one RPC.
+    # Conflicting fields can be a switch during that read.
+    if any(key in row and key in selected and
+           (type(row[key]) is not type(selected[key]) or row[key] != selected[key]) for key in fields):
+        raise ValueError('PLAYBACK_START_FACTS_INVALID')
+    return len(rows), {key: selected.get(key, row.get(key)) for key in fields}
 
-    This read does not grant controls or claim atomic output/transcode facts.
-    Failure discards only video; the earlier scoped audio/subtitle snapshot
-    remains an observation of its own receipt, never a refreshed selection.
-    """
-    from .native_receipt import receipt
+
+def project(properties):
+    """Whitelist one Player.GetProperties result. Video is independently optional."""
     try:
-        first = receipt(before)
-        if (first is None or type(after) is not dict or type(after.get('protocol')) is not int
-                or after['protocol'] != 1 or type(selection_epoch) is not int
-                or type(after.get('selection_epoch')) is not int
-                or after['selection_epoch'] != selection_epoch):
-            return None
-        last = receipt(after.get('playback'))
-        keys = ('request_id', 'native_instance', 'file_identity', 'url_sha256', 'phase',
-                'open_epoch', 'sequence', 'user_intent', 'subtitle_intent', 'subtitle_auto_intent', 'audio_intent')
-        if (last is None or first['phase'] != 'AV_STARTED' or not first['request_id']
-                or first.get('open_epoch') != selection_epoch
-                or any(key not in first or key not in last
-                       or type(first[key]) is not type(last[key]) or first[key] != last[key] for key in keys)
-                or any(type(first[key]) is not int or first[key] < 0 for key in
-                       ('open_epoch', 'sequence', 'user_intent', 'subtitle_intent', 'subtitle_auto_intent', 'audio_intent'))):
-            return None
-        raw = properties['currentvideostream']
-        if type(raw) is not dict or type(raw.get('index')) is not int or not 0 <= raw['index'] < 256:
-            return None
-        result = {key: raw.get(key) for key in ('codec', 'width', 'height')}
-        if result['codec'] == '':
-            result['codec'] = None
+        audio_count, audio = _selected(properties, 'audiostreams', 'currentaudiostream', 64,
+                                       ('codec', 'channels', 'language'))
+        sub_count, sub = _selected(properties, 'subtitles', 'currentsubtitle', 256,
+                                   ('language', 'name', 'isforced', 'isimpaired'))
+        if audio:
+            for key in ('codec', 'language'):
+                if audio[key] == '':
+                    audio[key] = None
+            if type(audio['channels']) is int and audio['channels'] == 0:
+                audio['channels'] = None
+        if sub:
+            sub = dict(language=None if sub['language'] == '' else sub['language'],
+                       name=None if sub['name'] == '' else sub['name'],
+                       forced=sub['isforced'], impaired=sub['isimpaired'])
+        result = checked(dict(audio_count=audio_count, subtitle_count=sub_count, audio=audio,
+                              subtitle=sub, subtitle_visible=properties['subtitleenabled']))
+    except (ValueError, KeyError, TypeError):
+        return None
+    raw = properties.get('currentvideostream')
+    if type(raw) is dict and type(raw.get('index')) is int and 0 <= raw['index'] < 256:
+        values = {key: raw.get(key) for key in ('codec', 'width', 'height')}
+        if values['codec'] == '':
+            values['codec'] = None
         for key in ('width', 'height'):
-            if type(result[key]) is int and result[key] == 0:
-                result[key] = None
-        return video(result)
-    except (ValueError, KeyError, TypeError):
-        return None
-
-
-def project(raw):
-    """Only after presentation verified the receipt; invalid optional facts
-    do not remove controls. Count the raw catalog, never its shortened view.
-    """
-    try:
-        selected, counts = [], []
-        for key, active, limit in (('audio_streams', 'audio_index', 64), ('streams', 'current_index', 256)):
-            rows, index = raw[key], raw[active]
-            if (type(rows) is not list or len(rows) > limit or type(index) is not int
-                    or not -1 <= index < limit):
-                return None
-            seen = set()
-            for row in rows:
-                if (type(row) is not dict or type(row.get('index')) is not int
-                        or not 0 <= row['index'] < limit or row['index'] in seen
-                        or type(row.get('stream_key')) is not str
-                        or not re.fullmatch('[0-9a-f]{64}', row['stream_key'])):
-                    return None
-                seen.add(row['index'])
-            if index >= 0 and index not in seen:
-                return None
-            selected.append(next((row for row in rows if row['index'] == index), None))
-            counts.append(len(rows))
-        audio, subtitle = selected
-        def text(row, key):
-            return None if row.get(key) == '' else row.get(key)
-        result = dict(audio_count=counts[0], subtitle_count=counts[1],
-            audio=(dict(codec=text(audio, 'codec'),
-                        channels=None if type(audio.get('channels')) is int and audio['channels'] == 0 else audio.get('channels'),
-                        language=text(audio, 'language')) if audio is not None else None),
-            subtitle=(dict(language=text(subtitle, 'language'), name=text(subtitle, 'name'),
-                           forced=subtitle.get('isforced'), impaired=subtitle.get('isimpaired'))
-                      if subtitle is not None else None), subtitle_visible=raw['visible'])
-        return checked(result)
-    except (ValueError, KeyError, TypeError):
-        return None
+            if type(values[key]) is int and values[key] == 0:
+                values[key] = None
+        try:
+            result['video'] = video(values)
+        except ValueError:
+            pass
+    return result
 
 
 def timestamp(value):
@@ -152,20 +133,56 @@ def timestamp(value):
     return value
 
 
-def observation(value, file_ref):
+def identity(data, ref):
+    """Bind the request to the selected cloud file, without saving a URL."""
+    from .file_ref import locator
+    account, request, url = data.get('_account'), data.get('request_id'), data.get('url')
+    local = re.fullmatch(r'http://127\.0\.0\.1:([0-9]{1,5})/stream/[0-9a-f]{32}/video\.[a-z0-9]+', url) \
+        if type(url) is str else None
+    if (data.get('_pan_file') is not True or data.get('selection_policy') != 'exact'
+            or type(account) is not dict or account.get('authenticated') is not True
+            or account.get('provider') != ref['provider'] or account.get('account_id') != ref['account_id']
+            or type(account.get('epoch')) is not int or account['epoch'] < 0
+            or data.get('_pan_locator') != locator(ref)
+            or type(data.get('size')) is not int or data['size'] != ref['size']
+            or type(request) is not str or not re.fullmatch('[0-9a-f]{32}', request)
+            or not local or not 0 < int(local[1]) <= 65535):
+        raise ValueError('PLAYBACK_START_FACTS_INVALID')
+    return dict(request_id=request, path_key=sha256(url.encode('ascii')).hexdigest())
+
+
+def _archived_scope(value):
+    """Validate the stored v1 shape only. It never authorizes new observations."""
+    counters = {'epoch', 'selection_epoch', 'expected_sequence', 'user_intent', 'subtitle_intent', 'audio_intent'}
+    if (type(value) is not dict or set(value) != counters | {'boot_id', 'request_id', 'file_sha256', 'native_instance'}
+            or any(type(value[k]) is not int or not 0 <= value[k] < 2**53 for k in counters)
+            or any(type(value[k]) is not str or not re.fullmatch('[0-9a-f]{32}', value[k])
+                   for k in ('boot_id', 'request_id'))
+            or type(value['file_sha256']) is not str or not re.fullmatch('[0-9a-f]{64}', value['file_sha256'])
+            or type(value['native_instance']) is not str or not re.fullmatch(
+                r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', value['native_instance'], re.I)):
+        raise ValueError('PLAYBACK_START_FACTS_INVALID')
+
+
+def observation(value, file_ref, *, archived=False):
     from .catalog_query import opaque
     from .file_ref import validate
     from .server_ref import PROVIDERS
     ref = validate(file_ref)
     if (type(value) is not dict or set(value) != OBSERVATION_FIELDS
-            or type(value['schema']) is not int or value['schema'] != 1
+            or type(value['schema']) is not int or value['schema'] not in (1, 2)
             or value['observation_key'] != opaque(ref) or ref['provider'] in PROVIDERS
             or type(value['generation']) is not int or value['generation'] < 1
             or type(value['session_id']) is not str or not re.fullmatch('[0-9a-f]{32}', value['session_id'])):
         raise ValueError('PLAYBACK_START_FACTS_INVALID')
-    return dict(schema=1, observation_key=value['observation_key'], recorded_at=timestamp(value['recorded_at']),
-        expected=expected(value['expected']), generation=value['generation'], session_id=value['session_id'],
-        facts=checked(value['facts']))
+    scope = value['expected']
+    if archived and value['schema'] == 1:
+        _archived_scope(scope)
+    elif (value['schema'] != 2 or type(scope) is not dict or set(scope) != {'request_id', 'path_key'}
+          or type(scope['request_id']) is not str or not re.fullmatch('[0-9a-f]{32}', scope['request_id'])
+          or type(scope['path_key']) is not str or not re.fullmatch('[0-9a-f]{64}', scope['path_key'])):
+        raise ValueError('PLAYBACK_START_FACTS_INVALID')
+    return dict(value, recorded_at=timestamp(value['recorded_at']), expected=dict(scope), facts=checked(value['facts']))
 
 
 def public(value):
