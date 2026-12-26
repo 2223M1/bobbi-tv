@@ -183,15 +183,15 @@ def test_private_playback_uses_active_account_without_a_prompt_or_auth_route(plu
     assert [ok for _, ok, _ in plugin.resolved] == [False, True]
     path = plugin.resolved[-1][2].path
     assert '/stream/' in path and '|' not in path and 'fixture-token' not in path
-    assert online.media_auth == [True, True]
+    assert online.media_auth == [True]  # Exactly one authenticated Range probe.
     plugin.module.execute(17, p)
-    assert plugin.resolved[-1][1] and not online.prompts and online.media_auth == [True, True, True, True]
+    assert plugin.resolved[-1][1] and not online.prompts and online.media_auth == [True, True]
 
 
 @pytest.mark.parametrize('replace', ['different-origin', 'other-version', 'options'])
 def test_private_header_never_attached_to_unexpected_reply(plugin, online, monkeypatch, replace):
     from bobbi_platform.server_emby import Client
-    original = Client.open_playback_session
+    original = Client.prepare_playback
     def invoke(self, *args, **kwargs):
         value = original(self, *args, **kwargs)
         url = value['url']
@@ -199,10 +199,10 @@ def test_private_header_never_attached_to_unexpected_reply(plugin, online, monke
                         'other-version': url.replace('=two', '=one'),
                         'options': url+'|redirect-limit=4'}[replace]
         return value
-    monkeypatch.setattr(Client, 'open_playback_session', invoke)
+    monkeypatch.setattr(Client, 'prepare_playback', invoke)
     online.public = False
     plugin.module.execute(17, dict(action='emby_play', source=online.src.id, revision=online.gen, id='ep20'))
-    assert online.media_auth == [True] and [ok for _, ok, _ in plugin.resolved] == [False]
+    assert not online.media_auth and [ok for _, ok, _ in plugin.resolved] == [False]
 
 
 def test_page_read_does_not_write_registry_or_touch_existing_kodi_library(plugin, online, tmp_path, monkeypatch):
@@ -252,11 +252,8 @@ def test_account_rotated_while_fetching_never_publishes_old_directory(plugin, on
     assert not plugin.rows and not plugin.resolved
 
 
-def test_browse_account_switch_preserves_same_credential_epoch_routes_until_rotated(plugin, online):
-    """Infuse / EmbyCon / Juku continuity: switching default browse account (A <-> B)
-    never invalidates already-rendered Home shelf / folder / play URLs of unchanged A,
-    while credential rotation or source removal immediately revokes them.
-    """
+def test_browse_switch_revokes_old_page_play_and_mark_routes_without_reassigning_users(plugin, online):
+    """Existing playback may drain, while new actions require a current card."""
     old_rev_a = online.gen
     store = Registry(plugin.path)
     try:
@@ -271,18 +268,19 @@ def test_browse_account_switch_preserves_same_credential_epoch_routes_until_rota
     finally:
         store.close()
 
-    # Pre-switch folder & play links for A remain valid because A's credential epoch is unbroken!
-    plugin.rows.clear()
-    plugin.ended.clear()
-    plugin.module.execute(17, dict(action='emby_page', source=online.src.id, revision=old_rev_a, parent='recent'))
-    assert plugin.ended[-1][1] == dict(succeeded=True, cacheToDisc=False)
-    # Outgoing child routes carry the latest revision
-    child_params = params(plugin.rows[0][0])
-    assert child_params['revision'] == latest_rev_a
+    old = dict(source=online.src.id, revision=old_rev_a)
+    plugin.module.execute(17, dict(action='emby_page', parent='recent', **old))
+    plugin.module.execute(17, dict(action='emby_play', id='ep20', **old))
+    plugin.module.execute(17, dict(action='emby_mark', id='ep20', op='played', **old))
+    assert not plugin.rows and not online.calls
+    assert plugin.ended[-1][1] == dict(succeeded=False, cacheToDisc=False)
+    assert [ok for _, ok, _ in plugin.resolved] == [False]
+    assert len(online.dialogs) == 3 and all('重新打开片库' in msg for _, msg in online.dialogs)
 
-    plugin.resolved.clear()
-    plugin.module.execute(17, dict(action='emby_play', source=online.src.id, revision=old_rev_a, id='ep20'))
-    assert len(plugin.resolved) == 1 and plugin.resolved[-1][:2] == (17, True)
+    plugin.module.execute(17, dict(action='emby_page', source=online.src.id, revision=latest_rev_a, parent='recent'))
+    assert params(plugin.rows[0][0])['revision'] == latest_rev_a
+    plugin.module.execute(17, dict(action='emby_play', source=online.src.id, revision=latest_rev_a, id='ep20'))
+    assert plugin.resolved[-1][:2] == (17, True)
 
     # Rotating A's token immediately invalidates both old_rev_a and latest_rev_a!
     store = Registry(plugin.path)

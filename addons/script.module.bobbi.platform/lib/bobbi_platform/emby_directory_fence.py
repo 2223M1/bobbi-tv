@@ -189,23 +189,14 @@ def resolve_emby_source(store, action: str, params: dict, expected_profile_tag: 
         if checked.pop('profile') != expected_profile_tag:
             raise PanError('PAN_ACCOUNT_CHANGED')
     try:
-        if action == 'browse':
-            if set(checked) != {'action', 'source'}:
-                raise PanError('PAN_ROUTE_REJECTED')
-            source, rev = store.source_snapshot(checked.get('source', ''))
-        elif hasattr(store, 'source_session_snapshot'):
-            req_rev = checked.get('revision', '')
-            source, matched = store.source_session_snapshot(checked.get('source', ''), req_rev)
-            if not matched:
-                raise PanError('PAN_ACCOUNT_CHANGED')
-            current, rev = store.source_snapshot(source.id)
-            if current != source:
-                raise PanError('PAN_ACCOUNT_CHANGED')
-        else:
-            req_rev = checked.get('revision', '')
-            source, rev = store.source_snapshot(checked.get('source', ''))
-            if req_rev != rev:
-                raise PanError('PAN_ACCOUNT_CHANGED')
+        if action == 'browse' and (set(checked) - {'action', 'source', 'revision'} or 'source' not in checked):
+            raise PanError('PAN_ROUTE_REJECTED')
+        source, rev = store.source_snapshot(checked.get('source', ''))
+        # Old play/mark URLs must never mint a fresh grant after A -> B -> A.
+        # Only a new root link can omit a revision. Existing player sessions
+        # have their own credential-epoch fence, outside this directory.
+        if (action != 'browse' or 'revision' in checked) and checked.get('revision') != rev:
+            raise PanError('PAN_ACCOUNT_CHANGED')
     except LibraryError as exc:
         raise PanError('PAN_ACCOUNT_CHANGED') from exc
     if (
