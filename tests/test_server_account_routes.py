@@ -7,7 +7,7 @@ import pytest
 
 from bobbi_core.library_contract import LibraryError
 from bobbi_platform.account_manager import AccountManager
-from bobbi_platform.libraries import Registry
+from bobbi_platform.libraries import Registry, Source
 from bobbi_platform.pan_accounts import PanError
 from bobbi_platform.pan_service import PanService
 from bobbi_platform.playback_accounts import PlaybackAccounts
@@ -75,3 +75,19 @@ def test_remove_and_recreate_during_switch_cannot_adopt_replacement(tmp_path):
         with pytest.raises(LibraryError, match='CATALOG_AUTHORITY_CHANGED'):
             accounts.activate_server(original.id, rev, second, publish=race)
         assert not accounts.is_session_current(first)
+
+
+def test_paired_plex_playback_survives_a_browse_switch_without_trusting_old_settings(tmp_path):
+    accounts = Accounts(tmp_path)
+    playback = PlaybackAccounts(None, lambda: pytest.fail('paired sessions never need legacy settings'),
+                                registry_root=tmp_path)
+    a = Source('a' * 32, 'PMS A', 'media_server', 'http://127.0.0.1:32400', password='test-token',
+               metadata=dict(schema=2, provider='plex', server_id='machine', user_id='a'))
+    b = replace(a, id='b' * 32, name='PMS B', password='different', metadata=dict(a.metadata, user_id='b'))
+    with closing(Registry(accounts.path)) as store:
+        store.save(a, activate_server=store.server_binding('plex')[1])
+        admitted = accounts.snapshot('plex')
+        store.save(b, activate_server=store.server_binding('plex')[1])
+        assert not accounts.is_current(admitted) and playback.is_current(admitted)
+        store.save(replace(a, password='replacement'))
+        assert not playback.is_current(admitted)

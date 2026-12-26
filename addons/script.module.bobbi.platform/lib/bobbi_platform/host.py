@@ -227,7 +227,8 @@ class Host:
                 self.emby_invalidation = EmbyInvalidationHub(self.root, observe_server=self._observe_server)
             if playback and self.emby_sessions is None:
                 from .emby_session import EmbySessionReporter
-                self.emby_sessions = EmbySessionReporter(self.root, self.emby_invalidation, current=self.check_profile)
+                self.emby_sessions = EmbySessionReporter(self.root, self.emby_invalidation,
+                    current=lambda: not self.stopping.is_set() and self.check_profile())
                 self.playback_observers.append(self.emby_sessions.on_playback_event)
             return self.emby_invalidation, self.emby_sessions
 

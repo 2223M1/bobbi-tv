@@ -698,7 +698,10 @@ class EmbyInvalidationHub:
             ready = errors = ()
             if sockets and not self._stop.is_set():
                 try:
-                    ready, _, errors = select.select(sockets, [], sockets, .25)
+                    # Readable sockets wake us immediately. A pending handshake
+                    # gets the next turn without delaying an already open socket.
+                    timeout = 1.0 if len(sockets) == len(entries) else 0.0
+                    ready, _, errors = select.select(sockets, [], sockets, timeout)
                 except (ValueError, OSError):
                     # A removal can close one descriptor during select.
                     errors = [sock for sock in sockets if sock.fileno() < 0]

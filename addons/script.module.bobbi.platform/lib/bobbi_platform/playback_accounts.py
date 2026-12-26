@@ -11,9 +11,10 @@ from .pan_accounts import PanError, scope
 class _RegistrySourceAccounts:
     """Playback scope verification for Registry-backed sources (T4, STRM, Emby source)."""
 
-    def __init__(self, root, current=lambda: True):
+    def __init__(self, root, current=lambda: True, *, legacy_plex=None):
         self.path = Path(root) / 'libraries.sqlite3'
         self.current = current
+        self._legacy_plex = legacy_plex
 
     def _matches(self, expected) -> bool:
         if not self.current() or not self.path.is_file():
@@ -61,12 +62,14 @@ class _RegistrySourceAccounts:
                 checked = scope(expected, authenticated=True)
             except PanError:
                 return False
-            return (
-                source.kind == 'media_server'
-                and source.metadata.get('provider') == expected.get('provider')
-                and bool(source.password)
-                and ServerAccounts._scope(source, generation) == checked
-            )
+            if (source.kind != 'media_server' or source.metadata.get('provider') != checked['provider']
+                    or ServerAccounts._scope(source, generation) != checked):
+                return False
+            if source.password:
+                return True
+            # Only pre-pairing Plex installations depend on live settings.
+            return (checked['provider'] == 'plex' and self._legacy_plex is not None
+                    and self._legacy_plex(checked))
         return False
 
     def require_current(self, expected, authenticated=True):
@@ -88,10 +91,15 @@ class PlaybackAccounts:
     def __init__(self, legacy, pan_owner, *, registry_root=None, current=lambda: True):
         self.legacy, self.pan_owner = legacy, pan_owner
         self.registry_sources = (
-            _RegistrySourceAccounts(registry_root, current=current)
+            _RegistrySourceAccounts(registry_root, current=current, legacy_plex=self._plex_session_current)
             if registry_root is not None
             else None
         )
+
+    def _plex_session_current(self, expected):
+        owner = self.pan_owner()
+        servers = getattr(owner, 'servers', None)
+        return servers is not None and servers.is_session_current(expected)
 
     def snapshot(self):
         # Existing account-independent/BT selection behavior remains 115.
@@ -104,13 +112,14 @@ class PlaybackAccounts:
             return self.registry_sources
         if type(expected) is dict and 'provider' in expected:
             scope(expected, authenticated=True)
-            if expected.get('provider') in PROVIDERS and expected['provider'] != 'plex':
+            if expected.get('provider') in PROVIDERS:
                 if self.registry_sources is not None:
                     return self.registry_sources
                 owner = self.pan_owner()
                 if owner is None or getattr(owner, 'servers', None) is None:
                     raise PanError('PAN_SERVICE_CLOSED')
-                return _RegistrySourceAccounts(owner.servers.path.parent, current=owner.servers.current)
+                return _RegistrySourceAccounts(owner.servers.path.parent, current=owner.servers.current,
+                                               legacy_plex=owner.servers.is_session_current)
             owner = self.pan_owner()
             if owner is None:
                 raise PanError('PAN_SERVICE_CLOSED')

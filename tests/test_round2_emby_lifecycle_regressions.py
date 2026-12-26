@@ -216,10 +216,12 @@ def test_standard_unavailable_clock_does_not_clear_remote_resume(tmp_path, valid
         require_current=lambda *_a, **_kw: None), history=history.append,
         paused=lambda: paused[0], observer=reporter.on_playback_event)
     request = _event('AV_START')['request_id']
-    data = dict(_event('AV_START')['data'], request_id=request, _account={},
+    account = dict(kind='emby_source', provider='emby', server_id='server', user_id='user',
+                   source_id='b' * 32, generation='c' * 64)
+    data = dict(_event('AV_START')['data'], request_id=request, _account=account,
                 url='http://127.0.0.1/movie.mkv', title='Movie')
     try:
-        session.select(request, {})
+        session.select(request, account)
         assert session.register(request, data)['accepted']
         assert session.observe(request, data['url'], 0, 0)
         reporter.drain_once(flush_pending=False)
