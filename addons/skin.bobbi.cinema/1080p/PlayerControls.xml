@@ -71,7 +71,7 @@
     </control>
     <control type="label">
       <left>444</left><top>224</top><width>320</width><height>28</height>
-      <label>-$INFO[Player.TimeRemaining]</label>
+      <label>$INFO[Player.TimeRemaining,-]</label>
       <font>NavClock20</font><textcolor>$VAR[BobbiPanelCaption]</textcolor><align>right</align><aligny>center</aligny>
     </control>
 

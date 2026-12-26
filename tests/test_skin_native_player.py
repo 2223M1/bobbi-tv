@@ -273,3 +273,21 @@ def test_signal_panel_distinguishes_active_player_paths_from_saved_settings():
         assert process.find(".//param[.='$VAR[" + group.get('name') + "]']") is not None
         for entry in group:
             assert 'audiooutput.' not in entry.get('condition','')
+
+
+def test_paused_timeline_only_shows_real_chapters_and_one_pair_of_clocks():
+    seek = document('DialogSeekBar.xml')
+    assert [line.text for line in seek.iter('label')] == ['$VAR[SeekStateLabel]', '$VAR[SeekDetail]']
+    variables = document('Variables.xml')
+    details = variables.find("variable[@name='SeekDetail']")
+    assert details.findtext('value') == '$INFO[Player.SeekTime]$INFO[Player.Duration, / ]'
+    assert 'Player.Seeking' in details[0].get('condition')
+    for line in list(details)[1:]:
+        assert 'Integer.IsGreater(Player.ChapterCount,0)' in line.get('condition')
+        if 'Player.Chapter]' in line.text:
+            assert 'Integer.IsGreater(Player.Chapter,0)' in line.get('condition')
+        assert 'Player.Time]' not in line.text
+    progress = document('Includes_OSD.xml').find("include[@name='OSDProgress']")
+    assert [line.text for line in progress.iter('label')] == ['$INFO[Player.Time]', '$INFO[Player.TimeRemaining,-]']
+    ring = next(node for node in progress.iter('control') if node.findtext('texture') == '$VAR[PlayStateRing]')
+    assert ring.findtext('visible') == 'Window.IsActive(videoosd)'

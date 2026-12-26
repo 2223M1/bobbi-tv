@@ -392,12 +392,16 @@
     <value condition="Player.Forwarding">$LOCALIZE[31738] $INFO[Player.PlaySpeed]×</value>
     <value condition="Player.Rewinding">$LOCALIZE[31737] $INFO[Player.PlaySpeed]×</value>
     <value condition="Player.Seeking">$INFO[Player.SeekStepSize]</value>
-    <value condition="Player.Paused">$LOCALIZE[31800]</value>
+    <value condition="Player.Paused">$LOCALIZE[31800]$VAR[PlayerTitle,   ·   ]</value>
     <value>$VAR[PlayerTitle]</value>
   </variable>
-  <variable name="SeekTimeLabel">
-    <value condition="Player.Seeking | Player.DisplayAfterSeek">$INFO[Player.SeekTime] / $INFO[Player.Duration]</value>
-    <value>$INFO[Player.Time] / $INFO[Player.Duration]</value>
+  <!-- The elapsed and remaining clocks already sit under the timeline.
+       Kodi can report "00" for a file without any chapter metadata. -->
+  <variable name="SeekDetail">
+    <value condition="Player.Seeking + !String.IsEmpty(Player.SeekTime)">$INFO[Player.SeekTime]$INFO[Player.Duration, / ]</value>
+    <value condition="Integer.IsGreater(Player.ChapterCount,0) + !String.IsEmpty(Player.ChapterName)">$INFO[Player.ChapterName]</value>
+    <value condition="Integer.IsGreater(Player.ChapterCount,0) + Integer.IsGreater(Player.Chapter,0) + String.IsEqual($LOCALIZE[31459],en)">Chapter $INFO[Player.Chapter]</value>
+    <value condition="Integer.IsGreater(Player.ChapterCount,0) + Integer.IsGreater(Player.Chapter,0)">第 $INFO[Player.Chapter] 章</value>
   </variable>
   <variable name="BobbiTransportHint">
     <value condition="Control.HasFocus(87)">$LOCALIZE[31734]</value>

@@ -13,12 +13,12 @@
       </control>
       <control type="label">
         <left>46</left><top>0</top><width>960</width><height>40</height>
-        <label>$VAR[SeekStateLabel]$INFO[Player.Chapter,   ·   第 , 章]$INFO[Player.ChapterName,  ·  ]</label>
+        <label>$VAR[SeekStateLabel]</label>
         <font>Head30</font><textcolor>FFFFFFFF</textcolor><shadowcolor>66000000</shadowcolor><aligny>center</aligny>
       </control>
       <control type="label">
         <left>1040</left><top>0</top><width>720</width><height>40</height>
-        <label>$VAR[SeekTimeLabel]</label>
+        <label>$VAR[SeekDetail]</label>
         <font>Clock27</font><textcolor>D9EBEBF5</textcolor><shadowcolor>66000000</shadowcolor><align>right</align><aligny>center</aligny>
       </control>
     </control>

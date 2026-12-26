@@ -94,7 +94,6 @@
   <!-- on-device 14px Liquid Glass Scrubber + Below-Scrubber Time & PlayStateRing (x=80..1840, w=1760) -->
   <include name="OSDProgress">
     <param name="top">842</param>
-    <param name="slider">false</param>
     <definition>
       <control type="group">
         <left>80</left><top>$PARAM[top]</top>
@@ -144,11 +143,12 @@
           <control type="image">
             <top>2</top><width>28</width><height>28</height>
             <texture>$VAR[PlayStateRing]</texture>
+            <visible>Window.IsActive(videoosd)</visible>
           </control>
         </control>
         <control type="label">
           <left>1320</left><top>22</top><width>440</width><height>32</height>
-          <label>-$INFO[Player.TimeRemaining]</label>
+          <label>$INFO[Player.TimeRemaining,-]</label>
           <font>Clock27</font><textcolor>FFFFFFFF</textcolor><shadowcolor>66000000</shadowcolor>
           <align>right</align><aligny>center</aligny>
         </control>
