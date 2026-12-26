@@ -13,6 +13,8 @@ from .pan_accounts import PanError
 
 USER_AGENT = 'Bobbi-MediaServer/1'
 MAX_REPLY = 2 * 1024 * 1024
+PLEX_ACCOUNT = 'https://plex.tv'
+PLEX_PART = re.compile(r'/library/parts/([A-Za-z0-9_-]{1,128})/[0-9]{1,20}/[A-Za-z0-9._~-]{1,255}')
 
 
 class ReplyTooLarge(PanError):
@@ -56,8 +58,7 @@ class Session:
     def __init__(self, provider, base, secret, opener=None, clock=time.monotonic, *, device_id=None, ssl_context=None):
         if provider not in ('plex', 'jellyfin', 'emby'):
             raise PanError('PAN_PROVIDER_INVALID')
-        if device_id is not None and (provider not in ('emby', 'jellyfin') or type(device_id) is not str
-                                      or not re.fullmatch(r'[a-f0-9]{32}', device_id)):
+        if device_id is not None and (type(device_id) is not str or not re.fullmatch(r'[a-f0-9]{32}', device_id)):
             raise PanError('PAN_CREDENTIALS_INVALID')
         self.device_id = device_id
         self.provider, self.base = provider, server_location(base)
@@ -87,6 +88,14 @@ class Session:
         return '<Server HTTP: credentials hidden>'
 
     def headers(self):
+        if self.provider == 'plex':
+            headers = {'User-Agent': USER_AGENT}
+            if self.device_id:
+                headers.update({'X-Plex-Product': 'Bobbi TV', 'X-Plex-Platform': 'Kodi',
+                                'X-Plex-Client-Identifier': self.device_id, 'X-Plex-Version': '1'})
+            if self.secret is not None:
+                headers['X-Plex-Token'] = self.secret
+            return headers
         if self.secret is None:
             auth = 'Authorization' if self.provider == 'jellyfin' else 'X-Emby-Authorization'
             return {'User-Agent': USER_AGENT, auth:
@@ -96,18 +105,18 @@ class Session:
             # default. Token was validated at construction and is never put in
             # a URL. Requests and exact-original Range use the same origin.
             return {'User-Agent': USER_AGENT, 'Authorization': 'MediaBrowser Token="' + self.secret + '"'}
-        key = 'X-Plex-Token' if self.provider == 'plex' else 'X-Emby-Token'
-        return {'User-Agent': USER_AGENT, key: self.secret}
+        return {'User-Agent': USER_AGENT, 'X-Emby-Token': self.secret}
 
     def probe_media(self, url, *, authenticated=False, with_identity=False):
         """One byte from a finite original; authentication is allowed only for the static API."""
         from bobbi_core.library_contract import LibraryError
         from .source_media_http import Response, probe_evidence, content_fingerprint
-        if self.provider != 'emby' or not at_origin(self.base, url):
+        if not at_origin(self.base, url):
             raise PanError('PAN_DOWNLOAD_ORIGIN_REJECTED')
-        if type(authenticated) is not bool or (authenticated and (self.secret is None or
-                not re.fullmatch(r'/Videos/[a-zA-Z0-9_-]{1,128}/stream\?Static=true&MediaSourceId=[a-zA-Z0-9_-]{1,128}',
-                                 url[len(self.base):]))):
+        path = url[len(self.base):]
+        static = (PLEX_PART.fullmatch(path) if self.provider == 'plex' else
+                  re.fullmatch(r'/Videos/[a-zA-Z0-9_-]{1,128}/stream\?Static=true&MediaSourceId=[a-zA-Z0-9_-]{1,128}', path))
+        if type(authenticated) is not bool or authenticated and (self.secret is None or not static):
             raise PanError('PAN_ROUTE_REJECTED')
         timeout = 5
         if self.operation:
@@ -123,7 +132,8 @@ class Session:
         request = Request(url, headers=headers)
         prev_attempt = self._active_attempt
         try:
-            with AttemptHandle(deadline=attempt_deadline, clock=self.clock, check=self._check_budget) as attempt:
+            with AttemptHandle(deadline=attempt_deadline, clock=self.clock, check=self._check_budget,
+                               cancelled=self.cancelled) as attempt:
                 self._active_attempt = attempt
                 with self.opener.open(request, timeout=timeout) as raw:
                     if raw.geturl() != url:
@@ -169,7 +179,8 @@ class Session:
         finally:
             self.deadline = previous
 
-    def request(self, path, query=None, data=None, *, method=None, success_statuses=(200,), empty_response=False):
+    def request(self, path, query=None, data=None, *, method=None, success_statuses=(200,), empty_response=False,
+                play_session_id=''):
         """One bounded attempt with an explicit response contract.
 
         Existing JSON reads retain their exact defaults. An empty response
@@ -177,9 +188,15 @@ class Session:
         semantics or an invitation to replay an uncertain write.
         """
         method = ('GET' if data is None else 'POST') if method is None else method
-        if self.secret is None and not (path == '/Users/AuthenticateByName' and method == 'POST'
-                                       and query is None):
-            raise PanError('PAN_ROUTE_REJECTED')
+        if self.secret is None:
+            if self.provider == 'plex':
+                public = (path == '/identity' and method == 'GET' or self.base == PLEX_ACCOUNT and
+                          (path == '/api/v2/pins' and method == 'POST' or
+                           re.fullmatch(r'/api/v2/pins/[0-9]{1,20}', path) and method == 'GET'))
+                if not public or data is not None or query is not None:
+                    raise PanError('PAN_ROUTE_REJECTED')
+            elif path != '/Users/AuthenticateByName' or method != 'POST' or query is not None:
+                raise PanError('PAN_ROUTE_REJECTED')
         if (type(method) is not str or method not in ('GET', 'POST', 'PUT', 'PATCH', 'DELETE')
                 or method == 'GET' and data is not None
                 or type(success_statuses) is not tuple or not 1 <= len(success_statuses) <= 4
@@ -189,7 +206,7 @@ class Session:
             raise PanError('PAN_ROUTE_REJECTED')
         url = address(self.base, path)
         if query:
-            if any(re.search('token|api.?key|authorization', str(k), re.I) for k in query):
+            if any(re.search('token|api.?key|authorization|^pin$|^password$', str(k), re.I) for k in query):
                 raise PanError('PAN_ROUTE_REJECTED')
             url += '?' + urlencode(query)
         if not at_origin(self.base, url):
@@ -203,6 +220,15 @@ class Session:
             raise PanError('PAN_BUDGET_EXHAUSTED')
         attempt_deadline = self.clock() + timeout
         headers = dict(self.headers(), Accept='application/json', **{'Cache-Control': 'no-store'})
+        if self.provider == 'plex' and self.device_id and path == '/identity':
+            # The endpoint is public. Validate the expected machine before
+            # presenting a paired credential to an address that may have moved.
+            headers.pop('X-Plex-Token', None)
+        if play_session_id:
+            if (self.provider != 'plex' or path != '/:/timeline' or type(play_session_id) is not str
+                    or not re.fullmatch('[a-f0-9]{32}', play_session_id)):
+                raise PanError('PAN_ROUTE_REJECTED')
+            headers['X-Plex-Session-Identifier'] = play_session_id
         payload = None if data is None else json.dumps(data, allow_nan=False).encode('utf-8')
         if payload is not None:
             headers['Content-Type'] = 'application/json'
@@ -256,7 +282,7 @@ class Session:
             error.close()
             code = {401: 'PAN_SERVER_UNAUTHORIZED', 403: 'PAN_SERVER_FORBIDDEN',
                     404: 'PAN_SERVER_NOT_FOUND', 429: 'PAN_RATE_LIMITED'}.get(error.code)
-            raise PanError(code if code and self.provider in ('emby', 'jellyfin') else 'PAN_HTTP_REJECTED') from None
+            raise PanError(code or 'PAN_HTTP_REJECTED') from None
         except (URLError, OSError) as error:
             # urllib can wrap an interrupted connect in URLError.
             if isinstance(getattr(error, 'reason', error), AttemptCancelled):
