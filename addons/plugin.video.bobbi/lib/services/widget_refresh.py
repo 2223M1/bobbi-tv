@@ -20,6 +20,7 @@ class WidgetRefreshService:
         self.monitor, self.host, self.window = monitor, host, window
         self.interval = interval
         self.seed_initial = bool(seed_initial)
+        self.public_interval = self.public_due = None
         self.stop = Event()
         self.worker = None
         self.mailbox = Queue(maxsize=1)
@@ -334,6 +335,30 @@ class WidgetRefreshService:
                 return True
         return True
 
+    def _schedule_public(self, now):
+        # A clock is a request to refresh our own public rows, never Kodi's
+        # library. No account-backed rows or network IO on the owner thread.
+        from lib.utils.kodi.utils import get_setting
+        minutes = int(get_setting('widget_refresh_timer', 60))
+        if minutes != self.public_interval:
+            self.public_interval, self.public_due = minutes, now + minutes * 60
+            return
+        if minutes <= 0 or now < self.public_due or xbmc.getGlobalIdleTime() < 30:
+            return
+        if not self._profile_current() or self.stop.is_set():
+            return
+        self.public_due = now + minutes * 60
+        from bobbi_platform.home_rails_meta import HOME_RAIL_CONTENT
+        keys = [key for key, url in HOME_RAIL_CONTENT.items() if
+                'action=am6b_streaming_catalog' in url or 'action=search_item' in url]
+        for key in keys:
+            self._seeded.setdefault(key, 0)
+        self._offer(dict.fromkeys(keys, self.public_due))
+        if keys and get_setting('widget_refresh_notification', True) and not self.stop.is_set():
+            from lib.utils.kodi.utils import notification
+            from bobbi_platform.i18n import is_english
+            notification('Refreshing Home' if is_english() else '正在刷新首页栏目', time=2500)
+
     def run(self):
         from bobbi_core.ui_properties import ServiceProperties
         from bobbi_platform.stop_monitor import StopMonitor
@@ -349,6 +374,7 @@ class WidgetRefreshService:
                     if now >= next_local_due and _on_home():
                         self.refresh_dependencies()
                         next_local_due = now + self.interval
+                        self._schedule_public(now)
                     self.refresh_emby_realtime()
             except Exception as error:
                 kodilog('WidgetRefresh error: ' + type(error).__name__, level=xbmc.LOGERROR)

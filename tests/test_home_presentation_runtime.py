@@ -243,3 +243,30 @@ def test_foreign_skin_is_not_a_global_library_refresh_target(resident, monkeypat
     job.monitor = monitor
     job.run()
     assert not calls and not state.history_read.is_set() and not job.observed
+
+
+def test_user_refresh_timer_only_updates_public_bobbi_rows_while_idle(resident, monkeypatch):
+    from lib.services import widget_refresh
+    from bobbi_platform.home_rails_meta import HOME_RAIL_CONTENT
+
+    p = resident
+    minutes, idle, notices = [15], [0], []
+    kodi = sys.modules['xbmc']
+    utils = sys.modules['lib.utils.kodi.utils']
+    monkeypatch.setattr(kodi, 'getGlobalIdleTime', lambda: idle[0], raising=False)
+    monkeypatch.setattr(utils, 'get_setting', lambda name, *a: minutes[0] if name.endswith('_timer') else True)
+    monkeypatch.setattr(utils, 'notification', lambda msg, **kw: notices.append(msg), raising=False)
+    monkeypatch.setattr(kodi, 'executebuiltin', lambda *_: pytest.fail('No global library scan'), raising=False)
+    job = widget_refresh.WidgetRefreshService(host=p.host, seed_initial=True)
+    job._schedule_public(1)
+    job._schedule_public(950)
+    assert job.mailbox.empty()
+    idle[0] = 35
+    job._schedule_public(951)
+    rows = job.mailbox.get_nowait()
+    assert set(rows) == {'popular_tv', 'popular_movies', 'current_anime', 'anime_movies'} <= HOME_RAIL_CONTENT.keys()
+    assert len(notices) == 1
+    minutes[0] = 0
+    job._schedule_public(1800)
+    job._schedule_public(10800)
+    assert job.mailbox.empty() and len(notices) == 1
