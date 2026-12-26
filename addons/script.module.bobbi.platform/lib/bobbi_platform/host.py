@@ -247,9 +247,8 @@ class Host:
             from .libraries import Registry
             store = Registry(path, read_only=True, timeout=0.05)
             try:
-                sources = tuple((src.id, store.source_snapshot(src.id)[1]) for src in store.sources(kind='media_server')
-                                if src.metadata.get('provider') in SERVER_PROVIDERS
-                                and src.password)
+                sources = tuple((src.id, rev) for src, rev, _ in store.directory_rows(servers_only=True)
+                                if src.password and rev)
             finally:
                 store.close()
         if self.emby_invalidation is not None:

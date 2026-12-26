@@ -123,7 +123,7 @@ def browse(dialog, source, *, scan=False):
     return open_directory(rows[0], dialog)
 
 
-def activate_emby_account(dialog, store, source):
+def activate_server_account(dialog, store, source):
     """Switch only this provider's default library, preserving active playback."""
     from .pan_ui import _failure, _status
     provider = source.metadata['provider']
@@ -149,7 +149,7 @@ def activate_emby_account(dialog, store, source):
                 and expected.get('generation') == generation):
             dialog.ok(_t(None, '当前浏览账号', 'Active Browsing Account'), _q(target.name) + _t(None, '已是当前浏览账号。', ' is already the active browsing account.'))
             return False
-        call('pan_server_activate_emby' if provider == 'emby' else 'pan_server_activate', {
+        call('pan_server_activate', {
             'source_id': target.id,
             'generation': generation,
             'expected': expected,
@@ -196,6 +196,8 @@ def manage(dialog, store, source):
         options.append(_t(None, '选择扫描目录', 'Select Folders to Scan'))
     heading = source.name + (_t(None, ' · 当前浏览账号', ' · Active Account') if selected else '') + _t(None, ' · 媒体服务器', ' · Media Server')
     choice = dialog.select(heading, options)
+    if choice < 0 or store.source_snapshot(source.id) != before:
+        return CANCELLED
     if choice == 0:
         return NAVIGATED if browse(dialog, source) else CANCELLED
     if choice == 1:
@@ -204,7 +206,7 @@ def manage(dialog, store, source):
         store.remove(source.id, expected_snapshot=before)
         return CHANGED
     if choice == 3:
-        return CHANGED if activate_emby_account(dialog, store, source) else CANCELLED
+        return CHANGED if activate_server_account(dialog, store, source) else CANCELLED
     if choice == 4 and selected and source.password:
         return NAVIGATED if browse(dialog, source, scan=True) else CANCELLED
     return CANCELLED

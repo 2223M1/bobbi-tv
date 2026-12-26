@@ -103,7 +103,8 @@ def menu_account(store, source):
     if not callable(getattr(store, 'sources', None)):
         return ''
     server = source.metadata.get('server_id')
-    accounts = sorted((s for s in store.sources(kind='media_server') if server and s.kind == 'media_server'
+    saved = (s for s, _ in store.server_directory()) if hasattr(store, 'server_directory') else store.sources()
+    accounts = sorted((s for s in saved if server and s.kind == 'media_server'
         and s.metadata.get('provider') == source.metadata['provider'] and s.metadata.get('server_id') == server
         and s.metadata.get('user_id') and s.password), key=lambda s:s.id)
     if len({s.metadata['user_id'] for s in accounts}) < 2:
@@ -199,7 +200,8 @@ def _card_playback(record, projected, source, revision, profile_tag, *, resume_o
     target = (link(action='emby_page', parent=prefix + ident, **fields) if folder else
               link(action='emby_play', id=ident, **fields,
                    **({'resume_mode': 'resume'} if resume_on_open and can_resume else {})))
-    props = {'Bobbi.Emby.Authority': 'emby_server', 'Bobbi.Emby.SourceId': source.id,
+    provider = getattr(source, 'metadata', {}).get('provider', 'emby')
+    props = {'Bobbi.Emby.Authority': provider + '_server', 'Bobbi.Emby.SourceId': source.id,
              'Bobbi.Emby.SourceName': source.name}
     if favorite:
         props['Bobbi.Emby.Favorite'] = 'true'

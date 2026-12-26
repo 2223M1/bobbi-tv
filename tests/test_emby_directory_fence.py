@@ -114,9 +114,12 @@ class FakeStore:
         self._binding = binding
         self.closed = False
 
-    def emby_binding(self):
-        active = next(iter(self._sources.values()))[0] if self._sources else None
-        return active, self._binding
+    def server_selections(self):
+        return self._binding
+
+    def directory_rows(self, *, servers_only):
+        assert servers_only
+        return [(source, rev, index == 0) for index, (source, rev) in enumerate(self._sources.values())]
 
     def sources(self, *, kind=None):
         return [s for s, _ in self._sources.values() if kind is None or s.kind == kind]

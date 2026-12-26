@@ -346,8 +346,8 @@ def test_emby_home_rail_survives_boot_runtime_token_rotation_when_revision_match
         password='secret', metadata={'schema': 1, 'provider': 'emby', 'server_id': 'srv', 'user_id': 'u1'},
     )
     store = SimpleNamespace(
-        emby_binding=lambda: (source, 'bind-1'),
-        sources=lambda *, kind: [source] if kind == source.kind else [],
+        server_selections=lambda: 'bind-1',
+        directory_rows=lambda *, servers_only: [(source, 'rev-1', True)],
         source_snapshot=lambda sid: (source, 'rev-1'),
         close=lambda: None,
     )

@@ -23,21 +23,20 @@ PATH = re.compile(r'/emby-art/([a-f0-9]{32})/([a-f0-9]{64})/([A-Za-z0-9_-]{1,128
 VERIFIED_TAG_TTL_SECONDS = 60.0
 VERIFIED_TAG_LIMIT = 512
 _VERIFIED_TAGS_LOCK = Lock()
-_VERIFIED_TAGS: OrderedDict[tuple[str, str, str, str, str], float] = OrderedDict()
+_VERIFIED_TAGS: OrderedDict[tuple[str, ...], float] = OrderedDict()
 
 
-def _tag_scope_key(location: str, token: str, user_id: str, item: str, tag: str) -> tuple[str, str, str, str, str]:
-    tok_digest = hashlib.sha256(token.encode('utf-8')).hexdigest()
-    return (location.rstrip('/'), tok_digest, user_id, item, tag)
+def _tag_scope_key(source, item, tag):
+    # A token minted at one origin is not a globally unique account. Include
+    # the actual source identity even if two servers share a reverse proxy.
+    auth = hashlib.sha256(source.password.encode('utf-8')).hexdigest()
+    return (source.id, source.location, source.metadata['provider'], source.metadata['server_id'],
+            source.metadata['user_id'], auth, item, tag)
 
 
-def note_verified_primary_tag(location: str, token: str, user_id: str, item: str, tag: str) -> None:
-    """Record a short-lived in-memory lease for a user-scoped Primary tag just verified by a page read."""
-    if any(not isinstance(v, str) or not v for v in (location, token, user_id, item, tag)):
-        return
-    if not KEY.fullmatch(item) or not KEY.fullmatch(tag):
-        return
-    key = _tag_scope_key(location, token, user_id, item, tag)
+def _remember_primary_tag(source, item, tag):
+    """Remember only a server-verified tag, never a catalogue or plugin hint."""
+    key = _tag_scope_key(source, item, tag)
     expires = time.monotonic() + VERIFIED_TAG_TTL_SECONDS
     with _VERIFIED_TAGS_LOCK:
         _VERIFIED_TAGS[key] = expires
@@ -50,7 +49,7 @@ def _has_verified_primary_tag(source, item: str, tag: str) -> bool:
     uid = source.metadata.get('user_id', '') if isinstance(getattr(source, 'metadata', None), dict) else ''
     if not source.location or not source.password or not uid:
         return False
-    key = _tag_scope_key(source.location, source.password, uid, item, tag)
+    key = _tag_scope_key(source, item, tag)
     now = time.monotonic()
     with _VERIFIED_TAGS_LOCK:
         exp = _VERIFIED_TAGS.get(key)
@@ -205,7 +204,7 @@ def fetch_primary(source, item, tag, deadline, current):
         if (not isinstance(data, dict) or data.get('Id') != item or type(data.get('ImageTags')) is not dict
                 or data['ImageTags'].get('Primary') != tag or not current()):
             raise ValueError('IMAGE_CHANGED')
-        note_verified_primary_tag(source.location, source.password, source.metadata['user_id'], item, tag)
+        _remember_primary_tag(source, item, tag)
     elif not current():
         raise ValueError('IMAGE_CHANGED')
     if provider == 'plex':
