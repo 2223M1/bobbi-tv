@@ -346,7 +346,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/db/cached.py",
-        "line": 330,
+        "line": 317,
         "anchor": "class HybridCache(_BaseCache):"
       },
       "note": "Explicit database scopes L1 and the existing SQLite format. Strict reads distinguish unknown/corrupt configuration from absence; publication rechecks after serialization, locks and before COMMIT. Legacy unbound callers remain debt."
@@ -1858,7 +1858,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/clients/tmdb/metadata_queue.py",
-        "line": 10,
+        "line": 9,
         "anchor": "class MetadataQueue:"
       },
       "note": "A metadata worker captures the directory profile for its queue, cache writes and GUI refresh."
