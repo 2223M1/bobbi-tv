@@ -22,10 +22,10 @@ def current_video(rpc):
     return player, _file_key(rpc, player)
 
 
-def snapshot(rpc, kind, mode):
-    """An index is meaningful only in the observed file and track table."""
+def snapshot(rpc, kind, mode, *, observed=None):
+    """Bracket the table with the same file, including a preceding OSD read."""
     listing, selected = PROPERTIES[kind]
-    player, before = current_video(rpc)
+    player, before = current_video(rpc) if observed is None else observed
     fields = [listing, selected] + (['subtitleenabled'] if kind == 'subtitle' else [])
     props = rpc('Player.GetProperties', dict(playerid=player, properties=fields))
     rows = props.get(listing)

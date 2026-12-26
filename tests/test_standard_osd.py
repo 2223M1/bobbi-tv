@@ -746,3 +746,57 @@ def test_no_sdr_or_layer_claim_when_signal_evidence_is_absent():
     for name in ('HDRLabel', 'BobbiEnhancementLayer'):
         values = variables.find(f"variable[@name='{name}']")
         assert all(value.get('condition') or not value.text for value in values)
+
+
+@pytest.mark.parametrize('kind,top', [('audio', 11145), ('subtitle', 11144)])
+def test_stock_track_panel_uses_topmost_id_and_a_single_bracketed_file_read(pad, monkeypatch, kind, top):
+    current = [top]
+    gui = sys.modules['xbmcgui']
+    monkeypatch.setattr(gui, 'getCurrentWindowDialogId', lambda: current[0], raising=False)
+    def skin_lock(_):
+        pytest.fail('an independent track panel need not wait on a skin expression')
+    monkeypatch.setattr(sys.modules['xbmc'], 'getCondVisibility', skin_lock)
+    pad.panel(kind)
+    assert pad.reads == ['Player.GetActivePlayers', 'Player.GetItem', 'Player.GetProperties', 'Player.GetItem']
+    assert pad.props[K.STREAM_ROWS + '0'].startswith(('当前', 'Current'))
+    assert not pad.props[K.STREAM_ROWS + '1'].startswith(('当前', 'Current'))
+    current[0] = 10103  # An unrelated input window covers the previous panel.
+    pad.pick('1')
+    assert not pad.actions
+
+
+def test_file_changes_between_stock_player_and_table_cannot_offer_a_pick(pad):
+    old = pad.osd.rpc
+    reads = []
+    def replace(method, params):
+        value = old(method, params)
+        if method == 'Player.GetItem':
+            reads.append(method)
+            if len(reads) > 1:
+                value['item']['file'] = '/media/other.mkv'
+        return value
+    pad.osd.rpc = replace
+    token = pad.props.pop(K.NEXT_STREAM_PANEL)
+    pad.props[K.STREAM_PANEL] = token
+    pad.active.add('1144')
+    pad.notify('Other.BobbiTracks.subtitle.' + token)
+    assert K.STREAM_VIEW not in pad.props
+    assert pad.props[K.FAILED_STREAM_PANEL] == token and not pad.actions
+
+
+def test_first_key_during_video_pumps_callbacks_but_returns_to_idle_after_stop(pad, monkeypatch):
+    from lib.services import standard_osd
+    clock = [0.]
+    monkeypatch.setattr(standard_osd, 'time', SimpleNamespace(monotonic=lambda: clock[0]))
+    waits = []
+    def interval(t):
+        waits.append(t)
+        clock[0] += t
+        return False
+    pad.osd.monitor.waitForAbort = interval
+    pad.notify('Player.OnAVStart', 'xbmc')
+    assert not pad.osd.wait() and max(waits) <= .04
+    assert sum(waits) == pytest.approx(.1)
+    assert not pad.reads and not pad.actions
+    pad.notify('Player.OnStop', 'xbmc')
+    assert not pad.osd.wait() and waits[-1] == .1

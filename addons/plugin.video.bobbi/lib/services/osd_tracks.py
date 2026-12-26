@@ -35,15 +35,15 @@ def _row(row, current, en):
     if row.get('isimpaired') is True:
         parts.append('SDH')
     caption = ' · '.join(dict.fromkeys(x for x in parts if x))
-    prefix = '✓  ' if current == row['index'] else ''
+    prefix = ('当前 · ', 'Current · ')[en] if current == row['index'] else ''
     return row['index'], f"{prefix}{row['index'] + 1}   {caption}", ' '.join((*names, language, caption)).casefold()
 
 
 class Tracks:
-    def __init__(self, rpc, window, kind, panel):
+    def __init__(self, rpc, window, kind, panel, video):
         self.rpc, self.window, self.kind, self.panel = rpc, window, kind, panel
         self.number = WINDOWS[kind]
-        self.seen = snapshot(rpc, kind, 'standard')
+        self.seen = snapshot(rpc, kind, 'standard', observed=(video.player_id, video.file_key))
         current = None if self.seen['visible'] is False else self.seen['current']
         self.en = is_english()
         self.rows = [_row(row, current, self.en) for row in self.seen['rows']]

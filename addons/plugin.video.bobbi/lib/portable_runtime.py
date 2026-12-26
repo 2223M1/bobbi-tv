@@ -190,10 +190,10 @@ def main():
             while not host.stopping.is_set() and not (osd.wait() if osd else monitor.waitForAbort(.1)):
                 host.tick()
                 if not host.stopping.is_set():
-                    tick_presentation()
                     standard.tick()
                     if osd:
                         osd.process()
+                    tick_presentation()
         finally:
             try:
                 if osd:

@@ -38,7 +38,7 @@ def attach(owner, monitor):
             def onNotification(self, sender, method, data):
                 controls.notify(sender, method)
 
-        controls = StockOSD(owner, monitor, xbmcgui.Window(10000), rpc, xbmc, xbmcgui.Dialog)
+        controls = StockOSD(owner, monitor, xbmcgui.Window(10000), rpc, xbmc, xbmcgui)
         controls.listener = Input()
         controls.start()
         return controls
@@ -77,9 +77,10 @@ def _choose_chapter(dialog, rows):
 
 
 class StockOSD:
-    def __init__(self, owner, monitor, window, rpc, kodi, dialog):
+    def __init__(self, owner, monitor, window, rpc, kodi, gui):
         self.owner, self.monitor, self.window = owner, monitor, window
-        self.rpc, self.kodi, self.dialog = rpc, kodi, dialog
+        self.rpc, self.kodi, self.gui, self.dialog = rpc, kodi, gui, gui.Dialog
+        self.playing = False
         self.lease = uuid4().hex
         self.events = deque()
         self.generation = 0
@@ -127,6 +128,7 @@ class StockOSD:
         if self.closed or not isinstance(method, str):
             return
         if sender == 'xbmc' and method in ('Player.OnAVStart', 'Player.OnStop'):
+            self.playing = method == 'Player.OnAVStart'
             self.generation += 1
             self.events.clear()
             self.events.append('retire')
@@ -138,15 +140,19 @@ class StockOSD:
             self.events.append(method.removeprefix('Other.Bobbi'))
 
     def wait(self):
-        """Same 100 ms sleep as the original host while no OSD is in use."""
-        if time.monotonic() >= self.awake_until:
+        """Pump only Kodi callbacks between regular 100 ms owner ticks."""
+        now = time.monotonic()
+        if now >= self.awake_until and not self.playing:
             return self.owner.host.wait_for_work(self.monitor)
-        deadline = time.monotonic() + .1
+        # The first phone key can arrive without opening VideoOSD. During
+        # playback allow one callback per 30 Hz frame, then 60 Hz while open.
+        interval = .016 if now < self.awake_until else .033
+        deadline = now + .1
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return False
-            if self.monitor.waitForAbort(min(.016, remaining)):
+            if self.monitor.waitForAbort(min(interval, remaining)):
                 return True
             if self.owner.host.owner_work_pending():
                 return False
@@ -279,6 +285,15 @@ class StockOSD:
             self.awake_until = time.monotonic() + 8
 
     def _visible(self, window):
+        # For a stock custom dialog Kodi reports 10000 + the skin ID.
+        # Window.IsActive can wait behind a whole video frame and also
+        # matches a panel covered by another modal.
+        top = getattr(self.gui, 'getCurrentWindowDialogId', None)
+        if top is not None:
+            if isinstance(window, int):
+                return top() == 10000 + window
+            if window == 'videoosd' and top() == 12901:
+                return True
         return self.kodi.getCondVisibility('Window.IsActive(' + str(window) + ')')
 
     def _confirm(self, seed):
@@ -446,12 +461,13 @@ class StockOSD:
         self.window.setProperty(Keys.NEXT_STREAM_PANEL, self.next_panel)
         self._clear(*_TRACK)
         try:
-            if self._visible('videoosd'):
+            if self.video and self.scope and self.window.getProperty(Keys.TAP_SCOPE) == self.scope:
                 self._require(self.video, self.scope)
             else:
                 # Direct keymap opens are independent visits (e.g. Yatse).
+                self.scope = ''
                 self.video = Video.observe(self.owner, self.rpc, self.generation)
-            self.tracks = Tracks(self.rpc, self.window, kind, token)
+            self.tracks = Tracks(self.rpc, self.window, kind, token, self.video)
             self.tracks.publish(self._track_guard(self.tracks))
         except Exception:
             if (self._ours() and self.window.getProperty(Keys.STREAM_PANEL) == token
@@ -498,5 +514,5 @@ class StockOSD:
             self.owner.stream_revision += 1
             self._clear(Keys.STREAM_VIEW)
             self.kodi.executebuiltin('Dialog.Close(%d,true)' % tracks.number)
-            if tracks.kind == 'audio' and self._visible('videoosd'):
+            if tracks.kind == 'audio' and self.scope and self._visible('videoosd'):
                 self._signal(self.video)

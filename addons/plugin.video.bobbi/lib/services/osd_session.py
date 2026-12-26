@@ -51,7 +51,8 @@ def observation(owner, rpc, *, subtitles=False, metadata=False):
     """Read-only stock observation. Neither the playing URL nor account crosses IPC."""
     revision = owner.stream_revision
     video = Video.observe(owner, rpc, revision)
-    track_key = snapshot(rpc, 'subtitle', 'standard')['proof'] if subtitles else ''
+    track_key = (snapshot(rpc, 'subtitle', 'standard', observed=(video.player_id, video.file_key))['proof']
+                 if subtitles else '')
     data = video.require(owner, owner.stream_revision)
     fields = [owner.stream_epoch, revision, video.selection, video.request, video.path, video.file_key, track_key]
     if not video.request and subtitles:
