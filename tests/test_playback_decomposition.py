@@ -1,8 +1,7 @@
-"""Unit tests for Wave 4 playback decomposition, unified coalescing writer, and tick-scoped profile checks."""
+"""Stock playback startup, handoff and tick-scoped profile checks."""
 import ast
 from pathlib import Path
 import sys
-from threading import Event, Lock
 from types import SimpleNamespace
 
 import pytest
@@ -26,45 +25,6 @@ def test_stock_startup_does_not_import_another_player_or_probe_private_methods()
     assert not (path / 'lib/native_player.py').exists()
     assert not (path / 'lib/services/playback_control.py').exists()
     assert 'Player.Bobi' not in startup
-
-
-def test_unified_coalescing_history_helpers_merge_revisions_and_strip_legacy_seq():
-    from lib.db import deferred_history
-
-    admission = Lock()
-    job = dict(key=('legacy', '/p', 'a' * 32),
-               latest={'request_id': 'a' * 32, '_legacy_history_sequence': 1, 'progress': 10},
-               revision=1)
-    assert deferred_history.try_coalesce_jobs(
-        (job,), ('legacy', '/p', 'a' * 32),
-        {'request_id': 'a' * 32, '_legacy_history_sequence': 2, 'progress': 95},
-        seq_field='_legacy_history_sequence',
-    ) is True
-    assert job['revision'] == 2 and job['latest']['progress'] == 95
-    # Out-of-order / older sequence is rejected.
-    assert deferred_history.try_coalesce_jobs(
-        (job,), ('legacy', '/p', 'a' * 32),
-        {'request_id': 'a' * 32, '_legacy_history_sequence': 1, 'progress': 5},
-        seq_field='_legacy_history_sequence',
-    ) is False
-
-    seen, attempts, finished = [], [], []
-    def persist(snap):
-        seen.append(dict(snap))
-        if len(seen) == 1:
-            # Simulate a newer revision arriving while revision 2 is persisting.
-            with admission:
-                job.update(latest={'request_id': 'a' * 32, '_legacy_history_sequence': 3, 'progress': 99}, revision=3)
-        return True
-
-    deferred_history.drain_coalescing_job(
-        admission, job, persist, lambda j: finished.append(j['revision']),
-        on_attempt=attempts.append,
-    )
-    assert [s['progress'] for s in seen] == [95, 99]
-    assert all('_legacy_history_sequence' not in s for s in seen)
-    assert attempts == [2, 1]
-    assert finished == [3, 3]
 
 
 def test_handoff_cannot_reuse_profile_check_after_building_item(tmp_path):

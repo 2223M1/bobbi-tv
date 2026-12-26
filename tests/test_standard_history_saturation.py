@@ -567,3 +567,49 @@ def test_shared_key_preserves_captured_root_and_uses_complete_validation(lane):
     invalid = deepcopy(lane.data)
     invalid['_file_history']['file_ref']['size'] = True
     assert key(invalid, lane.disk.root('A')) is None
+
+
+def test_idle_writer_blocks_without_polling_and_close_wakes_it_once(lane, monkeypatch):
+    entered, calls = Event(), []
+    class ObservedQueue(lane.module.Queue):
+        def get(self, block=True, timeout=None):
+            calls.append((block, timeout))
+            entered.set()
+            return super().get(block=block, timeout=timeout)
+    monkeypatch.setattr(lane.module, 'Queue', ObservedQueue)
+    writer = lane.make(lambda *args, **kwargs: pytest.fail('No data was submitted'))
+    assert entered.wait(2)
+    writer.close()
+    writer.close()
+    assert calls == [(True, None)]
+    assert not writer.worker.is_alive()
+    assert writer.accepted == writer.completed == writer.queue.unfinished_tasks == 0
+
+
+def test_latest_full_snapshot_survives_close_while_worker_is_writing(lane):
+    entered, release = lane.gate()
+    seen = []
+    def write(data, database=None):
+        if data.get('request_id') == lane.data['request_id']:
+            seen.append(data['current_time'])
+            if len(seen) == 1:
+                entered.set()
+                assert release.wait(5)
+    writer = lane.make(write)
+    assert writer.save(lane.data) and entered.wait(2)
+    fill(writer)
+    assert writer.save(report(lane.data, 4, 21))
+    assert writer.save(report(lane.data, 5, 17))
+    assert not writer.save(report(lane.data, 4, 29))
+    closing = Thread(target=writer.close)
+    closing.start()
+    try:
+        assert writer.done.wait(2)
+        assert not writer.save(report(lane.data, 6, 28))
+    finally:
+        release.set()
+        closing.join(5)
+    assert not closing.is_alive()
+    assert seen == [10, 17]
+    assert writer.accepted == writer.completed == 35
+    assert writer.queue.unfinished_tasks == 0

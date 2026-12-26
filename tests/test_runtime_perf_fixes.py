@@ -277,55 +277,6 @@ def test_cached_creates_expires_index_and_registers_atexit(tmp_path, monkeypatch
         cached.cache.close()
 
 
-def test_deferred_legacy_history_coalesces_fast_start_stop_and_strips_seq(tmp_path, monkeypatch):
-    from threading import Event
-    deferred = _load('legacy_coalesce_deferred', 'addons/plugin.video.bobbi/lib/db/deferred_history.py')
-    storage = _load('legacy_coalesce_pickle', 'addons/plugin.video.bobbi/lib/db/pickle_db.py')
-    monkeypatch.setitem(sys.modules, 'lib.db.deferred_history', deferred)
-    monkeypatch.setitem(sys.modules, 'lib.db.pickle_db', storage)
-    monkeypatch.setitem(sys.modules, 'lib.jacktook.utils', SimpleNamespace(kodilog=lambda *a: None))
-    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(
-        translatePath=lambda _: str(tmp_path), mkdirs=lambda p: Path(p).mkdir(parents=True, exist_ok=True)))
-    entered, release = Event(), Event()
-    saved = []
-
-    def fake_save(snap, database=None):
-        assert '_legacy_history_sequence' not in snap
-        saved.append(deepcopy(snap))
-        if len(saved) == 1:
-            entered.set()
-            assert release.wait(3)
-        return True
-
-    monkeypatch.setitem(sys.modules, 'lib.utils.general.utils', SimpleNamespace(set_watched_file=fake_save))
-    workers = []
-    orig_thread = deferred.Thread
-
-    def tracked_thread(**kwargs):
-        t = orig_thread(**kwargs)
-        workers.append(t)
-        return t
-
-    monkeypatch.setattr(deferred, 'Thread', tracked_thread)
-    data = dict(request_id='c' * 32, title='Movie', current_time=1, total_time=100)
-    try:
-        assert deferred.defer_watched_file(dict(data, _legacy_history_sequence=1))
-        assert entered.wait(2)
-        data['current_time'] = 88
-        assert deferred.defer_watched_file(dict(data, _legacy_history_sequence=2, terminal_reason='STOP'))
-        release.set()
-        for w in workers:
-            w.join(3)
-            assert not w.is_alive()
-        assert len(workers) == 1
-        assert [s['current_time'] for s in saved] == [1, 88]
-        assert saved[-1]['terminal_reason'] == 'STOP'
-    finally:
-        release.set()
-        for w in workers:
-            w.join(3)
-
-
 @pytest.mark.parametrize('progressive', [False, True])
 @pytest.mark.parametrize('code,api_code,expected_status', [
     ('share_revoked', 4100010, 410),

@@ -125,8 +125,7 @@ def test_reentrant_sink_receipt_is_commit_time_fact_not_a_current_generation_lea
     assert files.get(context['file_ref']['id'])['sequence'] == 2
 
 
-@pytest.mark.parametrize('writer', ['native', 'standard'])
-def test_actual_writer_reaches_same_committed_result_branch(database, monkeypatch, writer):
+def test_actual_writer_reaches_committed_result_branch(database, monkeypatch):
     storage, root = database
     files = history.FileHistory(storage.PickleDatabase(profile_root=root))
     context = files.begin(from_selected(ACCOUNT, FILE, '0'))
@@ -135,17 +134,10 @@ def test_actual_writer_reaches_same_committed_result_branch(database, monkeypatc
     monkeypatch.setitem(sys.modules, 'lib.utils.general.utils', SimpleNamespace(
         set_watched_file=lambda data, **kw: save(data, result_sink=results.append, **kw)))
     data = dict(playback(context, position=42), request_id='a' * 32)
-    if writer == 'native':
-        target = module('receipt_native_lane', 'addons/plugin.video.bobbi/lib/db/deferred_history.py')
-        binding = SimpleNamespace(require_current=lambda: None, root=lambda _: str(root))
-        assert target.defer_watched_file(data, profile_binding=binding) is True
-        assert target._lane.acquire(timeout=2)
-        target._lane.release()
-    else:
-        target = module('receipt_standard_writer', 'addons/plugin.video.bobbi/lib/services/standard_playback.py')
-        worker = target.HistoryWriter(lambda *a: None, profile_root=str(root))
-        worker.save(data)
-        worker.close()
+    target = module('receipt_standard_writer', 'addons/plugin.video.bobbi/lib/services/standard_playback.py')
+    worker = target.HistoryWriter(lambda *a: None, profile_root=str(root))
+    assert worker.save(data)
+    worker.close()
     assert len(results) == 1 and results[0]['disposition'] == 'applied'
     assert results[0]['receipt']['completion_reason'] == 'STOP'
     assert history.FileHistory(storage.PickleDatabase(profile_root=root)).get(context['file_ref']['id'])['position'] == 42

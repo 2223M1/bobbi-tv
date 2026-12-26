@@ -1,22 +1,10 @@
 """Profile handoff uses captured paths, never credentials or a second writer."""
-import importlib.util
-from pathlib import Path
 import sys
 from types import SimpleNamespace
 
 import pytest
 
 from bobbi_platform import paths
-
-
-ROOT = Path(__file__).resolve().parents[1]
-
-
-def load(name, relative):
-    spec = importlib.util.spec_from_file_location(name, ROOT / relative)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def test_binding_checks_both_roots_without_creating_them_and_never_revives(tmp_path):
@@ -84,89 +72,6 @@ def test_profile_root_rejects_addon_path_injection(addon, monkeypatch):
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _: pytest.fail('Invalid addon resolved')))
     with pytest.raises(ValueError):
         paths.profile_root(addon)
-
-
-@pytest.fixture
-def writer(tmp_path, monkeypatch):
-    active = {'root': tmp_path / 'A'}
-    for name in ('A', 'B'):
-        (tmp_path / name).mkdir()
-    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(
-        translatePath=lambda _: str(active['root']),
-        mkdirs=lambda root: Path(root).mkdir(parents=True, exist_ok=True)))
-    monkeypatch.setitem(sys.modules, 'lib.jacktook.utils', SimpleNamespace(kodilog=lambda *args: None))
-    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(ADDON_ID='plugin.video.bobbi'))
-    database = load('profile_bound_pickle_subject', 'addons/plugin.video.bobbi/lib/db/pickle_db.py')
-    monkeypatch.setitem(sys.modules, 'lib.db.pickle_db', database)
-    observed = []
-
-    def save(snapshot, database):
-        observed.append((dict(snapshot), database._database_path))
-        database.set_item('jt:lfh', snapshot['id'], snapshot)
-        return True
-
-    monkeypatch.setitem(sys.modules, 'lib.utils.general.utils', SimpleNamespace(set_watched_file=save))
-    subject = load('profile_bound_history_subject', 'addons/plugin.video.bobbi/lib/db/deferred_history.py')
-    queued = []
-
-    class DeferredThread:
-        def __init__(self, target, args, name, daemon):
-            assert daemon is False
-            self.target, self.args = target, args
-
-        def start(self):
-            queued.append(self)
-
-        def run(self):
-            self.target(*self.args)
-
-    monkeypatch.setattr(subject, 'Thread', DeferredThread)
-    return SimpleNamespace(subject=subject, database=database, active=active,
-                           observed=observed, queued=queued, root=tmp_path)
-
-
-def test_queued_a_snapshot_writes_a_after_kodi_has_switched_to_b(writer):
-    data = dict(id='A-file', position=12)
-    assert writer.subject.defer_watched_file(data)
-    data['position'] = 99
-    writer.active['root'] = writer.root / 'B'
-    writer.queued.pop().run()
-    assert writer.observed == [(dict(id='A-file', position=12), str(writer.root / 'A' / 'database.pickle'))]
-    assert not (writer.root / 'B' / 'database.pickle').exists()
-    assert writer.database.PickleDatabase(profile_root=writer.root / 'A').get_key('jt:lfh')['A-file']['position'] == 12
-
-
-def test_a_b_a_submissions_keep_same_lane_and_separate_database_owners(writer):
-    for name in ('A', 'B', 'A'):
-        writer.active['root'] = writer.root / name
-        assert writer.subject.defer_watched_file(dict(id=name + '-file', position=len(writer.observed)))
-        assert not writer.subject.defer_watched_file(dict(id='busy', position=99))
-        writer.queued.pop().run()
-    for name, position in (('A', 2), ('B', 1)):
-        rows = writer.database.PickleDatabase(profile_root=writer.root / name).get_key('jt:lfh')
-        assert rows == {name + '-file': dict(id=name + '-file', position=position)}
-    assert len(writer.subject._databases) == 2
-
-
-def test_pending_profile_writers_are_not_evicted_and_admission_is_bounded(writer):
-    subject = writer.subject
-    for index in range(subject._MAX_PROFILES):
-        subject._databases[writer.root / str(index)] = SimpleNamespace(has_pending=lambda: True)
-    assert not subject.defer_watched_file(dict(id='new', position=1))
-    assert not writer.queued and len(subject._databases) == subject._MAX_PROFILES
-    assert subject._lane.acquire(blocking=False)
-    subject._lane.release()
-
-
-def test_clean_old_profile_writer_can_be_evicted_without_rebinding_another(writer):
-    subject = writer.subject
-    for index in range(subject._MAX_PROFILES):
-        subject._databases[writer.root / str(index)] = SimpleNamespace(has_pending=lambda: False)
-    assert subject.defer_watched_file(dict(id='new', position=1))
-    writer.queued.pop().run()
-    assert len(subject._databases) == subject._MAX_PROFILES
-    assert writer.root / '0' not in subject._databases
-    assert writer.database.PickleDatabase(profile_root=writer.root / 'A').get_key('jt:lfh')['new']['position'] == 1
 
 
 def test_pending_receipts_are_profile_bound_even_with_identical_account_scopes(tmp_path, monkeypatch):

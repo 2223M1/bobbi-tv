@@ -1,7 +1,7 @@
 """Whitelisted file progress in the existing atomic history database.
 
-The adapter has no threads and performs no network IO. Existing native and
-standard history writers call save; Host reserves generation before playback.
+The adapter has no threads and performs no network IO. The standard history
+writer calls save. Host reserves the generation before playback.
 The strict v1 row stays readable by retained programs. Start observations live
 in this same store as dependent records, not a cache or another authority;
 legacy writes invalidate their exact row binding without a schema migration.
@@ -55,7 +55,7 @@ def record(value):
 
 
 def coalescing_key(data, root):
-    """Pure admission identity shared by the existing history writers."""
+    """Admission identity for the bounded profile history writer."""
     if type(data) is not dict or data.get('_pan_file') is not True:
         return None
     try:
