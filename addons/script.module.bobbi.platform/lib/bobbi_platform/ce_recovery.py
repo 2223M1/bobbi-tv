@@ -11,7 +11,7 @@ import shutil
 import stat
 import zipfile
 
-from .bootstrap_i18n import tr
+from .bootstrap_i18n import button_labels, tr
 from .offline_updates import SignedBundle, MAX_BUNDLE
 from .updates import UpdateError, _safe_path, _atomic, _json
 from .ce_storage import RESERVE, bundle_manifests
@@ -355,7 +355,8 @@ def show(installer, host, dialog):
         tr('recovery_info_title', host=host),
         tr('recovery_info_body', host=host, seq=point['sequence'], unavailable=listing['unavailable']),
     )
-    if not dialog.yesno(tr('recovery_confirm_title', host=host), tr('recovery_confirm_body', host=host)):
+    if not dialog.yesno(tr('recovery_confirm_title', host=host), tr('recovery_confirm_body', host=host),
+                       *button_labels(host, 'restore')):
         return False
     host.check_idle()
     installer.restore_saved(point['name'])

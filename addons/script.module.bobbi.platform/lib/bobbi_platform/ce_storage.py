@@ -475,6 +475,8 @@ class Maintenance:
 
 def show(installer, host, dialog):
     """Use the active skin's existing dialogs, with one explicit delete choice."""
+    from .bootstrap_i18n import button_labels
+
     def active():
         host.check_idle()
         monitor = getattr(host, 'monitor', None)
@@ -513,6 +515,7 @@ def show(installer, host, dialog):
             tr('storage_confirm_title', host=host),
             tr('storage_confirm_body', host=host, size=size, files=plan['files'],
                tx=plan['retired_transactions'] + plan['preparation_transactions']),
+            *button_labels(host, 'cleanup'),
         ):
             return
         active()

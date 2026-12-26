@@ -54,7 +54,8 @@ def profile(tmp_path, monkeypatch):
         p.menus.append(actions)
         return p.choice
 
-    def yesno(title, body):
+    def yesno(title, body, cancel, action):
+        assert (cancel, action) in (('取消', '启用'), ('Cancel', 'Enable'))
         p.dialogs.append((title, body))
         with ui._Lock(actor.work / 'installation.lock'):
             if p.after_prompt:

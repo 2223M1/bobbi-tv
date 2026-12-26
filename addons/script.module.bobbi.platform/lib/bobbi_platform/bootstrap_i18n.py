@@ -77,12 +77,20 @@ STRINGS = {
     ),
     'menu_install_local': (32927, '安装本地完整包', 'Install local full package'),
     'menu_rollback': (32928, '恢复上一版本', 'Restore previous version'),
+    'cancel': (33002, '取消', 'Cancel'),
+    'install': (33003, '安装', 'Install'),
+    'repair': (33004, '重新安装', 'Reinstall'),
+    'remove': (33005, '卸载', 'Uninstall'),
+    'restore': (33006, '恢复', 'Restore'),
+    'enable': (33007, '启用', 'Enable'),
+    'update': (33008, '更新', 'Update'),
+    'cleanup': (33009, '清理', 'Clean Up'),
     'menu_remove': (32993, '卸载波比影院与安装入口', 'Remove Bobbi TV and its launcher'),
     'removal_master': (32994, '请在已解锁的 Kodi 主档案执行卸载。', 'Use the unlocked Kodi master profile to remove Bobbi TV.'),
     'removal_confirm': (
         32995,
-        '为所有档案卸载波比程序、玻璃启动项和波比按键预设？\n保留账号、片库、观看记录及其他插件。切换皮肤时请选“是”。',
-        'Remove Bobbi TV programs, startup settings and Bobbi key presets for all profiles?\nAccounts, libraries, history and other add-ons stay. Choose Yes to keep the previous skin.',
+        '所有档案都将移除波比程序、玻璃启动项和按键预设。\n账号、片库、观看记录和其他插件保留。\n若 Kodi 询问是否保持原皮肤，请选“是”。',
+        'Remove Bobbi, glass startup and key presets for all profiles. Accounts, libraries, history and other add-ons stay. Choose Yes to keep the previous skin.',
     ),
     'removal_done': (
         32996,
@@ -306,6 +314,12 @@ def tr(key, locale=None, *, host=None, rpc_fn=None, **kwargs):
     lang = normalize_locale(locale) if locale is not None else active_locale(host=host, rpc_fn=rpc_fn)
     text = entry[1] if (lang or 'zh_cn') == 'zh_cn' else entry[2]
     return text.format(**kwargs) if kwargs else text
+
+
+def button_labels(host, action):
+    """Kodi takes the cancel label first, regardless of skin layout."""
+    locale = active_locale(host=host)
+    return tr('cancel', locale), tr(action, locale)
 
 
 def parse_po(raw_text):

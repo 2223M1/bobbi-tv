@@ -20,6 +20,7 @@ from .bootstrap_i18n import (
     ZH_CN_FILENAME,
     ZH_CN_RELATIVE_DIR,
     active_locale,
+    button_labels,
     is_cjk_locale,
     normalize_locale,
     tr,
@@ -965,14 +966,15 @@ def confirm_local(dialog, host, plan):
     message = tr('install_confirm_body', host=host,
                  required=plan['required_bytes']/1024**2, free=plan['free_bytes']/1024**2)
     details = tr('space_title', host=host)
+    buttons = button_labels(host, 'install')
     choose = getattr(dialog, 'yesnocustom', None)
     if not callable(choose) or not plan.get('existing_sizes_complete', True):
         dialog.textviewer(details, plan_text(plan, host=host))
         host.check_idle()
-        return dialog.yesno(title, message)
+        return dialog.yesno(title, message, *buttons)
     while True:
         host.check_idle()
-        answer = choose(title, message, details)
+        answer = choose(title, message, details, *buttons)
         if answer != 2:
             return type(answer) is int and answer == 1
         dialog.textviewer(details, plan_text(plan, host=host))
@@ -1090,6 +1092,7 @@ def install_online(installer, host, dialog, *, outcome=None):
         if not dialog.yesno(
             tr('online_confirm_title', host=host, tag=offer['tag'].upper()),
             tr('online_confirm_body', host=host, mb=(offer['size'] + 1024 * 1024 - 1) // (1024 * 1024)),
+            *button_labels(host, 'update'),
         ):
             return False
         host.check_idle()
@@ -1143,7 +1146,9 @@ def _enable_in_profile(installer, host, state, dialog):
         host.check_idle()
 
     guard()
-    if not dialog.yesno(tr('menu_enable', host=host), tr('profile_enable', host=host)):
+    if not dialog.yesno(
+            tr('menu_enable', host=host), tr('profile_enable', host=host),
+            *button_labels(host, 'enable')):
         return False
     with _Lock(installer.work / 'installation.lock'):
         guard()
@@ -1881,7 +1886,7 @@ def readable_text(host, dialog, *, locale=None, cjk_needed=None, rpc_fn=None):
     host.check_idle()
     if not dialog.yesno('Display Chinese text',
             'Bobbi TV uses Chinese menus. Enable the built-in Arial font so they are readable? '
-            'This changes only the interface font, not video subtitles. Choose No to exit.'):
+            'This changes only the interface font. Video subtitles stay the same.', 'Cancel', 'Use Arial'):
         return False
     host.check_idle()
     changed = call_rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.font', 'value': 'Arial'})
@@ -1936,7 +1941,7 @@ def _remove_interactive(installer, host, dialog, state):
         dialog.ok(title, tr('removal_master', host=host))
         return
     host.check_idle()
-    if not dialog.yesno(title, tr('removal_confirm', host=host)) or not current():
+    if not dialog.yesno(title, tr('removal_confirm', host=host), *button_labels(host, 'remove')) or not current():
         return
     host.return_skin = _return_skin(host, state)
     with _install_progress(host, 'remove') as progress:
@@ -2062,7 +2067,9 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
         if choice == 0 and repair:
             stage = 'recover'
             binding = _StartProfileBinding()
-            if not dialog.yesno(tr('menu_repair', host=host), tr('repair_confirm', host=host)):
+            if not dialog.yesno(
+                    tr('menu_repair', host=host), tr('repair_confirm', host=host),
+                    *button_labels(host, 'repair')):
                 return
             binding.require_current()
             if installer._read() != state:
@@ -2136,7 +2143,9 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
             choice = 0
         elif choice == 2:
             stage = 'rollback'
-            if dialog.yesno(tr('rollback_confirm_title', host=host), tr('rollback_confirm_body', host=host)):
+            if dialog.yesno(
+                    tr('rollback_confirm_title', host=host), tr('rollback_confirm_body', host=host),
+                    *button_labels(host, 'restore')):
                 installer.rollback()
                 dialog.ok(tr('restored_title', host=host), tr('restored_body', host=host))
             return

@@ -23,7 +23,8 @@ def test_first_stock_font_requires_explicit_choice(monkeypatch,accept):
     monkeypatch.setattr(ui,'rpc',rpc)
     checks=[]
     host=SimpleNamespace(skin=lambda:'skin.estuary',check_idle=lambda:checks.append('idle'))
-    def choose(title,message):
+    def choose(title, message, cancel, action):
+        assert (cancel, action) == ('Cancel', 'Use Arial')
         assert title.isascii() and message.isascii()
         return accept
     assert ui.readable_text(host,SimpleNamespace(yesno=choose)) is accept

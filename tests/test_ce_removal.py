@@ -240,6 +240,8 @@ def test_direct_uninstall_is_an_attended_master_profile_operation(installed, mon
     host.xbmc.getCondVisibility = lambda expr: expr == 'System.HasLocks' and inactive == 'locked'
     calls = []
     def yesno(*args):
+        assert args[2:] == ('取消', '卸载')
+        assert '所有档案' in args[1] and '账号、片库、观看记录和其他插件保留' in args[1]
         calls.append(args)
         if inactive == 'switched':
             active[0] = False
