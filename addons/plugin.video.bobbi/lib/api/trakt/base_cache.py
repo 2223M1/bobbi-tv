@@ -1,5 +1,6 @@
 import ast
 import contextlib
+from hashlib import sha256
 import os
 import sqlite3 as database
 import time
@@ -8,12 +9,9 @@ from xbmcvfs import translatePath
 
 from lib.utils.kodi import utils as _kodi_utils
 from lib.utils.kodi.utils import (
-    clear_property,
     delete_file,
     dialog_ok,
-    get_property,
     notification,
-    set_property,
     translation,
 )
 
@@ -106,10 +104,8 @@ last_played text, resume_id integer, title text, unique (db_type, media_id, seas
     ),
 }
 
-media_prop = "bobbi.%s"
 BASE_GET = "SELECT expires, data FROM %s WHERE id = ?"
 BASE_SET = "INSERT OR REPLACE INTO %s(id, data, expires) VALUES (?, ?, ?)"
-BASE_DELETE = "DELETE FROM %s WHERE id = ?"
 
 
 def make_database(database_name):
@@ -177,76 +173,71 @@ def check_databases_integrity():
         notification(translation(90426), time=3000)
 
 
-class BaseCache:
+class _ResponseCache:
+    """Trakt's public charts and account-specific lists share one storage policy."""
     def __init__(self, dbfile, table):
         self.table = table
         self.dbfile = dbfile
 
-    def get(self, string):
-        result = None
-        try:
-            current_time = get_timestamp()
-            result = self.get_memory_cache(string, current_time)
-            if result is None:
-                dbcon = connect_database(self.dbfile)
-                cache_data = dbcon.execute(BASE_GET % self.table, (string,)).fetchone()
-                if cache_data:
-                    if cache_data[0] > current_time:
-                        result = self._deserialize(cache_data[1])
-                        self.set_memory_cache(result, string, cache_data[0])
-                    else:
-                        self.delete(string)
-        except Exception:
-            pass
-        return result
+    @staticmethod
+    def _row_id(string):
+        # Keep the prefix for sync invalidation. Home is shared by all Kodi
+        # profiles and cannot be a second store for login-specific responses.
+        from lib.api.trakt.trakt_cache import trakt_account_scope
+        owner = sha256(repr(trakt_account_scope()).encode()).hexdigest()
+        return f"{string}|{owner}"
 
-    def set(self, string, data, expiration=720):
+    def _read(self, row_id):
         try:
-            dbcon = connect_database(self.dbfile)
-            expires = get_timestamp(expiration)
-            dbcon.execute(BASE_SET % self.table, (string, self._serialize(data), int(expires)))
-            self.set_memory_cache(data, string, int(expires))
-        except Exception:
+            with contextlib.closing(connect_database(self.dbfile)) as db:
+                row = db.execute(BASE_GET % self.table, (row_id,)).fetchone()
+            if row and row[0] > get_timestamp():
+                return ast.literal_eval(row[1])
+        except (OSError, ValueError, TypeError, SyntaxError, RecursionError, database.Error):
             return None
 
-    def get_memory_cache(self, string, current_time):
-        result = None
+    def cached(self, function, string, args, json, expiration):
+        row_id = self._row_id(string)
+        cached = self._read(row_id)
+        if row_id != self._row_id(string):
+            return None
+        if cached is not None:
+            return cached
+
+        result = function(*(args if isinstance(args, list) else (args,)))
+        if json:
+            result = result.json()
+        if result is None or row_id != self._row_id(string):
+            return None
         try:
-            cachedata = get_property(media_prop % string)
-            if cachedata:
-                cachedata = self._deserialize(cachedata)
-                if cachedata[0] > current_time:
-                    result = cachedata[1]
-        except Exception:
-            pass
-        return result
+            with contextlib.closing(connect_database(self.dbfile)) as db:
+                if row_id != self._row_id(string):
+                    return None
+                db.execute(BASE_SET % self.table, (row_id, repr(result), get_timestamp(expiration)))
+        except (OSError, database.Error):
+            pass  # Optional cache failure does not invalidate a live response.
+        return result if row_id == self._row_id(string) else None
 
-    def set_memory_cache(self, data, string, expires):
+    def clear(self, prefix=""):
         try:
-            cachedata = (expires, data)
-            cachedata_repr = self._serialize(cachedata)
-            set_property(media_prop % string, cachedata_repr)
-        except Exception:
-            pass
+            with contextlib.closing(connect_database(self.dbfile)) as db:
+                if prefix:
+                    db.execute(f"DELETE FROM {self.table} WHERE substr(id, 1, ?) = ? OR expires <= ?",
+                               (len(prefix), prefix, get_timestamp()))
+                else:
+                    db.execute(f"DELETE FROM {self.table}")
+            return True
+        except (OSError, database.Error):
+            return False
 
-    @staticmethod
-    def _serialize(data):
-        return repr(data)
 
-    @staticmethod
-    def _deserialize(data):
-        return ast.literal_eval(data)
+lists_cache = _ResponseCache("lists_db", "lists")
+main_cache = _ResponseCache("maincache_db", "maincache")
 
-    def delete(self, string):
-        try:
-            dbcon = connect_database(self.dbfile)
-            dbcon.execute(BASE_DELETE % self.table, (string,))
-            self.delete_memory_cache(string)
-        except Exception:
-            pass
 
-    def delete_memory_cache(self, string):
-        clear_property(media_prop % string)
+def lists_cache_object(function, string, args, json=False, expiration=48):
+    return lists_cache.cached(function, string, args, json, expiration)
 
-    def manual_connect(self, dbfile):
-        return connect_database(dbfile)
+
+def cache_object(function, string, args, json=True, expiration=24):
+    return main_cache.cached(function, string, args, json, expiration)

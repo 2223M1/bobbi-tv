@@ -18,7 +18,7 @@
   <extension point="xbmc.python.module" library="lib" />
   <extension point="xbmc.python.script" library="osd.py" />
   <extension point="xbmc.addon.metadata">
-    <reuselanguageinvoker>false</reuselanguageinvoker>
+    <reuselanguageinvoker>true</reuselanguageinvoker>
     <summary lang="en_GB">bobbi TV cinema</summary>
     <summary lang="en">bobbi TV cinema</summary>
     <summary lang="zh_CN">波比 TV 影院</summary>

@@ -4,7 +4,7 @@ import re
 
 import requests
 
-from lib.db.cached import MemoryCache
+from lib.db.cached import cache as _cache, cache_profile, request_profile
 from lib.utils.kodi.utils import kodilog
 
 INTRODB_BASE_URL = "http://api.introdb.app"
@@ -12,7 +12,6 @@ INTRODB_TIMEOUT = 5
 INTRODB_CACHE_EXPIRY = timedelta(hours=24)
 MAX_RESPONSE = 16384
 
-_cache = MemoryCache(database="introdb")
 _SENTINEL = "__introdb_none__"
 
 
@@ -27,7 +26,7 @@ def get_segments(imdb_id, season, episode):
     """
     Fetch intro/recap/outro segment timestamps from IntroDB for a given episode.
 
-    Results are cached in memory for 24 hours to avoid redundant API calls.
+    Results are cached in the active profile for 24 hours.
 
     Args:
         imdb_id: IMDb ID string (e.g., "tt0944947")
@@ -43,7 +42,17 @@ def get_segments(imdb_id, season, episode):
             or type(episode) is not int or not 1 <= episode <= 100000):
         return None
 
-    cache_key = f"{imdb_id}.S{season}E{episode}"
+    try:
+        binding = request_profile()
+        with cache_profile(binding):
+            result = _load_segments(imdb_id, season, episode)
+        return result if binding.is_current() else None
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def _load_segments(imdb_id, season, episode):
+    cache_key = f"introdb.{imdb_id}.S{season}E{episode}"
     request_params = {
         "imdb_id": imdb_id,
         "season": int(season),

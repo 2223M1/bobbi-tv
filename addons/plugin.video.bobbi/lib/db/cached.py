@@ -868,4 +868,6 @@ class ProfileBoundCacheProxy(_BaseCache):
 
 
 cache = ProfileBoundCacheProxy()
-atexit.register(cache.close)
+# bobbi.py owns one close per invocation. A service closes at interpreter exit.
+if getattr(__spec__, 'loader_state', None) != 'bobbi.plugin':
+    atexit.register(cache.close)

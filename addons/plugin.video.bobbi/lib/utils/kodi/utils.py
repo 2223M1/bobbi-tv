@@ -372,7 +372,15 @@ TRANSIENT_PLAYBACK_PROPERTIES = frozenset({
 })
 
 
+def _private_property(prop):
+    # Home survives profile changes. Read the existing per-profile SQLite row
+    # directly so a previous login or search is never taken from that window.
+    return prop in ("trakt_token", "trakt_refresh", "trakt_expires") or prop.startswith("bobbitv.search.last.")
+
+
 def get_property(prop: str):
+    if _private_property(prop):
+        return cache.db.get(prop)
     value = Window(10000).getProperty(prop)
     if prop in TRANSIENT_PLAYBACK_PROPERTIES:
         return value or None
@@ -390,12 +398,16 @@ def set_property_no_fallback(prop: str, value: Any):
 
 
 def set_property(prop: str, value: Any):
+    if _private_property(prop):
+        return cache.db.set(prop, value, timedelta(days=30))
     Window(10000).setProperty(prop, value)
     if prop not in TRANSIENT_PLAYBACK_PROPERTIES:
         cache.set(prop, value, timedelta(days=30))
 
 
 def clear_property(prop):
+    if _private_property(prop):
+        return cache.db.delete(prop)
     if prop not in TRANSIENT_PLAYBACK_PROPERTIES:
         cache.delete(prop)
     return Window(10000).clearProperty(prop)
@@ -844,6 +856,8 @@ def load_saved_view_properties():
         view_id = addon.getSetting(get_view_setting_key(view_key))
         if view_id:
             set_saved_view_property(view_key, view_id)
+        else:
+            Window(10000).clearProperty(get_view_property_key(view_key))
 
 
 def capture_current_view_id():
@@ -968,9 +982,9 @@ def make_list_item(label="", path="", offscreen=True):
 
 def add_directory_items_batch(items):
     if items:
-        from lib.utils.simkl_indicators import apply_simkl_indicators
-
-        apply_simkl_indicators(items)
+        if get_setting("simkl_enabled"):
+            from lib.utils.simkl_indicators import apply_simkl_indicators
+            apply_simkl_indicators(items)
         addDirectoryItems(get_addon_handle(), items)
 
 
@@ -989,8 +1003,10 @@ def end_of_directory(cache=True, *, series_title=None):
         finish_results(handle, cache_to_disc=cache_to_disc)
     else:
         endOfDirectory(handle, cacheToDisc=cache_to_disc)
-    from lib.clients.tmdb.frontend_metadata import flush
-    flush()
+    # Only a rendered metadata card can have queued enrichment.
+    metadata = sys.modules.get("lib.clients.tmdb.frontend_metadata")
+    if metadata is not None:
+        metadata.flush()
 
 
 def _resolve_plugin_translation(id_value):

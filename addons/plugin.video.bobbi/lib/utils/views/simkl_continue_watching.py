@@ -3,7 +3,7 @@ import os
 from xbmc import executebuiltin
 from xbmcplugin import setContent
 
-from lib.api.simkl import SimklClient, is_simkl_authenticated
+from lib.api.simkl import SimklClient
 from lib.clients.tmdb.utils.utils import tmdb_get
 from lib.utils.general.utils import (
     format_season_episode,
@@ -19,10 +19,6 @@ from lib.utils.kodi.utils import (
     end_of_directory,
     make_list_item,
 )
-
-
-def has_simkl_continue_watching_items():
-    return is_simkl_authenticated()
 
 
 def show_simkl_continue_watching():

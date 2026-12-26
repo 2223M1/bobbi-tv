@@ -101,7 +101,8 @@ def _close_all_pools():
             pass
 
 
-atexit.register(_close_all_pools)
+if getattr(__spec__, 'loader_state', None) != 'bobbi.plugin':
+    atexit.register(_close_all_pools)
 
 
 def _request_key(session, url):

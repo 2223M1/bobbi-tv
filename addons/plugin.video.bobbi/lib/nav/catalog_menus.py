@@ -2,9 +2,8 @@
 import json
 import os
 
-from xbmcplugin import addDirectoryItem
+from xbmcplugin import addDirectoryItem, setPluginCategory
 
-from lib.db.cached import cache
 from lib.utils.general.items_menus import (
     animation_items,
     anime_items,
@@ -16,13 +15,10 @@ from lib.utils.general.items_menus import (
     trakt_tv_library_items,
     tv_items,
 )
-from lib.utils.general.utils import (
-    build_list_item,
-    set_content_type,
-    set_pluging_category,
-)
+from lib.utils.general.ui_helpers import build_list_item
 from lib.utils.kodi.utils import (
     ADDON_PATH,
+    cache,
     action_url_run,
     add_directory_items_batch,
     apply_section_view,
@@ -129,7 +125,7 @@ def render_menu(items, cache=True):
 
 
 def root_menu():
-    set_pluging_category(translation(90069))
+    setPluginCategory(get_addon_handle(), translation(90069))
     render_menu(root_menu_items(), cache=False)
     apply_section_view("view.main")
 
@@ -151,7 +147,7 @@ def animation_item(params):
 
 
 def telegram_menu(params):
-    set_pluging_category(translation(90013))
+    setPluginCategory(get_addon_handle(), translation(90013))
     add_directory_items_batch(
         [
             (
@@ -199,7 +195,7 @@ def search_jackgram(params):
 def tv_shows_items(params):
     from lib.clients.catalog_hub import list_merged_catalogs
 
-    set_pluging_category(translation(90007))
+    setPluginCategory(get_addon_handle(), translation(90007))
     stremio_only = get_setting("stremio_only_catalogs", False)
 
     if not stremio_only:
@@ -212,7 +208,7 @@ def tv_shows_items(params):
 def movies_items(params):
     from lib.clients.catalog_hub import list_merged_catalogs
 
-    set_pluging_category(translation(90008))
+    setPluginCategory(get_addon_handle(), translation(90008))
     stremio_only = get_setting("stremio_only_catalogs", False)
 
     if not stremio_only:
@@ -256,25 +252,25 @@ def trakt_group_menu(params):
         return
 
     if mode == "tv" and group == "library":
-        set_pluging_category(translation(90292))
+        setPluginCategory(get_addon_handle(), translation(90292))
         render_menu(_group_items(trakt_tv_library_items), cache=False)
         apply_section_view("view.tvshows")
         return
 
     if mode == "tv" and group == "discovery":
-        set_pluging_category(translation(90293))
+        setPluginCategory(get_addon_handle(), translation(90293))
         render_menu(_group_items(trakt_tv_discovery_items), cache=False)
         apply_section_view("view.tvshows")
         return
 
     if mode == "movies" and group == "library":
-        set_pluging_category(translation(90292))
+        setPluginCategory(get_addon_handle(), translation(90292))
         render_menu(_group_items(trakt_movie_library_items), cache=False)
         apply_section_view("view.movies")
         return
 
     if mode == "movies" and group == "discovery":
-        set_pluging_category(translation(90293))
+        setPluginCategory(get_addon_handle(), translation(90293))
         render_menu(_group_items(trakt_movie_discovery_items), cache=False)
         apply_section_view("view.movies")
         return
@@ -283,7 +279,7 @@ def trakt_group_menu(params):
 
 
 def search_menu(params):
-    set_pluging_category(translation(90006))
+    setPluginCategory(get_addon_handle(), translation(90006))
     directory_items = [
         (
             build_url("handle_tmdb_search", mode="multi", page=1),
@@ -349,7 +345,7 @@ def search_menu(params):
 
 
 def anime_menu(params):
-    set_pluging_category(translation(90009))
+    setPluginCategory(get_addon_handle(), translation(90009))
     _add_menu_rows(_media_choices("anime_item"))
     end_of_directory()
     apply_section_view("view.main")
@@ -358,7 +354,7 @@ def anime_menu(params):
 def anime_item(params):
     from lib.clients.catalog_hub import list_merged_catalogs
 
-    set_pluging_category(translation(90009))
+    setPluginCategory(get_addon_handle(), translation(90009))
     mode = params.get("mode")
     stremio_only = get_setting("stremio_only_catalogs", False)
 
@@ -377,7 +373,7 @@ def anime_item(params):
 def tv_menu(params):
     from lib.clients.catalog_hub import list_merged_catalogs
 
-    set_pluging_category(translation(90010))
+    setPluginCategory(get_addon_handle(), translation(90010))
     list_merged_catalogs(menu_type="tv")
     end_of_directory()
     apply_section_view("view.main")
@@ -508,7 +504,7 @@ def torrents(params):
 
     if uncategorized or selected_category:
         category_label = translation(90963) if uncategorized else selected_category
-        set_pluging_category(f"{translation(90012)}: {category_label}")
+        setPluginCategory(get_addon_handle(), f"{translation(90012)}: {category_label}")
         if uncategorized:
             torrent_list = (
                 torrent
@@ -523,7 +519,7 @@ def torrents(params):
             )
         _add_torrent_items(torrent_list)
     else:
-        set_pluging_category(translation(90012))
+        setPluginCategory(get_addon_handle(), translation(90012))
         for category in _torrent_categories(torrent_list):
             label = category or translation(90963)
             torrent_li = build_list_item(label, "magnet.png")
@@ -536,7 +532,7 @@ def torrents(params):
 
 
 def people_menu(mode):
-    set_pluging_category(translation(90078))
+    setPluginCategory(get_addon_handle(), translation(90078))
     addDirectoryItem(
         get_addon_handle(),
         build_url(
@@ -578,7 +574,7 @@ def people_menu(mode):
 
 
 def mdblist_menu(mode):
-    set_pluging_category(translation(90372))
+    setPluginCategory(get_addon_handle(), translation(90372))
     addDirectoryItem(
         get_addon_handle(),
         build_url("search_mdbd_lists", mode=mode, page=1),
@@ -648,6 +644,7 @@ def search_item(params):
 
 
 def trakt_list_content(params):
+    from lib.utils.general.utils import set_content_type
     from lib.api.trakt.trakt import ProviderException
     from lib.clients.trakt.trakt import TraktClient
 
@@ -669,6 +666,7 @@ def trakt_list_content(params):
 
 
 def list_trakt_page(params):
+    from lib.utils.general.utils import set_content_type
     from lib.api.trakt.trakt import ProviderException
     from lib.clients.trakt.trakt import TraktClient
 
@@ -690,6 +688,7 @@ def list_trakt_page(params):
 
 
 def anime_search(params):
+    from lib.utils.general.utils import set_content_type
     from lib.clients.tmdb.tmdb import TmdbClient
 
     mode = params.get("mode")
@@ -700,6 +699,7 @@ def anime_search(params):
 
 
 def next_page_anime(params):
+    from lib.utils.general.utils import set_content_type
     from lib.clients.tmdb.tmdb import TmdbClient
 
     mode = params.get("mode")

@@ -377,7 +377,8 @@ ROUTE_SPECS = (
         "torbox_info", "offcloud_info", "easynews_info",
     ), "lib.nav.debrid"),
     # Telegram / Jackgram group
-    _spec("telegram", ("telegram_menu", "search_jackgram"), "lib.nav.catalog_menus"),
+    _spec("telegram", ("telegram_menu",), "lib.nav.catalog_menus", ensure_tmdb=False),
+    _spec("telegram", ("search_jackgram",), "lib.nav.catalog_menus"),
     _spec("telegram", ("test_jackgram_connection",), "lib.clients.jackgram.utils", completion="script_or_dialog"),
     _spec(
         "telegram",
@@ -495,10 +496,11 @@ ROUTE_SPECS = (
     _spec("core", ("resolve_for_pack_selection", "resolve_for_subtitles"), "lib.actions", completion="script_or_dialog"),
     _spec("core", ("show_episodes_details", "show_seasons_details"), "lib.utils.views.shows", completion="directory"),
     _spec("core", ("delete_last_title_entry",), "lib.utils.views.last_titles", completion="run_plugin"),
+    _spec("core", ("search_menu", "anime_menu", "animation_menu", "animation_item"),
+          "lib.nav.catalog_menus", ensure_tmdb=False),
     _spec("core", (
-        "tv_shows_items", "movies_items", "direct_menu", "search_menu", "anime_menu", "anime_item",
-        "anime_search", "animation_menu", "animation_item", "tv_menu", "search_item",
-        "next_page_anime",
+        "tv_shows_items", "movies_items", "direct_menu", "anime_item", "anime_search",
+        "tv_menu", "search_item", "next_page_anime",
     ), "lib.nav.catalog_menus"),
     _spec("core", (
         "history_menu", "files_history", "titles_history", "library_menu", "library_shows",

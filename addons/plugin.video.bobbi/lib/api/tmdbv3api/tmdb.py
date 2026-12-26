@@ -1,4 +1,3 @@
-import ast
 import logging
 import os
 import time
@@ -26,13 +25,9 @@ class TMDb:
     """
 
     _session = None
-    TMDB_API_KEY = "TMDB_API_KEY"
-    TMDB_LANGUAGE = "TMDB_LANGUAGE"
-    TMDB_SESSION_ID = "TMDB_SESSION_ID"
-    TMDB_WAIT_ON_RATE_LIMIT = "TMDB_WAIT_ON_RATE_LIMIT"
-    TMDB_DEBUG_ENABLED = "TMDB_DEBUG_ENABLED"
-    TMDB_CACHE_ENABLED = "TMDB_CACHE_ENABLED"
-    TMDB_PROXIES = "TMDB_PROXIES"
+    # Resource subclasses share the invocation's client configuration. Kodi
+    # has many Python interpreters in one process, so never write os.environ.
+    _config = {}
 
     REQUEST_CACHE_MAXSIZE = 128
     REQUEST_CACHE_TTL_SECONDS = 900
@@ -52,100 +47,84 @@ class TMDb:
         self._remaining = 40
         self._reset = None
         self.obj_cached = obj_cached
-        if os.environ.get(self.TMDB_LANGUAGE) is None:
-            os.environ[self.TMDB_LANGUAGE] = "en-US"
 
     @property
     def page(self):
-        return os.environ["page"]
+        return self._config["page"]
 
     @property
     def total_results(self):
-        return os.environ["total_results"]
+        return self._config["total_results"]
 
     @property
     def total_pages(self):
-        return os.environ["total_pages"]
+        return self._config["total_pages"]
 
     @property
     def api_key(self):
-        return os.environ.get(self.TMDB_API_KEY)
+        return self._config.get("api_key", os.getenv("TMDB_API_KEY"))
+
+    @api_key.setter
+    def api_key(self, value):
+        self._config["api_key"] = str(value)
 
     @property
     def proxies(self):
-        raw_value = os.environ.get(self.TMDB_PROXIES)
-        if raw_value is None:
-            return None
-        try:
-            value = ast.literal_eval(raw_value)
-        except (SyntaxError, ValueError):
-            logger.warning("Ignoring invalid TMDb proxy configuration")
-            return None
-        if not isinstance(value, dict):
-            logger.warning("Ignoring non-dictionary TMDb proxy configuration")
-            return None
-        return value
+        return self._thaw_proxies(self._config.get("proxies"))
 
     @proxies.setter
-    def proxies(self, proxies):
-        if proxies is None:
-            os.environ.pop(self.TMDB_PROXIES, None)
-            return
-        if not isinstance(proxies, dict):
+    def proxies(self, value):
+        if value is not None and not isinstance(value, dict):
             raise ValueError("TMDb proxies must be a dictionary or None")
-        os.environ[self.TMDB_PROXIES] = repr(proxies)
-
-    @api_key.setter
-    def api_key(self, api_key):
-        os.environ[self.TMDB_API_KEY] = str(api_key)
+        self._config["proxies"] = self._freeze_proxies(value)
 
     @property
     def language(self):
-        return os.environ.get(self.TMDB_LANGUAGE)
+        return self._config.get("language") or os.getenv("TMDB_LANGUAGE") or "en-US"
 
     @language.setter
-    def language(self, language):
-        os.environ[self.TMDB_LANGUAGE] = language
+    def language(self, value):
+        self._config["language"] = value
 
     @property
     def has_session(self):
-        return True if os.environ.get(self.TMDB_SESSION_ID) else False
+        return bool(self._config.get("session_id"))
 
     @property
     def session_id(self):
-        if not os.environ.get(self.TMDB_SESSION_ID):
+        if not self.has_session:
             raise TMDbException(
                 "Must Authenticate to create a session run Authentication(username, password)"
             )
-        return os.environ.get(self.TMDB_SESSION_ID)
+        return self._config["session_id"]
 
     @session_id.setter
-    def session_id(self, session_id):
-        os.environ[self.TMDB_SESSION_ID] = session_id
+    def session_id(self, value):
+        self._config["session_id"] = value
 
     @property
     def wait_on_rate_limit(self):
-        return os.environ.get(self.TMDB_WAIT_ON_RATE_LIMIT) != "False"
+        return self._config.get("wait_on_rate_limit", True)
 
     @wait_on_rate_limit.setter
-    def wait_on_rate_limit(self, wait_on_rate_limit):
-        os.environ[self.TMDB_WAIT_ON_RATE_LIMIT] = str(wait_on_rate_limit)
+    def wait_on_rate_limit(self, value):
+        self._config["wait_on_rate_limit"] = str(value) != "False"
 
     @property
     def debug(self):
-        return os.environ.get(self.TMDB_DEBUG_ENABLED) == "True"
+        return self._config.get("debug", False)
 
     @debug.setter
-    def debug(self, debug):
-        os.environ[self.TMDB_DEBUG_ENABLED] = str(debug)
+    def debug(self, value):
+        self._config["debug"] = str(value) == "True"
 
     @property
     def cache(self):
-        return os.environ.get(self.TMDB_CACHE_ENABLED) != "False"
+        return self._config.get("cache", True)
 
     @cache.setter
-    def cache(self, cache):
-        os.environ[self.TMDB_CACHE_ENABLED] = str(cache)
+    def cache(self, value):
+        self._config["cache"] = str(value) != "False"
 
     @staticmethod
     def _freeze_proxies(proxies):
@@ -233,6 +212,12 @@ class TMDb:
     def cache_clear(self):
         return self.cached_request.cache_clear()
 
+    @classmethod
+    def reset(cls):
+        """Drop credentials and cached responses before the next invocation."""
+        cls._config.clear()
+        cls.cached_request.cache_clear()
+
     def _request_obj(
         self,
         action,
@@ -310,12 +295,9 @@ class TMDb:
             error.metadata_stage = 'JSON'
             raise error from None
 
-        if "page" in payload:
-            os.environ["page"] = str(payload["page"])
-        if "total_results" in payload:
-            os.environ["total_results"] = str(payload["total_results"])
-        if "total_pages" in payload:
-            os.environ["total_pages"] = str(payload["total_pages"])
+        for field in ("page", "total_results", "total_pages"):
+            if field in payload:
+                self._config[field] = str(payload[field])
 
         if self.debug:
             logger.info(payload)

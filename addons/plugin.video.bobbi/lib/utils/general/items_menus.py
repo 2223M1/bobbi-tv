@@ -504,11 +504,26 @@ animation_items = [
 
 
 def root_menu_items():
-    from lib.api.nuvio import is_nuvio_progress_sync_enabled
     from lib.utils.kodi.utils import get_setting
     from lib.utils.views.continue_watching import has_continue_watching_items
-    from lib.utils.views.simkl_continue_watching import has_simkl_continue_watching_items
-    from lib.utils.views.trakt_continue_watching import has_trakt_continue_watching_items
+
+    def simkl():
+        if not get_setting("simkl_enabled"):
+            return False
+        from lib.api.simkl import is_simkl_authenticated
+        return is_simkl_authenticated()
+
+    def trakt():
+        if not get_setting("trakt_enabled"):
+            return False
+        from lib.api.trakt.trakt_utils import is_trakt_auth
+        return is_trakt_auth()
+
+    def nuvio():
+        if not get_setting("nuvio_enabled"):
+            return False
+        from lib.api.nuvio import is_nuvio_progress_sync_enabled
+        return is_nuvio_progress_sync_enabled()
 
     return [
         {
@@ -526,19 +541,19 @@ def root_menu_items():
             "name": "Simkl Continue Watching",
             "icon": "continue_watching.png",
             "action": "simkl_continue_watching",
-            "condition": has_simkl_continue_watching_items,
+            "condition": simkl,
         },
         {
             "name": "Trakt Continue Watching",
             "icon": "continue_watching.png",
             "action": "trakt_continue_watching",
-            "condition": has_trakt_continue_watching_items,
+            "condition": trakt,
         },
         {
             "name": 91038,
             "icon": "nuvio.png",
             "action": "nuvio_menu",
-            "condition": is_nuvio_progress_sync_enabled,
+            "condition": nuvio,
         },
         {"name": 90007, "icon": "tv.png", "action": "tv_shows_items"},
         {"name": 90008, "icon": "movies.png", "action": "movies_items"},
