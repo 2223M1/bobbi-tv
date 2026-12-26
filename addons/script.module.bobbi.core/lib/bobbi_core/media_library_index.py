@@ -935,6 +935,59 @@ class MediaIndex:
             self.db.execute('UPDATE reviews SET candidates=? WHERE file=?', (after, file))
         return True
 
+    def indexed_server_items(self, expected, sources, server_id, item_ids):
+        """An event cannot grant permission to enumerate another server item."""
+        if not sources or not item_ids:
+            return ()
+        provider, account = expected['provider'], expected['account_id']
+        keys = {catalog_query.opaque(provider, account, server_id, 'item:' + item): item for item in item_ids}
+        with self.lock:
+            rows = self.db.execute('SELECT DISTINCT p.group_key FROM catalog_rows p INDEXED BY catalog_rows_group '
+                'JOIN memberships m ON m.file=p.id JOIN catalog_sources s ON s.source=m.source '
+                'WHERE p.provider=? AND p.account=? AND p.namespace=? AND m.available=1 AND s.active=1 '
+                'AND p.group_key IN (' + ','.join('?' for _ in keys) + ') '
+                'AND m.source IN (' + ','.join('?' for _ in sources) + ')',
+                (provider, account, server_id, *keys, *sources))
+            found = {keys[row[0]] for row in rows}
+            return tuple(item for item in item_ids if item in found)
+
+    def refresh_server(self, expected, sources, item, rows):
+        """Publish a bounded positive observation, never a membership or completion."""
+        from .server_ref import parts
+        from .server_description import checked
+        if not sources or not rows:
+            return
+        if len(rows) > 20:
+            raise ValueError('CATALOG_BATCH_INVALID')
+        with self.transaction():
+            changed = False
+            for row in rows:
+                if row.get('reference') is None or 'description' not in row:
+                    continue
+                ref = validate(row['reference'])
+                if ((ref['provider'], ref['account_id']) != (expected['provider'], expected['account_id'])
+                        or ref['parent'] != 'item:' + item or parts(ref['file_id'])[0] != item):
+                    raise ValueError('CATALOG_ACCOUNT_MISMATCH')
+                previous = self.db.execute('SELECT o.ref FROM objects o JOIN memberships m ON m.file=o.id '
+                    'JOIN catalog_sources s ON s.source=m.source WHERE o.id=? AND o.provider=? AND o.account=? '
+                    'AND m.available=1 AND s.active=1 AND m.source IN (' + ','.join('?' for _ in sources)
+                    + ') LIMIT 1', (ref['id'], expected['provider'], expected['account_id'], *sources)).fetchone()
+                if not previous:
+                    continue  # Even new versions require the normal directory traversal.
+                saved = json.loads(previous[0])
+                if saved['parent'] != ref['parent'] or saved['namespace'] != ref['namespace']:
+                    continue
+                description = checked(row['description'], ref) if row['description'] is not None else None
+                observed = self._refresh_evidence(ref, {ref['id']: description}, None, replaced=saved != ref)
+                if saved == ref and not observed:
+                    continue
+                self.db.execute('UPDATE objects SET ref=? WHERE id=?', (encode(ref), ref['id']))
+                self.db.execute('UPDATE object_times SET updated=? WHERE file=?', (self.now(), ref['id']))
+                catalog_query.project(self.db, ref['id'])
+                changed = True
+            if changed:
+                self._changed(expected)
+
     def _batch(self, task, refs, checkpoint, scanned, mounted, descriptions=None, frontier_step=None,
                evidence=None):
         if type(refs) is not list or len(refs) > 20 or type(scanned) is not int or not 0 <= scanned <= 20:

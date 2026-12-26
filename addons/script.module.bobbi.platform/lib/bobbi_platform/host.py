@@ -908,6 +908,8 @@ class Host:
             except Exception:
                 self.idle = False
             self.idle_check = now + (1.0 if (self.idle and not getattr(self, 'playing', True)) else .5)
+            if getattr(self, 'catalog', None) is not None and not getattr(self, 'playing', True):
+                self.catalog.updates.flush()
         # Idle observation also throttles preparation when no catalogue runs.
         if self.refresh is None:
             return
