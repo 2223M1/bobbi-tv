@@ -385,17 +385,17 @@ class MediaIndex:
         revision = prior[0] + 1 if prior else 0
         self.db.execute('DROP TABLE IF EXISTS catalog_rows_build')
         catalog_query.create_projection(self.db, 'catalog_rows_build')
-        rows = self.db.execute('SELECT id FROM objects UNION ALL SELECT id FROM typed_objects ORDER BY id')
+        rows = self.db.execute(catalog_query.PROJECT_ROWS)
         while True:
             batch = rows.fetchmany(100)
             if not batch:
                 break
             for row in batch:
-                catalog_query.project(self.db, row[0], 'catalog_rows_build')
+                catalog_query.project(self.db, row['id'], 'catalog_rows_build', row)
         self.db.execute('DROP TABLE catalog_rows')
         self.db.execute('ALTER TABLE catalog_rows_build RENAME TO catalog_rows')
-        self.db.execute('CREATE INDEX catalog_rows_scope ON catalog_rows(provider,account,title_sort,work_id,id)')
-        self.db.execute('CREATE INDEX catalog_rows_work ON catalog_rows(provider,account,work_id,season_id,episode_id)')
+        self.db.execute('CREATE INDEX catalog_rows_scope ON catalog_rows(provider,account,title_sort,work_id)')
+        self.db.execute('CREATE INDEX catalog_rows_work ON catalog_rows(provider,account,work_id)')
         self.db.execute('CREATE INDEX catalog_rows_group ON catalog_rows(group_key,id)')
         self._page_indexes()
         self.db.execute('INSERT OR REPLACE INTO catalog_meta VALUES(1,?,?,?)',
@@ -404,11 +404,11 @@ class MediaIndex:
     def _page_indexes(self):
         # Upgrade the read model in place and restore the same paths on an explicit rebuild.
         self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_filename ON catalog_rows(provider,account,filename_sort,id)')
-        self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_season ON catalog_rows(season_id,provider,account,episode_id)')
-        self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_identity ON catalog_rows(work_id,title_sort,id)')
-        self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_title ON catalog_rows(title_sort,work_id,id)')
+        self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_season ON catalog_rows(season_id,episode_id) WHERE season_id IS NOT NULL')
+        self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_identity ON catalog_rows(work_id,title_sort)')
+        self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_title ON catalog_rows(title_sort,work_id)')
         self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_episode ON catalog_rows(episode_id) WHERE episode_id IS NOT NULL')
-        self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_added ON catalog_rows(-COALESCE(first_seen,0),work_id,id)')
+        self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_added ON catalog_rows(-COALESCE(first_seen,0),work_id)')
 
     def rebuild_projection(self):
         with self.transaction():

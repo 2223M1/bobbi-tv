@@ -440,11 +440,13 @@ def _append_page(entry, account, query, page, mode, source_name=''):
             if not mounted and account['provider'] != 'emby' and not resumable(account):
                 detail += _tr(91612, ' · 从头播放，历史进度仅供查看')
             from bobbi_core.catalog_display import file_description, filename_specs
-            descriptions = [file_description(card)]
+            # A disc index is only a few KiB. Its size is not the disc size.
+            disc = card.get('disc') in ('BDMV', 'DVD')
+            descriptions = [file_description(dict(card, file_size=None) if disc else card)]
             specs = filename_specs(card.get('disc_title') or card.get('file_name', ''))
             if specs:
                 descriptions.insert(0, specs)
-            if card.get('disc') in ('BDMV', 'DVD'):
+            if disc:
                 descriptions.insert(0, card['disc'])
                 if card.get('disc_title'):
                     title = card['disc_title'] + ' · ' + card['disc']

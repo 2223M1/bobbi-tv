@@ -2,12 +2,15 @@
 from contextlib import closing
 import json
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from uuid import uuid4
 
 import pytest
 
 from bobbi_core.catalog_query import opaque, work_id
 from bobbi_core.media_library_index import MediaIndex
+from bobbi_platform.host import Host
 from test_catalog_file_projection_contract import describe
 from test_catalog_supplements import apply, cmd, relation
 from test_media_library_index import command, index, insert, ref, scope
@@ -78,3 +81,41 @@ def test_upgrade_preserves_the_original_supplement_record_and_old_work_link(inde
         assert result['entity_id'] == extra['id']
         assert result['supplement']['state'] == 'confirmed'
     assert tuple(index.db.execute('SELECT work_id,detail FROM file_supplements').fetchone()) == (old, raw)
+
+
+@pytest.mark.parametrize('revoke', [False, True])
+def test_first_open_is_single_flight_and_never_holds_the_playback_lock(tmp_path, monkeypatch, revoke):
+    from bobbi_platform import catalog_service
+    entered, release, opens, current = Event(), Event(), [], [True]
+    host = Host(tmp_path, profile_current=lambda: current[0])
+    monkeypatch.setattr(host, '_pans', lambda: object())
+    constructor = catalog_service.CatalogService
+    def slow_open(*args, **kwargs):
+        entered.set()
+        assert release.wait(3)
+        opened = constructor(*args, **kwargs)
+        opens.append(opened)
+        return opened
+    monkeypatch.setattr(catalog_service, 'CatalogService', slow_open)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        first = pool.submit(host._catalog)
+        try:
+            assert entered.wait(2)
+            second = pool.submit(host._catalog)
+            assert host.lock.acquire(blocking=False)
+            host.lock.release()
+            if revoke:
+                current[0] = False
+        finally:
+            release.set()
+        if revoke:
+            for pending in (first, second):
+                with pytest.raises(ValueError, match='RUNTIME_NOT_READY'):
+                    pending.result(timeout=3)
+            assert host.catalog is None and len(opens) == 1
+            with pytest.raises(sqlite3.ProgrammingError):
+                opens[0].index.db.execute('SELECT 1')
+        else:
+            assert first.result(timeout=3) is second.result(timeout=3) is host.catalog
+            assert len(opens) == 1
+    host.close()
