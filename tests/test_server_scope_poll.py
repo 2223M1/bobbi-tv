@@ -8,7 +8,8 @@ from types import SimpleNamespace
 import pytest
 
 from bobbi_core.library_contract import LibraryError, Source
-from bobbi_core.playback_authority import PlaybackAuthority
+from bobbi_platform.playback_accounts import PlaybackAccounts
+from bobbi_platform.standard_session import StandardSession
 from bobbi_platform.host import Host, _Call
 from bobbi_platform.libraries import Registry
 from bobbi_platform.server_accounts import Accounts
@@ -180,43 +181,30 @@ def test_busy_poll_preserves_real_selected_server_authority_and_strong_cas(accou
     store.close()
     expected = accounts.snapshot('emby')
 
-    class IdleNative:
-        def __init__(self):
-            self.epoch, self.intents = 0, []
-
-        def state(self):
-            return dict(protocol=1, selection_epoch=self.epoch, playback=None,
-                gui_generation=0, gui_user_intent=0, fullscreen_instance='')
-
-        def intent(self, body):
-            assert body['expected_epoch'] == self.epoch
-            self.intents.append(dict(body))
-            self.epoch += 1
-            return dict(reserved=True, selection_epoch=self.epoch)
-
-    native = IdleNative()
-    authority = PlaybackAuthority(native)
-    authority.configure_accounts(accounts)
+    events = []
     request_id = 'f' * 32
-    selected = authority.dispatch(dict(operation='select', boot_id=authority.owner.boot_id,
-        epoch=0, request_id=request_id, selection_identity='fixture-server-file', account_scope=expected))
-    assert selected['desired']['request_id'] == request_id
-    assert authority.selection_account == expected and len(native.intents) == 1
+    data = dict(request_id=request_id, _account=expected,
+                url='http://127.0.0.1:41000/stream/' + request_id + '/video.mkv')
+    owner = PlaybackAccounts(None, lambda: None, registry_root=accounts.path.parent)
+    session = StandardSession(owner, observer=events.append)
+    session.select(request_id, expected)
+    assert session.register(request_id, data)['accepted']
+    assert session.observe(request_id, data['url'], 123., 3600.)
     host = owner_host(accounts)
-    # Keep the real callback: the old path synthesized account_changes on a
-    # failed poll, then waited in this callback and cancelled the valid scope.
-    host.bind_owner(authority.dispatch, authority.account_changed)
+    host.bind_owner(session.dispatch, host.owner_account_changed)
     holder = sqlite3.connect(accounts.path)
     holder.execute('BEGIN EXCLUSIVE')
-    job = _Call({'operation': 'snapshot'})
+    job = _Call({'operation': 'current', 'request_id': request_id})
     host.calls.put_nowait(job)
     try:
         host.tick()
-        assert job.done.is_set() and not job.error
-        assert job.result['desired']['request_id'] == request_id
-        assert job.result['desired']['cancelled'] is False
-        assert authority.owner.desired['cancelled'] is False
-        assert not host.account_changes.is_set() and len(native.intents) == 1
+        # A busy store cannot authorize a fresh command. A currently playing
+        # file also cannot be retired on the basis of this unknown observation.
+        assert job.done.is_set() and not job.error and job.result == {'current': False}
+        session.tick(playing=True)
+        assert not host.account_changes.is_set()
+        assert session.current['state'] == 'playing'
+        assert [event['event'] for event in events] == ['AV_START']
         assert accounts.observed['emby'] == expected
         with pytest.raises(OSError, match='temporarily unavailable'):
             accounts.run_if_current(expected, lambda: pytest.fail('Busy source granted authority'))
@@ -226,6 +214,10 @@ def test_busy_poll_preserves_real_selected_server_authority_and_strong_cas(accou
     # Unknown observation never becomes a cached grant. The unchanged full
     # source/generation can authorize again only after its real CAS succeeds.
     assert accounts.is_current(expected)
+    assert session.current_request(request_id)
+    assert session.observe(request_id, data['url'], 156., 3600.)
+    assert events[-1]['event'] == 'PROGRESS'
+    session.close()
     committed = []
     assert accounts.run_if_current(expected, lambda: committed.append('committed') or True) is True
     assert committed == ['committed']
