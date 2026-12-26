@@ -169,3 +169,32 @@ assert not {'http.server', 'bobbi_core.image_cache', 'bobbi_core.metadata_transp
     subprocess.run([sys.executable, '-IB', '-c', script,
                     str(root / 'script.module.bobbi.platform/lib'),
                     str(root / 'script.module.bobbi.core/lib')], check=True)
+
+
+def test_one_poster_and_backdrop_share_a_check_but_each_new_card_revalidates(endpoint):
+    root, _, _ = endpoint
+    answers = iter([True, False, True])
+    checks = []
+
+    def current():
+        checks.append(1)
+        return next(answers)
+
+    with core_images.image_batch(root, is_current=current):
+        one = core_images.poster_art('/movie.jpg', '/backdrop.jpg')
+        assert len(checks) == 1
+        assert all(v.startswith('http://127.0.0.1:12345/') for v in one.values())
+        assert one['icon'] == one['thumb'] and one['poster'].endswith('/w342/movie.jpg')
+        for _ in range(2):
+            next_card = core_images.poster_art('/movie.jpg', '/backdrop.jpg')
+            assert all(v.startswith('https://image.tmdb.org/') for v in next_card.values())
+    assert len(checks) == 2
+
+
+def test_poster_group_never_uses_the_local_endpoint_for_other_origins(endpoint):
+    root, calls, _ = endpoint
+    with core_images.image_batch(root, is_current=lambda: True):
+        art = core_images.poster_art('https://example.org/cover.jpg', '//elsewhere/back.jpg')
+    assert art == dict(poster='https://example.org/cover.jpg', icon='https://example.org/cover.jpg',
+                       thumb='https://example.org/cover.jpg', fanart='//elsewhere/back.jpg')
+    assert calls == []

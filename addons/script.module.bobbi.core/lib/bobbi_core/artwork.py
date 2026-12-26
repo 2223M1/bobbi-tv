@@ -93,12 +93,9 @@ def image_path(value, size=None):
     return path
 
 
-def image_url(value, size=None, root=None):
-    """Cheap presentation helper. Kodi's texture worker performs the GET later."""
-    if not value:
-        return ''
-    if not isinstance(value, str):
-        return value
+def _public_path(value, size):
+    if not value or not isinstance(value, str):
+        return None
     try:
         # Rebind old presentation-only local URLs when rendering stored resume
         # metadata. This permits only our exact public TMDb image path grammar.
@@ -107,9 +104,36 @@ def image_url(value, size=None, root=None):
                 and not parsed.query and not parsed.fragment and not parsed.username
                 and re.fullmatch(r'/art/[a-f0-9]{64}/(?:original|[wh][1-9][0-9]{1,3})/[A-Za-z0-9_-]{1,128}\.(?:jpg|jpeg|png|webp)', parsed.path)):
             value = 'https://image.tmdb.org/t/p/' + parsed.path.split('/', 3)[3]
-        path = image_path(value, size)
+        return image_path(value, size)
     except (TypeError, ValueError):
-        return value  # Non-TMDb artwork remains its existing independent source.
-    original = 'https://image.tmdb.org' + path
-    endpoint = _presentation_endpoint(root)
-    return endpoint + path[5:] if endpoint else original
+        return None
+
+
+def _url(path, endpoint):
+    return endpoint + path[5:] if endpoint else 'https://image.tmdb.org' + path
+
+
+def image_url(value, size=None, root=None):
+    """Kodi's texture worker performs the GET later."""
+    path = _public_path(value, size)
+    return _url(path, _presentation_endpoint(root)) if path else value or ''
+
+
+def poster_art(poster, backdrop=''):
+    """One profile observation per offscreen card, before a single setArt."""
+    variants = (('poster', poster, 'w342'), ('thumb', poster, 'w185'), ('fanart', backdrop, 'w1280'))
+    paths, art = {}, {}
+    for key, value, size in variants:
+        if not value:
+            continue
+        path = _public_path(value, size)
+        if path:
+            paths[key] = path
+        else:
+            art[key] = value
+    if paths:
+        endpoint = _presentation_endpoint(None)
+        art.update((key, _url(path, endpoint)) for key, path in paths.items())
+    if 'thumb' in art:
+        art['icon'] = art['thumb']
+    return art

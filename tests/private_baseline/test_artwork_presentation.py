@@ -93,3 +93,29 @@ def test_generic_card_reuses_endpoint_without_changing_art_fields(endpoint, monk
     utils.set_listitem_artwork(item, data, {})
     assert len(calls) == 2
     assert item.art == {key: value.replace(':12345/', ':23456/') for key, value in before.items()}
+
+
+@pytest.mark.parametrize('anime', [False, True])
+def test_one_wall_card_projects_the_original_date_known_id_and_art_once(endpoint, monkeypatch, anime):
+    from lib.clients.tmdb import anime_fast_catalog as catalog, frontend_metadata as front
+    from lib.db.cached import cache
+
+    monkeypatch.setattr(catalog.xbmcgui, 'ListItem', Item)
+    monkeypatch.setattr(front, '_record', lambda _: dict(refresh_after=1e20, data={}))
+    monkeypatch.setattr(cache, 'get', lambda key: None)
+    row = dict(id=42, title='样本', original_title='Sample', release_date='2024-08-04',
+               overview='Short', poster_path='/original.jpg', backdrop_path='/backdrop.jpg')
+    before = deepcopy(row)
+    if anime:
+        _, card, folder = catalog._catalog_item(row, 'movies', {42: dict(zh='样本', en='Sample')})
+    else:
+        _, card, folder = catalog._generic_item(row, 'movie')
+    assert row == before and not folder and card.properties['IsPlayable'] == 'false'
+    card.tag.setUniqueIDs.assert_called_once_with({'tmdb': '42'}, 'tmdb')
+    card.tag.setPremiered.assert_called_once_with('2024-08-04')
+    card.tag.setYear.assert_called_once_with(2024)
+    card.tag.setPlot.assert_called_once_with('Short')
+    card.tag.setMediaType.assert_called_once_with('movie')
+    assert card.art['thumb'] == card.art['icon'] and card.art['thumb'].endswith('/w185/original.jpg')
+    assert card.art['poster'].endswith('/w342/original.jpg')
+    assert card.art['fanart'].endswith('/w1280/backdrop.jpg')

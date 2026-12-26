@@ -1,6 +1,7 @@
 """Resolve per-device profile paths; never assume CE /storage on Android."""
 import os
 from pathlib import Path
+from stat import S_ISLNK
 
 
 def file_stamp(path):
@@ -55,14 +56,33 @@ class ProfileBinding:
     def __init__(self, resolver=None):
         # _read canonicalizes both default and injected roots exactly once.
         self._resolver = resolver or _translated_profile_root
+        self._components = ()
         self._roots = self._read()
         # Refuse a capture spanning a profile change between the two roots.
         if self._roots != self._read():
             raise ValueError('PROFILE_CHANGED')
         self._revoked = False
+        if resolver is None and os.name == 'posix':
+            # Keep names only. Never cache lstat results or profile validity.
+            self._components = tuple(dict.fromkeys(
+                str(part) for root in self._roots for part in (*reversed(root.parents), root)
+                if part.parent != part))
+
+    def _no_symlinks(self):
+        for part in self._components:
+            try:
+                if S_ISLNK(os.lstat(part).st_mode):
+                    return False
+            except FileNotFoundError:
+                continue  # A profile may not have created both addon directories yet.
+        return True
 
     def _read(self):
         roots = tuple(Path(self._resolver(addon_id)) for addon_id in self.ADDONS)
+        # Kodi normally returns canonical siblings. Recheck both translations
+        # and every path component, sharing the common prefix once per call.
+        if self._components and roots == self._roots and self._no_symlinks():
+            return self._roots
         if any(not root.is_absolute() for root in roots):
             raise ValueError('Absolute profile path required')
         return tuple(root.resolve() for root in roots)

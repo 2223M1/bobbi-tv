@@ -10,7 +10,8 @@ import os
 import sys
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit
-from bobbi_platform.artwork import image_batch, image_url as tmdb_image_url
+from bobbi_core.artwork import poster_art
+from bobbi_platform.artwork import image_batch
 
 from lib.clients.tmdb.season_card import latest_season, poster_path, title_for
 
@@ -97,9 +98,7 @@ def apply(item, identifier, series_title, english_title='', chinese_title=''):
         tag.setFirstAired(started.isoformat())
     art = poster_path(view.get('poster_path'))
     if art:
-        item.setArt(dict(poster=tmdb_image_url(art, 'w342'),
-                         thumb=tmdb_image_url(art, 'w185'),
-                         icon=tmdb_image_url(art, 'w185')))
+        item.setArt(poster_art(art))
     # Keep series synopsis/fanart and identity, rather than mixing a later
     # season plot into the series detail/search contract.
     return True

@@ -4,7 +4,7 @@ import sys
 import time
 from datetime import timedelta
 from urllib.parse import urlencode
-from bobbi_platform.artwork import image_batch, image_url as tmdb_image_url
+from bobbi_platform.artwork import image_batch
 
 import xbmc
 import xbmcgui
@@ -511,114 +511,49 @@ def hydrate_am6b_anime_search(params):
     return True
 
 
-def _set_video_metadata(list_item, result, display_title, mode):
-    info_tag = list_item.getVideoInfoTag()
-    original_key = "original_title" if mode == "movies" else "original_name"
-    original = _am6b_value(result, original_key, "") or ""
-    overview = _am6b_value(result, "overview", "") or ""
-    with contextlib.suppress(Exception):
-        info_tag.setTitle(display_title)
-    with contextlib.suppress(Exception):
-        info_tag.setOriginalTitle(original)
-    with contextlib.suppress(Exception):
-        info_tag.setPlot(overview)
-    with contextlib.suppress(Exception):
-        info_tag.setMediaType("movie" if mode == "movies" else "tvshow")
-    tmdb_id = _am6b_value(result, "id", "")
-    if tmdb_id:
-        with contextlib.suppress(Exception):
-            info_tag.setUniqueIDs({"tmdb": str(tmdb_id)}, "tmdb")
-    release_key = "release_date" if mode == "movies" else "first_air_date"
-    release_date = _am6b_value(result, release_key, "") or ""
-    if release_date:
-        with contextlib.suppress(Exception):
-            info_tag.setYear(int(release_date.split("-", 1)[0]))
-        with contextlib.suppress(Exception):
-            if mode == "movies":
-                info_tag.setPremiered(release_date)
-            else:
-                info_tag.setFirstAired(release_date)
-                info_tag.setTvShowTitle(display_title)
+def _wall_card(result, identifier, mode, titles, kind, *, localized=False):
+    """Anime and film walls share one display pass and one stable play target."""
+    from lib.cinema.companion_search import attach_search
+    from lib.cinema.focus_anchor import public_card, public_target
+    from lib.clients.tmdb.frontend_metadata import apply
 
+    movie = mode == 'movies'
+    original = _am6b_value(result, 'original_title' if movie else 'original_name')
+    original = original.strip() if isinstance(original, str) else ''
+    title = titles.get('zh') or titles.get('en') or _am6b_catalog_title(result, mode) or original
+    if not title:
+        return None
 
-def _set_catalog_art(list_item, result):
-    poster_path = _am6b_value(result, "poster_path", "") or ""
-    backdrop_path = _am6b_value(result, "backdrop_path", "") or ""
-    # The 1080p home cards render at 172 px wide.  A 342 px poster is a
-    # full 2x source and avoids decoding the materially larger w500 asset for
-    # every off-focus card; the focused hero keeps a 1280 px backdrop.
-    poster = tmdb_image_url(poster_path, 'w342')
-    thumb = tmdb_image_url(poster_path, 'w185')
-    fanart = tmdb_image_url(backdrop_path, 'w1280')
-    list_item.setArt(
-        {
-            "poster": poster,
-            "thumb": thumb or poster,
-            "icon": thumb or poster,
-            "fanart": fanart,
-        }
-    )
-
-
-def _set_title_properties(list_item, titles, original, media_kind, pending=False):
-    if titles.get("zh"):
-        list_item.setProperty("AM6B.Title.zh", titles["zh"])
-        list_item.setProperty("Bobbi.Title.zh", titles["zh"])
-    if titles.get("en"):
-        list_item.setProperty("AM6B.Title.en", titles["en"])
-        list_item.setProperty("Bobbi.Title.en", titles["en"])
-    if isinstance(original, str) and original.strip():
-        list_item.setProperty("AM6B.Title.original", original.strip())
-    list_item.setProperty("AM6B.Media.kind", media_kind)
-    if pending:
-        list_item.setProperty("AM6B.Metadata.pending", "true")
+    item = xbmcgui.ListItem(label=title, offscreen=True)
+    attach_search(item, title)
+    item.setContentLookup(False)
+    item.setProperty('AM6B.Media.kind', kind)
+    if localized and not titles.get('en'):
+        item.setProperty('AM6B.Metadata.pending', 'true')
+    if not localized and original and original != title:
+        item.setLabel2(original)
+    display = {key: _am6b_value(result, key) for key in
+               ('overview', 'poster_path', 'backdrop_path', 'first_air_date', 'release_date')}
+    display.update(title=title, original_title=original)
+    apply(item, identifier, mode, display, titles, wall=True)
+    if movie:
+        from lib.clients.cinema_ui import catalog_playable_property
+        item.setProperty('IsPlayable', catalog_playable_property())
+    else:
+        from lib.clients.tmdb.season_cards import apply as apply_season
+        apply_season(item, identifier, title, titles.get('en') or '', titles.get('zh') or '')
+    item.setProperty('Bobbi.CardKey', public_card(mode, identifier))
+    return public_target(mode, identifier), item, not movie
 
 
 def _catalog_item(result, mode, title_map):
-    tmdb_id = _am6b_value(result, "id", "")
-    if not tmdb_id:
+    identifier = _am6b_value(result, 'id')
+    if not identifier:
         return None
-    titles = title_map.get(tmdb_id, {}) if isinstance(title_map, dict) else {}
-    titles = {
-        "zh": str(titles.get("zh") or "").strip(),
-        "en": str(titles.get("en") or "").strip(),
-    }
-    provider_title = _am6b_catalog_title(result, mode)
-    original_key = "original_title" if mode == "movies" else "original_name"
-    original = _am6b_value(result, original_key, "") or ""
-    display_title = titles.get("zh") or titles.get("en") or provider_title or original
-    if not display_title:
-        return None
-
-    # Directory cards are built before addDirectoryItems publishes them. Kodi
-    # need not lock the active GUI for each artwork, title or metadata setter.
-    list_item = xbmcgui.ListItem(label=display_title, offscreen=True)
-    from lib.cinema.companion_search import attach_search
-    attach_search(list_item, display_title)
-    list_item.setContentLookup(False)
-    _set_video_metadata(list_item, result, display_title, mode)
-    _set_catalog_art(list_item, result)
-    _set_title_properties(
-        list_item,
-        titles,
-        original,
-        "anime_movie" if mode == "movies" else "anime_series",
-        pending=not bool(titles.get("en")),
-    )
-
-    from lib.clients.tmdb.frontend_metadata import apply as apply_frontend
-    apply_frontend(list_item, tmdb_id, mode, dict(title=display_title, original_title=original), titles)
-    if mode == "tv":
-        from lib.clients.tmdb.season_cards import apply
-        apply(list_item, tmdb_id, display_title, titles.get("en") or "", titles.get("zh") or "")
-
-    is_folder = mode != "movies"
-    if not is_folder:
-        from lib.clients.cinema_ui import catalog_playable_property
-        list_item.setProperty("IsPlayable", catalog_playable_property())
-    from lib.cinema.focus_anchor import public_card, public_target
-    list_item.setProperty('Bobbi.CardKey', public_card(mode, tmdb_id))
-    return public_target(mode, tmdb_id), list_item, is_folder
+    pair = title_map.get(identifier, {}) if isinstance(title_map, dict) else {}
+    titles = {lang: str(pair.get(lang) or '').strip() for lang in ('zh', 'en')}
+    kind = 'anime_movie' if mode == 'movies' else 'anime_series'
+    return _wall_card(result, identifier, mode, titles, kind, localized=True)
 
 
 def _is_animation(result):
@@ -650,46 +585,15 @@ def _generic_item(result, forced_section=None):
     result_type = str(_am6b_value(result, "media_type", "") or forced_section or "").lower()
     if result_type in ("movie", "movies"):
         mode = "movies"
-        media_type = "movie"
         media_kind = "anime_movie" if animated else "movie"
     elif result_type in ("tv", "show", "series"):
         mode = "tv"
-        media_type = "tv"
         media_kind = "anime_series" if animated else "tv_series"
     else:
         return None
 
-    localized_title = _am6b_catalog_localized_title(result, mode, "zh-CN")
-    provider_title = _am6b_catalog_title(result, mode)
-    original_key = "original_title" if mode == "movies" else "original_name"
-    original = _am6b_value(result, original_key, "") or ""
-    display_title = localized_title or provider_title or original
-    if not display_title:
-        return None
-
-    list_item = xbmcgui.ListItem(label=display_title, offscreen=True)
-    from lib.cinema.companion_search import attach_search
-    attach_search(list_item, display_title)
-    if original and original != display_title:
-        list_item.setLabel2(original)
-    list_item.setContentLookup(False)
-    _set_video_metadata(list_item, result, display_title, mode)
-    _set_catalog_art(list_item, result)
-    titles = {"zh": localized_title or "", "en": ""}
-    _set_title_properties(list_item, titles, original, media_kind)
-    from lib.clients.tmdb.frontend_metadata import apply as apply_frontend
-    apply_frontend(list_item, tmdb_id, mode, dict(title=display_title, original_title=original), titles)
-    if mode == "tv":
-        from lib.clients.tmdb.season_cards import apply
-        apply(list_item, tmdb_id, display_title, chinese_title=localized_title or "")
-
-    is_folder = mode != "movies"
-    if not is_folder:
-        from lib.clients.cinema_ui import catalog_playable_property
-        list_item.setProperty("IsPlayable", catalog_playable_property())
-    from lib.cinema.focus_anchor import public_card, public_target
-    list_item.setProperty('Bobbi.CardKey', public_card(mode, tmdb_id))
-    return public_target(mode, tmdb_id), list_item, is_folder
+    titles = {'zh': _am6b_catalog_localized_title(result, mode, 'zh-CN') or '', 'en': ''}
+    return _wall_card(result, tmdb_id, mode, titles, media_kind)
 
 
 def _preferred_source_title(metadata, mode, fallback_title=""):

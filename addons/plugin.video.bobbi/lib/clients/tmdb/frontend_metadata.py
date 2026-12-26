@@ -155,7 +155,7 @@ def source_window(info):
 
 
 @image_batch()
-def apply(item, identifier, mode, data=None, titles=None, projection=None):
+def apply(item, identifier, mode, data=None, titles=None, projection=None, *, wall=False):
     """Set display metadata only; caller owns route/payload/search identity."""
     data, titles = data or {}, titles or {}
     identifier = integer(identifier)
@@ -226,20 +226,35 @@ def apply(item, identifier, mode, data=None, titles=None, projection=None):
     else:
         tag.setTitle(work)
         item.setLabel(work)
-    poster = image_url(season_data.get('poster_path') or details.get('poster_path') or data.get('poster_path') or data.get('poster'), 'w342')
-    fanart = image_url(details.get('backdrop_path') or data.get('backdrop_path') or data.get('fanart'), 'w1280')
-    still = image_url(ep_data.get('still_path') or data.get('still_path'), 'w780')
-    art = {k: v for k, v in dict(poster=poster, fanart=fanart).items() if v}
-    if dbtype == 'episode' or data.get('continue_watching'):
-        art.update({k: v for k, v in dict(landscape=still or fanart, thumb=still or fanart).items() if v})
-    elif poster:
-        art['thumb'] = poster
+    poster = text(season_data.get('poster_path') or details.get('poster_path') or data.get('poster_path') or data.get('poster'))
+    fanart = text(details.get('backdrop_path') or data.get('backdrop_path') or data.get('fanart'))
+    if wall:
+        from bobbi_core.artwork import poster_art
+        art = poster_art(poster, fanart)
+        if identifier:
+            tag.setUniqueIDs({'tmdb': str(identifier)}, 'tmdb')
+        date = text(data.get('release_date' if kind == 'movie' else 'first_air_date'))
+        if date and len(date) == 10 and date[:4].isdigit():
+            if kind == 'movie':
+                tag.setPremiered(date)
+            else:
+                tag.setFirstAired(date)
+    else:
+        poster, fanart = image_url(poster, 'w342'), image_url(fanart, 'w1280')
+        art = {k: v for k, v in dict(poster=poster, fanart=fanart).items() if v}
+        if dbtype == 'episode' or data.get('continue_watching'):
+            still = image_url(ep_data.get('still_path') or data.get('still_path'), 'w780')
+            if still or fanart:
+                art.update(landscape=still or fanart, thumb=still or fanart)
+        elif poster:
+            art['thumb'] = poster
     if art:
         item.setArt(art)
-    overview = ep_data.get('overview') or details.get('overview') or data.get('overview')
+    overview = text(ep_data.get('overview') or details.get('overview') or data.get('overview'))
     if overview:
         tag.setPlot(overview)
-    release = details.get('release_date') or details.get('first_air_date') or data.get('release_date') or data.get('first_air_date') or ''
+    release = text(details.get('release_date') or details.get('first_air_date')
+                   or data.get('release_date') or data.get('first_air_date'))
     year = integer(release[:4]) if release else integer(data.get('year'))
     if year:
         tag.setYear(year)

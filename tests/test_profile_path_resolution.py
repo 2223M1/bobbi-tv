@@ -66,7 +66,15 @@ def test_default_capture_and_live_checks_halve_real_resolution_work(mapping, mea
             single = counts
         else:
             double = counts
-    assert single['resolve'] == 6 and double['resolve'] == 12
+    assert double['resolve'] == 12
+    if os.name == 'posix':
+        # Both Kodi translations are still read on each call. Inspect every
+        # shared ancestor once, even if the text of both paths is unchanged.
+        visible = {p for root in mapping.roots.values() for p in (*root.parents, root) if p.parent != p}
+        assert single['resolve'] == 0
+        assert single['lstat'] == 3 * len(visible)
+    else:
+        assert single['resolve'] == 6
     # Count calls at real OS filesystem boundaries as well as Path.resolve.
     assert 0 < sum(single[key] for key in single if key != 'resolve') < sum(
         double[key] for key in double if key != 'resolve')
@@ -188,3 +196,19 @@ def test_real_symlink_resolution_failure_permanently_revokes(mapping, tmp_path):
     link.unlink()
     symlink(link, target)
     assert not binding.is_current()
+
+
+def test_new_symlink_in_shared_parent_cannot_retarget_a_live_binding(mapping, tmp_path):
+    binding = paths.ProfileBinding()
+    assert binding.is_current()
+    folder = tmp_path / 'A'
+    saved = tmp_path / 'previous'
+    other = tmp_path / 'B'
+    for addon in binding.ADDONS:
+        (other / addon).mkdir(parents=True)
+    folder.rename(saved)
+    symlink(folder, other)
+    assert not binding.is_current()
+    folder.unlink()
+    saved.rename(folder)
+    assert not binding.is_current() and paths.ProfileBinding().is_current()
