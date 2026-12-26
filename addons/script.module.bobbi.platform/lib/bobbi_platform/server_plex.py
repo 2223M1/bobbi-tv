@@ -53,20 +53,25 @@ def notification(message, user_id):
     if not field:
         return None
     try:
-        items = []
+        items, removed = [], False
         for row in _rows(envelope, field, 64):
             user = row.get('userID', row.get('userId'))
             if user is not None and str(user) != user_id:
                 continue
             if kind == 'playing' and row.get('state') not in ('stopped', 'paused'):
                 continue
-            if kind == 'timeline' and row.get('state') not in (1, 5, 9):
+            state = row.get('state')
+            if kind == 'timeline' and (type(state) is not int or state not in (1, 5, 9)):
                 continue
+            removed = removed or state == 9
             ident = _id(row.get('ratingKey', row.get('itemID')))
             if ident not in items:
                 items.append(ident)
         if items:
-            return ('UserDataChanged' if kind == 'playing' else 'LibraryChanged'), items[:32]
+            # A deletion never authorizes an index fetch. A mixed frame can
+            # still invalidate the view and leave fresh reads to the user.
+            change = 'LibraryRemoved' if removed else 'LibraryChanged'
+            return ('UserDataChanged' if kind == 'playing' else change), items[:32]
     except PanError:
         return None
 

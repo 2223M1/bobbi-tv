@@ -1,16 +1,30 @@
 """PMS wire-level directory, original playback and conditional progress tests."""
 from copy import deepcopy
+from contextlib import closing
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import re
 from threading import Thread
+import time
 from types import SimpleNamespace
-from urllib.parse import parse_qs, urlsplit
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from urllib.parse import parse_qs, parse_qsl, urlsplit
 
 import pytest
 
-from bobbi_platform.emby_dynamic import projection
+from bobbi_core.library_contract import Source
+from bobbi_platform.emby_dynamic import execute, execute_home_rail, projection
+from bobbi_platform.emby_session import EmbyInvalidationHub, EmbySessionReporter
+from bobbi_platform.emby_ws_client import ws_accept_digest
+from bobbi_platform.host import Host
+from bobbi_platform.libraries import Registry
 from bobbi_platform.pan_accounts import PanError
 from bobbi_platform.server_plex import Client, notification
+from bobbi_platform.source_streams import SourceStreams, local_media_url
+from test_emby_primary_artwork import PNG
+from test_library_plugin import plugin
 
 
 def video(key='42', kind='movie'):
@@ -35,6 +49,8 @@ def pms():
                             before=lambda path: None)
 
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = 'HTTP/1.1'
+
         def log_message(self, *args):
             pass
 
@@ -47,7 +63,19 @@ def pms():
             assert self.headers.get('X-Plex-Token') == (None if path == '/identity' else 'fixture-secret')
             assert self.headers.get('X-Plex-Client-Identifier') == 'a' * 32
             value, status, raw = None, 200, b''
-            if path == '/identity':
+            if path == '/:/websocket/notifications':
+                assert not args and self.headers.get('Upgrade') == 'websocket'
+                self.send_response(101)
+                self.send_header('Connection', 'Upgrade')
+                self.send_header('Upgrade', 'websocket')
+                self.send_header('Sec-WebSocket-Accept', ws_accept_digest(self.headers['Sec-WebSocket-Key']))
+                self.end_headers()
+                msg = b'{"NotificationContainer":{"type":"timeline","TimelineEntry":[{"itemID":42,"state":5}]}}'
+                self.wfile.write(bytes([0x81, len(msg)]) + msg)
+                return
+            if path == '/library/metadata/42/thumb/741':
+                raw = PNG
+            elif path == '/identity':
                 value = dict(machineIdentifier=state.sid)
             elif path == '/library/metadata/42':
                 value = dict(Metadata=[state.item])
@@ -77,8 +105,9 @@ def pms():
             elif path == '/library/metadata/42/similar':
                 value = dict(Metadata=[video('56')])
             elif path == '/library/parts/84/735/file.mkv':
-                assert self.headers.get('Range') == 'bytes=0-0'
-                raw, status = b'x', 206
+                requested = re.fullmatch(r'bytes=(\d+)-(\d+)', self.headers.get('Range'))
+                start, end = map(int, requested.groups())
+                raw, status = bytes(range(start, end + 1)), 206
             elif path == '/:/timeline':
                 state.writes.append((self.command, args))
                 state.item['viewOffset'] = int(args['time'][0])
@@ -90,9 +119,11 @@ def pms():
                 raw = json.dumps(dict(MediaContainer=value)).encode()
             self.send_response(status)
             if status == 206:
-                self.send_header('Content-Range', 'bytes 0-0/' + str(state.size))
+                self.send_header('Content-Range', f'bytes {start}-{end}/{state.size}')
                 self.send_header('Content-Type', 'video/x-matroska')
                 self.send_header('ETag', '"edition1"')
+            if raw == PNG:
+                self.send_header('Content-Type', 'image/png')
             self.send_header('Content-Length', str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
@@ -110,6 +141,143 @@ def pms():
         finally:
             server.shutdown()
             thread.join(1)
+
+
+@pytest.fixture
+def registered(tmp_path, pms):
+    with closing(Registry(tmp_path / 'libraries.sqlite3')) as store:
+        source = Source('a' * 32, 'Cinema', 'media_server', pms.base, password='fixture-secret',
+                        metadata=dict(schema=2, provider='plex', server_id='pms1', user_id='1'))
+        store.save(source, activate_server=store.server_binding('plex')[1])
+        pms.store, pms.source = store, source
+        pms.generation = store.source_snapshot(source.id)[1]
+        yield pms
+
+
+def test_gateway_serves_real_range_and_revokes_the_old_address(tmp_path, registered):
+    pms = registered
+    body = dict(request_id='b' * 32, source_id=pms.source.id, generation=pms.generation,
+                selection=dict(kind='emby_file', server_id='pms1', user_id='1', item_id='42',
+                               media_source_id='84', open_session=True))
+    with closing(SourceStreams(tmp_path, lambda: True)) as gateway:
+        result = gateway.open(body)
+        assert [h.get('Range') for _, path, _, h in pms.calls if '/library/parts/' in path] == ['bytes=0-0']
+        url = local_media_url(result)
+        assert 'fixture-secret' not in str(result) and pms.base not in str(result)
+        assert result['identity_mode'] == 'strong_etag' and url.endswith('video.mkv')
+        request = Request(url, headers={'Range': 'bytes=4-7'})
+        with urlopen(request, timeout=3) as response:
+            assert response.status == 206 and response.read() == bytes(range(4, 8))
+        assert pms.calls[-1][-1].get('If-Match') == '"edition1"'
+        pms.store.save(replace(pms.source, password='new-secret'))
+        with pytest.raises(HTTPError):
+            urlopen(request, timeout=3)
+
+
+@pytest.mark.parametrize('change', ['none', 'away', 'revoked', 'missing', 'multi'])
+def test_reporter_commits_or_stops_at_the_last_verified_user_state(tmp_path, registered, change):
+    pms = registered
+    meta = dict(provider='plex', server_id='pms1', user_id='1', source_id=pms.source.id,
+                source_generation=pms.generation, item_id='42', media_source_id='84',
+                play_session_id=_body(pms)['PlaySessionId'], initial_ticks='420000000', initial_played='0')
+    if change == 'missing':
+        meta.pop('initial_ticks')
+    if change == 'multi':
+        pms.item['Media'].append(dict(id='83', Part=[dict(id='87', size=100, key='/library/parts/87/735/file.mkv')]))
+    with closing(EmbyInvalidationHub(tmp_path)) as hub, closing(EmbySessionReporter(tmp_path, hub, start_worker=False)) as reporter:
+        def emit(event, position):
+            assert reporter.on_playback_event(dict(request_id='b' * 32, event=event, data={'_owned_source': meta},
+                duration=100., position=position, observed_clock=True, reason='STOP', paused=event == 'PROGRESS'))
+            reporter.drain_once()
+        emit('AV_START', 42.12345)
+        if change == 'away':
+            pms.item['viewOffset'] = 68000
+        if change == 'revoked':
+            def revoke(path):
+                if path == '/library/metadata/42':
+                    pms.before = lambda _: None
+                    with closing(Registry(pms.store.path)) as other:
+                        other.remove(pms.source.id)
+            pms.before = revoke
+        emit('PROGRESS', 57.349)
+        emit('TERMINAL', 61.123)
+    states = [q['state'][0] for _, q in pms.writes]
+    if change == 'none':
+        assert states == ['playing', 'paused', 'stopped'] and pms.item['viewOffset'] == 61123
+    elif change == 'away':
+        assert states == ['playing'] and pms.item['viewOffset'] == 68000
+    elif change == 'revoked':
+        assert states == ['playing']
+    else:
+        assert not states
+
+
+def test_notifications_fall_back_after_404_and_invalidate_on_the_shared_socket(tmp_path, registered):
+    pms = registered
+    changed = []
+    with closing(EmbyInvalidationHub(tmp_path, observe_server=lambda *args: changed.append(args))) as hub:
+        hub.ensure_ws_listener(pms.source.id, pms.generation)
+        deadline = time.monotonic() + 2
+        while not changed and time.monotonic() < deadline:
+            time.sleep(.01)
+    assert [p for _, p, *_ in pms.calls] == ['/:/websockets/notifications', '/:/websocket/notifications']
+    assert changed == [(pms.source.id, pms.generation, ('42',))]
+    assert not pms.writes
+
+
+def test_signed_poster_is_scoped_and_revoked_on_edit(tmp_path, registered):
+    from bobbi_core.image_cache import ImageService
+    from bobbi_platform.emby_artwork import reader, poster_factory
+    from bobbi_platform.runtime import Runtime
+    pms = registered
+    with closing(Runtime(lambda *_: None, tmp_path / 'runtime.json')) as runtime:
+        runtime.start()
+        with closing(ImageService(tmp_path, private_art=reader(tmp_path, lambda: True))) as images:
+            images.start()
+            poster = poster_factory(tmp_path, pms.source.id, pms.generation, pms.store)('42', '741')
+            assert 'fixture-secret' not in poster and pms.base not in poster and not pms.calls
+            with urlopen(poster, timeout=3) as response:
+                assert response.read() == PNG and 'no-store' in response.headers['Cache-Control']
+            pms.store.remove(pms.source.id)
+            with pytest.raises(HTTPError):
+                urlopen(poster, timeout=3)
+
+
+def test_kodi_directory_to_pinned_library_and_hub_resume_uses_only_local_routes(plugin, registered, tmp_path):
+    pms = registered
+    with closing(Host(tmp_path)) as host:
+        host.start()
+
+        def listing(action):
+            plugin.rows.clear()
+            action()
+            assert plugin.ended[-1][1] == {'succeeded': True, 'cacheToDisc': False}
+            for url, row, _ in plugin.rows:
+                assert 'fixture-' not in url + str(row.art) and pms.base not in url + str(row.art)
+            return [(dict(parse_qsl(urlsplit(url).query)), row, folder) for url, row, folder in plugin.rows]
+
+        root = listing(lambda: execute(17, dict(action='browse', source=pms.source.id), pms.store, plugin.module.item))
+        assert len(root) == 6 and all(folder for _, _, folder in root)
+        library = root[-1][0]
+        assert library['parent'] == 'folder:section_1'
+        first = listing(lambda: plugin.module.execute(17, library))
+        assert len(first) == 21 and first[-1][0]['page'] == '2' and first[-1][2]
+        second = listing(lambda: plugin.module.execute(17, first[-1][0]))
+        assert second[0][0]['id'] == '20' and second[0][1].info['year'] == 2025
+        pinned = listing(lambda: execute_home_rail(17, dict(section='library', provider='plex',
+                                                           source=pms.source.id, library='section_1')))
+        assert len(pinned) == 20 and pinned[0][0]['id'] == '0'
+        [(params, card, is_folder)] = listing(lambda: execute_home_rail(17, dict(section='resume', provider='plex')))
+        assert not is_folder and params['id'] == '42' and params['resume_mode'] == 'resume'
+        assert card.properties['IsPlayable'] == 'true' and card.properties['PercentPlayed'] == '42'
+        assert not any('/library/metadata/42' in path for _, path, *_ in pms.calls)
+        plugin.module.execute(17, params)
+        assert plugin.resolved[-1][:2] == (17, True)
+        played = plugin.resolved[-1][2]
+        assert '/stream/' in played.path and 'fixture-' not in played.path and '|' not in played.path
+        assert float(played.properties['StartOffset']) == 42
+        assert not pms.writes and not (tmp_path / 'media-index.sqlite3').exists()
+        assert not list(tmp_path.rglob('MyVideos*.db'))
 
 
 def test_standard_directory_cards_one_read_per_page_and_safe_art(pms):
@@ -252,6 +420,8 @@ def test_notifications_are_invalidations_only_and_avoid_playing_chatter():
     assert notification(event('stopped', '8'), '7') is None
     assert notification(event('playing'), '7') is None
     assert notification(dict(NotificationContainer=dict(type='timeline',
-        TimelineEntry=[dict(itemID=9, state=5), dict(itemID=9, state=9)])), '7') == ('LibraryChanged', ['9'])
+        TimelineEntry=[dict(itemID=9, state=5), dict(itemID=9, state=9)])), '7') == ('LibraryRemoved', ['9'])
+    assert notification(dict(NotificationContainer=dict(type='timeline',
+        TimelineEntry=[dict(itemID=9, state=5)])), '7') == ('LibraryChanged', ['9'])
     assert notification(dict(NotificationContainer=dict(type='timeline',
         TimelineEntry=[dict(itemID='bad/id', state=5)])), '7') is None
