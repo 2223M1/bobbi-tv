@@ -100,7 +100,7 @@ def test_startup_does_not_schedule_removed_background_refresh(tmp_path, monkeypa
     host.refresh = host.refresh_worker = None
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
         Player=lambda: SimpleNamespace(isPlaying=lambda: playback[0]),
-        Monitor=lambda: SimpleNamespace(waitForAbort=lambda _: True),
+        Monitor=lambda: SimpleNamespace(abortRequested=lambda: False, waitForAbort=lambda _: True),
         getGlobalIdleTime=lambda: 60, log=lambda *args: None, LOGINFO=1))
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Window=lambda _: SimpleNamespace(
         getProperty=lambda key: properties.get(key, ''),
@@ -119,7 +119,7 @@ def test_startup_does_not_schedule_removed_background_refresh(tmp_path, monkeypa
         configure=lambda *a, **k: None))
     monkeypatch.setitem(sys.modules, 'lib.services.standard_playback', SimpleNamespace(
         StandardPlayback=lambda host: None))
-    runtime.main()
+    runtime.main(sys.modules['xbmc'].Monitor())
     assert closed == [True]
     assert host.idle_probe() is True and host.playing is False
     playback[0] = True

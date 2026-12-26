@@ -155,7 +155,7 @@ def composition(database, monkeypatch):
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
         log=lambda value, level: state.reports.append(value), LOGINFO=1,
         Player=lambda: SimpleNamespace(isPlaying=lambda: False),
-        Monitor=lambda: SimpleNamespace(waitForAbort=lambda seconds: True)))
+        Monitor=lambda: SimpleNamespace(abortRequested=lambda: False, waitForAbort=lambda seconds: True)))
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Window=lambda number: object()))
     monkeypatch.setitem(sys.modules, 'xbmcaddon', SimpleNamespace(Addon=lambda name:
         SimpleNamespace(getSetting=lambda key: '')))
@@ -187,7 +187,7 @@ def composition(database, monkeypatch):
 
 
 def test_portable_composition_injects_fixed_root_adapter(composition):
-    composition.subject.main()
+    composition.subject.main(sys.modules['xbmc'].Monitor())
     state = composition.state
     assert state.started and state.playback and state.closed
     assert len(state.created) == 1
@@ -211,7 +211,7 @@ def test_history_composition_failure_does_not_stop_portable_playback(composition
         raise failure('controlled history assembly failure')
 
     monkeypatch.setattr(composition.storage, 'PickleDatabase', unavailable)
-    composition.subject.main()
+    composition.subject.main(sys.modules['xbmc'].Monitor())
     state = composition.state
     assert attempted == [composition.binding.root('plugin.video.bobbi')]
     assert state.created[0]['file_history'] is None
