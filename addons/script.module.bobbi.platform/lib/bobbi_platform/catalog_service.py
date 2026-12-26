@@ -2,6 +2,7 @@
 from collections import deque, OrderedDict
 import sqlite3
 from threading import Event, Lock, Thread
+from uuid import uuid4
 
 from bobbi_core.media_library_index import (
     FRONTIER_PROOF_VERSION,
@@ -51,6 +52,7 @@ class CatalogService:
                  catalog_titles=None):
         self.root, self.pans, self.playing = root, pans, playing
         self.catalog_titles = catalog_titles
+        self._wall_session = uuid4().hex
         self.profile_current, self.profile_revoked = profile_current, Event()
         self.index = MediaIndex(root / 'media-index.sqlite3', file_facts=file_facts)
         try:
@@ -111,7 +113,7 @@ class CatalogService:
         store = self._registry()
         try:
             self.index.retain_sources([row['id'] for row in store.directories()] +
-                [source.id for source in store.sources() if source.kind == 'vfs'])
+                [source.id for source in store.sources(kind='vfs')])
         finally:
             store.close()
 
@@ -128,6 +130,9 @@ class CatalogService:
     def query(self, expected, **args):
         # Names are presentation only. Keep the allowlisted Registry partition
         # local; never attach credentials/locations or read the remote tree.
+        query = args.get('query')
+        if not isinstance(query, dict) or query.get('view') not in ('files', 'supplements'):
+            return self.index.query(expected, **args)
         store = self._registry()
         try:
             if expected.get('reference_kind') in PATH_KINDS:
@@ -139,6 +144,67 @@ class CatalogService:
         finally:
             store.close()
         return self.index.query(expected, source_names=source_names, **args)
+
+    def visible_sources(self, stamp=None):
+        """Resolve registered, currently owned sources with no directory or server IO."""
+        from bobbi_core.catalog_query import VisibleSources, opaque
+        from .pan_accounts import scope
+        from .scan_sources import LocalPort, MountedPort
+        from .network_sources import NetworkPort
+        self._profile()
+        self.mounted.live()
+        owners, names, accounts, revisions = {}, {}, {}, {}
+        store = Registry(self.root / 'libraries.sqlite3', read_only=True, timeout=.15)
+        try:
+            version = store.db.execute('PRAGMA data_version').fetchone()
+            for row in store.directories():
+                provider = row['provider']
+                if provider not in accounts:
+                    try:
+                        accounts[provider] = scope(self.pans.accounts.snapshot(provider), provider, authenticated=True)
+                    except (OSError, ValueError):
+                        accounts[provider] = None
+                current = accounts[provider]
+                if current and current['account_id'] == row['account_id']:
+                    owners[row['id']], names[row['id']] = current, row['name']
+            paths = store.sources(kind='vfs')
+            mounts = self.mounted.port.mounts() if paths else ()
+            for source in paths:
+                try:
+                    _, revision = store.source_snapshot(source.id)
+                except ValueError:
+                    continue  # A legacy source needs its own migration before joining a mixed listing.
+                try:
+                    current = dict(NetworkPort.source_scope(source), generation=revision)
+                except ValueError:
+                    try:
+                        current = MountedPort.source_snapshot(source, mounts)
+                        if (not current['generation'] and
+                                not self.index.has_mounted_items(source.id, current['namespace'])):
+                            current = LocalPort.source_snapshot(source, mounts)
+                    except ValueError:
+                        continue
+                owners[source.id], names[source.id] = current, source.name
+                revisions[source.id] = revision
+            if version != store.db.execute('PRAGMA data_version').fetchone():
+                raise ValueError('CATALOG_AUTHORITY_CHANGED')
+        finally:
+            store.close()
+        self._profile()
+        fingerprint = opaque(self._wall_session, [
+            (key, sorted(owners[key].items()), names[key], revisions.get(key)) for key in sorted(owners)])
+        if stamp is not None and stamp != fingerprint:
+            raise ValueError('CATALOG_AUTHORITY_CHANGED')
+        return VisibleSources(owners, names, fingerprint)
+
+    def _wall(self, query=None, stamp=None, cursor=None, limit=20):
+        if stamp is None and (cursor is not None or query and (
+                type(query) is not dict or query.get('parent_entity_id') or query.get('view', 'works') != 'works')):
+            raise ValueError('CATALOG_AUTHORITY_CHANGED')
+        visible = self.visible_sources(stamp)
+        result = self.index.query(None, query=query, cursor=cursor, limit=limit, wall=visible)
+        self.visible_sources(visible.stamp)
+        return result
 
     def source_observation(self, expected, source_id):
         observation = self.index.source_observation(expected, source_id)
@@ -773,6 +839,13 @@ class CatalogService:
 
     def dispatch(self, action, body):
         self._profile()
+        if action == 'catalog_wall' and set(body) <= {'query', 'cursor', 'limit', 'stamp'}:
+            return self._wall(**body)
+        if action == 'catalog_wall_check' and set(body) == {'stamp'}:
+            from .catalog_routes import scope_key
+            visible = self.visible_sources(identifier(body['stamp'], 64))
+            return dict(current=True, scopes={
+                owner['provider']: scope_key(owner) for owner, _ in visible.groups() if 'provider' in owner})
         if isinstance(action, str) and action.startswith(('catalog_mount_', 'catalog_local_', 'catalog_network_')):
             return self.mounted.dispatch(action, body)
         expected = self._guard(body.get('expected'))

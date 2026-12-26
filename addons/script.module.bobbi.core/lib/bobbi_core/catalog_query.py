@@ -5,6 +5,7 @@ text, not serialized FileRefs. Only MediaIndex owns writes to these tables.
 """
 from bobbi_core.typed_ref import KINDS as PATH_KINDS
 from collections import OrderedDict
+from dataclasses import dataclass
 import hashlib
 import json
 import re
@@ -68,6 +69,36 @@ def revision_key(value):
     if value.get('reference_kind') in PATH_KINDS:
         return scope_key(value)
     return (value['provider'], value['account_id'], '')
+
+
+@dataclass(frozen=True)
+class VisibleSources:
+    """One Host-captured read. Never construct this from URL or RPC arguments."""
+    owners: dict  # Registered source id -> current account or typed source scope.
+    names: dict
+    stamp: str
+
+    def permissions(self):
+        for source, owner in self.owners.items():
+            provider, account, namespace = revision_key(owner)
+            yield source, provider, account, namespace or None, owner.get('generation', '')
+
+    def groups(self):
+        grouped = {}
+        for source, owner in self.owners.items():
+            _, names = grouped.setdefault(revision_key(owner), (owner, {}))
+            names[source] = self.names[source]
+        return tuple(grouped.values())
+
+    def sql(self, bind):
+        """One allowlist for pages, variants and the public ownership overlay."""
+        values = ','.join('(' + ','.join(map(bind, row)) + ')' for row in self.permissions())
+        prefix = 'visible(source,provider,account,namespace,generation) AS (VALUES ' + values + ')'
+        visible = ('EXISTS(SELECT 1 FROM memberships wm JOIN catalog_sources ws ON ws.source=wm.source '
+                   'JOIN visible v ON v.source=wm.source WHERE wm.file=p.id AND wm.available=1 AND ws.active=1 '
+                   'AND v.provider=p.provider AND v.account=p.account AND (v.namespace IS NULL OR v.namespace=p.namespace) '
+                   "AND (v.provider!='network_path' OR v.generation=p.authority_generation))")
+        return prefix, visible
 
 
 def parameters(value):
@@ -221,59 +252,80 @@ class CatalogQuery:
                 result['items'].append(item)
             return result
 
-    def holdings(self, expected, identities):
-        """Confirmed public identities in one SQL batch; membership is not a file."""
+    def holdings(self, expected, identities, *, wall=None):
+        """Public identities in one SQL batch; membership never grants playback."""
         if (type(identities) is not list or not 1 <= len(identities) <= DEFAULT_LIMIT or
                 any(type(key) is not str or not re.fullmatch(r'tmdb:(movie|tv):[1-9]\d{0,8}', key)
                     for key in identities)):
             raise ValueError('CATALOG_PAGE_INVALID')
-        where, args = self._partition(expected)
+        prefix = ''
+        if wall:
+            if not wall.owners:
+                return dict(items=[dict(metadata_key=key, state='unknown', file_count=None)
+                                   for key in dict.fromkeys(identities)])
+            args = []
+            def bind(value):
+                args.append(value)
+                return '?'
+            sources, visible = wall.sql(bind)
+            prefix = 'WITH ' + sources + ' '
+            where = visible
+        else:
+            where, args = self._partition(expected)
         with self.index.lock:
             # An absent/unbuilt local index is unknown, not evidence of no files.
-            known = bool(self.index.db.execute('SELECT 1 FROM catalog_rows p WHERE ' + where +
+            known = bool(self.index.db.execute(prefix + 'SELECT 1 FROM catalog_rows p WHERE ' + where +
                 ' LIMIT 1', args).fetchone())
-            rows = self.index.db.execute('SELECT p.metadata_key,p.work_id,COUNT(DISTINCT p.id) AS file_count,'
+            keys = list(dict.fromkeys(identities))
+            rows = self.index.db.execute(prefix + 'SELECT p.metadata_key,p.work_id,COUNT(DISTINCT p.id) AS file_count,'
                 'COUNT(DISTINCT p.episode_id) AS episode_count FROM catalog_rows p WHERE ' + where +
                 " AND p.review_state IN ('confirmed','auto_matched') AND NOT EXISTS(SELECT 1 FROM file_supplements s WHERE s.file=p.id) AND p.metadata_key IN (" +
-                ','.join('?' for _ in identities) + ') GROUP BY p.metadata_key,p.work_id', args + identities).fetchall()
+                ','.join('?' for _ in keys) + ') AND p.work_id IN (' + ','.join('?' for _ in keys) +
+                ') GROUP BY p.metadata_key,p.work_id', args + keys + list(map(work_id, keys))).fetchall()
             found = {row['metadata_key']: dict(metadata_key=row['metadata_key'], entity_id=row['work_id'],
                 entity_kind='work', media_kind=row['metadata_key'].split(':')[1],
                 file_count=row['file_count'], episode_count=row['episode_count'], state='observed') for row in rows}
             return dict(items=[found.get(key, dict(metadata_key=key, state='not_indexed' if known else 'unknown',
                 file_count=0 if known else None)) for key in dict.fromkeys(identities)])
 
-    def query(self, expected, query=None, cursor=None, limit=DEFAULT_LIMIT, source_names=None):
+    def query(self, expected, query=None, cursor=None, limit=DEFAULT_LIMIT, source_names=None, *, wall=None):
         query = parameters({} if query is None else query)
         if type(limit) is not int or not 1 <= limit <= MAX_LIMIT:
             raise ValueError('CATALOG_PAGE_INVALID')
         if cursor is not None and (type(cursor) is not str or not re.fullmatch('[0-9a-f]{32}', cursor)):
             raise ValueError('CATALOG_CURSOR_STALE')
-        scope = scope_key(expected)
+        if wall and (query['view'] == 'supplements' or query.get('source_id')):
+            raise ValueError('CATALOG_QUERY_INVALID')
+        scope = ('wall', wall.stamp) if wall else scope_key(expected)
         digest = opaque(query)
         with self.index.lock:
             db = self.index.db
             meta = db.execute('SELECT generation,revision FROM catalog_meta WHERE singleton=1').fetchone()
-            revision = self.index.scope_revision(expected)
+            revision = meta['revision'] if wall else self.index.scope_revision(expected)
             # Mount availability is an observation, not the descriptor scope.
-            binding = (scope, digest, meta['generation'], revision, expected.get('generation'))
+            binding = (scope, digest, meta['generation'], revision, None if wall else expected.get('generation'))
             after = None
             if cursor:
                 saved = self.cursors.get(cursor)
                 if saved is None or saved[0] != binding or self.clock() >= saved[2]:
                     raise ValueError('CATALOG_CURSOR_STALE')
                 after = saved[1]
-            if query['parent_entity_id']:
+            if not wall and query['parent_entity_id']:
                 query['parent_entity_id'] = _parent(db, expected, query['parent_entity_id'])
-            sql, args = self._sql(expected, query, after, limit + 1)
-            rows = db.execute(sql, args).fetchall()
             result = dict(schema=1, items=[], next_cursor=None,
                           projection_revision=revision, truncated=False)
+            if wall:
+                result['stamp'] = wall.stamp
+                if not wall.owners:
+                    return result
+            sql, args = self._sql(expected, query, after, limit + 1, wall)
+            rows = db.execute(sql, args).fetchall()
             continuation = uuid4().hex
             size = len(wire(dict(result, next_cursor=continuation)))
             last = None
             file_view = query['view'] in ('files', 'supplements')
-            details = self._file_details(db, rows[:limit], source_names or {}, expected) if file_view else {}
-            descriptions = self._server_descriptions(db, rows[:limit], expected) if not file_view and query['view'] == 'works' else {}
+            details = self._file_details(db, rows[:limit], source_names or {}, expected, wall) if file_view else {}
+            descriptions = self._server_descriptions(db, rows[:limit], expected) if not wall and query['view'] == 'works' else {}
             for row in rows[:limit]:
                 item = self._summary(row, query['view'])
                 if row['entity_id'] in descriptions:
@@ -320,7 +372,7 @@ class CatalogQuery:
                 result[ids[row['file']]] = value
         return result
 
-    def _file_details(self, db, rows, source_names, expected):
+    def _file_details(self, db, rows, source_names, expected, wall=None):
         # Decode only the bounded file page. Works/seasons/episodes retain the
         # scalar read path; no new schema or second metadata authority is needed.
         ids = [row['entity_id'] for row in rows]
@@ -328,15 +380,24 @@ class CatalogQuery:
             return {}
         marks = ','.join('?' for _ in ids)
         names = {identifier: [] for identifier in ids}
-        totals = {row['file']: row['total'] for row in db.execute(
-            'SELECT file,COUNT(*) AS total FROM memberships WHERE file IN (' + marks + ') GROUP BY file', ids)}
-        # Removed registrations remain historical memberships. Bound retrieval
-        # as well as output, even after many add/remove cycles over years.
-        source_select = ('SELECT file,source FROM (SELECT m.file,m.source FROM memberships m '
-            'LEFT JOIN catalog_sources s ON s.source=m.source WHERE m.file=? '
-            'ORDER BY COALESCE(s.active,0) DESC,m.source LIMIT 3)')
-        sources_sql = ' UNION ALL '.join(source_select for _ in ids)
-        for membership in db.execute(sources_sql, ids):
+        if wall:
+            # The Registry has at most 32 sources. Retired memberships never
+            # contribute even a count or a label to this cross-account page.
+            source_names = wall.names
+            sources = db.execute('SELECT m.file,m.source FROM memberships m '
+                'JOIN catalog_sources s ON s.source=m.source WHERE s.active=1 AND m.available=1 '
+                'AND m.file IN (' + marks + ') AND m.source IN (' + ','.join('?' for _ in wall.owners)
+                + ') ORDER BY m.source', ids + list(wall.owners))
+            totals = {}
+        else:
+            totals = {row['file']: row['total'] for row in db.execute(
+                'SELECT file,COUNT(*) AS total FROM memberships WHERE file IN (' + marks + ') GROUP BY file', ids)}
+            # Single-account management retains historical membership counts.
+            source_select = ('SELECT file,source FROM (SELECT m.file,m.source FROM memberships m '
+                'LEFT JOIN catalog_sources s ON s.source=m.source WHERE m.file=? '
+                'ORDER BY COALESCE(s.active,0) DESC,m.source LIMIT 3)')
+            sources = db.execute(' UNION ALL '.join(source_select for _ in ids), ids)
+        for membership in sources:
             source = membership['source']
             names[membership['file']].append((source, source_names.get(source, '已移除或未命名来源')))
         references = db.execute('SELECT o.id,o.ref,r.mapping,r.revision,r.candidates,r.provenance,s.detail AS supplement_detail FROM (SELECT id,ref FROM objects WHERE id IN (' + marks +
@@ -348,10 +409,19 @@ class CatalogQuery:
             mapping = json.loads(row['mapping']) if row['mapping'] else {}
             version = (mapping or {}).get('version') or ''
             sources = names[row['id']]
+            if wall:
+                file_scope = ((ref['reference_kind'], ref['source_id'], ref['namespace'])
+                              if 'reference_kind' in ref else (ref['provider'], ref['account_id'], ''))
+                sources = [(key, name) for key, name in sources if revision_key(wall.owners[key]) == file_scope]
+                if not sources:
+                    raise ValueError('CATALOG_AUTHORITY_CHANGED')
+                totals[row['id']] = len(sources)
             detail = dict(file_name=ref['name'][:160], file_size=ref['size'], version_label=version[:80],
                 review_revision=row['revision'], observation_key=opaque(ref),
                 sources=[dict(id=source, name=name[:80]) for source, name in sources[:3]],
                 source_total=totals.get(row['id'], 0), _detail_truncated=len(version) > 80 or totals.get(row['id'], 0) > 3 or any(len(name) > 80 for _, name in sources))
+            if wall:
+                detail['owner'] = dict(wall.owners[sources[0][0]])
             from .disc_media import disc_entry
             disc = disc_entry(ref.get('relative', ''))
             if disc:
@@ -410,7 +480,7 @@ class CatalogQuery:
             metadata_key=row['metadata_key'], year=row['year'], art={})
 
     @staticmethod
-    def _sql(expected, query, after, fetch_limit):
+    def _sql(expected, query, after, fetch_limit, wall=None):
         view = query['view']
         key = {'works': 'work_id', 'seasons': 'season_id', 'episodes': 'episode_id', 'files': 'id', 'supplements': 'id'}[view]
         args = {}
@@ -418,15 +488,24 @@ class CatalogQuery:
             name = 'v' + str(len(args))
             args[name] = value
             return ':' + name
-        provider, account = scope_key(expected)[:2]
-        conditions = ['p.provider=' + bind(provider), 'p.account=' + bind(account), 'p.' + key + ' IS NOT NULL']
+        prefix = ''
+        conditions = ['p.' + key + ' IS NOT NULL']
+        if wall:
+            sources, visible = wall.sql(bind)
+            prefix = sources + ', '
+            # Filter *before* grouping, ordering and paging. An old account's
+            # opposite title, availability or version count must not leak in.
+            conditions += ["p.review_state!='ignored'", visible]
+        else:
+            provider, account = scope_key(expected)[:2]
+            conditions += ['p.provider=' + bind(provider), 'p.account=' + bind(account)]
         if view != 'supplements':
             # The flat review workbench still reaches every original file.
             # Filtering a work/season/episode's versions must not turn extras
             # back into main-media files merely because a state was selected.
             if not (view == 'files' and query.get('review_state') and not query.get('parent_entity_id')):
                 conditions.append('NOT EXISTS(SELECT 1 FROM file_supplements s WHERE s.file=p.id)')
-        if expected.get('reference_kind') in PATH_KINDS:
+        if not wall and expected.get('reference_kind') in PATH_KINDS:
             conditions.append('p.namespace=' + bind(expected['namespace']))
         for field, column in (('review_state', 'review_state'), ('media_kind', 'media_kind')):
             if query[field] is not None:
@@ -434,8 +513,9 @@ class CatalogQuery:
         if query['source_id']:
             conditions.append('EXISTS(SELECT 1 FROM memberships f WHERE f.file=p.id AND f.source=' + bind(query['source_id']) + ')')
         if query['text']:
-            pattern = '%' + query['text'].replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
-            conditions.append("p.search_text LIKE " + bind(pattern) + " ESCAPE '\\'")
+            # Both strings are already NFKC/casefold. Filter literal text
+            # before expensive membership checks, including '%' and '_'.
+            conditions.insert(0, 'instr(p.search_text,' + bind(query['text']) + ')>0')
         parent = query['parent_entity_id']
         if parent:
             parent_arg = bind(parent)
@@ -456,7 +536,13 @@ class CatalogQuery:
             "WHERE m.file=p.id AND s.active=1) THEN 'observed_absent' "
             "WHEN EXISTS(SELECT 1 FROM memberships m WHERE m.file=p.id) THEN 'source_unavailable' "
             "ELSE 'unverified' END")
-        if expected.get('reference_kind') in PATH_KINDS:
+        if wall:
+            availability = ("CASE WHEN p.provider='mounted_path' AND EXISTS(SELECT 1 FROM visible v "
+                "WHERE v.source=p.account AND v.generation='') THEN 'source_unavailable' "
+                "WHEN p.provider IN ('mounted_path','local_path') AND EXISTS(SELECT 1 FROM visible v "
+                "WHERE v.source=p.account AND v.generation!=p.authority_generation) THEN 'unverified' "
+                "ELSE 'observed_present' END")
+        elif expected.get('reference_kind') in PATH_KINDS:
             generation = expected.get('generation', '')
             if generation:
                 # Only hex digests produced by the mounted port reach this
@@ -476,16 +562,21 @@ class CatalogQuery:
             sort = {'name':'MIN(p.title_sort)', 'recent_added':'-COALESCE(MAX(p.first_seen),0)', 'recent_edited':'-MAX(p.updated)'}[query['sort']]
             if query['sort'] == 'name' and view in ('seasons','episodes'):
                 sort = "printf('%06d:%06d',MIN(p.season),COALESCE(MIN(p.episode),0))"
-        if view == 'works' and query['sort'] == 'name' and not query['text']:
-            # Walk the title index up to the page limit. The first matching
+        if view == 'works' and query['sort'] in ('name', 'recent_added') and not query['text']:
+            # Walk the sort index up to the page limit. The first matching
             # variant represents each work, including ties and mixed labels.
             # Looking up peers by work avoids sorting every episode on every page.
-            page = ('SELECT p.work_id AS entity_id,p.title_sort AS sort_key '
-                    'FROM catalog_rows p INDEXED BY catalog_rows_scope WHERE ' + where)
+            ordered = 'catalog_rows_title' if wall else 'catalog_rows_scope'
+            first = 'p.title_sort'
+            if query['sort'] == 'recent_added':
+                ordered, first = 'catalog_rows_added', '-COALESCE(p.first_seen,0)'
+            peer_first = first.replace('p.', 'peer.')
+            page = (f'SELECT p.work_id AS entity_id,{first} AS sort_key '
+                    f'FROM catalog_rows p INDEXED BY {ordered} WHERE ' + where)
             if after is not None:
-                page += f' AND (p.title_sort,p.work_id)>({bind(after[0])},{bind(after[1])})'
+                page += f' AND ({first},p.work_id)>({bind(after[0])},{bind(after[1])})'
             page += (' AND NOT EXISTS(SELECT 1 FROM catalog_rows peer INDEXED BY catalog_rows_identity '
-                     'WHERE peer.work_id=p.work_id AND (peer.title_sort,peer.id)<(p.title_sort,p.id) '
+                     f'WHERE peer.work_id=p.work_id AND ({peer_first},peer.id)<({first},p.id) '
                      'AND ' + where.replace('p.', 'peer.') + ')')
         else:
             page = f'SELECT p.{key} AS entity_id,{sort} AS sort_key FROM catalog_rows p WHERE {where}'
@@ -496,14 +587,16 @@ class CatalogQuery:
         # Limit entity keys before hydrating files or counting memberships. Reapply exactly
         # the same filters so a different scope, extra or non-matching variant cannot leak in.
         page += ' ORDER BY sort_key,entity_id LIMIT ' + bind(fetch_limit)
-        sql = (f'WITH page AS ({page}), filtered AS (SELECT p.*,k.sort_key page_sort,{availability} AS availability '
+        sql = (f'WITH {prefix}page AS ({page}), filtered AS (SELECT p.*,k.sort_key page_sort,{availability} AS availability '
                f'FROM page k CROSS JOIN catalog_rows p ON p.{key}=k.entity_id WHERE {where})')
         # Count source memberships separately. Joining them into file aggregation
         # repeats the correlated presence checks once per historical membership.
         sql += (', source_counts AS (SELECT p.' + key + ' AS entity_id,'
             'COUNT(DISTINCT CASE WHEN m.available=1 AND s.active=1 THEN m.source END) AS source_count '
             'FROM filtered p LEFT JOIN memberships m ON m.file=p.id '
-            'LEFT JOIN catalog_sources s ON s.source=m.source GROUP BY p.' + key + ')')
+            'LEFT JOIN catalog_sources s ON s.source=m.source ' +
+            ('JOIN visible v ON v.source=m.source AND v.provider=p.provider AND v.account=p.account ' if wall else '') +
+            'GROUP BY p.' + key + ')')
         sql += (', grouped AS (SELECT p.' + key + ' AS entity_id,MIN(p.title) AS title,MIN(p.filename) AS filename,'
             'MIN(p.media_kind) AS media_kind,MIN(p.season) AS season,MIN(p.episode) AS episode,'
             'MIN(p.id) AS only_file,MIN(p.metadata_key) AS metadata_key,MIN(p.year) AS year,'

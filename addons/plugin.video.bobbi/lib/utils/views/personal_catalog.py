@@ -11,7 +11,7 @@ from bobbi_core.server_ref import PROVIDERS as SERVER_PROVIDERS
 FILTER_CHOICES = {
     'media_kind': ('作品类型', ((None, '全部类型'), ('movie', '电影'), ('tv', '剧集'), ('unknown', '未分类'))),
     'review_state': ('整理状态', ((None, '全部状态'), ('unmatched', '待匹配'), ('ambiguous', '身份不明确'),
-        ('proposed', '文件名建议'), ('confirmed', '人工确认'), ('ignored', '已忽略'))),
+        ('proposed', '文件名建议'), ('confirmed', '人工确认'), ('ignored', '已忽略'), ('auto_matched', '自动匹配'))),
     'availability': ('来源状态', ((None, '全部来源状态'), ('observed_present', '已收录'),
         ('observed_absent', '来源未发现此文件'), ('source_unavailable', '来源暂不可用'), ('unverified', '需重新扫描'))),
     'sort': ('排序', (('name', '按名称'), ('recent_added', '最近添加'), ('recent_edited', '最近整理'))),
@@ -345,8 +345,9 @@ def file_progress(items, account, history):
         try:
             row = record(history[identifier])
             ref = row['file_ref']
-            if (ref['id'] != identifier or ref['provider'] != account['provider']
-                    or ref['account_id'] != account['account_id']):
+            owner = account or item['owner']
+            if (ref['id'] != identifier or ref['provider'] != owner.get('provider')
+                    or ref['account_id'] != owner.get('account_id')):
                 continue
             if item.get('history_key'):
                 from bobbi_core.catalog_query import opaque
@@ -363,19 +364,19 @@ def file_progress(items, account, history):
     return result
 
 
-def card_target(card, account, query=None, projection_revision=None):
+def card_target(card, account, query=None, projection_revision=None, *, wall_stamp=None):
     identifier, kind = card.get('entity_id'), card.get('entity_kind')
     if type(identifier) is not str or not re.fullmatch('[0-9a-f]{64}', identifier):
         raise ValueError('CATALOG_REPLY_INVALID')
-    base = scope_params(account)
     if kind == 'file':
-        return route(action='personal_catalog_play', object_id=identifier, **base), False
+        return route(action='personal_catalog_play', object_id=identifier, **scope_params(account)), False
+    base = dict(wall='1', stamp=wall_stamp) if wall_stamp else scope_params(account)
     views = {'work': 'seasons' if card.get('media_kind') == 'tv' else 'files',
              'season': 'episodes', 'episode': 'files'}
     if kind not in views:
         raise ValueError('CATALOG_REPLY_INVALID')
     filters = {key: value for key, value in (query or {}).items() if key in FILTER_FIELDS}
-    if (account.get('reference_kind') not in TYPED_KINDS
+    if (not wall_stamp and account.get('reference_kind') not in TYPED_KINDS
             and (kind == 'work' and card.get('media_kind') == 'movie' or kind == 'episode')
             and card.get('variant_count') == 1 and card.get('available_count') == 1
             and card.get('review_state') == 'confirmed' and card.get('availability') == 'observed_present'
@@ -386,12 +387,12 @@ def card_target(card, account, query=None, projection_revision=None):
                  **base, **filters), True
 
 
-def variants_target(card, account, query=None):
+def variants_target(card, account, query=None, *, wall_stamp=None):
     if card['entity_kind'] not in ('work', 'episode') or card.get('media_kind') not in ('movie', 'tv'):
         return None
     filters = {key: value for key, value in (query or {}).items() if key in FILTER_FIELDS}
-    return route(action='personal_catalog', view='files', parent_entity_id=card['entity_id'],
-                 **scope_params(account), **filters)
+    base = dict(wall='1', stamp=wall_stamp) if wall_stamp else scope_params(account)
+    return route(action='personal_catalog', view='files', parent_entity_id=card['entity_id'], **base, **filters)
 
 
 def file_size(value):
@@ -404,10 +405,10 @@ def _append_page(entry, account, query, page, mode, source_name=''):
     from bobbi_platform.pan_accounts import ALL_NAMES as NAMES
     revision = page.get('projection_revision', '')
     rail = mode == 'rail'
-    mounted = account.get('reference_kind') in TYPED_KINDS
-    presentation_scope = scope_key(account)
+    wall_stamp = page['stamp'] if account is None else None
+    single_scope = account
     history = {}
-    if not mounted and any(row.get('entity_kind') == 'file' for row in page['items']):
+    if any(row.get('entity_kind') == 'file' and (account or row['owner']).get('provider') for row in page['items']):
         from lib.db.file_history import FileHistory, KEY
         try:
             history = FileHistory().database.get_key_checked(KEY) or {}
@@ -419,13 +420,16 @@ def _append_page(entry, account, query, page, mode, source_name=''):
         'unverified': _tr(91333, '需重新扫描')}
     projections = {}  # One immutable work/season view per directory render.
     for card in page['items']:
-        target, folder = card_target(card, account, query, revision)
+        account = single_scope or card.get('owner')
+        mounted = account and account.get('reference_kind') in TYPED_KINDS
+        presentation_scope = scope_key(account) if account else wall_stamp
+        target, folder = card_target(card, account, query, revision, wall_stamp=wall_stamp)
         if mode == 'review' and card['entity_kind'] == 'file':
             target = route(action='personal_catalog_manage', object_id=card['entity_id'],
                            source_id=query.get('source_id'), **scope_params(account))
         title = card['display_title']
         detail = availability.get(card.get('availability'), _tr(91333, '需重新扫描'))
-        if mode == 'review':
+        if mode == 'review' or card.get('review_state') == 'auto_matched':
             detail = _review_label(card.get('review_state')) + ' · ' + detail
         if card['entity_kind'] != 'file':
             detail += _tr(91608, ' · %d 个文件版本') % card.get('variant_count', 0)
@@ -435,8 +439,16 @@ def _append_page(entry, account, query, page, mode, source_name=''):
             from bobbi_core.server_ref import resumable
             if not mounted and account['provider'] != 'emby' and not resumable(account):
                 detail += _tr(91612, ' · 从头播放，历史进度仅供查看')
-            from bobbi_core.catalog_display import file_description
+            from bobbi_core.catalog_display import file_description, filename_specs
             descriptions = [file_description(card)]
+            specs = filename_specs(card.get('disc_title') or card.get('file_name', ''))
+            if specs:
+                descriptions.insert(0, specs)
+            if card.get('disc') in ('BDMV', 'DVD'):
+                descriptions.insert(0, card['disc'])
+                if card.get('disc_title'):
+                    title = card['disc_title'] + ' · ' + card['disc']
+                    card = dict(card, display_title=title)
             sources = card.get('sources') or []
             descriptions.extend(row['name'] for row in sources)
             if card.get('source_total', 0) > len(sources):
@@ -449,10 +461,12 @@ def _append_page(entry, account, query, page, mode, source_name=''):
             'Bobbi.Review.State': card.get('review_state', ''),
             'Bobbi.Catalog.MediaKind': card.get('media_kind', 'unknown'),
             'Bobbi.Title.zh': title}
-        variants = variants_target(card, account, query)
-        if variants and variants != target:
+        if card['entity_kind'] == 'file' and specs:
+            properties['Bobbi.Catalog.FilenameSpecs'] = specs
+        variants = variants_target(card, account, query, wall_stamp=wall_stamp)
+        if variants:
             properties['Bobbi.Catalog.Variants'] = variants
-        if card['entity_kind'] in ('file', 'work') and not card.get('supplement'):
+        if account and card['entity_kind'] in ('file', 'work') and not card.get('supplement'):
             properties['Bobbi.Catalog.Supplements'] = route(action='personal_catalog', view='supplements',
                 parent_entity_id=card['entity_id'], **scope_params(account))
         if card.get('supplement'):
@@ -461,7 +475,7 @@ def _append_page(entry, account, query, page, mode, source_name=''):
             detail += _tr(91615, ' · %s：%s') % (supplement_label(supplement['kind']), supplement['title'])
             if supplement.get('state') != 'confirmed':
                 detail += _tr(91616, ' · 主作品或版本已变化，请核对关联')
-        if rail and not mounted:
+        if rail and account and not mounted:
             properties['node.visible'] = ('String.IsEqual(Window(Home).Property(Bobbi.Rail.Scope.%s),%s)'
                 % ('115.personal' if account['provider'] == '115' else account['provider'], presentation_scope))
         if card['entity_id'] in progress:
@@ -504,7 +518,7 @@ def _append_page(entry, account, query, page, mode, source_name=''):
             item.addContextMenuItems([(_tr(91622, '选择文件版本'), 'ActivateWindow(Videos,"' + variants + '",return)')])
         if properties.get('Bobbi.Catalog.Supplements') and hasattr(item, 'addContextMenuItems'):
             item.addContextMenuItems([(_tr(91629, '我的补充内容'), 'ActivateWindow(Videos,"' + properties['Bobbi.Catalog.Supplements'] + '",return)')])
-        if not rail and hasattr(item, 'addContextMenuItems'):
+        if not rail and not wall_stamp and hasattr(item, 'addContextMenuItems'):
             item.addContextMenuItems([(_tr(91599, '筛选与排序'), 'RunPlugin(' + filter_target(
                 account, query, review=mode == 'review') + ')'),
                 (_tr(91562, '保存为常用视图'), 'RunPlugin(' + route(action='personal_catalog_manage',
@@ -517,6 +531,52 @@ def _flush_metadata():
         flush()
     except (ImportError, AttributeError, ValueError, RuntimeError):
         pass
+
+
+def _wall_page(params, handle, binding, rpc, entry, rows):
+    """One local page and one ownership recheck. No source pickers or navigation side effects."""
+    import xbmc
+    import xbmcplugin
+    rail = params.get('mode') == 'rail'
+    query = {key: params[key] for key in FILTER_FIELDS + ('view', 'parent_entity_id') if params.get(key)}
+    query.setdefault('view', 'works')
+    query.setdefault('sort', 'recent_added' if rail else 'name')
+    request = dict(query=query, stamp=params.get('stamp'), cursor=params.get('cursor'))
+    try:
+        page = rpc('catalog_wall', request)
+    except ValueError as error:
+        if str(error) != 'CATALOG_CURSOR_STALE' or not request['cursor']:
+            raise
+        page = rpc('catalog_wall', dict(request, cursor=None))
+    stamp = page['stamp']
+    if not re.fullmatch('[a-f0-9]{64}', stamp):
+        raise ValueError('CATALOG_REPLY_INVALID')
+    _append_page(entry, None, query, page, params.get('mode', ''))
+    if page.get('next_cursor') and not rail:
+        entry(_tr(91255, '下一页'), route(action='personal_catalog', wall='1', stamp=stamp,
+              cursor=page['next_cursor'], **query), properties={'Bobbi.NextPage': 'true'})
+    if not rows and not rail and not query.get('parent_entity_id'):
+        entry(_tr(92009, '片库还没有收录作品'), route(action='personal_catalog', mode='index_sources'))
+    _flush_metadata()
+    if rail:
+        from lib.cinema.frontend_contract import apply_rail_state
+        apply_rail_state(rows, 'ready' if rows else 'empty', revision=page['projection_revision'], scope=stamp)
+    checked = rpc('catalog_wall_check', dict(stamp=stamp))
+    if not checked.get('current') or xbmc.Monitor().abortRequested():
+        return xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
+    if rail and checked.get('scopes'):
+        # The existing HomeRailLifecycle clears these properties immediately
+        # on logout. No mixed card may survive loss of even one contributor.
+        gate = ' + '.join('String.IsEqual(Window(Home).Property(Bobbi.Rail.Scope.%s),%s)' %
+            ('115.personal' if provider == '115' else provider, token)
+            for provider, token in checked['scopes'].items())
+        for _, item, _ in rows:
+            item.setProperty('node.visible', gate)
+    binding.require_current()
+    xbmcplugin.setPluginCategory(handle, _tr(91601, '全部作品'))
+    xbmcplugin.setContent(handle, {'seasons': 'seasons', 'episodes': 'episodes'}.get(query['view'], 'videos'))
+    xbmcplugin.addDirectoryItems(handle, rows, len(rows))
+    return xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
 
 
 _READ_ERRORS = (OSError, RuntimeError, ValueError, TypeError, KeyError)
@@ -719,6 +779,8 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
             from bobbi_platform.paths import ProfileBinding
             return _search_indexes(params, handle, ProfileBinding(), rpc, entry, rows)
         binding, rpc = _profile_rpc(rpc)
+        if params.get('wall') == '1':
+            return _wall_page(params, handle, binding, rpc, entry, rows)
         if (rail and not params.get('provider') and not params.get('source')) or mode == 'saved':
             from lib.utils.views.catalog_saved_views import current, resolve
             saved = current(params.get('view_id') if mode == 'saved' else None)
@@ -741,6 +803,8 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
             params = dict(params, provider=accounts[0]['provider'], scope=scope_key(accounts[0]))
         if not mounted and not params.get('provider'):
             if not rail and mode != 'index_sources':
+                if (accounts or mounts) and mode != 'owned':
+                    entry(_tr(91601, '全部作品'), route(action='personal_catalog', wall='1'))
                 entry(_tr(91581, '常用视图'), route(action='personal_catalog', mode='views'))
             for account in accounts:
                 entry(NAMES.get(account['provider'], account['provider']), route(
@@ -926,6 +990,8 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
             xbmcplugin.addDirectoryItems(handle, rows, len(rows))
             xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
             return
+        if params.get('wall') == '1' and params.get('parent_entity_id'):
+            return xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
         message = (_tr(91637, '常用视图仍保留；请从常用视图管理重命名或删除，或在当前来源重新筛选并更新此视图。') if saved_error else
                    _tr(91638, '账号已变化，请返回片库重新选择。') if str(error) in ('PAN_ACCOUNT_CHANGED', 'PAN_LOGIN_REQUIRED')
                    else _tr(91639, '片库暂不可用，原文件、观看记录与已保存的整理结果仍保留。'))
@@ -942,6 +1008,9 @@ def _tr(po_id, zh_text):
 
 
 def _review_label(state_key):
+    if state_key == 'auto_matched':
+        from bobbi_platform.catalog_ui import _lbl
+        return _lbl(state_key)
     mapping = {
         'unmatched': (91323, '待匹配'),
         'ambiguous': (91324, '身份不明确'),
@@ -970,6 +1039,7 @@ def _filter_choices():
             ('proposed', _tr(91325, '文件名建议')),
             ('confirmed', _tr(91326, '人工确认')),
             ('ignored', _tr(91327, '已忽略')),
+            ('auto_matched', _review_label('auto_matched')),
         )),
         'availability': (_tr(91328, '来源状态'), (
             (None, _tr(91329, '全部来源状态')),
