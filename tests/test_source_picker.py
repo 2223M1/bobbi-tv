@@ -54,7 +54,8 @@ class Window:
 
 @pytest.fixture
 def skin(monkeypatch):
-    def make(label, label2):
+    def make(label, label2, *, offscreen):
+        assert offscreen
         return NS(label=label, label2=label2, setArt=lambda art:None)
     monkeypatch.setitem(sys.modules,'xbmcgui',NS(WindowXMLDialog=Window,ListItem=make))
     monkeypatch.setitem(sys.modules,'xbmc',NS(getSkinDir=lambda:'skin.bobbi.cinema'))
@@ -65,6 +66,7 @@ def test_page_memory_and_stale_click(monkeypatch, skin):
     def drive(w):
         w.onInit()
         assert w.focus == 9810 and w.actions.pos == 4
+        assert w.navigation.rows[0].label2 and w.actions.rows[0].label2
         w.onAction(NS(getId=lambda:92))
         assert w.focus == 9800 and not w.closed
         w.navigation.selectItem(1)
@@ -145,3 +147,29 @@ def test_picker_geometry_and_reduced_motion():
     for row in page.iter('control'):
         if row.findtext('scroll') == 'true':
             assert '!Skin.HasSetting(BobbiReduceMotion)' in row.findtext('visible')
+
+
+def test_one_language_read_for_the_source_menu_and_fresh_language_after_reopen(monkeypatch):
+    lookups = []
+    def english():
+        lookups.append('language')
+        return len(lookups) == 2
+    monkeypatch.setattr(model, 'is_english', english)
+    assert model.setup([True], True)[0].title == '快速添加'
+    assert model.setup([], False)[0].title == 'Quick Add'
+    assert model.setup([], False)[0].title == '快速添加'
+    assert lookups == ['language'] * 3
+
+
+def test_source_ui_import_does_not_pull_in_disk_catalog_or_database_modules(tmp_path):
+    import subprocess
+    script = """
+import sys
+sys.path.insert(0, sys.argv[1])
+initial = set(sys.modules)
+from bobbi_platform import source_sections, cd2_mounts
+assert not {'pathlib', 'sqlite3', 'http.server', 'requests', 'bobbi_platform.libraries'} & (sys.modules.keys() - initial)
+assert source_sections.setup([], False)[0].rows[0].key == 'paste'
+"""
+    subprocess.run([sys.executable, '-I', '-B', '-c', script,
+                    str(ROOT / 'script.module.bobbi.platform/lib')], cwd=tmp_path, check=True, timeout=10)

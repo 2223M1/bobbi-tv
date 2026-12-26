@@ -5,7 +5,7 @@ from .i18n import tr
 
 
 Row = namedtuple('Row', 'key title detail icon')
-Section = namedtuple('Section', 'key title caption icon rows')
+Section = namedtuple('Section', 'key title detail icon rows')
 
 
 def available():
@@ -28,6 +28,17 @@ def _text(value):
 
 def _icon(name):
     return 'bobbi/glass/icons/' + name + '.png'
+
+
+def _items(rows):
+    # Populate each list before passing it to Kodi in one GUI operation.
+    import xbmcgui
+    items = []
+    for row in rows:
+        item = xbmcgui.ListItem(label=_text(row.title), label2=_text(row.detail), offscreen=True)
+        item.setArt({'icon': _icon(row.icon)})
+        items.append(item)
+    return items
 
 
 def select(title, sections, focus=None):
@@ -54,10 +65,7 @@ def select(title, sections, focus=None):
                 self.navigation = self.getControl(left)
                 self.actions = self.getControl(right)
                 self.navigation.reset()
-                for s in sections:
-                    item = xbmcgui.ListItem(label=_text(s.title), label2=_text(s.caption))
-                    item.setArt({'icon': _icon(s.icon)})
-                    self.navigation.addItem(item)
+                self.navigation.addItems(_items(sections))
                 page, action = focus or (sections[0].key, None)
                 self.navigation.selectItem(_index(sections, page))
                 self.positions[page] = action
@@ -78,13 +86,8 @@ def select(title, sections, focus=None):
                     self.positions[former.key] = former.rows[pos].key
             section = sections[nav]
             self.shown = nav
-            items = []
-            for row in section.rows:
-                item = xbmcgui.ListItem(label=_text(row.title), label2=_text(row.detail))
-                item.setArt({'icon': _icon(row.icon)})
-                items.append(item)
             self.actions.reset()
-            self.actions.addItems(items)
+            self.actions.addItems(_items(section.rows))
             self.actions.selectItem(_index(section.rows, self.positions.get(section.key)))
 
         def onFocus(self, control_id):

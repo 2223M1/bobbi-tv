@@ -3,7 +3,7 @@
 Mount presence is not an account/session or readability check. Kodi's current
 namespace is authoritative, including bind mounts exposed by a container.
 """
-from pathlib import Path, PurePosixPath
+import posixpath
 import re
 
 MAX_BYTES = 1024 * 1024
@@ -33,7 +33,7 @@ def parse_mounts(text):
         if (not path.startswith('/') or path == '/' or len(path) > 2048
                 or any(ord(c) < 32 or ord(c) == 127 for c in path)
                 or any(c in path for c in ('\\', '|'))
-                or '..' in path.split('/') or str(PurePosixPath(path)) != path):
+                or '..' in path.split('/') or posixpath.normpath(path) != path):
             continue
         mounts.add(path)
         if len(mounts) > MAX_MOUNTS:
@@ -43,7 +43,7 @@ def parse_mounts(text):
 
 def discover():
     try:
-        with Path('/proc/self/mountinfo').open('r', encoding='utf-8') as stream:
+        with open('/proc/self/mountinfo', encoding='utf-8') as stream:
             return parse_mounts(stream.read(MAX_BYTES + 1))
     except (OSError, UnicodeError, ValueError):
         return ()

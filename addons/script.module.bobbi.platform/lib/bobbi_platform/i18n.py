@@ -9,13 +9,10 @@ Strict invariants:
   path + mtime, never pinned to one locale) when ``xbmcaddon`` is stubbed in
   headless tests or unavailable.
 """
-import json
-from pathlib import Path
 import re
 
 _PO_CACHE = {}
 _GUI_LOCALE_CACHE = {}
-_ADDONS_ROOT = Path(__file__).resolve().parents[3]
 _ENTRY_RE = re.compile(
     r'msgctxt\s+"#(\d+)"(?:\s*\n(?:#[^\n]*\n)*)\s*msgid\s+((?:"(?:[^"\\]|\\.)*"\s*\n?)+)(?:#[^\n]*\n)*\s*msgstr\s+((?:"(?:[^"\\]|\\.)*"\s*\n?)+)',
     re.MULTILINE,
@@ -36,6 +33,7 @@ def _unquote(block):
 
 def parse_po_file(po_path):
     """Parse a Kodi ``strings.po`` file into ``{int_id: (msgid, msgstr)}``."""
+    from pathlib import Path
     path = Path(po_path)
     try:
         stat = path.stat()
@@ -84,6 +82,7 @@ def _guisettings_fallback_locale():
     try:
         import xml.etree.ElementTree as ET
         import xbmcvfs
+        from pathlib import Path
         gui_path = Path(xbmcvfs.translatePath('special://profile/guisettings.xml'))
         st = gui_path.stat()
     except Exception:
@@ -162,7 +161,8 @@ def action_labels(zh, en):
 def addon_po_string(addon_id, msg_id, lang=None):
     """Lookup ``msg_id`` directly from shipped ``strings.po`` for ``addon_id``."""
     lang = lang or current_locale()
-    base = _ADDONS_ROOT / addon_id / 'resources' / 'language'
+    from pathlib import Path
+    base = Path(__file__).resolve().parents[3] / addon_id / 'resources' / 'language'
     code = int(msg_id)
     if lang == 'zh_cn':
         for candidate in (

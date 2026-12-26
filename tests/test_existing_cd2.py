@@ -36,7 +36,7 @@ def test_invalid_or_unrelated_mounts_are_not_offered(text):
 def test_missing_proc_file_does_not_block_other_platforms(monkeypatch):
     def missing(*args, **kwargs):
         raise FileNotFoundError()
-    monkeypatch.setattr(cd2_mounts.Path, 'open', missing)
+    monkeypatch.setattr(cd2_mounts, 'open', missing, raising=False)
     assert cd2_mounts.discover() == ()
 
 
