@@ -545,6 +545,9 @@ class MediaIndex:
                     self.db.execute('INSERT OR IGNORE INTO temp.scan_point_observations VALUES(?,?)',
                         (run['id'], reference['id']))
             if ref_changed:
+                # Point selection rechecks file bytes, not the previous file's
+                # NFO or title-cache match. A later scan can read them again.
+                self._refresh_evidence(reference, {}, None, replaced=True)
                 self.db.execute('UPDATE object_times SET updated=? WHERE file=?', (self.now(), reference['id']))
                 catalog_query.project(self.db, reference['id'])
             if ref_changed or restored.rowcount:
@@ -909,7 +912,7 @@ class MediaIndex:
     def _refresh_evidence(self, ref, descriptions, evidence, *, replaced=False):
         """Refresh only observed hints. Never overwrite a user's mapping or revision."""
         file = ref['id']
-        row = self.db.execute('SELECT candidates,provenance FROM reviews WHERE file=?', (file,)).fetchone()
+        row = self.db.execute('SELECT candidates,provenance,state,reason FROM reviews WHERE file=?', (file,)).fetchone()
         if row is not None and not replaced and file not in descriptions and evidence is None:
             return False
         if row is None or replaced:
@@ -917,8 +920,12 @@ class MediaIndex:
         else:
             candidates = json.loads(row['candidates'])
         if evidence is not None:
+            # Expiration or eviction of a public display cache does not erase
+            # the last exact match for an unchanged private file. Contradictory
+            # aliases, a new NFO or a changed observation still replace it.
+            incoming = evidence.get(file) or [c for c in candidates if c.get('origin') == 'public_cache']
             candidates = [c for c in candidates if c.get('origin') not in ('nfo', 'public_cache')]
-            candidates.extend(evidence.get(file, ()))
+            candidates.extend(incoming)
         if file in descriptions:
             from .server_description import replace_candidate
             candidates = replace_candidate(candidates, descriptions[file])
@@ -926,7 +933,8 @@ class MediaIndex:
         if row is None:
             self.db.execute("INSERT INTO reviews VALUES(?,?,?,?,0,NULL,'filename')",
                             (file, state, reason, after))
-        elif row['candidates'] == after:
+        elif row['candidates'] == after and not (replaced and row['provenance'] != 'manual'
+                                                 and (state, reason) != (row['state'], row['reason'])):
             return False
         elif replaced and row['provenance'] != 'manual':
             self.db.execute('UPDATE reviews SET candidates=?,state=?,reason=? WHERE file=?',
@@ -1332,11 +1340,12 @@ class MediaIndex:
     @staticmethod
     def _public(item):
         ref = item['file_ref']
-        if item['provenance'] != 'manual':
+        origin = review.description_origin(item)
+        if origin != 'manual':
             from .catalog_match import automatic
             from .server_description import effective
             candidates = item['candidates']
-            match = automatic(ref, candidates, effective(candidates, item['provenance'], ref.get('provider')))
+            match = automatic(ref, candidates, effective(candidates, origin, ref.get('provider')))
             if match:
                 item = dict(item, state=match['state'], reason=match['reason'])
                 if match.get('mapping'):
@@ -1382,14 +1391,16 @@ class MediaIndex:
                 try:
                     cmd = review.command(raw)
                     item = self._item(cmd['file_id'], expected)
-                    state, after = self._target(cmd, item)
+                    edited = self._edited(cmd, item)
                     from .catalog_supplements import stored, target, summary
                     relation = target(self, expected, cmd, item)
                     from .catalog_segments import target as segments_target, summary as segments_summary
                     segments = segments_target(self, expected, cmd, item)
+                    before, after = self._public(item), self._public(edited)
                     result = dict(status='ready' if item['revision'] == cmd['expected_revision'] else 'conflict',
-                        file=self._public(item)['file'], revision=item['revision'], before=item['mapping'],
-                        after=after, before_state=item['state'], after_state=state, action=cmd['action'])
+                        file=before['file'], revision=item['revision'], before=before.get('automatic') or item['mapping'],
+                        after=after.get('automatic') or after['mapping'], before_state=before['state'],
+                        after_state=after['state'], action=cmd['action'])
                     if relation or item.get('supplement') or cmd['action'] in ('supplement', 'detach_supplement'):
                         result.update(before_supplement=item.get('supplement'), after_supplement=summary(self, expected, relation))
                     if segments or item.get('segments') or cmd['action'] == 'segments':
@@ -1402,7 +1413,33 @@ class MediaIndex:
             raise ValueError('CATALOG_REPLY_LIMIT')
         return result
 
+    def _edited(self, cmd, item):
+        """Compute the same review for preview and apply. Only the latter persists it."""
+        state, after = self._target(cmd, item)
+        provenance, reason = 'manual', 'MANUAL_METADATA_ONLY'
+        if cmd['action'] == 'confirm_match':
+            reason = 'MANUAL_MATCH_APPROVAL'
+        elif cmd['action'] == 'undo' and item['reason'] == 'MANUAL_MATCH_APPROVAL':
+            state, reason, _ = review.suggestion(item['file_ref']['name'])
+            if item.get('segments') or item.get('supplement'):
+                reason = 'MANUAL_ANNOTATIONS'
+            else:
+                provenance = 'filename'
+        elif (cmd['action'] in ('supplement', 'detach_supplement', 'segments', 'undo')
+              and review.description_origin(item) != 'manual' and not after):
+            reason = 'MANUAL_ANNOTATIONS'
+        return dict(item, state=state, mapping=after, provenance=provenance, reason=reason)
+
     def _target(self, cmd, item):
+        if cmd['action'] == 'confirm_match':
+            # Automatic evidence can change without advancing the manual edit
+            # revision. Bind both the displayed match and the exact observation.
+            current = self._public(item)
+            value = current.get('automatic')
+            if (not current['available'] or not value or
+                    catalog_query.opaque(current['file']['observation_key'], value) != cmd['mapping']['candidate_key']):
+                raise ValueError('CATALOG_FILE_CHANGED')
+            return 'confirmed', value
         if cmd['action'] == 'restore_description':
             value = cmd['mapping']
             # Checking the imported observation again inside the transaction
@@ -1457,7 +1494,8 @@ class MediaIndex:
                     if item['revision'] != cmd['expected_revision']:
                         result = dict(status='conflict', revision=item['revision'])
                     else:
-                        state, after = self._target(cmd, item)
+                        edited = self._edited(cmd, item)
+                        state, after = edited['state'], edited['mapping']
                         from .catalog_supplements import stored, target, write
                         relation_before = stored(self, cmd['file_id'])
                         relation_after = target(self, expected, cmd, item)
@@ -1468,8 +1506,9 @@ class MediaIndex:
                         self.db.execute('INSERT INTO review_changes VALUES(?,?,?,?,?,?)',
                             (cmd['file_id'], revision, item['state'], encode(item['mapping']) if item['mapping'] else None,
                              state, encode(after) if after else None))
-                        self.db.execute("UPDATE reviews SET state=?,mapping=?,revision=?,provenance='manual',reason='MANUAL_METADATA_ONLY' WHERE file=?",
-                            (state, encode(after) if after else None, revision, cmd['file_id']))
+                        self.db.execute('UPDATE reviews SET state=?,mapping=?,revision=?,provenance=?,reason=? WHERE file=?',
+                            (state, encode(after) if after else None, revision,
+                             edited['provenance'], edited['reason'], cmd['file_id']))
                         write(self, cmd['file_id'], revision, relation_before, relation_after)
                         write_segments(self, cmd['file_id'], revision, segments_before, segments_after)
                         # The newest 32 revisions suffice for bounded per-file undo.

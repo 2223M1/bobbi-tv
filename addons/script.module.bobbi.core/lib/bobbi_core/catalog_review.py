@@ -6,7 +6,12 @@ from uuid import uuid4
 
 from .filename_semantics import parse_filename
 
-STATES = ('unmatched', 'ambiguous', 'proposed', 'confirmed', 'ignored')
+STATES = ('unmatched', 'ambiguous', 'proposed', 'auto_matched', 'confirmed', 'ignored')
+
+
+def description_origin(record):
+    """A manual segment or supplement alone does not turn a match into an edit."""
+    return 'filename' if record['reason'] == 'MANUAL_ANNOTATIONS' else record['provenance']
 
 
 def text(value, maximum=240):
@@ -58,11 +63,19 @@ def command(value):
     if (type(value) is not dict or set(value) != {'file_id', 'expected_revision', 'action', 'mapping'}
             or type(value['file_id']) is not str or not re.fullmatch('[0-9a-f]{64}', value['file_id'])
             or type(value['expected_revision']) is not int or value['expected_revision'] < 0
-            or value['action'] not in ('confirm', 'unbind', 'ignore', 'undo', 'supplement', 'detach_supplement', 'segments', 'restore_description')):
+            or value['action'] not in ('confirm', 'confirm_match', 'unbind', 'ignore', 'undo',
+                                       'supplement', 'detach_supplement', 'segments', 'restore_description')):
         raise ValueError('CATALOG_REVIEW_INVALID')
     result = dict(value)
     if value['action'] == 'confirm':
         result['mapping'] = mapping(value['mapping'])
+    elif value['action'] == 'confirm_match':
+        evidence = value['mapping']
+        if (type(evidence) is not dict or set(evidence) != {'candidate_key'}
+                or type(evidence['candidate_key']) is not str
+                or not re.fullmatch('[0-9a-f]{64}', evidence['candidate_key'])):
+            raise ValueError('CATALOG_REVIEW_INVALID')
+        result['mapping'] = dict(evidence)
     elif value['action'] == 'supplement':
         from .catalog_supplements import descriptor
         result['mapping'] = descriptor(value['mapping'])

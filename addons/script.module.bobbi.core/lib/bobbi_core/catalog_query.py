@@ -4,6 +4,7 @@ No JSON1/FTS extension is required. Contains searches scan normalized scalar
 text, not serialized FileRefs. Only MediaIndex owns writes to these tables.
 """
 from bobbi_core.typed_ref import KINDS as PATH_KINDS
+from .catalog_review import STATES, description_origin
 from collections import OrderedDict
 from dataclasses import dataclass
 import hashlib
@@ -20,7 +21,6 @@ CURSOR_SECONDS = 600
 PROJECTION_SCHEMA = 8  # Public work keys, private file identity and review evidence.
 VIEWS = ('works', 'seasons', 'episodes', 'files', 'supplements')
 AVAILABILITY = ('observed_present', 'observed_absent', 'source_unavailable', 'unverified')
-STATES = ('unmatched', 'ambiguous', 'proposed', 'auto_matched', 'confirmed', 'ignored')
 ROW_SCHEMA = ('id TEXT PRIMARY KEY,provider TEXT NOT NULL,account TEXT NOT NULL,'
     'work_id TEXT NOT NULL,season_id TEXT,episode_id TEXT,title TEXT NOT NULL,'
     'filename TEXT NOT NULL,title_sort TEXT NOT NULL,search_text TEXT NOT NULL,'
@@ -139,7 +139,7 @@ def create_projection(db, table='catalog_rows'):
                'provider TEXT NOT NULL,account TEXT NOT NULL,current TEXT NOT NULL) WITHOUT ROWID')
 
 
-PROJECT_ROWS = ('SELECT o.id,o.provider,o.account,o.ref,r.state,r.mapping,r.candidates,r.provenance,t.first_seen,t.updated '
+PROJECT_ROWS = ('SELECT o.id,o.provider,o.account,o.ref,r.state,r.mapping,r.candidates,r.provenance,r.reason,t.first_seen,t.updated '
         "FROM (SELECT id,provider,account,ref FROM objects UNION ALL SELECT id,'mounted_path',source,ref FROM typed_objects) o "
         'LEFT JOIN reviews r ON r.file=o.id LEFT JOIN object_times t ON t.file=o.id ')
 
@@ -163,11 +163,12 @@ def project(db, file_id, table='catalog_rows', row=None):
     year = next(iter(years)) if len(years) == 1 else None
     from .server_description import effective
     state = row['state']
-    description = effective(candidates, row['provenance'], provider)
+    origin = description_origin(row)
+    description = effective(candidates, origin, provider)
     if description:
         title = description['title'] or title
         year = description['year']  # Missing current server year is unknown, not an old claim.
-    if not mapping and row['provenance'] != 'manual':
+    if not mapping and origin != 'manual':
         nfo = next((c['description'] for c in candidates if c.get('origin') == 'nfo'), None)
         if nfo:
             title, year = nfo.get('title') or title, nfo.get('year') or year
@@ -374,9 +375,9 @@ class CatalogQuery:
         if not ids:
             return {}
         result = {}
-        for row in db.execute('SELECT file,candidates,provenance FROM reviews WHERE file IN (' +
+        for row in db.execute('SELECT file,candidates,provenance,reason FROM reviews WHERE file IN (' +
                               ','.join('?' for _ in ids) + ')', list(ids)):
-            value = effective(json.loads(row['candidates']), row['provenance'], expected['provider'])
+            value = effective(json.loads(row['candidates']), description_origin(row), expected['provider'])
             if value:
                 result[ids[row['file']]] = value
         return result
@@ -409,7 +410,7 @@ class CatalogQuery:
         for membership in sources:
             source = membership['source']
             names[membership['file']].append((source, source_names.get(source, '已移除或未命名来源')))
-        references = db.execute('SELECT o.id,o.ref,r.mapping,r.revision,r.candidates,r.provenance,s.detail AS supplement_detail FROM (SELECT id,ref FROM objects WHERE id IN (' + marks +
+        references = db.execute('SELECT o.id,o.ref,r.mapping,r.revision,r.candidates,r.provenance,r.reason,s.detail AS supplement_detail FROM (SELECT id,ref FROM objects WHERE id IN (' + marks +
             ') UNION ALL SELECT id,ref FROM typed_objects WHERE id IN (' + marks +
             ')) o JOIN reviews r ON r.file=o.id LEFT JOIN file_supplements s ON s.file=o.id', ids + ids)
         result, native_refs = {}, []
@@ -439,7 +440,7 @@ class CatalogQuery:
             elif ref['name'].lower().endswith('.iso'):
                 detail['disc'] = 'ISO'
             from .server_description import effective
-            description = effective(json.loads(row['candidates']), row['provenance'], ref.get('provider'))
+            description = effective(json.loads(row['candidates']), description_origin(row), ref.get('provider'))
             if description:
                 detail['server_description'] = description
             if ref.get('reference_kind') != 'mounted_path' and 'provider' in ref:

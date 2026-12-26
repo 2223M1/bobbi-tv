@@ -82,9 +82,9 @@ class PublicTitles:
             title, year = release_title(name, kind)
         except ValueError:
             return None
-        identifier = self.entries.get((kind, title, year))
-        if identifier and year is not None:
-            return dict(kind=kind, tmdb_id=identifier, year=year)
+        key = (kind, title, year)
+        if year is not None and key in self.entries:
+            return dict(kind=kind, tmdb_id=self.entries[key], year=year)
 
 
 def _display_title(name):
@@ -125,10 +125,10 @@ def automatic(ref, candidates, description):
         claims.append(('server', 'movie', int(movie_id)))
     claims.extend(('tag', tag_kind.lower() or kind, int(number)) for tag_kind, number in tags)
     cached = evidence.get('public_cache')
-    if cached:
+    if cached and cached.get('tmdb_id'):
         claims.append(('public_cache', cached['kind'], cached['tmdb_id']))
     if not claims:
-        return None
+        return conflict if cached else None
     origin, media, identifier = claims[0]
     if (media != kind or nfo.get('kind', kind) != kind
             or server.get('item_type') == 'episode' and kind != 'tv'

@@ -109,7 +109,9 @@ def review_item(dialog, expected, item, source_id=None, context=None, *, candida
     binding.require_current()
     candidate = None
     if choice == 10 and automatic:
-        action, value = 'confirm', automatic
+        from bobbi_core.catalog_query import opaque
+        action = 'confirm_match'
+        value = dict(candidate_key=opaque(item['file']['observation_key'], automatic))
     elif choice in (0, 6):
         candidate = choose_candidate(dialog, item, candidate_tools=candidate_tools)
         if candidate is None:
@@ -127,7 +129,16 @@ def review_item(dialog, expected, item, source_id=None, context=None, *, candida
         action = 'confirm'
     elif choice == 1:
         evidence = item.get('candidates') or []
-        detail = item['file']['parent'] + '\n' + item['reason']
+        reasons = {
+            'nfo': _t(None, '本机 NFO 作品编号', 'Local NFO work ID'),
+            'tag': _t(None, '文件名中的 TMDb 编号', 'TMDb ID in filename'),
+            'server': _t(None, '媒体服务器提供的电影编号', 'Movie ID from media server'),
+            'public_cache': _t(None, '本机缓存中的片名和年份唯一匹配', 'Unique cached title and year'),
+            'IDENTITY_CONFLICT': _t(None, '作品编号或季集有冲突，请人工核对。', 'Conflicting work or episode details. Review manually.'),
+        }
+        detail = item['file']['parent'] + '\n' + reasons.get(item['reason'], item['reason'])
+        if automatic:
+            detail += '\n' + _mapping_description(automatic)
         if evidence and evidence[0].get('season') is not None:
             detail += _t(None, '\n文件名提示 S%02dE%02d（尚未证明作品身份）', '\nFilename hint S%02dE%02d (work identity unverified)') % (evidence[0]['season'], evidence[0]['episode'])
         if item['file'].get('truncated'):
@@ -460,6 +471,7 @@ def review_entries(dialog, expected, entries, invoke=None, scope_check=None, pro
             return {'complete': False, 'saved': 0, 'refresh_required': True}
         for entry, row in zip(chunk['entries'], rows):
             action = {'confirm': _t(None, '保存描述', 'Save Mapping'), 'unbind': _t(None, '解除绑定', 'Unbind'), 'ignore': _t(None, '忽略此项', 'Ignore'), 'undo': _t(None, '撤回上次修改', 'Undo'),
+                      'confirm_match': _t(None, '确认自动匹配', 'Confirm automatic match'),
                       'supplement': _t(None, '关联补充内容', 'Link Extra'), 'detach_supplement': _t(None, '移除补充内容关联', 'Unlink Extra'), 'segments': _t(None, '保存人工片段', 'Save Segments'),
                       'restore_description': _t(None, '导入人工描述与片段证据', 'Restore Mapping & Segments')}
             previews.append(_t(None, '%s\n记录修订 %s\n修改前描述 %s\n修改后描述 %s\n操作 %s · 整理状态 %s → %s', '%s\nRevision %s\nBefore %s\nAfter %s\nAction %s · State %s → %s') % (

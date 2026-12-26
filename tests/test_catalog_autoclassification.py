@@ -1,5 +1,6 @@
 """Private media enters only the captured local index. No metadata transport."""
 import json
+from types import SimpleNamespace
 from urllib.parse import unquote
 from uuid import uuid4
 
@@ -8,6 +9,9 @@ import pytest
 from bobbi_core.catalog_match import NFO_BYTES, parse_nfo
 from bobbi_core.disc_media import disc_entry
 from bobbi_platform.playback import check_media, UnsupportedPlayback
+from bobbi_platform import catalog_ui
+from bobbi_core.catalog_query import opaque
+from test_catalog_segments import segment_command
 from test_catalog_service import service, wait
 from test_local_catalog_source import files, local, prepare, scan
 from test_media_library_index import command
@@ -159,5 +163,85 @@ def test_cloud_scan_uses_only_public_ids_and_unique_cached_aliases_never_private
         assert lookups == [None, ['tmdb:movie:1']]
         assert owner.pans.calls == [('root', 1, None)]
         assert not owner.index.manual_records(account)['items']
+        owner.catalog_titles = lambda _: {}
+        owner.start_scan(account, source)
+        assert wait(owner)['state'] == 'completed'
+        row, = owner.dispatch('catalog_query', dict(expected=account,
+            query=dict(text='Film.2020')))['items']
+        assert row['metadata_key'] == 'tmdb:movie:1'
+        owner.catalog_titles = lambda _: {**cache(None), 'tmdb:movie:4': dict(
+            kind='movie', aliases=['Film'], year=2020, tmdb_id=4)}
+        owner.start_scan(account, source)
+        assert wait(owner)['state'] == 'completed'
+        row, = owner.dispatch('catalog_query', dict(expected=account,
+            query=dict(text='Film.2020')))['items']
+        assert row['metadata_key'] is None and row['review_state'] == 'ambiguous'
     finally:
         owner.close()
+
+
+@pytest.mark.parametrize('changed', ['claim', 'file'])
+def test_confirm_match_compares_the_original_candidate_and_file_inside_apply(local, changed):
+    _, _, media, _ = local
+    nfo = media / 'Movie.nfo'
+    nfo.write_bytes(b'<movie><title>Film</title><tmdbid>12</tmdbid></movie>')
+    scan(local)
+    record, = local_action(local, 'items', state='auto_matched')['items']
+    action = dict(file_id=record['file']['id'], expected_revision=0, action='confirm_match',
+                  mapping=dict(candidate_key=opaque(record['file']['observation_key'], record['automatic'])))
+    preview, = local_action(local, 'preview', commands=[action])['items']
+    assert preview['before_state'] == 'auto_matched' and preview['after_state'] == 'confirmed'
+    if changed == 'claim':
+        nfo.write_bytes(b'<movie><title>Other</title><tmdbid>19</tmdbid></movie>')
+    else:
+        (media / 'Movie.mkv').write_bytes(b'another file')
+    scan(local)
+    reply, = local_action(local, 'apply', request_id=uuid4().hex, commands=[action])['items']
+    assert reply['status'] == 'failed'
+    current = local_action(local, 'item', file_id=action['file_id'])
+    assert current['state'] == 'auto_matched' and current['mapping'] is None and current['revision'] == 0
+
+
+def test_tv_offline_approval_and_undo_use_the_same_current_candidate_and_receipts(local):
+    owner, source, media, _ = local
+    (media / 'Movie.nfo').write_bytes(b'<movie><title>Film</title><tmdbid>12</tmdbid></movie>')
+    scan(local)
+    current, = local_action(local, 'items', state='auto_matched')['items']
+    expected = local_action(local, 'scope')
+    binding = SimpleNamespace(require_current=lambda: None, root=lambda: owner.root)
+    def invoke(action, **args):
+        assert action in ('catalog_apply', 'catalog_preview')
+        return local_action(local, action[8:], **args)
+    previews = []
+    dialog = SimpleNamespace(select=lambda _, choices: len(choices) - 1, yesno=lambda *args: True,
+                             textviewer=lambda title, message: previews.append(message))
+    saved = catalog_ui.review_item(dialog, expected, current, context=(binding, invoke))
+    assert saved['complete'] and '自动匹配' in previews[0] and '人工确认' in previews[0]
+    file_id = current['file']['id']
+    record = local_action(local, 'item', file_id=file_id)
+    assert record['state'] == 'confirmed' and record['mapping'] == current['automatic']
+    assert record['provenance'] == 'manual' and 'automatic' not in record
+    undo = command(current['file'], 1, 'undo')
+    preview, = local_action(local, 'preview', commands=[undo])['items']
+    assert preview['after_state'] == 'auto_matched'
+    assert local_action(local, 'apply', request_id=uuid4().hex, commands=[undo])['items'][0]['status'] == 'applied'
+    restored = local_action(local, 'item', file_id=file_id)
+    assert restored['state'] == 'auto_matched' and restored['mapping'] is None
+    assert restored['automatic'] == current['automatic'] and restored['revision'] == 2
+    assert not owner.index.manual_records(expected)['items']
+    assert source.id == expected['source_id']
+
+
+def test_adding_a_manual_segment_does_not_approve_or_remove_the_work(local):
+    owner, _, media, _ = local
+    (media / 'Movie.nfo').write_bytes(b'<movie><title>Film</title><tmdbid>12</tmdbid></movie>')
+    scan(local)
+    current, = local_action(local, 'items', state='auto_matched')['items']
+    expected = local_action(local, 'scope')
+    edit = segment_command(owner.index, current['file'], expected=expected)
+    assert local_action(local, 'apply', request_id=uuid4().hex, commands=[edit])['items'][0]['status'] == 'applied'
+    updated, = local_action(local, 'items', state='auto_matched')['items']
+    assert updated['segments']['state'] == 'matched' and updated['mapping'] is None
+    assert updated['automatic'] == current['automatic']
+    exported, = owner.index.manual_records(expected)['items']
+    assert exported['state'] == 'unmatched' and exported['segments'] and exported['mapping'] is None
