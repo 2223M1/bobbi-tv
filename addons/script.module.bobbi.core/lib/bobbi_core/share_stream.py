@@ -742,21 +742,24 @@ class ShareStream:
             return self.account.run_if_current(account, lambda: self._register(body, account))
         return self._register(body, None)
 
-    def failure_record(self, scope, selected, transport_hash):
-        """Exact current Binding only; no resolution, registration, or IO gate."""
-        from bobbi_core.share_failure import TUPLE_FIELDS
+    def failed_start(self, account, selection, url):
+        """Return only a permanent failure of this very local transport."""
+        from bobbi_core.share_failure import PERMANENT, tuple_hash
+        transport = hashlib.sha256(url.encode('utf-8')).hexdigest()
         with self.lock:
-            entries = tuple(self.records.values())
-        matches = [entry for entry in entries if entry.scope == scope
-            and entry.transport_hash == transport_hash
-            and all(entry.body[key] == selected[key] for key in TUPLE_FIELDS)]
-        if len(matches) != 1 or matches[0].cancelled():
+            matches = [item for item in self.records.values()
+                       if item.scope == account and item.transport_hash == transport]
+        if len(matches) != 1:
             return None
         entry = matches[0]
-        outcome = entry.grant_outcome()
-        if not outcome or outcome['state'] != 'failed':
+        if entry.cancelled() or selection != tuple_hash(entry.body):
             return None
-        return entry, outcome
+        with entry.outcome_lock:
+            result = entry.outcome
+            if not result or result.get('state') != 'failed' or entry.revoked.is_set():
+                return None
+            code = result['failure']['code']
+            return code if code in PERMANENT else None
 
     def denied_proofs(self, scope, submitted):
         """Known exact failures only. Missing/evicted bindings are not failures."""

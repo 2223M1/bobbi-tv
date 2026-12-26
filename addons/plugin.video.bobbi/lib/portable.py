@@ -365,6 +365,9 @@ def manual_modal(window, base_modal):
                 raise ValueError('No exact selected direct URL')
             resolved_title = data.get('title')
             data.update(window.item_information)
+            if subtitle_data.get('_share'):
+                from bobbi_core.share_failure import tuple_hash
+                data['_share_selection'] = tuple_hash(subtitle_data['_share'])
             data['title'] = data.get('title') or resolved_title
             from lib.services.standard_playback import resolve_selected
             if manual or options.get('subtitle_download'):

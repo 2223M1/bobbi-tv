@@ -41,9 +41,6 @@ class ShareReader:
     def known_failures(self, body, *, timeout):
         return self._read('share_known_failures', body, timeout)
 
-    def failure(self, body, *, timeout):
-        return self._read('share_failure', body, timeout)
-
 
 def capture_reader(binding):
     from .runtime import bind_call

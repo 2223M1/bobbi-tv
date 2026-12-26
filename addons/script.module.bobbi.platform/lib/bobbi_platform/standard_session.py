@@ -260,6 +260,7 @@ class StandardSession:
         if row['data'].get('_pan_file'):
             row['data']['_file_history_sequence'] = row['data'].get('_file_history_sequence', 0) + 1
         data = deepcopy(row['data'])
+        data.pop('_share_selection', None)
         data.update(current_time=row['position'], total_time=row['duration'],
             progress=(100 * row['position'] / row['duration'] if row['duration'] else 0),
             terminal_reason=reason, completed=reason == 'NATURAL_EOF',
@@ -299,7 +300,8 @@ class StandardSession:
                 row['retry_at'] = self.clock() + (5, 15, 30, 30, 30)[min(row['attempts'] - 1, 4)]
         if not row or self.closed or row['cancel'].is_set() or self.current is not row:
             return
-        if row['state'] == 'submitted' and self.clock() - row['submitted_at'] >= self.START_TIMEOUT:
+        if row['state'] == 'submitted' and (row.get('start_failure')
+                or self.clock() - row['submitted_at'] >= self.START_TIMEOUT):
             # A successful Kodi submission is not evidence of an AV start.
             # Never stop a player or save an invented position on timeout.
             row['startup_expired'] = not playing

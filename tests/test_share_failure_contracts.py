@@ -1,6 +1,7 @@
 """Offline exact-share failure contracts; no device, CDN, or playback control."""
 from contextlib import closing
 from copy import deepcopy
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -27,6 +28,7 @@ from test_accounts import credential, logged_in
 
 
 ADDRESS = 'https://fixture.115cdn.com/video|User-Agent=fixture'
+LOCAL = 'http://127.0.0.1:17235/private/stream'
 SCOPE = dict(account_id='115:' + 'a' * 64, epoch=2, authenticated=True)
 SPEC = catalog._spec(dict(tmdb_id=101, mode='movies', year=2024, aliases=['Audit Movie']))
 
@@ -51,7 +53,7 @@ def failed_entry(manager=None, scope=None, category='share_revoked', stamp=None,
     def fail(*args):
         raise error
     entry = binding(fail, manager, scope, index)
-    entry.transport_hash = 'c' * 64
+    entry.transport_hash = hashlib.sha256(LOCAL.encode('utf8')).hexdigest()
     with pytest.raises(ShareError):
         entry.grant()
     return entry
@@ -151,7 +153,7 @@ def test_late_old_account_failure_cannot_poison_current_binding(tmp_path):
     with pytest.raises(ShareError):
         old.grant()
     assert old.grant_outcome()['state'] == 'pending'
-    assert resident(old).failure_record(scope, selected(), old.transport_hash) is None
+    assert resident(old).failed_start(scope, tuple_hash(selected()), LOCAL) is None
     current = binding(lambda *args: ADDRESS, manager, manager.snapshot())
     assert current.grant() == ADDRESS and current.grant_outcome()['state'] == 'ready'
     with pytest.raises(OSError, match='SHARE_STOPPED'):
@@ -186,7 +188,7 @@ def test_failure_lookup_is_readonly_does_not_take_grant_lock_or_hold_records_loc
         return original(value)
     monkeypatch.setattr(manager, 'is_current', current)
     with entry.lock:
-        assert service.failure_record(scope, selected(), entry.transport_hash) == (entry, previous)
+        assert service.failed_start(scope, tuple_hash(selected()), LOCAL) == 'share_revoked'
     assert entry.grant_outcome() is previous and entry.renewals == renewals
 
 
@@ -195,92 +197,41 @@ def test_failure_lookup_is_readonly_does_not_take_grant_lock_or_hold_records_loc
 def test_failure_lookup_requires_all_exact_tuple_fields(change):
     entry = failed_entry(scope=SCOPE)
     service = resident(entry)
-    assert service.failure_record(SCOPE, dict(selected(), **change), entry.transport_hash) is None
-    assert service.failure_record(dict(SCOPE, epoch=3), selected(), entry.transport_hash) is None
-    assert service.failure_record(SCOPE, selected(), 'e' * 64) is None
+    assert service.failed_start(SCOPE, tuple_hash(dict(selected(), **change)), LOCAL) is None
+    assert service.failed_start(dict(SCOPE, epoch=3), tuple_hash(selected()), LOCAL) is None
+    assert service.failed_start(SCOPE, tuple_hash(selected()), LOCAL+'x') is None
 
 
 def host_fixture(tmp_path):
     manager, scope = logged_in(tmp_path)
     entry = failed_entry(manager, scope, stamp=2000.0)
     host = Host(tmp_path)
-    host.runtime.close()  # Direct-dispatch tests never start a listener or leave a bound socket.
+    host.runtime.close()
     host.accounts, host.streams = manager, resident(entry)
-    owner = dict(boot_id='d' * 32, epoch=4, request_id='e' * 32,
-                 file_identity='transport:' + 'f' * 64,
-                 native_instance='11111111-2222-3333-4444-555555555555',
-                 url_sha256=entry.transport_hash)
-    message = dict(account=scope, owner=owner, selected=selected())
-    return host, entry, message
+    return host, entry, dict(account=scope)
 
 
-def test_host_routes_failure_proof_through_existing_native_owner_queue(tmp_path):
-    host, entry, message = host_fixture(tmp_path)
-    threads, requests, replies, errors = [], [], [], []
-    def owner(request):
-        requests.append(request)
-        threads.append(get_ident())
-        return dict(failed=True, receipt=message['owner'])
-    host.bind_owner(owner)
-    def query():
-        try:
-            replies.append(host.dispatch('share_failure', message))
-        except Exception as error:
-            errors.append(error)
-    worker = Thread(target=query)
-    worker.start()
-    job = host.calls.get(timeout=1)
-    host.calls.put_nowait(job)
-    host.tick()
-    worker.join(1)
-    assert not worker.is_alive() and not errors
-    assert threads == [get_ident()]
-    assert requests == [dict({key: message['owner'][key] for key in
-                        ('boot_id', 'epoch', 'request_id', 'file_identity')}, operation='startup_failure')]
-    assert entry.body['request_id'] != message['owner']['request_id']
-    assert replies == [dict(matched=True, account=message['account'], owner=message['owner'],
-        tuple_sha256=tuple_hash(message['selected']), failure=dict(code='share_revoked',
-        http_status=None, api_code=4100010, invalidation_failed=False,
-        share_state=entry.grant_outcome()['failure']['share_state']))]
-    state = replies[0]['failure']['share_state']
-    from bobbi_core.share_failure import valid_card_state, _scope_key
-    assert valid_card_state(state) and state['tuple'] == tuple_hash(message['selected'])
-    assert state['epoch'] == message['account']['epoch'] and state['account'] == _scope_key(message['account'])
-
-
-@pytest.mark.parametrize('field,value', [('boot_id', '0' * 32), ('epoch', 5),
-    ('request_id', '0' * 32), ('file_identity', 'transport:' + '0' * 64),
-    ('native_instance', '22222222-2222-3333-4444-555555555555'), ('url_sha256', '0' * 64)])
-def test_host_rejects_every_mismatched_native_receipt_field(tmp_path, monkeypatch, field, value):
-    host, entry, message = host_fixture(tmp_path)
-    receipt = dict(message['owner'], **{field: value})
-    monkeypatch.setattr(host, '_owner_request', lambda request: dict(failed=True, receipt=receipt))
-    assert host.dispatch('share_failure', message) == {'matched': False}
-
-
-def test_host_rechecks_outcome_and_account_after_owner_receipt(tmp_path, monkeypatch):
-    host, entry, message = host_fixture(tmp_path)
-    def fresh_success(request):
+@pytest.mark.parametrize('mutation', ['none', 'success', 'removed', 'changed', 'duplicate'])
+def test_failure_must_still_belong_to_the_same_transport(tmp_path, mutation):
+    host, entry, msg = host_fixture(tmp_path)
+    if mutation == 'success':
         entry._publish_outcome(dict(started=time.monotonic(), started_at=time.time(), state='ready'))
-        return dict(failed=True, receipt=message['owner'])
-    monkeypatch.setattr(host, '_owner_request', fresh_success)
-    assert host.dispatch('share_failure', message) == {'matched': False}
-    entry._publish_outcome(dict(state='failed', started=1, started_at=1,
-        failure=dict(code='share_revoked', http_status=None, api_code=None, invalidation_failed=False)))
-    def switched_account(request):
-        host.accounts.install(credential('456'), message['account'])
-        return dict(failed=True, receipt=message['owner'])
-    monkeypatch.setattr(host, '_owner_request', switched_account)
-    with pytest.raises(AccountError):
-        host.dispatch('share_failure', message)
+    elif mutation == 'removed':
+        entry.revoke()
+    elif mutation == 'changed':
+        host.accounts.install(credential('456'), msg['account'])
+    elif mutation == 'duplicate':
+        host.streams.records['collision'] = entry
+    outcome = host.streams.failed_start(msg['account'], tuple_hash(selected()), LOCAL)
+    assert outcome == ('share_revoked' if mutation == 'none' else None)
 
 
 def test_readonly_host_queries_never_create_missing_share_service(tmp_path, monkeypatch):
     host, _, message = host_fixture(tmp_path)
     host.streams = None
     monkeypatch.setattr(host, '_shares', lambda: pytest.fail('Read-only lookup constructed ShareStream'))
-    monkeypatch.setattr(host, '_owner_request', lambda request: pytest.fail('No Binding requires no owner call'))
-    assert host.dispatch('share_failure', message) == {'matched': False}
+    with pytest.raises(ValueError, match='UNSUPPORTED_ACTION'):
+        host.dispatch('share_failure', message)
     batch = [dict(tuple_sha256=tuple_hash(selected()), checked_at=2000.0)]
     assert host.dispatch('share_known_failures', dict(account=message['account'], proofs=batch)) == dict(
         account=message['account'], denied=[])

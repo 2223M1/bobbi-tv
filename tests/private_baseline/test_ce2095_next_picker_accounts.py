@@ -199,3 +199,28 @@ def test_queued_offer_expires_without_a_new_request_or_worker(scene):
     scene.owner.tick()
     assert not scene.open() and not scene.commands[1:]
     assert not scene.owner.session.worker and not scene.prompts
+
+
+@pytest.mark.parametrize('code', ['share_revoked', 'identity_changed'])
+def test_confirmed_local_share_failure_immediately_offers_a_fresh_manual_search(scene, code):
+    row = scene.owner.session.current
+    row['data']['_share_selection'] = 'e' * 64
+    seen = []
+    def failed(scope, key, url):
+        seen.append((scope, key, url))
+        return code
+    scene.owner.host.streams = NS(failed_start=failed)
+    scene.owner.tick()
+    scene.owner.tick()
+    assert scene.clock == 10 and len(scene.commands) == 1
+    assert seen == [(scene.active, 'e' * 64, scene.data['url'])]
+    assert scene.open() and len(scene.searches) == 1
+    assert all('private' not in prompt for prompt in scene.prompts)
+    assert '未确认影片' not in scene.prompts[0]
+
+
+def test_transient_or_unrelated_share_failure_never_opens_a_picker_early(scene):
+    scene.owner.session.current['data']['_share_selection'] = 'e' * 64
+    scene.owner.host.streams = NS(failed_start=lambda *args: None)
+    scene.owner.tick()
+    assert not scene.commands and scene.owner.session.current['state'] == 'submitted'

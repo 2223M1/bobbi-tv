@@ -742,7 +742,14 @@ class StandardPlayback:
                         self._prepare_after_start(self.session.current)
             except RuntimeError:
                 pass  # Opening/seeking is not evidence of end or error.
-        self.session.tick(playing=self.player.isPlaying())
+        playing = self.player.isPlaying()
+        row = self.session.current
+        if not playing and row and row['state'] == 'submitted' and row.get('picker'):
+            streams = getattr(self.host, 'streams', None)
+            selection = row['data'].get('_share_selection')
+            if streams and selection:
+                row['start_failure'] = streams.failed_start(row['account'], selection, row['data']['url'])
+        self.session.tick(playing=playing)
         row = self.session.current
         if row and row.get('picker') and row['state'] in ('ended', 'retired'):
             from lib.utils.player.next_source_picker import offer

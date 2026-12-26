@@ -46,7 +46,6 @@ def test_missing_reader_never_imports_environment_or_clears_observed_failure(mon
     session.status()
     assert session.revision == before
     assert session.entries[session.key(row)].shareFailure == 'share_revoked'
-    assert failure.read_failure(row, dict(_account=SCOPE), {}) is None
 
 
 def test_profile_change_or_host_unavailability_cannot_clear_existing_failure(tmp_path):
@@ -140,20 +139,16 @@ def test_real_qq_cached_failure_uses_supplied_reader_without_platform_lookup(tmp
 def test_diagnostic_query_is_bound_and_cannot_recapture_after_profile_change(tmp_path):
     chosen, calls = ['a'], []
     binding = ProfileBinding(lambda addon: tmp_path / chosen[0] / addon)
-    owner = dict(boot_id='a' * 32, epoch=1, request_id='b' * 32, file_identity='exact',
-                 native_instance='fixture', url_sha256='c' * 64)
-    item = dict(_account=SCOPE, ids={'tmdb_id': 101}, mode='movies')
     def read(action, body, timeout):
         calls.append((action, timeout))
-        return dict(matched=True, account=SCOPE, owner=owner, tuple_sha256=failure.tuple_hash(IDENTITY),
-            failure=dict(code='share_revoked', http_status=403, api_code=4100010, invalidation_failed=False))
+        return dict(account=SCOPE, denied=[])
     reader = ShareReader(binding, read)
-    assert failure.read_failure(card(), item, owner, reader)['code'] == 'share_revoked'
-    chosen[0] = 'b'
-    assert failure.read_failure(card(), item, owner, reader) is None
-    chosen[0] = 'a'
-    assert failure.read_failure(card(), item, owner, reader) is None
-    assert calls == [('share_failure', .3)]
+    assert reader.known_failures({}, timeout=.3)['denied'] == []
+    for profile in ('b', 'a'):
+        chosen[0] = profile
+        with pytest.raises((RuntimeError, ValueError)):
+            reader.known_failures({}, timeout=.3)
+    assert calls == [('share_known_failures', .3)]
 
 
 def test_failed_or_revoked_catalog_capture_never_submits_against_new_profile(tmp_path, monkeypatch):

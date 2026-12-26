@@ -157,7 +157,10 @@ def picker_request(owner, body):
         return {}
     if picker['step'] == 'read':
         picker['step'] = 'show'
-        return dict(media=picker['media'], reason=picker['reason'])
+        reply = dict(media=picker['media'], reason=picker['reason'])
+        if row.get('start_failure'):
+            reply['failure'] = row['start_failure']
+        return reply
     if picker['step'] == 'show':
         picker['step'] = 'confirm'
     else:
@@ -226,6 +229,8 @@ def open_picker(params):
             return False
         from lib.utils.tmdb_init import ensure_tmdb_init
         ensure_tmdb_init()
+        from bobbi_platform.i18n import is_english
+        english = is_english()
         if reply.get('reason') == 'next':
             if not get_setting('cinema_continuity_enabled', False):
                 return False
@@ -235,14 +240,21 @@ def open_picker(params):
             if not media:
                 return False
             episode = media['tv_data']
-            message = f"第{episode['season']}季第{episode['episode']}集未能自动续播。要选择片源吗？"
+            message = (f"Couldn't start S{episode['season']} E{episode['episode']}. Choose a source?" if english else
+                       f"第{episode['season']}季第{episode['episode']}集未能自动续播。要选择片源吗？")
         elif reply.get('reason') == 'start':
-            message = "未确认影片开始播放。要重新选择片源吗？"
+            if reply.get('failure'):
+                from bobbi_core.share_failure import message as share_message
+                message = share_message(reply['failure'], english=english)
+            else:
+                message = ("Playback didn't start. Choose another source?" if english else
+                           "未确认影片开始播放。要重新选择片源吗？")
         else:
             return False
         if check('show').get('allowed') is not True:
             return False
-        if not xbmcgui.Dialog().yesno('波比 TV', message, nolabel='返回', yeslabel='选择片源', autoclose=8000):
+        if not xbmcgui.Dialog().yesno('Bobbi TV' if english else '波比 TV', message,
+                nolabel='Back' if english else '返回', yeslabel='Choose source' if english else '选择片源', autoclose=8000):
             return False
         if check('confirm').get('allowed') is not True or cancelled():
             return False

@@ -460,40 +460,6 @@ class Host:
             expected = self.accounts.require_current(body['account'])
             payload = {key: value for key, value in body.items() if key != 'account'}
             return self._shares().register(payload, account=expected)
-        if action == 'share_failure':
-            import re
-            from bobbi_core.share_stream import checked
-            from bobbi_core.share_failure import TUPLE_FIELDS, tuple_hash
-            if (set(body) != {'account', 'owner', 'selected'} or type(body['owner']) is not dict
-                    or set(body['owner']) != {'boot_id', 'epoch', 'request_id', 'file_identity',
-                                              'native_instance', 'url_sha256'}
-                    or type(body['selected']) is not dict or set(body['selected']) != set(TUPLE_FIELDS)
-                    or type(body['owner']['url_sha256']) is not str
-                    or not re.fullmatch('[0-9a-f]{64}', body['owner']['url_sha256'])):
-                raise ValueError('SHARE_FAILURE_FIELDS')
-            selected = checked(dict(body['selected'], request_id='0'*32))
-            expected = self.accounts.require_current(body['account'])
-            streams = self.streams  # A diagnostic lookup never constructs a service.
-            record = streams.failure_record(expected, selected, body['owner']['url_sha256']) if streams else None
-            if record is None:
-                return {'matched': False}
-            entry, outcome = record
-            owner = {key: body['owner'][key] for key in ('boot_id', 'epoch', 'request_id', 'file_identity')}
-            fresh = self._owner_request(dict(owner, operation='startup_failure'))
-            if (type(fresh) is not dict or fresh.get('failed') is not True
-                    or fresh.get('receipt') != body['owner']):
-                return {'matched': False}
-            def publish_failure():
-                with entry.outcome_lock:
-                    if entry.outcome is not outcome or entry.revoked.is_set() or entry.diagnostic_expired():
-                        return {'matched': False}
-                    failure = {key: outcome['failure'][key]
-                               for key in ('code', 'http_status', 'api_code', 'invalidation_failed')}
-                    if 'share_state' in outcome['failure']:
-                        failure['share_state'] = dict(outcome['failure']['share_state'])
-                    return dict(matched=True, account=expected, owner=dict(body['owner']),
-                                tuple_sha256=tuple_hash(selected), failure=failure)
-            return self.accounts.run_if_current(expected, publish_failure)
         if action == 'share_known_failures':
             from bobbi_core.share_failure import proofs
             if set(body) != {'account', 'proofs'}:
@@ -677,11 +643,6 @@ class Host:
                 self._maybe_attach_emby_observer(body['data'])
             if '_verified_transport' in body:
                 raise ValueError('PRIVATE_TRANSPORT_PROOF_REQUIRED')
-            if (body.get('operation') == 'playback_presentation' and body.get('include_owner') is True
-                    and set(body) == {'operation', 'include_owner'}
-                    and self.owner is not None):
-                return dict(available=False, mode='standard', transport='standard',
-                            reason='NATIVE_KODI_INTERACTION')
             if action == 'standard_playback':
                 if body.get('operation') == 'current':
                     # Read-only; the resident rechecks the request and account
