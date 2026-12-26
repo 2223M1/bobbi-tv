@@ -231,12 +231,25 @@ class EmbySessionReporter:
             return False
         data = payload.get('data')
         meta = data.get('_owned_source') if isinstance(data, dict) else None
-        if (not isinstance(meta, dict) or meta.get('provider') not in PROVIDERS
+        if (not isinstance(meta, dict) or not isinstance(meta.get('provider'), str)
+                or meta['provider'] not in PROVIDERS
                 or not all(isinstance(meta.get(key), str) and meta[key] for key in (
                     'source_id', 'source_generation', 'server_id', 'user_id', 'item_id', 'media_source_id'))):
             return False
         req_id = payload.get('request_id')
-        if not isinstance(req_id, str) or not req_id:
+        if not isinstance(req_id, str) or not req_id or data.get('request_id', req_id) != req_id:
+            return False
+        account = data.get('_account')
+        if '_account' in data and (
+                not isinstance(account, dict) or account.get('kind') != 'emby_source'
+                or account.get('generation') != meta['source_generation']
+                or any(account.get(key) != meta[key] for key in ('provider', 'source_id', 'server_id', 'user_id'))):
+            return False
+        observed = payload.get('observed_clock', True)
+        position = payload.get('position') if observed else 0
+        duration = payload.get('duration', 0)
+        if type(observed) is not bool or any(type(value) not in (float, int) or not 0 <= value <= 864000
+                                            for value in (position, duration)):
             return False
         event_kind = payload.get('event')
         if event_kind not in ('AV_START', 'PROGRESS', 'TERMINAL'):
@@ -258,12 +271,12 @@ class EmbySessionReporter:
                 'event': event_kind,
                 'request_id': req_id,
                 'meta': deepcopy(meta),
-                'position': float(payload.get('position') or 0.0),
-                'duration': float(payload.get('duration') or 0.0),
+                'position': float(position),
+                'duration': float(duration),
                 'paused': bool(payload.get('paused', False)),
                 'trigger': str(payload.get('trigger') or 'TimeUpdate'),
                 'reason': str(payload.get('reason') or ''),
-                'observed_clock': bool(payload.get('observed_clock', True)),
+                'observed_clock': observed,
                 'queued_at': self.clock(),
             }
             if event_kind == 'TERMINAL':
@@ -528,7 +541,8 @@ class EmbySessionReporter:
                 raise PanError('PAN_ACCOUNT_CHANGED')
             with self._lock:
                 live = self._sessions.get(req_id)
-                if (self._done.is_set() or live is not None and live.get('server_superseded')
+                if (self._done.is_set()
+                        or live is not None and (live.get('server_superseded') or live.get('meta') != meta)
                         or pending is not None and self._pending_stops.get(req_id) is not pending
                         or live is None and pending is None):
                     raise _SessionSuperseded()

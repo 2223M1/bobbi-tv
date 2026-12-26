@@ -29,8 +29,7 @@ def params(url):
 def open_page(plugin, env, route):
     plugin.rows.clear()
     before = len(plugin.ended)
-    with closing(Registry(plugin.path)) as registry:
-        emby_dynamic.execute(17, route, registry, plugin.module.item)
+    plugin.module._dispatch(17, route)
     assert not env.dialogs
     assert len(plugin.ended) == before + 1 and plugin.ended[-1][1] == dict(succeeded=True, cacheToDisc=False)
     for target, row, folder in plugin.rows:
@@ -47,7 +46,12 @@ def test_browse_library_sections_and_pinned_page_without_index(plugin, emby_env,
     env.srv.items['ua', '1001']['ImageTags'] = {'Primary': 'poster_v1'}
     monkeypatch.setattr(plugin.module.xbmcgui.ListItem, 'addContextMenuItems',
                         lambda self, items: setattr(self, 'menu', items), raising=False)
-    rows = open_page(plugin, env, dict(action='browse', source=env.src_a.id))
+    plugin.module.execute(17, dict(kind='media_server'))
+    target, _, folder = next(row for row in plugin.rows if row[1].label == env.src_a.name)
+    start = params(target)
+    assert folder and start['revision'] == env.rev_a and len(start['profile']) == 64
+    assert 'token-' not in target and env.srv.base not in target
+    rows = open_page(plugin, env, dict(start, visit='c' * 32))
     links = {route.get('parent'): route for route, _, _ in rows}
     assert {'recent', 'resume', 'nextup', 'favorites', 'genres', 'collections', 'folder:films'} <= links.keys()
     for section, path, key, value in (
@@ -65,6 +69,7 @@ def test_browse_library_sections_and_pinned_page_without_index(plugin, emby_env,
     movie, card, _ = open_page(plugin, env, genre)[0]
     assert env.srv.queries[-1][1]['GenreIds'] == ['drama']
     assert movie['source'] == env.src_a.id and movie['id'] == '1001'
+    assert card.properties['Bobbi.Emby.Authority'] == provider + '_server'
     similar = next(action for _, action in card.menu if 'similar%3A' in action)
     open_page(plugin, env, params(similar.split('"')[1]))
     assert env.srv.queries[-1][0] == '/Items/1001/Similar'
@@ -111,9 +116,8 @@ def test_exact_disc_gateway_and_sibling_validation(plugin, emby_env):
     for index, suffix in enumerate(('.iso', '.m2ts')):
         env.picks[:] = [index]
         count = len(env.srv.media_requests)
-        with closing(Registry(plugin.path)) as store:
-            emby_dynamic.execute(17, dict(action='emby_play', id='1001', source=env.src_a.id,
-                                         revision=env.rev_a), store, plugin.module.item)
+        plugin.module._dispatch(17, dict(action='emby_play', id='1001', source=env.src_a.id,
+                                         revision=env.rev_a))
         _, ok, item = plugin.resolved[-1]
         assert ok and not env.dialogs
         assert env.srv.media_requests[count:] == [((first, second)[index]['Id'], 'bytes=0-0', None)]
@@ -149,6 +153,18 @@ def test_progress_rechecks_live_user_state_and_never_blindly_overwrites(plugin, 
         return [path for method, path, _, _ in env.srv.calls if method == 'POST']
 
     try:
+        mismatched = emby_source_scope(provider=meta['provider'], source_id=env.src_b.id,
+            generation=env.rev_b, server_id='srv1', user_id='ub')
+        assert not reporter.on_playback_event(dict(event='AV_START', request_id='first', position=900,
+            data={'_account': mismatched, '_owned_source': meta}))
+        assert not reporter.on_playback_event(dict(event='AV_START', request_id='first', position=900,
+            data={'request_id': 'different', '_owned_source': meta}))
+        assert not reporter.on_playback_event(dict(event='AV_START', request_id='first',
+            data={'_owned_source': meta}))
+        for invalid in (-1, float('nan'), float('inf'), True, None):
+            assert not reporter.on_playback_event(dict(event='AV_START', request_id='first',
+                position=invalid, data={'_owned_source': meta}))
+        assert not env.srv.calls
         event('first', 'AV_START', 905)
         event('first', 'PROGRESS', 180)  # A genuine backward seek is permitted.
         assert user['PlaybackPositionTicks'] == 180 * TICKS_PER_SECOND
@@ -171,7 +187,18 @@ def test_progress_rechecks_live_user_state_and_never_blindly_overwrites(plugin, 
         hub.close()
 
 
-def test_two_users_share_one_socket_worker_and_only_positive_index_hints(plugin, emby_env):
+def test_two_users_share_one_socket_worker_and_only_positive_index_hints(plugin, emby_env, monkeypatch):
+    from types import SimpleNamespace
+    from bobbi_platform import emby_ws_client
+
+    select = emby_ws_client.select.select
+    waits = []
+
+    def watch(read, write, exceptional, timeout):
+        waits.append((len(read), timeout))
+        return select(read, write, exceptional, timeout)
+
+    monkeypatch.setattr(emby_ws_client, 'select', SimpleNamespace(select=watch))
     env = emby_env
     hints = []
     hub = EmbyInvalidationHub(env.tmp_path, observe_server=lambda *args: hints.append(args))
@@ -196,6 +223,7 @@ def test_two_users_share_one_socket_worker_and_only_positive_index_hints(plugin,
         wait_for(lambda: len(hints) == 2)
         assert set(hints) == {(*a, ('abc',)), (*b, ('abc',))}
         assert len({entry[1] for entry in hub._ws_workers.values()}) == 1
+        assert any(count == 2 and timeout >= 1 for count, timeout in waits)
         hub.retain_ws_listeners({b})
         wait_for(lambda: not hub.snapshot(*a)['ws_connected'])
         assert hub.snapshot(*b)['ws_connected']

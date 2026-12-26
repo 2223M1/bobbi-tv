@@ -259,7 +259,6 @@ def test_auxiliary_thread_poll_intervals_are_relaxed():
         ('addons/script.module.bobbi.core/lib/bobbi_core/share_stream.py', "'poll_interval': .5"),
         ('addons/script.module.bobbi.platform/lib/bobbi_platform/vod_hls.py', "'poll_interval':.5"),
         ('addons/script.module.bobbi.platform/lib/bobbi_platform/emby_session_reporter.py', 'self._queue.get(timeout=1.0)'),
-        ('addons/script.module.bobbi.platform/lib/bobbi_platform/emby_ws_client.py', 'select.select([raw_sock], [], [raw_sock], 1.0)'),
     ):
         text = (ROOT / rel).read_text(encoding='utf-8')
         assert needle in text, f'Missing relaxed idle poll interval {needle!r} in {rel}'
