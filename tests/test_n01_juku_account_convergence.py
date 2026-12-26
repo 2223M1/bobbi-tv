@@ -144,7 +144,9 @@ def test_n01b_emby_multi_account_ui_switch_inflight_playback_isolation_and_remov
             def ok(self, title, body):
                 dialogs.append((title, body))
 
-            def yesno(self, title, body):
+            def yesno(self, title, body, cancel, action):
+                assert (title, cancel, action) == ('移除服务器连接？', '取消', '移除')
+                assert '观看记录' in body and '服务器文件保留' in body
                 return self.yes
 
         # 1. Switch B -> A through server_ui.manage() choice 3 ("设为当前浏览账号")
@@ -260,7 +262,13 @@ def test_n01b_emby_multi_account_ui_switch_inflight_playback_isolation_and_remov
         assert dialogs[-1][0] == '已切换当前浏览账号'
         monkeypatch.setattr(server_ui, 'call', orig_call)
 
-        # 5. Removing active Emby A leaves inactive marker: remaining Emby B is NEVER auto-activated!
+        # 5. Cancel must leave both the active binding and stored accounts intact.
+        before = store.source_snapshot(src_a.id)
+        assert server_ui.manage(SwitchDialog(2, yes=False), store, store.get(src_a.id)) == server_ui.CANCELLED
+        assert store.source_snapshot(src_a.id) == before and store.emby_binding()[0].id == src_a.id
+        assert {s.id for s in store.sources()} == {src_a.id, src_b.id}
+
+        # Removing A must leave B inactive.
         assert server_ui.manage(SwitchDialog(2, yes=True), store, store.get(src_a.id)) == server_ui.CHANGED
         assert [s.id for s in store.sources()] == [src_b.id]
         assert store.emby_binding()[0] is None
