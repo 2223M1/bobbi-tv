@@ -178,7 +178,8 @@ def test_logged_out_history_has_explicit_reauthorize_error(service):
     assert not owner.play_tickets and state.calls == 0
 
 
-def test_standard_and_native_snapshot_sequence_retains_real_terminal_reason():
+@pytest.mark.parametrize('event,reason', [('ERROR', 'ERROR'), ('STOPPED', 'STOP'), ('ENDED', 'NATURAL_EOF')])
+def test_standard_snapshot_sequence_retains_real_terminal_reason(event, reason):
     data = dict(_pan_file=True, request_id='d' * 32, url='https://example.test/video.mkv',
                 _account=ACCOUNT, selection_policy='exact', ids={}, mode='file', title='Video')
     snapshots = []
@@ -186,25 +187,23 @@ def test_standard_and_native_snapshot_sequence_retains_real_terminal_reason():
     session = StandardSession(accounts, history=snapshots.append)
     session.select(data['request_id'], ACCOUNT)
     session.register(data['request_id'], data)
-    session.observe(data['request_id'], data['url'], 97, 100)
-    session.terminal(data['request_id'], 'ERROR')
+    session.observe(data['request_id'], data['url'], 99.9, 100)
+    session.terminal(data['request_id'], event)
     assert [s['_file_history_sequence'] for s in snapshots] == [1, 2]
-    assert snapshots[-1]['terminal_reason'] == 'ERROR' and snapshots[-1]['completed'] is False
-    native = dict(data)
-    first = submission.snapshot(native, 'STARTED')
-    last = submission.snapshot(native, 'NATURAL_EOF')
-    assert first['_file_history_sequence'] == 1 and last['_file_history_sequence'] == 2
-    assert last['completed'] is True and first['completed'] is False
+    assert snapshots[-1]['terminal_reason'] == reason
+    assert snapshots[-1]['completed'] is (reason == 'NATURAL_EOF')
 
 
-def test_native_full_existing_lane_never_blocks_on_synchronous_file_write(monkeypatch):
-    calls, logs = [], []
+def test_rejected_history_write_never_falls_back_to_synchronous_file_io(monkeypatch):
     monkeypatch.setitem(sys.modules, 'lib.utils.general.utils', SimpleNamespace(
-        set_watched_file=lambda data: calls.append(data)))
-    monkeypatch.setitem(sys.modules, 'lib.db.deferred_history', SimpleNamespace(defer_watched_file=lambda data: False))
-    monkeypatch.setitem(sys.modules, 'lib.jacktook.utils', SimpleNamespace(kodilog=logs.append))
-    assert submission.submit_native(dict(_pan_file=True), reason='STOP') is False
-    assert calls == [] and logs == ['[FILE-HISTORY] HISTORY_QUEUE_FULL']
+        set_watched_file=lambda data: pytest.fail('unexpected synchronous write')))
+    accounts = SimpleNamespace(require_current=lambda *a, **k: None, is_current=lambda *a: True)
+    actor = StandardSession(accounts, history=lambda data: False)
+    data = dict(_pan_file=True, url='https://example.invalid/file.mkv', request_id='e' * 32, _account=ACCOUNT)
+    actor.select(data['request_id'], ACCOUNT)
+    actor.register(data['request_id'], data)
+    actor.observe(data['request_id'], data['url'], 42, 100)
+    assert actor.current['history_error'] is True
 
 
 def test_history_revalidation_budget_and_cancel_during_listing_publish_no_ticket(service):

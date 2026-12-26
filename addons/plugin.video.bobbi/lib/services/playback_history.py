@@ -1,117 +1,77 @@
-"""One native history submission boundary, reusing the existing writer lane.
-
-Personal files need session sequencing and must never fall back to synchronous
-disk IO when that lane is busy. Legacy title history keeps its prior policy.
-Start facts use the captured Client's existing read-only local RPC. No new
-playback owner, global observer, cloud network operation or writer lane lives here.
-"""
+"""One stock Kodi stream snapshot for a verified personal-file start."""
 from copy import deepcopy
-from hashlib import sha256
-from time import time, monotonic, sleep
+import re
+from time import monotonic, time
+
+from bobbi_core.playback_start_facts import identity, observation, project
+from bobbi_platform.standard_subtitle_ui import request_id
+
+_PROPERTIES = ('audiostreams', 'currentaudiostream', 'subtitles', 'currentsubtitle',
+               'subtitleenabled', 'currentvideostream')
 
 
-def capture_start(data, client, owner_context, native_instance, binding, clock=time,
-                  *, monotonic=monotonic, sleep=sleep, budget=.9, max_attempts=3):
-    """Bounded start reads after owned AV_STARTED, before the STARTED snapshot.
+def capture_start(owner, row, *, rpc=None, clock=time, timer=monotonic):
+    """The owner invokes this once after onAVStarted, before queuing history.
 
-    Browser reads never save facts. A reused data dictionary cannot inherit a
-    previous instance. Only a transport timeout can retry; an unavailable view
-    can also mean revoked identity or invalid metadata and stays unknown. No selection,
-    owner capture, thread or additional history writer is created here.
+    Player.GetProperties does not identify the file. Recheck the actual
+    player, request and selection on both sides of that single local read.
     """
-    data.pop('_file_start_observation', None)
-    if (not data.get('_pan_file') or data.get('selection_policy') != 'exact' or binding is None
-            or type(budget) not in (int, float) or not 0 < budget <= .9
-            or type(max_attempts) is not int or not 1 <= max_attempts <= 3):
+    from bobbi_core.catalog_query import opaque
+    from bobbi_core.file_ref import validate
+    from bobbi_core.server_ref import PROVIDERS
+    if rpc is None:
+        from bobbi_platform.kodi import rpc
+    expected_av = row.pop('facts_av', None)
+    if expected_av is None:
         return False
-    deadline = monotonic() + budget
+    data = row['data']
+    data.pop('_file_start_observation', None)
     try:
-        from bobbi_core.catalog_query import opaque
-        from bobbi_core.file_ref import validate, locator
-        from bobbi_core.playback_request import digest
-        from bobbi_core.playback_start_facts import observation
-        from bobbi_core.server_ref import PROVIDERS
         context = deepcopy(data['_file_history'])
-        account = deepcopy(data.get('_account'))
-        owner = deepcopy(owner_context)
-        request, url = data.get('request_id'), data['url']
-        call = client.call  # Keep the original profile-bound transport.
+        if (type(context) is not dict or set(context) != {'file_ref', 'generation', 'session_id'}
+                or type(context['generation']) is not int or context['generation'] < 1
+                or type(context['session_id']) is not str or not re.fullmatch('[0-9a-f]{32}', context['session_id'])
+                or type(expected_av) is not int or expected_av < 1):
+            return False
         ref = validate(context['file_ref'])
         if ref['provider'] in PROVIDERS:
-            return False  # Delivery/source/transcode relation is not proved.
-        identity = 'transport:' + digest(locator(ref)) + '|transport:' + digest(url)
-        if owner.get('file_identity') != identity or owner.get('request_id') != request:
             return False
+        scope = identity(data, ref)
+        request, path = scope['request_id'], data['url']
+        account = deepcopy(data['_account'])
+        generation, revision = row['generation'], owner.stream_revision
+        player = owner.player
+        deadline = timer() + .3
 
         def current():
-            binding.require_current()
-            return (monotonic() < deadline and data.get('_pan_file') is True
-                and data.get('selection_policy') == 'exact' and data.get('_file_history') == context
-                and data.get('_account') == account and data.get('request_id') == request
-                and data.get('url') == url and owner_context == owner)
+            return (not owner.closed and not owner.host.stopping.is_set() and owner.host.check_profile()
+                    and owner.session.current is row and type(row['generation']) is int
+                    and row['generation'] == generation and generation > 0
+                    and row['state'] in ('submitted', 'playing') and row['data'] is data
+                    and owner.session.current_request(request) and row['account'] == account == data['_account']
+                    and row['request_id'] == request and data['_file_history'] == context
+                    and type(data['_file_history']['generation']) is int
+                    and validate(data['_file_history']['file_ref']) == ref
+                    and data['url'] == path and identity(data, ref) == scope
+                    and player.isPlayingVideo() and request_id(player) == request and player.getPlayingFile() == path
+                    and type(owner.av_generation) is int and owner.av_generation == expected_av
+                    and type(owner.stream_revision) is int and owner.stream_revision == revision
+                    and timer() < deadline)
 
-        for attempt in range(max_attempts):
-            if not current():
-                return False
-            remaining = deadline - monotonic()
-            if remaining <= 0:
-                return False
-            timed_out = False
-            try:
-                view = call(dict(operation='playback_presentation', account_scope=deepcopy(account),
-                                 include_start_facts=True), timeout=min(.3, remaining))
-            except TimeoutError:
-                view = None
-                timed_out = True
-            if not current():
-                return False
-            if not timed_out:
-                scope = view.get('expected', {})
-                if (view.get('available') is not True or any(scope.get(key) != owner.get(key)
-                        for key in ('boot_id', 'epoch', 'request_id')) or scope.get('native_instance') != native_instance
-                        or scope.get('file_sha256') != sha256(identity.encode()).hexdigest()):
-                    return False
-                value = observation(dict(schema=1, observation_key=opaque(ref), recorded_at=clock(), expected=scope,
-                    generation=context['generation'], session_id=context['session_id'], facts=view['start_facts']), ref)
-                if not current():
-                    return False
-                data['_file_start_observation'] = value
-                return True
-            if attempt + 1 < max_attempts:
-                remaining = deadline - monotonic()
-                if remaining <= 0:
-                    return False
-                sleep(min(.05, remaining))
-        return False
+        if not current():
+            return False
+        active = [p['playerid'] for p in rpc('Player.GetActivePlayers', {}) if p.get('type') == 'video']
+        if len(active) != 1 or type(active[0]) is not int or active[0] < 0 or not current():
+            return False
+        properties = rpc('Player.GetProperties', dict(playerid=active[0], properties=list(_PROPERTIES)))
+        facts = project(properties)
+        if not facts:
+            return False
+        value = observation(dict(schema=2, observation_key=opaque(ref), recorded_at=clock(), expected=scope,
+                                 generation=context['generation'], session_id=context['session_id'], facts=facts), ref)
+        if not current() or not owner.host.check_profile() or owner.session.current is not row:
+            return False
+        data['_file_start_observation'] = value
+        return True
     except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
         return False
-
-
-def snapshot(data, reason=None):
-    if data.get('_pan_file'):
-        data['_file_history_sequence'] = data.get('_file_history_sequence', 0) + 1
-    elif isinstance(data.get('request_id'), str) and len(data['request_id']) == 32:
-        data['_legacy_history_sequence'] = data.get('_legacy_history_sequence', 0) + 1
-    value = deepcopy(data)
-    if reason is not None:
-        value['terminal_reason'] = reason
-        value['completed'] = reason == 'NATURAL_EOF'
-    return value
-
-
-def submit_native(data, deferred=False, reason=None, save=None, profile_binding=None):
-    if save is None:
-        from lib.utils.general.utils import set_watched_file
-        save = set_watched_file
-    value = snapshot(data, reason)
-    if deferred or data.get('_pan_file'):
-        from lib.db.deferred_history import defer_watched_file
-        accepted = (defer_watched_file(value, profile_binding=profile_binding) if profile_binding is not None
-                    else defer_watched_file(value))
-        if accepted:
-            return True
-        if data.get('_pan_file'):
-            from lib.jacktook.utils import kodilog
-            kodilog('[FILE-HISTORY] HISTORY_QUEUE_FULL')
-            return False
-    return save(value)

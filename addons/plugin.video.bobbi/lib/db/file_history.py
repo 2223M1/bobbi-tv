@@ -191,7 +191,7 @@ class FileHistory:
                                 and all(type(entry['binding'][key]) is int for key in ('generation', 'sequence'))
                                 and validate(entry['binding']['file_ref']) == saved['file_ref']
                                 and entry['binding'] == binding and saved['sequence'] > 0):
-                            checked = observation(entry['observation'], saved['file_ref'])
+                            checked = observation(entry['observation'], saved['file_ref'], archived=True)
                             if all(checked[key] == saved[key] for key in ('generation', 'session_id')):
                                 observed = checked
                     except (ValueError, TypeError, KeyError, OverflowError):
@@ -257,11 +257,10 @@ class FileHistory:
                 value['resume_stamp'] = data['_file_resume_stamp']
             if data.get('_file_start_observation') is not None:
                 try:
-                    from bobbi_core.playback_start_facts import observation
+                    from bobbi_core.playback_start_facts import identity, observation
                     observed = observation(data['_file_start_observation'], ref)
-                    if (data.get('_pan_file') is not True or data.get('selection_policy') != 'exact'
-                            or any(observed[key] != context[key] for key in ('generation', 'session_id'))
-                            or observed['expected']['request_id'] != data.get('request_id')):
+                    if (observed['expected'] != identity(data, ref)
+                            or any(observed[key] != context[key] for key in ('generation', 'session_id'))):
                         raise ValueError('FILE_HISTORY_FACTS_CONTEXT_INVALID')
                 except (ValueError, TypeError, KeyError, OverflowError):
                     observed = None

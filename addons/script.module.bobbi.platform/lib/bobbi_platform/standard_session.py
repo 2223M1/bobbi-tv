@@ -110,8 +110,9 @@ class StandardSession:
         if data.get('request_id') != request or data.get('_account') != self.current['account']:
             raise ValueError('STANDARD_SELECTION_CHANGED')
         self.current.update(data=deepcopy(data), state='submitted', submitted_at=self.clock())
-        # Standard observations do not have native's atomic instance proof.
+        # Only the resident's onAVStarted + checked player read can add facts.
         self.current['data'].pop('_file_start_observation', None)
+        self.current['data'].pop('_file_history_sequence', None)
         return {'accepted': True}
 
     def dispatch(self, body):

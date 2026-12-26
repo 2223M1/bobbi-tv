@@ -500,6 +500,8 @@ class StandardPlayback:
                     body['data']['subtitles_path'] = [row['subtitle']['file']]
             result = self.session.dispatch(body)
             if result.get('accepted'):
+                if row and body['data'].get('_pan_file') is True and body['data'].get('_file_history'):
+                    row['facts_av'] = self.av_generation + 1
                 result['subtitles_path'] = body['data'].get('subtitles_path', [])
             return result
         result = self.session.dispatch(body)
@@ -727,6 +729,13 @@ class StandardPlayback:
                     self.bound_epoch = 0
                 elif video:
                     position, duration = self.player.getTime(), self.player.getTotalTime()
+                    row = self.session.current
+                    if (row and 'facts_av' in row and self.av_generation >= row['facts_av']
+                            and request == row['request_id'] and url == row['data'].get('url')
+                            and type(position) in (int, float) and type(duration) in (int, float)
+                            and 0 <= position <= duration and 0 < duration < 864000):
+                        from lib.services.playback_history import capture_start
+                        capture_start(self, row)
                     if self.session.observe(request, url, position, duration):
                         self.bound = request
                         self.bound_epoch = self.session.current['generation']

@@ -304,7 +304,7 @@ def test_full_inflight_snapshot_keeps_or_revokes_real_start_facts(scene, monkeyp
         for index in range(32): assert writer.save(dict(filler=index))
         value = report(scene.data)
         if facts == 'missing': value.pop('_file_start_observation')
-        if facts == 'invalid': value['_file_start_observation']['expected']['native_instance'] = 'invalid'
+        if facts == 'invalid': value['_file_start_observation']['expected']['path_key'] = 'invalid'
         assert writer.save(value)
         value.pop('_file_start_observation', None)
         release.set()
