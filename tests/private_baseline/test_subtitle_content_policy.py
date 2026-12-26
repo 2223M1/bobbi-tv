@@ -7,9 +7,8 @@ import pytest
 from bobbi_core.subtitle_binding import binding
 from bobbi_core.subtitle_candidates import identity, inspect_text
 from test_subtitle_binding import video
-from test_subtitle_preparation import subject, finish, receipt_for
+from test_subtitle_preparation import subject, finish, assert_exported
 from test_subtitle_pack import matcher
-from test_subtitle_external_owner import setup
 
 
 @pytest.mark.parametrize('duration', [None, 0, 60, 7200])
@@ -59,7 +58,7 @@ def test_old_immutable_subtitle_migrates_without_cloud_or_video_read(subject):
     record = subject.worker.store.records(plan['video'], 0, ready_only=True)[0]
     assert record['schema'] == 2 and record['state'] == 'READY_NOT_VISUAL_PROOF'
     assert len(subject.reads) == before
-    assert subject.worker.for_playback(receipt_for(subject))['state'] == 'ready'
+    assert_exported(subject)
     assert subject.worker.next_action() is None
 
 
@@ -107,7 +106,7 @@ def test_failed_local_export_retries_without_cloud_read(subject, monkeypatch, le
     plan = subject.worker.next_action()
     assert subject.worker.complete(plan, subject.worker.perform(plan))
     assert subject.queue.db.execute('SELECT state FROM subtitle_preparation').fetchone()[0] == 'EXPORT_RETRY'
-    assert subject.worker.for_playback(receipt_for(subject))['state'] == 'pending'
+    assert not subject.queue.db.execute("SELECT 1 FROM subtitle_preparation WHERE state='READY_NOT_VISUAL_PROOF'").fetchone()
     assert subject.worker.next_action() is None  # Backoff is enforced.
     subject.queue.db.execute('UPDATE subtitle_preparation SET next_attempt=0')
     subject.provider.offline_tasks = lambda _: pytest.fail('Export retry must not read cloud')
@@ -115,7 +114,7 @@ def test_failed_local_export_retries_without_cloud_read(subject, monkeypatch, le
     retry = subject.worker.next_action()
     assert retry['record']['schema'] == 2
     assert subject.worker.complete(retry, subject.worker.perform(retry))
-    assert subject.worker.for_playback(receipt_for(subject))['state'] == 'ready'
+    assert_exported(subject)
     assert subject.worker.next_action() is None
 
 
@@ -133,51 +132,6 @@ def test_local_export_failure_is_bounded_and_preserves_immutable_object(subject,
     assert subject.worker.store._read(plan['record']) == subject.raw
 
 
-def test_different_late_candidate_never_queues_second_automatic_load():
-    owner, native, args, catalog, candidate, message = setup()
-    assert owner.dispatch(message)['status'] == 'QUEUED'
-    candidate['file'].update(sha256='c' * 64,
-        path=str(Path(candidate['file']['path']).with_name('c' * 32 + '.srt')))
-    assert owner.dispatch(message)['status'] == 'QUEUED'
-    assert len(native.commands) == 1
-
-
-def test_confirmed_embedded_chinese_never_starts_later_external_search():
-    owner, native, args, catalog, candidate, message = setup()
-    catalog.update(streams=[dict(index=1, language='zho', stream_key='c' * 64)],
-                   current_index=1, visible=True)
-    assert owner.dispatch(message)['status'] == 'CONFIRMED'
-    catalog['streams'] = []
-    native.external_subtitle = lambda _: pytest.fail('Do not replace confirmed Chinese')
-    assert owner.dispatch(message)['status'] == 'CONFIRMED'
-    native.current['subtitle_intent'] = catalog['receipt']['subtitle_intent'] = 1
-    assert owner.dispatch(message)['status'] == 'MANUAL_PRESERVED'
-
-
-@pytest.mark.parametrize('initial', ['pending', 'unavailable'])
-def test_foreign_only_early_catalog_does_not_latch_missing_chinese(initial):
-    owner, native, args, catalog, candidate, message = setup()
-    native.external_subtitle = lambda _: dict(state=initial, reason='NO_MATCHED_CHINESE_TEXT')
-    assert owner.dispatch(message)['status'] in ('SUBTITLE_PREPARING', 'NO_QUALIFIED_CHINESE_SUBTITLE')
-    assert owner.subtitle_completed is None and owner.subtitle_pending is None
-    cancelled = []
-    native.cancel_external_subtitle_lookup = lambda: cancelled.append(True)
-    catalog['streams'].append(dict(index=1, language='zho', stream_key='c' * 64))
-    assert owner.dispatch(message)['status'] == 'QUEUED'
-    assert len(native.commands) == 1 and native.commands[0]['index'] == 1
-    assert cancelled == [True]
-
-
-def test_manual_hide_while_external_lookup_pending_prevents_late_embedded_apply():
-    owner, native, args, catalog, candidate, message = setup()
-    native.external_subtitle = lambda _: dict(state='pending')
-    assert owner.dispatch(message)['status'] == 'SUBTITLE_PREPARING'
-    catalog['streams'].append(dict(index=1, language='zho', stream_key='c' * 64))
-    native.current['subtitle_intent'] = catalog['receipt']['subtitle_intent'] = 1
-    assert owner.dispatch(message)['status'] == 'MANUAL_PRESERVED'
-    assert native.commands == []
-
-
 def test_timing_observer_failure_cannot_fail_prepared_video():
     from bobbi_core.runtime_measurement import measured
     class Work:
@@ -191,7 +145,7 @@ def test_timing_observer_failure_cannot_fail_prepared_video():
 
 def test_production_preserves_cached_fonts_and_idle_extraction_without_hot_refresh():
     root = Path(__file__).resolve().parents[2]
-    player = (root / 'addons/plugin.video.bobbi/lib/native_player.py').read_text(encoding='utf-8')
+    player = (root / 'addons/plugin.video.bobbi/lib/services/standard_playback.py').read_text(encoding='utf-8')
     service = (root / 'addons/script.module.bobbi.core/lib/bobbi_core/preparation_host.py').read_text(encoding='utf-8')
     assert 'prepare_fonts(' in player
     assert 'FontPreflightLane' in service and 'SubtitleFontPreparation' in service

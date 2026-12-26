@@ -110,6 +110,9 @@ def pad(product, monkeypatch):
     monkeypatch.setattr(gui, 'Dialog', lambda: view.dialog, raising=False)
     monkeypatch.setattr(kodi, 'rpc', rpc)
     monkeypatch.setattr(osd_playback, '_notice', view.notices.append)
+    view.skip_intro = True
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(
+        get_setting=lambda key: key == 'skip_intro_enabled' and view.skip_intro))
     view.osd = standard_osd.attach(p, Monitor())
     assert view.osd is not None
     view.props = state.props
@@ -576,23 +579,22 @@ def test_bookmarks_are_still_available_with_server_chapters(pad):
 
 
 def test_actual_stock_fallback_confirmation_does_not_stop_a_replacement(pad, monkeypatch):
-    from bobbi_platform import paths
     from lib.services import osd_playback
-    monkeypatch.setattr(paths, 'ProfileBinding', lambda: SimpleNamespace(is_current=lambda: pad.profile))
-    def call(body):
-        if body['operation'] == 'playback_presentation':
-            return dict(mode='standard', available=False)
+    from bobbi_platform import playback_client
+    binding = SimpleNamespace(is_current=lambda: pad.profile, require_current=lambda: None)
+    def call(action, body):
+        assert action == 'standard_playback'
         return pad.actor.dispatch(body)
-    client = osd_playback.Client(call, pad.osd.window)
+    monkeypatch.setattr(playback_client, 'capture_transport', lambda: (binding, None, call))
     def change(*_):
         pad.actor.player.onAVStarted()
         return True
     pad.dialog.yesno = change
-    osd_playback.transport(client, client.read(), 'confirm_stop')
-    assert pad.notices == ['rejected'] and not pad.actions
+    osd_playback.run('confirm_stop')
+    assert pad.notices == ['rejected'] and pad.actions == ['Dialog.Close(1126,true)']
     pad.dialog.yesno = lambda *_: True
-    osd_playback.transport(client, client.read(), 'confirm_stop')
-    assert pad.actions == [('Player.Stop', {'playerid': 1})]
+    osd_playback.run('confirm_stop')
+    assert pad.actions[-1] == ('Player.Stop', {'playerid': 1})
 
 
 def test_one_stale_or_overflowing_notification_cannot_create_background_work(pad):
@@ -700,3 +702,16 @@ def test_external_video_allows_native_taps_but_cannot_borrow_a_servers_versions(
     pad.tap('versions')
     assert pad.actions == [('Player.PlayPause', dict(playerid=1, play=False))]
     assert pad.osd.worker is None
+
+
+def test_skip_intro_preference_is_checked_before_display_and_again_at_tap(pad):
+    pad.skip_intro = False
+    pad.state.position = 11
+    pad.open()
+    assert K.INTRO_START not in pad.props
+    pad.skip_intro = True
+    pad.open()
+    assert K.INTRO_START in pad.props
+    pad.skip_intro = False
+    pad.tap('skip_intro')
+    assert not pad.actions

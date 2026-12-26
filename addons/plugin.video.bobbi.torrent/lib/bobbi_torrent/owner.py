@@ -8,12 +8,9 @@ from .backend import BackendError, MAX_DIAGNOSTIC_NUMBER
 
 
 class Owner:
-    def __init__(self, request_id, protocol=None, window=None, monitor=None):
+    def __init__(self, request_id, protocol=None, window=None, monitor=None, *, prepared_session=None):
         if not isinstance(request_id, str) or not re.fullmatch('[0-9a-f]{32}', request_id):
             raise BackendError('TORRENT_REQUEST_INVALID', 'invalid_request')
-        if protocol is None:
-            from bobbi_core.playback_request import unavailable
-            protocol = unavailable()
         if window is None or monitor is None:
             import xbmc
             import xbmcgui
@@ -22,20 +19,19 @@ class Owner:
         self.request_id, self.protocol = request_id, protocol
         self.window, self.monitor = window, monitor
         self.failure_attempted = False
+        self.cancel_probe = lambda: False
         self.ready_probe = None
-        self._manual_subtitle_consumed = False
-        from bobbi_platform.prepared_sessions import capture
-        self.prepared_session = capture()
+        self.prepared_session = prepared_session
 
     def prepared_source_ready(self, request, info_hash, file, deadline):
-        if 'ready_context' not in request:
+        if 'ready_context' not in request or self.prepared_session is None:
             return False
         self.active()
         try:
             from bobbi_core.prepared_retry import ReadyProbe, decode_context
             if self.ready_probe is None:
                 self.ready_probe = ReadyProbe(decode_context(request['ready_context'], self.request_id),
-                    verify=self.prepared_session.verified_entry if self.prepared_session is not None else None)
+                                              verify=self.prepared_session.verified_entry)
             ready = self.ready_probe.poll(info_hash, file, self.cancelled, deadline)
         except (OSError, RuntimeError, ValueError, KeyError, TypeError):
             ready = False  # Optional lookup failure leaves ordinary buffering intact.
@@ -43,18 +39,22 @@ class Owner:
         return ready
 
     def cancelled(self):
-        return (self.monitor.abortRequested()
-            or self.window.getProperty('bobbi_active_player_session') != self.request_id
+        return (self.monitor.abortRequested() or self.cancel_probe()
+            or (self.window.getProperty('bobbi.portable_selection') or self.window.getProperty('bobbi_active_player_session')) != self.request_id
             or self.window.getProperty('bobbi_cinema_cancel') == self.request_id)
 
     def active(self):
         if self.monitor.abortRequested():
             raise BackendError('TORRENT_ABORTED', 'aborted')
+        if self.cancel_probe():
+            raise BackendError('TORRENT_CANCELLED', 'cancelled')
         if self.window.getProperty('bobbi_cinema_cancel') == self.request_id:
             raise BackendError('TORRENT_CANCELLED', 'cancelled')
-        if self.window.getProperty('bobbi_active_player_session') != self.request_id:
+        if (self.window.getProperty('bobbi.portable_selection') or self.window.getProperty('bobbi_active_player_session')) != self.request_id:
             raise BackendError('TORRENT_SUPERSEDED', 'superseded')
-        # No property can grant admission; this reads the current native owner.
+        if self.protocol is None:
+            raise BackendError('TORRENT_OWNER_UNAVAILABLE', 'superseded')
+        # Window properties can cancel, only the captured stock owner can admit.
         try:
             return self.protocol.owned_state(self.request_id)
         except (OSError, RuntimeError, ValueError):
@@ -139,74 +139,26 @@ class Owner:
         self.active()
         return dict(files[choice]) if type(choice) is int and 0 <= choice < len(files) else None
 
-    def bind(self, item, info_hash, file, url, resolution, original_audio_hint='',
-             file_evidence='AUTO_VERIFIED_FILE', manual_subtitle=''):
+    def bind(self, item, info_hash, file, url, resolution, file_evidence='AUTO_VERIFIED_FILE'):
         self.active()
-        p, request_id = self.protocol, self.request_id
-        identity = p.resolved_torrent_file_identity(request_id, resolution, info_hash,
-            file['id'], file['path'], file['length'])
-        context = p.bind_and_claim(request_id, identity, url, self.cancelled, 'resolved_url',
-                                   file_evidence=file_evidence)
+        paths = self.protocol.register(dict(info_hash=info_hash, file=file, url=url,
+                                            resolution=resolution, file_evidence=file_evidence))
         self.active()
-        item.setProperty('bobitv.request_id', request_id)
-        item.setProperty('bobitv.file_identity', identity)
-        try:
-            from time import time
-            from bobbi_core.original_audio import attach
-            attach(item, original_audio_hint, context, url, time())
-        except Exception:
-            pass  # Preference is not video admission.
-        if manual_subtitle and not getattr(self, '_manual_subtitle_consumed', False):
-            self._manual_subtitle_consumed = True
-            try:
-                from time import time
-                from bobbi_core.manual_subtitle import attach as attach_manual_subtitle, checked as checked_manual_subtitle
-                prepared = getattr(self, 'prepared_session', None)
-                acct_check = prepared.account_current if prepared is not None else None
-                now = time()
-                proof = checked_manual_subtitle(
-                    manual_subtitle, request_id, now, verify_file=True, account_current=acct_check,
-                )
-                staged_path = None
-                if proof is not None:
-                    try:
-                        reg = p.call(dict(
-                            {k: context[k] for k in ('boot_id', 'epoch', 'request_id')},
-                            file_identity=identity,
-                            operation='register_manual_subtitle',
-                            manual_subtitle=proof,
-                        ))
-                        if isinstance(reg, dict) and reg.get('registered') is True and reg.get('path'):
-                            staged_path = reg['path']
-                    except (OSError, RuntimeError, ValueError, TypeError):
-                        staged_path = None
-                if not attach_manual_subtitle(
-                    item, manual_subtitle, context, url, now,
-                    account_current=acct_check, subtitle_path=staged_path,
-                ) and staged_path is not None:
-                    attach_manual_subtitle(item, manual_subtitle, context, url, now,
-                                           account_current=acct_check)
-            except Exception:
-                pass  # Explicit subtitle attachment failure must not fail video open.
-        try:
-            p.call(dict({k: context[k] for k in ('boot_id', 'epoch', 'request_id')},
-                operation='torrent_subtitle_context', torrent=dict(info_hash=info_hash,
-                    file={k: file[k] for k in ('id', 'path', 'length')})))
-        except (OSError, RuntimeError, ValueError):
-            pass  # Subtitle discovery is optional and remains off the video path.
-        return context
+        item.setProperty('bobbi.standard.request', self.request_id)
+        tag = item.getVideoInfoTag()
+        if hasattr(tag, 'setUniqueID'):
+            tag.setUniqueID(self.request_id, 'bobbi_request')
+        if paths:
+            item.setSubtitles(paths[:4])
 
     def failure(self, category):
-        if self.failure_attempted:
+        if self.failure_attempted or self.protocol is None:
             return False
         self.failure_attempted = True
         try:
-            snapshot = self.protocol.owned_state(self.request_id)
-            context = self.protocol.context(snapshot, self.request_id)
-            return self.protocol.call(dict(context, operation='resolver_failed',
-                category=category)).get('recorded') is True
+            return self.protocol.cancel()
         except (OSError, RuntimeError, ValueError):
-            return False  # Never signal a newer request or revive an old owner.
+            return False  # An old result cannot retire a new request.
 
 
 def _tr(msg_id, zh_text, en_text):

@@ -130,10 +130,14 @@ def resolve_torrent(source, still_selected, information=None, force_picker=False
     identity = selected_identity('bt:' + result['info_hash'] + ':' + str(result['file_id']))
     # Only an already resolved single media file crosses the generic handoff.
     # Retain provenance separately; raw torrent/pack flags remain forbidden.
-    return identity, {'url': result['url'], 'title': result['file_path'], 'resolved_backend': 'local_torrserver',
+    details = {'url': result['url'], 'title': result['file_path'], 'resolved_backend': 'local_torrserver',
                       'info_hash': result['info_hash'], 'file_id': result['file_id'],
                       'source_title': getattr(source, 'title', result['file_path']),
                       'file_evidence': evidence, 'torrent_path': result['file_path']}
+    if type(result.get('size')) is int and result['size'] > 0:
+        details['_torrent'] = dict(info_hash=result['info_hash'],
+            file=dict(id=result['file_id'], path=result['file_path'], length=result['size']))
+    return identity, details
 
 
 def selection_current(window):
@@ -155,7 +159,8 @@ def _control(window, action, body):
     return reply
 
 
-def queue_selected(window, source, pack_select=False, subtitle_download=False, local_subtitle=None):
+def queue_selected(window, source, pack_select=False, subtitle_download=False, local_subtitle=None,
+                   local_subtitle_origin='local'):
     if window._selection_locked or not selection_current(window):
         return
     window._selection_locked = True
@@ -163,18 +168,29 @@ def queue_selected(window, source, pack_select=False, subtitle_download=False, l
     window.item_information.update(selection_policy='exact', request_id=uuid4().hex)
     try:
         account = _control(window, 'account_status', {})
-        _control(window, 'standard_playback', dict(operation='select',
+        expected = getattr(window, '_picker_account', None)
+        if expected is not None and account != expected:
+            raise ValueError('PLAYBACK_ACCOUNT_CHANGED')
+        manual = None
+        if local_subtitle:
+            from bobbi_platform.standard_subtitle_ui import SelectedSubtitle
+            manual = SelectedSubtitle(local_subtitle, local_subtitle_origin,
+                                      window.item_information['request_id'], account)
+        selection = _control(window, 'standard_playback', dict(operation='select',
             request_id=window.item_information['request_id'], account=account))
+        if not isinstance(selection, dict) or selection.get('request_id') != window.item_information['request_id']:
+            raise ValueError('PLAYBACK_SELECTION_CHANGED')
         window.item_information['_account'] = account
     except (OSError, ValueError, RuntimeError):
         window._selection_locked = False
-        window.last_error = '播放器尚未就绪，请稍后重试。'
+        window.last_error = ('字幕文件或播放选择已变化，请重新选择。' if local_subtitle
+                             else '播放器尚未就绪，请稍后重试。')
         window.setProperty('playback_error', window.last_error)
         return
     xbmcgui.Window(10000).setProperty(SELECTION, window.item_information['request_id'])
     window._pending_selection = source
     window._standard_options = dict(pack_select=pack_select, subtitle_download=subtitle_download,
-                                    local_subtitle=local_subtitle)
+                                    manual=manual)
     window.close()
 
 
@@ -248,8 +264,11 @@ def manual_modal(window, base_modal):
                     size=source.size, account=window.item_information['_account'],
                     media=media_key((window.item_information.get('ids') or {}).get('tmdb_id'),
                         window.item_information.get('mode'), tv.get('season'), tv.get('episode')))
-            _control(window, 'standard_playback', dict(operation='subtitle_start', request_id=request_id,
-                                           data=compact_subtitle_data(subtitle_data)))
+            manual = options.get('manual')
+            match_subtitle = not manual and not options.get('subtitle_download')
+            if match_subtitle and source.type != 'Torrent':
+                _control(window, 'standard_playback', dict(operation='subtitle_start', request_id=request_id,
+                                               data=compact_subtitle_data(subtitle_data)))
             if provider_files:
                 def provider_current():
                     return still_selected() and _control(window, 'standard_playback',
@@ -284,11 +303,16 @@ def manual_modal(window, base_modal):
             data.update(window.item_information)
             data['title'] = data.get('title') or resolved_title
             from lib.services.standard_playback import resolve_selected
+            if manual or options.get('subtitle_download'):
+                data['_manual_subtitles'] = True
             data = resolve_selected(data, lambda: not still_selected(),
                                     session=getattr(window, 'prepared_session', None))
-            if options.get('local_subtitle'):
-                data['subtitles_path'] = [options['local_subtitle']]
-            if options.get('subtitle_download'):
+            if match_subtitle and source.type == 'Torrent':
+                _control(window, 'standard_playback', dict(operation='subtitle_start', request_id=request_id,
+                                                    data=compact_subtitle_data(data)))
+            if manual:
+                manual.apply(data)
+            elif options.get('subtitle_download'):
                 from lib.clients.subtitle.submanager import SubtitleManager
                 paths = SubtitleManager(data, lambda *a, **k: None).fetch_subtitles()
                 if paths:
@@ -302,7 +326,7 @@ def manual_modal(window, base_modal):
             if accepted.get('subtitles_path'):
                 data['subtitles_path'] = accepted['subtitles_path']
             def ready():
-                return (still_selected() and _control(window, 'standard_playback',
+                return (still_selected() and (not manual or manual.current(data)) and _control(window, 'standard_playback',
                     dict(operation='current', request_id=request_id)).get('current') is True)
             # Manual single handoff; no background retry or claim of startup.
             handle = -1 if window.item_information.get('direct_playback_handoff') else get_addon_handle()
@@ -311,6 +335,8 @@ def manual_modal(window, base_modal):
             if result['opened']:
                 window.resolved = True
                 return True
+            if still_selected():
+                _control(window, 'standard_playback', dict(operation='cancel', request_id=request_id))
             return False
         except Cancelled:
             # User cancellation is not a failure or permission to switch.

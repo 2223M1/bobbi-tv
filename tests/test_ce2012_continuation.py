@@ -47,7 +47,7 @@ def test_late_media_does_not_spend_last_second_on_subtitles(product, monkeypatch
     product.actor.player.onPlayBackEnded()
     product.actor.tick()
     product.clock[0] += 19.3
-    monkeypatch.setattr(product.module, 'next_data', lambda *a, session=None: dict(data, url='https://media.example/B.mkv'))
+    monkeypatch.setattr(product.module, 'next_data', lambda *a, session=None, host=None: dict(data, url='https://media.example/B.mkv'))
     monkeypatch.setattr(product.module, 'discover', lambda *a: pytest.fail('no subtitle time remains'))
     assert product.actor.next_with_subtitle(data, lambda: False)['url'].endswith('/B.mkv')
 

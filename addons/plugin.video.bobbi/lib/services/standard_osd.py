@@ -46,6 +46,14 @@ def attach(owner, monitor):
         return None
 
 
+def _intro_enabled():
+    try:
+        from lib.utils.kodi.utils import get_setting
+        return get_setting('skip_intro_enabled') is True
+    except (ImportError, RuntimeError, OSError, ValueError):
+        return False
+
+
 def _seek(ms):
     total, millis = divmod(ms, 1000)
     return {'time': {'hours': total // 3600, 'minutes': total // 60 % 60,
@@ -314,7 +322,7 @@ class StockOSD:
             self.window.setProperty(Keys.VERSIONS, str(count))
         if isinstance(hints, dict) and hints:
             rows, points, spans = timeline(hints, self.owner.player.getTotalTime())
-            for at, kind, _ in rows:
+            for at, kind, _ in rows if _intro_enabled() else ():
                 if kind == 'intro':
                     self.window.setProperty(Keys.INTRO_START, str((at + 999) // 1000))
                 elif kind == 'after_intro':
@@ -388,6 +396,8 @@ class StockOSD:
             elif action in ('chapters', 'chapter_next', 'chapter_previous', 'skip_intro'):
                 rows, _, _ = timeline(data.get('_osd'), self.owner.player.getTotalTime())
                 if action == 'skip_intro':
+                    if not _intro_enabled():
+                        return
                     # The skin's seconds are presentation only. Recheck the
                     # observed clock against the actual edition's millisecond range.
                     marks = {kind: at for at, kind, _ in rows}

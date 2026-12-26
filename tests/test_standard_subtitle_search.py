@@ -19,9 +19,6 @@ ROOT = Path(__file__).resolve().parents[1] / 'addons/script.bobbi.opensubtitles'
 def visit(pad, monkeypatch):
     def call(action, body, timeout=None):
         assert pad.profile, 'retired binding tried to reach the runtime'
-        if action == 'playback':
-            assert body == dict(operation='playback_presentation', include_owner=True)
-            return dict(available=False, mode='standard')
         assert action == 'standard_playback'
         return pad.actor.dispatch(body)
     pad.call = call
@@ -34,20 +31,20 @@ def visit(pad, monkeypatch):
 
 
 def run(visit, tmp_path):
-    return ui.run(kodi.rpc, visit.dialogs, Progress, visit.monitor, visit.actions.append,
+    return ui.run(kodi.rpc, visit.dialogs, Progress, visit.monitor,
                   lambda _: visit.provider, str(tmp_path), str(tmp_path), lock_factory=NoLock,
-                  current=lambda: visit.profile, stock=visit.visit)
+                  current=lambda: visit.profile, visit=visit.visit)
 
 
 def test_standard_uses_title_year_and_real_tracks_without_a_private_rpc(visit, tmp_path):
-    snapshot = context.capture(kodi.rpc, stock=visit.visit)
-    assert snapshot.context['title'] == 'Series' and snapshot.context['year'] == 2024
-    assert not snapshot.context['tmdb'] and not snapshot.context['imdb']
+    snapshot = context.capture(kodi.rpc, visit=visit.visit)
+    assert snapshot['title'] == 'Series' and snapshot['year'] == 2024
+    assert not snapshot['tmdb'] and not snapshot['imdb']
     assert 'https://' not in json.dumps(visit.visit.metadata)
     assert 'session-old' not in json.dumps(visit.visit.metadata)
     assert run(visit, tmp_path) == 'loaded'
     assert len(visit.state.subtitles) == 1 and Path(visit.state.subtitles[0]).exists()
-    assert 'Player.BobiState' not in visit.reads and not visit.actions
+    assert set(visit.reads) <= {'Player.GetItem', 'Player.GetActivePlayers', 'Player.GetProperties'} and not visit.actions
 
 
 def test_older_script_start_fails_before_touching_another_film(visit):
@@ -123,10 +120,6 @@ def test_real_script_entry_keeps_stock_adapter_and_binds_once(visit, tmp_path, m
     monkeypatch.setattr(sys.modules['xbmcgui'], 'Dialog', lambda: visit.dialogs)
     monkeypatch.setattr(sys.modules['xbmcgui'], 'DialogProgress', Progress, raising=False)
     monkeypatch.setattr(sys.modules['xbmc'], 'Monitor', lambda: visit.monitor)
-    def rpc_json(raw):
-        data = json.loads(raw)
-        return json.dumps({'result': kodi.rpc(data['method'], data['params'])})
-    monkeypatch.setattr(sys.modules['xbmc'], 'executeJSONRPC', rpc_json, raising=False)
     monkeypatch.setitem(sys.modules, 'xbmcaddon', SimpleNamespace(Addon=lambda: SimpleNamespace(getSetting=lambda _: '')))
     monkeypatch.setitem(sys.modules, 'resources.lib.ui', ui)
     monkeypatch.setitem(sys.modules, 'resources.lib.provider', SimpleNamespace(Provider=Provider))

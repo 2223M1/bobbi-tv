@@ -10,7 +10,7 @@ def main(argv=None):
     params = {}
     for value in sys.argv[1:] if argv is None else argv:
         key, separator, argument = value.partition('=')
-        if not separator or key not in ('bobbi_osd', 'token') or key in params:
+        if not separator or key != 'bobbi_osd' or key in params:
             _notice('rejected')
             return
         params[key] = argument

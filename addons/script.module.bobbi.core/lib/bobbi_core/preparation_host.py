@@ -446,12 +446,13 @@ class Session:
         from .font_playback_preflight import FontPlaybackPreflight
         from .font_preflight_lane import FontPreflightLane
         def font_allowed(body):
-            if not self.lease.valid():
+            if not self.lease.valid() or not self.resolve_lane.confirms(body):
                 return False
             try:
-                result = self._owner_read(dict(operation='font_preflight_guard', **{key: body[key]
-                    for key in ('boot_id', 'epoch', 'request_id', 'file_identity')}))
-                return isinstance(result, dict) and result.get('allowed') is True
+                result = self._owner_read(dict(operation='font_preflight_guard', request_id=body['request_id'],
+                                               account=dict(self.lease.scope)))
+                return (isinstance(result, dict) and result.get('allowed') is True
+                        and self.resolve_lane.confirms(body))
             except (OSError, RuntimeError, ValueError, KeyError):
                 return False
         self.font_preflight = FontPreflightLane(FontPlaybackPreflight(self.subtitles, self.font_cache,
@@ -545,13 +546,6 @@ class Session:
             return self.direct_resolve.request(body)
         if method == 'resolve':
             return self.resolve_lane.request(body)
-        if method == 'subtitle':
-            result = self.subtitles.for_playback(body)
-            if isinstance(result, dict) and result.get('state') in ('ready', 'candidate'):
-                # Local reads may be cached after this RPC: retain the captured
-                # account generation for the final playback-owner check too.
-                return self.lease.commit(lambda: dict(result, account_scope=dict(self.lease.scope)))
-            return result
         if method == 'font_preflight':
             return (self.font_preflight.request(body) if self.font_cache else
                     dict(state='unavailable', reason='FONT_CACHE_DISABLED'))

@@ -99,7 +99,7 @@ def test_actual_item_binds_subtitle_then_observed_eof_opens_exact_next(product, 
     product.actor.dispatch(dict(operation='subtitle_start', request_id=data['request_id'], data=data))
     product.actor.subtitle_worker.join(1)
     next_data = dict(data, request_id='b'*32, url='https://media.example/b.mkv', tv_data={'season': 1, 'episode': 2})
-    monkeypatch.setattr(product.module, 'next_data', lambda current, cancelled, *, session: deepcopy(next_data))
+    monkeypatch.setattr(product.module, 'next_data', lambda current, cancelled, *, session, host: deepcopy(next_data))
     item = handoff(product, data)
     assert item.subs == ['/profile/Chinese.ass']
     assert product.state.saved[-1]['terminal_reason'] == 'STARTED'

@@ -377,12 +377,10 @@ def test_empty_object_detail_preserves_direct_file_year_and_body_rejection(audit
 ])
 def test_optional_torrent_failure_keeps_safe_reason_and_original_remote_fallback(audit, monkeypatch, message, reason):
     from threading import Event
-    from lib.services.subtitle_fallback import SubtitleFallback
+    from lib.services.subtitle_fallback import discover_candidate
     from bobbi_core import torrent_subtitles
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / 'addons/plugin.video.bobbi.torrent/lib'))
     from bobbi_torrent import backend
-    worker = SubtitleFallback(clock=lambda: 0, factory=lambda: audit.provider, root=audit.root)
-    worker.key = 'fixture'
     monkeypatch.setattr(subtitles, 'AssrtCandidates', lambda *args, **kwargs: audit.provider)
     monkeypatch.setattr(backend, 'subtitle_connection', lambda: ('http://localhost:18090', None))
     fetch = Mock(side_effect=subtitles.LookupStopped(message))
@@ -390,9 +388,9 @@ def test_optional_torrent_failure_keeps_safe_reason_and_original_remote_fallback
     audit.provider.candidates = Mock(return_value=audit.record('after-torrent-failure'))
     context = dict(mode='series', title='Mob Psycho 100', season=3, episode=1, duration=1400,
                    _torrent={'fixture': True})
-    row = dict(native_instance='fixture-native', request_id='a' * 32, subtitle_intent=0)
-    worker._run('fixture', row, context, Event(), 30)
-    assert worker.result['state'] == 'candidate'
+    record = discover_candidate(context, 30, lambda: False, audit.provider,
+        torrent_receipt={'file_identity': 'fixture'}, root=audit.root)
+    assert record['state'] == 'candidate'
     assert audit.provider.events[-1] == dict(stage='inspect', reason=reason, candidate=None)
     assert fetch.call_count == audit.provider.candidates.call_count == 1
     assert fetch.call_args.args[-2] == audit.provider.candidates.call_args.args[1] == 30

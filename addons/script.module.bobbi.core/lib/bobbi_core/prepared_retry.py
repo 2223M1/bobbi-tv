@@ -15,21 +15,15 @@ def eligible(snapshot, data, category):
             or not re.fullmatch('[0-9a-fA-F]{40}', str(data.get('info_hash', '')))
             or (category is not None and category not in FAILURES)):
         return False
-    desired = snapshot.get('desired') or {}
-    if not isinstance(desired, dict):
-        return False
-    failure = (None if category is None else dict(request_id=data.get('request_id'), category=category))
-    return bool(desired.get('request_id') == data.get('request_id')
-        and desired.get('selection_identity') == 'bt:' + data['info_hash'].lower()
-        and desired.get('resolver_failure') == failure
-        and (category in {'buffer_timeout', 'preload_error'} or desired.get('cancelled') is False)
-        and desired.get('start_claimed') is False and desired.get('observed_once') is False
-        and snapshot.get('observed') is None)
+    return (snapshot.get('request_id') == data.get('request_id')
+            and snapshot.get('selection_identity') == 'bt:' + data['info_hash'].lower()
+            and snapshot.get('account') == data.get('_account')
+            and type(snapshot.get('generation')) is int and snapshot['generation'] > 0
+            and snapshot.get('state') == 'selected')
 
 
 def unchanged(before, after):
-    return (before.get('boot_id') == after.get('boot_id') and before.get('epoch') == after.get('epoch')
-            and before.get('desired') == after.get('desired') and after.get('observed') is None)
+    return before == after
 
 
 def verified_entry(data, category, intent, cancelled=lambda: False, budget=3.0,
@@ -37,8 +31,7 @@ def verified_entry(data, category, intent, cancelled=lambda: False, budget=3.0,
                    owner_call=None, index_loader=None, resolver=None, account_current=None):
     """No selection, cloud submission, player command or timeout extension.
 
-    The caller still needs the returned owner snapshot's CAS. A later opener
-    repeats its own fresh verification; this result is never a play receipt.
+    The final stock handoff rechecks the file and the selected request.
     """
     if (cancelled() or not isinstance(data, dict) or not isinstance(intent, dict)
             or intent.get('request_id') != data.get('request_id')
@@ -51,7 +44,9 @@ def verified_entry(data, category, intent, cancelled=lambda: False, budget=3.0,
         account = validate_snapshot(data.get('_account'), authenticated=True)
         if account_current(account) is not True:
             return None
-        before = owner_call({'operation': 'snapshot'})
+        query = dict(operation='torrent_current', request_id=data['request_id'],
+                     selection_identity='bt:' + data['info_hash'].lower())
+        before = owner_call(query)
         if not eligible(before, data, category):
             return None
         prepared = index_loader()
@@ -74,7 +69,7 @@ def verified_entry(data, category, intent, cancelled=lambda: False, budget=3.0,
         if not resolver(data, prepared, entry, cancelled, budget=budget,
                 verification_id=verification_id, pending_on_timeout=pending_on_timeout) or cancelled():
             return None
-        after = owner_call({'operation': 'snapshot'})
+        after = owner_call(query)
         if (not unchanged(before, after) or not eligible(after, data, category) or cancelled()
                 or account_current(account) is not True):
             return None
@@ -144,6 +139,7 @@ class ReadyProbe:
     def __init__(self, data, clock=time.monotonic, *, verify=None):
         self.data, self.clock = data, clock
         self.verify = verify
+        self.ready = None
         self.due = self.expires = 0.0
         self.nonce = None
         self.binding = {}
@@ -167,4 +163,7 @@ class ReadyProbe:
             return False  # Same nonce next tick; never enqueue a new job per poll.
         self.nonce = None
         self.due = self.clock() + 2.0
-        return result is not None and not cancelled() and self.clock() < deadline
+        if result is not None and not cancelled() and self.clock() < deadline:
+            self.ready = result
+            return True
+        return False

@@ -11,11 +11,9 @@ from bobbi_core.preparation import PreparationQueue
 from bobbi_core.subtitle_preparation import SubtitlePreparation
 from bobbi_core.subtitle_store import SubtitleStore
 from bobbi_core.metadata_cache import MetadataCache
-from lib.cinema.prepared_protection import PreparedProtection
+from bobbi_core.prepared_protection import PreparedProtection
 from bobbi_core.prepared_resolver import PreparedResolver
-from test_cinema_prepared_index_resolve import body
 from test_subtitle_pack import data, metadata, matcher
-from test_playback_authority import row
 
 
 @pytest.fixture
@@ -199,38 +197,27 @@ def test_first_failure_retained_and_retry_is_bounded(subject):
     assert len(subject.reads) == 0
 
 
-def receipt_for(subject):
+def checked_file(subject):
     protection = PreparedProtection(subject.queue.ledger)
     resolver = PreparedResolver(subject.queue, 'account', subject.provider, protection)
-    plan = resolver.plan(body(subject.rid))
+    body = dict(request_id='f' * 32, verification_id='e' * 32, resource_id=subject.rid,
+                generation=subject.queue.generation(), account='account',
+                source_info_hash='a' * 40, media_id='tmdb:tv:1:s1:e1')
+    plan = resolver.plan(body)
     assert resolver.finish(plan, True)['state'] == 'ready'
-    protected = json.loads(subject.queue.db.execute('SELECT payload FROM prepared_playback_protection').fetchone()[0])
-    current = row('f'*32, protected['identities'][0], subtitle_intent=0, subtitle_auto_intent=0)
-    current['url_sha256'] = protected['url_sha256']
-    return current
+    return {k: body[k] for k in ('request_id', 'resource_id', 'source_info_hash', 'verification_id')}
 
 
-def test_playback_lookup_is_small_local_and_exactly_bound(subject):
+def assert_exported(subject):
+    row = subject.queue.db.execute('SELECT detail,state FROM subtitle_preparation WHERE resource=?',
+                                   (subject.rid,)).fetchone()
+    detail = json.loads(row['detail'])
+    assert row['state'] in ('READY_NOT_VISUAL_PROOF', 'STYLE_REVIEW_REQUIRED')
+    assert detail['native_file']['sha256'] == detail['subtitle_sha256']
+
+
+def test_prepared_subtitle_has_a_local_immutable_export(subject):
     finish(subject)
-    current = receipt_for(subject)
     before = (len(subject.reads), len(subject.exports))
-    result = subject.worker.for_playback(current)
-    assert result['state'] == 'ready'
-    assert result['native_instance'] == current['native_instance']
+    assert_exported(subject)
     assert (len(subject.reads), len(subject.exports)) == before
-
-
-@pytest.mark.parametrize('change', ['request', 'url', 'identity', 'manual', 'instance', 'version'])
-def test_late_caption_has_no_authority_for_other_playback(subject, change):
-    finish(subject)
-    current = receipt_for(subject)
-    if change == 'request': current['request_id'] = 'e'*32
-    elif change == 'url': current['url_sha256'] = 'c'*64
-    elif change == 'identity': current['file_identity'] = 'wrong'
-    elif change == 'manual': current['subtitle_intent'] = 1
-    elif change == 'version': subject.queue.db.execute("UPDATE subtitle_preparation SET video_key=?", ('c'*64,))
-    else:
-        row = subject.queue.db.execute('SELECT payload FROM prepared_playback_protection').fetchone()
-        payload = json.loads(row[0]); payload['native_instance'] = str(uuid4())
-        subject.queue.db.execute('UPDATE prepared_playback_protection SET payload=?', (json.dumps(payload),))
-    assert subject.worker.for_playback(current)['state'] == 'unavailable'

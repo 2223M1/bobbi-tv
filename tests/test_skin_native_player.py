@@ -114,40 +114,29 @@ def test_stream_picker_has_a_real_loading_and_empty_focus_target(name):
     picker = document('Includes_OSD.xml').find("include[@name='StreamPicker']")
     group = control(picker, 2024)
     assert group.get('type') == 'group'
-    assert group.findtext('defaultcontrol') == '2021'
+    assert group.findtext('defaultcontrol') == '2030'
     assert group.find('defaultcontrol').get('always') == 'true'
-    placeholder = control(picker, 2020)
+    stock = document('Includes_OSD.xml').find("include[@name='StockStreamPicker']")
+    placeholder = control(stock, 2037)
     assert placeholder.get('type') == 'button'
-    assert placeholder.findtext('label') == '$VAR[BobbiStreamPlaceholder]'
-    current = '$EXP[BobbiCurrentStreamPanel]'
-    identity = document('Includes_OSD.xml').find("expression[@name='BobbiCurrentStreamPanel']")
-    assert identity.text.split(' + ') == [
-        'Integer.IsGreater(Container(2021).NumItems,0)',
-        '!String.IsEmpty(Window(Home).Property(Bobbi.OSD.StreamPanel))',
-        'String.IsEqual(Container(2021).ListItem.Property(bobbi_panel),Window(Home).Property(Bobbi.OSD.StreamPanel))',
-    ]
-    assert placeholder.findtext('visible') == '!' + current
-    assert placeholder.findtext('ondown') == '2022'
-    # Empty and stale-but-nonempty lists must both remain unfocusable. Keep
-    # the content provider mounted so the new panel can supersede old rows.
-    tracks = control(picker, 2021)
-    assert tracks.findtext('enable') == current
-    assert tracks.find('visible') is None
-    assert tracks.find('content').get('condition') is None
-    assert [n.get('condition') for n in tracks.findall('onclick')] == [current, current]
-    assert [(n.get('condition'), n.text) for n in control(picker, 2022).findall('onup')] == [
-        (current, '2021'), ('!' + current, '2020')]
+    assert placeholder.findtext('label') == '$VAR[BobbiTrackStatus]'
+    assert '!$EXP[StockTracksReady]' in placeholder.findtext('visible')
+    assert placeholder.findtext('onclick') == 'SetFocus(2038)'
+    identity = document('Includes_OSD.xml').find("expression[@name='StockTracksReady']")
+    assert 'Bobbi.OSD.StreamView' in identity.text and 'Bobbi.OSD.StreamPanelRead' in identity.text
+    row = document('Includes_OSD.xml').find("include[@name='StockTrack']")
+    assert '$EXP[StockTracksReady]' in row.findtext('.//visible')
+    assert 'Bobbi.OSD.StreamView' in row.findtext('.//onclick')
+    assert not any('RunScript' in a.text for a in document(name).findall('onload'))
 
 
 def test_stream_picker_footer_cannot_overlap_long_lists_or_jump_while_loading():
-    picker = document('Includes_OSD.xml').find("include[@name='StreamPicker']")
-    tracks, footer = control(picker, 2021), control(picker, 2022)
+    picker = document('Includes_OSD.xml').find("include[@name='StockStreamPicker']")
+    tracks, footer = control(picker, 2030), control(picker, 2038)
     assert int(tracks.findtext('top')) + int(tracks.findtext('height')) <= int(footer.findtext('top'))
     assert footer.find('animation') is None
-    settings = next(i for i in footer.findall('include')
-                    if i.findtext("param[@name='id']") == '20222')
-    assert settings.findtext("param[@name='onclick']") == 'Dialog.Close($PARAM[window])'
-    assert settings.findtext("param[@name='onclick2']") == 'RunScript(plugin.video.bobbi,bobbi_osd=$PARAM[type]_settings)'
+    assert footer.findtext('onup') == '2030'
+    assert tracks.findtext('onup') == tracks.findtext('ondown') == '2038'
     assert not any('PlayerControl(Play)' in (n.text or '') for n in picker.iter('onclick'))
 
 

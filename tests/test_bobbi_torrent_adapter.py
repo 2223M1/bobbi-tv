@@ -443,7 +443,7 @@ def test_uncertain_kodi_handoff_never_answers_or_plays_twice():
     with pytest.raises(RuntimeError):
         execute(request(), owner, None, None, Item, submit, result_factory)
     assert len(calls) == 1 and calls[0][0] is True
-    assert owner.failures == ['playback_failed']
+    assert owner.failures == []  # Kodi may have accepted this answer; never cancel or replay.
 
 
 def test_pre_av_failure_reports_current_owner_and_resolves_false_once():
@@ -476,20 +476,17 @@ def test_old_jacktook_window_property_never_grants_rights():
 
 def test_failure_receipt_is_once_and_scoped_to_current_request():
     calls = []
-    protocol = SimpleNamespace(owned_state=lambda rid: {'request_id': rid},
-        context=lambda snapshot, rid: dict(boot_id='boot', epoch=9, request_id=rid),
-        call=lambda msg: calls.append(msg) or {'recorded': True})
+    protocol = SimpleNamespace(cancel=lambda: calls.append(RID) or True)
     owner = Owner(RID, protocol, object(), object())
     assert owner.failure('metadata_timeout') is True
     assert owner.failure('metadata_timeout') is False
-    assert calls == [dict(boot_id='boot', epoch=9, request_id=RID,
-        operation='resolver_failed', category='metadata_timeout')]
+    assert calls == [RID]
 
 
 def test_late_failure_does_not_touch_new_owner():
     def replaced(*args):
         raise RuntimeError('selection changed')
-    owner = Owner(RID, SimpleNamespace(owned_state=replaced), object(), object())
+    owner = Owner(RID, SimpleNamespace(cancel=replaced), object(), object())
     assert owner.failure('metadata_timeout') is False
 
 
@@ -520,37 +517,24 @@ def test_package_is_optional_module_without_engine_or_old_owner():
     assert not list(ADDON.rglob('*.so'))
 
 
-def test_original_audio_hint_survives_new_child_url_and_final_claim():
-    from bobbi_core.original_audio import handoff_url
-    hint = dict(schema=1, request_id=RID, kind='tv', tmdb_id=100,
-                language='ja', issued_at=100)
-    url = 'plugin://plugin.video.bobbi.torrent/play_magnet?' + urlencode(dict(
-        magnet=MAGNET, selection_policy='exact', request_id=RID))
-    result = handoff_url(url, hint, RID, 101)
-    assert json.loads(parse_request([result.split('?', 1)[0], '2',
-        '?' + result.split('?', 1)[1]])['original_audio_hint']) == hint
-    from bobbi_core.original_audio import attach
-    item = Item()
-    item.setProperty('bobitv.request_id', RID)
-    item.setProperty('bobitv.file_identity', 'bt:' + HASH + '|file')
-    assert attach(item, hint, dict(request_id=RID, file_identity='bt:' + HASH + '|file'),
-                  'http://127.0.0.1:18090/stream', 101)
-    assert item.getProperty('bobitv.original_audio.language') == 'ja'
+def test_plugin_url_cannot_carry_a_path_or_force_a_track():
+    for key in ('manual_subtitle', 'original_audio_hint'):
+        query = dict(magnet=MAGNET, request_id=RID, selection_policy='exact', **{key: 'forged'})
+        with pytest.raises(BackendError):
+            parse_request(['plugin://plugin.video.bobbi.torrent/play_magnet', '5', '?' + urlencode(query)])
 
 
-def test_owner_registers_same_torrent_subtitles_only_after_claim():
-    events = []
-    window = SimpleNamespace(getProperty=lambda key: RID if key == 'bobbi_active_player_session' else '')
-    context = dict(boot_id='boot', epoch=1, request_id=RID, file_identity='bt:' + HASH + '|file')
-    protocol = SimpleNamespace(owned_state=lambda rid: {},
-        resolved_torrent_file_identity=lambda *args: context['file_identity'],
-        bind_and_claim=lambda *args, **kwargs: events.append('claim') or context,
-        call=lambda msg: events.append(msg) or {'registered': True})
+def test_final_torrent_item_carries_stock_request_and_verified_subtitle_paths():
+    selected = []
+    window = SimpleNamespace(getProperty=lambda k: RID if k == 'bobbi.portable_selection' else '')
+    protocol = SimpleNamespace(owned_state=lambda rid: {}, register=lambda result: selected.append(result) or ['/fixture.srt'])
     owner = Owner(RID, protocol, window, SimpleNamespace(abortRequested=lambda: False))
-    owner.bind(Item(), HASH, FILE, 'http://127.0.0.1:18090/stream', {})
-    assert events[0] == 'claim'
-    assert events[1] == dict(boot_id='boot', epoch=1, request_id=RID,
-        operation='torrent_subtitle_context', torrent=dict(info_hash=HASH, file=FILE))
+    item, subtitles = Item(), []
+    item.setSubtitles = subtitles.append
+    owner.bind(item, HASH, FILE, 'http://127.0.0.1:18090/stream', {})
+    assert selected[0]['file'] == FILE and selected[0]['info_hash'] == HASH
+    assert subtitles == [['/fixture.srt']]
+    assert item.getProperty('bobbi.standard.request') == RID
 
 
 def test_transport_catalog_binding_selects_correct_anime_episode():
@@ -631,27 +615,14 @@ def test_producer_missing_backend_fails_before_launch(monkeypatch):
     def missing():
         raise BackendError('TORRENT_BACKEND_NOT_CONFIGURED')
     monkeypatch.setattr('bobbi_torrent.backend.load_config', missing)
+    monkeypatch.setattr('bobbi_torrent.backend.playback_config', missing)
     with pytest.raises(RuntimeError, match='尚未连接 BT 后台'):
         make(MAGNET, '', dict(selection_policy='exact'))
 
 
-def test_producer_stock_request_is_not_given_exact_native_rights(monkeypatch):
+def test_producer_requires_exact_explicit_selection(monkeypatch):
     with pytest.raises(RuntimeError, match='请返回选源页，重新选择此 BT 片源'):
         producer(monkeypatch)(MAGNET, '', dict(selection_policy='portable_manual'))
-
-
-def test_parent_budget_is_read_from_same_new_backend(monkeypatch):
-    source = ROOT / 'addons/plugin.video.bobbi/lib/native_player.py'
-    tree = ast.parse(source.read_text(encoding='utf-8'))
-    klass = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'JacktookPLayer')
-    function = next(n for n in klass.body if isinstance(n, ast.FunctionDef) and n.name == '_startup_timeout_seconds')
-    from urllib.parse import urlsplit
-    namespace = dict(urlsplit=urlsplit, PLAYBACK_START_TIMEOUT_SECONDS=45)
-    exec(compile(ast.Module(body=[function], type_ignores=[]), str(source), 'exec'), namespace)
-    monkeypatch.setattr('bobbi_torrent.backend.load_config', lambda: config(metadata_seconds=15, buffering_seconds=45))
-    player = SimpleNamespace(data=dict(selection_policy='exact', is_torrent=True),
-        url='plugin://plugin.video.bobbi.torrent/play_magnet')
-    assert namespace['_startup_timeout_seconds'](player) == 30 + 30 + 30 + 45 + 30 + 60 + 45 + 135
 
 
 def test_shared_subtitle_connection_uses_only_new_config(monkeypatch):
@@ -662,76 +633,6 @@ def test_shared_subtitle_connection_uses_only_new_config(monkeypatch):
     source = (ROOT / 'addons/plugin.video.bobbi/lib/services/subtitle_fallback.py').read_text(encoding='utf-8')
     assert "Addon('plugin.video.jacktorr')" not in source
     assert 'from bobbi_torrent.backend import subtitle_connection' in source
-
-
-def native_method(name, namespace=None):
-    source = ROOT / 'addons/plugin.video.bobbi/lib/native_player.py'
-    tree = ast.parse(source.read_text(encoding='utf-8'))
-    klass = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'JacktookPLayer')
-    method = next(n for n in klass.body if isinstance(n, ast.FunctionDef) and n.name == name)
-    namespace = {} if namespace is None else namespace
-    exec(compile(ast.Module(body=[method], type_ignores=[]), str(source), 'exec'), namespace)
-    return namespace[name]
-
-
-def test_exact_audio_does_not_override_native_or_manual_selection():
-    calls = []
-    method = native_method('select_audio_stream', dict(get_setting=lambda key: calls.append(key) or True,
-        sleep=lambda amount: calls.append(amount)))
-    method(SimpleNamespace(data=dict(selection_policy='exact')))
-    assert calls == []
-
-
-def recovery_snapshot(**changes):
-    return dict(boot_id='boot', epoch=4, desired=dict(dict(request_id=RID, epoch=4,
-        selection_identity='bt:' + HASH, file_identity='bt:' + HASH + '|file',
-        file_bound=True, start_claimed=True, cancelled=True), **changes))
-
-
-def recovery_test(monkeypatch, snapshot, verifier=None):
-    queries = []
-    protocol = SimpleNamespace(call=lambda message: snapshot,
-        startup_failure=lambda query: queries.append(dict(query)) or (verifier(query) if verifier else {'receipt': True}))
-    player = SimpleNamespace(playback_client=protocol,
-        _owner_context=dict(boot_id='boot', epoch=4, request_id=RID))
-    original = dict(player._owner_context)
-    result = native_method('_read_startup_failure')(player)
-    assert player._owner_context == original
-    return result, queries
-
-
-def test_child_bound_failure_can_query_existing_exact_receipt_without_control(monkeypatch):
-    result, queries = recovery_test(monkeypatch, recovery_snapshot())
-    assert result == {'receipt': True}
-    assert queries == [dict(boot_id='boot', epoch=4, request_id=RID, file_identity='bt:' + HASH + '|file')]
-
-
-@pytest.mark.parametrize('where,key,value', [('root', 'boot_id', 'other'), ('root', 'epoch', 5),
-    ('desired', 'epoch', 5), ('desired', 'request_id', 'b' * 32), ('desired', 'file_bound', False),
-    ('desired', 'start_claimed', False), ('desired', 'file_identity', 'other-file')])
-def test_failure_context_cannot_be_taken_from_unrelated_or_unbound_request(monkeypatch, where, key, value):
-    snapshot = recovery_snapshot()
-    (snapshot if where == 'root' else snapshot['desired'])[key] = value
-    result, queries = recovery_test(monkeypatch, snapshot)
-    assert result is None and not queries
-
-
-def test_failure_snapshot_does_not_bypass_final_receipt_rejection(monkeypatch):
-    result, queries = recovery_test(monkeypatch, recovery_snapshot(), verifier=lambda query: None)
-    assert result is None and len(queries) == 1
-
-
-def test_exact_failure_recovery_keeps_final_native_preav_gate(monkeypatch):
-    """The helper still uses the shared receipt parser, not its own fake success."""
-    from bobbi_core import playback_request
-    context = dict(boot_id='boot', epoch=4, request_id=RID, file_identity='bt:' + HASH + '|file')
-    reply = dict(failed=True, receipt=dict(context, native_instance='native-instance'))
-    protocol = playback_request.Client(lambda message: reply)
-    result, _ = recovery_test(monkeypatch, recovery_snapshot(), verifier=protocol.startup_failure)
-    assert result == reply['receipt']
-    reply['receipt']['file_identity'] = 'different'
-    result, _ = recovery_test(monkeypatch, recovery_snapshot(), verifier=protocol.startup_failure)
-    assert result is None
 
 
 def test_short_video_does_not_wait_for_impossible_configured_preload():

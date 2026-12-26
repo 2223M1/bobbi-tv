@@ -43,21 +43,15 @@ def test_u17_routespec_single_declaration_legacy_aliases_and_completion_contract
     assert prepared == [True]
     assert seen == [{"action": "bobbi_resume_card", "id": "42"}]
 
-    # OSD popup bypasses prepare_catalog and completes endOfDirectory in finally
+    # The OSD now uses the resident playback observer. Stale plugin URLs
+    # cannot replay a selection or open another Python directory.
+    assert {'osd_streams', 'osd_apply'}.isdisjoint(declared)
     ended = []
-    osd_mod = ModuleType("lib.services.osd_playback")
-    osd_mod.run = lambda op, token=None: {"op": op, "token": token}
     xbmcplugin_mod = ModuleType("xbmcplugin")
     xbmcplugin_mod.endOfDirectory = lambda handle, succeeded=True, cacheToDisc=True: ended.append(
         (handle, succeeded, cacheToDisc)
     )
-    monkeypatch.setitem(sys.modules, "lib.services.osd_playback", osd_mod)
     monkeypatch.setitem(sys.modules, "xbmcplugin", xbmcplugin_mod)
-    monkeypatch.setattr(sys, "argv", ["plugin://plugin.video.bobbi/", "7", "?action=osd_apply&token=abc"])
-    prepared.clear()
-    assert router.addon_router(prepare_catalog=lambda: prepared.append(True)) == {"op": "apply", "token": "abc"}
-    assert prepared == []
-    assert ended == [(7, True, False)]
 
     # source_import_manage_phone completes with succeeded=False when called with directory handle >= 0
     ended.clear()

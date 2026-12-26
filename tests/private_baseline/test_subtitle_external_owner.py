@@ -1,208 +1,114 @@
-from copy import deepcopy
-from uuid import uuid4
+"""Stock Kodi language preferences and external subtitle ownership, no player patch."""
+from pathlib import Path
+import sys
+from types import SimpleNamespace
 
 import pytest
 
-from test_playback_authority import playing, subtitle_catalog, select
-from pathlib import Path
-
-SUBTITLE_ROOT = str(Path(__file__).resolve().parent / 'fixture-subtitle-browser')
-
-
-def ready(native):
-    from pathlib import Path
-    return dict(state='ready', native_instance=native.current['native_instance'],
-                request_id=native.current['request_id'], subtitle_intent=0,
-                file=dict(path=str(Path(SUBTITLE_ROOT) / ('a' * 32 + '.srt')),
-                          sha256='a' * 64, bytes=1000))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from test_standard_osd import pad, product
+from bobbi_core.subtitle_candidates import publish
+from bobbi_platform import kodi
 
 
-def setup():
-    owner, native, args = playing()
-    owner.subtitle_root = SUBTITLE_ROOT
-    catalog = subtitle_catalog(native, [dict(index=0, language='eng', stream_key='b' * 64)])
-    value = ready(native)
-    native.external_subtitle = lambda _: deepcopy(value)
-    native.subtitle_file = native.control
-    message = dict(args, operation='auto_chinese_subtitle', native_instance=native.current['native_instance'])
-    return owner, native, args, catalog, value, message
+@pytest.fixture
+def enabled(pad, monkeypatch):
+    pad.settings = dict(subtitle_language='Chinese', auto_audio=False, auto_audio_language='None')
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(get_setting=pad.settings.get))
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.settings', SimpleNamespace(subtitle_automation_enabled=lambda: True))
+    pad.sub_rows[0]['isdefault'] = True
+    pad.audio_rows[0]['isdefault'] = True
+    return pad
 
 
-def test_external_file_once_and_only_confirmed_by_actual_native_receipt():
-    owner, native, args, catalog, value, message = setup()
-    assert owner.dispatch(message) == {'status': 'QUEUED'}
-    command = native.commands[0]
-    assert command['path'] == value['file']['path']
-    assert command['selection_epoch'] == native.epoch
-    assert owner.dispatch(message) == {'status': 'QUEUED'}
-    assert len(native.commands) == 1
-    catalog['receipt'].update(subtitle_file_applied=True, subtitle_file_sha256='a' * 64)
-    assert owner.dispatch(message)['status'] == 'CONTROL_NOT_CONFIRMED'
-    catalog['visible'] = True
-    assert owner.dispatch(message)['status'] == 'CONFIRMED'
-    assert len(native.commands) == 1
+def test_visible_default_chooses_one_real_full_chinese_track_then_respects_off(enabled):
+    pad = enabled
+    pad.actor.player.onAVStarted()
+    assert pad.actions == [('Player.SetSubtitle', dict(playerid=1, subtitle=10, enable=True))]
+    pad.visible = False
+    pad.actor.player.onAVChange()
+    pad.actor.tick()
+    pad.actor.player.onAVStarted()
+    assert len(pad.actions) == 1
 
 
-@pytest.mark.parametrize('change', ['native', 'request', 'intent', 'path', 'bytes', 'hash'])
-def test_unowned_or_invalid_export_never_reaches_native(change):
-    owner, native, args, catalog, value, message = setup()
-    if change == 'native': value['native_instance'] = str(uuid4())
-    elif change == 'request': value['request_id'] = 'f' * 32
-    elif change == 'intent': value['subtitle_intent'] = 1
-    elif change == 'path': value['file']['path'] = '/storage/videos/CloudDrive/a.srt'
-    elif change == 'bytes': value['file']['bytes'] = True
-    else: value['file']['sha256'] = 'bad'
-    assert owner.dispatch(message)['status'] in ('STALE', 'SUBTITLE_EXPORT_INVALID')
-    assert native.commands == []
+@pytest.mark.parametrize('reason', ['manual_off', 'manual_track', 'uploaded', 'profile', 'file',
+                                    'account', 'track_table', 'changed_during_read', 'forced_only'])
+def test_no_auto_override_or_guess_after_user_choice_or_uncertain_observation(enabled, monkeypatch, reason):
+    pad = enabled
+    if reason == 'manual_off':
+        pad.visible = False
+    if reason == 'manual_track':
+        pad.sub = 1
+    if reason == 'uploaded':
+        pad.actor.session.current['data']['_manual_subtitles'] = True
+    if reason == 'profile':
+        pad.profile = False
+    if reason == 'file':
+        pad.state.url = '/other.mkv'
+    if reason == 'account':
+        pad.actor.session.accounts.is_current = lambda _: False
+    if reason == 'forced_only':
+        pad.sub_rows[10]['isforced'] = True
+    if reason in ('track_table', 'changed_during_read'):
+        original = kodi.rpc
+        calls = []
+        def change(method, body):
+            if method == 'Player.GetProperties':
+                calls.append(method)
+                if len(calls) == 2:
+                    if reason == 'track_table':
+                        pad.sub_rows[10]['name'] = 'other'
+                    else:
+                        pad.visible = False
+            return original(method, body)
+        monkeypatch.setattr(kodi, 'rpc', change)
+    pad.actor.player.onAVStarted()
+    assert not pad.actions
 
 
-@pytest.mark.parametrize('change', ['manual', 'new_instance', 'new_selection', 'cancel'])
-def test_manual_or_selection_during_local_lookup_wins(change):
-    owner, native, args, catalog, value, message = setup()
-    def lookup(_):
-        if change == 'manual': native.current['subtitle_intent'] = 1
-        elif change == 'new_instance': native.current['native_instance'] = str(uuid4())
-        elif change == 'new_selection': select(owner, 'release-b')
-        else: owner.dispatch(dict(args, operation='cancel'))
-        return deepcopy(value)
-    native.external_subtitle = lookup
-    result = owner.dispatch(message)
-    assert result['status'] == 'STALE'
-    assert not any('path' in command for command in native.commands)
+@pytest.mark.parametrize('track,language', [('original','None'), ('jpn','Japanese')])
+def test_confirmed_unique_audio_preference_uses_the_observed_index(enabled, track, language):
+    pad = enabled
+    pad.settings.update(auto_audio=True, auto_audio_language=language)
+    pad.visible = False
+    if track == 'original':
+        pad.audio_rows[5]['isoriginal'] = True
+    else:
+        pad.audio_rows[5]['language'] = track
+    pad.actor.player.onAVStarted()
+    assert pad.actions == [('Player.SetAudioStream', dict(playerid=1, stream=5))]
 
 
-def test_full_embedded_track_prevents_external_lookup():
-    owner, native, args, catalog, value, message = setup()
-    catalog['streams'].append(dict(index=1, language='zho', stream_key='c' * 64))
-    def forbidden(_): raise AssertionError('External subtitle queried despite full embedded Chinese')
-    native.external_subtitle = forbidden
-    assert owner.dispatch(message)['status'] == 'QUEUED'
-    assert native.commands[0]['index'] == 1
+def test_no_auto_switch_when_more_than_one_track_qualifies(enabled):
+    pad = enabled
+    pad.settings.update(auto_audio=True, auto_audio_language='English')
+    pad.visible = False
+    pad.actor.player.onAVStarted()
+    assert not pad.actions
 
 
-def test_manual_hide_never_opens_external_subtitle():
-    owner, native, args, catalog, value, message = setup()
-    native.current['subtitle_intent'] = catalog['receipt']['subtitle_intent'] = 1
-    assert owner.dispatch(message)['status'] == 'MANUAL_PRESERVED'
-    assert native.commands == []
+def test_disabled_automation_neither_queries_nor_modifies_playback(enabled, monkeypatch):
+    pad = enabled
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.settings', SimpleNamespace(subtitle_automation_enabled=lambda: False))
+    pad.actor.player.onAVStarted()
+    assert not pad.actions and not pad.reads
 
 
-def test_unavailable_provider_does_not_fallback_to_unscoped_kodi():
-    owner, native, args, catalog, value, message = setup()
-    def unavailable(_): raise TimeoutError('service unavailable')
-    native.external_subtitle = unavailable
-    assert owner.dispatch(message)['status'] == 'SUBTITLE_SERVICE_UNAVAILABLE'
-    assert native.commands == []
+def test_cached_prepared_subtitle_is_rechecked_at_offer(pad, tmp_path):
+    descriptor = publish(b'fixture', '.srt', tmp_path)
+    scope = {'account_id': 'fixture', 'epoch': 3}
+    row = pad.actor.session.current
+    row['subtitle'] = dict(file=descriptor['path'], bytes=descriptor['bytes'],
+                           sha256=descriptor['sha256'], account_scope=scope)
+    message = dict(operation='subtitle_candidate', request_id=row['request_id'])
+    assert pad.actor.dispatch(message) == {}
 
 
-@pytest.mark.parametrize('reason,status', [
-    ('NO_MATCHED_CHINESE_TEXT', 'NO_QUALIFIED_CHINESE_SUBTITLE'),
-    ('ASSRT_TOKEN_NOT_CONFIGURED', 'SUBTITLE_PROVIDER_AUTH_REQUIRED'),
-    ('ASSRT_HTTP_401', 'SUBTITLE_PROVIDER_AUTH_REQUIRED'),
-    ('ASSRT_HTTP_403', 'SUBTITLE_PROVIDER_AUTH_REQUIRED'),
-    ('ASSRT_RATE_LIMIT', 'SUBTITLE_PROVIDER_RATE_LIMITED'),
-    ('ASSRT_HTTP_429', 'SUBTITLE_PROVIDER_RATE_LIMITED'),
-    ('SUBTITLE_DEADLINE', 'SUBTITLE_LOOKUP_TIMEOUT'),
-    ('SUBTITLE_IO_DEADLINE', 'SUBTITLE_LOOKUP_TIMEOUT'),
-    ('CANCELLED_OR_DEADLINE', 'SUBTITLE_LOOKUP_STOPPED'),
-    ('ASSRT_HTTP_503', 'SUBTITLE_PROVIDER_UNAVAILABLE'),
-    ('ASSRT_HTTP_418', 'SUBTITLE_PROVIDER_UNAVAILABLE'),
-    ('ASSRT_HTTP_451', 'SUBTITLE_PROVIDER_UNAVAILABLE'),
-    ('ASSRT_HTTP_493', 'SUBTITLE_PROVIDER_UNAVAILABLE'),
-    ('ASSRT_HTTP_599', 'SUBTITLE_PROVIDER_UNAVAILABLE'),
-    ('MATCHED_SUBTITLE_UNAVAILABLE', 'SUBTITLE_CANDIDATE_UNAVAILABLE'),
-    ('SUBTITLE_TIMELINE_MISMATCH', 'SUBTITLE_TIMELINE_REJECTED'),
-    ('SUBTITLE_CHINESE_PARTIAL', 'SUBTITLE_TEXT_REJECTED'),
-    ('TORRENT_PLAYING_FILE_CHANGED', 'SUBTITLE_IDENTITY_REJECTED'),
-    ('MEDIA_CONTEXT_MISSING', 'SUBTITLE_CONTEXT_UNAVAILABLE'),
-    ('SUBTITLE_IPC_UNAVAILABLE', 'SUBTITLE_SERVICE_UNAVAILABLE'),
-    ('MANUAL_PRESERVED', 'MANUAL_PRESERVED'),
-])
-def test_external_failure_keeps_bounded_observed_reason(reason, status):
-    owner, native, args, catalog, value, message = setup()
-    native.external_subtitle = lambda _: dict(state='unavailable', reason=reason)
-    assert owner.dispatch(message) == dict(status=status, reason=reason)
-    assert native.commands == []
-
-
-@pytest.mark.parametrize('reason', [None, '', {}, [], 'UNKNOWN_CODE', 'ASSRT_API_9999',
-                                    'ASSRT_HTTP_200', 'ASSRT_HTTP_600', 'ASSRT_HTTP_0493',
-                                    'ASSRT_HTTP_493_private', 'ASSRT_HTTP_493\n',
-                                    'https://example.invalid/private?token=secret', 'X' * 10000])
-def test_unknown_subtitle_failure_is_not_empty_search_or_arbitrary_detail(reason):
-    owner, native, args, catalog, value, message = setup()
-    native.external_subtitle = lambda _: dict(state='unavailable', reason=reason)
-    assert owner.dispatch(message) == dict(status='SUBTITLE_LOOKUP_UNAVAILABLE', reason='SUBTITLE_REASON_UNKNOWN')
-    assert native.commands == []
-
-
-def test_pending_subtitle_lookup_is_not_a_failure():
-    owner, native, args, catalog, value, message = setup()
-    native.external_subtitle = lambda _: dict(state='pending', reason='ASSRT_HTTP_401')
-    assert owner.dispatch(message) == {'status': 'SUBTITLE_PREPARING'}
-    assert native.commands == []
-
-
-@pytest.mark.parametrize('current', [True, False, None])
-def test_account_scoped_export_requires_final_current_account_check(current):
-    owner, native, args, catalog, value, message = setup()
-    scope = value['account_scope'] = dict(account_id='115:'+'a'*64, epoch=1, authenticated=True)
-    checked = []
-    if current is not None:
-        native.subtitle_candidate_current = lambda candidate: checked.append(candidate['account_scope']) or current
-    result = owner.dispatch(message)
-    assert result == {'status': 'QUEUED' if current is True else 'STALE'}
-    assert len(native.commands) == (1 if current is True else 0)
-    assert checked == ([scope] if current is not None else [])
-
-
-def test_account_change_after_lookup_before_native_apply_rejects_late_export():
-    owner, native, args, catalog, value, message = setup()
-    scope = value['account_scope'] = dict(account_id='115:'+'a'*64, epoch=1, authenticated=True)
-    current = [scope]
-    original = native.state
-    looked_up = [False]
-    def lookup(_):
-        looked_up[0] = True
-        return deepcopy(value)
-    def state():
-        if looked_up[0]:
-            current[0] = dict(scope, epoch=2)
-        return original()
-    native.external_subtitle = lookup
-    native.state = state
-    native.subtitle_candidate_current = lambda candidate: candidate['account_scope'] == current[0]
-    assert owner.dispatch(message) == {'status': 'STALE'}
-    assert not native.commands
-
-
-def test_prepared_ready_cached_before_logout_never_reaches_native(tmp_path):
-    from types import SimpleNamespace
-    from bobbi_core.preparation_host import Session, Lease
-    from bobbi_core.subtitle_lookup_portable import SubtitleLookup
-    from bobbi_platform.account_manager import AccountManager
-    from lib.services.playback_control import KodiNative
-    from lib.services.subtitle_fallback import SubtitleFallback
-    owner, native, args, catalog, value, message = setup()
-    accounts = AccountManager(tmp_path/'account.json')
-    scope = accounts.install(dict(app='os_linux', cookies=dict(UID='123_fixture', CID='fixture', SEID='fixture')),
-                             accounts.snapshot())
-    session = object.__new__(Session)
-    session.lease = Lease(accounts, scope)
-    session.subtitles = SimpleNamespace(for_playback=lambda body: deepcopy(value))
-    native.subtitle_lookup = SubtitleLookup(call=lambda method, body, **kw: session.dispatch(method, body))
-    native.subtitle_fallback = SubtitleFallback()
-    native.subtitle_fallback.accounts = accounts
-    native.external_subtitle = lambda receipt: KodiNative.external_subtitle(native, receipt)
-    native.subtitle_candidate_current = lambda candidate: KodiNative.subtitle_candidate_current(native, candidate)
-    try:
-        assert native.subtitle_lookup.request(native.current)['state'] == 'pending'
-        native.subtitle_lookup.worker.join(1)
-        native.subtitle_lookup.tick()
-        assert native.subtitle_lookup.result['account_scope'] == scope
-        accounts.logout(scope)
-        assert owner.dispatch(message) == {'status': 'STALE'}
-        assert not native.commands
-    finally:
-        native.subtitle_lookup.close()
-        native.subtitle_fallback.close()
+def test_unreadable_export_cannot_reach_kodi(pad, tmp_path):
+    from lib.services.subtitle_fallback import kodi_candidate
+    descriptor = publish(b'fixture', '.srt', tmp_path)
+    record = dict(file=dict(descriptor, sha256='0'*64))
+    provider = SimpleNamespace(candidate_current=lambda _: True)
+    assert kodi_candidate(record, provider, tmp_path, lambda: False) is None
+    assert not pad.state.subtitles and not pad.actions

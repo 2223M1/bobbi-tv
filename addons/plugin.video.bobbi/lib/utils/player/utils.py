@@ -402,10 +402,8 @@ def _jacktorr_movie_binding(data, *, playback_client=None):
     kodilog('Movie year gate: {status} reason={reason}'.format(**status))
     if status['status'] == 'conflict':
         raise TorrentException('片源明确标注的发行年份与所选电影不符，请换一个片源')
-    from bobbi_core.playback_request import unavailable
-    snapshot = (unavailable() if playback_client is None else playback_client).owned_state(data.get('request_id'))
     binding = make_binding(catalog['evidence'], catalog['tmdb_id'], catalog['aliases'],
-                           data.get('request_id'), snapshot['desired']['selection_identity'])
+                           data.get('request_id'), data['_torrent_identity'])
     return json.dumps(binding, ensure_ascii=False, separators=(',', ':')) if binding else ''
 
 
@@ -541,13 +539,8 @@ def get_jacktorr_url(magnet: str, url: str, data: Optional[Dict[str, Any]] = Non
     if not is_bobbi_torrent_addon():
         raise RuntimeError('BT 组件未安装或已禁用，请用波比 TV 完整安装包修复。')
     try:
-        from bobbi_torrent.backend import load_config
-        try:
-            load_config()  # Pure first check; Android starts only in the selected owner.
-        except RuntimeError as error:
-            from bobbi_platform.android_engine import available
-            if getattr(error, 'code', '') != 'TORRENT_BACKEND_NOT_CONFIGURED' or not available():
-                raise
+        from bobbi_torrent.backend import playback_config
+        playback_config()  # Local configuration only. No startup or connectivity probe.
     except (ImportError, OSError, ValueError, RuntimeError):
         raise RuntimeError('尚未连接 BT 后台，请到“影院设置”的“BT 播放”中配置。') from None
 
@@ -558,7 +551,10 @@ def get_jacktorr_url(magnet: str, url: str, data: Optional[Dict[str, Any]] = Non
         checked_expected_file(serialized)
         expected_file_param = '&expected_file=' + quote(serialized)
 
-    movie_binding = _jacktorr_movie_binding(data or {}, playback_client=playback_client)
+    from bobbi_torrent.stock import selected_source
+    selection_identity = selected_source(magnet or url, data.get('info_hash'))
+    data = dict(data, _torrent_identity=selection_identity)
+    movie_binding = _jacktorr_movie_binding(data, playback_client=playback_client)
     _save_jacktorr_playback_metadata(magnet, data or {})
     poster = (data or {}).get("poster") or ""
     poster_param = f"&poster={quote(poster)}" if poster else ""
@@ -602,18 +598,13 @@ def get_jacktorr_url(magnet: str, url: str, data: Optional[Dict[str, Any]] = Non
         episode_diagnostic = dict(catalog_status='not_requested', catalog_locales=[],
                                   catalog_lookups=0, catalog_alias_count=0)
         if restricted_range:
-            from bobbi_core.playback_request import unavailable
             from bobbi_core.episode_identity import bind_catalog_range_episode
-            snapshot = (unavailable() if playback_client is None else playback_client).owned_state(request_id)
             catalog = _jacktorr_cached_tv_identity((data or {}).get('ids'), episode_diagnostic, require_anime=True)
             binding = bind_catalog_range_episode((data or {}).get('ids'), tv_data, request_id,
-                snapshot['desired']['selection_identity'], magnet or url, (data or {}).get('info_hash'), catalog=catalog)
+                selection_identity, magnet or url, (data or {}).get('info_hash'), catalog=catalog)
         elif (data or {}).get('mode') == 'tv':
-            from bobbi_core.playback_request import unavailable
             from bobbi_core.episode_identity import (bind_transport_episode,
                 bind_selected_episode, bind_catalog_episode)
-            snapshot = (unavailable() if playback_client is None else playback_client).owned_state(request_id)
-            selection_identity = snapshot['desired']['selection_identity']
             catalog = _jacktorr_cached_tv_identity((data or {}).get('ids'), episode_diagnostic)
             if selection_identity.startswith('bt:'):
                 numbering = binding if isinstance(binding, dict) and 'version' not in binding else None

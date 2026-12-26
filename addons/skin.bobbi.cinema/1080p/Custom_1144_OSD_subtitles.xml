@@ -3,7 +3,8 @@
   <defaultcontrol always="true">2024</defaultcontrol>
   <depth>DepthOSD</depth>
   <onload>SetProperty(Bobbi.OSD.StreamPanel,$VAR[BobbiNextStreamPanel],Home)</onload>
-  <onload condition="!$EXP[StockOSD] + [String.IsEmpty(Window(Home).Property(Bobbi.OSD.NextStreamPanel)) | String.IsEqual(Window(Home).Property(Bobbi.OSD.StreamPanel),opening)]">RunScript(plugin.video.bobbi,bobbi_osd=open_subtitle_panel)</onload>
+  <onload condition="!$EXP[StockOSD]">Dialog.Close(1144,true)</onload>
+  <onload condition="!$EXP[StockOSD]">ActivateWindow(OSDSubtitleSettings)</onload>
   <onload condition="$EXP[StockOSD]">NotifyAll(bobbi.osd,BobbiTracks.subtitle.$VAR[BobbiNextStreamPanel])</onload>
   <onload>ClearProperty(Bobbi.OSD.NextStreamPanel,Home)</onload>
   <onunload>ClearProperty(Bobbi.OSD.StreamPanel,Home)</onunload>
@@ -16,14 +17,8 @@
     </control>
     <include content="OSDScrim"><param name="top">520</param></include>
     <include content="StreamPicker">
-      <param name="type">subtitle</param>
       <param name="issub">true</param>
       <param name="title">$LOCALIZE[31730]</param>
-      <param name="full">OSDSubtitleSettings</param>
-      <param name="fulllabel">$LOCALIZE[31757]</param>
-      <param name="offlabel">$VAR[SubtitleToggleLabel]</param>
-      <param name="window">1144</param>
-      <param name="apply">set_player_subtitle</param>
     </include>
   </controls>
 </window>
