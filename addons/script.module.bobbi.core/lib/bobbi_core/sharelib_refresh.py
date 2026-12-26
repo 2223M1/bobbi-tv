@@ -17,6 +17,8 @@ from bobbi_core.sharelib_snapshot import SnapshotReader
 PAGE_SIZE = 100
 MAX_PAGES = 10
 IMPORT_BATCH = 256
+IMPORT_LINKS = 256
+IMPORT_SLICE = .15
 BACKOFF = 600
 MAX_JOB_AGE = 3600
 MAX_STAGED_ROWS = 32 * 1024 * 1024
@@ -103,84 +105,136 @@ def _page(cache, client, deadline, cancelled, cat):
 
 
 def _stage_row(cache, row, cat):
+    """Return the byte delta, including merges. Never rescan all earlier batches."""
+    payload = cat._encode(row)
+    args = (row['key'], row['tmdb'], row['kind'], row['season'], row['episode'], payload)
+    if cache.db.execute('INSERT OR IGNORE INTO snapshot_rows VALUES(?,?,?,?,?,?,0)', args).rowcount:
+        return len(payload.encode())
     previous = cache.db.execute('SELECT payload,conflict FROM snapshot_rows WHERE key=?', (row['key'],)).fetchone()
-    if previous:
-        if previous['conflict']:
-            return
-        merged = cat._unique([json.loads(previous['payload']), row])
-        if not merged:
-            cache.db.execute('UPDATE snapshot_rows SET conflict=1 WHERE key=?', (row['key'],))
-            return
-        row = merged[0]
-    cache.db.execute('INSERT OR REPLACE INTO snapshot_rows VALUES(?,?,?,?,?,?,0)',
-        (row['key'], row['tmdb'], row['kind'], row['season'], row['episode'], cat._encode(row)))
+    if previous['conflict']:
+        return 0
+    merged = cat._unique([json.loads(previous['payload']), row])
+    if not merged:
+        cache.db.execute('UPDATE snapshot_rows SET conflict=1 WHERE key=?', (row['key'],))
+        return 0
+    payload = cat._encode(merged[0])
+    cache.db.execute('UPDATE snapshot_rows SET payload=? WHERE key=?', (payload, row['key']))
+    return len(payload.encode()) - len(previous['payload'].encode())
+
+
+def _candidate(job, cat, movie, link, supported):
+    job['links'] += 1
+    if job['links'] > cat.MAX_LINKS or not isinstance(link, dict):
+        raise ValueError('Snapshot link budget/shape')
+    if cat._directory_reference(link):
+        job['unsupported_directory'] += 1
+        return
+    if not supported:
+        job['rejected'] += 1
+        return
+    try:
+        return cat._row(movie, link, 'shared:' + job['code'])
+    except (ValueError, TypeError, KeyError):
+        # Only classify failures here. Accepted links were already parsed by _row.
+        job['rejected'] += 1
+        try:
+            cat.share_url(link.get('url'), link.get('password', ''))
+        except (ValueError, TypeError):
+            if ('115' not in str(link.get('provider', '')) and
+                    not re.search(r'(?i)(?:^|[./])115(?:cdn)?\.com', str(link.get('url', '')))):
+                return
+        job['invalid_115'] += 1
+
+
+def _validate_snapshot(cache, job, cat):
+    state = job['cursor']
+    library = state['library']
+    if (library.get('shareCode') != job['code'] or str(library.get('version')) != job['version']
+            or (library.get('itemCount') is not None and cat._number(library['itemCount']) != state['count'])):
+        raise ValueError('Snapshot identity/count mismatch')
+    if library.get('isPublic') is False:
+        _revoke(cache, job['code'], 'UPSTREAM_PRIVATE')
+        job['phase'] = 'REVOKED'
+    else:
+        job['phase'] = 'VALIDATED'
 
 
 def _import(cache, job, path, deadline, cancelled, cat):
     stat = path.stat()
     if [stat.st_size, stat.st_mtime_ns] != job['file_identity']:
         raise ValueError('Staged snapshot changed')
-    guard = lambda: cat._guard(deadline, cancelled)
-    with path.open('rb') as source, cache.db:
+    # The source check reads settings and resolves both Kodi profile roots.
+    # Bound the frequency only inside this unpublished local transaction.
+    # Every network request, checkpoint and publication still checks directly.
+    next_check = 0
+
+    def guard():
+        nonlocal next_check
+        now = time.monotonic()
+        if now >= next_check or now >= deadline:
+            cat._guard(deadline, cancelled)
+            next_check = now + .04
+
+    guard()
+    yield_at = min(deadline - .05, time.monotonic() + IMPORT_SLICE)
+    link_limit = job['links'] + IMPORT_LINKS
+    rows = []
+    with path.open('rb') as source:
         reader = SnapshotReader(source, job.get('cursor'), guard)
         for _ in range(IMPORT_BATCH):
             movie = reader.next_movie()
             if movie is None:
                 break
-            if reader.state['count'] > cat.MAX_MOVIES or not isinstance(movie.get('links'), list):
+            links = movie.get('links')
+            if reader.state['count'] > cat.MAX_MOVIES or not isinstance(links, list):
                 raise ValueError('Snapshot movie budget/shape')
-            for link in movie['links']:
+            try:
+                supported = cat._kind(movie.get('typeId')) is not None
+            except ValueError:
+                supported = False
+            start = job.pop('next_link', 0)
+            if type(start) is not int or not 0 <= start <= len(links):
+                raise ValueError('Invalid snapshot checkpoint')
+            for i in range(start, len(links)):
                 guard()
-                job['links'] += 1
-                if job['links'] > cat.MAX_LINKS or not isinstance(link, dict):
-                    raise ValueError('Snapshot link budget/shape')
-                if cat._directory_reference(link):
-                    job['unsupported_directory'] += 1
-                    continue
-                try:
-                    kind = cat._kind(movie.get('typeId'))
-                except ValueError:
-                    kind = None
-                if kind is None:
-                    job['rejected'] += 1
-                    continue
-                try:
-                    cat.share_url(link.get('url'), link.get('password', ''))
-                except (ValueError, TypeError):
-                    job['rejected'] += 1
-                    if ('115' in str(link.get('provider', '')) or
-                            re.search(r'(?i)(?:^|[./])115(?:cdn)?\.com', str(link.get('url', '')))):
-                        job['invalid_115'] += 1
-                    continue
-                try:
-                    row = cat._row(movie, link, 'shared:' + job['code'])
-                    if row:
-                        _stage_row(cache, row, cat)
-                except (ValueError, TypeError, KeyError):
-                    job['invalid_115'] += 1
-                    job['rejected'] += 1
-            guard()
-        job['cursor'] = reader.state
-        if cache.db.execute('SELECT COALESCE(SUM(LENGTH(CAST(payload AS BLOB))),0) FROM snapshot_rows').fetchone()[0] > MAX_STAGED_ROWS:
+                row = _candidate(job, cat, movie, links[i], supported)
+                if row:
+                    rows.append(row)
+                if job['links'] >= link_limit or time.monotonic() >= yield_at:
+                    if i + 1 < len(links):
+                        job['next_link'] = i + 1
+                    break
+            if job['links'] >= link_limit or time.monotonic() >= yield_at:
+                break
+        job['cursor'] = reader.resume_movie() if 'next_link' in job else reader.state
+    # Parse outside the write lock. Never publish a checkpoint without its
+    # exact rows, even if the user returns while the last link is prepared.
+    cat._guard(deadline, cancelled)
+    with cache.db:
+        if 'staged_bytes' not in job:  # Resume a checkpoint from the previous version.
+            job['staged_bytes'] = cache.db.execute(
+                'SELECT COALESCE(SUM(LENGTH(CAST(payload AS BLOB))),0) FROM snapshot_rows').fetchone()[0]
+        for row in rows:
+            job['staged_bytes'] += _stage_row(cache, row, cat)
+        if job['cursor']['phase'] == 'done':
+            _validate_snapshot(cache, job, cat)
+        if job['staged_bytes'] > MAX_STAGED_ROWS:
             raise ValueError('Staged catalogue row quota')
-        if reader.state['phase'] == 'done':
-            library = reader.state['library']
-            if (library.get('shareCode') != job['code'] or str(library.get('version')) != job['version']
-                    or (library.get('itemCount') is not None and
-                        cat._number(library['itemCount']) != reader.state['count'])):
-                raise ValueError('Snapshot identity/count mismatch')
-            if library.get('isPublic') is False:
-                _revoke(cache, job['code'], 'UPSTREAM_PRIVATE')
-                job['phase'] = 'REVOKED'
-            else:
-                job['phase'] = 'VALIDATED'
         _write(cache, 'snapshot-job', job)
-    return dict(state=job['phase'], code=job['code'], movies=reader.state['count'])
+        cat._guard(deadline, cancelled)
+    return dict(state=job['phase'], code=job['code'], movies=job['cursor']['count'])
 
 
 def _publish(cache, job, path, cat):
+    # This connection only executes the atomic bulk copy and closes on return.
+    # SQL progress callbacks reload the profile, so use a bulk-sized stride,
+    # with unconditional cancellation checks on both sides of the write.
+    cat._guard(cache.deadline, cache.cancelled)
+    cache.db.set_progress_handler(cache.interrupt, 8192)
     row = cache.db.execute('SELECT COUNT(*),COALESCE(SUM(LENGTH(CAST(payload AS BLOB))),0) FROM snapshot_rows WHERE conflict=0').fetchone()
     count, size = row
+    if size > MAX_STAGED_ROWS:
+        raise ValueError('Staged catalogue row quota')
     if job['phase'] == 'REVOKED' or (not count and job['invalid_115']):
         _drop_job(cache, path)
         return dict(state='REVOKED' if job['phase'] == 'REVOKED' else 'UNUSABLE', code=job['code'])
@@ -204,6 +258,7 @@ def _publish(cache, job, path, cat):
         cache.db.execute('DELETE FROM maintenance WHERE key=?', ('attempt:' + code,))
         cache.db.execute("DELETE FROM maintenance WHERE key='snapshot-job'")
         cache.db.execute('DELETE FROM snapshot_rows')
+        cat._guard(cache.deadline, cache.cancelled)
     if path.exists():
         path.unlink()
     return dict(state='UPDATED', code=code, candidates=count,
@@ -284,7 +339,7 @@ def refresh(state=None, deadline=None, cancelled=None, client=None, *, endpoint=
             raise ValueError('Snapshot transfer identity')
         job = dict(code=code, version=str(item['version']), phase='IMPORTING', created=time.time(),
                    file_identity=[stat.st_size, stat.st_mtime_ns], sha256=transfer['sha256'],
-                   links=0, rejected=0, invalid_115=0, unsupported_directory=0)
+                   links=0, rejected=0, invalid_115=0, unsupported_directory=0, staged_bytes=0)
         with cache.db:
             cache.db.execute('DELETE FROM snapshot_rows')
             _write(cache, 'snapshot-job', job)

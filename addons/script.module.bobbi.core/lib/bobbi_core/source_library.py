@@ -155,7 +155,7 @@ class Store:
         from bobbi_core.sharelib_refresh import refresh
         check = cancellation(source, cancelled)
         return refresh(state=source.root, deadline=deadline, cancelled=check,
-                       client=source.client(check))
+                       client=source.client(cancelled))
 
     def observe_host(self, host):
         source = self.current()

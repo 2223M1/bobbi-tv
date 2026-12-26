@@ -553,3 +553,121 @@ def test_python38_pool_shutdown_keeps_nonblocking_cancellation():
     manager.pool = Pool38()
     manager.cancel()
     assert calls == [False] and manager.cancelled.is_set()
+
+
+def test_large_single_work_resumes_between_links_and_never_publishes_a_partial_set(tmp_path, monkeypatch):
+    seed(tmp_path)
+    many = movie(2)
+    many['links'] += [movie(i)['links'][0] for i in range(3, 10)]
+    many['links'].insert(1, dict(many['links'][0]))  # Duplicate crosses the checkpoint.
+    client = Catalogue(envelope([many, movie(10)]))
+    monkeypatch.setattr(refresh, 'IMPORT_LINKS', 1)
+    assert step(tmp_path, client)['state'] == 'DIRECTORY_READY'
+    assert step(tmp_path, client)['state'] == 'FETCHED'
+    for count in range(1, 11):
+        assert step(tmp_path, client)['state'] == 'IMPORTING'
+        with contextlib.closing(cat.Cache(tmp_path, readonly=True)) as cache:
+            job = refresh._read(cache, 'snapshot-job')
+            assert job['links'] == count
+            actual = cache.db.execute('SELECT SUM(LENGTH(CAST(payload AS BLOB))) FROM snapshot_rows').fetchone()[0]
+            assert job['staged_bytes'] == actual
+        assert [row['fid'] for row in local(tmp_path)] == ['1']
+    assert step(tmp_path, client)['state'] == 'VALIDATED'
+    result = step(tmp_path, client)
+    assert (result['state'], result['links'], result['candidates']) == ('UPDATED', 10, 9)
+    assert {row['fid'] for row in local(tmp_path)} == set(map(str, range(2, 11)))
+    assert len(client.requests) == 2
+
+
+def test_cancel_between_validation_and_commit_discards_every_unpublished_change(tmp_path, monkeypatch):
+    seed(tmp_path)
+    client = Catalogue(envelope([movie(2)]))
+    step(tmp_path, client)
+    step(tmp_path, client)
+    revoked = Event()
+    write = refresh._write
+    def withdraw(cache, key, data):
+        write(cache, key, data)
+        if key == 'snapshot-job':
+            revoked.set()
+    monkeypatch.setattr(refresh, '_write', withdraw)
+    with pytest.raises(api.ShareLibError, match='CANCELLED'):
+        step(tmp_path, client, revoked.is_set)
+    with contextlib.closing(cat.Cache(tmp_path, readonly=True)) as cache:
+        assert not refresh._read(cache, 'snapshot-job').get('cursor')
+        assert not cache.db.execute('SELECT 1 FROM snapshot_rows').fetchall()
+    assert [row['fid'] for row in local(tmp_path)] == ['1']
+
+
+def test_authority_checks_are_bounded_during_pure_json_and_row_processing(tmp_path):
+    from bobbi_core.source_library import Store, cancellation
+    store = Store(tmp_path / 'settings')
+    binding = store.save('https://example.invalid')
+    client = Catalogue(envelope([movie(i) for i in range(1, 121)]))
+    step(tmp_path, client)
+    step(tmp_path, client)
+    checks = []
+    current = store.current
+    def counted():
+        checks.append(True)
+        return current()
+    store.current = counted
+    page = step(tmp_path, client, cancellation(binding))
+    assert page['state'] in ('IMPORTING', 'VALIDATED')
+    assert 2 <= len(checks) < 100
+
+
+def test_resume_ce2255_checkpoint_counts_existing_bytes_and_safely_merges_conflicts(tmp_path, monkeypatch):
+    monkeypatch.setattr(refresh, 'IMPORT_BATCH', 1)
+    client = Catalogue(envelope([movie(1), dict(movie(1), tmdbId=102), movie(3)]))
+    for _ in range(3):
+        step(tmp_path, client)
+    with contextlib.closing(cat.Cache(tmp_path)) as cache, cache.db:
+        old = refresh._read(cache, 'snapshot-job')
+        prior = old.pop('staged_bytes')
+        refresh._write(cache, 'snapshot-job', old)
+    assert step(tmp_path, client)['state'] == 'IMPORTING'
+    with contextlib.closing(cat.Cache(tmp_path, readonly=True)) as cache:
+        assert refresh._read(cache, 'snapshot-job')['staged_bytes'] == prior > 0
+        assert cache.db.execute('SELECT conflict FROM snapshot_rows').fetchone()[0] == 1
+    assert step(tmp_path, client)['state'] == 'IMPORTING'
+    assert step(tmp_path, client)['state'] == 'VALIDATED'
+    assert step(tmp_path, client)['candidates'] == 1
+    assert [row['fid'] for row in local(tmp_path)] == ['3']
+
+
+def test_unpublished_rows_never_hold_the_writer_while_parsing_links(tmp_path, monkeypatch):
+    client = Catalogue(envelope([movie(2), movie(3)]))
+    step(tmp_path, client)
+    step(tmp_path, client)
+    make = cat._row
+    commits = []
+    def observe(*args):
+        with contextlib.closing(cat.Cache(tmp_path)) as visitor:
+            visitor.put_raw('small-foreground-request', {'name': 'ready'})
+            commits.append(True)
+        return make(*args)
+    monkeypatch.setattr(cat, '_row', observe)
+    assert step(tmp_path, client)['state'] == 'VALIDATED'
+    assert commits == [True, True]
+
+
+def test_revocation_during_bulk_copy_keeps_the_old_library_and_validated_job(tmp_path, monkeypatch):
+    seed(tmp_path)
+    client = Catalogue(envelope([movie(2)]))
+    for _ in range(3):
+        step(tmp_path, client)
+    revoked = Event()
+    room = cat.Cache._room
+    def revoke(cache, *args, **kwargs):
+        room(cache, *args, **kwargs)
+        revoked.set()
+    monkeypatch.setattr(cat.Cache, '_room', revoke)
+    with pytest.raises(api.ShareLibError, match='CANCELLED'):
+        step(tmp_path, client, revoked.is_set)
+    assert [row['fid'] for row in local(tmp_path)] == ['1']
+    with contextlib.closing(cat.Cache(tmp_path, readonly=True)) as cache:
+        assert refresh._read(cache, 'snapshot-job')['phase'] == 'VALIDATED'
+    monkeypatch.setattr(cat.Cache, '_room', room)
+    assert step(tmp_path, client)['state'] == 'UPDATED'
+    assert [row['fid'] for row in local(tmp_path)] == ['2']

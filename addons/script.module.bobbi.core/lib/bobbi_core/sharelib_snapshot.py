@@ -92,6 +92,10 @@ class SnapshotReader:
             self._consume(used)
             return result
 
+    def resume_movie(self):
+        """Only the byte position is persisted. Re-read this bounded record next time."""
+        return dict(self.state, phase='movie_next', offset=self.movie_offset, count=self.state['count'] - 1)
+
     def next_movie(self):
         while self.state['phase'] != 'done':
             self.guard()
@@ -148,6 +152,8 @@ class SnapshotReader:
                     self.token(']')
                     self.state['phase'] = 'data_delim'
                     continue
+                self.peek()
+                self.movie_offset = self.state['offset']
                 movie = self.value()
                 if not isinstance(movie, dict):
                     raise ValueError('Snapshot movie must be an object')

@@ -330,7 +330,7 @@ class Cache:
                 path.resolve().as_uri() + '?mode=ro' if readonly else str(path), timeout=0, uri=readonly))
             self.db.row_factory = sqlite3.Row
             self.db.execute('PRAGMA busy_timeout=0')
-            self.db.set_progress_handler(lambda: int(self.cancelled() or time.monotonic() >= self.deadline), 1000)
+            self.db.set_progress_handler(self.interrupt, 1000)
             if not readonly:
                 self._retry_sqlite('sqlite_open', self._initialize)
             _guard(self.deadline, self.cancelled)
@@ -338,6 +338,9 @@ class Cache:
             if self.db is not None:
                 self.db.close()
             raise
+
+    def interrupt(self):
+        return int(time.monotonic() >= self.deadline or self.cancelled())
 
     def _retry_sqlite(self, stage, operation):
         """Retry only a local open/complete transaction, never its caller's IO."""
