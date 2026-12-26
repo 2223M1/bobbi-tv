@@ -66,6 +66,8 @@ def bind_call(path):
         if revoked:
             raise OSError('RUNTIME_INSTANCE_CHANGED')
         try:
+            if cancelled is None:
+                return call(action, body, timeout=timeout, path=path, expected_token=token)
             return call(action, body, timeout=timeout, path=path, expected_token=token, cancelled=cancelled)
         except OSError as error:
             if str(error) == 'RUNTIME_INSTANCE_CHANGED':
