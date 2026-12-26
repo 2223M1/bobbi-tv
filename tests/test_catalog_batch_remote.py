@@ -34,7 +34,9 @@ class Remote:
             return -1
         return next(i for i, name in enumerate(labels) if name.startswith(choice))
 
-    def multiselect(self, title, labels, preselect):
+    def multiselect(self, title, labels, preselect, useDetails):
+        assert useDetails and all(r.label and r.label2 and r.offscreen for r in labels)
+        self.labels = labels
         self.check('pick')
         return self.picks.pop(0)
 
@@ -65,18 +67,33 @@ def test_direct_remote_never_opens_phone_and_uses_the_real_typed_index(batch, lo
         return owner.dispatch(action, body)
     control = Remote(source.name, '筛选', '自动匹配', '勾选', '处理', '确认各自', picks=[[0]])
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(getInfoLabel=lambda _: '', getSkinDir=lambda: 'skin.bobbi.cinema'))
-    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: control))
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: control, ListItem=SimpleNamespace))
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda url: str(tmp_path / url.rsplit('/',1)[-1])))
     result = personal_catalog.manage(dict(mode='batch'), rpc=send)
     assert result and result['saved'] == 1, (control.messages, calls)
     assert calls.count('catalog_local_preview') == 2 and calls.count('catalog_local_apply') == 1
-    assert not control.steps and 'Film' in control.receipts[0][1]
+    preview = control.receipts[0][1]
+    assert not control.steps and preview.count('Film') == 1
+    assert '自动匹配 → 人工确认' in preview and 'TMDb 12' in preview and '记录修订 0' in preview
+    assert '修改前描述' not in preview and '修改后描述' not in preview
+    assert control.labels[0].label == 'Film' and 'Movie.mkv' in control.labels[0].label2
     records = owner.dispatch('catalog_local_items', dict(source_id=source.id, state='confirmed'))['items']
     assert len(records) == 1 and records[0]['mapping']['tmdb_id'] == 12
     assert nfo.read_bytes() == data and (media/'Movie.mkv').read_bytes() == b'original video'
 
 
+def test_review_does_not_interpret_filenames_or_titles_as_kodi_markup():
+    entry = dict(name='[CR]file.mkv',command=dict(action='confirm_match', expected_revision=3))
+    mapping = dict(kind='movie', title='[COLOR red]Title\nchanged[/COLOR]', tmdb_id=4)
+    preview = catalog_ui._preview_text(entry,dict(before=mapping,after=mapping,
+                                                    before_state='auto_matched',after_state='confirmed'))
+    assert len(preview.splitlines()) == 3
+    assert preview.startswith('［CR］file.mkv') and '［COLOR red］Title changed［/COLOR］' in preview
+    assert '[' not in preview and ']' not in preview and preview.count('TMDb 4') == 1
+
+
 def native_context(ui, calls):
+    sys.modules['xbmcgui'].ListItem = SimpleNamespace
     def call(action, body, **_):
         calls.append((action, body))
         if action == 'catalog_items':
@@ -139,7 +156,8 @@ def test_cancel_or_ambiguous_commit_never_resubmits(batch, ui, consent):
         assert result is None and all(a != 'catalog_apply' for a,_ in calls)
 
 
-def test_malformed_pages_bad_indices_and_limit_do_not_change_selection(batch):
+def test_malformed_pages_bad_indices_and_limit_do_not_change_selection(batch, monkeypatch):
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(ListItem=SimpleNamespace))
     with pytest.raises(ValueError):
         batch._page(lambda *a, **kw: dict(items=[], next_offset=1), None, 0)
     selected = {str(i): object() for i in range(100)}

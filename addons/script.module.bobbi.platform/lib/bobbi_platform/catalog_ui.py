@@ -339,6 +339,11 @@ def review_group(dialog, expected, anchor, candidate, source_id=None, start=0, c
         return result
 
 
+def plain_label(value):
+    """File and metadata text in Kodi lists and text viewers must stay literal."""
+    return ' '.join(str(value).split()).replace('[', '［').replace(']', '］')
+
+
 def _mapping_description(value):
     """Display only; retain the Host's original mapping and review command."""
     if not value:
@@ -351,7 +356,7 @@ def _mapping_description(value):
         season, episode = value.get('season'), value.get('episode')
         parts.append('S%02dE%02d' % (season, episode) if type(season) is int and type(episode) is int else _t(None, '季集未明确', 'S/E unset'))
     parts.append(_t(None, '版本备注 %s', 'Version note %s') % (value.get('version') or _t(None, '未填写', 'None')))
-    return ' · '.join(parts)
+    return plain_label(' · '.join(parts))
 
 
 def _segment_seconds(value):
@@ -445,6 +450,50 @@ def _review_context(expected, *, binding=None, rpc=None):
     return binding, invoke
 
 
+_REVIEW_ACTIONS = {
+    'confirm': ('保存描述', 'Save mapping'),
+    'confirm_match': ('确认自动匹配', 'Confirm automatic match'),
+    'unbind': ('解除绑定', 'Unbind'),
+    'ignore': ('忽略此项', 'Ignore'),
+    'undo': ('撤回上次修改', 'Undo'),
+    'supplement': ('关联补充内容', 'Link extra'),
+    'detach_supplement': ('移除补充内容关联', 'Unlink extra'),
+    'segments': ('保存人工片段', 'Save segments'),
+    'restore_description': ('导入人工描述与片段证据', 'Restore mapping and segments'),
+}
+
+
+def _relation_label(value):
+    if not value:
+        return _t(None, '无补充关系', 'No extra link')
+    parent = value.get('parent_file_id')
+    target = (_t(None, '指定文件版本 ', 'File version ') + parent[:12]
+              if parent else _t(None, '整个作品', 'Whole work'))
+    return plain_label(' · '.join([value['metadata_key'], value['kind'], value['title'], target]))
+
+
+def _preview_text(entry, row):
+    command = entry['command']
+    action = _REVIEW_ACTIONS.get(command['action'], ('待核对', 'Pending'))
+    before, after = row.get('before'), row.get('after')
+    labels = [_t(None, '%s · 记录修订 %s', '%s · Revision %s') % (
+        plain_label(entry['name']), command['expected_revision'])]
+    if before == after:
+        labels.append(_mapping_description(after))
+    else:
+        labels.append(_t(None, '修改前描述 %s\n修改后描述 %s', 'Before %s\nAfter %s') % (
+            _mapping_description(before), _mapping_description(after)))
+    labels.append(_t(None, '操作 %s · 整理状态 %s → %s', 'Action %s · State %s → %s') % (
+        _t(None, *action), _lbl(row.get('before_state', 'unknown')), _lbl(row.get('after_state', 'unknown'))))
+    if 'after_supplement' in row:
+        labels.append(_t(None, '原补充关系 %s\n修改后补充关系 %s', 'Extra before %s\nExtra after %s') % (
+            _relation_label(row.get('before_supplement')), _relation_label(row['after_supplement'])))
+    if 'after_segments' in row:
+        labels.append(_t(None, '原片段\n%s\n修改后片段\n%s', 'Segments before\n%s\nSegments after\n%s') % (
+            _segments_description(row.get('before_segments')), _segments_description(row['after_segments'])))
+    return '\n'.join(labels)
+
+
 def review_entries(dialog, expected, entries, invoke=None, scope_check=None, profile_root=None):
     """Bounded TV batch coordinator; existing Host remains the sole writer."""
     from bobbi_core.catalog_review import plan
@@ -469,26 +518,7 @@ def review_entries(dialog, expected, entries, invoke=None, scope_check=None, pro
         if len(rows) != len(commands) or any(row['status'] != 'ready' for row in rows):
             dialog.ok(_t(None, '预览包含冲突', 'Preview Contains Conflicts'), _t(None, '原记录已变化或不可用。未提交任何批次，请在当前条目重新核对。', 'The record changed or is unavailable. Nothing was saved; review this item again.'))
             return {'complete': False, 'saved': 0, 'refresh_required': True}
-        for entry, row in zip(chunk['entries'], rows):
-            action = {'confirm': _t(None, '保存描述', 'Save Mapping'), 'unbind': _t(None, '解除绑定', 'Unbind'), 'ignore': _t(None, '忽略此项', 'Ignore'), 'undo': _t(None, '撤回上次修改', 'Undo'),
-                      'confirm_match': _t(None, '确认自动匹配', 'Confirm automatic match'),
-                      'supplement': _t(None, '关联补充内容', 'Link Extra'), 'detach_supplement': _t(None, '移除补充内容关联', 'Unlink Extra'), 'segments': _t(None, '保存人工片段', 'Save Segments'),
-                      'restore_description': _t(None, '导入人工描述与片段证据', 'Restore Mapping & Segments')}
-            previews.append(_t(None, '%s\n记录修订 %s\n修改前描述 %s\n修改后描述 %s\n操作 %s · 整理状态 %s → %s', '%s\nRevision %s\nBefore %s\nAfter %s\nAction %s · State %s → %s') % (
-                entry['name'], entry['command']['expected_revision'], _mapping_description(row.get('before')),
-                _mapping_description(row.get('after')), action.get(entry['command']['action'], _t(None, '待核对', 'Pending')),
-                _lbl(row.get('before_state', 'unknown')), _lbl(row.get('after_state', 'unknown'))))
-            if 'after_supplement' in row:
-                def relation_label(value):
-                    if not value:
-                        return _t(None, '无补充关系', 'No extra link')
-                    return '%s · %s · %s · %s' % (value['metadata_key'], value['kind'], value['title'],
-                        _t(None, '指定文件版本 ', 'File version ') + value['parent_file_id'][:12] if value.get('parent_file_id') else _t(None, '整个作品', 'Whole work'))
-                previews[-1] += _t(None, '\n原补充关系 %s\n修改后补充关系 %s', '\nExtra before %s\nExtra after %s') % (
-                    relation_label(row.get('before_supplement')), relation_label(row.get('after_supplement')))
-            if 'after_segments' in row:
-                previews[-1] += _t(None, '\n原片段\n%s\n修改后片段\n%s', '\nSegments before\n%s\nSegments after\n%s') % (
-                    _segments_description(row.get('before_segments')), _segments_description(row.get('after_segments')))
+        previews.extend(_preview_text(entry, row) for entry, row in zip(chunk['entries'], rows))
     scope_check()
     scope_text = (_t(None, '本次只整理当前登记来源的本地记录。', 'Local records of this registered source only.')
                   if expected.get('reference_kind') else _t(None, '本次只整理当前账号的本地记录。', 'Local records of the current account only.'))
@@ -533,7 +563,7 @@ def review_entries(dialog, expected, entries, invoke=None, scope_check=None, pro
             state = results.get(index, {}).get('status')
             saved += state == 'applied'
             complete = complete and state == 'applied'
-            receipts.append(entry['name'] + ' · ' + {'applied': _t(None, '已保存', 'Saved'), 'conflict': _t(None, '版本冲突', 'Revision conflict'), 'failed': _t(None, '未保存', 'Not saved')}.get(state, _t(None, '提交结果待核对；请读取当前修订人工核对', 'Outcome pending; reload current revision to verify')))
+            receipts.append(plain_label(entry['name']) + ' · ' + {'applied': _t(None, '已保存', 'Saved'), 'conflict': _t(None, '版本冲突', 'Revision conflict'), 'failed': _t(None, '未保存', 'Not saved')}.get(state, _t(None, '提交结果待核对；请读取当前修订人工核对', 'Outcome pending; reload current revision to verify')))
         if not complete:
             if any(index not in results for index in range(len(chunk['entries']))):
                 receipts.append(_t(None, '待核对的原提交编号：', 'Pending request ID: ') + chunk['request_id'])

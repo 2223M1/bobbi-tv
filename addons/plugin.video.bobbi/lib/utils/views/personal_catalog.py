@@ -768,9 +768,12 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
     import xbmcplugin
     from bobbi_platform.pan_accounts import ALL_NAMES as NAMES, scope
     handle = int(sys.argv[1]) if handle is None else handle
-    rows, category, content = [], _tr(91580, '资料库'), 'videos'
+    rows, category = [], _tr(91580, '资料库')
     mode = params.get('mode', '')
     rail = mode == 'rail'
+    # Use Kodi's native action list for menus and providers. A poster wall
+    # is for real media, with a header and metadata for the focused title.
+    content = 'videos' if rail else 'files'
     state, revision, presentation_scope = 'ready', '', 'local-profile'
     if rail and rail_cache is None:
         try:
@@ -778,10 +781,12 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
         except ImportError:
             pass  # Optional same-scope fallback, never required for fresh data.
 
-    def entry(label, target, folder=True, detail='', properties=None):
+    def entry(label, target, folder=True, detail='', properties=None, *, glyph=''):
         item = xbmcgui.ListItem(label=label, offscreen=True)
         item.setContentLookup(False)
         item.setProperty('IsPlayable', 'false')
+        if glyph:
+            item.setProperty('Bobbi.Catalog.Glyph', glyph)
         item.setArt({'icon': 'DefaultFolder.png' if folder else 'DefaultVideo.png'})
         if detail:
             item.setLabel2(detail)
@@ -801,8 +806,8 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
             xbmcplugin.setPluginCategory(handle, _tr(91581, '常用视图'))
             xbmcplugin.setContent(handle, 'files')
             xbmcplugin.addDirectoryItems(handle, rows, len(rows))
-            xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
-            return
+            from lib.utils.kodi.directory_focus import finish_results
+            return finish_results(handle)
         if mode == 'search_scopes':
             from bobbi_platform.paths import ProfileBinding
             return _search_indexes(params, handle, ProfileBinding(), rpc, entry, rows)
@@ -838,7 +843,8 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                 entry(NAMES.get(account['provider'], account['provider']), route(
                     action='personal_catalog', provider=account['provider'], scope=scope_key(account),
                     mode='owned' if mode == 'owned' else None, metadata_key=params.get('metadata_key') if mode == 'owned' else None,
-                    section=params.get('section') if mode == 'owned' else None))
+                    section=params.get('section') if mode == 'owned' else None),
+                    glyph='server' if account['provider'] in SERVER_PROVIDERS else 'cloud')
             for source in mounts:
                 from bobbi_platform.catalog_ui import source_status
                 observed = source_status(source)
@@ -847,7 +853,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                     section=params.get('section') if mode == 'owned' else None,
                     mode='owned' if mode == 'owned' else None, metadata_key=params.get('metadata_key') if mode == 'owned' else None),
                       detail=observed or (_tr(91585, '使用已有挂载，保留片库信息') if source.get('available') else
-                             _tr(91586, '挂载暂不可用 · 已有作品和任务仍可查看')))
+                             _tr(91586, '挂载暂不可用 · 已有作品和任务仍可查看')), glyph='drive')
                 if source.get('has_jobs'):
                     entry(source['name'] + _tr(91587, ' · 扫描任务'), route(action='personal_catalog_manage',
                         source=source['id'], mode='jobs', reference_kind=source.get('reference_kind') if source.get('reference_kind') != 'mounted_path' else None),
@@ -898,6 +904,13 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                 return manage(dict(params, mode='search', **scope_params(account)), rpc)
             if mode == 'review':
                 base['mode'] = 'review'
+            if not params.get('view') and mode in ('', 'review') and not params.get('search'):
+                if mounted and mode != 'review':
+                    entry(_tr(91603, '扫描 / 更新当前已登记来源'), route(action='personal_catalog_manage',
+                        mode='scan', **scope_params(account)), False, glyph='scan')
+                if not params.get('source_id'):
+                    entry(_tr(92071, '批量整理片库'), route(action='personal_catalog_manage',
+                        mode='batch', **scope_params(account)), False, glyph='edit')
             if mode == 'review' and not params.get('view'):
                 category = _tr(91596, '待整理工作台')
                 for state_name, label in (('unmatched', _tr(91597, '未匹配原文件')), ('ambiguous', _tr(91324, '身份不明确')),
@@ -916,13 +929,10 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                     entry(label, route(**base, **values, **(dict(mode='review') if values.get('review_state') else {})))
                 entry(_tr(91602, '搜索片库'), route(action='personal_catalog_manage', mode='search',
                     source_id=params.get('source_id'), **scope_params(account)), False)
-                entry(_tr(91599, '筛选与排序'), filter_target(account, params), False)
+                entry(_tr(91599, '筛选与排序'), filter_target(account, params), False, glyph='filter')
                 entry(_tr(91581, '常用视图'), route(action='personal_catalog', mode='views'))
-                entry(_tr(90200, '继续观看'), route(action='continue_watching_menu'))
-                if mounted:
-                    entry(_tr(91603, '扫描 / 更新当前已登记来源'), route(action='personal_catalog_manage',
-                        mode='scan', **scope_params(account)), False)
-                entry(_tr(91604, '整理作品与扫描任务'), route(action='personal_catalog_manage', **scope_params(account)), False)
+                entry(_tr(90200, '继续观看'), route(action='continue_watching_menu'), glyph='history')
+                entry(_tr(91604, '整理作品与扫描任务'), route(action='personal_catalog_manage', **scope_params(account)), False, glyph='manage')
                 entry(_tr(91591, '浏览原文件与已有挂载'), 'plugin://plugin.video.bobbi.library/')
                 entry(_tr(91592, '已有聚合片库'), route(action='bobbi_library'))
             else:

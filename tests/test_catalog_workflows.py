@@ -6,7 +6,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
-from test_personal_catalog import catalog, card, plugin
+from test_personal_catalog import RailCache, catalog, card, plugin
 from test_ce2096_pan_playback import entry
 
 
@@ -90,7 +90,7 @@ def test_saved_query_reuses_existing_renderer_and_default_home_rail(catalog, mon
     monkeypatch.setitem(sys.modules, 'lib.db.file_history', SimpleNamespace(KEY='files',
         FileHistory=lambda: SimpleNamespace(database=SimpleNamespace(get_key_checked=lambda key: {}))))
     catalog.page['items'] = [card('file')]
-    catalog.catalog.execute(dict(mode=mode, view_id=record['id']), 17, catalog.rpc)
+    catalog.catalog.execute(dict(mode=mode, view_id=record['id']), 17, catalog.rpc, rail_cache=RailCache())
     assert opened == [record['id'] if mode == 'saved' else None]
     reads = [body for action, body in catalog.query_calls if action == 'catalog_query']
     assert len(reads) == 1 and reads[0]['query']['text'] == '导演'
@@ -104,5 +104,5 @@ def test_explicit_scope_rail_is_not_overridden_by_active_saved_view(catalog, mon
     from lib.utils.views import catalog_saved_views as ui
     monkeypatch.setattr(ui, 'current', lambda *args: pytest.fail('Scoped rail must not read the Home default'))
     catalog.page['items'] = [card()]
-    catalog.catalog.execute(dict(catalog.params, mode='rail'), 17, catalog.rpc)
+    catalog.catalog.execute(dict(catalog.params, mode='rail'), 17, catalog.rpc, rail_cache=RailCache())
     assert len(catalog.rows) == 1

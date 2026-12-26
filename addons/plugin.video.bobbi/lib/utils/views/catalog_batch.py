@@ -12,17 +12,18 @@ def _t(zh, en):
     return tr(None, zh, en)
 
 
-def _label(value):
-    # File names are data, never Kodi formatting or controls.
-    return ' '.join(str(value).split()).replace('[', '［').replace(']', '］')
-
-
 def _row(item):
+    """Keep status and file evidence separate from the title in Kodi's detail layout."""
+    import xbmcgui
     work = item.get('automatic') or item.get('mapping') or {}
-    title = work.get('title')
-    name = _label(item['file']['name'])
-    return '  ·  '.join(filter(None, (catalog_ui._lbl(item['state']),
-                                      _label(title) if title else '', name)))
+    title = catalog_ui.plain_label(work.get('title') or '')
+    name = catalog_ui.plain_label(item['file']['name'])
+    evidence = catalog_ui._lbl(item['state'])
+    if title:
+        evidence += '  ·  ' + name
+    if work.get('version'):
+        evidence += '  ·  ' + catalog_ui.plain_label(work['version'])
+    return xbmcgui.ListItem(label=title or name, label2=evidence, offscreen=True)
 
 
 def _page(invoke, state, offset):
@@ -54,7 +55,7 @@ def _choose(dialog, title, options, check):
 def _select(dialog, rows, selected, check):
     ids = [r['file']['id'] for r in rows]
     indices = dialog.multiselect(_t('选择文件 · 尚未修改', 'Select files · No changes yet'),
-                                 [_row(r) for r in rows],
+                                 [_row(r) for r in rows], useDetails=True,
                                  preselect=[n for n, key in enumerate(ids) if key in selected])
     check()
     if indices is None:
@@ -111,7 +112,7 @@ def _edit(dialog, expected, selected, context):
             value = dict(item['mapping'], version=note)
         cmd = dict(file_id=file['id'], expected_revision=item['revision'],
                    action='confirm' if action == 'version' else action, mapping=value)
-        entries.append(dict(name=_label(file['name']), command=cmd))
+        entries.append(dict(name=file['name'], command=cmd))
     return catalog_ui.review_entries(dialog, expected, entries, invoke=invoke,
                                      scope_check=binding.require_current, profile_root=binding.root())
 
@@ -129,7 +130,7 @@ def choose_scope(dialog, candidates, unavailable, check):
     title = _t('选择要整理的片库', 'Choose a library')
     if unavailable:
         title += _t(' · %d 个来源暂不可用', ' · %d unavailable') % len(unavailable)
-    return _choose(dialog, title, [(account, _label(name)) for name, account in candidates], check)
+    return _choose(dialog, title, [(account, catalog_ui.plain_label(name)) for name, account in candidates], check)
 
 
 def run(dialog, expected, context):

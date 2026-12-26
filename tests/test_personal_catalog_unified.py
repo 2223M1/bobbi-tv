@@ -106,7 +106,9 @@ def test_mounted_menu_exposes_shared_management_and_explicit_scan(cd2, mounted_u
     mounted_ui.catalog.execute(dict(source=source.id), 17, mounted_ui.dispatch)
     routes = [dict(parse_qsl(urlsplit(target).query)) for target, _, _ in mounted_ui.plugin.rows]
     scoped = [row for row in routes if row.get('action') == 'personal_catalog_manage']
-    assert len(scoped) == 4 and {row.get('mode') for row in scoped} == {None, 'scan', 'search', 'filters'}
+    assert [row.get('mode') for row in scoped] == ['scan', 'batch', 'search', 'filters', None]
+    assert [item.properties['Bobbi.Catalog.Glyph'] for _, item, _ in mounted_ui.plugin.rows[:2]] == ['scan', 'edit']
+    assert all(not folder for _, _, folder in mounted_ui.plugin.rows[:2])
     assert all(row['source'] == source.id and len(row['namespace']) == 64 for row in scoped)
 
 
