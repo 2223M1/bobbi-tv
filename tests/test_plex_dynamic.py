@@ -164,6 +164,8 @@ def test_exact_part_selection_tracks_and_segments(pms):
     assert video_track['DOVIProfile'] == 7 and video_track['VideoRangeType'] == 'DOVI'
     assert audio['DisplayTitle'] == 'Atmos' and audio['Channels'] == 8
     assert sub['Language'] == 'zho' and sub['IsExternal'] and sub['IsForced']
+    grant = pms.client.prepare_playback('42', '84')
+    assert grant['size'] == 100 and not any('/library/parts/' in call[1] for call in pms.calls)
     opened = pms.client.open_playback_session('42', '84')
     assert opened['url'] == pms.base + '/library/parts/84/735/file.mkv'
     assert opened['size'] == 100 and opened['if_match'] == '"edition1"'

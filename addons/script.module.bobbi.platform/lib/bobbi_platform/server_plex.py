@@ -230,10 +230,8 @@ class Client:
             raise PanError('PAN_MEDIA_UNSUPPORTED')
         return url
 
-    def open_playback_session(self, item_id, media_id, *, authenticated=True):
-        """Only the exact original Part; the host serves the validated Range."""
-        if authenticated is not True:
-            raise PanError('PAN_ROUTE_REJECTED')
+    def prepare_playback(self, item_id, media_id):
+        """Grant only the exact original Part. The host checks the first Range."""
         entry, pid = _id(item_id), _id(media_id)
         self._identity()
         item = self._metadata(entry)
@@ -241,12 +239,17 @@ class Client:
         if len(matches) != 1 or item.get('type') not in ('movie', 'episode'):
             raise PanError('PAN_FILE_CHANGED')
         media, part = matches[0]
-        url = self._part_url(part)
-        size, mime, observed = self.session.probe_media(url, authenticated=True, with_identity=True)
-        if number(part.get('size'), 1) != size:
-            raise PanError('PAN_FILE_CHANGED')
         session_id = _session_stamp(self.saved, item, media, part) + uuid4().hex[:16]
-        return dict(url=url, size=size, mime=mime, play_session_id=session_id, **observed)
+        return dict(url=self._part_url(part), size=number(part.get('size'), 1), play_session_id=session_id)
+
+    def open_playback_session(self, item_id, media_id, *, authenticated=True):
+        if authenticated is not True:
+            raise PanError('PAN_ROUTE_REJECTED')
+        prepared = self.prepare_playback(item_id, media_id)
+        size, mime, observed = self.session.probe_media(prepared['url'], authenticated=True, with_identity=True)
+        if prepared['size'] != size:
+            raise PanError('PAN_FILE_CHANGED')
+        return dict(prepared, mime=mime, **observed)
 
     def report_playback(self, event, body):
         """PMS tracks one timeline per ratingKey, not per edition.
