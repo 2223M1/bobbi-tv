@@ -65,7 +65,7 @@ def _chapters(source):
 def _markers(source):
     rows = source.get('Markers')
     intro = source.get('IntroStartPositionTicks'), source.get('IntroEndPositionTicks')
-    credits = source.get('CreditsStartPositionTicks')
+    credits = source.get('CreditsStartPositionTicks'), source.get('CreditsEndPositionTicks')
     if isinstance(rows, list):
         for row in rows[:32]:
             if not isinstance(row, dict):
@@ -73,13 +73,16 @@ def _markers(source):
             if row.get('Type') == 'Intro':
                 intro = row.get('StartPositionTicks'), row.get('EndPositionTicks')
             if row.get('Type') == 'Credits':
-                credits = row.get('StartPositionTicks')
+                credits = row.get('StartPositionTicks'), row.get('EndPositionTicks')
     start, end = map(_ms, intro)
     result = {}
     if start is not None and end is not None and start < end:
         result.update(intro=start, after_intro=end)
-    if _ms(credits):
-        result['credits'] = _ms(credits)
+    start, end = map(_ms, credits)
+    if start and (end is None or start < end):
+        result['credits'] = start
+        if end:
+            result['after_credits'] = end
     return result
 
 
@@ -114,8 +117,18 @@ def server_projection(detail, media_source_id):
     # With several different edits an item-level chapter table can belong
     # to another file. Require the server to identify the exact timeline.
     source = {**detail, **selected} if len(media) == 1 or detail.get('MediaSourceId') == media_source_id else selected
-    return dict(versions=len(ids), chapters=_chapters(source), markers=_markers(source),
-                audio=_audio(selected), duration_ms=_ms(source.get('RunTimeTicks')) or 0)
+    hints = dict(versions=len(ids), chapters=_chapters(source), markers=_markers(source),
+                 audio=_audio(selected), duration_ms=_ms(source.get('RunTimeTicks')) or 0)
+    # OpenSubtitles wants the parent show ID, never an episode's provider ID.
+    field = {'Movie': 'ProviderIds', 'Episode': 'SeriesProviderIds'}.get(detail.get('Type'))
+    external = detail.get(field) if field else None
+    if isinstance(external, dict):
+        tmdb, imdb = str(external.get('Tmdb')), str(external.get('Imdb'))
+        if re.fullmatch('[1-9][0-9]{0,8}', tmdb):
+            hints['tmdb'] = int(tmdb)
+        if re.fullmatch('tt[0-9]{5,12}', imdb):
+            hints['imdb'] = imdb
+    return hints
 
 
 def timeline(hints, seconds):
@@ -142,11 +155,13 @@ def timeline(hints, seconds):
         start, end, credits = (markers.get(key) for key in ('intro', 'after_intro', 'credits'))
         if valid(start) and valid(end) and start < end:
             spans.extend((start, end))
-            points[start] = ('intro', '')
-            points[end] = ('after_intro', '')
+            points[start] = ('intro', points.get(start, ('', ''))[1])
+            points[end] = ('after_intro', points.get(end, ('', ''))[1])
         if valid(credits) and credits and (not spans or credits >= spans[-1]):
-            spans.extend((credits, duration))
-            points[credits] = ('credits', '')
+            finish = markers.get('after_credits', duration)
+            if type(finish) is int and credits < finish <= duration:
+                spans.extend((credits, finish))
+            points[credits] = ('credits', points.get(credits, ('', ''))[1])
 
     def csv(times):
         return ','.join(f'{100 * at / duration:.5f}' for at in times)

@@ -37,9 +37,9 @@
   <timer>
     <name>osd_autoclose</name>
     <start reset="true">Window.IsActive(videoosd) + Window.IsTopMost(videoosd) + Skin.HasSetting(OSDAutoClose)</start>
-    <reset>Window.IsActive(videoosd) + [!Window.IsTopMost(videoosd) | !System.IdleTime(1)]</reset>
+    <reset>Window.IsActive(videoosd) + [!Window.IsTopMost(videoosd) | !System.IdleTime(1) | String.IsEqual(Window(Home).Property(Bobbi.OSD.Preparing),true)]</reset>
     <stop>!Window.IsActive(videoosd) | !Skin.HasSetting(OSDAutoClose) | Integer.IsGreaterOrEqual(Skin.TimerElapsedSecs(osd_autoclose),5)</stop>
-    <onstop condition="Window.IsActive(videoosd) + Window.IsTopMost(videoosd) + Skin.HasSetting(OSDAutoClose) + System.IdleTime(5)">Dialog.Close(videoosd)</onstop>
+    <onstop condition="Window.IsActive(videoosd) + Window.IsTopMost(videoosd) + Skin.HasSetting(OSDAutoClose) + System.IdleTime(5) + !String.IsEqual(Window(Home).Property(Bobbi.OSD.Preparing),true)">Dialog.Close(videoosd)</onstop>
   </timer>
   <!-- Kodi can restore a movie-only pill while entering the TV directory.
        Recover only when the settled topmost directory actually has no focus. -->

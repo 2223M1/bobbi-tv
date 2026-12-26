@@ -121,3 +121,11 @@ msgstr ""
 msgctxt "#32027"
 msgid "Find Chinese Subtitles"
 msgstr ""
+
+msgctxt "#32028"
+msgid "Load this subtitle? Timing may need adjustment."
+msgstr ""
+
+msgctxt "#32029"
+msgid "Load subtitle"
+msgstr ""

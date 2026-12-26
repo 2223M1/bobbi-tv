@@ -829,11 +829,14 @@ def test_seeded_dialog_uses_one_snapshot_and_does_not_launch_refresh(name, kind)
     assert [x.text for x in actions] == [
         'SetProperty(Bobbi.OSD.StreamPanel,$VAR[BobbiNextStreamPanel],Home)',
         'RunScript(plugin.video.bobbi,bobbi_osd=open_' + kind + '_panel)',
+        'NotifyAll(bobbi.osd,BobbiTracks.' + kind + '.$VAR[BobbiNextStreamPanel])',
         'ClearProperty(Bobbi.OSD.NextStreamPanel,Home)']
-    assert actions[1].get('condition') == ('String.IsEmpty(Window(Home).Property(Bobbi.OSD.NextStreamPanel))'
-            ' | String.IsEqual(Window(Home).Property(Bobbi.OSD.StreamPanel),opening)')
+    assert actions[1].get('condition') == ('!$EXP[StockOSD] + [String.IsEmpty(Window(Home).Property(Bobbi.OSD.NextStreamPanel))'
+            ' | String.IsEqual(Window(Home).Property(Bobbi.OSD.StreamPanel),opening)]')
+    assert actions[2].get('condition') == '$EXP[StockOSD]'
     variables = ET.parse(SKIN / 'Variables.xml').getroot()
     gate = variables.find("variable[@name='BobbiStreamFetchPanel']/value")
+    assert '!$EXP[StockOSD]' in gate.get('condition')
     assert '!String.StartsWith(Window(Home).Property(Bobbi.OSD.StreamPanel),opening)' in gate.get('condition')
     assert gate.text == '$INFO[Window(Home).Property(Bobbi.OSD.StreamPanel)]'
     assert root.findtext('onunload') == 'ClearProperty(Bobbi.OSD.StreamPanel,Home)'

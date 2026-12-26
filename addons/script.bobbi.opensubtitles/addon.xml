@@ -7,10 +7,10 @@
   </requires>
   <extension point="xbmc.python.script" library="script.py"><provides>executable</provides></extension>
   <extension point="xbmc.addon.metadata">
-    <summary lang="zh_CN">手动查找中文字幕，确认后浏览加载；需自行配置 OpenSubtitles API Key。</summary>
-    <summary lang="en_GB">Manual Chinese subtitle search and download using your own OpenSubtitles API key.</summary>
-    <description lang="zh_CN">不常驻、不改片源和画质。通过实际原生播放身份保护手动字幕选择，下载后由你在浏览字幕中点选，不自动应用。需受支持的 bobbi 原生播放器；普通 Kodi 不伪造兼容。候选不代表同步验证，配额以来源网站为准。</description>
-    <description lang="en_GB">On-demand subtitle download protected by native playback identity. Saved locally for manual selection without altering video sources or quality.</description>
+    <summary lang="zh_CN">为正在播放的影片查找中文字幕，确认后加载。</summary>
+    <summary lang="en_GB">Find Chinese subtitles for the current video and confirm before loading.</summary>
+    <description lang="zh_CN">原厂 Kodi 可在下载后确认加载。换片、切换档案或变更字幕后，旧结果将失效。默认共用影院字幕搜索，也可填写自己的 OpenSubtitles API Key。字幕时间可能需要调整。</description>
+    <description lang="en_GB">On stock Kodi, choose whether to load the downloaded file. Changing video, profile or subtitle selection invalidates previous results. Uses the cinema subtitle search or your own OpenSubtitles API key. Timing may need adjustment.</description>
     <license></license><platform>all</platform>
   </extension>
 </addon>

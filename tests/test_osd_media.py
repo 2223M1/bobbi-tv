@@ -38,3 +38,21 @@ def test_chapters_are_optional_but_the_selected_file_is_not(plot_size, with_titl
     assert observed[0]['_owned_source']['media_source_id'] == 'A' and hints == before
     assert observed[0]['_osd']['versions'] == 2
     assert bool(observed[0]['_osd'].get('chapters')) is with_titles
+
+
+def test_episode_search_uses_series_ids_and_never_promotes_episode_ids():
+    detail = dict(Type='Episode', MediaSources=[{'Id': 'A'}], ProviderIds={'Tmdb': '100', 'Imdb': 'tt00001'})
+    assert 'tmdb' not in osd_media.server_projection(detail, 'A')
+    detail['SeriesProviderIds'] = {'Tmdb': '200', 'Imdb': 'tt00002'}
+    hints = osd_media.server_projection(detail, 'A')
+    assert hints['tmdb'] == 200 and hints['imdb'] == 'tt00002'
+
+
+def test_credits_do_not_cover_a_post_credit_scene_or_erase_its_chapter_title():
+    detail = dict(MediaSources=[{'Id': 'A'}],
+        Chapters=[dict(Name='End', StartPositionTicks=900000000)],
+        Markers=[dict(Type='Credits', StartPositionTicks=900000000, EndPositionTicks=950000000)])
+    hints = osd_media.server_projection(detail, 'A')
+    rows, _, intervals = osd_media.timeline(hints, 100)
+    assert rows == [(90000, 'credits', 'End')]
+    assert intervals == '90.00000,95.00000'

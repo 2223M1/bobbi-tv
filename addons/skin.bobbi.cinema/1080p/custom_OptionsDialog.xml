@@ -5,7 +5,7 @@
   <controls>
     <include>DialogScrim</include>
     <control type="group">
-      <visible>!Window.IsVisible(shutdownmenu)</visible>
+      <visible>!Window.IsVisible(shutdownmenu) + !Window.IsVisible(1142)</visible>
       <include content="SideSheet">
         <param name="title">$LOCALIZE[31733]</param>
         <param name="subtitle">$VAR[PlayerTitle]</param>
@@ -38,12 +38,18 @@
           </item>
           <item>
             <label>$LOCALIZE[31744]</label><label2>$LOCALIZE[31748]</label2><icon>bobbi/glass/icons/bookmark.png</icon>
-            <onclick>RunScript(plugin.video.bobbi,bobbi_osd=chapters)</onclick>
+            <onclick condition="!$EXP[StockOSD]">RunScript(plugin.video.bobbi,bobbi_osd=chapters)</onclick>
+            <onclick condition="$EXP[StockOSD]">NotifyAll(bobbi.osd,BobbiTap.chapters.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
             <visible>Player.SeekEnabled</visible>
           </item>
           <item>
             <label>$LOCALIZE[31749]</label><label2>$VAR[ResolutionLabel]$INFO[VideoPlayer.VideoCodec,  ·  ]  ·  $VAR[HDRLabel]</label2><icon>bobbi/glass/icons/info.png</icon>
             <onclick>ActivateWindow(playerprocessinfo)</onclick>
+          </item>
+          <item>
+            <label>$LOCALIZE[31990]</label><label2>$VAR[PlayerTitle]</label2><icon>bobbi/glass/icons/film.png</icon>
+            <onclick>ActivateWindow(1142)</onclick>
+            <visible>!VideoPlayer.Content(livetv) + [!String.IsEmpty(VideoPlayer.Plot) | !String.IsEmpty(VideoPlayer.Cast) | !String.IsEmpty(VideoPlayer.Director) | !String.IsEmpty(VideoPlayer.Writer)]</visible>
           </item>
           <item>
             <label>$LOCALIZE[31750]</label><label2>3D LUT / ICC</label2><icon>bobbi/glass/icons/photo.png</icon>

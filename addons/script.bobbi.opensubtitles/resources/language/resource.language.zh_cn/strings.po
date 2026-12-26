@@ -121,3 +121,11 @@ msgstr "已有字幕搜索窗口，请先完成或取消上次操作。"
 msgctxt "#32027"
 msgid "Find Chinese Subtitles"
 msgstr "找中文字幕"
+
+msgctxt "#32028"
+msgid "Load this subtitle? Timing may need adjustment."
+msgstr "加载这份字幕吗？时间可能需要调整。"
+
+msgctxt "#32029"
+msgid "Load subtitle"
+msgstr "加载字幕"

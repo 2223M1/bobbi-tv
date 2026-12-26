@@ -1,8 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <window id="1126" type="dialog">
-  <!-- Saved remote keymaps retain this entry. The owned script captures the
-       playback command before confirmation, then closes this bridge.
-       Ending playback must never expose an unrelated skin-reset action. -->
-  <onload>RunScript(plugin.video.bobbi,bobbi_osd=confirm_stop)</onload>
+  <!-- Saved remote keymaps also open this bridge for music. -->
+  <onload condition="!$EXP[StockOSD] | !Player.HasVideo">RunScript(plugin.video.bobbi,bobbi_osd=confirm_stop)</onload>
+  <onload condition="$EXP[StockOSD] + Player.HasVideo">NotifyAll(bobbi.osd,BobbiConfirm.$INFO[Window(Home).Property(Bobbi.OSD.NextScope)])</onload>
   <controls />
 </window>

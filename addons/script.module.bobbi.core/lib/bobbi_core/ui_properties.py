@@ -135,6 +135,21 @@ class OsdProperties:
     EMPTY_STREAM_PANEL = "Bobbi.OSD.EmptyStreamPanel"
     FAILED_STREAM_PANEL = "Bobbi.OSD.FailedStreamPanel"
     TAP_SCOPE = "Bobbi.OSD.TapScope"
+    NEXT_SCOPE = "Bobbi.OSD.NextScope"
+    STOCK = "Bobbi.OSD.Stock"
+    VERSIONS = "Bobbi.OSD.Versions"
+    CHAPTERS = "Bobbi.OSD.Chapters"
+    MARKERS = "Bobbi.OSD.Markers"
+    INTRO_START = "Bobbi.OSD.IntroStart"
+    INTRO_END = "Bobbi.OSD.IntroEnd"
+    AUDIO_BADGE = "Bobbi.OSD.AudioBadge"
+    SOURCE_AUDIO = "Bobbi.OSD.SourceAudio"
+    STREAM_VIEW = "Bobbi.OSD.StreamView"
+    STREAM_STATUS = "Bobbi.OSD.StreamStatus"
+    STREAM_ROWS = "Bobbi.OSD.Row."
+    STREAM_PAGED = "Bobbi.OSD.StreamPaged"
+    STREAM_FILTERED = "Bobbi.OSD.StreamFiltered"
+    PREPARING = "Bobbi.OSD.Preparing"
     TRUNCATED = "Bobbi.OSD.Truncated"
     NEXT_PREFIX = "Bobbi.Next."
     NEXT_ADAPTER = "Bobbi.Next.Adapter"
@@ -285,6 +300,21 @@ _ALL_DESCRIPTORS: Tuple[HomePropertyKey, ...] = (
     HomePropertyKey(OsdProperties.EMPTY_STREAM_PANEL, "osd", transient=True, description="OSD stream panel empty flag"),
     HomePropertyKey(OsdProperties.FAILED_STREAM_PANEL, "osd", transient=True, description="OSD stream panel failure flag"),
     HomePropertyKey(OsdProperties.TAP_SCOPE, "osd", transient=True, description="OSD tap scope token"),
+    HomePropertyKey(OsdProperties.NEXT_SCOPE, "osd", transient=True, description="One-use token for the next OSD visit"),
+    HomePropertyKey(OsdProperties.STOCK, "osd", transient=True, description="Stock playback owner lease"),
+    HomePropertyKey(OsdProperties.VERSIONS, "osd", transient=True, description="Number of versions supplied for this item"),
+    HomePropertyKey(OsdProperties.CHAPTERS, "osd", transient=True, description="Chapter end percentages"),
+    HomePropertyKey(OsdProperties.MARKERS, "osd", transient=True, description="Intro and credits ranges"),
+    HomePropertyKey(OsdProperties.INTRO_START, "osd", transient=True, description="Intro start in seconds"),
+    HomePropertyKey(OsdProperties.INTRO_END, "osd", transient=True, description="Intro end in seconds"),
+    HomePropertyKey(OsdProperties.AUDIO_BADGE, "osd", transient=True, description="Current audio track format"),
+    HomePropertyKey(OsdProperties.SOURCE_AUDIO, "osd", transient=True, description="Formats available on this file"),
+    HomePropertyKey(OsdProperties.STREAM_VIEW, "osd", transient=True, description="Current track page token"),
+    HomePropertyKey(OsdProperties.STREAM_STATUS, "osd", transient=True, description="Track page count or empty status"),
+    HomePropertyKey(OsdProperties.STREAM_ROWS, "osd", transient=True, is_prefix=True, description="Visible track captions"),
+    HomePropertyKey(OsdProperties.STREAM_PAGED, "osd", transient=True, description="More track pages are available"),
+    HomePropertyKey(OsdProperties.STREAM_FILTERED, "osd", transient=True, description="Active track filter"),
+    HomePropertyKey(OsdProperties.PREPARING, "osd", transient=True, description="Preparing a different file version"),
     HomePropertyKey(OsdProperties.TRUNCATED, "osd", transient=True, description="OSD stream list truncation indicator"),
     HomePropertyKey(OsdProperties.NEXT_PREFIX, "osd", transient=True, is_prefix=True, description="Next-episode summary property prefix"),
     HomePropertyKey(OsdProperties.NEXT_ADAPTER, "osd", transient=True, description="Next-episode summary adapter name"),
