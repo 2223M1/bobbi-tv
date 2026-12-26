@@ -263,6 +263,10 @@
     <value condition="$EXP[BobbiDetailPlayable]">$INFO[ListItem.FilenameAndPath]&amp;bobbi_play=1</value>
     <value>$INFO[ListItem.FilenameAndPath]</value>
   </variable>
+  <variable name="DetailPrimaryInk">
+    <value condition="Control.HasFocus(981)">FF1D1D1F</value>
+    <value>FFF5F5F7</value>
+  </variable>
   <variable name="DetailPrimaryLabel">
     <value condition="$EXP[BobbiDetailPlayable] + [Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)]">$LOCALIZE[31569]</value>
     <value condition="$EXP[BobbiDetailPlayable]">$LOCALIZE[31571]</value>
@@ -395,13 +399,12 @@
     <value condition="Player.Paused">$LOCALIZE[31800]$VAR[PlayerTitle,   ·   ]</value>
     <value>$VAR[PlayerTitle]</value>
   </variable>
-  <!-- The elapsed and remaining clocks already sit under the timeline.
-       Kodi can report "00" for a file without any chapter metadata. -->
+  <!-- Hardware demux can report the next chapter well ahead of the playhead.
+       Use Kodi's chapter marks on the timeline and names in Bookmarks. -->
   <variable name="SeekDetail">
     <value condition="Player.Seeking + !String.IsEmpty(Player.SeekTime)">$INFO[Player.SeekTime]$INFO[Player.Duration, / ]</value>
-    <value condition="Integer.IsGreater(Player.ChapterCount,0) + !String.IsEmpty(Player.ChapterName)">$INFO[Player.ChapterName]</value>
-    <value condition="Integer.IsGreater(Player.ChapterCount,0) + Integer.IsGreater(Player.Chapter,0) + String.IsEqual($LOCALIZE[31459],en)">Chapter $INFO[Player.Chapter]</value>
-    <value condition="Integer.IsGreater(Player.ChapterCount,0) + Integer.IsGreater(Player.Chapter,0)">第 $INFO[Player.Chapter] 章</value>
+    <value condition="Integer.IsGreater(Player.Duration(secs),0) + String.IsEqual($LOCALIZE[31459],en)">Duration  $INFO[Player.Duration]</value>
+    <value condition="Integer.IsGreater(Player.Duration(secs),0)">总时长  $INFO[Player.Duration]</value>
   </variable>
   <variable name="BobbiTransportHint">
     <value condition="Control.HasFocus(87)">$LOCALIZE[31734]</value>

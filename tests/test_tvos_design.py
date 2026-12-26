@@ -451,3 +451,26 @@ def test_supplement_poster_and_review_tracks_use_consistent_tvos_pitches():
             within(bounds(c,(origin[0]+pitch*(columns-1),origin[1])))
     within(bounds(control(page,2099),(x,y),target=True),56)
     assert 'BobbiReduceMotion' in control(page,2000).findtext('autoscroll')
+
+
+def test_details_keep_named_remote_actions_and_a_single_bright_focus_over_fanart():
+    page = ET.parse(PICKERS/'extras.xml')
+    detail = ET.parse(SKIN/'DialogVideoInfo.xml')
+    for tree in (page,detail):
+        image = tree.find(".//texture[@background='true']")
+        assert 0 < int(image.get('colordiffuse')[:2],16) <= 160
+    ids = [10,11,15,16,17]
+    for index,number in enumerate(ids):
+        key = control(page,number)
+        assert key.findtext('label') == f'$INFO[Window.Property(button{number}.label)]'
+        assert int(key.findtext('onleft')) == ids[index-1]
+        assert int(key.findtext('onright')) == ids[(index+1)%len(ids)]
+        assert key.find('texturefocus').get('colordiffuse') == 'FFFFFFFF'
+        assert key.find('texturenofocus').get('colordiffuse') == 'A624262C'
+        assert int(key.findtext('width'))-2*int(key.findtext('textoffsetx')) >= (64 if number==10 else 96)
+    assert control(detail,981).findtext('label') == '$VAR[DetailPrimaryLabel]'
+    ink = ET.parse(SKIN/'Variables.xml').find("variable[@name='DetailPrimaryInk']")
+    assert ink[0].get('condition') == 'Control.HasFocus(981)' and ink[0].text != ink[1].text
+    for cid in (2054,2055,2056,2057,2058):
+        row = control(page,cid)
+        assert row.find("itemlayout/control/texture").get('colordiffuse') == 'AF24262C'

@@ -275,7 +275,7 @@ def test_signal_panel_distinguishes_active_player_paths_from_saved_settings():
             assert 'audiooutput.' not in entry.get('condition','')
 
 
-def test_paused_timeline_only_shows_real_chapters_and_one_pair_of_clocks():
+def test_paused_timeline_uses_one_clock_pair_and_never_reports_the_demuxers_next_chapter():
     seek = document('DialogSeekBar.xml')
     assert [line.text for line in seek.iter('label')] == ['$VAR[SeekStateLabel]', '$VAR[SeekDetail]']
     variables = document('Variables.xml')
@@ -283,10 +283,9 @@ def test_paused_timeline_only_shows_real_chapters_and_one_pair_of_clocks():
     assert details.findtext('value') == '$INFO[Player.SeekTime]$INFO[Player.Duration, / ]'
     assert 'Player.Seeking' in details[0].get('condition')
     for line in list(details)[1:]:
-        assert 'Integer.IsGreater(Player.ChapterCount,0)' in line.get('condition')
-        if 'Player.Chapter]' in line.text:
-            assert 'Integer.IsGreater(Player.Chapter,0)' in line.get('condition')
-        assert 'Player.Time]' not in line.text
+        assert 'Integer.IsGreater(Player.Duration(secs),0)' in line.get('condition')
+        assert '$INFO[Player.Duration]' in line.text and 'Player.Time]' not in line.text
+    assert not any('Player.Chapter' in (line.text or '') for line in details)
     progress = document('Includes_OSD.xml').find("include[@name='OSDProgress']")
     assert [line.text for line in progress.iter('label')] == ['$INFO[Player.Time]', '$INFO[Player.TimeRemaining,-]']
     ring = next(node for node in progress.iter('control') if node.findtext('texture') == '$VAR[PlayStateRing]')
