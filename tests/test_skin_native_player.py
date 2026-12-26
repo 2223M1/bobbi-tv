@@ -234,6 +234,14 @@ def test_dialog_seekbar_only_shows_in_fullscreen_playback_or_visualisation():
 
 def test_subtitles_have_a_clear_lower_lane_and_seek_keys_keep_the_live_visit():
     root = document('VideoOSD.xml')
+    scrim = root.find(".//include[@content='OSDScrim']")
+    assert scrim.findtext("param[@name='visible']") == '!VideoPlayer.SubtitlesEnabled'
+    shade = control(root, 9653)
+    assert shade.findtext('visible') == 'VideoPlayer.SubtitlesEnabled'
+    upper, lower = shade.findall('control')
+    assert int(upper.findtext('top')) + int(upper.findtext('height')) == int(lower.findtext('top'))
+    assert upper.findtext('texture') == lower.findtext('texture')
+    assert lower.find('texture').get('flipy') == 'true'
     tray = control(root, 9652)
     move = tray.find("animation[@condition='VideoPlayer.SubtitlesEnabled']")
     assert move.get('end') == '0,-140' and move.get('time') == '0'

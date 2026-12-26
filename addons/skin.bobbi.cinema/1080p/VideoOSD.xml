@@ -20,7 +20,21 @@
     <control type="group">
       <visible>![Window.IsVisible(1144) | Window.IsVisible(1145) | Window.IsVisible(1114) | Window.IsVisible(1115) | Window.IsVisible(1116) | Window.IsVisible(shutdownmenu) | Window.IsVisible(PlayerProcessInfo) | Window.IsVisible(OSDSubtitleSettings) | Window.IsVisible(OSDAudioSettings) | Window.IsVisible(OSDVideoSettings) | Window.IsVisible(VideoBookmarks) | Window.IsVisible(SliderDialog)]</visible>
       <include>FadeVisible</include>
-      <include content="OSDScrim"><param name="top">480</param></include>
+      <include content="OSDScrim">
+        <param name="top">480</param><param name="visible">!VideoPlayer.SubtitlesEnabled</param>
+      </include>
+      <!-- With captions, shade the controls and fade out before the subtitle baseline. -->
+      <control type="group" id="9653">
+        <visible>VideoPlayer.SubtitlesEnabled</visible>
+        <control type="image">
+          <left>0</left><top>100</top><width>1920</width><height>630</height>
+          <texture>bobbi/glass/scrim-bottom.png</texture>
+        </control>
+        <control type="image">
+          <left>0</left><top>730</top><width>1920</width><height>330</height>
+          <texture flipy="true">bobbi/glass/scrim-bottom.png</texture>
+        </control>
+      </control>
 
       <!-- Top scrim + on-device AM/PM Liquid Glass clock pill @ right=1840 -->
       <control type="image">

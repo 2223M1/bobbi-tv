@@ -4,8 +4,10 @@
   <expression name="StockTracksReady">!String.IsEmpty(Window(Home).Property(Bobbi.OSD.StreamView)) + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.StreamPanel)) + String.IsEqual(Window(Home).Property(Bobbi.OSD.StreamPanelRead),Window(Home).Property(Bobbi.OSD.StreamPanel))</expression>
   <include name="OSDScrim">
     <param name="top">500</param>
+    <param name="visible">true</param>
     <definition>
       <control type="image">
+        <visible>$PARAM[visible]</visible>
         <left>0</left><top>$PARAM[top]</top><width>1920</width><height>620</height>
         <texture>bobbi/glass/scrim-bottom.png</texture>
       </control>
