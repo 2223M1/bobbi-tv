@@ -17,14 +17,18 @@ class FirstCinema:
     def offer(cls, profile):
         """Qualify the installed generation, without creating a startup file."""
         try:
-            if not glass.coreelec() or not glass._is_master_profile() or not glass._fresh_profile():
+            if not glass.coreelec() or not glass._is_master_profile():
                 return None
             host = glass.HostOptics(True)
+            # A reinstall can retain the profile preference, but activation
+            # still requires a new attended choice after removing the loader.
+            if not glass._fresh_profile() and not glass.boot.opted_in(host.storage / '.kodi/userdata'):
+                return None
             work = installation_root()
             state = read_installation(work)
             if (installed_sequence(state) and state['phase'] == 'complete'
                     and host.inspect_dropins()['status'] == 'CLEAN'
-                    and not host.mapped() and host.available() and profile.is_current()):
+                    and host.available() and profile.is_current()):
                 return cls(profile, host, work, state)
         except (AttributeError, ImportError, OSError, KeyError, RuntimeError, ValueError):
             pass  # An optional renderer must not delay entry on another host.
@@ -52,7 +56,7 @@ class FirstCinema:
                 return
             with _Lock(self.work / 'installation.lock'):
                 if (read_installation(self.work) != self.state or not kept()
-                        or glass._has(xbmc, glass.DISABLED) or glass._has(xbmc, glass.SETTING)):
+                        or glass._has(xbmc, glass.DISABLED)):
                     return
                 if not live:
                     glass.apply_appearance(xbmc, kept, False)

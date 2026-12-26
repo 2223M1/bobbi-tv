@@ -149,7 +149,7 @@ def _inspect_glass_drop_in(path, expected):
     return 'owned' if raw == expected else 'external'
 
 
-def program_tree(path):
+def program_tree(path, *, expected_files=None):
     """Bounded receipt of code bytes, paths and modes, not account data.
 
     Generated CPython bytecode is not a program source. Still inspect its
@@ -159,11 +159,16 @@ def program_tree(path):
     if not path.is_dir():
         raise UpdateError('PREVIOUS_PROGRAM_INCOMPLETE')
     digest, count, total = hashlib.sha256(), 0, 0
-    for root, dirs, files in os.walk(path, followlinks=False):
+    if expected_files is not None:
+        approved_dirs = {parts[:i] for parts in expected_files for i in range(1, len(parts))}
+    def unreadable(error):
+        raise error
+    for root, dirs, files in os.walk(path, followlinks=False, onerror=unreadable):
         for name in sorted(dirs + files):
             item = Path(root) / name
             info = item.lstat()
-            if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+            if (not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode))
+                    or getattr(info, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0)):
                 raise UpdateError('PREVIOUS_PROGRAM_SPECIAL_FILE')
             relative = item.relative_to(path)
             count += 1
@@ -172,12 +177,25 @@ def program_tree(path):
                 raise UpdateError('PREVIOUS_PROGRAM_LIMIT')
             if '__pycache__' in relative.parts and (item.is_dir() or item.suffix == '.pyc'):
                 continue
+            if expected_files is not None:
+                if stat.S_ISDIR(info.st_mode):
+                    if relative.parts not in approved_dirs:
+                        raise UpdateError('REMOVAL_CUSTOM_FILES:' + path.name)
+                elif info.st_nlink != 1 or relative.parts not in expected_files:
+                    raise UpdateError('REMOVAL_CUSTOM_FILES:' + path.name)
             digest.update(json.dumps([relative.as_posix(), stat.S_IMODE(info.st_mode),
                 'dir' if item.is_dir() else info.st_size], separators=(',', ':')).encode())
-            if item.is_file():
+            if stat.S_ISREG(info.st_mode):
+                member = hashlib.sha256() if expected_files is not None else None
                 with item.open('rb') as stream:
+                    if not os.path.samestat(info, os.fstat(stream.fileno())):
+                        raise UpdateError('PREVIOUS_PROGRAM_INCOMPLETE')
                     for block in iter(lambda: stream.read(1024*1024), b''):
                         digest.update(block)
+                        if member is not None:
+                            member.update(block)
+                if member is not None and member.hexdigest() != expected_files[relative.parts]:
+                    raise UpdateError('REMOVAL_CUSTOM_FILES:' + path.name)
         dirs.sort()
     return digest.hexdigest()
 
@@ -213,13 +231,16 @@ def read_installation(work):
                    or type(row.get('had_old')) is not bool for row in value['items'])
             or len({row['id'] for row in value['items']}) != len(value['items'])
             or type(value.get('schema')) is not int or value['schema'] != 1
-            or value.get('phase') not in ('staged', 'switching', 'restoring') + RUNNABLE
+            or value.get('phase') not in ('staged', 'switching', 'restoring', 'removing', 'removed') + RUNNABLE
             or (value.get('host_pending') is not None
                 and (value['host_pending'] != 'restore' or value['phase'] != 'restored'))
             or type(value.get('sequence')) is not int or value['sequence'] < 1
             or type(value.get('high_watermark', 0)) is not int
             or value.get('high_watermark', 0) < 0):
         raise UpdateError('INSTALLATION_JOURNAL_INVALID')
+    if value['phase'] in ('removing', 'removed'):
+        from .ce_removal import validate
+        validate(value)
     previous = value.get('previous_program')
     if previous is not None and (
             not isinstance(previous, dict) or set(previous) - {'sequence', 'versions', 'recovery_archive'}
@@ -324,7 +345,7 @@ class Installer:
         if matched is None:
             return None
         digest, kind = matched
-        target_boot = _read_ordinary_bytes(stage / _GLASS_BOOT_REL, limit=256 * 1024)
+        target_boot = _read_ordinary_bytes(stage / _GLASS_BOOT_REL, limit=256 * 1024) if stage is not None else None
         target_hash = hashlib.sha256(target_boot).hexdigest() if target_boot is not None else None
         if target_hash == digest:
             return None
@@ -603,6 +624,9 @@ class Installer:
     def recover(self):
         with _Lock(self.work / 'installation.lock'):
             state = self._read()
+            if state and state['phase'] in ('removing', 'removed'):
+                from .ce_removal import recover
+                return recover(self, state)
             if state and (state.get('host_pending') or state['phase'] not in ('complete', 'restored')):
                 if state['phase'] == 'activation_pending':
                     self.host.refresh()
@@ -650,7 +674,7 @@ class Installer:
         """Read-only preview; apply repeats it under its own transaction lock."""
         with _Lock(self.work / 'installation.lock'):
             previous = self._read()
-            if previous and (previous.get('host_pending') or previous['phase'] not in ('complete', 'restored')):
+            if previous and (previous.get('host_pending') or previous['phase'] not in ('complete', 'restored', 'removed')):
                 raise UpdateError('INSTALLATION_RECOVERY_REQUIRED')
             self._check_idle()
             with SignedBundle(bundle, self.trust, 'coreelec') as signed:
@@ -702,7 +726,7 @@ class Installer:
 
         with _Lock(self.work / 'installation.lock'):
             previous = self._read()
-            if previous and (previous.get('host_pending') or previous['phase'] not in ('complete', 'restored')):
+            if previous and (previous.get('host_pending') or previous['phase'] not in ('complete', 'restored', 'removed')):
                 raise UpdateError('INSTALLATION_RECOVERY_REQUIRED')
             self._check_idle()
             notify('verify', 1)
@@ -719,7 +743,11 @@ class Installer:
                     if not previous or point['sequence'] > watermark or store.path(point['name']) != Path(bundle):
                         raise UpdateError('RECOVERY_POINT_INVALID')
                 elif manifest['sequence'] <= watermark:
-                    raise UpdateError('GENERATION_NOT_NEWER')
+                    # Reinstall only the exact signed release the user removed.
+                    # A different release at the same sequence is still rejected.
+                    from .ce_removal import exact_reinstall
+                    if not exact_reinstall(previous, signed, watermark):
+                        raise UpdateError('GENERATION_NOT_NEWER')
                 from .ce_recovery import (record_preparation, preparation_transaction,
                                           clear_preparation, clear_preparations, PREPARATION)
                 clear_preparations(self)
@@ -749,6 +777,8 @@ class Installer:
                             if r['id'] in MANAGED})
                     if previous:
                         state['previous_tx'] = previous['tx']
+                        if state['previous_skin'] == 'skin.bobbi.cinema':
+                            state['return_skin'] = previous.get('return_skin') or previous.get('previous_skin')
                         live = installed_sequence(previous)
                         if (live and live <= watermark and all(r['had_old'] for r in items)
                                 and set(previous.get('versions', {})) == MANAGED):

@@ -16,7 +16,7 @@ from bobbi_platform.ce_install_ui import _ENTRY_BOOTSTRAP_FILES
 from bobbi_platform.offline_updates import SignedBundle, load_trust
 from build_release import sources, files
 
-BOOTSTRAP = ('__init__.py', 'bootstrap_i18n.py', 'ce_installer.py', 'ce_install_ui.py', 'direct_http.py', 'ce_storage.py', 'ce_recovery.py', 'offline_updates.py',
+BOOTSTRAP = ('__init__.py', 'bootstrap_i18n.py', 'ce_installer.py', 'ce_install_ui.py', 'direct_http.py', 'ce_storage.py', 'ce_recovery.py', 'ce_removal.py', 'profile_files.py', 'remote_presets.py', 'offline_updates.py',
              'catalog_compatibility.py', 'optimization.py',
              'updates.py', 'upstream_addons.py', 'signatures.py', 'release_trust.json',
              'paths.py', 'kodi.py', 'playback.py', 'capabilities.py',

@@ -162,6 +162,9 @@ def _run(host, player, xbmc, report):
     new visit, without replacing the current playback session or its history.
     """
     current_skin = getattr(xbmc, 'getSkinDir', lambda: '')
+    addons = Path(__file__).resolve().parents[2]
+    skin = addons / 'skin.bobbi.cinema'
+    check_missing_at = 0.
 
     def in_cinema():
         return current_skin() == 'skin.bobbi.cinema'
@@ -196,6 +199,15 @@ def _run(host, player, xbmc, report):
                     return
                 if in_cinema() != active:
                     break
+                if not active and time.monotonic() >= check_missing_at:
+                    check_missing_at = time.monotonic() + 2
+                    if not skin.exists():
+                        try:
+                            from bobbi_platform.ce_removal import detached
+                            if detached(addons):
+                                return
+                        except (ImportError, OSError, ValueError, RuntimeError):
+                            check_missing_at += 15  # A concurrent transaction owns the programs.
                 host.tick()
                 if host.stopping.is_set():
                     return

@@ -30,6 +30,7 @@
       "lib/bobbi_platform/ce_install_ui.py",
       "lib/bobbi_platform/ce_installer.py",
       "lib/bobbi_platform/ce_recovery.py",
+      "lib/bobbi_platform/ce_removal.py",
       "lib/bobbi_platform/ce_share_origin.py",
       "lib/bobbi_platform/ce_storage.py",
       "lib/bobbi_platform/ce_update_notice.py",

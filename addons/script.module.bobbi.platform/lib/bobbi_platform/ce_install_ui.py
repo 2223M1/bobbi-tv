@@ -339,7 +339,7 @@ class KodiHost:
         if self.skin() != 'skin.bobbi.cinema':
             return
         self.check_idle()
-        target = 'skin.estuary'
+        target = getattr(self, 'return_skin', 'skin.estuary')
         with self._skin_keep_confirmer(expected_skin=target):
             if (rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': target}) is not True
                     or not self.wait_for_skin(target, current=lambda: not self.xbmc.Player().isPlaying())):
@@ -442,6 +442,49 @@ class KodiHost:
         if not set(versions).issubset(self.enabled()):
             raise UpdateError('HOST_ACTIVATION_NOT_CONFIRMED')
         self.ensure_running(profile_guard=profile_guard)
+
+    def check_dependants(self):
+        """Never strand another skin or plugin by removing a required dependency."""
+        from .ce_installer import ENTRY
+        owned = MANAGED | {ENTRY}
+        listing = rpc('Addons.GetAddons', {'properties': ['dependencies'], 'installed': True, 'enabled': 'all'})
+        rows = listing.get('addons') if isinstance(listing, dict) else None
+        if not isinstance(rows, list) or not rows:
+            raise UpdateError('REMOVAL_DEPENDENCY_UNKNOWN')
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get('addonid'), str):
+                raise UpdateError('REMOVAL_DEPENDENCY_UNKNOWN')
+            if row['addonid'] in owned:
+                continue
+            requires = row.get('dependencies', [])
+            if not isinstance(requires, list):
+                raise UpdateError('REMOVAL_DEPENDENCY_UNKNOWN')
+            for dep in requires:
+                if not isinstance(dep, dict) or not isinstance(dep.get('addonid'), str):
+                    raise UpdateError('REMOVAL_DEPENDENCY_UNKNOWN')
+                if dep['addonid'] in owned and dep.get('optional') is not True:
+                    raise UpdateError('REMOVAL_DEPENDANT:' + dep['addonid'])
+
+    def disable_programs(self):
+        # Detach UI and plugin dependants before shared Bobbi modules.
+        for name in sorted(self.enabled(), key=lambda n: (n.startswith('script.module.'), n)):
+            self.check_idle()
+            rpc('Addons.SetAddonEnabled', {'addonid': name, 'enabled': False})
+        if self.enabled():
+            raise UpdateError('CINEMA_DISABLE_NOT_CONFIRMED')
+
+    def restore_keymaps(self, userdata):
+        from .catalog_compatibility import profile_roots
+        from .remote_presets import remove_owned
+        changed = False
+        for root in profile_roots(userdata):
+            if root == userdata or userdata in root.parents:
+                try:
+                    changed |= remove_owned(root, lambda: not self.monitor.abortRequested())
+                except (OSError, ValueError):
+                    continue  # Edited, busy or redirected maps belong to the user.
+        if changed:
+            self.xbmc.executebuiltin('Action(ReloadKeymaps)')
 
     def restore(self, skin, enabled):
         self.close()
@@ -915,7 +958,7 @@ def _install_progress(host, mode):
         return
 
     locale = active_locale(host=host)
-    title = tr('install_confirm_title', locale)
+    title = tr('menu_remove' if mode == 'remove' else 'install_confirm_title', locale)
     view = previous = None
 
     def close():
@@ -936,7 +979,7 @@ def _install_progress(host, mode):
             return
         previous = phase, percent
         try:
-            message = tr('install_' + phase, locale)
+            message = tr(('removal_' if mode == 'remove' else 'install_') + phase, locale)
             if view is None:
                 view = create()
                 view.create(title, message)
@@ -989,7 +1032,8 @@ def install_online(installer, host, dialog, *, outcome=None):
         state = installer._read() or {}
         watermark = installed_watermark(state)
         progress.close()
-        if offer['sequence'] <= watermark:
+        if offer['sequence'] <= watermark and not (
+                state.get('phase') == 'removed' and offer['sequence'] == watermark):
             prefix = (
                 tr('online_stable_behind', host=host)
                 if track == 'stable' and offer['sequence'] < watermark
@@ -1085,7 +1129,7 @@ def _enable_in_profile(installer, host, state, dialog):
 
 _ENTRY_BOOTSTRAP_FILES = (
     '__init__.py', 'bootstrap_i18n.py', 'ce_installer.py', 'ce_install_ui.py', 'direct_http.py',
-    'ce_storage.py', 'ce_recovery.py', 'offline_updates.py', 'catalog_compatibility.py',
+    'ce_storage.py', 'ce_recovery.py', 'ce_removal.py', 'profile_files.py', 'remote_presets.py', 'offline_updates.py', 'catalog_compatibility.py',
     'optimization.py', 'updates.py', 'upstream_addons.py', 'signatures.py', 'release_trust.json',
     'paths.py', 'kodi.py', 'playback.py', 'capabilities.py', 'runtime.py', 'instance_lock.py',
     'online_updates.py', 'online_transport.py', 'online_partial.py', 'online_components.py',
@@ -1514,6 +1558,17 @@ def failure_message(error, stage=None, *, locale=None, host=None):
     lang = normalize_locale(locale) if locale is not None else active_locale(host=host, rpc_fn=rpc)
     en = (lang == 'en_gb')
     code = str(error)
+    if code == 'REMOVAL_MASTER_REQUIRED':
+        return tr('removal_master', locale=lang)
+    if code.startswith('REMOVAL_'):
+        if code.startswith('REMOVAL_DEPENDANT:'):
+            return ('Another Kodi add-on requires Bobbi. Remove that dependency first.' if en else
+                    '其他 Kodi 插件仍依赖波比组件。请先处理这项依赖。')
+        if code.startswith('REMOVAL_CUSTOM_FILES:'):
+            return ('A program folder contains changed files. Back them up before trying again.' if en else
+                    '组件目录中有自定义或已修改的文件，已保留原文件。请备份后再处理。')
+        return ('Could not verify the removal. Reopen Get Started to check the installed files.' if en else
+                '未能确认卸载。请重新打开“开始使用”核对已安装的文件。')
     if code.startswith(('DEPENDENCY_NEEDS_UPGRADE:', 'DEPENDENCY_HANDOFF_OPENED:')):
         parts = code.split(':', 2)
         comp = parts[1] if len(parts) > 1 and parts[1] in UPSTREAM_COMPONENTS | HOST_COMPONENTS else ''
@@ -1709,9 +1764,11 @@ def diagnosis(stage, error):
     """One line shared by the television and Kodi log. Never echo an exception."""
     where = {'init': '初始化', 'font': '界面字体', 'lang': '界面语言', 'recover': '恢复安装', 'menu': '读取状态',
              'storage': '存储预检', 'online': '在线更新', 'apply': '安装组件', 'rollback': '恢复程序',
-             'settings': '进入设置', 'validate': '校验安装包'}.get(stage, '安装')
+             'settings': '进入设置', 'remove': '移除影院', 'validate': '校验安装包'}.get(stage, '安装')
     reason, _, detail = str(error).partition(':')
-    known = {'DEPENDENCY_UNAVAILABLE', 'DEPENDENCY_ENABLE_FAILED', 'DEPENDENCY_GRAPH_INVALID',
+    known = {'REMOVAL_MASTER_REQUIRED', 'REMOVAL_CUSTOM_FILES', 'REMOVAL_DEPENDANT', 'REMOVAL_DIRECTORY_CHANGED',
+             'REMOVAL_DEPENDENCY_UNKNOWN', 'REMOVAL_PROOF_REQUIRED',
+             'DEPENDENCY_UNAVAILABLE', 'DEPENDENCY_ENABLE_FAILED', 'DEPENDENCY_GRAPH_INVALID',
              'DEPENDENCY_NEEDS_UPGRADE', 'DEPENDENCY_HANDOFF_OPENED', 'DEPENDENCY_DIRECTORY_CONFLICT', 'DEPENDENCY_PREPARATION_CANCELLED',
              'COMPONENT_REGISTRATION_FAILED', 'COMPONENT_ENABLE_FAILED', 'HOST_ACTIVATION_NOT_CONFIRMED',
              'CRYPTO_DEPENDENCY_UNUSABLE', 'PLAYER_API_UNAVAILABLE',
@@ -1801,7 +1858,56 @@ def readable_text(host, dialog, *, locale=None, cjk_needed=None, rpc_fn=None):
     return True
 
 
-def main(payload=None, online=False, storage=False, auto=False):
+def _return_skin(host, state):
+    target = (state or {}).get('return_skin') or (state or {}).get('previous_skin')
+    if (isinstance(target, str) and target not in ('skin.bobbi.cinema', 'skin.estuary')
+            and re.fullmatch(r'skin\.[a-zA-Z0-9_.-]{1,110}', target)
+            and (host.details(target) or {}).get('enabled')):
+        return target
+    return 'skin.estuary'
+
+
+def _switch_skin(host, state, expected):
+    """Only Kodi can keep the change. A skin switch never stops the player."""
+    current = host.skin()
+    if current != expected:
+        return
+    if current == 'skin.bobbi.cinema':
+        target = _return_skin(host, state)
+    else:
+        target = 'skin.bobbi.cinema'
+        if not (host.details(target) or {}).get('enabled'):
+            raise UpdateError('COMPONENT_ENABLE_FAILED:' + target)
+    if host.skin() == current and not host.monitor.abortRequested():
+        if rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': target}) is not True:
+            raise UpdateError('INSTALL_SKIN_NOT_CONFIRMED')
+
+
+def _remove_interactive(installer, host, dialog, state):
+    from .ce_removal import remove
+    binding = _StartProfileBinding()
+    xbmc = host.xbmc
+
+    def current():
+        return (not host.monitor.abortRequested() and binding.is_current()
+                and binding.root('script.bobbi.start') == installation_root().resolve()
+                and (not xbmc.getCondVisibility('System.HasLocks') or xbmc.getCondVisibility('System.IsMaster')))
+
+    title = tr('menu_remove', host=host)
+    if not current():
+        dialog.ok(title, tr('removal_master', host=host))
+        return
+    host.check_idle()
+    if not dialog.yesno(title, tr('removal_confirm', host=host)) or not current():
+        return
+    host.return_skin = _return_skin(host, state)
+    with _install_progress(host, 'remove') as progress:
+        remove(installer, state, current, progress=progress)
+    if current():
+        dialog.ok(title, tr('removal_done', host=host))
+
+
+def main(payload=None, online=False, storage=False, auto=False, action=None):
     import xbmc
     import xbmcgui
     import xbmcvfs
@@ -1859,6 +1965,16 @@ def main(payload=None, online=False, storage=False, auto=False):
                 )
                 observe(diagnostic_root, 'update', obs_status, started)
             return updated
+        if action in ('skin', 'remove'):
+            stage = 'remove' if action == 'remove' else 'settings'
+            state = installer._read()
+            if installed_sequence(state) is None:
+                raise UpdateError('INSTALLATION_RECOVERY_REQUIRED')
+            if action == 'skin':
+                _switch_skin(host, state, host.skin())
+            else:
+                _remove_interactive(installer, host, dialog, state)
+            return
         if not storage and callable(getattr(installer, '_read', None)):
             try:
                 pending_state = installer._read()
@@ -1877,20 +1993,45 @@ def main(payload=None, online=False, storage=False, auto=False):
             return
         stage = 'menu'
         state = installer._read()
-        attach = not (storage or online) and _profile_activation_needed(host, state)
+        removed = bool(state and state.get('phase') == 'removed')
+        active = bool(state and state.get('sequence') and installed_sequence(state))
+        manual = not (storage or online)
+        repair = (manual and active and (state.get('recovery_archive') or {}).get('saved')
+                  and not (installer.addons / 'skin.bobbi.cinema').exists())
+        attach = manual and not repair and _profile_activation_needed(host, state)
+        menu_skin = host.skin() if manual and active else ''
+        switch = 'menu_return_kodi' if menu_skin == 'skin.bobbi.cinema' else 'menu_enter'
+        first_action = 'menu_enable' if attach else 'menu_settings'
         actions = [
-            tr('menu_enable' if attach else 'menu_settings', host=host),
+            tr('menu_repair' if repair else first_action, host=host),
             tr('menu_install_local', host=host),
             tr('menu_rollback', host=host),
-            tr('menu_return_kodi', host=host),
+            tr(switch, host=host),
             tr('menu_online', host=host),
             tr('menu_storage', host=host),
             tr('menu_recovery', host=host),
             tr('menu_track', host=host),
         ]
-        first = state is None and not host.details('plugin.video.bobbi')
+        if active:
+            actions.append(tr('menu_remove', host=host))
+        first = (state is None or removed) and not host.details('plugin.video.bobbi')
         choice = 5 if storage else (4 if online or (first and not (payload and Path(payload).is_file())) else (
             1 if first else dialog.select(tr('menu_title', host=host), actions)))
+        if choice == 8 and len(actions) > 8:
+            stage = 'remove'
+            _remove_interactive(installer, host, dialog, state)
+            return
+        if choice == 0 and repair:
+            stage = 'recover'
+            binding = _StartProfileBinding()
+            if not dialog.yesno(tr('menu_repair', host=host), tr('repair_confirm', host=host)):
+                return
+            binding.require_current()
+            if installer._read() != state:
+                raise UpdateError('INSTALLATION_RECOVERY_REQUIRED')
+            installer.restore_saved(state['recovery_archive']['name'])
+            binding.require_current()
+            first = True
         if choice == 0 and attach:
             stage = 'settings'
             if not _enable_in_profile(installer, host, state, dialog):
@@ -1961,11 +2102,7 @@ def main(payload=None, online=False, storage=False, auto=False):
                 dialog.ok(tr('restored_title', host=host), tr('restored_body', host=host))
             return
         elif choice == 3:
-            host.check_idle()
-            skin = (state or {}).get('previous_skin') or 'skin.estuary'
-            if skin == 'skin.bobbi.cinema':
-                skin = 'skin.estuary'
-            rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': skin})
+            _switch_skin(host, state, menu_skin)
             return
         if choice == 0:
             stage = 'settings'

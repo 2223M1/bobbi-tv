@@ -461,3 +461,11 @@ msgstr ""
 msgctxt "#32113"
 msgid "Enter with classic appearance · No restart"
 msgstr ""
+
+msgctxt "#32114"
+msgid "Switch back to the previous Kodi skin"
+msgstr ""
+
+msgctxt "#32115"
+msgid "Remove Bobbi TV and launcher"
+msgstr ""

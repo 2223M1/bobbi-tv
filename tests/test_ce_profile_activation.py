@@ -25,6 +25,9 @@ def profile(tmp_path, monkeypatch):
         return str(tmp_path / p.active / path.rsplit('/', 1)[-1])
 
     def rpc(method, params):
+        if method == 'Settings.GetSettingValue':
+            assert params == {'setting': 'lookandfeel.skin'}
+            return {'value': 'skin.estuary'}
         name = params['addonid']
         assert name in MANAGED
         if method == 'Addons.GetAddonDetails':

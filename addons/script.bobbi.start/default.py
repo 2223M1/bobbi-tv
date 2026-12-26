@@ -31,4 +31,5 @@ main(
     online='online' in sys.argv[1:],
     storage='storage' in sys.argv[1:],
     auto='auto' in sys.argv[1:],
+    action=sys.argv[1] if len(sys.argv) == 2 and sys.argv[1] in ('skin', 'remove') else None,
 )

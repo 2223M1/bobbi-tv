@@ -85,6 +85,17 @@ def _marker(content):
     return b'<!-- bobbi-remote-v1 ' + hashlib.sha256(content).hexdigest().encode('ascii') + b' -->'
 
 
+def remove_owned(profile, current):
+    target = ProfileFile(profile, 'keymaps/bobbi_remote.xml')
+    before = target.read()
+    if before:
+        marker, _, content = before.partition(b'\n')
+        if content and marker == _marker(content):
+            target.replace(before, None, current)
+            return True
+    return False
+
+
 def choose(dialog, host, extras):
     t = host.text
     title = t('遥控器按键预设', 'Remote key presets')

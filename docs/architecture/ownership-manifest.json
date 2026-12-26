@@ -718,7 +718,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/ce_installer.py",
-        "line": 272,
+        "line": 293,
         "anchor": "class Installer:"
       },
       "note": "Reviewed responsibility declaration: Signed code update and program rollback, independent from database restore. Not a runtime test result."
@@ -754,7 +754,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/widget_refresh.py",
-        "line": 10,
+        "line": 18,
         "anchor": "class WidgetRefreshService:"
       },
       "note": "Reviewed responsibility declaration: Revisioned projection to Home widgets; no catalog or playback policy authority. Not a runtime test result."

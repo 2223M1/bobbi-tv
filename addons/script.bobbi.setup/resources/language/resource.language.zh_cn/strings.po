@@ -461,3 +461,11 @@ msgstr "进入影院 · 实时玻璃（保留皮肤后重启 Kodi）"
 msgctxt "#32113"
 msgid "Enter with classic appearance · No restart"
 msgstr "进入影院 · 经典外观（无需重启）"
+
+msgctxt "#32114"
+msgid "Switch back to the previous Kodi skin"
+msgstr "切换回原来的 Kodi 皮肤"
+
+msgctxt "#32115"
+msgid "Remove Bobbi TV and launcher"
+msgstr "卸载波比影院与安装入口"
