@@ -1136,6 +1136,7 @@
     <param name="w">232</param>
     <param name="h">348</param>
     <param name="captionwidth">200</param>
+    <param name="caption">Card24</param>
     <param name="art">$VAR[PosterImage]</param>
     <definition>
       <!-- on-device continuous card body + centered frosted badge for retry / missing-art state -->
@@ -1189,7 +1190,7 @@
         <control type="textbox">
           <left>16</left><top>170</top><width>$PARAM[captionwidth]</width><height>112</height>
           <label>$VAR[PosterPlaceholderTitle]</label>
-          <font>Card24</font><textcolor>E6F5F5F7</textcolor>
+          <font>$PARAM[caption]</font><textcolor>E6F5F5F7</textcolor>
           <align>center</align>
           <visible>!$EXP[BobbiIsRetry]</visible>
         </control>

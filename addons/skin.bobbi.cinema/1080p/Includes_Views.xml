@@ -730,17 +730,23 @@
   </include>
 
   <!-- ===== 7-up 224x336 premium TV Poster Wall Tiles (x=80..1840, 32 px gaps) ===== -->
+  <!-- One portrait face. Its original 224 × 336 mask stays aligned with
+       the art, badges and rim at both grid widths. Parent is PosterArt's
+       own Back tile, including offline and missing-art cases. -->
   <include name="WallTile">
     <param name="focused">false</param>
+    <param name="scale">96.875</param>
+    <param name="caption">Card24</param>
     <definition>
       <control type="group">
         <left>16</left><top>14</top>
+        <animation effect="zoom" center="0,0" start="$PARAM[scale]" end="$PARAM[scale]" time="0" condition="true">Conditional</animation>
         <control type="image">
           <left>-48</left><top>-48</top><width>320</width><height>432</height>
           <texture>bobbi/glass/shadow-224x336.png</texture>
           <visible>$PARAM[focused]</visible>
         </control>
-        <include content="PosterArt"><param name="w">224</param><param name="h">336</param><param name="captionwidth">192</param></include>
+        <include content="PosterArt"><param name="w">224</param><param name="h">336</param><param name="captionwidth">192</param><param name="caption">$PARAM[caption]</param></include>
         <include content="ArtBadges"><param name="w">224</param><param name="h">336</param><param name="barw">192</param><param name="bary">312</param></include>
         <control type="image">
           <left>0</left><top>0</top><width>224</width><height>336</height>
@@ -755,6 +761,34 @@
       </control>
     </definition>
   </include>
+  <include name="DirectoryPoster">
+    <param name="focused">false</param>
+    <param name="lift">false</param>
+    <definition>
+      <control type="group">
+        <visible>!Integer.IsEqual(Container(50).NumItems,0)</visible>
+        <control type="group">
+          <include condition="$PARAM[lift]" content="Lift"><param name="center">124,177</param><param name="zoom">106</param></include>
+          <control type="group">
+            <visible>!$EXP[BobbiIsMore]</visible>
+            <include content="WallTile"><param name="focused">$PARAM[focused]</param></include>
+          </control>
+          <control type="group">
+            <left>16</left><top>14</top>
+            <animation effect="zoom" center="0,0" start="96.875" end="96.875" time="0" condition="true">Conditional</animation>
+            <include content="MoreTile">
+              <param name="visible">$EXP[BobbiIsMore]</param><param name="focused">$PARAM[focused]</param>
+              <param name="w">224</param><param name="h">336</param>
+            </include>
+          </control>
+        </control>
+        <control type="group">
+          <visible>!$EXP[BobbiIsMore]</visible>
+          <include content="WallCaption"><param name="focused">$PARAM[focused]</param></include>
+        </control>
+      </control>
+    </definition>
+  </include>
   <!-- Keep library labels visible side by side, even when another copy has focus. -->
   <include name="WallCaption">
     <param name="focused">false</param>
@@ -763,7 +797,7 @@
       <control type="group">
         <visible>[$PARAM[focused] | !String.IsEmpty(ListItem.Property(Bobbi.Search.Source))] + !$EXP[BobbiIsRetry]</visible>
         <control type="label">
-          <left>12</left><top>362</top><width>232</width><height>26</height>
+          <left>16</left><top>356</top><width>217</width><height>31</height>
           <label>$VAR[WallTitle]</label>
           <visible>!$EXP[BobbiPosterPlaceholder] | [Container.Content(seasons) + String.IsEqual(ListItem.DBType,season)]</visible>
           <font>Card24</font><textcolor>$PARAM[color]</textcolor>
@@ -771,9 +805,9 @@
           <scroll>$PARAM[focused]</scroll>
         </control>
         <control type="label">
-          <left>12</left><top>390</top><width>232</width><height>24</height>
+          <left>16</left><top>388</top><width>217</width><height>30</height>
           <label>$VAR[WallSubline]</label>
-          <animation effect="slide" start="0,0" end="0,-28" time="0" condition="$EXP[BobbiPosterPlaceholder] + ![Container.Content(seasons) + String.IsEqual(ListItem.DBType,season)]">Conditional</animation>
+          <animation effect="slide" start="0,0" end="0,-32" time="0" condition="$EXP[BobbiPosterPlaceholder] + ![Container.Content(seasons) + String.IsEqual(ListItem.DBType,season)]">Conditional</animation>
           <font>CardSub22</font><textcolor>text2</textcolor>
           <align>center</align><aligny>center</aligny>
         </control>
@@ -781,12 +815,13 @@
     </definition>
   </include>
 
-  <!-- ===== 4-up 416x148 premium TV Storefront Category / Genre Tile ===== -->
+  <!-- Four 410 pt genre cards share the landscape grid. -->
   <include name="StoreCategoryTile">
     <param name="focused">false</param>
     <definition>
       <control type="group">
         <left>16</left><top>12</top><width>416</width><height>148</height>
+        <animation effect="zoom" center="0,0" start="98.55" end="98.55" time="0" condition="true">Conditional</animation>
         <control type="image">
           <left>-48</left><top>-48</top><width>512</width><height>244</height>
           <texture>bobbi/glass/shadow-416x148.png</texture>
@@ -1125,17 +1160,24 @@
     </definition>
   </include>
 
+  <!-- Stock Kodi restores a view after plugin directory delivery. Consume
+       the ticket on first focus if the view is already ready. The timer
+       covers late delivery, empty directories and an open busy dialog. -->
+  <expression name="DirectoryFirstFocus">Window.IsActive(videos) + !Container.IsUpdating + !String.IsEmpty(Container.Property(Bobbi.FirstCard)) + !String.IsEqual(Container.Property(Bobbi.FirstCard),Window(Home).Property(Bobbi.CardHandled)) + !System.HasModalDialog + !Window.IsVisible(busydialog) + !Window.IsVisible(busydialognocancel) + !String.IsEmpty(System.CurrentControlID) + [String.StartsWith(Container.FolderPath,plugin://plugin.video.bobbi/) | [String.StartsWith(Container.FolderPath,plugin://plugin.video.bobbi.library/) + String.IsEqual(Container.Property(Bobbi.MediaCards),true)]] + Control.IsVisible(50) + Integer.IsGreater(Container(50).NumItems,0) + String.IsEmpty(Container.Property(Bobbi.Search.State)) + Control.HasFocus(50)</expression>
   <!-- ===== DirectoryPanel (id=50, aligned x=80..1840) ===== -->
   <include name="DirectoryPanel">
     <control type="panel" id="50">
       <left>64</left><top>314</top><width>1800</width><height>766</height>
       <animation effect="slide" start="0,0" end="0,290" time="0" reversible="false" condition="$EXP[PreviewShow]">Conditional</animation>
-      <!-- Preserve two logical rows in Kodi. The wall uses a 240 x 365 pitch, the
-           nested poster transform cancels the panel aspect change for all artwork. -->
+      <!-- View 50 remains a single Kodi panel. Next to the source sidebar,
+           four landscape columns use 360 pt. Six portrait columns use 240 pt,
+           with 401.5 pt between rows and 200 × 300 pt of undistorted artwork. -->
       <animation effect="zoom" center="1880,0" start="100" end="80" time="0" reversible="false" condition="$EXP[LibraryShelf] + !$EXP[LibraryShelfWall]">Conditional</animation>
       <animation effect="slide" start="0,0" end="0,-102" time="0" reversible="false" condition="$EXP[LibraryShelf] + !$EXP[LibraryShelfWall]">Conditional</animation>
-      <animation effect="zoom" center="1875,0" start="100,100" end="80,100" time="0" reversible="false" condition="$EXP[LibraryShelfWall]">Conditional</animation>
-      <animation effect="slide" start="0,0" end="0,-174" time="0" reversible="false" condition="$EXP[LibraryShelfWall]">Conditional</animation>
+      <animation effect="zoom" center="1880,0" start="100,100" end="80,110" time="0" reversible="false" condition="$EXP[LibraryShelfWall]">Conditional</animation>
+      <animation effect="slide" start="0,0" end="0,-205" time="0" reversible="false" condition="$EXP[LibraryShelfWall]">Conditional</animation>
+      <onfocus condition="$EXP[DirectoryFirstFocus]">SetProperty(Bobbi.CardHandled,$INFO[Container.Property(Bobbi.FirstCard)],home)</onfocus>
+      <onfocus condition="$EXP[DirectoryFirstFocus] + ListItem.IsParentFolder">SetFocus(50,1,absolute)</onfocus>
       <onleft condition="$EXP[LibraryShelf] + $EXP[ShelfServer]">9252</onleft>
       <onleft condition="$EXP[LibraryShelf] + !$EXP[ShelfServer]">9251</onleft>
       <onup condition="$EXP[LibraryShelf]">9701</onup>
@@ -1154,29 +1196,45 @@
       <onright>noop</onright>
       <viewtype label="$LOCALIZE[31520]">wall</viewtype>
       <itemlayout width="300" height="365" condition="$EXP[LibraryShelfWall]">
-        <include content="ShelfPoster" />
+        <include content="WallTile"><param name="scale">111.607,81.169</param><param name="caption">Label28</param></include>
       </itemlayout>
       <focusedlayout width="300" height="365" condition="$EXP[LibraryShelfWall]">
         <control type="group">
-          <include content="Lift"><param name="center">141,170</param><param name="zoom">106</param></include>
-          <include content="ShelfPoster"><param name="focused">Control.HasFocus(50)</param></include>
+          <include content="Lift"><param name="center">141,150</param><param name="zoom">106</param></include>
+          <include content="WallTile">
+            <param name="scale">111.607,81.169</param><param name="caption">Label28</param>
+            <param name="focused">Control.HasFocus(50)</param>
+          </include>
         </control>
       </focusedlayout>
-      <!-- library root: 4-up 416x234 premium TV "Channels & Apps" cards + below-card captions -->
-      <itemlayout width="448" height="328" condition="$EXP[BobbiInLibrary] + $EXP[BobbiLibraryRoot] + !$EXP[PreviewServerIndex]">
+      <!-- Source and server cards share a 360 × 288 pt pitch beside the sidebar. -->
+      <itemlayout width="450" height="360" condition="$EXP[BobbiInLibrary] + $EXP[BobbiLibraryRoot] + !$EXP[PreviewServerIndex]">
         <control type="group"><left>16</left><top>14</top><include content="LibraryTile" /></control>
       </itemlayout>
-      <focusedlayout width="448" height="328" condition="$EXP[BobbiInLibrary] + $EXP[BobbiLibraryRoot] + !$EXP[PreviewServerIndex]">
+      <focusedlayout width="450" height="360" condition="$EXP[BobbiInLibrary] + $EXP[BobbiLibraryRoot] + !$EXP[PreviewServerIndex]">
         <control type="group">
           <left>16</left><top>14</top>
-          <include content="Lift"><param name="center">208,117</param><param name="zoom">105</param></include>
+          <include content="Lift"><param name="center">200,112</param><param name="zoom">105</param></include>
           <control type="image">
-            <left>-48</left><top>-48</top><width>512</width><height>330</height>
+            <left>-48</left><top>-48</top><width>496</width><height>321</height>
             <texture>bobbi/glass/shadow-416x234.png</texture>
             <visible>Control.HasFocus(50)</visible>
           </control>
           <include content="LibraryTile"><param name="focused">Control.HasFocus(50)</param></include>
         </control>
+      </focusedlayout>
+      <itemlayout width="450" height="360" condition="$EXP[PreviewServerIndex]">
+        <include content="MediaPreviewTile">
+          <param name="scale">96.15</param><param name="x">8</param>
+          <param name="title_font">Head34</param><param name="info_font">Label28</param>
+        </include>
+      </itemlayout>
+      <focusedlayout width="450" height="360" condition="$EXP[PreviewServerIndex]">
+        <include content="MediaPreviewTile">
+          <param name="scale">96.15</param><param name="x">8</param>
+          <param name="title_font">Head34</param><param name="info_font">Label28</param>
+          <param name="focused">Control.HasFocus(50)</param><param name="lift">true</param>
+        </include>
       </focusedlayout>
       <!-- The taller shelf keeps the focused row visible below the programme hero. -->
       <itemlayout width="450" height="410" condition="$EXP[PreviewShow]">
@@ -1206,50 +1264,26 @@
       <focusedlayout width="1792" height="212" condition="Container.Content(episodes)">
         <control type="group"><left>16</left><include content="EpisodeRow"><param name="focused">Control.HasFocus(50)</param></include></control>
       </focusedlayout>
-      <!-- 4-up 416x148 premium TV Storefront Genre / Year / Network tiles -->
-      <itemlayout width="448" height="174" condition="$EXP[BobbiIsCategoryGrid]">
+      <!-- 40 pt between columns, 100 pt between rows. -->
+      <itemlayout width="450" height="248" condition="$EXP[BobbiIsCategoryGrid]">
         <control type="group">
           <visible>!Integer.IsEqual(Container(50).NumItems,0)</visible>
           <include content="StoreCategoryTile" />
         </control>
       </itemlayout>
-      <focusedlayout width="448" height="174" condition="$EXP[BobbiIsCategoryGrid]">
+      <focusedlayout width="450" height="248" condition="$EXP[BobbiIsCategoryGrid]">
         <control type="group">
           <visible>!Integer.IsEqual(Container(50).NumItems,0)</visible>
-          <include content="Lift"><param name="center">224,86</param><param name="zoom">105</param></include>
+          <include content="Lift"><param name="center">221,85</param><param name="zoom">105</param></include>
           <include content="StoreCategoryTile"><param name="focused">Control.HasFocus(50)</param></include>
         </control>
       </focusedlayout>
-      <!-- 7-up 224x336 poster wall (7 * 256 = 1792 -> x=80..1840) -->
-      <itemlayout width="256" height="414" condition="Container.Content(movies) | Container.Content(tvshows) | Container.Content(seasons) | Container.Content(sets) | Container.Content(videos)">
-        <control type="group">
-          <visible>!$EXP[BobbiIsMore] + !Integer.IsEqual(Container(50).NumItems,0)</visible>
-          <include content="WallTile" />
-          <include content="WallCaption" />
-        </control>
-        <control type="group">
-          <left>16</left><top>14</top>
-          <include content="MoreTile"><param name="visible">$EXP[BobbiIsMore]</param><param name="w">224</param><param name="h">336</param></include>
-        </control>
+      <!-- 7 columns of 217 pt. The remaining point stays at the trailing edge. -->
+      <itemlayout width="257" height="426" condition="Container.Content(movies) | Container.Content(tvshows) | Container.Content(seasons) | Container.Content(sets) | Container.Content(videos)">
+        <include content="DirectoryPoster" />
       </itemlayout>
-      <focusedlayout width="256" height="414" condition="Container.Content(movies) | Container.Content(tvshows) | Container.Content(seasons) | Container.Content(sets) | Container.Content(videos)">
-        <control type="group">
-          <visible>!$EXP[BobbiIsMore] + !Integer.IsEqual(Container(50).NumItems,0)</visible>
-          <control type="group">
-            <include content="Lift"><param name="center">128,182</param><param name="zoom">106</param></include>
-            <include content="WallTile"><param name="focused">Control.HasFocus(50)</param></include>
-          </control>
-          <include content="WallCaption"><param name="focused">Control.HasFocus(50)</param><param name="color">FFFFFFFF</param></include>
-        </control>
-        <control type="group">
-          <left>16</left><top>14</top>
-          <include content="Lift"><param name="center">112,168</param><param name="zoom">106</param></include>
-          <include content="MoreTile">
-            <param name="visible">$EXP[BobbiIsMore]</param>
-            <param name="focused">Control.HasFocus(50)</param>
-            <param name="w">224</param><param name="h">336</param>
-          </include>
-        </control>
+      <focusedlayout width="257" height="426" condition="Container.Content(movies) | Container.Content(tvshows) | Container.Content(seasons) | Container.Content(sets) | Container.Content(videos)">
+        <include content="DirectoryPoster"><param name="focused">Control.HasFocus(50)</param><param name="lift">true</param></include>
       </focusedlayout>
       <!-- menus -->
       <itemlayout width="1792" height="78">
@@ -1261,10 +1295,107 @@
     </control>
   </include>
 
-  <!-- ===== on-device Category / Addon Browser 3-Column Card Grid (zero Default*.png 3D icons, zero black disc) ===== -->
+  <!-- Kodi add-ons, three columns at 560 pt. The layout and icon source
+       are identical before and after the remote moves focus. -->
+  <include name="BrowserCard">
+    <param name="focused">false</param>
+    <param name="lift">false</param>
+    <definition>
+      <control type="group">
+        <left>15</left><top>8</top>
+        <visible>!Integer.IsEqual(Container(50).NumItems,0)</visible>
+        <include condition="$PARAM[lift]" content="Lift"><param name="center">280,74</param><param name="zoom">104</param></include>
+        <control type="image">
+          <left>-36</left><top>-36</top><width>632</width><height>220</height>
+          <texture border="64">bobbi/glass/modal-shadow.png</texture>
+          <visible>$PARAM[focused]</visible>
+        </control>
+        <control type="image">
+          <width>560</width><height>148</height>
+          <texture colordiffuse="1EFFFFFF" border="36">bobbi/glass/squircle-r14.png</texture>
+          <visible>!$PARAM[focused]</visible>
+        </control>
+        <control type="image">
+          <width>560</width><height>148</height>
+          <texture border="36">bobbi/glass/squircle-r14-rim.png</texture>
+          <visible>!$PARAM[focused]</visible>
+        </control>
+        <control type="image">
+          <width>560</width><height>148</height>
+          <texture colordiffuse="FFFFFFFF" border="36">bobbi/glass/squircle-r14.png</texture>
+          <visible>$PARAM[focused]</visible>
+        </control>
+        <control type="group">
+          <visible>$EXP[IsKodiDefaultIcon]</visible>
+          <control type="image">
+            <left>28</left><top>40</top><width>68</width><height>68</height>
+            <texture colordiffuse="14000000">bobbi/glass/circle-128.png</texture>
+            <visible>$PARAM[focused]</visible>
+          </control>
+          <control type="image">
+            <left>28</left><top>40</top><width>68</width><height>68</height>
+            <texture colordiffuse="20FFFFFF">bobbi/glass/circle-128.png</texture>
+            <visible>!$PARAM[focused]</visible>
+          </control>
+          <control type="image">
+            <left>44</left><top>56</top><width>36</width><height>36</height>
+            <texture colordiffuse="FF1D1D1F">$VAR[ATVAddonIcon]</texture>
+            <visible>$PARAM[focused]</visible>
+          </control>
+          <control type="image">
+            <left>44</left><top>56</top><width>36</width><height>36</height>
+            <texture colordiffuse="FFF5F5F7">$VAR[ATVAddonIcon]</texture>
+            <visible>!$PARAM[focused]</visible>
+          </control>
+        </control>
+        <control type="image">
+          <left>28</left><top>40</top><width>68</width><height>68</height>
+          <aspectratio scalediffuse="false">keep</aspectratio>
+          <texture background="true" diffuse="bobbi/glass/squircle-r14.png">$INFO[ListItem.Icon]</texture>
+          <visible>!$EXP[IsKodiDefaultIcon]</visible>
+        </control>
+        <control type="label">
+          <left>120</left><top>34</top><width>398</width><height>44</height>
+          <label>$VAR[DirectoryItemTitle]</label>
+          <animation effect="slide" end="0,18" time="0" condition="String.IsEmpty(ListItem.Label2)">Conditional</animation>
+          <font>Label28</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
+          <visible>!$PARAM[focused]</visible>
+        </control>
+        <control type="label">
+          <left>120</left><top>34</top><width>398</width><height>44</height>
+          <label>$VAR[DirectoryItemTitle]</label>
+          <animation effect="slide" end="0,18" time="0" condition="String.IsEmpty(ListItem.Label2)">Conditional</animation>
+          <font>Label28</font><textcolor>FF1D1D1F</textcolor><aligny>center</aligny><include>MotionLabel</include>
+          <visible>$PARAM[focused]</visible>
+        </control>
+        <control type="label">
+          <left>120</left><top>80</top><width>398</width><height>32</height>
+          <label>$INFO[ListItem.Label2]</label>
+          <font>Meta22</font><textcolor>text2</textcolor><aligny>center</aligny>
+          <visible>!$PARAM[focused]</visible>
+        </control>
+        <control type="label">
+          <left>120</left><top>80</top><width>398</width><height>32</height>
+          <label>$INFO[ListItem.Label2]</label>
+          <font>Meta22</font><textcolor>B31D1D1F</textcolor><aligny>center</aligny>
+          <visible>$PARAM[focused]</visible>
+        </control>
+        <control type="image">
+          <left>526</left><top>64</top><width>20</width><height>20</height>
+          <texture colordiffuse="FF1D1D1F">bobbi/glass/icons/chevron-right.png</texture>
+          <visible>ListItem.IsFolder + $PARAM[focused]</visible>
+        </control>
+        <control type="image">
+          <left>526</left><top>64</top><width>20</width><height>20</height>
+          <texture colordiffuse="8CEBEBF5">bobbi/glass/icons/chevron-right.png</texture>
+          <visible>ListItem.IsFolder + !$PARAM[focused]</visible>
+        </control>
+      </control>
+    </definition>
+  </include>
   <include name="BrowserCardPanel">
     <control type="panel" id="50">
-      <left>65</left><top>264</top><width>1791</width><height>768</height>
+      <left>65</left><top>264</top><width>1800</width><height>768</height>
       <onup condition="Control.IsVisible(9050)">9050</onup>
       <onup condition="!Control.IsVisible(9050) + Skin.HasSetting(BobbiNavTopBar)">9701</onup>
       <onup condition="!Control.IsVisible(9050) + !Skin.HasSetting(BobbiNavTopBar)">noop</onup>
@@ -1276,145 +1407,11 @@
       <include>ListMotion</include>
       <preloaditems>2</preloaditems>
       <viewtype label="波比卡片">icon</viewtype>
-      <itemlayout width="597" height="168">
-        <control type="group">
-          <left>15</left><top>8</top>
-          <visible>!Integer.IsEqual(Container(50).NumItems,0)</visible>
-          <control type="image">
-            <width>565</width><height>148</height>
-            <texture colordiffuse="1EFFFFFF" border="36">bobbi/glass/squircle-r14.png</texture>
-          </control>
-          <control type="image">
-            <width>565</width><height>148</height>
-            <texture border="36">bobbi/glass/squircle-r14-rim.png</texture>
-          </control>
-          <!-- Frosted native glyph badge when item has no custom artwork (replaces Kodi Default*.png) -->
-          <control type="group">
-            <visible>$EXP[IsKodiDefaultIcon]</visible>
-            <control type="image">
-              <left>28</left><top>40</top><width>68</width><height>68</height>
-              <texture colordiffuse="20FFFFFF">bobbi/glass/circle-128.png</texture>
-            </control>
-            <control type="image">
-              <left>28</left><top>40</top><width>68</width><height>68</height>
-              <texture colordiffuse="glass_rim">bobbi/glass/circle-128-rim.png</texture>
-            </control>
-            <control type="image">
-              <left>44</left><top>56</top><width>36</width><height>36</height>
-              <texture colordiffuse="FFF5F5F7">$VAR[ATVAddonIcon]</texture>
-            </control>
-          </control>
-          <!-- Genuine custom addon/item logo -->
-          <control type="image">
-            <left>28</left><top>40</top><width>68</width><height>68</height>
-            <aspectratio scalediffuse="false">keep</aspectratio>
-            <texture background="true" diffuse="bobbi/glass/squircle-r14.png">$INFO[ListItem.Icon]</texture>
-            <visible>!$EXP[IsKodiDefaultIcon]</visible>
-          </control>
-          <control type="label">
-            <left>120</left><top>34</top><width>398</width><height>44</height>
-            <label>$VAR[DirectoryItemTitle]</label>
-            <animation effect="slide" end="0,18" time="0" condition="String.IsEmpty(ListItem.Label2)">Conditional</animation>
-            <font>Label28</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
-          </control>
-          <control type="label">
-            <left>120</left><top>80</top><width>398</width><height>32</height>
-            <label>$INFO[ListItem.Label2]</label>
-            <font>Meta22</font><textcolor>text2</textcolor><aligny>center</aligny>
-          </control>
-          <control type="image">
-            <left>526</left><top>64</top><width>20</width><height>20</height>
-            <texture colordiffuse="8CEBEBF5">bobbi/glass/icons/chevron-right.png</texture>
-            <visible>ListItem.IsFolder</visible>
-          </control>
-        </control>
+      <itemlayout width="600" height="248">
+        <include content="BrowserCard" />
       </itemlayout>
-      <focusedlayout width="597" height="168">
-        <control type="group">
-          <left>15</left><top>8</top>
-          <visible>!Integer.IsEqual(Container(50).NumItems,0)</visible>
-          <include content="Lift"><param name="center">282,74</param><param name="zoom">104</param></include>
-          <control type="image">
-            <left>-36</left><top>-36</top><width>637</width><height>220</height>
-            <texture border="64">bobbi/glass/modal-shadow.png</texture>
-            <visible>Control.HasFocus(50)</visible>
-          </control>
-          <control type="image">
-            <width>565</width><height>148</height>
-            <texture colordiffuse="1EFFFFFF" border="36">bobbi/glass/squircle-r14.png</texture>
-            <visible>!Control.HasFocus(50)</visible>
-          </control>
-          <control type="image">
-            <width>565</width><height>148</height>
-            <texture border="36">bobbi/glass/squircle-r14-rim.png</texture>
-            <visible>!Control.HasFocus(50)</visible>
-          </control>
-          <control type="image">
-            <width>565</width><height>148</height>
-            <texture colordiffuse="FFFFFFFF" border="36">bobbi/glass/squircle-r14.png</texture>
-            <visible>Control.HasFocus(50)</visible>
-          </control>
-          <control type="group">
-            <visible>$EXP[IsKodiDefaultIcon]</visible>
-            <control type="image">
-              <left>28</left><top>40</top><width>68</width><height>68</height>
-              <texture colordiffuse="14000000">bobbi/glass/circle-128.png</texture>
-              <visible>Control.HasFocus(50)</visible>
-            </control>
-            <control type="image">
-              <left>28</left><top>40</top><width>68</width><height>68</height>
-              <texture colordiffuse="20FFFFFF">bobbi/glass/circle-128.png</texture>
-              <visible>!Control.HasFocus(50)</visible>
-            </control>
-            <control type="image">
-              <left>44</left><top>56</top><width>36</width><height>36</height>
-              <texture colordiffuse="FF1D1D1F">$VAR[ATVAddonIcon]</texture>
-              <visible>Control.HasFocus(50)</visible>
-            </control>
-            <control type="image">
-              <left>44</left><top>56</top><width>36</width><height>36</height>
-              <texture colordiffuse="FFF5F5F7">$VAR[ATVAddonIcon]</texture>
-              <visible>!Control.HasFocus(50)</visible>
-            </control>
-          </control>
-          <control type="image">
-            <left>28</left><top>40</top><width>68</width><height>68</height>
-            <aspectratio scalediffuse="false">keep</aspectratio>
-            <texture background="true" diffuse="bobbi/glass/squircle-r14.png">$INFO[ListItem.Icon]</texture>
-            <visible>!$EXP[IsKodiDefaultIcon]</visible>
-          </control>
-          <control type="label">
-            <left>120</left><top>34</top><width>398</width><height>44</height>
-            <label>$VAR[DirectoryItemTitle]</label>
-            <animation effect="slide" end="0,18" time="0" condition="String.IsEmpty(ListItem.Label2)">Conditional</animation>
-            <font>Label28</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
-            <visible>!Control.HasFocus(50)</visible>
-          </control>
-          <control type="label">
-            <left>120</left><top>34</top><width>398</width><height>44</height>
-            <label>$VAR[DirectoryItemTitle]</label>
-            <animation effect="slide" end="0,18" time="0" condition="String.IsEmpty(ListItem.Label2)">Conditional</animation>
-            <font>Label28</font><textcolor>FF1D1D1F</textcolor><aligny>center</aligny><scroll>true</scroll>
-            <visible>Control.HasFocus(50)</visible>
-          </control>
-          <control type="label">
-            <left>120</left><top>80</top><width>398</width><height>32</height>
-            <label>$INFO[ListItem.Label2]</label>
-            <font>Meta22</font><textcolor>text2</textcolor><aligny>center</aligny>
-            <visible>!Control.HasFocus(50)</visible>
-          </control>
-          <control type="label">
-            <left>120</left><top>80</top><width>398</width><height>32</height>
-            <label>$INFO[ListItem.Label2]</label>
-            <font>Meta22</font><textcolor>B31D1D1F</textcolor><aligny>center</aligny>
-            <visible>Control.HasFocus(50)</visible>
-          </control>
-          <control type="image">
-            <left>526</left><top>64</top><width>20</width><height>20</height>
-            <texture colordiffuse="FF1D1D1F">bobbi/glass/icons/chevron-right.png</texture>
-            <visible>ListItem.IsFolder + Control.HasFocus(50)</visible>
-          </control>
-        </control>
+      <focusedlayout width="600" height="248">
+        <include content="BrowserCard"><param name="focused">Control.HasFocus(50)</param><param name="lift">true</param></include>
       </focusedlayout>
     </control>
   </include>
@@ -1492,12 +1489,16 @@
   <include name="MediaPreviewTile">
     <param name="focused">false</param>
     <param name="lift">false</param>
+    <param name="scale">98.55</param>
+    <param name="x">13</param>
+    <param name="title_font">Label28</param>
+    <param name="info_font">Meta24</param>
     <definition>
       <!-- Map the whole CE library face (art, corners, rim and badges) from
-           416 to 410. This is static sizing, independent of the focus lift. -->
+           416 to 410, or 400 in the narrower server view. Artwork scales separately from captions. -->
       <control type="group">
-        <left>13</left><top>12</top><width>416</width><height>234</height>
-        <animation effect="zoom" center="208,117" start="98.56" end="98.56" time="0" condition="true">Conditional</animation>
+        <left>$PARAM[x]</left><top>12</top><width>416</width><height>234</height>
+        <animation effect="zoom" center="208,117" start="$PARAM[scale]" end="$PARAM[scale]" time="0" condition="true">Conditional</animation>
         <include condition="$PARAM[lift]" content="Lift"><param name="center">208,117</param><param name="zoom">105</param></include>
         <control type="image">
           <left>-48</left><top>-48</top><width>512</width><height>330</height>
@@ -1578,19 +1579,19 @@
         </control>
       </control>
       <control type="label">
-        <left>16</left><top>259</top><width>410</width><height>36</height>
-        <label>$VAR[PreviewTitle]</label><font>Label28</font><textcolor>D9EBEBF5</textcolor>
+        <left>16</left><top>256</top><width>400</width><height>41</height>
+        <label>$VAR[PreviewTitle]</label><font>$PARAM[title_font]</font><textcolor>D9EBEBF5</textcolor>
         <align>center</align><aligny>center</aligny><visible>!$PARAM[focused]</visible>
       </control>
       <control type="label">
-        <left>16</left><top>259</top><width>410</width><height>36</height>
-        <label>$VAR[PreviewTitle]</label><font>Label28</font><textcolor>FFFFFFFF</textcolor>
+        <left>16</left><top>256</top><width>400</width><height>41</height>
+        <label>$VAR[PreviewTitle]</label><font>$PARAM[title_font]</font><textcolor>FFFFFFFF</textcolor>
         <align>center</align><aligny>center</aligny><visible>$PARAM[focused]</visible>
         <include>MotionLabel</include>
       </control>
       <control type="label">
-        <left>16</left><top>297</top><width>410</width><height>30</height>
-        <label>$VAR[PreviewInfo]</label><font>Meta24</font><textcolor>BFEBEBF5</textcolor>
+        <left>16</left><top>298</top><width>400</width><height>36</height>
+        <label>$VAR[PreviewInfo]</label><font>$PARAM[info_font]</font><textcolor>BFEBEBF5</textcolor>
         <align>center</align><aligny>center</aligny>
       </control>
     </definition>
@@ -1741,12 +1742,12 @@
     <param name="id" /><param name="y" /><param name="icon" />
     <definition>
       <control type="image">
-        <left>66</left><top>$PARAM[y]</top><width>28</width><height>28</height>
+        <left>101</left><top>$PARAM[y]</top><width>28</width><height>28</height>
         <texture colordiffuse="text">bobbi/glass/icons/$PARAM[icon].png</texture>
         <visible>!Control.HasFocus($PARAM[id])</visible>
       </control>
       <control type="image">
-        <left>66</left><top>$PARAM[y]</top><width>28</width><height>28</height>
+        <left>101</left><top>$PARAM[y]</top><width>28</width><height>28</height>
         <texture colordiffuse="on_focus">bobbi/glass/icons/$PARAM[icon].png</texture>
         <visible>Control.HasFocus($PARAM[id])</visible>
       </control>
@@ -1756,12 +1757,12 @@
     <control type="group">
       <visible>$EXP[LibraryShelf] + !Window.IsActive(shutdownmenu)</visible>
       <control type="image">
-        <left>45</left><top>160</top><width>320</width><height>72</height>
+        <left>80</left><top>160</top><width>320</width><height>72</height>
         <texture colordiffuse="2EFFFFFF">bobbi/glass/pill-320x72.png</texture>
         <animation effect="slide" start="0,0" end="0,75" time="0" reversible="false" condition="$EXP[ShelfServer]">Conditional</animation>
       </control>
       <control type="grouplist" id="9250">
-        <left>45</left><top>160</top><width>320</width><height>396</height><itemgap>3</itemgap>
+        <left>80</left><top>160</top><width>320</width><height>396</height><itemgap>3</itemgap>
         <orientation>vertical</orientation>
         <onup>9701</onup><ondown>noop</ondown><onleft>9701</onleft>
         <onright condition="Integer.IsGreater(Container(50).NumItems,0)">50</onright>
@@ -1804,39 +1805,5 @@
         <visible>Control.HasFocus(50) + !ListItem.IsParentFolder</visible>
       </control>
     </control>
-  </include>
-  <include name="ShelfPoster">
-    <param name="focused">false</param>
-    <definition>
-      <control type="group">
-        <left>-2</left><top>8</top>
-        <animation effect="zoom" center="0,0" start="111.607,89.286" end="111.607,89.286" time="0" condition="true">Conditional</animation>
-        <control type="group">
-          <visible>!ListItem.IsParentFolder</visible>
-          <include content="WallTile"><param name="focused">$PARAM[focused]</param></include>
-        </control>
-        <control type="group">
-          <visible>ListItem.IsParentFolder</visible>
-          <left>16</left><top>14</top>
-          <control type="image">
-            <width>224</width><height>336</height>
-            <texture>bobbi/glass/tile-224x336.png</texture>
-          </control>
-          <control type="image">
-            <left>85</left><top>108</top><width>54</width><height>54</height>
-            <texture colordiffuse="text">bobbi/glass/icons/chevron-left.png</texture>
-          </control>
-          <control type="label">
-            <top>182</top><width>224</width><height>42</height>
-            <font>Card24</font><textcolor>text</textcolor><label>$LOCALIZE[31484]</label><align>center</align>
-          </control>
-          <control type="image">
-            <left>-5</left><top>-5</top><width>234</width><height>346</height>
-            <texture colordiffuse="E6FFFFFF" border="44">bobbi/glass/ring-card.png</texture>
-            <visible>$PARAM[focused]</visible>
-          </control>
-        </control>
-      </control>
-    </definition>
   </include>
 </includes>

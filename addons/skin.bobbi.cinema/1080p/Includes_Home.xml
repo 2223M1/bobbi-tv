@@ -649,10 +649,10 @@
 
   <include name="LibraryTile">
     <param name="focused">false</param>
-    <param name="w">416</param>
-    <param name="h">234</param>
+    <param name="w">400</param>
+    <param name="h">225</param>
     <definition>
-      <!-- on-device "Channels & Apps" 16:9 chromatic Liquid Glass card (large centered native glyph + below-card caption) -->
+      <!-- At the source sidebar’s 80% scale this card is 320 × 180 pt. -->
       <control type="group">
         <left>0</left><top>0</top><width>$PARAM[w]</width><height>$PARAM[h]</height>
         <control type="image">
@@ -664,12 +664,12 @@
           <texture colordiffuse="$VAR[LibraryTileGlow]">bobbi/glass/glow-416x234.png</texture>
         </control>
         <control type="image">
-          <left>174</left><top>83</top><width>68</width><height>68</height>
+          <left>166</left><top>79</top><width>68</width><height>68</height>
           <texture colordiffuse="F2F5F5F7">$VAR[LibraryTileIcon]</texture>
           <visible>!$PARAM[focused]</visible>
         </control>
         <control type="image">
-          <left>174</left><top>83</top><width>68</width><height>68</height>
+          <left>166</left><top>79</top><width>68</width><height>68</height>
           <texture colordiffuse="FFFFFFFF">$VAR[LibraryTileIcon]</texture>
           <visible>$PARAM[focused]</visible>
         </control>
@@ -684,38 +684,38 @@
           <visible>!$PARAM[focused]</visible>
         </control>
         <control type="image">
-          <left>-6</left><top>-6</top><width>428</width><height>246</height>
+          <left>-6</left><top>-6</top><width>412</width><height>237</height>
           <texture colordiffuse="F2FFFFFF" border="44">bobbi/glass/ring-card.png</texture>
           <visible>$PARAM[focused]</visible>
         </control>
       </control>
-      <!-- Below-card centered title & location subtitle (exact 2 LibraryTileHint label nodes preserved) -->
+      <!-- Use 34 and 29 pt here so the sidebar never shrinks the subtitle below 23 pt. -->
       <control type="label">
-        <left>8</left><top>250</top><width>400</width><height>32</height>
+        <left>0</left><top>241</top><width>400</width><height>42</height>
         <label>$VAR[LibraryTileTitle]</label>
-        <font>Card26</font><textcolor>D9EBEBF5</textcolor>
+        <font>Head34</font><textcolor>D9EBEBF5</textcolor>
         <align>center</align><aligny>center</aligny>
         <visible>!$PARAM[focused]</visible>
       </control>
       <control type="label">
-        <left>8</left><top>250</top><width>400</width><height>32</height>
+        <left>0</left><top>241</top><width>400</width><height>42</height>
         <label>$VAR[LibraryTileTitle]</label>
-        <font>Card26</font><textcolor>FFFFFFFF</textcolor>
+        <font>Head34</font><textcolor>FFFFFFFF</textcolor>
         <align>center</align><aligny>center</aligny>
         <scroll>true</scroll>
         <visible>$PARAM[focused]</visible>
       </control>
       <control type="label">
-        <left>8</left><top>282</top><width>400</width><height>26</height>
+        <left>0</left><top>284</top><width>400</width><height>40</height>
         <label>$VAR[LibraryTileHint]</label>
-        <font>CardSub22</font><textcolor>8AEBEBF5</textcolor>
+        <font>Label28</font><textcolor>BFEBEBF5</textcolor>
         <align>center</align><aligny>center</aligny>
         <visible>!$PARAM[focused]</visible>
       </control>
       <control type="label">
-        <left>8</left><top>282</top><width>400</width><height>26</height>
+        <left>0</left><top>284</top><width>400</width><height>40</height>
         <label>$VAR[LibraryTileHint]</label>
-        <font>CardSub22</font><textcolor>BFEBEBF5</textcolor>
+        <font>Label28</font><textcolor>BFEBEBF5</textcolor>
         <align>center</align><aligny>center</aligny>
         <visible>$PARAM[focused]</visible>
       </control>

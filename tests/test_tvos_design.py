@@ -191,3 +191,77 @@ def test_personal_icons_fit_the_updated_rail_and_toolbar_aligns_with_clock():
             within(bounds(item))
             separate([toolbar, bounds(item)])
             assert toolbar[1] == bounds(item)[1]
+
+
+def _grid(pitch, row_height, w, h, columns, zoom, x):
+    # Grid spacing applies to unfocused faces. The focus ring can reach into
+    # the empty space on both sides without covering a neighbouring title.
+    assert pitch - w >= 40 and row_height - h >= 100
+    assert (zoom - 1) * w + 2 * 6 < pitch - w
+    assert (zoom - 1) * h + 2 * 6 < row_height - h
+    assert x >= LEFT and x + (columns - 1) * pitch + w <= RIGHT
+
+
+def test_three_four_and_seven_column_grids_use_the_tvos_content_widths():
+    views = ET.parse(SKIN/'Includes_Views.xml')
+    addons = views.find("include[@name='BrowserCardPanel']/control")
+    panel = views.find("include[@name='DirectoryPanel']/control")
+    browser = views.find("include[@name='BrowserCard']/definition/control")
+    tile = views.find("include[@name='StoreCategoryTile']/definition/control")
+    poster = views.find("include[@name='WallTile']")
+    def lift(ctrl):
+        return float(ctrl.findtext(".//include[@content='Lift']/param[@name='zoom']")) / 100
+    for tag in ('itemlayout', 'focusedlayout'):
+        row = addons.find(tag)
+        assert row.find("include[@content='BrowserCard']") is not None
+        assert int(row.get('width')) * 3 == int(addons.findtext('width'))
+        x = int(browser.findtext('left')) + int(addons.findtext('left'))
+        _grid(int(row.get('width')), int(row.get('height')), 560, 148, 3, lift(browser), x)
+        assert len(browser.findall("control[width='560'][height='148']")) == 3
+        row = panel.find(f"{tag}[@condition='$EXP[BobbiIsCategoryGrid]']")
+        scale = float(tile.find('animation').get('end')) / 100
+        w, h = (int(tile.findtext(size)) * scale for size in ('width','height'))
+        assert round(w) == 410 and int(row.get('width')) * 4 == int(panel.findtext('width'))
+        _grid(int(row.get('width')), int(row.get('height')), w, h, 4,
+              lift(panel.find("focusedlayout[@condition='$EXP[BobbiIsCategoryGrid]']")),
+              int(panel.findtext('left')) + int(tile.findtext('left')))
+        row = next(r for r in panel.findall(tag) if r.find("include[@content='DirectoryPoster']") is not None)
+        art = poster.find(".//include[@content='PosterArt']")
+        scale = float(poster.findtext("param[@name='scale']")) / 100
+        w, h = (int(art.findtext(f"param[@name='{size}']")) * scale for size in ('w','h'))
+        assert w == 217 and h == 325.5
+        _grid(int(row.get('width')), int(row.get('height')), w, h, 7,
+              lift(views.find("include[@name='DirectoryPoster']")),
+              int(panel.findtext('left')) + int(poster.findtext('definition/control/left')))
+
+
+def test_grid_next_to_the_library_sidebar_preserves_readable_captions():
+    views = ET.parse(SKIN/'Includes_Views.xml')
+    home = ET.parse(SKIN/'Includes_Home.xml')
+    fonts = ET.parse(SKIN/'Font.xml')
+    side = control(views,9250)
+    within(bounds(side))
+    for glyph in views.find("include[@name='ShelfGlyph']").iter('control'):
+        assert int(glyph.findtext('left')) == int(side.findtext('left')) + 21
+    panel = views.find("include[@name='DirectoryPanel']/control")
+    shrink = panel.find("animation[@effect='zoom']")
+    scale = float(shrink.get('end'))/100
+    origin = int(shrink.get('center').split(',')[0])
+    left = origin + (int(panel.findtext('left')) - origin) * scale
+    tile = home.find("include[@name='LibraryTile']")
+    for tag in ('itemlayout','focusedlayout'):
+        source, server = panel.findall(tag)[1:3]
+        w, h = [int(tile.findtext(f"param[@name='{n}']")) * scale for n in ('w','h')]
+        assert w == 320 and h == 180
+        x = left + int(source.findtext('control/left')) * scale
+        assert x - bounds(side)[2] == pytest.approx(40)
+        _grid(scale*int(source.get('width')), scale*int(source.get('height')), w, h, 4, 1.05, x)
+        params = {p.get('name'): p.text for p in server.findall('include/param')}
+        card = views.find("include[@name='MediaPreviewTile']/definition/control")
+        w, h = [int(card.findtext(n))*float(params['scale'])*scale/100 for n in ('width','height')]
+        assert round(w) == 320 and round(h) == 180
+        x = left + int(params['x'])*scale + (int(card.findtext('width'))*scale-w)/2
+        _grid(scale*int(server.get('width')), scale*int(server.get('height')), w, h, 4, 1.05, x)
+        for name in {n.text for n in tile.iter('font')} | {params['title_font'],params['info_font']}:
+            for fontset in fonts.findall('fontset'):
+                assert int(fontset.findtext(f"font[name='{name}']/size")) * scale >= 23

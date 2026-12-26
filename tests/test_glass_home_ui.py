@@ -418,18 +418,19 @@ def test_secondary_pages_align_with_glass26_design_system():
         assert 'bobbi/glass/' in raw, name
 
     # The 450-wide media cell uses an extra 8px of invisible right gutter.
-    # Original 7-up posters and 4-up libraries keep their full 1792px spans.
+    # Seven 217 pt posters leave one trailing point, while the four
+    # 410 pt cards use the full width. Test rendered masks separately.
     views = ET.parse(SKIN / '1080p/Includes_Views.xml').getroot()
     panel = views.find("include[@name='DirectoryPanel']/control[@id='50']")
     assert (panel.findtext('left'), panel.findtext('width')) == ('64', '1800')
     for layout in ('itemlayout', 'focusedlayout'):
         widths = {int(cell.get('width')) for cell in panel.findall(layout)}
-        assert {256, 448, 450, 1792} <= widths
-        assert 256 * 7 == 448 * 4 == 1792
-        for step, face in ((256, 224), (448, 416), (450, 410), (1792, 1760)):
+        assert {257, 450, 1792} <= widths
+        for step, face in ((257, 217), (450, 410), (1792, 1760)):
             left = int(panel.findtext('left')) + 16
             columns = int(panel.findtext('width')) // step
-            assert (left, left + (columns - 1) * step + face) == (80, 1840)
+            right = left + (columns - 1) * step + face
+            assert left == 80 and right == (1839 if step == 257 else 1840)
     settings = ET.parse(SKIN / '1080p/Settings.xml').getroot()
     s_cats = settings.find(".//control[@id='9000']")
     s_items = settings.find(".//control[@id='9010']")

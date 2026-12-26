@@ -122,7 +122,7 @@ def enabled(expr, values):
 
 def frame(*, plugin='bobbi.library', cards=True, count=2, parent=True, focus=50, query=False,
           state='', visible=True, active=True, modal=False, busy=False, updating=False,
-          ticket='new', handled=''):
+          ticket='new', handled='', onfocus=False):
     values = {
         'True': True, 'False': False,
         'Window.IsActive(videos)': active, 'Container.IsUpdating': updating,
@@ -140,6 +140,17 @@ def frame(*, plugin='bobbi.library', cards=True, count=2, parent=True, focus=50,
         'Control.IsVisible(50)': visible, 'Control.IsVisible(9080)': visible,
         **{f'Control.HasFocus({i})': focus == i for i in (50, 9080, 9241)},
     }
+    if onfocus:
+        xml = ET.parse(SKIN / 'Includes_Views.xml')
+        panel = xml.find("include[@name='DirectoryPanel']/control[@id='50']")
+        ready = xml.findtext("expression[@name='DirectoryFirstFocus']")
+        # Kodi 21 snapshots all matching actions before running the first.
+        actions = [n.text for n in panel.findall('onfocus')
+                   if enabled(n.get('condition').replace('$EXP[DirectoryFirstFocus]', ready), values)]
+        if actions:
+            assert actions.pop(0) == 'SetProperty(Bobbi.CardHandled,$INFO[Container.Property(Bobbi.FirstCard)],home)'
+            return ticket, actions
+        return handled, []
     assert TIMER.findtext('stop') == 'true'
     if not enabled(TIMER.findtext('start'), values):
         return handled, []
@@ -193,3 +204,23 @@ def test_single_result_skips_parent_once_after_navigation_or_retry(focus):
     ticket, actions = frame(count=1, **opts)
     assert actions == ['SetFocus(50,1,absolute)']
     assert frame(count=1, handled=ticket, **opts) == (ticket, [])
+
+
+@pytest.mark.parametrize('pending', [
+    dict(busy=True), dict(modal=True), dict(visible=False), dict(focus=None), dict(updating=True),
+    dict(ticket=''), dict(active=False), dict(count=0), dict(cards=False), dict(plugin='bobbi.other'),
+    dict(focus=9701), dict(focus=9050), dict(focus=9080), dict(state='empty'),
+])
+def test_first_focus_cannot_override_toolbar_or_an_unsettled_directory(pending):
+    assert frame(onfocus=True, **pending) == ('', [])
+
+
+@pytest.mark.parametrize('plugin', ['bobbi', 'bobbi.library'])
+@pytest.mark.parametrize('parent', [True, False])
+@pytest.mark.parametrize('timer_first', [True, False])
+def test_focus_and_timer_share_one_delivery_even_for_a_single_child(plugin, parent, timer_first):
+    args = dict(plugin=plugin, parent=parent, count=1)
+    handled, actions = frame(onfocus=not timer_first, **args)
+    assert (handled, actions) == ('new', ['SetFocus(50,1,absolute)'] if parent else [])
+    assert frame(onfocus=timer_first, handled=handled, plugin=plugin, parent=True) == (handled, [])
+    assert frame(onfocus=True, handled=handled, plugin=plugin, parent=True) == (handled, [])

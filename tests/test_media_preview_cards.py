@@ -23,7 +23,7 @@ def test_media_layout_is_stable_across_focus_and_keeps_existing_view():
         assert conditions[-1] is None
         assert conditions[0] == '$EXP[LibraryShelfWall]'
         assert 'PreviewServerIndex' in conditions[1]
-        assert conditions[2] == '$EXP[PreviewShow]' and index == 3
+        assert conditions[2:4] == ['$EXP[PreviewServerIndex]', '$EXP[PreviewShow]'] and index == 4
         grid = layouts[index]
         assert grid.find("include[@content='MediaPreviewTile']") is not None
         assert int(panel.findtext('width')) == 4 * int(grid.get('width'))
@@ -69,8 +69,8 @@ def test_library_and_programme_transforms_reset_when_leaving_the_page():
     source_grid = '$EXP[LibraryShelf] + !$EXP[LibraryShelfWall]'
     assert transforms == [('$EXP[PreviewShow]', '0,0', '0,290'),
                           (source_grid, '100', '80'), (source_grid, '0,0', '0,-102'),
-                          ('$EXP[LibraryShelfWall]', '100,100', '80,100'),
-                          ('$EXP[LibraryShelfWall]', '0,0', '0,-174')]
+                          ('$EXP[LibraryShelfWall]', '100,100', '80,110'),
+                          ('$EXP[LibraryShelfWall]', '0,0', '0,-205')]
     assert all(n.get('time') == '0' and n.get('reversible') == 'false' for n in panel.findall('animation'))
     for kind in ('itemlayout', 'focusedlayout'):
         assert int(panel.findtext('width')) == 6 * int(panel.find(kind).get('width'))
@@ -80,15 +80,21 @@ def test_library_and_programme_transforms_reset_when_leaving_the_page():
     assert 'action=emby_' in VIEWS.findtext("expression[@name='ShelfServer']")
     assert 'LibraryShelfWall' not in VIEWS.findtext("expression[@name='ShelfServer']")
     assert '$LOCALIZE[31530]' in VIEWS.findtext("variable[@name='DirKicker']/value[@condition='$EXP[ShelfServer]']")
-    tile = VIEWS.find("include[@name='ShelfPoster']")
-    assert tile.find(".//include[@content='WallTile']") is not None
-    assert tile.find(".//control[@type='textbox']") is None  # PosterArt already draws the title.
-    assert [n.text for n in tile.iter('label')] == ['$LOCALIZE[31484]']
-    artwork = tile.find(".//animation[@effect='zoom']")
-    sx, sy = (float(s) / 100 for s in artwork.get('end').split(','))
-    assert round(224 * sx * .8) == 200 and round(336 * sy) == 300
-    assert abs(sx * .8 - sy) < .00001
-    assert links.findtext('left') == '45' and links.findtext('top') == '160'
+    # The ordinary wall shares its Back glyph, poster mask and title with the shelf.
+    tile = VIEWS.find("include[@name='WallTile']")
+    assert tile.find(".//include[@content='PosterArt']") is not None
+    assert list(tile.iter('label')) == []
+    assert VIEWS.find("include[@name='ShelfPoster']") is None
+    for tag in ('itemlayout', 'focusedlayout'):
+        layout = panel.find(tag)
+        face = layout.find(".//include[@content='WallTile']")
+        sx, sy = (float(s) / 100 for s in face.findtext("param[@name='scale']").split(','))
+        assert round(224 * sx * .8) == 200 and round(336 * sy * 1.1) == 300
+        assert abs(sx * .8 - sy * 1.1) < .00001
+        assert int(layout.get('height')) * 1.1 - 336 * sy * 1.1 >= 100
+        assert int(layout.get('width')) * .8 - 224 * sx * .8 >= 40
+        assert face.findtext("param[@name='caption']") == 'Label28'
+    assert links.findtext('left') == '80' and links.findtext('top') == '160'
     glyphs = VIEWS.findall(".//include[@content='ShelfGlyph']")
     assert len(glyphs) == 4
     assert VIEWS.find("include[@name='ShelfLink']/definition/control").get('type') == 'button'
@@ -121,10 +127,14 @@ def test_artwork_preserves_portrait_and_masks_both_full_size_layers():
     assert scale.get('start') == scale.get('end') and scale.get('time') == '0'
     face = template.find('./definition/control')
     width = int(face.findtext('width'))
-    rendered = width * float(scale.get('end')) / 100
-    assert round(rendered) == 410 and round(int(face.findtext('left')) + (width-rendered)/2) == 16
-    assert round(450-rendered) == 40 and 344 - 234 * rendered / width >= 100
-    assert all(l.findtext('font') in {'Label28', 'Meta24'} for l in template.findall("./definition/control[@type='label']"))
+    assert scale.get('end') == '$PARAM[scale]' and face.findtext('left') == '$PARAM[x]'
+    rendered = width * float(template.findtext("param[@name='scale']")) / 100
+    assert round(rendered) == 410 and round(int(template.findtext("param[@name='x']")) + (width-rendered)/2) == 16
+    assert 450-rendered >= 40 and 344 - 234 * rendered / width >= 100
+    assert template.findtext("param[@name='title_font']") == 'Label28'
+    assert template.findtext("param[@name='info_font']") == 'Meta24'
+    assert {l.findtext('font') for l in template.findall("./definition/control[@type='label']")} == {
+        '$PARAM[title_font]', '$PARAM[info_font]'}
     assert template.find(".//include[.='MotionLabel']") is not None
     assert any('Bobbi.Library.Location' in n.text for n in VIEWS.find("variable[@name='PreviewInfo']") if n.text)
 
