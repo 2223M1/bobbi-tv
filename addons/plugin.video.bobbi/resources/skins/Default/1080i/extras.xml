@@ -29,50 +29,9 @@
       <left>0</left><top>0</top><width>1920</width><height>1080</height>
       <texture>bobbi/glass/scrim-bottom.png</texture>
     </control>
-    <control type="image">
-      <left>0</left><top>0</top><width>1</width><height>1</height>
-      <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-hero.png</texture>
-      <visible>[Skin.HasSetting(BobbiLiquidGlassEnabled) + [String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live) | String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),probe)]]</visible>
-    </control>
-
-    <!-- Top-left native glass "‹ ( [avatar] 波比TV )" glass capsule @ (50,50) 180x60 -->
-    <control type="group">
-      <control type="image">
-        <left>29</left><top>68</top><width>20</width><height>24</height>
-        <texture colordiffuse="F2F5F5F7">bobbi/glass/icons/chevron-left.png</texture>
-      </control>
-      <control type="image">
-        <left>50</left><top>50</top><width>180</width><height>60</height>
-        <texture diffuse="bobbi/glass/lg-pill.png">bobbi/glass/back-pill-180x60.png</texture>
-      </control>
-      <control type="image">
-        <left>55</left><top>55</top><width>50</width><height>50</height>
-        <texture>bobbi/glass/avatar-disc.png</texture>
-      </control>
-      <control type="label">
-        <left>117</left><top>50</top><width>100</width><height>60</height>
-        <label>波比TV</label>
-        <font>Capsule28</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
-      </control>
-    </control>
-
-    <!-- Top-right AM/PM clock pill @ (1696,54) 144x52 -->
-    <control type="group">
-      <control type="image">
-        <left>1696</left><top>54</top><width>144</width><height>52</height>
-        <texture colordiffuse="B81A1B1F" border="26,0,26,0">bobbi/glass/capsule-52.png</texture>
-      </control>
-      <control type="image">
-        <left>1696</left><top>54</top><width>144</width><height>52</height>
-        <texture border="26,0,26,0">bobbi/glass/capsule-52-rim.png</texture>
-      </control>
-      <control type="label">
-        <left>1696</left><top>54</top><width>144</width><height>52</height>
-        <label>$VAR[BobbiTimeAMPM]</label>
-        <font>NavClock20</font><textcolor>F5F5F5F7</textcolor>
-        <align>center</align><aligny>center</aligny>
-      </control>
-    </control>
+    <!-- The modal and its controls share one verified background. -->
+    <include>BobbiPickerClock</include>
+    <include content="DetailBackPill"><param name="optics">bobbi/glass/lg-modal-pill.png</param></include>
 
     <!-- Right-side 200x300 continuous-corner poster @ (1640,128) -->
     <control type="group">
@@ -500,7 +459,7 @@
 
     <!-- Tab Content Stage @ x=80..1840, top=526, height=520 -->
     <control type="group">
-      <left>80</left><top>526</top><width>1760</width><height>520</height>
+      <left>80</left><top>526</top><width>1760</width><height>494</height>
 
       <!-- 1. Overview Tab -->
       <control type="group">
@@ -523,11 +482,12 @@
           <font>Plot26</font><align>left</align><textcolor>F2F5F5F7</textcolor>
           <label>$INFO[Window.Property(plot)]</label>
           <pagecontrol>2099</pagecontrol>
-          <autoscroll delay="8000" time="3000" repeat="6000">!Control.HasFocus(2099)</autoscroll>
+          <autoscroll delay="8000" time="3000" repeat="6000">!Control.HasFocus(2099) + !Skin.HasSetting(BobbiReduceMotion)</autoscroll>
           <onup>20</onup>
         </control>
         <control type="scrollbar" id="2099">
-          <left>1724</left><top>82</top><width>4</width><height>360</height>
+          <left>1728</left><top>82</top><width>4</width><height>360</height>
+          <hitrect x="1700" y="82" w="60" h="360" />
           <orientation>vertical</orientation><showonepage>false</showonepage>
           <texturesliderbackground colordiffuse="1AFFFFFF">bobbi/white.png</texturesliderbackground>
           <texturesliderbar colordiffuse="66FFFFFF">bobbi/white.png</texturesliderbar>
@@ -572,13 +532,13 @@
                 <texture>bobbi/glass/cast-rim-152.png</texture>
               </control>
               <control type="label">
-                <left>-20</left><top>170</top><width>192</width><height>28</height>
+                <left>0</left><top>166</top><width>152</width><height>36</height>
                 <font>Card26</font><textcolor>E6F5F5F7</textcolor>
                 <align>center</align><aligny>center</aligny>
                 <label>$INFO[ListItem.Property(name)]</label>
               </control>
               <control type="label">
-                <left>-20</left><top>200</top><width>192</width><height>24</height>
+                <left>0</left><top>204</top><width>152</width><height>30</height>
                 <font>CardSub22</font><textcolor>9CEBEBF5</textcolor>
                 <align>center</align><aligny>center</aligny>
                 <label>$INFO[ListItem.Property(role)]</label>
@@ -620,14 +580,14 @@
                 </control>
               </control>
               <control type="label">
-                <left>-20</left><top>170</top><width>192</width><height>28</height>
+                <left>0</left><top>166</top><width>152</width><height>36</height>
                 <font>Card26</font><textcolor>FFFFFFFF</textcolor>
                 <align>center</align><aligny>center</aligny>
-                <scroll>true</scroll>
+                <include>MotionLabel</include>
                 <label>$INFO[ListItem.Property(name)]</label>
               </control>
               <control type="label">
-                <left>-20</left><top>200</top><width>192</width><height>24</height>
+                <left>0</left><top>204</top><width>152</width><height>30</height>
                 <font>CardSub22</font><textcolor>D9EBEBF5</textcolor>
                 <align>center</align><aligny>center</aligny>
                 <label>$INFO[ListItem.Property(role)]</label>
@@ -641,78 +601,78 @@
       <control type="group">
         <visible>String.IsEqual(Window.Property(active_tab),similar)</visible>
         <control type="grouplist">
-          <width>1760</width><height>512</height>
+          <width>1760</width><height>494</height>
           <orientation>vertical</orientation><itemgap>16</itemgap>
           <scrolltime tween="cubic" easing="out">220</scrolltime>
           <control type="group">
             <visible>Integer.IsGreater(Container(2051).NumItems,0)</visible>
-            <height>392</height>
+            <height>440</height>
             <control type="label">
               <left>0</left><top>4</top><width>900</width><height>34</height>
               <font>RailTitle30</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
               <label>推荐作品 $INFO[Window.Property(recommended.number)]</label>
             </control>
             <control type="fixedlist" id="2051">
-              <left>-16</left><top>42</top><width>1792</width><height>348</height>
+              <left>-20</left><top>42</top><width>1799</width><height>398</height>
               <onup>22</onup>
               <ondown condition="Integer.IsGreater(Container(2052).NumItems,0)">2052</ondown>
               <ondown>2052</ondown>
               <orientation>horizontal</orientation>
               <scrolltime tween="cubic" easing="out">220</scrolltime>
               <focusposition>0</focusposition><movement>4</movement>
-              <itemlayout width="224" height="344">
+              <itemlayout width="257" height="398">
                 <control type="image">
-                  <left>16</left><top>10</top><width>192</width><height>288</height>
+                  <left>20</left><top>14</top><width>217</width><height>326</height>
                   <texture>bobbi/glass/tile-192x288.png</texture>
                 </control>
                 <control type="image">
-                  <left>16</left><top>10</top><width>192</width><height>288</height>
+                  <left>20</left><top>14</top><width>217</width><height>326</height>
                   <aspectratio scalediffuse="false">scale</aspectratio>
                   <texture background="true" diffuse="bobbi/glass/mask-192x288.png">$INFO[ListItem.Property(thumbnail)]</texture>
                 </control>
                 <control type="image">
-                  <left>16</left><top>10</top><width>192</width><height>288</height>
+                  <left>20</left><top>14</top><width>217</width><height>326</height>
                   <texture>bobbi/glass/rim-192x288.png</texture>
                 </control>
                 <control type="label">
-                  <left>12</left><top>306</top><width>200</width><height>28</height>
+                  <left>20</left><top>358</top><width>217</width><height>34</height>
                   <font>Card24</font><textcolor>B3EBEBF5</textcolor>
                   <align>center</align><aligny>center</aligny>
                   <label>$INFO[ListItem.Property(name)]</label>
                 </control>
               </itemlayout>
-              <focusedlayout width="224" height="344">
+              <focusedlayout width="257" height="398">
                 <control type="group">
-                  <animation effect="zoom" start="100" end="105" center="112,154" time="160" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">Focus</animation>
-                  <animation effect="zoom" start="105" end="100" center="112,154" time="120" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">UnFocus</animation>
+                  <animation effect="zoom" start="100" end="105" center="128,177" time="160" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">Focus</animation>
+                  <animation effect="zoom" start="105" end="100" center="128,177" time="120" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">UnFocus</animation>
                   <control type="image">
-                    <left>-32</left><top>-38</top><width>288</width><height>384</height>
+                    <left>-34</left><top>-40</top><width>325</width><height>434</height>
                     <texture>bobbi/glass/shadow-192x288.png</texture>
                     <visible>Control.HasFocus(2051)</visible>
                   </control>
                   <control type="image">
-                    <left>16</left><top>10</top><width>192</width><height>288</height>
+                    <left>20</left><top>14</top><width>217</width><height>326</height>
                     <texture>bobbi/glass/tile-192x288.png</texture>
                   </control>
                   <control type="image">
-                    <left>16</left><top>10</top><width>192</width><height>288</height>
+                    <left>20</left><top>14</top><width>217</width><height>326</height>
                     <aspectratio scalediffuse="false">scale</aspectratio>
                     <texture background="true" diffuse="bobbi/glass/mask-192x288.png">$INFO[ListItem.Property(thumbnail)]</texture>
                   </control>
                   <control type="image">
-                    <left>16</left><top>10</top><width>192</width><height>288</height>
+                    <left>20</left><top>14</top><width>217</width><height>326</height>
                     <texture>bobbi/glass/spec-192x288.png</texture>
                   </control>
                   <control type="image">
-                    <left>13</left><top>7</top><width>198</width><height>294</height>
+                    <left>17</left><top>11</top><width>223</width><height>332</height>
                     <texture colordiffuse="FFFFFFFF" border="30">bobbi/glass/ring-card.png</texture>
                     <visible>Control.HasFocus(2051)</visible>
                   </control>
                 </control>
                 <control type="label">
-                  <left>12</left><top>306</top><width>200</width><height>28</height>
+                  <left>20</left><top>358</top><width>217</width><height>34</height>
                   <font>Card24</font><textcolor>FFFFFFFF</textcolor>
-                  <align>center</align><aligny>center</aligny><scroll>true</scroll>
+                  <align>center</align><aligny>center</aligny><include>MotionLabel</include>
                   <label>$INFO[ListItem.Property(name)]</label>
                 </control>
               </focusedlayout>
@@ -721,73 +681,73 @@
 
           <control type="group">
             <visible>Integer.IsGreater(Container(2052).NumItems,0)</visible>
-            <height>392</height>
+            <height>440</height>
             <control type="label">
               <left>0</left><top>4</top><width>900</width><height>34</height>
               <font>RailTitle30</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
               <label>相似作品 $INFO[Window.Property(similar.number)]</label>
             </control>
             <control type="fixedlist" id="2052">
-              <left>-16</left><top>42</top><width>1792</width><height>348</height>
+              <left>-20</left><top>42</top><width>1799</width><height>398</height>
               <onup condition="Integer.IsGreater(Container(2051).NumItems,0)">2051</onup>
               <onup condition="!Integer.IsGreater(Container(2051).NumItems,0)">22</onup>
               <onup>2051</onup>
               <orientation>horizontal</orientation>
               <scrolltime tween="cubic" easing="out">220</scrolltime>
               <focusposition>0</focusposition><movement>4</movement>
-              <itemlayout width="224" height="344">
+              <itemlayout width="257" height="398">
                 <control type="image">
-                  <left>16</left><top>10</top><width>192</width><height>288</height>
+                  <left>20</left><top>14</top><width>217</width><height>326</height>
                   <texture>bobbi/glass/tile-192x288.png</texture>
                 </control>
                 <control type="image">
-                  <left>16</left><top>10</top><width>192</width><height>288</height>
+                  <left>20</left><top>14</top><width>217</width><height>326</height>
                   <aspectratio scalediffuse="false">scale</aspectratio>
                   <texture background="true" diffuse="bobbi/glass/mask-192x288.png">$INFO[ListItem.Property(thumbnail)]</texture>
                 </control>
                 <control type="image">
-                  <left>16</left><top>10</top><width>192</width><height>288</height>
+                  <left>20</left><top>14</top><width>217</width><height>326</height>
                   <texture>bobbi/glass/rim-192x288.png</texture>
                 </control>
                 <control type="label">
-                  <left>12</left><top>306</top><width>200</width><height>28</height>
+                  <left>20</left><top>358</top><width>217</width><height>34</height>
                   <font>Card24</font><textcolor>B3EBEBF5</textcolor>
                   <align>center</align><aligny>center</aligny>
                   <label>$INFO[ListItem.Property(name)]</label>
                 </control>
               </itemlayout>
-              <focusedlayout width="224" height="344">
+              <focusedlayout width="257" height="398">
                 <control type="group">
-                  <animation effect="zoom" start="100" end="105" center="112,154" time="160" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">Focus</animation>
-                  <animation effect="zoom" start="105" end="100" center="112,154" time="120" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">UnFocus</animation>
+                  <animation effect="zoom" start="100" end="105" center="128,177" time="160" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">Focus</animation>
+                  <animation effect="zoom" start="105" end="100" center="128,177" time="120" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">UnFocus</animation>
                   <control type="image">
-                    <left>-32</left><top>-38</top><width>288</width><height>384</height>
+                    <left>-34</left><top>-40</top><width>325</width><height>434</height>
                     <texture>bobbi/glass/shadow-192x288.png</texture>
                     <visible>Control.HasFocus(2052)</visible>
                   </control>
                   <control type="image">
-                    <left>16</left><top>10</top><width>192</width><height>288</height>
+                    <left>20</left><top>14</top><width>217</width><height>326</height>
                     <texture>bobbi/glass/tile-192x288.png</texture>
                   </control>
                   <control type="image">
-                    <left>16</left><top>10</top><width>192</width><height>288</height>
+                    <left>20</left><top>14</top><width>217</width><height>326</height>
                     <aspectratio scalediffuse="false">scale</aspectratio>
                     <texture background="true" diffuse="bobbi/glass/mask-192x288.png">$INFO[ListItem.Property(thumbnail)]</texture>
                   </control>
                   <control type="image">
-                    <left>16</left><top>10</top><width>192</width><height>288</height>
+                    <left>20</left><top>14</top><width>217</width><height>326</height>
                     <texture>bobbi/glass/spec-192x288.png</texture>
                   </control>
                   <control type="image">
-                    <left>13</left><top>7</top><width>198</width><height>294</height>
+                    <left>17</left><top>11</top><width>223</width><height>332</height>
                     <texture colordiffuse="FFFFFFFF" border="30">bobbi/glass/ring-card.png</texture>
                     <visible>Control.HasFocus(2052)</visible>
                   </control>
                 </control>
                 <control type="label">
-                  <left>12</left><top>306</top><width>200</width><height>28</height>
+                  <left>20</left><top>358</top><width>217</width><height>34</height>
                   <font>Card24</font><textcolor>FFFFFFFF</textcolor>
-                  <align>center</align><aligny>center</aligny><scroll>true</scroll>
+                  <align>center</align><aligny>center</aligny><include>MotionLabel</include>
                   <label>$INFO[ListItem.Property(name)]</label>
                 </control>
               </focusedlayout>
@@ -800,61 +760,61 @@
       <control type="group">
         <visible>String.IsEqual(Window.Property(active_tab),reviews)</visible>
         <control type="grouplist">
-          <width>1760</width><height>512</height>
+          <width>1760</width><height>494</height>
           <orientation>vertical</orientation><itemgap>16</itemgap>
           <scrolltime tween="cubic" easing="out">200</scrolltime>
           <control type="group">
             <visible>Integer.IsGreater(Container(2054).NumItems,0)</visible>
-            <height>244</height>
+            <height>274</height>
             <control type="label">
               <left>0</left><top>4</top><width>800</width><height>32</height>
               <font>RailTitle30</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
               <label>精选影评 $INFO[Window.Property(imdb_reviews.number)]</label>
             </control>
             <control type="fixedlist" id="2054">
-              <left>0</left><top>40</top><width>1760</width><height>202</height>
+              <left>0</left><top>40</top><width>1760</width><height>220</height>
               <onup>23</onup>
               <ondown condition="Integer.IsGreater(Container(2055).NumItems,0)">2055</ondown>
               <ondown>2055</ondown>
               <orientation>horizontal</orientation>
               <scrolltime tween="cubic" easing="out">220</scrolltime>
               <focusposition>0</focusposition><movement>1</movement>
-              <itemlayout width="444" height="200">
+              <itemlayout width="450" height="220">
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="1EFFFFFF" border="26">bobbi/glass/row-glass.png</texture>
                 </control>
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="73FFFFFF" border="26">bobbi/glass/row-glass-rim.png</texture>
                 </control>
                 <control type="label">
-                  <left>24</left><top>20</top><width>376</width><height>156</height>
+                  <left>24</left><top>20</top><width>362</width><height>156</height>
                   <font>Card24</font><textcolor>D9EBEBF5</textcolor>
                   <label>$INFO[ListItem.Property(text)]</label>
                   <wrapmultiline>true</wrapmultiline>
                 </control>
               </itemlayout>
-              <focusedlayout width="444" height="200">
+              <focusedlayout width="450" height="220">
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="FFFFFFFF" border="26">bobbi/glass/row-glass.png</texture>
                   <visible>Control.HasFocus(2054)</visible>
                 </control>
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="24FFFFFF" border="26">bobbi/glass/row-glass.png</texture>
                   <visible>!Control.HasFocus(2054)</visible>
                 </control>
                 <control type="label">
-                  <left>24</left><top>20</top><width>376</width><height>156</height>
+                  <left>24</left><top>20</top><width>362</width><height>156</height>
                   <font>Card24</font><textcolor>FF1D1D1F</textcolor>
                   <label>$INFO[ListItem.Property(text)]</label>
                   <wrapmultiline>true</wrapmultiline>
                   <visible>Control.HasFocus(2054)</visible>
                 </control>
                 <control type="label">
-                  <left>24</left><top>20</top><width>376</width><height>156</height>
+                  <left>24</left><top>20</top><width>362</width><height>156</height>
                   <font>Card24</font><textcolor>FFF5F5F7</textcolor>
                   <label>$INFO[ListItem.Property(text)]</label>
                   <wrapmultiline>true</wrapmultiline>
@@ -866,56 +826,56 @@
 
           <control type="group">
             <visible>Integer.IsGreater(Container(2055).NumItems,0)</visible>
-            <height>244</height>
+            <height>274</height>
             <control type="label">
               <left>0</left><top>4</top><width>800</width><height>32</height>
               <font>RailTitle30</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
               <label>观众短评 $INFO[Window.Property(trakt_comments.number)]</label>
             </control>
             <control type="fixedlist" id="2055">
-              <left>0</left><top>40</top><width>1760</width><height>202</height>
+              <left>0</left><top>40</top><width>1760</width><height>220</height>
               <onup condition="Integer.IsGreater(Container(2054).NumItems,0)">2054</onup>
               <onup condition="!Integer.IsGreater(Container(2054).NumItems,0)">23</onup>
               <onup>2054</onup>
               <orientation>horizontal</orientation>
               <scrolltime tween="cubic" easing="out">220</scrolltime>
               <focusposition>0</focusposition><movement>1</movement>
-              <itemlayout width="444" height="200">
+              <itemlayout width="450" height="220">
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="1EFFFFFF" border="26">bobbi/glass/row-glass.png</texture>
                 </control>
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="73FFFFFF" border="26">bobbi/glass/row-glass-rim.png</texture>
                 </control>
                 <control type="label">
-                  <left>24</left><top>20</top><width>376</width><height>156</height>
+                  <left>24</left><top>20</top><width>362</width><height>156</height>
                   <font>Card24</font><textcolor>D9EBEBF5</textcolor>
                   <label>$INFO[ListItem.Property(text)]</label>
                   <wrapmultiline>true</wrapmultiline>
                 </control>
               </itemlayout>
-              <focusedlayout width="444" height="200">
+              <focusedlayout width="450" height="220">
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="FFFFFFFF" border="26">bobbi/glass/row-glass.png</texture>
                   <visible>Control.HasFocus(2055)</visible>
                 </control>
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="24FFFFFF" border="26">bobbi/glass/row-glass.png</texture>
                   <visible>!Control.HasFocus(2055)</visible>
                 </control>
                 <control type="label">
-                  <left>24</left><top>20</top><width>376</width><height>156</height>
+                  <left>24</left><top>20</top><width>362</width><height>156</height>
                   <font>Card24</font><textcolor>FF1D1D1F</textcolor>
                   <label>$INFO[ListItem.Property(text)]</label>
                   <wrapmultiline>true</wrapmultiline>
                   <visible>Control.HasFocus(2055)</visible>
                 </control>
                 <control type="label">
-                  <left>24</left><top>20</top><width>376</width><height>156</height>
+                  <left>24</left><top>20</top><width>362</width><height>156</height>
                   <font>Card24</font><textcolor>FFF5F5F7</textcolor>
                   <label>$INFO[ListItem.Property(text)]</label>
                   <wrapmultiline>true</wrapmultiline>
@@ -941,7 +901,7 @@
           <orientation>horizontal</orientation>
           <scrolltime tween="cubic" easing="out">220</scrolltime>
           <focusposition>0</focusposition><movement>3</movement>
-          <itemlayout width="360" height="276">
+          <itemlayout width="360" height="292">
             <control type="image">
               <left>20</left><top>16</top><width>320</width><height>180</height>
               <texture>bobbi/glass/tile-320x180.png</texture>
@@ -978,7 +938,7 @@
               <label>$INFO[ListItem.Property(video_type)]</label>
             </control>
           </itemlayout>
-          <focusedlayout width="360" height="276">
+          <focusedlayout width="360" height="292">
             <control type="group">
               <animation effect="zoom" start="100" end="105" center="180,106" time="160" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">Focus</animation>
               <animation effect="zoom" start="105" end="100" center="180,106" time="120" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">UnFocus</animation>
@@ -1016,7 +976,7 @@
             </control>
             <control type="label">
               <left>20</left><top>206</top><width>320</width><height>30</height>
-              <font>Card26</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny><scroll>true</scroll>
+              <font>Card26</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny><include>MotionLabel</include>
               <label>$INFO[ListItem.Property(name)]</label>
             </control>
             <control type="label">
@@ -1032,61 +992,61 @@
       <control type="group">
         <visible>String.IsEqual(Window.Property(active_tab),trivia)</visible>
         <control type="grouplist">
-          <width>1760</width><height>512</height>
+          <width>1760</width><height>494</height>
           <orientation>vertical</orientation><itemgap>16</itemgap>
           <scrolltime tween="cubic" easing="out">200</scrolltime>
           <control type="group">
             <visible>Integer.IsGreater(Container(2056).NumItems,0)</visible>
-            <height>244</height>
+            <height>274</height>
             <control type="label">
               <left>0</left><top>4</top><width>800</width><height>32</height>
               <font>RailTitle30</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
               <label>幕后花絮 $INFO[Window.Property(imdb_trivia.number)]</label>
             </control>
             <control type="fixedlist" id="2056">
-              <left>0</left><top>40</top><width>1760</width><height>202</height>
+              <left>0</left><top>40</top><width>1760</width><height>220</height>
               <onup>25</onup>
               <ondown condition="!Integer.IsGreater(Container(2057).NumItems,0) + Integer.IsGreater(Container(2058).NumItems,0)">2058</ondown>
               <ondown>2057</ondown>
               <orientation>horizontal</orientation>
               <scrolltime tween="cubic" easing="out">220</scrolltime>
               <focusposition>0</focusposition><movement>1</movement>
-              <itemlayout width="444" height="200">
+              <itemlayout width="450" height="220">
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="1EFFFFFF" border="26">bobbi/glass/row-glass.png</texture>
                 </control>
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="73FFFFFF" border="26">bobbi/glass/row-glass-rim.png</texture>
                 </control>
                 <control type="label">
-                  <left>24</left><top>20</top><width>376</width><height>156</height>
+                  <left>24</left><top>20</top><width>362</width><height>156</height>
                   <font>Card24</font><textcolor>D9EBEBF5</textcolor>
                   <label>$INFO[ListItem.Property(text)]</label>
                   <wrapmultiline>true</wrapmultiline>
                 </control>
               </itemlayout>
-              <focusedlayout width="444" height="200">
+              <focusedlayout width="450" height="220">
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="FFFFFFFF" border="26">bobbi/glass/row-glass.png</texture>
                   <visible>Control.HasFocus(2056)</visible>
                 </control>
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="24FFFFFF" border="26">bobbi/glass/row-glass.png</texture>
                   <visible>!Control.HasFocus(2056)</visible>
                 </control>
                 <control type="label">
-                  <left>24</left><top>20</top><width>376</width><height>156</height>
+                  <left>24</left><top>20</top><width>362</width><height>156</height>
                   <font>Card24</font><textcolor>FF1D1D1F</textcolor>
                   <label>$INFO[ListItem.Property(text)]</label>
                   <wrapmultiline>true</wrapmultiline>
                   <visible>Control.HasFocus(2056)</visible>
                 </control>
                 <control type="label">
-                  <left>24</left><top>20</top><width>376</width><height>156</height>
+                  <left>24</left><top>20</top><width>362</width><height>156</height>
                   <font>Card24</font><textcolor>FFF5F5F7</textcolor>
                   <label>$INFO[ListItem.Property(text)]</label>
                   <wrapmultiline>true</wrapmultiline>
@@ -1098,14 +1058,14 @@
 
           <control type="group">
             <visible>Integer.IsGreater(Container(2057).NumItems,0)</visible>
-            <height>244</height>
+            <height>274</height>
             <control type="label">
               <left>0</left><top>4</top><width>800</width><height>32</height>
               <font>RailTitle30</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
               <label>穿帮镜头 $INFO[Window.Property(imdb_blunders.number)]</label>
             </control>
             <control type="fixedlist" id="2057">
-              <left>0</left><top>40</top><width>1760</width><height>202</height>
+              <left>0</left><top>40</top><width>1760</width><height>220</height>
               <onup condition="Integer.IsGreater(Container(2056).NumItems,0)">2056</onup>
               <onup condition="!Integer.IsGreater(Container(2056).NumItems,0)">25</onup>
               <onup>2056</onup>
@@ -1113,42 +1073,42 @@
               <orientation>horizontal</orientation>
               <scrolltime tween="cubic" easing="out">220</scrolltime>
               <focusposition>0</focusposition><movement>1</movement>
-              <itemlayout width="444" height="200">
+              <itemlayout width="450" height="220">
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="1EFFFFFF" border="26">bobbi/glass/row-glass.png</texture>
                 </control>
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="73FFFFFF" border="26">bobbi/glass/row-glass-rim.png</texture>
                 </control>
                 <control type="label">
-                  <left>24</left><top>20</top><width>376</width><height>156</height>
+                  <left>24</left><top>20</top><width>362</width><height>156</height>
                   <font>Card24</font><textcolor>D9EBEBF5</textcolor>
                   <label>$INFO[ListItem.Property(text)]</label>
                   <wrapmultiline>true</wrapmultiline>
                 </control>
               </itemlayout>
-              <focusedlayout width="444" height="200">
+              <focusedlayout width="450" height="220">
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="FFFFFFFF" border="26">bobbi/glass/row-glass.png</texture>
                   <visible>Control.HasFocus(2057)</visible>
                 </control>
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="24FFFFFF" border="26">bobbi/glass/row-glass.png</texture>
                   <visible>!Control.HasFocus(2057)</visible>
                 </control>
                 <control type="label">
-                  <left>24</left><top>20</top><width>376</width><height>156</height>
+                  <left>24</left><top>20</top><width>362</width><height>156</height>
                   <font>Card24</font><textcolor>FF1D1D1F</textcolor>
                   <label>$INFO[ListItem.Property(text)]</label>
                   <wrapmultiline>true</wrapmultiline>
                   <visible>Control.HasFocus(2057)</visible>
                 </control>
                 <control type="label">
-                  <left>24</left><top>20</top><width>376</width><height>156</height>
+                  <left>24</left><top>20</top><width>362</width><height>156</height>
                   <font>Card24</font><textcolor>FFF5F5F7</textcolor>
                   <label>$INFO[ListItem.Property(text)]</label>
                   <wrapmultiline>true</wrapmultiline>
@@ -1160,14 +1120,14 @@
 
           <control type="group">
             <visible>Integer.IsGreater(Container(2058).NumItems,0)</visible>
-            <height>244</height>
+            <height>274</height>
             <control type="label">
               <left>0</left><top>4</top><width>800</width><height>32</height>
               <font>RailTitle30</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
               <label>家长指南 $INFO[Window.Property(imdb_parentsguide.number)]</label>
             </control>
             <control type="fixedlist" id="2058">
-              <left>0</left><top>40</top><width>1760</width><height>202</height>
+              <left>0</left><top>40</top><width>1760</width><height>220</height>
               <onup condition="Integer.IsGreater(Container(2057).NumItems,0)">2057</onup>
               <onup condition="!Integer.IsGreater(Container(2057).NumItems,0) + Integer.IsGreater(Container(2056).NumItems,0)">2056</onup>
               <onup condition="!Integer.IsGreater(Container(2057).NumItems,0) + !Integer.IsGreater(Container(2056).NumItems,0)">25</onup>
@@ -1175,42 +1135,42 @@
               <orientation>horizontal</orientation>
               <scrolltime tween="cubic" easing="out">220</scrolltime>
               <focusposition>0</focusposition><movement>1</movement>
-              <itemlayout width="444" height="200">
+              <itemlayout width="450" height="220">
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="1EFFFFFF" border="26">bobbi/glass/row-glass.png</texture>
                 </control>
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="73FFFFFF" border="26">bobbi/glass/row-glass-rim.png</texture>
                 </control>
                 <control type="label">
-                  <left>24</left><top>20</top><width>376</width><height>156</height>
+                  <left>24</left><top>20</top><width>362</width><height>156</height>
                   <font>Card24</font><textcolor>D9EBEBF5</textcolor>
                   <label>$INFO[ListItem.Property(text)]</label>
                   <wrapmultiline>true</wrapmultiline>
                 </control>
               </itemlayout>
-              <focusedlayout width="444" height="200">
+              <focusedlayout width="450" height="220">
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="FFFFFFFF" border="26">bobbi/glass/row-glass.png</texture>
                   <visible>Control.HasFocus(2058)</visible>
                 </control>
                 <control type="image">
-                  <left>0</left><top>4</top><width>424</width><height>190</height>
+                  <left>0</left><top>4</top><width>410</width><height>190</height>
                   <texture colordiffuse="24FFFFFF" border="26">bobbi/glass/row-glass.png</texture>
                   <visible>!Control.HasFocus(2058)</visible>
                 </control>
                 <control type="label">
-                  <left>24</left><top>20</top><width>376</width><height>156</height>
+                  <left>24</left><top>20</top><width>362</width><height>156</height>
                   <font>Card24</font><textcolor>FF1D1D1F</textcolor>
                   <label>$INFO[ListItem.Property(text)]</label>
                   <wrapmultiline>true</wrapmultiline>
                   <visible>Control.HasFocus(2058)</visible>
                 </control>
                 <control type="label">
-                  <left>24</left><top>20</top><width>376</width><height>156</height>
+                  <left>24</left><top>20</top><width>362</width><height>156</height>
                   <font>Card24</font><textcolor>FFF5F5F7</textcolor>
                   <label>$INFO[ListItem.Property(text)]</label>
                   <wrapmultiline>true</wrapmultiline>
@@ -1226,20 +1186,20 @@
       <control type="group">
         <visible>String.IsEqual(Window.Property(active_tab),more)</visible>
         <control type="grouplist">
-          <width>1760</width><height>512</height>
+          <width>1760</width><height>494</height>
           <orientation>vertical</orientation><itemgap>16</itemgap>
           <scrolltime tween="cubic" easing="out">220</scrolltime>
 
           <control type="group">
             <visible>Integer.IsGreater(Container(2061).NumItems,0)</visible>
-            <height>392</height>
+            <height>440</height>
             <control type="label">
               <left>0</left><top>4</top><width>900</width><height>34</height>
               <font>RailTitle30</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
               <label>同年代佳作 $INFO[Window.Property(more_from_year.number)]</label>
             </control>
             <control type="fixedlist" id="2061">
-              <left>-16</left><top>42</top><width>1792</width><height>348</height>
+              <left>-20</left><top>42</top><width>1799</width><height>398</height>
               <onup>26</onup>
               <ondown condition="!Integer.IsGreater(Container(2062).NumItems,0) + Integer.IsGreater(Container(2063).NumItems,0)">2063</ondown>
               <ondown condition="!Integer.IsGreater(Container(2062).NumItems,0) + !Integer.IsGreater(Container(2063).NumItems,0) + Integer.IsGreater(Container(2064).NumItems,0)">2064</ondown>
@@ -1247,59 +1207,59 @@
               <orientation>horizontal</orientation>
               <scrolltime tween="cubic" easing="out">220</scrolltime>
               <focusposition>0</focusposition><movement>4</movement>
-              <itemlayout width="224" height="344">
+              <itemlayout width="257" height="398">
                 <control type="image">
-                  <left>16</left><top>10</top><width>192</width><height>288</height>
+                  <left>20</left><top>14</top><width>217</width><height>326</height>
                   <texture>bobbi/glass/tile-192x288.png</texture>
                 </control>
                 <control type="image">
-                  <left>16</left><top>10</top><width>192</width><height>288</height>
+                  <left>20</left><top>14</top><width>217</width><height>326</height>
                   <aspectratio scalediffuse="false">scale</aspectratio>
                   <texture background="true" diffuse="bobbi/glass/mask-192x288.png">$INFO[ListItem.Property(thumbnail)]</texture>
                 </control>
                 <control type="image">
-                  <left>16</left><top>10</top><width>192</width><height>288</height>
+                  <left>20</left><top>14</top><width>217</width><height>326</height>
                   <texture>bobbi/glass/rim-192x288.png</texture>
                 </control>
                 <control type="label">
-                  <left>12</left><top>306</top><width>200</width><height>28</height>
+                  <left>20</left><top>358</top><width>217</width><height>34</height>
                   <font>Card24</font><textcolor>B3EBEBF5</textcolor>
                   <align>center</align><aligny>center</aligny>
                   <label>$INFO[ListItem.Property(name)]</label>
                 </control>
               </itemlayout>
-              <focusedlayout width="224" height="344">
+              <focusedlayout width="257" height="398">
                 <control type="group">
-                  <animation effect="zoom" start="100" end="105" center="112,154" time="160" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">Focus</animation>
-                  <animation effect="zoom" start="105" end="100" center="112,154" time="120" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">UnFocus</animation>
+                  <animation effect="zoom" start="100" end="105" center="128,177" time="160" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">Focus</animation>
+                  <animation effect="zoom" start="105" end="100" center="128,177" time="120" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">UnFocus</animation>
                   <control type="image">
-                    <left>-32</left><top>-38</top><width>288</width><height>384</height>
+                    <left>-34</left><top>-40</top><width>325</width><height>434</height>
                     <texture>bobbi/glass/shadow-192x288.png</texture>
                     <visible>Control.HasFocus(2061)</visible>
                   </control>
                   <control type="image">
-                    <left>16</left><top>10</top><width>192</width><height>288</height>
+                    <left>20</left><top>14</top><width>217</width><height>326</height>
                     <texture>bobbi/glass/tile-192x288.png</texture>
                   </control>
                   <control type="image">
-                    <left>16</left><top>10</top><width>192</width><height>288</height>
+                    <left>20</left><top>14</top><width>217</width><height>326</height>
                     <aspectratio scalediffuse="false">scale</aspectratio>
                     <texture background="true" diffuse="bobbi/glass/mask-192x288.png">$INFO[ListItem.Property(thumbnail)]</texture>
                   </control>
                   <control type="image">
-                    <left>16</left><top>10</top><width>192</width><height>288</height>
+                    <left>20</left><top>14</top><width>217</width><height>326</height>
                     <texture>bobbi/glass/spec-192x288.png</texture>
                   </control>
                   <control type="image">
-                    <left>13</left><top>7</top><width>198</width><height>294</height>
+                    <left>17</left><top>11</top><width>223</width><height>332</height>
                     <texture colordiffuse="FFFFFFFF" border="30">bobbi/glass/ring-card.png</texture>
                     <visible>Control.HasFocus(2061)</visible>
                   </control>
                 </control>
                 <control type="label">
-                  <left>12</left><top>306</top><width>200</width><height>28</height>
+                  <left>20</left><top>358</top><width>217</width><height>34</height>
                   <font>Card24</font><textcolor>FFFFFFFF</textcolor>
-                  <align>center</align><aligny>center</aligny><scroll>true</scroll>
+                  <align>center</align><aligny>center</aligny><include>MotionLabel</include>
                   <label>$INFO[ListItem.Property(name)]</label>
                 </control>
               </focusedlayout>
@@ -1308,14 +1268,14 @@
 
           <control type="group">
             <visible>Integer.IsGreater(Container(2062).NumItems,0)</visible>
-            <height>392</height>
+            <height>440</height>
             <control type="label">
               <left>0</left><top>4</top><width>900</width><height>34</height>
               <font>RailTitle30</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
               <label>同类型推荐 $INFO[Window.Property(more_from_genres.number)]</label>
             </control>
             <control type="fixedlist" id="2062">
-              <left>-16</left><top>42</top><width>1792</width><height>348</height>
+              <left>-20</left><top>42</top><width>1799</width><height>398</height>
               <onup condition="Integer.IsGreater(Container(2061).NumItems,0)">2061</onup>
               <onup condition="!Integer.IsGreater(Container(2061).NumItems,0)">26</onup>
               <onup>2061</onup>
@@ -1324,59 +1284,59 @@
               <orientation>horizontal</orientation>
               <scrolltime tween="cubic" easing="out">220</scrolltime>
               <focusposition>0</focusposition><movement>4</movement>
-              <itemlayout width="224" height="344">
+              <itemlayout width="257" height="398">
                 <control type="image">
-                  <left>16</left><top>10</top><width>192</width><height>288</height>
+                  <left>20</left><top>14</top><width>217</width><height>326</height>
                   <texture>bobbi/glass/tile-192x288.png</texture>
                 </control>
                 <control type="image">
-                  <left>16</left><top>10</top><width>192</width><height>288</height>
+                  <left>20</left><top>14</top><width>217</width><height>326</height>
                   <aspectratio scalediffuse="false">scale</aspectratio>
                   <texture background="true" diffuse="bobbi/glass/mask-192x288.png">$INFO[ListItem.Property(thumbnail)]</texture>
                 </control>
                 <control type="image">
-                  <left>16</left><top>10</top><width>192</width><height>288</height>
+                  <left>20</left><top>14</top><width>217</width><height>326</height>
                   <texture>bobbi/glass/rim-192x288.png</texture>
                 </control>
                 <control type="label">
-                  <left>12</left><top>306</top><width>200</width><height>28</height>
+                  <left>20</left><top>358</top><width>217</width><height>34</height>
                   <font>Card24</font><textcolor>B3EBEBF5</textcolor>
                   <align>center</align><aligny>center</aligny>
                   <label>$INFO[ListItem.Property(name)]</label>
                 </control>
               </itemlayout>
-              <focusedlayout width="224" height="344">
+              <focusedlayout width="257" height="398">
                 <control type="group">
-                  <animation effect="zoom" start="100" end="105" center="112,154" time="160" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">Focus</animation>
-                  <animation effect="zoom" start="105" end="100" center="112,154" time="120" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">UnFocus</animation>
+                  <animation effect="zoom" start="100" end="105" center="128,177" time="160" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">Focus</animation>
+                  <animation effect="zoom" start="105" end="100" center="128,177" time="120" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">UnFocus</animation>
                   <control type="image">
-                    <left>-32</left><top>-38</top><width>288</width><height>384</height>
+                    <left>-34</left><top>-40</top><width>325</width><height>434</height>
                     <texture>bobbi/glass/shadow-192x288.png</texture>
                     <visible>Control.HasFocus(2062)</visible>
                   </control>
                   <control type="image">
-                    <left>16</left><top>10</top><width>192</width><height>288</height>
+                    <left>20</left><top>14</top><width>217</width><height>326</height>
                     <texture>bobbi/glass/tile-192x288.png</texture>
                   </control>
                   <control type="image">
-                    <left>16</left><top>10</top><width>192</width><height>288</height>
+                    <left>20</left><top>14</top><width>217</width><height>326</height>
                     <aspectratio scalediffuse="false">scale</aspectratio>
                     <texture background="true" diffuse="bobbi/glass/mask-192x288.png">$INFO[ListItem.Property(thumbnail)]</texture>
                   </control>
                   <control type="image">
-                    <left>16</left><top>10</top><width>192</width><height>288</height>
+                    <left>20</left><top>14</top><width>217</width><height>326</height>
                     <texture>bobbi/glass/spec-192x288.png</texture>
                   </control>
                   <control type="image">
-                    <left>13</left><top>7</top><width>198</width><height>294</height>
+                    <left>17</left><top>11</top><width>223</width><height>332</height>
                     <texture colordiffuse="FFFFFFFF" border="30">bobbi/glass/ring-card.png</texture>
                     <visible>Control.HasFocus(2062)</visible>
                   </control>
                 </control>
                 <control type="label">
-                  <left>12</left><top>306</top><width>200</width><height>28</height>
+                  <left>20</left><top>358</top><width>217</width><height>34</height>
                   <font>Card24</font><textcolor>FFFFFFFF</textcolor>
-                  <align>center</align><aligny>center</aligny><scroll>true</scroll>
+                  <align>center</align><aligny>center</aligny><include>MotionLabel</include>
                   <label>$INFO[ListItem.Property(name)]</label>
                 </control>
               </focusedlayout>
@@ -1385,14 +1345,14 @@
 
           <control type="group">
             <visible>Integer.IsGreater(Container(2063).NumItems,0)</visible>
-            <height>392</height>
+            <height>440</height>
             <control type="label">
               <left>0</left><top>4</top><width>900</width><height>34</height>
               <font>RailTitle30</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
               <label>同出品方作品 $INFO[Window.Property(more_from_networks.number)]</label>
             </control>
             <control type="fixedlist" id="2063">
-              <left>-16</left><top>42</top><width>1792</width><height>348</height>
+              <left>-20</left><top>42</top><width>1799</width><height>398</height>
               <onup condition="Integer.IsGreater(Container(2062).NumItems,0)">2062</onup>
               <onup condition="!Integer.IsGreater(Container(2062).NumItems,0) + Integer.IsGreater(Container(2061).NumItems,0)">2061</onup>
               <onup condition="!Integer.IsGreater(Container(2062).NumItems,0) + !Integer.IsGreater(Container(2061).NumItems,0)">26</onup>
@@ -1401,59 +1361,59 @@
               <orientation>horizontal</orientation>
               <scrolltime tween="cubic" easing="out">220</scrolltime>
               <focusposition>0</focusposition><movement>4</movement>
-              <itemlayout width="224" height="344">
+              <itemlayout width="257" height="398">
                 <control type="image">
-                  <left>16</left><top>10</top><width>192</width><height>288</height>
+                  <left>20</left><top>14</top><width>217</width><height>326</height>
                   <texture>bobbi/glass/tile-192x288.png</texture>
                 </control>
                 <control type="image">
-                  <left>16</left><top>10</top><width>192</width><height>288</height>
+                  <left>20</left><top>14</top><width>217</width><height>326</height>
                   <aspectratio scalediffuse="false">scale</aspectratio>
                   <texture background="true" diffuse="bobbi/glass/mask-192x288.png">$INFO[ListItem.Property(thumbnail)]</texture>
                 </control>
                 <control type="image">
-                  <left>16</left><top>10</top><width>192</width><height>288</height>
+                  <left>20</left><top>14</top><width>217</width><height>326</height>
                   <texture>bobbi/glass/rim-192x288.png</texture>
                 </control>
                 <control type="label">
-                  <left>12</left><top>306</top><width>200</width><height>28</height>
+                  <left>20</left><top>358</top><width>217</width><height>34</height>
                   <font>Card24</font><textcolor>B3EBEBF5</textcolor>
                   <align>center</align><aligny>center</aligny>
                   <label>$INFO[ListItem.Property(name)]</label>
                 </control>
               </itemlayout>
-              <focusedlayout width="224" height="344">
+              <focusedlayout width="257" height="398">
                 <control type="group">
-                  <animation effect="zoom" start="100" end="105" center="112,154" time="160" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">Focus</animation>
-                  <animation effect="zoom" start="105" end="100" center="112,154" time="120" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">UnFocus</animation>
+                  <animation effect="zoom" start="100" end="105" center="128,177" time="160" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">Focus</animation>
+                  <animation effect="zoom" start="105" end="100" center="128,177" time="120" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">UnFocus</animation>
                   <control type="image">
-                    <left>-32</left><top>-38</top><width>288</width><height>384</height>
+                    <left>-34</left><top>-40</top><width>325</width><height>434</height>
                     <texture>bobbi/glass/shadow-192x288.png</texture>
                     <visible>Control.HasFocus(2063)</visible>
                   </control>
                   <control type="image">
-                    <left>16</left><top>10</top><width>192</width><height>288</height>
+                    <left>20</left><top>14</top><width>217</width><height>326</height>
                     <texture>bobbi/glass/tile-192x288.png</texture>
                   </control>
                   <control type="image">
-                    <left>16</left><top>10</top><width>192</width><height>288</height>
+                    <left>20</left><top>14</top><width>217</width><height>326</height>
                     <aspectratio scalediffuse="false">scale</aspectratio>
                     <texture background="true" diffuse="bobbi/glass/mask-192x288.png">$INFO[ListItem.Property(thumbnail)]</texture>
                   </control>
                   <control type="image">
-                    <left>16</left><top>10</top><width>192</width><height>288</height>
+                    <left>20</left><top>14</top><width>217</width><height>326</height>
                     <texture>bobbi/glass/spec-192x288.png</texture>
                   </control>
                   <control type="image">
-                    <left>13</left><top>7</top><width>198</width><height>294</height>
+                    <left>17</left><top>11</top><width>223</width><height>332</height>
                     <texture colordiffuse="FFFFFFFF" border="30">bobbi/glass/ring-card.png</texture>
                     <visible>Control.HasFocus(2063)</visible>
                   </control>
                 </control>
                 <control type="label">
-                  <left>12</left><top>306</top><width>200</width><height>28</height>
+                  <left>20</left><top>358</top><width>217</width><height>34</height>
                   <font>Card24</font><textcolor>FFFFFFFF</textcolor>
-                  <align>center</align><aligny>center</aligny><scroll>true</scroll>
+                  <align>center</align><aligny>center</aligny><include>MotionLabel</include>
                   <label>$INFO[ListItem.Property(name)]</label>
                 </control>
               </focusedlayout>
@@ -1462,14 +1422,14 @@
 
           <control type="group">
             <visible>Integer.IsGreater(Container(2064).NumItems,0)</visible>
-            <height>392</height>
+            <height>440</height>
             <control type="label">
               <left>0</left><top>4</top><width>1100</width><height>34</height>
               <font>RailTitle30</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
               <label>所属系列 $INFO[Window.Property(more_from_collection.name),· , ]$INFO[Window.Property(more_from_collection.number)]</label>
             </control>
             <control type="fixedlist" id="2064">
-              <left>-16</left><top>42</top><width>1792</width><height>348</height>
+              <left>-20</left><top>42</top><width>1799</width><height>398</height>
               <onup condition="Integer.IsGreater(Container(2063).NumItems,0)">2063</onup>
               <onup condition="!Integer.IsGreater(Container(2063).NumItems,0) + Integer.IsGreater(Container(2062).NumItems,0)">2062</onup>
               <onup condition="!Integer.IsGreater(Container(2063).NumItems,0) + !Integer.IsGreater(Container(2062).NumItems,0) + Integer.IsGreater(Container(2061).NumItems,0)">2061</onup>
@@ -1478,59 +1438,59 @@
               <orientation>horizontal</orientation>
               <scrolltime tween="cubic" easing="out">220</scrolltime>
               <focusposition>0</focusposition><movement>4</movement>
-              <itemlayout width="224" height="344">
+              <itemlayout width="257" height="398">
                 <control type="image">
-                  <left>16</left><top>10</top><width>192</width><height>288</height>
+                  <left>20</left><top>14</top><width>217</width><height>326</height>
                   <texture>bobbi/glass/tile-192x288.png</texture>
                 </control>
                 <control type="image">
-                  <left>16</left><top>10</top><width>192</width><height>288</height>
+                  <left>20</left><top>14</top><width>217</width><height>326</height>
                   <aspectratio scalediffuse="false">scale</aspectratio>
                   <texture background="true" diffuse="bobbi/glass/mask-192x288.png">$INFO[ListItem.Property(thumbnail)]</texture>
                 </control>
                 <control type="image">
-                  <left>16</left><top>10</top><width>192</width><height>288</height>
+                  <left>20</left><top>14</top><width>217</width><height>326</height>
                   <texture>bobbi/glass/rim-192x288.png</texture>
                 </control>
                 <control type="label">
-                  <left>12</left><top>306</top><width>200</width><height>28</height>
+                  <left>20</left><top>358</top><width>217</width><height>34</height>
                   <font>Card24</font><textcolor>B3EBEBF5</textcolor>
                   <align>center</align><aligny>center</aligny>
                   <label>$INFO[ListItem.Property(name)]</label>
                 </control>
               </itemlayout>
-              <focusedlayout width="224" height="344">
+              <focusedlayout width="257" height="398">
                 <control type="group">
-                  <animation effect="zoom" start="100" end="105" center="112,154" time="160" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">Focus</animation>
-                  <animation effect="zoom" start="105" end="100" center="112,154" time="120" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">UnFocus</animation>
+                  <animation effect="zoom" start="100" end="105" center="128,177" time="160" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">Focus</animation>
+                  <animation effect="zoom" start="105" end="100" center="128,177" time="120" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">UnFocus</animation>
                   <control type="image">
-                    <left>-32</left><top>-38</top><width>288</width><height>384</height>
+                    <left>-34</left><top>-40</top><width>325</width><height>434</height>
                     <texture>bobbi/glass/shadow-192x288.png</texture>
                     <visible>Control.HasFocus(2064)</visible>
                   </control>
                   <control type="image">
-                    <left>16</left><top>10</top><width>192</width><height>288</height>
+                    <left>20</left><top>14</top><width>217</width><height>326</height>
                     <texture>bobbi/glass/tile-192x288.png</texture>
                   </control>
                   <control type="image">
-                    <left>16</left><top>10</top><width>192</width><height>288</height>
+                    <left>20</left><top>14</top><width>217</width><height>326</height>
                     <aspectratio scalediffuse="false">scale</aspectratio>
                     <texture background="true" diffuse="bobbi/glass/mask-192x288.png">$INFO[ListItem.Property(thumbnail)]</texture>
                   </control>
                   <control type="image">
-                    <left>16</left><top>10</top><width>192</width><height>288</height>
+                    <left>20</left><top>14</top><width>217</width><height>326</height>
                     <texture>bobbi/glass/spec-192x288.png</texture>
                   </control>
                   <control type="image">
-                    <left>13</left><top>7</top><width>198</width><height>294</height>
+                    <left>17</left><top>11</top><width>223</width><height>332</height>
                     <texture colordiffuse="FFFFFFFF" border="30">bobbi/glass/ring-card.png</texture>
                     <visible>Control.HasFocus(2064)</visible>
                   </control>
                 </control>
                 <control type="label">
-                  <left>12</left><top>306</top><width>200</width><height>28</height>
+                  <left>20</left><top>358</top><width>217</width><height>34</height>
                   <font>Card24</font><textcolor>FFFFFFFF</textcolor>
-                  <align>center</align><aligny>center</aligny><scroll>true</scroll>
+                  <align>center</align><aligny>center</aligny><include>MotionLabel</include>
                   <label>$INFO[ListItem.Property(name)]</label>
                 </control>
               </focusedlayout>

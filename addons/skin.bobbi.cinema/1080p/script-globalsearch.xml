@@ -21,34 +21,8 @@
       <texture>bobbi/glass/stage-ambient.png</texture>
     </control>
 
-    <!-- Top-left on-device 波比TV glass capsule & top-right AM/PM clock -->
-    <control type="group">
-      <control type="image">
-        <left>29</left><top>68</top><width>20</width><height>24</height>
-        <texture colordiffuse="F2F5F5F7">bobbi/glass/icons/chevron-left.png</texture>
-      </control>
-      <control type="image">
-        <left>50</left><top>50</top><width>180</width><height>60</height>
-        <texture>bobbi/glass/back-pill-180x60.png</texture>
-      </control>
-      <control type="image">
-        <left>55</left><top>55</top><width>50</width><height>50</height>
-        <texture>bobbi/glass/avatar-disc.png</texture>
-      </control>
-      <control type="label">
-        <left>117</left><top>50</top><width>100</width><height>60</height>
-        <label>波比TV</label>
-        <font>Capsule28</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
-      </control>
-    </control>
-    <include content="GlassCapsule">
-      <param name="x">1684</param><param name="y">54</param><param name="w">156</param><param name="h">52</param>
-    </include>
-    <control type="label">
-      <left>1684</left><top>54</top><width>156</width><height>52</height>
-      <label>$VAR[BobbiTimeAMPM]</label>
-      <font>NavClock20</font><textcolor>D9EBEBF5</textcolor><align>center</align><aligny>center</aligny>
-    </control>
+    <include content="DetailBackPill" />
+    <include content="DetailClock" />
 
     <!-- Header -->
     <control type="group">

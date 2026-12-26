@@ -13,35 +13,13 @@
       <texture>bobbi/glass/settings-bg.png</texture>
     </control>
 
-    <!-- Top-Left 波比TV Capsule & Top-Right AM/PM Clock -->
-    <control type="group">
-      <left>50</left><top>50</top>
-      <control type="image">
-        <left>0</left><top>0</top><width>180</width><height>60</height>
-        <texture>bobbi/glass/back-pill-180x60.png</texture>
-      </control>
-      <control type="image">
-        <left>5</left><top>5</top><width>50</width><height>50</height>
-        <texture>bobbi/glass/avatar-disc.png</texture>
-      </control>
-      <control type="label">
-        <left>67</left><top>0</top><width>100</width><height>60</height>
-        <label>$LOCALIZE[31520]</label>
-        <font>Button24</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
-      </control>
-    </control>
-
-    <include content="GlassCapsule">
-      <param name="x">1684</param><param name="y">54</param><param name="w">156</param><param name="h">52</param>
+    <include content="DetailBackPill">
+      <param name="back">false</param><param name="x">80</param>
     </include>
-    <control type="label">
-      <left>1684</left><top>54</top><width>156</width><height>52</height>
-      <label>$VAR[BobbiTimeAMPM]</label>
-      <font>NavClock20</font><textcolor>D9EBEBF5</textcolor><align>center</align><aligny>center</aligny>
-    </control>
+    <include content="DetailClock" />
 
     <control type="label">
-      <left>360</left><top>52</top><width>1200</width><height>64</height>
+      <left>360</left><top>60</top><width>1200</width><height>64</height>
       <label>$LOCALIZE[31421]</label>
       <font>SettingsTitle50</font><textcolor>page_title</textcolor>
       <align>center</align><aligny>center</aligny>

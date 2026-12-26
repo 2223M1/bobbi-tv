@@ -28,46 +28,8 @@
         <texture>bobbi/glass/scrim-bottom.png</texture>
       </control>
 
-      <!-- Top-left premium TV back pill @ (50,50) 180x60 -->
-      <control type="group">
-        <control type="image">
-          <left>29</left><top>68</top><width>20</width><height>24</height>
-          <texture colordiffuse="F2F5F5F7">bobbi/glass/icons/chevron-left.png</texture>
-        </control>
-        <control type="image">
-          <left>50</left><top>50</top><width>180</width><height>60</height>
-          <texture>bobbi/glass/back-pill-180x60.png</texture>
-        </control>
-        <control type="image">
-          <left>55</left><top>55</top><width>50</width><height>50</height>
-          <texture>bobbi/glass/avatar-disc.png</texture>
-        </control>
-        <control type="label">
-          <left>117</left><top>50</top><width>100</width><height>60</height>
-          <label>波比TV</label>
-          <font>Capsule28</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
-        </control>
-      </control>
-
-      <!-- Top-right AM/PM clock pill @ (1696,54) 144x52 -->
-      <control type="group">
-        <visible>!Window.IsActive(shutdownmenu)</visible>
-        <include>NavFade</include>
-        <control type="image">
-          <left>1696</left><top>54</top><width>144</width><height>52</height>
-          <texture colordiffuse="B81A1B1F" border="26,0,26,0">bobbi/glass/capsule-52.png</texture>
-        </control>
-        <control type="image">
-          <left>1696</left><top>54</top><width>144</width><height>52</height>
-          <texture border="26,0,26,0">bobbi/glass/capsule-52-rim.png</texture>
-        </control>
-        <control type="label">
-          <left>1696</left><top>54</top><width>144</width><height>52</height>
-          <label>$VAR[BobbiTimeAMPM]</label>
-          <font>NavClock20</font><textcolor>F5F5F5F7</textcolor>
-          <align>center</align><aligny>center</aligny>
-        </control>
-      </control>
+      <include content="DetailBackPill" />
+      <include content="DetailClock" />
 
       <!-- Left Column: Continuous-corner artwork + artist/album bio @ x=80..460 -->
       <control type="group">

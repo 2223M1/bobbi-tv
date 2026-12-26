@@ -366,3 +366,88 @@ def test_settings_and_focus_palette_contrast_at_tv_text_sizes():
     assert (disabled+.05)/(track+.05) >= 3
     assert (primary+.05)/(track+.05) >= 4.5
     assert (luminance('focus')+.05)/(luminance('on_focus')+.05) >= 4.5
+
+
+def test_details_and_sidebar_share_one_safe_back_pill_and_clock():
+    includes = ET.parse(SKIN/'Includes.xml')
+    back = includes.find("include[@name='DetailBackPill']")
+    group = back.find('definition/control')
+    origin = int(back.findtext("param[@name='x']")), int(group.findtext('top'))
+    for child in group.findall('control'):
+        within(bounds(child, origin))
+    clock = includes.find("include[@name='DetailClock']/definition/control")
+    assert bounds(clock.find("control[@type='image']")) == bounds(clock.find("control[@type='label']"))
+    within(bounds(clock.find("control[@type='label']")))
+    for path in (SKIN/'LoginScreen.xml', SKIN/'DialogVideoInfo.xml', SKIN/'DialogMusicInfo.xml',
+                 SKIN/'DialogAddonInfo.xml', SKIN/'script-globalsearch.xml', PICKERS/'extras.xml'):
+        tree = ET.parse(path)
+        assert tree.find(".//include[@content='DetailBackPill']") is not None, path.name
+        if path.name not in ('extras.xml','DialogAddonInfo.xml'):
+            assert tree.find(".//include[@content='DetailClock']") is not None
+    login = ET.parse(SKIN/'LoginScreen.xml').find(".//include[@content='DetailBackPill']")
+    assert login.findtext("param[@name='back']") == 'false'
+    assert int(login.findtext("param[@name='x']")) >= LEFT
+
+
+@pytest.mark.parametrize('name', ['filter_items','filter_type','source_select','source_select_direct','source_pack_select'])
+def test_picker_scrollbar_has_its_own_hit_target_without_covering_results(name):
+    sheet = ET.parse(PICKERS/(name+'.xml'))
+    group = next(c for c in sheet.iter('control') if c.find("control[@type='scrollbar']") is not None)
+    origin = bounds(group)[:2]
+    track = group.find("control[@type='scrollbar']")
+    visual, target = bounds(track,origin), bounds(track,origin,target=True)
+    within(target,56)
+    assert target[0] <= visual[0] < visual[2] <= target[2]
+    rows = control(sheet,int(track.findtext('onleft')))
+    assert rows.findtext('onright') == track.get('id')
+    separate([bounds(rows,origin),target])
+    if name.startswith('filter_'):
+        for node in group.findall('control'):
+            if node.get('type') in ('label','list'):
+                within(bounds(node,origin))
+
+
+def test_supplement_poster_and_review_tracks_use_consistent_tvos_pitches():
+    page = ET.parse(PICKERS/'extras.xml')
+    assert page.find('controls/include[.="BobbiPickerClock"]') is not None
+    stage = page.find("controls/control[top='526']")
+    x,y,*_ = bounds(stage)
+    within(bounds(stage))
+    for holder in stage.iter('control'):
+        if holder.get('type') != 'grouplist':
+            continue
+        within(bounds(holder,(x,y)))
+        for group in holder.findall("control[@type='group']"):
+            row = group.find("control[@type='fixedlist']")
+            is_poster = row.get('id') in {'2051','2052','2061','2062','2063','2064'}
+            height = int(group.findtext('height')) + int(holder.findtext('itemgap'))
+            for tag in ('itemlayout', 'focusedlayout'):
+                layout = row.find(tag)
+                image = next(c for c in layout.iter('control') if '/tile-' in c.findtext('texture','') or
+                             c.findtext('texture','').endswith('/row-glass.png'))
+                left,top,right,bottom = bounds(image)
+                width = right-left
+                assert width == (217 if is_poster else 410)
+                _grid(int(layout.get('width')),height,width,bottom-top,7 if is_poster else 4,
+                      1.05 if is_poster else 1, x+int(row.findtext('left'))+left)
+                assert max(bounds(lb)[3] for lb in layout.iter('control') if lb.get('type')=='label') <= int(layout.get('height'))
+    # Cast and trailer lists extend past the inset for zoom shadows. Resolve
+    # each item's actual first and last visible faces inside those viewports.
+    for cid,columns in ((2050,9),(2060,5)):
+        row = control(page,cid)
+        face = row.find('itemlayout')
+        pitch = int(face.get('width'))
+        origin = bounds(row,(x,y))[:2]
+        parent = face.find("control[@type='group']")
+        if parent is None:
+            parent = face
+        else:
+            origin = bounds(parent,origin)[:2]
+        card = parent.find("control[@type='image']")
+        box = bounds(card,origin)
+        _grid(pitch,int(face.get('height')),box[2]-box[0],box[3]-box[1],columns,1.05,box[0])
+        for c in [card, *parent.findall("control[@type='label']")]:
+            within(bounds(c,origin))
+            within(bounds(c,(origin[0]+pitch*(columns-1),origin[1])))
+    within(bounds(control(page,2099),(x,y),target=True),56)
+    assert 'BobbiReduceMotion' in control(page,2000).findtext('autoscroll')

@@ -285,6 +285,53 @@
       </control>
     </definition>
   </include>
+  <!-- Shared by the collapsed sidebar and media, profile and add-on headers.
+       A plain face is the default. Only the layer that drew the background
+       may supply its own renderer marker. -->
+  <include name="DetailBackPill">
+    <param name="x">102</param><param name="back">true</param><param name="optics" />
+    <definition>
+      <control type="group">
+        <left>$PARAM[x]</left><top>60</top>
+        <control type="image">
+          <left>-21</left><top>18</top><width>20</width><height>24</height>
+          <texture colordiffuse="F2F5F5F7">bobbi/glass/icons/chevron-left.png</texture>
+          <visible>$PARAM[back]</visible>
+        </control>
+        <control type="image">
+          <left>0</left><top>0</top><width>180</width><height>60</height>
+          <texture diffuse="$PARAM[optics]">bobbi/glass/back-pill-180x60.png</texture>
+        </control>
+        <control type="image">
+          <left>5</left><top>5</top><width>50</width><height>50</height>
+          <texture>bobbi/glass/avatar-disc.png</texture>
+        </control>
+        <control type="label">
+          <left>67</left><top>0</top><width>100</width><height>60</height>
+          <label>$LOCALIZE[31520]</label>
+          <font>Button24</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
+        </control>
+      </control>
+    </definition>
+  </include>
+  <include name="DetailClock">
+    <param name="optics" />
+    <definition>
+      <control type="group">
+        <visible>!Window.IsActive(shutdownmenu)</visible>
+        <include>NavFade</include>
+        <control type="image">
+          <left>1684</left><top>64</top><width>156</width><height>52</height>
+          <texture diffuse="$PARAM[optics]" border="26,0,26,0">bobbi/glass/glass-pill-52.png</texture>
+        </control>
+        <control type="label">
+          <left>1684</left><top>64</top><width>156</width><height>52</height>
+          <label>$VAR[BobbiTimeAMPM]</label>
+          <font>NavClock20</font><textcolor>FFFFFFFF</textcolor><align>center</align><aligny>center</aligny>
+        </control>
+      </control>
+    </definition>
+  </include>
   <!-- Python pickers use transient IDs. Only their own local property can
        qualify the clock or filters. No frame is borrowed from Home. -->
   <include name="BobbiPickerClock">
@@ -491,27 +538,10 @@
         <visible>ControlGroup(9700).HasFocus()</visible>
         <include>NavFade</include>
       </control>
-      <!-- collapsed: on-device exact "‹ ( [avatar] 波比TV )" glass capsule @ (50,50) 180x60 -->
       <control type="group">
         <visible>!ControlGroup(9700).HasFocus() + !$PARAM[library_pill] + !$PARAM[hide_pill] + !$PARAM[home_nav]</visible>
         <include>NavFade</include>
-        <control type="image">
-          <left>81</left><top>78</top><width>20</width><height>24</height>
-          <texture colordiffuse="F2F5F5F7">bobbi/glass/icons/chevron-left.png</texture>
-        </control>
-        <control type="image">
-          <left>102</left><top>60</top><width>180</width><height>60</height>
-          <texture diffuse="bobbi/glass/lg-nav-pill.png">bobbi/glass/back-pill-180x60.png</texture>
-        </control>
-        <control type="image">
-          <left>107</left><top>65</top><width>50</width><height>50</height>
-          <texture>bobbi/glass/avatar-disc.png</texture>
-        </control>
-        <control type="label">
-          <left>169</left><top>60</top><width>100</width><height>60</height>
-          <label>$LOCALIZE[31520]</label>
-          <font>Button24</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
-        </control>
+        <include content="DetailBackPill"><param name="optics">bobbi/glass/lg-nav-pill.png</param></include>
       </control>
       <control type="group">
         <visible>$PARAM[home_nav] + !ControlGroup(9700).HasFocus() + !$PARAM[hide_pill]</visible>

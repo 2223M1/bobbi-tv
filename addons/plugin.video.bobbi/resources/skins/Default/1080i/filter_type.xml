@@ -11,12 +11,12 @@
       <animation effect="fade" start="100" end="70" time="0" condition="!String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),live)">Conditional</animation>
     </control>
     <control type="group">
-      <left>1200</left><top>0</top>
+      <left>1116</left><top>0</top>
       <animation type="WindowOpen" reversible="false" condition="!Skin.HasSetting(BobbiReduceMotion)">
         <effect type="slide" start="48,0" end="0,0" time="200" tween="cubic" easing="out" />
       </animation>
       <control type="image">
-        <left>-28</left><top>-20</top><width>772</width><height>1120</height>
+        <left>-28</left><top>-20</top><width>824</width><height>1120</height>
         <texture border="64">bobbi/glass/modal-shadow.png</texture>
       </control>
       <control type="image">
@@ -25,11 +25,11 @@
         <visible>[[Skin.HasSetting(BobbiLiquidGlassEnabled) | Skin.HasSetting(BobbiLiquidGlassAuto)] + [String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),live) | String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),probe)]]</visible><animation effect="slide" start="0,0" end="4,0" time="100" pulse="true" condition="String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),probe)">Conditional</animation>
       </control>
       <control type="image">
-        <left>20</left><top>28</top><width>676</width><height>1024</height>
+        <left>20</left><top>28</top><width>728</width><height>1024</height>
         <texture diffuse="bobbi/glass/lg-modal-panel.png" colordiffuse="FF50545C" border="46">bobbi/glass/modal-glass.png</texture>
       </control>
       <control type="image">
-        <left>20</left><top>28</top><width>676</width><height>1024</height>
+        <left>20</left><top>28</top><width>728</width><height>1024</height>
         <texture border="46">bobbi/glass/modal-glass-rim.png</texture>
       </control>
       <control type="label">
@@ -124,7 +124,8 @@
         </focusedlayout>
       </control>
       <control type="scrollbar" id="2100">
-        <left>678</left><top>184</top><width>4</width><height>828</height>
+        <left>694</left><top>184</top><width>4</width><height>828</height>
+        <hitrect x="668" y="184" w="56" h="828" />
         <orientation>vertical</orientation><showonepage>false</showonepage>
         <onleft>2000</onleft>
         <texturesliderbackground colordiffuse="1AFFFFFF">bobbi/white.png</texturesliderbackground>

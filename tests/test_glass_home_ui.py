@@ -351,7 +351,9 @@ def test_tvapp_card_grid_on_card_progress_bar_and_caption_typography():
     assert 'bobbi/glass/dot-active-pill.png' in dots
     includes = ET.parse(SKIN / '1080p/Includes.xml').getroot()
     sidenav = ET.tostring(includes.find("include[@name='SideNav']"), encoding='unicode')
-    assert 'bobbi/glass/back-pill-180x60.png' in sidenav
+    assert 'content="DetailBackPill"' in sidenav
+    face = includes.find("include[@name='DetailBackPill']")
+    assert any(t.text == 'bobbi/glass/back-pill-180x60.png' for t in face.iter('texture'))
 
 
 def test_hud_and_popup_dismissal_are_interruptible_and_do_not_own_visibility_timers():
