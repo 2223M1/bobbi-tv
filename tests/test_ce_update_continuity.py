@@ -143,13 +143,10 @@ def test_uses_os_identity_not_optional_settings_addon(tmp_path, monkeypatch):
     assert not notice.coreelec(release)
 
 
-@pytest.mark.parametrize('state,apk,expected', [
-    ('absent', False, False), ('complete', False, True), ('restored', False, True),
-    ('switching', False, False), ('pending', False, False), ('bad', False, False),
-    ('complete', True, False)])
-def test_signed_zip_notices_use_install_owner_on_stock_kodi(tmp_path, monkeypatch, state, apk, expected):
-    from bobbi_platform import android_ui
-    monkeypatch.setattr(android_ui, 'bundled_host', lambda: apk)
+@pytest.mark.parametrize('state,expected', [
+    ('absent', False), ('complete', True), ('restored', True),
+    ('switching', False), ('pending', False), ('bad', False)])
+def test_signed_zip_notices_use_install_owner_on_stock_kodi(tmp_path, monkeypatch, state, expected):
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _: str(tmp_path)))
     if state == 'bad':
         (tmp_path/'installation.json').write_bytes(b'{}')

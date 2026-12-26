@@ -49,7 +49,6 @@ def setup_ui(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, 'xbmc', xbmc)
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace())
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(File=lambda _: stream,
-        exists=lambda path: state.android and path == 'special://xbmc/system/bobbi-components.json',
         translatePath=lambda value: str(tmp_path/'profile'/value.rsplit('/', 1)[-1])))
     spec = importlib.util.spec_from_file_location('_bobbi_setup_test', ROOT / 'addons/script.bobbi.setup/default.py')
     module = importlib.util.module_from_spec(spec)
@@ -101,16 +100,12 @@ def test_cancel_file_chooser_creates_no_file(setup_ui, tmp_path):
     assert not path.exists() and not setup_ui.called
 
 
-def test_full_android_cinema_never_launches_itself_as_legacy_helper(setup_ui, tmp_path, monkeypatch):
-    from bobbi_platform import android_engine
-    calls = []
-    monkeypatch.setattr(android_engine, 'request', lambda action: calls.append(action) or {'state': 'STOPPED'})
+def test_stock_android_setup_explains_optional_separate_helper_without_starting_it(setup_ui, tmp_path):
     setup_ui.android = True
     setup_ui.choice = 1
     setup_ui.module.pair_helper(setup_ui.dialog, tmp_path / 'pairing.json')
     assert setup_ui.builtins == []
-    assert calls == ['engine_status', 'engine_stop']
-    assert '配对' not in str(setup_ui.dialogs)
+    assert '本机助手' in str(setup_ui.dialogs) and not setup_ui.called
     setup_ui.android = False
     setup_ui.module.pair_helper(setup_ui.dialog, tmp_path / 'pairing.json')
     assert setup_ui.builtins == []
@@ -141,18 +136,17 @@ def test_bobbi_bundle_menu_opens_real_installer_without_applying(setup_ui):
     assert setup_ui.builtins == ['RunScript(script.bobbi.start)'] and setup_ui.called == []
 
 
-def test_android_setup_updates_uses_apk_route(setup_ui):
+def test_android_setup_updates_use_the_same_plugin_transaction(setup_ui):
     setup_ui.android = True
     setup_ui.choice = 2
-    assert setup_ui.module.show_updates(setup_ui.dialog) is False
-    assert setup_ui.builtins == [] and 'APK' in str(setup_ui.dialogs)
+    assert setup_ui.module.show_updates(setup_ui.dialog) is True
+    assert setup_ui.builtins == ['RunScript(script.bobbi.start)']
+    assert 'APK' not in str(setup_ui.selections)
 
 
-def test_android_bt_menu_uses_builtin_without_overwriting_legacy_pairing(setup_ui, tmp_path, monkeypatch):
-    from bobbi_platform import android_engine
-    monkeypatch.setattr(android_engine, 'request', lambda action: {'state': 'STOPPED'})
+def test_android_bt_menu_keeps_pairing_and_does_not_offer_ce_engine(setup_ui, tmp_path):
     setup_ui.android = True
-    setup_ui.choice = 2
+    setup_ui.choice = -1
     path = tmp_path / 'pairing.json'
     save(path, from_export(json.dumps(setup_ui.value)))
     before = path.read_bytes()
@@ -160,6 +154,21 @@ def test_android_bt_menu_uses_builtin_without_overwriting_legacy_pairing(setup_u
     assert all('CoreELEC' not in label for label in setup_ui.selections[0][1])
     assert load(path).password == setup_ui.value['password']
     assert path.read_bytes() == before and not setup_ui.called
+
+
+def test_android_export_pairing_drives_the_actual_cinema_resolver(setup_ui, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / 'addons/plugin.video.bobbi.torrent/lib'))
+    from bobbi_torrent import backend
+    setup_ui.android = True
+    monkeypatch.setitem(sys.modules, 'xbmcaddon', SimpleNamespace(Addon=lambda addon:
+        SimpleNamespace(getAddonInfo=lambda key: 'special://profile/addon_data/' + addon)))
+    path = setup_ui.module.private_path(sys.modules['xbmcvfs'].translatePath, 'helper-pairing.json')
+    setup_ui.module.pair_helper(setup_ui.dialog, path)
+    result = backend.playback_config()
+    assert result['endpoint'] == setup_ui.value['url']
+    assert result['auth']['username'] == setup_ui.value['username']
+    assert setup_ui.called == ['ready'] and not setup_ui.builtins
+    assert not backend.config_path().exists()
 
 
 def test_cancel_update_menu_does_nothing(setup_ui):

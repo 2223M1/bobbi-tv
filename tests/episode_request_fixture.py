@@ -72,7 +72,7 @@ def produced_request(request_id, info_hash, season, episode, release_title,
         _jacktorr_movie_binding=movie_binding, _save_jacktorr_playback_metadata=lambda *a: None,
         _get_jacktorr_category=lambda mode: 'tv', _log_jacktorr_episode_binding=lambda *a: None)
     modules = {
-        'bobbi_torrent.backend': SimpleNamespace(load_config=lambda: {}),
+        'bobbi_torrent.backend': SimpleNamespace(playback_config=lambda: {}),
         'lib.clients.tmdb.detail_cache': _detail_cache(),
         'lib.api.tmdbv3api.as_obj': SimpleNamespace(AsObj=type('FixtureAsObj', (), {})),
         'lib.api.tmdbv3api.tmdb': SimpleNamespace(TMDb=lambda: SimpleNamespace(language='zh-CN')),

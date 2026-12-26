@@ -3,7 +3,6 @@ import xbmc
 import xbmcgui
 import xbmcvfs
 from bobbi_platform.capabilities import probe
-from bobbi_platform.android_ui import bundled_host
 from bobbi_platform.environment import load_config, private_path, save_config
 from bobbi_platform.i18n import tr as _plat_tr
 from bobbi_platform.kodi import rpc, standard_handoff
@@ -30,8 +29,6 @@ def existing_backend_state():
 
 def helper_state(path):
     from bobbi_platform.bt_setup import helper_state as configured_state
-    if bundled_host() and existing_backend_state() is None:
-        return 'android_builtin'
     return configured_state(xbmcvfs.translatePath, path)
 
 
@@ -57,9 +54,6 @@ def helper_status(path):
 
 
 def pair_helper(dialog, path):
-    if bundled_host():
-        from bobbi_platform.android_engine import show
-        return show(dialog)
     existing = existing_backend_state()
     if existing is not None:
         existing = existing_backend_status() or existing
@@ -549,9 +543,6 @@ def show_more_media(dialog):
 
 def run_check_updates(dialog):
     """Trigger immediate online update check; refuse cleanly during active playback."""
-    if bundled_host():
-        from bobbi_platform.android_ui import show_updates as android_updates
-        return android_updates(dialog)
     if xbmc.Player().isPlaying():
         dialog.ok(
             _tr(32016, '请先停止播放', 'Stop Playback First'),
@@ -584,9 +575,6 @@ def show_auto_update_policy(dialog):
 
 def show_updates(dialog):
     """Route user-requested maintenance; never update during playback."""
-    if bundled_host():
-        from bobbi_platform.android_ui import show_updates as android_updates
-        return android_updates(dialog)
     if xbmc.Player().isPlaying():
         dialog.ok(
             _tr(32016, '请先停止播放', 'Stop Playback First'),

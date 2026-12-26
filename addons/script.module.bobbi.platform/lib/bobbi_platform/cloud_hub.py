@@ -149,12 +149,7 @@ def connection_details(value, mounts):
 
 
 def _configure_cd2(dialog, value):
-    from .android_engine import available
-    if available():
-        from .android_preparation import show as configure
-        configure(dialog)
-    else:
-        dialog.textviewer(tr(None, '115 提前存片（CD2）', '115 Pre-stage (CD2)'), cd2_details(value['preparation']))
+    dialog.textviewer(tr(None, '115 提前存片（CD2）', '115 Pre-stage (CD2)'), cd2_details(value['preparation']))
 
 
 def _manage_library():

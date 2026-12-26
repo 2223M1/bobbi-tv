@@ -63,7 +63,6 @@ def steps(capabilities, library_root='', helper_state='not_paired', library_coun
     """Stable step IDs permit a simple remote-control menu and resumable UI."""
     kodi_ok = capabilities.get('standard_playback') is True
     helper_specs = {
-        'android_builtin': (32029, '已内置，选源时启动', 'Built-in'),
         'ready': (32030, '已连接', 'Connected'),
         'paired': (32031, '已配对，点此检查', 'Paired, check'),
         'not_paired': (32032, '尚未连接', 'Not paired'),
