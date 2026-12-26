@@ -28,7 +28,9 @@ def widgets(monkeypatch, tmp_path):
             return state.values
     monkeypatch.setitem(sys.modules, 'lib.db.pickle_db', SimpleNamespace(PickleDatabase=Database))
     monkeypatch.setitem(sys.modules, 'lib.db.file_history', SimpleNamespace(KEY='files'))
-    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(getSkinDir=lambda: 'skin.bobbi.cinema'))
+    state.pins = set()
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(getSkinDir=lambda: 'skin.bobbi.cinema',
+        getCondVisibility=lambda expression: expression in state.pins))
     window = SimpleNamespace(getProperty=lambda key: state.props.get(key, ''),
         setProperty=lambda key, value: state.props.update({key: value}))
     spec = importlib.util.spec_from_file_location('widget_local_test',
@@ -66,7 +68,18 @@ def test_quiet_home_does_not_requeue_a_published_change(widgets):
     service._offer({'emby_resume': '1'})
     service.tick()
     assert widgets.props == {'Bobbi.Rail.Revision.emby_resume': '2',
+                             'Bobbi.Rail.Revision.continue_watching': '2',
                              'Bobbi.Rail.Revision.personal_library': '1'}
+
+
+def test_one_merged_revision_after_server_and_history_changes_and_only_enabled_pins(widgets):
+    widgets.pins.add('Skin.HasSetting(BobbiPinned2)')
+    service = widgets.service
+    service._offer({'emby_resume': 'new', 'continue_watching': 'history'})
+    service.tick()
+    assert list(widgets.props) == ['Bobbi.Rail.Revision.emby_resume', 'Bobbi.Rail.Revision.pinned_2',
+                                    'Bobbi.Rail.Revision.continue_watching']
+    assert set(widgets.props.values()) == {'1'}
 
 
 def test_history_content_revision_changes_only_continue_row(widgets):

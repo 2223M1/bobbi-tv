@@ -193,16 +193,18 @@ class WidgetRefreshService:
             return
         if self.pending is not None:
             from lib.cinema.focus_anchor import bump
-            affected = set()
-            for key, value in self.pending.items():
-                if self.revisions.get(key) != value:
-                    affected.add(key)
-                    if key == 'emby_resume':
-                        affected.add('continue_watching')
-                        for slot in (1, 2):
-                            if xbmc.getCondVisibility(f'Skin.HasSetting(BobbiPinned{slot})'):
-                                affected.add(f'pinned_{slot}')
-            for key in sorted(affected):
+            affected = {key for key, value in self.pending.items() if self.revisions.get(key) != value}
+            if 'emby_resume' in affected:
+                affected.add('continue_watching')
+                for slot in (1, 2):
+                    if xbmc.getCondVisibility(f'Skin.HasSetting(BobbiPinned{slot})'):
+                        affected.add(f'pinned_{slot}')
+            # Invalidate the underlying server page before the merged Home
+            # row can request it. A local and remote change still cost one bump.
+            for key in sorted(affected, key=lambda name: (name == 'continue_watching', name)):
+                if not self._profile_current():
+                    self.pending = None
+                    return
                 bump(self.window, key)
             self.revisions.update(self.pending)
             self.pending = None  # Failed writes stay pending for the next owner tick.

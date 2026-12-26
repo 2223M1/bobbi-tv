@@ -23,6 +23,7 @@ from urllib.parse import urlencode, urlsplit
 
 from bobbi_core.bounded_http import AttemptHandle, open_connection
 from bobbi_core.server_ref import identifier
+from bobbi_core.library_contract import MAX_SOURCES
 from .pan_accounts import PanError
 
 WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
@@ -338,7 +339,7 @@ class EmbyInvalidationHub:
                 'next_ws_at': 0.0,
             }
             self._states[key] = st
-            while len(self._states) > 16:
+            while len(self._states) > MAX_SOURCES:
                 old_key, _ = self._states.popitem(last=False)
                 # A cancelled worker still owns its in-flight connection until
                 # its finally block exits. Keep it visible to close()/Host.
@@ -474,14 +475,19 @@ class EmbyInvalidationHub:
                 st['sync_state'] = 'synced'
             return self._snapshot_locked(st)
 
-    def ingest_ws_message(self, source_id, generation, expected_user_id, raw_text, *, provider='emby'):
-        """Invalidate views immediately. Never delete or write a catalogue row from a frame."""
+    @staticmethod
+    def _decode(raw_text):
         try:
-            msg = json.loads(raw_text)
+            value = json.loads(raw_text)
         except (ValueError, TypeError, RecursionError):
-            return False
-        if not isinstance(msg, dict):
-            return False
+            return {}
+        return value if isinstance(value, dict) else {}
+
+    def ingest_ws_message(self, source_id, generation, expected_user_id, raw_text, *, provider='emby'):
+        return self._ingest(source_id, generation, expected_user_id, self._decode(raw_text), provider)
+
+    def _ingest(self, source_id, generation, expected_user_id, msg, provider):
+        """Invalidate views immediately. Never delete or write a catalogue row from a frame."""
         if provider == 'plex':
             from .server_plex import notification
             hint = notification(msg, expected_user_id)
@@ -494,8 +500,16 @@ class EmbyInvalidationHub:
             data = msg.get('Data')
             if not isinstance(data, dict):
                 return False
-            if data.get('UserId') and data['UserId'] != expected_user_id:
-                return False
+            user_id = data.get('UserId')
+            if user_id != expected_user_id and (user_id is not None or kind == 'UserDataChanged'):
+                if provider != 'jellyfin' or not isinstance(user_id, str):
+                    return False
+                from uuid import UUID
+                try:
+                    if UUID(user_id) != UUID(expected_user_id):
+                        return False
+                except ValueError:
+                    return False
             changes = ()
             if kind == 'UserDataChanged':
                 rows = data.get('UserDataList')
@@ -624,7 +638,14 @@ class EmbyInvalidationHub:
                 return False
             holder.update(last_rx=self.clock(), ping_at=None)
             if kind == 'text':
-                self.ingest_ws_message(*key, holder['user_id'], data, provider=holder['provider'])
+                msg = self._decode(data)
+                if holder['provider'] != 'plex' and msg.get('MessageType') == 'ForceKeepAlive':
+                    timeout = msg.get('Data')
+                    if type(timeout) is int and 4 <= timeout <= 7200:
+                        holder['keepalive'] = timeout / 2
+                        holder['next_keepalive'] = self.clock()
+                    continue
+                self._ingest(*key, holder['user_id'], msg, holder['provider'])
             elif kind in ('pong', 'close'):
                 frame = build_ws_client_frame(0xA if kind == 'pong' else 0x8, data)
                 if not _ws_send_frame(sock, frame, stop, self._stop) or kind == 'close':
@@ -633,13 +654,19 @@ class EmbyInvalidationHub:
 
     def _step(self, key, stop, holder, ready):
         sock = holder['sock']
+        now = self.clock()
+        if 'next_keepalive' in holder and now >= holder['next_keepalive']:
+            # Jellyfin's application heartbeat is separate from RFC 6455 Ping.
+            frame = build_ws_client_frame(0x1, b'{"MessageType":"KeepAlive"}')
+            if not _ws_send_frame(sock, frame, stop, self._stop):
+                return False
+            holder['next_keepalive'] = now + holder['keepalive']
         if ready or (hasattr(sock, 'pending') and sock.pending()):
             try:
                 chunk = sock.recv(8192)
             except (BlockingIOError, ssl.SSLWantReadError, ssl.SSLWantWriteError):
                 return True
             return bool(chunk) and self._frames(key, stop, holder, chunk)
-        now = self.clock()
         if holder['ping_at'] is not None:
             return now - holder['ping_at'] < self.WS_IDLE_PONG_TIMEOUT_SECONDS
         if now - holder['last_rx'] >= self.WS_IDLE_PING_SECONDS:
