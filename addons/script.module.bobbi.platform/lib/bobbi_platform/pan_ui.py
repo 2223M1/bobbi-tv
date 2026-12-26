@@ -7,32 +7,16 @@ from threading import Event, Thread
 import time
 from uuid import uuid4
 
-from .pan_accounts import NAMES, ALL_NAMES, SERVER_PROVIDERS, PanError, scope
+from .pan_accounts import NAMES, ALL_NAMES, NAMES_EN, SERVER_PROVIDERS, PanError, scope
 from .runtime import call
 from .pan_providers import descriptor
 from . import cd2_mounts
 from .i18n import is_english, tr
 
-_EN_PROVIDER_NAMES = {
-    '115': '115',
-    'quark': 'Quark Drive',
-    'uc': 'UC Drive',
-    'aliyun': 'Aliyun Drive',
-    '123': '123 Pan',
-    '189': 'Tianyi Cloud',
-    '139': 'China Mobile Cloud',
-    'baidu': 'Baidu Netdisk',
-    'xunlei': 'Xunlei Drive',
-    'guangya': 'Guangya Drive',
-    'plex': 'Plex',
-    'jellyfin': 'Jellyfin',
-    'emby': 'Emby',
-}
-
 
 def provider_display_name(provider):
     if is_english():
-        return _EN_PROVIDER_NAMES.get(provider, ALL_NAMES.get(provider, str(provider)))
+        return NAMES_EN.get(provider, ALL_NAMES.get(provider, str(provider)))
     return ALL_NAMES.get(provider, str(provider))
 
 
@@ -504,6 +488,14 @@ def offline_tasks(row, dialog, monitor):
 def browse(row, dialog):
     import xbmc
     expected = scope(row['account'], row['provider'], authenticated=True)
+    if (row['provider'] in NAMES and 'entry_parent' not in row
+            and getattr(xbmc, 'getCondVisibility', lambda _: False)('System.HasAddon(plugin.video.bobbi.library)')):
+        from .pan_directory_ui import open_drive
+        try:
+            return open_drive(expected)
+        except (ValueError, OSError, RuntimeError, KeyError, TypeError) as error:
+            dialog.ok(tr(None, '目录暂不可用', 'Folder Temporarily Unavailable'), _failure(error))
+            return
     monitor = xbmc.Monitor()
     layout = descriptor(row['provider'])
     def frame(parent, title):
@@ -641,6 +633,11 @@ def browse(row, dialog):
 
 def choose_files(dialog):
     """Direct personal files, separate from account setup."""
+    import xbmc
+    has_addon = getattr(xbmc, 'getCondVisibility', None)
+    if has_addon and has_addon('System.HasAddon(plugin.video.bobbi.library)'):
+        xbmc.executebuiltin('ActivateWindow(Videos,plugin://plugin.video.bobbi.library/?action=native_files,return)')
+        return True
     en = is_english()
     try:
         mounted = bool(cd2_mounts.discover())

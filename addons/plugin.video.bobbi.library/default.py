@@ -1,6 +1,5 @@
 """Unified user-library entrypoint. All writes affect bobbi local settings only."""
 import sys
-import json
 from urllib.parse import parse_qsl, urlencode, urlsplit
 from uuid import uuid4
 import xbmc
@@ -15,12 +14,13 @@ from bobbi_platform.directory import DirectoryDelivery
 from bobbi_platform.emby_directory_fence import VISIBLE_PAGE_HANDOFF, profile_tag
 from bobbi_platform.kodi import standard_handoff
 from bobbi_platform.playback import selected_identity
-from bobbi_platform.library_listing import source_presentation, native_listing, local_listing, file_info
+from bobbi_platform.library_listing import source_presentation, local_listing, file_card, file_info
 
 PAGE_SIZE = 200
 SELECTION = 'bobbi.portable_selection'
 _CARD_DIRECTORIES = frozenset({
     'root', 'browse', 'catalog_search', 'emby_page', 'emby_search',
+    'native_files', 'pan_folder',
     't4_site', 't4_cat', 't4_search', 't4_detail',
 })
 
@@ -41,12 +41,14 @@ def _dispatch(handle, params):
     # Only the visible skin may consume this ticket. Waiting for a GUI
     # message after delivery can deadlock Kodi while Back stops this script.
     action = params.get('action', 'root')
-    if action == 'browse' and 'visit' in params:
+    if action in ('browse', 'native_files', 'pan_folder') and 'visit' in params:
         # The skin varies only the window entry URL. Never carry navigation
         # state into a provider request, pagination, or a playback identity.
         visit = params['visit']
         fields = set(params) - {'action', 'visit'}
-        if (fields not in ({'source'}, {'source', 'profile', 'revision'}) or len(visit) != 32
+        required = {'browse': ({'source'}, {'source', 'profile', 'revision'}),
+                    'native_files': (set(),), 'pan_folder': ({'entry'},)}
+        if (fields not in required[action] or len(visit) != 32
                 or any(c not in '0123456789abcdef' for c in visit)):
             _take_emby_page()
             raise LibraryError('INVALID_VALUE')
@@ -113,25 +115,27 @@ def _source_row(source, revision, profile, *, badge='', favourite=False, poster=
     return item(source.name, target, folder=folder, playable=False, label2=detail, properties=props, art=art)
 
 
-def listing_with_metadata(path, page, cancelled):
+def listing_with_metadata(path, page, cancelled, *, after=''):
     # Kodi already obtains size/date while listing SMB/NFS/WebDAV. A single
     # native listing replaces listdir + up to 200 separate remote Stat calls.
     if urlsplit(path).scheme not in ('smb', 'nfs', 'dav', 'davs'):
         try:
-            return local_listing(path, page=page, cancelled=cancelled)
+            return local_listing(path, page=page, cancelled=cancelled, after=after)
         except LibraryError:
             raise
         except OSError:
-            pass
-    try:
-        response = json.loads(xbmc.executeJSONRPC(json.dumps(dict(jsonrpc='2.0', id=1,
-            method='Files.GetDirectory', params=dict(directory=path, media='files',
-                properties=['size', 'lastmodified'], limits=dict(start=0, end=MAX_DIRECTORY_ITEMS + 1))))))
-        return native_listing(response, path)
-    except LibraryError:
-        raise
-    except (AttributeError, TypeError, ValueError, RuntimeError):
-        return directory_items(*xbmcvfs.listdir(path), pointers=True), {}
+            if after:
+                raise LibraryError('SOURCE_UNAVAILABLE') from None
+    from bobbi_platform.shared_directory import kodi_listing
+    return kodi_listing(path)
+
+
+def _drives_card():
+    target = route(action='native_files')
+    return item(_tr(32003, '我的网盘', 'Personal Cloud Drives'), target,
+                label2=_tr(32004, '浏览已连接的网盘，或使用已有 CD2 挂载',
+                           'Browse connected cloud drives or existing CD2 mounts'),
+                properties={'Bobbi.Library.Kind': 'native_pan', 'Bobbi.Library.Open': target})
 
 
 def execute(handle, params):
@@ -154,29 +158,51 @@ def execute(handle, params):
             xbmc.executebuiltin('RunScript(script.bobbi.setup,libraries)')
         elif manage_kind == 'media_server':
             xbmc.executebuiltin('RunScript(script.bobbi.setup,accounts,servers)')
+        elif manage_kind == 'drives':
+            from bobbi_platform.pan_ui import manage
+            manage(xbmcgui.Dialog())
+        elif manage_kind == 'cd2':
+            from bobbi_platform.library_ui import open_existing_cd2
+            open_existing_cd2()
         else:
             raise LibraryError('INVALID_VALUE')
         if handle >= 0:  # Compatibility for previously saved folder URLs.
             xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
         return
-    if action == 'native_files':
+    if action == 'pan_catalog' and handle < 0 and set(params) == {'action', 'entry'}:
+        from bobbi_platform.pan_directory_ui import add_folder
+        return add_folder(params['entry'])
+    if action in ('native_files', 'pan_folder') and handle >= 0:
+        from bobbi_platform.pan_directory_ui import execute as drives
+        _media_cards(handle)
+        return drives(handle, params, item, route)
+    if action == 'native_files' and params == {'action': action}:
+        # Older saved RunPlugin actions do not have a directory handle.
         from bobbi_platform.pan_ui import choose_files
         choose_files(xbmcgui.Dialog())
-        if handle >= 0:
-            xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
         return
     store = None
     try:
         binding = ProfileBinding()
-        store = Registry(binding.root() / 'libraries.sqlite3')
-        binding.require_current()
         rows = []
         stopped = xbmc.Monitor().abortRequested
+        observed = None
+        def current():
+            if not binding.is_current():
+                return False
+            try:
+                return observed is None or store.source_snapshot(observed[0].id) == observed
+            except LibraryError:
+                return False
         listing_owner = DirectoryDelivery(
             lambda batch: xbmcplugin.addDirectoryItems(handle, batch, len(batch)),
             lambda ok: xbmcplugin.endOfDirectory(handle, succeeded=ok, cacheToDisc=False),
-            stopped, binding.is_current, probe=lambda: xbmcplugin.addDirectoryItems(handle, [], 0))
+            stopped, current, probe=lambda: xbmcplugin.addDirectoryItems(handle, [], 0))
         aborted = listing_owner.cancelled
+        if params == {'action': 'home_drives'}:
+            return listing_owner.publish([_drives_card()])
+        store = Registry(binding.root() / 'libraries.sqlite3')
+        binding.require_current()
         category = _tr(32000, '云盘与片库', 'Cloud & Libraries')
         if action == 'root':
             if set(params) - {'action', 'kind'}:
@@ -193,9 +219,7 @@ def execute(handle, params):
                 for source, revision, _ in sources:
                     favourite, poster = cards.get(source.id, (False, ''))
                     rows.append(_source_row(source, revision, profile, favourite=favourite, poster=poster))
-                rows.append(item(_tr(32003, '我的网盘', 'Personal Cloud Drives'), route(action='native_files'), False, playable=False,
-                    label2=_tr(32004, '浏览已连接的网盘，或使用已有 CD2 挂载', 'Browse connected cloud drives or existing CD2 mounts'),
-                    properties={'Bobbi.Library.Kind': 'native_pan'}))
+                rows.append(_drives_card())
                 rows.append(item(_tr(32005, '影视海报库', 'Poster Library'), 'plugin://plugin.video.bobbi/?action=personal_catalog',
                     label2=_tr(32006, '已刮削电影、剧集与多版本片源', 'Indexed movies, series, and multi-release files'),
                     properties={'Bobbi.Library.Kind': 'personal_catalog'}))
@@ -216,7 +240,7 @@ def execute(handle, params):
             't4_site', 't4_cat', 't4_search', 't4_detail', 't4_play', 't4_line_queue',
         ):
             source_id = params.get('source', '')
-            if action in ('play', 'play_pointer', 'catalog_search'):
+            if action in ('play', 'play_pointer', 'catalog_search', 'browse'):
                 source, revision = store.source_snapshot(source_id)
             else:
                 source = store.get(source_id)
@@ -248,6 +272,10 @@ def execute(handle, params):
                 if handle >= 0:
                     xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
                 return
+            if source.kind == 'vfs':
+                if 'rev' in params and params['rev'] != revision:
+                    raise LibraryError('CATALOG_AUTHORITY_CHANGED')
+                observed = source, revision
             relative = relative_path(params.get('relative', ''))
             category = source.name + (' / ' + relative if relative else '')
             if action in ('play', 'play_pointer'):
@@ -322,9 +350,13 @@ def execute(handle, params):
                 else:
                     # A forged route must not invoke a script/.strm even if
                     # that file is present beneath a user-selected directory.
-                    if not relative or not directory_items([], [relative.rsplit('/', 1)[-1]]):
+                    if not relative:
                         raise LibraryError('INVALID_MEDIA_URL')
                     url, title = joined_path(source, relative), relative.rsplit('/', 1)[-1]
+                    if not directory_items([], [title]):
+                        from bobbi_core.disc_media import disc_entry
+                        if not disc_entry(url):
+                            raise LibraryError('INVALID_MEDIA_URL')
                 identity = selected_identity(source.id + '\n' + url)
                 def ready():
                     return (not xbmc.Monitor().abortRequested()
@@ -341,9 +373,15 @@ def execute(handle, params):
                 offset = int(params.get('offset', '0'))
             except ValueError:
                 raise LibraryError('INVALID_VALUE') from None
-            if offset < 0 or offset >= MAX_DIRECTORY_ITEMS or offset % PAGE_SIZE:
+            after = params.get('after', '')
+            network = source.kind == 'vfs' and urlsplit(source.location).scheme in ('smb', 'nfs', 'dav', 'davs')
+            if after and (source.kind != 'vfs' or network
+                          or after[0] not in 'df' or not relative_path(after[1:]) or '/' in after or not offset):
                 raise LibraryError('INVALID_VALUE')
-            page = slice(offset, offset + PAGE_SIZE)
+            if offset < 0 or (offset >= MAX_DIRECTORY_ITEMS and not after) or (not network and offset % PAGE_SIZE):
+                raise LibraryError('INVALID_VALUE')
+            page = slice(0, PAGE_SIZE) if after else slice(offset, offset + PAGE_SIZE)
+            next_offset = None
             if source.kind == 'catalog':
                 needle = term.strip().casefold() if searched else ''
                 listing = ([e for e in source.items if needle in e.title.casefold()]
@@ -360,30 +398,37 @@ def execute(handle, params):
                 # folders must keep directory syntax, including local FUSE.
                 if not path.endswith(('/', '\\')):
                     path += '\\' if '\\' in path else '/'
-                if not xbmcvfs.exists(path):
-                    raise LibraryError('SOURCE_UNAVAILABLE')
-                listing, metadata = listing_with_metadata(path, page, aborted)
-                artwork = getattr(metadata, 'artwork', {})
+                remote = None
+                if network:
+                    from bobbi_platform.shared_directory import read_page
+                    remote = read_page(binding, source.id, revision, relative, offset, PAGE_SIZE, aborted)
+                if remote is not None:
+                    listing, metadata, next_offset = remote
+                    page = slice(0, PAGE_SIZE)
+                else:
+                    if not xbmcvfs.exists(path):
+                        raise LibraryError('SOURCE_UNAVAILABLE')
+                    listing, metadata = listing_with_metadata(path, page, aborted, **({'after': after} if after else {}))
                 for folder, name in listing[page]:
                     if aborted():
                         break
-                    child = relative + '/' + name if relative else name
+                    child, card = file_card(path, relative, folder, name, metadata)
                     play_action = 'play_pointer' if name.lower().endswith('.strm') else 'play'
-                    rows.append(item(name, route(action='browse' if folder else play_action,
-                        source=source.id, relative=child), folder, info=metadata.get(name) if not folder else None,
-                        art=artwork.get(name)))
-            if not aborted() and len(listing) > offset + PAGE_SIZE:
+                    target = route(action='browse' if card['folder'] else play_action,
+                                   source=source.id, rev=revision, relative=child)
+                    rows.append(item(target=target, **card))
+            if not aborted() and (next_offset is not None or len(listing) > page.stop):
                 more = dict(params) if searched else dict(action='browse', source=source.id, relative=relative)
-                rows.append(item(_tr(32009, '下一页', 'Next Page'), route(**dict(more, offset=offset + PAGE_SIZE)),
+                if source.kind == 'vfs':
+                    more['rev'] = revision
+                    if getattr(metadata, 'after', ''):
+                        more['after'] = metadata.after
+                rows.append(item(_tr(32009, '下一页', 'Next Page'), route(**dict(more, offset=next_offset or offset + PAGE_SIZE)),
                                  properties={'Bobbi.NextPage': 'true'}))
             if not listing and searched:
                 category = source.name + ' · ' + _tr(None, '没有匹配的影片', 'No matching titles')
             elif not listing and not widget and not aborted():
-                xbmcgui.Dialog().ok(
-                    _tr(32010, '没有找到视频', 'No Videos Found'),
-                    _tr(32011, '目录可能为空或无法读取。请到“管理片库来源”检查连接。',
-                        'Folder may be empty or unreadable. Check the connection in "Manage Library Sources".'),
-                )
+                category += ' · ' + _tr(32010, '没有找到视频', 'No Videos Found')
         else:
             raise LibraryError('INVALID_VALUE')
         if aborted():

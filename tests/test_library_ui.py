@@ -72,6 +72,86 @@ def test_smb_wizard_uses_hidden_password_and_saves_after_confirmation(context):
     assert 'secret-test-value' not in str(context.shown)
 
 
+def test_saved_share_discovery_is_passive_deduplicated_and_discards_embedded_credentials(context, monkeypatch):
+    calls = []
+    def rpc(request):
+        body = json.loads(request)
+        assert body['method'] == 'Files.GetSources'
+        calls.append(body['params']['media'])
+        assert body['params']['limits'] == {'start': 0, 'end': 64}
+        return json.dumps({'result': {'sources': [
+            {'file': 'smb://old:do-not-show@nas.home/Films', 'label': 'do-not-show'},
+            {'file': 'davs://box.home/Media%20folder/'},
+            {'file': 'davs://box.home/unsafe?token=do-not-show'},
+            {'file': 'plugin://do-not-show/'},
+            {'file': 'smb://nas.home/Films'},
+            {'file': '/storage/video'}
+        ]}})
+    monkeypatch.setattr(sys.modules['xbmc'], 'executeJSONRPC', rpc, raising=False)
+    context.vfs.listdir = context.vfs.exists = lambda *_: pytest.fail('Discovery probed a share')
+    context.selections = [0]
+    context.inputs = ['']
+    context.confirmations = [True]
+    assert ui.add_source(context.dialog, context.vfs, context.store, kind_key='saved_shares')
+    assert calls == ['video', 'files']
+    assert context.shown[0][1] == ['SMB · nas.home/Films', 'WebDAV HTTPS · box.home/Media folder']
+    assert 'do-not-show' not in str(context.shown)
+    source, = context.store.sources()
+    assert source.location == 'smb://nas.home/Films/' and not source.username and not source.password
+
+
+def test_saved_shares_do_not_publish_or_save_after_profile_switch(context, monkeypatch):
+    def rpc(request):
+        context.vfs.translatePath = lambda _: str(context.path.parent / 'other')
+        return json.dumps({'result': {'sources': [{'file': 'davs://box.home/Films/'}]}})
+    monkeypatch.setattr(sys.modules['xbmc'], 'executeJSONRPC', rpc, raising=False)
+    with pytest.raises(ValueError, match='PROFILE_CHANGED'):
+        ui.add_source(context.dialog, context.vfs, context.store, kind_key='saved_shares')
+    assert not context.shown and not context.store.sources()
+
+
+@pytest.mark.parametrize('location,lane', [
+    ('/media/local', 'local'), ('/media/mounted/sub', 'mount'),
+    ('smb://nas.home/Films', 'network'), ('davs://box.home/Movies', 'network')])
+@pytest.mark.parametrize('accept', [True, False])
+def test_optional_poster_scan_requires_explicit_choice_and_original_scope(context, monkeypatch, location, lane, accept):
+    from bobbi_platform import runtime
+    from bobbi_core.typed_ref import request_scope
+    source = vfs_source('Movies', location)
+    (context.path.parent / 'runtime.json').touch()
+    monkeypatch.setattr(ui.cd2_mounts, 'discover', lambda: ('/media/mounted',))
+    kind = 'mounted_path' if lane == 'mount' else lane + '_path'
+    scope = dict(source_id=source.id, reference_kind=kind, generation='a' * 64, namespace='b' * 64)
+    calls = []
+    def rpc(action, body, **kw):
+        calls.append((action, body))
+        return scope if action.endswith('_scope') else dict(task_id='c' * 32)
+    monkeypatch.setattr(runtime, 'bind_call', lambda path: rpc)
+    context.confirmations = [True, accept]
+    assert ui.confirm_folder(context.dialog, context.store, source)
+    assert context.store.get(source.id) == source
+    expected = [('catalog_' + lane + '_scope', dict(source_id=source.id)),
+                ('catalog_' + lane + '_scan', request_scope(scope))]
+    assert calls == (expected if accept else [])
+    assert not context.confirmations
+
+
+def test_source_changed_at_poster_prompt_never_starts_scan(context, monkeypatch):
+    from bobbi_platform import runtime
+    source = vfs_source('My NAS', 'smb://nas.home/Films')
+    (context.path.parent / 'runtime.json').touch()
+    calls = []
+    def rpc(action, body):
+        calls.append(action)
+        context.store.save(replace(source, name='Changed'))
+        return dict(source_id=source.id, reference_kind='network_path')
+    monkeypatch.setattr(runtime, 'bind_call', lambda _: rpc)
+    context.confirmations = [True, True]
+    assert ui.confirm_folder(context.dialog, context.store, source)
+    assert calls == ['catalog_network_scope']
+    assert context.store.get(source.id).name == 'Changed'
+
+
 @pytest.mark.parametrize('selection,url', [(0, 'nas.local/Movies'), (2, 'https://nas.example/dav/')])
 @pytest.mark.parametrize('credentials', [[None], ['user', None]])
 def test_cancelled_credentials_abort_without_confirmation_or_remote_io(context, selection, url, credentials):

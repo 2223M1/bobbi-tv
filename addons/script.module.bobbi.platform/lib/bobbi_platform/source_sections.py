@@ -44,6 +44,7 @@ def setup(local, mounted):
                                    _t('可添加 %d 个站点', '%d sites available') % len(local), 'puzzle'),)))
     groups.append(Section('more', _t('更多方式', 'More Options'),
                           _t('按来源类型添加。', 'Choose a source type.'), 'sliders', (
+        Row('saved_shares', _t('查找 Kodi 已保存的共享', 'Find saved Kodi shares'), 'SMB · NFS · WebDAV', 'search'),
         Row('source_library', _t('连接源库', 'Connect a source library'), _t('将源库加入影片搜索', 'Include the library in searches'), 'search'),
         Row('t4', _t('小雅与 TVBox', 'Xiaoya and TVBox'), _t('添加订阅或选择配置文件', 'Add a subscription or select a file'), 'stack'),
         Row('share_code', _t('使用分享码', 'Use a library code'), _t('从 WebDAV 导入共享片库', 'Import a shared library from WebDAV'), 'person'),

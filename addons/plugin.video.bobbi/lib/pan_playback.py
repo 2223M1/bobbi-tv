@@ -42,6 +42,17 @@ def _emby_offset(saved, history, stamp):
     return saved['position'] if 0 < saved['position'] < (saved['duration'] or 864001) else 0
 
 
+def _drive_offset(history, binding):
+    """Resume only the original observation under the freshly claimed history writer."""
+    if history:
+        saved = _history_record(history['file_ref']['id'], binding)
+        if (saved and saved.get('sequence') == 0 and saved.get('completion_reason') != 'NATURAL_EOF'
+                and all(saved.get(key) == history[key] for key in ('file_ref', 'generation', 'session_id'))
+                and 0 < saved['position'] < (saved['duration'] or 864001)):
+            return saved['position']
+    raise PanError('PAN_FILE_CHANGED')
+
+
 def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adapter=None):
     import xbmc
     import xbmcgui
@@ -49,8 +60,19 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
     from bobbi_core.playback_request import context, data_identity
     from bobbi_platform.pan_ui import _failure
 
+    vfs = params.get('action') == 'pan_vfs_play'
     ticket = params.get('ticket')
-    if type(ticket) is not str or not re.fullmatch('[0-9a-f]{32}', ticket):
+    if vfs:
+        import sys
+        import xbmcplugin
+        handle = int(sys.argv[1])
+        if handle < 0:
+            return
+        if (set(params) - {'resume'} != {'action', 'entry'} or params.get('resume', 'true') != 'true'
+                or type(params['entry']) is not str
+                or not re.fullmatch('[0-9a-f]{32}', params['entry'])):
+            return xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
+    elif type(ticket) is not str or not re.fullmatch('[0-9a-f]{32}', ticket):
         return
     expected = owner = player = failure = fallback = None
     native = False
@@ -67,6 +89,12 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
         native = playback_adapter == 'native'
         if reservation is not None:
             owner, expected = reservation['owner'], reservation['account']
+        if vfs:
+            # Yatse and Kodi may retain a directory while browsing. Mint the
+            # single-use ticket on selection, never for every visible file.
+            ticket = call('pan_directory', dict(play=params['entry']))['ticket']
+            if type(ticket) is not str or not re.fullmatch('[0-9a-f]{32}', ticket):
+                raise PanError('PAN_REPLY_INVALID')
         claimed = call('pan_claim_play', {'ticket': ticket})
         expected = scope(claimed['account'], authenticated=True)
         selected = claimed['selected']
@@ -88,13 +116,15 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
             _pan_file=True, _pan_locator=stable_locator, url=stable_locator,
             title=selected['name'], source_title=selected['name'], size=selected['size'],
             mode='file', ids={}, file_evidence='USER_CONFIRMED_FILE',
-            selection_policy='exact', direct_playback_handoff=True)
+            selection_policy='exact', direct_playback_handoff=not vfs)
         if claimed.get('history') is not None:
             history = claimed['history']
             if (file_ref is None or type(history) is not dict
                     or set(history) != {'generation', 'session_id'}):
                 raise PanError('PAN_REPLY_INVALID')
             data['_file_history'] = dict(history, file_ref=file_ref)
+        if vfs and params.get('resume') == 'true':
+            data['_file_resume_position'] = _drive_offset(data.get('_file_history'), binding)
         if reservation is not None:
             data['_file_resume_position'] = reservation['position']
             if reservation['position'] == 0:
@@ -187,6 +217,11 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
             failure = _failure(error)
     finally:
         progress.close()
+        if vfs and not (player and player._resolution_answered):
+            try:
+                xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
+            except RuntimeError:
+                pass  # Kodi already closed this resolver.
         if expected is not None and call is not None and not (player and player._resolution_answered):
             cancelled.set()
             try:
@@ -202,7 +237,11 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
                 pass  # Scoped cancellation only; never global Stop/playlist changes.
     # A modal dialog can remain open indefinitely. Retire this selection before
     # waiting for acknowledgement; never leave its stream/owner pending behind it.
-    if failure is not None:
+    if failure is not None and vfs:
+        notify = getattr(xbmcgui.Dialog(), 'notification', None)
+        if notify and not monitor.abortRequested():
+            notify(_msg(None, '未打开网盘文件', 'Could Not Play Drive File'), failure)
+    elif failure is not None:
         xbmcgui.Dialog().ok('未打开网盘文件', failure)
     if fallback is not None:
         binding.require_current()

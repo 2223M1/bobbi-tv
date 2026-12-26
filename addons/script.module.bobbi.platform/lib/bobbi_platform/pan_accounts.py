@@ -22,6 +22,22 @@ NAMES = dict(PROVIDERS)
 SERVER_PROVIDERS = (('plex', 'Plex'), ('jellyfin', 'Jellyfin'), ('emby', 'Emby'))
 ALL_NAMES = dict(PROVIDERS + SERVER_PROVIDERS)
 
+NAMES_EN = {
+    '115': '115',
+    'quark': 'Quark Drive',
+    'uc': 'UC Drive',
+    'aliyun': 'Aliyun Drive',
+    '123': '123 Pan',
+    '189': 'Tianyi Cloud',
+    '139': 'China Mobile Cloud',
+    'baidu': 'Baidu Netdisk',
+    'xunlei': 'Xunlei Drive',
+    'guangya': 'Guangya Drive',
+    'plex': 'Plex',
+    'jellyfin': 'Jellyfin',
+    'emby': 'Emby',
+}
+
 # Only these local categories may cross IPC. Never forward an upstream body
 # or arbitrary exception text merely because it starts with PAN_.
 PUBLIC_ERRORS = frozenset((

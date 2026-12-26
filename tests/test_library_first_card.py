@@ -40,7 +40,7 @@ def test_both_library_indexes_publish_once_without_a_gui_round_trip(grid, params
     assert grid.plugin.ended == [((17,), {'succeeded': True, 'cacheToDisc': False})]
 
 
-@pytest.mark.parametrize('action', ['browse', 't4_search', 'emby_page', 'emby_search', 'catalog_search'])
+@pytest.mark.parametrize('action', ['browse', 'native_files', 'pan_folder', 't4_search', 'emby_page', 'emby_search', 'catalog_search'])
 def test_deliveries_even_for_the_same_url_have_separate_tickets(grid, monkeypatch, action):
     delivered = []
     def publish(handle, params):
@@ -80,7 +80,8 @@ def test_explicit_card_reentry_does_not_reuse_a_cancelled_folder_or_leak_to_chil
     rows = grid.plugin.rows
     url, card, folder = rows[1]
     assert folder and card.properties['Bobbi.Library.Open'] == url
-    assert all('Bobbi.Library.Open' not in row.properties for _, row, _ in rows[:1] + rows[2:])
+    assert rows[2][1].properties['Bobbi.Library.Open'] == rows[2][0]
+    assert all('Bobbi.Library.Open' not in row.properties for _, row, _ in rows[:1] + rows[3:])
     target = dict(action='browse', source=grid.plugin.source.id)
     assert grid.addon.route(**target) == url
     received = []
@@ -88,6 +89,17 @@ def test_explicit_card_reentry_does_not_reuse_a_cancelled_folder_or_leak_to_chil
     for _ in range(3):
         grid.addon._dispatch(17, dict(target, visit=grid.properties['Bobbi.FirstCard']))
     assert received == [(17, target)] * 3
+
+
+@pytest.mark.parametrize('params', [dict(action='native_files'), dict(action='pan_folder', entry='e' * 32)])
+def test_personal_drives_consume_only_the_skin_visit_ticket(grid, monkeypatch, params):
+    received = []
+    monkeypatch.setattr(grid.addon, 'execute', lambda h, p: received.append((h, p)))
+    grid.addon._dispatch(17, dict(params, visit='a' * 32))
+    assert received == [(17, params)]
+    assert grid.properties['Bobbi.FirstCard']
+    with pytest.raises(grid.addon.LibraryError):
+        grid.addon._dispatch(17, dict(params, visit='a' * 32, relative='ignored'))
 
 
 @pytest.mark.parametrize('fields', [{'visit': 'bad'}, {'visit': 'x'*32},

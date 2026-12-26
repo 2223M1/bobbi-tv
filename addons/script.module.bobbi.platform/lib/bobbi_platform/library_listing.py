@@ -1,9 +1,11 @@
 """Presentation-only library metadata; never fetch media or expose credentials."""
 from datetime import datetime
+from heapq import nsmallest
 import os
 import stat
 from urllib.parse import unquote, urlsplit
 
+from bobbi_core.library_contract import directory_item
 from .libraries import LibraryError, MAX_DIRECTORY_ITEMS, directory_items
 
 
@@ -12,6 +14,8 @@ class _LocalMetadata(dict):
     def __init__(self):
         super().__init__()
         self.artwork = {}
+        self.discs = {}
+        self.after = ''
 
 
 _ART_EXTENSIONS = ('.jpg', '.png', '.webp')
@@ -126,12 +130,161 @@ def native_listing(response, path):
         (dirs if folder else files).append(name)
         if not folder:
             metadata[name] = file_info(row.get('size'), row.get('lastmodified'))
-    return directory_items(dirs, files, pointers=True), metadata
+    return media_listing(path, dirs, files), metadata
 
 
-def local_listing(path, *, page=slice(None), cancelled=lambda: False):
-    """Sort all names, then stat only visible video files and their sidecars."""
-    dirs, files, metadata, images = [], {}, _LocalMetadata(), {}
+def media_listing(path, directories, files):
+    """Collapse only a known disc navigation entry in the current VFS response."""
+    if path.rstrip('/\\').lower().endswith(('/bdmv', '/video_ts', '\\bdmv', '\\video_ts')):
+        from bobbi_core.disc_media import disc_entry
+        entries = [name for name in files if directory_item(True, name) and disc_entry(path.rstrip('/\\') + '/' + name)]
+        if len(entries) == 1:
+            return ((False, entries[0]),)
+    return directory_items(directories, files, pointers=True)
+
+
+def file_card(path, relative, folder, name, metadata):
+    """Present sidecar titles while routing only the original child."""
+    from bobbi_core.catalog_display import filename_specs, size_label
+    marker = getattr(metadata, 'discs', {}).get(name)
+    child = (relative + '/' if relative else '') + (marker or name)
+    art = getattr(metadata, 'artwork', {}).get(name)
+    if folder and not marker:
+        return child, dict(label=name, folder=True, art=art)
+    info = dict(metadata.get(name) or {})
+    label = info.get('title') or name
+    details = []
+    if marker or name.lower() in ('index.bdmv', 'video_ts.ifo'):
+        disc = 'Blu-ray' if child.lower().endswith('.bdmv') else 'DVD'
+        label = info.get('title') or unquote(path.rstrip('/\\').replace('\\', '/').rsplit('/', 1)[-1])
+        if not marker or not label or label.casefold() in ('bdmv', 'video_ts'):
+            label = info.get('title') or disc
+        info.pop('size', None)  # The index size is not the movie size.
+        details.append(disc)
+    elif label != name:
+        details.append(name)
+    details.extend([filename_specs(name), size_label(info.get('size'))])
+    return child, dict(label=label, folder=False, label2=' · '.join(filter(None, details)), info=info, art=art)
+
+
+def _path(path, name):
+    return os.path.join(path, name.encode('utf-8') if isinstance(path, bytes) else name)
+
+
+def _name(entry):
+    try:
+        return entry.name.decode('utf-8') if isinstance(entry.name, bytes) else entry.name
+    except UnicodeDecodeError:
+        return ''  # Invalid byte names cannot form a Kodi UTF-8 route.
+
+
+def _order(folder, name):
+    return not folder, name.casefold(), name
+
+
+def _disc_file(root, folder):
+    candidates = {'bdmv': ('index.bdmv', 'INDEX.BDMV'),
+                  'video_ts': ('VIDEO_TS.IFO', 'video_ts.ifo')}.get(folder.casefold(), ())
+    for marker in candidates:
+        try:
+            folder_path = _path(root, folder)
+            if not _local_art_root(folder_path):
+                return ''
+            info = os.lstat(_path(folder_path, marker))
+            if _ordinary_file(info) and info.st_size > 0:
+                return folder + '/' + marker
+        except OSError:
+            continue
+    return ''
+
+
+def _sidecars(root, visible, candidates, metadata, cancelled, fallback):
+    """One visible page. Metadata is optional and cannot select a file or fetch a URL."""
+    if not candidates:
+        return
+    stems = {name: name if folder else name.rsplit('.', 1)[0] for folder, name in visible}
+    wanted = {stem.casefold() + suffix for stem in stems.values()
+              for suffix in ('', '-poster', '-thumb', '-fanart')}
+    if fallback:
+        wanted.update(('movie', 'poster', 'fanart'))
+    images, documents = {}, {}
+    for entry in candidates:
+        if cancelled():
+            return
+        name = _name(entry)
+        key = name.casefold()
+        if (key.rsplit('.', 1)[0] not in wanted or not name.isprintable()
+                or any(c in name for c in '/\\:|?')):
+            continue
+        try:
+            info = entry.stat(follow_symlinks=False)
+            if _ordinary_file(info):
+                if key.endswith('.nfo'):
+                    documents[key] = (name, info.st_size) if key not in documents else None
+                else:
+                    images[key] = name if key not in images else None
+        except OSError:
+            continue
+    if not images and not documents:
+        return
+    safe = _local_art_root(root)
+    if not safe:
+        return
+    if images:
+        metadata.artwork = _local_artwork(safe, visible, images)
+        if fallback:
+            art = metadata.artwork.setdefault(fallback, {})
+            for key in ('poster', 'fanart'):
+                match = next((images[key + ext] for ext in _ART_EXTENSIONS if images.get(key + ext)), None)
+                if match:
+                    art.setdefault(key, os.path.join(safe, match))
+            if 'poster' in art:
+                art.setdefault('thumb', art['poster'])
+    if not documents or not _local_storage(safe):
+        return
+    from .local_sidecars import read_nfo
+    remaining = 2 * 1024 * 1024
+    for folder, name in visible:
+        if cancelled():
+            return
+        if (folder and name not in metadata.discs) or name.lower().endswith('.strm'):
+            continue
+        document = documents.get(stems[name].casefold() + '.nfo')
+        if not document and name == fallback:
+            document = documents.get('movie.nfo')
+        if document and 0 < document[1] <= remaining:
+            remaining -= document[1]
+            data = read_nfo(_path(root, document[0]))
+            if data:
+                metadata.setdefault(name, {}).update({
+                    k: data[k] for k in ('title', 'year', 'season', 'episode') if data.get(k) is not None})
+
+
+def _local_storage(path):
+    """No NFO body reads on mounted network or cloud filesystems."""
+    if os.name != 'posix':
+        return True
+    try:
+        from .cd2_mounts import MAX_BYTES
+        with open('/proc/self/mountinfo', encoding='utf-8') as stream:
+            raw = stream.read(MAX_BYTES + 1)
+        if len(raw) > MAX_BYTES:
+            return False
+        for line in raw.splitlines():
+            mount, _, kind = line.partition(' - ')
+            if kind.startswith(('fuse', 'nfs', 'cifs', 'smb', 'dav', '9p')):
+                prefix = mount.split()[4].replace(r'\040', ' ')
+                if path.rstrip('/') == prefix or path.startswith(prefix.rstrip('/') + '/'):
+                    return False
+        return True
+    except (OSError, IndexError, UnicodeError):
+        return False
+
+
+def local_listing(path, *, page=slice(None), cancelled=lambda: False, after=''):
+    """Keep only the requested sort window and one lookahead. No directory-wide stat."""
+    metadata, sidecars, discs = _LocalMetadata(), [], []
+    start = _order(after[:1] == 'd', after[1:]) if after else None
     # Embedded CE Python can use an ASCII filesystem codec. Kodi paths and
     # cloud filenames are UTF-8; a bytes scan avoids surrogate-escaped names
     # and also lets users enter a Chinese-named child directory. Windows keeps
@@ -139,52 +292,84 @@ def local_listing(path, *, page=slice(None), cancelled=lambda: False):
     scan_path = os.fspath(path)
     if os.name == 'posix' and isinstance(scan_path, str):
         scan_path = scan_path.encode('utf-8')
-    with os.scandir(scan_path) as entries:
+    ending = os.fspath(path)
+    ending = ending.decode('utf-8') if isinstance(ending, bytes) else ending
+    parent = ending.rstrip('/\\').replace('\\', '/').rsplit('/', 1)[-1].casefold()
+
+    def candidates(entries):
+        companions = []
         for index, entry in enumerate(entries):
             if index % 64 == 0 and cancelled():
-                return (), metadata
-            if index >= MAX_DIRECTORY_ITEMS:
+                return
+            if page.stop is None and index >= MAX_DIRECTORY_ITEMS:
                 raise LibraryError('DIRECTORY_TOO_LARGE')
-            try:
-                name = entry.name.decode('utf-8') if isinstance(entry.name, bytes) else entry.name
-            except UnicodeDecodeError:
-                continue  # Invalid byte names cannot form a Kodi UTF-8 route.
-            if entry.is_dir():
-                dirs.append(name)
-            else:
-                files[name] = entry
-    listing = directory_items(dirs, list(files), pointers=True)
+            name = _name(entry)
+            if not name or (hasattr(entry, 'is_symlink') and entry.is_symlink()):
+                continue
+            folder = entry.is_dir()
+            if folder and name.casefold() in ('certificate', 'audio_ts'):
+                companions.append((name, entry))
+                continue
+            if folder and name.casefold() in ('bdmv', 'video_ts'):
+                relative = _disc_file(scan_path, name)
+                if relative:
+                    metadata.discs[name] = relative
+            if not folder and name.lower().endswith(_ART_EXTENSIONS + ('.nfo',)):
+                if len(sidecars) <= MAX_DIRECTORY_ITEMS:
+                    sidecars.append(entry)
+                continue
+            if not folder and (parent, name.casefold()) in (('bdmv', 'index.bdmv'), ('video_ts', 'video_ts.ifo')):
+                discs.append(entry)
+                continue
+            if directory_item(folder, name, pointers=True):
+                key = _order(folder, name)
+                if not start or key > start:
+                    yield key, entry
+        # Suppress companion folders only when a matching disc index exists.
+        present = {name.casefold() for name in metadata.discs}
+        for name, entry in companions:
+            sibling = 'bdmv' if name.casefold() == 'certificate' else 'video_ts'
+            key = _order(True, name)
+            if sibling not in present and (not start or key > start):
+                yield key, entry
+
+    with os.scandir(scan_path) as entries:
+        window = nsmallest((page.stop or MAX_DIRECTORY_ITEMS) + 1, candidates(entries), key=lambda row: row[0])
+    if cancelled():
+        return (), metadata
+    if len(discs) == 1:
+        info = discs[0].stat(follow_symlinks=False)
+        if _ordinary_file(info) and info.st_size > 0:
+            return ((False, _name(discs[0])),), metadata
+    listing = tuple((not is_file, name) for (is_file, _, name), _ in window)
     visible = listing[page]
-    for folder, name in visible:
+    if page.stop and len(listing) > page.stop and visible:
+        folder, name = visible[-1]
+        metadata.after = ('d' if folder else 'f') + name
+    for (is_file, _, name), entry in window[page]:
         if cancelled():
             return (), metadata
-        if not folder:
+        if is_file:
             try:
-                info = files[name].stat()
+                info = entry.stat()
                 metadata[name] = file_info(info.st_size, datetime.fromtimestamp(info.st_mtime).isoformat())
             except (OSError, ValueError, OverflowError):
                 pass
-
-    # Match case-insensitively, but never choose between ambiguous images.
-    # Validate each matching sidecar without following a symlink or junction.
-    stems = {name.casefold() if folder else name.rsplit('.', 1)[0].casefold()
-             for folder, name in visible}
-    wanted = {stem + suffix for stem in stems for suffix in ('', '-poster', '-thumb', '-fanart')}
-    for name, entry in files.items():
-        if not name.lower().endswith(_ART_EXTENSIONS):
-            continue
-        key = name.casefold()
-        if key.rsplit('.', 1)[0] not in wanted or not name.isprintable() or any(c in name for c in '/\\:|?'):
-            continue
-        if cancelled():
-            return (), metadata
-        try:
-            if _ordinary_file(entry.stat(follow_symlinks=False)):
-                images[key] = name if key not in images else None
-        except OSError:
-            pass
-    if images:
-        root = _local_art_root(scan_path)
-        if root:
-            metadata.artwork = _local_artwork(root, visible, images)
+    fallback = ''
+    if len(metadata.discs) == 1:
+        disc = next(iter(metadata.discs))
+        if (True, disc) in visible:
+            fallback = disc
+    elif not after and len(listing) == 1 and not listing[0][0] and visible:
+        fallback = listing[0][1]
+    if len(sidecars) > MAX_DIRECTORY_ITEMS:
+        # Huge poster folders get one more read of names, never 10,000 extra stats.
+        sidecars.clear()
+        with os.scandir(scan_path) as entries:
+            selected = (entry for entry in entries if _name(entry).lower().endswith(_ART_EXTENSIONS + ('.nfo',)))
+            _sidecars(scan_path, visible, selected, metadata, cancelled, fallback)
+    else:
+        _sidecars(scan_path, visible, sidecars, metadata, cancelled, fallback)
+    if cancelled():
+        return (), _LocalMetadata()
     return listing, metadata

@@ -68,6 +68,7 @@ class Host:
         self.accounts = self.streams = self.engine = self.images = None
         self.pans = None  # Optional native providers; never replaces the 115 owner.
         self.source_streams = None  # Optional STRM/T4; no listener or IO at startup.
+        self.shared_directory = None
         self.catalog = None  # Opt-in personal directory index; no startup IO.
         self.catalog_open = Lock()
         self.playback_accounts = None
@@ -390,6 +391,13 @@ class Host:
             raise ValueError('RUNTIME_NOT_READY')
         if not isinstance(body, dict):
             raise ValueError('RUNTIME_FIELDS')
+        if action == 'library_directory' and set(body) == {'source', 'rev', 'relative', 'offset', 'limit'}:
+            with self.lock:
+                if self.shared_directory is None:
+                    from .shared_directory import SharedDirectory
+                    self.shared_directory = SharedDirectory(
+                        self.root, lambda: not self.stopping.is_set() and self.check_profile())
+            return self.shared_directory.read(**body)
         if action == 'source_stream_open':
             with self.lock:
                 if self.stopping.is_set():
@@ -410,6 +418,10 @@ class Host:
                 result = self.catalog.claim_play(body['ticket'])
             else:
                 result = self._pans().dispatch(action, body)
+            if action == 'pan_directory' and self.file_history is not None and 'expected' in result:
+                from .pan_directory import attach_progress
+                attach_progress(result, self.file_history)
+                self._pans().accounts.require_current(result['expected'])
             if action == 'pan_claim_play' and isinstance(result, dict) and result.get('file_ref'):
                 try:
                     history = self._file_history().begin(result['file_ref'])

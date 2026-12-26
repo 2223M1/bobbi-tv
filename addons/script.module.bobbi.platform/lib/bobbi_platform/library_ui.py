@@ -1,5 +1,5 @@
 """Kodi-native dialogs inherit the active cinema skin and remote navigation."""
-from urllib.parse import urlsplit, urlencode
+from urllib.parse import urlsplit, urlencode, unquote
 from . import cd2_mounts
 from .environment import private_path
 from .i18n import is_english, tr
@@ -220,6 +220,46 @@ def _network(dialog, kind, previous=None, *, address=''):
     return vfs_source(name, root, username, password, source_id=previous.id if previous else None)
 
 
+def _saved_share(dialog, binding):
+    """Kodi's existing shares only. Never enumerate hosts or inherit login data."""
+    from .kodi import rpc
+    shares = {}
+    for media in ('video', 'files'):
+        binding.require_current()
+        try:
+            result = rpc('Files.GetSources', dict(media=media, limits=dict(start=0, end=64)))
+            rows = result['sources']
+        except (ImportError, AttributeError, KeyError, TypeError, ValueError, RuntimeError, OSError):
+            continue
+        binding.require_current()
+        for row in rows[:64] if isinstance(rows, list) else ():
+            try:
+                root, _, _ = split_location(row['file'])
+                parts = urlsplit(root)
+            except (KeyError, ValueError, TypeError):
+                continue
+            if parts.scheme not in ('smb', 'nfs', 'dav', 'davs') or not parts.path.strip('/'):
+                continue
+            label = parts.netloc + unquote(parts.path).rstrip('/')
+            if not label.isprintable() or any(c in label for c in ('?', '#', '|', '@')):
+                continue
+            scheme = {'dav': 'WebDAV', 'davs': 'WebDAV HTTPS'}.get(parts.scheme, parts.scheme.upper())
+            shares[root] = scheme + ' · ' + label.replace('[', '［').replace(']', '］')
+    binding.require_current()
+    title = tr(None, 'Kodi 已保存的共享', 'Saved Kodi Shares')
+    if not shares:
+        dialog.ok(title, tr(None, '未找到 SMB、NFS 或 WebDAV 共享。可以返回手动输入地址。',
+                            'No SMB, NFS or WebDAV shares found. Go back to enter an address.'))
+        return None
+    selected = dialog.select(title, list(shares.values()))
+    if not 0 <= selected < len(shares):
+        return None
+    binding.require_current()
+    root = list(shares)[selected]
+    scheme = urlsplit(root).scheme
+    return _network(dialog, 'webdav' if scheme in ('dav', 'davs') else scheme, address=root)
+
+
 def _catalog(dialog, vfs, source_id=None):
     from bobbi_core.catalog_exchange import from_file
     path = dialog.browse(1, tr(None, '选择自己的片库 JSON 或 Excel 文件', 'Choose a personal JSON or Excel catalog'), 'files', mask='.json|.xlsx')
@@ -325,7 +365,11 @@ def _add_kind(dialog, vfs, store, kind_key, source_store, _handoff):
         return add(dialog, vfs, store, _handoff=_handoff)
     if kind_key == 'cd2':
         return _cd2_source(dialog, store) is not None
-    if kind_key in ('smb', 'nfs', 'webdav'):
+    from .paths import ProfileBinding
+    binding = ProfileBinding()
+    if kind_key == 'saved_shares':
+        source = _saved_share(dialog, binding)
+    elif kind_key in ('smb', 'nfs', 'webdav'):
         source = _network(dialog, kind_key)
     elif kind_key == 'folder':
         from .removable_media import offer
@@ -339,14 +383,60 @@ def _add_kind(dialog, vfs, store, kind_key, source_store, _handoff):
         source = vfs_source(name, path) if name else None
     else:
         from .catalog_transfer import import_source, snapshot
-        from .paths import ProfileBinding
-        binding=ProfileBinding()
         source = _catalog(dialog, vfs)
         if source is None:return False
         observed=snapshot(store,source.id)
         if observed[0] is not None and observed[0].kind!='catalog':raise LibraryError('CATALOG_AUTHORITY_CHANGED')
         return import_source(dialog,store,source,observed,binding.require_current)
-    return confirm_folder(dialog, store, source)
+    binding.require_current()
+    return confirm_folder(dialog, store, source, binding.require_current)
+
+
+def _offer_index(dialog, store, source, current):
+    """An explicit second choice. Saving a connection never implies a recursive read."""
+    from bobbi_core.typed_ref import action_prefix, request_scope
+    from .runtime import bind_call
+
+    runtime = store.path.parent / 'runtime.json'
+    if not runtime.is_file():
+        return False
+    try:
+        current()
+        saved = store.source_snapshot(source.id)
+        if saved[0] != source:
+            raise LibraryError('CATALOG_AUTHORITY_CHANGED')
+        if not dialog.yesno(
+            tr(None, '来源已保存，加入海报墙？', 'Source saved. Add to the poster library?'),
+            tr(None, '扫描“%s”和子目录，在本机整理影片。文件保持原样，也可以稍后再扫描。',
+               'Scan “%s” and its subfolders to organize videos locally. Files are untouched. You can scan later.') % source.name,
+        ):
+            return True
+        current()
+        rpc = bind_call(runtime)
+        if urlsplit(source.location).scheme in ('smb', 'nfs', 'dav', 'davs'):
+            kind = 'network_path'
+        elif any(source.location.startswith(path.rstrip('/') + '/') for path in cd2_mounts.discover()):
+            kind = 'mounted_path'
+        else:
+            kind = 'local_path'
+        prefix = action_prefix(kind)
+        scope = rpc(prefix + 'scope', dict(source_id=source.id))
+        current()
+        if (scope['source_id'] != source.id or scope['reference_kind'] != kind
+                or saved != store.source_snapshot(source.id)):
+            raise LibraryError('CATALOG_AUTHORITY_CHANGED')
+        task = rpc(prefix + 'scan', request_scope(scope))
+        current()
+        if not task.get('task_id'):
+            raise LibraryError('SOURCE_UNAVAILABLE')
+        detail = tr(None, '已提交后台扫描。可在“片库索引与任务”查看进度或取消扫描。',
+                    'Scan submitted. View progress or cancel in Library Index & Tasks.')
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+        detail = tr(None, '未确认扫描结果。可直接浏览文件，或到“片库索引与任务”查看状态。',
+                    'Scan not confirmed. Browse files directly, or check Library Index & Tasks.')
+    current()
+    dialog.ok(tr(None, '来源已保存', 'Source Saved'), detail)
+    return True
 
 
 def confirm_folder(dialog, store, source, current=lambda: None):
@@ -361,6 +451,8 @@ def confirm_folder(dialog, store, source, current=lambda: None):
         return False
     current()
     store.save(source)
+    if source.kind == 'vfs' and _offer_index(dialog, store, source, current):
+        return True
     dialog.ok(
         tr(None, '来源已保存', 'Source Saved'),
         tr(None, '到“资料库”打开此来源即可选片。尚未检查连接。',

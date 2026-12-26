@@ -3,7 +3,8 @@ from datetime import datetime, timezone
 import re
 
 
-_AUDIO = re.compile(r'(?<![a-z0-9])(atmos|dts[ ._:-]*x|dts[ ._-]*hd(?:[ ._-]*ma)?|true[ ._-]*hd|e[ ._-]*ac[ ._-]*3|flac)(?![a-z0-9])', re.I)
+_AUDIO = re.compile(r'(?<![a-z0-9])(atmos|dts[ ._:-]*x|dts[ ._-]*hd(?:[ ._-]*ma)?|'
+                    r'true[ ._-]*hd|e[ ._-]*ac[ ._-]*3|flac)(?![a-z0-9])', re.I | re.ASCII)
 _AUDIO_NAMES = {'atmos': 'Atmos', 'dtsx': 'DTS:X', 'dtshd': 'DTS-HD', 'dtshdma': 'DTS-HD MA',
                 'truehd': 'TrueHD', 'eac3': 'E-AC-3', 'flac': 'FLAC'}
 
