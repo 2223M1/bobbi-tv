@@ -1280,7 +1280,7 @@
       "resources/language_packs/provenance.json": "ef6c2702fd4fecdd0910a2b058ea5cfe1ee02357d4e8672f24a5873ce0470d98",
       "resources/language_packs/resource.language.zh_cn-11.0.105.zip": "3afd256581ffb40c6439c8f55f00db747459d97b0e664f97b84aab6a81821a9a",
       "resources/renderer/ce-armhf/libbobbi_liquid_glass.so": "888a26264c6a4f9a7358574cdde08bdb87638dbad22e76807f4fde803f31cdd3",
-      "resources/renderer/glass_assets.json": "3491f64a64d6ba297c802f6eb335e7fcbebe66c243fc3c0df61879a972bece81",
+      "resources/renderer/glass_assets.json": "d048c9e9253ea4870b8b0ef73a60566db7e20852ae10374948ee3254456c8f0e",
       "resources/skins/Default/1080i/account-login.xml": "b4dc7542cfc88d025bd0833698f635483e783ad51c6368a34334cf0773f7f64a",
       "resources/skins/Default/1080i/source-picker.xml": "72748836cf18112f7db1224a20a9cb37b737156f4a29cb097c3c6eeac2332e76"
     },
@@ -1311,7 +1311,7 @@
       "1080p/DialogBusy.xml": "cf124c831811c7d24ae6f63ede3cee23bd34ac47383a39059301b6dee835f9f2",
       "1080p/DialogButtonMenu.xml": "6fc2c203127eb10d585dd0175495c2ac2c8557ac620f0b50ac7c59a2d6699ea2",
       "1080p/DialogColorPicker.xml": "24c4289160f0fa7157405fd90effb70098aa0c54da75488ee95c3cc9342a2a7d",
-      "1080p/DialogConfirm.xml": "e05c51b8ad6146b954d4f2c303ad5dad8fdd443414deaff078f9f1f4431c4098",
+      "1080p/DialogConfirm.xml": "373ecce6c1521a41b2184b30176021a017d5be5bef90261870052fd443d992b7",
       "1080p/DialogContextMenu.xml": "9a932a66af7579e14a0cd67a82ad642662444231e37718759bfe6b28eceaf843",
       "1080p/DialogExtendedProgressBar.xml": "2d93068178ca57cb8e4ac9e1231abd7555202f3756c0354bf99f9d7262712745",
       "1080p/DialogFullScreenInfo.xml": "a9386348da804a8e0e80f729865de95207dd77bd3eee2a1e215144d5d8517123",
