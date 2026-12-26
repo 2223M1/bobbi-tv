@@ -34,7 +34,11 @@ def qualified_renderer(tmp_path, monkeypatch):
                             requested=True, nav=False, now=100.0,
                             stats=runtime / 'stats.json', runtime=runtime)
     monkeypatch.setattr(gs, 'time', SimpleNamespace(monotonic=lambda: state.now))
-    window = SimpleNamespace(getProperty=state.properties.get,
+    def read(key):
+        if key == gs.PROP_REQUESTED:
+            return 'true' if state.requested else ''
+        return state.properties.get(key)
+    window = SimpleNamespace(getProperty=read,
                              setProperty=state.properties.__setitem__)
     state.gui = SimpleNamespace(
         Window=lambda _: window,

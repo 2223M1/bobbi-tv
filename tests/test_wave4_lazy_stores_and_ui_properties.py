@@ -349,7 +349,8 @@ assert lookup("bobbi.setting.language").domain == "settings"
 assert is_transient_playback(PlaybackProperties.ACTIVE_SESSION) is True
 assert is_transient_playback("ordinary_key") is False
 assert len(REGISTRY) == len(all_keys())
-assert len(keys_in_domain("glass")) == 5
+assert len(keys_in_domain("glass")) == 6
+assert lookup(GlassProperties.REQUESTED).domain == "glass"
 
 class MemWin:
     def __init__(self): self.d = {}

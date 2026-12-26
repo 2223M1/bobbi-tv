@@ -1,5 +1,19 @@
 <?xml version='1.0' encoding='utf-8'?>
 <timers>
+  <!-- Kodi owns skin settings. Publish only the two edges, so its Python
+       observer never needs the skin lock during a profile switch. -->
+  <timer>
+    <name>bobbi_glass_request</name>
+    <start>[Skin.HasSetting(BobbiLiquidGlassEnabled) | Skin.HasSetting(BobbiLiquidGlassAuto)] + !String.IsEqual(Window(Home).Property(Bobbi.Glass.Requested),true)</start>
+    <stop>true</stop>
+    <onstart>SetProperty(Bobbi.Glass.Requested,true,home)</onstart>
+  </timer>
+  <timer>
+    <name>bobbi_glass_release</name>
+    <start>![Skin.HasSetting(BobbiLiquidGlassEnabled) | Skin.HasSetting(BobbiLiquidGlassAuto)] + !String.IsEmpty(Window(Home).Property(Bobbi.Glass.Requested))</start>
+    <stop>true</stop>
+    <onstart>ClearProperty(Bobbi.Glass.Requested,home)</onstart>
+  </timer>
   <!-- Delivery is one-way. Consume each foreground listing once on the GUI
        thread, after the busy dialog and item layout have settled. Never move
        a restored row, a toolbar selection or a later visit to the parent. -->

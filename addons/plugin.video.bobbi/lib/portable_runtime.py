@@ -1,4 +1,5 @@
 """Own one profile, one stock Kodi playback loop and its cancellable background work."""
+from contextlib import ExitStack
 from pathlib import Path
 import sys
 import time
@@ -118,37 +119,8 @@ def main():
                 subtitle_root=subtitle_root, catalog_titles=catalog_titles)
     if file_history is None:
         host.report('FILE_HISTORY_UNAVAILABLE')
-    presentation = revisions = None
-    next_glass_poll = 0.0
-    try:
-        from bobbi_platform.glass_settings import RendererWatch
-        glass_watch = RendererWatch()
-    except Exception:
-        glass_watch = None
-
-    def tick_glass():
-        nonlocal next_glass_poll
-        now = time.monotonic()
-        if glass_watch is not None and now >= next_glass_poll:
-            next_glass_poll = now + 0.25
-            try:
-                glass_watch.tick()
-            except (ImportError, AttributeError, OSError, RuntimeError, ValueError):
-                pass  # Optional presentation must never interrupt playback.
-
     try:
         host.start()
-        _sync_host_ui_properties()
-        try:
-            import xbmcgui
-            from lib.cinema.focus_anchor import HomeRailLifecycle
-            from lib.services.widget_refresh import WidgetRefreshService
-            window = xbmcgui.Window(10000)
-            revisions = WidgetRefreshService(host=host, window=window, seed_initial=True)
-            presentation = HomeRailLifecycle(host, window, refresh=revisions.tick)
-            revisions.start()
-        except Exception:
-            host.report('HOME_PRESENTATION_UNAVAILABLE')
         player = xbmc.Player()
         host.can_quiesce = lambda: not player.isPlaying()
         host.configure_preparation(plugin_root)
@@ -178,46 +150,92 @@ def main():
         # Remote refresh is attached lazily only after an explicit URL is saved.
         host.idle_probe = idle
         from lib.services.standard_playback import StandardPlayback
-        from lib.services.standard_osd import attach
-        standard = StandardPlayback(host)
-        monitor, stop_maintenance = _standard_monitor(xbmc, report)
-        osd = attach(standard, monitor)
-        try:
-            while not host.stopping.is_set() and not (osd.wait() if osd else monitor.waitForAbort(.1)):
-                host.tick()
-                if not host.stopping.is_set():
-                    # Publish account revocations before playback observes
-                    # this tick. Glass sampling can wait until after input.
-                    if presentation is not None:
-                        try:
-                            presentation.tick()
-                        except Exception:
-                            pass  # Optional Home rows cannot stop playback.
-                    standard.tick()
-                    if osd:
-                        osd.process()
-                    tick_glass()
-        finally:
-            try:
-                if osd:
-                    osd.close()
-            finally:
-                if stop_maintenance is not None:
-                    stop_maintenance()
+        _run(host, StandardPlayback(host), xbmc, report)
     finally:
-        try:
-            if glass_watch is not None:
-                glass_watch.close()
-        except (ImportError, AttributeError, RuntimeError):
-            pass
-        try:
-            if presentation is not None:
-                presentation.close()
-        except Exception:
-            host.report('HOME_PRESENTATION_CLOSE_UNAVAILABLE')
-        finally:
-            try:
-                if revisions is not None:
-                    revisions.close()
-            finally:
-                host.close()
+        host.close()
+
+
+def _run(host, player, xbmc, report):
+    """Keep the stock player independent of renewable skin visits.
+
+    A change of skin closes every Bobbi UI consumer. Switching back starts a
+    new visit, without replacing the current playback session or its history.
+    """
+    current_skin = getattr(xbmc, 'getSkinDir', lambda: '')
+
+    def in_cinema():
+        return current_skin() == 'skin.bobbi.cinema'
+
+    while not host.stopping.is_set():
+        active = in_cinema()
+        with ExitStack() as visit:
+            home = glass = osd = None
+            next_sample = 0.
+            if active:
+                from lib.services.standard_osd import attach
+                _sync_host_ui_properties()
+                home = _open_home(host, visit)
+                try:
+                    from bobbi_platform.glass_settings import RendererWatch
+                    glass = RendererWatch()
+                    visit.callback(_close_optional, glass, report)
+                except Exception:
+                    report('GLASS_OBSERVER_UNAVAILABLE')
+                monitor, stop = _standard_monitor(xbmc, report)
+                if stop:
+                    visit.callback(stop)
+                osd = attach(player, monitor)
+                if osd:
+                    visit.callback(osd.close)
+            else:
+                monitor = xbmc.Monitor()
+
+            while not host.stopping.is_set():
+                aborted = osd.wait() if osd else monitor.waitForAbort(.1)
+                if aborted:
+                    return
+                if in_cinema() != active:
+                    break
+                host.tick()
+                if host.stopping.is_set():
+                    return
+                # Revoke old account rows before playback snapshots this
+                # tick. Sample the renderer only after servicing user input.
+                if home is not None:
+                    _tick_optional(home)
+                player.tick()
+                if osd:
+                    osd.process()
+                if glass is not None and time.monotonic() >= next_sample:
+                    next_sample = time.monotonic() + .25
+                    _tick_optional(glass)
+
+
+def _open_home(host, visit):
+    try:
+        import xbmcgui
+        from lib.cinema.focus_anchor import HomeRailLifecycle
+        from lib.services.widget_refresh import WidgetRefreshService
+        window = xbmcgui.Window(10000)
+        revisions = WidgetRefreshService(host=host, window=window, seed_initial=True)
+        visit.callback(revisions.close)
+        home = HomeRailLifecycle(host, window, refresh=revisions.tick)
+        visit.callback(_close_optional, home, host.report)
+        revisions.start()
+        return home
+    except Exception:
+        host.report('HOME_PRESENTATION_UNAVAILABLE')
+
+
+def _close_optional(component, report):
+    try:
+        component.close()
+    except Exception:
+        report('PRESENTATION_CLOSE_UNAVAILABLE')
+
+
+def _tick_optional(component):
+    try:
+        component.tick()
+    except Exception:
+        pass  # A failed skin operation must not interrupt playback.

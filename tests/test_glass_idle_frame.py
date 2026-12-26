@@ -33,7 +33,11 @@ def renderer(tmp_path, monkeypatch):
     monkeypatch.setattr(gs, 'coreelec', lambda: True)
     state = SimpleNamespace(runtime=runtime, stats=runtime / 'stats.json',
                             properties={}, surface=[12000, 0], requested=True)
-    window = SimpleNamespace(getProperty=state.properties.get,
+    def read(key):
+        if key == gs.PROP_REQUESTED:
+            return 'true' if state.requested else ''
+        return state.properties.get(key)
+    window = SimpleNamespace(getProperty=read,
                              setProperty=state.properties.__setitem__)
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
         getSkinDir=lambda: 'skin.bobbi.cinema',

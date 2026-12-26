@@ -29,7 +29,7 @@ def test_runtime_loss_and_recovery_leave_preference_alone(tmp_path, monkeypatch)
         raise AssertionError('The service must not scan signed assets or change startup configuration')
     monkeypatch.setattr(gs.HostOptics, 'available', unavailable)
     monkeypatch.setattr(gs.HostOptics, 'enable', unavailable)
-    window = {}
+    window = {gs.PROP_REQUESTED: 'true'}
     kodi = {'skin':'skin.bobbi.cinema', 'requested':True}
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
         getSkinDir=lambda:kodi['skin'], getCondVisibility=lambda expr:kodi['requested'],
@@ -70,8 +70,9 @@ def test_runtime_loss_and_recovery_leave_preference_alone(tmp_path, monkeypatch)
     tick('live', total_swaps=99)
     # Shutdown can run inside Kodi's profile/skin switch. GUI label calls
     # block until the service has exited, even though Window properties work.
-    monkeypatch.setattr(sys.modules['xbmc'], 'getInfoLabel', unavailable)
     monkeypatch.setattr(sys.modules['xbmc'], 'getCondVisibility', unavailable)
+    tick('live', total_swaps=101)
+    monkeypatch.setattr(sys.modules['xbmc'], 'getInfoLabel', unavailable)
     watch.close()
     assert window['Bobbi.Glass.DrawMode'] == 'classic'
     assert window[gs.PROP_STATE] == 'classic'

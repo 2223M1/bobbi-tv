@@ -41,7 +41,11 @@ def kodi(tmp_path, monkeypatch):
         method, key = action[:-1].split('(')
         {'Skin.SetBool': state.flags.add, 'Skin.Reset': state.flags.discard}[method](key)
 
-    window = SimpleNamespace(getProperty=state.props.get, setProperty=state.props.__setitem__)
+    def read(key):
+        if key == gs.PROP_REQUESTED:
+            return 'true' if state.flags.intersection((AUTO, gs.SETTING)) else ''
+        return state.props.get(key)
+    window = SimpleNamespace(getProperty=read, setProperty=state.props.__setitem__)
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=translate))
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
         getSkinDir=lambda: state.skin, getCondVisibility=condition,
@@ -244,3 +248,16 @@ def test_skin_uses_automatic_preference_but_capture_still_needs_probe_or_live():
     assert status[-1].text == '$LOCALIZE[31650]'  # Classic until verified.
     live, = [v for v in status if v.text == '$LOCALIZE[31649]']
     assert all(token in live.get('condition') for token in ('Observer),service', 'DrawMode),live', 'State),live_active'))
+
+
+def test_skin_only_posts_changes_and_cannot_self_certify_live_rendering():
+    skin = Path(__file__).resolve().parents[1] / 'addons/skin.bobbi.cinema/1080p'
+    timers = ET.parse(skin / 'Timers.xml')
+    on = timers.find("timer[name='bobbi_glass_request']")
+    off = timers.find("timer[name='bobbi_glass_release']")
+    expr = ET.parse(skin / 'Variables.xml').findtext("expression[@name='BobbiGlassEnabled']")
+    assert on.findtext('start') == expr + ' + !String.IsEqual(Window(Home).Property(Bobbi.Glass.Requested),true)'
+    assert off.findtext('start') == '!' + expr + ' + !String.IsEmpty(Window(Home).Property(Bobbi.Glass.Requested))'
+    assert on.findtext('onstart') == 'SetProperty(' + gs.PROP_REQUESTED + ',true,home)'
+    assert off.findtext('onstart') == 'ClearProperty(' + gs.PROP_REQUESTED + ',home)'
+    assert all(t.findtext('stop') == 'true' for t in (on, off))

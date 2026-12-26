@@ -2,9 +2,17 @@
 from hashlib import sha256
 from queue import Empty, Full, Queue
 from threading import Event, Lock, Thread
-from time import monotonic, time
+from time import monotonic
 
 import xbmc
+
+
+def _on_home():
+    try:
+        import xbmcgui
+        return xbmcgui.getCurrentWindowId() == 10000
+    except (AttributeError, ImportError):
+        return bool(getattr(xbmc, 'getCondVisibility', lambda _: False)('Window.IsActive(home)'))
 
 
 class WidgetRefreshService:
@@ -288,7 +296,7 @@ class WidgetRefreshService:
             if self.seed_initial or 'emby_server' in self.observed:
                 self._offer(dict.fromkeys(('emby_server', 'emby_resume', 'emby_recent'), 'ABSENT'))
             return
-        on_home = xbmc.getCondVisibility('Window.IsActive(home)') if hasattr(xbmc, 'getCondVisibility') else False
+        on_home = _on_home()
         folder = xbmc.getInfoLabel('Container.FolderPath') if hasattr(xbmc, 'getInfoLabel') else ''
         in_lib, folder_sid, folder_gen = self._parse_library_folder(folder)
         if not on_home and not in_lib:
@@ -327,57 +335,23 @@ class WidgetRefreshService:
         return True
 
     def run(self):
-        # Compatibility settings imports stay off the serialized owner thread.
         from bobbi_core.ui_properties import ServiceProperties
-        from lib.utils.kodi.utils import get_property, get_setting, kodilog
-        monitor = self.monitor or xbmc.Monitor()
+        from bobbi_platform.stop_monitor import StopMonitor
+        from lib.utils.kodi.utils import get_property, kodilog
+        monitor = self.monitor or StopMonitor(self.stop, xbmc.Monitor())
         player = xbmc.Player()
-        self.set_next_refresh(time())
         next_local_due = 0.0
         while not self.stop.is_set() and not monitor.abortRequested():
             try:
-                if xbmc.getSkinDir() == 'skin.bobbi.cinema':
-                    if (not player.isPlayingVideo()
-                            and get_property(ServiceProperties.PAUSE_SERVICES) != 'true'):
-                        now_m = monotonic()
-                        if xbmc.getCondVisibility('Window.IsActive(home)') and now_m >= next_local_due:
-                            self.refresh_dependencies()
-                            next_local_due = now_m + self.interval
-                        self.refresh_emby_realtime()
-                else:
-                    offset = int(get_setting('widget_refresh_timer', 60))
-                    if offset != self.offset:
-                        self.set_next_refresh(time())
-                    elif not self.condition_check(player) and self.next_refresh < time():
-                        self.refresh_widgets()
-                        self.set_next_refresh(time())
+                if (xbmc.getSkinDir() == 'skin.bobbi.cinema' and not player.isPlayingVideo()
+                        and get_property(ServiceProperties.PAUSE_SERVICES) != 'true'):
+                    now = monotonic()
+                    if now >= next_local_due and _on_home():
+                        self.refresh_dependencies()
+                        next_local_due = now + self.interval
+                    self.refresh_emby_realtime()
             except Exception as error:
                 kodilog('WidgetRefresh error: ' + type(error).__name__, level=xbmc.LOGERROR)
-            if xbmc.getSkinDir() == 'skin.bobbi.cinema':
-                wait_seconds = min(1.0, self.interval) if self._active_emby_sources else self.interval
-            else:
-                wait_seconds = None
-            if self._wait(monitor, seconds=wait_seconds):
+            delay = min(1.0, self.interval) if self._active_emby_sources else self.interval
+            if self._wait(monitor, seconds=delay):
                 return
-
-    def condition_check(self, player):
-        from bobbi_core.ui_properties import ServiceProperties
-        from lib.utils.kodi.utils import get_property
-        plugin = xbmc.getInfoLabel('Container.PluginName')
-        return ('jacktook' in plugin or plugin == 'plugin.video.bobbi'
-                or player.isPlayingVideo() or get_property(ServiceProperties.PAUSE_SERVICES) == 'true'
-                or self.next_refresh is None)
-
-    def set_next_refresh(self, now):
-        from lib.utils.kodi.utils import get_setting
-        self.offset = int(get_setting('widget_refresh_timer', 60))
-        self.next_refresh = now + self.offset * 60 if self.offset else None
-
-    def refresh_widgets(self):
-        if xbmc.getSkinDir() == 'skin.bobbi.cinema':
-            self.refresh_dependencies()
-            return
-        from lib.utils.kodi.utils import execute_builtin, get_setting, notification
-        execute_builtin('UpdateLibrary(video,special://skin/foo)')
-        if get_setting('widget_refresh_notification', True):
-            notification('Widgets Refreshed', time=2500)

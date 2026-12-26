@@ -294,6 +294,7 @@ except ImportError:
         DRAW_MODE = 'Bobbi.Glass.DrawMode'
         LIVE_SURFACE = 'Bobbi.Glass.LiveSurface'
         OBSERVER = 'Bobbi.Glass.Observer'
+        REQUESTED = 'Bobbi.Glass.Requested'
 
 
 PROP_STATE = _GlassProperties.STATE
@@ -301,6 +302,7 @@ PROP_LABEL = _GlassProperties.STATE_LABEL
 PROP_DRAW_MODE = _GlassProperties.DRAW_MODE
 PROP_LIVE_SURFACE = _GlassProperties.LIVE_SURFACE
 PROP_OBSERVER = _GlassProperties.OBSERVER
+PROP_REQUESTED = _GlassProperties.REQUESTED
 
 
 class _GlassWindowState:
@@ -662,7 +664,9 @@ class RendererWatch:
                 return
             if self.fresh is not None:
                 self._enable_default(xbmc, state)
-            if not self.ce or not _requested(xbmc) or not self._mapped():
+            # The skin posts changes on the GUI thread. A background
+            # Skin.HasSetting query can deadlock with Kodi's profile lock.
+            if not self.ce or state.get(PROP_REQUESTED) != 'true' or not self._mapped():
                 return
             observing = True
             # A settings query can revoke a surface between service polls.

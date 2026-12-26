@@ -32,6 +32,7 @@ class GlassProperties:
     DRAW_MODE = "Bobbi.Glass.DrawMode"
     LIVE_SURFACE = "Bobbi.Glass.LiveSurface"
     OBSERVER = "Bobbi.Glass.Observer"
+    REQUESTED = "Bobbi.Glass.Requested"
     STATE = "Bobbi.Glass.State"
     STATE_LABEL = "Bobbi.Glass.StateLabel"
 
@@ -243,6 +244,7 @@ _ALL_DESCRIPTORS: Tuple[HomePropertyKey, ...] = (
     HomePropertyKey(GlassProperties.DRAW_MODE, "glass", transient=True, description="Liquid Glass renderer draw mode"),
     HomePropertyKey(GlassProperties.LIVE_SURFACE, "glass", transient=True, description="Liquid Glass live backdrop capture state"),
     HomePropertyKey(GlassProperties.OBSERVER, "glass", transient=True, description="Liquid Glass observer status"),
+    HomePropertyKey(GlassProperties.REQUESTED, "glass", transient=True, description="Active skin requests glass"),
     HomePropertyKey(GlassProperties.STATE, "glass", transient=True, description="Liquid Glass runtime state"),
     HomePropertyKey(GlassProperties.STATE_LABEL, "glass", transient=True, description="Liquid Glass localized state label"),
     # Rail

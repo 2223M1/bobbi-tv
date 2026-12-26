@@ -187,3 +187,59 @@ def test_held_catalog_lock_does_not_block_owner_or_worker_drain(resident):
         assert 'personal_library' not in state.sampler.observed
         assert state.worker_alive_at_host_close is False
     assert all(row['Bobbi.Rail.Scope.quark'] for row in state.snapshots)
+
+
+def test_native_skin_switch_retires_each_visit_but_keeps_the_stock_player(resident, monkeypatch):
+    from lib import portable_runtime
+    from lib.services import standard_osd
+
+    state = resident
+    active = ['skin.estuary']
+    seen = []
+    sessions = []
+    old = state.product.actor
+    state.limit = 6
+    monkeypatch.setattr(sys.modules['xbmc'], 'getSkinDir', lambda: active[0])
+    def host_tick():
+        state.ticks += 1
+        seen.append((active[0], len(state.pans.listeners), len(state.legacy.listeners)))
+        if state.ticks in (1, 4):
+            active[0] = 'skin.bobbi.cinema'
+        elif state.ticks == 3:
+            active[0] = 'skin.estuary'
+
+    def monitor(xbmc, report):
+        sessions.append('start')
+        return xbmc.Monitor(), lambda: sessions.append('stop')
+
+    def attach(player, monitor):
+        assert player is old
+        sessions.append('open')
+        return SimpleNamespace(wait=lambda: monitor.waitForAbort(.1), process=lambda: None,
+                               close=lambda: sessions.append('close'))
+
+    state.host.tick = host_tick
+    monkeypatch.setattr(portable_runtime, '_standard_monitor', monitor)
+    monkeypatch.setattr(standard_osd, 'attach', attach)
+    state.invoke()
+    assert state.closed and state.worker_alive_at_host_close is False
+    assert sessions == ['start', 'open', 'close', 'stop'] * 2
+    assert [row[0] for row in seen] == ['skin.estuary', 'skin.bobbi.cinema', 'skin.bobbi.cinema'] * 2
+    assert all(pans == legacy == 0 for skin, pans, legacy in seen if skin == 'skin.estuary')
+    assert not state.pans.listeners and not state.legacy.listeners
+    assert not state.product.state.opened
+
+
+def test_foreign_skin_is_not_a_global_library_refresh_target(resident, monkeypatch):
+    from lib.services import widget_refresh
+
+    state = resident
+    calls = []
+    xbmc = sys.modules['xbmc']
+    monkeypatch.setattr(xbmc, 'getSkinDir', lambda: 'skin.estuary')
+    monkeypatch.setattr(xbmc, 'executebuiltin', lambda *args: calls.append(args), raising=False)
+    monitor = SimpleNamespace(abortRequested=lambda: False, waitForAbort=lambda _: True)
+    job = widget_refresh.WidgetRefreshService(host=state.host)
+    job.monitor = monitor
+    job.run()
+    assert not calls and not state.history_read.is_set() and not job.observed
