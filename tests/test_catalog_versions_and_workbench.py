@@ -157,8 +157,9 @@ def test_private_detail_version_action_preserves_scope_and_filters(catalog, kind
     button = action_row.find("control[@id='985']")
     assert button is not None and action_row.findall('control')[0] is button
     assert button.findtext('label') == '$LOCALIZE[31691]'
-    assert 'Bobbi.Catalog.Variants' in button.findtext('visible')
-    navigation = button.find("include[@content='DetailFolderNavigation']")
+    assert button.findtext('visible') == '$EXP[DetailHasVersions]'
+    navigation = button.find("include[@content='DetailInlineTab']")
+    assert navigation.findtext("param[@name='pane']") == 'versions'
     assert navigation.findtext("param[@name='target']") == '$INFO[ListItem.Property(Bobbi.Catalog.Variants)]'
     native_version = [row for row in tree.findall(".//include[@content='TextPill']")
                       if any(param.attrib.get('name') == 'id' and param.text == '14' for param in row)]
@@ -168,12 +169,13 @@ def test_private_detail_version_action_preserves_scope_and_filters(catalog, kind
     assert primary.findtext('onright') == '9000'
     assert 'Control.IsVisible(985)' in primary.find('onright').attrib['condition']
     # Horizontal grouplist 9000 owns shared edges for direct child 985 (CGUIControlGroupList::AddControl):
-    # no stale local overrides on 985, Left returns to primary 981, and Down targets cast 50 only when non-empty.
+    # no stale local overrides, Left returns to primary, Down prefers an explicitly opened row.
     assert button.find('onleft') is None and button.find('onup') is None and button.find('ondown') is None
     assert action_row.findtext('onleft') == '981' and action_row.findtext('onup') == 'noop'
     assert [(row.attrib.get('condition'), row.text) for row in action_row.findall('ondown')] == [
-        ('Integer.IsGreater(Container(50).NumItems,0)', '50'),
-        ('!Integer.IsGreater(Container(50).NumItems,0)', 'noop'),
+        ('$EXP[DetailInlineReady]', '9880'),
+        ('$EXP[DetailNativeCast]', '50'),
+        ('!$EXP[DetailInlineReady] + !$EXP[DetailNativeCast]', 'noop'),
     ]
     cast_panel = tree.find(".//control[@id='50']")
     assert cast_panel is not None and cast_panel.findtext('onup') == '981'

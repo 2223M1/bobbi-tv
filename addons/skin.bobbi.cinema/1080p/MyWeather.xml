@@ -9,7 +9,7 @@
     <include>CommonBackground</include>
     <control type="multiimage">
       <depth>DepthBackground</depth>
-      <include>BackgroundDimensions</include>
+      <include file="Includes_Weather.xml" content="BackgroundDimensions" />
       <aspectratio>scale</aspectratio>
       <imagepath background="true">resource://resource.images.weatherfanart.multi/$INFO[Window(Weather).Property(Current.FanartCode)]</imagepath>
       <timeperimage>10000</timeperimage>

@@ -125,10 +125,21 @@ class HomeRailLifecycle:
             targets = self._account_rails
         else:
             targets = list(self._general_account_rails)
-            if 'emby' in changed_providers:
+            from bobbi_core.server_ref import PROVIDERS
+            if PROVIDERS.intersection(changed_providers):
                 targets.extend(self._emby_rails)
         for rail_key in targets:
             bump(self.window, rail_key)
+        # Consult settings only on an account event. Unbound pins have no
+        # provider, scope work, or periodic tick of their own.
+        from bobbi_platform.home_rails_meta import HOME_PIN_SLOTS
+        try:
+            from xbmc import getCondVisibility
+        except ImportError:
+            return
+        for key, slot in HOME_PIN_SLOTS.items():
+            if getCondVisibility(f'Skin.HasSetting({slot}) + [Skin.String({slot}Kind,wall) | Skin.String({slot}Kind,server)]'):
+                bump(self.window, key)
 
     def clear(self):
         changed_providers = set(self._revoked_providers)

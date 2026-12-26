@@ -3,7 +3,7 @@ from copy import deepcopy
 from uuid import uuid4
 import re
 
-from bobbi_platform.home_rails_meta import HOME_RAIL_KEYS, HOME_RAIL_SPECS
+from bobbi_platform.home_rails_meta import HOME_RAIL_CONTENT, HOME_RAIL_SPECS
 from .video_addons import valid_id
 
 KEY = 'bobbi:home_sections'
@@ -11,6 +11,10 @@ LIMIT = 12
 SLOTS = 8
 LAYOUTS = ('wide', 'poster', 'wall')
 UID = re.compile('[a-f0-9]{32}\\Z')
+
+# A saved pre-merge section remains a valid server-only view. It must never
+# invalidate the user's other sections or turn into a cross-account feed.
+SECTION_RAILS = dict(HOME_RAIL_CONTENT, emby_resume='plugin://plugin.video.bobbi/?action=emby_rail&section=resume')
 
 
 def default_layout(kind, ref):
@@ -25,7 +29,7 @@ def _title(s):
 
 
 def _source(kind, ref):
-    if ((kind == 'rail' and ref in HOME_RAIL_KEYS) or
+    if ((kind == 'rail' and isinstance(ref, str) and ref in SECTION_RAILS) or
         (kind in ('view','library') and isinstance(ref, str) and UID.fullmatch(ref)) or
         (kind == 'plugin' and valid_id(ref))):
         return kind, ref

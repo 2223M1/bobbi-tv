@@ -15,7 +15,11 @@
     <control type="group" id="9000">
       <left>0</left><top>580</top><width>1920</width><height>420</height>
       <onup>9701</onup>
-      <include>HomeRails</include>
+      <include condition="!Skin.HasSetting(BobbiCompactHome)">HomeRails</include>
+      <include condition="Skin.HasSetting(BobbiCompactHome)" content="HomeRails">
+        <param name="poster_pitch">180</param>
+        <param name="wide_pitch">300</param>
+      </include>
       <include content="HomeStageOffset"><param name="y">137</param></include>
     </control>
     <control type="label" id="9791">

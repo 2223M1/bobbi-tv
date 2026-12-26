@@ -117,6 +117,117 @@
   <expression name="DetailHasFacts">!String.IsEmpty(ListItem.Year) | !String.IsEmpty(ListItem.Genre) | !String.IsEmpty(ListItem.Duration) | !String.IsEmpty(ListItem.Rating) | !String.IsEmpty(ListItem.MPAA) | !String.IsEmpty(ListItem.Property(Bobbi.SeasonName)) | [!String.IsEmpty(ListItem.Season) + !String.IsEqual(ListItem.Season,-1)] | [!String.IsEmpty(ListItem.Episode) + !String.IsEqual(ListItem.Episode,-1)]</expression>
   <expression name="DetailCompact">!$EXP[DetailHasFacts] + !String.IsEqual(ListItem.DBType,episode)</expression>
   <expression name="DetailNoCredits">String.IsEmpty(ListItem.Director) + String.IsEmpty(ListItem.Cast) + String.IsEmpty(ListItem.Property(Bobbi.SourceState))</expression>
+  <variable name="BobbiPlayingCast">
+    <value condition="!String.IsEmpty(VideoPlayer.CastAndRole)">$INFO[VideoPlayer.CastAndRole]</value>
+    <value condition="!String.IsEmpty(VideoPlayer.Cast)">$INFO[VideoPlayer.Cast]</value>
+    <value>$LOCALIZE[31843]</value>
+  </variable>
+  <!-- Only the pressed tab supplies a directory. No work runs on focus or dialog open. -->
+  <expression name="DetailInlineOpen">!String.IsEmpty(Window(movieinformation).Property(Bobbi.Detail.Pane))</expression>
+  <expression name="DetailInlineReady">$EXP[DetailInlineOpen] + !Container(9880).IsUpdating + Integer.IsGreater(Container(9880).NumItems,0)</expression>
+  <expression name="DetailInlineTarget">$EXP[DetailInlineReady] + String.StartsWith(Container(9880).ListItem.FilenameAndPath,plugin://plugin.video.bobbi/?action=)</expression>
+  <expression name="DetailInlineLeaf">$EXP[DetailInlineTarget] + !Container(9880).ListItem.IsFolder</expression>
+  <expression name="DetailNativeCast">!$EXP[DetailInlineOpen] + Integer.IsGreater(Container(50).NumItems,0)</expression>
+  <expression name="DetailHasRelationships">String.StartsWith(ListItem.Property(Bobbi.Relationships),plugin://plugin.video.bobbi/?action=bobbi_relationships&amp;)</expression>
+  <expression name="DetailHasVersions">String.StartsWith(ListItem.Property(Bobbi.Catalog.Variants),plugin://plugin.video.bobbi/?action=personal_catalog&amp;)</expression>
+  <expression name="DetailVersions">String.IsEqual(Window(movieinformation).Property(Bobbi.Detail.Pane),versions)</expression>
+  <expression name="DetailCast">String.IsEqual(Window(movieinformation).Property(Bobbi.Detail.Pane),cast)</expression>
+  <expression name="DetailRelated">String.IsEqual(Window(movieinformation).Property(Bobbi.Detail.Pane),related)</expression>
+  <variable name="DetailInlineFeed">
+    <value condition="$EXP[DetailVersions] + $EXP[DetailHasVersions]">$INFO[ListItem.Property(Bobbi.Catalog.Variants)]</value>
+    <value condition="$EXP[DetailCast] + $EXP[DetailHasRelationships]">$INFO[ListItem.Property(Bobbi.Relationships)]&amp;pane=cast</value>
+    <value condition="$EXP[DetailRelated] + $EXP[DetailHasRelationships]">$INFO[ListItem.Property(Bobbi.Relationships)]&amp;pane=related</value>
+  </variable>
+  <variable name="DetailInlineOrigin">
+    <value condition="$EXP[DetailVersions] + Control.IsVisible(985)">985</value>
+    <value condition="$EXP[DetailCast] + Control.IsVisible(984)">984</value>
+    <value condition="$EXP[DetailRelated] + Control.IsVisible(988)">988</value>
+    <value>981</value>
+  </variable>
+  <variable name="DetailInlineHeading">
+    <value condition="$EXP[DetailVersions]">$LOCALIZE[31691]</value>
+    <value condition="$EXP[DetailCast]">$LOCALIZE[31692]</value>
+    <value condition="$EXP[DetailRelated]">$LOCALIZE[31551]</value>
+  </variable>
+  <variable name="DetailInlineStatus">
+    <value condition="Container(9880).IsUpdating">$LOCALIZE[31560]</value>
+    <value condition="!$EXP[DetailInlineReady]">$LOCALIZE[31843]   ·   $LOCALIZE[31579]</value>
+    <value>$INFO[Container(9880).CurrentItem] / $INFO[Container(9880).NumItems]</value>
+  </variable>
+  <include name="DetailInlineTab">
+    <param name="pane" />
+    <param name="active" />
+    <param name="target" />
+    <definition>
+      <onclick condition="!$PARAM[active]">SetProperty(Bobbi.Detail.Pane,$PARAM[pane],movieinformation)</onclick>
+      <onclick condition="$PARAM[active] + $EXP[DetailInlineReady]">SetFocus(9880)</onclick>
+      <onclick condition="$PARAM[active] + Container(9880).IsUpdating">noop</onclick>
+      <!-- Empty or failed widget. An explicit retry can use the full directory. -->
+      <include content="DetailFolderNavigation">
+        <param name="condition">$PARAM[active] + !Container(9880).IsUpdating + !Integer.IsGreater(Container(9880).NumItems,0)</param>
+        <param name="target">$PARAM[target]</param>
+      </include>
+      <onback condition="$EXP[DetailInlineOpen]">ClearProperty(Bobbi.Detail.Pane,movieinformation)</onback>
+    </definition>
+  </include>
+  <include name="DetailVersionCard">
+    <param name="focused">false</param>
+    <definition>
+      <control type="group">
+        <left>16</left><top>14</top><width>416</width><height>212</height>
+        <visible>$EXP[DetailInlineReady]</visible>
+        <control type="image">
+          <width>416</width><height>212</height>
+          <texture colordiffuse="32FFFFFF" border="26">bobbi/glass/row-glass.png</texture>
+        </control>
+        <control type="image">
+          <width>416</width><height>212</height>
+          <texture colordiffuse="66FFFFFF" border="26">bobbi/glass/row-glass-rim.png</texture>
+        </control>
+        <control type="image">
+          <left>-5</left><top>-5</top><width>426</width><height>222</height>
+          <texture colordiffuse="focus" border="44">bobbi/glass/ring-card.png</texture>
+          <visible>$PARAM[focused]</visible>
+        </control>
+        <control type="label">
+          <left>24</left><top>19</top><width>368</width><height>40</height>
+          <label>$INFO[ListItem.Label]</label>
+          <font>Head30</font><textcolor>text</textcolor><aligny>center</aligny>
+          <scroll>$PARAM[focused] + !Skin.HasSetting(BobbiReduceMotion)</scroll>
+        </control>
+        <control type="textbox">
+          <left>24</left><top>70</top><width>368</width><height>122</height>
+          <label>$INFO[ListItem.Label2]</label>
+          <font>Card24</font><textcolor>text2</textcolor>
+          <autoscroll delay="2400" time="2500" repeat="5500">$PARAM[focused] + !Skin.HasSetting(BobbiReduceMotion)</autoscroll>
+        </control>
+      </control>
+    </definition>
+  </include>
+  <include name="DetailRelatedCard">
+    <param name="focused">false</param>
+    <definition>
+      <control type="group">
+        <left>16</left><top>12</top><width>144</width><height>252</height>
+        <visible>$EXP[DetailInlineReady]</visible>
+        <control type="group">
+          <animation effect="zoom" start="100" end="75" center="0,0" time="0" condition="true">Conditional</animation>
+          <include>ATVPoster</include>
+          <control type="image">
+            <left>-6</left><top>-6</top><width>204</width><height>300</height>
+            <texture colordiffuse="focus" border="44">bobbi/glass/ring-card.png</texture>
+            <visible>$PARAM[focused]</visible>
+          </control>
+        </control>
+        <control type="label">
+          <left>-8</left><top>226</top><width>160</width><height>32</height>
+          <label>$INFO[ListItem.Label]</label>
+          <font>Card24</font><textcolor>text</textcolor><align>center</align><aligny>center</aligny>
+          <scroll>$PARAM[focused] + !Skin.HasSetting(BobbiReduceMotion)</scroll>
+        </control>
+      </control>
+    </definition>
+  </include>
   <variable name="DetailFacts">
     <value condition="String.IsEmpty(ListItem.Year) + String.IsEmpty(ListItem.Genre)">$VAR[DetailDuration]$INFO[ListItem.Rating,    ★ ]</value>
     <value>$VAR[YearGenre]$VAR[DetailDuration,   ·   ]$INFO[ListItem.Rating,    ★ ]</value>

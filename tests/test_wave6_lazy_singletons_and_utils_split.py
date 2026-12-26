@@ -296,7 +296,7 @@ def test_focus_anchor_derives_account_rails_from_home_rails_meta_and_scopes_emby
     account_rails, general_rails, emby_rails = focus._derive_account_rails()
     assert set(account_rails).issubset(set(HOME_RAIL_KEYS))
     assert emby_rails == tuple(k for k in HOME_RAIL_KEYS if 'action=emby_rail' in HOME_RAIL_CONTENT.get(k, ''))
-    assert 'emby_resume' in emby_rails and 'emby_recent' in emby_rails
+    assert emby_rails == ('emby_recent',)
     assert 'continue_watching' in general_rails and 'personal_library' in general_rails
 
     props = {}
@@ -316,10 +316,11 @@ def test_focus_anchor_derives_account_rails_from_home_rails_meta_and_scopes_emby
     assert RailProperties.revision_key('emby_resume') not in props
     assert RailProperties.revision_key('emby_recent') not in props
 
-    # Emby login bumps emby_resume & emby_recent cleanly ONCE.
+    # All supported servers refresh the joint history and the one recent row.
     pans.change('emby', account_id='emby:' + 'c' * 64, epoch=1, authenticated=True)
     controller.tick()
-    assert props[RailProperties.revision_key('emby_resume')] == '1'
+    assert RailProperties.revision_key('emby_resume') not in props
+    assert props[RailProperties.revision_key('continue_watching')] == '2'
     assert props[RailProperties.revision_key('emby_recent')] == '1'
     controller.close()
 

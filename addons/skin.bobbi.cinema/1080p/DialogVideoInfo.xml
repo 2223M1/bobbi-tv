@@ -1,6 +1,8 @@
 <?xml version='1.0' encoding='utf-8'?>
 <window>
   <defaultcontrol always="true">981</defaultcontrol>
+  <onload>ClearProperty(Bobbi.Detail.Pane,movieinformation)</onload>
+  <onunload>ClearProperty(Bobbi.Detail.Pane,movieinformation)</onunload>
   <include>PageOpen</include>
   <controls>
     <include>Canvas</include>
@@ -190,9 +192,11 @@
         <label />
         <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
         <texturenofocus>bobbi/glass/hero-play-pill.png</texturenofocus>
-        <onright condition="Integer.IsGreater(Container(9000).NumItems,0) | Control.IsVisible(11) | Control.IsVisible(7) | Control.IsVisible(984) | Control.IsVisible(985) | Control.IsVisible(986) | Control.IsVisible(987)">9000</onright>
-        <ondown condition="Integer.IsGreater(Container(50).NumItems,0)">50</ondown>
-        <ondown condition="!Integer.IsGreater(Container(50).NumItems,0)">noop</ondown>
+        <onright condition="Integer.IsGreater(Container(9000).NumItems,0) | Control.IsVisible(11) | Control.IsVisible(7) | Control.IsVisible(984) | Control.IsVisible(985) | Control.IsVisible(986) | Control.IsVisible(987) | Control.IsVisible(988)">9000</onright>
+        <ondown condition="$EXP[DetailInlineReady]">9880</ondown>
+        <ondown condition="$EXP[DetailNativeCast]">50</ondown>
+        <ondown condition="!$EXP[DetailInlineReady] + !$EXP[DetailNativeCast]">noop</ondown>
+        <onback condition="$EXP[DetailInlineOpen]">ClearProperty(Bobbi.Detail.Pane,movieinformation)</onback>
         <onup>noop</onup>
         <onleft>noop</onleft>
         <onclick condition="!String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi.library/)">SendClick(8)</onclick>
@@ -235,17 +239,20 @@
       <usecontrolcoords>true</usecontrolcoords>
       <orientation>horizontal</orientation><itemgap>14</itemgap>
       <onup>noop</onup>
-      <ondown condition="Integer.IsGreater(Container(50).NumItems,0)">50</ondown>
-      <ondown condition="!Integer.IsGreater(Container(50).NumItems,0)">noop</ondown>
+      <ondown condition="$EXP[DetailInlineReady]">9880</ondown>
+      <ondown condition="$EXP[DetailNativeCast]">50</ondown>
+      <ondown condition="!$EXP[DetailInlineReady] + !$EXP[DetailNativeCast]">noop</ondown>
       <onleft>981</onleft><onright>noop</onright>
       <control type="button" id="985">
-        <top>3</top><width>236</width><height>66</height>
-        <visible>!String.IsEmpty(ListItem.Property(Bobbi.Catalog.Variants))</visible>
+        <top>3</top><width>166</width><height>66</height>
+        <visible>$EXP[DetailHasVersions]</visible>
         <label>$LOCALIZE[31691]</label><font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
         <align>center</align><aligny>center</aligny>
         <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
         <texturenofocus diffuse="bobbi/glass/lg-pill.png" border="33,0,33,0">bobbi/glass/glass-pill-66.png</texturenofocus>
-        <include content="DetailFolderNavigation">
+        <include content="DetailInlineTab">
+          <param name="pane">versions</param>
+          <param name="active">$EXP[DetailVersions]</param>
           <param name="target">$INFO[ListItem.Property(Bobbi.Catalog.Variants)]</param>
         </include>
       </control>
@@ -261,14 +268,29 @@
         <onclick>RunPlugin("$INFO[Window(Home).Property(Bobbi.Detail.Target)]")</onclick>
         <onclick>ClearProperty(Bobbi.Detail.Target,home)</onclick>
       </control>
+      <control type="button" id="988">
+        <top>3</top><width>206</width><height>66</height>
+        <visible>$EXP[DetailHasRelationships]</visible>
+        <label>$LOCALIZE[31551]</label><font>Button24</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
+        <align>center</align><aligny>center</aligny>
+        <texturefocus colordiffuse="focus" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
+        <texturenofocus diffuse="bobbi/glass/lg-pill.png" border="33,0,33,0">bobbi/glass/glass-pill-66.png</texturenofocus>
+        <include content="DetailInlineTab">
+          <param name="pane">related</param>
+          <param name="active">$EXP[DetailRelated]</param>
+          <param name="target">$INFO[ListItem.Property(Bobbi.Relationships)]&amp;pane=related</param>
+        </include>
+      </control>
       <control type="button" id="984">
-        <top>3</top><width>248</width><height>66</height>
-        <visible>!String.IsEmpty(ListItem.Property(Bobbi.Relationships))</visible>
+        <top>3</top><width>264</width><height>66</height>
+        <visible>$EXP[DetailHasRelationships]</visible>
         <label>$LOCALIZE[31692]</label><font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
         <align>center</align><aligny>center</aligny>
         <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
         <texturenofocus diffuse="bobbi/glass/lg-pill.png" border="33,0,33,0">bobbi/glass/glass-pill-66.png</texturenofocus>
-        <include content="DetailFolderNavigation">
+        <include content="DetailInlineTab">
+          <param name="pane">cast</param>
+          <param name="active">$EXP[DetailCast]</param>
           <param name="target">$INFO[ListItem.Property(Bobbi.Relationships)]</param>
         </include>
       </control>
@@ -291,7 +313,7 @@
 
     <!-- Cast & Crew Circular Portraits @ x=80 -->
     <control type="group">
-      <visible>Integer.IsGreater(Container(50).NumItems,0)</visible>
+      <visible>$EXP[DetailNativeCast]</visible>
       <control type="label">
         <left>80</left><top>720</top><width>800</width><height>34</height>
         <label>$LOCALIZE[31697]</label>
@@ -301,7 +323,7 @@
         <left>56</left><top>760</top><width>1864</width><height>286</height>
         <orientation>horizontal</orientation>
         <include>ListMotion</include>
-        <onup>981</onup><ondown>noop</ondown><onleft>noop</onleft><onright>noop</onright>
+        <onup>981</onup><ondown>noop</ondown><onleft>981</onleft><onright>noop</onright><onback>981</onback>
         <itemlayout width="200" height="264">
           <include content="CastTile" />
         </itemlayout>
@@ -309,6 +331,59 @@
           <include content="CastTile"><param name="focused">Control.HasFocus(50)</param></include>
         </focusedlayout>
       </control>
+    </control>
+    <!-- One bounded native provider, distinct from Kodi's reserved cast list 50. -->
+    <control type="group">
+      <visible>$EXP[DetailInlineOpen]</visible>
+      <control type="label">
+        <left>80</left><top>720</top><width>900</width><height>34</height>
+        <label>$VAR[DetailInlineHeading]</label>
+        <font>RailTitle30</font><textcolor>text</textcolor><aligny>center</aligny>
+      </control>
+      <control type="label">
+        <left>1050</left><top>720</top><width>790</width><height>34</height>
+        <label>$VAR[DetailInlineStatus]</label>
+        <font>Card24</font><textcolor>text2</textcolor><align>right</align><aligny>center</aligny>
+      </control>
+    </control>
+    <control type="list" id="9880">
+      <left>64</left><top>760</top><width>1792</width><height>286</height>
+      <orientation>horizontal</orientation><preloaditems>1</preloaditems>
+      <include>ListMotion</include>
+      <enable>$EXP[DetailInlineReady]</enable>
+      <onup>SetFocus($VAR[DetailInlineOrigin])</onup>
+      <onleft>SetFocus($VAR[DetailInlineOrigin])</onleft>
+      <onback>SetFocus($VAR[DetailInlineOrigin])</onback>
+      <ondown>noop</ondown><onright>noop</onright>
+      <include content="DetailFolderNavigation">
+        <param name="condition">$EXP[DetailInlineTarget] + Container(9880).ListItem.IsFolder</param>
+        <param name="target">$INFO[Container(9880).ListItem.FilenameAndPath]</param>
+      </include>
+      <onclick condition="$EXP[DetailInlineLeaf]">SetProperty(Bobbi.Detail.Target,"$INFO[Container(9880).ListItem.FilenameAndPath]",home)</onclick>
+      <onclick condition="$EXP[DetailInlineLeaf]">Dialog.Close(movieinformation,true)</onclick>
+      <onclick condition="$EXP[DetailInlineLeaf]">RunPlugin("$INFO[Window(Home).Property(Bobbi.Detail.Target)]")</onclick>
+      <onclick condition="$EXP[DetailInlineLeaf]">ClearProperty(Bobbi.Detail.Target,home)</onclick>
+      <onclick condition="!$EXP[DetailInlineTarget]">noop</onclick>
+      <itemlayout width="448" height="286" condition="$EXP[DetailVersions]">
+        <include>DetailVersionCard</include>
+      </itemlayout>
+      <focusedlayout width="448" height="286" condition="$EXP[DetailVersions]">
+        <include content="DetailVersionCard"><param name="focused">Control.HasFocus(9880)</param></include>
+      </focusedlayout>
+      <itemlayout width="200" height="286" condition="$EXP[DetailCast]">
+        <control type="group"><visible>$EXP[DetailInlineReady]</visible><include>CastTile</include></control>
+      </itemlayout>
+      <focusedlayout width="200" height="286" condition="$EXP[DetailCast]">
+        <control type="group">
+          <visible>$EXP[DetailInlineReady]</visible>
+          <include content="CastTile"><param name="focused">Control.HasFocus(9880)</param></include>
+        </control>
+      </focusedlayout>
+      <itemlayout width="176" height="286"><include>DetailRelatedCard</include></itemlayout>
+      <focusedlayout width="176" height="286">
+        <include content="DetailRelatedCard"><param name="focused">Control.HasFocus(9880)</param></include>
+      </focusedlayout>
+      <content target="videos" limit="20" browse="auto">$VAR[DetailInlineFeed]</content>
     </control>
   </controls>
 </window>

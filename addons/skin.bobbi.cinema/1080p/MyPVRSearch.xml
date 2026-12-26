@@ -46,7 +46,7 @@
         </control>
       </control>
     </control>
-    <include>PVRHeader</include>
+    <include file="Includes_PVR.xml" content="PVRHeader" />
     <control type="group">
       <include>Window_OpenClose_Animation</include>
       <description>TV Search group</description>

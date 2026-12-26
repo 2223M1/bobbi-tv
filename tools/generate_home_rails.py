@@ -61,6 +61,9 @@ def route_path(rail):
         raise ValueError('Rail params must be an object')
     if route == 'continue_watching' and not params:
         query = [('action', 'continue_watching_menu')]
+    elif (route == 'pinned' and set(params) == {'slot'} and type(params['slot']) is int
+          and 1 <= params['slot'] <= 4 and rail['key'] == 'pinned_%d' % params['slot']):
+        return None  # Optional rows have no static directory or section shortcut.
     elif route == 'personal_catalog' and params == {'mode': 'rail'}:
         query = [('action', 'personal_catalog'), ('mode', 'rail')]
     elif (route == 'emby_rail' and set(params) == {'section'}
@@ -227,6 +230,8 @@ def validate(spec, *, root=ROOT):
 
 
 def _rail_label_expr(rail):
+    if rail['route'] == 'pinned':
+        return f"$INFO[Skin.String(BobbiPinned{rail['params']['slot']}Title)]"
     return f"$LOCALIZE[{rail['label_id']}]" if 'label_id' in rail else rail['title']
 
 
@@ -258,34 +263,92 @@ def _is_resume_rail(rail):
     )
 
 
-def _rail_positions(rails):
-    """First occurrence of each saved key, then all missing keys in spec order.
+def _pin(rail):
+    return f"BobbiPinned{rail['params']['slot']}" if rail['route'] == 'pinned' else ''
 
-    Positions may have gaps. This makes the skin and normalize_rail_order agree
-    even during an interrupted save, without rewriting anyone's preferences.
-    """
-    seen = {rail['key']: [] for rail in rails}
+
+def _guard(rail):
+    return f'Skin.HasSetting({_pin(rail)}) + ' if _pin(rail) else ''
+
+
+def _enabled(rail):
+    visible = f"!Skin.HasSetting(BobbiHideRail_{rail['key']})"
+    if rail['key'] == 'continue_watching':
+        return f'[{visible} | !Skin.HasSetting(BobbiHideRail_emby_resume)]'
+    return _guard(rail) + visible
+
+
+def _pin_feeds(feed, rail, enabled, revision):
+    # The editor stores only catalog keys, opaque IDs and a display title. Never
+    # interpret a user-supplied plugin, action, filesystem path or builtin.
+    pin = _pin(rail)
+    main = 'plugin://plugin.video.bobbi/?action='
+    library = 'plugin://plugin.video.bobbi.library/?action='
+    for kind, target in (
+        ('server', main + 'emby_rail&$INFO[Skin.String(' + pin + 'Query)]' + revision),
+        ('library', library + 'home_browse&source=$INFO[Skin.String(' + pin + 'Query)]'),
+        ('drives', library + 'home_drives'),
+        ('wall', main + 'personal_catalog&wall=1&view=works&sort=recent_added' + revision),
+        ('collection', main + 'handle_collection_details&collection_id=$INFO[Skin.String(' + pin + 'Query)]&rail=' + rail['key']),
+    ):
+        _value(feed, target, f'{enabled} + String.IsEqual(Skin.String({pin}Kind),{kind})')
+
+
+def _rail_positions(rails):
     for slot in range(1, len(rails) + 1):
         for rail in rails:
-            key = rail['key']
-            at = f'String.IsEqual(Skin.String(BobbiRailSlot{slot}),{key})'
-            previous = seen[key]
-            first = at + (' + ![' + ' | '.join(previous) + ']' if previous else '')
-            yield slot, rail, first
-            previous.append(at)
-    for slot, rail in enumerate(rails, len(rails) + 1):
-        yield slot, rail, '![' + ' | '.join(seen[rail['key']]) + ']'
+            yield slot, rail
+    yield from enumerate(rails, len(rails) + 1)
+
+
+def _rank(rail):
+    return f"Control.GetLabel({rail['control_id'] + 100})"
+
+
+def _rank_at(rail, slot):
+    return _guard(rail) + f'Integer.IsEqual({_rank(rail)},{slot})'
+
+
+def _rank_labels(doc, rows, rails):
+    """Resolve first saved occurrence once per row, with an ordered fallback.
+
+    Zero means unavailable. Reusing a native label avoids expanding 'none of
+    the preceding slots matched' into every Up, Down and preview predicate.
+    No Python runs on navigation. An unbound pin creates no controls at all.
+    """
+    template = ET.SubElement(doc, 'include', name='HomeRailRank')
+    for param in ('id', 'rank'):
+        ET.SubElement(template, 'param', name=param)
+    label = ET.SubElement(ET.SubElement(template, 'definition'), 'control', type='label', id='$PARAM[id]')
+    for key, val in [('left', '-2000'), ('width', '80'), ('height', '1'), ('label', '$PARAM[rank]')]:
+        ET.SubElement(label, key).text = val
+    for fallback, rail in enumerate(rails, len(rails) + 1):
+        cid = rail['control_id']
+        name = f'BobbiRailRank_{cid}'
+        var = ET.SubElement(doc, 'variable', name=name)
+        _value(var, 0, f'!$EXP[BobbiRailAvailable_{cid}]')
+        if rail['key'] == 'continue_watching':
+            # Old profiles could keep only the server row. Its position wins
+            # until the first explicit save rewrites the normalized order.
+            for slot in range(1, len(rails) + 1):
+                _value(var, slot, 'Skin.HasSetting(BobbiHideRail_continue_watching) + '
+                       f'String.IsEqual(Skin.String(BobbiRailSlot{slot}),emby_resume)')
+        for slot in range(1, len(rails) + 1):
+            _value(var, slot, f"String.IsEqual(Skin.String(BobbiRailSlot{slot}),{rail['key']})")
+        _value(var, fallback)
+        node = ET.SubElement(rows, 'include', content='HomeRailRank')
+        if _pin(rail):
+            node.set('condition', f'Skin.HasSetting({_pin(rail)})')
+        ET.SubElement(node, 'param', name='id', value=str(cid + 100))
+        ET.SubElement(node, 'param', name='rank', value=f'$VAR[{name}]')
 
 
 def _rail_position_label(doc, rails, name, selected):
     # Evaluate the position once via a label. Kodi expands $EXP recursively,
     # so inlining "all preceding slots" in each destination is very expensive.
     label = ET.SubElement(doc, 'variable', name=name)
-    for slot, rail, _ in _rail_positions(rails):
-        condition = selected(rail['control_id'])
-        if slot <= len(rails):
-            condition += f" + String.IsEqual(Skin.String(BobbiRailSlot{slot}),{rail['key']})"
-        _value(label, slot, condition)
+    for rail in rails:
+        _value(label, f'$INFO[{_rank(rail)}]', _guard(rail) + selected(rail['control_id']))
     _value(label, 0)
 
 
@@ -293,12 +356,12 @@ def _rail_neighbor(doc, rails, name, position_label, *, upwards=False):
     variable = ET.SubElement(doc, 'variable', name=name)
     positions = list(_rail_positions(rails))
     rank = f'Control.GetLabel({position_label})'
-    for slot, rail, _ in (reversed(positions) if upwards else positions):
+    for slot, rail in (reversed(positions) if upwards else positions):
         if slot == (2 * len(rails) if upwards else 1):
             continue
         direction = (f'Integer.IsGreater({rank},{slot})' if upwards else
                      f'Integer.IsGreater({rank},0) + Integer.IsLess({rank},{slot})')
-        _value(variable, rail['control_id'], f"{direction} + $EXP[BobbiSlot_{slot}_{rail['key']}]")
+        _value(variable, rail['control_id'], f'{direction} + {_rank_at(rail, slot)}')
     return variable
 
 
@@ -312,22 +375,38 @@ def render(spec, title_source, *, root=ROOT):
     doc = ET.Element('includes')
     doc.append(ET.Comment(' Generated by tools/generate_home_rails.py; edit ui/rails/home_rails.json. '))
     rows = ET.SubElement(doc, 'include', {'name': 'HomeRails'})
+    if slot_mode:
+        for layout, pitch in [('poster', 224), ('wide', 360)]:
+            ET.SubElement(rows, 'param', name=layout + '_pitch').text = str(pitch)
+        rows = ET.SubElement(rows, 'definition')
     for rail in rails:
         item = ET.SubElement(rows, 'include', {'content': 'HomeRailWide' if rail['layout'] == 'wide' else 'HomeRail'})
         url = route_path(rail)
+        if _pin(rail):
+            item.set('condition', f'Skin.HasSetting({_pin(rail)})')
         if slot_mode:
             # An empty provider URL does not enqueue a Kodi directory job.
             # Gate only explicit hides, never lists that are still populating.
             name = f"BobbiRailFeed_{rail['control_id']}"
             feed = ET.SubElement(doc, 'variable', name=name)
             key = rail['key']
-            _value(feed, f'{url}&rail={key}&revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.{key})]',
-                   f'!Skin.HasSetting(BobbiHideRail_{key})')
+            revision = f'&rail={key}&revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.{key})]'
+            enabled = _enabled(rail)
+            if _pin(rail):
+                _pin_feeds(feed, rail, enabled, revision)
+            else:
+                if rail['key'] == 'continue_watching':
+                    _value(feed, url + '&server_resume=0' + revision,
+                           '!Skin.HasSetting(BobbiHideRail_continue_watching) + Skin.HasSetting(BobbiHideRail_emby_resume)')
+                    _value(feed, url + '&local_resume=0' + revision,
+                           'Skin.HasSetting(BobbiHideRail_continue_watching) + !Skin.HasSetting(BobbiHideRail_emby_resume)')
+                _value(feed, url + revision, enabled)
             url = f'$VAR[{name}]'
         params = [('id', rail['control_id']), ('key', rail['key']), ('title', _rail_label_expr(rail)),
                   ('content', url), ('limit', rail['limit']), ('preloaditems', rail['preloaditems'])]
         if slot_mode:
             params.append(('vis', f"$EXP[BobbiRailVisible_{rail['control_id']}]"))
+            params.append(('pitch', f"$PARAM[{rail['layout']}_pitch]"))
         for key, value in params:
             ET.SubElement(item, 'param', {'name': key, 'value': str(value)})
 
@@ -363,28 +442,24 @@ def render(spec, title_source, *, root=ROOT):
                 f'String.IsEqual(Control.GetLabel(9791),{cid}) | String.IsEqual(Control.GetLabel(9792),{cid})'
             )
         ET.SubElement(doc, 'expression', {'name': 'BobbiHomeAnyRailHidden'}).text = ' | '.join(
-            f"Skin.HasSetting(BobbiHideRail_{r['key']})" for r in rails
+            '!'+_enabled(r) if r['key'] == 'continue_watching' else
+            f"[{_guard(r)}Skin.HasSetting(BobbiHideRail_{r['key']})]" for r in rails
         )
         ET.SubElement(doc, 'expression', {'name': 'BobbiHomeHasItems'}).text = ' | '.join(
-            f"[!Skin.HasSetting(BobbiHideRail_{r['key']}) + {_has(r['control_id'])}]" for r in rails
+            f"$EXP[BobbiRailAvailable_{r['control_id']}]" for r in rails
         )
         ET.SubElement(doc, 'expression', {'name': 'BobbiHomeUpdating'}).text = ' | '.join(
-            f"[!Skin.HasSetting(BobbiHideRail_{r['key']}) + Container({r['control_id']}).IsUpdating]" for r in rails
+            f"[{_enabled(r)} + Container({r['control_id']}).IsUpdating]" for r in rails
         )
         focus = ET.SubElement(doc, 'variable', name='HomeContentFocus')
         for rail in rails:
             cid = rail['control_id']
-            enabled = f"!Skin.HasSetting(BobbiHideRail_{rail['key']}) + {_has(cid)}"
+            enabled = _enabled(rail) + ' + ' + _has(cid)
             ET.SubElement(doc, 'expression', name=f'BobbiRailAvailable_{cid}').text = enabled
             _value(focus, cid, f'{_remembered(cid)} + $EXP[BobbiRailAvailable_{cid}]')
-        for slot, rail, first in _rail_positions(rails):
-            cid = rail['control_id']
-            selector = f"BobbiSlot_{slot}_{rail['key']}"
-            ET.SubElement(doc, 'expression', name=selector).text = f'{first} + $EXP[BobbiRailAvailable_{cid}]'
-            # First matching slot wins naturally. Missing keys fall through
-            # to the spec order, without evaluating a second deduplication.
-            raw = f"String.IsEqual(Skin.String(BobbiRailSlot{slot}),{rail['key']}) + " if slot <= len(rails) else ''
-            _value(focus, cid, raw + f'$EXP[BobbiRailAvailable_{cid}]')
+        _rank_labels(doc, rows, rails)
+        for slot, rail in _rail_positions(rails):
+            _value(focus, rail['control_id'], _rank_at(rail, slot))
         _value(focus, 9701, '$EXP[BobbiHomeUpdating]')
         _value(focus, 9870)
 
@@ -392,8 +467,9 @@ def render(spec, title_source, *, root=ROOT):
         up = _rail_neighbor(doc, rails, 'HomeRailUp', 9796, upwards=True)
         _value(up, 9681)
         down = _rail_neighbor(doc, rails, 'HomeRailDown', 9796)
-        for cid in ids:
-            _value(down, cid, _focus(cid))
+        for rail in rails:
+            cid = rail['control_id']
+            _value(down, cid, _guard(rail) + _focus(cid))
         _value(down, 9701)
 
     if not slot_mode:
@@ -696,7 +772,7 @@ def render_hero(spec, *, root=ROOT):
 
         for field in ('Property(PercentPlayed)', 'PercentPlayed'):
             _value(play_lbl, '$LOCALIZE[31569]' if localized else '继续', cond + f' + Integer.IsGreater({item}.{field},0)')
-        if rail['route'] == 'personal_catalog':
+        if rail['route'] in ('personal_catalog', 'pinned', 'emby_rail'):
             _value(play_lbl, '$LOCALIZE[31570]' if localized else '打开', cond + f' + {item}.IsFolder')
         _value(play_lbl, '$LOCALIZE[31571]' if localized else '播放', cond)
 
@@ -857,7 +933,7 @@ def _include_settings(definitions, tree):
     return sorted(found)
 
 
-def expanded_home(root, generated, hero=None, nav=None):
+def expanded_home(root, generated, hero=None, nav=None, *, selected=None):
     """Expand the actual Home include closure, with Kodi include parameters."""
     skin, definitions, loaded = Path(root) / SKIN, {}, set()
 
@@ -889,7 +965,9 @@ def expanded_home(root, generated, hero=None, nav=None):
         return re.sub(r'\$PARAM\[([^]]+)\]', lambda m: params.get(m[1], m[0]), value)
 
     def expand(node, params, stack, config):
-        node = copy.deepcopy(node)
+        # Children are independently expanded below. A shallow copy here
+        # avoids cloning each included subtree at every level of recursion.
+        node = copy.copy(node)
         node.attrib = {key: substitute(value, params) for key, value in node.attrib.items()}
         if node.text:
             node.text = substitute(node.text, params)
@@ -917,7 +995,14 @@ def expanded_home(root, generated, hero=None, nav=None):
         return [node]
 
     settings = _include_settings(definitions, home)
-    configs = [dict(zip(settings, bits)) for bits in product((False, True), repeat=len(settings))]
+    configs = ([selected] if selected is not None else
+               [dict(zip(settings, bits)) for bits in product((False, True), repeat=len(settings))])
+    generated_root = ET.fromstring(generated)
+    optional = {
+        node.find("param[@name='id']").get('value'): node.get('condition')
+        for node in generated_root.find("include[@name='HomeRails']").iter('include')
+        if node.get('condition') and node.get('content') != 'HomeRailRank'
+    }
     expanded_default = None
     for config in configs:
         expanded = expand(home, {}, (), config)[0]
@@ -928,10 +1013,18 @@ def expanded_home(root, generated, hero=None, nav=None):
         if duplicates:
             raise ValueError('Duplicate expanded Home control ID: ' + ', '.join(duplicates))
         for name in ('HomeContentFocus', 'HomeRailUp', 'HomeRailDown'):
-            variable = ET.fromstring(generated).find(f"variable[@name='{name}']")
-            if any(value.text not in ids for value in variable):
-                raise ValueError('Missing Home focus target: ' + name)
-        if ET.fromstring(generated).find("variable[@name='HomeFocusedPosition']") is not None:
+            variable = generated_root.find(f"variable[@name='{name}']")
+            for value in variable:
+                if value.text in ids:
+                    continue
+                guard = optional.get(value.text, '')
+                match = re.fullmatch(r'Skin\.HasSetting\((\w+)\)', guard)
+                condition = value.get('condition', '')
+                if f'$EXP[BobbiRailAvailable_{value.text}]' in condition:
+                    condition = generated_root.find(f"expression[@name='BobbiRailAvailable_{value.text}']").text
+                if not match or config.get(match[1]) or guard + ' + ' not in condition:
+                    raise ValueError('Missing Home focus target: ' + name)
+        if generated_root.find("variable[@name='HomeFocusedPosition']") is not None:
             required = {'9791', '9792', '9793', '9794', '9795', '9796', '9870', '9871', '9872'}
             if not config.get('BobbiNavTopBar'):
                 required.add('9705')
@@ -967,7 +1060,12 @@ def render_python(spec, *, root=ROOT):
         )
     lines.extend([')', 'HOME_RAIL_CONTENT = {'])
     for rail in validated['rails']:
-        lines.append(f"    {rail['key']!r}: {route_path(rail)!r},")
+        if not _pin(rail):
+            lines.append(f"    {rail['key']!r}: {route_path(rail)!r},")
+    lines.extend(['}', 'HOME_PIN_SLOTS = {'])
+    for rail in validated['rails']:
+        if _pin(rail):
+            lines.append(f"    {rail['key']!r}: {_pin(rail)!r},")
     lines.extend([
         '}',
         'HOME_RAILS = tuple((key, title) for key, _, title, _ in HOME_RAIL_SPECS)',

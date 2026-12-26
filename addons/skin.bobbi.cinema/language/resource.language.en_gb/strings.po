@@ -880,11 +880,11 @@ msgid "Continue Watching"
 msgstr ""
 
 msgctxt "#31551"
-msgid "Continue Watching · Emby"
+msgid "More Like This"
 msgstr ""
 
 msgctxt "#31552"
-msgid "Recently Added · Emby"
+msgid "Recently Added · Media Servers"
 msgstr ""
 
 msgctxt "#31553"
@@ -905,6 +905,14 @@ msgstr ""
 
 msgctxt "#31557"
 msgid "Library"
+msgstr ""
+
+msgctxt "#31558"
+msgid "Pinned Row 1"
+msgstr ""
+
+msgctxt "#31559"
+msgid "Pinned Row 2"
 msgstr ""
 
 msgctxt "#31560"

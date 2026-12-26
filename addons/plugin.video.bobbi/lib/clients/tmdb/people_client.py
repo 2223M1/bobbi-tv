@@ -125,7 +125,7 @@ def relationship_cards(credits, cancelled=None):
     return [] if stopped() else rows
 
 
-def relationship_works(credits, action, params):
+def relationship_works(credits, action, params, *, widget=False):
     """20 cards from credit summaries; no per-card details or source search."""
     import xbmc
     try:
@@ -147,28 +147,69 @@ def relationship_works(credits, action, params):
         return
     add_directory_items_batch(rows)
     end_of_directory(cache=False)
-    apply_section_view('view.movies', content_type='videos')
+    if not widget:
+        apply_section_view('view.movies', content_type='videos')
+
+
+def _recommendations(kind, identifier, stopped):
+    # Preserve the provider's relevance order, with no extra detail requests
+    # per work. The caller publishes only to the profile which opened the row.
+    page = relationship_request(kind + '_recommendations', dict(id=identifier, page=1), cancelled=stopped)
+    results = page.get('results') if isinstance(page, dict) else None
+    if not isinstance(results, list) or stopped():
+        return []
+    summaries = [row for row in relationship_summaries(results, kind)
+                 if row['media_type'] == kind and row['id'] != identifier]
+    return relationship_cards(summaries, cancelled=stopped)
 
 
 class PeopleClient(BaseTmdbClient):
     @staticmethod
     def relationships(params):
         """A work's explicit collection, cast and director IDs, loaded on click."""
+        import xbmc
         from lib.cinema.frontend_contract import integer
         identifier, kind = integer(params.get('id')), params.get('kind')
-        if not identifier or kind not in ('movie', 'tv'):
+        pane = params.get('pane', '')
+        if not identifier or kind not in ('movie', 'tv') or pane not in ('', 'cast', 'related'):
             end_of_directory(cache=False)
             return
         route_params = dict(id=identifier, kind=kind)
+        monitor = xbmc.Monitor()
+        binding = None
+        def stopped():
+            return monitor.abortRequested() or (binding is not None and not binding.is_current())
+
         try:
-            details = relationship_request(kind + '_details', dict(id=identifier, append_to_response='credits'))
+            if pane:
+                from bobbi_platform.paths import ProfileBinding
+                binding = ProfileBinding()
+            if pane == 'related':
+                rows = _recommendations(kind, identifier, stopped)
+            else:
+                details = relationship_request(kind + '_details', dict(id=identifier, append_to_response='credits'),
+                                               cancelled=stopped)
         except InterruptedError:
             end_of_directory(cache=False)
             return
         except Exception:
+            if pane:
+                end_of_directory(cache=False)
+                return
             details = None
+        if stopped():
+            end_of_directory(cache=False)
+            return
+        if pane == 'related':
+            if rows:
+                add_directory_items_batch(rows)
+            end_of_directory(cache=False)
+            return
         if not isinstance(details, dict) or str(details.get('id')) != str(identifier):
-            relationship_failure('bobbi_relationships', route_params)
+            if pane:
+                end_of_directory(cache=False)
+            else:
+                relationship_failure('bobbi_relationships', route_params)
             return
         rows = []
         collection = details.get('belongs_to_collection') or {}
@@ -176,6 +217,8 @@ class PeopleClient(BaseTmdbClient):
         if kind == 'movie' and integer(collection.get('id')):
             item = make_list_item(label='同系列 · ' + str(collection.get('name') or '系列电影'))
             item.setProperty('Bobbi.CardKey', 'tmdb:collection:' + str(collection['id']))
+            if pane and collection.get('poster_path'):
+                item.setArt({'thumb': tmdb_image_url(collection['poster_path'], 'w185')})
             rows.append((build_url('handle_collection_details', collection_id=collection['id']), item, True))
         credits = details.get('credits') or {}
         credits = credits if isinstance(credits, dict) else {}
@@ -188,17 +231,18 @@ class PeopleClient(BaseTmdbClient):
             if not person_id or (role, person_id) in seen:
                 continue
             seen.add((role, person_id))
-            rows.append(relationship_person(person, role, '导演 · ' if role == 'director' else '演员 · '))
-        if not rows:
+            row = relationship_person(person, role, '' if pane else '导演 · ' if role == 'director' else '演员 · ')
+            if pane:
+                row[1].setLabel2('导演' if role == 'director' else str(person.get('character') or ''))
+            rows.append(row)
+        if not rows and not pane:
             relationship_failure('bobbi_relationships', route_params, empty=True)
             return
-        import xbmc
-        if xbmc.Monitor().abortRequested():
-            end_of_directory(cache=False)
-            return
-        add_directory_items_batch(rows)
+        if rows and not stopped():
+            add_directory_items_batch(rows)
         end_of_directory(cache=False)
-        apply_section_view('view.movies', content_type='videos')
+        if not pane and not stopped():
+            apply_section_view('view.movies', content_type='videos')
 
     def get_image_url(self, path):
         if not path:

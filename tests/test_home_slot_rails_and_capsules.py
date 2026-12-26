@@ -102,10 +102,17 @@ def _eval_kodi_bool(expr: str, expressions: dict[str, str], state: dict) -> bool
         pos = int(state[m[2]])
         return pos > int(m[3]) if m[1] == 'Greater' else pos < int(m[3])
 
+    m = re.fullmatch(r'Integer.IsEqual\(Control.GetLabel\((99\d+)\),(\d+)\)', s)
+    if m:
+        return state['rank'].get(m[1]) == m[2]
     raise AssertionError(f'Unhandled Kodi boolean atom: {s}')
 
 
 def _eval_var(tree: ET.Element, name: str, expressions: dict[str, str], state: dict) -> str:
+    if name in ('HomeContentFocus', 'HomeRailUp', 'HomeRailDown', 'HomeNextRail'):
+        ranks = tree if name != 'HomeNextRail' else ET.parse(ROOT / generator.OUTPUT).getroot()
+        state['rank'] = {str(int(v.get('name').split('_')[-1]) + 100): _eval_var(ranks, v.get('name'), expressions, state)
+                         for v in ranks.findall('variable') if v.get('name').startswith('BobbiRailRank_')}
     if name == 'HomeNextRail' and tree.find("variable[@name='HomeDisplayPosition']") is not None:
         state['9793'] = _eval_var(tree, 'HomeDisplayPosition', expressions, state)
     if name in ('HomeRailUp', 'HomeRailDown') and tree.find("variable[@name='HomeFocusedPosition']") is not None:
@@ -115,7 +122,8 @@ def _eval_var(tree: ET.Element, name: str, expressions: dict[str, str], state: d
     for val in var.findall('value'):
         cond = val.get('condition')
         if cond is None or _eval_kodi_bool(cond, expressions, state):
-            return val.text or ''
+            ref = re.fullmatch(r'\$INFO\[Control.GetLabel\((99\d+)\)\]', val.text or '')
+            return state['rank'][ref[1]] if ref else val.text or ''
     return ''
 
 
@@ -133,9 +141,9 @@ def test_home_rails_spec_aligns_with_glass_settings_and_compiles_emby_routes():
     gs_text = (ROOT / 'addons/script.module.bobbi.platform/lib/bobbi_platform/glass_settings.py').read_text(encoding='utf-8')
     assert "('continue_watching'" not in gs_text and "('emby_resume'" not in gs_text
     by_key = {r['key']: r for r in loaded['rails']}
-    assert by_key['emby_resume']['control_id'] == 9815
-    assert by_key['emby_resume']['layout'] == 'wide'
-    assert generator.route_path(by_key['emby_resume']) == 'plugin://plugin.video.bobbi/?action=emby_rail&section=resume'
+    assert 'emby_resume' not in by_key
+    assert by_key['continue_watching']['control_id'] == 9810
+    assert meta.HOME_PIN_SLOTS == {'pinned_1': 'BobbiPinned1', 'pinned_2': 'BobbiPinned2'}
     assert by_key['emby_recent']['control_id'] == 9825
     assert by_key['emby_recent']['layout'] == 'poster'
     assert generator.route_path(by_key['emby_recent']) == 'plugin://plugin.video.bobbi/?action=emby_rail&section=recent'
@@ -151,23 +159,23 @@ def test_slot_reordering_hiding_corrupt_fallback_and_all_hidden_recovery():
         for e in tree.findall('expression')
     }
 
-    # Populate 4 rails: continue_watching (9810), emby_resume (9815), popular_tv (9830), personal_library (9820)
-    base_counts = {9810: 3, 9815: 2, 9830: 10, 9820: 4}
+    # Populate 4 rails: continue_watching (9810), emby_recent (9825), popular_tv (9830), personal_library (9820)
+    base_counts = {9810: 3, 9825: 2, 9830: 10, 9820: 4}
 
-    # 1. Default slot order: 9810 -> 9815 -> 9830 -> 9820
+    # 1. Default slot order: 9810 -> 9825 -> 9830 -> 9820
     st = {'counts': base_counts, 'bools': {}, 'strings': {}}
     assert _eval_var(rails_tree, 'HomeContentFocus', expressions, st) == '9810'
     st['current_9791'] = '9810'
     st['focused'] = 9810
-    assert _eval_var(hero_tree, 'HomeNextRail', expressions, st) == '9815'
-    assert _eval_var(rails_tree, 'HomeRailDown', expressions, st) == '9815'
+    assert _eval_var(hero_tree, 'HomeNextRail', expressions, st) == '9825'
+    assert _eval_var(rails_tree, 'HomeRailDown', expressions, st) == '9825'
     assert _eval_var(rails_tree, 'HomeRailUp', expressions, st) == '9681'
 
-    # 2. Custom slot order: swap Slot 1 = personal_library (9820), Slot 2 = emby_resume (9815), Slot 8 = continue_watching (9810)
+    # 2. Custom slot order: swap Slot 1 = personal_library (9820), Slot 2 = emby_recent (9825), Slot 8 = continue_watching (9810)
     custom_strings = {
         'BobbiRailSlot1': 'personal_library',
-        'BobbiRailSlot2': 'emby_resume',
-        'BobbiRailSlot3': 'emby_recent',
+        'BobbiRailSlot2': 'emby_recent',
+        'BobbiRailSlot3': 'retired',
         'BobbiRailSlot4': 'popular_tv',
         'BobbiRailSlot5': 'popular_movies',
         'BobbiRailSlot6': 'current_anime',
@@ -178,9 +186,9 @@ def test_slot_reordering_hiding_corrupt_fallback_and_all_hidden_recovery():
     assert _eval_var(rails_tree, 'HomeContentFocus', expressions, st2) == '9820'
     st2['current_9791'] = '9820'
     st2['focused'] = 9820
-    assert _eval_var(hero_tree, 'HomeNextRail', expressions, st2) == '9815'
-    assert _eval_var(rails_tree, 'HomeRailDown', expressions, st2) == '9815'
-    st2['focused'] = 9815
+    assert _eval_var(hero_tree, 'HomeNextRail', expressions, st2) == '9825'
+    assert _eval_var(rails_tree, 'HomeRailDown', expressions, st2) == '9825'
+    st2['focused'] = 9825
     assert _eval_var(rails_tree, 'HomeRailUp', expressions, st2) == '9820'
     assert _eval_var(rails_tree, 'HomeRailDown', expressions, st2) == '9830'
     st2['focused'] = 9830
@@ -188,8 +196,8 @@ def test_slot_reordering_hiding_corrupt_fallback_and_all_hidden_recovery():
     st2['focused'] = 9810
     assert _eval_var(rails_tree, 'HomeRailUp', expressions, st2) == '9830'
 
-    # 3. Hide emby_resume (9815): navigation from 9820 skips 9815 directly to 9830!
-    st2['bools'] = {'BobbiHideRail_emby_resume': True}
+    # 3. Hide emby_recent (9825): navigation from 9820 skips 9825 directly to 9830!
+    st2['bools'] = {'BobbiHideRail_emby_recent': True}
     st2['focused'] = 9820
     st2['current_9791'] = '9820'
     assert _eval_var(rails_tree, 'HomeRailDown', expressions, st2) == '9830'
@@ -201,6 +209,7 @@ def test_slot_reordering_hiding_corrupt_fallback_and_all_hidden_recovery():
 
     # 5. Hide ALL rails -> BobbiHomeHasItems=False, BobbiHomeUpdating=False, BobbiHomeAnyRailHidden=True, focus -> 9870, button 9871 present in Home.xml
     all_hidden = {f'BobbiHideRail_{r["key"]}': True for r in generator.load_spec(ROOT / generator.SPEC)['rails']}
+    all_hidden['BobbiHideRail_emby_resume'] = True
     st_all_hidden = {'counts': base_counts, 'updating': {9810: True}, 'bools': all_hidden, 'strings': {}}
     assert _eval_kodi_bool('$EXP[BobbiHomeHasItems]', expressions, st_all_hidden) is False
     assert _eval_kodi_bool('$EXP[BobbiHomeUpdating]', expressions, st_all_hidden) is False
@@ -233,8 +242,8 @@ def test_glass_settings_home_rail_manager_persists_only_skin_settings():
         bools.pop(k, None)
         strings.pop(k, None)
 
-    # Sequence: pick index 1 (emby_resume) -> move up (index 1) -> pick index 1 (continue_watching) -> hide (index 0) -> save & exit (len + 1 = 9)
-    choices = iter([1, 1, 1, 0, 9])
+    # Sequence: pick index 1 (emby_recent) -> move up (index 1) -> pick index 1 (continue_watching) -> hide (index 0) -> save & exit (len + 1 = 10)
+    choices = iter([1, 1, 1, 0, 10])
     dialog = SimpleNamespace(select=lambda _title, _rows: next(choices))
     changed = gs.manage_home_rails(
         dialog,
@@ -245,9 +254,9 @@ def test_glass_settings_home_rail_manager_persists_only_skin_settings():
         reset_setting,
     )
     assert changed is True
-    assert strings['BobbiRailSlot1'] == 'emby_resume'
+    assert strings['BobbiRailSlot1'] == 'emby_recent'
     assert strings['BobbiRailSlot2'] == 'continue_watching'
-    assert bools == {'BobbiHideRail_continue_watching': True}
+    assert bools == {'BobbiHideRail_continue_watching': True, 'BobbiHideRail_emby_resume': True}
 
     # Reset restores clean empty defaults
     gs.apply_home_rail_prefs(list(gs.HOME_RAIL_KEYS), set(), set_bool, set_string, reset_setting)
@@ -556,15 +565,15 @@ def test_osd_next_episode_capsule_and_emby_summary_projection():
     assert 'id="jobCapsule"' in (ROOT / 'addons/plugin.video.bobbi/resources/web/manage.html').read_text(encoding='utf-8')
 
 
-@pytest.mark.parametrize('written', range(9))
-@pytest.mark.parametrize('counts', [{9810: 1}, {9810: 2, 9815: 1, 9830: 1, 9820: 4}])
+@pytest.mark.parametrize('written', range(10))
+@pytest.mark.parametrize('counts', [{9810: 1}, {9810: 2, 9825: 1, 9830: 1, 9820: 4}])
 def test_partial_slot_writes_match_editor_at_every_interruption(written, counts):
     from bobbi_platform import home_preferences as prefs
     from bobbi_platform.home_rails_meta import HOME_RAIL_CONTROL_IDS as ids
     rails, hero = map(ET.fromstring, generator.outputs(ROOT))
     expressions = {e.get('name'): e.text for tree in (rails, hero) for e in tree.findall('expression')}
     raw = ['emby_resume', 'emby_resume', 'unknown', '', 'personal_library',
-           'popular_tv', 'continue_watching', 'current_anime'][:written]
+           'popular_tv', 'continue_watching', 'current_anime', 'emby_recent'][:written]
     state = dict(counts=counts, strings={f'BobbiRailSlot{i}': v for i, v in enumerate(raw, 1)})
     expected = [ids[key] for key in prefs.normalize_rail_order(raw) if counts.get(ids[key])]
     assert _eval_var(rails, 'HomeContentFocus', expressions, state) == str(expected[0])
@@ -579,12 +588,16 @@ def test_partial_slot_writes_match_editor_at_every_interruption(written, counts)
 
 def test_hidden_rail_has_no_provider_but_enabling_restores_the_exact_route():
     tree = ET.fromstring(generator.outputs(ROOT)[0])
-    for row, rail in zip(tree.find("include[@name='HomeRails']"), generator.load_spec(ROOT / generator.SPEC)['rails']):
+    for row, rail in zip(tree.find("include[@name='HomeRails']/definition"), generator.load_spec(ROOT / generator.SPEC)['rails']):
         key = rail['key']
         variable = f"BobbiRailFeed_{rail['control_id']}"
         assert row.find("param[@name='content']").get('value') == f'$VAR[{variable}]'
         hidden = {'bools': {'BobbiHideRail_' + key: True}}
+        hidden['bools']['BobbiHideRail_emby_resume'] = True
         assert _eval_var(tree, variable, {}, hidden) == ''
+        if rail['route'] == 'pinned':
+            assert _eval_var(tree, variable, {}, {}) == ''
+            continue
         expected = generator.route_path(rail) + f'&rail={key}&revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.{key})]'
         assert _eval_var(tree, variable, {}, {}) == expected
         assert _eval_var(tree, variable, {}, {'updating': {rail['control_id']: True}}) == expected

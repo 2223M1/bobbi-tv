@@ -27,10 +27,10 @@ def _name(title, default=''):
 
 
 def _rail_choices():
-    from bobbi_platform.home_rails_meta import HOME_RAIL_KEYS, rail_title
+    from bobbi_platform.home_rails_meta import HOME_RAIL_CONTENT, rail_title
     from bobbi_platform.i18n import current_locale
     english = current_locale() == 'en_gb'
-    return [(('rail', key), rail_title(key, english=english)) for key in HOME_RAIL_KEYS]
+    return [(('rail', key), rail_title(key, english=english)) for key in HOME_RAIL_CONTENT]
 
 
 def _source_options(store,kind):
@@ -144,7 +144,7 @@ def manage(params):
 
 def _publish(store,group,rows):
     import xbmcgui
-    from bobbi_platform.home_rails_meta import HOME_RAIL_CONTENT
+    from .sections import SECTION_RAILS
     store.binding.require_current()
     home=xbmcgui.Window(10000)
     selected=home.getProperty('Bobbi.CustomSelected') if home.getProperty('Bobbi.CustomSection')==group['id'] else ''
@@ -170,7 +170,7 @@ def _publish(store,group,rows):
             for k in ('Id','Title','Layout','Unavailable','StripPath','WallPath'):home.clearProperty(prefix+k)
             continue
         w=visible[slot];kind,ref=w['kind'],w['ref']
-        if kind=='rail':path=HOME_RAIL_CONTENT[ref]
+        if kind=='rail':path=SECTION_RAILS[ref]
         elif kind=='view':path=BASE+urlencode(dict(action='personal_catalog',mode='saved',view_id=ref))
         elif kind=='library':path='plugin://plugin.video.bobbi.library/?'+urlencode(dict(action='home_browse',source=ref))
         else:path=(BASE+urlencode(dict(action='bobbi_section_plugin',section=group['id'],widget=w['id'])) if ref in plugins else '')

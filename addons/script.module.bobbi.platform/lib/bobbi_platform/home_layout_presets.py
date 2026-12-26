@@ -1,6 +1,6 @@
 """Apply a starter layout through the same profile settings as the individual editors."""
 from .home_preferences import (
-    _kodi_skin_accessors, apply_home_rail_prefs, apply_home_space_prefs,
+    _kodi_skin_accessors, _resume_choice, apply_home_rail_prefs, apply_home_space_prefs,
     read_home_rail_prefs, read_home_space_prefs,
 )
 from .home_rails_meta import HOME_RAIL_KEYS, HOME_SPACE_KEYS, HOME_DEFAULT_VISIBLE_SPACE_KEYS
@@ -21,7 +21,7 @@ def _layouts(english):
         entry('标准', 'Standard', '沿用默认栏目和导航顺序。', 'Use the default row and navigation order.'),
         entry('片库优先', 'Library first', '继续观看和资料库排在前面；导航增加影视海报库和媒体服务器。',
               'Start with Continue Watching and Library. Add Poster Catalog and Media Servers to navigation.',
-              ('continue_watching','personal_library','emby_resume','emby_recent'),
+              ('continue_watching','personal_library','emby_recent'),
               ('home','personal_catalog','media_servers','mine'), ('personal_catalog','media_servers')),
         entry('动漫优先', 'Anime first', '当季新番和动漫电影排在前面；动漫移到主页旁。',
               'Start with Seasonal Anime and Anime Movies. Move Anime next to Home.',
@@ -42,7 +42,7 @@ def _apply(expected, target, access, current):
     def clear(key):
         wanted[key] = '' if key.startswith(('BobbiRailSlot', 'BobbiSpaceSlot')) else False
     writers = (wanted.__setitem__, wanted.__setitem__, clear)
-    apply_home_rail_prefs(*target[:2], *writers)
+    apply_home_rail_prefs(*target[:2], *writers, resume=_resume_choice(get_bool))
     apply_home_space_prefs(*target[2:], *writers)
     def read(key, value):
         return (get_string if isinstance(value, str) else get_bool)(key)

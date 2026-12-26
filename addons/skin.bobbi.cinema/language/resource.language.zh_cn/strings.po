@@ -881,12 +881,12 @@ msgid "Continue Watching"
 msgstr "继续观看"
 
 msgctxt "#31551"
-msgid "Continue Watching · Emby"
-msgstr "继续观看 · Emby"
+msgid "More Like This"
+msgstr "相关推荐"
 
 msgctxt "#31552"
-msgid "Recently Added · Emby"
-msgstr "最近添加 · Emby"
+msgid "Recently Added · Media Servers"
+msgstr "最近添加 · 媒体服务器"
 
 msgctxt "#31553"
 msgid "Popular TV Shows"
@@ -907,6 +907,14 @@ msgstr "动漫电影"
 msgctxt "#31557"
 msgid "Library"
 msgstr "资料库"
+
+msgctxt "#31558"
+msgid "Pinned Row 1"
+msgstr "钉选栏目 1"
+
+msgctxt "#31559"
+msgid "Pinned Row 2"
+msgstr "钉选栏目 2"
 
 msgctxt "#31560"
 msgid "Loading…"

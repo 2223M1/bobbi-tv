@@ -5,6 +5,7 @@ import xml.etree.ElementTree as ET
 
 SKIN = Path(__file__).resolve().parents[1] / 'addons/skin.bobbi.cinema'
 SCREENS = ('Includes_Compatibility.xml', 'Custom_1142_OSD_Cast.xml',
+    'Includes_PVR.xml', 'Includes_Weather.xml', 'Includes_Controllers.xml', 'Includes_MusicInfo.xml',
     'Custom_1140_OSD_Playlist.xml', 'custom_1126_Confirm.xml',
     'script-cu-lrclyrics-main.xml', 'script-globalsearch.xml', 'SettingsProfile.xml',
     'SettingsSystemInfo.xml', 'VideoOSDBookmarks.xml',
@@ -45,7 +46,8 @@ def test_progress_completion_error_and_disabled_colors_remain_different():
     root = ET.parse(SKIN / '1080p/Includes_Compatibility.xml').getroot()
     # Dead unreachable legacy stubs were pruned; active compatibility includes stay clean.
     assert root.find("variable[@name='GlobalBackgroundVar']") is None
-    assert root.find("include[@name='PVRSideBlade']") is not None
+    assert root.find("include[@name='PVRSideBlade']") is None
+    assert ET.parse(SKIN / '1080p/Includes_PVR.xml').find("include[@name='PVRSideBlade']") is not None
 
 
 def test_added_person_expression_does_not_guess_media_identity_from_title():

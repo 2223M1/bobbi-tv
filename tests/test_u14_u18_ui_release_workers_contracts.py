@@ -106,7 +106,7 @@ def test_explicit_reset_save_restores_default_without_new_persistence_keys():
     expected = [('reset', f'BobbiRailSlot{i}') for i in range(1, len(gs.HOME_RAIL_KEYS) + 1)]
     expected += [('reset', f'BobbiHideRail_{k}') for k in gs.HOME_RAIL_KEYS]
     assert changed is True
-    assert writes == expected
+    assert writes == expected + [('reset', 'BobbiHideRail_emby_resume')]
 
 
 def test_context_loss_while_save_dialog_is_open_prevents_commit():
