@@ -1,6 +1,5 @@
-"""Manual personal-file entry using the existing native/stock playback owner."""
+"""Resolve the selected personal file once through the captured stock Kodi session."""
 from threading import Event, Thread
-from hashlib import sha256
 import re
 import time
 
@@ -12,14 +11,34 @@ from bobbi_platform.pan_stream import body as stream_body
 _CAPTURE_PLAYBACK = object()
 
 
-def _entry_transport():
-    from bobbi_platform.playback_client import capture_transport
-    transport = capture_transport()
-    status = transport[2]('status', {}, timeout=.25)
-    adapter = status.get('playback_adapter') if type(status) is dict else None
-    if adapter not in ('native', 'standard'):
-        raise ValueError('PLAYBACK_ADAPTER_UNAVAILABLE')
-    return transport, adapter
+def _entry_transport(transport=_CAPTURE_PLAYBACK):
+    if transport is _CAPTURE_PLAYBACK:
+        from bobbi_platform.playback_client import capture_transport
+        transport = capture_transport()
+    if not isinstance(transport, tuple) or len(transport) != 3 or transport[0] is None or not callable(transport[2]):
+        raise ValueError('PLAYBACK_BINDING_UNAVAILABLE')
+    transport[0].require_current()
+    return transport
+
+
+def _select(request, account, call):
+    selected = call('standard_playback', dict(operation='select', request_id=request, account=account), timeout=2)
+    if not isinstance(selected, dict) or selected.get('request_id') != request:
+        raise PanError('PAN_SELECTION_CANCELLED')
+
+
+def _owner_current(request, call):
+    status = call('standard_playback', dict(operation='current', request_id=request), timeout=2)
+    return isinstance(status, dict) and status.get('current') is True
+
+
+def _cancel(call, request, *operations):
+    # Each operation is scoped to our request. No global player or playlist changes.
+    for action, body in (*operations, ('standard_playback', dict(operation='cancel', request_id=request))):
+        try:
+            call(action, body, timeout=2)
+        except (OSError, ValueError, RuntimeError):
+            pass
 
 
 def _history_record(identifier, binding):
@@ -32,7 +51,7 @@ def _history_record(identifier, binding):
     return result
 
 
-def _emby_offset(saved, history, stamp):
+def _server_offset(saved, history, stamp):
     """Only the claimed writer may consume the previous observation it reserved."""
     if (not saved or saved.get('resume_stamp') != stamp or not stamp
             or any(saved.get(k) != history[k] for k in ('generation', 'session_id'))
@@ -53,12 +72,10 @@ def _drive_offset(history, binding):
     raise PanError('PAN_FILE_CHANGED')
 
 
-def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adapter=None):
+def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK):
     import xbmc
     import xbmcgui
-    from lib.player import JacktookPLayer
-    from bobbi_core.playback_request import context, data_identity
-    from bobbi_platform.pan_ui import _failure
+    from lib.stock_player import JacktookPLayer
 
     vfs = params.get('action') == 'pan_vfs_play'
     ticket = params.get('ticket')
@@ -74,21 +91,14 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
             return xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
     elif type(ticket) is not str or not re.fullmatch('[0-9a-f]{32}', ticket):
         return
-    expected = owner = player = failure = fallback = None
-    native = False
+    expected = player = failure = fallback = None
     call = None
     cancelled, monitor = Event(), xbmc.Monitor()
     progress = xbmcgui.DialogProgress()
     try:
-        if transport is _CAPTURE_PLAYBACK:
-            transport, playback_adapter = _entry_transport()
-        if transport is None or playback_adapter not in ('native', 'standard'):
-            raise ValueError('PLAYBACK_BINDING_UNAVAILABLE')
-        binding, playback_client, call = transport
-        read_snapshot, select, owner_call = playback_client.read_snapshot, playback_client.select, playback_client.call
-        native = playback_adapter == 'native'
+        binding, _, call = _entry_transport(transport)
         if reservation is not None:
-            owner, expected = reservation['owner'], reservation['account']
+            expected = reservation['account']
         if vfs:
             # Yatse and Kodi may retain a directory while browsing. Mint the
             # single-use ticket on selection, never for every visible file.
@@ -96,15 +106,18 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
             if type(ticket) is not str or not re.fullmatch('[0-9a-f]{32}', ticket):
                 raise PanError('PAN_REPLY_INVALID')
         claimed = call('pan_claim_play', {'ticket': ticket})
-        expected = scope(claimed['account'], authenticated=True)
+        account = scope(claimed['account'], authenticated=True)
+        if expected is not None and account != expected:
+            raise PanError('PAN_ACCOUNT_CHANGED')
+        expected = account
         selected = claimed['selected']
         selected_body = stream_body(expected['provider'], selected, ticket)
         if claimed['request_id'] != ticket:
             raise PanError('PAN_SELECTION_INVALID')
-        if reservation is not None and reservation['account'] != expected:
-            raise PanError('PAN_ACCOUNT_CHANGED')
-        from bobbi_core.file_ref import locator, same_file
+        from bobbi_core.file_ref import from_selected, locator, same_file
         file_ref = claimed.get('file_ref')
+        if file_ref is not None and from_selected(expected, selected, file_ref['parent']) != file_ref:
+            raise PanError('PAN_FILE_CHANGED')
         stable_locator = locator(file_ref) if file_ref is not None else selected_body['locator']
         if reservation is not None:
             if file_ref is None or (reservation.get('object_id') is not None
@@ -129,43 +142,19 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
             data['_file_resume_position'] = reservation['position']
             if reservation['position'] == 0:
                 data['_bobbi_start_over'] = True  # Override any Kodi bookmark for this path.
-            rwid = reservation.get('return_window_id')
-            if type(rwid) is int and 13000 <= rwid <= 13099:
-                data['_return_window_id'] = rwid
         if file_ref is not None:
             from bobbi_core.server_ref import resumable
             if not resumable(file_ref):
                 data['_file_resume_position'] = 0
                 data['_bobbi_start_over'] = True
-        if native:
-            owner = (reservation['owner'] if reservation is not None else
-                     context(select(read_snapshot(), ticket, data_identity(data), account_scope=expected), ticket))
-            data['_selection_context'] = owner
-        elif reservation is None:
-            call('standard_playback', dict(operation='select', request_id=ticket, account=expected))
+        if reservation is None:
+            _select(ticket, expected, call)
         progress.create('正在打开原文件', _cancel_hint())
-        job = {}
-        def resolve():
-            try:
-                job['reply'] = call('pan_open_stream', dict(expected=expected, selected=selected, request_id=ticket), timeout=28)
-            except Exception as error:
-                job['error'] = error
-        worker = Thread(target=resolve, name='bobbi-pan-selected-file', daemon=True)
-        worker.start()
-        deadline = time.monotonic() + 29
-        while worker.is_alive():
+        def current():
             binding.require_current()
-            if progress.iscanceled() or monitor.waitForAbort(.1) or time.monotonic() >= deadline:
-                cancelled.set()
-                return
-        worker.join()
-        binding.require_current()
-        if progress.iscanceled() or monitor.abortRequested():
-            cancelled.set()
-            return
-        if 'error' in job:
-            raise job['error']
-        reply = job.get('reply', {})
+            return not monitor.abortRequested()
+        reply = _wait_result('pan_open_stream', dict(expected=expected, selected=selected, request_id=ticket),
+                             28, progress, current, call)
         if (reply.get('state') != 'ready' or reply.get('request_id') != ticket or reply.get('account') != expected
                 or reply.get('guid') != selected_body['guid'] or reply.get('media') != selected_body['media']
                 or reply.get('bytes') != selected['size'] or type(reply.get('url')) is not str
@@ -184,7 +173,7 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
             except (ValueError, OSError, RuntimeError):
                 binding.require_current()
                 saved = None  # A missing bookmark cannot veto a verified playable original.
-            offset = _emby_offset(saved, history, stamp)
+            offset = _server_offset(saved, history, stamp)
             if offset and not (reservation or {}).get('restart'):
                 if not (reservation or {}).get('from_history'):
                     seconds = int(offset)
@@ -201,42 +190,33 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
                 if offset:
                     data.pop('_bobbi_start_over', None)
                     data['_file_resume_position'] = offset
-        # Native bind/claim and standard current checks revalidate the reserved
-        # selection. Resolution finishing late never selects a fresh request.
-        options = dict(playback_adapter=playback_adapter, prepared_session=None)
-        if native:
-            options['history_binding'] = binding
-        else:
-            options['host_call'] = call
-        player = JacktookPLayer(cancel_event=cancelled, playback_client=playback_client, **options)
+        # The stock player rechecks this reservation before register and handoff.
+        player = JacktookPLayer(cancel_event=cancelled, prepared_session=None, host_call=call)
         player.run(data)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
+        if str(error) == 'CATALOG_SELECTION_CANCELLED':
+            return
         if str(error) == 'CATALOG_SINGLE_CHANGED' and reservation is not None and reservation.get('versions'):
             fallback = reservation['versions']
         else:
+            from bobbi_platform.pan_ui import _failure
             failure = _failure(error)
     finally:
         progress.close()
-        if vfs and not (player and player._resolution_answered):
+        unknown = getattr(player, '_startup_failure_category', '') == 'submission_unknown'
+        unanswered = not unknown and not (player and player._resolution_answered)
+        if vfs and unanswered:
             try:
                 xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
             except RuntimeError:
                 pass  # Kodi already closed this resolver.
-        if expected is not None and call is not None and not (player and player._resolution_answered):
+        if expected is not None and call is not None and unanswered:
             cancelled.set()
-            try:
-                call('pan_close_stream', dict(expected=expected, request_id=ticket))
-            except (OSError, ValueError, RuntimeError):
-                pass
-            try:
-                if native and owner is not None:
-                    owner_call(dict(owner, operation='cancel'))
-                elif not native:
-                    call('standard_playback', dict(operation='cancel', request_id=ticket))
-            except (OSError, ValueError, RuntimeError):
-                pass  # Scoped cancellation only; never global Stop/playlist changes.
+            _cancel(call, ticket, ('pan_close_stream', dict(expected=expected, request_id=ticket)))
     # A modal dialog can remain open indefinitely. Retire this selection before
     # waiting for acknowledgement; never leave its stream/owner pending behind it.
+    if unknown:
+        return False  # The resident may still observe the original handoff.
     if failure is not None and vfs:
         notify = getattr(xbmcgui.Dialog(), 'notification', None)
         if notify and not monitor.abortRequested():
@@ -250,7 +230,7 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
 
 
 def _wait_result(action, body, timeout, progress, current, rpc):
-    """One bounded IO wait for history, native files and mounted selections."""
+    """One bounded IO wait for history, cloud files and mounted selections."""
     finished, job = Event(), {}
     def verify():
         try:
@@ -344,45 +324,37 @@ def _prepare_ticket(action, body, request, title, rpc, binding):
         progress.close()
 
 
-def _cancel_prepared(expected, request, native, owner, *, playback_client, call):
-    owner_call = playback_client.call
-    if expected is None:
-        return
-    for action, body in (
-        ('pan_cancel_operation', dict(expected=expected, operation_id=request)),
-        ('pan_close_stream', dict(expected=expected, request_id=request))):
-        try:
-            call(action, body)
-        except (OSError, ValueError, RuntimeError):
-            pass
+def _prepare_and_play(transport, action, body, title, reservation):
+    """Reserve once before remote verification, then pass the same request to playback."""
+    request, account = body['request_id'], reservation['account']
+    binding, _, call = transport
+    handed = False
     try:
-        if native and owner is not None:
-            owner_call(dict(owner, operation='cancel'))
-        elif not native:
-            call('standard_playback', dict(operation='cancel', request_id=request))
-    except (OSError, ValueError, RuntimeError):
-        pass
+        _select(request, account, call)
+        if not _prepare_ticket(action, body, request, title, call, binding):
+            return False
+        handed = True
+        return play(dict(ticket=request), reservation=reservation, transport=transport)
+    finally:
+        if not handed:
+            _cancel(call, request,
+                    ('pan_cancel_operation', dict(expected=account, operation_id=request)),
+                    ('pan_close_stream', dict(expected=account, request_id=request)))
 
 
 def resume(params):
     """Reserve user intent before remote verification; routes carry only an ID."""
-    import xbmc
     import xbmcgui
     from uuid import uuid4
-    from bobbi_core.file_ref import locator
-    from bobbi_core.playback_request import context, data_identity
     from bobbi_platform.pan_ui import _failure
 
     identifier = params.get('history_id')
     if type(identifier) is not str or not re.fullmatch('[0-9a-f]{64}', identifier):
         return
-    request, expected, owner = uuid4().hex, None, None
-    handed, native, transport = False, False, None
+    transport = None
     try:
-        transport, adapter = _entry_transport()
-        binding, playback_client, call = transport
-        read_snapshot, select = playback_client.read_snapshot, playback_client.select
-        native = adapter == 'native'
+        transport = _entry_transport()
+        binding, _, call = transport
         record = _history_record(identifier, binding)
         ref = record['file_ref']
         from bobbi_core.server_ref import resumable, verified_resume_record
@@ -398,25 +370,17 @@ def resume(params):
         expected = scope(matches[0]['account'], authenticated=True)
         if expected['account_id'] != ref['account_id']:
             raise PanError('PAN_ACCOUNT_CHANGED')
-        if native:
-            identity = data_identity(dict(_pan_file=True, _pan_locator=locator(ref), url=locator(ref)))
-            owner = context(select(read_snapshot(), request, identity, account_scope=expected), request)
-        else:
-            call('standard_playback', dict(operation='select', request_id=request, account=expected))
-        body = dict(history_id=identifier, request_id=request)
+        body = dict(history_id=identifier, request_id=uuid4().hex)
         if start_only:
             body['start_only'] = True
-        if not _prepare_ticket('pan_prepare_history_play', body, request,
-                '从头播放' if start_only else '继续观看原文件', call, binding):
-            return
         # A previously saved Continue Watching URL can outlive completion.
         # Only actual EOF counts: a manual stop near the credits still resumes.
         restart = params.get('start_over') == 'true' or record.get('completion_reason') == 'NATURAL_EOF'
-        reservation = dict(account=expected, owner=owner, file_ref=ref,
+        reservation = dict(account=expected, file_ref=ref,
                            position=0 if restart else record['position'], **(
                                dict(from_history=True, restart=restart) if ref['provider'] in SERVER_PROVIDERS else {}))
-        play(dict(ticket=request), reservation=reservation, transport=transport, playback_adapter=adapter)
-        handed = True
+        return _prepare_and_play(transport, 'pan_prepare_history_play', body,
+                                 '从头播放' if start_only else '继续观看原文件', reservation)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
         label = ('本地记录暂不可用，请从“我的文件”重新选择。'
                  if str(error).startswith('FILE_HISTORY_') else _failure(error))
@@ -424,9 +388,6 @@ def resume(params):
         if transport is not None and str(error) not in ('PAN_ACCOUNT_CHANGED', 'PAN_LOGIN_REQUIRED', 'PROFILE_CHANGED',
                               'CATALOG_SELECTION_CANCELLED', 'PAN_SERVER_RESUME_UNAVAILABLE'):
             _offer_history_versions(identifier, transport[2], transport[0].require_current)
-    finally:
-        if not handed and transport is not None:
-            _cancel_prepared(expected, request, native, owner, playback_client=transport[1], call=transport[2])
 
 
 def _offer_history_versions(identifier, call, current):
@@ -462,7 +423,7 @@ def single(params):
             raise ValueError('CATALOG_SINGLE_CHANGED')
         query = parameters(dict(view='files', parent_entity_id=params.get('parent_entity_id'),
             **{key: value for key, value in params.items() if key in FILTER_FIELDS}))
-        transport, adapter = _entry_transport()
+        transport = _entry_transport()
         binding, _, call = transport
         accounts = [scope(row['account'], authenticated=True) for row in call('pan_status', {})['providers']
                     if 'provider' in row['account'] and row['account'].get('authenticated')]
@@ -478,43 +439,35 @@ def single(params):
             return
         indexed(dict(params, object_id=rows[0]['entity_id']),
             single=dict(query=query, projection_revision=int(revision)), versions=versions,
-            transport=transport, playback_adapter=adapter)
+            transport=transport)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
         xbmcgui.Dialog().ok('未打开片库文件', _failure(error))
 
 
-def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, playback_adapter=None,
-            control_snapshot=None, return_window_id=None, request_sink=None):
+def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, request_sink=None):
     """Reserve explicit user intent before IO; the index itself grants no playback right."""
     if params.get('source'):
         if single is None:
-            return mounted(params)
-        if set(single) != {'picker_match'} or not isinstance(single.get('picker_match'), dict):
+            return mounted(params, transport=transport, request_sink=request_sink)
+        if (not isinstance(single, dict) or set(single) != {'picker_match'}
+                or not isinstance(single.get('picker_match'), dict)):
             return False
         return mounted(params, handle=-1, transport=transport, picker_match=single['picker_match'],
-                       playback_adapter=playback_adapter, control_snapshot=control_snapshot, request_sink=request_sink)
+                       request_sink=request_sink)
     import xbmcgui
     from uuid import uuid4
     from lib.utils.views.personal_catalog import account_for
-    from bobbi_core.playback_request import context, data_identity
     from bobbi_platform.pan_ui import _failure
     identifier = params.get('object_id')
     if type(identifier) is not str or not re.fullmatch('[0-9a-f]{64}', identifier):
         return
-    request, expected, owner = uuid4().hex, None, None
+    request = uuid4().hex
     if isinstance(request_sink, dict):
         request_sink['request_id'] = request
-    captured = None if transport is _CAPTURE_PLAYBACK else transport
-    native, handed, fallback = False, False, None
+    fallback = None
     try:
-        if transport is _CAPTURE_PLAYBACK:
-            transport, adapter = _entry_transport()
-        else:
-            adapter = playback_adapter
-        captured = transport
-        binding, playback_client, call = transport
-        read_snapshot, select = playback_client.read_snapshot, playback_client.select
-        native = adapter == 'native'
+        transport = _entry_transport(transport)
+        binding, _, call = transport
         accounts = [scope(row['account'], authenticated=True) for row in call('pan_status', {})['providers']
                     if 'provider' in row['account'] and row['account'].get('authenticated')]
         expected = account_for(params, accounts)
@@ -531,25 +484,12 @@ def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, 
                 return
             if choice == 0:
                 position, history_ref = previous['position'], previous['file_ref']
-        locator = 'bobbipan://%s/%s' % (expected['provider'], identifier)
-        if native:
-            identity = data_identity(dict(_pan_file=True, _pan_locator=locator, url=locator))
-            owner = context(select(control_snapshot if control_snapshot is not None else read_snapshot(),
-                                   request, identity, account_scope=expected), request)
-        else:
-            call('standard_playback', dict(operation='select', request_id=request, account=expected))
         body = dict(expected=expected, object_id=identifier, request_id=request, intent='play')
         if single is not None:
             body['single'] = single
-        if not _prepare_ticket('catalog_prepare_play', body, request, '正在查找原文件', call, binding):
-            return
-        reservation = dict(account=expected, owner=owner,
-            object_id=identifier, file_ref=history_ref, position=position, versions=versions)
-        if type(return_window_id) is int and 13000 <= return_window_id <= 13099:
-            reservation['return_window_id'] = return_window_id
-        opened = play(dict(ticket=request), reservation=reservation, transport=transport, playback_adapter=adapter)
-        handed = True
-        return opened
+        reservation = dict(account=expected, object_id=identifier, file_ref=history_ref,
+                           position=position, versions=versions)
+        return _prepare_and_play(transport, 'catalog_prepare_play', body, '正在查找原文件', reservation)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
         labels = {'CATALOG_RECHECK_INCOMPLETE': '尚未找到原文件，请到「我的文件」自行选择。',
                   'CATALOG_SOURCE_UNAVAILABLE': '索引来源暂不可用，原文件与观看记录仍保留。',
@@ -559,9 +499,6 @@ def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, 
             fallback = versions
         else:
             xbmcgui.Dialog().ok('未打开片库文件', labels.get(str(error), _failure(error)))
-    finally:
-        if not handed and captured is not None:
-            _cancel_prepared(expected, request, native, owner, playback_client=captured[1], call=captured[2])
     if fallback is not None:
         import xbmc
         binding.require_current()
@@ -582,63 +519,20 @@ MOUNTED_MESSAGES = {
 }
 
 
-def _reserve_mounted(request, source_id, object_id, rpc, *, adapter=None, snapshot=None):
-    """Reuse the resident selection barrier, never claim native AV ownership."""
-    if snapshot is None:
-        snapshot = rpc('playback', dict(operation='snapshot'), timeout=2)
-    if adapter is not None and snapshot.get('adapter', 'native') != adapter:
-        raise ValueError('CATALOG_SELECTION_CANCELLED')
-    if snapshot.get('adapter') == 'standard':
-        # A real, possibly unauthenticated Host scope guards this lifecycle.
-        # It is not a CD2 credential and no second cloud login is required.
-        account = rpc('account_status', {}, timeout=2)
-        rpc('playback', dict(operation='select', request_id=request, account=account), timeout=2)
-        return dict(adapter='standard', request_id=request)
-    identity = 'transport:' + sha256(('mounted:' + source_id + ':' + object_id).encode()).hexdigest()
-    selected = rpc('playback', dict(operation='select', boot_id=snapshot['boot_id'],
-        epoch=snapshot['epoch'], request_id=request, selection_identity=identity), timeout=2)
-    from bobbi_core.playback_request import context
-    return dict(context(selected, request), adapter='native')
-
-
-def _owner_current(selection, rpc):
-    snapshot = rpc('playback', dict(operation='snapshot'), timeout=2)
-    desired = snapshot.get('desired') or {}
-    if desired.get('request_id') != selection['request_id'] or desired.get('cancelled') is not False:
-        return False
-    if selection['adapter'] == 'standard':
-        return snapshot.get('adapter') == 'standard'
-    return all(snapshot.get(key) == selection[key] for key in ('boot_id', 'epoch'))
-
-
-def _cancel_owner(request, rpc):
-    # A lost select reply is not retried. Read once to cancel only our own
-    # accepted request if present; never cancel a newer owner or global player.
-    snapshot = rpc('playback', dict(operation='snapshot'), timeout=2)
-    desired = snapshot.get('desired') or {}
-    if desired.get('request_id') != request or desired.get('cancelled'):
-        return
-    body = dict(operation='cancel', request_id=request)
-    if snapshot.get('adapter') != 'standard':
-        body.update(boot_id=snapshot['boot_id'], epoch=snapshot['epoch'])
-    rpc('playback', body, timeout=2)
-
-
-def mounted(params, handle=None, rpc=None, *, transport=_CAPTURE_PLAYBACK, picker_match=None,
-            playback_adapter=None, control_snapshot=None, request_sink=None):
+def mounted(params, handle=None, rpc=None, *, transport=_CAPTURE_PLAYBACK, picker_match=None, request_sink=None):
     import sys
     from uuid import uuid4
     from lib.utils.views.personal_catalog import mounted_for, _profile_rpc
     handle = int(sys.argv[1]) if handle is None else handle
-    supplied_rpc = rpc
     source_id, object_id = params.get('source', ''), params.get('object_id', '')
     import xbmc
     import xbmcgui
     import xbmcplugin
-    import xbmcvfs
+    from bobbi_core.library_contract import public_vfs_path
     from bobbi_platform.library_ui import registry
     from bobbi_platform.libraries import joined_path
     from bobbi_platform.kodi import standard_handoff
+    from bobbi_platform.owned_playback import library_source_scope
     request = uuid4().hex
     if isinstance(request_sink, dict):
         request_sink['request_id'] = request
@@ -657,53 +551,61 @@ def mounted(params, handle=None, rpc=None, *, transport=_CAPTURE_PLAYBACK, picke
     prefix = action_prefix(params.get('reference_kind', 'mounted_path'))
     source_label = {'catalog_local_': '本地目录', 'catalog_network_': '网络目录（实验）'}.get(prefix, 'CD2')
     try:
-        if picker_match is not None:
-            if transport is _CAPTURE_PLAYBACK or not transport or not transport[0]:
-                return False
-            binding, _, rpc = transport
-            binding.require_current()
-        elif supplied_rpc is None or params.get('reference_kind') == 'network_path':
-            binding, rpc = _profile_rpc(supplied_rpc)
+        if transport is not _CAPTURE_PLAYBACK:
+            binding, _, rpc = _entry_transport(transport)
+        elif picker_match is not None:
+            return False  # A stale picker cannot rediscover a different Host.
+        else:
+            binding, rpc = _profile_rpc(rpc)
         expected = mounted_for(params, rpc)
         if picker_match is None and not xbmcgui.Dialog().yesno(
                 '从头播放当前文件？', '旧进度会保留，本次不续播。'):
             return
         window.setProperty('bobbi.portable_selection', request)
         progress.create('准备从头播放 · ' + source_label, _cancel_hint())
+        # A mounted drive belongs to its own saved source. Switching an
+        # unrelated cloud login must not cancel it or give access to it.
+        binding.require_current()
+        store = registry(lambda _: str(binding.root()))
+        source, revision = store.source_snapshot(source_id)
+        if params.get('reference_kind') == 'network_path' and revision != expected['generation']:
+            raise ValueError('CATALOG_AUTHORITY_CHANGED')
+        account = library_source_scope(source_id, revision)
         selection_attempted = True
-        selection = _reserve_mounted(request, source_id, object_id, rpc,
-                                     adapter=playback_adapter, snapshot=control_snapshot)
+        _select(request, account, rpc)
         body = dict(request_scope(expected), object_id=object_id, request_id=request, intent='play_from_start')
         if picker_match is not None:
             # The picker identified an exact edition. A replacement at the same
             # path requires a new selection, even when starting from zero.
             body.update(intent='play', picker_match=picker_match)
         ticket = _wait_result(prefix + 'prepare', body, 28, progress, current, rpc)['ticket']
-        if ticket != request or not current() or not _owner_current(selection, rpc):
+        if ticket != request or not current() or not _owner_current(request, rpc):
             raise ValueError('CATALOG_SELECTION_CANCELLED')
         selected = _wait_result(prefix + 'claim', dict(ticket=ticket), 28, progress, current, rpc)
         if (selected['source_id'] != source_id or selected['object_id'] != object_id
-                or not current() or not _owner_current(selection, rpc)):
+                or not current() or not _owner_current(request, rpc)):
             raise ValueError('CATALOG_SELECTION_CANCELLED')
-        store = registry((lambda _: str(binding.root())) if binding is not None else xbmcvfs.translatePath)
-        source = store.get(source_id)
-        if params.get('reference_kind') == 'network_path':
-            source, revision = store.source_snapshot(source_id)
-            if revision != expected['generation']:
-                raise ValueError('CATALOG_AUTHORITY_CHANGED')
         def same_source():
-            return (store.source_snapshot(source_id) == (source, revision) if params.get('reference_kind') == 'network_path'
-                    else store.get(source_id) == source)
+            return store.source_snapshot(source_id) == (source, revision)
         url = joined_path(source, selected['relative'])
         def ready():
-            if not current() or not _owner_current(selection, rpc) or not same_source():
+            if not current() or not _owner_current(request, rpc) or not same_source():
                 return False
             valid = _wait_result(prefix + 'verify', dict(request_scope(expected), object_id=object_id,
                 request_id=request), 8, progress, current, rpc)
-            return (valid.get('valid') is True and current() and _owner_current(selection, rpc)
+            if not (valid.get('valid') is True and current() and same_source() and not progress.iscanceled()):
+                return False
+            # Only Kodi's VFS receives the authenticated path. The resident
+            # correlates the first frame with the request and public path.
+            observed = dict(request_id=request, _account=account, _mounted_path=True,
+                            file_evidence='USER_CONFIRMED_FILE', url=public_vfs_path(url))
+            reply = rpc('standard_playback', dict(
+                operation='register', request_id=request, data=observed), timeout=2)
+            return (isinstance(reply, dict) and reply.get('accepted') is True and current() and _owner_current(request, rpc)
                     and same_source() and current() and not progress.iscanceled())
         handoff = standard_handoff(selected['identity'], handle, ready=ready)
-        result = handoff.submit(selected['identity'], dict(url=url, title=selected['title'], _mounted_path=True))
+        result = handoff.submit(selected['identity'],
+                                dict(url=url, title=selected['title'], _mounted_path=True, request_id=request))
         if not result['opened']:
             raise ValueError('CATALOG_SELECTION_CANCELLED')
         return True
@@ -714,13 +616,7 @@ def mounted(params, handle=None, rpc=None, *, transport=_CAPTURE_PLAYBACK, picke
     finally:
         progress.close()
         if selection_attempted and (handoff is None or handoff.state in ('selected', 'cancelled')):
-            for cancel in (
-                lambda: rpc(prefix + 'cancel_play', dict(source_id=source_id, request_id=request), timeout=2),
-                lambda: _cancel_owner(request, rpc)):
-                try:
-                    cancel()
-                except (ValueError, OSError, RuntimeError, KeyError, TypeError):
-                    pass
+            _cancel(rpc, request, (prefix + 'cancel_play', dict(source_id=source_id, request_id=request)))
         if store is not None:
             store.close()
     if failure is not None and failure != 'CATALOG_SELECTION_CANCELLED':

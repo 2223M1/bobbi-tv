@@ -164,10 +164,10 @@ def test_changed_claim_cancels_scoped_owner_then_opens_versions(entry, monkeypat
     monkeypatch.setattr(entry.module, 'call', rpc)
     versions = route(action='personal_catalog', view='files', parent_entity_id='d'*64)
     entry.module.play(dict(ticket=entry.ticket), reservation=dict(account=entry.expected,
-        owner=dict(boot_id='fixture-boot', epoch=2, request_id=entry.ticket), versions=versions))
+        versions=versions))
     assert builtins == ['ActivateWindow(Videos,"' + versions + '",return)']
     assert not entry.played and not entry.errors
-    assert any(action == 'native_control' and body.get('operation') == 'cancel' for action, body in entry.calls)
+    assert any(action == 'standard_playback' and body.get('operation') == 'cancel' for action, body in entry.calls)
 
 
 def test_changed_prepare_cancels_before_opening_versions(entry, monkeypatch):
@@ -176,7 +176,7 @@ def test_changed_prepare_cancels_before_opening_versions(entry, monkeypatch):
     from lib.utils.views.personal_catalog import scope_key
     builtins = []
     def open_versions(command):
-        assert entry.calls[-1][0] == 'native_control'
+        assert entry.calls[-1][0] == 'standard_playback'
         assert entry.calls[-1][1]['operation'] == 'cancel'
         builtins.append(command)
     monkeypatch.setattr(sys.modules['xbmc'], 'executebuiltin', open_versions, raising=False)
@@ -256,7 +256,6 @@ def test_click_rechecks_bounded_scope_before_any_play(entry, monkeypatch, change
     elif change == 'unconfirmed': row['review_state'] = 'unmatched'
     def rpc(action, body, **options):
         calls.append((action, deepcopy(body)))
-        if action == 'status': return dict(playback_adapter='native')
         if action == 'pan_status': return dict(providers=[dict(account=scene.expected)])
         if action == 'catalog_query': return deepcopy(page)
         pytest.fail(action)

@@ -311,9 +311,7 @@ def test_real_loopback_messages_are_bounded_and_do_not_expose_provider_fields(dr
         server.close()
 
 
-@pytest.mark.parametrize('native', [False, True])
-def test_playable_route_resolves_standard_handle_instead_of_starting_second_player(entry, monkeypatch, native):
-    entry.native = native
+def test_playable_route_resolves_standard_handle_instead_of_starting_second_player(entry, monkeypatch):
     old = entry.module.call
     def rpc(action, body, **kwargs):
         if action == 'pan_directory':
@@ -379,11 +377,10 @@ def test_stock_resolver_hands_off_once_even_if_kodi_loses_ack(entry, monkeypatch
     spec = importlib.util.spec_from_file_location('drive_stock_player', path)
     player = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(player)
-    monkeypatch.setitem(sys.modules, 'lib.player', player)
+    monkeypatch.setitem(sys.modules, 'lib.stock_player', player)
     monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(get_addon_handle=lambda: 19))
     monkeypatch.setitem(sys.modules, 'lib.services.standard_playback', SimpleNamespace(
         resolve_selected=lambda data, cancelled, session: data))
-    entry.native = False
     original = entry.module.call
     def call(action, body, **kw):
         if action == 'pan_directory':

@@ -53,10 +53,9 @@ def test_pinned_range_checks_actual_response_and_will_not_renew_to_a_replacement
         pans.close()
 
 
-@pytest.mark.parametrize('native', [False, True])
 @pytest.mark.parametrize('scenario', ['resume', 'restart', 'cancel', 'replaced', 'other_cut', 'eof', 'late',
                                       'missing', 'switched_during_prompt'])
-def test_catalog_file_reopen_uses_only_claimed_file_record(entry, database, monkeypatch, native, scenario):
+def test_catalog_file_reopen_uses_only_claimed_file_record(entry, database, monkeypatch, scenario):
     files = history.FileHistory(database[0].PickleDatabase())
     stamp = 'e'*64
     account = dict(provider='emby', account_id='emby:'+'a'*64, epoch=0, authenticated=True,
@@ -74,7 +73,7 @@ def test_catalog_file_reopen_uses_only_claimed_file_record(entry, database, monk
     current = files.begin(ref)
     if scenario == 'late':
         files.begin(ref)
-    entry.expected, entry.file, entry.native = account, row, native
+    entry.expected, entry.file = account, row
     entry.body = pan_stream.body('emby', row, entry.ticket)
     entry.claim_extra = dict(file_ref=ref, history={k: current[k] for k in ('generation', 'session_id')})
     prior = entry.module.call
@@ -98,7 +97,7 @@ def test_catalog_file_reopen_uses_only_claimed_file_record(entry, database, monk
     monkeypatch.setattr(entry.module, '_history_record', read_record)
     monkeypatch.setattr(sys.modules['xbmcgui'], 'Dialog', lambda: SimpleNamespace(
         ok=lambda *args: entry.errors.append(args), select=choose))
-    entry.module.play(dict(ticket=entry.ticket), dict(account=account, owner={'request_id':entry.ticket},
+    entry.module.play(dict(ticket=entry.ticket), dict(account=account,
                       object_id=ref['id'], position=0))
     assert bool(entry.errors) == (scenario == 'switched_during_prompt')
     assert bool(choices) == (scenario in ('resume', 'restart', 'cancel', 'switched_during_prompt'))

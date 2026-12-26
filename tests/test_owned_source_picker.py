@@ -122,7 +122,7 @@ def test_foreign_or_revoked_account_cannot_show_or_open_files(scene):
     assert not cp.project(s.service.index, foreign, target, {directory:'wrong'})['items']
     row,=s.cards('emby')
     window=SimpleNamespace(source_session=SimpleNamespace(indexed_transport=(
-        SimpleNamespace(is_current=lambda:False),None,None)), _native_owner=True)
+        SimpleNamespace(is_current=lambda:False),None,None)))
     assert not owned.play_selected(window,row)
 
 
@@ -236,8 +236,13 @@ def test_mount_picker_uses_original_host_and_rechecks_the_work_at_each_step(cd2,
     transport = (binding, None, mounted_ui.dispatch)
     sink = {}
     result = mounted_ui.playback.indexed(row.indexed_params, single={'picker_match': row.match},
-        transport=transport, playback_adapter=mounted_ui.adapter, request_sink=sink)
+        transport=transport, request_sink=sink)
     played = [args for op, args in mounted_ui.plugin.calls if op == 'play']
     assert bool(result) == bool(played) == (change == 'none')
     assert not mounted_ui.plugin.resolved and len(sink['request_id']) == 32
     assert not any(action.startswith('pan_') for action, _ in mounted_ui.calls)
+    if played:
+        (url, item), = played
+        assert item.properties['bobbi.standard.request'] == sink['request_id']
+        assert mounted_ui.owner.observe(sink['request_id'], url, 1, 120)
+        assert not mounted_ui.history

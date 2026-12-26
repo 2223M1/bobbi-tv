@@ -12,6 +12,20 @@ import time
 from .playback import check_media
 
 
+def _matches_path(data, url):
+    expected = str(data.get('url', '')).partition('|')[0]
+    if url == expected:
+        return True
+    if data.get('_mounted_path'):
+        from bobbi_core.disc_media import playback_path
+        from bobbi_core.library_contract import public_vfs_path
+        try:
+            return public_vfs_path(url) in (expected, playback_path(expected))
+        except ValueError:
+            return False
+    return False
+
+
 class StandardSession:
     def __init__(self, accounts, history=lambda data: None, next_loader=None,
                  open_next=lambda data: None, clock=time.monotonic, *, paused=lambda: False,
@@ -121,7 +135,7 @@ class StandardSession:
         row = self.current
         data = row['data'] or {}
         # Kodi may remove transport options from getPlayingFile, not the path.
-        if not url or url != str(data.get('url', '')).partition('|')[0]:
+        if not url or not _matches_path(data, url):
             return False
         if row['state'] not in ('submitted', 'playing'):
             return False
@@ -174,8 +188,7 @@ class StandardSession:
         if (not row or row['state'] not in ('playing', 'ended')
                 or not url):
             return False
-        expected = str((row['data'] or {}).get('url', '')).partition('|')[0]
-        if url != expected or (request and request != row['request_id']):
+        if not _matches_path(row['data'] or {}, url) or (request and request != row['request_id']):
             if not self.current_request(row['request_id']):
                 return False
             self.retire('EXTERNAL_PLAYBACK')
@@ -216,6 +229,8 @@ class StandardSession:
     def _save(self, row, reason):
         if row.get('progress_observed') is None:
             return  # A matched item without a clock is not position zero.
+        if row['data'].get('_mounted_path'):
+            return  # A directory observation cannot authorize title history or resume.
         if row['data'].get('_pan_file'):
             row['data']['_file_history_sequence'] = row['data'].get('_file_history_sequence', 0) + 1
         data = deepcopy(row['data'])
@@ -262,6 +277,8 @@ class StandardSession:
         if row['state'] == 'ended' and self.clock() - row['terminal'] >= 20:
             self.retire('NEXT_DEADLINE')
             return
+        if (row.get('data') or {}).get('_mounted_path'):
+            return  # Opening a specific path does not select any other file.
         near_end = (row['state'] == 'playing' and row['duration'] > 0
                     and row['duration'] - row['position'] <= 120
                     and row.get('attempts', 0) < 5 and self.clock() >= row.get('retry_at', 0))
