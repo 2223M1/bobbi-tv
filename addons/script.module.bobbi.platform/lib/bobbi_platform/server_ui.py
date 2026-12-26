@@ -116,8 +116,8 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
     return True
 
 
-def browse(dialog, source):
-    if source.password:
+def browse(dialog, source, *, scan=False):
+    if source.password and not scan:
         from .emby_dynamic import link
         import xbmc
         xbmc.executebuiltin('ActivateWindow(Videos,' + link(action='browse', source=source.id) + ',return)')
@@ -176,7 +176,8 @@ def activate_emby_account(dialog, store, source):
     try:
         import xbmc
         import xbmcgui
-        xbmcgui.Window(10000).setProperty('Bobbi.Emby.ActiveSource', target.id)
+        if provider == 'emby':
+            xbmcgui.Window(10000).setProperty('Bobbi.Emby.ActiveSource', target.id)
         xbmc.executebuiltin('Container.Refresh')
     except Exception:
         pass
@@ -198,6 +199,8 @@ def manage(dialog, store, source):
         _t(None, '当前浏览账号 · 已启用', 'Active Browsing Account · Enabled') if selected else
         _t(None, '设为当前浏览账号', 'Set as Active Browsing Account'),
     ]
+    if selected and source.password:
+        options.append(_t(None, '选择扫描目录', 'Select Folders to Scan'))
     heading = source.name + (_t(None, ' · 当前浏览账号', ' · Active Account') if selected else '') + _t(None, ' · 媒体服务器', ' · Media Server')
     choice = dialog.select(heading, options)
     if choice == 0:
@@ -209,6 +212,8 @@ def manage(dialog, store, source):
         return CHANGED
     if choice == 3:
         return CHANGED if activate_emby_account(dialog, store, source) else CANCELLED
+    if choice == 4 and selected and source.password:
+        return NAVIGATED if browse(dialog, source, scan=True) else CANCELLED
     return CANCELLED
 
 

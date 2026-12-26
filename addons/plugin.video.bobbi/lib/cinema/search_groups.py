@@ -29,7 +29,7 @@ def registered(store, profile, query, group):
     """Build the same scoped routes that the library uses; never return connection details."""
     from bobbi_platform.emby_dynamic import link, _profile_tag
     for row in store.sources():
-        if group == 'servers' and row.kind == 'media_server' and row.metadata.get('provider') == 'emby':
+        if group == 'servers' and row.kind == 'media_server' and row.password:
             current, revision = store.source_snapshot(row.id)
             if current == row:
                 yield row.name, link(action='emby_page', source=row.id, revision=revision,

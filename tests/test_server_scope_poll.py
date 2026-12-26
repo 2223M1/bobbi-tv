@@ -313,7 +313,7 @@ def test_late_poll_cannot_replace_newer_observation_even_empty_scope_aba(account
     events = []
     accounts.subscribe(lambda old, new: events.append((old, new)))
     original = accounts._snapshot
-    def interleave(store, provider):
+    def interleave(store, provider, bindings=None):
         if provider == 'emby' and aba and store.read_only:
             writer = Registry(accounts.path)
             writer.save(source)
@@ -329,7 +329,7 @@ def test_late_poll_cannot_replace_newer_observation_even_empty_scope_aba(account
                 writer.remove(source.id)
                 writer.close()
                 accounts.snapshot('emby')
-        return original(store, provider)
+        return original(store, provider, bindings)
     monkeypatch.setattr(accounts, '_snapshot', interleave)
     assert accounts.poll() is True
     assert len(events) == (2 if aba else 1)

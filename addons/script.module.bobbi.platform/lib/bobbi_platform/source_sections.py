@@ -27,7 +27,7 @@ def setup(local, mounted):
         Section('server', _t('媒体服务器', 'Media Servers'),
                 _t('查找附近的服务器，或选择要登录的服务。', 'Find a nearby server or choose a service.'), 'tv',
                 (search, Row('emby', 'Emby', _t('输入服务器地址，支持多个账号', 'Enter a server address and sign in'), 'play-outline'),
-                 Row('jellyfin', 'Jellyfin', _t('使用服务器地址和账号登录', 'Sign in with your server address and account'), 'film-outline'),
+                 Row('jellyfin', 'Jellyfin', _t('输入服务器地址，支持多个账号', 'Enter a server address and sign in'), 'film-outline'),
                  Row('plex', 'Plex', _t('使用短码登录，选择用户和服务器', 'Link a TV code and choose a user and server'), 'tv-outline'))),
         Section('cloud', _t('网盘', 'Cloud Drives'), _t('登录账号，或打开已连接的网盘。', 'Sign in or open a connected drive.'), 'cloud',
                 (Row('cloud', _t('登录或管理账号', 'Sign in or manage accounts'),
@@ -51,7 +51,7 @@ def setup(local, mounted):
     return groups
 
 
-def library(sources, cards, active_emby, online):
+def library(sources, cards, active_ids, online):
     """Share stable action keys across the two-pane and native Kodi choosers."""
     add = Row('add', _t('添加来源', 'Add Source'),
               _t('粘贴地址、用手机添加或查找服务器', 'Paste a link, use your phone or find a server'), 'plus')
@@ -64,7 +64,7 @@ def library(sources, cards, active_emby, online):
         if source.kind == 'media_server':
             provider = source.metadata.get('provider')
             kind = {'emby':'Emby', 'jellyfin':'Jellyfin', 'plex':'Plex'}.get(provider, _t('媒体服务器','Media Server'))
-            if provider == 'emby' and active_emby and active_emby.id == source.id:
+            if active_ids and source.id in active_ids:
                 kind += _t(' · 当前账号', ' · Active account')
             icon = 'tv'
         elif source.kind == 'vfs':
@@ -93,10 +93,10 @@ def library(sources, cards, active_emby, online):
     return groups, (add, browse, *saved, tasks)
 
 
-def choose_library(dialog, sources, cards, active_emby, online, position):
+def choose_library(dialog, sources, cards, active_ids, online, position):
     from . import source_picker
     title = tr(32081, '资料库', 'Library')
-    groups, ordered = library(sources, cards, active_emby, online)
+    groups, ordered = library(sources, cards, active_ids, online)
     if source_picker.available():
         try:
             return source_picker.select(title, groups, position)

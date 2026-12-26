@@ -541,7 +541,7 @@ def browse(row, dialog):
                 actions.append('previous')
             labels.append('Refresh Folder' if en else '刷新当前目录')
             actions.append('refresh')
-            if not parent.startswith('view:') or row['provider'] != 'emby':
+            if not parent.startswith('view:'):
                 labels.append('Add Folder to Library' if en else '将此目录加入片库')
                 actions.append('catalog')
             excluded = result.get('excluded_versions', {})

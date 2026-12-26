@@ -1,5 +1,7 @@
 """Public directory, loopback origin and playback reporter for both server protocols."""
 from contextlib import closing
+from dataclasses import replace
+import json
 from time import monotonic, sleep
 from urllib.parse import parse_qsl, urlsplit
 from urllib.request import Request, urlopen
@@ -7,6 +9,7 @@ from urllib.request import Request, urlopen
 import pytest
 
 from bobbi_platform import emby_dynamic
+from bobbi_platform.owned_playback import emby_source_scope
 from bobbi_platform.emby_session import EmbyInvalidationHub, EmbySessionReporter, TICKS_PER_SECOND
 from bobbi_platform.libraries import Registry
 from bobbi_platform.pan_accounts import PanError
@@ -199,3 +202,98 @@ def test_two_users_share_one_socket_worker_and_only_positive_index_hints(plugin,
         assert len(env.srv.calls) == 2  # No periodic HTTP metadata probes.
     finally:
         assert hub.close()
+
+
+def test_force_keepalive_replies_over_the_same_socket_without_a_poll(emby_env):
+    env = emby_env
+    clock = [10.]
+    hub = EmbyInvalidationHub(env.tmp_path, clock=lambda: clock[0])
+    key = env.src_a.id, env.rev_a
+    try:
+        hub.ensure_ws_listener(*key)
+        deadline = monotonic() + 4
+        while not env.srv.ws_sockets and monotonic() < deadline:
+            sleep(.01)
+        sock = env.srv.ws_sockets[0]
+        sock.settimeout(3)
+
+        def receive(length):
+            data = b''
+            while len(data) < length:
+                part = sock.recv(length - len(data))
+                assert part
+                data += part
+            return data
+
+        def expect_heartbeat():
+            first, size = receive(2)
+            assert first == 0x81 and size & 0x80
+            mask, payload = receive(4), receive(size & 127)
+            raw = bytes(value ^ mask[index % 4] for index, value in enumerate(payload))
+            assert json.loads(raw) == {'MessageType': 'KeepAlive'}
+
+        env.srv.push_ws_json(dict(MessageType='ForceKeepAlive', Data=30))
+        expect_heartbeat()
+        clock[0] += 15
+        expect_heartbeat()
+        assert len(env.srv.calls) == 1
+    finally:
+        assert hub.close()
+
+
+def test_stale_actions_fail_before_network_but_admitted_player_stays_bound(plugin, emby_env):
+    env = emby_env
+    provider = env.src_a.metadata['provider']
+    with closing(Registry(plugin.path)) as store:
+        store.save(env.src_a, activate_server=store.server_binding(provider)[1])
+        rev = store.source_snapshot(env.src_a.id)[1]
+        scope = emby_source_scope(provider=provider, source_id=env.src_a.id, generation=rev,
+                                  server_id='srv1', user_id='ua')
+        route = dict(source=env.src_a.id, revision=rev)
+        emby_dynamic.execute(17, dict(route, action='emby_play', id='1001'), store, plugin.module.item)
+        assert plugin.resolved[-1][1]
+        path = plugin.resolved[-1][2].path
+        for source in (env.src_b, env.src_a):
+            store.save(source, activate_server=store.server_binding(provider)[1])
+        count = len(env.srv.calls)
+        for stale in (dict(action='emby_page', parent='recent'), dict(action='emby_play', id='1001'),
+                      dict(action='emby_mark', op='favorite', id='1001')):
+            emby_dynamic.execute(17, dict(route, **stale), store, plugin.module.item)
+        assert len(env.dialogs) == 3 and not plugin.resolved[-1][1] and not plugin.ended[-1][1]['succeeded']
+        with pytest.raises(PanError, match='ACCOUNT_CHANGED'):
+            env.host.dispatch('emby_user_state', dict(source_scope=scope, operation='played', item_id='1001'))
+        assert len(env.srv.calls) == count
+        with urlopen(Request(path, headers={'Range': 'bytes=1-2'}), timeout=3) as reply:
+            assert reply.read() == b'xx'
+        assert env.srv.calls[-1][2] == 'token-a'
+        fresh = dict(route, revision=store.source_snapshot(env.src_a.id)[1])
+        emby_dynamic.execute(17, dict(fresh, action='emby_mark', op='favorite', id='1001'), store,
+                             plugin.module.item)
+        assert env.srv.items['ua', '1001']['UserData']['IsFavorite']
+        assert not env.srv.items['ub', '1001']['UserData']['IsFavorite']
+
+
+def test_changed_credentials_after_read_before_write_cancel_the_post(plugin, emby_env, monkeypatch):
+    env = emby_env
+    meta = dict(provider=env.src_a.metadata['provider'], server_id='srv1', user_id='ua',
+                source_id=env.src_a.id, source_generation=env.rev_a, item_id='1001',
+                media_source_id='v4k', initial_ticks=str(900 * TICKS_PER_SECOND), initial_played='0')
+    fetch = Client._item
+
+    def rotate_after_response(client, item):
+        detail = fetch(client, item)
+        with closing(Registry(plugin.path)) as store:
+            store.save(replace(env.src_a, password='new-credential'))
+        return detail
+
+    monkeypatch.setattr(Client, '_item', rotate_after_response)
+    hub = EmbyInvalidationHub(env.tmp_path)
+    reporter = EmbySessionReporter(env.tmp_path, hub, start_worker=False)
+    try:
+        assert reporter.on_playback_event(dict(event='AV_START', request_id='read-switch', duration=3600,
+            position=913, observed_clock=True, data={'_owned_source': meta}))
+        reporter.drain_once()
+        assert [(method, path) for method, path, _, _ in env.srv.calls] == [('GET', '/Users/ua/Items/1001')]
+    finally:
+        reporter.close()
+        hub.close()

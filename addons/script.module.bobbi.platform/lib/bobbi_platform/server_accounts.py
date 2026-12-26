@@ -65,10 +65,13 @@ class Accounts:
                 raise OSError('Account storage temporarily unavailable') from None
             raise
 
-    def _source(self, store, provider):
+    def _source(self, store, provider, bindings=None):
         try:
-            active, _ = store.server_binding(provider)
-            return store.source_snapshot(active.id) if active else (None, None)
+            selected = store.server_binding(provider) if bindings is None else bindings[provider]
+            active, (_, _, revision) = selected
+            if active and not revision:  # Initialize only a pre-revision registry.
+                return store.source_snapshot(active.id)
+            return active, revision
         except sqlite3.Error:
             raise OSError('Account storage temporarily unavailable') from None
 
@@ -83,19 +86,15 @@ class Accounts:
     def _credentials(self, source):
         if not self.current():
             raise PanError('PAN_ACCOUNT_CHANGED')
-        data = source.metadata
-        saved = dict(provider=data['provider'], location=source.location,
-                     server_id=data['server_id'], user_id=data['user_id'])
-        if data['provider'] == 'plex' and not source.password:
-            if (self.plex is None or not self.plex.current() or
-                    server_location(self.plex.saved.get('location', '')) != source.location):
-                raise PanError('PAN_CREDENTIALS_CHANGED')
-            saved.update(token=self.plex.saved['token'], user_token=self.plex.saved['user_token'])
-        else:
-            saved['token'] = source.password
-            if data['provider'] == 'plex':
-                saved['device_id'] = source.id
-        return saved
+        from .server_online import connection
+        if source.password:
+            return connection(source)
+        if (source.metadata.get('provider') != 'plex' or self.plex is None or not self.plex.current()
+                or server_location(self.plex.saved.get('location', '')) != source.location):
+            raise PanError('PAN_CREDENTIALS_CHANGED')
+        return dict(provider='plex', location=source.location,
+                    server_id=source.metadata['server_id'], user_id=source.metadata['user_id'],
+                    token=self.plex.saved['token'], user_token=self.plex.saved['user_token'])
 
     def _notify(self, value):
         with self.lock:
@@ -141,13 +140,25 @@ class Accounts:
                 if any(self.observed.get(k, {}).get('authenticated') for k in providers):
                     raise OSError('Account storage temporarily unavailable')
                 return {k: self._notify(empty_scope(k)) for k in providers}
-        # Existing stores keep their normal credential and generation checks.
-        # A damaged or busy store must not be presented as three logged-out rows.
-        return {k: self.snapshot(k) for k in providers}
-
-    def _snapshot(self, store, provider):
+            versions = dict(self.observed_versions)
+        # Read all providers at the same instant before publishing any one of
+        # them. An unavailable registry is not evidence of three logouts.
+        store = self._registry()
         try:
-            source, revision = self._source(store, provider)
+            values = self._snapshots(store, providers)
+        finally:
+            store.close()
+        with self.lock:
+            return {key: (self._notify(value) if self.observed_versions.get(key) == versions.get(key)
+                          else dict(self.observed[key])) for key, value in zip(providers, values)}
+
+    def _snapshots(self, store, providers):
+        _, bindings = store._server_bindings()
+        return [self._snapshot(store, provider, bindings) for provider in providers]
+
+    def _snapshot(self, store, provider, bindings=None):
+        try:
+            source, revision = self._source(store, provider, bindings)
         except PanError:
             return empty_scope(provider)
         except LibraryError as exc:
@@ -320,7 +331,7 @@ class Accounts:
         try:
             store = Registry(self.path, read_only=True)
             try:
-                values = [self._snapshot(store, provider) for provider in providers]
+                values = self._snapshots(store, providers)
             finally:
                 store.close()
         except (LibraryError, OSError, sqlite3.Error):

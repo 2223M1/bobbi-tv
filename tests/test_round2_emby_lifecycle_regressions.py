@@ -177,7 +177,8 @@ def test_hub_retains_retired_connection_worker_until_actual_exit(tmp_path, monke
         if retire == 'auth_halt':
             hub.mark_auth_state(sid, generation, 'AUTH_REQUIRED')
         else:
-            for index in range(16):
+            from bobbi_core.library_contract import MAX_SOURCES
+            for index in range(MAX_SOURCES):
                 hub.snapshot(str(index), generation)
         assert worker.is_alive()
         assert hub.close() is False, 'live retired worker must prevent a drained receipt'
