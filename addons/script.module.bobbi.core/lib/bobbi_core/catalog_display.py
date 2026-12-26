@@ -1,5 +1,29 @@
 """IO-free descriptions shared by version rows, history and management clients."""
 from datetime import datetime, timezone
+import re
+
+
+_AUDIO = re.compile(r'(?<![a-z0-9])(atmos|dts[ ._:-]*x|dts[ ._-]*hd(?:[ ._-]*ma)?|true[ ._-]*hd|e[ ._-]*ac[ ._-]*3|flac)(?![a-z0-9])', re.I)
+_AUDIO_NAMES = {'atmos': 'Atmos', 'dtsx': 'DTS:X', 'dtshd': 'DTS-HD', 'dtshdma': 'DTS-HD MA',
+                'truehd': 'TrueHD', 'eac3': 'E-AC-3', 'flac': 'FLAC'}
+
+
+def filename_specs(name):
+    """Compact filename claims only. Never probes media or asserts a display mode."""
+    from .release_quality import release_quality
+    from .resolution import resolution_class
+    if not isinstance(name, str) or not name:
+        return ''
+    quality = release_quality(name)
+    pixels = resolution_class(name)
+    resolution = {2160: '4K', 4320: '8K'}.get(pixels, str(pixels) + 'p' if pixels else '')
+    if pixels == 1080 and re.search(r'1080i(?![a-z0-9])', name, re.I):
+        resolution = '1080i'
+    audio = [_AUDIO_NAMES[re.sub(r'[^a-z0-9]', '', tag.lower())] for tag in _AUDIO.findall(name)]
+    formats = [resolution, quality.codec, quality.hdr if quality.dynamic else '', *audio]
+    if name.lower().endswith('.iso'):
+        formats.append('ISO')
+    return ' · '.join(dict.fromkeys(filter(None, formats)))
 
 
 def _media_facts(card):
