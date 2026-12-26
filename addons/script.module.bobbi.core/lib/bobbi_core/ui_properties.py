@@ -128,11 +128,9 @@ class OsdProperties:
 
     RESIDENT = "Bobbi.OSD.Resident"
     MODE = "Bobbi.OSD.Mode"
-    PENDING = "Bobbi.OSD.Pending"
     STREAM_PANEL = "Bobbi.OSD.StreamPanel"
     NEXT_STREAM_PANEL = "Bobbi.OSD.NextStreamPanel"
     STREAM_PANEL_READ = "Bobbi.OSD.StreamPanelRead"
-    EMPTY_STREAM_PANEL = "Bobbi.OSD.EmptyStreamPanel"
     FAILED_STREAM_PANEL = "Bobbi.OSD.FailedStreamPanel"
     TAP_SCOPE = "Bobbi.OSD.TapScope"
     NEXT_SCOPE = "Bobbi.OSD.NextScope"
@@ -150,7 +148,6 @@ class OsdProperties:
     STREAM_PAGED = "Bobbi.OSD.StreamPaged"
     STREAM_FILTERED = "Bobbi.OSD.StreamFiltered"
     PREPARING = "Bobbi.OSD.Preparing"
-    TRUNCATED = "Bobbi.OSD.Truncated"
     NEXT_PREFIX = "Bobbi.Next."
     NEXT_ADAPTER = "Bobbi.Next.Adapter"
     NEXT_LABEL = "Bobbi.Next.Label"
@@ -293,11 +290,9 @@ _ALL_DESCRIPTORS: Tuple[HomePropertyKey, ...] = (
     # OSD
     HomePropertyKey(OsdProperties.RESIDENT, "osd", transient=True, description="Resident OSD service readiness marker"),
     HomePropertyKey(OsdProperties.MODE, "osd", transient=True, description="OSD stream panel mode"),
-    HomePropertyKey(OsdProperties.PENDING, "osd", transient=True, description="OSD pending action flag"),
     HomePropertyKey(OsdProperties.STREAM_PANEL, "osd", transient=True, description="Active OSD stream panel status"),
     HomePropertyKey(OsdProperties.NEXT_STREAM_PANEL, "osd", transient=True, description="Queued next OSD stream panel"),
     HomePropertyKey(OsdProperties.STREAM_PANEL_READ, "osd", transient=True, description="OSD stream panel read completion flag"),
-    HomePropertyKey(OsdProperties.EMPTY_STREAM_PANEL, "osd", transient=True, description="OSD stream panel empty flag"),
     HomePropertyKey(OsdProperties.FAILED_STREAM_PANEL, "osd", transient=True, description="OSD stream panel failure flag"),
     HomePropertyKey(OsdProperties.TAP_SCOPE, "osd", transient=True, description="OSD tap scope token"),
     HomePropertyKey(OsdProperties.NEXT_SCOPE, "osd", transient=True, description="One-use token for the next OSD visit"),
@@ -315,7 +310,6 @@ _ALL_DESCRIPTORS: Tuple[HomePropertyKey, ...] = (
     HomePropertyKey(OsdProperties.STREAM_PAGED, "osd", transient=True, description="More track pages are available"),
     HomePropertyKey(OsdProperties.STREAM_FILTERED, "osd", transient=True, description="Active track filter"),
     HomePropertyKey(OsdProperties.PREPARING, "osd", transient=True, description="Preparing a different file version"),
-    HomePropertyKey(OsdProperties.TRUNCATED, "osd", transient=True, description="OSD stream list truncation indicator"),
     HomePropertyKey(OsdProperties.NEXT_PREFIX, "osd", transient=True, is_prefix=True, description="Next-episode summary property prefix"),
     HomePropertyKey(OsdProperties.NEXT_ADAPTER, "osd", transient=True, description="Next-episode summary adapter name"),
     HomePropertyKey(OsdProperties.NEXT_LABEL, "osd", transient=True, description="Next-episode OSD display label"),

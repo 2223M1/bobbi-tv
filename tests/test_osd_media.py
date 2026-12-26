@@ -56,3 +56,29 @@ def test_credits_do_not_cover_a_post_credit_scene_or_erase_its_chapter_title():
     rows, _, intervals = osd_media.timeline(hints, 100)
     assert rows == [(90000, 'credits', 'End')]
     assert intervals == '90.00000,95.00000'
+
+
+@pytest.mark.parametrize('issue', ['none', 'missing', 'reversed', 'ambiguous', 'name_only'])
+def test_emby_chapter_marker_types_are_file_scoped_and_not_localized_guesses(issue):
+    chapters = [
+        dict(MarkerType='Chapter', Name='IntroStart', StartPositionTicks=0),
+        dict(MarkerType='IntroStart', StartPositionTicks=20_000_000),
+        dict(MarkerType='IntroEnd', StartPositionTicks=152_500_000),
+        dict(MarkerType='CreditsStart', StartPositionTicks=910_000_000)]
+    if issue == 'missing':
+        chapters.pop(2)
+    if issue == 'reversed':
+        chapters[2]['StartPositionTicks'] = 1
+    if issue == 'ambiguous':
+        chapters.append(dict(MarkerType='IntroEnd', StartPositionTicks=360_000_000))
+    if issue == 'name_only':
+        chapters = [chapters[0], chapters[-1]]
+    detail = dict(MediaSources=[{'Id': 'file'}], Chapters=chapters)
+    hints = osd_media.server_projection(detail, 'file')
+    assert hints['chapters'] == [[0, 'IntroStart']]
+    if issue == 'none':
+        assert hints['markers'] == dict(intro=2000, after_intro=15250, credits=91000)
+    else:
+        assert hints['markers'] == dict(credits=91000)
+    detail['MediaSources'].append({'Id': 'other-cut'})
+    assert not osd_media.server_projection(detail, 'other-cut')['markers']

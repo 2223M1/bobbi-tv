@@ -54,7 +54,7 @@ def _chapters(source):
     if isinstance(rows, list):
         for row in rows[:_MAX_CHAPTERS]:
             at = _ms(row.get('StartPositionTicks')) if isinstance(row, dict) else None
-            if at is None or at in titles:
+            if at is None or at in titles or row.get('MarkerType') not in (None, 'Chapter'):
                 continue
             raw = _text(row.get('Name'), 56).encode('utf8', 'ignore')[:budget]
             budget -= len(raw)
@@ -66,6 +66,21 @@ def _markers(source):
     rows = source.get('Markers')
     intro = source.get('IntroStartPositionTicks'), source.get('IntroEndPositionTicks')
     credits = source.get('CreditsStartPositionTicks'), source.get('CreditsEndPositionTicks')
+    # Emby represents chapter boundaries as separate typed points. Never
+    # infer a segment from a localized chapter name or pair ambiguous edits.
+    chapters = source.get('Chapters')
+    if isinstance(chapters, list):
+        typed = {name: set() for name in ('IntroStart', 'IntroEnd', 'CreditsStart')}
+        for row in chapters[:256]:
+            if not isinstance(row, dict):
+                continue
+            kind, ticks = row.get('MarkerType'), row.get('StartPositionTicks')
+            if isinstance(kind, str) and kind in typed and _ms(ticks) is not None:
+                typed[kind].add(ticks)
+        if intro == (None, None) and len(typed['IntroStart']) == len(typed['IntroEnd']) == 1:
+            intro = next(iter(typed['IntroStart'])), next(iter(typed['IntroEnd']))
+        if credits[0] is None and len(typed['CreditsStart']) == 1:
+            credits = next(iter(typed['CreditsStart'])), None
     if isinstance(rows, list):
         for row in rows[:32]:
             if not isinstance(row, dict):
