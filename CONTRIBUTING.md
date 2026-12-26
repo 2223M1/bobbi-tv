@@ -18,7 +18,9 @@ Linux 使用 `.venv/bin/python`。以下命令中的 `python` 指安装了测试
 ```powershell
 python -B -m pytest -q tests/test_skin_native_home.py tests/test_home_hero_identity.py
 python -B -m pytest -q tests/test_preparation_host.py tests/test_preparation_owner_binding.py
-python -B -m pytest -q tests/test_watched_title_atomic.py tests/test_native_history_coalescing.py
+python -B -m pytest -q tests/test_watched_title_atomic.py tests/test_native_history_coalescing.py tests/test_standard_history_saturation.py
+python -B -m pytest -q tests/test_plugin_invoker.py tests/test_standard_navigation_entry.py tests/test_standard_osd.py
+python -B -m pytest -q tests/test_device_health_remote.py tests/test_source_setup.py tests/test_stock_kodi_delivery.py
 ```
 
 `tests/private_baseline` 使用继承的 Kodi 模拟环境。它和主测试、准备任务回归各自运行在独立解释器进程中，与 CI 保持一致。
@@ -43,6 +45,8 @@ python -B -m pytest -q android/tests
 node --test tests/frontend/test_*.cjs
 node --test infra/diagnostics/intake.test.mjs
 ```
+
+机器能找到 FFmpeg 和 ffprobe 时，大附件测试会生成短样片，与独立读取的头信息比对。为旧安装器兼容回归设置 `BOBBI_ARCHIVED_FEED` 可指向保留的原始仓库目录。测试先校验历史 ZIP 摘要。Windows 维护进程测试需要 Windows，双栈连接测试需本机同时支持 IPv4 和 IPv6。
 
 完整 CI 入口在 [verify.yml](.github/workflows/verify.yml)。Linux 或 WSL 上，在已安装 Mesa EGL 和 GLES 开发包的环境中运行下面的离机验证。最后一条命令需要一个尚未创建的输出目录。桌面通过后，仍须在 ARM 设备验证播放、遥控焦点和长时间运行。
 
@@ -83,5 +87,4 @@ python -B tools/check_repository.py ../build-source-check ../build-source-repeat
 
 Python 兼容导出、历史数据格式和插件 ID 可能有真实使用者。删除前先查调用者，再运行原有接口的行为回归。拆小文件本身不是目的，衡量重构是否有效的标准是职责更清晰、修改更局部、可测性更强且行为零回归。
 
-更多架构决策见 [ADR-0001](docs/adr/0001-coreelec-python-xml-and-optin-glass.md)、[ADR-0002](docs/adr/0002-deep-module-seams-and-profile-fencing.md) 与 [ADR-0003](docs/adr/0003-stock-kodi-liquid-glass-and-lazy-runtime.md)，工具脚本索引见 [tools/README.md](tools/README.md)，液态玻璃渲染管线见 [ui/liquid_glass/README.md](ui/liquid_glass/README.md)。
-
+交付边界见 [原厂 Kodi](docs/adr/0004-stock-kodi-only.md)。更改路由、模块状态或加载方式时同时复核 [解释器复用](docs/adr/0005-stock-kodi-plugin-invocations.md) 和 [档案隔离](docs/adr/0002-deep-module-seams-and-profile-fencing.md)。

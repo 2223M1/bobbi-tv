@@ -10,6 +10,8 @@
 - [ADR-0001：CoreELEC 纯 Python + XML 与按需液态玻璃](../adr/0001-coreelec-python-xml-and-optin-glass.md)
 - [ADR-0002：深模块接缝与 Kodi 档案隔离策略](../adr/0002-deep-module-seams-and-profile-fencing.md)
 - [ADR-0003：原厂 CoreELEC `kodi.bin` 实时液态玻璃与零导入期 I/O 惰性运行时](../adr/0003-stock-kodi-liquid-glass-and-lazy-runtime.md)
+- [ADR-0004 · 安装和播放只面向原厂 Kodi](../adr/0004-stock-kodi-only.md)
+- [ADR-0005 · 主插件解释器复用与档案隔离](../adr/0005-stock-kodi-plugin-invocations.md)
 - [静态依赖图工具](graph-tool.md)
 - [能力与验收基线](current-capabilities.md)
 - [静态归属清单](ownership-manifest.json) / [依赖债务清单](dependency-debt.json) / [交互覆盖索引](interaction-coverage.json)
