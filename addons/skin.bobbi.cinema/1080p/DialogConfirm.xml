@@ -33,6 +33,9 @@
       </control>
       <control type="grouplist" id="9000">
         <left>48</left><top>308</top><width>664</width><height>66</height>
+        <!-- Kodi restores the group's own last child separately. Start on
+             No for every choice; OK-only prompts fall through to button 11. -->
+        <defaultcontrol always="true">10</defaultcontrol>
         <orientation>horizontal</orientation>
         <align>center</align>
         <itemgap>14</itemgap>

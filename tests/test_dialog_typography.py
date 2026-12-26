@@ -64,3 +64,20 @@ def test_settings_title_uses_free_width_but_never_runs_into_value_or_chevron(has
             gap = int(neighbor.findtext('left')) - int(node.findtext('left')) - int(node.findtext('width'))
             assert gap >= (16 if neighbor is not arrow else 10)
         assert int(lines[0].findtext('width')) >= (404 if has_value else 660)
+
+
+def test_confirmation_never_inherits_an_affirmative_choice_from_the_previous_dialog():
+    # Window and group remember distinct focus IDs in Kodi. Returning to
+    # group 9000 alone can restore Yes after an unrelated OK-only prompt.
+    dialog = ET.parse(SKIN / 'DialogConfirm.xml')
+    group = dialog.find(".//control[@type='grouplist'][@id='9000']")
+    for owner, expected in ((dialog,'9000'),(group,'10')):
+        default = owner.find('defaultcontrol')
+        assert default is not None and default.get('always')=='true' and default.text==expected
+    ids = [child.findtext("param[@name='id']") for child in group.findall("include[@content='DialogButton']")]
+    assert ids == ['11','10','12']
+    # A hidden No (OK-only) falls back to the first visible control.
+    for visible, wanted in (({'10','11','12'},'10'),({'10','11'},'10'),({'11'},'11')):
+        preferred = group.findtext('defaultcontrol')
+        selected = preferred if preferred in visible else next(i for i in ids if i in visible)
+        assert selected == wanted
