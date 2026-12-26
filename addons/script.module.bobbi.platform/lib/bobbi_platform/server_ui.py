@@ -19,16 +19,24 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
             if not 0 <= choice < len(SERVER_PROVIDERS):
                 return False
             provider, label = SERVER_PROVIDERS[choice]
-        existing = [source for source in store.sources() if source.kind == 'media_server'
-                    and source.metadata['provider'] == provider]
-        if existing and provider != 'emby':
-            if len(existing) != 1 or not dialog.yesno(_t(None, '更新已有连接？', 'Update existing connection?'),
-                    _t(None, '只可连接一个 %s 账号。验证成功后更新当前连接。', 'Only one %s account can be connected. Update after verification?') % label):
-                return False
-            previous = existing[0]
     else:
         provider = previous.metadata['provider']
         label = dict(SERVER_PROVIDERS)[provider]
+    if provider == 'plex':
+        legacy = next((s for s in store.sources(kind='media_server')
+                       if s.metadata['provider'] == 'plex' and not s.password), None)
+        use_pin = bool(quick or address or previous and previous.password)
+        if not use_pin:
+            choices = [_t(None, '电视短码登录 · 选择用户和服务器', 'Link a TV code · choose a user and server'),
+                       _t(None, '核验旧版 Plex 设置', 'Verify legacy Plex settings')]
+            index = dialog.select('Plex', choices[::-1] if legacy else choices)
+            if index not in (0, 1):
+                return False
+            use_pin = index == (1 if legacy else 0)
+        if use_pin:
+            from .plex_link_ui import link
+            return link(dialog, store, previous, current, address, discovered, quick=quick)
+        previous = previous or legacy
     name = previous.name if previous else label
     if not quick:
         name = dialog.input(_t(32079, '服务器显示名称', 'Server Display Name'), defaultt=name)
@@ -52,7 +60,7 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
         if quick and not address:
             from bobbi_core.source_intake import address as recognize
             detected, location = recognize(location)
-            if detected in ('emby', 'jellyfin') and detected != provider:
+            if detected in ('emby', 'jellyfin', 'plex') and detected != provider:
                 dialog.ok(label, _t(None, '地址与所选服务器类型不符，请核对。', 'Check the server type for this address.'))
                 return False
         location = server_location(location.strip())
@@ -82,8 +90,8 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
         else:
             return False
         warn = _t(None, '\nHTTP 没有加密，请只在可信局域网使用。', '\nHTTP is unencrypted; use only on a trusted LAN.') if location.lower().startswith('http://') else ''
-        switch = (_t(None, '\n保存后切换到此连接。私服原片由 Kodi 自动使用当前账号播放，可信遥控器和 Kodi 调试日志可能读到令牌，请勿分享原始日志。',
-                     '\nSwitches to this connection on save. Direct playback uses the active account; trusted remotes and Kodi debug logs may see tokens — never share raw logs.')) if provider == 'emby' else ''
+        switch = _t(None, '\n保存后将使用此账号浏览片库，播放进度会同步到服务器。',
+                    '\nThis account becomes active. Playback progress syncs to the server.')
         if quick and not previous:
             title = discovered.name if discovered else label
             body['name'] = (title + ' · ' + origin.netloc)[:80]
@@ -97,12 +105,11 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
         current()
         call('pan_server_register', body, timeout=28)
     except (OSError, ValueError, RuntimeError) as error:
-        note = (_t(None, '原连接保留。要连接另一个服务器或用户，请选择“添加服务器”。', 'Previous connection kept. Choose "Add Media Server" to add another server or user.') if provider == 'emby'
-                else _t(None, '原连接保留。不同服务器或用户请先明确移除旧连接。', 'Previous connection kept. Remove the old connection explicitly before switching servers or users.'))
+        note = _t(None, '要连接另一个服务器或用户，请选择“添加服务器”。', 'Choose "Add Media Server" to add another server or user.')
         dialog.ok(_t(None, '服务器未保存', 'Server Not Saved'), _failure(error) + '\n' + note)
         return False
-    if provider == 'emby':
-        dialog.ok(_t(None, 'Emby 已连接', 'Emby Connected'), _t(None, '打开“资料库”即可浏览在线海报、电影和季集，无需扫描。可用的原片直链由 Kodi 播放。', 'Open "Library" to browse posters, movies, and episodes online without scanning. Direct streams play in Kodi.'))
+    if provider != 'plex':
+        dialog.ok(label + _t(None, ' 已连接', ' connected'), _t(None, '打开“资料库”即可浏览电影和剧集，直接播放原片，无需扫描。', 'Browse movies and episodes in Library and play original files without scanning.'))
         return True
     dialog.ok(label + _t(None, ' 已连接', ' connected'), _t(None, '在“资料库”打开服务器即可选片。原文件从头播放，历史进度仅供查看。',
               'Open the server in Library to browse. Original files play from the start. Previous progress is shown for reference.'))

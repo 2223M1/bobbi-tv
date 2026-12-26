@@ -28,7 +28,7 @@ def setup(local, mounted):
                 _t('查找附近的服务器，或选择要登录的服务。', 'Find a nearby server or choose a service.'), 'tv',
                 (search, Row('emby', 'Emby', _t('输入服务器地址，支持多个账号', 'Enter a server address and sign in'), 'play-outline'),
                  Row('jellyfin', 'Jellyfin', _t('使用服务器地址和账号登录', 'Sign in with your server address and account'), 'film-outline'),
-                 Row('plex', 'Plex', _t('使用已登录的 Plex 账号', 'Use your signed-in Plex account'), 'tv-outline'))),
+                 Row('plex', 'Plex', _t('使用短码登录，选择用户和服务器', 'Link a TV code and choose a user and server'), 'tv-outline'))),
         Section('cloud', _t('网盘', 'Cloud Drives'), _t('登录账号，或打开已连接的网盘。', 'Sign in or open a connected drive.'), 'cloud',
                 (Row('cloud', _t('登录或管理账号', 'Sign in or manage accounts'),
                      _t('选择网盘，查看可用的登录方式', 'Choose a drive to see sign-in options'), 'person-circle'),

@@ -3,34 +3,36 @@
 Uses the existing Plex /api/v2/user/resources and PMS identity/library routes.
 PMS Part IDs are not interchangeable with ratingKey or Media IDs.
 """
+from hashlib import sha256
 import re
-from urllib.parse import unquote
+from uuid import uuid4
 
-from bobbi_core.server_ref import identifier, file_id, parts
+from bobbi_core.server_ref import file_id, parts
 from bobbi_core.server_description import observed
+from . import plex_metadata as metadata
 from .pan_accounts import PanError
 from .pan_tokens import number, text, page_number
-from .server_http import Session, address
+from .plex_metadata import ident as _id, rows as _rows
+from .server_http import PLEX_ACCOUNT, Session, address
+
+_LIBRARY = 'com.plexapp.plugins.library'
 
 
-def _id(value):
+def public_identity(location, deadline, cancelled):
+    """An unauthenticated probe before assigning a PMS token to a candidate."""
+    from bobbi_core.library_contract import LibraryError
+    session = Session('plex', location, None, device_id=uuid4().hex)
+    session.deadline, session.cancelled = deadline, cancelled
     try:
-        return identifier(str(value) if type(value) is int else value)
-    except ValueError:
-        raise PanError('PAN_REPLY_INVALID') from None
+        return _id(_container(session.request('/identity')).get('machineIdentifier'))
+    except PanError:
+        raise LibraryError('SERVER_DISCOVERY_CHANGED') from None
 
 
 def _container(value):
     if type(value) is not dict or type(value.get('MediaContainer')) is not dict:
         raise PanError('PAN_REPLY_INVALID')
     return value['MediaContainer']
-
-
-def _rows(value, key, limit=256):
-    rows = value.get(key, [])
-    if type(rows) is not list or len(rows) > limit or any(type(row) is not dict for row in rows):
-        raise PanError('PAN_REPLY_INVALID')
-    return rows
 
 
 def _local_page(rows, page, size):
@@ -40,16 +42,55 @@ def _local_page(rows, page, size):
     return dict(items=rows[offset:offset + size], has_more=offset + size < len(rows))
 
 
+def notification(message, user_id):
+    """WS messages invalidate existing rows only. Never treat them as progress."""
+    envelope = message.get('NotificationContainer') if type(message) is dict else None
+    if type(envelope) is not dict:
+        return None
+    kind = envelope.get('type')
+    field = {'timeline': 'TimelineEntry', 'playing': 'PlaySessionStateNotification',
+             'library': 'LibraryTimelineEntry'}.get(kind) if type(kind) is str else None
+    if not field:
+        return None
+    try:
+        items = []
+        for row in _rows(envelope, field, 64):
+            user = row.get('userID', row.get('userId'))
+            if user is not None and str(user) != user_id:
+                continue
+            if kind == 'playing' and row.get('state') not in ('stopped', 'paused'):
+                continue
+            if kind == 'timeline' and row.get('state') not in (1, 5, 9):
+                continue
+            ident = _id(row.get('ratingKey', row.get('itemID')))
+            if ident not in items:
+                items.append(ident)
+        if items:
+            return ('UserDataChanged' if kind == 'playing' else 'LibraryChanged'), items[:32]
+    except PanError:
+        return None
+
+
+def _session_stamp(saved, item, media, part):
+    # Server IDs can be reused. Bind timeline reports to the opened asset,
+    # including the PMS key revision, without retaining paths in the host.
+    value = (saved['server_id'], saved['user_id'], saved.get('device_id'), _id(item['ratingKey']),
+             number(item.get('duration') or 0), _id(media['id']), metadata.part_key(part), number(part.get('size'), 1))
+    return sha256(repr(value).encode('ascii')).hexdigest()[:16]
+
+
 class Client:
+    provider = 'plex'
+
     def __init__(self, value, session=None):
         self.saved = value
-        self.session = session or Session('plex', value['location'], value['token'])
+        self.session = session or Session('plex', value['location'], value['token'], device_id=value.get('device_id'))
 
     def __repr__(self):
         return '<Plex library: credentials hidden>'
 
     def verify(self, cloud=None):
-        cloud = cloud or Session('plex', 'https://plex.tv', self.saved['user_token'])
+        cloud = cloud or Session('plex', PLEX_ACCOUNT, self.saved['user_token'], device_id=self.saved.get('device_id'))
         # Registration has one total budget even though identity uses the
         # fixed Plex account origin and the separately configured PMS origin.
         cloud.deadline = getattr(self.session, 'deadline', None)
@@ -66,58 +107,193 @@ class Client:
         _rows(_container(self.session.request('/library/sections')), 'Directory')
         return sid, uid
 
-    def _identity(self):
+    def _identity(self, *, user_scoped_read=False):
         if _container(self.session.request('/identity')).get('machineIdentifier') != self.saved['server_id']:
             raise PanError('PAN_ACCOUNT_ID_INVALID')
 
-    def _files(self, entry, descriptions=None, progress=None):
-        value = _container(self.session.request('/library/metadata/' + entry))
+    def _metadata(self, entry, *, detail=False):
+        query = dict(includeMarkers=1, includeChapters=1) if detail else None
+        value = _container(self.session.request('/library/metadata/' + _id(entry), query=query))
         rows = _rows(value, 'Metadata', 1)
-        if len(rows) != 1 or _id(rows[0].get('ratingKey')) != entry:
+        if len(rows) != 1 or _id(rows[0].get('ratingKey')) != entry or value.get('identifier', _LIBRARY) != _LIBRARY:
             raise PanError('PAN_FILE_CHANGED')
+        return rows[0]
+
+    def _item(self, entry):
+        result = metadata.card(self._metadata(entry, detail=True), detail=True)
+        if not result:
+            raise PanError('PAN_MEDIA_UNSUPPORTED')
+        return result
+
+    def _files(self, entry, descriptions=None, progress=None):
+        item = self._metadata(entry)
         if progress is not None:
             from .server_progress import item_progress
-            progress.update(item_progress('plex', entry, rows[0]))
+            progress.update(item_progress('plex', entry, item))
         if descriptions is not None:
-            item, ids = rows[0], {}
-            guids = item.get('Guid')
-            if type(guids) is list and len(guids) <= 32:
-                for key in ('tmdb', 'imdb', 'tvdb'):
-                    values = {row['id'][len(key) + 3:] for row in guids
-                        if type(row) is dict and type(row.get('id')) is str
-                        and row['id'].startswith(key + '://')}
-                    if len(values) == 1:
-                        ids[key] = values.pop()
             description = observed('plex', entry, item_type=item.get('type'),
                 title=item.get('title'), overview=item.get('summary'), year=item.get('year'),
                 series_title=item.get('grandparentTitle'), season=item.get('parentIndex'),
-                episode=item.get('index'), ids=ids)
-        result, seen = [], set()
-        for media in _rows(rows[0], 'Media'):
-            mid = _id(media.get('id'))
-            all_parts = _rows(media, 'Part')
-            for index, part in enumerate(all_parts, 1):
-                pid = _id(part.get('id'))
-                fid = file_id(entry, mid, pid, index, len(all_parts))
-                key = part.get('key')
-                if ((mid, pid) in seen or type(key) is not str
-                        or not re.fullmatch(r'/library/parts/' + re.escape(pid) + r'/[0-9]+/[^/?#]+', key)):
-                    raise PanError('PAN_REPLY_INVALID')
-                seen.add((mid, pid))
-                name = text(unquote(str(part.get('file', '')).replace('\\', '/').rsplit('/', 1)[-1]))
-                if '/' in name or '\\' in name:
-                    raise PanError('PAN_REPLY_INVALID')
-                if len(all_parts) > 1:
-                    stem, dot, ext = name.rpartition('.')
-                    name = (stem if dot else name) + ' [分卷 %d-%d，不自动续播]' % (index, len(all_parts)) + ('.' + ext if dot else '')
-                row = dict(file_id=fid, server_id=self.saved['server_id'], name=name,
-                    size=number(part.get('size'), 1), directory=False)
-                result.append((row, address(self.session.base, key)))
-                if descriptions is not None:
-                    descriptions[fid] = description
-        if len(result) > 256:
-            raise PanError('PAN_REPLY_INVALID')
+                episode=item.get('index'), ids=metadata.external_ids(item))
+        result = []
+        for media, part, index, count in metadata.parts(item):
+            fid = file_id(entry, _id(media['id']), _id(part['id']), index, count)
+            row = dict(file_id=fid, server_id=self.saved['server_id'], name=metadata.basename(part, index, count),
+                       size=number(part.get('size'), 1), directory=False)
+            result.append((row, self._part_url(part)))
+            if descriptions is not None:
+                descriptions[fid] = description
         return result
+
+    def _hub(self, view, offset, size):
+        # These PMS hubs use count/limit instead of Container paging. Keep a
+        # bounded, stable result window. Do not follow server-supplied links.
+        if view.startswith('view:search:'):
+            route = '/hubs/search'
+            query = dict(query=text(view[12:], 120), limit=20)
+        elif view.startswith('view:similar:'):
+            route = '/library/metadata/' + _id(view[13:]) + '/similar'
+            query = dict(count=60)
+        else:
+            route = '/hubs/continueWatching'
+            query = dict(count=60)
+        value = _container(self.session.request(route, query=query))
+        if value.get('identifier', _LIBRARY) != _LIBRARY:
+            raise PanError('PAN_REPLY_INVALID')
+        items = {}
+        for hub in _rows(value, 'Hub', 64) if 'Hub' in value else [value]:
+            name = hub.get('hubIdentifier')
+            if name and route == '/hubs/continueWatching':
+                if name != ('home.ondeck' if view == 'view:nextup' else 'home.continue'):
+                    continue
+            if hub.get('identifier', _LIBRARY) != _LIBRARY:
+                continue
+            for key in ('Metadata', 'Directory'):
+                for row in _rows(hub, key):
+                    if (type(row.get('type')) is not str or row.get('type') not in metadata.KINDS or not row.get('ratingKey')
+                            or row.get('source') or row.get('providerIdentifier', _LIBRARY) != _LIBRARY):
+                        continue
+                    if view == 'view:nextup' and row.get('type') != 'episode':
+                        continue
+                    ident = _id(row['ratingKey'])
+                    if 'key' in row and row['key'] not in ('/library/metadata/' + ident,
+                                                         '/library/metadata/' + ident + '/children'):
+                        continue
+                    items.setdefault(ident, row)
+        return list(items.values())[offset:offset + size], len(items)
+
+    def page_rows(self, parent, page, size, *, display=False, episode_order=False):
+        """One bounded page of authenticated video rows, without detail fan-out."""
+        page_number(page, size)
+        offset = (page - 1) * size
+        if parent == 'root':
+            rows = _rows(_container(self.session.request('/library/sections')), 'Directory')
+            items = [dict(Id=_id('section_' + _id(r.get('key'))), Name=text(r.get('title'), 512),
+                          Type='CollectionFolder', IsFolder=True) for r in rows if r.get('type') in ('movie', 'show')]
+            return items[offset:offset + size], len(items)
+        if parent in ('view:resume', 'view:nextup') or parent.startswith(('view:search:', 'view:similar:')):
+            rows, total = self._hub(parent, offset, size)
+        else:
+            query = {'X-Plex-Container-Start': offset, 'X-Plex-Container-Size': size}
+            section = None
+            if parent.startswith('folder:section_'):
+                section = _id(parent[15:])
+                path = '/library/sections/' + section + '/all'
+            elif parent.startswith('folder:'):
+                path = '/library/metadata/' + _id(parent[7:]) + '/children'
+            elif parent == 'view:recent':
+                path = '/library/recentlyAdded'
+            elif parent == 'view:collections':
+                path = '/library/all'
+                query.update(type=18)
+            else:
+                raise PanError('PAN_DIRECTORY_UNAVAILABLE')
+            container = _container(self.session.request(path, query=query))
+            rows = _rows(container, 'Metadata', size)
+            total = number(container.get('totalSize', container.get('size', len(rows))))
+            if (container.get('identifier', _LIBRARY) != _LIBRARY
+                    or section and str(container.get('librarySectionID', section)) != section
+                    or number(container.get('offset', 0)) != offset
+                    or offset > total or len(rows) != min(size, total - offset)):
+                raise PanError('PAN_REPLY_INVALID')
+        cards = [card for row in rows if (card := metadata.card(row))]
+        if len({card['Id'] for card in cards}) != len(cards):
+            raise PanError('PAN_REPLY_INVALID')
+        return cards, total
+
+    def season_episode_page(self, season_id, page, size):
+        return self.page_rows('folder:' + _id(season_id), page, size, display=True, episode_order=True)
+
+    def _part_url(self, part):
+        url = address(self.session.base, metadata.part_key(part))
+        if self.saved.get('token') and self.saved['token'] in url:
+            raise PanError('PAN_MEDIA_UNSUPPORTED')
+        return url
+
+    def open_playback_session(self, item_id, media_id, *, authenticated=True):
+        """Only the exact original Part; the host serves the validated Range."""
+        if authenticated is not True:
+            raise PanError('PAN_ROUTE_REJECTED')
+        entry, pid = _id(item_id), _id(media_id)
+        self._identity()
+        item = self._metadata(entry)
+        matches = [(m, p) for m, p, _, _ in metadata.parts(item) if _id(p['id']) == pid]
+        if len(matches) != 1 or item.get('type') not in ('movie', 'episode'):
+            raise PanError('PAN_FILE_CHANGED')
+        media, part = matches[0]
+        url = self._part_url(part)
+        size, mime, observed = self.session.probe_media(url, authenticated=True, with_identity=True)
+        if number(part.get('size'), 1) != size:
+            raise PanError('PAN_FILE_CHANGED')
+        session_id = _session_stamp(self.saved, item, media, part) + uuid4().hex[:16]
+        return dict(url=url, size=size, mime=mime, play_session_id=session_id, **observed)
+
+    def report_playback(self, event, body):
+        """PMS tracks one timeline per ratingKey, not per edition.
+
+        A fresh comparison precedes every write. The host owns the playback
+        request and its account lease; a conflict stops that reporter.
+        """
+        if event not in ('start', 'progress', 'stop') or type(body) is not dict:
+            raise PanError('PAN_ROUTE_REJECTED')
+        entry, pid = _id(body.get('ItemId')), _id(body.get('MediaSourceId'))
+        baseline, session_id = body.get('Baseline'), body.get('PlaySessionId')
+        if (type(baseline) is not dict or type(baseline.get('Played')) is not bool
+                or type(baseline.get('PlaybackPositionTicks')) is not int or baseline['PlaybackPositionTicks'] < 0
+                or type(session_id) is not str or not re.fullmatch('[0-9a-f]{32}', session_id)
+                or not self.saved.get('device_id') or body.get('Failed')):
+            raise PanError('PAN_FILE_CHANGED')
+        self._identity()
+        item = self._metadata(entry)
+        selected = list(metadata.parts(item))
+        if len(selected) != 1 or len(item.get('Media', ())) != 1 or item.get('type') not in ('movie', 'episode'):
+            raise PanError('PAN_FILE_CHANGED')
+        media, part, _, _ = selected[0]
+        current = metadata.user_data(item)
+        unit = metadata.TICKS_PER_MS
+        if (not current or _id(part['id']) != pid or not session_id.startswith(_session_stamp(self.saved, item, media, part))
+                or baseline['Played'] != current['Played']
+                or baseline['PlaybackPositionTicks'] // unit != current['PlaybackPositionTicks'] // unit):
+            raise PanError('PAN_FILE_CHANGED')
+        duration = number(item.get('duration'), 1)
+        position = number(body.get('PositionTicks')) // unit
+        if position > duration or duration > 864000000:
+            raise PanError('PAN_FILE_CHANGED')
+        state = 'stopped' if event == 'stop' else 'paused' if body.get('IsPaused') else 'playing'
+        getattr(self, 'before_write', lambda: None)()
+        self.session.request('/:/timeline', method='POST', empty_response=True, play_session_id=session_id,
+                             query=dict(ratingKey=entry, key='/library/metadata/' + entry, state=state,
+                                        time=position, duration=duration))
+
+    def set_played(self, item_id, played):
+        if type(played) is not bool:
+            raise PanError('PAN_ROUTE_REJECTED')
+        entry = _id(item_id)
+        self._identity()
+        getattr(self, 'before_write', lambda: None)()
+        self.session.request('/:/scrobble' if played else '/:/unscrobble', method='PUT',
+                             query=dict(identifier=_LIBRARY, key=entry), empty_response=True)
+        return dict(ok=True, item_id=entry, played=played)
 
     def list_files(self, parent='root', page=1, size=10):
         page_number(page, size)

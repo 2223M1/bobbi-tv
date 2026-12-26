@@ -87,7 +87,7 @@ def _server(dialog, store, kind, address, binding):
             return server_ui.add(dialog, store, address=row.address, selected=row.provider, quick=True,
                                  current=binding.require_current, discovered=row)
     if kind == 'server':
-        names = ['Emby', 'Jellyfin'] if address else ['Emby', 'Jellyfin', 'Plex']
+        names = ['Emby', 'Jellyfin', 'Plex']
         pick = dialog.select(_t('选择媒体服务器', 'Choose a media server'), names)
         if not 0 <= pick < len(names):
             return False
@@ -190,7 +190,7 @@ def _nearby(dialog, store, binding, handoff):
         saved = [s for s in store.sources() if s.kind == 'media_server']
         choices = []
         for i, row in enumerate(found):
-            provider = 'Emby' if row.provider == 'emby' else 'Jellyfin'
+            provider = {'emby': 'Emby', 'jellyfin': 'Jellyfin', 'plex': 'Plex'}[row.provider]
             title = row.name.replace('[', '［').replace(']', '］')
             choices.append((str(i), title, provider + ' · ' + urlsplit(row.address).netloc))
         choices.extend([('manual', _t('手动输入地址', 'Enter address'), 'Emby · Jellyfin · Plex'),
@@ -218,12 +218,12 @@ def _nearby(dialog, store, binding, handoff):
         if not provider:
             return False
         binding.require_current()
-        matches = [s for s in saved if s.location == row.address and s.metadata['provider'] == provider
+        # Plex may have saved the secure plex.direct alias for the advertised IP.
+        matches = [s for s in saved if (provider == 'plex' or s.location == row.address) and s.metadata['provider'] == provider
                    and s.metadata['server_id'] == row.identity]
         if matches:
             labels = [s.name for s in matches]
-            labels.append(_t('添加其他账号', 'Add another account') if provider == 'emby' else
-                          _t('更新登录', 'Update sign-in'))
+            labels.append(_t('添加其他账号', 'Add another account'))
             action = dialog.select(_t('选择账号', 'Choose an account'), labels)
             if not 0 <= action < len(labels):
                 return False

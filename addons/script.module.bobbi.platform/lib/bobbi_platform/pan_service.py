@@ -120,6 +120,7 @@ class PanService:
             key: value.login for key, value in DESCRIPTORS.items() if value.login is not None}
         self.client_factory, self.lock = client_factory, RLock()
         self.attempts, self.closed = {}, False
+        self.plex_link = None
         # Serialize credential-bearing IO per provider, not across all drives.
         # Account switches/cancellation never wait for this network lock.
         self.client_locks = {key: Lock() for key, _ in PROVIDERS + SERVER_PROVIDERS}
@@ -182,6 +183,8 @@ class PanService:
         return self.accounts.require_current(expected)
 
     def _prune(self):
+        if self.plex_link is not None and self.clock() >= self.plex_link.expires:
+            self.plex_link = None
         for cache in (self.cancelled_attempts, self.operation_receipts,
                       self.history_play_receipts, self.cancelled_relocations):
             for key, value in tuple(cache.items()):
@@ -921,6 +924,9 @@ class PanService:
         fields = set(body)
         if action == 'pan_status' and not body:
             return self.status()
+        if action == 'pan_plex_link':
+            from .plex_pairing import dispatch
+            return dispatch(self, _attempt_id(body.get('attempt')), body)
         if action == 'pan_server_activate' and fields == {'source_id', 'generation', 'expected'}:
             return self.servers.activate_server(**body, publish=self._server_publish)
         if action == 'pan_server_activate_emby' and fields == {'source_id', 'generation', 'expected'}:
@@ -1057,6 +1063,7 @@ class PanService:
     def close(self):
         with self.lock:
             self.closed = True
+            self.plex_link = None
             self.directory_cache.clear()
             self.directory_pages.clear()
             self.location_hints.clear()
