@@ -50,6 +50,7 @@
 | 脚本 | 用途 |
 | --- | --- |
 | `generate_home_rails.py` | 由 `ui/rails/home_rails.json` 生成首页栏目/英雄区/导航 XML 与 `home_rails_meta.py`（CI 运行 `--check`） |
+| `build_yatse_shortcuts.py` | 将电视向导中的内置指令和四个方向动作写入可选的 Yatse v5 兼容包，见[手机指南](../docs/phone-remote-and-device-health.md) |
 | `generate_source_rows.py` | 同步两套选源窗口共享的列表行布局定义 |
 | `update_glass_assets.py` | 生成并校验液态玻璃渲染器与材质清单 `glass_assets.json` |
 | `build_catalog_headings.py` | 从权威摘要构建离线筛选索引 |

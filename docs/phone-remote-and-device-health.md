@@ -15,7 +15,7 @@
 
 ## 可选的 Yatse 快捷指令
 
-在 Android Yatse 的自定义指令面板点「+」，选 **Built-In**。显示名可自定，指令栏逐条粘贴下面的完整内容，包含括号。部分自定义功能或按键绑定可能需要 Unlocker。免费用户和 iOS 用户可以通过电视上的相应菜单操作。这里提供可输入的指令清单，没有附带未经设备验证的 `.yac` 导出包。操作方法见 [Yatse 自定义指令](https://www.yatse.tv/wiki/yatse-custom-commands)。
+在 Android Yatse 的自定义指令面板点「+」，选 **Built-In**。显示名可自定，指令栏逐条粘贴下面的完整内容，包含括号。部分自定义功能或按键绑定可能需要 Unlocker。免费用户和 iOS 用户可以通过电视上的相应菜单操作。也可以使用单独的可选指令包。操作方法见 [Yatse 自定义指令](https://www.yatse.tv/wiki/yatse-custom-commands)。
 
 | 目的 | Built-In 指令 |
 | --- | --- |
@@ -30,6 +30,14 @@
 | 控制中心 | `ActivateWindow(ShutdownMenu)` |
 
 字幕、轨道和信号信息请在视频播放时打开。播放信息仅显示播放器可提供的数据，无法据此认定电视接收到了完整信号。
+
+### 可选的手机指令包和快速移动
+
+拿到 `BobbiTV-Yatse-Shortcuts.zip` 后在 Android 手机解压，选择需要的 `.yac` 文件，用 Yatse 打开并检查命令。文件按 [Yatse 社区公开样例](https://community.yatse.tv/t/useful-commands/1482) 的 v5 Built-In 字段生成，不含主机地址和账号，也不会覆盖方向键。手机版本或主机类型不兼容时，请按上表手动添加。可在源码目录运行 `python -B tools/build_yatse_shortcuts.py BobbiTV-Yatse-Shortcuts.zip` 生成同一份内容。
+
+如果连续快速按同一方向偶尔少走一步，可从自定义指令面板试用包里的 `Action(Up)`、`Action(Down)`、`Action(Left)`、`Action(Right)`。也可选 JSON-RPC，方法分别填写 `Input.Up`、`Input.Down`、`Input.Left`、`Input.Right`，参数为 `{}`。每次选一种方式。Yatse 的按键重映射面向非导航键，见[官方说明](https://www.yatse.tv/wiki/yatse-custom-commands)。
+
+[原厂 Kodi 的事件客户端](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/network/EventClient.cpp#L352-L417) 可以合并仍在排队的同名按键。[方向动作队列](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/input/InputManager.cpp#L284-L309) 处理数字方向动作时不会按模拟量去重。结果仍会受到局域网、手机和当前界面负载的影响。
 
 ## 设备体检、USB 和恢复
 
