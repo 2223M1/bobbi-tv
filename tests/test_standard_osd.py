@@ -1,0 +1,702 @@
+"""Stock 21 OSD through the real Kodi adapter and standard session, without a device."""
+from copy import deepcopy
+import json
+from pathlib import Path
+import sys
+from threading import Event, current_thread
+from types import SimpleNamespace
+import xml.etree.ElementTree as ET
+
+import pytest
+
+from bobbi_core.ui_properties import OsdProperties as K
+from bobbi_platform import kodi, osd_media
+from test_standard_product import product, selected, handoff
+
+ROOT = Path(__file__).resolve().parents[1]
+SKIN = ROOT / 'addons/skin.bobbi.cinema/1080p'
+
+
+def server_data(provider='emby'):
+    account = dict(kind='emby_source', provider=provider, server_id='server', user_id='user',
+                   source_id='c' * 32, generation='d' * 64)
+    meta = dict(provider=provider, server_id='server', user_id='user', source_id='c' * 32,
+                source_generation='d' * 64, item_id='item1', media_source_id='cutA',
+                play_session_id='session-old', identity_mode='strong_etag', content_fingerprint='7' * 64)
+    detail = dict(Id='item1', Name='A film', Type='Movie', RunTimeTicks=6000000000,
+                  MediaSources=[
+                      dict(Id='cutA', Name='Original', Protocol='File', RunTimeTicks=6000000000,
+                           MediaStreams=[dict(Type='Audio', Codec='TrueHD', Profile='Atmos')],
+                           Chapters=[dict(Name='Start', StartPositionTicks=0),
+                                     dict(Name='Two', StartPositionTicks=2000000000)],
+                           Markers=[dict(Type='Intro', StartPositionTicks=100000000, EndPositionTicks=300000000),
+                                    dict(Type='Credits', StartPositionTicks=5500000000)]),
+                      dict(Id='cutB', Name='Extended', Protocol='File', RunTimeTicks=7000000000)],
+                  UserData=dict(PlaybackPositionTicks=888000000, Played=False))
+    return account, meta, detail
+
+
+@pytest.fixture
+def pad(product, monkeypatch):
+    from lib.services import standard_osd, osd_playback
+    p, state = product.actor, product.state
+    state.total, state.position = 600., 72.
+    account, meta, detail = server_data()
+    product.account.update(account)
+    data = selected(product)
+    data.update(_owned_source=meta, _osd=osd_media.server_projection(detail, 'cutA'),
+                video_info=dict(title='Series', year=2024), title='Series', mode='movie',
+                source_title='Series.2024', subtitles_path=['old.srt'])
+    data.pop('tv_data', None)
+    handoff(product, data)
+    view = SimpleNamespace(actor=p, state=state, data=data, detail=detail, active=set(), reads=[], actions=[],
+        notices=[], waits=[], profile=True, changed=False, pending=False, revoked=[], tempo='1.00', visible=True,
+        sub=0, audio=0, choices=[], dialog=SimpleNamespace(), gui=current_thread())
+    p.host.check_profile = lambda: view.profile
+    p.host.owner_work_pending = lambda: view.pending
+    p.host.source_streams = SimpleNamespace(revoke=view.revoked.append)
+    p.host.root = Path('profile')
+    p.host.dispatch = lambda *a: pytest.fail('Opening an OSD must never contact the server')
+    tracks = [dict(index=i, language='eng', name='Track ' + str(i), codec='aac') for i in range(14)]
+    view.audio_rows, view.sub_rows = deepcopy(tracks), deepcopy(tracks)
+    view.audio_rows[0].update(name='Original · Dolby Atmos', codec='truehd')
+    view.audio_rows[1].update(name='DTS:X', codec='dts')
+    view.sub_rows[10].update(name='简体双语', language='zho')
+    view.sub_rows[11].update(name='繁体', language='chi', isforced=True)
+    view.sub_rows[12].update(name='other', language='eng', isimpaired=True)
+
+    def rpc(method, params):
+        if method.startswith('Player.Get'):
+            view.reads.append(method)
+        if method == 'Player.GetActivePlayers':
+            return [dict(playerid=1, type='video')] if state.playing else []
+        if method == 'Player.GetItem':
+            return dict(item=dict(type='movie', file=state.url, title='Series', year=2024))
+        if method == 'Player.GetProperties':
+            return dict(audiostreams=view.audio_rows, currentaudiostream=view.audio_rows[view.audio],
+                        subtitles=view.sub_rows, currentsubtitle={'index': view.sub}, subtitleenabled=view.visible,
+                        totaltime=dict(hours=0, minutes=10, seconds=0, milliseconds=0))
+        assert current_thread() is view.gui
+        assert not method.startswith('Player.Bobi')
+        assert params['playerid'] == 1
+        if method == 'Player.SetAudioStream':
+            view.audio = params['stream']
+        if method == 'Player.SetTempo':
+            view.tempo = f"{params['tempo']:.2f}"
+        view.actions.append((method, params))
+        return 'OK'
+
+    def cond(name):
+        if name.startswith('Window.IsActive('):
+            return name[16:-1] in view.active
+        if name == 'Player.SeekEnabled':
+            return True
+        if name.startswith('Player.Paused'):
+            return state.paused
+        if name.startswith('Player.TempoEnabled'):
+            return not state.paused
+        return False
+
+    class Monitor:
+        def waitForAbort(self, seconds):
+            view.waits.append(seconds)
+            return False
+
+    xbmc, gui = sys.modules['xbmc'], sys.modules['xbmcgui']
+    monkeypatch.setattr(xbmc, 'Monitor', Monitor, raising=False)
+    monkeypatch.setattr(xbmc, 'getCondVisibility', cond)
+    monkeypatch.setattr(xbmc, 'getInfoLabel', lambda key: view.tempo, raising=False)
+    monkeypatch.setattr(xbmc, 'executebuiltin', view.actions.append, raising=False)
+    monkeypatch.setattr(gui, 'Dialog', lambda: view.dialog, raising=False)
+    monkeypatch.setattr(kodi, 'rpc', rpc)
+    monkeypatch.setattr(osd_playback, '_notice', view.notices.append)
+    view.osd = standard_osd.attach(p, Monitor())
+    assert view.osd is not None
+    view.props = state.props
+
+    def notify(message, sender='bobbi.osd'):
+        view.osd.listener.onNotification(sender, message, '')
+        view.osd.process()
+    view.notify = notify
+
+    def open_osd():
+        view.active.add('videoosd')
+        view.props[K.TAP_SCOPE] = view.props[K.NEXT_SCOPE]
+        notify('Other.BobbiRefresh')
+        return view.props[K.TAP_SCOPE]
+    view.open = open_osd
+
+    def open_panel(kind):
+        view.active.discard('1144')
+        view.active.discard('1145')
+        view.active.add('1144' if kind == 'subtitle' else '1145')
+        token = view.props.pop(K.NEXT_STREAM_PANEL)
+        view.props[K.STREAM_PANEL] = token
+        notify('Other.BobbiTracks.' + kind + '.' + token)
+        return view.props[K.STREAM_VIEW]
+    view.panel = open_panel
+
+    def drain():
+        view.osd.worker.join(2)
+        assert not view.osd.worker.is_alive()
+        view.osd.process()
+    view.drain = drain
+    view.tap = lambda action: notify('Other.BobbiTap.' + action + '.' + view.props[K.TAP_SCOPE])
+    view.pick = lambda action: notify('Other.BobbiPick.' + action + '.' + view.props[K.STREAM_VIEW])
+    view.dialog.select = lambda *a: view.choices.pop(0)
+    yield view
+    view.osd.close()
+
+
+def test_actual_owner_boot_has_zero_idle_reads_and_no_private_method_or_worker(pad):
+    assert pad.props[K.RESIDENT] == 'true' and pad.props[K.MODE] == 'standard'
+    before = deepcopy(pad.props)
+    for _ in range(50):
+        pad.osd.wait()
+        pad.osd.process()
+    assert pad.waits == [.1] * 50 and not pad.reads and not pad.actions
+    assert before == pad.props and pad.osd.worker is None
+    pad.open()
+    assert pad.props[K.VERSIONS] == '2' and pad.props[K.AUDIO_BADGE] == 'Atmos'
+    assert pad.props[K.SOURCE_AUDIO] == 'Atmos' and pad.props[K.CHAPTERS] and pad.props[K.MARKERS]
+    assert not any('https://' in v or 'session-old' in v or 'cutA' in v for v in pad.props.values())
+    assert not pad.actions and not pad.notices
+    pad.notify('Other.BobbiHide')
+    pad.osd.wait()
+    assert pad.waits[-1] == .1 and K.AUDIO_BADGE not in pad.props
+    pad.osd.close()
+    assert K.RESIDENT not in pad.props and K.STOCK not in pad.props
+
+
+def test_yatse_transport_and_supported_tempo_cycle_no_pause_side_effect(pad):
+    pad.open()
+    for action in ('toggle_pause', 'seek_back', 'seek_forward', 'audio_delay', 'subtitle_delay',
+                   'tempo', 'tempo', 'tempo', 'stop'):
+        pad.tap(action)
+    assert pad.actions == [
+        ('Player.PlayPause', dict(playerid=1, play=False)),
+        ('Player.Seek', dict(playerid=1, value={'seconds': -10})),
+        ('Player.Seek', dict(playerid=1, value={'seconds': 30})),
+        'Action(AudioDelay)', 'Action(SubtitleDelay)',
+        *[('Player.SetTempo', dict(playerid=1, tempo=v)) for v in (1.25, 1.5, 1.)],
+        ('Player.Stop', dict(playerid=1))]
+    pad.state.paused = True
+    pad.tap('tempo')
+    pad.tap('toggle_pause')
+    assert len(pad.actions) == 10 and pad.actions[-1][1]['play'] is True
+
+
+@pytest.mark.parametrize('change', ['account', 'file', 'tag', 'profile', 'replacement', 'retired',
+                                    'same_file_reopened', 'old_visit', 'hidden'])
+def test_old_transport_cannot_control_new_scope(pad, change):
+    token = pad.open()
+    if change == 'account':
+        pad.actor.session.accounts.is_current = lambda _: False
+    if change == 'file':
+        pad.state.url = '/new.mkv'
+    if change == 'tag':
+        pad.state.item.setProperty('bobbi.standard.request', 'e' * 32)
+    if change == 'profile':
+        pad.profile = False
+    if change == 'replacement':
+        pad.props[K.STOCK] = 'another-owner'
+    if change == 'retired':
+        pad.notify('Player.OnStop', 'xbmc')
+        pad.notify('Player.OnAVStart', 'xbmc')
+    if change == 'same_file_reopened':
+        pad.actor.player.onAVStarted()  # even if Monitor delivery is delayed
+    if change == 'old_visit':
+        assert pad.open() != token
+    if change == 'hidden':
+        pad.active.clear()
+    for action in ('stop', 'seek_forward', 'toggle_pause', 'tempo', 'subtitle_delay', 'audio_delay'):
+        pad.notify('Other.BobbiTap.' + action + '.' + token)
+    assert not pad.actions
+    if change == 'replacement':
+        pad.osd.close()
+        assert pad.props[K.STOCK] == 'another-owner'
+
+
+def test_next_and_previous_seek_to_projected_cues(pad):
+    pad.open()
+    pad.tap('chapter_next')
+    pad.tap('chapter_previous')
+    assert [cmd[1]['value']['time'] for cmd in pad.actions] == [
+        dict(hours=0, minutes=3, seconds=20, milliseconds=0),
+        dict(hours=0, minutes=0, seconds=30, milliseconds=0)]
+    pad.choices = [2]
+    pad.tap('chapters')
+    pad.drain()
+    assert pad.actions[-1][1]['value']['time']['seconds'] == 30
+
+
+@pytest.mark.parametrize('action', ['chapters', 'seek'])
+@pytest.mark.parametrize('change', ['profile', 'file', 'retire', 'reopen', 'account', 'back'])
+def test_blocking_modal_never_blocks_progress_or_rebases_late_choice(pad, action, change):
+    pad.open()
+    entered, release = Event(), Event()
+    def blocking(*args):
+        entered.set()
+        assert release.wait(2)
+        return '151' if action == 'seek' else 1
+    pad.dialog.select = pad.dialog.numeric = blocking
+    pad.tap(action)
+    assert entered.wait(1)
+    try:
+        pad.state.position = 81.
+        pad.actor.tick()
+        assert pad.actor.session.current['position'] == 81.
+        if change == 'profile':
+            pad.profile = False
+        if change == 'file':
+            pad.state.url = '/new.mkv'
+        if change == 'retire':
+            pad.notify('Player.OnStop', 'xbmc')
+        if change == 'reopen':
+            pad.open()
+        if change == 'account':
+            pad.actor.session.accounts.is_current = lambda _: False
+        if change == 'back':
+            pad.props.pop(K.TAP_SCOPE)
+    finally:
+        release.set()
+    pad.drain()
+    assert not pad.actions
+
+
+def test_stream_popover_page_find_clear_and_choose_use_original_indices(pad):
+    pad.open()
+    old = pad.panel('subtitle')
+    assert pad.props[K.STREAM_PAGED] == 'true'
+    pad.pick('next')
+    assert old != pad.props[K.STREAM_VIEW]
+    assert 'Track 6' in pad.props[K.STREAM_ROWS + '0']
+    pad.notify('Other.BobbiPick.2.' + old)
+    assert not pad.actions
+    pad.dialog.input = lambda *a: '中文'
+    pad.pick('filter')
+    pad.drain()
+    assert '简体双语' in pad.props[K.STREAM_ROWS + '0']
+    assert '繁体' in pad.props[K.STREAM_ROWS + '1']
+    assert not pad.props[K.STREAM_ROWS + '2']
+    pad.pick('clear')
+    assert 'Track 0' in pad.props[K.STREAM_ROWS + '0']
+    pad.pick('filter')
+    pad.drain()
+    pad.pick('1')
+    assert pad.actions == [('Player.SetSubtitle', dict(playerid=1, subtitle=11, enable=True)), 'Dialog.Close(1144,true)']
+
+
+def test_direct_audio_keymap_works_without_video_osd(pad):
+    pad.panel('audio')
+    pad.pick('1')
+    assert pad.actions == [('Player.SetAudioStream', dict(playerid=1, stream=1)), 'Dialog.Close(1145,true)']
+
+
+def test_signal_refresh_only_reports_the_active_track(pad):
+    pad.open()
+    pad.panel('audio')
+    pad.pick('1')
+    assert pad.props[K.AUDIO_BADGE] == 'DTS:X'
+    pad.audio = 2
+    pad.notify('Player.OnAVChange', 'xbmc')
+    assert not pad.props[K.AUDIO_BADGE]
+    assert pad.props[K.SOURCE_AUDIO] == 'Atmos'
+
+
+@pytest.mark.parametrize('change', ['tracks', 'toggle', 'active', 'account', 'file', 'window', 'late_panel'])
+def test_late_or_stale_track_never_applies_or_closes_another_dialog(pad, change):
+    pad.open()
+    old = pad.panel('subtitle')
+    if change == 'tracks':
+        pad.sub_rows[1]['language'] = 'kor'
+    if change == 'toggle':
+        pad.visible = not pad.visible
+    if change == 'active':
+        pad.sub = 4
+    if change == 'account':
+        pad.actor.session.accounts.is_current = lambda _: False
+    if change == 'file':
+        pad.state.url = '/new.mkv'
+    if change == 'window':
+        pad.active.discard('1144')
+    if change == 'late_panel':
+        pad.panel('audio')
+    pad.notify('Other.BobbiPick.1.' + old)
+    assert not pad.actions
+
+
+def test_cancel_filter_keeps_tracks_and_stale_search_never_paints_over_audio(pad):
+    pad.open()
+    original = pad.panel('subtitle')
+    pad.dialog.input = lambda *a: ''
+    pad.pick('filter')
+    pad.drain()
+    assert pad.props[K.STREAM_VIEW] == original
+    release = Event()
+    pad.dialog.input = lambda *a: release.wait(2) and '中文'
+    pad.pick('filter')
+    token = pad.panel('audio')
+    release.set()
+    pad.drain()
+    assert pad.props[K.STREAM_VIEW] == token
+    assert 'Atmos' in pad.props[K.STREAM_ROWS + '0']
+
+
+def test_remote_on_off_is_absolute_and_never_replayed(pad):
+    pad.open()
+    token = pad.panel('subtitle')
+    for _ in range(2):
+        pad.notify('Other.BobbiPick.toggle.' + token)
+    assert pad.actions == [('Player.SetSubtitle', dict(playerid=1, subtitle='off')), 'Dialog.Close(1144,true)']
+
+
+def test_modal_subtitle_search_ticket_is_ephemeral_and_url_free(pad):
+    pad.open()
+    pad.panel('subtitle')
+    pad.pick('find')
+    prefix = 'RunScript(script.bobbi.opensubtitles,bobbi_context='
+    assert pad.actions[0] == 'Dialog.Close(1144,true)' and pad.actions[1].startswith(prefix)
+    assert len(pad.actions[1][len(prefix):-1]) == 64 and 'https' not in pad.actions[1]
+
+
+@pytest.mark.parametrize('tag,expected', [
+    ('Dolby Atmos', 'Atmos'), ('truehd_atmos', 'Atmos'), ('eac3_atmos', 'Atmos'),
+    ('DTS:X', 'DTS:X'), ('dtshd_ma_x', 'DTS:X'), ('dtsx', 'DTS:X'),
+    ('TrueHD', ''), ('DTS-HD MA', ''), ('E-AC-3 7.1', ''), ('atmosphere', ''),
+    ('DTS:X + Atmos', ''), ('https://example.invalid/Atmos', '')])
+def test_object_audio_needs_actual_unambiguous_evidence(tag, expected):
+    assert osd_media.audio_format(tag) == expected
+
+
+def test_no_chapter_transplant_or_unsanitized_server_response(pad):
+    d = pad.detail
+    d['Chapters'] = [dict(StartPositionTicks=700000000, Name='other cut')]
+    assert osd_media.server_projection(d, 'cutB')['chapters'] == []
+    chapters = d['MediaSources'][0]['Chapters']
+    chapters += [dict(StartPositionTicks=10000000, Name='https://host/token'),
+                 dict(StartPositionTicks=True, Name='bad'), dict(StartPositionTicks=-1, Name='bad')]
+    chapters += [dict(StartPositionTicks=50000000 + i*10000000, Name='测' * 200) for i in range(500)]
+    hints = osd_media.server_projection(d, 'cutA')
+    assert len(hints['chapters']) <= 80 and len(json.dumps(hints, ensure_ascii=False).encode()) < 4500
+    assert 'bad' not in str(hints) and 'token' not in str(hints)
+    assert osd_media.timeline(hints, 799) == ([], '', '')
+    rows, chapters, markers = osd_media.timeline(hints, 600)
+    for csv in (chapters, markers):
+        ends = list(map(float, csv.split(',')))
+        assert len(ends) % 2 == 0 and all(0 <= a < b <= 100 for a, b in zip(ends[::2], ends[1::2]))
+    assert (30000, 'after_intro', '') in rows
+
+
+def test_skin_hot_path_and_native_modal_controls_are_exclusive():
+    root = ET.parse(SKIN / 'VideoOSD.xml')
+    onloads = [item.text for item in root.findall('onload')]
+    assert any('Bobbi.OSD.NextScope' in s for s in onloads)
+    assert 'NotifyAll(bobbi.osd,BobbiRefresh)' in onloads
+    for action in ('tempo', 'audio_delay', 'subtitle_delay', 'versions', 'seek', 'chapters', 'find_subtitles'):
+        assert any('BobbiTap.' + action + '.' in item.text for item in root.iter('onclick'))
+    stock = ET.parse(SKIN / 'Includes_OSD.xml').find("include[@name='StockStreamPicker']")
+    text = ET.tostring(stock, encoding='unicode')
+    assert 'RunScript' not in text and 'plugin://' not in text
+    assert len(stock.findall(".//include[@content='StockTrack']")) == 6
+    controls = stock.findall(".//include[@content='TextPill']")
+    assert sum(int(x.findtext("param[@name='width']")) for x in controls) + 8 * (len(controls)-1) <= 652
+    assert all('BobbiPick.' in x.findtext("param[@name='onclick']") for x in controls)
+
+
+@pytest.fixture
+def versions(pad, monkeypatch):
+    from contextlib import nullcontext
+    from bobbi_platform import emby_session, emby_version_resume
+
+    pad.client = SimpleNamespace(_item=lambda _: pad.detail, _identity=lambda: None,
+                                 session=SimpleNamespace(budget=lambda _: nullcontext()))
+    pad.saved_user = dict(provider='emby', server_id='server', user_id='user')
+    monkeypatch.setattr(emby_session, '_load_emby_client', lambda *a: (pad.client, pad.saved_user))
+    monkeypatch.setattr(emby_version_resume, 'load', lambda *a, **kw: 38.0)
+    pad.gateway_calls = []
+    pad.opened = dict(url='http://127.0.0.1:12345/stream/' + 'f' * 32 + '/video.mkv',
+                      mime='video/x-matroska', size=100000, identity_mode='strong_etag',
+                      content_fingerprint='8' * 64, play_session_id='session-new')
+    def gateway(action, body):
+        assert action == 'source_stream_open'
+        assert current_thread() is not pad.gui
+        pad.gateway_calls.append(body)
+        return pad.opened
+    pad.actor.host.dispatch = gateway
+    pad.choices = [0, 0]
+    pad.open()
+    return pad
+
+
+@pytest.mark.parametrize('pick,offset', [(0, 38.), (1, 0), (2, 72.)])
+def test_switch_opens_only_chosen_server_file_once_with_explicit_offset(versions, pick, offset):
+    pad = versions
+    pad.choices = [0, pick]
+    pad.tap('versions')
+    pad.drain()
+    assert not pad.notices
+    assert len(pad.gateway_calls) == 1
+    request = pad.gateway_calls[0]
+    assert request['selection']['media_source_id'] == 'cutB'
+    assert request['selection']['kind'] == 'emby_file'
+    assert len(pad.state.opened) == 2
+    assert pad.state.opened[-1][0] == pad.opened['url']
+    row = pad.actor.session.current
+    assert row['state'] == 'submitted' and row['request_id'] == request['request_id']
+    assert row['data']['_owned_source']['play_session_id'] == 'session-new'
+    assert row['data']['_owned_source']['content_fingerprint'] == '8' * 64
+    assert row['data']['_resume_offset_seconds'] == offset
+    assert row['data']['_osd']['chapters'] == []
+    assert 'subtitles_path' not in row['data']
+    assert not pad.revoked
+    assert not pad.actions
+    pad.tap('versions')
+    assert len(pad.state.opened) == 2 and len(pad.gateway_calls) == 1
+
+
+@pytest.mark.parametrize('mismatch', ['cancel', 'cancel_start', 'different_account', 'duplicate', 'replaced',
+                                       'bad_gateway', 'late_profile', 'late_item', 'owner_busy'])
+def test_switch_leaves_old_selection_and_progress_alone_on_cancel_failure_or_stale(versions, mismatch):
+    pad = versions
+    before = deepcopy(pad.state.saved)
+    if mismatch == 'cancel':
+        pad.choices = [-1]
+    elif mismatch == 'cancel_start':
+        pad.choices = [0, -1]
+    elif mismatch == 'different_account':
+        pad.saved_user['user_id'] = 'B'
+    elif mismatch == 'duplicate':
+        pad.detail['MediaSources'][1]['Id'] = 'cutA'
+    elif mismatch == 'replaced':
+        pad.detail['MediaSources'][0]['Id'] = 'gone'
+    elif mismatch == 'bad_gateway':
+        pad.opened['url'] = 'https://unverified.example/video.mkv'
+    pad.tap('versions')
+    pad.osd.worker.join(2)
+    if mismatch == 'late_profile':
+        pad.profile = False
+    elif mismatch == 'late_item':
+        pad.state.url = '/new.mkv'
+    elif mismatch == 'owner_busy':
+        pad.pending = True
+    pad.drain()
+    assert len(pad.state.opened) == 1 and pad.state.saved == before
+    assert pad.actor.session.current['state'] == 'playing'
+    assert pad.actor.session.current['request_id'] == pad.data['request_id']
+    assert not pad.actions
+    assert pad.revoked == [row['request_id'] for row in pad.gateway_calls]
+
+
+def test_unknown_player_result_is_not_replayed_or_revoked(versions, monkeypatch):
+    pad = versions
+    def lost(_, url, item):
+        pad.state.opened.append((url, item))
+        raise TimeoutError('lost')
+    monkeypatch.setattr(sys.modules['xbmc'].Player, 'play', lost)
+    pad.tap('versions')
+    pad.drain()
+    assert len(pad.state.opened) == 2 and not pad.revoked
+    assert pad.actor.session.current['state'] == 'submitted'
+    assert 'OSD_VERSION_SUBMISSION_UNKNOWN' in pad.state.reports
+    pad.tap('versions')
+    assert len(pad.state.opened) == 2
+
+
+@pytest.mark.parametrize('stage', ['prompt', 'reading', 'seek_dialog'])
+def test_no_ready_stream_leaks_after_user_returns(versions, stage):
+    pad = versions
+    def choose(*args):
+        if (stage == 'prompt' and len(pad.choices) == 2) or (stage == 'seek_dialog' and len(pad.choices) == 1):
+            pad.props.pop(K.TAP_SCOPE)
+        return pad.choices.pop(0)
+    pad.dialog.select = choose
+    if stage == 'reading':
+        original = pad.actor.host.dispatch
+        def close_during_read(*args):
+            pad.props.pop(K.TAP_SCOPE)
+            return original(*args)
+        pad.actor.host.dispatch = close_during_read
+    pad.tap('versions')
+    pad.drain()
+    assert len(pad.state.opened) == 1 and pad.actor.session.current['state'] == 'playing'
+    assert pad.revoked == [row['request_id'] for row in pad.gateway_calls]
+
+
+def test_inflight_worker_cannot_overwrite_a_renewed_profile_or_leave_a_stream_alive(versions):
+    pad = versions
+    pad.tap('versions')
+    pad.osd.worker.join(2)
+    pad.props[K.STOCK] = 'new-owner'
+    pad.osd.close()
+    assert pad.props[K.STOCK] == 'new-owner'
+    assert pad.revoked == [pad.gateway_calls[0]['request_id']]
+    assert len(pad.state.opened) == 1
+
+
+def test_quick_close_and_reopen_recovers_without_a_script_or_previous_selection(pad):
+    # Kodi closed the first popover after consuming the seed but before
+    # the resident had an opportunity to post the next one.
+    first = pad.props.pop(K.NEXT_STREAM_PANEL)
+    pad.props[K.STREAM_PANEL] = 'opening'
+    pad.active.add('1144')
+    pad.notify('Other.BobbiTracks.audio.' + first)
+    assert not pad.actions and K.STREAM_VIEW not in pad.props
+    pad.notify('Other.BobbiTracks.subtitle.opening')
+    assert pad.props[K.STREAM_PANEL] == pad.props[K.STREAM_PANEL_READ] != 'opening'
+    assert pad.props[K.STREAM_VIEW] and pad.props[K.NEXT_STREAM_PANEL]
+    pad.props.pop(K.STREAM_PANEL)
+    pad.active.clear()
+    pad.notify('Other.BobbiCloseTracks')
+    assert pad.osd.awake_until == 0
+    assert K.STREAM_VIEW not in pad.props
+    assert not pad.actions
+
+
+def test_delayed_intro_command_rechecks_clock_and_ignores_skin_positions(pad):
+    pad.open()
+    assert pad.props[K.INTRO_START] == '10' and pad.props[K.INTRO_END] == '30'
+    pad.props[K.INTRO_END] = '99999'
+    for now in (0, 9.99, 30., 100.):
+        pad.state.position = now
+        pad.tap('skip_intro')
+    assert not pad.actions
+    pad.state.position = 10.25
+    pad.tap('skip_intro')
+    assert pad.actions == [('Player.Seek', dict(playerid=1, value={
+        'time': dict(hours=0, minutes=0, seconds=30, milliseconds=0)}))]
+
+
+def test_bookmarks_are_still_available_with_server_chapters(pad):
+    pad.open()
+    pad.dialog.select = lambda _, labels: len(labels) - 1
+    pad.tap('chapters')
+    pad.drain()
+    assert pad.actions == ['ActivateWindow(videobookmarks)']
+
+
+def test_actual_stock_fallback_confirmation_does_not_stop_a_replacement(pad, monkeypatch):
+    from bobbi_platform import paths
+    from lib.services import osd_playback
+    monkeypatch.setattr(paths, 'ProfileBinding', lambda: SimpleNamespace(is_current=lambda: pad.profile))
+    def call(body):
+        if body['operation'] == 'playback_presentation':
+            return dict(mode='standard', available=False)
+        return pad.actor.dispatch(body)
+    client = osd_playback.Client(call, pad.osd.window)
+    def change(*_):
+        pad.actor.player.onAVStarted()
+        return True
+    pad.dialog.yesno = change
+    osd_playback.transport(client, client.read(), 'confirm_stop')
+    assert pad.notices == ['rejected'] and not pad.actions
+    pad.dialog.yesno = lambda *_: True
+    osd_playback.transport(client, client.read(), 'confirm_stop')
+    assert pad.actions == [('Player.Stop', {'playerid': 1})]
+
+
+def test_one_stale_or_overflowing_notification_cannot_create_background_work(pad):
+    pad.open()
+    for sender in ('xbmc', 'forged'):
+        pad.notify('Other.BobbiTap.stop.' + pad.props[K.TAP_SCOPE], sender)
+    for _ in range(40):
+        pad.osd.notify('bobbi.osd', 'Other.BobbiTap.stop.' + '0' * 32)
+    assert len(pad.osd.events) == 12
+    pad.osd.process()
+    assert not pad.osd.events and not pad.actions and not pad.osd.worker
+
+
+def test_fel_mel_and_source_audio_are_independent_of_language_or_extension():
+    root = ET.parse(SKIN / 'Variables.xml')
+    layer = root.find("variable[@name='BobbiEnhancementLayer']")
+    assert [n.text for n in layer] == ['FEL', 'MEL']
+    for value, marker in zip(layer, ('Full', 'Minimum')):
+        expr = value.get('condition')
+        assert 'Player.Process(video.dovi.el.type)' in expr and marker in expr
+        assert 'Filename' not in expr and 'profile' not in expr
+    codec = root.find("variable[@name='AudioCodecLabel']")
+    assert all('AudioLanguage' not in n.get('condition', '') for n in codec)
+    process = (SKIN / 'DialogPlayerProcessInfo.xml').read_text('utf8')
+    assert '$VAR[BobbiEnhancementLayer]' in process and '$VAR[BobbiSpatialAudio,' in process
+    assert 'Bobbi.OSD.SourceAudio' in process
+
+
+@pytest.mark.parametrize('outcome', ['accept', 'cancel', 'switched', 'hidden', 'profile'])
+def test_yatse_confirm_bridge_never_reuses_a_previous_vote(pad, outcome):
+    pad.active.add('1126')
+    seed = pad.props[K.NEXT_SCOPE]
+    release = Event()
+    pad.dialog.yesno = lambda *a: release.wait(2) and outcome != 'cancel'
+    pad.notify('Other.BobbiConfirm.' + seed)
+    if outcome == 'switched':
+        pad.state.url = '/other.mkv'
+    elif outcome == 'hidden':
+        pad.active.discard('1126')
+        pad.open()
+    elif outcome == 'profile':
+        pad.profile = False
+    release.set()
+    pad.drain()
+    assert pad.actions[0] == 'Dialog.Close(1126,true)'
+    if outcome == 'accept':
+        assert pad.actions[1:] == [('Player.Stop', {'playerid': 1})]
+    else:
+        assert len(pad.actions) == 1
+
+
+@pytest.mark.parametrize('kind,action,effect', [('audio', 'delay', 'Action(AudioDelay)'),
+                                                ('subtitle', 'delay', 'Action(SubtitleDelay)'),
+                                                ('audio', 'settings', 'ActivateWindow(OSDAudioSettings)'),
+                                                ('subtitle', 'settings', 'ActivateWindow(OSDSubtitleSettings)')])
+def test_native_sliders_and_settings_do_not_wait_for_modal_close_animation(pad, kind, action, effect):
+    pad.open()
+    pad.panel(kind)
+    pad.pick(action)
+    window = '1144' if kind == 'subtitle' else '1145'
+    assert pad.actions == [f'Dialog.Close({window},true)', effect]
+
+
+def test_switch_does_not_inherit_missing_server_baseline(versions):
+    pad = versions
+    pad.detail.pop('UserData')
+    pad.actor.session.current['data']['_owned_source'].update(initial_ticks='8900', initial_played='1')
+    pad.tap('versions')
+    pad.drain()
+    meta = pad.actor.session.current['data']['_owned_source']
+    assert meta['media_source_id'] == 'cutB'
+    assert 'initial_ticks' not in meta and 'initial_played' not in meta
+
+
+def test_remote_input_is_pumped_inside_one_existing_host_interval(pad, monkeypatch):
+    from lib.services import standard_osd
+    clock = [0.]
+    monkeypatch.setattr(standard_osd, 'time', SimpleNamespace(monotonic=lambda: clock[0]))
+    token = pad.open()
+    times = []
+    def interval(delay):
+        times.append(delay)
+        clock[0] += delay
+        if len(times) == 1:
+            pad.osd.notify('bobbi.osd', 'Other.BobbiTap.seek_back.' + token)
+        elif len(times) == 2:
+            assert pad.actions == [('Player.Seek', dict(playerid=1, value={'seconds': -10}))]
+        return False
+    pad.osd.monitor.waitForAbort = interval
+    assert pad.osd.wait() is False
+    assert sum(times) == pytest.approx(.1) and max(times) <= .016
+    pad.active.clear()
+    pad.notify('Other.BobbiHide')
+    assert pad.osd.wait() is False and times[-1] == .1
+
+
+def test_external_video_allows_native_taps_but_cannot_borrow_a_servers_versions(pad):
+    pad.actor.session.retire('EXTERNAL_PLAYBACK')
+    pad.state.item.setProperty('bobbi.standard.request', '')
+    pad.state.item.tag.ids.clear()
+    pad.state.url = '/media/external.mkv'
+    pad.open()
+    assert K.VERSIONS not in pad.props and K.CHAPTERS not in pad.props
+    pad.tap('toggle_pause')
+    pad.tap('versions')
+    assert pad.actions == [('Player.PlayPause', dict(playerid=1, play=False))]
+    assert pad.osd.worker is None

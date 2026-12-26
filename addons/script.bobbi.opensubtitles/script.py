@@ -1,6 +1,7 @@
 # Modified for bobbi portability and explicit credentials, 2026-10-19.
-"""A manual download-only entry point, not a Kodi subtitle-service callback."""
+"""Manual search and explicit loading, bound to the active playback adapter."""
 import json
+import sys
 
 
 def main():
@@ -27,9 +28,24 @@ def main():
         result = bound_call(action, body, **options)
         binding.require_current()
         return result
-    from bobbi_platform.standard_subtitle_ui import offer
-    if offer(xbmc.Player(), xbmcgui.Dialog(), call):
-        return
+    stock = None
+    expected = next((arg.partition('=')[2] for arg in sys.argv[1:] if arg.startswith('bobbi_context=')), None)
+    if bound_call is not None:
+        try:
+            view = call('playback', dict(operation='playback_presentation', include_owner=True), timeout=.6)
+            if isinstance(view, dict) and view.get('mode') == 'standard' and view.get('available') is False:
+                from bobbi_platform.standard_subtitle_ui import SubtitleVisit, offer
+                player = xbmc.Player()
+                stock = SubtitleVisit(player, call, expected)
+                if offer(player, xbmcgui.Dialog(), call, stock.current):
+                    return
+            elif expected is not None:
+                raise ValueError('PLAYBACK_CHANGED')
+        except (OSError, RuntimeError, ValueError, TypeError, AttributeError):
+            if binding.is_current():
+                addon = xbmcaddon.Addon()
+                xbmcgui.Dialog().notification(addon.getLocalizedString(32027), addon.getLocalizedString(32009))
+            return
 
     def rpc(method, params):
         response = json.loads(xbmc.executeJSONRPC(json.dumps(
@@ -50,7 +66,7 @@ def main():
         return SharedSearch(binding.root('plugin.video.bobbi'), root, binding.is_current)
     return run(rpc, xbmcgui.Dialog(), xbmcgui.DialogProgress, xbmc.Monitor(),
                xbmc.executebuiltin, provider, profile, root=root,
-               account_reader=lambda: call('account_status', {}, timeout=.2), current=binding.is_current)
+               account_reader=lambda: call('account_status', {}, timeout=.2), current=binding.is_current, stock=stock)
 
 
 if __name__ == "__main__":

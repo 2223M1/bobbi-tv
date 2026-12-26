@@ -157,8 +157,8 @@
           <include content="OSDTelemetryRow">
             <param name="h">34</param>
             <param name="label">$LOCALIZE[31799]</param>
-            <param name="value">Profile $INFO[Player.Process(video.dovi.profile)]$INFO[Player.Process(video.dovi.meta.version),  ·  CM ,]</param>
-            <param name="visible">Integer.IsGreater(Player.Process(video.dovi.profile),0)</param>
+            <param name="value">$INFO[Player.Process(video.dovi.profile),Profile , ]$VAR[BobbiEnhancementLayer]$INFO[Player.Process(video.dovi.meta.version),  ·  CM ,]</param>
+            <param name="visible">Integer.IsGreater(Player.Process(video.dovi.profile),0) | String.IsEqual(Player.Process(video.dovi.el.type),FEL) | String.IsEqual(Player.Process(video.dovi.el.type),MEL) | String.StartsWith(Player.Process(video.dovi.el.type),Full) | String.StartsWith(Player.Process(video.dovi.el.type),Minimum)</param>
           </include>
           <include content="OSDTelemetryRow">
             <param name="h">34</param>
@@ -225,7 +225,7 @@
           <include content="OSDTelemetryRow">
             <param name="h">42</param>
             <param name="label">$LOCALIZE[31884]</param>
-            <param name="value">$VAR[AudioCodecLabel]$INFO[Player.Process(audiochannels),  ·  ,]</param>
+            <param name="value">$VAR[AudioCodecLabel]$VAR[BobbiSpatialAudio,  ·  ]$INFO[Player.Process(audiochannels),  ·  ,]</param>
             <param name="visible">!String.IsEmpty(VideoPlayer.AudioCodec)</param>
           </include>
           <include content="OSDTelemetryRow">
@@ -251,6 +251,12 @@
             <param name="label">$LOCALIZE[31887]</param>
             <param name="value">$VAR[SubtitleLabel]</param>
             <param name="visible">Player.HasVideo</param>
+          </include>
+          <include content="OSDTelemetryRow">
+            <param name="h">42</param>
+            <param name="label">$LOCALIZE[31988]</param>
+            <param name="value">$INFO[Window(Home).Property(Bobbi.OSD.SourceAudio)]</param>
+            <param name="visible">Window.IsActive(videoosd) + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.SourceAudio))</param>
           </include>
         </control>
       </control>

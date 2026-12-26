@@ -272,6 +272,9 @@ class StandardPlayback:
         self.events = Queue(maxsize=64)
         self.bound = ''
         self.bound_epoch = 0
+        self.stream_epoch = uuid4().hex
+        self.stream_revision = 0
+        self.av_generation = 0
         self._overflow_lock = Lock()
         self._overflowed = []
         self.last_handoff = None
@@ -283,6 +286,11 @@ class StandardPlayback:
             observer=getattr(host, 'notify_playback_event', None))
         parent = self
         class Player(xbmc.Player):
+            def onAVStarted(self):
+                parent.av_generation += 1
+                parent.stream_revision += 1
+            def onAVChange(self):
+                parent.stream_revision += 1
             def onPlayBackEnded(self):
                 parent.event('ENDED')
             def onPlayBackStopped(self):
@@ -302,6 +310,10 @@ class StandardPlayback:
             from bobbi_platform.prepared_sessions import from_host
             self.prepared_request = body.get('request_id')
             self.prepared_session = from_host(self.host, body.get('account'))
+        if operation in ('subtitle_context', 'video_context'):
+            from bobbi_platform.kodi import rpc
+            from lib.services.osd_session import observation
+            return observation(self, rpc, subtitles=operation == 'subtitle_context', metadata=body.get('metadata') is True)
         if operation == 'subtitle_candidate':
             request = body['request_id']
             if self.session.current_request(request) and self.session.current['state'] == 'playing':

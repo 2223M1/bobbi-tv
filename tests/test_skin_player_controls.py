@@ -18,12 +18,15 @@ def speed_button():
 
 def enabled(expression, values):
     """Evaluate the simple conjunction/disjunction used by this control."""
+    if expression.endswith(']') and ' + [' in expression:
+        gate, condition = expression.split(' + [', 1)
+        return enabled(gate, values) and enabled(condition[:-1], values)
     return any(all(not values[token[1:]] if token.startswith('!') else values[token]
                    for token in part.split(' + ')) for part in expression.split(' | '))
 
 
 def actions(event, **overrides):
-    values = {'Player.TempoEnabled': False, 'Player.Paused': False,
+    values = {'$EXP[StockOSD]': False, 'Player.TempoEnabled': False, 'Player.Paused': False,
               'Player.Forwarding': False, 'Player.Rewinding': False,
               'Player.Forwarding32x': False, 'Player.Rewinding32x': False}
     values.update(overrides)
@@ -61,6 +64,8 @@ def test_confirm_is_idempotent_and_tempo_reset_has_native_syntax():
     for state in ('Player.Paused', 'Player.Forwarding', 'Player.Rewinding'):
         assert actions('onclick', **{state: True}) == ['RunScript(plugin.video.bobbi,bobbi_osd=resume)']
         assert actions('onclick', **{state: True, 'Player.TempoEnabled': True}) == ['RunScript(plugin.video.bobbi,bobbi_osd=resume)']
+        assert actions('onclick', **{state: True, '$EXP[StockOSD]': True}) == [
+            'NotifyAll(bobbi.osd,BobbiTap.resume.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])']
     assert 'PlayerControl(Tempo,1.0)' not in ET.tostring(speed_button(), encoding='unicode')
 
 

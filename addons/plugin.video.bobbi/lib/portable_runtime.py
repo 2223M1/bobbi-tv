@@ -217,17 +217,25 @@ def main(capabilities=None):
             NativePlaybackMonitor().run_owner_loop(host=host, presentation_tick=tick_presentation)
         else:
             from lib.services.standard_playback import StandardPlayback
+            from lib.services.standard_osd import attach
             standard = StandardPlayback(host)
             monitor, stop_maintenance = _standard_monitor(xbmc, report)
+            osd = attach(standard, monitor)
             try:
-                while not host.stopping.is_set() and not monitor.waitForAbort(.1):
+                while not host.stopping.is_set() and not (osd.wait() if osd else monitor.waitForAbort(.1)):
                     host.tick()
                     if not host.stopping.is_set():
                         tick_presentation()
                         standard.tick()
+                        if osd:
+                            osd.process()
             finally:
-                if stop_maintenance is not None:
-                    stop_maintenance()
+                try:
+                    if osd:
+                        osd.close()
+                finally:
+                    if stop_maintenance is not None:
+                        stop_maintenance()
     finally:
         try:
             if glass_watch is not None:

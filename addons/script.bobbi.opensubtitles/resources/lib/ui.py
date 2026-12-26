@@ -1,5 +1,5 @@
 # Modified for bobbi portability and explicit credentials, 2026-10-19.
-"""Manual source picker: download only, then explicit native-safe file browsing."""
+"""Manual source picker. Download first, then ask before loading in this playback."""
 import hashlib
 import os
 from pathlib import Path
@@ -220,14 +220,14 @@ def _completion_message(alias, result):
 
 def run(rpc, dialogs, progress_factory, monitor, builtin, provider_factory,
         state_directory, root, clock=time.monotonic, lock_factory=InvocationLock,
-        account_reader=None, current=lambda: True):
+        account_reader=None, current=lambda: True, stock=None):
     """Only this user-driven script displays UI; provider never applies subtitles."""
     heading = _heading()
     try:
         if current() is not True:
             return 'cancelled'
         with lock_factory(state_directory):
-            snapshot = capture(rpc, account_reader)
+            snapshot = capture(rpc, account_reader, stock)
             provider = provider_factory(state_directory)
             if getattr(provider, "shared_search", False) is True:
                 heading = _tr(32027, "找中文字幕", "Find Chinese Subtitles")
@@ -269,6 +269,21 @@ def run(rpc, dialogs, progress_factory, monitor, builtin, provider_factory,
                     return "cancelled"
             finally:
                 progress.close()
+            if stock is not None:
+                confirm = dialogs.yesno(
+                    heading, _tr(32028, "加载这份字幕吗？时间可能需要调整。", "Load this subtitle? Timing may need adjustment.")
+                    + "\n" + alias.name,
+                    nolabel=_tr(32024, "稍后", "Later"),
+                    yeslabel=_tr(32029, "加载字幕", "Load subtitle"))
+                if not confirm:
+                    return "downloaded"
+                if not current() or monitor.abortRequested():
+                    return "cancelled"
+                # Verify the immutable alias again after an open-ended dialog.
+                checked = readable_alias(result, snapshot.context, root, lambda: not current())
+                if checked == alias and current() and not monitor.abortRequested() and stock.load(checked):
+                    return "loaded"
+                return "cancelled"
             message = _completion_message(alias, result)
             browse = dialogs.yesno(
                 heading,

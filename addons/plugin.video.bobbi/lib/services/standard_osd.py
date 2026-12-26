@@ -1,0 +1,484 @@
+"""Stock Kodi's resident OSD. Only the playback thread sends player commands.
+
+NotifyAll carries an action and an opaque visit token, never media, indices
+from a provider, or an executable string. No background poller. While the
+viewer is using the OSD, subdivide the existing owner wait for faster input.
+"""
+from collections import deque
+from copy import deepcopy
+from threading import Thread
+import time
+from uuid import uuid4
+
+from bobbi_core.ui_properties import OsdProperties as Keys
+from bobbi_platform.i18n import is_english
+from bobbi_platform.osd_media import track_format, timeline
+from bobbi_platform.osd_versions import version_count
+from lib.services.osd_session import Video, submit_version, observation
+from lib.services.osd_tracks import Tracks, WINDOWS, PAGE
+
+_PUBLISHED = (Keys.VERSIONS, Keys.CHAPTERS, Keys.MARKERS, Keys.SOURCE_AUDIO, Keys.AUDIO_BADGE,
+              Keys.INTRO_START, Keys.INTRO_END)
+_ROWS = tuple(Keys.STREAM_ROWS + str(i) for i in range(PAGE))
+_TRACK = (Keys.STREAM_VIEW, Keys.STREAM_STATUS, Keys.STREAM_PAGED, Keys.STREAM_FILTERED, *_ROWS)
+_DELAY = {'audio': 'Action(AudioDelay)', 'subtitle': 'Action(SubtitleDelay)'}
+_SETTINGS = {'audio': 'ActivateWindow(OSDAudioSettings)', 'subtitle': 'ActivateWindow(OSDSubtitleSettings)'}
+_LABELS = {'intro': ('片头', 'Intro'), 'after_intro': ('跳过片头', 'Skip intro'),
+           'credits': ('片尾', 'Credits'), 'chapter': ('章节', 'Chapter')}
+
+
+def attach(owner, monitor):
+    """An unavailable optional OSD must not stop the standard playback owner."""
+    try:
+        import xbmc
+        import xbmcgui
+        from bobbi_platform.kodi import rpc
+
+        class Input(xbmc.Monitor):
+            def onNotification(self, sender, method, data):
+                controls.notify(sender, method)
+
+        controls = StockOSD(owner, monitor, xbmcgui.Window(10000), rpc, xbmc, xbmcgui.Dialog)
+        controls.listener = Input()
+        controls.start()
+        return controls
+    except (ImportError, AttributeError, OSError, RuntimeError, TypeError, ValueError):
+        return None
+
+
+def _seek(ms):
+    total, millis = divmod(ms, 1000)
+    return {'time': {'hours': total // 3600, 'minutes': total // 60 % 60,
+                     'seconds': total % 60, 'milliseconds': millis}}
+
+
+def _choose_chapter(dialog, rows):
+    en = is_english()
+    labels = []
+    for ms, kind, title in rows:
+        total = ms // 1000
+        stamp = f'{total // 3600:02d}:{total // 60 % 60:02d}:{total % 60:02d}'
+        label = _LABELS[kind][en] if kind != 'chapter' or not title else ''
+        labels.append('   ·   '.join(part for part in (stamp, label, title) if part))
+    labels.append(('Kodi 书签', 'Kodi bookmarks')[en])
+    pick = dialog.select(('章节', 'Chapters')[en], labels)
+    if type(pick) is int and pick == len(rows):
+        return 'bookmarks'
+    if type(pick) is int and 0 <= pick < len(rows):
+        return rows[pick][0]
+
+
+class StockOSD:
+    def __init__(self, owner, monitor, window, rpc, kodi, dialog):
+        self.owner, self.monitor, self.window = owner, monitor, window
+        self.rpc, self.kodi, self.dialog = rpc, kodi, dialog
+        self.lease = uuid4().hex
+        self.events = deque()
+        self.generation = 0
+        self.video = self.tracks = self.worker = self.finished = None
+        self.scope = ''
+        self.awake_until = 0
+        self.closed = False
+
+    def start(self):
+        self._clear(*_PUBLISHED, *_TRACK, Keys.TAP_SCOPE, Keys.PREPARING)
+        self._seed()
+        self.window.setProperty(Keys.MODE, 'standard')
+        self.window.setProperty(Keys.STOCK, self.lease)
+        self.window.setProperty(Keys.RESIDENT, 'true')
+
+    def _seed(self):
+        self.next_scope = uuid4().hex
+        self.next_panel = uuid4().hex
+        self.window.setProperty(Keys.NEXT_SCOPE, self.next_scope)
+        self.window.setProperty(Keys.NEXT_STREAM_PANEL, self.next_panel)
+
+    def _clear(self, *keys):
+        for key in keys:
+            self.window.clearProperty(key)
+
+    def _ours(self):
+        return not self.closed and self.window.getProperty(Keys.STOCK) == self.lease
+
+    def close(self):
+        if self.closed:
+            return
+        owned = self._ours()
+        self.closed = True
+        self.events.clear()
+        self.listener = None
+        if owned:
+            self._clear(Keys.RESIDENT, Keys.STOCK, Keys.NEXT_SCOPE, Keys.NEXT_STREAM_PANEL, Keys.TAP_SCOPE,
+                        Keys.STREAM_PANEL, Keys.STREAM_PANEL_READ, Keys.MODE, Keys.PREPARING, *_PUBLISHED, *_TRACK)
+        if self.worker:
+            self.worker.join()
+        if self.finished:
+            self._discard(*self.finished[:2])
+
+    def notify(self, sender, method):
+        if self.closed or not isinstance(method, str):
+            return
+        if sender == 'xbmc' and method in ('Player.OnAVStart', 'Player.OnStop'):
+            self.generation += 1
+            self.events.clear()
+            self.events.append('retire')
+        elif sender == 'xbmc' and method == 'Player.OnAVChange' and self.video and self.scope:
+            if len(self.events) < 12:
+                self.events.append('signal')
+        elif (sender == 'bobbi.osd' and len(method) <= 96 and method.startswith('Other.Bobbi')
+              and len(self.events) < 12):
+            self.events.append(method.removeprefix('Other.Bobbi'))
+
+    def wait(self):
+        """Same 100 ms sleep as the original host while no OSD is in use."""
+        if time.monotonic() >= self.awake_until:
+            return self.monitor.waitForAbort(.1)
+        deadline = time.monotonic() + .1
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            if self.monitor.waitForAbort(min(.016, remaining)):
+                return True
+            if self.events or self.finished:
+                if self.owner.host.owner_work_pending():
+                    return False
+                self.process()
+
+    def process(self):
+        if not self.events and not self.finished:
+            return
+        if self.finished:
+            action, result, apply = self.finished
+            self.finished = None
+            self.worker.join()
+            self.worker = None
+            if self._ours():
+                self._clear(Keys.PREPARING)
+            try:
+                if result is not None:
+                    apply(result)
+            except Exception:
+                self._reject()
+        for _ in range(12):
+            if not self.events:
+                break
+            method = self.events.popleft()
+            try:
+                if self._ours() and self.owner.host.check_profile():
+                    self._handle(method)
+            except Exception:
+                self._reject()
+
+    def _reject(self):
+        if self._ours() and self.owner.host.check_profile():
+            from lib.services.osd_playback import _notice
+            _notice('rejected')
+
+    def _discard(self, action, result):
+        if action == 'versions' and isinstance(result, dict) and self.owner.host.source_streams is not None:
+            self.owner.host.source_streams.revoke(result['request_id'])
+
+    def _modal(self, action, work, apply, require):
+        """Keep progress observation and owner IPC running while a person decides."""
+        if self.worker:
+            return
+
+        def complete(result):
+            try:
+                require()
+            except Exception:
+                self._discard(action, result)
+                return
+            apply(result)
+
+        def task():
+            try:
+                require()
+                result = work(self.dialog())
+                self.finished = action, result, complete
+            except Exception:
+                # A failure coming from a retired visit must not interrupt a
+                # different film with a notification or an unsolicited dialog.
+                try:
+                    require()
+                except Exception:
+                    self.finished = action, None, apply
+                else:
+                    self.finished = action, False, self._failed
+
+        if action == 'versions':
+            self.window.setProperty(Keys.PREPARING, 'true')
+        self.worker = Thread(target=task, name='bobbi-osd-' + action, daemon=True)
+        self.worker.start()
+
+    def _failed(self, _):
+        if self._ours() and self.owner.host.check_profile():
+            from lib.services.osd_playback import _notice
+            _notice('failed')
+
+    def _handle(self, method):
+        if method == 'retire':
+            self.video = self.tracks = None
+            self.scope = ''
+            self.awake_until = 0
+            self._clear(*_PUBLISHED, *_TRACK, Keys.PREPARING)
+            if self._visible(1126) and not self.kodi.getCondVisibility('Player.HasAudio + !Player.HasVideo'):
+                self.kodi.executebuiltin('Dialog.Close(1126,true)')
+            self._seed()
+            return
+        if method in ('Hide', 'CloseTracks'):
+            if not self.window.getProperty(Keys.STREAM_PANEL):
+                self.tracks = None
+                self._clear(*_TRACK)
+                if method == 'Hide' or not self._visible('videoosd'):
+                    self.video = None
+                    self.awake_until = 0
+                    self._clear(*_PUBLISHED, Keys.PREPARING)
+                if not self.window.getProperty(Keys.NEXT_STREAM_PANEL):
+                    self.next_panel = uuid4().hex
+                    self.window.setProperty(Keys.NEXT_STREAM_PANEL, self.next_panel)
+            return
+        if method == 'signal':
+            if self.video and self.scope and self._visible('videoosd') and self.window.getProperty(Keys.TAP_SCOPE) == self.scope:
+                self._signal(self.video)
+            return
+        action, _, args = method.partition('.')
+        name, _, token = args.partition('.')
+        if action == 'Refresh':
+            token = self.window.getProperty(Keys.TAP_SCOPE)
+            if token == self.next_scope and self._visible('videoosd'):
+                self._open(token)
+        elif action == 'Confirm' and self._visible(1126):
+            self._confirm(args)
+        elif action == 'Tracks' and name in WINDOWS and token in (self.next_panel, 'opening'):
+            self._open_tracks(name, token)
+        elif action == 'Pick' and self.tracks and token == self.tracks.view:
+            self._pick(name, token)
+        elif action == 'Tap' and self.video and token and token == self.scope:
+            self._tap(name, token)
+        else:
+            return
+        if self.video:
+            self.awake_until = time.monotonic() + 8
+
+    def _visible(self, window):
+        return self.kodi.getCondVisibility('Window.IsActive(' + str(window) + ')')
+
+    def _confirm(self, seed):
+        # This keymap bridge can be opened without VideoOSD. A callback from
+        # another playback, another visit or an earlier owner cannot stop it.
+        if seed != self.next_scope:
+            return
+        self.kodi.executebuiltin('Dialog.Close(1126,true)')
+        if self.worker:
+            return
+        self.next_scope = uuid4().hex
+        self.window.setProperty(Keys.NEXT_SCOPE, self.next_scope)
+        ticket = self.next_scope
+        video = Video.observe(self.owner, self.rpc, self.generation)
+
+        def require():
+            if not self._ours() or self.next_scope != ticket:
+                raise ValueError('OSD_VISIT_RETIRED')
+            video.require(self.owner, self.generation)
+
+        def stop(confirmed):
+            if confirmed is True:
+                require()
+                self.rpc('Player.Stop', dict(playerid=video.player_id))
+
+        if self.kodi.getCondVisibility('Skin.HasSetting(backstopplay)'):
+            stop(True)
+        else:
+            from lib.services.osd_playback import _tr
+            self._modal('confirm', lambda dialog: dialog.yesno(
+                _tr(91201, '播放控制'), _tr(91209, '确定关闭播放吗？')), stop, require)
+
+    def _require(self, video, token):
+        if (not self._ours() or self.video is not video or self.window.getProperty(Keys.TAP_SCOPE) != token
+                or token != self.scope or not self._visible('videoosd')):
+            raise ValueError('OSD_VISIT_RETIRED')
+        return video.require(self.owner, self.generation)
+
+    def _open(self, token):
+        self.next_scope = uuid4().hex
+        self.window.setProperty(Keys.NEXT_SCOPE, self.next_scope)
+        self._clear(*_PUBLISHED)
+        self.video = Video.observe(self.owner, self.rpc, self.generation)
+        self.scope = token
+        data = self._require(self.video, token)
+        hints = data.get('_osd') or {}
+        count = version_count(data)
+        if count:
+            self.window.setProperty(Keys.VERSIONS, str(count))
+        if isinstance(hints, dict) and hints:
+            rows, points, spans = timeline(hints, self.owner.player.getTotalTime())
+            for at, kind, _ in rows:
+                if kind == 'intro':
+                    self.window.setProperty(Keys.INTRO_START, str((at + 999) // 1000))
+                elif kind == 'after_intro':
+                    self.window.setProperty(Keys.INTRO_END, str((at + 999) // 1000))
+            audio = hints.get('audio')
+            if isinstance(audio, list):
+                formats = [s for s in ('Atmos', 'DTS:X') if s in audio]
+                self.window.setProperty(Keys.SOURCE_AUDIO, ' · '.join(formats))
+            self.window.setProperty(Keys.CHAPTERS, points)
+            self.window.setProperty(Keys.MARKERS, spans)
+        self._signal(self.video)
+
+    def _signal(self, video):
+        props = self.rpc('Player.GetProperties', dict(playerid=video.player_id, properties=['currentaudiostream']))
+        track = props.get('currentaudiostream') or {}
+        badge = track_format(track.get('codec'), track.get('name'))
+        self._require(video, self.scope)
+        self.window.setProperty(Keys.AUDIO_BADGE, badge)
+
+    def _tap(self, action, token):
+        video = self.video
+        require = lambda: self._require(video, token)
+        data = require()
+        player_id = video.player_id
+
+        def send(method, **kwargs):
+            require()
+            self.rpc('Player.' + method, dict(playerid=player_id, **kwargs))
+
+        def jump(ms):
+            if ms == 'bookmarks':
+                require()
+                self.kodi.executebuiltin('ActivateWindow(videobookmarks)')
+            elif type(ms) is int and 0 <= ms < self.owner.player.getTotalTime() * 1000:
+                send('Seek', value=_seek(ms))
+            else:
+                raise ValueError('OSD_SEEK_RANGE')
+
+        if action == 'stop':
+            send('Stop')
+        elif action in ('toggle_pause', 'resume'):
+            resume = self.kodi.getCondVisibility('Player.Paused | Player.Forwarding | Player.Rewinding')
+            if resume or action == 'toggle_pause':
+                send('PlayPause', play=resume)
+        elif action in ('audio_delay', 'subtitle_delay'):
+            require()
+            self.kodi.executebuiltin(_DELAY[action.split('_')[0]])
+        elif action == 'find_subtitles':
+            self._find_subtitles(require)
+        elif action == 'tempo':
+            if self.kodi.getCondVisibility('Player.TempoEnabled + !Player.Paused + !Player.Forwarding + !Player.Rewinding'):
+                current = float(self.kodi.getInfoLabel('Player.PlaySpeed'))
+                tempo = next((v for v in (1.0, 1.25, 1.5) if v > current + .005), 1.0)
+                send('SetTempo', tempo=tempo)
+        elif action == 'versions' and version_count(data):
+            from bobbi_platform.osd_versions import prepare_version
+            seconds = self.owner.player.getTime()
+            original = deepcopy(data)
+            self._modal(action,
+                lambda dialog: prepare_version(self.owner.host, original, seconds, dialog, require),
+                lambda candidate: submit_version(self.owner, candidate, require), require)
+        elif self.kodi.getCondVisibility('Player.SeekEnabled'):
+            if action in ('seek_back', 'seek_forward'):
+                send('Seek', value={'seconds': -10 if action == 'seek_back' else 30})
+            elif action == 'seek':
+                def numeric(dialog):
+                    seconds = dialog.numeric(0, ('跳转到第几秒', 'Jump to second')[is_english()])
+                    if seconds and seconds.isascii() and seconds.isdecimal() and len(seconds) <= 6:
+                        return int(seconds) * 1000
+                self._modal('seek', numeric, jump, require)
+            elif action in ('chapters', 'chapter_next', 'chapter_previous', 'skip_intro'):
+                rows, _, _ = timeline(data.get('_osd'), self.owner.player.getTotalTime())
+                if action == 'skip_intro':
+                    # The skin's seconds are presentation only. Recheck the
+                    # observed clock against the actual edition's millisecond range.
+                    marks = {kind: at for at, kind, _ in rows}
+                    now = self.owner.player.getTime() * 1000
+                    if marks.get('intro', float('inf')) <= now < marks.get('after_intro', 0):
+                        jump(marks['after_intro'])
+                elif not rows:
+                    require()
+                    self.kodi.executebuiltin({'chapters': 'ActivateWindow(videobookmarks)',
+                        'chapter_next': 'PlayerControl(Next)', 'chapter_previous': 'PlayerControl(Previous)'}[action])
+                elif action == 'chapters':
+                    self._modal('chapters', lambda dialog: _choose_chapter(dialog, rows), jump, require)
+                else:
+                    now = self.owner.player.getTime() * 1000
+                    if action == 'chapter_next':
+                        target = next((at for at, *_ in rows if at > now), None)
+                    else:
+                        target = next((at for at, *_ in reversed(rows) if at < now - 1000), 0)
+                    if target is not None:
+                        jump(target)
+
+    def _find_subtitles(self, require, *, panel=None):
+        proof = observation(self.owner, self.rpc, subtitles=True)['proof']
+        require()
+        if panel:
+            self.kodi.executebuiltin('Dialog.Close(%d,true)' % panel)
+        self.kodi.executebuiltin('RunScript(script.bobbi.opensubtitles,bobbi_context=' + proof + ')')
+
+    def _open_tracks(self, kind, token):
+        if self.window.getProperty(Keys.STREAM_PANEL) != token or not self._visible(WINDOWS[kind]):
+            return
+        if token == 'opening':
+            # The last popover closed before the owner consumed its seed.
+            # Mint a display nonce only, never a delayed player command.
+            token = uuid4().hex
+            self.window.setProperty(Keys.STREAM_PANEL, token)
+        self.next_panel = uuid4().hex
+        self.window.setProperty(Keys.NEXT_STREAM_PANEL, self.next_panel)
+        self._clear(*_TRACK)
+        try:
+            if self._visible('videoosd'):
+                self._require(self.video, self.scope)
+            else:
+                # Direct keymap opens are independent visits (e.g. Yatse).
+                self.video = Video.observe(self.owner, self.rpc, self.generation)
+            self.tracks = Tracks(self.rpc, self.window, kind, token)
+            self.tracks.publish(self._track_guard(self.tracks))
+        except Exception:
+            if (self._ours() and self.window.getProperty(Keys.STREAM_PANEL) == token
+                    and self.owner.host.check_profile()):
+                self.window.setProperty(Keys.FAILED_STREAM_PANEL, token)
+                self.window.setProperty(Keys.STREAM_PANEL_READ, token)
+            raise
+
+    def _track_guard(self, tracks):
+        video = self.video
+        def require():
+            if (not self._ours() or self.tracks is not tracks or self.video is not video
+                    or not self._visible(tracks.number) or self.window.getProperty(Keys.STREAM_PANEL) != tracks.panel):
+                raise ValueError('OSD_PANEL_RETIRED')
+            video.require(self.owner, self.generation)
+        return require
+
+    def _pick(self, action, token):
+        tracks = self.tracks
+        guard = self._track_guard(tracks)
+        def require():
+            guard()
+            if self.window.getProperty(Keys.STREAM_VIEW) != token or tracks.view != token:
+                raise ValueError('OSD_PANEL_UPDATED')
+        require()
+        if action in ('prev', 'next'):
+            tracks.turn(-1 if action == 'prev' else 1, guard)
+        elif action == 'filter':
+            def accept(text):
+                require()
+                tracks.filter(text, guard)
+            self._modal('filter', lambda dialog: dialog.input(('查找轨道', 'Find track')[tracks.en]) or None,
+                        accept, require)
+        elif action == 'clear':
+            tracks.filter('', guard)
+        elif action == 'find' and tracks.kind == 'subtitle':
+            self._find_subtitles(require, panel=tracks.number)
+        elif action in ('delay', 'settings'):
+            self.kodi.executebuiltin('Dialog.Close(%d,true)' % tracks.number)
+            self.video.require(self.owner, self.generation)
+            self.kodi.executebuiltin((_DELAY if action == 'delay' else _SETTINGS)[tracks.kind])
+        else:
+            tracks.choose(action, require)
+            self.owner.stream_revision += 1
+            self._clear(Keys.STREAM_VIEW)
+            self.kodi.executebuiltin('Dialog.Close(%d,true)' % tracks.number)
+            if tracks.kind == 'audio' and self._visible('videoosd'):
+                self._signal(self.video)

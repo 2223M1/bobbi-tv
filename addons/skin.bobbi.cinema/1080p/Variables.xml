@@ -324,6 +324,7 @@
     <value>$INFO[VideoPlayer.Year]</value>
   </variable>
   <variable name="HDRLabel">
+    <value condition="Integer.IsGreater(Player.Process(video.dovi.profile),0) + String.IsEmpty(Player.Process(video.source.hdr.type))">$LOCALIZE[31799]</value>
     <value condition="String.IsEqual(Player.Process(video.source.hdr.type),dolbyvision)">$LOCALIZE[31799]</value>
     <value condition="String.IsEqual(Player.Process(video.source.hdr.type),hdr10)">HDR10</value>
     <value condition="String.StartsWith(Player.Process(video.source.hdr.type),hdr10)">HDR10+</value>
@@ -416,7 +417,23 @@
     <value>opening</value>
   </variable>
   <variable name="BobbiStreamFetchPanel">
-    <value condition="!String.IsEmpty(Window(Home).Property(Bobbi.OSD.StreamPanel)) + !String.StartsWith(Window(Home).Property(Bobbi.OSD.StreamPanel),opening)">$INFO[Window(Home).Property(Bobbi.OSD.StreamPanel)]</value>
+    <value condition="!$EXP[StockOSD] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.StreamPanel)) + !String.StartsWith(Window(Home).Property(Bobbi.OSD.StreamPanel),opening)">$INFO[Window(Home).Property(Bobbi.OSD.StreamPanel)]</value>
+  </variable>
+  <variable name="BobbiTrackFilter">
+    <value condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.StreamFiltered),true)">$LOCALIZE[31986]</value>
+    <value>$LOCALIZE[31985]</value>
+  </variable>
+  <variable name="BobbiToggleTrack">
+    <value condition="VideoPlayer.SubtitlesEnabled">$LOCALIZE[31994]</value>
+    <value>$LOCALIZE[31995]</value>
+  </variable>
+  <variable name="BobbiTrackAction">
+    <value condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.StreamFiltered),true)">clear</value>
+    <value>filter</value>
+  </variable>
+  <variable name="BobbiTrackStatus">
+    <value condition="$EXP[StockTracksReady]">$INFO[Window(Home).Property(Bobbi.OSD.StreamStatus)]</value>
+    <value>$VAR[BobbiStreamPlaceholder]</value>
   </variable>
   <variable name="BobbiStreamPlaceholder">
     <value condition="Container(2021).IsUpdating | String.IsEmpty(Window(Home).Property(Bobbi.OSD.StreamPanel)) | !String.IsEqual(Window(Home).Property(Bobbi.OSD.StreamPanelRead),Window(Home).Property(Bobbi.OSD.StreamPanel))">$LOCALIZE[31813]</value>
@@ -444,7 +461,7 @@
   </variable>
   <variable name="AudioCodecLabel">
     <value condition="String.StartsWith(VideoPlayer.AudioCodec,aac)">AAC</value>
-    <value condition="String.IsEqual(VideoPlayer.AudioCodec,eac3) + String.Contains(VideoPlayer.AudioLanguage,atmos)">$LOCALIZE[31816]</value>
+    <value condition="String.IsEqual(VideoPlayer.AudioCodec,eac3_atmos)">$LOCALIZE[31816]</value>
     <value condition="String.IsEqual(VideoPlayer.AudioCodec,eac3)">$LOCALIZE[31817]</value>
     <value condition="String.IsEqual(VideoPlayer.AudioCodec,ac3)">$LOCALIZE[31818]</value>
     <value condition="String.StartsWith(VideoPlayer.AudioCodec,truehd)">$LOCALIZE[31819]</value>
@@ -457,6 +474,15 @@
     <value condition="String.IsEqual(VideoPlayer.AudioCodec,opus)">Opus</value>
     <value condition="String.IsEqual(VideoPlayer.AudioCodec,mp3)">MP3</value>
     <value>$INFO[VideoPlayer.AudioCodec]</value>
+  </variable>
+  <variable name="BobbiEnhancementLayer">
+    <value condition="String.IsEqual(Player.Process(video.dovi.el.type),FEL) | String.StartsWith(Player.Process(video.dovi.el.type),Full)">FEL</value>
+    <value condition="String.IsEqual(Player.Process(video.dovi.el.type),MEL) | String.StartsWith(Player.Process(video.dovi.el.type),Minimum)">MEL</value>
+  </variable>
+  <variable name="BobbiSpatialAudio">
+    <value condition="String.IsEqual(VideoPlayer.AudioCodec,dtsx) | String.IsEqual(VideoPlayer.AudioCodec,dtshd_ma_x) | String.IsEqual(VideoPlayer.AudioCodec,eac3_atmos)" />
+    <value condition="String.IsEqual(VideoPlayer.AudioCodec,truehd_atmos)">Atmos</value>
+    <value condition="!String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">$INFO[Window(Home).Property(Bobbi.OSD.AudioBadge)]</value>
   </variable>
   <variable name="AudioLangLabel">
     <value condition="String.IsEqual(VideoPlayer.AudioLanguage,chi) | String.IsEqual(VideoPlayer.AudioLanguage,zho) | String.IsEqual(VideoPlayer.AudioLanguage,Chinese)">$LOCALIZE[31770]$VAR[AudioCodecLabel, · ]</value>

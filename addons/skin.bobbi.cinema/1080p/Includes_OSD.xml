@@ -1,5 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <includes>
+  <expression name="StockOSD">String.IsEqual(Window(Home).Property(Bobbi.OSD.Resident),true) + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.Stock))</expression>
+  <expression name="StockTracksReady">!String.IsEmpty(Window(Home).Property(Bobbi.OSD.StreamView)) + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.StreamPanel)) + String.IsEqual(Window(Home).Property(Bobbi.OSD.StreamPanelRead),Window(Home).Property(Bobbi.OSD.StreamPanel))</expression>
   <expression name="BobbiCurrentStreamPanel">Integer.IsGreater(Container(2021).NumItems,0) + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.StreamPanel)) + String.IsEqual(Container(2021).ListItem.Property(bobbi_panel),Window(Home).Property(Bobbi.OSD.StreamPanel))</expression>
   <include name="OSDScrim">
     <param name="top">500</param>
@@ -34,11 +36,11 @@
             <param name="visible">!String.IsEmpty(VideoPlayer.VideoResolution)</param>
           </include>
           <include content="TechChip">
-            <param name="label">$VAR[HDRLabel]</param>
+            <param name="label">$VAR[HDRLabel]$VAR[BobbiEnhancementLayer, · ]</param>
             <param name="visible">Player.HasVideo</param>
           </include>
           <include content="TechChip">
-            <param name="label">$VAR[AudioCodecLabel]$INFO[VideoPlayer.AudioChannels, ,ch]</param>
+            <param name="label">$VAR[AudioCodecLabel]$INFO[VideoPlayer.AudioChannels, ,ch]$VAR[BobbiSpatialAudio, · ]</param>
             <param name="visible">!String.IsEmpty(VideoPlayer.AudioCodec)</param>
           </include>
           <control type="label">
@@ -102,6 +104,20 @@
           <texturebg />
           <righttexture colordiffuse="CC000000">bobbi/white.png</righttexture>
           <visible>Integer.IsGreater(Player.ChapterCount,0)</visible>
+        </control>
+        <control type="ranges">
+          <left>0</left><top>0</top><width>1760</width><height>14</height>
+          <info>Window(Home).Property(Bobbi.OSD.Markers)</info>
+          <texturebg colordiffuse="00FFFFFF">bobbi/white.png</texturebg>
+          <midtexture colordiffuse="99FFD36E">bobbi/white.png</midtexture>
+          <visible>Window.IsActive(videoosd) + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.Markers))</visible>
+        </control>
+        <control type="ranges">
+          <left>0</left><top>0</top><width>1760</width><height>14</height>
+          <info>Window(Home).Property(Bobbi.OSD.Chapters)</info>
+          <texturebg colordiffuse="00FFFFFF">am6b/white.png</texturebg>
+          <righttexture colordiffuse="DD000000">am6b/white.png</righttexture>
+          <visible>Window.IsActive(videoosd) + !Integer.IsGreater(Player.ChapterCount,0) + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.Chapters))</visible>
         </control>
         <control type="grouplist">
           <left>0</left><top>22</top><width>520</width><height>32</height>
@@ -314,75 +330,184 @@
           <left>36</left><top>28</top><width>628</width><height>44</height>
           <label>$PARAM[title]</label><font>Head34</font><textcolor>text</textcolor><aligny>center</aligny>
         </control>
+        <include content="StockStreamPicker">
+          <param name="issub">$PARAM[issub]</param>
+        </include>
+        <control type="group">
+          <visible>!$EXP[StockOSD]</visible>
+          <control type="label">
+            <left>36</left><top>74</top><width>628</width><height>26</height>
+            <label>$LOCALIZE[31759]$INFO[Window(Home).Property(Bobbi.OSD.Truncated),   ·   ]</label>
+            <font>CardSub22</font><textcolor>$VAR[BobbiPanelCaption]</textcolor><aligny>center</aligny>
+          </control>
+          <control type="label">
+            <left>36</left><top>104</top><width>628</width><height>24</height>
+            <label>$INFO[Window(Home).Property(AM6B.SubtitleState)]</label>
+            <font>CardSub22</font><textcolor>$VAR[BobbiPanelHint]</textcolor><visible>$PARAM[issub]</visible>
+          </control>
+          <control type="label">
+            <left>36</left><top>104</top><width>628</width><height>24</height>
+            <label>$INFO[Window(Home).Property(AM6B.AudioState)]</label>
+            <font>CardSub22</font><textcolor>$VAR[BobbiPanelHint]</textcolor><visible>!$PARAM[issub]</visible>
+          </control>
+          <control type="button" id="2020">
+            <left>24</left><top>140</top><width>652</width><height>64</height>
+            <label>$VAR[BobbiStreamPlaceholder]</label>
+            <font>Card26</font><textcolor>$VAR[BobbiPanelCaption]</textcolor><focusedcolor>on_focus</focusedcolor>
+            <textoffsetx>28</textoffsetx><aligny>center</aligny>
+            <texturefocus colordiffuse="FFFFFFFF" border="32,0,32,0">bobbi/glass/capsule-64.png</texturefocus>
+            <texturenofocus colordiffuse="18FFFFFF" border="32,0,32,0">bobbi/glass/capsule-64.png</texturenofocus>
+            <onup>noop</onup><ondown>2022</ondown>
+            <onleft>noop</onleft><onright>noop</onright><onclick>noop</onclick>
+            <visible>!$EXP[BobbiCurrentStreamPanel]</visible>
+          </control>
+          <control type="list" id="2021">
+            <left>24</left><top>140</top><width>652</width><height>432</height>
+            <orientation>vertical</orientation>
+            <enable>$EXP[BobbiCurrentStreamPanel]</enable>
+            <animation effect="fade" start="100" end="0" time="0" condition="!$EXP[BobbiCurrentStreamPanel]">Conditional</animation>
+            <include>ListMotion</include>
+            <onup>2021</onup>
+            <ondown>2022</ondown>
+            <onleft>noop</onleft><onright>noop</onright>
+            <onclick condition="$EXP[BobbiCurrentStreamPanel]">RunScript(plugin.video.bobbi,bobbi_osd=apply,token=$INFO[ListItem.Property(bobbi_command)])</onclick>
+            <onclick condition="$EXP[BobbiCurrentStreamPanel]">Dialog.Close($PARAM[window])</onclick>
+            <itemlayout width="652" height="72">
+              <include content="StreamRow"><param name="focused">false</param></include>
+            </itemlayout>
+            <focusedlayout width="652" height="72">
+              <include content="StreamRow"><param name="focused">true</param></include>
+            </focusedlayout>
+            <content target="videos">$VAR[BobbiStreamFetchPanel,plugin://plugin.video.bobbi/?action=osd_streams&amp;stream_type=$PARAM[type]&amp;panel=,]</content>
+          </control>
+          <control type="grouplist" id="2022">
+            <left>24</left><top>584</top><width>652</width><height>72</height>
+            <orientation>horizontal</orientation><itemgap>10</itemgap>
+            <onup condition="$EXP[BobbiCurrentStreamPanel]">2021</onup>
+            <onup condition="!$EXP[BobbiCurrentStreamPanel]">2020</onup>
+            <ondown>noop</ondown>
+            <include content="TextPill">
+              <param name="id">20221</param><param name="label">$PARAM[offlabel]</param><param name="width">204</param>
+              <param name="visible">$PARAM[issub] + VideoPlayer.HasSubtitles + $EXP[BobbiCurrentStreamPanel]</param>
+              <param name="onclick">RunScript(plugin.video.bobbi,bobbi_osd=subtitle_toggle,token=$INFO[Container(2021).ListItem.Property(bobbi_toggle)])</param>
+              <param name="onclick2">Dialog.Close($PARAM[window])</param>
+            </include>
+            <include content="TextPill">
+              <param name="id">20222</param><param name="label">$PARAM[fulllabel]</param><param name="width">204</param>
+              <param name="onclick">Dialog.Close($PARAM[window])</param>
+              <param name="onclick2">RunScript(plugin.video.bobbi,bobbi_osd=$PARAM[type]_settings)</param>
+            </include>
+            <include content="TextPill">
+              <param name="id">20223</param><param name="label">$LOCALIZE[31747]</param><param name="width">224</param>
+              <param name="visible">$PARAM[issub] + System.HasAddon(script.bobbi.opensubtitles)</param>
+              <param name="onclick">Dialog.Close($PARAM[window])</param>
+              <param name="onclick2">RunScript(script.bobbi.opensubtitles)</param>
+            </include>
+          </control>
+        </control>
+      </control>
+    </definition>
+  </include>
+
+  <!-- No plugin content provider on stock Kodi. Each page and its buttons
+       share a single render token, invalidated before replacing any row. -->
+  <include name="StockStreamPicker">
+    <param name="issub" />
+    <definition>
+      <control type="group">
+        <visible>$EXP[StockOSD]</visible>
+        <defaultcontrol always="true">2030</defaultcontrol>
         <control type="label">
-          <left>36</left><top>74</top><width>628</width><height>26</height>
-          <label>$LOCALIZE[31759]$INFO[Window(Home).Property(Bobbi.OSD.Truncated),   ·   ]</label>
-          <font>CardSub22</font><textcolor>$VAR[BobbiPanelCaption]</textcolor><aligny>center</aligny>
+          <left>36</left><top>76</top><width>628</width><height>32</height>
+          <label>$VAR[BobbiTrackStatus]</label><font>CardSub22</font><textcolor>$VAR[BobbiPanelCaption]</textcolor>
+          <visible>$EXP[StockTracksReady] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.Row.0))</visible>
         </control>
         <control type="label">
-          <left>36</left><top>104</top><width>628</width><height>24</height>
+          <left>366</left><top>28</top><width>298</width><height>44</height>
+          <label>$LOCALIZE[31987]  $INFO[Player.SubtitleDelay]</label>
+          <font>CardSub22</font><textcolor>$VAR[BobbiPanelCaption]</textcolor><align>right</align><aligny>center</aligny>
+          <visible>$PARAM[issub] + VideoPlayer.HasSubtitles</visible>
+        </control>
+        <control type="label">
+          <left>366</left><top>28</top><width>298</width><height>44</height>
+          <label>$LOCALIZE[31987]  $INFO[Player.AudioDelay]</label>
+          <font>CardSub22</font><textcolor>$VAR[BobbiPanelCaption]</textcolor><align>right</align><aligny>center</aligny>
+          <visible>!$PARAM[issub]</visible>
+        </control>
+        <control type="label">
+          <left>36</left><top>106</top><width>628</width><height>26</height>
           <label>$INFO[Window(Home).Property(AM6B.SubtitleState)]</label>
           <font>CardSub22</font><textcolor>$VAR[BobbiPanelHint]</textcolor><visible>$PARAM[issub]</visible>
         </control>
-        <control type="label">
-          <left>36</left><top>104</top><width>628</width><height>24</height>
-          <label>$INFO[Window(Home).Property(AM6B.AudioState)]</label>
-          <font>CardSub22</font><textcolor>$VAR[BobbiPanelHint]</textcolor><visible>!$PARAM[issub]</visible>
-        </control>
-        <control type="button" id="2020">
-          <left>24</left><top>140</top><width>652</width><height>64</height>
-          <label>$VAR[BobbiStreamPlaceholder]</label>
-          <font>Card26</font><textcolor>$VAR[BobbiPanelCaption]</textcolor><focusedcolor>on_focus</focusedcolor>
-          <textoffsetx>28</textoffsetx><aligny>center</aligny>
-          <texturefocus colordiffuse="FFFFFFFF" border="32,0,32,0">bobbi/glass/capsule-64.png</texturefocus>
-          <texturenofocus colordiffuse="18FFFFFF" border="32,0,32,0">bobbi/glass/capsule-64.png</texturenofocus>
-          <onup>noop</onup><ondown>2022</ondown>
-          <onleft>noop</onleft><onright>noop</onright><onclick>noop</onclick>
-          <visible>!$EXP[BobbiCurrentStreamPanel]</visible>
-        </control>
-        <control type="list" id="2021">
+        <control type="grouplist" id="2030">
           <left>24</left><top>140</top><width>652</width><height>432</height>
-          <orientation>vertical</orientation>
-          <enable>$EXP[BobbiCurrentStreamPanel]</enable>
-          <animation effect="fade" start="100" end="0" time="0" condition="!$EXP[BobbiCurrentStreamPanel]">Conditional</animation>
-          <include>ListMotion</include>
-          <onup>2021</onup>
-          <ondown>2022</ondown>
-          <onleft>noop</onleft><onright>noop</onright>
-          <onclick condition="$EXP[BobbiCurrentStreamPanel]">RunScript(plugin.video.bobbi,bobbi_osd=apply,token=$INFO[ListItem.Property(bobbi_command)])</onclick>
-          <onclick condition="$EXP[BobbiCurrentStreamPanel]">Dialog.Close($PARAM[window])</onclick>
-          <itemlayout width="652" height="72">
-            <include content="StreamRow"><param name="focused">false</param></include>
-          </itemlayout>
-          <focusedlayout width="652" height="72">
-            <include content="StreamRow"><param name="focused">true</param></include>
-          </focusedlayout>
-          <content target="videos">$VAR[BobbiStreamFetchPanel,plugin://plugin.video.bobbi/?action=osd_streams&amp;stream_type=$PARAM[type]&amp;panel=,]</content>
+          <orientation>vertical</orientation><itemgap>8</itemgap>
+          <onup>2038</onup><ondown>2038</ondown>
+          <onleft condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.StreamPaged),true)">NotifyAll(bobbi.osd,BobbiPick.prev.$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</onleft>
+          <onright condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.StreamPaged),true)">NotifyAll(bobbi.osd,BobbiPick.next.$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</onright>
+          <include content="StockTrack"><param name="slot">0</param><param name="id">2031</param></include>
+          <include content="StockTrack"><param name="slot">1</param><param name="id">2032</param></include>
+          <include content="StockTrack"><param name="slot">2</param><param name="id">2033</param></include>
+          <include content="StockTrack"><param name="slot">3</param><param name="id">2034</param></include>
+          <include content="StockTrack"><param name="slot">4</param><param name="id">2035</param></include>
+          <include content="StockTrack"><param name="slot">5</param><param name="id">2036</param></include>
+          <control type="button" id="2037">
+            <width>652</width><height>64</height>
+            <visible>!$EXP[StockTracksReady] | String.IsEmpty(Window(Home).Property(Bobbi.OSD.Row.0))</visible>
+            <label>$VAR[BobbiTrackStatus]</label>
+            <font>Card26</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
+            <textoffsetx>28</textoffsetx><aligny>center</aligny>
+            <texturefocus colordiffuse="focus" border="32,0,32,0">bobbi/glass/capsule-64.png</texturefocus>
+            <texturenofocus colordiffuse="18FFFFFF" border="32,0,32,0">bobbi/glass/capsule-64.png</texturenofocus>
+            <onclick>SetFocus(2038)</onclick>
+          </control>
         </control>
-        <control type="grouplist" id="2022">
+        <control type="grouplist" id="2038">
           <left>24</left><top>584</top><width>652</width><height>72</height>
-          <orientation>horizontal</orientation><itemgap>10</itemgap>
-          <onup condition="$EXP[BobbiCurrentStreamPanel]">2021</onup>
-          <onup condition="!$EXP[BobbiCurrentStreamPanel]">2020</onup>
-          <ondown>noop</ondown>
+          <orientation>horizontal</orientation><itemgap>8</itemgap>
+          <onup>2030</onup><ondown>noop</ondown>
           <include content="TextPill">
-            <param name="id">20221</param><param name="label">$PARAM[offlabel]</param><param name="width">204</param>
-            <param name="visible">$PARAM[issub] + VideoPlayer.HasSubtitles + $EXP[BobbiCurrentStreamPanel]</param>
-            <param name="onclick">RunScript(plugin.video.bobbi,bobbi_osd=subtitle_toggle,token=$INFO[Container(2021).ListItem.Property(bobbi_toggle)])</param>
-            <param name="onclick2">Dialog.Close($PARAM[window])</param>
+            <param name="id">20381</param><param name="width">140</param><param name="label">$VAR[BobbiToggleTrack]</param>
+            <param name="visible">$PARAM[issub] + VideoPlayer.HasSubtitles + $EXP[StockTracksReady]</param>
+            <param name="onclick">NotifyAll(bobbi.osd,BobbiPick.toggle.$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</param>
           </include>
           <include content="TextPill">
-            <param name="id">20222</param><param name="label">$PARAM[fulllabel]</param><param name="width">204</param>
-            <param name="onclick">Dialog.Close($PARAM[window])</param>
-            <param name="onclick2">RunScript(plugin.video.bobbi,bobbi_osd=$PARAM[type]_settings)</param>
+            <param name="id">20382</param><param name="width">122</param><param name="label">$LOCALIZE[31987]</param>
+            <param name="visible">$EXP[StockTracksReady] + [!$PARAM[issub] | VideoPlayer.HasSubtitles]</param>
+            <param name="onclick">NotifyAll(bobbi.osd,BobbiPick.delay.$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</param>
           </include>
           <include content="TextPill">
-            <param name="id">20223</param><param name="label">$LOCALIZE[31747]</param><param name="width">224</param>
-            <param name="visible">$PARAM[issub] + System.HasAddon(script.bobbi.opensubtitles)</param>
-            <param name="onclick">Dialog.Close($PARAM[window])</param>
-            <param name="onclick2">RunScript(script.bobbi.opensubtitles)</param>
+            <param name="id">20383</param><param name="width">112</param><param name="label">$VAR[BobbiTrackFilter]</param>
+            <param name="visible">$EXP[StockTracksReady]</param>
+            <param name="onclick">NotifyAll(bobbi.osd,BobbiPick.$VAR[BobbiTrackAction].$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</param>
+          </include>
+          <include content="TextPill">
+            <param name="id">20384</param><param name="width">118</param><param name="label">$LOCALIZE[31991]</param>
+            <param name="visible">$PARAM[issub] + $EXP[StockTracksReady] + System.HasAddon(script.bobbi.opensubtitles)</param>
+            <param name="onclick">NotifyAll(bobbi.osd,BobbiPick.find.$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</param>
+          </include>
+          <include content="TextPill">
+            <param name="id">20385</param><param name="width">126</param><param name="label">$LOCALIZE[31992]</param>
+            <param name="visible">$EXP[StockTracksReady]</param>
+            <param name="onclick">NotifyAll(bobbi.osd,BobbiPick.settings.$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</param>
           </include>
         </control>
+      </control>
+    </definition>
+  </include>
+
+  <include name="StockTrack">
+    <param name="id" /><param name="slot" />
+    <definition>
+      <control type="button" id="$PARAM[id]">
+        <width>652</width><height>64</height>
+        <visible>$EXP[StockTracksReady] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.Row.$PARAM[slot]))</visible>
+        <label>$INFO[Window(Home).Property(Bobbi.OSD.Row.$PARAM[slot])]</label>
+        <font>Card26</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
+        <textoffsetx>28</textoffsetx><aligny>center</aligny>
+        <texturefocus colordiffuse="focus" border="32,0,32,0">bobbi/glass/capsule-64.png</texturefocus>
+        <texturenofocus colordiffuse="18FFFFFF" border="32,0,32,0">bobbi/glass/capsule-64.png</texturenofocus>
+        <onclick>NotifyAll(bobbi.osd,BobbiPick.$PARAM[slot].$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</onclick>
       </control>
     </definition>
   </include>

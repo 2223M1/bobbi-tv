@@ -327,12 +327,30 @@ def transport(owner, view, action):
         # These adapters explicitly retain Kodi's non-atomic native controls.
         # Never fall back here after a managed command was rejected/unknown.
         if action == 'confirm_stop':
+            from bobbi_platform.kodi import rpc
+            from bobbi_platform.paths import ProfileBinding
+            from lib.services.native_streams import current_video
+            try:
+                binding = ProfileBinding()
+                before = current_video(rpc)
+                if view['mode'] == 'standard':
+                    evidence = owner.call(dict(operation='video_context'))['proof']
+                    if not isinstance(evidence, str) or not re.fullmatch('[0-9a-f]{64}', evidence):
+                        return _notice('rejected')
+            except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+                return _notice('unavailable')
             if not xbmc.getCondVisibility('Skin.HasSetting(backstopplay)') and not Dialog().yesno(
                     _tr(91201, '播放控制'), _tr(91209, '确定关闭播放吗？')):
                 return
-            if owner.read()['mode'] not in NATIVE_MODES:
-                _notice('rejected')
-                return
+            try:
+                if (owner.read()['mode'] != view['mode'] or not binding.is_current()
+                        or (view['mode'] == 'standard' and
+                            owner.call(dict(operation='video_context'))['proof'] != evidence)
+                        or current_video(rpc) != before or not binding.is_current()):
+                    return _notice('rejected')
+                return rpc('Player.Stop', dict(playerid=before[0]))
+            except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+                return _notice('rejected')
         if action == 'resume' and not xbmc.getCondVisibility(
                 'Player.Paused | Player.Forwarding | Player.Rewinding'):
             return

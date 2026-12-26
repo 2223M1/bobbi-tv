@@ -54,8 +54,11 @@ class Snapshot:
     key: tuple
     account: object = None
     account_reader: object = None
+    stock: object = None
 
     def current(self, rpc):
+        if self.stock is not None:
+            return self.stock.current()
         try:
             return (playback_key(rpc) == self.key and
                     _account(self.account_reader) == self.account)
@@ -111,10 +114,15 @@ def _account(reader):
     return validate_snapshot(reader())
 
 
-def capture(rpc, account_reader=None):
-    """Sandwich all metadata reads between exact native-instance/intent reads."""
-    account = _account(account_reader)
-    before = playback_key(rpc)
+def capture(rpc, account_reader=None, stock=None):
+    """Sandwich metadata reads with observations from the initially selected adapter."""
+    if stock is not None:
+        if not stock.current():
+            raise ContextUnavailable('PLAYBACK_CHANGED')
+        before, account = (stock.key,), None
+    else:
+        account = _account(account_reader)
+        before = playback_key(rpc)
     players = rpc("Player.GetActivePlayers", {})
     video = [p for p in players if isinstance(p, dict) and p.get("type") == "video"
              and type(p.get("playerid")) is int] if isinstance(players, list) else []
@@ -125,19 +133,25 @@ def capture(rpc, account_reader=None):
         "title", "originaltitle", "showtitle", "year", "season", "episode",
         "uniqueid", "imdbnumber", "file"]})
     properties = rpc("Player.GetProperties", {"playerid": player_id, "properties": ["totaltime"]})
-    after = playback_key(rpc)
-    if before != after or _account(account_reader) != account:
+    if stock is not None:
+        if not stock.current():
+            raise ContextUnavailable('PLAYBACK_CHANGED')
+    elif playback_key(rpc) != before or _account(account_reader) != account:
         raise ContextUnavailable("PLAYBACK_CHANGED")
     item = result.get("item") if isinstance(result, dict) else None
     if not isinstance(item, dict):
         raise ContextUnavailable("MEDIA_CONTEXT_UNAVAILABLE")
-    show = text(item.get("showtitle"))
+    extra = stock.metadata if stock is not None else {}
+    show = text(item.get("showtitle") or extra.get('showtitle'))
     series = item.get("type") == "episode" or bool(show)
-    title = show if series else text(item.get("originaltitle") or item.get("title"))
+    title = show if series else text(item.get("originaltitle") or item.get("title") or extra.get('title'))
     if not title:
         raise ContextUnavailable("MEDIA_CONTEXT_UNAVAILABLE")
-    year = _integer(item.get("year"), 1888, 2100)
+    year = _integer(item.get("year"), 1888, 2100) or _integer(extra.get('year'), 1888, 2100)
     season, episode = _integer(item.get("season"), 0, 999), _integer(item.get("episode"), 1, 99999)
+    if season is None:
+        season = _integer(extra.get('season'), 0, 999)
+    episode = episode or _integer(extra.get('episode'), 1, 99999)
     if (series and (season is None or episode is None)) or (not series and year is None):
         raise ContextUnavailable("MEDIA_CONTEXT_UNAVAILABLE")
     ids = item.get("uniqueid") if isinstance(item.get("uniqueid"), dict) else {}
@@ -150,7 +164,7 @@ def capture(rpc, account_reader=None):
         explicit_episode = any(ids.get(k) for k in (
             "tmdb.episode", "episode.tmdb", "tmdb_episode",
             "imdb.episode", "episode.imdb", "imdb_episode"))
-        if _am6b_tagged(before) and not explicit_episode:
+        if stock is None and _am6b_tagged(before) and not explicit_episode:
             # AM6B make_listing explicitly places data.ids.tmdb_id/imdb_id
             # (parent series) into generic uniqueids and sets S/E separately.
             # This contract is not inherited by untagged external players.
@@ -159,10 +173,13 @@ def capture(rpc, account_reader=None):
     else:
         tmdb = _integer(ids.get("tmdb"), 1, 999999999)
         imdb = _imdb(ids.get("imdb")) or _imdb(item.get("imdbnumber"))
-    if tmdb is None and imdb is None:
+    if stock is not None:
+        tmdb = tmdb or _integer(extra.get('tmdb'), 1, 999999999)
+        imdb = imdb or _imdb(extra.get('imdb'))
+    elif tmdb is None and imdb is None:
         raise ContextUnavailable("MEDIA_CONTEXT_UNAVAILABLE")
     context = dict(mode="tv" if series else "movie", title=title, showtitle=show,
                    year=year, season=season if series else None, episode=episode if series else None,
-                   tmdb=tmdb, imdb=imdb, release=_release(item.get("file")),
+                   tmdb=tmdb, imdb=imdb, release=text(extra.get('release')) or _release(item.get("file")),
                    duration=_duration(properties))
-    return Snapshot(context, before, account, account_reader)
+    return Snapshot(context, before, account, account_reader, stock)
