@@ -352,3 +352,29 @@ def test_offline_space_details_precede_short_confirmation_and_recheck_idle(entry
     else:
         assert len(entry.confirmations) == 1 and len(entry.confirmations[0][1]) < 150
     assert entry.env.installer._read() is None and entry.env.calls == []
+
+
+@pytest.mark.parametrize('answer', [0, -1, True, None, 1])
+def test_kodi_space_prompt_requires_explicit_yes_and_opens_breakdown_only_on_request(answer):
+    from types import SimpleNamespace
+    from bobbi_platform import ce_install_ui as ui
+    calls = []
+    host = SimpleNamespace(check_idle=lambda: calls.append('idle'))
+    dialog = SimpleNamespace(yesnocustom=lambda *args: answer,
+                             textviewer=lambda *args: pytest.fail('Unrequested detail view'))
+    result = ui.confirm_local(dialog, host, dict(required_bytes=1, free_bytes=8, fits=True))
+    assert result is (type(answer) is int and answer == 1)
+    assert calls == ['idle']
+
+
+def test_detail_view_does_not_confirm_or_reuse_previous_idle_state(monkeypatch):
+    from types import SimpleNamespace
+    from bobbi_platform import ce_install_ui as ui, ce_storage
+    flow = []
+    answers = iter((2, 0))
+    host = SimpleNamespace(check_idle=lambda: flow.append('idle'))
+    dialog = SimpleNamespace(yesnocustom=lambda *args: next(answers),
+                             textviewer=lambda title, text: flow.append(text))
+    monkeypatch.setattr(ce_storage, 'plan_text', lambda plan, host: 'allocation')
+    assert not ui.confirm_local(dialog, host, dict(required_bytes=1, free_bytes=8, fits=True))
+    assert flow == ['idle', 'allocation', 'idle']

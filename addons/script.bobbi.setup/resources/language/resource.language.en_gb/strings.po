@@ -441,3 +441,11 @@ msgstr ""
 msgctxt "#32108"
 msgid "Paste a link or share code"
 msgstr ""
+
+msgctxt "#32109"
+msgid "Installed · Choose Yes to keep the new skin"
+msgstr ""
+
+msgctxt "#32110"
+msgid "All settings"
+msgstr ""

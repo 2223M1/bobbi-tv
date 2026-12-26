@@ -346,32 +346,49 @@ def main():
     menu_profile = ProfileBinding()
     system = 'android' if xbmc.getCondVisibility('System.Platform.Android') else 'kodi'
     capabilities = probe(rpc, system)
-    helper = helper_state(pair_path)
+    first_run = sys.argv[1:] == ['first_run'] and capabilities.get('standard_playback') is True
+    helper = None
     while menu_profile.is_current() and not xbmc.Monitor().abortRequested():
-        from bobbi_platform.library_ui import registry
-        library_store = None
-        try:
-            library_store = registry(xbmcvfs.translatePath)
-            library_count = len(library_store.sources())
-        except (ValueError, OSError, RuntimeError):
-            library_count = None
-        finally:
-            if library_store is not None:
-                library_store.close()
-        rows = steps(capabilities, config['library_root'], helper, library_count)
-        if xbmc.getSkinDir() == 'skin.bobbi.cinema':
-            rows.insert(0, ('home_layout', _tr(32073, '首页布局', 'Home layout')))
-        if sys.argv[1:] == ['first_run'] and capabilities.get('standard_playback') is True:
-            # Keep Kodi's normal confirmation. Optional sources and BT setup
-            # must not hide the shortest route into an already usable cinema.
-            rows.sort(key=lambda row: row[0] != 'cinema')
-        rows.append(('ui_sound_volume', _tr(32099, '界面音效音量', 'Interface sound volume')))
-        rows.insert(1, ('remote_setup', _tr(32105, '手机遥控 · Yatse / iOS', 'Phone remote · Yatse / iOS')))
-        rows.append(('device_tools', _tr(32107, 'USB、遥控器与档案备份', 'USB, remotes & profile backup')))
-        choice = dialog.select(_tr(32035, '影院设置', 'Cinema Setup'), [label for _, label in rows])
+        remote = ('remote_setup', _tr(32105, '手机遥控 · Yatse / iOS', 'Phone remote · Yatse / iOS'))
+        if first_run:
+            # Do not open the Registry or discover an optional helper just to enter Cinema.
+            heading = _tr(32109, '安装完成 · 进入影院后请保留新皮肤', 'Installed · Choose Yes to keep the new skin')
+            rows = [
+                ('cinema', _plat_tr(32052, '进入波比影院', 'Enter bobbi Cinema')),
+                remote,
+                ('paste', _tr(32108, '粘贴地址或分享码', 'Paste a link or share code')),
+                ('settings', _tr(32110, '全部设置', 'All settings')),
+            ]
+        else:
+            heading = _tr(32035, '影院设置', 'Cinema Setup')
+            if helper is None:
+                helper = helper_state(pair_path)
+            from bobbi_platform.library_ui import registry
+            library_store = None
+            try:
+                library_store = registry(xbmcvfs.translatePath)
+                library_count = len(library_store.sources())
+            except (ValueError, OSError, RuntimeError):
+                library_count = None
+            finally:
+                if library_store is not None:
+                    library_store.close()
+            rows = steps(capabilities, config['library_root'], helper, library_count)
+            if xbmc.getSkinDir() == 'skin.bobbi.cinema':
+                rows.insert(0, ('home_layout', _tr(32073, '首页布局', 'Home layout')))
+            rows.append(('ui_sound_volume', _tr(32099, '界面音效音量', 'Interface sound volume')))
+            rows.insert(1, remote)
+            rows.append(('device_tools', _tr(32107, 'USB、遥控器与档案备份', 'USB, remotes & profile backup')))
+        choice = dialog.select(heading, [label for _, label in rows])
         if not 0 <= choice < len(rows) or not menu_profile.is_current():
             return
         action = rows[choice][0]
+        if action == 'settings':
+            first_run = False
+            continue
+        if action == 'paste':
+            xbmc.executebuiltin('RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_paste_intake)')
+            return
         if action in ('remote_setup', 'device_tools'):
             from bobbi_platform.device_tools import show
             if show(dialog, action) == 'NAVIGATED':
@@ -452,11 +469,13 @@ def main():
                     _tr(32050, '切换皮肤会关闭当前界面。', 'Switching skins will close the current playback screen.'),
                 )
                 continue
-            if dialog.yesno(
+            if first_run or dialog.yesno(
                 _tr(32051, '切换到波比影院？', 'Switch to bobbi Cinema?'),
                 _tr(32052, '切换后请选择“保留”。未确认会自动返回原皮肤。',
                     'Choose "Yes" to keep the skin after switching. Unconfirmed changes revert automatically.'),
             ):
+                if not menu_profile.is_current() or xbmc.Player().isPlaying() or blocked(installation_root()):
+                    return
                 rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': 'skin.bobbi.cinema'})
                 return
         elif action == 'updates':

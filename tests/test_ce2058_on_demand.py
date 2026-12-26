@@ -214,3 +214,17 @@ def test_first_run_offers_cinema_first_only_if_player_is_ready(setup_ui, monkeyp
     assert (rows[0] == '进入波比影院') == standard
     assert len(set(rows)) == len(rows) and '进入波比影院' in rows
     assert not setup_ui.builtins
+
+
+def test_first_run_reaches_paste_without_loading_helper_or_library(setup_ui, monkeypatch):
+    module = setup_ui.module
+    monkeypatch.setattr(module, 'probe', lambda *args: {'standard_playback': True})
+    monkeypatch.setattr(module, 'helper_state', lambda *a: pytest.fail('Optional helper inspected before setup'))
+    monkeypatch.setattr(module.xbmcgui, 'Dialog', lambda: setup_ui.dialog, raising=False)
+    monkeypatch.setattr(sys, 'argv', ['default.py', 'first_run'])
+    monkeypatch.setitem(sys.modules, 'bobbi_platform.library_ui', SimpleNamespace(
+        registry=lambda *a: pytest.fail('Catalog opened before the user asked for it')))
+    setup_ui.choice = 2
+    module.main()
+    assert setup_ui.selections[0][1] == ['进入波比影院', '手机遥控 · Yatse / iOS', '粘贴地址或分享码', '全部设置']
+    assert setup_ui.builtins == ['RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_paste_intake)']

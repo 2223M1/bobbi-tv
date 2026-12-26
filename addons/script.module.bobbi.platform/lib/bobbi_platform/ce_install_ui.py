@@ -891,6 +891,27 @@ def choose_package(dialog, payload, first, *, host=None):
     return dialog.browse(1, tr('source_browse_heading', host=host), 'files', mask='.zip')
 
 
+def confirm_local(dialog, host, plan):
+    """Keep the capacity calculation mandatory and its breakdown optional."""
+    from .ce_storage import plan_text, require_space
+    require_space(plan)
+    title = tr('install_confirm_title', host=host)
+    message = tr('install_confirm_body', host=host,
+                 required=plan['required_bytes']/1024**2, free=plan['free_bytes']/1024**2)
+    details = tr('space_title', host=host)
+    choose = getattr(dialog, 'yesnocustom', None)
+    if not callable(choose) or not plan.get('existing_sizes_complete', True):
+        dialog.textviewer(details, plan_text(plan, host=host))
+        host.check_idle()
+        return dialog.yesno(title, message)
+    while True:
+        host.check_idle()
+        answer = choose(title, message, details)
+        if answer != 2:
+            return type(answer) is int and answer == 1
+        dialog.textviewer(details, plan_text(plan, host=host))
+
+
 def install_online(installer, host, dialog, *, outcome=None):
     """A manual online action downloads first, then reuses the offline transaction."""
     import xbmcgui
@@ -1841,28 +1862,21 @@ def main(payload=None, online=False, storage=False, auto=False):
             entry_pending = bool(online_outcome.get('entry_pending'))
             if diagnostic_root is not None:
                 observe(diagnostic_root, 'update', 'handoff' if entry_pending else 'ok', started)
-            body = tr('installed_online_body', host=host)
-            if entry_pending:
-                body += tr('installed_entry_pending_suffix', host=host)
-            dialog.ok(tr('installed_title', host=host), body)
+            if not first or entry_pending:
+                body = tr('installed_online_body', host=host)
+                if entry_pending:
+                    body += tr('installed_entry_pending_suffix', host=host)
+                dialog.ok(tr('installed_title', host=host), body)
             choice = 0
         if choice == 1:
             stage = 'validate'
             selected = choose_package(dialog, payload, first, host=host)
             if not selected:
                 return
-            from .ce_storage import plan_text, require_space
             selected = xbmcvfs.translatePath(selected)
-            plan = installer.plan_space(selected)
-            require_space(plan)
-            dialog.textviewer(tr('space_title', host=host), plan_text(plan, host=host))
-            host.check_idle()
-            if not dialog.yesno(
-                tr('install_confirm_title', host=host),
-                tr('install_confirm_body', host=host,
-                   required=plan['required_bytes']/1024**2, free=plan['free_bytes']/1024**2),
-            ):
+            if not confirm_local(dialog, host, installer.plan_space(selected)):
                 return
+            host.check_idle()
             stage = 'apply'
             applied = installer.apply(selected)
             applied_seq = (
@@ -1886,10 +1900,11 @@ def main(payload=None, online=False, storage=False, auto=False):
             ensure_host_language(host, installer, dialog, payload=selected)
             if diagnostic_root is not None:
                 observe(diagnostic_root, 'install', 'handoff' if offline_entry_pending else 'ok', started)
-            body = tr('installed_offline_body', host=host)
-            if offline_entry_pending:
-                body += tr('installed_entry_pending_suffix', host=host)
-            dialog.ok(tr('installed_title', host=host), body)
+            if not first or offline_entry_pending:
+                body = tr('installed_offline_body', host=host)
+                if offline_entry_pending:
+                    body += tr('installed_entry_pending_suffix', host=host)
+                dialog.ok(tr('installed_title', host=host), body)
             choice = 0
         elif choice == 2:
             stage = 'rollback'

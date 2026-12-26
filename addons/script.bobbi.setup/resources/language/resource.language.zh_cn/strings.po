@@ -441,3 +441,11 @@ msgstr "USB、遥控器与档案备份"
 msgctxt "#32108"
 msgid "Paste a link or share code"
 msgstr "粘贴地址或分享码"
+
+msgctxt "#32109"
+msgid "Installed · Choose Yes to keep the new skin"
+msgstr "安装完成 · 进入影院后请保留新皮肤"
+
+msgctxt "#32110"
+msgid "All settings"
+msgstr "全部设置"
