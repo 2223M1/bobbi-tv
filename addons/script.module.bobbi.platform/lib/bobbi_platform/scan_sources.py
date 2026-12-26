@@ -14,6 +14,7 @@ import time
 
 from bobbi_core import mounted_ref, typed_ref
 from bobbi_core.disc_media import disc_entry, disc_root
+from bobbi_core.filename_semantics import STRONG
 from bobbi_core.file_ref import from_selected
 from . import cd2_mounts
 from .libraries import Registry, joined_path, VIDEO_EXTENSIONS, MAX_DIRECTORY_ITEMS
@@ -424,7 +425,7 @@ class MountedSession:
         self.check(False)
         try:
             path = native_path(joined_path(self.source, relative))
-            if not os.path.exists(path):
+            if not stat.S_ISREG(os.stat(path, follow_symlinks=False).st_mode):
                 return None
             # Reuse the Registry root/ancestor checks before opening any file.
             return read_nfo(self.port.path(self.source, relative))
@@ -441,7 +442,7 @@ class MountedSession:
         direct = self._read_nfo(relative.rpartition('.')[0] + '.nfo')
         if direct and direct.get('tmdb_id'):
             return direct
-        if direct and direct['kind'] == 'tv' or re.search(r'(?i)(?:^|[^a-z0-9])s\d+e\d+', ref['name']):
+        if direct and direct['kind'] == 'tv' or any(pattern.search(ref['name']) for pattern in STRONG):
             if 'show' not in self.sidecars:
                 show = self._read_nfo(prefix + 'tvshow.nfo')
                 if not show and re.fullmatch(r'(?i)(?:season[ ._-]*|s)\d+', folder.rsplit('/', 1)[-1]):
