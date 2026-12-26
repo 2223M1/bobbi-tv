@@ -68,7 +68,12 @@ class CatalogService:
         self.play_lock, self.play_receipts = Lock(), OrderedDict()
         self.single_tickets = {}  # Only guards for still-live existing PanService tickets.
         from .mounted_catalog import MountedCatalog
+        from .catalog_updates import ServerUpdates
         self.mounted = MountedCatalog(self)
+        self.updates = ServerUpdates(self)
+
+    def observe_server(self, source_id, generation, item_ids):
+        return self.updates.observe(source_id, generation, item_ids)
 
     def _registry(self):
         return Registry(self.root / 'libraries.sqlite3')
@@ -923,6 +928,7 @@ class CatalogService:
     def close(self):
         with self.lock:
             self.stop.set()
+            self.updates.pending.clear()
             self.mounted.close()
             self.cancel_event.set()
             worker, operation = self.worker, self.operation
