@@ -35,7 +35,13 @@ def test_group_reclassification_keeps_existing_version_notes_through_real_previe
     commands = [command for body in writes(tv) for command in body['commands']]
     by_id = {command['file_id']: command for command in commands}
     assert [by_id[file['id']]['mapping']['version'] for file in tv.files[:3]] == list(versions)
-    # The full before/after preview describes the retained notes as well.
+    # A different episode needs both full descriptions. Re-confirming
+    # the same mapping shows its evidence once, including the retained note.
     preview = tv.views[0][1]
-    assert preview.count('版本备注 影院版 · 原始音轨') == 2
-    assert preview.count('版本备注 导演剪辑版') == 2
+    for i, note in enumerate(versions[:2], 1):
+        description = f'Show · 剧集 · TMDb 123 · S00E{i:02d} · 版本备注 {note}'
+        assert preview.count(description) == 1
+        if edit_episodes:
+            assert f'修改前描述 {description}' in preview
+            assert f'修改后描述 Show · 剧集 · TMDb 123 · S03E07 · 版本备注 {note}' in preview
+        assert preview.count('版本备注 ' + note) == (2 if edit_episodes else 1)
