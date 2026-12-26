@@ -670,7 +670,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/paths.py",
-        "line": 40,
+        "line": 48,
         "anchor": "class ProfileBinding:"
       },
       "note": "Reviewed responsibility declaration: Sticky profile binding; retired A binding does not revive after A-B-A. Not a runtime test result."
@@ -1006,7 +1006,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 51,
+        "line": 52,
         "anchor": "self.source_libraries = (Store(self.plugin_root, active=self.check_profile)"
       },
       "note": "Resident Host injects its captured plugin root and sticky profile predicate; source consent is not process-global. Reviewed static responsibility, not device execution evidence."
@@ -1030,7 +1030,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 194,
+        "line": 195,
         "anchor": "opened = CatalogService(self.root, pans, playing=lambda: self.playing,"
       },
       "note": "One captured profile boundary for built-in, local, network, server and mounted catalog sources."
@@ -1042,7 +1042,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/server_accounts.py",
-        "line": 38,
+        "line": 39,
         "anchor": "class Accounts:"
       },
       "note": "Read registered sources and random Registry revisions. Provider/server/user identity and source generation bind queries, receipts and publication; Plex settings binding is separately sticky and profile-bound. Background polling uses one nonblocking read-only Registry and observation serial CAS, without turning unknown storage into a logout. Strong admission retains fresh configuration CAS. Reviewed static responsibility, not device execution evidence."
@@ -1162,7 +1162,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/host.py",
-        "line": 55,
+        "line": 56,
         "anchor": "self.file_history = file_history  # Profile-bound adapter supplied by plugin composition."
       },
       "note": "Plugin composition owns FileHistory construction. Host injects its optional media_facts callable into CatalogService/MediaIndex; platform never imports plugin lib.db. Reviewed static responsibility, not device execution evidence."
@@ -1342,7 +1342,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/skin.bobbi.cinema/1080p/Includes_OSD.xml",
-        "line": 431,
+        "line": 425,
         "anchor": "<onclick>NotifyAll(bobbi.osd,BobbiPick.$PARAM[slot].$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</onclick>"
       },
       "note": "A track button returns a bounded slot and visit to the resident monitor."
@@ -1834,7 +1834,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/paths.py",
-        "line": 17,
+        "line": 25,
         "anchor": "def installation_root():"
       },
       "note": "The active program, recovery lock and downgrade floor follow Kodi masterprofile."
@@ -1906,7 +1906,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_plugin_invoker.py",
-        "line": 473,
+        "line": 477,
         "anchor": "def test_repeated_plugin_entry(case, tmp_path):"
       },
       "note": "Candidate mapping. See the execution record for actual results."
@@ -1918,7 +1918,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/paste_intake.py",
-        "line": 172,
+        "line": 180,
         "anchor": "def open_keyboard(params):"
       },
       "note": "One stock Kodi keyboard accepts a source. The matching adapter requests confirmation."
@@ -1966,7 +1966,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/device_health.py",
-        "line": 106,
+        "line": 147,
         "anchor": "def report(info, rpc, profile, *, english, sys_root=Path('/sys')):"
       },
       "note": "Read-only device and remote checks remain separate from setup consent."
