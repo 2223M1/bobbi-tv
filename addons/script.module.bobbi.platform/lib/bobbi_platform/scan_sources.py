@@ -13,6 +13,7 @@ from threading import Event
 import time
 
 from bobbi_core import mounted_ref, typed_ref
+from bobbi_core.disc_media import disc_entry, disc_root
 from bobbi_core.file_ref import from_selected
 from . import cd2_mounts
 from .libraries import Registry, joined_path, VIDEO_EXTENSIONS, MAX_DIRECTORY_ITEMS
@@ -193,8 +194,13 @@ class MountedPort:
 
     def page(self, operation, expected, parent, page, cursor, *, frontier_check=None):
         result = operation.list_page(parent)
-        return dict(items=[dict(directory=row['relative'] if row['directory'] else None,
-                    reference=row.get('reference')) for row in result['items']],
+        items = [dict(directory=row['relative'] if row['directory'] else None,
+                      reference=row.get('reference')) for row in result['items']]
+        if expected['reference_kind'] == 'local_path':
+            for item in items:
+                if item['reference']:
+                    item['nfo'] = operation.local_nfo(item['reference'])
+        return dict(items=items,
                     # A closed iterator, not repeated filenames, proves paging.
                     signature=None, has_more=result['has_more'], next_cursor=None)
 
@@ -339,6 +345,7 @@ class MountedSession:
         self.pages = self.items = 0
         self.iterator = self.parent = None
         self.directory_count = 0
+        self.sidecars = {}
 
     def check(self, validate_authority=True):
         if self.cancelled.is_set():
@@ -353,7 +360,14 @@ class MountedSession:
         if self.pages >= self.max_pages or self.items >= self.max_items:
             raise ValueError('CATALOG_RECHECK_INCOMPLETE')
         if self.iterator is None:
-            source = self.port.require(self.authority)
+            self.source = source = self.port.require(self.authority)
+            self.sidecars.clear()
+            marker = self._disc(parent)
+            if marker:
+                self.check()
+                self.items += 1
+                self.pages += 1
+                return dict(items=[dict(directory=False, reference=marker)], has_more=False)
             self.iterator = os.scandir(self.port.path(source, parent))
             self.parent, self.directory_count = parent, 0
         elif self.parent != parent:
@@ -389,6 +403,75 @@ class MountedSession:
         self.check()
         self.pages += 1
         return dict(items=rows, has_more=not complete)
+
+    def _disc(self, parent):
+        # Probe only actual disc folders. A directory name alone never hides
+        # ordinary files, and an index gets the exact same recheck as a video.
+        names = {'bdmv': ('index.bdmv', 'INDEX.BDMV'),
+                 'video_ts': ('VIDEO_TS.IFO', 'video_ts.ifo')}.get(parent.rsplit('/', 1)[-1].casefold(), ())
+        for name in names:
+            child = parent + '/' + name
+            try:
+                info = os.stat(self.port.path(self.source, child), follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            if stat.S_ISREG(info.st_mode) and info.st_size:
+                return typed_ref.observed(self.authority, child, info)
+        return None
+
+    def _read_nfo(self, relative):
+        from .local_sidecars import read_nfo
+        self.check(False)
+        try:
+            path = native_path(joined_path(self.source, relative))
+            if not os.path.exists(path):
+                return None
+            # Reuse the Registry root/ancestor checks before opening any file.
+            return read_nfo(self.port.path(self.source, relative))
+        except (OSError, ValueError):
+            return None  # An unreadable optional sidecar cannot fail the scan.
+
+    def local_nfo(self, ref):
+        """Only the local scan reads sidecars. Play rechecks never touch them."""
+        relative = ref['relative']
+        folder = disc_root(relative) if disc_entry(relative) else ref['parent']
+        prefix = folder + '/' if folder else ''
+        if disc_entry(relative):
+            return self._read_nfo(prefix + 'movie.nfo') or self._read_nfo(relative.rpartition('.')[0] + '.nfo')
+        direct = self._read_nfo(relative.rpartition('.')[0] + '.nfo')
+        if direct and direct.get('tmdb_id'):
+            return direct
+        if direct and direct['kind'] == 'tv' or re.search(r'(?i)(?:^|[^a-z0-9])s\d+e\d+', ref['name']):
+            if 'show' not in self.sidecars:
+                show = self._read_nfo(prefix + 'tvshow.nfo')
+                if not show and re.fullmatch(r'(?i)(?:season[ ._-]*|s)\d+', folder.rsplit('/', 1)[-1]):
+                    grandparent = folder.rpartition('/')[0]
+                    show = self._read_nfo((grandparent + '/' if grandparent else '') + 'tvshow.nfo')
+                self.sidecars['show'] = show
+            show = self.sidecars['show']
+            if show and show['kind'] == 'tv' and not (direct and direct['kind'] != 'tv'):
+                return dict(show, **{key: direct[key] for key in ('season', 'episode') if direct and direct.get(key) is not None})
+        elif not direct:
+            # A shared movie.nfo describes a single feature folder, never
+            # every unrelated video or bonus in a multi-file directory.
+            if 'movie' not in self.sidecars:
+                movie = self._read_nfo(prefix + 'movie.nfo')
+                if movie and movie['kind'] == 'movie':
+                    try:
+                        with os.scandir(self.port.path(self.source, folder)) as siblings:
+                            count = 0
+                            for number, sibling in enumerate(siblings):
+                                self.check(False)
+                                name = sibling.name.decode('utf-8') if isinstance(sibling.name, bytes) else sibling.name
+                                count += int(name.lower().endswith(tuple(VIDEO_EXTENSIONS)))
+                                if count > 1 or number >= MAX_DIRECTORY_ITEMS:
+                                    movie = None
+                                    break
+                    except (OSError, UnicodeError):
+                        movie = None
+                self.sidecars['movie'] = movie if movie and movie['kind'] == 'movie' else None
+            return self.sidecars['movie']
+        return direct
 
     def close(self):
         if self.iterator is not None:

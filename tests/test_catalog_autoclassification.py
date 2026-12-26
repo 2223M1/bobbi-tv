@@ -1,0 +1,163 @@
+"""Private media enters only the captured local index. No metadata transport."""
+import json
+from urllib.parse import unquote
+from uuid import uuid4
+
+import pytest
+
+from bobbi_core.catalog_match import NFO_BYTES, parse_nfo
+from bobbi_core.disc_media import disc_entry
+from bobbi_platform.playback import check_media, UnsupportedPlayback
+from test_catalog_service import service, wait
+from test_local_catalog_source import files, local, prepare, scan
+from test_media_library_index import command
+from test_network_catalog_source import dispatch, files as remote_files, network, scan as remote_scan
+
+
+def local_action(local, action, **args):
+    owner, source, _, _ = local
+    return owner.dispatch('catalog_local_' + action, dict(source_id=source.id, **args))
+
+
+@pytest.mark.parametrize('raw', [
+    b'<movie><title>no end</title>', b'<movie><title>//host/path</title></movie>',
+    b'<!DOCTYPE movie [<!ENTITY x "text">]><movie><title>&x;</title></movie>',
+    b'<movie><tmdbid>12</tmdbid><uniqueid type="tmdb">13</uniqueid></movie>',
+    b'<movie><tmdbid>-1</tmdbid></movie>', b'<movie><year>0</year><title>name</title></movie>',
+    b' ' * (NFO_BYTES + 1), b'\xff\xfe<\x00m\x00', b'<movie><title>name</title><year>1904</year></movie>' + b' ' * NFO_BYTES,
+], ids=['broken', 'path', 'doctype', 'conflict', 'negative', 'year', 'oversize', 'encoding', 'oversize-valid'])
+def test_optional_malformed_untrusted_or_oversized_nfo_is_ignored(raw):
+    assert parse_nfo(raw) is None
+
+
+def test_nfo_is_private_scan_evidence_and_never_overwrites_a_manual_correction(local):
+    owner, source, media, _ = local
+    nfo = media / 'Movie.nfo'
+    nfo.write_text('<movie><title>试片</title><year>2020</year><uniqueid type="tmdb">32</uniqueid>'
+                   '<art><poster>https://private.invalid/file?secret=1</poster></art></movie>', encoding='utf-8')
+    assert scan(local)['state'] == 'completed'
+    work, = local_action(local, 'query', query=dict(review_state='auto_matched'))['items']
+    assert (work['display_title'], work['year'], work['metadata_key']) == ('试片', 2020, 'tmdb:movie:32')
+    file, = local_action(local, 'query', query=dict(view='files', parent_entity_id=work['entity_id']))['items']
+    record = local_action(local, 'item', file_id=file['entity_id'])
+    assert record['state'] == 'auto_matched' and record['mapping'] is None and record['revision'] == 0
+    assert record['automatic']['tmdb_id'] == 32 and record['reason'] == 'nfo'
+    assert 'private.invalid' not in json.dumps(record)
+    nfo.unlink()
+    assert scan(local)['state'] == 'completed'
+    assert not local_action(local, 'query', query=dict(review_state='auto_matched'))['items']
+    nfo.write_bytes(b'<movie><title>Other</title><tmdbid>32</tmdbid></movie>')
+    scan(local)
+    change = command(record['file'], title='Correct title')
+    change['mapping'].update(kind='movie', tmdb_id=15)
+    assert local_action(local, 'preview', commands=[change])['items'][0]['status'] == 'ready'
+    local_action(local, 'apply', request_id=uuid4().hex, commands=[change])
+    nfo.write_bytes(b'<movie><title>Conflict</title><tmdbid>999</tmdbid></movie>')
+    scan(local)
+    corrected, = local_action(local, 'query', query=dict(review_state='confirmed'))['items']
+    assert (corrected['display_title'], corrected['metadata_key']) == ('Correct title', 'tmdb:movie:15')
+    assert 'automatic' not in local_action(local, 'item', file_id=file['entity_id'])
+    local_action(local, 'apply', request_id=uuid4().hex, commands=[command(record['file'], 1, 'unbind')])
+    scan(local)
+    assert not local_action(local, 'query', query=dict(media_kind='movie'))['items']
+    assert not owner.pans.calls and not owner.mounted.tickets
+
+
+def test_show_id_only_from_series_and_episode_must_be_unambiguous(local):
+    _, _, media, _ = local
+    folder = media / '特别篇'
+    episode = folder / 'Show.S00E01.nfo'
+    episode.write_bytes(b'<episodedetails><uniqueid type="tmdb">72</uniqueid>'
+                        b'<season>0</season><episode>1</episode></episodedetails>')
+    scan(local)
+    assert all(row['metadata_key'] is None for row in files(local))
+    (folder / 'tvshow.nfo').write_bytes(b'<tvshow><title>Show</title><tmdbid>42</tmdbid></tvshow>')
+    (folder / 'Show.S00E03-E04.mkv').write_bytes(b'two episodes')
+    scan(local)
+    matched, = [row for row in files(local) if row['review_state'] == 'auto_matched']
+    assert (matched['metadata_key'], matched['season'], matched['episode']) == ('tmdb:tv:42', 0, 1)
+    episode.write_bytes(b'<episodedetails><season>2</season><episode>1</episode></episodedetails>')
+    scan(local)
+    assert not [row for row in files(local) if row['review_state'] == 'auto_matched']
+
+
+@pytest.mark.parametrize('folder,marker,format_name', [
+    ('BDMV', 'index.bdmv', 'BDMV'), ('VIDEO_TS', 'VIDEO_TS.IFO', 'DVD')])
+def test_real_local_disc_is_one_rechecked_entry_with_separate_iso(local, folder, marker, format_name):
+    owner, source, media, _ = local
+    root = media / '原盘 2024'
+    structure = root / folder
+    (structure / 'STREAM').mkdir(parents=True)
+    index = structure / marker
+    index.write_bytes(b'index')
+    (structure / 'STREAM' / '00001.m2ts').write_bytes(b'clip')
+    (structure / 'VTS_01_1.VOB').write_bytes(b'clip')
+    (root / 'movie.nfo').write_bytes(b'<movie><title>Film</title><tmdbid>4</tmdbid></movie>')
+    (media / 'Film.2024.{tmdb-4}.iso').write_bytes(b'iso')
+    assert scan(local)['state'] == 'completed'
+    rows = files(local)
+    assert len(rows) == 4
+    assert {row.get('disc') for row in rows} == {None, format_name, 'ISO'}
+    row, = [row for row in rows if row.get('disc') == format_name]
+    assert row['disc_title'] == '原盘 2024' and row['metadata_key'] == 'tmdb:movie:4'
+    work, = local_action(local, 'query', query=dict(media_kind='movie'))['items']
+    assert work['variant_count'] == 2
+    selected = owner.dispatch('catalog_local_claim', dict(ticket=prepare(local, row['entity_id'])))
+    assert selected['relative'] == '原盘 2024/' + folder + '/' + marker
+    assert selected['object_id'] == row['entity_id'] and not selected['resume_supported']
+    pending = prepare(local, row['entity_id'])
+    index.write_bytes(b'changed')
+    with pytest.raises(ValueError, match='FILE_CHANGED'):
+        owner.dispatch('catalog_local_claim', dict(ticket=pending))
+
+
+def test_bluray_protocol_only_generated_from_local_paths_and_no_external_nested_schemes():
+    ref = '/var/media/片 名/BDMV/index.bdmv'
+    assert disc_entry(ref) == 'BDMV'
+    result = check_media(dict(url=ref))
+    assert result.startswith('bluray://') and unquote(result).endswith('/片 名//BDMV/index.bdmv')
+    with pytest.raises(UnsupportedPlayback):
+        check_media(dict(url='bluray://smb%3A%2F%2Fserver/menu'))
+    for path in ('smb://user:pass@host/BDMV/index.bdmv', '/var/media/DVD/VIDEO_TS/VIDEO_TS.IFO',
+                 '/var/media/Film.iso', '/var/media/other/index.bdmv'):
+        assert check_media(dict(url=path)) == path
+
+
+def test_network_disc_folds_the_existing_directory_without_new_probes_or_credentials(network):
+    owner, source, wire, _ = network
+    wire.tree[''].append(('BDMV', True, None, None))
+    wire.tree['BDMV'] = [('index.bdmv', False, 512, '2026-01-02 03:04:05'), ('STREAM', True, None, None)]
+    assert remote_scan(network)['state'] == 'completed'
+    assert len(wire.calls) == 3
+    disc, = [row for row in remote_files(network) if row.get('disc')]
+    assert 'private-user' not in repr(disc) and disc['disc'] == 'BDMV'
+    ticket = dispatch(network, 'prepare', object_id=disc['entity_id'], intent='play', request_id=uuid4().hex)
+    assert owner.dispatch('catalog_network_claim', ticket)['relative'] == 'BDMV/index.bdmv'
+
+
+def test_cloud_scan_uses_only_public_ids_and_unique_cached_aliases_never_private_queries(tmp_path):
+    names = ['Film.2020.1080p.mkv', 'Film.2021.1080p.mkv', 'Film.2022.1080p.mkv',
+             'Series.{tmdb-44}.S02E03.mkv', 'Unknown.{tmdb-5}.{tmdb-6}.mkv', 'private.mkv']
+    owner, source, account = service(tmp_path, lambda *_: dict(items=[dict(directory=False,
+        file_id=str(i), name=name, size=111) for i, name in enumerate(names)], has_more=False))
+    lookups = []
+    def cache(identities):
+        lookups.append(identities)
+        return {'tmdb:movie:%d' % i: dict(kind='movie', aliases=['Film'], year=year, tmdb_id=i, poster_path='/safe.jpg')
+                for i, year in enumerate((2020, 2021, 2021), start=1)}
+    owner.catalog_titles = cache
+    try:
+        owner.start_scan(account, source)
+        assert wait(owner)['state'] == 'completed'
+        rows = owner.dispatch('catalog_query', dict(expected=account, query=dict(view='files')))['items']
+        by_name = {row['file_name']: row for row in rows}
+        assert [by_name[name]['metadata_key'] for name in names] == [
+            'tmdb:movie:1', None, None, 'tmdb:tv:44', None, None]
+        assert by_name[names[4]]['review_state'] == 'ambiguous'
+        result = owner.dispatch('catalog_describe', dict(expected=account, file_ids=[by_name[names[0]]['entity_id']]))
+        assert result['items'][0]['poster_path'] == '/safe.jpg'
+        assert lookups == [None, ['tmdb:movie:1']]
+        assert owner.pans.calls == [('root', 1, None)]
+        assert not owner.index.manual_records(account)['items']
+    finally:
+        owner.close()

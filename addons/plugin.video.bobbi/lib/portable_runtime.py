@@ -132,10 +132,15 @@ def main(capabilities=None):
     except (ImportError, OSError, ValueError, RuntimeError):
         plex_binding = None  # Optional Plex settings cannot stop other sources/playback.
         report('PLEX_BINDING_UNAVAILABLE')
+    def catalog_titles(identities=None):
+        from lib.db.cached import cache, cache_profile
+        with cache_profile(binding):
+            return cache.db.public_titles(identities)
+
     host = Host(binding.root(), report=report,
                 native_rpc=rpc if native else None, profile_current=binding.is_current,
                 plugin_root=plugin_root, file_history=file_history, plex_binding=plex_binding,
-                subtitle_root=subtitle_root,
+                subtitle_root=subtitle_root, catalog_titles=catalog_titles,
                 native_return_anchor=capabilities.get('native_return_anchor_available') is True)
     if file_history is None:
         host.report('FILE_HISTORY_UNAVAILABLE')

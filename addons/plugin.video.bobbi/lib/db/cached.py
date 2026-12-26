@@ -541,6 +541,51 @@ class SQLiteCache(_BaseCache):
             self._require_current()
         return values
 
+    def public_titles(self, identities=None):
+        """Bounded TMDb work records for an offline scan or one directory page.
+
+        Do not read unrelated objects, episode payloads, or stale tombstones.
+        Refuse partial alias dictionaries rather than picking a false unique ID.
+        """
+        import re
+        prefix = 'bobbi_frontend_v1:'
+        valid = re.compile(r'(movie|tv):([1-9]\d{0,8})')
+        if identities is not None:
+            keys = [prefix + key[5:] for key in dict.fromkeys(identities)
+                    if isinstance(key, str) and key.startswith('tmdb:') and valid.fullmatch(key[5:])]
+            if not keys or len(keys) > 32:
+                return {}
+            where, args = 'key IN (' + ','.join('?' for _ in keys) + ')', keys
+        else:
+            where = "(key GLOB ? OR key GLOB ?) AND key NOT GLOB ?"
+            args = [prefix + 'movie:*', prefix + 'tv:*', prefix + '*:season:*']
+        with self._lock:
+            self._require_current()
+            sizes = self._conn.execute('SELECT key,length(data) FROM cached WHERE ' + where +
+                ' AND expires>? LIMIT 2049', [*args, utc_now().isoformat(' ')]).fetchall()
+            if (len(sizes) > 2048 or sum(size for _, size in sizes) > 12 * 1024**2
+                    or any(size > 512 * 1024 for _, size in sizes)):
+                return {}
+        result = {}
+        for start in range(0, len(sizes), 32):
+            keys = [key for key, _ in sizes[start:start + 32]]
+            for key, record in self.display_values(keys).items():
+                match = valid.fullmatch(key[len(prefix):])
+                data = record.get('data') if isinstance(record, dict) else None
+                if not match or not isinstance(data, dict) or data.get('id') != int(match[2]):
+                    continue
+                kind = match[1]
+                date = data.get('first_air_date' if kind == 'tv' else 'release_date')
+                names = ('name', 'original_name') if kind == 'tv' else ('title', 'original_title')
+                names = tuple(data[field] for field in names if isinstance(data.get(field), str)
+                              and 1 <= len(data[field]) <= 240)
+                poster = data.get('poster_path')
+                result['tmdb:' + match[0]] = dict(
+                    kind=kind, tmdb_id=int(match[2]), aliases=names,
+                    year=int(date[:4]) if isinstance(date, str) and re.fullmatch(r'[12]\d{3}-\d\d-\d\d', date) else None,
+                    poster_path=poster if isinstance(poster, str) and re.fullmatch(r'/[A-Za-z0-9_-]{1,128}\.(?:jpg|png|webp)', poster) else None)
+        return result
+
     def _get_with_expiry(self, key, *, strict=False):
         """Read value and absolute expiry together for bounded L1 promotion."""
         with self._lock:

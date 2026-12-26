@@ -142,7 +142,8 @@ def test_scan_descriptions_are_nested_read_only_and_selected_stream_identity_is_
         card = scene.index.query(scene.expected, query=dict(view=view))['items'][0]
         assert card['display_title'] == ('Server film' if view == 'works' else file['name'])
         assert card['year'] == 2024
-        assert card['metadata_key'] is None and card['media_kind'] == 'unknown'
+        assert card['metadata_key'] == 'tmdb:movie:42' and card['media_kind'] == 'movie'
+        assert card['review_state'] == 'auto_matched' and not review['mapping']
         assert card['server_description']['overview'] == 'Server overview'
     claims(scene)
     assert scene.pans.list_files(scene.expected, scene.parent, 1) == selected
@@ -165,13 +166,16 @@ def test_refresh_removal_cursor_invalidation_and_noop_keeps_filename_evidence(sc
     refs = files(scene)
     assert len({file['id'] for file in refs}) == 2
     initial = {file['id']: deepcopy(scene.index.item(scene.expected, file['id'])['candidates'][0]) for file in refs}
-    cursor = scene.index.query(scene.expected, limit=1)['next_cursor']
+    # The two editions share one work. The private files still paginate.
+    cursor = scene.index.query(scene.expected, query=dict(view='files'), limit=1)['next_cursor']
+    assert cursor is not None
     claims(scene)
     scan(scene)
     with pytest.raises(ValueError, match='CURSOR_STALE'):
-        scene.index.query(scene.expected, limit=1, cursor=cursor)
+        scene.index.query(scene.expected, query=dict(view='files'), limit=1, cursor=cursor)
     assert {card['display_title'] for card in scene.index.query(scene.expected)['items']} == {'Changed source'}
-    assert all(card['variant_count'] == 1 for card in scene.index.query(scene.expected)['items'])
+    work, = scene.index.query(scene.expected)['items']
+    assert work['variant_count'] == 2 and work['metadata_key'] == 'tmdb:movie:999'
     before = scene.index.scope_revision(scene.expected)
     scan(scene)
     assert scene.index.scope_revision(scene.expected) == before

@@ -134,7 +134,7 @@ class MountedCatalog:
         index_actions = {
             'catalog_mount_holdings': ({'identities'}, self.owner.index.holdings),
             'catalog_mount_parent': ({'parent_id'}, self.owner.index.parent_descriptor),
-            'catalog_mount_describe': ({'file_ids'}, self.owner.index.describe_files),
+            'catalog_mount_describe': ({'file_ids'}, self.owner.describe_files),
             'catalog_mount_item': ({'file_id'}, self.owner.index.item),
             'catalog_mount_items': ({'source', 'state', 'offset', 'limit'}, self.owner.index.items),
             'catalog_mount_group': ({'file_id', 'source_id', 'offset', 'limit', 'projection_revision'}, self.owner.index.group),
