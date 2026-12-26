@@ -16,10 +16,10 @@ DEFAULT_LIMIT = 20
 MAX_LIMIT = 32
 REPLY_BYTES = 15000
 CURSOR_SECONDS = 600
-PROJECTION_SCHEMA = 7  # Same SQL columns; server-claim title/year fallback semantics.
+PROJECTION_SCHEMA = 8  # Public work keys, private file identity and review evidence.
 VIEWS = ('works', 'seasons', 'episodes', 'files', 'supplements')
 AVAILABILITY = ('observed_present', 'observed_absent', 'source_unavailable', 'unverified')
-STATES = ('unmatched', 'ambiguous', 'proposed', 'confirmed', 'ignored')
+STATES = ('unmatched', 'ambiguous', 'proposed', 'auto_matched', 'confirmed', 'ignored')
 ROW_SCHEMA = ('id TEXT PRIMARY KEY,provider TEXT NOT NULL,account TEXT NOT NULL,'
     'work_id TEXT NOT NULL,season_id TEXT,episode_id TEXT,title TEXT NOT NULL,'
     'filename TEXT NOT NULL,title_sort TEXT NOT NULL,search_text TEXT NOT NULL,'
@@ -38,6 +38,20 @@ def normalized(value):
 
 def opaque(*parts):
     return hashlib.sha256(wire(parts)).hexdigest()
+
+
+def work_id(metadata_key):
+    """A public work has one key. Never use this key to authorize a file."""
+    return opaque(metadata_key)
+
+
+def _parent(db, expected, entity):
+    # Old Kodi links and saved views carry account-specific work/season/episode
+    # hashes. An alias is resolved only inside its original scope, then the
+    # ordinary membership and metadata checks run on the new identity.
+    row = db.execute('SELECT current FROM catalog_aliases WHERE legacy=? AND provider=? AND account=?',
+                     (entity, *scope_key(expected)[:2])).fetchone()
+    return row[0] if row else entity
 
 
 def scope_key(value):
@@ -86,6 +100,8 @@ def create_projection(db, table='catalog_rows'):
     # Table names are private constants, not RPC parameters.
     assert table in ('catalog_rows', 'catalog_rows_build')
     db.execute('CREATE TABLE IF NOT EXISTS ' + table + '(' + ROW_SCHEMA + ')')
+    db.execute('CREATE TABLE IF NOT EXISTS catalog_aliases(legacy TEXT PRIMARY KEY,'
+               'provider TEXT NOT NULL,account TEXT NOT NULL,current TEXT NOT NULL) WITHOUT ROWID')
 
 
 def project(db, file_id, table='catalog_rows'):
@@ -113,10 +129,18 @@ def project(db, file_id, table='catalog_rows'):
         if row['state'] == 'confirmed' and mapping['kind'] in ('movie', 'tv'):
             kind, season, episode = mapping['kind'], mapping['season'], mapping['episode']
             metadata_key = 'tmdb:%s:%d' % (kind, mapping['tmdb_id'])
-            work = opaque(provider, row['account'], kind, mapping['tmdb_id'])
+            work = work_id(metadata_key)
             if kind == 'tv':
                 season_id = opaque(work, 'season', season)
                 episode_id = opaque(work, 'episode', season, episode)
+            if table == 'catalog_rows_build' and row['state'] == 'confirmed':
+                legacy = opaque(provider, row['account'], kind, mapping['tmdb_id'])
+                aliases = [(legacy, work)]
+                if kind == 'tv':
+                    aliases += [(opaque(legacy, 'season', season), season_id),
+                                (opaque(legacy, 'episode', season, episode), episode_id)]
+                db.executemany('INSERT OR IGNORE INTO catalog_aliases VALUES(?,?,?,?)',
+                               ((old, provider, row['account'], new) for old, new in aliases))
     version = (mapping or {}).get('version') or ''
     db.execute('INSERT OR REPLACE INTO ' + table + ' VALUES(' + ','.join('?' for _ in range(22)) + ')',
         (file_id, provider, row['account'], work, season_id, episode_id, title,
@@ -147,15 +171,16 @@ class CatalogQuery:
             raise ValueError('CATALOG_ID_INVALID')
         where, args = self._partition(expected)
         with self.index.lock:
+            current = _parent(self.index.db, expected, parent_id)
             row = self.index.db.execute('SELECT p.* FROM catalog_rows p WHERE ' + where +
-                " AND p.review_state='confirmed' AND p.metadata_key IS NOT NULL AND "
+                " AND p.review_state IN ('confirmed','auto_matched') AND p.metadata_key IS NOT NULL AND "
                 'NOT EXISTS(SELECT 1 FROM file_supplements s WHERE s.file=p.id) AND '
                 '(p.work_id=? OR p.season_id=? OR p.episode_id=?) LIMIT 1',
-                args + [parent_id] * 3).fetchone()
+                args + [current] * 3).fetchone()
             if row is None:
                 raise ValueError('CATALOG_PARENT_CHANGED')
-            kind = ('work' if row['work_id'] == parent_id else
-                    'season' if row['season_id'] == parent_id else 'episode')
+            kind = ('work' if row['work_id'] == current else
+                    'season' if row['season_id'] == current else 'episode')
             return dict(entity_id=parent_id, entity_kind=kind, metadata_key=row['metadata_key'],
                 season=row['season'] if kind != 'work' else None,
                 episode=row['episode'] if kind == 'episode' else None)
@@ -199,7 +224,7 @@ class CatalogQuery:
                 ' LIMIT 1', args).fetchone())
             rows = self.index.db.execute('SELECT p.metadata_key,p.work_id,COUNT(DISTINCT p.id) AS file_count,'
                 'COUNT(DISTINCT p.episode_id) AS episode_count FROM catalog_rows p WHERE ' + where +
-                " AND p.review_state='confirmed' AND NOT EXISTS(SELECT 1 FROM file_supplements s WHERE s.file=p.id) AND p.metadata_key IN (" +
+                " AND p.review_state IN ('confirmed','auto_matched') AND NOT EXISTS(SELECT 1 FROM file_supplements s WHERE s.file=p.id) AND p.metadata_key IN (" +
                 ','.join('?' for _ in identities) + ') GROUP BY p.metadata_key,p.work_id', args + identities).fetchall()
             found = {row['metadata_key']: dict(metadata_key=row['metadata_key'], entity_id=row['work_id'],
                 entity_kind='work', media_kind=row['metadata_key'].split(':')[1],
@@ -227,11 +252,14 @@ class CatalogQuery:
                 if saved is None or saved[0] != binding or self.clock() >= saved[2]:
                     raise ValueError('CATALOG_CURSOR_STALE')
                 after = saved[1]
+            if query['parent_entity_id']:
+                query['parent_entity_id'] = _parent(db, expected, query['parent_entity_id'])
             sql, args = self._sql(expected, query, after, limit + 1)
             rows = db.execute(sql, args).fetchall()
             result = dict(schema=1, items=[], next_cursor=None,
                           projection_revision=revision, truncated=False)
             continuation = uuid4().hex
+            size = len(wire(dict(result, next_cursor=continuation)))
             last = None
             file_view = query['view'] in ('files', 'supplements')
             details = self._file_details(db, rows[:limit], source_names or {}, expected) if file_view else {}
@@ -244,8 +272,8 @@ class CatalogQuery:
                     item.update(details[row['entity_id']])
                     detail_truncated = item.pop('_detail_truncated')
                     item['truncated'] |= len(row['filename']) > 160 or detail_truncated
-                trial = dict(result, items=result['items'] + [item], next_cursor=continuation)
-                if len(wire(trial)) > REPLY_BYTES:
+                size += len(wire(item)) + bool(result['items'])
+                if size > REPLY_BYTES:
                     if not result['items']:
                         raise ValueError('CATALOG_REPLY_LIMIT')
                     result['truncated'] = True
@@ -394,7 +422,11 @@ class CatalogQuery:
             parent_arg = bind(parent)
             if view == 'supplements':
                 conditions.append(f'EXISTS(SELECT 1 FROM file_supplements s WHERE s.file=p.id AND '
-                    f'(s.work_id={parent_arg} OR s.parent_file={parent_arg} OR (s.parent_file IS NULL AND s.work_id IN '
+                    f'(s.work_id={parent_arg} OR s.parent_file={parent_arg} OR '
+                    f'EXISTS(SELECT 1 FROM catalog_aliases a WHERE a.legacy=s.work_id AND a.current={parent_arg} '
+                    f'AND a.provider=p.provider AND a.account=p.account) OR (s.parent_file IS NULL AND '
+                    f'COALESCE((SELECT current FROM catalog_aliases a WHERE a.legacy=s.work_id AND '
+                    f'a.provider=p.provider AND a.account=p.account),s.work_id) IN '
                     f'(SELECT work_id FROM catalog_rows WHERE id={parent_arg}))))')
             else:
                 columns = ('work_id',) if view == 'seasons' else ('season_id',) if view == 'episodes' else ('work_id', 'season_id', 'episode_id')
@@ -425,11 +457,23 @@ class CatalogQuery:
             sort = {'name':'MIN(p.title_sort)', 'recent_added':'-COALESCE(MAX(p.first_seen),0)', 'recent_edited':'-MAX(p.updated)'}[query['sort']]
             if query['sort'] == 'name' and view in ('seasons','episodes'):
                 sort = "printf('%06d:%06d',MIN(p.season),COALESCE(MIN(p.episode),0))"
-        page = f'SELECT p.{key} AS entity_id,{sort} AS sort_key FROM catalog_rows p WHERE {where}'
-        if not leaf:
-            page += ' GROUP BY p.' + key
-        if after is not None:
-            page += (' AND ' if leaf else ' HAVING ') + f'({sort},p.{key})>({bind(after[0])},{bind(after[1])})'
+        if view == 'works' and query['sort'] == 'name' and not query['text']:
+            # Walk the title index up to the page limit. The first matching
+            # variant represents each work, including ties and mixed labels.
+            # Looking up peers by work avoids sorting every episode on every page.
+            page = ('SELECT p.work_id AS entity_id,p.title_sort AS sort_key '
+                    'FROM catalog_rows p INDEXED BY catalog_rows_scope WHERE ' + where)
+            if after is not None:
+                page += f' AND (p.title_sort,p.work_id)>({bind(after[0])},{bind(after[1])})'
+            page += (' AND NOT EXISTS(SELECT 1 FROM catalog_rows peer INDEXED BY catalog_rows_identity '
+                     'WHERE peer.work_id=p.work_id AND (peer.title_sort,peer.id)<(p.title_sort,p.id) '
+                     'AND ' + where.replace('p.', 'peer.') + ')')
+        else:
+            page = f'SELECT p.{key} AS entity_id,{sort} AS sort_key FROM catalog_rows p WHERE {where}'
+            if not leaf:
+                page += ' GROUP BY p.' + key
+            if after is not None:
+                page += (' AND ' if leaf else ' HAVING ') + f'({sort},p.{key})>({bind(after[0])},{bind(after[1])})'
         # Limit entity keys before hydrating files or counting memberships. Reapply exactly
         # the same filters so a different scope, extra or non-matching variant cannot leak in.
         page += ' ORDER BY sort_key,entity_id LIMIT ' + bind(fetch_limit)

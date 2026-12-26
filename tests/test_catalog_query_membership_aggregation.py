@@ -40,7 +40,7 @@ def grouped(tmp_path):
 
 
 def work(kind, identifier):
-    return opaque(scope()['provider'], scope()['account_id'], kind, identifier)
+    return opaque('tmdb:%s:%s' % (kind, identifier))
 
 
 @pytest.mark.parametrize('filters, expected', [
