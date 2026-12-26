@@ -68,3 +68,46 @@ def test_ambiguous_boot_config_rejects_hardware_reboot(box, setting):
     boot.write_text(setting)
     with pytest.raises(RuntimeError, match='do not reboot'):
         guard.verify(profile, before_box_reboot=True)
+
+
+@pytest.mark.parametrize('change', [None, 'unknown_host', 'missing', 'unsafe', 'incomplete', 'duplicate'])
+def test_only_known_stock_profile_may_omit_both_vendor_controls(box, monkeypatch, change):
+    profile, mask, _, _ = box
+    mask.write_text('0')
+    xml = profile / guard.ADAPTER
+    tree = ET.parse(xml)
+    root = tree.getroot()
+    for key in ('activate_on_activity', 'action_on_explicit_standby'):
+        root.remove(root.find(f"setting[@id='{key}']"))
+    if change == 'missing':
+        root.remove(root.find("setting[@id='wakeup_cec_streaming']"))
+    if change == 'unsafe':
+        root.find("setting[@id='activate_source']").set('value', '1')
+    if change == 'incomplete':
+        ET.SubElement(root, 'setting', id='activate_on_activity', value='0')
+    if change == 'duplicate':
+        ET.SubElement(root, 'setting', id='enabled', value='0')
+    tree.write(xml)
+    monkeypatch.setattr(guard, '_stock_peripheral_settings', lambda: change != 'unknown_host', raising=False)
+    if change is None:
+        receipt = guard.verify(profile)
+        assert receipt['profile_off'] and len(receipt['profile_settings']) == 16
+    else:
+        with pytest.raises((RuntimeError, ValueError), match='CEC'):
+            guard.verify(profile)
+
+
+def test_stock_profile_needs_exact_system_files(tmp_path, monkeypatch):
+    import hashlib
+    path = tmp_path / 'peripherals.xml'
+    path.write_bytes(b'stock')
+    kodi = tmp_path / 'kodi.bin'
+    digest = hashlib.sha256(b'stock').hexdigest()
+    monkeypatch.setattr(guard, 'STOCK_FILES', {path: digest, kodi: digest})
+    assert not guard._stock_peripheral_settings()
+    kodi.write_bytes(b'custom')
+    assert not guard._stock_peripheral_settings()
+    kodi.write_bytes(b'stock')
+    assert guard._stock_peripheral_settings()
+    path.write_bytes(b'custom')
+    assert not guard._stock_peripheral_settings()

@@ -4,6 +4,7 @@ Run as root on the CoreELEC 4.9 Amlogic test box. No command opens the CEC adapt
 or sends a bus message. The normal family configuration is only ever read.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -28,6 +29,29 @@ OFF = dict.fromkeys((
 OFF.update(wake_devices='231', standby_devices='231', wake_devices_advanced='',
            standby_devices_advanced='', standby_pc_on_tv_standby='36028',
            action_on_explicit_standby='36028')
+
+# Official 21.3 Amlogic-ng rewrites the profile without the two AVdvplus options.
+# A missing setting on an unrecognised image must still stop the test.
+STOCK_OFF = {k: v for k, v in OFF.items() if k not in ('activate_on_activity', 'action_on_explicit_standby')}
+STOCK_FILES = {
+    '/usr/share/kodi/system/peripherals.xml': '0b62a8463224d56d4aa5f70eea619f6272d4ea0f02592dcad7047ceb1b1a2873',
+    '/usr/lib/kodi/kodi.bin': '855ad0dcae612ad3590b1962ef8d0239bedbc2badd28d97cc49bf79fc73e528e',
+}
+
+
+def _stock_peripheral_settings():
+    try:
+        for path, sha in STOCK_FILES.items():
+            with open(path, 'rb') as stream:
+                if hashlib.file_digest(stream, 'sha256').hexdigest() != sha:
+                    return False
+    except OSError:
+        return False
+    return True
+
+
+def _off(settings):
+    return settings == OFF or (settings == STOCK_OFF and _stock_peripheral_settings())
 
 
 def config(profile):
@@ -81,8 +105,9 @@ def boot_mask(path):
 
 def verify(profile, before_box_reboot=False):
     mask, settings, opened = device_mask(), config(profile), open_processes()
-    if settings != OFF or mask != 0 or opened:
-        raise RuntimeError(f'CEC test blocked: mask={hex(mask)}; profile_off={settings == OFF}; handles={opened}')
+    safe = _off(settings)
+    if not safe or mask != 0 or opened:
+        raise RuntimeError(f'CEC test blocked: mask={hex(mask)}; profile_off={safe}; handles={opened}')
     receipt = dict(mask=hex(mask), profile_settings=settings, profile_off=True, cec_device_open_processes=opened)
     if before_box_reboot:
         boot = boot_mask(BOOT_CONFIG)
@@ -94,7 +119,7 @@ def verify(profile, before_box_reboot=False):
 
 def disable():
     previous = device_mask()
-    if config(FAMILY) != OFF or open_processes():
+    if not _off(config(FAMILY)) or open_processes():
         raise RuntimeError('First disable the family Kodi CEC adapter and its power actions; test blocked')
     if not BACKUP.exists():
         with BACKUP.open('x') as f:
@@ -122,7 +147,7 @@ def stage(profile):
         raise RuntimeError('Unsafe CEC fixture destination')
     verify(FAMILY)
     if dest.exists():
-        if config(profile) != OFF:
+        if not _off(config(profile)):
             raise RuntimeError('Existing CEC fixture settings differ: do not start Kodi')
     else:
         # Must precede first launch: factory settings enable wake, standby and activate_source.
