@@ -163,3 +163,31 @@ def test_inline_detail_tabs_and_player_sheets_clear_control_rows():
         assert view.find('controls/include[.="LGBarrierModal"]') is not None
         assert view.find(".//include[@content='BobbiModalFace']") is not None
         assert view.find(".//animation[@condition='VideoPlayer.SubtitlesEnabled']") is not None
+
+
+def test_native_knob_is_sized_from_intrinsic_texture_heights():
+    import struct
+    slider = control(ET.parse(SKIN / 'DialogSlider.xml'), 11)
+    def dimensions(field):
+        path = SKIN.parent / 'media' / slider.findtext(field)
+        return struct.unpack('>II', path.read_bytes()[16:24])
+    h = int(slider.findtext('height'))
+    for name in ('textureslidernib', 'textureslidernibfocus'):
+        w, height = dimensions(name)
+        assert h * height / dimensions('texturesliderbar')[1] == h
+        assert 1 <= w / height <= 2
+
+
+def test_personal_icons_fit_the_updated_rail_and_toolbar_aligns_with_clock():
+    rail = control(ET.parse(SKIN / 'Custom_1197_BobbiPersonal.xml'), 9100)
+    icons = ET.parse(SKIN / 'Includes_Dialogs.xml').find("include[@name='PersonalNavGlyph']")
+    for item in icons.findall('definition/control'):
+        assert int(rail.findtext('left')) + 16 <= int(item.findtext('left')) <= int(rail.findtext('left')) + 32
+    header = ET.parse(SKIN / 'Includes_Views.xml')
+    toolbar = bounds(control(header,9050))
+    within(toolbar, 56)
+    for item in header.find("include[@name='DirectoryCounter']").iter('control'):
+        if item.get('type') == 'label':
+            within(bounds(item))
+            separate([toolbar, bounds(item)])
+            assert toolbar[1] == bounds(item)[1]

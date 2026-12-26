@@ -117,7 +117,20 @@
   <expression name="BobbiIsRetry">String.Contains(ListItem.Label,加载失败) | String.Contains(ListItem.Label,选择重试) | String.Contains(ListItem.Label,Load failed) | String.Contains(ListItem.Label,Select to retry)</expression>
   <expression name="BobbiIsCategoryGrid">Container.Content(genres) | Container.Content(years) | Container.Content(studios) | Container.Content(countries) | String.Contains(Container.FolderPath,tmdb_genres) | String.Contains(Container.FolderPath,tmdb_years) | String.Contains(Container.FolderPath,tmdb_networks) | String.Contains(Container.FolderPath,tmdb_lang) | String.Contains(Container.FolderPath,Anime_Genres) | String.Contains(Container.FolderPath,Anime_Years)</expression>
 
+  <variable name="BobbiMenuTitle">
+    <value condition="ListItem.IsParentFolder">$LOCALIZE[31484]</value>
+    <value>$INFO[ListItem.Label]</value>
+  </variable>
   <variable name="ATVMenuRowIcon">
+    <value condition="ListItem.IsParentFolder">bobbi/glass/icons/chevron-left.png</value>
+    <value condition="String.IsEqual(ListItem.Property(Bobbi.Catalog.Glyph),server)">bobbi/glass/icons/tv-outline.png</value>
+    <value condition="String.IsEqual(ListItem.Property(Bobbi.Catalog.Glyph),cloud)">bobbi/glass/icons/cloud-outline.png</value>
+    <value condition="String.IsEqual(ListItem.Property(Bobbi.Catalog.Glyph),drive)">bobbi/glass/icons/drive-outline.png</value>
+    <value condition="String.IsEqual(ListItem.Property(Bobbi.Catalog.Glyph),scan)">bobbi/glass/icons/refresh.png</value>
+    <value condition="String.IsEqual(ListItem.Property(Bobbi.Catalog.Glyph),edit)">bobbi/glass/icons/list-bullet.png</value>
+    <value condition="String.IsEqual(ListItem.Property(Bobbi.Catalog.Glyph),filter)">bobbi/glass/icons/sliders.png</value>
+    <value condition="String.IsEqual(ListItem.Property(Bobbi.Catalog.Glyph),history)">bobbi/glass/icons/clock-outline.png</value>
+    <value condition="String.IsEqual(ListItem.Property(Bobbi.Catalog.Glyph),manage)">bobbi/glass/icons/gear.png</value>
     <value condition="String.Contains(ListItem.Label,播放列表) | String.Contains(ListItem.Icon,Playlist)">bobbi/glass/icons/list-bullet.png</value>
     <value condition="String.Contains(ListItem.Label,插件) | String.Contains(ListItem.Icon,Addon)">bobbi/glass/icons/puzzle.png</value>
     <value condition="String.Contains(ListItem.Label,搜索) | String.Contains(ListItem.Label,Search)">bobbi/glass/icons/search.png</value>
@@ -460,6 +473,17 @@
   <variable name="OSDChipHint">
     <value condition="Control.HasFocus(701)">$VAR[SubtitleLabel]</value>
     <value condition="Control.HasFocus(702)">$VAR[AudioLabel]</value>
+  </variable>
+  <!-- Live player state. A saved preference and a codec label alone do
+       not establish what Kodi or the connected audio device is doing. -->
+  <variable name="BobbiActiveAudioPath">
+    <value condition="Player.Passthrough">$LOCALIZE[31948]$INFO[Player.Process(audiodecoder),  ·  ,]</value>
+    <value condition="String.StartsWith(Player.Process(audiodecoder),ff-)">$LOCALIZE[31947]  ·  $INFO[Player.Process(audiodecoder)]</value>
+    <value>$INFO[Player.Process(audiodecoder)]</value>
+  </variable>
+  <variable name="BobbiActiveVideoPath">
+    <value condition="Player.Process(videohwdecoder)">$LOCALIZE[31946]$INFO[Player.Process(videodecoder),  ·  ,]</value>
+    <value>$INFO[Player.Process(videodecoder)]</value>
   </variable>
   <variable name="AudioCodecLabel">
     <value condition="String.StartsWith(VideoPlayer.AudioCodec,aac)">AAC</value>

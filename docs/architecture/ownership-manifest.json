@@ -514,7 +514,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_ui.py",
-        "line": 717,
+        "line": 747,
         "anchor": "def manage_scope(expected, dialog=None, context=None, *, phone_launcher=None):"
       },
       "note": "Shared scope menu invokes only the explicit phone launcher; missing capability cannot create a grant. Existing phone launcher and PhoneManagement remain authorization owners."
@@ -538,7 +538,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_ui.py",
-        "line": 548,
+        "line": 578,
         "anchor": "def _open_catalog(expected, **query):"
       },
       "note": "Independent platform entry preserves synchronous ActivateWindow and the sole plugin directory renderer without importing that renderer. Saved legacy management URL compatibility remains."
@@ -586,7 +586,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/media_library_index.py",
-        "line": 902,
+        "line": 903,
         "anchor": "def batch(self, task, refs, checkpoint, scanned, descriptions=None):"
       },
       "note": "Optional sidecar uses the same scan page transaction and checkpoint, existing candidates storage, no additional writer or schema table. Selected/FileRef stay unchanged."
@@ -622,7 +622,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/media_library_index.py",
-        "line": 58,
+        "line": 59,
         "anchor": "class MediaIndex:"
       },
       "note": "Reviewed responsibility declaration: media-index.sqlite3: observations, reviews, projections, receipts. Not a runtime test result."
@@ -790,7 +790,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/media_library_index.py",
-        "line": 1465,
+        "line": 1466,
         "anchor": "def apply(self, expected, request_id, commands):"
       },
       "note": "Reviewed responsibility declaration: Preview -> transactional revalidation -> idempotent receipt -> undo. Not a runtime test result."

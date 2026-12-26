@@ -2487,3 +2487,19 @@ msgstr "波比影院"
 msgctxt "#31949"
 msgid "Organize library"
 msgstr "批量整理片库"
+
+msgctxt "#31945"
+msgid "Audio path"
+msgstr "音频处理"
+
+msgctxt "#31946"
+msgid "Hardware decoding"
+msgstr "硬件解码"
+
+msgctxt "#31947"
+msgid "Local decoding"
+msgstr "本机解码"
+
+msgctxt "#31948"
+msgid "Kodi passthrough"
+msgstr "Kodi 正在直通"

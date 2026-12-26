@@ -33,7 +33,7 @@
       <control type="group">
         <left>80</left><top>$PARAM[top]</top>
         <control type="grouplist">
-          <left>0</left><top>0</top><width>$PARAM[width]</width><height>32</height>
+          <left>0</left><top>0</top><width>$PARAM[width]</width><height>36</height>
           <orientation>horizontal</orientation><align>left</align><itemgap>10</itemgap>
           <usecontrolcoords>true</usecontrolcoords>
           <control type="label">

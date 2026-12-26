@@ -129,16 +129,16 @@
       </control>
     </control>
 
-    <!-- Outline native glyph aligned on cx=81 (x=68, w=26) matching premium TV Library left rail -->
-    <include content="PersonalNavGlyph"><param name="id" value="9111" /><param name="tab" value="resume" /><param name="icon" value="bobbi/glass/icons/clock-outline.png" /><param name="yg" value="183" /></include>
-    <include content="PersonalNavGlyph"><param name="id" value="9113" /><param name="tab" value="movies" /><param name="icon" value="bobbi/glass/icons/film-outline.png" /><param name="yg" value="258" /></include>
-    <include content="PersonalNavGlyph"><param name="id" value="9114" /><param name="tab" value="tv" /><param name="icon" value="bobbi/glass/icons/tv-outline.png" /><param name="yg" value="333" /></include>
-    <include content="PersonalNavGlyph"><param name="id" value="9115" /><param name="tab" value="favs" /><param name="icon" value="bobbi/glass/icons/heart-outline.png" /><param name="yg" value="408" /></include>
-    <include content="PersonalNavGlyph"><param name="id" value="9116" /><param name="tab" value="catalog" /><param name="icon" value="bobbi/glass/icons/stack-outline.png" /><param name="yg" value="539" /></include>
-    <include content="PersonalNavGlyph"><param name="id" value="9117" /><param name="tab" value="sources" /><param name="icon" value="bobbi/glass/icons/cloud-outline.png" /><param name="yg" value="614" /></include>
-    <include content="PersonalNavGlyph"><param name="id" value="9118" /><param name="tab" value="none" /><param name="icon" value="bobbi/glass/icons/person.png" /><param name="yg" value="742" /></include>
-    <include content="PersonalNavGlyph"><param name="id" value="9119" /><param name="tab" value="none" /><param name="icon" value="bobbi/glass/icons/folder-outline.png" /><param name="yg" value="811" /></include>
-    <include content="PersonalNavGlyph"><param name="id" value="9120" /><param name="tab" value="none" /><param name="icon" value="bobbi/glass/icons/info.png" /><param name="yg" value="880" /></include>
+    <!-- Align each icon with its row after applying the side and top safe insets. -->
+    <include content="PersonalNavGlyph"><param name="id" value="9111" /><param name="tab" value="resume" /><param name="icon" value="bobbi/glass/icons/clock-outline.png" /><param name="yg" value="180" /></include>
+    <include content="PersonalNavGlyph"><param name="id" value="9113" /><param name="tab" value="movies" /><param name="icon" value="bobbi/glass/icons/film-outline.png" /><param name="yg" value="255" /></include>
+    <include content="PersonalNavGlyph"><param name="id" value="9114" /><param name="tab" value="tv" /><param name="icon" value="bobbi/glass/icons/tv-outline.png" /><param name="yg" value="330" /></include>
+    <include content="PersonalNavGlyph"><param name="id" value="9115" /><param name="tab" value="favs" /><param name="icon" value="bobbi/glass/icons/heart-outline.png" /><param name="yg" value="405" /></include>
+    <include content="PersonalNavGlyph"><param name="id" value="9116" /><param name="tab" value="catalog" /><param name="icon" value="bobbi/glass/icons/stack-outline.png" /><param name="yg" value="536" /></include>
+    <include content="PersonalNavGlyph"><param name="id" value="9117" /><param name="tab" value="sources" /><param name="icon" value="bobbi/glass/icons/cloud-outline.png" /><param name="yg" value="611" /></include>
+    <include content="PersonalNavGlyph"><param name="id" value="9118" /><param name="tab" value="none" /><param name="icon" value="bobbi/glass/icons/person.png" /><param name="yg" value="739" /></include>
+    <include content="PersonalNavGlyph"><param name="id" value="9119" /><param name="tab" value="none" /><param name="icon" value="bobbi/glass/icons/folder-outline.png" /><param name="yg" value="808" /></include>
+    <include content="PersonalNavGlyph"><param name="id" value="9120" /><param name="tab" value="none" /><param name="icon" value="bobbi/glass/icons/info.png" /><param name="yg" value="877" /></include>
 
     <!-- Right Content Area: single on-demand 6-column 200x300 poster grid @ x=440..1840, y=160 -->
     <control type="group">

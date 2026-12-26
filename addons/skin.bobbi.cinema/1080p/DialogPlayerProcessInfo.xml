@@ -86,8 +86,8 @@
           </include>
           <include content="OSDTelemetryRow">
             <param name="label">$LOCALIZE[31012]</param>
-            <param name="value">$INFO[Player.Process(videodecoder)]</param>
-            <param name="visible">!String.IsEmpty(Player.Process(videodecoder))</param>
+            <param name="value">$VAR[BobbiActiveVideoPath]</param>
+            <param name="visible">Player.Process(videohwdecoder) | !String.IsEmpty(Player.Process(videodecoder))</param>
           </include>
           <include content="OSDTelemetryRow">
             <param name="label">$LOCALIZE[31873]</param>
@@ -224,9 +224,9 @@
           </include>
           <include content="OSDTelemetryRow">
             <param name="h">42</param>
-            <param name="label">$LOCALIZE[31886]</param>
-            <param name="value">$INFO[Player.Process(audiodecoder)]</param>
-            <param name="visible">!String.IsEmpty(Player.Process(audiodecoder))</param>
+            <param name="label">$LOCALIZE[31945]</param>
+            <param name="value">$VAR[BobbiActiveAudioPath]</param>
+            <param name="visible">Player.Passthrough | !String.IsEmpty(Player.Process(audiodecoder))</param>
           </include>
           <include content="OSDTelemetryRow">
             <param name="h">42</param>

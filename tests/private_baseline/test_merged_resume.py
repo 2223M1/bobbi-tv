@@ -567,3 +567,35 @@ def test_duplicate_titles_and_untrustworthy_episode_ids_keep_distinct_records(sc
     st.fill()
     assert st.show() == ['Same', 'Same', 'Same', 'Local']
     assert [values(row[0])['id'] for row in st.rows[:3]] == ['i1', 'i2', 'i3']
+
+
+def test_first_empty_server_snapshot_opens_the_library_without_waiting_or_readding(scene):
+    st = scene
+    st.history.set_key('jt:lfh', {})
+    st.add(items=[])
+    st.show()
+    url, card, folder = st.rows[0]
+    assert folder and url == 'plugin://plugin.video.bobbi.library/'
+    assert card.props['Bobbi.Resume.Action'] == 'library'
+    st.fill()
+    assert st.props[REV] == '7' and st.requests == ['a']
+    st.show()
+    assert st.rows[0][1].props['Bobbi.Resume.Action'] == 'library'
+    assert len(st.commands) == 1
+
+
+def test_empty_worker_only_settles_its_own_visible_loading_message(scene, monkeypatch):
+    import xbmc
+    st = scene
+    st.window = 10025
+    st.folder = 'plugin://plugin.video.bobbi/?action=continue_watching_menu'
+    st.history.set_key('jt:lfh', {})
+    st.add(items=[])
+    original = xbmc.getInfoLabel
+    monkeypatch.setattr(xbmc, 'getInfoLabel', lambda key:
+        'history_loading' if key == 'Container.Property(Bobbi.Search.State)' else original(key))
+    assert st.show('directory') == []
+    st.fill()
+    assert st.props[REV] == '7' and st.commands[-1] == 'Container.Refresh'
+    assert st.show('directory') == []
+    assert len(st.commands) == 2 and st.requests == ['a']

@@ -258,3 +258,18 @@ def test_subtitles_have_a_clear_lower_lane_and_seek_keys_keep_the_live_visit():
         assert handlers[1].text == f'RunScript(plugin.video.bobbi,bobbi_osd={action})'
     raw = ET.tostring(tray, encoding='unicode')
     assert 'ShowSubtitles' not in raw and 'SubtitleShift' not in raw
+
+
+def test_signal_panel_distinguishes_active_player_paths_from_saved_settings():
+    variables = document('Variables.xml')
+    audio = variables.find("variable[@name='BobbiActiveAudioPath']")
+    video = variables.find("variable[@name='BobbiActiveVideoPath']")
+    assert audio[0].get('condition') == 'Player.Passthrough'
+    assert video[0].get('condition') == 'Player.Process(videohwdecoder)'
+    process = document('DialogPlayerProcessInfo.xml')
+    for group, key in ((audio,'audiodecoder'), (video,'videodecoder')):
+        literal = '$INFO[Player.Process(' + key + ')]'
+        assert group[-1].text == literal and group[-1].get('condition') is None
+        assert process.find(".//param[.='$VAR[" + group.get('name') + "]']") is not None
+        for entry in group:
+            assert 'audiooutput.' not in entry.get('condition','')

@@ -112,11 +112,17 @@ def warm(params):
             return
         with closing(ResumePage(binding, window, stopped, expected=scope)) as page:
             page.read()
-            if (page.rows and page.current() and page.cache is not None
+            waiting = owner[0] == 10025 and xbmc.getInfoLabel(
+                'Container.Property(Bobbi.Search.State)') == 'history_loading'
+            if ((page.rows or (waiting and page.outcome == 'ok'))
+                    and page.current() and page.cache is not None
                     and (page.cache.written or page.cache.expires is not None) and not stopped()):
                 # The server cache belongs to emby_resume. Bumping that key
                 # would invalidate our own result and cause an endless reload.
-                bump(window, 'continue_watching')
+                if page.rows:
+                    bump(window, 'continue_watching')
+                # A confirmed empty response can retire the foreground's
+                # progress message without invalidating any Home providers.
                 if (owner[0] == 10025 and len(owner) == 2 and binding.is_current() and _surface(xbmc, xbmcgui) == owner
                         and xbmc.getCondVisibility('Window.IsTopMost(videos) + !System.HasModalDialog + !Container.Scrolling')
                         and xbmc.getInfoLabel('Container.FolderPath').startswith(

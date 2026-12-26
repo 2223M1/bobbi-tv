@@ -21,11 +21,13 @@
       <font>Head34</font><textcolor>FFFFFFFF</textcolor><align>right</align><aligny>center</aligny>
     </control>
     <control type="slider" id="11">
-      <left>48</left><top>98</top><width>1104</width><height>20</height>
+      <left>48</left><top>96</top><width>1104</width><height>24</height>
       <hitrect x="48" y="75" w="1104" h="66" />
-      <texturesliderbar border="7">bobbi/glass/osd-scrubber-track.png</texturesliderbar>
-      <textureslidernib colordiffuse="D9FFFFFF">bobbi/glass/circle-128.png</textureslidernib>
-      <textureslidernibfocus colordiffuse="FFFFFFFF">bobbi/glass/circle-128.png</textureslidernibfocus>
+      <!-- Stock Kodi scales the selector by track height / texture height.
+           The native 7 px pair keeps the handle at exactly 48 × 24. -->
+      <texturesliderbar colordiffuse="4CFFFFFF" border="10,0,10,0">bobbi/glass/progress-track.png</texturesliderbar>
+      <textureslidernib colordiffuse="D9FFFFFF">bobbi/glass/progress-nub.png</textureslidernib>
+      <textureslidernibfocus colordiffuse="FFFFFFFF">bobbi/glass/progress-nub.png</textureslidernibfocus>
     </control>
     <control type="label">
       <left>48</left><top>142</top><width>1104</width><height>32</height>

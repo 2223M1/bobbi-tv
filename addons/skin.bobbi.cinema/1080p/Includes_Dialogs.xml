@@ -958,17 +958,17 @@
     <param name="yg" />
     <definition>
       <control type="image">
-        <left>68</left><top>$PARAM[yg]</top><width>26</width><height>26</height>
+        <left>102</left><top>$PARAM[yg]</top><width>26</width><height>26</height>
         <texture colordiffuse="FF1D1D1F">$PARAM[icon]</texture>
         <visible>Control.HasFocus($PARAM[id])</visible>
       </control>
       <control type="image">
-        <left>68</left><top>$PARAM[yg]</top><width>26</width><height>26</height>
+        <left>102</left><top>$PARAM[yg]</top><width>26</width><height>26</height>
         <texture colordiffuse="FFF5F5F7">$PARAM[icon]</texture>
         <visible>!Control.HasFocus($PARAM[id]) + String.IsEqual(Window(Home).Property(BobbiPersonalTab),$PARAM[tab])</visible>
       </control>
       <control type="image">
-        <left>68</left><top>$PARAM[yg]</top><width>26</width><height>26</height>
+        <left>102</left><top>$PARAM[yg]</top><width>26</width><height>26</height>
         <texture colordiffuse="C8EBEBF5">$PARAM[icon]</texture>
         <visible>!Control.HasFocus($PARAM[id]) + !String.IsEqual(Window(Home).Property(BobbiPersonalTab),$PARAM[tab])</visible>
       </control>

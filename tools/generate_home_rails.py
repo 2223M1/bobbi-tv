@@ -697,7 +697,8 @@ def render_hero(spec, *, root=ROOT):
             _value(art, f'$INFO[{item}.Art({field})]', condition + f' + !String.IsEmpty({item}.Art({field}))')
         if rail['route'] == 'continue_watching':
             _value(art, 'bobbi/welcome-coast.jpg',
-                   condition + f' + String.IsEqual({item}.Property(Bobbi.Resume.Action),add)')
+                   condition + f' + [String.IsEqual({item}.Property(Bobbi.Resume.Action),add) | '
+                   f'String.IsEqual({item}.Property(Bobbi.Resume.Action),library)]')
         if rail['layout'] == 'wide' and _is_resume_rail(rail):
             _value(art, f'$INFO[{item}.Art(thumb)]', condition + f' + !String.IsEmpty({item}.Art(thumb))')
     for position in range(8):
@@ -729,6 +730,7 @@ def render_hero(spec, *, root=ROOT):
             status.append(f'[{condition} + !String.IsEmpty({prop})]')
             for action, glyph, label, message in (
                 ('add', 'plus', (31563, '添加来源'), (31996, '连接你的网盘、媒体服务器、本地目录或 U 盘')),
+                ('library', 'stack', (31525, '资料库'), (31857, '开始观看的影片会显示在这里。')),
                 ('retry', 'refresh', (31978, '重试'), (31579, '按确定重试')),
             ):
                 selected = f'{condition} + String.IsEqual({prop},{action})'
@@ -736,7 +738,7 @@ def render_hero(spec, *, root=ROOT):
                 _value(play_lbl, f'$LOCALIZE[{label[0]}]' if localized else label[1], selected)
                 _value(hint, f'$LOCALIZE[{message[0]}]' if localized else message[1], selected)
                 title = '$INFO[Container(%d).ListItem.Label]' % i
-                if action == 'add':
+                if action in ('add', 'library'):
                     title = '$LOCALIZE[31998]' if localized else '波比影院'
                 _value(caption, title, selected)
         _value(caption, f'{rtitle}  ·  $INFO[Container({i}).ListItem.Label]', condition)
@@ -833,7 +835,11 @@ def _append_space_item(content_node, space, visible_expr=None):
                'String.IsEqual(Container(9810).ListItem.Property(Bobbi.Resume.Action),add)')
         ET.SubElement(item, 'onclick', condition=f'{home} + [{add}]').text = (
             'RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_add_source)')
-        ET.SubElement(item, 'onclick', condition=f'{home} + ![{add}] + $EXP[BobbiHomeHasItems]').text = (
+        library = ('String.IsEqual(Control.GetLabel(9791),9810) + !Container(9810).IsUpdating + '
+                   'String.IsEqual(Container(9810).ListItem.Property(Bobbi.Resume.Action),library)')
+        ET.SubElement(item, 'onclick', condition=f'{home} + [{library}]').text = (
+            'ActivateWindow(Videos,"plugin://plugin.video.bobbi.library/",return)')
+        ET.SubElement(item, 'onclick', condition=f'{home} + ![{add}] + ![{library}] + $EXP[BobbiHomeHasItems]').text = (
             'SetFocus($VAR[HomeContentFocus])')
         ET.SubElement(item, 'onclick', condition='!' + home).text = target
     elif kind in ('window', 'plugin'):

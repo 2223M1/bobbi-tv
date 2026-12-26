@@ -284,15 +284,18 @@ def _render_listing(params, listing):
         state = 'error' if unavailable or server == 'unavailable' else 'empty'
         url, card, _ = _resume_status(state)
         if rail:
-            # A cold server has not answered yet. Never invite the user to add
-            # another source on the strength of an unfinished or failed read.
-            if state == 'error' or server == 'cold':
+            if state == 'error':
                 card.setProperty('Bobbi.Resume.Action', 'retry')
                 url = build_url('bobbi_retry_rail', rail='continue_watching')
+            elif listing.server and listing.server.cache is not None and listing.server.cache.sources:
+                # A configured server with no current progress is still usable.
+                # Opening its library must not wait for a resume refresh.
+                card.setProperty('Bobbi.Resume.Action', 'library')
+                url = 'plugin://plugin.video.bobbi.library/'
             else:
                 card.setProperty('Bobbi.Resume.Action', 'add')
                 url = build_url('bobbi_add_source')
-        directory_items.append((url, card, False))
+        directory_items.append((url, card, url == 'plugin://plugin.video.bobbi.library/'))
 
     for entry, link in page_cards:
         if listing.stopped():

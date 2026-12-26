@@ -2486,3 +2486,19 @@ msgstr ""
 msgctxt "#31949"
 msgid "Organize library"
 msgstr ""
+
+msgctxt "#31945"
+msgid "Audio path"
+msgstr ""
+
+msgctxt "#31946"
+msgid "Hardware decoding"
+msgstr ""
+
+msgctxt "#31947"
+msgid "Local decoding"
+msgstr ""
+
+msgctxt "#31948"
+msgid "Kodi passthrough"
+msgstr ""

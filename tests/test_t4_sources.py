@@ -268,11 +268,20 @@ def test_existing_add_source_entry_previews_origins_and_keeps_old_subscription(t
         confirmations.append(body)
         return True
     dialog = SimpleNamespace(select=choose, input=lambda *_: BASE, yesno=confirm, ok=lambda *a:outcomes.append(a))
+    # Run with the same explicit Kodi shutdown state even when private
+    # integration fixtures installed a general-purpose xbmc mock first.
+    stopping = [False]
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
+        Monitor=lambda: SimpleNamespace(abortRequested=lambda: stopping[0])))
     monkeypatch.setattr(library_ui.cd2_mounts, 'discover', lambda: ())
     monkeypatch.setattr(paths, 'ProfileBinding', lambda: SimpleNamespace(require_current=lambda:None))
     monkeypatch.setattr(source_library_ui, 'operation', lambda f:f(10**12, lambda:False))
     monkeypatch.setattr(ui, 'read', lambda *args:data[0])
     try:
+        stopping[0] = True
+        assert not library_ui.add_source(dialog, None, source_db)
+        assert not source_db.sources() and not confirmations
+        stopping[0] = False
         assert library_ui.add_source(dialog, None, source_db)
         assert len(source_db.sources()) == 1
         saved = source_db.source_snapshot(source_db.sources()[0].id)
