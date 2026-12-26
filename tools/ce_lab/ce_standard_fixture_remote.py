@@ -1,4 +1,4 @@
-"""Run inside Kodi: standard adapter on F9, NOT another CE hardware certificate.
+"""Run the standard adapter inside stock Kodi with isolated fixture clips.
 
 Only two local generated clips and a fresh temporary account/profile are used.
 No cinema account/history/native API or firmware changes; no global stop calls.
@@ -23,7 +23,7 @@ from bobbi_platform.kodi import standard_handoff
 from bobbi_platform.playback import selected_identity
 from lib.services.standard_playback import StandardPlayback
 
-result = dict(scope='actual standard adapter on existing F9; generated media only',
+result = dict(scope='stock Kodi standard adapter, generated media only',
               other_ce_hardware_tested=False, history=[], reports=[], used_native_api=False, samples=[])
 host = standard = None
 try:

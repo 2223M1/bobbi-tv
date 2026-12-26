@@ -1,7 +1,7 @@
 """Device subtitle evidence; explicit backed-up idle offset adjustment.
 
 Status/capture never mutate settings or playback. offset-idle changes only the
-observed F9 offset, never mode, font, styles, player, account or calibration.
+observed Kodi offset, never mode, font, styles, player, account or calibration.
 The screenshot includes GUI/subtitle overlays, not the AMLogic hardware video plane.
 """
 import argparse
@@ -16,28 +16,16 @@ ROOT = Path(__file__).resolve().parents[1]
 REMOTE = r'''
 import json, pathlib, time, urllib.request, xml.etree.ElementTree as ET
 from pathlib import Path
-def rpc(method, params=None):
-    req=urllib.request.Request('http://127.0.0.1:8080/jsonrpc', json.dumps(dict(
-        jsonrpc='2.0',id=1,method=method,params=params or {})).encode(), {'Content-Type':'application/json'})
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=4) as f:
-        value=json.load(f)
-    if 'error' in value: raise RuntimeError('RPC_FAILED')
-    return value['result']
+rpc=stock_rpc
 def current():
     players=rpc('Player.GetActivePlayers')
-    native=rpc('Player.BobiState').get('playback') or {}
-    value=dict(players=players,native={k:native.get(k) for k in (
-        'native_instance','request_id','phase','subtitle_intent','subtitle_auto_intent',
-        'subtitle_visible','subtitle_file_applied','subtitle_file_sha256','sequence','user_intent')})
-    if len(players)==1 and players[0].get('type')=='video':
-        value['player']=rpc('Player.GetProperties',dict(playerid=players[0]['playerid'],
-            properties=['time','totaltime','speed','percentage','subtitleenabled','currentsubtitle',
-                        'subtitles','currentvideostream','currentaudiostream']))
-    return value
+    video=stock_video(rpc,('time','totaltime','speed','percentage','subtitleenabled','currentsubtitle',
+                           'subtitles','currentvideostream','currentaudiostream')) if players else None
+    return dict(players=players,video=video)
 def require(row):
-    if (row['native'].get('native_instance')!=INSTANCE or row['native'].get('request_id')!=REQUEST
-            or row['native'].get('phase')!='AV_STARTED'):
-        raise RuntimeError('PLAYBACK_INSTANCE_CHANGED')
+    video=row.get('video') or {}
+    if (video.get('file_sha256')!=FILE_SHA256 or REQUEST and video.get('request_id')!=REQUEST):
+        raise RuntimeError('PLAYBACK_CHANGED')
 result=dict(before=current(),settings={})
 for name in ['subtitles.marginvertical','subtitles.align','subtitles.overridefonts','subtitles.overridestyles',
              'subtitles.overrideass','subtitles.fontsize','subtitles.fontname','subtitles.colorpick',
@@ -46,7 +34,7 @@ for name in ['subtitles.marginvertical','subtitles.align','subtitles.overridefon
     try:result['settings'][name]=rpc('Settings.GetSettingValue',dict(setting=name))['value']
     except RuntimeError:result['settings'][name]=dict(unavailable=True)
 labels=['System.ScreenWidth','System.ScreenHeight','System.ScreenResolution','Player.SubtitleDelay',
-        'Player.SubtitleOffset','VideoPlayer.Title','VideoPlayer.VideoAspect','Player.Subtitle','Skin.CurrentTheme']
+        'Player.SubtitleOffset','VideoPlayer.VideoAspect','Skin.CurrentTheme']
 result['labels']=rpc('XBMC.GetInfoLabels',dict(labels=labels))
 result['gui']=rpc('GUI.GetProperties',dict(properties=['currentwindow','currentcontrol','skin']))
 document=ET.parse('/storage/.kodi/userdata/guisettings.xml').getroot()
@@ -56,16 +44,20 @@ definition=Path('/usr/share/kodi/system/settings/settings.xml')
 if definition.is_file():
  result['position_definitions']=[ET.tostring(n,encoding='unicode') for n in ET.parse(definition).iter('setting') if n.get('id','').startswith('subtitles.pgs')]
 if OFFSET is not None:
-    assert not result['before']['players'],'PLAYBACK_ACTIVE'
-    assert result['settings']['subtitles.pgsverticalmode']==5,'MODE_CHANGED'
-    assert result['settings']['subtitles.pgsverticaloffset']==EXPECTED_OFFSET,'OFFSET_CHANGED'
+    if result['before']['players']:raise RuntimeError('PLAYBACK_ACTIVE')
+    if result['settings']['subtitles.pgsverticalmode']!=5:raise RuntimeError('MODE_CHANGED')
+    if result['settings']['subtitles.pgsverticaloffset']!=EXPECTED_OFFSET:raise RuntimeError('OFFSET_CHANGED')
     target=Path('/storage/.kodi/temp/bobbi-subtitle-layout');target.mkdir(exist_ok=True)
     backup=target/(STAMP+'-settings-before.json')
     with backup.open('x') as stream:json.dump(result['settings'],stream)
-    assert not current()['players'],'PLAYBACK_STARTED'
-    assert rpc('Settings.SetSettingValue',dict(setting='subtitles.pgsverticaloffset',value=OFFSET)) is True,'SET_FAILED'
+    for name in ('subtitles.pgsverticalmode','subtitles.pgsverticaloffset'):
+        if rpc('Settings.GetSettingValue',dict(setting=name)).get('value') != result['settings'][name]:
+            raise RuntimeError('OFFSET_CHANGED')
+    if current()['players']:raise RuntimeError('PLAYBACK_STARTED')
+    if rpc('Settings.SetSettingValue',dict(setting='subtitles.pgsverticaloffset',value=OFFSET)) is not True:
+        raise RuntimeError('SET_FAILED')
     result['offset_after']=rpc('Settings.GetSettingValue',dict(setting='subtitles.pgsverticaloffset'))['value']
-    assert result['offset_after']==OFFSET,'OFFSET_NOT_APPLIED'
+    if result['offset_after']!=OFFSET:raise RuntimeError('OFFSET_NOT_APPLIED')
     result['settings_backup']=str(backup)
 if CAPTURE:
     require(result['before'])
@@ -75,6 +67,7 @@ if CAPTURE:
     path.write_bytes(framebuffer_png())
     result['after']=current()
     require(result['after'])
+    if not stock_same(result['before']['video'],result['after']['video']):raise RuntimeError('PLAYBACK_CHANGED')
     result['image']=str(path)
     result['scope']='Displayed Kodi GUI/subtitle plane; hardware video plane not captured'
 print(json.dumps(result,ensure_ascii=True))
@@ -95,14 +88,15 @@ def main():
     p.add_argument('mode',choices=('status','capture','offset-idle'))
     p.add_argument('--transport-source',type=Path,required=True)
     p.add_argument('--output',type=Path,required=True)
-    p.add_argument('--instance')
+    p.add_argument('--file-sha256')
     p.add_argument('--request')
     p.add_argument('--brief',action='store_true')
     p.add_argument('--offset',type=int,choices=range(4))
     p.add_argument('--expect-offset',type=int,choices=range(4))
     a=p.parse_args()
-    if a.mode=='capture' and not (a.instance and a.request):
-        p.error('capture requires observed --instance and --request')
+    import re
+    if a.mode=='capture' and not re.fullmatch('[0-9a-f]{64}',a.file_sha256 or ''):
+        p.error('capture requires the observed --file-sha256')
     if a.mode=='offset-idle' and (a.offset is None or a.expect_offset is None):
         p.error('offset-idle requires --offset and the observed --expect-offset')
     if a.mode!='offset-idle' and (a.offset is not None or a.expect_offset is not None):
@@ -112,9 +106,9 @@ def main():
     m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
     stamp=str(time.time_ns())
     a.output.mkdir(parents=True,exist_ok=True)
-    values=dict(CAPTURE=a.mode=='capture',INSTANCE=a.instance,REQUEST=a.request,STAMP=stamp,
+    values=dict(CAPTURE=a.mode=='capture',FILE_SHA256=a.file_sha256,REQUEST=a.request,STAMP=stamp,
                 OFFSET=a.offset,EXPECTED_OFFSET=a.expect_offset)
-    script='\n'.join(k+'='+repr(v) for k,v in values.items())+'\n'+capture_header()+REMOTE
+    script='\n'.join(k+'='+repr(v) for k,v in values.items())+'\n'+(ROOT/'tools/ce_stock_player.py').read_text(encoding='utf-8')+'\n'+capture_header()+REMOTE
     client,wire=m.connect()
     try:
         rc,result,diagnostic=wire.readonly(client,script.encode(),deadline_seconds=35)

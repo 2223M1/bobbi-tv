@@ -171,29 +171,17 @@ def binding():
     return pid,result
 
 def rpc(method,params=None):
-    request=urllib.request.Request('http://127.0.0.1:8080/jsonrpc',
-        json.dumps(dict(jsonrpc='2.0',id=902,method=method,params=params or {})).encode(),
-        {'Content-Type':'application/json'})
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request,timeout=.8) as stream:
-        raw=stream.read(65537)
-    if len(raw)>65536:raise ValueError('RPC_LIMIT')
-    reply=json.loads(raw)
-    if 'error' in reply:raise ValueError('RPC_UNAVAILABLE')
-    return reply['result']
+    return stock_rpc(method,params,timeout=.8)
 
 def activity():
     value={}
     began=time.monotonic()
     try:
-        native=rpc('Player.BobiState').get('playback') or {}
-        player={key:native[key] for key in ('request_id','native_instance','phase','reason') if key in native}
-        # Compare opaque identities, never return a playback locator.
-        players=rpc('Player.GetActivePlayers')
-        video=[item['playerid'] for item in players if item.get('type')=='video']
-        if len(video)==1:
-            raw=rpc('Player.GetItem',dict(playerid=video[0],properties=['file']))['item'].get('file','')
-            player['file_sha256']=hashlib.sha256(raw.encode()).hexdigest() if raw else None
-            props=rpc('Player.GetProperties',dict(playerid=video[0],properties=['time','totaltime','speed','cachepercentage']))
+        observed=stock_video(rpc, ('time','totaltime','speed','cachepercentage'))
+        player={}
+        if observed:
+            player={key:observed[key] for key in ('playerid','request_id','file_sha256','evidence')}
+            props=observed['properties']
             player.update({key:props.get(key) for key in ('speed','cachepercentage')})
             for key in ('time','totaltime'):
                 t=props.get(key,{})
@@ -206,7 +194,7 @@ def activity():
         value['gui_query_ms']=(time.monotonic()-at)*1000
         value['window_id']=gui.get('currentwindow',{}).get('id')
         value['control_id']=gui.get('currentcontrol',{}).get('id')
-    except (OSError,ValueError,KeyError,TypeError):
+    except (OSError,RuntimeError,ValueError,KeyError,TypeError):
         value['player_unavailable']=True
     path=pathlib.Path('/storage/.kodi/userdata/addon_data/script.module.bobbi.platform/media-index.sqlite3')
     try:
@@ -289,7 +277,8 @@ def remote_code(args):
     fields = dict(SAMPLE_NAME=args.work, CONDITION=args.condition, SOURCE_TREE=args.source_tree,
                   DURATION=args.seconds, EXPECTED_FILE=None, CACHE_STATE=args.cache_state,
                   REPEAT=args.repeat, METRIC_SOURCES=METRIC_SOURCES)
-    return '\n'.join(key + '=' + repr(value) for key, value in fields.items()) + '\n' + REMOTE
+    common = Path(__file__).with_name('ce_stock_player.py').read_text(encoding='utf-8')
+    return '\n'.join(key + '=' + repr(value) for key, value in fields.items()) + '\n' + common + '\n' + REMOTE
 
 
 def distribution(values):
@@ -400,9 +389,9 @@ def summarize(paths, repo):
             files=sorted({row['file_sha256'] for row in players if row.get('file_sha256')}),
             speeds=sorted({row['speed'] for row in players if type(row.get('speed')) in (int,float)}),
             player_positions_seconds=[row.get('time_seconds') for row in players],
-            observed_owner_count=len({(row['request_id'],row['native_instance']) for row in players
+            observed_owner_count=len({(row['request_id'],row['file_sha256']) for row in players
                 if re.fullmatch('[0-9a-f]{32}', row.get('request_id') or '')
-                and re.fullmatch('[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', row.get('native_instance') or '')}),
+                and re.fullmatch('[0-9a-f]{64}', row.get('file_sha256') or '')}),
             player_unavailable_points=sum(bool(row.get('player_unavailable')) for row in result['samples']),
             scans_unavailable_points=sum(bool(row.get('scans_unavailable')) for row in result['samples']),
             sampling=result.get('sampling'),

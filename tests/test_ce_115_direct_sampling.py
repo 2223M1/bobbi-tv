@@ -29,7 +29,7 @@ class Observer:
         self.clock.now += .01
         if self.action:
             self.action(len(self.calls))
-        return dict(phase='OPEN', native=dict(request_id=record['request_id']))
+        return dict(phase='VIDEO_ACTIVE', video=dict(request_id=record['request_id']))
     def save(self, record):
         self.saved.append(deepcopy(record))
 
@@ -101,7 +101,7 @@ def test_identity_abort_and_schema_failures_remain_fatal(monkeypatch, error):
     assert result['sampling']['stopped_reason'] == 'fatal_error' and result['sampling']['has_gaps']
 
 
-@pytest.mark.parametrize('channel', ['owner', 'native', 'active_players'])
+@pytest.mark.parametrize('channel', ['owner', 'item', 'active_players'])
 def test_snapshot_timeout_identifies_read_channel_without_control_calls(channel):
     runtime = kodi.Runtime.__new__(kodi.Runtime)
     calls = []
@@ -110,16 +110,21 @@ def test_snapshot_timeout_identifies_read_channel_without_control_calls(channel)
         if name == channel:
             raise TimeoutError('private response')
         return {}
-    runtime.protocol = SimpleNamespace(call=lambda value: read('owner') if value == {'operation': 'snapshot'}
-                                       else pytest.fail('No mutating owner operation'))
-    runtime.rpc = lambda method: read({'Player.BobiState': 'native', 'Player.GetActivePlayers': 'active_players'}[method])
+    runtime.dispatch = lambda operation: read('owner') if operation == 'snapshot' else pytest.fail('Unexpected write')
+    def rpc(method, params=None):
+        if method == 'Player.GetActivePlayers':
+            read('active_players')
+            return [dict(type='video', playerid=1)]
+        assert method == 'Player.GetItem'
+        return read('item')
+    runtime.rpc = rpc
     with pytest.raises(kodi.SampleReadUnavailable) as caught:
         runtime.view(kodi.sample_read)
     assert caught.value.evidence['channel'] == channel
     assert calls.count(channel) == 1
 
 
-def test_entry_with_gaps_opens_and_stops_once_and_is_not_clean_completion(monkeypatch):
+def test_entry_with_gaps_opens_once_and_never_automatically_stops(monkeypatch):
     clock = Clock()
     monkeypatch.setattr(kodi.time, 'monotonic', clock.monotonic)
     observer = Observer(clock, lambda count: unavailable() if count == 2 else None)
@@ -136,7 +141,8 @@ def test_entry_with_gaps_opens_and_stops_once_and_is_not_clean_completion(monkey
     monkeypatch.setattr(kodi, 'perform_start', start)
     monkeypatch.setattr(kodi, 'target_evidence', lambda target: {})
     kodi.kodi_entry(dict(run_id='b' * 32, request_id='a' * 32, target={}, inspection={}, duration=10), '/unused')
-    assert opens == [1] and stops == [1]
+    assert opens == [1] and not stops
+    assert observer.saved[-1]['stop_state'] == 'operator_only'
     assert observer.saved[-1]['state'] == 'completed_with_gaps'
     assert observer.saved[-1]['sampling']['error_points'] == 1
     assert observer.saved[-1]['product_proof'] is False and observer.saved[-1]['retry_allowed'] is False

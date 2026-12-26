@@ -24,6 +24,7 @@ def diagnostic_scope(path, request):
     rid = lambda item: isinstance(item,str) and re.fullmatch('[0-9a-f]{32}',item) is not None
     sha = lambda item: isinstance(item,str) and re.fullmatch('[0-9a-f]{64}',item) is not None
     native = value.get('native_instance') if isinstance(value,dict) else None
+    stock = isinstance(value,dict) and value.get('tool_revision') == 13
     owner = value.get('owner_context') or {} if isinstance(value,dict) else {}
     identity = value.get('file_identity') if isinstance(value,dict) else None
     binding = re.fullmatch(r'transport:([0-9a-f]{64})\|diagnostic:([0-9a-f]{64})\|transport:([0-9a-f]{64})',
@@ -31,8 +32,9 @@ def diagnostic_scope(path, request):
     if not (isinstance(value,dict) and type(value.get('schema')) is int and value['schema']==1
             and value.get('operation')=='start' and rid(value.get('run_id'))
             and rid(request) and value.get('request_id')==request
-            and isinstance(native,str) and re.fullmatch('[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}',native)
-            and type(value.get('tool_revision')) is int and value['tool_revision'] in (4,5,6,7,8,9,10,11,12)
+            and ((stock and native is None and sha(value.get('file_sha256')))
+                 or (not stock and isinstance(native,str) and re.fullmatch('[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}',native)))
+            and type(value.get('tool_revision')) is int and value['tool_revision'] in (4,5,6,7,8,9,10,11,12,13)
             and value.get('route') in ('direct','sharestream','sharestream-open-range','sharestream-open-range-microbatch',
                                       'sharestream-open-range-bound-guard','sharestream-block-startup-1m',
                                       'sharestream-block-timing')
@@ -44,8 +46,9 @@ def diagnostic_scope(path, request):
             and value.get('state') in ('observing','completed','completed_with_gaps','stop_unconfirmed','unconfirmed')
             and value.get('diagnostic_only') is True and value.get('product_proof') is False
             and value.get('retry_allowed') is False and value.get('open_call_returned') is True
-            and isinstance(owner,dict) and owner.get('request_id')==request and rid(owner.get('boot_id'))
-            and type(owner.get('epoch')) is int and owner['epoch']>=0
+            and isinstance(owner,dict) and owner.get('request_id')==request
+            and (set(owner)=={'request_id'} if stock else
+                 (rid(owner.get('boot_id')) and type(owner.get('epoch')) is int and owner['epoch']>=0))
             and sha(value.get('url_sha256')) and binding and binding[3]==value['url_sha256']
             and isinstance(value.get('samples'),list) and 1<=len(value['samples'])<=1000):
         raise ValueError('DIAGNOSTIC_RECEIPT_INVALID')
@@ -53,10 +56,10 @@ def diagnostic_scope(path, request):
     for sample in value['samples']:
         if not isinstance(sample,dict):
             raise ValueError('DIAGNOSTIC_RECEIPT_INVALID')
-        seen = sample.get('native')
+        seen = sample.get('video' if stock else 'native')
         if seen is not None:
             if not (isinstance(seen,dict) and seen.get('request_id')==request
-                    and seen.get('native_instance')==native):
+                    and (seen.get('file_sha256')==value['file_sha256'] if stock else seen.get('native_instance')==native)):
                 raise ValueError('DIAGNOSTIC_RECEIPT_INVALID')
             matched = True
     if not matched:
@@ -67,7 +70,8 @@ def diagnostic_scope(path, request):
     expected_mode=modes.get(value['route'])
     if expected_mode is not None and value.get('transport_diagnostic')!={'mode':expected_mode,'seconds':60}:
         raise ValueError('DIAGNOSTIC_RECEIPT_INVALID')
-    return dict(run_id=value['run_id'],request_id=request,native_instance=native,
+    return dict(run_id=value['run_id'],request_id=request,
+        **({'file_sha256': value['file_sha256']} if stock else {'native_instance': native}),
         route=value['route'],tool_revision=value['tool_revision'],transport_sha256=value['url_sha256'],
         request_sha256=hashlib.sha256(request.encode('ascii')).hexdigest()[:16],
         file_identity_sha256=hashlib.sha256(identity.encode('utf-8')).hexdigest(),
@@ -105,8 +109,8 @@ def selected_observation(value):
         elif safe.get('request')!=DIAGNOSTIC['request_sha256']:return None
     return dict(event='share_read',**safe)
 def diagnostic_line(line):
-    matched=[key for key,value in (('request',REQUEST),('native_instance',DIAGNOSTIC['native_instance']),
-                ('transport',DIAGNOSTIC['transport_sha256'])) if exact_token(line,value)]
+    matched=[key for key,value in (('request',REQUEST),('native_instance',DIAGNOSTIC.get('native_instance')),('file_sha256',DIAGNOSTIC.get('file_sha256')),
+                ('transport',DIAGNOSTIC['transport_sha256'])) if value and exact_token(line,value)]
     if not matched:return None
     # Free text may contain filenames/accounts even after URL substitution.
     # Emit only fixed marker names and scoped IDs, never the raw diagnostic line.

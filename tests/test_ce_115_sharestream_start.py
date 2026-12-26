@@ -8,7 +8,7 @@ from types import MethodType, SimpleNamespace
 
 import pytest
 
-from test_ce_115_direct_start import FakeRuntime, REQUEST, INSTANCE, kodi, driver, shared
+from test_ce_115_direct_start import FakeRuntime, REQUEST, kodi, driver, shared
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'addons/script.module.bobbi.core/lib'))
@@ -113,7 +113,7 @@ def test_sharestream_open_timeout_is_not_replayed(share):
 def test_resolve_to_observed_av_includes_pre_play_time_for_both_routes(monkeypatch):
     monkeypatch.setattr(kodi.time, 'monotonic', lambda: 120.0)
     monkeypatch.setattr(kodi, 'Path', lambda path: SimpleNamespace(read_text=lambda: ''))
-    row = dict(request_id=REQUEST, native_instance=INSTANCE, file_identity='identity', phase='AV_STARTED')
+    row = dict(request_id=REQUEST, playerid=1, file_sha256='a' * 64)
     view = ({'boot_id': 'boot', 'epoch': 2, 'desired': {'request_id': REQUEST, 'cancelled': False}},
             {'playback': row}, [{'playerid': 1}])
     def rpc(method, params):
@@ -124,7 +124,7 @@ def test_resolve_to_observed_av_includes_pre_play_time_for_both_routes(monkeypat
         return {}
     runtime = SimpleNamespace(view=lambda reader=None: deepcopy(view), rpc=rpc)
     for route in ('direct', 'sharestream'):
-        record = dict(request_id=REQUEST, file_identity='identity', route=route,
+        record = dict(request_id=REQUEST, file_sha256='a' * 64, route=route,
             owner_context={'boot_id': 'boot', 'epoch': 2}, resolve_began=100., play_issued_at=110.)
         kodi.Runtime.sample(runtime, record)
         assert record['resolve_to_av_observed_seconds'] == 20

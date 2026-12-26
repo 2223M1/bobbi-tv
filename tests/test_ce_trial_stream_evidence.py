@@ -53,13 +53,15 @@ def test_capture_keeps_audio_subtitle_and_enabled_state_in_compact_trace():
 
 def test_file_hash_is_bound_to_same_request_and_detects_changed_exact_file():
     namespace = functions({'state'})
-    desired = dict(request_id='a' * 32, file_bound=True, file_identity='private-exact-file')
-    record = dict(request_id=desired['request_id'])
-    namespace.update(hashlib=hashlib, snapshot=lambda: dict(desired=desired),
-        rpc=lambda _: {}, save=lambda _: None)
+    record = dict(request_id='a' * 32)
+    media = {'item': {'file': 'private-exact-file', 'uniqueid': {'bobbi_request': record['request_id']}}}
+    exec((Path(__file__).resolve().parents[1]/'tools/ce_stock_player.py').read_text(encoding='utf-8'), namespace)
+    namespace.update(snapshot=lambda: dict(desired=dict(request_id=record['request_id'])),
+        rpc=lambda method,*args: [{'type':'video','playerid':1}] if method=='Player.GetActivePlayers' else media,
+        save=lambda _: None)
     namespace['state'](record)
-    assert record['file_identity_sha256'] == hashlib.sha256(desired['file_identity'].encode()).hexdigest()
+    assert record['file_sha256'] == hashlib.sha256(b'private-exact-file').hexdigest()
     assert 'private' not in json.dumps(record)
-    desired['file_identity'] = 'different'
-    with pytest.raises(AssertionError, match='TRIAL_FILE_CHANGED'):
+    media['item']['file'] = 'different'
+    with pytest.raises(RuntimeError, match='TRIAL_FILE_CHANGED'):
         namespace['state'](record)

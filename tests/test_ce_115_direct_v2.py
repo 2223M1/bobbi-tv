@@ -66,6 +66,25 @@ def inspection(evidence):
     return remote.inspect(evidence['root'], evidence['target'], lambda: evidence['account'])
 
 
+def test_stock_receipt_binds_catalog_pointer_from_exact_request_and_history(evidence):
+    result = evidence['receipt']['result']
+    record = result['record']
+    expected = record.pop('selection_identity')
+    record['file_sha256'] = 'a' * 64
+    result['samples'] = [dict(phase='VIDEO_ACTIVE', video=dict(
+        request_id=record['request_id'], file_sha256=record['file_sha256']))]
+    evidence['baseline'].write_text(json.dumps(evidence['receipt']))
+    target = trial.target_from_baseline(evidence['baseline'], version=2)
+    assert target['selection_identity'] == 'observed:' + record['file_sha256']
+    reviewed = remote.inspect(evidence['root'], target, lambda: evidence['account'])
+    assert reviewed['selection_identity'] == expected
+    assert reviewed['baseline_sha256'] == target['baseline_sha256']
+    result['samples'][0]['video']['request_id'] = 'd' * 32
+    evidence['baseline'].write_text(json.dumps(evidence['receipt']))
+    with pytest.raises(remote.DiagnosticError, match='TARGET_INVALID'):
+        trial.target_from_baseline(evidence['baseline'], version=2)
+
+
 def test_v2_receipt_pins_hash_not_display_size_and_v1_still_rejects_other_media(evidence):
     target = evidence['target']
     assert target['size'] is None and target['media'] == 'tv:27660:1:1'

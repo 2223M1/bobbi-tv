@@ -182,7 +182,7 @@ def _selection_process(value):
 
 
 def _tracks(samples, expected):
-    av = [row for row in samples if type(row) is dict and row.get('phase') == 'AV_STARTED']
+    av = [row for row in samples if type(row) is dict and row.get('phase') in ('AV_STARTED', 'VIDEO_ACTIVE')]
     if not av:
         return False
     def contains(actual, required):
@@ -242,15 +242,18 @@ def summarize(manifest_path, repo):
                 row['reasons'].append('FIXED_START_UNPROVEN')
             if (record.get('exact_source_key_requested') is not True
                     or record.get('selected_source_key_sha256') != expected['source_key_sha256']
+                    or ('file_sha256' in record and record['file_sha256'] != expected['file_identity_sha256'])
                     or record.get('file_identity_sha256') != expected['file_identity_sha256']):
                 row['reasons'].append('FIXED_FILE_UNPROVEN')
             samples = value.get('samples')
             if type(samples) is not list or len(samples) > 1000 or not _tracks(samples, expected):
                 row['reasons'].append('FIXED_TRACKS_UNPROVEN')
+            stock = 'file_sha256' in record
+            ref = ('video', 'file_sha256') if stock else ('native', 'native_instance')
             if (type(samples) is not list or not samples or any(type(item) is not dict or
-                    (item.get('phase') == 'AV_STARTED' and any(
-                        _mapping(item.get('native')).get(key) != record.get(key)
-                        for key in ('request_id', 'native_instance'))) for item in samples)):
+                    (item.get('phase') in ('VIDEO_ACTIVE', 'AV_STARTED') and any(
+                        _mapping(item.get(ref[0])).get(key) != record.get(key)
+                        for key in ('request_id', ref[1]))) for item in samples)):
                 row['reasons'].append('STARTUP_OWNER_UNPROVEN')
             elapsed = record.get('select_to_av_observed_seconds')
             row['select_to_av_observed_upper_bound_seconds'] = elapsed if _number(elapsed) else None
@@ -280,11 +283,13 @@ def summarize(manifest_path, repo):
             if not process or not _selection_process(selection_process) or selection_process != process:
                 row['reasons'].append('SELECTION_PROCESS_UNPROVEN')
             samples = measured.get('samples', [])
-            owner = record.get('request_id'), record.get('native_instance')
+            key = 'file_sha256' if 'file_sha256' in record else 'native_instance'
+            owner = record.get('request_id'), record.get(key)
+            pattern = '[0-9a-f]{64}' if key == 'file_sha256' else '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
             if (not _hash(owner[0], 32) or type(owner[1]) is not str
-                    or not re.fullmatch('[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', owner[1]) or type(samples) is not list
+                    or not re.fullmatch(pattern, owner[1]) or type(samples) is not list
                     or not samples or any(type(item) is not dict or item.get('player_unavailable')
-                        or (_mapping(item.get('player')).get('request_id'), _mapping(item.get('player')).get('native_instance')) != owner
+                        or (_mapping(item.get('player')).get('request_id'), _mapping(item.get('player')).get(key)) != owner
                         for item in samples)):
                 row['reasons'].append('METRICS_OWNER_UNPROVEN')
             at, began = record.get('selected_at'), measured.get('monotonic_started')

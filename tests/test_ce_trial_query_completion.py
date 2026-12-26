@@ -157,7 +157,7 @@ def run_start_branch(tmp_path, operation='start', first=None, final=None):
     scope.update(NAME='fixture', OP=operation, TESTS={'fixture': TEST}, record_path=path,
         PICKER=True, ORDINARY_UI=True, START_OVER=False, RESUME_PERCENT=None,
         json=json, urlencode=urlencode, snapshot=lambda: {}, can_start_trial=lambda _: True,
-        trial_metadata=lambda _: {'verified': True}, prepare_home=lambda _: dict(generation=1, intent=0),
+        trial_metadata=lambda _: {'verified': True}, prepare_home=lambda _: dict(window=10000, control=10),
         assert_picker_idle=lambda _: None, gui_observation=observe,
         rpc=lambda method: [] if method == 'Player.GetActivePlayers' else pytest.fail(method),
         sample=lambda _: dict(labels={'Window.Property(source_count)': '0',
@@ -207,7 +207,7 @@ def test_final_guarded_view_not_loop_break_or_old_sample_decides_completion(tmp_
 
 
 def test_replaced_picker_guard_remains_fail_closed_after_successful_launch(tmp_path):
-    scope, state, code = run_start_branch(tmp_path, final=dict(view(), generation=3))
+    scope, state, code = run_start_branch(tmp_path, final=dict(view(), window=13002, visible=[13002]))
     with pytest.raises(AssertionError, match='PICKER_REPLACED'):
         exec(code, scope)
     assert len(state['launches']) == 1 and not state['printed']

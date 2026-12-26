@@ -1,4 +1,4 @@
-"""Ordinary UI tests for previously untested works, with native owner guards."""
+"""Ordinary UI tests for previously untested works, with stock Kodi observations."""
 import argparse
 import hashlib
 import importlib.util
@@ -23,8 +23,12 @@ def remote_code(parameters):
         raise ValueError('TRIAL_LOCAL_OPERATION')
     injected = dict(parameters, TESTS=cases['works'],
         OPERATIONS=[value for value in cases['operations'] if value not in cases['local_operations']])
-    return '\n'.join(key+'='+repr(value) for key,value in injected.items())+'\n'+(
-        ROOT/'tools/ce_trial_remote.py').read_text(encoding='utf-8')
+    modules = ['ce_stock_player.py']
+    if parameters['OP'] == 'stop':
+        modules.append('ce_stock_control.py')
+    modules.append('ce_trial_remote.py')
+    return '\n'.join(key+'='+repr(value) for key,value in injected.items())+'\n'+'\n'.join(
+        (ROOT / 'tools' / name).read_text(encoding='utf-8') for name in modules)
 
 
 def decode_trace(raw, descriptor, expected_path, work, retained=False):
@@ -78,43 +82,16 @@ def query_exit_code(result):
 
 
 def stop_exit_code(result):
-    """Exit 0 needs the retained original-command receipt, never global idle."""
-    evidence = result.get('stop')
-    if not isinstance(evidence, dict):
-        return 1 if result.get('stopped') is False else 2
-    receipt = evidence.get('receipt')
-    receipt = receipt if isinstance(receipt, dict) else {}
-    if receipt.get('status') in ('rejected', 'failed') or evidence.get('admission_status') in ('rejected', 'failed'):
+    """0 = accepted followed by observed idle, never proof of why playback stopped."""
+    scope = result.get('scope')
+    if result.get('state') == 'action_rejected' or result.get('stopped') is False:
         return 1
-    try:
-        original = evidence['original']
-        command, trial = original['command'], original['trial']
-        expected = command['expected']
-        counters = ('epoch', 'selection_epoch', 'expected_sequence', 'user_intent', 'subtitle_intent', 'audio_intent')
-        fields = {'boot_id', 'request_id', 'native_instance', 'file_sha256', *counters}
-        digest = hashlib.sha256(json.dumps(original, ensure_ascii=True,
-            sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-        if (type(evidence.get('schema')) is int and evidence['schema'] == 1
-                and type(original.get('schema')) is int and original['schema'] == 1
-                and set(original) == {'schema', 'trial', 'command'}
-                and set(command) == {'expected', 'command_id', 'action', 'params'}
-                and command['action'] == 'user_stop' and command['params'] == {}
-                and re.fullmatch('[0-9a-f]{32}', command['command_id'])
-                and set(expected) == fields
-                and all(type(expected[key]) is int and 0 <= expected[key] < 2**53 for key in counters)
-                and all(re.fullmatch('[0-9a-f]{32}', expected[key]) for key in ('boot_id', 'request_id'))
-                and re.fullmatch('[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', expected['native_instance'])
-                and re.fullmatch('[0-9a-f]{64}', expected['file_sha256'])
-                and trial['name'] == result['name']
-                and all(expected[source] == trial[target] for source, target in (
-                    ('request_id', 'request_id'), ('native_instance', 'native_instance'),
-                    ('file_sha256', 'file_identity_sha256')))
-                and evidence['journal_sha256'] == digest
-                and evidence['original_receipt_verified'] is True and result.get('stopped') is True
-                and receipt == {'command_id': command['command_id'], 'status': 'applied'}):
-            return 0
-    except (KeyError, TypeError, ValueError, AttributeError):
-        pass
+    if (result.get('atomic_instance_bound') is False and result.get('retry_allowed') is False
+            and result.get('state') == 'idle_observed' and result.get('acknowledged') is True
+            and result.get('idle_observed') is True and isinstance(scope, dict)
+            and re.fullmatch('[0-9a-f]{32}', str(scope.get('request_id')))
+            and re.fullmatch('[0-9a-f]{64}', str(scope.get('file_sha256')))):
+        return 0
     return 2
 
 
@@ -137,6 +114,8 @@ def result_exit_code(result, remote_code=0, diagnostic=False, operation=None, tr
         return stop_exit_code(result)
     # Older retained stop/cancel envelopes did not include operation. Honor
     # their explicit failures too, without applying playback gates to cards.
+    if operation == 'next_watch' and result.get('causal_handoff_verified') is False:
+        return 1 if result.get('acquisition_gaps') else 2
     fields = {'select': 'selected', 'observe': 'passed', 'cancel': 'cancelled', 'next_watch': 'passed'}
     required = fields.get(operation)
     if required and result.get(required) is not True:
@@ -162,7 +141,7 @@ def build_parser():
     parser=argparse.ArgumentParser()
     cases = trial_cases()
     parser.add_argument('work',choices=tuple(cases['works']))
-    parser.add_argument('operation',choices=cases['operations'], help='start/requery exit 0 requires a completed error-free query (empty is valid), exit 1 means failure, exit 2 means unproved completion; launch acceptance is retained separately. stop persists one original scoped command before sending, repeats only read its receipt: exit 0 means original receipt applied (not global idle), exit 1 explicit failure, exit 2 unproved including connection/response loss; never resend or refresh expected. Cleanup attention is separate and cannot retract an obtained original receipt. seek/manual_off/font_switch record read-only NOT TESTED evidence (exit 2); they never issue unguarded controls')
+    parser.add_argument('operation',choices=cases['operations'], help='start/requery exit 0 requires a completed error-free query (empty is valid), exit 1 means failure, exit 2 means unproved completion; launch acceptance is retained separately. stop explicitly controls only a rechecked stock item and never retries. Idle is not terminal cause evidence. next_watch records changes without claiming causal attribution. For attended controls see ce_attended_player_action.py')
     parser.add_argument('--transport-source',type=Path)
     parser.add_argument('--output-dir',type=Path,default=ROOT/'review-evidence')
     parser.add_argument('--run-id',default='20261020',help='Fresh retained device trial directory; old default remains compatible')
@@ -263,7 +242,7 @@ def main():
     display = dict(value)
     if args.brief:
         display['result'] = {key: result[key] for key in ('name','operation','error','reason','selected',
-            'stopped','stop','cancelled','passed','trace_passed','trace_health','trace_coverage','wall_seconds',
+            'idle_observed','acknowledged','scope','cancelled','passed','trace_passed','trace_health','trace_coverage','wall_seconds',
             'play_seconds','state','cards','launch_accepted','query') if key in result}
         display['result']['last_sample'] = (result.get('samples') or [result.get('sample')])[-1]
         display['result']['select_to_av_observed_seconds'] = (result.get('record') or {}).get('select_to_av_observed_seconds')

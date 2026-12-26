@@ -45,7 +45,7 @@ def start_code(parameters):
                       tool_revision=TOOL_REVISION)
     root = Path(__file__).resolve().parent
     files = {name: (root / name).read_text(encoding='utf-8') for name in
-             ('ce_115_direct_remote.py', 'ce_115_direct_kodi.py')}
+             ('ce_115_direct_remote.py', 'ce_115_direct_kodi.py', 'ce_stock_player.py')}
     files['run.py'] = ('import sys\nsys.dont_write_bytecode=True\nfrom ce_115_direct_kodi import kodi_entry\n'
         'kodi_entry(' + repr(parameters) + ', ' + repr('/tmp/bobbi-115-direct-' + parameters['run_id']) + ')\n')
     return ('import json,os,pathlib,shutil,subprocess\n'
@@ -113,16 +113,30 @@ def fetch_result(source, receipt):
 
 
 def stop_code(receipt):
+    """One explicitly attended action, never reexecute old code from a trial folder."""
     import re
+    from ce_stock_control import control_source
+    from ce_stock_player import stock_source
     shared.require(all(re.fullmatch('[0-9a-f]{32}', str(receipt.get(k))) for k in ('run_id', 'request_id'))
-        and re.fullmatch('[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', str(receipt.get('native_instance'))),
-        'OTHER_INSTANCE')
-    params = {key: receipt[key] for key in ('run_id', 'request_id', 'native_instance')}
-    params['command_id'] = uuid4().hex
-    directory = '/tmp/bobbi-115-direct-' + receipt['run_id']
-    return ('import json,sys\nsys.dont_write_bytecode=True\nsys.path.insert(0,' + repr(directory) + ')\n'
-        'from ce_115_direct_kodi import standalone_stop\n'
-        'print(json.dumps(standalone_stop(' + repr(params) + ',' + repr(directory) + ')))\n')
+                   and re.fullmatch('[0-9a-f]{64}', str(receipt.get('file_sha256'))), 'OTHER_INSTANCE')
+    scope = {key: receipt[key] for key in ('run_id', 'request_id', 'file_sha256')}
+    return stock_source() + control_source() + '\nscope=' + repr(scope) + '\n' + r'''
+folder = Path('/tmp/bobbi-115-direct-' + scope['run_id'])
+if folder.is_symlink() or not folder.is_dir(): raise ValueError('DIAGNOSTIC_SCOPE')
+source = folder/'result.json'
+if source.is_symlink() or not source.is_file() or source.stat().st_size > 2*1024**2: raise ValueError('DIAGNOSTIC_SCOPE')
+record = json.loads(source.read_bytes())
+if not all(record.get(k)==v for k,v in scope.items()): raise ValueError('DIAGNOSTIC_SCOPE')
+marker = folder/'attended-stop.json'
+with marker.open('x') as stream:
+    import os
+    json.dump(dict(state='unconfirmed', retry_allowed=False), stream)
+    stream.flush()
+    os.fsync(stream.fileno())
+answer = stock_action(stock_rpc, 'stop', request=scope['request_id'], file_sha256=scope['file_sha256'])
+marker.write_text(json.dumps(answer))
+print(json.dumps(answer))
+'''
 
 
 def run_once(source, output, parameters, sender=driver.dispatch):
@@ -164,7 +178,12 @@ def main():
         if args.operation == 'start':
             shared.require(args.attended and args.baseline and args.inspection and not args.receipt, 'DIAGNOSTIC_SCOPE')
             target = driver.target_from_baseline(args.baseline, args.target_version)
-            inspection = checked_inspection(json.loads(args.inspection.read_text(encoding='utf-8')), target)
+            inspection = json.loads(args.inspection.read_text(encoding='utf-8'))
+            if target['selection_identity'].startswith('observed:'):
+                shared.require(isinstance(inspection, dict) and
+                    str(inspection.get('selection_identity')).startswith('transport:'), 'INSPECT_CHANGED')
+                target = dict(target, selection_identity=inspection['selection_identity'])
+            inspection = checked_inspection(inspection, target)
             target = dict(target, size=inspection['size'])
             result = run_once(args.transport_source, args.output, dict(run_id=uuid4().hex, request_id=uuid4().hex,
                 target=target, inspection=inspection, duration=args.duration, route=args.route))
@@ -185,7 +204,7 @@ def main():
             args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         print(json.dumps(dict(evidence=str(args.output), state=result.get('state'),
                              run_id=result.get('run_id'), retry_allowed=False)))
-        return 0 if result.get('state') in ('launched', 'completed', 'stopped') else 1
+        return 0 if result.get('state') in ('launched', 'completed', 'idle_observed') else 1
     except Exception as error:
         print(json.dumps(dict(evidence=str(args.output), retry_allowed=False, **shared.safe_error(error))))
         return 1

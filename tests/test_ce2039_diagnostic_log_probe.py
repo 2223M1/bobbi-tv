@@ -36,6 +36,18 @@ def scope_for(tmp_path,value=None,request=REQUEST):
     return probe.diagnostic_scope(path,request)
 
 
+def test_stock_receipt_uses_request_and_file_digest_without_an_instance_claim(tmp_path):
+    value = receipt()
+    value.pop('native_instance')
+    value.update(tool_revision=13, owner_context={'request_id': REQUEST}, file_sha256='1' * 64,
+                 samples=[dict(phase='VIDEO_ACTIVE', video=dict(request_id=REQUEST, file_sha256='1' * 64))])
+    result = scope_for(tmp_path, value)
+    assert result['file_sha256'] == '1' * 64 and 'native_instance' not in result
+    value['samples'][0]['video']['file_sha256'] = '2' * 64
+    with pytest.raises(ValueError, match='DIAGNOSTIC_RECEIPT_INVALID'):
+        scope_for(tmp_path, value)
+
+
 def test_full_old_receipt_is_accepted_without_rewriting_historical_stop_field(tmp_path):
     value=receipt();scope=scope_for(tmp_path,value)
     assert scope['transport_sha256']==TRANSPORT and scope['request_id']==REQUEST

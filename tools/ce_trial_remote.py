@@ -12,6 +12,8 @@ from urllib.parse import urlencode, parse_qsl, urlsplit
 import urllib.request
 
 RUN_ID=globals().get('RUN_ID', '20261020')
+if not __debug__:
+    raise RuntimeError('TRIAL_REQUIRES_RUNTIME_GUARDS')
 assert type(RUN_ID) is str and re.fullmatch('[A-Za-z0-9_-]{1,64}', RUN_ID), 'TRIAL_RUN_SCOPE'
 BASE=Path('/storage/.local/share/bobbi-private-trials')/RUN_ID
 BASE.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -25,7 +27,7 @@ def call(message):
     # Real device-local host IPC; CLI probes have no xbmcvfs interpreter.
     config=json.loads(Path('/storage/.kodi/userdata/addon_data/script.module.bobbi.platform/runtime.json').read_text())
     request=urllib.request.Request('http://127.0.0.1:%d/control'%config['port'],
-        data=json.dumps(dict(action='playback',body=message)).encode(),
+        data=json.dumps(dict(action='standard_playback',body=message)).encode(),
         headers={'Authorization':'Bearer '+config['token'],'Content-Type':'application/json'})
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request,timeout=.3) as response:
         result=json.load(response)
@@ -41,13 +43,7 @@ def call(message):
 
 
 def rpc(method, params=None):
-    request = urllib.request.Request('http://127.0.0.1:8080/jsonrpc',
-        data=json.dumps(dict(jsonrpc='2.0', id=300, method=method, params=params or {})).encode(),
-        headers={'Content-Type': 'application/json'})
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=4) as response:
-        result = json.load(response)
-    assert 'error' not in result, 'RPC_FAILURE'
-    return result['result']
+    return stock_rpc(method, params)
 
 
 def snapshot():
@@ -67,220 +63,106 @@ def state(record, require=False, observe=None):
     observe = observe or (lambda channel, read: read())
     authority = observe('OWNER_SNAPSHOT', snapshot)
     desired = authority.get('desired') or {}
-    native = observe('NATIVE_STATE', lambda: rpc('Player.BobiState'))
-    row = native.get('playback') or {}
+    players = observe('ACTIVE_PLAYERS', lambda: rpc('Player.GetActivePlayers'))
+    row = {}
+    if players:
+        if (len(players) != 1 or players[0].get('type') != 'video' or type(players[0].get('playerid')) is not int
+                or players[0].get('playertype', 'internal') != 'internal'):
+            raise RuntimeError('OTHER_PLAYBACK')
+        row = observe('PLAYER_ITEM', lambda: stock_item(rpc, players[0]['playerid']))
+        if (not row.get('request_id') or row['request_id'] != desired.get('request_id')
+                or desired.get('cancelled') is True):
+            raise RuntimeError('UNVERIFIED_REQUEST')
+        row['phase'] = 'VIDEO_ACTIVE'
     rid = desired.get('request_id')
     if not record.get('request_id') and rid and rid != record.get('prior_request'):
         record['request_id'] = rid
-        record['selection_identity'] = desired.get('selection_identity')
         save(record)
-    if record.get('request_id'):
-        assert rid == record['request_id'], 'USER_CHANGED_SELECTION'
-        identity = desired.get('file_identity')
-        if desired.get('file_bound') is True and type(identity) is str and 0 < len(identity) <= 4096:
-            digest = hashlib.sha256(identity.encode()).hexdigest()
-            assert record.get('file_identity_sha256', digest) == digest, 'TRIAL_FILE_CHANGED'
-            if record.get('file_identity_sha256') != digest:
-                record['file_identity_sha256'] = digest
-                save(record)
-    if row and row.get('phase') != 'TERMINAL':
-        assert row.get('request_id') == record.get('request_id'), 'OTHER_PLAYBACK'
-        if not record.get('native_instance'):
-            record['native_instance'] = row['native_instance']
+    if record.get('request_id') and rid != record['request_id']:
+        raise RuntimeError('USER_CHANGED_SELECTION')
+    if row:
+        if record.get('file_sha256', row['file_sha256']) != row['file_sha256']:
+            raise RuntimeError('TRIAL_FILE_CHANGED')
+        if 'file_sha256' not in record:
+            record['file_sha256'] = row['file_sha256']
+            record['file_identity_sha256'] = row['file_sha256']
+            record['first_av_observed_at'] = time.monotonic()
+            if record.get('selected_at') is not None:
+                record['select_to_av_observed_seconds'] = record['first_av_observed_at'] - record['selected_at']
             save(record)
-        assert record['native_instance'] == row['native_instance'], 'OTHER_INSTANCE'
-    if row.get('phase') == 'AV_STARTED' and 'first_av_observed_at' not in record:
-        record['first_av_observed_at'] = time.monotonic()
-        if record.get('selected_at') is not None:
-            record['select_to_av_observed_seconds'] = record['first_av_observed_at'] - record['selected_at']
-        save(record)
-    if require:
-        assert row.get('phase') == 'AV_STARTED' and record.get('native_instance') == row.get('native_instance'), 'NOT_PLAYING'
-    return authority, native, row
+    if require and not row:
+        raise RuntimeError('NOT_PLAYING')
+    return authority, players, row
 
 
 def unsupported_control_evidence(record, operation):
-    """Read-only gap receipt, never a check-then-global-write substitute.
-
-    Reviewed F9 BobbiControl accepts only stop/pause/resume. BobbiSubtitle
-    selects an index >=0 and explicitly enables visibility; it cannot hide
-    subtitles. Neither contract changes the font working set. Future protocol
-    additions require native/source review, not automatic feature guessing.
-    """
-    assert operation in ('seek', 'manual_off', 'font_switch'), 'CONTROL_SCOPE'
+    """These unattended commands lack compare-and-set on stock Kodi."""
+    if operation not in ('seek', 'manual_off', 'font_switch'):
+        raise ValueError('CONTROL_SCOPE')
     _, _, before = state(record, require=True)
-    response = rpc('JSONRPC.Introspect', {'getdescriptions': False, 'getmetadata': False})
-    methods = response.get('methods', {})
-    assert isinstance(methods, dict), 'CONTROL_SCHEMA_UNAVAILABLE'
-    evidence = {}
-    for method in ('Player.BobiControl', 'Player.BobiSubtitle', 'Player.Seek',
-                   'Player.SetSubtitle', 'Settings.SetSettingValue'):
-        schema = methods.get(method, {})
-        params = schema.get('params', []) if isinstance(schema, dict) else []
-        assert isinstance(params, list) and len(params) <= 32, 'CONTROL_SCHEMA_UNAVAILABLE'
-        fields = {}
-        for row in params:
-            if not isinstance(row, dict) or not isinstance(row.get('name'), str):
-                raise AssertionError('CONTROL_SCHEMA_UNAVAILABLE')
-            fields[row['name']] = {key: row[key] for key in ('type', 'minimum', 'maximum', 'enum') if key in row}
-        evidence[method] = fields
+    methods = rpc('JSONRPC.Introspect', {'getdescriptions': False, 'getmetadata': False}).get('methods')
+    if not isinstance(methods, dict):
+        raise ValueError('CONTROL_SCHEMA_UNAVAILABLE')
+    visible = {key: key in methods for key in ('Player.Seek', 'Player.SetSubtitle', 'Settings.SetSettingValue')}
     _, _, after = state(record, require=True)
-    assert (before['native_instance'], before['request_id']) == (after['native_instance'], after['request_id']), 'OTHER_INSTANCE'
+    if before != after:
+        raise RuntimeError('PLAYBACK_CHANGED')
     return dict(state='not_tested', passed=None, operation=operation, mutation_performed=False,
-        reason='NO_REVIEWED_EXPECTED_INSTANCE_' + operation.upper(),
-        native_instance=after['native_instance'], request_id=after['request_id'],
-        observed_protocol=evidence,
-        note='Unconditional player-id/settings RPC and UI actions are intentionally not substituted; no playback or font setting was changed.')
+                reason='ATTENDED_CONTROL_REQUIRED', request_id=after['request_id'], file_sha256=after['file_sha256'],
+                observed_protocol=visible, atomic_instance_bound=False)
 
 
 def cancel_pending(record):
-    """One owned cancellation, followed by same-generation state confirmation.
-
-    Do not send global Back then cancel again: the UI can already have cancelled
-    or failed this request. A second false reply is not evidence it stayed live.
-    """
-    authority, _, row = state(record)
+    """Cancel this standard request only. Never stop an active Kodi player."""
+    authority, players, row = state(record)
     desired = authority.get('desired') or {}
-    assert record.get('request_id') and desired.get('request_id') == record['request_id'], 'USER_CHANGED_SELECTION'
-    assert row.get('phase') != 'AV_STARTED', 'USE_OWNED_STOP_FOR_ACTIVE_PLAYBACK'
-    context = {key: authority[key] for key in ('boot_id', 'epoch')}
-    context['request_id'] = record['request_id']
+    request = record.get('request_id')
+    if not request or desired.get('request_id') != request:
+        raise RuntimeError('USER_CHANGED_SELECTION')
+    if row or players or rpc('Player.GetActivePlayers'):
+        raise RuntimeError('ACTIVE_PLAYER')
     if desired.get('cancelled') is not True:
-        call(dict(context, operation='cancel'))
-        after = snapshot()
-    else:
-        after = authority
-    assert all(after.get(key) == context[key] for key in ('boot_id', 'epoch')), 'OWNER_CHANGED'
-    current = after.get('desired') or {}
-    assert current.get('request_id') == context['request_id'], 'USER_CHANGED_SELECTION'
-    assert current.get('cancelled') is True, 'CANCELLATION_NOT_CONFIRMED'
+        call(dict(operation='cancel', request_id=request))
+        current = snapshot().get('desired') or {}
+        if current.get('request_id') != request or current.get('cancelled') is not True:
+            raise RuntimeError('CANCELLATION_NOT_CONFIRMED')
     return True
 
 
-def stop_trial_identity(record):
-    # Stop must never bind an unobserved trial to whatever happens to play now.
-    keys = ('request_id', 'native_instance', 'file_identity_sha256')
-    assert all(record.get(key) for key in keys), 'STOP_TRIAL_NOT_BOUND'
-    return dict(run_id=RUN_ID, name=NAME, attempt=attempt, test=record['test'],
-                **{key: record[key] for key in keys})
-
-
-def read_stop_original(path, identity):
-    from bobbi_core.playback_presentation import command
-    with path.open('rb') as stream:
-        raw = stream.read(16385)
-    assert len(raw) <= 16384, 'STOP_JOURNAL_INVALID'
-    try:
-        value = json.loads(raw)
-        assert (type(value) is dict and set(value) == {'schema', 'trial', 'command'}
-                and type(value['schema']) is int and value['schema'] == 1
-                and value['trial'] == identity), 'STOP_JOURNAL_INVALID'
-        original = command(value['command'])
-        assert original['action'] == 'user_stop', 'STOP_JOURNAL_INVALID'
-        scope = original['expected']
-        assert (scope['request_id'] == identity['request_id']
-                and scope['native_instance'] == identity['native_instance']
-                and scope['file_sha256'] == identity['file_identity_sha256']), 'STOP_JOURNAL_INVALID'
-    except (ValueError, KeyError, TypeError):
-        raise AssertionError('STOP_JOURNAL_INVALID') from None
-    return value, hashlib.sha256(raw).hexdigest()
-
-
-def persist_stop_original(path, value):
-    """Exclusive and durable before dispatch. An incomplete file stays disarmed."""
-    import os
-    raw = json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(',', ':')).encode()
-    descriptor = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(descriptor, 'wb') as stream:
-        stream.write(raw)
-        stream.flush()
-        os.fsync(stream.fileno())
-    # The remote runs on Linux: persist the new directory entry as well as data.
-    if os.name != 'nt':
-        directory = os.open(str(path.parent), os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
-
-
-def stop_receipt(reply, original):
-    if (type(reply) is dict and reply.get('command_id') == original['command_id']
-            and reply.get('status') in ('queued', 'unknown', 'applied', 'rejected', 'failed')):
-        return dict(command_id=original['command_id'], status=reply['status'])
-    return dict(command_id=original['command_id'], status='unknown')
-
-
 def stop_original(record):
-    """One persisted scoped user_stop, then reads of that original receipt only.
-
-    A crash before dispatch is deliberately unproved, not permission to resend.
-    Neither global idle nor another instance's STOP is evidence for this command.
-    """
-    from uuid import uuid4
-    from bobbi_core.playback_presentation import command
-    identity = stop_trial_identity(record)
-    path = record_path.with_suffix('.stop.json')
-    began = time.monotonic()
-    dispatch = False
-    if not path.exists():
-        candidate, preflight_error = None, None
-        try:
-            presentation = call(dict(operation='playback_presentation'))
-            # A competing invocation may already have stopped this instance.
-            # Its persisted original wins over unavailable/replaced live state.
-            if (not path.exists() and presentation.get('available') is True
-                    and presentation.get('can_stop') is True):
-                original = command(dict(expected=presentation['expected'], command_id=uuid4().hex,
-                                        action='user_stop', params={}))
-                scope = original['expected']
-                assert (scope['request_id'] == identity['request_id']
-                        and scope['native_instance'] == identity['native_instance']
-                        and scope['file_sha256'] == identity['file_identity_sha256']), 'STOP_TRIAL_SCOPE_CHANGED'
-                candidate = dict(schema=1, trial=identity, command=original)
-        except Exception as error:
-            preflight_error = error
-        # Recheck even on a lost presentation reply or failed identity check.
-        # Existing partial/foreign originals still fail closed in the reader.
-        if not path.exists():
-            if preflight_error is not None:
-                raise preflight_error
-            if candidate is None:
-                return dict(name=NAME, operation='stop', stopped=None, state='not_tested',
-                    reason='STOP_SCOPE_UNAVAILABLE', stop=dict(schema=1, dispatch_attempted=False,
-                        original_receipt_verified=False, receipt={'status': 'unknown'}))
-            try:
-                persist_stop_original(path, candidate)
-                dispatch = True
-            except FileExistsError:
-                pass  # Another invocation owns the only possible dispatch.
-    retained, digest = read_stop_original(path, identity)
-    original = retained['command']
-    admission = None
-    if dispatch:
-        # Re-read before the only send; never refresh expected, including on loss.
-        assert retained == candidate, 'STOP_JOURNAL_CHANGED'
-        try:
-            admission = stop_receipt(call(dict(operation='playback_command', command=original)), original)['status']
-        except Exception:
-            admission = 'unknown'
-    receipt = dict(command_id=original['command_id'], status='unknown')
-    while True:
-        try:
-            receipt = stop_receipt(call(dict(operation='playback_receipt',
-                expected=original['expected'], command_id=original['command_id'])), original)
-        except Exception:
-            receipt = dict(command_id=original['command_id'], status='unknown')
-        if receipt['status'] in ('applied', 'rejected', 'failed') or time.monotonic() - began >= 12:
-            break
-        time.sleep(.25)
-    verified = receipt['status'] == 'applied'
-    failed = receipt['status'] in ('rejected', 'failed') or admission in ('rejected', 'failed')
-    return dict(name=NAME, operation='stop', stopped=verified,
-        state='confirmed' if verified else 'failed' if failed else 'unproved',
-        seconds=round(time.monotonic() - began, 2), stop=dict(schema=1, original=retained,
-            journal_path=str(path), journal_sha256=digest, dispatch_attempted=dispatch,
-            admission_status=admission, receipt=receipt, original_receipt_verified=verified))
+    """An attended, one-shot stock action. The pending marker is never replayed."""
+    request = record.get('request_id')
+    file_sha = record.get('file_sha256')
+    if (not re.fullmatch('[0-9a-f]{32}', str(request)) or not re.fullmatch('[0-9a-f]{64}', str(file_sha))):
+        raise ValueError('STOP_TRIAL_NOT_BOUND')
+    scope = dict(request_id=request, file_sha256=file_sha, run_id=RUN_ID, attempt=attempt, work=NAME)
+    marker = record_path.with_suffix('.stock-stop.json')
+    if marker.is_symlink():
+        raise ValueError('STOP_JOURNAL_INVALID')
+    if marker.exists():
+        if not marker.is_file() or marker.stat().st_size > 16384:
+            raise ValueError('STOP_JOURNAL_INVALID')
+        previous = json.loads(marker.read_text())
+        if not isinstance(previous, dict) or previous.get('scope') != scope:
+            raise ValueError('STOP_TRIAL_SCOPE_CHANGED')
+        if (previous.get('operation') != 'stop' or previous.get('retry_allowed') is not False
+                or previous.get('atomic_instance_bound') is not False
+                or previous.get('state') not in ('unconfirmed','idle_observed','different_item_observed','action_rejected')):
+            raise ValueError('STOP_JOURNAL_INVALID')
+        return previous
+    state(record, require=True)
+    result = dict(name=NAME, operation='stop', scope=scope, state='unconfirmed',
+                  retry_allowed=False, atomic_instance_bound=False)
+    with marker.open('x') as output:
+        json.dump(result, output)
+        output.flush()
+        import os
+        os.fsync(output.fileno())
+    observed = stock_action(rpc, 'stop', request=request, file_sha256=file_sha)
+    result.update(state=observed['state'], acknowledged=observed['acknowledged'],
+                  idle_observed=observed['state'] == 'idle_observed', terminal_reason=None)
+    marker.write_text(json.dumps(result))
+    return result
 
 
 def seconds(moment):
@@ -311,8 +193,8 @@ def decoder_snapshot(raw, began, ended):
 def decoder_intervals(first, last):
     """Deltas only within one playback/channel identity, never across a reset."""
     a, b = first.get('decoder', {}), last.get('decoder', {})
-    identity = ('native_instance', 'request_id')
-    bindings = [tuple((row.get('native') or {}).get(k) for k in identity) for row in (first, last)]
+    bindings = [(video.get('file_sha256') or video.get('native_instance'), video.get('request_id'))
+                for video in ((row.get('video') or row.get('native') or {}) for row in (first, last))]
     if (not a.get('identity_known') or not b.get('identity_known') or not all(bindings[0])
             or bindings[0] != bindings[1] or b['read_started'] < a['read_completed']):
         return []
@@ -348,7 +230,7 @@ def decoder_frame_pair(first, last):
 
 def clock_interval_stable(first, last):
     """A positive advancing clock, not a stationary startup sentinel or jump."""
-    if any(row.get('phase') != 'AV_STARTED' or row.get('speed') != 1
+    if any(row.get('phase') not in ('VIDEO_ACTIVE', 'AV_STARTED') or row.get('speed') != 1
             or row.get('caching') is not False or row.get('seconds', -1) < 0 for row in (first, last)):
         return False
     wall = last['wall'] - first['wall']
@@ -389,7 +271,7 @@ def startup_health(samples):
         wall = last['wall'] - first['wall']
         if wall > 2:
             gaps += 1
-        if (first.get('phase') != 'AV_STARTED' or last.get('phase') != 'AV_STARTED'
+        if (first.get('phase') not in ('VIDEO_ACTIVE', 'AV_STARTED') or last.get('phase') not in ('VIDEO_ACTIVE', 'AV_STARTED')
                 or first.get('seconds', -1) < 0 or last.get('seconds', -1) < 0):
             frozen = 0.0
             continue  # Preserve, but do not misinterpret the negative initial sentinel.
@@ -443,11 +325,11 @@ def startup_signal_diagnostics(samples):
             continue  # Do not convert an unobserved interval into an observed run.
         # Initial valid media PTS can be slightly negative. Caching/decoder
         # observations remain real; do not trim their first half-second.
-        if any(row.get('phase') != 'AV_STARTED' or not number(row.get('seconds'))
+        if any(row.get('phase') not in ('VIDEO_ACTIVE', 'AV_STARTED') or not number(row.get('seconds'))
                for row in (first, last)):
             continue
-        identity = ('native_instance', 'request_id')
-        bindings = [tuple((row.get('native') or {}).get(key) for key in identity) for row in (first, last)]
+        bindings = [(video.get('file_sha256') or video.get('native_instance'), video.get('request_id'))
+                    for video in ((row.get('video') or row.get('native') or {}) for row in (first, last))]
         if not all(bindings[0]) or bindings[0] != bindings[1]:
             continue
         advance = last['seconds'] - first['seconds']
@@ -501,19 +383,21 @@ def sample(record):
             stage['completed'] = time.monotonic()
             stage['elapsed_seconds'] = max(0, stage['completed']-stage['started'])
             read_observations.append(stage)
-    authority, native, row = state(record, observe=observe)
+    authority, active, row = state(record, observe=observe)
     desired = authority.get('desired') or {}
-    value = dict(wall=time.monotonic(), phase=row.get('phase'), native=row,
+    value = dict(wall=time.monotonic(), phase=row.get('phase'), video=row,
                  **request_status(record, desired))
-    active = observe('ACTIVE_PLAYERS', lambda: rpc('Player.GetActivePlayers'))
-    if active and row.get('phase') == 'AV_STARTED':
+    if active and row.get('phase') == 'VIDEO_ACTIVE':
         observation_times['player_time_started'] = time.monotonic()
-        properties = observe('PLAYER_PROPERTIES', lambda: rpc('Player.GetProperties', dict(playerid=1,
+        properties = observe('PLAYER_PROPERTIES', lambda: rpc('Player.GetProperties', dict(playerid=row['playerid'],
             properties=['time', 'totaltime', 'speed', 'subtitleenabled', 'currentsubtitle',
                         'currentvideostream', 'currentaudiostream'])))
         observation_times['player_time_completed'] = time.monotonic()
         value['seconds'] = seconds(properties.pop('time'))
         value['duration'] = seconds(properties.pop('totaltime'))
+        for key in ('currentaudiostream', 'currentvideostream', 'currentsubtitle'):
+            if key in properties:
+                properties[key] = stock_track(properties[key])
         value.update(properties)
         observation_times['caching_started'] = time.monotonic()
         value['caching'] = observe('CACHING', lambda: rpc('XBMC.GetInfoBooleans',
@@ -525,8 +409,16 @@ def sample(record):
     value['labels'] = observe('LABELS', lambda: rpc('XBMC.GetInfoLabels', {'labels': labels}))
     value['window'] = observe('GUI', lambda: rpc('GUI.GetProperties', {'properties': ['currentwindow']}))
     observation_times['decoder_started'] = time.monotonic()
-    decoder=observe('DECODER', lambda: Path('/sys/class/vdec/vdec_status').read_text())
+    def read_decoder():
+        try:
+            return Path('/sys/class/vdec/vdec_status').read_text()[:32768]
+        except (FileNotFoundError, PermissionError):
+            return ''
+    decoder = observe('DECODER', read_decoder)
+    value['decoder_available'] = bool(decoder)
     observation_times['decoder_completed'] = time.monotonic()
+    if row and not stock_same(row, observe('PLAYER_RECHECK', lambda: stock_item(rpc, row['playerid']))):
+        raise RuntimeError('PLAYBACK_CHANGED')
     value['decoder'] = decoder_snapshot(decoder, observation_times['decoder_started'],
                                         observation_times['decoder_completed'])
     primary = next((r for r in value['decoder']['channels']
@@ -593,7 +485,7 @@ def capture_startup_trace(record, budget=40):
             # exception attributes never become an unbounded diagnostic dump.
             from math import isfinite
             diagnostic = getattr(error, 'trial_read_diagnostic', None)
-            channels = {'OWNER_SNAPSHOT', 'NATIVE_STATE', 'ACTIVE_PLAYERS', 'PLAYER_PROPERTIES',
+            channels = {'OWNER_SNAPSHOT', 'PLAYER_ITEM', 'PLAYER_RECHECK', 'ACTIVE_PLAYERS', 'PLAYER_PROPERTIES',
                         'CACHING', 'LABELS', 'GUI', 'DECODER'}
             fields = {'channel', 'started', 'completed', 'elapsed_seconds', 'status'}
             if (type(diagnostic) is dict and set(diagnostic) == {'channel', 'stages'}
@@ -605,7 +497,9 @@ def capture_startup_trace(record, budget=40):
                         and stage['status'] in ('ok', 'error')
                         and all(type(stage[key]) in (int, float) and isfinite(stage[key]) and stage[key] >= 0
                                 for key in ('started', 'completed', 'elapsed_seconds'))
-                        for stage in diagnostic['stages'])):
+                        for stage in diagnostic['stages'])
+                    and len({s['channel'] for s in diagnostic['stages']}) == len(diagnostic['stages'])
+                    and diagnostic['stages'][-1]['channel'] == diagnostic['channel']):
                 failure['read_diagnostic'] = diagnostic
             # call() emits this local constant for an unsuccessful owner reply.
             # Preserve only that exact enum, never a remote body or message prefix.
@@ -622,7 +516,7 @@ def capture_startup_trace(record, budget=40):
                     acquisition_gap='OWNER_UNAVAILABLE', observation_times={key:gap[key]
                         for key in ('sample_started', 'sample_completed')}))
                 interrupted = dict(failure, acquisition_gaps=gaps, samples_retained=len(trace))
-                # Re-enter sample(), including its exact request/native guards.
+                # Re-enter sample() with fresh request and file checks.
                 # This is read-only and cannot authorize a control or selection.
                 time.sleep(max(0, min(.5-(time.monotonic()-began), deadline-time.monotonic())))
                 continue
@@ -635,10 +529,8 @@ def capture_startup_trace(record, budget=40):
             'wall', 'phase', 'seconds', 'speed', 'caching', 'observation_times',
             'read_observations',
             'cancelled', 'failure', 'subtitleenabled', 'decoder_counters',
-            'decoder_counter_source', 'decoder') if key in current}
-        compact['native'] = {key: current.get('native', {}).get(key) for key in (
-            'native_instance', 'request_id', 'subtitle_file_applied',
-            'subtitle_file_sha256', 'subtitle_intent', 'user_intent', 'sequence')}
+            'decoder_counter_source', 'decoder_available', 'decoder') if key in current}
+        compact['video'] = current.get('video') or {}
         for key in ('currentaudiostream', 'currentsubtitle'):
             if key in current:
                 compact[key] = stream_identity(current[key])
@@ -656,9 +548,9 @@ def startup_coverage(samples, health):
     def valid(value):
         return type(value) in (int, float) and isfinite(value)
     def positive(row):
-        return (row.get('phase') == 'AV_STARTED' and valid(row.get('seconds'))
+        return (row.get('phase') in ('VIDEO_ACTIVE', 'AV_STARTED') and valid(row.get('seconds'))
                 and row['seconds'] >= 0 and valid(row.get('wall')))
-    av = [row for row in samples if row.get('phase') == 'AV_STARTED']
+    av = [row for row in samples if row.get('phase') in ('VIDEO_ACTIVE', 'AV_STARTED')]
     points = [row for row in av if positive(row)]
     pairs, span, longest = 0, 0.0, 0.0
     for first, last in zip(samples, samples[1:]):
@@ -697,23 +589,23 @@ PICKER_LABELS = (
 
 
 def gui_observation():
-    """Bracket labels/window reads with native generations; never trust a torn view."""
-    before = rpc('Player.BobiState')
-    window = rpc('GUI.GetProperties', {'properties': ['currentwindow']})['currentwindow']['id']
+    """Bracket public window and label reads. Kodi exposes no generation token."""
+    def window():
+        return rpc('GUI.GetProperties', {'properties': ['currentwindow', 'currentcontrol']})
+    before = window()
     keys = ['System.HasModalDialog', 'System.ScreenSaverActive', 'System.DPMSActive'] + [
         'Window.IsVisible({})'.format(i) for i in RETIRING_WINDOWS]
     visible = rpc('XBMC.GetInfoBooleans', {'booleans': keys})
     assert all(type(visible.get(key)) is bool for key in keys), 'WINDOW_RECEIPT_UNAVAILABLE'
     labels = rpc('XBMC.GetInfoLabels', {'labels': list(PICKER_LABELS)})
-    after = rpc('Player.BobiState')
-    generation, intent = after.get('gui_generation'), after.get('gui_user_intent')
-    assert (type(generation) is int and generation >= 0 and type(intent) is int and intent >= 0
-            and type(window) is int), 'GUI_RECEIPT_UNAVAILABLE'
-    return dict(window=window, generation=generation, intent=intent, labels=labels,
+    after = window()
+    window_id = before['currentwindow']['id']
+    assert type(window_id) is int, 'GUI_RECEIPT_UNAVAILABLE'
+    return dict(window=window_id, control=before.get('currentcontrol', {}).get('id'), labels=labels,
         modal=visible.get('System.HasModalDialog') is True,
         asleep=visible['System.ScreenSaverActive'] or visible['System.DPMSActive'],
         visible=[i for i in RETIRING_WINDOWS if visible.get('Window.IsVisible({})'.format(i)) is True],
-        stable=(before.get('gui_generation') == generation and before.get('gui_user_intent') == intent))
+        stable=before == after, evidence='stock_window_double_read')
 
 
 def assert_picker_idle(record):
@@ -746,7 +638,7 @@ def prepare_home(record, timeout=8):
         view = gui_observation()
         if (view['stable'] and not view['visible'] and not view['modal']
                 and view['window'] not in RETIRING_WINDOWS
-                and (not retiring or view['generation'] > initial['generation'])):
+                and not view.get('asleep')):
             break
         time.sleep(.1)
     else:
@@ -757,11 +649,10 @@ def prepare_home(record, timeout=8):
     while time.monotonic() < deadline:
         assert_picker_idle(record)
         view = gui_observation()
-        key = (view['generation'], view['intent'])
+        key = (view['window'], view.get('control'))
         if view['stable'] and view['window'] == 10000 and not view['modal'] and not view['visible']:
             if key == previous:
-                return dict(generation=view['generation'], intent=view['intent'],
-                            retired_generation=initial['generation'], observed_at=time.monotonic())
+                return dict(window=view['window'], control=view.get('control'), observed_at=time.monotonic())
             previous = key
         else:
             previous = None
@@ -797,12 +688,11 @@ def picker_identity(view, test):
 def bind_picker(record, view):
     home = record['home']
     if (not view['stable'] or view['window'] not in PICKER_WINDOWS
-            or view['window'] not in view['visible'] or view['generation'] <= home['generation']):
+            or view['window'] not in view['visible'] or home.get('window') != 10000):
         return False
-    assert view['intent'] == home['intent'], 'GUI_USER_INTENT_CHANGED'
     if not picker_identity(view, record['test']):
         return False
-    binding = dict(window=view['window'], generation=view['generation'], intent=view['intent'],
+    binding = dict(window=view['window'], evidence='stock_window_and_media',
                    tmdb_id=record['test']['tmdb_id'], kind=record['test']['kind'])
     if record.get('picker'):
         assert record['picker'] == binding, 'PICKER_REPLACED'
@@ -824,8 +714,8 @@ def require_picker(record):
 def picker_query_receipt(record, view):
     """Acceptance of a completed query, not a nonempty or playable source set.
 
-    The caller supplies the final require_picker view; its unchanged native
-    generation/media binding is kept alongside the actual GUI observations.
+    The caller supplies the final require_picker view; its repeated
+    window/media binding is kept alongside the actual GUI observations.
     """
     labels = view['labels']
     loading = labels.get('Window.Property(source_loading)')
@@ -917,263 +807,27 @@ def trial_metadata(test):
 
 def can_start_trial(initial):
     desired = initial.get('desired') or {}
-    if not desired or desired.get('cancelled') is True:
-        return True
-    terminal = initial.get('terminal') or {}
-    # A completed, unconsumed natural EOF is not a pending user selection.
-    # Keep a different request/epoch, an unknown terminal, and reserved next
-    # episodes closed. The caller independently checks there is no player.
-    return bool(initial.get('observed') is None
-        and terminal.get('reason') == 'NATURAL_EOF' and terminal.get('consumed') is False
-        and terminal.get('av_started') is True and not terminal.get('error')
-        and desired.get('file_bound') is True and desired.get('start_claimed') is True
-        and terminal.get('request_id') == desired.get('request_id')
-        and terminal.get('epoch') == desired.get('epoch') == initial.get('epoch')
-        and bool(terminal.get('native_instance'))
-        and bool(desired.get('file_identity'))
-        and terminal.get('file_identity') == desired.get('file_identity'))
-
-
-def next_native_row(value):
-    """Keep identity evidence, never the original locator or native URL."""
-    if (type(value) is not dict or not re.fullmatch('[0-9a-f]{32}', str(value.get('request_id', '')))
-            or not re.fullmatch('[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', str(value.get('native_instance', '')), re.I)
-            or value.get('phase') not in ('OPEN', 'AV_STARTED', 'TERMINAL')
-            or type(value.get('sequence')) is not int or value['sequence'] < 0
-            or type(value.get('file_identity')) is not str or not 0 < len(value['file_identity']) <= 1024):
-        return None
-    result = {key: value[key] for key in ('request_id', 'native_instance', 'phase', 'sequence')}
-    result['file_sha256'] = hashlib.sha256(value['file_identity'].encode()).hexdigest()
-    if result['phase'] == 'TERMINAL':
-        result['reason'] = value.get('reason') if value.get('reason') in ('NATURAL_EOF', 'STOP', 'ERROR', 'CANCEL', 'SUPERSEDED') else 'UNKNOWN'
-        result['completion_observation_present'] = 'completion_observation' in value
-        observation = value.get('completion_observation')
-        fields = {'schema', 'position_ms', 'duration_ms', 'age_us', 'valid'}
-        if (type(observation) is dict and set(observation) == fields and type(observation['valid']) is bool
-                and observation['schema'] == 1 and all(type(observation[key]) is int
-                    and 0 <= observation[key] <= 2**53-1 for key in fields-{'valid'})):
-            result['completion_observation'] = dict(observation)
-    return result
-
-
-def next_log_rows(raw):
-    result = []
-    keys = {'schema', 'stage', 'kind', 'parent_request_id', 'parent_native_instance',
-            'selection_sha256', 'child_request_id'}
-    for line in raw.splitlines():
-        if '[BOBBI-CONTINUATION]' not in line:
-            continue
-        try:
-            row = json.loads(line.split('[BOBBI-CONTINUATION]', 1)[1])
-        except ValueError:
-            continue
-        if (type(row) is dict and set(row) == keys and type(row['schema']) is int and row['schema'] == 1
-                and row['stage'] in ('GRANTED', 'CHILD_RESERVED') and row['kind'] == 'natural'
-                and all(type(row[key]) is str for key in keys-{'schema'})
-                and re.fullmatch('[0-9a-f]{32}', row['parent_request_id'])
-                and re.fullmatch('[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', row['parent_native_instance'], re.I)
-                and re.fullmatch('[0-9a-f]{64}', row['selection_sha256'])
-                and re.fullmatch('[0-9a-f]{32}' if row['stage'] == 'CHILD_RESERVED' else '', row['child_request_id'])):
-            result.append(row)
-    return result
-
-
-def next_chain_evidence(parent, native_rows, selections, log_rows):
-    """Every edge must carry exact IDs. Interval coincidence is never a grant."""
-    from bobbi_core.playback_completion import terminal_end
-    def parent_matches(row):
-        return all(row.get(key) == parent.get(key) for key in ('request_id', 'native_instance', 'file_sha256'))
-    terminals = [row for row in native_rows if parent_matches(row) and row.get('phase') == 'TERMINAL']
-    eof = next((row for row in terminals if row.get('reason') == 'NATURAL_EOF'), None)
-    grants = [row for row in log_rows if row.get('stage') == 'GRANTED' and row.get('kind') == 'natural'
-              and row.get('parent_request_id') == parent['request_id']
-              and row.get('parent_native_instance') == parent['native_instance']]
-    grant = grants[0] if len(grants) == 1 else None
-    reservations = [row for row in log_rows if grant and row.get('stage') == 'CHILD_RESERVED'
-                    and all(row.get(key) == grant.get(key) for key in
-                            ('kind', 'parent_request_id', 'parent_native_instance', 'selection_sha256'))
-                    and log_rows.index(row) > log_rows.index(grant)]
-    reservation = reservations[0] if len(reservations) == 1 else None
-    child = reservation.get('child_request_id') if reservation else None
-    selected = [row for row in selections if grant and child and row.get('request_id') == child
-                and row.get('selection_sha256') == grant.get('selection_sha256') and row.get('file_sha256')]
-    targets = {(row['request_id'], row['selection_sha256'], row['file_sha256']) for row in selected}
-    target = selected[0] if len(targets) == 1 else None
-    opened = [row for row in native_rows if target and row.get('phase') == 'OPEN'
-              and row.get('request_id') == child and row.get('file_sha256') == target['file_sha256']
-              and row.get('native_instance') != parent['native_instance']]
-    starts = [(a, b) for a in opened for b in native_rows if b.get('phase') == 'AV_STARTED'
-              and all(a.get(key) == b.get(key) for key in ('request_id', 'native_instance', 'file_sha256'))
-              and b.get('sequence', -1) > a.get('sequence', -1)]
-    chain = starts[0] if len({(a['request_id'], a['native_instance']) for a, _ in starts}) == 1 else None
-    missing = [name for name, value in (('parent_terminal_eof', eof), ('continuation_grant', grant),
-               ('child_reservation', reservation), ('child_target', target), ('child_open_av', chain)) if not value]
-    present = bool(eof and (eof.get('completion_observation_present') or 'completion_observation' in eof))
-    qualified = (terminal_end(eof, None, None, None, None) if 'completion_observation' in (eof or {})
-                 else False if present else None)
-    return dict(passed=not missing and qualified is True, causal_chain_passed=not missing,
-        attribution='exact_causal_chain' if not missing else 'incomplete',
-        missing=missing, parent=parent, terminal=eof or (terminals[0] if terminals else None),
-        grant=grant, reservation=reservation, target=target,
-        child_open=chain[0] if chain else None, child_av_started=chain[1] if chain else None,
-        completion_observation_available=bool(eof and 'completion_observation' in eof),
-        completion_observation_qualified=qualified,
-        note='Causal IDs and native completion are separate checks. No polling fallback is used here; final history requires separate verification.')
+    return not desired or desired.get('cancelled') is True
 
 
 def watch_next(record, duration=45):
-    """Bounded read-only acquisition; never seek, authorize, reserve or stop."""
-    import socket
-    import threading
-    assert type(duration) in (int, float) and 1 <= duration <= 60, 'NEXT_WATCH_BUDGET'
-    native_rows, selections = [], []
-    errors = []
-    channel_errors = {}
-    done = threading.Event()
-    subscribed = threading.Event()
-    connection = None
-    thread = None
-    path = Path('/storage/.kodi/temp/kodi.log')
-    stat = path.stat()
-    offset, inode = stat.st_size, stat.st_ino
-    deadline = time.monotonic()+duration
-
-    def acquisition_error(channel, error):
-        # Keep failures even if a later sample recovers. One unavailable owner
-        # snapshot must not close the independent native event subscription.
-        response = getattr(error, 'owner_response', None)
-        response = response if response in ('unavailable', 'rejected_or_unspecified') else None
-        key = (channel, type(error).__name__, response)
-        detail = channel_errors.setdefault(key, dict(channel=channel, error_type=key[1], count=0, recovered=False))
-        if response:
-            detail['owner_response'] = response
-        detail.update(count=detail['count']+1, recovered=False)
-        code = channel+'_'+key[1]
-        if code not in errors:
-            errors.append(code)
-
-    def recovered(channel):
-        for (name, _, _), detail in channel_errors.items():
-            if name == channel:
-                detail['recovered'] = True
-
-    def keep(raw):
-        row = next_native_row(raw)
-        if row and row not in native_rows:
-            if len(native_rows) < 64:
-                native_rows.append(row)
-            elif 'NATIVE_EVENT_LIMIT' not in errors:
-                errors.append('NATIVE_EVENT_LIMIT')
-
-    def events():
-        buffer = ''
-        decoder = json.JSONDecoder()
-        while not done.is_set() and time.monotonic() < deadline:
-            try:
-                chunk = connection.recv(65536)
-            except socket.timeout:
-                continue
-            except OSError:
-                if not done.is_set(): errors.append('NATIVE_EVENT_READ_FAILED')
-                return
-            if not chunk:
-                if not done.is_set(): errors.append('NATIVE_EVENT_EOF')
-                return
-            buffer += chunk.decode('utf-8', errors='replace')
-            if len(buffer) > 262144:
-                errors.append('NATIVE_EVENT_BUFFER_LIMIT')
-                return
-            while buffer.strip():
-                buffer = buffer.lstrip()
-                try:
-                    message, end = decoder.raw_decode(buffer)
-                except ValueError:
-                    break
-                buffer = buffer[end:]
-                if not isinstance(message, dict):
-                    errors.append('NATIVE_EVENT_MESSAGE_INVALID')
-                    return
-                if message.get('id') == 1 and 'result' in message: subscribed.set()
-                if message.get('method') == 'Player.OnBobiState':
-                    params = message.get('params')
-                    if not isinstance(params, dict):
-                        errors.append('NATIVE_EVENT_MESSAGE_INVALID')
-                        return
-                    keep(params.get('data'))
-
-    try:
-        connection = socket.create_connection(('127.0.0.1', 9090), timeout=1)
-        connection.settimeout(.2)
-        connection.sendall(json.dumps(dict(jsonrpc='2.0', id=1, method='JSONRPC.SetConfiguration',
-            params={'notifications': {'Player': True}})).encode()+b'\n')
-        thread = threading.Thread(target=events, daemon=True)
-        thread.start()
-        if not subscribed.wait(1): errors.append('NATIVE_SUBSCRIPTION_UNCONFIRMED')
-        _, _, raw = state(record, require=True)
-        parent = next_native_row(raw)
-        assert parent and parent['phase'] == 'AV_STARTED', 'NEXT_PARENT_UNAVAILABLE'
-        keep(raw)
-        while time.monotonic() < deadline:
-            try:
-                authority = snapshot()
-                assert isinstance(authority, dict), 'OWNER_SNAPSHOT_INVALID'
-                desired = authority.get('desired') or {}
-                assert isinstance(desired, dict), 'OWNER_SELECTION_INVALID'
-                identity = desired.get('selection_identity')
-                file_identity = desired.get('file_identity')
-                if (type(identity) is str and 0 < len(identity) <= 1024 and type(file_identity) is str
-                        and 0 < len(file_identity) <= 1024 and desired.get('file_bound') is True):
-                    selection = dict(request_id=desired.get('request_id'),
-                        selection_sha256=hashlib.sha256(identity.encode()).hexdigest(),
-                        file_sha256=hashlib.sha256(file_identity.encode()).hexdigest())
-                    if selection not in selections:
-                        assert len(selections) < 16, 'SELECTION_OBSERVATION_LIMIT'
-                        selections.append(selection)
-                recovered('OWNER_SNAPSHOT')
-            except (OSError, ValueError, AssertionError, RuntimeError) as error:
-                acquisition_error('OWNER_SNAPSHOT', error)
-            try:
-                current = rpc('Player.BobiState') or {}
-                assert isinstance(current, dict), 'NATIVE_POLL_INVALID'
-                keep(current.get('playback'))
-                recovered('NATIVE_POLL')
-            except (OSError, ValueError, AssertionError, RuntimeError) as error:
-                acquisition_error('NATIVE_POLL', error)
-            time.sleep(min(.2, max(0, deadline-time.monotonic())))
-    except (OSError, ValueError, AssertionError, RuntimeError) as error:
-        errors.append(type(error).__name__)  # No raw response, locator or credentials.
-    finally:
-        done.set()
-        if connection: connection.close()
-        if thread: thread.join(.5)
-    logs = []
-    try:
-        if path.stat().st_ino != inode or path.stat().st_size < offset:
-            errors.append('LOG_ROTATED')
-        else:
-            with path.open('rb') as stream:
-                stream.seek(offset)
-                raw_log = stream.read(262145)
-            if len(raw_log) > 262144:
-                errors.append('LOG_LIMIT')
-            else:
-                logs = next_log_rows(raw_log.decode('utf-8', errors='replace'))
-                if len(logs) > 32:
-                    errors.append('CONTINUATION_EVENT_LIMIT')
-                    logs = logs[:32]
-    except OSError as error:
-        acquisition_error('CONTINUATION_LOG', error)
-    parent = locals().get('parent') or dict(request_id=record.get('request_id'),
-        native_instance=record.get('native_instance'), file_sha256=None)
-    result = next_chain_evidence(parent, native_rows, selections, logs)
-    result.update(operation='next_watch', native_events=native_rows, selections=selections,
-                  continuation_events=logs, acquisition_errors=errors,
-                  acquisition_error_details=list(channel_errors.values()), mutation_performed=False)
-    if errors:
-        result.update(passed=False, attribution='incomplete')
-    if not result['passed']:
-        result['state'] = 'failed' if result['completion_observation_qualified'] is False else 'not_tested'
-    return result
+    """Observe item changes, without treating a user choice as automatic continuation."""
+    request = record.get('request_id')
+    fingerprint = record.get('file_sha256')
+    if not request or not fingerprint:
+        raise ValueError('TRIAL_NOT_BOUND')
+    trace = stock_trace(rpc, duration, request)
+    rows = trace['samples']
+    first = rows[0].get('video') if rows else None
+    parent = bool(first and first['request_id'] == request and first['file_sha256'] == fingerprint)
+    child = next((row['video'] for row in rows if row.get('video') and row['video'].get('request_id')
+                  and row['video']['request_id'] != request and row['video']['file_sha256'] != fingerprint), None)
+    errors = sum(row['state'] == 'unavailable' for row in rows)
+    changed = parent and child is not None
+    return dict(trace, operation='next_watch', item_changed=changed, acquisition_gaps=errors,
+                state='change_observed' if changed else 'change_unconfirmed',
+                passed=None, terminal_reason=None, parent_matched=parent,
+                note='A different item is observable. Stock Kodi does not identify the cause of this transition.')
 
 
 if OP in ('start','requery'):
@@ -1226,7 +880,7 @@ if OP in ('start','requery'):
             assert not record.get('request_id'), 'UNEXPECTED_SELECTION'
             if bound and view['labels'].get('Window.Property(source_loading)') == 'false':
                 break
-        if record.get('request_id') and (current.get('phase')=='AV_STARTED' or current.get('failure') or current.get('cancelled')):
+        if record.get('request_id') and (current.get('phase')=='VIDEO_ACTIVE' or current.get('failure') or current.get('cancelled')):
             break
         time.sleep(2)
     query = picker_query_receipt(record, require_picker(record)) if record['picker_mode'] else None
@@ -1311,7 +965,7 @@ else:
         while time.monotonic()-began<28:
             current=sample(record)
             samples.append(current)
-            if record.get('request_id') and (current.get('phase')=='AV_STARTED' or current.get('failure') or current.get('cancelled')):break
+            if record.get('request_id') and (current.get('phase')=='VIDEO_ACTIVE' or current.get('failure') or current.get('cancelled')):break
             time.sleep(2)
         print(json.dumps(dict(name=NAME, operation=OP, record=record, samples=samples),ensure_ascii=True))
     elif OP=='inspect':
@@ -1321,7 +975,7 @@ else:
     elif OP in ('seek','manual_off','font_switch'):
         print(json.dumps(dict(name=NAME, **unsupported_control_evidence(record, OP)), ensure_ascii=True))
     elif OP=='observe':
-        _, native, row=state(record, require=True)
+        _, _, row=state(record, require=True)
         target=None
         settle=[]
         startup=bounded_clock_start(record)
@@ -1334,11 +988,11 @@ else:
         wall=last['wall']-first['wall']
         advance=last.get('seconds',0)-first.get('seconds',0)
         passed=(startup['stable'] and startup['no_observed_stall']
-                and all(s.get('phase')=='AV_STARTED' and s.get('speed')==1 and not s.get('caching') for s in samples)
+                and all(s.get('phase')=='VIDEO_ACTIVE' and s.get('speed')==1 and not s.get('caching') for s in samples)
                 and wall-2 <= advance <= wall+2)
         print(json.dumps(dict(name=NAME, operation=OP, target=target, settle=settle, samples=samples, passed=passed,
             startup_clock=startup, record=record,
             start_timing_note='Select-to-first-AV is an observed upper bound, not an exact native event timestamp; startup samples remain separate',
             wall_seconds=round(wall,3), play_seconds=round(advance,3),
-            decoder=Path('/sys/class/vdec/vdec_status').read_text()[:3000],
+            decoder=last.get('decoder', {}).get('raw', '')[:3000],
             crashes=sorted(p.name for p in Path('/storage/.kodi/temp').glob('kodi_crashlog*'))[-4:]),ensure_ascii=True))

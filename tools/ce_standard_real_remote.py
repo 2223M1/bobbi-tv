@@ -1,4 +1,4 @@
-"""Attended real-source standard adapter trial on F9, not stock-hardware certification.
+"""Attended real-source standard adapter trial on stock Kodi.
 
 Only presentation uses test metadata/initial StartPercent. Real provider search,
 selected-share resolution, next_data, StandardSession and Handoff are untouched.
@@ -34,13 +34,10 @@ from bobbi_platform.playback import selected_identity, Handoff
 from lib.clients.sharelib_provider import find_sources
 from lib.services.standard_playback import StandardPlayback, resolve_selected
 
-result = dict(state='running', scope='real standard policy + real ShareLib/115 on existing F9',
+result = dict(state='running', scope='standard policy + real ShareLib/115 on stock Kodi',
               stock_hardware_certified=False, candidates=[], history=[], samples=[])
 standard = None
 try:
-    # Runtime alone publishes the native subtitle ABI marker. Kodi profile-path
-    # lookup already supplies this interpreter's paths; configure() here would
-    # incorrectly overwrite a live F9 marker with the generic profile ABI.
     account = validate_snapshot(call('account_status', {}), authenticated=True)
     class Accounts:
         def snapshot(self): return validate_snapshot(call('account_status', {}))
@@ -77,11 +74,10 @@ try:
         if len(matches) != 1: raise RuntimeError('SELECTED_SOURCE_CHANGED')
         if xbmc.Player().isPlaying(): raise RuntimeError('PLAYBACK_ACTIVE')
         source = matches[0]
-        prior = call('playback', {'operation':'snapshot'})
+        prior = call('standard_playback', {'operation':'snapshot'})
         desired = prior.get('desired') or {}
         if desired and not desired.get('cancelled'):
-            call('playback', dict(operation='cancel',boot_id=prior['boot_id'],epoch=prior['epoch'],
-                                 request_id=desired['request_id']))
+            raise RuntimeError('OTHER_SELECTION_PENDING')
         data = dict(request_id=uuid4().hex, _account=account, selection_policy='exact',
             title='Cowboy Bebop', query='Cowboy Bebop', year=1998, mode='tv', media_type='tv',
             ids={'tmdb_id':30991}, tv_data={'season':1,'episode':1}, is_torrent=False,
@@ -90,7 +86,8 @@ try:
         data = resolve_selected(data, cancelled)
         reports = []
         view = SimpleNamespace(accounts=accounts,report=reports.append,bind_owner=lambda fn:None,
-                               sidecar_candidate=None)
+                               sidecar_candidate=None, check_profile=lambda: not cancelled(),
+                               subtitle_candidates=lambda: None)
         standard = StandardPlayback(view)
         standard.session.history = lambda value: result['history'].append({k:value.get(k) for k in
             ('request_id','tv_data','terminal_reason','completed','current_time','total_time','lifecycle_evidence')})
@@ -128,17 +125,15 @@ try:
             successor_title=child.get('source_title'),successor_episode=child.get('tv_data'),
             passed=bool(child_started and row['state']=='playing' and child.get('tv_data')=={'season':1,'episode':2}
                 and any(h['request_id']==data['request_id'] and h['terminal_reason']=='NATURAL_EOF' for h in result['history'])))
-        # F9 is used solely for atomic teardown of this observed instance, never
-        # for standard lifecycle evidence or successor delivery.
-        if row['state']=='playing' and standard.player.getPlayingFile()==str(child.get('url','')).partition('|')[0]:
-            native=rpc('Player.BobiState'); receipt=native.get('playback') or {}
-            if receipt.get('phase')=='AV_STARTED':
-                result['teardown']=rpc('Player.BobiControl',dict(native_instance=receipt['native_instance'],
-                    user_intent=receipt['user_intent'],expected_sequence=receipt['sequence'],
-                    selection_epoch=native['selection_epoch'],action='stop',command_id=uuid4().hex))
+        # Stock Player.Stop is not an atomic instance-bound operation. The
+        # operator can stop the observed successor using the ordinary remote.
+        result['teardown'] = dict(automatic_stop=False, operator_stop_required=bool(standard.player.isPlaying()))
 except Exception as error:
     result.update(state='failed',passed=False,error=type(error).__name__,
         frames=[dict(module=Path(f.filename).name,function=f.name,line=f.lineno) for f in traceback.extract_tb(error.__traceback__)])
 finally:
-    if standard: standard.close()
+    try:
+        if standard: standard.close()
+    finally:
+        xbmcaddon.Addon = native_addon
     (ROOT/'result.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')

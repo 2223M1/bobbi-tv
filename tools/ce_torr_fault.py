@@ -1,4 +1,4 @@
-"""Inspect one exact BT video's registered local TorrServer; no injection yet."""
+"""Inspect a registered local TorrServer and current stock Kodi video without signals."""
 import argparse
 import json
 import os
@@ -6,6 +6,7 @@ from pathlib import Path
 
 import ce_115_direct_trial as transport
 import ce_torr_fault_remote as remote
+from ce_stock_player import stock_source
 
 
 def exclusive(path, value):
@@ -16,13 +17,13 @@ def exclusive(path, value):
         os.fsync(output.fileno())
 
 
-def inspect_once(source, output, request, instance, sender=transport.dispatch):
-    remote.require(remote.RID.fullmatch(request) and remote.UUID.fullmatch(instance), 'SCOPE_INVALID')
+def inspect_once(source, output, request, file_sha256, sender=transport.dispatch):
+    remote.require(remote.RID.fullmatch(request) and remote.HEX64.fullmatch(file_sha256), 'SCOPE_INVALID')
     pending = dict(operation='inspect', state='unconfirmed', mode='read_only', retry_allowed=False)
     exclusive(output, pending)
-    code = 'import sys\nsys.dont_write_bytecode=True\n' + Path(remote.__file__).read_text(encoding='utf-8')
+    code = stock_source() + Path(remote.__file__).read_text(encoding='utf-8')
     code += '\nprint(json.dumps(inspect_entry(' + repr(dict(operation='inspect', request_id=request,
-                                                           native_instance=instance)) + ')))\n'
+                                                           file_sha256=file_sha256)) + ')))\n'
     try:
         result = sender(source, code)
     except Exception as error:
@@ -34,7 +35,7 @@ def inspect_once(source, output, request, instance, sender=transport.dispatch):
 def capabilities_once(source, output, sender=transport.dispatch):
     pending = dict(operation='capabilities', state='unconfirmed', mode='read_only', retry_allowed=False)
     exclusive(output, pending)
-    code = 'import sys\nsys.dont_write_bytecode=True\n' + Path(remote.__file__).read_text(encoding='utf-8')
+    code = stock_source() + Path(remote.__file__).read_text(encoding='utf-8')
     code += '\nprint(json.dumps(inspect_entry({"operation":"capabilities"})))\n'
     try:
         result = sender(source, code)
@@ -50,15 +51,15 @@ def main():
     parser.add_argument('--transport-source', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--request')
-    parser.add_argument('--instance')
+    parser.add_argument('--file-sha256')
     args = parser.parse_args()
     try:
         if args.operation == 'capabilities':
-            remote.require(args.request is None and args.instance is None, 'SCOPE_INVALID')
+            remote.require(args.request is None and args.file_sha256 is None, 'SCOPE_INVALID')
             result = capabilities_once(args.transport_source, args.output)
         else:
-            remote.require(args.request and args.instance, 'SCOPE_INVALID')
-            result = inspect_once(args.transport_source, args.output, args.request, args.instance)
+            remote.require(args.request and args.file_sha256, 'SCOPE_INVALID')
+            result = inspect_once(args.transport_source, args.output, args.request, args.file_sha256)
         print(json.dumps(dict(evidence=str(args.output), result=result), ensure_ascii=False))
         return 0 if result.get('state') == 'inspected' else 1
     except Exception as error:

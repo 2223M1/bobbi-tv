@@ -6,14 +6,9 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-REMOTE = r'''
+REMOTE = (ROOT / 'tools/ce_stock_player.py').read_text(encoding='utf-8') + '\n' + r'''
 import hashlib, json, pathlib, struct, subprocess, time, urllib.request, urllib.error, socket
-def rpc(method, params=None):
-    req=urllib.request.Request('http://127.0.0.1:8080/jsonrpc',
-        data=json.dumps(dict(jsonrpc='2.0',id=1,method=method,params=params or {})).encode(),
-        headers={'Content-Type':'application/json'})
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=4) as reply:
-        return json.load(reply).get('result')
+rpc = stock_rpc
 pids=subprocess.check_output(['pidof','kodi.bin']).decode().split()
 result={'schema':1,'mode':'readonly','timestamp':time.time(),'kodi_processes':len(pids)}
 if len(pids)==1:
@@ -27,7 +22,9 @@ if len(pids)==1:
 result['application']=rpc('Application.GetProperties',{'properties':['version','name']})
 result['players']=rpc('Player.GetActivePlayers')
 methods=rpc('JSONRPC.Introspect',{'getdescriptions':False,'getmetadata':False})['methods']
-result['native_methods']=sorted(m for m in methods if m.startswith('Player.Bobi'))
+result['stock_player_methods']={name:name in methods for name in (
+    'Player.GetActivePlayers','Player.GetItem','Player.GetProperties','Player.Seek',
+    'Player.SetSubtitle','Player.SetAudioStream','Player.PlayPause','Player.Stop')}
 result['network']={}
 for name,url in [('tmdb','https://api.themoviedb.org/3/configuration'),('image','https://image.tmdb.org/t/p/w92/invalid.jpg')]:
     began=time.monotonic()
@@ -45,7 +42,7 @@ print(json.dumps(result))
 '''
 
 
-def run(source, output):
+def run(source, output, *, deadline_seconds=40):
     sys.path.insert(0, str(source/'ui-redesign/runtime/ssh-python'))
     path=source/'ui-redesign/tools/device_transport.py'
     spec=importlib.util.spec_from_file_location('pinned_bobbi_ce',path)
@@ -53,7 +50,7 @@ def run(source, output):
     spec.loader.exec_module(module)
     client,wire=module.connect()
     try:
-        code,result,diagnostic=wire.readonly(client,REMOTE.encode(),deadline_seconds=40)
+        code,result,diagnostic=wire.readonly(client,REMOTE.encode(),deadline_seconds=deadline_seconds)
         if code or diagnostic:
             raise RuntimeError('Readonly capability probe failed')
     finally:

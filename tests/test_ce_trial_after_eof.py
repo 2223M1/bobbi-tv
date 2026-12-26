@@ -11,58 +11,29 @@ exec(compile(ast.Module(body=[function], type_ignores=[]), '<real-trial-start-gu
 can_start = scope['can_start_trial']
 
 
-def ended():
-    return dict(epoch=3, observed=None,
-        desired=dict(request_id='a'*32, epoch=3, file_identity='exact-a', file_bound=True,
-                     start_claimed=True, cancelled=False),
-        terminal=dict(reason='NATURAL_EOF', consumed=False, av_started=True, error=False,
-                      request_id='a'*32, epoch=3, native_instance='one', file_identity='exact-a'))
+@pytest.mark.parametrize('desired', [None, {'request_id': 'a' * 32, 'cancelled': True}])
+def test_retired_or_empty_standard_selection_allows_manual_trial(desired):
+    assert can_start({'adapter': 'standard', 'desired': desired})
 
 
-def test_proven_unconsumed_natural_eof_allows_a_new_manual_trial():
-    row = ended()
-    before = deepcopy(row)
-    assert can_start(row)
-    assert row == before
+@pytest.mark.parametrize('cancelled', [None, False, 1, 'true'])
+def test_old_terminal_or_unconfirmed_request_cannot_authorize_manual_trial(cancelled):
+    assert not can_start(dict(desired=dict(request_id='a' * 32, cancelled=cancelled),
+                              terminal={'reason': 'NATURAL_EOF'}))
 
 
-@pytest.mark.parametrize('key,value', [('consumed',True),('av_started',False),('error',True),
-    ('reason','STOP'),('reason','ERROR'),('request_id','b'*32),('epoch',2),
-    ('file_identity','other'),('native_instance','')])
-def test_terminal_must_still_prove_the_exact_finished_selection(key,value):
-    row = ended()
-    row['terminal'][key] = value
-    assert not can_start(row)
-
-
-def test_no_terminal_or_new_pending_selection_is_not_idle():
-    row = ended()
-    row['terminal'] = None
-    assert not can_start(row)
-    row = ended()
-    row['desired']['request_id'] = 'b'*32
-    assert not can_start(row)
-    row = ended()
-    row['observed'] = {'request_id':'other'}
-    assert not can_start(row)
-
-
-def test_existing_empty_or_cancelled_states_remain_valid():
-    assert can_start({'desired':None})
-    assert can_start({'desired':{'cancelled':True}})
-
-
-def test_real_picker_guard_reuses_the_same_terminal_proof():
+def test_picker_guard_requires_idle_and_the_same_retired_request():
     function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'assert_picker_idle')
-    state = ended()
-    calls = []
-    env = dict(can_start_trial=can_start, snapshot=lambda: deepcopy(state),
-               rpc=lambda method: calls.append(method) or [])
-    exec(compile(ast.Module(body=[function], type_ignores=[]), '<real-picker-idle>', 'exec'), env)
+    state = dict(adapter='standard', desired=dict(request_id='a'*32, cancelled=True))
+    players = []
+    env = dict(can_start_trial=can_start, snapshot=lambda: deepcopy(state), rpc=lambda method: players)
+    exec(compile(ast.Module(body=[function], type_ignores=[]), '<picker-idle>', 'exec'), env)
     env['assert_picker_idle']({'prior_request':'a'*32})
-    assert calls == ['Player.GetActivePlayers']
     with pytest.raises(AssertionError, match='USER_CHANGED_SELECTION'):
         env['assert_picker_idle']({'prior_request':'b'*32})
-    state['terminal']['consumed'] = True
+    state['desired']['cancelled'] = False
     with pytest.raises(AssertionError, match='UNEXPECTED_SELECTION'):
+        env['assert_picker_idle']({'prior_request':'a'*32})
+    players.append({'type': 'video', 'playerid': 1})
+    with pytest.raises(AssertionError, match='UNEXPECTED_PLAYBACK'):
         env['assert_picker_idle']({'prior_request':'a'*32})
