@@ -68,6 +68,13 @@ def test_runtime_loss_and_recovery_leave_preference_alone(tmp_path, monkeypatch)
     kodi['skin']='skin.bobbi.cinema'
     tick('probe')
     tick('live', total_swaps=99)
+    # Shutdown can run inside Kodi's profile/skin switch. GUI label calls
+    # block until the service has exited, even though Window properties work.
+    monkeypatch.setattr(sys.modules['xbmc'], 'getInfoLabel', unavailable)
+    monkeypatch.setattr(sys.modules['xbmc'], 'getCondVisibility', unavailable)
     watch.close()
     assert window['Bobbi.Glass.DrawMode'] == 'classic'
+    assert window[gs.PROP_STATE] == 'classic'
+    assert window[gs.PROP_LABEL] == 'Classic appearance'
+    assert not window[gs.PROP_LIVE_SURFACE]
     assert kodi['requested'] is True

@@ -516,7 +516,8 @@ def test_thread_setup_failure_cannot_claim_admission(lane, monkeypatch, phase):
         def start(self): raise RuntimeError('thread start')
     monkeypatch.setattr(lane.module, 'Thread', FailedThread)
     with pytest.raises(RuntimeError, match='thread'):
-        lane.module.HistoryWriter(lambda code: None, profile_root=lane.disk.root('A'))
+        writer = lane.module.HistoryWriter(lambda code: None, profile_root=lane.disk.root('A'))
+        writer.save(lane.data)
 
 
 def test_deepcopy_failure_has_no_admission_and_close_wins_copy_race(lane):
@@ -569,21 +570,31 @@ def test_shared_key_preserves_captured_root_and_uses_complete_validation(lane):
     assert key(invalid, lane.disk.root('A')) is None
 
 
-def test_idle_writer_blocks_without_polling_and_close_wakes_it_once(lane, monkeypatch):
-    entered, calls = Event(), []
-    class ObservedQueue(lane.module.Queue):
-        def get(self, block=True, timeout=None):
-            calls.append((block, timeout))
-            entered.set()
-            return super().get(block=block, timeout=timeout)
-    monkeypatch.setattr(lane.module, 'Queue', ObservedQueue)
-    writer = lane.make(lambda *args, **kwargs: pytest.fail('No data was submitted'))
-    assert entered.wait(2)
+def test_idle_profile_does_not_start_or_wake_a_writer(lane):
+    writer = lane.make(lambda *a, **kw: pytest.fail('No data was submitted'))
+    assert not writer.worker.is_alive()
     writer.close()
     writer.close()
-    assert calls == [(True, None)]
     assert not writer.worker.is_alive()
     assert writer.accepted == writer.completed == writer.queue.unfinished_tasks == 0
+
+
+def test_after_write_idle_wait_has_no_polling_and_close_does_not_enqueue_a_job(lane):
+    sent = []
+    writer = lane.make(lambda *a, **kw: None)
+    original = writer.queue.put_nowait
+
+    def put(job):
+        sent.append(job)
+        original(job)
+
+    writer.queue.put_nowait = put
+    assert writer.save(lane.data)
+    writer.queue.join()
+    assert writer.worker.is_alive()
+    writer.close()
+    assert len(sent) == 1 and sent[0] is not None
+    assert not writer.worker.is_alive() and not writer.queue.unfinished_tasks
 
 
 def test_latest_full_snapshot_survives_close_while_worker_is_writing(lane):

@@ -142,3 +142,17 @@ def test_one_row_revision_does_not_refresh_another(focus):
     assert props == {'Bobbi.Rail.Revision.popular_tv': '8', 'Bobbi.Rail.Revision.personal_library': '1'}
     with pytest.raises(ValueError):
         focus.bump(window, 'Home);PlayMedia(x)')
+
+
+def test_shutdown_revokes_account_without_reentering_skin_settings(lifecycle, monkeypatch):
+    import sys
+
+    def blocked(*_):
+        pytest.fail('Kodi may hold the skin and profile locks while waiting for services to stop')
+
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(getCondVisibility=blocked))
+    controller = lifecycle.controller
+    controller.close()
+    assert not lifecycle.legacy.listeners and not lifecycle.pans.listeners
+    assert not any(value for key, value in lifecycle.props.items()
+                   if '.Scope.' in key or '.Account.' in key)

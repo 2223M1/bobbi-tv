@@ -148,7 +148,7 @@ class HomeRailLifecycle:
                                  f'[String.IsEqual(Skin.String({slot}Kind),wall) | String.IsEqual(Skin.String({slot}Kind),server)]'):
                 bump(self.window, key)
 
-    def clear(self):
+    def clear(self, *, closing=False):
         changed_providers = set(self._revoked_providers)
         self._revoked_providers.clear()
         if self._set_prop(_PERSONAL_115_SCOPE_KEY, ''):
@@ -158,7 +158,10 @@ class HomeRailLifecycle:
             acct_changed = self._set_prop(RailProperties.account_key(provider), '')
             if scope_changed or acct_changed:
                 changed_providers.add(provider)
-        if changed_providers:
+        # Kodi stops services while changing profiles. Looking up a skin
+        # condition here can block on the very lock held by that operation.
+        # Revoke the scopes, but never request fresh content on a closing UI.
+        if changed_providers and not closing:
             self._bump_account_rails(changed_providers)
 
     def changed(self, previous, current):
@@ -238,4 +241,4 @@ class HomeRailLifecycle:
     def close(self):
         self.unsubscribe()
         self.legacy_unsubscribe()
-        self.clear()
+        self.clear(closing=True)

@@ -322,9 +322,15 @@ class _GlassWindowState:
         self.set_if_changed(PROP_LABEL, status['label'])
 
     def publish_classic(self):
-        from .i18n import current_locale
+        # Revoke the live claim in its own language. During profile shutdown
+        # Kodi can hold the skin lock while it waits for this service to exit.
+        if self.get(PROP_STATE) == 'live_active':
+            english = self.get(PROP_LABEL) == glass_host.RUNTIME_LABELS['live_active'][1]
+        else:
+            from .i18n import current_locale
+            english = current_locale() == 'en_gb'
         zh, en = glass_host.RUNTIME_LABELS['classic']
-        self.publish_status({'state': 'classic', 'label': en if current_locale() == 'en_gb' else zh})
+        self.publish_status({'state': 'classic', 'label': en if english else zh})
 
     def publish_draw_mode(self, mode, surface=None):
         live_surface = str(surface) if mode == 'live' else ''
@@ -480,6 +486,16 @@ def _runtime_files_sig(runtime_dir):
         except OSError:
             return None
     return (_sig(runtime_dir / 'mode'), _sig(runtime_dir / 'stats.json'))
+
+
+def _runtime_cjk(xbmc):
+    # getLanguage reads the active language directly, without resolving a
+    # GUI info label on every renderer sample (including during playback).
+    try:
+        return glass_host.is_cjk_locale(xbmc.getLanguage(xbmc.ISO_639_1))
+    except (AttributeError, RuntimeError, TypeError):
+        from .i18n import current_locale
+        return current_locale() != 'en_gb'
 
 
 class RendererWatch:
@@ -669,7 +685,7 @@ class RendererWatch:
                 sample = glass_host.inspect_runtime_status(
                     opted_in=True, is_coreelec=True, host_available=False,
                     owned_86_present=False, runtime_dir=boot.RUNTIME,
-                    process=self.process, max_stats_age_sec=4)
+                    process=self.process, max_stats_age_sec=4, cjk=_runtime_cjk(xbmc))
                 # Re-check in case a settings query ran while sampling.
                 if self.frame and self.frame[2] == 'live' and not state.has_live_surface_claim():
                     self._clear_frame()

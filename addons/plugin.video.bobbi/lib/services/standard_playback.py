@@ -25,7 +25,8 @@ class HistoryWriter:
         self.accepted = self.completed = self.failed = self.diagnostic_failures = 0
         self.worker_failed = False
         self.worker = Thread(target=self.run, name='bobbi-standard-history', daemon=True)
-        self.worker.start()
+        self.started = False
+        self.ready = Event()
 
     def save(self, data):
         """True means admitted, not durable. Only saturation coalesces reports."""
@@ -37,6 +38,9 @@ class HistoryWriter:
         with self.admission:
             if self.done.is_set():
                 return False
+            if not self.started:
+                self.worker.start()  # A profile that never plays has no writer thread.
+                self.started = True
             job = dict(key=key, latest=snapshot, revision=1)
             try:
                 if len(self._jobs) >= self.queue.maxsize + 1:
@@ -44,6 +48,7 @@ class HistoryWriter:
                 self.queue.put_nowait(job)
                 self._jobs[id(job)] = job
                 self.accepted += 1
+                self.ready.set()
                 return True
             except Full:
                 if key is not None and self._coalesce(key, snapshot):
@@ -71,12 +76,17 @@ class HistoryWriter:
 
     def run(self):
         self._database = None
-        while not self.done.is_set() or not self.queue.empty():
-            job = self.queue.get()
-            if job is None:
-                self.queue.task_done()
-                return
-            self._drain(job)
+        while True:
+            self.ready.wait()
+            with self.admission:
+                if self.queue.empty():
+                    if self.done.is_set():
+                        return
+                    self.ready.clear()
+                    continue
+            # Only one consumer. Producers can still coalesce with the indexed
+            # job between queue removal and the first write.
+            self._drain(self.queue.get_nowait())
             if self.worker_failed:
                 return
 
@@ -127,12 +137,12 @@ class HistoryWriter:
 
     def close(self):
         with self.admission:
-            # Only the idle worker needs a wakeup. An active one drains the
-            # accepted queue before exit, so close never waits for a free slot.
-            if not self.done.is_set() and not self._jobs:
-                self.queue.put_nowait(None)
+            # A wakeup is not a data job. If Kodi ends an idle worker during a
+            # profile switch, there must be no phantom work holding its lease.
             self.done.set()
-        self.worker.join()  # Every admission must be covered by an attempt.
+            self.ready.set()
+        if self.started:
+            self.worker.join()
         if self.worker_failed or self.completed != self.accepted or self._jobs or not self.queue.empty():
             raise RuntimeError('HISTORY_DRAIN_INCOMPLETE')
 

@@ -372,14 +372,18 @@ def test_switch_during_renderer_read_cannot_publish_live_for_previous_window(qua
     assert not s.properties.get('Bobbi.Glass.LiveSurface')
 
 
-def test_stopping_observer_clears_live_claim_and_restores_classic(qualified_renderer):
+@pytest.mark.parametrize('lang, classic', [('en', 'Classic appearance'), ('zh', '经典外观')])
+def test_stopping_observer_clears_live_claim_and_restores_classic(qualified_renderer, monkeypatch, lang, classic):
+    kodi = sys.modules['xbmc']
+    monkeypatch.setattr(kodi, 'ISO_639_1', 0, raising=False)
+    monkeypatch.setattr(kodi, 'getLanguage', lambda fmt: lang, raising=False)
     state = qualified_renderer
     state.surface[:] = 10000, 0
     state.live()
     state.watch.close()
     assert state.properties[DRAW_MODE] == 'classic'
     assert state.properties['Bobbi.Glass.State'] == 'classic'
-    assert state.properties['Bobbi.Glass.StateLabel'] == 'Classic appearance'
+    assert state.properties['Bobbi.Glass.StateLabel'] == classic
     assert not state.properties['Bobbi.Glass.LiveSurface']
 
 
