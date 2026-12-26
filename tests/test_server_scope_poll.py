@@ -145,9 +145,9 @@ def test_metadata_select_late_lock_keeps_real_owner_queue_alive(accounts, monkey
 
     class LateLockConnection(sqlite3.Connection):
         def execute(self, statement, *args, **kwargs):
-            if statement.startswith('SELECT value FROM metadata WHERE key=') and not locked:
-                # The actual schema/source reads have succeeded. Acquire a
-                # real competing lock immediately before the metadata read;
+            if 'LEFT JOIN metadata r' in statement and not locked:
+                # Schema reads have succeeded. Acquire a real competing
+                # lock just before the joint source and metadata read;
                 # constructor-only error handling cannot catch this failure.
                 holder.execute('BEGIN EXCLUSIVE')
                 locked.append(statement)
@@ -277,18 +277,18 @@ def test_late_lock_after_schema_stays_unknown_and_cas_error_is_typed(accounts, m
     store.close()
     expected = accounts.snapshot('emby')
     holder = sqlite3.connect(accounts.path)
-    snapshot = Registry._source_snapshot
-    def locked_snapshot(self, source_id):
+    snapshot = Registry._server_bindings
+    def locked_snapshot(self):
         holder.execute('BEGIN EXCLUSIVE')
-        return snapshot(self, source_id)
-    monkeypatch.setattr(Registry, '_source_snapshot', locked_snapshot)
+        return snapshot(self)
+    monkeypatch.setattr(Registry, '_server_bindings', locked_snapshot)
     try:
         assert accounts.poll() is False
         assert accounts.observed['emby'] == expected
     finally:
         holder.rollback()
     # A lock acquired after construction must also be typed at the final CAS.
-    monkeypatch.setattr(Registry, '_source_snapshot', snapshot)
+    monkeypatch.setattr(Registry, '_server_bindings', snapshot)
     store = Registry(accounts.path, timeout=0)
     source, revision = store.source_snapshot(server_source().id)
     holder.execute('BEGIN IMMEDIATE')

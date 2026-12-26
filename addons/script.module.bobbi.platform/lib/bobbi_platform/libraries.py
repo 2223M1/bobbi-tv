@@ -204,36 +204,69 @@ class Registry:
     def emby_binding(self):
         return self.server_binding('emby')
 
-    def _server_bindings(self):
-        """Pin both the selected login and its credential revision to one read.
+    def _directory_snapshot(self, kind=None):
+        """One read pins the source, its revision and every active selection.
 
-        Reuse an enclosing edit transaction. A reader must never commit the
-        caller's changes or combine a source with a more recent revision.
+        Preserve removed markers even with an empty registry. Do not open a
+        transaction on the playback thread or decode unrelated catalogs.
         """
-        own_read = not self.db.in_transaction
-        try:
-            if own_read:
-                self.db.execute('BEGIN')
-            sources = self.sources(kind='media_server')
-            meta = dict(self.db.execute(
-                "SELECT key,value FROM metadata WHERE key GLOB '*_active_source' OR key GLOB 'source_revision:*'"))
-        except sqlite3.Error as error:
-            raise self._storage_error(error) from None
-        finally:
-            if own_read:
-                self.db.rollback()
+        def read(filter_kind):
+            record = "CASE WHEN json_extract(s.record, '$.kind')=? THEN s.record END" if filter_kind else 's.record'
+            args = (kind,) if filter_kind else ()
+            return self.db.execute(
+                f'SELECT s.id, {record}, r.value FROM '
+                '(SELECT id,record FROM sources ORDER BY rowid LIMIT ?) s '
+                "LEFT JOIN metadata r ON r.key='source_revision:' || s.id "
+                'UNION ALL SELECT NULL, key, value FROM metadata '
+                "WHERE key IN ('emby_active_source','jellyfin_active_source','plex_active_source')",
+                (*args, MAX_SOURCES + 1)).fetchall()
 
+        try:
+            rows = read(kind is not None)
+        except sqlite3.Error as error:
+            if kind is None or 'no such function: json_extract' not in str(error):
+                raise self._storage_error(error) from None
+            try:
+                rows = read(False)
+            except sqlite3.Error as fallback:
+                raise self._storage_error(fallback) from None
+        entries, markers = [], {}
+        if sum(row[0] is not None for row in rows) > MAX_SOURCES:
+            raise LibraryError('TOO_MANY_SOURCES')
+        for key, raw, revision in rows:
+            if key is None:
+                markers[raw] = revision
+            elif raw is not None:
+                source = self._read(raw)
+                if source.id != key or (revision is not None and (
+                        type(revision) is not str or not re.fullmatch('[0-9a-f]{64}', revision))):
+                    raise LibraryError('INVALID_SOURCE')
+                if kind is None or source.kind == kind:
+                    entries.append((source, revision))
+        return entries, markers
+
+    @staticmethod
+    def _selected_servers(entries, markers):
         bindings = {}
         for provider in SERVER_PROVIDERS:
-            rows = [s for s in sources if s.metadata['provider'] == provider]
-            marker = meta.get(provider + '_active_source')
+            rows = [(s, rev) for s, rev in entries if s.kind == 'media_server' and s.metadata['provider'] == provider]
+            marker = markers.get(provider + '_active_source')
             # A removed selection remains inactive, even with one sibling left.
-            active = (next((s for s in rows if s.id == marker), None) if marker is not None else
-                      rows[0] if len(rows) == 1 else None)
-            active_id = active.id if active else None
-            rev = meta.get('source_revision:' + active_id) if active else None
-            bindings[provider] = active, (marker, active_id, rev)
-        return sources, bindings
+            if marker is None:
+                active, rev = rows[0] if len(rows) == 1 else (None, None)
+            else:
+                active, rev = next((row for row in rows if row[0].id == marker), (None, None))
+            bindings[provider] = active, (marker, active.id if active else None, rev)
+        return bindings
+
+    def _server_bindings(self):
+        entries, markers = self._directory_snapshot('media_server')
+        return tuple(source for source, _ in entries), self._selected_servers(entries, markers)
+
+    def directory_rows(self, *, servers_only=False):
+        entries, markers = self._directory_snapshot('media_server' if servers_only else None)
+        bindings = self._selected_servers(entries, markers) if servers_only else {}
+        return [(s, rev, servers_only and bindings[s.metadata['provider']][0] is s) for s, rev in entries]
 
     def server_binding(self, provider):
         if provider not in SERVER_PROVIDERS:

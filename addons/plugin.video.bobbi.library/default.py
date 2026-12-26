@@ -12,7 +12,7 @@ from bobbi_platform.paths import ProfileBinding
 from bobbi_platform.libraries import (Registry, LibraryError, MAX_DIRECTORY_ITEMS, directory_items,
                                       joined_path, relative_path)
 from bobbi_platform.directory import DirectoryDelivery
-from bobbi_platform.emby_directory_fence import VISIBLE_PAGE_HANDOFF
+from bobbi_platform.emby_directory_fence import VISIBLE_PAGE_HANDOFF, profile_tag
 from bobbi_platform.kodi import standard_handoff
 from bobbi_platform.playback import selected_identity
 from bobbi_platform.library_listing import source_presentation, native_listing, local_listing, file_info
@@ -45,11 +45,12 @@ def _dispatch(handle, params):
         # The skin varies only the window entry URL. Never carry navigation
         # state into a provider request, pagination, or a playback identity.
         visit = params['visit']
-        if (set(params) != {'action', 'source', 'visit'} or len(visit) != 32
+        fields = set(params) - {'action', 'visit'}
+        if (fields not in ({'source'}, {'source', 'profile', 'revision'}) or len(visit) != 32
                 or any(c not in '0123456789abcdef' for c in visit)):
             _take_emby_page()
             raise LibraryError('INVALID_VALUE')
-        params = {'action': action, 'source': params['source']}
+        params = {key: value for key, value in params.items() if key != 'visit'}
     if handle >= 0 and action in _CARD_DIRECTORIES and 'pick' not in params:
         if xbmc.Monitor().abortRequested():
             _take_emby_page()
@@ -95,7 +96,7 @@ def item(label, target, folder=True, label2='', properties=None, info=None, *, p
     return target, row, folder
 
 
-def _source_row(source, *, badge='', favourite=False, poster=''):
+def _source_row(source, revision, profile, *, badge='', favourite=False, poster=''):
     kind, detail = source_presentation(source)
     if favourite:
         detail = _tr(None, '已收藏', 'Favourite') + ' · ' + detail
@@ -103,7 +104,8 @@ def _source_row(source, *, badge='', favourite=False, poster=''):
         detail = ' · '.join(filter(None, (detail, badge)))
     # Only legacy Plex bindings need the explicit login dialog.
     folder = source.kind != 'media_server' or bool(source.password)
-    target = route(action='browse', source=source.id)
+    ownership = dict(profile=profile, revision=revision) if source.kind == 'media_server' and folder and revision else {}
+    target = route(action='browse', source=source.id, **ownership)
     props = {'Bobbi.Library.Kind': kind}
     if folder:
         props['Bobbi.Library.Open'] = target
@@ -180,14 +182,17 @@ def execute(handle, params):
             if set(params) - {'action', 'kind'}:
                 raise LibraryError('INVALID_VALUE')
             kind_filter = params.get('kind')
+            profile = profile_tag(binding.root())
             if kind_filter is None:
                 rows.append(item(_tr(32001, '管理片库来源', 'Manage Library Sources'), route(action='manage'), False, playable=False,
                                  label2=_tr(32002, '连接云盘账号、CD2 挂载与局域网共享', 'Connect cloud drives, CD2 mounts, and LAN shares'),
                                  properties={'Bobbi.Library.Manage': 'true'}))
                 cards = store.catalog_cards()
-                for source in sorted(store.sources(), key=lambda s: not cards.get(s.id, (False, ''))[0]):
+                sources = store.directory_rows()
+                sources.sort(key=lambda row: not cards.get(row[0].id, (False, ''))[0])
+                for source, revision, _ in sources:
                     favourite, poster = cards.get(source.id, (False, ''))
-                    rows.append(_source_row(source, favourite=favourite, poster=poster))
+                    rows.append(_source_row(source, revision, profile, favourite=favourite, poster=poster))
                 rows.append(item(_tr(32003, '我的网盘', 'Personal Cloud Drives'), route(action='native_files'), False, playable=False,
                     label2=_tr(32004, '浏览已连接的网盘，或使用已有 CD2 挂载', 'Browse connected cloud drives or existing CD2 mounts'),
                     properties={'Bobbi.Library.Kind': 'native_pan'}))
@@ -201,8 +206,8 @@ def execute(handle, params):
                                             'Add, verify, or switch Emby / Jellyfin / Plex connections'),
                                  properties={'Bobbi.Library.Manage': 'true'}))
                 active_tag = _tr(32016, '当前浏览账号', 'Active Account')
-                rows.extend(_source_row(source, badge=active_tag if active else '')
-                            for source, active in store.server_directory())
+                rows.extend(_source_row(source, revision, profile, badge=active_tag if active else '')
+                            for source, revision, active in store.directory_rows(servers_only=True))
             else:
                 raise LibraryError('INVALID_VALUE')
         elif action in (

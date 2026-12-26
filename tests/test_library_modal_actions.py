@@ -96,7 +96,9 @@ def test_server_folders_use_the_directory_owner_and_close_the_registry(plugin, m
     plugin.module.execute(17, {})
     row = next(row for row in plugin.rows if row[1].label == source.name)
     assert row[2] and row[1].properties['Bobbi.Library.Open'] == row[0]
-    assert set(dict(parse_qsl(urlsplit(row[0]).query))) == {'action', 'source'}
+    params = dict(parse_qsl(urlsplit(row[0]).query))
+    assert set(params) == {'action', 'source', 'profile', 'revision'}
+    assert len(params['revision']) == len(params['profile']) == 64
     assert 'fixture-token' not in row[0] and 'fixture-user' not in row[0]
     calls = []
     def browse(handle, params, store, item, *, binding, previous):
@@ -105,7 +107,7 @@ def test_server_folders_use_the_directory_owner_and_close_the_registry(plugin, m
     monkeypatch.setitem(sys.modules, 'bobbi_platform.emby_dynamic', SimpleNamespace(execute=browse))
     plugin.ended.clear()
     plugin.rows.clear()
-    plugin.module.execute(18, dict(parse_qsl(urlsplit(row[0]).query)))
+    plugin.module._dispatch(18, dict(params, visit='f'*32))
     assert calls == [(18, source, True)] and plugin.closed == 2
     assert plugin.ended == [((18,), {'succeeded': True, 'cacheToDisc': False})]
     assert not plugin.calls and not plugin.resolved
