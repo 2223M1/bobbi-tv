@@ -347,6 +347,10 @@ def main():
     system = 'android' if xbmc.getCondVisibility('System.Platform.Android') else 'kodi'
     capabilities = probe(rpc, system)
     first_run = sys.argv[1:] == ['first_run'] and capabilities.get('standard_playback') is True
+    glass_start = None
+    if first_run:
+        from bobbi_platform.cinema_start import FirstCinema
+        glass_start = FirstCinema.offer(menu_profile)
     helper = None
     while menu_profile.is_current() and not xbmc.Monitor().abortRequested():
         remote = ('remote_setup', _tr(32105, '手机遥控 · Yatse / iOS', 'Phone remote · Yatse / iOS'))
@@ -359,6 +363,13 @@ def main():
                 ('paste', _tr(32108, '粘贴地址或分享码', 'Paste a link or share code')),
                 ('settings', _tr(32110, '全部设置', 'All settings')),
             ]
+            if glass_start is not None:
+                heading = _tr(32111, '安装完成 · 实时玻璃使用可撤销的用户区启动项',
+                              'Installed · Live glass uses a removable startup setting')
+                rows[0] = ('live_cinema', _tr(32112, '进入影院 · 实时玻璃（保留皮肤后重启 Kodi）',
+                                              'Enter with live glass · Keep skin to restart Kodi'))
+                rows.insert(3, ('classic_cinema', _tr(32113, '进入影院 · 经典外观（无需重启）',
+                                                      'Enter with classic appearance · No restart')))
         else:
             heading = _tr(32035, '影院设置', 'Cinema Setup')
             if helper is None:
@@ -453,7 +464,7 @@ def main():
                 credits.doModal()
             elif choice == 1:
                 addon.openSettings()
-        elif action == 'cinema':
+        elif action in ('cinema', 'live_cinema', 'classic_cinema'):
             from bobbi_platform.ce_installer import blocked
             from bobbi_platform.paths import installation_root
             if blocked(installation_root()):
@@ -476,7 +487,9 @@ def main():
             ):
                 if not menu_profile.is_current() or xbmc.Player().isPlaying() or blocked(installation_root()):
                     return
-                rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': 'skin.bobbi.cinema'})
+                changed = rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': 'skin.bobbi.cinema'})
+                if changed is True and glass_start is not None and action != 'cinema':
+                    glass_start.after_switch(dialog, live=action == 'live_cinema')
                 return
         elif action == 'updates':
             if show_updates(dialog):

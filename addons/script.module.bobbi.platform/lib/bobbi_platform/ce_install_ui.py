@@ -313,37 +313,40 @@ class KodiHost:
         if self.xbmc.Player().isPlaying():
             raise PlaybackActive('PLAYBACK_ACTIVE')
 
+    def wait_for_skin(self, target, *, current=None):
+        """Wait past Kodi's own Keep Skin prompt. The setting changes before the decision."""
+        deadline = time.monotonic() + 28
+        loaded = None
+        saw_dialog = False
+        while True:
+            now = time.monotonic()
+            if current is not None and not current():
+                return False
+            if self.skin() != target:
+                return False
+            if self.xbmc.getSkinDir() == target:
+                if loaded is None:
+                    loaded = now
+                modal = self.xbmc.getCondVisibility('Window.IsVisible(yesnodialog)')
+                if modal and self._is_keep_skin_dialog(target):
+                    saw_dialog = True
+                if not modal and (saw_dialog or now - loaded >= 12):
+                    return self.skin() == target and self.xbmc.getSkinDir() == target
+            if now >= deadline or self.monitor.waitForAbort(.1):
+                return False
+
     def prepare_install_skin(self):
-        """Wait for Kodi's own timed Keep Skin dialog, not merely its setting."""
         if self.skin() != 'skin.bobbi.cinema':
             return
         self.check_idle()
         target = 'skin.estuary'
         with self._skin_keep_confirmer(expected_skin=target):
-            if rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': target}) is not True:
+            if (rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': target}) is not True
+                    or not self.wait_for_skin(target, current=lambda: not self.xbmc.Player().isPlaying())):
                 raise UpdateError('INSTALL_SKIN_NOT_CONFIRMED')
-            deadline = time.monotonic() + 28
-            loaded = None
-            saw_dialog = False
-            while True:
-                now = time.monotonic()
-                self.check_idle()
-                if self.skin() != target:
-                    raise UpdateError('INSTALL_SKIN_NOT_CONFIRMED')
-                if self.xbmc.getSkinDir() == target:
-                    if loaded is None:
-                        loaded = now
-                    modal = self.xbmc.getCondVisibility('Window.IsVisible(yesnodialog)')
-                    if modal and self._is_keep_skin_dialog(target):
-                        saw_dialog = True
-                    if not modal and (saw_dialog or now - loaded >= 12):
-                        if self.skin() == target and self.xbmc.getSkinDir() == target:
-                            return
-                if now >= deadline or self.monitor.waitForAbort(.1):
-                    raise UpdateError('INSTALL_SKIN_NOT_CONFIRMED')
 
     def restore_skin_after_install(self, previous_skin):
-        """Restore skin.bobbi.cinema after unattended updates and confirm across Kodi's dialog window."""
+        """Restore cinema after unattended updates and confirm across Kodi's dialog window."""
         target = 'skin.bobbi.cinema'
         if previous_skin != target:
             return True
@@ -358,24 +361,7 @@ class KodiHost:
                     return False
             if not getattr(self, 'unattended', False):
                 return self.skin() == target
-            deadline = time.monotonic() + 28
-            loaded = None
-            saw_dialog = False
-            while True:
-                now = time.monotonic()
-                if self.skin() != target:
-                    return False
-                if self.xbmc.getSkinDir() == target:
-                    if loaded is None:
-                        loaded = now
-                    modal = self.xbmc.getCondVisibility('Window.IsVisible(yesnodialog)')
-                    if modal and self._is_keep_skin_dialog(target):
-                        saw_dialog = True
-                    if not modal and (saw_dialog or now - loaded >= 12):
-                        if self.skin() == target and self.xbmc.getSkinDir() == target:
-                            return True
-                if now >= deadline or self.monitor.waitForAbort(.1):
-                    return False
+            return self.wait_for_skin(target)
 
     def quiesce(self):
         self.check_idle()

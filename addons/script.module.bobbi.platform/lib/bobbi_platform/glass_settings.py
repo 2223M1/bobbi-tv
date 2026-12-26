@@ -848,6 +848,13 @@ def _automatic_action(dialog, host, current):
     return {0: 'stock', 1: 'off'}.get(dialog.select(title, options))
 
 
+def apply_appearance(xbmc, current, on, *, automatic=False):
+    """Share the same skin switches across the first-use and Settings actions."""
+    for key, value in ((DISABLED, not on), (SETTING, on and not automatic), (AUTO, automatic)):
+        if current() and bool(_has(xbmc, key)) != value and current():
+            xbmc.executebuiltin(('Skin.SetBool(' if value else 'Skin.Reset(') + key + ')', True)
+
+
 def show(dialog):
     import xbmc
     binding = ProfileBinding()
@@ -858,11 +865,7 @@ def show(dialog):
                 and xbmc.getCondVisibility('Window.IsActive(skinsettings) | Window.IsActive(settings)'))
 
     def apply(on, *, automatic=False):
-        # Record an explicit off even on hosts that omit reset flags on save.
-        # Only a confirmed CE startup change writes the boot guard's flag.
-        for key, value in ((SETTING, on and not automatic), (AUTO, automatic), (DISABLED, not on)):
-            if current() and bool(_has(xbmc, key)) != value:
-                xbmc.executebuiltin(('Skin.SetBool(' if value else 'Skin.Reset(') + key + ')', True)
+        apply_appearance(xbmc, current, on, automatic=automatic)
 
     def still_auto():
         return current() and _has(xbmc, AUTO) and not _has(xbmc, SETTING)

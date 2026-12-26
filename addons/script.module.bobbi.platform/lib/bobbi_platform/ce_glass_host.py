@@ -81,8 +81,9 @@ def toggle_dialog_copy(mode: str, *, cjk: bool | None = None) -> tuple[str, str]
     zh = is_cjk_locale() if cjk is None else bool(cjk)
     return ('开启液态玻璃？', TOGGLE_PROMPTS_ZH[mode]) if zh else ('Enable Liquid Glass?', TOGGLE_PROMPTS_EN[mode])
 
-def activation_notice(reloaded: bool) -> tuple[str, str]:
-    if is_cjk_locale():
+def activation_notice(reloaded: bool, *, cjk: bool | None = None) -> tuple[str, str]:
+    zh = is_cjk_locale() if cjk is None else bool(cjk)
+    if zh:
         return '液态玻璃', ('已保存，重启 Kodi 后验证实时折射' if reloaded else '已保存，盒子下次启动时验证实时折射')
     return 'Liquid Glass', ('Restart Kodi to check live refraction.' if reloaded else
                             'Saved. Live refraction will be checked when the device next starts.')

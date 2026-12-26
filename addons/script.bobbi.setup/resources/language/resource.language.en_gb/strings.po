@@ -449,3 +449,15 @@ msgstr ""
 msgctxt "#32110"
 msgid "All settings"
 msgstr ""
+
+msgctxt "#32111"
+msgid "Installed · Live glass uses a removable startup setting"
+msgstr ""
+
+msgctxt "#32112"
+msgid "Enter with live glass · Keep skin to restart Kodi"
+msgstr ""
+
+msgctxt "#32113"
+msgid "Enter with classic appearance · No restart"
+msgstr ""

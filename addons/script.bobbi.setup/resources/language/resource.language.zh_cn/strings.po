@@ -449,3 +449,15 @@ msgstr "安装完成 · 进入影院后请保留新皮肤"
 msgctxt "#32110"
 msgid "All settings"
 msgstr "全部设置"
+
+msgctxt "#32111"
+msgid "Installed · Live glass uses a removable startup setting"
+msgstr "安装完成 · 实时玻璃使用可撤销的用户区启动项"
+
+msgctxt "#32112"
+msgid "Enter with live glass · Keep skin to restart Kodi"
+msgstr "进入影院 · 实时玻璃（保留皮肤后重启 Kodi）"
+
+msgctxt "#32113"
+msgid "Enter with classic appearance · No restart"
+msgstr "进入影院 · 经典外观（无需重启）"

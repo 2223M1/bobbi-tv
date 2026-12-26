@@ -17,7 +17,7 @@
 
 ## 实时玻璃的额外条件
 
-包内皮肤材质开箱可用。兼容的 CoreELEC 设备可以在主档案明确同意后启用实时折射。此选项在用户区写入可撤销的 `/storage/.config/system.d/kodi.service.d/86-bobbi-opt-in-glass.conf` 和守卫副本，经 Kodi 重启加载已验证的 GLES 库。它会改变该进程的启动环境。主程序、固件、内核和 CEC 设置保持原样。不接受额外启动配置时可一直使用静态材质。
+包内皮肤材质开箱可用。兼容的 CoreELEC 主档案首次安装时，首选项是「进入影院 · 实时玻璃」，同时列出经典外观。只有用户明确选择实时玻璃并在 Kodi 里保留皮肤后，[首装流程](../../addons/script.module.bobbi.platform/lib/bobbi_platform/cinema_start.py) 才能启用实时折射。后台启动、自动更新和新建子档案不代替用户选择。此选项在用户区写入可撤销的 `/storage/.config/system.d/kodi.service.d/86-bobbi-opt-in-glass.conf` 和守卫副本，经 Kodi 重启加载已验证的 GLES 库。它会改变该进程的启动环境。只有系统已重新读取启动配置、Kodi 已保存偏好、档案和版本未变且没有播放或弹窗时，首装才发送一次原厂 [RestartApp](https://kodi.wiki/view/List_of_built-in_functions) 动作。[CoreELEC 服务](https://github.com/CoreELEC/CoreELEC/blob/21.3-Omega/packages/mediacenter/kodi/system.d/kodi.service) 负责再次启动 Kodi。主程序、固件、内核和 CEC 设置保持原样。不接受额外启动配置时可一直使用静态材质。
 
 [启动守卫](../../addons/script.module.bobbi.platform/lib/bobbi_platform/ce_glass_boot.py) 只接受明确授权、已完成的安装记录、配套材质和兼容的运行环境。冲突的已有启动文件不接管。加载、绘制、交换帧分别验证。切换场景或窗口后重新确认，无法确认时退回皮肤材质。不要用皮肤设置、映射库或单帧截图代替实际绘制证据。
 
