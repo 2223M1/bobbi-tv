@@ -50,11 +50,8 @@ def _sync_host_ui_properties(*, sys_root=Path('/sys'), platform_name=None):
         xbmcgui.Window(10000).setProperty('Bobbi.Host.SupportsVS10', 'true' if supports_vs10 else '')
     except Exception:
         pass
-    try:
-        from bobbi_platform.glass_settings import sync_runtime_property
-        sync_runtime_property()
-    except Exception:
-        pass
+    # The renderer observer owns live status. The settings panel can still
+    # request a full diagnostics scan. Startup must not contend for its locks.
     try:
         from bobbi_platform.ce_update_notice import sync_update_properties
         sync_update_properties()
@@ -165,6 +162,7 @@ def _run(host, player, xbmc, report):
     addons = Path(__file__).resolve().parents[2]
     skin = addons / 'skin.bobbi.cinema'
     check_missing_at = 0.
+    restore_at = None
 
     def in_cinema():
         return current_skin() == 'skin.bobbi.cinema'
@@ -198,7 +196,11 @@ def _run(host, player, xbmc, report):
                 if aborted:
                     return
                 if in_cinema() != active:
+                    restore_at = time.monotonic() + 1 if active else None
                     break
+                if restore_at and time.monotonic() >= restore_at:
+                    if _restore_estuary_text():
+                        restore_at = None
                 if not active and time.monotonic() >= check_missing_at:
                     check_missing_at = time.monotonic() + 2
                     if not skin.exists():
@@ -221,6 +223,20 @@ def _run(host, player, xbmc, report):
                 if glass is not None and time.monotonic() >= next_sample:
                     next_sample = time.monotonic() + .25
                     _tick_optional(glass)
+
+
+def _restore_estuary_text():
+    # Native Kodi skin changes may come from the add-on manager too. Wait
+    # until its confirmation dialog closes before restoring a previous choice.
+    try:
+        import xbmcgui
+        if xbmcgui.getCurrentWindowDialogId() == 10100:
+            return False
+        from bobbi_platform.ce_install_ui import KodiHost
+        KodiHost().restore_stock_font()
+    except (ImportError, AttributeError, OSError, RuntimeError, ValueError):
+        pass
+    return True
 
 
 def _open_home(host, visit):

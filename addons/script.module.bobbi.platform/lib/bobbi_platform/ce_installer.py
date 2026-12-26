@@ -44,6 +44,7 @@ _GLASS_STOCK_TPL = (
     ' --stock-opt-in\nEnvironmentFile=-/run/bobbi-glass/loader.env\n'
 )
 _GLASS_KNOWN_OPTIN_HASHES = frozenset((
+    '9f102047d81f5338e053c9f20ae6821f0524826f852131f6396f3540d96bf8c5',
     '7e5ca0ce06ecc778943979d6df6baf64748d54d499add35bdda492fdf94da704',
     '3906d9351749e1ffd35edee01951e20505b6070058778ca6ff130f54e5b65a97',
     '2de4f5e5dd11059ebb55304b5d2b6e5482ad17b9c1fa80346773c5d48a5195dd',
@@ -269,6 +270,13 @@ def installed_sequence(state):
             state.get('phase') == 'restored' and type(state.get('attempted_sequence')) is int):
         return state['sequence']
     return None
+
+
+def _had_no_program(state):
+    """Only a complete absence of add-ons can recover without a catalog reader."""
+    items = state['items']
+    return (state.get('enabled') == [] and not state.get('previous_program')
+            and {row['id'] for row in items} == MANAGED and not any(r['had_old'] for r in items))
 
 
 def _staging_path(root):
@@ -549,6 +557,11 @@ class Installer:
             source = backup if backup.exists() else self.addons / row['id']
             if program_tree(source) != receipt:
                 raise UpdateError('PREVIOUS_PROGRAM_INCOMPLETE')
+        # An empty pre-install vector cannot open a database. The incoming
+        # signed reader is checked both before staging and after drainage.
+        # Never exempt a manual rollback or even one retained component.
+        if state['phase'] in ('staged', 'switching', 'restoring') and _had_no_program(state):
+            return
         core = next((row for row in state['items'] if row['id'] == catalog_compatibility.CORE), None)
         backup = self.work / state['tx'] / 'backup' / catalog_compatibility.CORE
         target = backup if core and core['had_old'] and backup.exists() else self.addons / catalog_compatibility.CORE
@@ -558,7 +571,9 @@ class Installer:
         catalog_compatibility.check_program(self.userdata, target)
 
     def _finish_restore(self, state):
-        catalog_compatibility.check_program(self.userdata, self.addons / catalog_compatibility.CORE)
+        empty = _had_no_program(state) and not any((self.addons / name).exists() for name in MANAGED)
+        if not empty:
+            catalog_compatibility.check_program(self.userdata, self.addons / catalog_compatibility.CORE)
         if state['phase'] == 'restore_pending':  # Intermediate CE2010 journal.
             state.update(phase='restored', host_pending='restore')
             self._write(state)
@@ -569,6 +584,14 @@ class Installer:
             raise UpdateError('HOST_RESTORE_NOT_CONFIRMED')
         state['phase'] = 'restored'
         state.pop('host_pending', None)
+        if empty and state.get('removed_before'):
+            # Preserve the original reinstall receipt on a failed retry.
+            prior = state.pop('removed_before')
+            state.update(phase='removed', items=[], sequence=prior['sequence'], removal=prior['removal'])
+            from .ce_removal import validate
+            validate(state)
+            self._write(state)
+            return
         previous = state.pop('previous_program', None)
         if previous is not None:
             # _restore_preflight verified the complete old vector, and Kodi
@@ -595,6 +618,7 @@ class Installer:
             raise UpdateError('HOST_ACTIVATION_NOT_CONFIRMED')
         self._revert_glass_opt_in(state)
         state['phase'] = 'complete'
+        state.pop('removed_before', None)
         self._publish_terminal(state)
         from .ce_recovery import prune_retired_backups
         try:
@@ -689,10 +713,10 @@ class Installer:
                 raise UpdateError('INSTALLATION_RECOVERY_REQUIRED')
             return RecoveryStore(self.work, self.trust).list()
 
-    def restore_saved(self, name):
+    def restore_saved(self, name, *, progress=None):
         from .ce_recovery import RecoveryStore
         # The private apply path repeats validation under the transaction lock.
-        return self._apply(RecoveryStore(self.work, self.trust).path(name), restoring=True)
+        return self._apply(RecoveryStore(self.work, self.trust).path(name), restoring=True, progress=progress)
 
     def apply(self, bundle, *, progress=None):
         return self._apply(bundle, progress=progress)
@@ -777,6 +801,8 @@ class Installer:
                             if r['id'] in MANAGED})
                     if previous:
                         state['previous_tx'] = previous['tx']
+                        if previous['phase'] == 'removed' and _had_no_program(state):
+                            state['removed_before'] = dict(sequence=previous['sequence'], removal=previous['removal'])
                         if state['previous_skin'] == 'skin.bobbi.cinema':
                             state['return_skin'] = previous.get('return_skin') or previous.get('previous_skin')
                         live = installed_sequence(previous)

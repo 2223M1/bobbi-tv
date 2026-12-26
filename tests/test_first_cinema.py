@@ -94,7 +94,7 @@ def first(setup_ui, monkeypatch, tmp_path):
     monkeypatch.setattr(glass, 'refresh_owned', lambda: None)
     monkeypatch.setattr(glass.HostOptics, 'storage', tmp_path)
     monkeypatch.setattr(glass.HostOptics, 'available', lambda self: p.available)
-    monkeypatch.setattr(glass.HostOptics, 'mapped', lambda self: False)
+    monkeypatch.setattr(glass.HostOptics, 'running_packaged_renderer', lambda self: False)
     monkeypatch.setattr(glass.HostOptics, 'enable', enable)
     monkeypatch.setattr(glass.glass_host, 'daemon_reload', lambda *_: True)
     return p
@@ -166,3 +166,30 @@ def test_never_restart_into_an_unconfirmed_launch(first, what):
     first.module.main()
     assert first.changes == ['enabled'] and first.flags == {glass.SETTING}
     assert first.notices and 'RestartApp' not in first.builtins
+
+
+def test_busy_startup_check_yields_to_the_attended_choice(first):
+    lock = ui._Lock(first.work / 'installation.lock')
+    lock.__enter__()
+    released = []
+    def release():
+        if first.clock > 1.2 and not released:
+            released.append(first.clock)
+            lock.__exit__(None, None, None)
+    first.during_wait = release
+    try:
+        first.module.main()
+        assert released and first.builtins[-1] == 'RestartApp'
+        assert first.drop.exists() and first.flags == {glass.SETTING}
+    finally:
+        if not released:
+            lock.__exit__(None, None, None)
+
+
+def test_native_repair_rearms_but_does_not_restart_a_loaded_renderer(first, monkeypatch):
+    first.flags.add(glass.SETTING)
+    first.pref.write_text('<settings><setting id="bobbiliquidglassenabled">true</setting></settings>')
+    monkeypatch.setattr(glass.HostOptics, 'running_packaged_renderer', lambda _: True)
+    first.module.main()
+    assert first.changes == ['enabled'] and first.drop.read_bytes() == glass.UNIT
+    assert 'RestartApp' not in first.builtins and not first.notices

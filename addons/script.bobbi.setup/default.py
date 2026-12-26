@@ -368,6 +368,8 @@ def main():
                               'Installed · Live glass uses a removable startup setting')
                 rows[0] = ('live_cinema', _tr(32112, '进入影院 · 实时玻璃（保留皮肤后重启 Kodi）',
                                               'Enter with live glass · Keep skin to restart Kodi'))
+                if glass_start.already_running:
+                    rows[0] = ('live_cinema', _tr(32116, '进入影院 · 恢复实时玻璃', 'Enter and restore live glass'))
                 rows.insert(3, ('classic_cinema', _tr(32113, '进入影院 · 经典外观（无需重启）',
                                                       'Enter with classic appearance · No restart')))
         else:

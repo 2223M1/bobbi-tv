@@ -24,7 +24,8 @@ def _digest(value):
 
 def validate(state):
     receipt = state.get('removal')
-    if (not isinstance(receipt, dict) or type(receipt.get('ticket')) is not str
+    if (type(state.get('sequence')) is not int or state['sequence'] < 1
+            or not isinstance(receipt, dict) or type(receipt.get('ticket')) is not str
             or not re.fullmatch('[0-9a-f]{32}', receipt['ticket'])
             or receipt.get('original') not in ('complete', 'restored')
             or not _digest(receipt.get('release'))

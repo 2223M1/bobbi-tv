@@ -1,5 +1,9 @@
 """Signed program removal against actual ZIPs and files. Only Kodi host calls are simulated."""
 from hashlib import sha256
+from io import BytesIO
+import json
+import sqlite3
+from zipfile import ZipFile
 from pathlib import Path
 from types import SimpleNamespace as NS
 import os
@@ -7,7 +11,7 @@ import sys
 
 import pytest
 
-from bobbi_platform import ce_install_ui as ui, ce_removal as removal
+from bobbi_platform import ce_install_ui as ui, ce_removal as removal, catalog_compatibility as catalog
 from bobbi_platform.ce_installer import ENTRY, MANAGED, blocked, installed_watermark, installed_sequence
 from bobbi_platform.offline_updates import SignedBundle
 from bobbi_platform.remote_presets import _marker
@@ -16,7 +20,21 @@ from test_ce_general_installer import environment, signing, package
 
 
 @pytest.fixture
-def installed(environment, signing):
+def installed(environment, signing, monkeypatch):
+    import test_ce_general_installer as fixture
+    original = fixture.archive
+    def archive(name, version):
+        raw = original(name, version)
+        if name != catalog.CORE:
+            return raw
+        buffer = BytesIO()
+        with ZipFile(BytesIO(raw)) as old, ZipFile(buffer, 'w') as new:
+            for info in old.infolist():
+                new.writestr(info, old.read(info))
+            for item in (catalog.REGISTRY_PROGRAM, catalog.PROGRAM):
+                new.writestr(name + '/' + item, (Path(__file__).parents[1] / 'addons' / name / item).read_bytes())
+        return buffer.getvalue()
+    monkeypatch.setattr(fixture, 'archive', archive)
     e = environment
     e.bundle = package(e.root / 'input.zip', signing, sequence=7)
     e.installer.apply(e.bundle)
@@ -201,7 +219,8 @@ def test_only_verified_owned_startup_files_are_removed(installed, monkeypatch, k
     ('skin.other', '', True, None),
 ])
 def test_switch_uses_native_settings_without_a_player_or_restart(monkeypatch, skin, stored, exists, result):
-    host = NS(skin=lambda: skin, details=lambda _: dict(enabled=exists), monitor=NS(abortRequested=lambda: False))
+    host = NS(skin=lambda: skin, details=lambda _: dict(enabled=exists), monitor=NS(abortRequested=lambda: False),
+              wait_for_skin=lambda target: True, restore_stock_font=lambda: None)
     changes = []
     def rpc(method, params):
         assert method == 'Settings.SetSettingValue' and params['setting'] == 'lookandfeel.skin'
@@ -297,4 +316,58 @@ def test_switch_after_drain_keeps_all_files_and_restores_the_previous_vector(ins
     assert all((e.addons / n).is_dir() for n in MANAGED)
     e.installer.recover()
     assert e.installer._read() == e.state
+    unchanged(e)
+
+
+def retained_registry(e):
+    userdata = e.root / 'userdata'
+    root = userdata / 'profiles/independent'
+    root.mkdir(parents=True)
+    (userdata / 'profiles.xml').write_text('<profiles><profile><directory/></profile>'
+        '<profile><directory>profiles/independent/</directory></profile></profiles>')
+    path = root / 'addon_data' / catalog.REGISTRY
+    path.parent.mkdir(parents=True)
+    with sqlite3.connect(path) as db:
+        db.execute('PRAGMA user_version=1')
+        db.execute('CREATE TABLE sources(record TEXT NOT NULL)')
+        db.execute('INSERT INTO sources VALUES (?)', (json.dumps(dict(kind='media_server',
+                   metadata=dict(provider='plex', schema=2))),))
+    assert catalog.registry_requirements(userdata) == {'multi_server_v2'}
+    return path
+
+
+@pytest.mark.parametrize('fault', ['none', 'before-swap', 'after-first', 'verification'])
+def test_reinstall_with_retained_multi_server_profile_and_an_empty_program_vector(installed, fault, monkeypatch):
+    e = installed
+    path = retained_registry(e)
+    kept = path.read_bytes()
+    e.remove()
+    assert not (e.addons / catalog.CORE).exists()
+    if fault != 'none':
+        with monkeypatch.context() as m:
+            def fail(*_):
+                raise SystemExit('interrupted reinstall')
+            # A process exit does not run the in-process rollback handler.
+            m.setattr(e.installer, '_restore', fail)
+            if fault == 'before-swap':
+                m.setattr(e.host, 'quiesce', fail)
+            elif fault == 'after-first':
+                move = os.replace
+                def crash(a, b):
+                    move(a, b)
+                    if Path(b).parent == e.addons:
+                        fail()
+                m.setattr(os, 'replace', crash)
+            else:
+                m.setattr(e.host, 'verify', fail)
+            with pytest.raises(SystemExit, match='interrupted reinstall'):
+                e.installer.apply(e.bundle)
+        assert blocked(e.work)
+        assert e.installer.recover()
+        assert e.installer._read()['phase'] == 'removed'
+        assert installed_watermark(e.installer._read()) == 7
+        assert not any((e.addons / n).exists() for n in MANAGED)
+    e.installer.apply(e.bundle)
+    assert e.installer._read()['phase'] == 'complete' and not blocked(e.work)
+    assert path.read_bytes() == kept
     unchanged(e)

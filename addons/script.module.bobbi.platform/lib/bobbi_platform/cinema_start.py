@@ -3,15 +3,18 @@
 Ordinary service startup, profile changes and updates never opt anyone in.
 Nothing here can set an appearance until Kodi has kept the cinema skin.
 """
+from contextlib import ExitStack
+
 from . import glass_settings as glass
 from .ce_installer import installed_sequence, read_installation
 from .paths import installation_root
-from .updates import _Lock
+from .updates import Busy, _Lock
 
 
 class FirstCinema:
     def __init__(self, profile, host, work, state):
         self.profile, self.host, self.work, self.state = profile, host, work, state
+        self.already_running = host.running_packaged_renderer()
 
     @classmethod
     def offer(cls, profile):
@@ -54,7 +57,14 @@ class FirstCinema:
             # skin. Don't treat the transient setting as a confirmed choice.
             if monitor.waitForAbort(.35) or not kept() or kodi.skin() != glass.SKIN:
                 return
-            with _Lock(self.work / 'installation.lock'):
+            with ExitStack() as locks:
+                for attempt in range(21):
+                    try:
+                        locks.enter_context(_Lock(self.work / 'installation.lock'))
+                        break
+                    except Busy:
+                        if attempt == 20 or monitor.waitForAbort(.1) or not kept():
+                            raise
                 if (read_installation(self.work) != self.state or not kept()
                         or glass._has(xbmc, glass.DISABLED)):
                     return
@@ -73,13 +83,17 @@ class FirstCinema:
                     return
             if not receipt or receipt.get('stage') != 'confirmed':
                 raise ValueError('GLASS_START_UNCONFIRMED')
+            if self.host.running_packaged_renderer():
+                return  # Native skin repair in the same process needs no restart.
             if receipt.get('daemon_reloaded') is True and self._ready(kodi, kept):
                 # CoreELEC supervises the original Kodi process. RestartApp is
                 # an application action. Restart would reboot the entire box.
                 xbmc.executebuiltin('RestartApp')
             elif kept():
                 dialog.notification(*glass.glass_host.activation_notice(False, cjk=not is_english()))
-        except (OSError, RuntimeError, ValueError, ImportError, AttributeError):
+        except (OSError, RuntimeError, ValueError, ImportError, AttributeError) as error:
+            if hasattr(xbmc, 'log'):
+                xbmc.log('[bobbi] FIRST_GLASS_' + type(error).__name__, xbmc.LOGWARNING)
             if kept():
                 dialog.notification(*(
                     ('Liquid Glass', 'Using classic appearance. Try again in Appearance settings.')

@@ -50,3 +50,39 @@ def test_silent_setting_noop_is_not_success(monkeypatch):
     dialog=SimpleNamespace(yesno=lambda *a:True,ok=lambda *a:messages.append(a))
     assert ui.readable_text(host,dialog) is False
     assert messages and all(s.isascii() for s in messages[0])
+
+
+@pytest.mark.parametrize('kind', ['return', 'other_language', 'other_skin', 'new_profile', 'custom', 'unseen', 'aborted'])
+def test_only_reinstate_the_previous_chinese_estuary_font(tmp_path, monkeypatch, kind):
+    import sys
+    context = dict(name='A', skin='skin.estuary', locale='resource.language.zh_cn', font='Arial')
+    calls = []
+    def setting(method, args):
+        assert args['setting'] == 'lookandfeel.font'
+        if method == 'Settings.GetSettingValue':
+            return dict(value=context['font'])
+        calls.append(args['value'])
+        context['font'] = args['value']
+        return True
+    monkeypatch.setattr(ui, 'rpc', setting)
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(
+        translatePath=lambda value: str(tmp_path / context['name'] / value.rsplit('/', 1)[-1])))
+    host = ui.KodiHost.__new__(ui.KodiHost)
+    host.xbmc = SimpleNamespace(getSkinDir=lambda: context['skin'])
+    host.monitor = SimpleNamespace(abortRequested=lambda: kind == 'aborted')
+    host.skin = lambda: context['skin']
+    host.locale = lambda: context['locale']
+    if kind != 'unseen':
+        host.remember_stock_font()
+    context.update(font='Default')
+    if kind == 'custom':
+        context['font'] = 'Personal'
+    if kind == 'other_skin':
+        context['skin'] = 'skin.other'
+    if kind == 'other_language':
+        context['locale'] = 'resource.language.en_gb'
+    if kind == 'new_profile':
+        context['name'] = 'B'
+    host.restore_stock_font()
+    host.restore_stock_font()
+    assert calls == (['Arial'] if kind == 'return' else [])

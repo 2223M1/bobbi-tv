@@ -25,7 +25,8 @@ from .bootstrap_i18n import (
     tr,
     verify_zh_cn_archive,
 )
-from .ce_installer import Installer, MANAGED, PlaybackActive, blocked, installed_sequence, installed_watermark, read_installation
+from .ce_installer import (Installer, MANAGED, PlaybackActive, _read_ordinary_bytes,
+                           blocked, installed_sequence, installed_watermark, read_installation)
 from .kodi import rpc
 from .offline_updates import SignedBundle
 from .paths import ProfileBinding, installation_root, profile
@@ -191,6 +192,33 @@ class KodiHost:
                     raise UpdateError('DEPENDENCY_PREPARATION_CANCELLED')
         return ensure_active
 
+    def remember_stock_font(self):
+        """Remember a readable stock choice for this profile only."""
+        try:
+            if (self.skin() == 'skin.estuary' and is_cjk_locale(self.locale())
+                    and rpc('Settings.GetSettingValue', {'setting': 'lookandfeel.font'}).get('value') == 'Arial'):
+                from .profile_files import ProfileFile
+                binding = _StartProfileBinding()
+                target = ProfileFile(binding.root('script.bobbi.start'), 'estuary-font.json')
+                if target.read() is None:
+                    target.replace(None, b'"Arial"', binding.is_current)
+        except (OSError, RuntimeError, AttributeError, ImportError, ValueError):
+            pass
+
+    def restore_stock_font(self):
+        """Kodi resets non-default fonts on every change of skin."""
+        try:
+            binding = _StartProfileBinding()
+            path = binding.root('script.bobbi.start') / 'estuary-font.json'
+            raw = _read_ordinary_bytes(path, 128)
+            if (raw and _json(raw) == 'Arial' and binding.is_current() and not self.monitor.abortRequested()
+                    and self.skin() == 'skin.estuary' and is_cjk_locale(self.locale())
+                    and rpc('Settings.GetSettingValue', {'setting': 'lookandfeel.font'}).get('value') == 'Default'
+                    and self.xbmc.getSkinDir() == 'skin.estuary' and binding.is_current()):
+                rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.font', 'value': 'Arial'})
+        except (OSError, RuntimeError, AttributeError, ImportError, ValueError):
+            pass  # Optional typography must not alter installation or prompt ownership.
+
     def dependencies(self, staged, dialog=None):
         addons_attr = getattr(self, 'addons', None)
         if addons_attr is not None:
@@ -344,6 +372,8 @@ class KodiHost:
             if (rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': target}) is not True
                     or not self.wait_for_skin(target, current=lambda: not self.xbmc.Player().isPlaying())):
                 raise UpdateError('INSTALL_SKIN_NOT_CONFIRMED')
+        if target == 'skin.estuary':
+            self.restore_stock_font()
 
     def restore_skin_after_install(self, previous_skin):
         """Restore cinema after unattended updates and confirm across Kodi's dialog window."""
@@ -1842,7 +1872,11 @@ def readable_text(host, dialog, *, locale=None, cjk_needed=None, rpc_fn=None):
         # English / non-CJK UI renders English bootstrap strings cleanly on Estuary Default font.
         return True
     call_rpc = rpc_fn or rpc
-    if call_rpc('Settings.GetSettingValue', {'setting': 'lookandfeel.font'}).get('value') != 'Default':
+    font = call_rpc('Settings.GetSettingValue', {'setting': 'lookandfeel.font'}).get('value')
+    remember = getattr(host, 'remember_stock_font', None)
+    if font != 'Default':
+        if font == 'Arial' and remember:
+            remember()
         return True
     host.check_idle()
     if not dialog.yesno('Display Chinese text',
@@ -1855,6 +1889,8 @@ def readable_text(host, dialog, *, locale=None, cjk_needed=None, rpc_fn=None):
     if changed is not True or actual != 'Arial':
         dialog.ok('Font not changed', 'Open Settings > Interface > Skin > Fonts, select Arial, then open Bobbi TV again.')
         return False
+    if remember:
+        remember()
     return True
 
 
@@ -1881,6 +1917,8 @@ def _switch_skin(host, state, expected):
     if host.skin() == current and not host.monitor.abortRequested():
         if rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': target}) is not True:
             raise UpdateError('INSTALL_SKIN_NOT_CONFIRMED')
+        if target == 'skin.estuary' and host.wait_for_skin(target):
+            host.restore_stock_font()
 
 
 def _remove_interactive(installer, host, dialog, state):
@@ -2000,7 +2038,7 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
                   and not (installer.addons / 'skin.bobbi.cinema').exists())
         attach = manual and not repair and _profile_activation_needed(host, state)
         menu_skin = host.skin() if manual and active else ''
-        switch = 'menu_return_kodi' if menu_skin == 'skin.bobbi.cinema' else 'menu_enter'
+        switch = 'menu_return_kodi' if not active or menu_skin == 'skin.bobbi.cinema' else 'menu_enter'
         first_action = 'menu_enable' if attach else 'menu_settings'
         actions = [
             tr('menu_repair' if repair else first_action, host=host),
@@ -2029,7 +2067,8 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
             binding.require_current()
             if installer._read() != state:
                 raise UpdateError('INSTALLATION_RECOVERY_REQUIRED')
-            installer.restore_saved(state['recovery_archive']['name'])
+            with _install_progress(host, 'repair') as progress:
+                installer.restore_saved(state['recovery_archive']['name'], progress=progress)
             binding.require_current()
             first = True
         if choice == 0 and attach:
@@ -2102,7 +2141,12 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
                 dialog.ok(tr('restored_title', host=host), tr('restored_body', host=host))
             return
         elif choice == 3:
-            _switch_skin(host, state, menu_skin)
+            if active:
+                _switch_skin(host, state, menu_skin)
+            else:
+                # A pre-journal install has no verified cinema to switch to.
+                host.check_idle()
+                rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': 'skin.estuary'})
             return
         if choice == 0:
             stage = 'settings'

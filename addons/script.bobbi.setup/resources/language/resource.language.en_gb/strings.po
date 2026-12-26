@@ -469,3 +469,7 @@ msgstr ""
 msgctxt "#32115"
 msgid "Remove Bobbi TV and launcher"
 msgstr ""
+
+msgctxt "#32116"
+msgid "Enter and restore live glass"
+msgstr ""

@@ -469,3 +469,7 @@ msgstr "切换回原来的 Kodi 皮肤"
 msgctxt "#32115"
 msgid "Remove Bobbi TV and launcher"
 msgstr "卸载波比影院与安装入口"
+
+msgctxt "#32116"
+msgid "Enter and restore live glass"
+msgstr "进入影院 · 恢复实时玻璃"

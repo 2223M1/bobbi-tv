@@ -99,13 +99,7 @@ class AutoUpdateCheck:
         sync_update_properties()
         if not coreelec():
             return
-        try:
-            from bobbi_platform.ce_install_ui import ensure_entry_synced_from_recovery
-            init_binding = NoticeProfile()
-            if init_binding.is_current():
-                ensure_entry_synced_from_recovery(init_binding.installation)
-        except Exception:
-            pass
+        verify_entry = True
         monitor = self.monitor or xbmc.Monitor()
         delay = 25
         while not self._wait_or_wake(monitor, delay):
@@ -126,6 +120,13 @@ class AutoUpdateCheck:
                         or xbmc.getCondVisibility('System.HasModalDialog')
                         or not binding.is_current()
                     )
+
+                # Skin activation and the first Home directories have priority
+                # over reading the recovery ZIP and taking the install lock.
+                if verify_entry and not cancelled():
+                    from bobbi_platform.ce_install_ui import ensure_entry_synced_from_recovery
+                    ensure_entry_synced_from_recovery(binding.installation)
+                    verify_entry = False
 
                 def notify(tag):
                     from bobbi_platform.i18n import current_locale
