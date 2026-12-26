@@ -649,7 +649,9 @@
         <property name="space_key">home</property>
         <property name="disc">focus</property>
         <onclick>SetProperty(BobbiSection,home,Home)</onclick>
-        <onclick>ActivateWindow(Home)</onclick>
+        <onclick condition="Window.IsActive(home) + [String.IsEqual(Control.GetLabel(9791),9810) + !Container(9810).IsUpdating + String.IsEqual(Container(9810).ListItem.Property(Bobbi.Resume.Action),add)]">RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_add_source)</onclick>
+        <onclick condition="Window.IsActive(home) + ![String.IsEqual(Control.GetLabel(9791),9810) + !Container(9810).IsUpdating + String.IsEqual(Container(9810).ListItem.Property(Bobbi.Resume.Action),add)] + $EXP[BobbiHomeHasItems]">SetFocus($VAR[HomeContentFocus])</onclick>
+        <onclick condition="!Window.IsActive(home)">ActivateWindow(Home)</onclick>
       </item>
       <include content="HomeSpaceNatural" condition="$EXP[BobbiSpaceDefaultOrder]" />
       <include content="HomeSpaceOrdered" condition="!$EXP[BobbiSpaceDefaultOrder]" />

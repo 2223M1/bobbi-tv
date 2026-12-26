@@ -823,7 +823,18 @@ def _append_space_item(content_node, space, visible_expr=None):
         ET.SubElement(item, 'visible').text = visible_expr
     if set_section:
         ET.SubElement(item, 'onclick').text = f"SetProperty(BobbiSection,{space['key']},Home)"
-    if kind in ('window', 'plugin'):
+    if space['route'] == 'window_home':
+        # Home is already active on a fresh install. Selecting it should
+        # resolve the visible action, never dispatch a stale playback path.
+        home = 'Window.IsActive(home)'
+        add = ('String.IsEqual(Control.GetLabel(9791),9810) + !Container(9810).IsUpdating + '
+               'String.IsEqual(Container(9810).ListItem.Property(Bobbi.Resume.Action),add)')
+        ET.SubElement(item, 'onclick', condition=f'{home} + [{add}]').text = (
+            'RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_add_source)')
+        ET.SubElement(item, 'onclick', condition=f'{home} + ![{add}] + $EXP[BobbiHomeHasItems]').text = (
+            'SetFocus($VAR[HomeContentFocus])')
+        ET.SubElement(item, 'onclick', condition='!' + home).text = target
+    elif kind in ('window', 'plugin'):
         ET.SubElement(item, 'onclick').text = target
     elif kind == 'directory':
         ET.SubElement(item, 'onclick', {'condition': 'Window.IsActive(videos)'}).text = f'Container.Update("{target}",replace)'

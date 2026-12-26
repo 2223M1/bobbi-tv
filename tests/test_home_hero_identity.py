@@ -98,3 +98,16 @@ def test_selected_profile_art_precedes_the_offline_welcome_plate():
     assert 'String.IsEqual(Container(9810).ListItem.Property(Bobbi.Resume.Action),add)' in plate.get('condition')
     assert any('Container(9810).ListItem.Art(fanart)' in v.text for v in values[:values.index(plate)])
     assert all('Container(9810)' in v.get('condition') for v in values if 'welcome-coast' in v.text)
+
+
+def test_home_ok_opens_only_a_settled_empty_source_action_or_enters_the_current_row():
+    tree = ET.fromstring(generator.render_nav(generator.load_spec(ROOT / generator.SPEC)))
+    item = tree.find("include[@name='HomeSpaceItems']/content/item")
+    actions = {node.text: node.get('condition') for node in item.findall('onclick')}
+    source = actions['RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_add_source)']
+    assert source.startswith('Window.IsActive(home) + [')
+    assert 'String.IsEqual(Control.GetLabel(9791),9810)' in source
+    assert '!Container(9810).IsUpdating' in source and 'Property(Bobbi.Resume.Action),add)' in source
+    assert actions['ActivateWindow(Home)'] == '!Window.IsActive(home)'
+    assert actions['SetFocus($VAR[HomeContentFocus])'].startswith(source.replace(' + [', ' + ![', 1))
+    assert not any('PlayMedia(' in name or 'Action(Select)' in name for name in actions)

@@ -1528,7 +1528,7 @@ msgid "More"
 msgstr ""
 
 msgctxt "#31734"
-msgid "OK Enter jump time   ·   ↓ Controls"
+msgid "Left −10 s   ·   OK Jump to time   ·   Right +30 s"
 msgstr ""
 
 msgctxt "#31735"

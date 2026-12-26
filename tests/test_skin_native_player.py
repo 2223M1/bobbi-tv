@@ -230,3 +230,22 @@ def test_dialog_seekbar_only_shows_in_fullscreen_playback_or_visualisation():
     # Paused background playback on Home/menus must never paint DialogSeekBar over the GUI.
     visible = (document('DialogSeekBar.xml').findtext('visible') or '').strip()
     assert visible.startswith('[Window.IsActive(fullscreenvideo) | Window.IsActive(visualisation)] + ')
+
+
+def test_subtitles_have_a_clear_lower_lane_and_seek_keys_keep_the_live_visit():
+    root = document('VideoOSD.xml')
+    tray = control(root, 9652)
+    move = tray.find("animation[@condition='VideoPlayer.SubtitlesEnabled']")
+    assert move.get('end') == '0,-140' and move.get('time') == '0'
+    assert all(control(tray, number) is not None for number in (87, 600, 700, 710, 720))
+    chips = control(tray, 720)
+    pitch = int(chips.find('itemlayout').get('width'))
+    assert int(chips.findtext('width')) == 5 * pitch
+    assert int(chips.findtext('top')) + int(chips.findtext('height')) - 140 <= 850
+    for key, action in (('onleft', 'seek_back'), ('onright', 'seek_forward')):
+        handlers = control(tray, 87).findall(key)
+        assert [h.get('condition') for h in handlers] == ['$EXP[StockOSD]', '!$EXP[StockOSD]']
+        assert handlers[0].text == f'NotifyAll(bobbi.osd,BobbiTap.{action}.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])'
+        assert handlers[1].text == f'RunScript(plugin.video.bobbi,bobbi_osd={action})'
+    raw = ET.tostring(tray, encoding='unicode')
+    assert 'ShowSubtitles' not in raw and 'SubtitleShift' not in raw

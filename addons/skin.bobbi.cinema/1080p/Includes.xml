@@ -961,16 +961,11 @@
       <control type="group">
         <width>$PARAM[w]</width><height>$PARAM[h]</height>
         <animation effect="fade" start="100" end="35" time="0" condition="String.IsEqual(ListItem.Property(unavailable),true)">Conditional</animation>
-        <control type="image">
-          <left>0</left><top>0</top><width>$PARAM[w]</width><height>$PARAM[h]</height>
-          <texture colordiffuse="22FFFFFF" border="32,0,32,0">bobbi/glass/capsule-64.png</texture>
-          <visible>[!$PARAM[focused] | !Control.HasFocus($PARAM[list])] + !String.IsEqual(ListItem.Property(primary),true)</visible>
-        </control>
-        <control type="image">
-          <left>0</left><top>0</top><width>$PARAM[w]</width><height>$PARAM[h]</height>
-          <texture colordiffuse="glass_rim" border="32,0,32,0">bobbi/glass/capsule-64-rim.png</texture>
-          <visible>[!$PARAM[focused] | !Control.HasFocus($PARAM[list])] + !String.IsEqual(ListItem.Property(primary),true)</visible>
-        </control>
+        <include content="GlassCapsule">
+          <param name="w">$PARAM[w]</param><param name="h">$PARAM[h]</param>
+          <param name="optics">bobbi/glass/lg-osd-pill.png</param>
+          <param name="visible">[!$PARAM[focused] | !Control.HasFocus($PARAM[list])] + !String.IsEqual(ListItem.Property(primary),true)</param>
+        </include>
         <control type="image">
           <left>0</left><top>0</top><width>$PARAM[w]</width><height>$PARAM[h]</height>
           <texture colordiffuse="accent" border="32,0,32,0">bobbi/glass/capsule-64.png</texture>

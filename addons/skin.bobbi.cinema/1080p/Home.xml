@@ -21,6 +21,9 @@
         <param name="wide_pitch">300</param>
       </include>
       <include content="HomeStageOffset"><param name="y">137</param></include>
+      <!-- Keep the live provider mounted. Don't repeat the welcome action
+           on a clipped placeholder under the navigation sidebar. -->
+      <animation effect="fade" start="100" end="0" time="0" condition="$EXP[BobbiHeroStatus] + $EXP[HomeStageOpen]">Conditional</animation>
     </control>
     <control type="label" id="9791">
       <left>-2000</left><top>0</top><width>800</width><height>1</height>

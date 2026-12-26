@@ -1529,8 +1529,8 @@ msgid "More"
 msgstr "更多"
 
 msgctxt "#31734"
-msgid "OK Enter jump time   ·   ↓ Controls"
-msgstr "确认 输入时间跳转   ·   ↓ 控制栏"
+msgid "Left −10 s   ·   OK Jump to time   ·   Right +30 s"
+msgstr "左退 10 秒   ·   确定输入时间   ·   右进 30 秒"
 
 msgctxt "#31735"
 msgid "Previous"

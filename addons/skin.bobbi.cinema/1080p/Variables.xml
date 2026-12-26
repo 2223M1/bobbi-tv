@@ -386,6 +386,10 @@
     <value condition="Player.Seeking | Player.DisplayAfterSeek">$INFO[Player.SeekTime] / $INFO[Player.Duration]</value>
     <value>$INFO[Player.Time] / $INFO[Player.Duration]</value>
   </variable>
+  <variable name="BobbiTransportHint">
+    <value condition="Control.HasFocus(87)">$LOCALIZE[31734]</value>
+    <value condition="Control.HasFocus(600)">$INFO[Container(600).ListItem.Property(hint)]</value>
+  </variable>
   <variable name="OSDToolHint">
     <value condition="Control.HasFocus(700)">$INFO[Container(700).ListItem.Property(hint)]</value>
     <value condition="Control.HasFocus(710)">$INFO[Container(710).ListItem.Property(hint)]</value>
