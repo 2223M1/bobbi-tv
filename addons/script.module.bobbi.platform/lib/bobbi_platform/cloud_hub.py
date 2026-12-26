@@ -1,7 +1,7 @@
 """Unified 4-domain Accounts & Sources Center and thin cloud settings UI."""
 from .runtime import call
 from . import cd2_mounts
-from .account_dialog import select_returning
+from .account_dialog import profile_dialog, select_returning
 from .i18n import is_english, tr
 from .server_ui import CANCELLED, CHANGED, NAVIGATED
 
@@ -319,20 +319,21 @@ def _open_media_servers_view(dialog):
 
 def _manage_servers_domain(dialog):
     import xbmc
-    import xbmcvfs
     from .libraries import LibraryError
-    from .library_ui import message, registry
+    from .library_ui import message, registry_for
     from .pan_accounts import SERVER_PROVIDERS
     from .server_ui import add as add_server, manage as manage_server
 
     provider_labels = dict(SERVER_PROVIDERS)
     monitor = xbmc.Monitor()
+    dialog = profile_dialog(dialog)
+    binding = dialog.binding
     store = None
     changed = False
     navigated = False
     previous = None
     try:
-        store = registry(xbmcvfs.translatePath)
+        store = registry_for(binding)
         while not monitor.abortRequested():
             en = is_english()
             states = store.server_directory()
@@ -351,7 +352,7 @@ def _manage_servers_domain(dialog):
                 return CHANGED if changed else CANCELLED
             previous = keys[choice]
             if choice == 0:
-                changed = bool(add_server(dialog, store)) or changed
+                changed = bool(add_server(dialog, store, current=binding.require_current)) or changed
             elif choice == 1:
                 if _open_media_servers_view(dialog) == NAVIGATED:
                     navigated = True
@@ -364,11 +365,12 @@ def _manage_servers_domain(dialog):
                 if outcome == CHANGED:
                     changed = True
     except (LibraryError, OSError, RuntimeError, ValueError) as error:
-        dialog.ok(tr(None, '媒体服务器设置暂不可用', 'Media Server Settings Unavailable'), message(error))
+        if binding.is_current():
+            dialog.ok(tr(None, '媒体服务器设置暂不可用', 'Media Server Settings Unavailable'), message(error))
     finally:
         if store is not None:
             store.close()
-        if changed and not navigated:
+        if changed and not navigated and binding.is_current():
             xbmc.executebuiltin('Container.Refresh')
     return CHANGED if changed else CANCELLED
 
@@ -453,11 +455,20 @@ def _dispatch_action(action, dialog, value, mounts=()):
 def _menu_loop(dialog, build_menu):
     import xbmc
     import xbmcgui
-    dialog = dialog or xbmcgui.Dialog()
-    monitor = xbmc.Monitor()
+    dialog = profile_dialog(dialog or xbmcgui.Dialog())
+    try:
+        return _run_menu(dialog, build_menu, xbmc.Monitor())
+    except ValueError:
+        if dialog.binding.is_current():
+            raise
+        return CANCELLED
+
+
+def _run_menu(dialog, build_menu, monitor):
     changed = False
     previous = None
     while not monitor.abortRequested():
+        dialog.binding.require_current()
         heading, rows, context = build_menu()
         keys = [key for key, _ in rows]
         choice = select_returning(dialog, heading, [label for _, label in rows], keys, previous)

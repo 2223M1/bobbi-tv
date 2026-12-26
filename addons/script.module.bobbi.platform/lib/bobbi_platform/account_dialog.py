@@ -1,10 +1,41 @@
 """Shared login presentation; protocols and account authority stay separate."""
 from contextlib import contextmanager
+from functools import partial
 
 
 def _tr(msg_id, zh_text, en_text):
     from .i18n import tr
     return tr(msg_id, zh_text, en_text)
+
+
+class ProfileDialog:
+    """A native dialog answer belongs to the profile that opened the menu.
+
+    Modal Kodi calls can span a profile switch. Check before displaying old
+    data and again before returning any answer, including cancellation. Keep
+    the same binding through nested menus so returning to A cannot revive it.
+    """
+
+    def __init__(self, dialog, binding):
+        self._dialog = dialog
+        self.binding = binding
+
+    def ask(self, prompt, *args, **kwargs):
+        self.binding.require_current()
+        result = prompt(*args, **kwargs)
+        self.binding.require_current()
+        return result
+
+    def __getattr__(self, name):
+        return partial(self.ask, getattr(self._dialog, name))
+
+
+def profile_dialog(dialog, binding=None):
+    from .paths import ProfileBinding
+    if isinstance(dialog, ProfileDialog):
+        dialog.binding.require_current()
+        return dialog
+    return ProfileDialog(dialog, binding or ProfileBinding())
 
 
 def select_returning(dialog, heading, labels, keys, previous):

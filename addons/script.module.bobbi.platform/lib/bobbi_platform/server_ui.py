@@ -104,6 +104,7 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
         # purported cancellation. The Host verifies IDs before its CAS save.
         current()
         call('pan_server_register', body, timeout=28)
+        current()
     except (OSError, ValueError, RuntimeError) as error:
         note = _t(None, '要连接另一个服务器或用户，请选择“添加服务器”。', 'Choose "Add Media Server" to add another server or user.')
         dialog.ok(_t(None, '服务器未保存', 'Server Not Saved'), _failure(error) + '\n' + note)
@@ -156,6 +157,7 @@ def activate_server_account(dialog, store, source):
                 and expected.get('generation') == generation):
             dialog.ok(_t(None, '当前浏览账号', 'Active Browsing Account'), _q(target.name) + _t(None, '已是当前浏览账号。', ' is already the active browsing account.'))
             return False
+        dialog.binding.require_current()
         call('pan_server_activate', {
             'source_id': target.id,
             'generation': generation,
@@ -173,6 +175,7 @@ def activate_server_account(dialog, store, source):
                          else _t(None, '当前没有启用的默认浏览账号。', 'No default browsing account is currently active.'))
         dialog.ok(_t(None, '未确认切换结果', 'Switch Outcome Unconfirmed'), _failure(error) + '\n' + current_label)
         return False
+    dialog.binding.require_current()
     try:
         import xbmc
         import xbmcgui
@@ -186,6 +189,9 @@ def activate_server_account(dialog, store, source):
 
 
 def manage(dialog, store, source):
+    from .account_dialog import profile_dialog
+    dialog = profile_dialog(dialog)
+    current = dialog.binding.require_current
     active, _ = store.server_binding(source.metadata['provider'])
     selected = active is not None and active.id == source.id
     before = store.source_snapshot(source.id)
@@ -208,8 +214,9 @@ def manage(dialog, store, source):
     if choice == 0:
         return NAVIGATED if browse(dialog, source) else CANCELLED
     if choice == 1:
-        return CHANGED if add(dialog, store, source) else CANCELLED
+        return CHANGED if add(dialog, store, source, current=current) else CANCELLED
     if choice == 2 and dialog.yesno(_t(None, '移除服务器连接？', 'Remove Server Connection?'), _t(None, '移除本机连接并撤销相关播放权限；索引整理与历史保留，服务器媒体不变。', 'Removes this local connection and revokes its playback scope; organized catalog records, history, and server media are kept.')):
+        current()
         store.remove(source.id, expected_snapshot=before)
         return CHANGED
     if choice == 3:

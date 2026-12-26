@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'addons/script.modu
 
 
 @pytest.fixture
-def ui(monkeypatch):
+def ui(monkeypatch, tmp_path):
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _: str(tmp_path)))
     state = SimpleNamespace(choices=[], menus=[], messages=[], calls=[], account=False,
                             mounted=(), aborted=False)
     state.dialog = SimpleNamespace(
@@ -60,7 +61,9 @@ def test_transport_is_only_called_after_explicit_advanced_action(ui, monkeypatch
     monkeypatch.setattr(cloud_hub, 'transport', lambda dialog: seen.append(dialog))
     ui.choices = [3, 4, -1, -1]
     cloud_hub.show()
-    assert seen == [ui.dialog]
+    assert len(seen) == 1 and seen[0].binding.is_current()
+    seen[0].textviewer('advanced', 'proof')
+    assert ui.messages == [('advanced', 'proof')]
 
 
 def test_read_only_summary_and_refresh_do_not_login_or_manage_connections(ui, monkeypatch):
@@ -111,7 +114,11 @@ def test_preparation_details_reuses_existing_read_only_task_observer(ui, monkeyp
     monkeypatch.setattr(catalog_ui, 'watch_preparation', lambda **kw: watched.append(kw['dialog']))
     ui.choices = [7, -1]
     assert cloud_hub.details(ui.dialog) is None
-    assert watched == [ui.dialog]
+    assert len(watched) == 1 and watched[0].binding.is_current()
+    captured = watched[0].binding.root()
+    monkeypatch.setattr(sys.modules['xbmcvfs'], 'translatePath', lambda _: str(captured / 'B'))
+    with pytest.raises(ValueError, match='PROFILE_CHANGED'):
+        watched[0].textviewer('must not cross profiles', 'old task')
     assert not ui.messages and ui.calls == ['cloud_status', 'cloud_status']
 
 

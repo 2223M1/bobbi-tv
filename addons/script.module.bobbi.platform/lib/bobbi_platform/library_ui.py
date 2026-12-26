@@ -1,6 +1,7 @@
 """Kodi-native dialogs inherit the active cinema skin and remote navigation."""
 from urllib.parse import urlsplit, urlencode, unquote
 from . import cd2_mounts
+from .account_dialog import profile_dialog
 from .environment import private_path
 from .i18n import is_english, tr
 from .libraries import (Registry, LibraryError, MAX_CATALOG_BYTES, import_catalog,
@@ -63,6 +64,12 @@ def registry(translate):
     return Registry(private_path(translate, 'libraries.sqlite3'))
 
 
+def registry_for(binding):
+    """Use the root captured on entry, even if Kodi remaps special://profile."""
+    binding.require_current()
+    return registry(lambda _: binding.root())
+
+
 def _cd2_source(dialog, store):
     en = is_english()
     mounts = cd2_mounts.discover()
@@ -96,6 +103,7 @@ def _cd2_source(dialog, store):
         while name in names:
             name, suffix = '%s %d' % (base_name, suffix), suffix + 1
         source = vfs_source(name, path)
+        dialog.binding.require_current()
         store.save(source)
     return source
 
@@ -104,7 +112,6 @@ def open_existing_cd2(dialog=None):
     """Reuse the existing library owner; no alternate account or player stack."""
     import xbmc
     import xbmcgui
-    import xbmcvfs
     dialog = dialog or xbmcgui.Dialog()
     if not xbmc.getCondVisibility('System.HasAddon(plugin.video.bobbi.library)'):
         dialog.ok(
@@ -114,19 +121,25 @@ def open_existing_cd2(dialog=None):
         )
         return False
     store = None
+    binding = None
     try:
-        store = registry(xbmcvfs.translatePath)
+        dialog = profile_dialog(dialog)
+        binding = dialog.binding
+        store = registry_for(dialog.binding)
         source = _cd2_source(dialog, store)
         if source is None:
             return False
         target = 'plugin://plugin.video.bobbi.library/?' + urlencode(
             dict(action='browse', source=source.id))
     except (LibraryError, OSError, RuntimeError, ValueError) as error:
-        dialog.ok(tr(None, '未能打开 CD2 网盘', 'Could Not Open CD2 Drive'), message(error))
+        if binding is None or binding.is_current():
+            dialog.ok(tr(None, '未能打开 CD2 网盘', 'Could Not Open CD2 Drive'), message(error))
         return False
     finally:
         if store is not None:
             store.close()
+    if not binding.is_current():
+        return False
     xbmc.executebuiltin('ActivateWindow(Videos,' + target + ',return)')
     return True
 
@@ -203,11 +216,11 @@ def _network(dialog, kind, previous=None, *, address=''):
         if credential_action == 0:
             username, password = previous.username, previous.password
         elif credential_action == 1:
-            username = _credential_input(tr(None, '账号（匿名访问可以留空）', 'Username (leave empty for anonymous access)'))
+            username = dialog.ask(_credential_input, tr(None, '账号（匿名访问可以留空）', 'Username (leave empty for anonymous access)'))
             if username is None:
                 return None
             if username:
-                password = _credential_input(tr(None, '密码', 'Password'), hidden=True)
+                password = dialog.ask(_credential_input, tr(None, '密码', 'Password'), hidden=True)
                 if password is None:
                     return None
     if root.startswith('dav://') and not dialog.yesno(
@@ -278,13 +291,13 @@ def _catalog(dialog, vfs, source_id=None):
 
 
 def edit_source(dialog, vfs, store, previous):
+    dialog = profile_dialog(dialog)
+    binding = dialog.binding
     en = is_english()
     observed=store.source_snapshot(previous.id)
     if observed[0]!=previous:raise LibraryError('CATALOG_AUTHORITY_CHANGED')
     if previous.kind == 'catalog':
         from .catalog_transfer import import_source
-        from .paths import ProfileBinding
-        binding=ProfileBinding()
         source = _catalog(dialog, vfs, previous.id)
         return bool(source and import_source(dialog,store,source,observed,binding.require_current))
     else:
@@ -306,7 +319,8 @@ def edit_source(dialog, vfs, store, previous):
     if not dialog.yesno(tr(None, '保存修改？', 'Save Changes?'), confirm_body):
         return False
     # The whole document is validated before replacing any existing record.
-    store.save(source,expected_snapshot=observed)
+    binding.require_current()
+    store.save(source, expected_snapshot=observed)
     dialog.ok(
         tr(None, '已保存', 'Saved'),
         (tr(None, '可到“资料库”选片。', 'Open "Library" to browse titles.')
@@ -318,10 +332,12 @@ def edit_source(dialog, vfs, store, previous):
 
 def add_source(dialog, vfs, store, *, source_store=None, _handoff=None, kind_key=None):
     """Manual picker and explicit destinations shared with the task-first chooser."""
+    dialog = profile_dialog(dialog)
     if not kind_key:
         kind_key = _choose_type(dialog)
     if not kind_key:
         return False
+    dialog.binding.require_current()
     return _add_kind(dialog, vfs, store, kind_key, source_store, _handoff)
 
 
@@ -348,6 +364,7 @@ def _choose_type(dialog):
 
 
 def _add_kind(dialog, vfs, store, kind_key, source_store, _handoff):
+    binding = dialog.binding
     en = is_english()
     if kind_key=='phone_catalog':
         import xbmc
@@ -356,21 +373,18 @@ def _add_kind(dialog, vfs, store, kind_key, source_store, _handoff):
         return False
     if kind_key=='share_code':
         from .catalog_transfer import transfer
-        from .paths import ProfileBinding
-        return transfer(dialog,store,current=ProfileBinding().require_current)
+        return transfer(dialog, store, current=binding.require_current)
     if kind_key == 'source_library':
         from .source_library_ui import add
         return add(dialog, store, source_store=source_store)
     if kind_key == 'media_server':
         from .server_ui import add
-        return add(dialog, store)
+        return add(dialog, store, current=binding.require_current)
     if kind_key == 't4':
         from .t4_ui import add
         return add(dialog, vfs, store, _handoff=_handoff)
     if kind_key == 'cd2':
         return _cd2_source(dialog, store) is not None
-    from .paths import ProfileBinding
-    binding = ProfileBinding()
     if kind_key == 'saved_shares':
         source = _saved_share(dialog, binding)
     elif kind_key in ('smb', 'nfs', 'webdav'):
@@ -507,13 +521,14 @@ def manage_outcome(legacy_root='', *, add_only=False, menu=None):
     store = None
     changed = False
     navigated = False
+    binding = None
     try:
         binding = menu.binding if menu is not None else ProfileBinding()
-        binding.require_current()
-        store = registry(xbmcvfs.translatePath)
+        dialog = profile_dialog(dialog, binding)
+        store = registry_for(binding)
         binding.require_current()
         from .source_libraries import capture
-        source_store = capture()
+        source_store = capture(binding)
         # Keep the earlier single-directory preference. Do not rewrite Kodi's
         # sources.xml/passwords.xml or overwrite unrelated addon settings.
         if legacy_root:
@@ -537,12 +552,15 @@ def manage_outcome(legacy_root='', *, add_only=False, menu=None):
             return NAVIGATED if navigated else CHANGED if changed else CANCELLED
         from .source_sections import choose_library
         position = None
-        while not xbmc.Monitor().abortRequested():
+        monitor = xbmc.Monitor()
+        while not monitor.abortRequested():
+            binding.require_current()
             en = is_english()
             online = source_store.current()
             cards = store.catalog_cards()
             sources = sorted(store.sources(), key=lambda s: not cards.get(s.id, (False, ''))[0])
             active_ids = {source.id for source, selected in store.server_directory() if selected}
+            binding.require_current()
             position = choose_library(dialog, sources, cards, active_ids, online, position)
             if not position:
                 return CHANGED if changed else CANCELLED
@@ -629,7 +647,8 @@ def manage_outcome(legacy_root='', *, add_only=False, menu=None):
                         (f'Remove connection and saved credentials for "{source.name}"? Media files are kept.'
                          if en else ('将移除“' + source.name + '”的连接和已存账号，媒体文件保留。')),
                     ):
-                        store.remove(source.id,expected_snapshot=observed)
+                        binding.require_current()
+                        store.remove(source.id, expected_snapshot=observed)
                         changed = True
                         dialog.ok(
                             tr(None, '来源已移除', 'Source Removed'),
@@ -674,13 +693,17 @@ def manage_outcome(legacy_root='', *, add_only=False, menu=None):
                     elif action == 3 and (local_source or network_source):
                         # The sole personal catalog chooses the proven source
                         # lane. Immediate browsing remains unchanged.
-                        from .runtime import call
-                        local_rows = call('catalog_local_sources', {}, timeout=2)['items']
                         params = dict(action='personal_catalog', source=source.id)
                         if network_source:
                             params['reference_kind'] = 'network_path'
-                        if any(row['id'] == source.id for row in local_rows):
-                            params['reference_kind'] = 'local_path'
+                        else:
+                            # Only local paths can be ambiguous with CD2.
+                            from .runtime import bind_call
+                            call = bind_call(binding.root() / 'runtime.json')
+                            rows = call('catalog_local_sources', {}, timeout=2)['items']
+                            if any(row['id'] == source.id for row in rows):
+                                params['reference_kind'] = 'local_path'
+                        binding.require_current()
                         target = 'plugin://plugin.video.bobbi/?' + urlencode(params)
                         xbmc.executebuiltin('ActivateWindow(Videos,"' + target + '",return)')
                         navigated = True
@@ -688,11 +711,12 @@ def manage_outcome(legacy_root='', *, add_only=False, menu=None):
             except (LibraryError, OSError, RuntimeError) as error:
                 dialog.ok(tr(None, '未完成', 'Not Completed'), message(error))
     except (LibraryError, OSError, RuntimeError, ValueError) as error:
-        dialog.ok(tr(None, '片库设置暂时不可用', 'Library Settings Temporarily Unavailable'), message(error))
+        if binding is None or binding.is_current():
+            dialog.ok(tr(None, '片库设置暂时不可用', 'Library Settings Temporarily Unavailable'), message(error))
     finally:
         if store is not None:
             store.close()
-        if changed and not navigated:
+        if changed and not navigated and binding.is_current():
             xbmc.executebuiltin('Container.Refresh')
     return CHANGED if changed else CANCELLED
 

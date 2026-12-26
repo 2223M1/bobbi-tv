@@ -415,7 +415,7 @@ def test_network_production_source_menu_exposes_experimental_catalog_without_rem
     assert library_ui.manage() is True
     assert any('网络实验' in repr(row) for row in context.shown)
     assert 'reference_kind=network_path' in context.builtins[-1]
-    assert not any('scan' in action for action in calls)
+    assert not calls  # A network registration never queries the local or CD2 index.
 
 
 def test_readonly_network_query_does_not_fetch_and_old_route_generation_is_revoked(network, mounted_ui):

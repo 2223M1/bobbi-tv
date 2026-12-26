@@ -320,3 +320,79 @@ def test_registry_initialization_failure_shows_notice_not_traceback(context, mon
 
 def test_user_facing_error_never_contains_internal_secret(context):
     assert 'unknown-secret' not in ui.message(RuntimeError('unknown-secret'))
+
+
+def switch_profile(context):
+    old = context.path.parent
+    context.vfs.translatePath = lambda _: str(old/'other')
+
+
+def test_edit_cannot_save_new_credentials_after_the_confirmation_switched_profiles(context):
+    source = vfs_source('NAS', 'smb://nas.local/Movies', 'member', 'original')
+    context.store.save(source)
+    before = context.store.source_snapshot(source.id)
+    context.inputs = ['nas.local/New', 'New name', 'new-user', 'new-password']
+    context.selections = [1]
+    context.dialog.yesno = lambda *a: switch_profile(context) or True
+    with pytest.raises(ValueError, match='PROFILE_CHANGED'):
+        ui.edit_source(context.dialog, context.vfs, context.store, source)
+    assert context.store.source_snapshot(source.id) == before
+    assert not context.builtins
+
+
+def test_remove_or_refresh_cannot_escape_the_profile_that_opened_the_menu(context):
+    source = vfs_source('Local', '/mnt/old-profile/Movies')
+    context.store.save(source)
+    before = context.store.source_snapshot(source.id)
+    context.selections = [2, 2, -1]
+    context.dialog.yesno = lambda *a: switch_profile(context) or True
+    ui.manage()
+    assert context.store.source_snapshot(source.id) == before
+    assert not context.builtins and not (context.path.parent/'other').exists()
+
+
+def test_add_captures_profile_before_even_the_source_type_dialog(context):
+    context.inputs = ['nas.local/Movies', 'My NAS', '']
+    context.confirmations = [True]
+    context.dialog.select = lambda *a: switch_profile(context) or 0
+    with pytest.raises(ValueError, match='PROFILE_CHANGED'):
+        ui.add_source(context.dialog,context.vfs,context.store)
+    assert not context.store.sources() and not context.input_options
+
+
+def test_cd2_choice_cannot_save_or_open_the_other_profiles_mount(context, monkeypatch):
+    monkeypatch.setattr(ui.cd2_mounts, 'discover', lambda: ('/mnt/a','/mnt/b'))
+    context.dialog.select = lambda *a: switch_profile(context) or 1
+    assert not ui.open_existing_cd2(context.dialog)
+    assert not context.store.sources() and not context.builtins
+
+
+@pytest.mark.parametrize('switch_after', [1, 2])
+def test_credentials_prompt_cannot_be_followed_by_another_prompt_in_a_new_profile(context,monkeypatch,switch_after):
+    source = vfs_source('Private NAS', 'smb://nas.local/Movies', 'user', 'secret')
+    context.store.save(source)
+    context.inputs = ['nas.local/Movies', 'Renamed', 'new-user', 'password']
+    context.selections = [1]
+    original = sys.modules['xbmc'].Keyboard
+    class Keyboard(original):
+        def doModal(self):
+            super().doModal()
+            if len(context.keyboard_options) == switch_after:
+                switch_profile(context)
+    monkeypatch.setattr(sys.modules['xbmc'], 'Keyboard', Keyboard)
+    context.dialog.yesno = lambda *a: pytest.fail('Private data shown after the profile changed')
+    with pytest.raises(ValueError, match='PROFILE_CHANGED'):
+        ui.edit_source(context.dialog,context.vfs,context.store,source)
+    assert len(context.keyboard_options) == switch_after
+    assert context.store.get(source.id) == source
+
+
+def test_menu_owner_must_not_refresh_the_other_profile_after_a_successful_edit(context):
+    source = vfs_source('NAS', 'smb://nas.local/Movies')
+    context.store.save(source)
+    context.selections = [2,2,-1]
+    context.confirmations = [True]
+    context.dialog.ok = lambda *a: switch_profile(context)
+    ui.manage()
+    assert not context.store.sources()
+    assert not context.builtins

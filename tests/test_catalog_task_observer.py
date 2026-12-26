@@ -106,7 +106,8 @@ def test_preparation_scope_rechecked_before_every_snapshot(observer,monkeypatch)
     assert '账号或服务已变化' in observer.messages[-1][1] and observer.closed
 
 
-def test_cloud_detailed_menu_has_live_preparation_entry_and_preserves_existing_indexes(observer,monkeypatch):
+def test_cloud_detailed_menu_has_live_preparation_entry_and_preserves_existing_indexes(observer,monkeypatch,tmp_path):
+    monkeypatch.setitem(sys.modules,'xbmcvfs',SimpleNamespace(translatePath=lambda _:str(tmp_path)))
     selected=[7,-1];seen=[];menus=[]
     monkeypatch.setattr(cloud_hub,'status',lambda:dict(authenticated=True,preparation={'state':'NOT_CONFIGURED'}))
     monkeypatch.setattr(cloud_hub.cd2_mounts,'discover',lambda:())
@@ -118,7 +119,8 @@ def test_cloud_detailed_menu_has_live_preparation_entry_and_preserves_existing_i
         return selected.pop(0)
     dialog=SimpleNamespace(select=choose)
     cloud_hub.details(dialog)
-    assert seen==[{'dialog':dialog}]
+    assert len(seen)==1 and seen[0]['dialog'].binding.is_current()
+    assert seen[0]['dialog']._dialog is dialog
     assert menus[0][6]=='原生多网盘 · 接入与验证'
     assert menus[0][7]=='115 准备任务 · 只读实时状态'
     assert preselected==[-1,7]

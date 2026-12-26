@@ -102,7 +102,8 @@ def test_running_owner_is_not_claimed_ready_without_dependency_check():
 
 
 @pytest.mark.parametrize('choices', [[-1], [1, -1], [4, -1]])
-def test_overview_cd2_and_refresh_are_read_only(monkeypatch, choices):
+def test_overview_cd2_and_refresh_are_read_only(monkeypatch, choices, tmp_path):
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _: str(tmp_path)))
     menus, messages, calls = [], [], []
     selected = iter(choices)
     dialog = SimpleNamespace(select=lambda *args: (menus.append(args), next(selected))[1],
@@ -110,7 +111,6 @@ def test_overview_cd2_and_refresh_are_read_only(monkeypatch, choices):
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Monitor=lambda:
         SimpleNamespace(abortRequested=lambda: False)))
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: dialog))
-    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace())
     def call(action, body, timeout):
         calls.append((action, body))
         return dict(authenticated=True, preparation=dict(state='NOT_CONFIGURED'))
@@ -133,7 +133,8 @@ def test_cloud_route_goes_directly_to_hub_without_setup_probes(setup_ui, monkeyp
     assert seen == [state.dialog] and not state.builtins
 
 
-def test_return_finds_action_after_mount_is_added_and_status_label_changes(monkeypatch):
+def test_return_finds_action_after_mount_is_added_and_status_label_changes(monkeypatch, tmp_path):
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _: str(tmp_path)))
     menus = []
     choices = iter((3, -1))
     dialog = SimpleNamespace(select=lambda *args: (menus.append(args), next(choices))[1])
@@ -159,3 +160,16 @@ def test_open_library_leaves_hub_instead_of_covering_the_destination(library_con
     assert cloud_hub.show(state.dialog) is True
     assert state.builtins == ['ActivateWindow(Videos,plugin://plugin.video.bobbi.library/)']
     assert len(state.shown) == 2
+
+
+def test_switch_while_choosing_a_cloud_account_never_dispatches_under_the_new_profile(monkeypatch, tmp_path):
+    current = [tmp_path/'A']
+    def choose(*_):
+        current[0] = tmp_path/'B'
+        return 0
+    monkeypatch.setitem(sys.modules,'xbmc',SimpleNamespace(Monitor=lambda:SimpleNamespace(abortRequested=lambda:False)))
+    monkeypatch.setitem(sys.modules,'xbmcgui',SimpleNamespace(Dialog=lambda:SimpleNamespace(select=choose)))
+    monkeypatch.setitem(sys.modules,'xbmcvfs',SimpleNamespace(translatePath=lambda _:str(current[0])))
+    monkeypatch.setattr(cloud_hub, 'status', lambda: dict(authenticated=False,preparation=dict(state='NOT_CONFIGURED')))
+    monkeypatch.setattr(cloud_hub, '_dispatch_action', lambda *args:pytest.fail('stale account selection'))
+    assert cloud_hub.show_outcome() == cloud_hub.CANCELLED

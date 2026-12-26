@@ -174,18 +174,23 @@ def add_source(params):
     if set(params) - {'action'}:
         return False
     from bobbi_platform.source_sections import start_add
-    return start_add(open_keyboard)
+    return start_add(_prompt)
 
 
 def open_keyboard(params):
     """An action-only route for TV, Yatse and Kodi Remote. Never accept URL parameters."""
     if set(params) - {'action'}:
         return False
+    return _prompt()
+
+
+def _prompt(binding=None):
     import xbmc
     import xbmcgui
     dialog = xbmcgui.Dialog()
     try:
-        binding = ProfileBinding()
+        binding = binding or ProfileBinding()
+        binding.require_current()
         value = dialog.input(_t('粘贴地址或分享码 · 可用 Yatse 或 Kodi 遥控器',
                                 'Paste a link or code · Yatse or Kodi Remote'))
         if not value:
@@ -210,10 +215,8 @@ def open_keyboard(params):
             from lib.clients.stremio.addon_selection import install_manifest
             changed = install_manifest(dialog, address, binding)
         else:
-            import xbmcvfs
             from bobbi_platform import library_ui, source_setup, source_libraries
-            binding.require_current()
-            with closing(library_ui.registry(xbmcvfs.translatePath)) as store:
+            with closing(library_ui.registry_for(binding)) as store:
                 changed = source_setup.connect(dialog, store, binding, kind, address,
                                                source_libraries.capture(binding))
         if changed and binding.is_current():

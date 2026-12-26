@@ -54,7 +54,7 @@ def start_add(paste=None):
         if monitor.abortRequested() or menu.panels and not menu.position:
             return False
         if menu.position and menu.position[1] == 'paste' and paste:
-            return paste({})
+            return paste(menu.binding)
         from .library_ui import manage_outcome
         menu.binding.require_current()
         return manage_outcome(add_only=True, menu=menu)

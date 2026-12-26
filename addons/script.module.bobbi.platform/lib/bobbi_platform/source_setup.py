@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 from bobbi_core import source_intake, t4
 from bobbi_core.library_contract import LibraryError, MAX_CATALOG_BYTES, import_catalog
 from . import library_ui, t4_ui
+from .account_dialog import profile_dialog
 from .i18n import tr
 from .paths import ProfileBinding
 from .source_library_ui import operation
@@ -107,6 +108,7 @@ def connect(dialog, store, binding, kind, address, source_store=None):
     if kind == 'alist':
         kind = 'webdav'
     if kind in ('smb', 'nfs', 'webdav'):
+        dialog = profile_dialog(dialog, binding)
         source = library_ui._network(dialog, kind, address=address)
         return library_ui.confirm_folder(dialog, store, source, binding.require_current)
     if kind == 'code':
@@ -231,6 +233,7 @@ def _network_browser(dialog, store, binding, scheme):
     # An empty category includes Kodi's automatic network locations. "files"
     # only requests configured sources and may discard the starting URI.
     start = scheme + '://'
+    dialog = profile_dialog(dialog, binding)
     path = dialog.browse(0, _t('选择共享文件夹', 'Choose a shared folder'), '', '', False, False, start)
     if not path or path == start:
         return False

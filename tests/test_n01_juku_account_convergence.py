@@ -35,7 +35,8 @@ from bobbi_platform.server_accounts import Accounts as ServerAccounts
 from bobbi_platform.source_streams import SourceStreams
 
 
-def test_n01a_cloud_hub_single_dispatcher_preserves_progressive_rows_and_ipc_budget(monkeypatch):
+def test_n01a_cloud_hub_single_dispatcher_preserves_progressive_rows_and_ipc_budget(monkeypatch, tmp_path):
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _: str(tmp_path)))
     calls = []
     dispatched = []
 
@@ -79,6 +80,7 @@ def test_n01a_cloud_hub_single_dispatcher_preserves_progressive_rows_and_ipc_bud
 
 
 def test_n01b_emby_multi_account_ui_switch_inflight_playback_isolation_and_removal(tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _: str(tmp_path)))
     def fake_verify_factory(key, values):
         uid = values['token'].split('-')[-1]
         return SimpleNamespace(

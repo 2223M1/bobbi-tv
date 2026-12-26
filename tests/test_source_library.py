@@ -264,6 +264,7 @@ def test_probe_sends_only_own_new_device_identity(monkeypatch, library):
 
 def test_actual_dialog_entry_saves_only_successful_connection(profile, monkeypatch, library):
     from bobbi_platform import library_ui
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _: str(profile)))
     monkeypatch.setattr(library_ui.cd2_mounts, 'discover', lambda: ())
     shown = []
     dialog = SimpleNamespace(select=lambda title, items:items.index('源库网址'),
