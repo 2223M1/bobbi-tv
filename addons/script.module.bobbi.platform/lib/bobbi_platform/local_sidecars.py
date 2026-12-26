@@ -97,15 +97,15 @@ def local_chapters(path, seconds, markers):
     """Read at most 64 KiB of the playing local file. Never probe a URL or a cloud mount."""
     if (not markers or not isinstance(path, str) or not path.startswith('/') or path.startswith('//')
             or not path.lower().endswith('.mkv') or len(path) > 4096 or path != os.path.normpath(path)):
-        return markers
+        return ()
     try:
         if not local_storage(path, seek=True):
-            return markers
+            return ()
         raw = path.encode('utf-8')
         if not checked_directory(os.path.dirname(raw)):
-            return markers
+            return ()
         from bobbi_core.matroska_qualification import refine_chapters
         block, size = _read(raw, 65536, whole=False)
         return refine_chapters(block, size, seconds, markers)
     except (OSError, ValueError):
-        return markers
+        return ()

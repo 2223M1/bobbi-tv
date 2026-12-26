@@ -291,7 +291,7 @@ def test_only_recover_subsecond_chapter_time_when_all_kodi_marks_agree():
     assert mkv.refine_chapters(prefix, size, 1500., (10001,)) == (10500,)
     for data, duration, marks in [(prefix[:-5], 1500., (10000,)), (prefix, 1498., (10000,)),
                                   (prefix, 1500., (11000,)), (prefix, 1500., (10000, 20000))]:
-        assert mkv.refine_chapters(data, size, duration, marks) is marks
+        assert mkv.refine_chapters(data, size, duration, marks) == ()
 
 
 @pytest.mark.parametrize('options', [
@@ -301,4 +301,4 @@ def test_only_recover_subsecond_chapter_time_when_all_kodi_marks_agree():
 ])
 def test_do_not_project_an_ambiguous_edition_onto_kodi(options):
     prefix, size = chapter_prefix(**options)
-    assert mkv.refine_chapters(prefix, size, 1500., (10000,)) == (10000,)
+    assert mkv.refine_chapters(prefix, size, 1500., (10000,)) == ()

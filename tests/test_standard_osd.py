@@ -874,3 +874,144 @@ def test_clock_mark_read_cannot_cross_a_late_video_change(pad,monkeypatch):
     monkeypatch.setattr(pad.osd.kodi,'getInfoLabel',moved)
     pad.tap('chapter_next')
     assert not pad.actions
+
+
+@pytest.fixture
+def paused_local(pad, monkeypatch):
+    from bobbi_platform import local_sidecars
+    from lib.services import standard_osd
+    clock = [100.]
+    monkeypatch.setattr(standard_osd, 'time', SimpleNamespace(monotonic=lambda: clock[0]))
+    data = pad.actor.session.current['data']
+    data.pop('_osd', None)
+    data['url'] = pad.state.url = '/storage/test.mkv'
+    pad.state.total, pad.state.position, pad.state.paused = 24.021, 2.5, True
+    pad.open()
+    pad.labels = {'Player.Chapters': '0.00000,41.63024', 'Player.ChapterCount': '02',
+                  'Player.Process(videodecoder)': 'am-h264'}
+    monkeypatch.setattr(pad.osd.kodi, 'getInfoLabel', pad.labels.__getitem__)
+    monkeypatch.setattr(local_sidecars, 'local_chapters', lambda *_: (10500,))
+    def tick(dt):
+        clock[0] += dt
+        pad.osd.process()
+    pad.tick = tick
+    return pad
+
+
+@pytest.mark.parametrize('forward', [True, False])
+def test_paused_aml_flush_rechecks_two_frames_and_corrects_only_once(paused_local, forward):
+    p = paused_local
+    p.state.position = 2.5 if forward else 10.495
+    p.tap('chapter_next' if forward else 'chapter_previous')
+    ms = 10500 if forward else 0
+    p.actor.player.onPlayBackSeek(ms, 0)
+    p.state.position = 20.854 if forward else 10.438
+    p.tick(.179)
+    assert len(p.actions) == 1 and p.osd.chapter.sample < 0
+    p.tick(.03)
+    p.tick(.06)
+    assert len(p.actions) == 1
+    p.tick(.05)
+    assert p.osd.chapter is None
+    p.actor.player.onPlayBackSeek(ms, 0)
+    p.tick(.18)
+    p.tick(.16)
+    assert len(p.actions) == 2 and p.actions[0] == p.actions[1]
+    method, data = p.actions[0]
+    assert method == 'Player.Seek'
+    t = data['value']['time']
+    assert t['seconds']*1000+t['milliseconds'] == ms
+
+
+@pytest.mark.parametrize('event', ['native_ok','undershoot','unacknowledged','delayed','new_seek','same_seek',
+                                    'different_target','another_key','resume','new_file','another_profile',
+                                    'another_scope','close','new_playback','moving','stale','hidden','stopped'])
+def test_no_old_chapter_correction_after_a_new_intent_or_uncertain_frame(paused_local, event):
+    p = paused_local
+    p.tap('chapter_next')
+    if event not in ('unacknowledged', 'delayed'):
+        p.actor.player.onPlayBackSeek(9000 if event == 'different_target' else 10500, 0)
+    p.state.position = {'native_ok':10.438, 'undershoot':.021}.get(event, 20.854)
+    p.tick(.22)
+    if event == 'delayed':
+        p.actor.player.onPlayBackSeek(10500, 0)
+    if event in ('new_seek', 'same_seek'):
+        p.actor.player.onPlayBackSeek(20000 if event == 'new_seek' else 10500, 0)
+    if event == 'another_key':
+        p.tap('chapter_next')
+    if event == 'resume':
+        p.state.paused = False
+    if event == 'new_file':
+        p.state.url = '/storage/something-else.mkv'
+    if event == 'another_profile':
+        p.profile = False
+    if event == 'another_scope':
+        p.props[K.TAP_SCOPE] = 'f' * 32
+    if event == 'close':
+        p.osd.close()
+    if event == 'new_playback':
+        p.actor.player.onAVStarted()
+    if event == 'moving':
+        p.state.position = 21.3
+    if event == 'hidden':
+        p.active.clear()
+    if event == 'stopped':
+        p.state.playing = False
+    p.tick(1. if event == 'stale' else .11)
+    p.tick(.15)
+    assert p.osd.chapter is None and len(p.actions) == 1 and not p.notices
+
+
+@pytest.mark.parametrize('mode', ['playing', 'software', 'unknown_mount'])
+def test_do_not_watch_normal_playback_or_unverified_files(paused_local, monkeypatch, mode):
+    from bobbi_platform import local_sidecars
+    p = paused_local
+    if mode == 'playing':
+        p.state.paused = False
+    if mode == 'software':
+        p.labels['Player.Process(videodecoder)'] = 'ff-h264'
+    if mode == 'unknown_mount':
+        monkeypatch.setattr(local_sidecars, 'local_chapters', lambda *_: ())
+    p.tap('chapter_next')
+    assert p.osd.chapter is None and len(p.actions) == 1
+    assert p.actions[0][1]['value']['time']['milliseconds'] == (0 if mode == 'unknown_mount' else 500)
+
+
+@pytest.mark.parametrize('revoke', ['seek', 'busy', 'resume', 'profile'])
+def test_handoff_during_final_chapter_read_cannot_rearm_the_old_command(paused_local, monkeypatch, revoke):
+    p = paused_local
+    p.tap('chapter_next')
+    p.actor.player.onPlayBackSeek(10500, 0)
+    p.state.position = 20.854
+    p.tick(.21)
+    read = p.osd.kodi.getCondVisibility
+    checks = []
+    def changed(key):
+        if key.startswith('Player.Seeking'):
+            checks.append(key)
+            if len(checks) == 1:
+                return False
+            if revoke == 'seek':
+                p.actor.player.onPlayBackSeek(5000, 0)
+            if revoke == 'resume':
+                p.osd.notify('xbmc', 'Player.OnResume')
+            if revoke == 'profile':
+                p.profile = False
+            return revoke == 'busy'
+        return read(key)
+    monkeypatch.setattr(p.osd.kodi, 'getCondVisibility', changed)
+    p.tick(.11)
+    p.tick(.25)
+    assert len(checks) == 2 and p.osd.chapter is None and len(p.actions) == 1 and not p.notices
+
+
+def test_a_second_key_waiting_in_the_same_input_batch_retires_the_first_check(paused_local):
+    p = paused_local
+    for action in ('chapter_next', 'step_forward'):
+        p.osd.notify('bobbi.osd', 'Other.BobbiTap.' + action + '.' + p.props[K.TAP_SCOPE])
+    p.osd.process()
+    p.actor.player.onPlayBackSeek(10500, 0)
+    p.state.position = 20.854
+    p.tick(.22)
+    p.tick(.12)
+    assert p.osd.chapter is None and len(p.actions) == 2 and not p.notices

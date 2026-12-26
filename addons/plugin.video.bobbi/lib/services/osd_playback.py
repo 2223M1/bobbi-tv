@@ -18,9 +18,10 @@ def seek_value(ms):
 
 
 def step_chapter(action, player, kodi, require, seek_current, rows=()):
-    """Read the timeline only on a real tap, then recheck the active playback."""
+    """Seek once. Return a target only when verified from the current local file."""
     from bobbi_platform.osd_media import chapter_marks
     forward = action == 'chapter_next'
+    verified = ()
     points = [at for at, _, _ in rows]
     if not points and not kodi.getCondVisibility('Integer.IsGreater(Playlist.Length(video),1)'):
         duration = player.getTotalTime()
@@ -31,11 +32,13 @@ def step_chapter(action, player, kodi, require, seek_current, rows=()):
             require()
             if path.startswith('/'):
                 from bobbi_platform.local_sidecars import local_chapters
-                points = local_chapters(path, duration, points)
+                verified = local_chapters(path, duration, points)
+                points = verified or points
     if not points:
         # Retain stock queue navigation and unchaptered file handling.
         require()
-        return kodi.executebuiltin('PlayerControl(Next)' if forward else 'PlayerControl(Previous)')
+        kodi.executebuiltin('PlayerControl(Next)' if forward else 'PlayerControl(Previous)')
+        return
     now = player.getTime() * 1000
     if forward:
         # A paused stock seek to 10s can settle on the preceding frame
@@ -45,7 +48,9 @@ def step_chapter(action, player, kodi, require, seek_current, rows=()):
     else:
         target = next((at for at in reversed(points) if at < now - 1000), 0)
     if target is not None:
-        return seek_current(target)  # Rechecks the original playback immediately before Seek.
+        seek_current(target)  # Rechecks the original playback immediately before Seek.
+        if verified:
+            return target
 
 
 def _tr(po_id, zh_text):

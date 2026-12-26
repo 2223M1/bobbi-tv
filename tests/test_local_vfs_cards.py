@@ -269,7 +269,7 @@ def test_chapter_reader_excludes_remote_files_before_stat(monkeypatch):
     marks = (10000,)
     for path in ('/media/Cloud Box/A.mkv', '/media/NAS\tFilms/B.mkv', 'smb://share/A.mkv',
                  'https://example.invalid/C.mkv', '//share/A.mkv', '/tmp/../media/A.mkv', '/a.mp4'):
-        assert side.local_chapters(path, 24., marks) is marks
+        assert side.local_chapters(path, 24., marks) == ()
 
 
 @pytest.mark.skipif(os.name != 'posix', reason='POSIX native chapter refinement')
@@ -293,7 +293,7 @@ def test_chapter_reader_handles_real_files_and_declines_links_and_fifo(tmp_path,
     pipe = tmp_path / 'pipe.mkv'
     os.mkfifo(pipe)
     for unsafe in (directory_link / 'A.mkv', file_link, pipe):
-        assert side.local_chapters(str(unsafe), 1500., marks) is marks
+        assert side.local_chapters(str(unsafe), 1500., marks) == ()
 
 
 @pytest.mark.parametrize('changed', ['size', 'name'])

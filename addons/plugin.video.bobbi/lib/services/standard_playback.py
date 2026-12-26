@@ -355,6 +355,7 @@ class StandardPlayback:
         self.stream_epoch = uuid4().hex
         self.stream_revision = 0
         self.av_generation = 0
+        self.last_seek = (0, None)
         self._overflow_lock = Lock()
         self._overflowed = []
         self.last_handoff = None
@@ -379,6 +380,10 @@ class StandardPlayback:
             def onAVChange(self):
                 if not parent.closed:
                     parent.stream_revision += 1
+            def onPlayBackSeek(self, time, seekOffset):
+                # Native Kodi reports the requested absolute time in milliseconds.
+                # Count all senders so a newer phone seek supersedes an OSD tap.
+                parent.last_seek = (parent.last_seek[0] + 1, time)
             def onPlayBackEnded(self):
                 parent.event('ENDED')
             def onPlayBackStopped(self):

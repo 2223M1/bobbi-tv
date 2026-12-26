@@ -429,7 +429,7 @@ def refine_chapters(prefix, size, seconds, markers):
     """Refine a complete native timeline only when all timestamps agree.
 
     No seeking outside the supplied in-memory prefix. Only one flat edition
-    starting at zero is eligible. The public qualification result is unchanged.
+    starting at zero is eligible. Return an empty tuple on any uncertainty.
     """
     from .media_probe import ProbeError, RangeBudget
 
@@ -442,14 +442,14 @@ def refine_chapters(prefix, size, seconds, markers):
         headers = Headers(RangeBudget(size, read, lambda: False), 0)
         facts = headers.inspect()
     except (ProbeError, ValueError, OverflowError):
-        return markers
+        return ()
     times = headers.chapter_times
     if (abs(facts['duration'] - seconds) > .05 or len(times) != len(markers) + 1
             or not times or times[0] != 0 or times[-1] >= seconds * 1000):
-        return markers
+        return ()
     # Omega publishes whole-second chapter positions as percentage pairs.
     # Allow a few milliseconds for their floating-point round trip.
     for previous, stamp, shown in zip(times, times[1:], markers):
         if stamp <= previous or abs((stamp // 1000) * 1000 - shown) > 4:
-            return markers
+            return ()
     return times[1:]

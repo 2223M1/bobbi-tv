@@ -47,6 +47,33 @@ class Video:
         return row['data'] if self.request else {}
 
 
+@dataclass
+class PausedChapter:
+    """Bounded check for an Amlogic decoder flush after a long pause.
+
+    A flush can display the *next* keyframe. Only a large, stable overshoot
+    after our one acknowledged seek qualifies for a single correction.
+    """
+    video: Video
+    scope: str
+    serial: int
+    target: int
+    started: float
+    sample: int = -1
+    sampled_at: float = 0
+
+    def due(self, now):
+        return now >= (self.started + .18 if self.sample < 0 else self.sampled_at + .08)
+
+    def current(self, owner, kodi, now):
+        return (now - self.started <= .72
+                and kodi.getCondVisibility('Player.Paused')
+                and kodi.getCondVisibility('Player.SeekEnabled')
+                and not kodi.getCondVisibility(
+                    'Player.Seeking | Player.Caching | Integer.IsGreater(Playlist.Length(video),1)')
+                and owner.last_seek == (self.serial, self.target))
+
+
 def observation(owner, rpc, *, subtitles=False, metadata=False):
     """Read-only stock observation. Neither the playing URL nor account crosses IPC."""
     revision = owner.stream_revision

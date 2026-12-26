@@ -62,6 +62,8 @@
 
 **章节与队列**　单个文件的「上一个」「下一个」优先使用经过核对的服务器片段，否则采用 [Kodi 进度条公布的章节刻度](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/guilib/guiinfo/PlayerGUIInfo.cpp#L692-L706) 和当前播放时间。在 AM6B+ 上，硬解缓冲期间 Kodi 报告的章节名称可能领先画面。暂停栏显示片名、时长和刻度，章节列表从「书签与章节」打开。跳转由原厂播放器执行，实际位置受关键帧和刻度精度影响。对本地 MKV，按切章键时会读取文件开头最多 64 KiB。在单一平面章节表、总时长、章节数和每个整秒刻度都对应时，采用[文件中的章节起点](https://www.matroska.org/technical/elements.html#ChapterTimeStart)补足[原厂 Kodi 截掉的不足一秒的部分](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/cores/VideoPlayer/DVDDemuxers/DVDDemuxFFmpeg.cpp#L1931-L1942)。网络地址、云盘挂载和无法核实的文件沿用原厂刻度。多项队列与无刻度的普通视频保留 [Kodi 自己的上一项、下一项处理](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/interfaces/builtins/PlayerBuiltins.cpp#L698-L739)。
 
+在 Amlogic 上长时间暂停后跳转，[硬解超时可能清空解码缓冲](https://github.com/CoreELEC/xbmc/blob/acc0fc66bc6af69c31a93c5d17e36900343263b7/xbmc/cores/VideoPlayer/DVDCodecs/Video/AMLCodec.cpp#L2531-L2537)。对于已核对的本地 MKV，如果播放控制面板仍打开、播放器仍暂停，且两次读到的时间都明显超过章节起点，影院会再定位一次。换片、关闭面板、恢复播放或发出新的跳转都会中止这次检查。
+
 ### 可选的手机指令包和快速移动
 
 包内包括上表 18 条命令和下方的四个方向操作。拿到 `BobbiTV-Yatse-Shortcuts.zip` 后在 Android 手机解压，选择需要的 `.yac` 文件，用 Yatse 打开并检查命令。文件按 [Yatse 社区公开样例](https://community.yatse.tv/t/useful-commands/1482) 的 v5 Built-In 字段生成，不含主机地址和账号，也不会覆盖方向键。手机版本或主机类型不兼容时，请按上表手动添加。可在源码目录运行 `python -B tools/build_yatse_shortcuts.py BobbiTV-Yatse-Shortcuts.zip` 生成同一份内容。

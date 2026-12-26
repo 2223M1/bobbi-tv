@@ -14,7 +14,7 @@ from bobbi_core.ui_properties import OsdProperties as Keys
 from bobbi_platform.i18n import is_english
 from bobbi_platform.osd_media import track_format, timeline
 from bobbi_platform.osd_versions import version_count
-from lib.services.osd_session import Video, submit_version, observation
+from lib.services.osd_session import PausedChapter, Video, submit_version, observation
 from lib.services.osd_playback import SEEK_SECONDS, confirm_stop, seek_value, step_chapter
 from lib.services.osd_tracks import Tracks, WINDOWS, PAGE
 
@@ -76,6 +76,7 @@ class StockOSD:
         self.events = deque()
         self.generation = 0
         self.video = self.tracks = self.worker = self.finished = None
+        self.chapter = None
         self.scope = ''
         self.awake_until = 0
         self.closed = False
@@ -105,6 +106,7 @@ class StockOSD:
             return
         owned = self._ours()
         self.closed = True
+        self.chapter = None
         self.events.clear()
         self.monitor.bind_input(None)
         if owned:
@@ -118,6 +120,9 @@ class StockOSD:
     def notify(self, sender, method):
         if self.closed or not isinstance(method, str):
             return
+        if self.chapter and (sender == 'bobbi.osd' or sender == 'xbmc' and method in (
+                'Player.OnPlay', 'Player.OnResume', 'Player.OnPause', 'Player.OnStop', 'Player.OnAVStart')):
+            self.chapter = None
         if sender == 'xbmc' and method in ('Player.OnAVStart', 'Player.OnStop'):
             self.playing = method == 'Player.OnAVStart'
             self.generation += 1
@@ -151,6 +156,9 @@ class StockOSD:
                 self.process()
 
     def process(self):
+        # The regular owner tick handles this without blocking input or playback.
+        if self.chapter and self.chapter.due(time.monotonic()):
+            self._check_chapter()
         if not self.events and not self.finished:
             return
         if self.finished:
@@ -223,6 +231,9 @@ class StockOSD:
             _notice('failed')
 
     def _handle(self, method):
+        if method != 'signal':
+            # Several taps may have been queued before the first one ran.
+            self.chapter = None
         if method == 'retire':
             # An AV notification and a genuinely new OSD can arrive in one
             # wait. Retire the old visit, preserving only an unconsumed seed
@@ -422,7 +433,39 @@ class StockOSD:
                     else:
                         jump('bookmarks')
                 else:
-                    step_chapter(action, self.owner.player, self.kodi, require, jump, rows)
+                    serial = self.owner.last_seek[0]
+                    target = step_chapter(action, self.owner.player, self.kodi, require, jump, rows)
+                    if (target is not None and self.kodi.getCondVisibility('Player.Paused')
+                            and self.kodi.getInfoLabel('Player.Process(videodecoder)').startswith('am-')):
+                        self.chapter = PausedChapter(video, token, serial + 1, target, time.monotonic())
+
+    def _check_chapter(self):
+        check = self.chapter
+        sample_again = False
+        try:
+            now = time.monotonic()
+            if self.events or self.worker or not check.current(self.owner, self.kodi, now):
+                return
+            self._require(check.video, check.scope)
+            actual = round(self.owner.player.getTime() * 1000)
+            if actual - check.target < 1500:
+                return
+            if check.sample < 0:
+                check.sample, check.sampled_at = actual, now
+                sample_again = True
+                return
+            if abs(actual - check.sample) > 50:
+                return
+            if not check.current(self.owner, self.kodi, time.monotonic()):
+                return
+            self._require(check.video, check.scope)
+            if self.chapter is check and self.owner.last_seek == (check.serial, check.target):
+                self.rpc('Player.Seek', dict(playerid=check.video.player_id, value=seek_value(check.target)))
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+            pass  # A retired or changing item needs no action.
+        finally:
+            if self.chapter is check and not sample_again:
+                self.chapter = None
 
     def _find_subtitles(self, require, *, panel=None):
         proof = observation(self.owner, self.rpc, subtitles=True)['proof']
