@@ -1,7 +1,6 @@
 """One user-selected subtitle, bound to its request, source account and exact file."""
 from copy import deepcopy
 import hashlib
-import json
 import math
 import os
 from pathlib import Path
@@ -13,7 +12,6 @@ EXTENSIONS = frozenset({'.srt', '.ass', '.ssa', '.sub', '.vtt', '.txt'})
 ORIGINS = frozenset({'local', 'phone_upload'})
 MAX_BYTES = 8 * 1024 * 1024
 MAX_AGE_SECONDS = 600.0
-MAX_QUERY_BYTES = 4096
 _FIELDS = frozenset({'schema', 'request_id', 'origin', 'path', 'sha256', 'bytes', 'issued_at', 'account_scope'})
 _READ_CHUNK = 65536
 
@@ -107,15 +105,8 @@ def create(path, request_id, *, origin='local', now=None, account_scope=None):
     )
 
 
-def checked(value, request_id, now=None, *, verify_file=True, account_current=None):
+def checked(value, request_id, now=None, *, account_current=None):
     """Validate a manual subtitle envelope against request, age, account, and file digest."""
-    if type(value) is str:
-        if not 1 <= len(value.encode('utf-8')) <= MAX_QUERY_BYTES:
-            return None
-        try:
-            value = json.loads(value)
-        except (ValueError, TypeError, RuntimeError):
-            return None
     now = time.time() if now is None else now
     if (type(value) is not dict or set(value) != _FIELDS
             or type(value['schema']) is not int or value['schema'] != 1
@@ -134,26 +125,11 @@ def checked(value, request_id, now=None, *, verify_file=True, account_current=No
     except (ValueError, TypeError, RuntimeError):
         return None
     if scope is not None:
-        if account_current is not None:
-            try:
-                if account_current(scope) is not True:
-                    return None
-            except Exception:
+        try:
+            if account_current is None or account_current(scope) is not True:
                 return None
-        elif verify_file:
-            # Account-scoped manual subtitle cannot be consumed without current-account proof.
+        except (ValueError, RuntimeError, OSError, TypeError):
             return None
-    if verify_file:
-        inspected = _inspect_file(value['path'])
-        if inspected is None or inspected != (value['bytes'], value['sha256']):
-            return None
-    return dict(
-        schema=1,
-        request_id=value['request_id'],
-        origin=value['origin'],
-        path=value['path'],
-        sha256=value['sha256'],
-        bytes=value['bytes'],
-        issued_at=float(value['issued_at']),
-        account_scope=deepcopy(scope),
-    )
+    if not matches(value['path'], value):
+        return None
+    return dict(value, account_scope=deepcopy(scope))

@@ -495,3 +495,40 @@ def test_font_activation_requires_this_completed_file_probe_and_idle_selection(p
     assert not p.session.font_preflight.worker.allowed(body)
     assert p.session.font_preflight.worker.plan(body)['state'] == 'stale'
     assert activation_state(p) == before
+
+
+@pytest.mark.parametrize('failure', ['none', 'account', 'manual', 'changed_video', 'tamper', 'expired', 'disabled'])
+def test_stock_prepared_file_reuses_the_exact_resolve_probe_before_handoff(tmp_path, monkeypatch, failure):
+    from bobbi_core.subtitle_candidates import publish
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / 'addons/plugin.video.bobbi'))
+    from lib.services import standard_playback
+    calls = []
+    rid, request, source_hash, verification = '1' * 64, 'a' * 32, 'b' * 40, 'c' * 32
+    entry = dict(key=rid, title='Movie', path='/115open/Movie.mkv')
+    index = dict(mount_root=MOUNT_ROOT, titles=[{'sources':[entry]}])
+    module = SimpleNamespace(load_prepared_index=lambda session: index, local_path=lambda *a: None)
+    monkeypatch.setitem(sys.modules, 'lib.clients.bobbi_library', module)
+    monkeypatch.setitem(sys.modules, 'lib.services.startup_tracks',
+                        SimpleNamespace(preferred_subtitle=lambda: None if failure == 'disabled' else 'zho'))
+    descriptor = publish(b'[Script Info]\n[Events]\n', '.ass', tmp_path / 'subtitle-browser')
+    def resolve(data, snapshot, selected, cancelled, *, return_verification):
+        assert return_verification and snapshot is index and selected is entry
+        calls.append('resolve')
+        return dict(entry=selected, verification=dict(request_id=request, verification_id=verification,
+            resource_id=rid if failure != 'changed_video' else '0' * 64, source_info_hash=source_hash))
+    def fonts(data, context, cancelled):
+        assert context == dict(request_id=request, verification_id=verification)
+        calls.append('fonts')
+        if failure == 'expired':
+            return dict(state='unavailable')
+        if failure == 'tamper':
+            descriptor['sha256'] = '0' * 64
+        return dict(state='ready', request_id=request, file=descriptor, subtitle_sha256=descriptor['sha256'])
+    session = SimpleNamespace(root=tmp_path, resolve_entry=resolve, prepare_fonts=fonts,
+                              account_current=lambda _: failure != 'account')
+    data = dict(request_id=request, prepared_resource_id=rid, prepared_source_info_hash=source_hash,
+                _manual_subtitles=failure == 'manual', _account={})
+    result = standard_playback.resolve_selected(data, lambda: False, session=session)
+    assert result['url'] == MOUNT_ROOT + entry['path']
+    assert result['subtitles_path'] == ([descriptor['path']] if failure == 'none' else [])
+    assert calls == (['resolve'] if failure in ('manual', 'changed_video', 'disabled') else ['resolve', 'fonts'])
