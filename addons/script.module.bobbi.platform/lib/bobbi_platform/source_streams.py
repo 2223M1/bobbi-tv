@@ -215,9 +215,9 @@ class SourceStreams:
                     if selection['kind'] == 'emby_file':
                         if not open_sess:
                             raise PanError('PAN_MEDIA_UNSUPPORTED')
-                        resolved = client.open_playback_session(itm_id, med_id, authenticated=True)
-                        # open_playback_session(authenticated=True) rejects HTTP
-                        # MediaSources and only probes the canonical static URL.
+                        # Resolve identity once. open() performs the single
+                        # authenticated Range probe after validating the origin.
+                        resolved = client.prepare_playback(itm_id, med_id)
                         extension = resolved.get('extension')
                         filename = 'video.' + extension if extension in ('iso', 'm2ts') else ''
                         return (resolved['url'], client.session.headers(), filename, resolved.get('size'),
@@ -339,6 +339,9 @@ class SourceStreams:
         tag = probed['etag']
         identity_mode = probed['identity_mode']
         mime = probed['mime']
+        if request['selection'].get('kind') == 'emby_file' and mime in (
+                'video/vnd.mpeg.dash.mpd', 'audio/mpegurl', 'audio/x-mpegurl'):
+            raise LibraryError('MEDIA_TYPE_UNSUPPORTED')
         key = digest([request['source_id'], request['generation'], request['selection']])
         ext = urlsplit(probed['final_url']).path.rsplit('.', 1)[-1].lower()
         if ext not in ('mkv', 'mp4', 'm4v', 'avi', 'ts', 'm2ts', 'webm', 'iso'):
