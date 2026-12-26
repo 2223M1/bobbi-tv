@@ -254,12 +254,12 @@
         <textoffsetx>32</textoffsetx><aligny>center</aligny>
         <texturefocus border="33,0,33,0">bobbi/glass/capsule-focus-ring.png</texturefocus>
         <texturenofocus colordiffuse="1CFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>
-        <sliderwidth>240</sliderwidth><sliderheight>16</sliderheight>
-        <texturesliderbar colordiffuse="52FFFFFF" border="4">bobbi/glass/progress-track.png</texturesliderbar>
-        <texturesliderbardisabled colordiffuse="1AFFFFFF" border="4">bobbi/glass/progress-track.png</texturesliderbardisabled>
-        <textureslidernib colordiffuse="text2">bobbi/dot.png</textureslidernib>
-        <textureslidernibfocus colordiffuse="FFFFFFFF">bobbi/dot.png</textureslidernibfocus>
-        <textureslidernibdisabled colordiffuse="text_disabled">bobbi/dot.png</textureslidernibdisabled>
+        <sliderwidth>240</sliderwidth><sliderheight>20</sliderheight>
+        <texturesliderbar colordiffuse="52FFFFFF" border="10,0,10,0">bobbi/glass/progress-track.png</texturesliderbar>
+        <texturesliderbardisabled colordiffuse="1AFFFFFF" border="10,0,10,0">bobbi/glass/progress-track.png</texturesliderbardisabled>
+        <textureslidernib colordiffuse="text2">bobbi/glass/progress-nub.png</textureslidernib>
+        <textureslidernibfocus colordiffuse="FFFFFFFF">bobbi/glass/progress-nub.png</textureslidernibfocus>
+        <textureslidernibdisabled colordiffuse="text_disabled">bobbi/glass/progress-nub.png</textureslidernibdisabled>
       </control>
       <control type="label" id="14">
         <width>$PARAM[w]</width><height>66</height>

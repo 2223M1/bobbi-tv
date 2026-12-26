@@ -165,16 +165,24 @@ def test_inline_detail_tabs_and_player_sheets_clear_control_rows():
         assert view.find(".//animation[@condition='VideoPlayer.SubtitlesEnabled']") is not None
 
 
-@pytest.mark.parametrize('page, number', [('DialogSlider.xml',11), ('MusicOSD.xml',87)])
+@pytest.mark.parametrize('page, number', [
+    ('DialogSlider.xml',11), ('MusicOSD.xml',87), ('Includes_Dialogs.xml',13),
+])
 def test_native_knob_is_sized_from_intrinsic_texture_heights(page, number):
     import struct
-    slider = control(ET.parse(SKIN / page), number)
-    assert int(slider.find('hitrect').get('h')) >= 66
+    slider = ET.parse(SKIN / page).find(f".//control[@type='sliderex'][@id='{number}']")
+    if slider is None:
+        slider = control(ET.parse(SKIN / page), number)
+        assert int(slider.find('hitrect').get('h')) >= 66
+    else:
+        assert int(slider.findtext('height')) >= 66
     def dimensions(field):
         path = SKIN.parent / 'media' / slider.findtext(field)
         return struct.unpack('>II', path.read_bytes()[16:24])
-    h = int(slider.findtext('height'))
-    for name in ('textureslidernib', 'textureslidernibfocus'):
+    h = int(slider.findtext('sliderheight',slider.findtext('height')))
+    nibs = {node.tag for node in slider if node.tag.startswith('textureslidernib')}
+    assert {'textureslidernib', 'textureslidernibfocus'} <= nibs
+    for name in nibs:
         w, height = dimensions(name)
         assert h * height / dimensions('texturesliderbar')[1] == h
         assert 1 <= w / height <= 2
@@ -272,7 +280,7 @@ def test_grid_next_to_the_library_sidebar_preserves_readable_captions():
 def test_focusable_actions_keep_minimum_target_size_on_all_tv_surfaces():
     # A toggle with enable=false is also used to draw noninteractive badges.
     # Mouse-only window decorations never receive a directional key.
-    types = ('button','togglebutton','radiobutton','edit','spincontrol','spincontrolex','slider')
+    types = ('button','togglebutton','radiobutton','edit','spincontrol','spincontrolex','slider','sliderex')
     problems = []
     for path in [*SKIN.glob('*.xml'), SOURCE, *PICKERS.glob('*.xml')]:
         for c in ET.parse(path).iter('control'):
