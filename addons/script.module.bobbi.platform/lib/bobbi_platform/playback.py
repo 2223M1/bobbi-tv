@@ -151,6 +151,9 @@ def check_media(data):
     if (data.get('is_torrent') or data.get('magnet') or data.get('is_pack')
             or data.get('require_catalog_episode_binding') or data.get('direct_cloud_required')):
         raise UnsupportedPlayback('This source requires a verified backend/file resolver')
+    if scheme == '' and url.lower().endswith('index.bdmv'):
+        from bobbi_core.disc_media import playback_path
+        return playback_path(url)
     return url
 
 

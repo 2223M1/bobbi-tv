@@ -1,5 +1,6 @@
 """One opt-in directory scanner, owned and drained by the existing Host."""
 from collections import deque, OrderedDict
+import sqlite3
 from threading import Event, Lock, Thread
 
 from bobbi_core.media_library_index import (
@@ -46,8 +47,10 @@ def source_list(items):
 
 
 class CatalogService:
-    def __init__(self, root, pans, playing=lambda: False, file_facts=None, profile_current=lambda: True):
+    def __init__(self, root, pans, playing=lambda: False, file_facts=None, profile_current=lambda: True,
+                 catalog_titles=None):
         self.root, self.pans, self.playing = root, pans, playing
+        self.catalog_titles = catalog_titles
         self.profile_current, self.profile_revoked = profile_current, Event()
         self.index = MediaIndex(root / 'media-index.sqlite3', file_facts=file_facts)
         try:
@@ -67,6 +70,29 @@ class CatalogService:
 
     def _registry(self):
         return Registry(self.root / 'libraries.sqlite3')
+
+    def _cached_titles(self, identities=None):
+        if self.catalog_titles is None:
+            return {}
+        try:
+            return self.catalog_titles(identities)
+        except (ImportError, OSError, ValueError, TypeError, RuntimeError, sqlite3.Error):
+            return {}  # Optional public metadata is never required for enumeration.
+
+    def describe_files(self, expected, file_ids):
+        from bobbi_core.catalog_query import wire
+        result = self.index.describe_files(expected, file_ids)
+        keys = [item['metadata_key'] for item in result['items'] if item.get('metadata_key')]
+        if keys:
+            cache = self._cached_titles(keys)
+            for item in result['items']:
+                poster = cache.get(item.get('metadata_key'), {}).get('poster_path')
+                if poster:
+                    item['poster_path'] = poster
+                    if len(wire(result)) > REPLY_BYTES:
+                        del item['poster_path']
+                        break
+        return result
 
     def _edit_directory(self, expected, edit):
         if expected['provider'] in dict(SERVER_PROVIDERS):
@@ -358,6 +384,19 @@ class CatalogService:
         try:
             self._profile()
             self.index.begin(task)
+            from bobbi_core.catalog_match import PublicTitles
+            titles = PublicTitles(self._cached_titles().values())
+
+            def evidence(files, nfos=None):
+                hints = {}
+                for ref in files:
+                    sidecar = (nfos or {}).get(ref['id'])
+                    cached = titles.match(ref)
+                    if sidecar or cached:
+                        hints[ref['id']] = [dict(origin=origin, description=data)
+                                            for origin, data in (('nfo', sidecar), ('public_cache', cached)) if data]
+                return hints
+
             with port.scan(expected, task, self.cancel_event, max_pages=MAX_PAGES, max_items=MAX_ITEMS,
                     max_requests=MAX_REQUESTS, seconds=MAX_SECONDS) as operation:
                 def safe(local=False):
@@ -427,12 +466,13 @@ class CatalogService:
                                     self.max_queue = max(self.max_queue, len(pending))
                                 elif row['reference'] is not None:
                                     refs.append(row['reference'])
-                                    if 'description' in row:
-                                        descriptions[row['reference']['id']] = row['description']
+                                    if row.get('nfo'):
+                                        descriptions[row['reference']['id']] = row['nfo']
                             checkpoint = dict(parent=parent, page=page, cursor=cursor,
                                 queued=len(pending), depth=depth)
                             safe(local=True)
-                            commit(lambda: self.index.mounted_batch(task, refs, checkpoint, len(rows)))
+                            hints = evidence(refs, descriptions)
+                            commit(lambda: self.index.mounted_batch(task, refs, checkpoint, len(rows), evidence=hints))
                             if result.get('has_more') is not True:
                                 break
                             if not rows:
@@ -478,6 +518,7 @@ class CatalogService:
                                     continuations=list(continuations),
                                     finished_leaf_keys=list(finished_keys),
                                 )
+                                hints = evidence(refs)
                                 commit(
                                     lambda: self.index.frontier_batch(
                                         task,
@@ -485,6 +526,7 @@ class CatalogService:
                                         cp,
                                         scanned_total,
                                         descriptions=dict(descriptions) if descriptions else None,
+                                        evidence=hints,
                                         frontier_step=fstep,
                                     )
                                 )
@@ -682,6 +724,7 @@ class CatalogService:
                             ),
                         )
                         safe(local=True)
+                        hints = evidence(refs)
                         commit(
                             lambda: self.index.frontier_batch(
                                 task,
@@ -689,6 +732,7 @@ class CatalogService:
                                 checkpoint,
                                 len(rows),
                                 descriptions=descriptions or None,
+                                evidence=hints,
                                 frontier_step=frontier_step,
                             )
                         )
@@ -736,7 +780,7 @@ class CatalogService:
         descriptors = {
             'catalog_holdings': ({'identities'}, self.index.holdings),
             'catalog_parent': ({'parent_id'}, self.index.parent_descriptor),
-            'catalog_describe': ({'file_ids'}, self.index.describe_files),
+            'catalog_describe': ({'file_ids'}, self.describe_files),
         }
         if action in descriptors:
             fields, method = descriptors[action]

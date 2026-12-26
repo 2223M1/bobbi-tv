@@ -48,7 +48,7 @@ class _Call:
 class Host:
     def __init__(self, root, report=lambda code: None, stream_factory=None, native_rpc=None,
                  profile_current=None, plugin_root=None, file_history=None, plex_binding=None,
-                 subtitle_root=None, native_return_anchor=False):
+                 subtitle_root=None, native_return_anchor=False, catalog_titles=None):
         self.root, self.report = Path(root), report
         self.profile_current = profile_current or (lambda: True)
         self.plugin_root = Path(plugin_root) if plugin_root is not None else None
@@ -59,6 +59,7 @@ class Host:
         self.share_cache_path = (self.plugin_root.parent / 'script.module.bobbi.catalog' / 'cache.sqlite3'
                                 if self.plugin_root is not None else None)
         self.file_history = file_history  # Profile-bound adapter supplied by plugin composition.
+        self.catalog_titles = catalog_titles
         self.plex_binding, self.server_poll_due = plex_binding, 0
         self.profile_revoked = False
         self.stream_factory, self.native_rpc = stream_factory, native_rpc
@@ -214,7 +215,8 @@ class Host:
             if self.catalog is None:
                 from .catalog_service import CatalogService
                 self.catalog = CatalogService(self.root, pans, playing=lambda: self.playing,
-                    file_facts=getattr(self.file_history, 'media_facts', None), profile_current=self.check_profile)
+                    file_facts=getattr(self.file_history, 'media_facts', None), profile_current=self.check_profile,
+                    catalog_titles=self.catalog_titles)
             return self.catalog
 
     def _emby_runtime(self, *, playback=True):

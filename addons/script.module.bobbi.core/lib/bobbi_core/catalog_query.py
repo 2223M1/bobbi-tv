@@ -113,20 +113,30 @@ def project(db, file_id, table='catalog_rows'):
     ref = json.loads(row['ref'])
     provider = ref.get('reference_kind', row['provider'])
     mapping = json.loads(row['mapping']) if row['mapping'] else None
-    title, kind, season, episode = ref['name'], 'unknown', None, None
+    from .catalog_match import automatic, release_name
+    title, kind, season, episode = release_name(ref), 'unknown', None, None
     work, season_id, episode_id = file_id, None, None
     metadata_key = None
-    years = {candidate.get('year') for candidate in json.loads(row['candidates'])
+    candidates = json.loads(row['candidates'])
+    years = {candidate.get('year') for candidate in candidates
              if type(candidate.get('year')) is int}
     year = next(iter(years)) if len(years) == 1 else None
     from .server_description import effective
-    description = effective(json.loads(row['candidates']), row['provenance'], provider)
+    state = row['state']
+    description = effective(candidates, row['provenance'], provider)
     if description:
         title = description['title'] or title
         year = description['year']  # Missing current server year is unknown, not an old claim.
+    if not mapping and row['provenance'] != 'manual':
+        nfo = next((c['description'] for c in candidates if c.get('origin') == 'nfo'), None)
+        if nfo:
+            title, year = nfo.get('title') or title, nfo.get('year') or year
+        decision = automatic(ref, candidates, description)
+        if decision:
+            state, mapping = decision['state'], decision.get('mapping')
     if mapping:
         title = mapping['title']
-        if row['state'] == 'confirmed' and mapping['kind'] in ('movie', 'tv'):
+        if state in ('confirmed', 'auto_matched') and mapping['kind'] in ('movie', 'tv'):
             kind, season, episode = mapping['kind'], mapping['season'], mapping['episode']
             metadata_key = 'tmdb:%s:%d' % (kind, mapping['tmdb_id'])
             work = work_id(metadata_key)
@@ -145,7 +155,7 @@ def project(db, file_id, table='catalog_rows'):
     db.execute('INSERT OR REPLACE INTO ' + table + ' VALUES(' + ','.join('?' for _ in range(22)) + ')',
         (file_id, provider, row['account'], work, season_id, episode_id, title,
          ref['name'], normalized(title), normalized(title + '\n' + ref['name'] + '\n' + version), kind,
-         season, episode, row['state'], row['first_seen'], row['updated'] or 0,
+         season, episode, state, row['first_seen'], row['updated'] or 0,
          opaque(provider, row['account'], ref['namespace'], ref['parent']),
          ref['namespace'], ref.get('mount_generation', ref.get('source_generation', '')), metadata_key, year, normalized(ref['name'])))
 
@@ -296,16 +306,18 @@ class CatalogQuery:
         from .server_description import effective
         if expected.get('provider') not in PROVIDERS:
             return {}
-        # Only ungrouped file-backed work cards; confirmed groups remain scalar.
-        ids = [row['entity_id'] for row in rows if row['metadata_key'] is None]
+        # A single file's bounded description can also decorate its automatic
+        # work card. Never pick a private server claim to describe a mixed group.
+        ids = {row['only_file']: row['entity_id'] for row in rows
+               if row['variant_count'] == 1 and row['review_state'] != 'confirmed'}
         if not ids:
             return {}
         result = {}
         for row in db.execute('SELECT file,candidates,provenance FROM reviews WHERE file IN (' +
-                              ','.join('?' for _ in ids) + ')', ids):
+                              ','.join('?' for _ in ids) + ')', list(ids)):
             value = effective(json.loads(row['candidates']), row['provenance'], expected['provider'])
             if value:
-                result[row['file']] = value
+                result[ids[row['file']]] = value
         return result
 
     def _file_details(self, db, rows, source_names, expected):
@@ -340,6 +352,13 @@ class CatalogQuery:
                 review_revision=row['revision'], observation_key=opaque(ref),
                 sources=[dict(id=source, name=name[:80]) for source, name in sources[:3]],
                 source_total=totals.get(row['id'], 0), _detail_truncated=len(version) > 80 or totals.get(row['id'], 0) > 3 or any(len(name) > 80 for _, name in sources))
+            from .disc_media import disc_entry
+            disc = disc_entry(ref.get('relative', ''))
+            if disc:
+                from .catalog_match import release_name
+                detail.update(disc=disc, disc_title=release_name(ref)[:160])
+            elif ref['name'].lower().endswith('.iso'):
+                detail['disc'] = 'ISO'
             from .server_description import effective
             description = effective(json.loads(row['candidates']), row['provenance'], ref.get('provider'))
             if description:
@@ -487,7 +506,7 @@ class CatalogQuery:
             'LEFT JOIN catalog_sources s ON s.source=m.source GROUP BY p.' + key + ')')
         sql += (', grouped AS (SELECT p.' + key + ' AS entity_id,MIN(p.title) AS title,MIN(p.filename) AS filename,'
             'MIN(p.media_kind) AS media_kind,MIN(p.season) AS season,MIN(p.episode) AS episode,'
-            'MIN(p.metadata_key) AS metadata_key,MIN(p.year) AS year,'
+            'MIN(p.id) AS only_file,MIN(p.metadata_key) AS metadata_key,MIN(p.year) AS year,'
             'MIN(p.review_state) AS review_state,COUNT(DISTINCT p.id) AS variant_count,'
             "COUNT(DISTINCT CASE WHEN p.availability='observed_present' THEN p.id END) AS available_count,"
             "CASE WHEN MAX(p.availability='observed_present') THEN 'observed_present' "

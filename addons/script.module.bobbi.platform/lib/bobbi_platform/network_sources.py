@@ -8,6 +8,7 @@ from threading import Event
 from urllib.parse import unquote, urlsplit
 
 from bobbi_core import typed_ref
+from bobbi_core.disc_media import disc_entry
 from bobbi_core.library_contract import SCHEMES, VIDEO_EXTENSIONS, MAX_DIRECTORY_ITEMS, joined_path
 from .libraries import Registry
 from .scan_sources import MountedPort
@@ -28,6 +29,7 @@ def network_listing(result, path, maximum=MAX_DIRECTORY_ITEMS):
             not 0 <= len(rows) <= min(maximum, MAX_DIRECTORY_ITEMS)):
         raise ValueError('CATALOG_NETWORK_INCOMPLETE')
     prefix, names, items = path.rstrip('/') + '/', set(), []
+    parent = unquote(urlsplit(path).path.rstrip('/').rsplit('/', 1)[-1])
     for row in rows:
         if type(row) is not dict or row.get('filetype') not in ('file', 'directory'):
             raise ValueError('CATALOG_NETWORK_INCOMPLETE')
@@ -47,7 +49,7 @@ def network_listing(result, path, maximum=MAX_DIRECTORY_ITEMS):
             raise ValueError('CATALOG_NETWORK_INCOMPLETE')
         names.add(name)
         info = None
-        if not folder and any(name.lower().endswith(ext) for ext in VIDEO_EXTENSIONS):
+        if not folder and (name.lower().endswith(tuple(VIDEO_EXTENSIONS)) or disc_entry(parent + '/' + name)):
             info = typed_ref.network_metadata(row.get('size'), row.get('lastmodified'))
         items.append(dict(name=name, directory=folder, metadata=info))
     return items
@@ -175,6 +177,9 @@ class NetworkSession:
             raise ValueError('CATALOG_RECHECK_INCOMPLETE')
         if self.rows is None:
             self.rows = self.port.listing(self.authority, parent, self.max_items - self.items, self.check)
+            marker = [row for row in self.rows if row['metadata'] and disc_entry(parent + '/' + row['name'])]
+            if len(marker) == 1:
+                self.rows = marker
             self.parent, self.offset = parent, 0
         elif parent != self.parent:
             raise ValueError('CATALOG_QUERY_INVALID')

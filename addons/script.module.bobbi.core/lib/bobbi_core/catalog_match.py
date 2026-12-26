@@ -1,0 +1,143 @@
+"""Private scan evidence in, display-only work identity out. No network or file IO."""
+import re
+from xml.etree import ElementTree
+
+from .catalog_identity import normalized, release_title
+from .catalog_review import mapping, text
+from .disc_media import disc_entry, disc_root
+from .filename_semantics import parse_filename
+
+NFO_BYTES = 128 * 1024
+_ID = re.compile(r'[1-9][0-9]{0,8}')
+_TAG = re.compile(r'(?i)[\[{]tmdb(?:id)?[- =:]+(?:(movie|tv)[- =:]+)?([1-9][0-9]{0,8})[}\]]')
+
+
+def parse_nfo(raw):
+    """Read only scalar fields. Never follow URLs, artwork paths or XML declarations."""
+    if not isinstance(raw, bytes) or not 0 < len(raw) <= NFO_BYTES or b'\x00' in raw:
+        return None
+    try:
+        data = raw.decode('utf-8-sig')
+        if re.search(r'<!\s*(?:doctype|entity)', data, re.I):
+            return None
+        root = ElementTree.fromstring(data)
+        if root.tag not in ('movie', 'tvshow', 'episodedetails'):
+            return None
+        episode = root.tag == 'episodedetails'
+        # TMDb numbers in episode <uniqueid> are episode IDs, not series IDs.
+        ids = {node.text.strip() for node in root if node.text and
+               (node.tag == ('showtmdbid' if episode else 'tmdbid') or
+                not episode and node.tag == 'uniqueid' and node.get('type', '').lower() == 'tmdb')}
+        if len(ids) > 1 or any(not _ID.fullmatch(value) for value in ids):
+            return None
+
+        def number(tag, low, high):
+            values = {(node.text or '').strip() for node in root.findall(tag)}
+            if not values:
+                return None
+            value = values.pop()
+            if values or not re.fullmatch('[0-9]{1,6}', value) or not low <= int(value) <= high:
+                raise ValueError
+            return int(value)
+
+        title = root.findtext('showtitle' if episode else 'title')
+        title = text(title) if title else None
+        if not (title or ids or episode) or title and re.search(r'[/\\|]', title):
+            return None
+        return dict(kind='movie' if root.tag == 'movie' else 'tv', title=title,
+                    tmdb_id=int(ids.pop()) if ids else None, year=number('year', 1800, 2200),
+                    season=number('season', 0, 1000) if episode else None,
+                    episode=number('episode', 1, 100000) if episode else None)
+    except (ElementTree.ParseError, ValueError, UnicodeError, LookupError):
+        return None
+
+
+def release_name(ref):
+    path = ref.get('relative', '')
+    if disc_entry(path):
+        return disc_root(path).rsplit('/', 1)[-1] or disc_entry(path)
+    return ref['name']
+
+
+class PublicTitles:
+    """One scan's exact, year-qualified aliases from this profile's public cache."""
+    def __init__(self, records):
+        self.entries = {}
+        for row in records:
+            for title in row['aliases']:
+                key = row['kind'], normalized(title), row['year']
+                if self.entries.setdefault(key, row['tmdb_id']) != row['tmdb_id']:
+                    self.entries[key] = None  # Never let an ambiguous alias pick a remake.
+
+    def match(self, ref):
+        if not self.entries:
+            return None
+        name = release_name(ref)
+        if _TAG.search(name):
+            return None
+        if disc_entry(ref.get('relative', '')):
+            name += '.iso'
+        try:
+            kind = 'tv' if parse_filename(name).markers else 'movie'
+            title, year = release_title(name, kind)
+        except ValueError:
+            return None
+        identifier = self.entries.get((kind, title, year))
+        if identifier and year is not None:
+            return dict(kind=kind, tmdb_id=identifier, year=year)
+
+
+def _display_title(name):
+    stem = name.rpartition('.')[0] or name
+    stem = _TAG.sub(' ', stem)
+    first = re.split(r'(?i)(?:[ ._(\[]+)(?:19\d{2}|20\d{2}|S\d+E\d+|(?:2160|1080|720)p)\b', stem)[0]
+    return re.sub(r'[._]+', ' ', first).strip(' -') or name
+
+
+def automatic(ref, candidates, description):
+    """Resolve explicit sidecars, server IDs, release tags or exact local aliases.
+
+    A single conflict beats every positive hint. No automatic outcome is copied
+    into reviews.mapping, used as file evidence, or exported as a human edit.
+    """
+    evidence = {row['origin']: row['description'] for row in candidates
+                if row.get('origin') in ('nfo', 'public_cache') and isinstance(row.get('description'), dict)}
+    nfo = evidence.get('nfo') or {}
+    name = release_name(ref)
+    tags = _TAG.findall(name)
+    server = description or {}
+    movie_id = server.get('ids', {}).get('tmdb') if server.get('item_type') == 'movie' else None
+    if not (tags or movie_id or evidence):
+        return None
+    parsed = parse_filename(name)
+    pairs = parsed.episode_pairs()
+    if nfo.get('season') is not None and nfo.get('episode') is not None:
+        pairs.add((nfo['season'], nfo['episode']))
+    conflict = dict(state='ambiguous', reason='IDENTITY_CONFLICT')
+    if len(pairs) > 1 or parsed.markers and not pairs:
+        return conflict
+    kind = 'tv' if pairs else 'movie'
+    season, episode = next(iter(pairs), (None, None))
+    claims = []
+    if nfo.get('tmdb_id'):
+        claims.append(('nfo', nfo['kind'], nfo['tmdb_id']))
+    if movie_id and server.get('title'):
+        claims.append(('server', 'movie', int(movie_id)))
+    claims.extend(('tag', tag_kind.lower() or kind, int(number)) for tag_kind, number in tags)
+    cached = evidence.get('public_cache')
+    if cached:
+        claims.append(('public_cache', cached['kind'], cached['tmdb_id']))
+    if not claims:
+        return None
+    origin, media, identifier = claims[0]
+    if (media != kind or nfo.get('kind', kind) != kind
+            or server.get('item_type') == 'episode' and kind != 'tv'
+            or any((other, value) != (media, identifier) for _, other, value in claims)):
+        return conflict
+    title = nfo.get('title') or server.get('series_title' if kind == 'tv' else 'title') or _display_title(name)
+    try:
+        value = mapping(dict(title=title, kind=kind, tmdb_id=identifier,
+                             season=season, episode=episode, version=None))
+    except ValueError:
+        return conflict
+    return dict(state='auto_matched', reason=origin, mapping=value)

@@ -898,13 +898,44 @@ class MediaIndex:
     def batch(self, task, refs, checkpoint, scanned, descriptions=None):
         return self._batch(task, refs, checkpoint, scanned, mounted=False, descriptions=descriptions)
 
-    def frontier_batch(self, task, refs, checkpoint, scanned, descriptions=None, *, frontier_step=None):
-        return self._batch(task, refs, checkpoint, scanned, mounted=False, descriptions=descriptions, frontier_step=frontier_step)
+    def frontier_batch(self, task, refs, checkpoint, scanned, descriptions=None, *, frontier_step=None, evidence=None):
+        return self._batch(task, refs, checkpoint, scanned, mounted=False, descriptions=descriptions,
+                           frontier_step=frontier_step, evidence=evidence)
 
-    def mounted_batch(self, task, refs, checkpoint, scanned):
-        return self._batch(task, refs, checkpoint, scanned, mounted=True)
+    def mounted_batch(self, task, refs, checkpoint, scanned, *, evidence=None):
+        return self._batch(task, refs, checkpoint, scanned, mounted=True, evidence=evidence)
 
-    def _batch(self, task, refs, checkpoint, scanned, mounted, descriptions=None, frontier_step=None):
+    def _refresh_evidence(self, ref, descriptions, evidence, *, replaced=False):
+        """Refresh only observed hints. Never overwrite a user's mapping or revision."""
+        file = ref['id']
+        row = self.db.execute('SELECT candidates,provenance FROM reviews WHERE file=?', (file,)).fetchone()
+        if row is not None and not replaced and file not in descriptions and evidence is None:
+            return False
+        if row is None or replaced:
+            state, reason, candidates = review.suggestion(ref['name'])
+        else:
+            candidates = json.loads(row['candidates'])
+        if evidence is not None:
+            candidates = [c for c in candidates if c.get('origin') not in ('nfo', 'public_cache')]
+            candidates.extend(evidence.get(file, ()))
+        if file in descriptions:
+            from .server_description import replace_candidate
+            candidates = replace_candidate(candidates, descriptions[file])
+        after = encode(candidates)
+        if row is None:
+            self.db.execute("INSERT INTO reviews VALUES(?,?,?,?,0,NULL,'filename')",
+                            (file, state, reason, after))
+        elif row['candidates'] == after:
+            return False
+        elif replaced and row['provenance'] != 'manual':
+            self.db.execute('UPDATE reviews SET candidates=?,state=?,reason=? WHERE file=?',
+                            (after, state, reason, file))
+        else:
+            self.db.execute('UPDATE reviews SET candidates=? WHERE file=?', (after, file))
+        return True
+
+    def _batch(self, task, refs, checkpoint, scanned, mounted, descriptions=None, frontier_step=None,
+               evidence=None):
         if type(refs) is not list or len(refs) > 20 or type(scanned) is not int or not 0 <= scanned <= 20:
             raise ValueError('CATALOG_BATCH_INVALID')
         if mounted:
@@ -912,7 +943,7 @@ class MediaIndex:
         else:
             ref_validate = validate
         refs = [ref_validate(ref) for ref in refs]
-        from .server_description import checked, replace_candidate
+        from .server_description import checked
         from .server_ref import PROVIDERS as SERVER_PROVIDERS
         descriptions = {} if descriptions is None else descriptions
         if (type(descriptions) is not dict or set(descriptions) - {ref['id'] for ref in refs}
@@ -974,16 +1005,8 @@ class MediaIndex:
                 discovered += int(previous is None or previous[0] != membership_gen)
                 self.db.execute('INSERT INTO memberships VALUES(?,?,?,1) ON CONFLICT(source,file) DO UPDATE SET generation=excluded.generation,available=1',
                     (run['source'], ref['id'], membership_gen))
-                state, reason, candidates = review.suggestion(ref['name'])
-                self.db.execute("INSERT OR IGNORE INTO reviews VALUES(?,?,?,?,0,NULL,'filename')",
-                    (ref['id'], state, reason, encode(candidates)))
-                description_changed = False
-                if ref['id'] in descriptions:
-                    before = self.db.execute('SELECT candidates FROM reviews WHERE file=?', (ref['id'],)).fetchone()[0]
-                    after = encode(replace_candidate(json.loads(before), descriptions[ref['id']]))
-                    description_changed = before != after
-                    if description_changed:
-                        self.db.execute('UPDATE reviews SET candidates=? WHERE file=?', (after, ref['id']))
+                description_changed = False if mounted and point else self._refresh_evidence(
+                    ref, descriptions, evidence, replaced=ref_changed and previous_ref is not None)
                 if ref_changed or description_changed:
                     self.db.execute('INSERT INTO object_times VALUES(?,?,?) ON CONFLICT(file) DO UPDATE SET updated=excluded.updated',
                         (ref['id'], self.now(), self.now()))
@@ -1255,6 +1278,15 @@ class MediaIndex:
     @staticmethod
     def _public(item):
         ref = item['file_ref']
+        if item['provenance'] != 'manual':
+            from .catalog_match import automatic
+            from .server_description import effective
+            candidates = item['candidates']
+            match = automatic(ref, candidates, effective(candidates, item['provenance'], ref.get('provider')))
+            if match:
+                item = dict(item, state=match['state'], reason=match['reason'])
+                if match.get('mapping'):
+                    item['automatic'] = match['mapping']
         return dict({k: v for k, v in item.items() if k != 'file_ref'}, file=dict(
             id=ref['id'], name=ref['name'][:240], parent=ref['parent'][:240],
             observation_key=catalog_query.opaque(ref),
@@ -1269,13 +1301,13 @@ class MediaIndex:
             where += ' AND EXISTS(SELECT 1 FROM memberships m WHERE m.file=o.id AND m.source=? AND m.available=1)'
             args.append(identifier(source))
         if state is not None:
-            if state not in review.STATES:
+            if state not in catalog_query.STATES:
                 raise ValueError('CATALOG_REVIEW_STATE')
-            where += ' AND r.state=?'
+            where += ' AND r.review_state=?'
             args.append(state)
         with self.lock:
             rows = self.db.execute('SELECT o.id FROM ' + ('typed_objects' if mounted else 'objects') +
-                ' o JOIN reviews r ON r.file=o.id WHERE ' + where + ' ORDER BY o.id LIMIT ? OFFSET ?',
+                ' o JOIN catalog_rows r ON r.id=o.id WHERE ' + where + ' ORDER BY o.id LIMIT ? OFFSET ?',
                 tuple(args + [limit + 1, offset])).fetchall()
             items = []
             for row in rows[:limit]:
