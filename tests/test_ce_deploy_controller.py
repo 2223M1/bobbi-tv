@@ -174,23 +174,23 @@ def program_receipt():
 
 @pytest.mark.parametrize('pids', ['', '12 13', '12 12', '../12', '0', '-1', '1/exe', '１２'])
 def test_native_pin_requires_one_ascii_numeric_pid(monkeypatch, pids):
-    from bobbi_core import runtime_paths
+    from bobbi_platform import ce_glass_boot as boot
     monkeypatch.setattr(controller, 'command', lambda *a: pids)
-    monkeypatch.setattr(runtime_paths, 'native_executable_sha256', lambda *a: pytest.fail('Do not open an invalid PID'))
+    monkeypatch.setattr(boot, 'sha', lambda *a: pytest.fail('Do not open an invalid PID'))
     with pytest.raises(RuntimeError, match='NATIVE_PROCESS_NOT_UNIQUE'):
         controller.running_native_sha256()
 
 
 def test_native_pin_keeps_actual_proc_object_despite_namespace_path_disagreement(monkeypatch):
-    from bobbi_core import runtime_paths
+    from bobbi_platform import ce_glass_boot as boot
     monkeypatch.setattr(controller, 'command', lambda *a: '24281\n')
     opened = []
     def probe(path):
         opened.append(path)
-        return runtime_paths.CE_F9_SHA256 if path == Path('/proc/24281/exe') else 'other-namespace-binary'
-    monkeypatch.setattr(runtime_paths, 'native_executable_sha256', probe)
+        return boot.STOCK_CE213_AMLOGIC_NG if path == Path('/proc/24281/exe') else 'other-namespace-binary'
+    monkeypatch.setattr(boot, 'sha', probe)
     monkeypatch.setattr(Path, 'resolve', lambda *a, **kw: pytest.fail('Do not resolve the proc executable'))
-    assert controller.running_native_sha256() == runtime_paths.CE_F9_SHA256
+    assert controller.running_native_sha256() == boot.STOCK_CE213_AMLOGIC_NG
     assert opened == [Path('/proc/24281/exe')]
 
 
@@ -269,14 +269,14 @@ def test_failed_program_rollback_keeps_owners_stopped_and_closes_lease(tmp_path,
     assert receipt['rolled_back'] is False
 
 
-def test_native_overlay_must_return_before_older_program_rollback(tmp_path, monkeypatch):
+def test_program_rollback_rejects_private_host_receipts_before_stopping_services(tmp_path, monkeypatch):
     run, calls, leases = rollback_harness(tmp_path, monkeypatch)
     path = run / 'deployment.json'
     receipt = json.loads(path.read_text())
     receipt['native_before'] = 'a' * 64
     path.write_text(json.dumps(receipt))
     monkeypatch.setattr(controller, 'running_native_sha256', lambda: 'b' * 64)
-    with pytest.raises(ValueError, match='RESTORE_PREVIOUS_NATIVE'):
+    with pytest.raises(ValueError, match='ROLLBACK_HOST_CHANGED'):
         controller.main(run, 'rollback')
     assert ('rollback_program',) not in calls
     assert not any(row[0] == 'systemctl' and 'stop' in row for row in calls)
@@ -429,7 +429,6 @@ def test_ambiguous_same_versions_cannot_authorize_generation_toggle():
 
 
 def test_upgrade_profile_snapshot_keeps_account_epoch_and_detects_changes(tmp_path, monkeypatch):
-    from bobbi_core.runtime_paths import CE_F9_SHA256
     monkeypatch.setattr(controller, 'PROFILES', tmp_path)
     checks = []
     monkeypatch.setattr(controller, 'stopped', lambda: checks.append(True))
@@ -439,8 +438,8 @@ def test_upgrade_profile_snapshot_keeps_account_epoch_and_detects_changes(tmp_pa
     scope = dict(account_id='', epoch=7, authenticated=False)
     account.write_text(json.dumps(dict(_account=scope)))
     marker = tmp_path / 'plugin.video.bobbi/runtime-paths.json'
-    marker.write_text(json.dumps(dict(schema=1, subtitle_abi='ce-f9', native_sha256=CE_F9_SHA256)))
     before = controller.upgrade_profile_snapshot()
+    assert before['plugin.video.bobbi/runtime-paths.json'] is None and not marker.exists()
     pan_path = tmp_path / 'script.module.bobbi.platform/pan-accounts-v1.json'
     assert before['script.module.bobbi.platform/pan-accounts-v1.json'] is None
     pan_path.write_text('{"schema":1,"fixture":"retained"}')
@@ -452,9 +451,11 @@ def test_upgrade_profile_snapshot_keeps_account_epoch_and_detects_changes(tmp_pa
     (tmp_path / 'plugin.video.bobbi/database.pickle').write_bytes(b'new-history')
     assert controller.upgrade_profile_snapshot() != before
     assert len(checks) == 3
-    marker.write_text(json.dumps(dict(schema=1, subtitle_abi='profile')))
-    with pytest.raises(ValueError, match='NATIVE_ABI'):
-        controller.upgrade_profile_snapshot()
+    marker.write_bytes(b'opaque legacy marker')
+    captured = controller.upgrade_profile_snapshot()
+    assert captured['plugin.video.bobbi/runtime-paths.json'] == hashlib.sha256(marker.read_bytes()).hexdigest()
+    marker.write_bytes(b'newer marker')
+    assert controller.upgrade_profile_snapshot() != captured
 
 
 def test_upgrade_rejects_missing_profile_before_reading_account(tmp_path, monkeypatch):
@@ -482,8 +483,8 @@ def test_clean_preflight_never_treats_an_existing_profile_as_empty(tmp_path, mon
 @pytest.mark.parametrize('operation', ['deploy', 'upgrade'])
 def test_deploy_main_records_intent_before_apply_and_recovers_durable_generation(tmp_path, monkeypatch, apply_result, operation):
     import bobbi_platform.offline_updates as updates
-    from bobbi_core import runtime_paths
-    from bobbi_core.runtime_paths import CE_F9_SHA256
+    from bobbi_platform import ce_glass_boot as boot
+    from bobbi_platform.ce_glass_boot import STOCK_CE213_AMLOGIC_NG
     import ce_state_migration as migration
     run, calls, leases = rollback_harness(tmp_path, monkeypatch)
     receipt_path = run / 'deployment.json'
@@ -498,7 +499,7 @@ def test_deploy_main_records_intent_before_apply_and_recovers_durable_generation
     monkeypatch.setattr(controller, 'upgrade_profile_snapshot', lambda **kw: {'account': 'unchanged'})
     monkeypatch.setattr(controller, 'copy_file', lambda *a: None)
     monkeypatch.setattr(migration, 'sqlite_backup', lambda *a: None)
-    monkeypatch.setattr(runtime_paths, 'native_executable_sha256', lambda *a: CE_F9_SHA256)
+    monkeypatch.setattr(boot, 'sha', lambda *a: STOCK_CE213_AMLOGIC_NG)
     def command(*args):
         calls.append(args)
         if args == ('pidof', 'kodi.bin'):
@@ -583,7 +584,7 @@ def upgrade_harness(tmp_path, monkeypatch, sequence=2, version='2.0', fault=None
     """Real current-account sentinels, mocked programs/systemd, no old runtime."""
     import bobbi_platform.offline_updates as updates
     import ce_state_migration as migration
-    from bobbi_core.runtime_paths import CE_F9_SHA256
+    from bobbi_platform.ce_glass_boot import STOCK_CE213_AMLOGIC_NG
     run, calls, leases = rollback_harness(tmp_path, monkeypatch)
     receipt_path = run / 'deployment.json'
     receipt_path.unlink()
@@ -594,11 +595,9 @@ def upgrade_harness(tmp_path, monkeypatch, sequence=2, version='2.0', fault=None
         (controller.PROFILES / name).mkdir(parents=True)
     account = controller.PROFILES / 'script.module.bobbi.platform/115-os_linux.json'
     account.write_text(json.dumps(dict(_account=dict(account_id='', epoch=7, authenticated=False))))
-    marker = controller.PROFILES / 'plugin.video.bobbi/runtime-paths.json'
-    marker.write_text(json.dumps(dict(schema=1, subtitle_abi='ce-f9', native_sha256=CE_F9_SHA256)))
     manifest = dict(sequence=sequence, components=[dict(id='plugin.video.bobbi', version=version)])
     monkeypatch.setattr(controller, 'bootstrap', lambda *a: manifest)
-    monkeypatch.setattr(controller, 'running_native_sha256', lambda: CE_F9_SHA256)
+    monkeypatch.setattr(controller, 'running_native_sha256', lambda: STOCK_CE213_AMLOGIC_NG)
     monkeypatch.setattr(controller, 'identity', lambda *a: pytest.fail('Upgrade must not access retired CD2/login'))
     monkeypatch.setattr(controller, 'migrate_profiles', lambda *a: pytest.fail('Upgrade must not remigrate account'))
     monkeypatch.setattr(controller, 'copy_file', lambda *a: None)
@@ -657,6 +656,15 @@ def upgrade_harness(tmp_path, monkeypatch, sequence=2, version='2.0', fault=None
     monkeypatch.setattr(controller, 'gui', gui)
     return types.SimpleNamespace(run=run, calls=calls, leases=leases, receipt=receipt_path,
         account=account, engine=engine, events=events, service_states=service_states)
+
+
+def test_unreviewed_kodi_binary_blocks_candidate_before_service_changes(tmp_path, monkeypatch):
+    h = upgrade_harness(tmp_path, monkeypatch)
+    monkeypatch.setattr(controller, 'running_native_sha256', lambda: 'f' * 64)
+    with pytest.raises(ValueError, match='CE_OFFICIAL_HOST_REQUIRED'):
+        controller.main(h.run, 'upgrade')
+    assert not h.engine.applied and not h.engine.rollbacks
+    assert not any('stop' in call or 'mask' in call for call in h.calls)
 
 
 def test_clean_install_needs_no_old_account_cd2_or_preparation_unit(tmp_path, monkeypatch):

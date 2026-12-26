@@ -47,17 +47,18 @@ jobs:
       - name: Isolated preparation regression
         if: ${{ !cancelled() }}
         run: python -m pytest -q -rs tests/preparation_regression --junitxml=test-results/ci-preparation.xml
-      - name: Native Android component packaging contracts
+      - name: Standalone Android helper bootstrap and package checks
         if: ${{ !cancelled() }}
-        run: python -m pytest -q native/tests/test_stage_components.py native/tests/test_repackage_android.py native/tests/test_android_native_proof.py native/tests/test_ci_gate.py --junitxml=test-results/ci-android-packaging.xml
-      - name: Android bootstrap and native transport profile contracts
-        if: ${{ !cancelled() }}
-        run: |
-          python -m pytest -q android/tests/test_bootstrap.py --junitxml=test-results/ci-android-bootstrap.xml
-          python -m pytest -q native/tests/test_user_transport_profile.py --junitxml=test-results/ci-native-profile.xml
+        run: python -B -m pytest -q android/tests --junitxml=test-results/ci-android-bootstrap.xml
       - name: Source-only component build (no application key or signing secrets)
         if: ${{ !cancelled() }}
         run: python tools/build_release.py --source-check --output dist/repository-check
+      - name: Check stock Kodi delivery from the actual component ZIPs
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          mkdir -p test-results
+          python -B tools/check_stock_kodi.py dist/repository-check --source-check | tee test-results/stock-kodi.json
       - name: Verify reproducible builds
         if: ${{ !cancelled() }}
         run: |
@@ -68,9 +69,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: verify-${{ github.event_name }}-${{ github.run_id }}
-          path: test-results/ci-*.xml
+          path: |
+            test-results/ci-*.xml
+            test-results/stock-kodi.json
           if-no-files-found: warn
-  native-contracts:
+  glass-regression:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -78,8 +81,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Clean canonical patch application and production C++ semantic gates
-        run: python native/tests/run_ci_gate.py --output test-results/native
       - name: Liquid Glass Mesa surfaceless EGL regression
         if: ${{ !cancelled() }}
         run: |
@@ -89,22 +90,14 @@ jobs:
           mkdir -p test-results/native
           sh ui/liquid_glass/test_resume.sh "$RUNNER_TEMP/bobbi-glass-resume" | tee test-results/native/glass-resume.log
           cp -r "$RUNNER_TEMP/bobbi-glass-resume/runtime" test-results/native/glass-resume-runtime
-      - name: Record platform certification boundary
-        if: ${{ always() }}
-        run: echo 'Android link/device NOT_TESTED here; APK signing requires its separate current clean-link proof.'
-      - name: Preserve native success and failure receipts
+      - name: Preserve GLES2 and GLES3 regression evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: native-contracts-${{ github.event_name }}-${{ github.run_id }}
+          name: stock-kodi-glass-${{ github.event_name }}-${{ github.run_id }}
           path: |
-            test-results/native/native-ci-*/gate-result.json
-            test-results/native/native-ci-*/*.log
-            test-results/native/native-ci-*/generic/generic-*/result.json
-            test-results/native/native-ci-*/negative/completion-gate-*/result.json
-            test-results/native/native-ci-*/negative/completion-gate-*/*/results/generic-*/result.json
             test-results/native/glass-resume.log
-            test-results/native/glass-resume-runtime/*-stats.json
+            test-results/native/glass-resume-runtime/**/*-stats.json
           if-no-files-found: error
   http-runtime-matrix:
     runs-on: ubuntu-latest

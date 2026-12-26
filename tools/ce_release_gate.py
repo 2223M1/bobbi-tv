@@ -37,6 +37,7 @@ def identity(path):
 
 def source_matches(signed):
     from build_release import sources, files, project_resource, LOCAL_RESOURCE
+    from check_stock_kodi import check_component
     roots = sources()
     inventory = json.loads((ROOT / 'release/source-inventory.json').read_text())['components']
     if set(roots) != {r['id'] for r in signed.manifest['components']}:
@@ -49,7 +50,7 @@ def source_matches(signed):
         if name == LOCAL_RESOURCE[0]:
             expected[LOCAL_RESOURCE[1]] = hashlib.sha256(project_resource(roots)).hexdigest()
         with zipfile.ZipFile(BytesIO(signed.read(row['file'], row['size']))) as archive:
-            actual = {p[len(name)+1:]: hashlib.sha256(archive.read(p)).hexdigest() for p in archive.namelist()}
+            actual = check_component(archive, name, row['version'])
         if actual != expected:
             raise ValueError('Signed component differs from frozen source: ' + name)
 
@@ -57,6 +58,7 @@ def source_matches(signed):
 def source_check_evidence(first, second):
     """Two reproducible source checks, both tied to the reviewed source vector."""
     from check_repository import compare
+    from check_stock_kodi import check_component
     from build_release import sources, files
     count = compare(first, second)
     built = json.loads((Path(first) / 'manifest.json').read_text(encoding='utf-8'))
@@ -76,7 +78,7 @@ def source_check_evidence(first, second):
             prefix = row['id'] + '/'
             if any(not name.startswith(prefix) for name in archive.namelist()):
                 raise ValueError('Source-check component identity differs')
-            actual = {name[len(prefix):]: hashlib.sha256(archive.read(name)).hexdigest() for name in archive.namelist()}
+            actual = check_component(archive, row['id'], row['version'])
             if len(actual) != len(archive.namelist()) or actual != files(roots[row['id']]):
                 raise ValueError('Source-check differs from frozen source')
     return dict(reproducible_files=count, files=[identity(path) for folder in (first, second)

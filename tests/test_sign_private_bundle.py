@@ -2,10 +2,12 @@ import hashlib
 import importlib.util
 from pathlib import Path
 import sys
+import zipfile
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/'tools'))
 sys.path.insert(0, str(ROOT/'addons/script.module.bobbi.platform/lib'))
 spec=importlib.util.spec_from_file_location('sign_private_bundle_audit',ROOT/'tools/sign_private_bundle.py')
 signer=importlib.util.module_from_spec(spec)
@@ -17,7 +19,9 @@ def built(tmp_path):
     relative=name+'/'+name+'-1.0.0.zip'
     target=tmp_path/relative
     target.parent.mkdir()
-    target.write_bytes(b'original checked content')
+    with zipfile.ZipFile(target, 'w') as archive:
+        archive.writestr(name + '/addon.xml', f'<addon id="{name}" version="1.0.0"/>')
+        archive.writestr(name + '/default.py', b'pass')
     row=dict(id=name,version='1.0.0',file=relative,bytes=target.stat().st_size,
              sha256=hashlib.sha256(target.read_bytes()).hexdigest())
     return dict(components=[row]),dict(components=[name]),target
@@ -48,9 +52,10 @@ def test_duplicate_inventory_cannot_hide_missing_or_extra_components(tmp_path):
 
 def test_checked_blob_is_retained_for_output_not_read_again_after_signing(tmp_path):
     value,trust,target=built(tmp_path)
+    original=target.read_bytes()
     checked=signer.checked_components(tmp_path,value,trust)
     target.write_bytes(b'changed later')
-    assert checked[0][1]==b'original checked content'
+    assert checked[0][1]==original
     assert hashlib.sha256(checked[0][1]).hexdigest()==checked[0][0]['sha256']
 
 
@@ -59,3 +64,19 @@ def test_actual_blob_mutation_before_check_is_rejected(tmp_path):
     target.write_bytes(b'x'*value['components'][0]['bytes'])
     with pytest.raises(ValueError,match='changed'):
         signer.checked_components(tmp_path,value,trust)
+
+
+@pytest.mark.parametrize('name,content', [
+    ('payload/kodi.bin', b'host'),
+    ('resources/image.png', b'\x7fELF'),
+    ('resources/code.py', b"open('/usr/lib/kodi/kodi.bin', 'wb')"),
+    ('system/addon-manifest.xml', b'<addons/>'),
+])
+def test_signer_rejects_rehashed_host_replacements_before_signing(tmp_path, name, content):
+    value, trust, target = built(tmp_path)
+    row = value['components'][0]
+    with zipfile.ZipFile(target, 'a') as archive:
+        archive.writestr(row['id'] + '/' + name, content)
+    row.update(bytes=target.stat().st_size, sha256=hashlib.sha256(target.read_bytes()).hexdigest())
+    with pytest.raises(ValueError, match='Host'):
+        signer.checked_components(tmp_path, value, trust)

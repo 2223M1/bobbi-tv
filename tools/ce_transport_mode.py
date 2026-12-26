@@ -1,4 +1,4 @@
-"""Attended same-native ShareStream A/B switch; never touches player quality."""
+"""Attended ShareStream A/B switch on the reviewed stock AM6B+ Kodi."""
 import argparse
 import importlib.util
 import json
@@ -14,7 +14,7 @@ sys.dont_write_bytecode=True
 sys.path.insert(0,'/storage/.kodi/addons/script.module.bobbi.platform/lib')
 sys.path.insert(0,'/storage/.kodi/addons/script.module.bobbi.core/lib')
 from bobbi_platform.transport_preferences import load,save
-from bobbi_core.runtime_paths import native_executable_sha256,known_ce_native
+from bobbi_platform.ce_glass_boot import sha,STOCK_CE213_AMLOGIC_NG
 root=pathlib.Path('/storage/.kodi/userdata/addon_data/script.module.bobbi.platform')
 def rpc(method,params=None):
  req=urllib.request.Request('http://127.0.0.1:8080/jsonrpc',json.dumps(dict(jsonrpc='2.0',id=1,method=method,params=params or {})).encode(),{'Content-Type':'application/json'})
@@ -23,9 +23,10 @@ def rpc(method,params=None):
  return value['result']
 def native():
  pids=subprocess.check_output(['pidof','kodi.bin'],timeout=3).decode().split()
- assert len(pids)==1,'NATIVE_PROCESS_COUNT'
- value=native_executable_sha256('/proc/'+pids[0]+'/exe')
- assert known_ce_native(value),'UNREVIEWED_NATIVE'
+ if len(pids)!=1 or not pids[0].isascii() or not pids[0].isdigit() or pids[0].startswith('0'):
+  raise RuntimeError('KODI_PROCESS_COUNT')
+ value=sha(pathlib.Path('/proc')/pids[0]/'exe')
+ if value!=STOCK_CE213_AMLOGIC_NG:raise RuntimeError('OFFICIAL_HOST_REQUIRED')
  return value
 def account():
  cfg=json.loads((root/'runtime.json').read_text())

@@ -492,56 +492,41 @@ def test_http_runtime_subprocess_records_actual_loaded_files_versions_and_python
     assert report['python_version_info'][:2] >= [3, 11]
 
 
-def test_native_staging_does_not_reopen_unverified_changed_archives(tmp_path, monkeypatch):
-    import zipfile as zf_mod
+def test_delivery_checks_the_verified_bytes_if_the_archive_changes_on_disk(tmp_path, monkeypatch):
+    import zipfile
 
-    spec = importlib.util.spec_from_file_location('u15_stage_components', ROOT / 'native/stage-components.py')
-    stage = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(stage)
-    host = tmp_path / 'host'
-    (host / 'system').mkdir(parents=True)
-    (host / 'system/addon-manifest.xml').write_text('<addons><addon>xbmc.python</addon></addons>', encoding='utf-8')
-    names = ('plugin.video.bobbi', 'skin.bobbi.cinema', 'resource.uisounds.bobbi-modern')
-    rows = []
-    original_zipfile = zf_mod.ZipFile
+    spec = importlib.util.spec_from_file_location('u15_stock_delivery', ROOT / 'tools/check_stock_kodi.py')
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    addon = 'plugin.video.bobbi'
+    target = tmp_path / addon / (addon + '-1.0.zip')
+    target.parent.mkdir()
+    files = {'addon.xml': f'<addon id="{addon}" version="1.0"/>'.encode(), 'code.py': b'pass'}
+    with zipfile.ZipFile(target, 'w') as package:
+        for name, data in files.items():
+            package.writestr(addon + '/' + name, data)
+    row = dict(id=addon, version='1.0', file=target.relative_to(tmp_path).as_posix(),
+               bytes=target.stat().st_size, sha256=hashlib.sha256(target.read_bytes()).hexdigest())
+    (tmp_path / 'manifest.json').write_text(json.dumps({'components': [row]}), encoding='utf-8')
+    inventory = {addon: {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}}
+    opened = []
 
-    def write_archive(path, name, code):
-        with original_zipfile(path, 'w') as archive:
-            archive.writestr(name + '/addon.xml', f'<addon id="{name}" version="1.0"/>')
-            archive.writestr(name + '/code.py', code)
+    def open_with_change(snapshot):
+        assert hasattr(snapshot, 'read')
+        target.write_bytes(b'changed after hash verification')
+        opened.append(snapshot)
+        return zipfile.ZipFile(snapshot)
 
-    for name in names:
-        path = tmp_path / (name + '.zip')
-        write_archive(path, name, 'verified code')
-        rows.append({
-            'id': name,
-            'version': '1.0',
-            'file': path.name,
-            'bytes': path.stat().st_size,
-            'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
-        })
-    manifest = tmp_path / 'manifest.json'
-    manifest.write_text(json.dumps({'version': 'fixture', 'components': rows}), encoding='utf-8')
-    first = tmp_path / (names[0] + '.zip')
-    opened_snapshots = []
-
-    def open_with_change(snapshot, *args, **kwargs):
-        assert hasattr(snapshot, 'read'), 'verified archives must not reopen the source path'
-        if not opened_snapshots:
-            write_archive(first, names[0], 'changed after validation')
-        opened_snapshots.append(snapshot)
-        return original_zipfile(snapshot, *args, **kwargs)
-
-    monkeypatch.setattr(stage.zipfile, 'ZipFile', open_with_change)
-    stage.stage(manifest, host)
-    assert len(opened_snapshots) == len(names)
-    assert (host / 'addons' / names[0] / 'code.py').read_text(encoding='utf-8') == 'verified code'
+    monkeypatch.setattr(gate, 'ZipFile', open_with_change)
+    report = gate.check_repository(tmp_path, source_check=False, inventory=inventory)
+    assert len(opened) == 1 and report['components'] == 1 and not report['host_modified']
+    assert not (tmp_path / 'system').exists() and not (tmp_path / 'addons').exists()
 
 
 # --- CT-PLATFORM-RUNTIME (U16: PLAT-01) ---
 
 
-def test_platform_python_floor_and_legacy_windows_exclusion_contract():
+def test_platform_python_floor_and_stock_kodi_delivery_contract():
     from bobbi_platform.upstream_addons import compare_versions
 
     for addon_id in ('plugin.video.bobbi', 'script.module.bobbi.core', 'script.module.bobbi.platform'):
@@ -554,13 +539,12 @@ def test_platform_python_floor_and_legacy_windows_exclusion_contract():
         assert len(py_imports) == 1, addon_id
         assert compare_versions(py_imports[0], '3.0.1') >= 0, (addon_id, py_imports[0])
 
-    readme = (ROOT / 'native/README.md').read_text(encoding='utf-8')
-    assert 'CoreELEC 21.x / Kodi 21 Omega' in readme
-    assert 'Python 3.11+' in readme
-    assert 'python3.8.dll' in readme
-    assert 'UNCERTIFIED / OUT OF CURRENT CE RELEASE SCOPE' in readme
-    assert 'from __future__ import annotations' in readme
-    assert 'urllib3/_collections.py' in readme
+    readme = (ROOT / 'tools/README.md').read_text(encoding='utf-8')
+    assert 'CoreELEC 21.x / Kodi 21 Omega' in readme and 'Python 3.11+' in readme
+    assert 'check_stock_kodi.py' in readme
+    assert not (ROOT / 'native/windows').exists()
+    policy = json.loads((ROOT / 'release/http-runtime-policy.json').read_text(encoding='utf-8'))
+    assert policy['minimums'] == {'script.module.requests': '2.31.0', 'script.module.urllib3': '2.2.3'}
 
     # Verify third-party urllib3/_collections.py was NOT tampered with to fake Python 3.8 support
     vendors = json.loads((ROOT / 'release/kodi-vendors.json').read_text(encoding='utf-8'))

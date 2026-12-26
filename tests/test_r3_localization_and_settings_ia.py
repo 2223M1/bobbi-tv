@@ -1,12 +1,10 @@
 """R3 verification suite for Localization, Plugin Settings IA, Phone Web & Native Surfaces."""
 import ast
-import ctypes
 import importlib.util
 import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 import types
 from urllib.parse import parse_qs, urlsplit
@@ -490,7 +488,7 @@ def test_settings_ia_preserves_all_233_ids_45_hidden_and_53_action_routes():
         assert hidden == expected_hidden | {"update_action"} | CONSOLIDATED_ACCOUNT_ACTIONS
 
 
-def test_android_helper_and_host_resources_and_staging():
+def test_standalone_android_helper_resources_and_stock_kodi_handoff():
     res_root = ROOT / "android/app/src/main/res"
     zh_default = {n.get("name"): (n.text or "") for n in ET.parse(res_root / "values/strings.xml").getroot().findall("string")}
     zh_cn = {n.get("name"): (n.text or "") for n in ET.parse(res_root / "values-zh-rCN/strings.xml").getroot().findall("string")}
@@ -509,94 +507,18 @@ def test_android_helper_and_host_resources_and_staging():
         ROOT / "android/app/src/main/java/org/bobbi/helper/EnginePresentation.java",
         ROOT / "android/app/src/main/java/org/bobbi/helper/EngineService.java",
         ROOT / "android/app/src/main/java/org/bobbi/helper/AppLocale.java",
-        ROOT / "native/android-host/java/org/bobbi/helper/EngineService.java",
-        ROOT / "native/android-host/java/org/bobbi/helper/HostBridge.java",
     ]
     for jf in java_files:
         src = jf.read_text(encoding="utf-8")
         assert not re.search(r"[\u4e00-\u9fff]", src), f"Inline CJK found in {jf}"
         assert "Locale.setDefault" not in src, f"Forbidden global Locale.setDefault in {jf}"
 
-    # Host string resources parity
-    host_res = ROOT / "native/android-host/res"
-    h_def = {n.get("name"): (n.text or "") for n in ET.parse(host_res / "values/bobbi_host_strings.xml").getroot().findall("string")}
-    h_zh = {n.get("name"): (n.text or "") for n in ET.parse(host_res / "values-zh-rCN/bobbi_host_strings.xml").getroot().findall("string")}
-    h_en = {n.get("name"): (n.text or "") for n in ET.parse(host_res / "values-en/bobbi_host_strings.xml").getroot().findall("string")}
-    assert set(h_def) == set(h_zh) == set(h_en)
-    assert "bobbi_host_channel_name" in h_en
-
-    stage_src = (ROOT / "native/stage-android-host.py").read_text(encoding="utf-8")
-    assert "values-en" in stage_src and "values-zh-rCN" in stage_src and "bobbi_host_strings.xml" in stage_src
-
-
-def test_windows_nsis_and_win32_launcher_bilingual_resources(tmp_path):
-    nsi = (ROOT / "native/windows/installer.nsi").read_text(encoding="utf-8")
-    zh_pos = nsi.index('!insertmacro MUI_LANGUAGE "SimpChinese"')
-    en_pos = nsi.index('!insertmacro MUI_LANGUAGE "English"')
-    assert zh_pos < en_pos, "SimpChinese must be declared first as default fresh-install language"
-    assert 'Software\\bobbi TV\\Installer' in nsi
-    for msg_id in ("MSG_REQUIRE_X64", "MSG_CLOSE_BEFORE_UNINSTALL", "MSG_CHOOSE_EMPTY_DIR", "MSG_NOT_MANAGED_GENERATION", "DESC_SEC_MAIN"):
-        assert f"LangString {msg_id} ${{LANG_SIMPCHINESE}}" in nsi
-        assert f"LangString {msg_id} ${{LANG_ENGLISH}}" in nsi
-    # Ensure no hardcoded English literal remains in MessageBox calls
-    for m in re.finditer(r'MessageBox\s+\S+\s+"([^"]+)"', nsi):
-        assert m.group(1).startswith("$(") and m.group(1).endswith(")"), f"Unlocalized NSIS MessageBox: {m.group(0)}"
-
-    header = (ROOT / "native/windows/launcher.h").read_text(encoding="utf-8")
-    rc = (ROOT / "native/windows/launcher.rc").read_text(encoding="utf-8")
-    cpp = (ROOT / "native/windows/launcher.cpp").read_text(encoding="utf-8")
-    for sym in ("IDS_APP_TITLE_ZH", "IDS_STARTUP_ERROR_ZH", "IDS_APP_TITLE_EN", "IDS_STARTUP_ERROR_EN"):
-        assert sym in header and sym in rc and sym in cpp
-    assert "LoadStringW" in cpp
-
-    vcvars = Path(r"D:\AM6B-Project\toolchains\VS2022\VC\Auxiliary\Build\vcvars64.bat")
-    if os.name == "nt" and vcvars.is_file():
-        res_out = tmp_path / "launcher.res"
-        obj_out = tmp_path / "launcher.obj"
-        exe_out = tmp_path / "bobbi_test.exe"
-        bat_out = tmp_path / "build_launcher_test.cmd"
-        win_dir = ROOT / "native/windows"
-        bat_out.write_text(
-            "\r\n".join(
-                [
-                    "@echo off",
-                    f'call "{vcvars}" >nul',
-                    "if errorlevel 1 exit /b %errorlevel%",
-                    f'rc /nologo /c65001 /fo"{res_out}" "{win_dir / "launcher.rc"}"',
-                    "if errorlevel 1 exit /b %errorlevel%",
-                    (
-                        f'cl /nologo /std:c++17 /utf-8 /O2 /MT /EHsc /DUNICODE /D_UNICODE '
-                        f'/I"{win_dir}" /Fo"{obj_out}" "{win_dir / "launcher.cpp"}" "{res_out}" '
-                        f'/Fe:"{exe_out}" /link /SUBSYSTEM:WINDOWS shell32.lib ole32.lib bcrypt.lib user32.lib advapi32.lib'
-                    ),
-                    "exit /b %errorlevel%",
-                ]
-            )
-            + "\r\n",
-            encoding="utf-8",
-        )
-        proc = subprocess.run(["cmd.exe", "/d", "/c", str(bat_out)], capture_output=True, text=True, timeout=60)
-        assert proc.returncode == 0, f"MSVC launcher build failed:\n{proc.stdout}\n{proc.stderr}"
-        assert exe_out.is_file()
-
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        user32 = ctypes.WinDLL("user32", use_last_error=True)
-        kernel32.LoadLibraryExW.argtypes = [ctypes.c_wchar_p, ctypes.c_void_p, ctypes.c_uint32]
-        kernel32.LoadLibraryExW.restype = ctypes.c_void_p
-        kernel32.FreeLibrary.argtypes = [ctypes.c_void_p]
-        user32.LoadStringW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_wchar_p, ctypes.c_int]
-        user32.LoadStringW.restype = ctypes.c_int
-
-        hmod = kernel32.LoadLibraryExW(str(exe_out), None, 0x00000002)  # LOAD_LIBRARY_AS_DATAFILE
-        assert hmod, "Failed to load compiled bobbi_test.exe as Win32 resource datafile"
-        try:
-            buf = ctypes.create_unicode_buffer(1024)
-            n_zh = user32.LoadStringW(hmod, 102, buf, 1024)
-            assert n_zh > 0 and "未能安全启动" in buf.value
-            n_en = user32.LoadStringW(hmod, 202, buf, 1024)
-            assert n_en > 0 and "could not start safely" in buf.value
-        finally:
-            kernel32.FreeLibrary(hmod)
+    # The helper opens an independently installed Kodi and can direct users to
+    # the official download. It must not start a bundled, patched host.
+    activity = java_files[0].read_text(encoding="utf-8")
+    assert "https://kodi.tv/download/android/" in activity
+    assert "getLaunchIntentForPackage" in activity
+    assert "HostBridge" not in activity
 
 
 def test_n3_favourites_vs10_expressions_and_english_business_surfaces(monkeypatch, tmp_path):

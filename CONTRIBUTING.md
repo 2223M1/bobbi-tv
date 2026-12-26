@@ -39,13 +39,19 @@ python -B tools/architecture_graph.py --output ../bobbi-graph --manifest docs/ar
 python -B -m pytest -q tests --ignore=tests/private_baseline --ignore=tests/preparation_regression
 python -B -m pytest -q tests/private_baseline
 python -B -m pytest -q tests/preparation_regression
-python -B -m pytest -q native/tests/test_stage_components.py native/tests/test_repackage_android.py native/tests/test_android_native_proof.py native/tests/test_ci_gate.py
-python -B -m pytest -q android/tests/test_bootstrap.py native/tests/test_user_transport_profile.py
+python -B -m pytest -q android/tests
 node --test tests/frontend/test_*.cjs
 node --test infra/diagnostics/intake.test.mjs
 ```
 
-完整 CI 入口在 [verify.yml](.github/workflows/verify.yml)。Linux 的原生门禁编译干净上游应用补丁后的 C++ 测试，Mesa 门禁实际绘制 GLES。桌面通过仍需要 ARM 设备验证播放、遥控器焦点和长时间运行。
+完整 CI 入口在 [verify.yml](.github/workflows/verify.yml)。Linux 或 WSL 上，在已安装 Mesa EGL 和 GLES 开发包的环境中运行下面的离机验证。最后一条命令需要一个尚未创建的输出目录。桌面通过后，仍须在 ARM 设备验证播放、遥控焦点和长时间运行。
+
+```sh
+python -B -m pytest -q tests/test_stock_kodi_delivery.py
+python -B tools/build_release.py --source-check --output dist/repository-check
+python -B tools/check_stock_kodi.py dist/repository-check --source-check
+sh ui/liquid_glass/test_resume.sh "$(mktemp -d)/glass"
+```
 
 ## 皮肤与栏目生成
 

@@ -5,9 +5,12 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+from android_helper_package import check_layout
 
 
 def main():
@@ -25,13 +28,7 @@ def main():
 
     engines = {}
     with zipfile.ZipFile(apk) as package:
-        names = package.namelist()
-        if len(names) != len(set(names)):
-            raise ValueError('APK contains duplicate ZIP entries')
-        native = {name for name in names if name.startswith('lib/')}
-        expected_native = {'lib/' + abi + '/libbobbi_torrserver.so' for abi in lock['engine']['binaries']}
-        if native != expected_native:
-            raise ValueError('Unexpected or missing native code')
+        check_layout(package, lock, ROOT)
         for abi, item in lock['engine']['binaries'].items():
             name = 'lib/' + abi + '/libbobbi_torrserver.so'
             data = package.read(name)
