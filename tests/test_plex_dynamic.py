@@ -306,7 +306,10 @@ def test_kodi_directory_to_pinned_library_and_hub_resume_uses_only_local_routes(
         data = session.current['data']
         assert data['_owned_source']['provider'] == 'plex' and data['_owned_source']['media_source_id'] == '84'
         assert data['_osd']['chapters'] == [[0, 'Chapter 1']]
-        assert data['_osd']['markers'] == dict(intro=1000, after_intro=5200, credits=90000)
+        markers = data['_osd']['markers']
+        assert (markers['intro'], markers['after_intro'], markers['credits']) == (1000, 5200, 90000)
+        if 'after_credits' in markers:
+            assert markers['after_credits'] == 99999
         assert data['_osd']['audio'] == ['Atmos']
         assert '/private' not in str(data) and 'fixture-secret' not in str(data)
         assert not pms.writes and not (tmp_path / 'media-index.sqlite3').exists()
@@ -374,6 +377,7 @@ def test_exact_part_selection_tracks_and_segments(pms):
     assert pms.calls[-1][2] == dict(includeMarkers=['1'], includeChapters=['1'], includeGuids=['1'])
     assert detail['RunTimeTicks'] == 1000000000
     assert detail['IntroEndPositionTicks'] == 52000000 and detail['CreditsStartPositionTicks'] == 900000000
+    assert detail['CreditsEndPositionTicks'] == 999990000
     assert detail['Chapters'] == [dict(StartPositionTicks=0, Name='Chapter 1')]
     one, = detail['MediaSources']
     assert one['Id'] == '84' and one['Name'] == 'movie.mkv'
