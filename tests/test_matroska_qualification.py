@@ -231,11 +231,22 @@ def test_advertised_uncovered_chapters_or_conflicting_info_never_qualify():
         with pytest.raises(mkv.UnsupportedLayout):mkv.inspect_headers(source.budget(),1)
 
 
-def test_real_large_attachment_fixture_header_facts_match_actual_ffprobe(monkeypatch):
-    import json,shutil,subprocess
-    path=Path('D:/AM6B-Project/ce2029-results-20261021/independent-mkv-probe-budget-20261022/large_font.mkv')
-    binary=shutil.which('ffprobe')
-    if not path.is_file() or not binary:pytest.skip('Optional real local fixture/ffprobe unavailable')
+def test_real_large_attachment_fixture_header_facts_match_actual_ffprobe(tmp_path):
+    import json, shutil, subprocess
+
+    ffmpeg, binary = shutil.which('ffmpeg'), shutil.which('ffprobe')
+    if not ffmpeg or not binary:
+        pytest.skip('FFmpeg and ffprobe are needed for the independent container comparison')
+    payload = b'Bobbi attachment fixture' * (20 * 1024 * 1024 // 24)
+    attachment = tmp_path / 'attachment.bin'
+    attachment.write_bytes(payload)
+    path = tmp_path / 'large_attachment.mkv'
+    subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-f', 'lavfi',
+                    '-i', 'color=size=128x72:rate=24:duration=3', '-c:v', 'mpeg2video',
+                    '-attach', str(attachment), '-metadata:s:t', 'mimetype=application/octet-stream',
+                    str(path)], check=True, timeout=20)
+    # Muxer versions place the attachment at different offsets.
+    start_of_data = path.read_bytes().index(payload)
     called=[]
     with path.open('rb') as stream:
         def read(start,end):
@@ -251,8 +262,9 @@ def test_real_large_attachment_fixture_header_facts_match_actual_ffprobe(monkeyp
         'format=duration:stream=codec_type,codec_name,width,height','-of','json',str(path)],timeout=20))
     video=next(row for row in actual['streams'] if row['codec_type']=='video')
     assert result['method']=='matroska_container_header' and result['duration']==pytest.approx(float(actual['format']['duration']))
-    assert result['streams'][0]==video and result['read_bytes']<65536
-    assert all(end<520 or start>=19704872 for start,end in called)
+    assert result['streams'][0] == {k: video[k] for k in ('codec_type', 'codec_name', 'width', 'height')}
+    assert result['read_bytes'] < 65536
+    assert all(end < start_of_data or start >= start_of_data + len(payload) for start, end in called)
 
 
 def test_worker_injection_preserves_profile_and_direct_subtitle_paths():
