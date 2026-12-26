@@ -1,10 +1,10 @@
 """Idle signed-ZIP discovery. Installing is always a separate, confirmed transaction."""
 from pathlib import Path
-import sys
 import time
 import xml.etree.ElementTree as ET
 
 from .ce_installer import installed_sequence, installed_watermark, read_installation
+from .environment import coreelec
 from .online_updates import Cancelled, latest, selected_track
 from .paths import ProfileBinding, installation_root
 from .updates import Busy, UpdateError, _Lock, _atomic, _json, _safe_path, auto_update_enabled
@@ -22,16 +22,6 @@ class NoticeProfile(ProfileBinding):
     @property
     def installation(self):
         return installation_root()
-
-
-def coreelec(os_release=Path('/etc/os-release')):
-    if sys.platform != 'linux':
-        return False
-    try:
-        return any(line.strip().lower() in ('id=coreelec', 'id="coreelec"', "id='coreelec'")
-                   for line in os_release.read_text(encoding='utf-8').splitlines())
-    except (OSError, UnicodeError):
-        return False
 
 
 def supported():

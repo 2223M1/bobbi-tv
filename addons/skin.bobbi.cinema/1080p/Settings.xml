@@ -194,6 +194,16 @@
       <content>
         <!-- Category 1: Accounts & Sources (Juku-style front-and-center hub) -->
         <item>
+          <label>$ADDON[script.bobbi.setup 32108]</label>
+          <onclick>RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_paste_intake)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),accounts_sources)</visible>
+        </item>
+        <item>
+          <label>$ADDON[script.bobbi.setup 32105]</label>
+          <onclick>RunScript(script.bobbi.setup,remote_setup)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),accounts_sources)</visible>
+        </item>
+        <item>
           <label>$LOCALIZE[31454]</label>
           <onclick>RunPlugin(plugin://plugin.video.bobbi/?action=source_import_manage_phone)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),accounts_sources)</visible>
@@ -377,6 +387,16 @@
         <item>
           <label>$LOCALIZE[31621]</label>
           <onclick>RunScript(script.bobbi.setup,updates)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),system_maint)</visible>
+        </item>
+        <item>
+          <label>$ADDON[script.bobbi.setup 32106]</label>
+          <onclick>RunScript(script.bobbi.setup,device_health)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),system_maint)</visible>
+        </item>
+        <item>
+          <label>$ADDON[script.bobbi.setup 32107]</label>
+          <onclick>RunScript(script.bobbi.setup,device_tools)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),system_maint)</visible>
         </item>
         <item>

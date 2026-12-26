@@ -1117,8 +1117,8 @@ msgid "Open Accounts & Sources Hub"
 msgstr "前往账号与来源中心"
 
 msgctxt "#31617"
-msgid "Remote Control, Yatse & LAN Services"
-msgstr "网页遥控、Yatse 与局域网服务"
+msgid "Kodi network services"
+msgstr "Kodi 局域网服务"
 
 msgctxt "#31618"
 msgid "BT Playback Engine & Helper Pairing"
@@ -2162,11 +2162,11 @@ msgstr "升序"
 
 msgctxt "#31444"
 msgid "Accounts & Sources"
-msgstr "账号与片源"
+msgstr "账号与来源"
 
 msgctxt "#31445"
-msgid "Cloud drives, media servers, phone QR setup, search sources & transfer"
-msgstr "网盘与媒体服务器、手机扫码管理、搜索源与传输加速"
+msgid "Paste links, set up a phone remote and manage accounts and sources"
+msgstr "粘贴地址、设置手机遥控、管理账号与来源"
 
 msgctxt "#31446"
 msgid "Appearance & Home"
@@ -2201,8 +2201,8 @@ msgid "Video add-ons, repositories, Yatse remote, file manager & Kodi media"
 msgstr "视频插件、插件仓库、Yatse 遥控、文件管理与更多媒体"
 
 msgctxt "#31454"
-msgid "Phone QR Setup & Management"
-msgstr "手机扫码管理"
+msgid "Upload library or configuration files from phone"
+msgstr "从手机上传片库或配置文件"
 
 msgctxt "#31455"
 msgid "Search & Scraper Sources"
@@ -2265,8 +2265,8 @@ msgid "Updates & System"
 msgstr "更新与系统"
 
 msgctxt "#31468"
-msgid "Check updates, auto-update policy, recovery, diagnostics & system info"
-msgstr "检查更新、自动更新策略、版本恢复、诊断与系统信息"
+msgid "Updates, device health, USB, remotes and profile backup"
+msgstr "更新与恢复、设备体检、USB、遥控器与档案备份"
 
 msgctxt "#31469"
 msgid "Full Plot"

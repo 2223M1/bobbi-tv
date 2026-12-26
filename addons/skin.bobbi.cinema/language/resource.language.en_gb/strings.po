@@ -1116,7 +1116,7 @@ msgid "Open Accounts & Sources Hub"
 msgstr ""
 
 msgctxt "#31617"
-msgid "Remote Control, Yatse & LAN Services"
+msgid "Kodi network services"
 msgstr ""
 
 msgctxt "#31618"
@@ -2164,7 +2164,7 @@ msgid "Accounts & Sources"
 msgstr ""
 
 msgctxt "#31445"
-msgid "Cloud drives, media servers, phone QR setup, search sources & transfer"
+msgid "Paste links, set up a phone remote and manage accounts and sources"
 msgstr ""
 
 msgctxt "#31446"
@@ -2200,7 +2200,7 @@ msgid "Video add-ons, repositories, Yatse remote, file manager & Kodi media"
 msgstr ""
 
 msgctxt "#31454"
-msgid "Phone QR Setup & Management"
+msgid "Upload library or configuration files from phone"
 msgstr ""
 
 msgctxt "#31455"
@@ -2264,7 +2264,7 @@ msgid "Updates & System"
 msgstr ""
 
 msgctxt "#31468"
-msgid "Check updates, auto-update policy, recovery, diagnostics & system info"
+msgid "Updates, device health, USB, remotes and profile backup"
 msgstr ""
 
 msgctxt "#31469"

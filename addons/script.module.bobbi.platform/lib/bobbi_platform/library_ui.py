@@ -328,6 +328,10 @@ def _add_kind(dialog, vfs, store, kind_key, source_store, _handoff):
     if kind_key in ('smb', 'nfs', 'webdav'):
         source = _network(dialog, kind_key)
     elif kind_key == 'folder':
+        from .removable_media import offer
+        usb_result = offer(dialog, store, confirm_folder)
+        if usb_result is not None:
+            return usb_result
         path = dialog.browse(0, tr(None, '选择媒体目录', 'Select Media Folder'), 'files')
         if not path:
             return False

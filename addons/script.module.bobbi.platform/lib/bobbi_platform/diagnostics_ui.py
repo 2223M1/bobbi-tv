@@ -200,6 +200,7 @@ def show(dialog):
             binding.require_current()
             if choice == 0:
                 from .capabilities import probe
+                from .device_health import report as device_report
                 from .kodi import rpc
                 from .onboarding import summary, steps
                 from .bt_setup import helper_state
@@ -217,9 +218,14 @@ def show(dialog):
                     glass_extra = ''
                 footer = tr(None, '仅检查本机，未连接片源或更改设置。',
                             'Checked local device only; no sources contacted or settings changed.')
+                device = device_report(getattr(xbmc, 'getInfoLabel', lambda _: ''), rpc,
+                                       binding.root().parent.parent, english=en)
+                if not binding.is_current():
+                    return
                 dialog.textviewer(
                     tr(32091, '本机状态', 'Local Status'),
-                    summary(capability) + '\n\n' + bt + '\n\n' + storage_text(directory) + glass_extra + '\n\n' + footer,
+                    summary(capability) + '\n\n' + device + '\n\n' + bt + '\n\n' + storage_text(directory)
+                    + glass_extra + '\n\n' + footer,
                 )
             elif choice == 1:
                 if not active and count >= search_trace.MAX_REPORTS:
