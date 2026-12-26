@@ -318,7 +318,9 @@ def choose(dialog, vfs, store, source_store, handoff):
                     ways = [('folder', _t('本机或 U 盘', 'Local or USB'), _t('浏览文件夹', 'Browse folders')),
                             ('smb', _t('家庭共享', 'Home share'), 'Windows · NAS · SMB'),
                             ('webdav', _t('网盘目录', 'Cloud folder'), 'WebDAV · AList · OpenList'),
-                            ('nfs', _t('网络文件夹', 'Network folder'), 'Linux · NAS · NFS')]
+                            ('nfs', _t('网络文件夹', 'Network folder'), 'Linux · NAS · NFS'),
+                            ('saved_shares', _t('查找 Kodi 已保存的共享', 'Find saved Kodi shares'),
+                             'SMB · NFS · WebDAV')]
                     if library_ui.cd2_mounts.discover():
                         ways.insert(0, ('cd2', _t('已连接的网盘', 'Mounted cloud drive'), 'CD2'))
                     kind = _pick(dialog, _t('文件夹在哪里？', 'Where is the folder?'), ways)
