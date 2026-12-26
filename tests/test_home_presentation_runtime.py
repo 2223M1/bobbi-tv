@@ -199,6 +199,8 @@ def test_native_skin_switch_retires_each_visit_but_keeps_the_stock_player(reside
     active = ['skin.estuary']
     seen = []
     sessions = []
+    browse = []
+    state.host.leave_home = lambda: browse.append((active[0], state.sampler.stop.is_set()))
     old = state.product.actor
     state.limit = 6
     monkeypatch.setattr(sys.modules['xbmc'], 'getSkinDir', lambda: active[0])
@@ -233,6 +235,7 @@ def test_native_skin_switch_retires_each_visit_but_keeps_the_stock_player(reside
     assert [row[0] for row in seen] == ['skin.estuary', 'skin.bobbi.cinema', 'skin.bobbi.cinema'] * 2
     assert all(pans == legacy == 0 for skin, pans, legacy in seen if skin == 'skin.estuary')
     assert not state.pans.listeners and not state.legacy.listeners
+    assert browse == [('skin.estuary', True)]  # First drain the old worker, then drop its subscriptions.
     assert not state.product.state.opened
 
 

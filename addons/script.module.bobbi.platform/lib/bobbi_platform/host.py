@@ -239,6 +239,13 @@ class Host:
             self.emby_invalidation.retain_ws_listeners(set(sources))
         return sources
 
+    def leave_home(self):
+        """Drop browse-only work, keeping the player's original session and credentials."""
+        self.idle = False
+        self.idle_check = 0
+        if self.emby_invalidation is not None:
+            self.emby_invalidation.retain_ws_listeners(set())
+
     def emby_widget_revision(self, source_id, generation):
         hub, _ = self._emby_runtime(playback=False)
         hub.ensure_ws_listener(source_id, generation)

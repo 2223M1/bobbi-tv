@@ -90,6 +90,7 @@ def test_startup_does_not_schedule_removed_background_refresh(tmp_path, monkeypa
     closed = []
     playback = [False]
     properties = {}
+    skin = ['skin.estuary']
     host = SimpleNamespace(start=lambda: None, configure_preparation=lambda *a: None,
         configure_catalog_refresh=unexpected, close=lambda: closed.append(True),
         stopping=SimpleNamespace(is_set=lambda: False), report=lambda code: None, pans=None,
@@ -101,7 +102,7 @@ def test_startup_does_not_schedule_removed_background_refresh(tmp_path, monkeypa
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
         Player=lambda: SimpleNamespace(isPlaying=lambda: playback[0]),
         Monitor=lambda: SimpleNamespace(abortRequested=lambda: False, waitForAbort=lambda _: True),
-        getGlobalIdleTime=lambda: 60, log=lambda *args: None, LOGINFO=1))
+        getSkinDir=lambda: skin[0], getGlobalIdleTime=lambda: 60, log=lambda *args: None, LOGINFO=1))
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Window=lambda _: SimpleNamespace(
         getProperty=lambda key: properties.get(key, ''),
         setProperty=lambda key, value: properties.update({key: value}))))
@@ -121,7 +122,12 @@ def test_startup_does_not_schedule_removed_background_refresh(tmp_path, monkeypa
         StandardPlayback=lambda host: None))
     runtime.main(sys.modules['xbmc'].Monitor())
     assert closed == [True]
+    skin[0] = 'skin.bobbi.cinema'
     assert host.idle_probe() is True and host.playing is False
+    skin[0] = 'skin.estuary'
+    assert host.idle_probe() is False and host.playing is False
+    skin[0] = 'skin.bobbi.cinema'
+    assert host.idle_probe() is True
     playback[0] = True
     assert host.idle_probe() is False and host.playing is True
 
@@ -144,3 +150,17 @@ def test_no_shipped_upstream_host_or_migration():
         assert 'api.legacy-a.invalid' not in source and 'api.legacy-b.invalid' not in source, str(path)
     migration = (ROOT / 'tools/deploy_ce_remote.py').read_text(encoding='utf-8')
     assert 'old_sharelib' not in migration
+
+
+def test_leaving_the_skin_only_drops_browse_subscriptions_and_cancels_the_idle_refresh():
+    from bobbi_platform.host import Host
+    observations = []
+    active_session = object()
+    host = SimpleNamespace(idle=True, idle_check=60, emby_sessions=active_session,
+                           emby_invalidation=SimpleNamespace(retain_ws_listeners=observations.append))
+    Host.leave_home(host)
+    assert observations == [set()] and host.emby_sessions is active_session
+    assert host.idle is False and host.idle_check == 0
+    host.emby_invalidation = None
+    Host.leave_home(host)
+    assert host.emby_invalidation is None

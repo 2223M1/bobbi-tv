@@ -132,6 +132,9 @@ def main(monitor):
         host.configure_preparation(plugin_root)
         source_lib_state = {'next': 0.0, 'stamp': object()}
         def idle():
+            host.playing = player.isPlaying()
+            if not _in_cinema(xbmc):
+                return False  # A foreign Home never owns a background catalogue refresh.
             libraries = getattr(host, 'source_libraries', None)
             if libraries is not None:
                 now = time.monotonic()
@@ -151,7 +154,6 @@ def main(monitor):
                     if stamp != source_lib_state['stamp'] or needs_clear:
                         libraries.observe_host(host)
                         source_lib_state['stamp'] = stamp
-            host.playing = player.isPlaying()
             return not host.playing and xbmc.getGlobalIdleTime() >= 30
         # Remote refresh is attached lazily only after an explicit URL is saved.
         host.idle_probe = idle
@@ -160,23 +162,23 @@ def main(monitor):
         host.close()
 
 
+def _in_cinema(xbmc):
+    return getattr(xbmc, 'getSkinDir', lambda: '')() == 'skin.bobbi.cinema'
+
+
 def _run(host, player, xbmc, report, monitor):
     """Keep the stock player independent of renewable skin visits.
 
     A change of skin closes every Bobbi UI consumer. Switching back starts a
     new visit, without replacing the current playback session or its history.
     """
-    current_skin = getattr(xbmc, 'getSkinDir', lambda: '')
     addons = Path(__file__).resolve().parents[2]
     skin = addons / 'skin.bobbi.cinema'
     check_missing_at = 0.
     restore_at = None
 
-    def in_cinema():
-        return current_skin() == 'skin.bobbi.cinema'
-
     while not host.stopping.is_set() and not monitor.abortRequested():
-        active = in_cinema()
+        active = _in_cinema(xbmc)
         with ExitStack() as visit:
             home = glass = osd = None
             next_sample = 0.
@@ -206,7 +208,7 @@ def _run(host, player, xbmc, report, monitor):
                 aborted = osd.wait() if osd else monitor.waitForAbort(.1)
                 if aborted:
                     return
-                if in_cinema() != active:
+                if _in_cinema(xbmc) != active:
                     restore_at = time.monotonic() + 1 if active else None
                     break
                 if restore_at and time.monotonic() >= restore_at:
@@ -234,6 +236,10 @@ def _run(host, player, xbmc, report, monitor):
                 if glass is not None and time.monotonic() >= next_sample:
                     next_sample = time.monotonic() + .25
                     _tick_optional(glass)
+        # The last widget probe has joined. It cannot reopen a subscription
+        # behind another skin. Process shutdown instead goes through Host.close.
+        if active:
+            host.leave_home()
 
 
 def _restore_estuary_text():
