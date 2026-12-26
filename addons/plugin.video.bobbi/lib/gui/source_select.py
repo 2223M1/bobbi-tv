@@ -1,7 +1,6 @@
 import contextlib
 from copy import deepcopy
 import json
-import threading
 from time import monotonic
 from uuid import uuid4
 from typing import Dict, List, Optional
@@ -15,7 +14,6 @@ from lib.domain.torrent import TorrentStream
 from lib.cinema import source_facets, source_filters
 from lib.cinema.source_facets import (
     addon_key as _source_addon_key,
-    plain_label as _plain_source_label,
     quality_key as _quality_key,
     show_release_group as _show_release_group,
     source_quality as _source_quality,
@@ -42,19 +40,14 @@ from lib.gui.base_window import (
 )
 from lib.gui.filter_items_window import FilterWindow
 from lib.gui.filter_type_window import FilterTypeWindow, _tr
-from lib.gui.qr_progress_dialog import QRProgressDialog
 from lib.gui.resolver_window import ResolverWindow
 from lib.gui.resume_window import ResumeDialog
 
-# Lazy placeholders so importing source_select never eagerly imports requests/webserver
-StremioWebServer = None
-get_local_ip = None
 from lib.utils.debrid.debrid_utils import (
     add_source_to_debrid,
     get_source_status,
     get_torrent_data_from_uri,
 )
-from lib.utils.debrid.qrcode_utils import make_qrcode
 from lib.utils.general.utils import (
     extract_publish_date,
     format_season_episode,
@@ -1319,157 +1312,10 @@ class _SourcePicker:
         )
 
     def _upload_subtitle_from_web(self, selected_source) -> None:
-        """Start paired PhoneManagement session (SUBTITLE_UPLOAD_SCOPES) for scoped subtitle upload (U10)."""
-        global StremioWebServer, get_local_ip
-        if StremioWebServer is None or get_local_ip is None:
-            from lib.services.webserver import StremioWebServer as _SWS, get_local_ip as _gli
-            if StremioWebServer is None:
-                StremioWebServer = _SWS
-            if get_local_ip is None:
-                get_local_ip = _gli
-        from bobbi_core.playback_request import source_identity
-        from bobbi_platform.paths import ProfileBinding
-        from lib.services.phone_management import PhoneManagement, SUBTITLE_UPLOAD_SCOPES
-
-        kodilog("[UPLOAD_SUBTITLE] Starting paired phone subtitle upload session")
-        binding = ProfileBinding()
-        target_id = uuid4().hex
-        try:
-            expected_source_key = json.dumps(source_identity(selected_source), sort_keys=True, separators=(",", ":"))
-        except Exception:
-            expected_source_key = str(getattr(selected_source, "title", "") or getattr(selected_source, "url", ""))[:240]
-        initial_session = get_property("bobbi_active_player_session")
-        prepared = getattr(self, "prepared_session", None)
-        initial_account = prepared.account if prepared is not None else None
-        upload_complete = threading.Event()
-        aborted_by_switch = [False]
-
-        def target_current() -> bool:
-            if getattr(self, "_selection_locked", False):
-                aborted_by_switch[0] = True
-                return False
-            if get_property("bobbi_active_player_session") != initial_session:
-                aborted_by_switch[0] = True
-                return False
-            if (
-                prepared is not None
-                and initial_account is not None
-                and not prepared.account_current(initial_account)
-            ):
-                aborted_by_switch[0] = True
-                return False
-            return binding.is_current()
-
-        local_ip = get_local_ip()
-        chosen_port = 8081
-        manager = None
-        server = None
-        for candidate_port in (8081, 0):
-            probe_sock = None
-            try:
-                if candidate_port == 0:
-                    import socket as _s
-                    probe_sock = _s.socket(_s.AF_INET, _s.SOCK_STREAM)
-                    probe_sock.bind(("0.0.0.0", 0))
-                    chosen_port = probe_sock.getsockname()[1]
-                    probe_sock.close()
-                    probe_sock = None
-                else:
-                    chosen_port = candidate_port
-                origin = f"http://{local_ip}:{chosen_port}"
-                manager = PhoneManagement(
-                    {
-                        "local_scope": "subtitle_upload",
-                        "target_id": target_id,
-                        "source_key": expected_source_key,
-                        "title": _plain_source_label(getattr(selected_source, "title", ""))[:160],
-                    },
-                    origin,
-                    scopes=SUBTITLE_UPLOAD_SCOPES,
-                    profile_binding=binding,
-                    target_current=target_current,
-                )
-                server = StremioWebServer(port=chosen_port, phone_management=manager)
-                server.start()
-                if server.is_running:
-                    break
-                manager.revoke()
-            except Exception:
-                if probe_sock is not None:
-                    with contextlib.suppress(Exception):
-                        probe_sock.close()
-                if manager is not None:
-                    manager.revoke()
-                server = None
-
-        if server is None or not server.is_running or manager is None:
-            kodilog("[UPLOAD_SUBTITLE] Failed to start paired subtitle upload server")
-            notification(translation(90744))
-            return
-
-        dialog = None
-        detected_upload = [False]
-        try:
-            pairing_url = manager.pairing_url
-            display_origin = f"http://{local_ip}:{server.port}/manage"
-            qr_path = make_qrcode(pairing_url)
-
-            dialog = QRProgressDialog("qr_dialog.xml", ADDON_PATH)
-            dialog.setup(
-                title=translation(90748),
-                qr_code=qr_path or "",
-                url=pairing_url,
-                user_code="",
-                is_debrid=False,
-                custom_message=translation(90749) % display_origin,
-            )
-
-            def poll_for_upload():
-                import time
-                poll_count = 0
-                while not upload_complete.is_set():
-                    time.sleep(0.25)
-                    poll_count += 1
-                    if not target_current():
-                        manager.discard_committed_subtitle()
-                        manager.revoke()
-                        upload_complete.set()
-                        with contextlib.suppress(BaseException):
-                            dialog.close()
-                        break
-                    if manager.committed_subtitle is not None:
-                        detected_upload[0] = True
-                        upload_complete.set()
-                        with contextlib.suppress(BaseException):
-                            dialog.close()
-                        break
-                    if poll_count > 2400:
-                        upload_complete.set()
-                        with contextlib.suppress(BaseException):
-                            dialog.close()
-                        break
-
-            poll_thread = threading.Thread(target=poll_for_upload, daemon=True)
-            poll_thread.start()
-            dialog.doModal()
-            upload_complete.set()
-        finally:
-            upload_complete.set()
-            server.stop()
-
-        if dialog is not None and getattr(dialog, "iscanceled", False) and not detected_upload[0]:
-            manager.discard_committed_subtitle()
-            return
-        if aborted_by_switch[0] or not target_current():
-            manager.discard_committed_subtitle()
-            return
-        consumed = manager.consume_committed_subtitle(target_id, expected_source_key)
-        if consumed and consumed.get("path"):
-            self._resolve_item(
-                selected_source,
-                local_subtitle_path=consumed["path"],
-                local_subtitle_origin="phone_upload",
-            )
+        from lib.services.companion_drop import receive_subtitle
+        path = receive_subtitle(self, selected_source)
+        if path:
+            self._resolve_item(selected_source, local_subtitle_path=path, local_subtitle_origin="phone_upload")
 
     def _resolve_item(
         self,

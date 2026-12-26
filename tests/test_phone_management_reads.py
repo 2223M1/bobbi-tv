@@ -143,3 +143,29 @@ def test_actual_http_candidate_search_stays_inside_existing_pair_csrf_and_projec
     status,_,_=request('/manage/api',dict(action='catalog_apply',params={'commands':[dict(file_id='a'*64,expected_revision=0,
         action='ignore',mapping=None)],'request_id':'b'*32}),auth)
     assert status==409
+
+
+def test_automatic_match_is_read_only_and_does_not_authorize_play_or_manual_edits(phone):
+    pair(phone)
+    automatic = dict(kind='tv', title='The show', tmdb_id=42, season=1, episode=3, version=None)
+    card = dict(file=dict(id='a'*64, name='index.bdmv', disc='BDMV', disc_title='The show'),
+                state='auto_matched', revision=3, reason='nfo', mapping=None,
+                automatic=dict(automatic, source_id='private', credentials='private', file='private'))
+    phone.result = {'items':[card]}
+    result = invoke(phone, 'catalog_items', dict(state='auto_matched'))['items'][0]
+    assert result['automatic'] == automatic and result['mapping'] is None
+    assert result['file']['disc_title'] == 'The show' and result['file']['disc'] == 'BDMV'
+    assert 'private' not in repr(result)
+    with pytest.raises(phone.module.PhoneError):
+        invoke(phone, 'catalog_apply', dict(request_id='a'*32, commands=[dict(
+            file_id='a'*64, expected_revision=3, action='confirm', mapping=None, automatic=automatic)]))
+    assert not [name for name,_ in phone.calls if name in ('catalog_apply','playback')]
+
+
+@pytest.mark.parametrize('title', ['a/path', r'a\path', 'x'*161, 'folder\nname', 123])
+def test_untrusted_disc_directory_does_not_leave_the_host(phone, title):
+    pair(phone)
+    phone.result = dict(items=[dict(entity_kind='file', file_name='VIDEO_TS.IFO',
+                                    disc='DVD', disc_title=title)])
+    row, = invoke(phone,'catalog_query',dict(query={}))['items']
+    assert row['disc'] == 'DVD' and 'disc_title' not in row

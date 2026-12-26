@@ -85,13 +85,13 @@ test('phone web UI renders authoritative English PO strings and survives live ZH
     handlers: {
       '/manage/api/pair': () => response({
         csrf: 'live-csrf',
-        scopes: ['catalog_read', 'catalog_review', 'catalog_tasks', 'playback_read'],
+        scopes: ['catalog_read', 'catalog_review', 'catalog_tasks'],
         catalog_kind: 'native',
         ...currentLocalePayload,
       }),
       '/manage/api/session': () => response({
         csrf: 'live-csrf',
-        scopes: ['catalog_read', 'catalog_review', 'catalog_tasks', 'playback_read'],
+        scopes: ['catalog_read', 'catalog_review', 'catalog_tasks'],
         catalog_kind: 'native',
         ...currentLocalePayload,
       }),
@@ -102,8 +102,7 @@ test('phone web UI renders authoritative English PO strings and survives live ZH
   assert.equal(ui.element('itemsTab').textContent, '作品整理');
   const fallback = await boot();
   const html = fs.readFileSync(path.join(ROOT, 'addons/plugin.video.bobbi/resources/web/manage.html'), 'utf8');
-  for (const [id, label] of Object.entries({sourcesTab:'来源', historyTab:'继续观看',
-    playbackTab:'正在播放', stremioTab:'Stremio 插件源'})) {
+  for (const [id, label] of Object.entries({sourcesTab:'来源', historyTab:'继续观看'})) {
     assert.equal(ui.element(id).textContent, label);
     assert.equal(fallback.element(id).textContent, label);
     assert.match(html, new RegExp('<button id="' + id + '"[^>]*>' + label + '</button>'));
@@ -160,8 +159,7 @@ test('phone web UI renders authoritative English PO strings and survives live ZH
   assert.equal(ui.element('itemsTab').textContent, 'Organize Works');
   assert.equal(ui.element('sourcesTab').textContent, 'Sources');
   assert.equal(ui.element('historyTab').textContent, 'Continue Watching');
-  assert.equal(ui.element('playbackTab').textContent, 'Now Playing');
-  assert.equal(ui.element('stremioTab').textContent, 'Stremio Add-ons');
+  assert.doesNotMatch(html, /playbackTab|stremioTab/);
   assert.equal(ui.element('sort').children[1].textContent, 'Recently Added');
   assert.equal(ui.element('jobsTab').textContent, 'Background Jobs');
   assert.equal(ui.element('preview').textContent, 'Preview All Edits');
@@ -205,4 +203,48 @@ test('phone web UI renders authoritative English PO strings and survives live ZH
   await ui.click('apply');
   assert.equal(calls(ui, 'catalog_apply').length, applyCallsBeforeSwitch + 1);
   void docElement;
+});
+
+
+test('automatic matches are filterable and readable, never prefilled as a manual edit', async () => {
+  const record = row(0, 2);
+  record.state = 'auto_matched';
+  record.reason = 'nfo';
+  record.automatic = {kind:'tv',title:'Only Suggested',tmdb_id:1234,season:2,episode:3};
+  const items = [
+    {file_name:'index.bdmv',disc:'BDMV',disc_title:'Box One',file_size:777},
+    {file_name:'VIDEO_TS.IFO',disc:'DVD',disc_title:'Box Two',file_size:888},
+    {file_name:'Film.iso',disc:'ISO',file_size:999}
+  ].map((file,index)=>({...file,display_title:file.file_name,entity_kind:'file',entity_id:row(index).file.id,
+    review_state:'auto_matched',variant_count:1,availability:'observed_present'}));
+  const zh = loadPoSessionPayload('resource.language.zh_cn');
+  const en = loadPoSessionPayload('resource.language.en_gb');
+  const ui = await boot({handlers:{
+    '/manage/api/pair':()=>response({csrf:'test',...zh}),
+    '/manage/api/session':()=>response({csrf:'test',...en}),
+    catalog_query:()=>response({items,next_cursor:null}),
+    catalog_item:()=>response(record),
+  }});
+  assert.match(ui.text('rows'),/自动匹配/);
+  assert.match(ui.text('rows'),/Box One/);
+  assert.match(ui.text('rows'),/Box Two/);
+  assert.doesNotMatch(ui.text('rows'),/index\.bdmv|VIDEO_TS\.IFO|777|888/);
+  assert.match(ui.text('rows'),/999/);
+  ui.element('state').value='auto_matched';
+  await ui.click('search');
+  assert.equal(calls(ui,'catalog_query').at(-1).body.params.query.review_state,'auto_matched');
+  await ui.edit();
+  assert.match(ui.text('editorRows'), /NFO · Only Suggested · S02E03 · TMDb 1234/);
+  assert.equal(ui.field(0,'显示名称').value,'Episode 0.mkv');
+  await find(ui.element('editorRows'),'加入本批修改').fire();
+  await ui.click('back');
+  await ui.click('preview');
+  const commands = calls(ui,'catalog_preview')[0].body.params.commands;
+  assert.doesNotMatch(JSON.stringify(commands), /Only Suggested|1234|automatic/);
+  assert.equal(calls(ui,'catalog_apply').length,0);
+  ui.visibility(false);
+  await flush();
+  await flush();
+  assert.match(ui.text('rows'),/Automatic match/);
+  assert.equal(ui.element('state').value,'auto_matched');
 });

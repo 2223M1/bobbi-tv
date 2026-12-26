@@ -384,7 +384,7 @@ def _manage_devices_domain(dialog):
         en = is_english()
         rows = [
             ('device:helper', ('BT Helper & Engine · ' if en else 'BT 助手与下载后台 · ') + _devices_summary()),
-            ('device:stremio_phone', 'Manage Stremio via Phone · Confirm to open temporary QR' if en else '手机管理 Stremio 来源 · 需确认后开启临时扫码'),
+            ('device:paste', 'Paste a link or code · Yatse or Kodi Remote' if en else '粘贴地址或分享码 · 支持 Yatse 和 Kodi 遥控器'),
             ('device:import_phone', 'Upload Library or T4 Config via Phone · Confirm to open temporary QR' if en else '手机上传片库或 T4 配置 · 需确认后开启临时扫码'),
             ('device:info', 'Phone & Device Security Info' if en else '手机与设备安全说明'),
         ]
@@ -439,8 +439,8 @@ def _dispatch_action(action, dialog, value, mounts=()):
         import xbmc
         xbmc.executebuiltin('RunScript(script.bobbi.setup,helper)')
         return NAVIGATED
-    if action == 'device:stremio_phone':
-        _run_plugin_action('stremio_manage_phone')
+    if action in ('device:paste', 'device:stremio_phone'):
+        _run_plugin_action('bobbi_paste_intake')
         return NAVIGATED
     if action == 'device:import_phone':
         _run_plugin_action('source_import_manage_phone')

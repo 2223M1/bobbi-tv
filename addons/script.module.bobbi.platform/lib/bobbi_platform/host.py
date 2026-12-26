@@ -138,6 +138,7 @@ class Host:
                 else:
                     from bobbi_core.share_stream import ShareStream, observation_line
                     from bobbi_core.share_catalog import resolve
+                    from .paste_share import registration
                     from bobbi_catalog.api import Client, valid_cdn
                     from .transport_preferences import load as transport_mode
                     from .ce_share_origin import installed_reader
@@ -149,11 +150,17 @@ class Host:
                     def resolve_selected(body, expected):
                         session = self.accounts.credentials(expected)
                         client = Client(session=session, account_scope=expected)
-                        source = self.source_libraries.current() if self.source_libraries is not None else None
-                        address = resolve(body, client=client, source=source, cache_path=self.share_cache_path)
+                        if '_paste' in body:
+                            address = body['_paste'].resolve(client)
+                        else:
+                            source = self.source_libraries.current() if self.source_libraries is not None else None
+                            address = resolve(body, client=client, source=source, cache_path=self.share_cache_path)
                         self.accounts.require_current(expected)
                         return address
-                    self.streams = ShareStream(self._selected_share, resolve_selected, valid_cdn,
+                    def validate(body):
+                        if '_paste' not in body:
+                            self._selected_share(body)
+                    self.streams = ShareStream(validate, resolve_selected, valid_cdn, body_check=registration,
                         report=self.report, observer=lambda row: self.report(observation_line(row)),
                         account=self.accounts, progressive=progressive, origin_factory=installed_reader())
             return self.streams
@@ -448,6 +455,10 @@ class Host:
             return self.accounts.install(body['credentials'], body['expected'])
         if action == 'account_logout' and set(body) == {'expected'}:
             return self.accounts.logout(body['expected'])
+        if action == 'share_paste':
+            from .paste_share import dispatch
+            return dispatch(body, self.accounts, self._shares,
+                            lambda: not self.stopping.is_set() and self.check_profile())
         if action == 'share_open' and 'account' in body:
             expected = self.accounts.require_current(body['account'])
             payload = {key: value for key, value in body.items() if key != 'account'}

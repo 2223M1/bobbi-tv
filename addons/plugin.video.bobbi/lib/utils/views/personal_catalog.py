@@ -322,7 +322,7 @@ def manage(params=None, rpc=None):
             # Optional presentation is composed here, never discovered by the
             # shared platform UI or loaded for ordinary catalog browsing.
             try:
-                from lib.clients.stremio.manage_phone import catalog_manage_phone
+                from lib.services.companion_drop import catalog_manage_phone
             except ImportError:
                 xbmcgui.Dialog().ok(_tr(91279, '手机管理暂不可用'),
                                     _tr(91579, '手机管理组件未就绪；未创建授权。电视片库与原文件浏览仍可使用。'))

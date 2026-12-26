@@ -101,25 +101,16 @@ def capture(client, kind='audio'):
 
 
 @pytest.fixture
-def phone_api(scene):
-    phone = load('osd_cross_entry_phone', ROOT / 'addons/plugin.video.bobbi/lib/services/phone_management.py')
+def owner_api(scene):
+    """A second approved player entry shares the native owner, without a LAN grant."""
     account = dict(provider='quark', account_id='quark:' + 'a' * 64, epoch=1, authenticated=True)
     scene[0].selection_account = account
     scene[0].configure_accounts(SimpleNamespace(run_if_current=lambda scope, callback: callback()))
-    def rpc(action, body, **kwargs):
-        if action == 'pan_status':
-            return dict(providers=[dict(provider='quark', account=account)])
-        assert action == 'playback'
-        return scene[0].dispatch(body)
-    origin = 'http://127.0.0.1:8081'
-    manager = phone.PhoneManagement(account, origin, rpc=rpc, scopes=phone.PLAYBACK_SCOPES)
-    headers = dict(Host='127.0.0.1:8081', Origin=origin)
-    result, cookie = manager.handle('/manage/api/pair', headers,
-        phone.encode(dict(code=manager.pairing_url.split('#')[1])))
-    headers.update(Cookie=cookie.split(';')[0], **{'X-Bobbi-CSRF': result['csrf']})
     def invoke(action, params=None):
-        return manager.handle('/manage/api', headers, phone.encode(
-            dict(action=action, params=params or {})))[0]
+        body = dict(operation=action, account_scope=account)
+        if params:
+            body['command'] = params
+        return scene[0].dispatch(body)
     return invoke
 
 
@@ -133,9 +124,9 @@ def test_open_render_cancel_and_read_are_pure(scene, client, ui, action):
 
 
 @pytest.mark.parametrize('kind', ['audio', 'subtitle'])
-def test_osd_stream_carries_exact_same_projection_as_phone(scene, client, ui, phone_api, kind):
+def test_osd_stream_carries_exact_same_projection_as_owner(scene, client, ui, owner_api, kind):
     original = capture(client, kind)
-    assert original['expected'] == phone_api('playback_presentation')['expected']
+    assert original['expected'] == owner_api('playback_presentation')['expected']
     result = osd.run('apply', token=osd.encode(original))
     assert result['status'] == 'queued'
     native = scene[1].commands[0]
@@ -146,31 +137,31 @@ def test_osd_stream_carries_exact_same_projection_as_phone(scene, client, ui, ph
 
 
 @pytest.mark.parametrize('kind', ['audio', 'subtitle'])
-def test_phone_manual_action_invalidates_old_osd_capture_without_rebase(scene, client, ui, phone_api, kind):
+def test_manual_owner_action_invalidates_old_osd_capture_without_rebase(scene, client, ui, owner_api, kind):
     captured = capture(client, kind)
-    phone = dict(expected=phone_api('playback_presentation')['expected'], command_id=uuid4().hex,
+    request = dict(expected=owner_api('playback_presentation')['expected'], command_id=uuid4().hex,
                  action='subtitle_visible', params=dict(visible=False))
-    result = phone_api('playback_command', phone)
+    result = owner_api('playback_command', request)
     assert result['status'] == 'queued'
     native = scene[1]
-    # Model the native actor actually applying the phone command, not just queued.
+    # Model the native actor actually applying the other command, not just queued.
     native.current['user_intent'] += 1
     native.current['subtitle_intent'] += 1
     native.current['sequence'] += 1
     osd.run('apply', token=osd.encode(captured))
-    assert len(native.commands) == 1 and native.commands[0]['command_id'] == phone['command_id']
+    assert len(native.commands) == 1 and native.commands[0]['command_id'] == request['command_id']
     assert ui.notices == ['rejected'] and ui.calls == []
 
 
-def test_osd_action_invalidates_previously_rendered_phone_controls(scene, client, ui, phone_api):
-    phone_view = phone_api('playback_presentation')
+def test_osd_action_invalidates_previously_rendered_owner_controls(scene, client, ui, owner_api):
+    other_view = owner_api('playback_presentation')
     osd.run('apply', token=osd.encode(capture(client)))
     scene[1].current['sequence'] += 1
     scene[1].current['user_intent'] += 1
     scene[1].current['audio_intent'] += 1
-    old_phone = dict(expected=phone_view['expected'], command_id=uuid4().hex,
+    old_request = dict(expected=other_view['expected'], command_id=uuid4().hex,
                      action='seek', params=dict(position_ms=20000))
-    assert phone_api('playback_command', old_phone)['status'] == 'rejected'
+    assert owner_api('playback_command', old_request)['status'] == 'rejected'
     assert len(scene[1].commands) == 1 and scene[1].commands[0]['action'] == 'audio_stream'
     assert ui.calls == []
 

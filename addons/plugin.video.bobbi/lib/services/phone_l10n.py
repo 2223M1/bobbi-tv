@@ -10,10 +10,8 @@ from bobbi_platform.i18n import current_locale, parse_po_file
 
 _LANG_ROOT = Path(__file__).resolve().parents[2] / 'resources' / 'language'
 
-_SHARED_RANGES = (range(91300, 91383), range(91484, 91500))
+_SHARED_RANGES = (range(91300, 91307), range(91311, 91370), range(91375, 91383), range(91484, 91500))
 _CATALOG_RANGE = range(91383, 91463)
-_PLAYBACK_RANGE = range(91463, 91473)
-_STREMIO_RANGE = range(91473, 91478)
 _IMPORT_RANGE = range(91478, 91481)
 _SUBTITLE_RANGE = range(91481, 91484)
 
@@ -24,10 +22,7 @@ def _wanted_ids(scopes=None):
         ids.update(rng)
     if not scopes or 'catalog_read' in scopes:
         ids.update(_CATALOG_RANGE)
-    if not scopes or 'playback_read' in scopes:
-        ids.update(_PLAYBACK_RANGE)
-    if not scopes or 'stremio_addons' in scopes:
-        ids.update(_STREMIO_RANGE)
+        ids.add(92070)
     if not scopes or 'source_import' in scopes:
         ids.update(_IMPORT_RANGE)
     if not scopes or 'subtitle_upload' in scopes:

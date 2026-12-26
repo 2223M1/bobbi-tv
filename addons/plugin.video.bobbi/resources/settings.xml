@@ -1191,7 +1191,7 @@
                 </setting>
                 <setting id="stremio_add_custom_addon" type="action" label="90001" help="90002">
                     <visible>false</visible>
-                    <data>RunPlugin(plugin://plugin.video.bobbi/?action=add_custom_stremio_addon)</data>
+                    <data>RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_paste_intake)</data>
                     <control type="button" format="action">
                         <close>false</close>
                     </control>
@@ -1211,7 +1211,7 @@
                 </setting>
                 <setting id="stremio_manage_phone" type="action" label="90162" help="90163">
                     <visible>false</visible>
-                    <data>RunPlugin(plugin://plugin.video.bobbi/?action=stremio_manage_phone)</data>
+                    <data>RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_paste_intake)</data>
                     <control type="button" format="action">
                         <close>false</close>
                     </control>

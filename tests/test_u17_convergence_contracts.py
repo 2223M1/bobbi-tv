@@ -61,9 +61,9 @@ def test_u17_routespec_single_declaration_legacy_aliases_and_completion_contract
 
     # source_import_manage_phone completes with succeeded=False when called with directory handle >= 0
     ended.clear()
-    mp_mod = ModuleType("lib.clients.stremio.manage_phone")
+    mp_mod = ModuleType("lib.services.companion_drop")
     mp_mod.source_import_manage_phone = lambda params: "paired_done"
-    monkeypatch.setitem(sys.modules, "lib.clients.stremio.manage_phone", mp_mod)
+    monkeypatch.setitem(sys.modules, "lib.services.companion_drop", mp_mod)
     monkeypatch.setattr(sys, "argv", ["plugin://plugin.video.bobbi/", "3", "?action=source_import_manage_phone"])
     assert router.addon_router() == "paired_done"
     assert ended == [(3, False, False)]

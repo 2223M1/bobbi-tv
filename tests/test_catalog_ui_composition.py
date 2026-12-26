@@ -363,7 +363,7 @@ def test_personal_phone_import_failure_is_local_before_any_approval_or_grant(ui,
     attempts = []
 
     def without_phone(name, globals=None, locals=None, fromlist=(), level=0):
-        if name == 'lib.clients.stremio.manage_phone':
+        if name == 'lib.services.companion_drop':
             attempts.append(name)
             raise ImportError('Optional phone component unavailable')
         return original_import(name, globals, locals, fromlist, level)
@@ -372,7 +372,7 @@ def test_personal_phone_import_failure_is_local_before_any_approval_or_grant(ui,
     ui.dialog.yesno = lambda *args, **kwargs: pytest.fail('Unavailable phone component requested approval')
     ui.choices = [2]
     result = ui.catalog.manage(ui.catalog.scope_params(ui.expected))
-    assert result is None and attempts == ['lib.clients.stremio.manage_phone']
+    assert result is None and attempts == ['lib.services.companion_drop']
     assert not ui.choices and ui.messages[0][0] == '手机管理暂不可用'
     assert '未创建授权' in ui.messages[0][1]
     assert ui.bindings == ['A']  # No PhoneManagement construction/second profile binding.
@@ -422,7 +422,7 @@ def test_personal_manage_phone_uses_real_launcher_grant_and_scope(ui, monkeypatc
                          doModal=lambda: events.append('modal'))
     modules = {
         'lib.gui.qr_progress_dialog': SimpleNamespace(QRProgressDialog=lambda *args: qr),
-        'lib.services.webserver': SimpleNamespace(StremioWebServer=Server, get_local_ip=lambda: '127.0.0.1'),
+        'lib.services.webserver': SimpleNamespace(PhoneServer=Server, get_local_ip=lambda: '127.0.0.1'),
         'lib.utils.debrid.qrcode_utils': SimpleNamespace(make_qrcode=lambda value: ''),
         'lib.utils.kodi.utils': SimpleNamespace(ADDON_PATH='', kodilog=lambda *args: None, translation=lambda value: value),
     }
@@ -431,18 +431,18 @@ def test_personal_manage_phone_uses_real_launcher_grant_and_scope(ui, monkeypatc
     # Do not reuse another test's launcher globals; exercise the canonical lazy import.
     # Recording a temporary sentinel also restores an originally absent module
     # after the real import below; delitem(..., raising=False) alone cannot do so.
-    monkeypatch.setitem(sys.modules, 'lib.clients.stremio.manage_phone', None)
-    monkeypatch.delitem(sys.modules, 'lib.clients.stremio.manage_phone')
-    parent = importlib.import_module('lib.clients.stremio')
-    monkeypatch.setattr(parent, 'manage_phone', None, raising=False)
-    monkeypatch.delattr(parent, 'manage_phone')
+    monkeypatch.setitem(sys.modules, 'lib.services.companion_drop', None)
+    monkeypatch.delitem(sys.modules, 'lib.services.companion_drop')
+    parent = importlib.import_module('lib.services')
+    monkeypatch.setattr(parent, 'companion_drop', None, raising=False)
+    monkeypatch.delattr(parent, 'companion_drop')
 
     def confirm(title, message):
         prompts.append((title, message))
         return approved
 
     ui.dialog.yesno = confirm
-    ui.choices = [2, 0] if kind == 'native' and approved else [2]
+    ui.choices = [2]
     params = ui.catalog.scope_params(expected)
     assert ui.catalog.manage(params) is approved
     assert prompts[0][0] == '允许手机管理当前片库？'

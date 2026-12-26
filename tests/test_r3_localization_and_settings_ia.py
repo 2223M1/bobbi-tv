@@ -236,7 +236,7 @@ def test_cinema_context_labels_removed_and_live_zh_en_zh_roundtrip(monkeypatch, 
     spec.loader.exec_module(kodi_utils)
 
     from bobbi_platform import account_dialog, i18n, onboarding
-    from lib.services.phone_management import MAX_REPLY, PhoneManagement, SCOPES, PLAYBACK_SCOPES, encode
+    from lib.services.phone_management import MAX_REPLY, PhoneManagement, SCOPES, encode
 
     # Verify all 10 former _CINEMA_CONTEXT_LABELS IDs under skin.bobbi.cinema in ZH -> EN -> ZH
     ten_ids = (90049, 90115, 90755, 90733, 90050, 90051, 90081, 90116, 90205, 90672)
@@ -266,7 +266,7 @@ def test_cinema_context_labels_removed_and_live_zh_en_zh_roundtrip(monkeypatch, 
         account_scope,
         "http://192.168.1.50:8081",
         rpc=fake_rpc,
-        scopes=SCOPES | PLAYBACK_SCOPES,
+        scopes=SCOPES,
     )
     pair_code = manager.pairing_url.split("#", 1)[1]
     base_headers = {"Host": "192.168.1.50:8081", "Origin": "http://192.168.1.50:8081"}

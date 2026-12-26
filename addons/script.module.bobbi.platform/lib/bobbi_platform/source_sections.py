@@ -10,10 +10,10 @@ def _t(zh, en):
 def setup(local, mounted):
     search = Row('discover', _t('查找媒体服务器', 'Find media servers'),
                  _t('在当前网络查找 Emby 和 Jellyfin', 'Find Emby and Jellyfin on this network'), 'search')
-    phone = Row('phone_catalog', _t('用手机添加', 'Add from phone'),
-                _t('扫码发送地址或文件，在电视上确认', 'Scan to send a link or file, then confirm on TV'), 'control-center')
+    phone = Row('phone_catalog', _t('从手机上传文件', 'Upload a file from your phone'),
+                _t('扫码上传片库或订阅文件，在电视上核对', 'Scan to upload a library or subscription file, then review on TV'), 'control-center')
     paste = Row('paste', _t('粘贴地址或分享码', 'Paste a link or code'),
-                _t('自动识别订阅、媒体服务器和共享目录', 'Recognize subscriptions, servers and shared folders'), 'plus')
+                _t('支持 Yatse 和 Kodi 官方遥控器的手机键盘', 'Use the Yatse or official Kodi Remote keyboard'), 'plus')
     file = Row('file', _t('从文件导入', 'Import a file'),
                _t('选择片库表格或订阅文件', 'Choose a library spreadsheet or subscription file'), 'download')
     dav = Row('webdav', _t('连接网盘目录', 'Connect a cloud folder'), 'WebDAV · AList · OpenList', 'cloud-outline')
@@ -22,7 +22,7 @@ def setup(local, mounted):
     network = Row('browse_smb', _t('浏览家庭共享', 'Browse shared folders'), 'Windows · NAS · SMB', 'drive')
     nfs = Row('browse_nfs', _t('浏览网络文件夹', 'Browse network folders'), 'Linux · NAS · NFS', 'drive-outline')
     groups = [
-        Section('quick', _t('快速添加', 'Quick Add'), _t('有链接就直接粘贴，也可以用手机扫码。', 'Paste a link or scan with your phone.'), 'plus',
+        Section('quick', _t('快速添加', 'Quick Add'), _t('用遥控器粘贴地址，或扫码上传文件。', 'Paste using your remote or scan to upload a file.'), 'plus',
                 (paste, phone, file, search)),
         Section('server', _t('媒体服务器', 'Media Servers'),
                 _t('查找附近的服务器，或选择要登录的服务。', 'Find a nearby server or choose a service.'), 'tv',

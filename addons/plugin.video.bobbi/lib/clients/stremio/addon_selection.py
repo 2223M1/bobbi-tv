@@ -40,6 +40,7 @@ import time
 from bobbi_core.http_policy import (
     canonical_https_manifest_url,
     is_safe_https_url,
+    resolved_http_addresses,
     read_bounded_http_body,
     request_with_safe_redirects,
 )
@@ -84,12 +85,32 @@ def _configuration_url(addon):
     return urlunsplit(("https", parts.netloc, base_path + "/configure", "", ""))
 
 
-def _fetch_manifest(url):
-    """Fetch a small JSON manifest without exposing a configured URL."""
-    manifest_url = _safe_manifest_url(url)
-    if not manifest_url or not is_safe_https_url(manifest_url, resolve_dns=False):
-        raise ValueError("invalid manifest URL")
+def _allowed_manifest(original, candidate):
+    """Permit explicit home servers only at the approved origin, never a downgrade."""
+    import ipaddress
+    from bobbi_core.source_endpoint import endpoint
+    try:
+        parts = urlsplit(endpoint(candidate))
+        if not parts.path.rstrip('/').endswith('/manifest.json'):
+            return False
+        if is_safe_https_url(candidate):
+            return True
+        origin = urlsplit(original)
+        if (parts.scheme, parts.netloc) != (origin.scheme, origin.netloc):
+            return False
+        ips = [ipaddress.ip_address(address) for address in resolved_http_addresses(candidate)]
+        return bool(ips) and all(ip.is_private and not (ip.is_loopback or ip.is_link_local
+                                    or ip.is_unspecified or ip.is_reserved or ip.is_multicast) for ip in ips)
+    except (OSError, ValueError):
+        return False
 
+
+def _fetch_manifest(url, binding):
+    """Fetch a small JSON manifest without exposing a configured URL."""
+    from bobbi_core.source_endpoint import endpoint
+    manifest_url = endpoint(url)
+    if not urlsplit(manifest_url).path.rstrip('/').endswith('/manifest.json'):
+        raise ValueError('INVALID_MANIFEST')
     timeout_s = max(1, int(get_int_setting("stremio_timeout") or 10))
     deadline = time.monotonic() + timeout_s
     headers = dict(USER_AGENT_HEADER)
@@ -101,16 +122,15 @@ def _fetch_manifest(url):
         response = request_with_safe_redirects(
             session.get,
             manifest_url,
-            validator=is_safe_https_url,
+            validator=lambda candidate: _allowed_manifest(manifest_url, candidate),
+            cancelled=lambda: not binding.is_current(),
             headers=headers,
             timeout=timeout_s,
             deadline=deadline,
             stream=True,
         )
         response.raise_for_status()
-        final_url = _safe_manifest_url(response.url)
-        if not final_url or not is_safe_https_url(final_url, resolve_dns=False):
-            raise ValueError("unsafe redirect")
+        final_url = endpoint(response.url)
         raw = read_bounded_http_body(response, max_bytes=MAX_MANIFEST_BYTES, deadline=deadline)
     finally:
         if response is not None and hasattr(response, "close"):
@@ -438,124 +458,73 @@ def stremio_toggle_tv_addons(params, check_availability=False):
     )
 
 
-def add_custom_stremio_addon(params):
-    dialog = xbmcgui.Dialog()
-    url = dialog.input(translation(90523), type=xbmcgui.INPUT_ALPHANUM)
-    if not url:
-        dialog.ok(translation(90522), translation(90524))
-        return
+def _selections(manifest):
+    resources = manifest.get("resources", [])
+    if isinstance(resources, (dict, str)):
+        resources = [resources]
+    enabled = set()
+    for resource in resources:
+        item = {"name": resource} if isinstance(resource, str) else resource
+        if not isinstance(item, dict):
+            raise ValueError("INVALID_MANIFEST")
+        if item.get("name") == "catalog":
+            enabled.add(STREMIO_ADDONS_CATALOGS_KEY)
+        if item.get("name") != "stream":
+            continue
+        types = set(item.get("types", manifest.get("types")) or ())
+        prefixes = {str(p).rstrip(":") for p in item.get("idPrefixes", manifest.get("idPrefixes")) or ()}
+        if types & {"movie", "series", "anime"} and (not prefixes or prefixes & {"tt", "tmdb"}):
+            enabled.add(STREMIO_ADDONS_KEY)
+        if types & {"tv", "channel"}:
+            enabled.add(STREMIO_TV_ADDONS_KEY)
+    return enabled
 
+
+def install_manifest(dialog, address, binding):
+    """Accept only the approved keyboard address, never a router parameter."""
+    from lib.db.cached import cache_profile
     try:
-        manifest, transport_url = _fetch_manifest(url)
-    except Exception as e:
-        kodilog(f"Custom addon manifest import failed for {_redact_url(url)}: {type(e).__name__}")
+        binding.require_current()
+        manifest, url = _fetch_manifest(address, binding)
+        enabled = _selections(manifest)
+        item = {"manifest": manifest, "transportUrl": url, "transportName": "custom"}
+        key = get_addon_merge_key(item)
+        if not key:
+            raise ValueError("INVALID_MANIFEST")
+        # Prevent logo paths relative to a configured token from entering Kodi artwork URLs.
+        logo = manifest.get("logo")
+        if logo:
+            if not isinstance(logo, str) or urlsplit(logo).scheme not in ("", "http", "https"):
+                raise ValueError("INVALID_MANIFEST_LOGO")
+            if not is_safe_https_url(logo, resolve_dns=False) or urlsplit(logo).query:
+                manifest.pop("logo", None)
+        binding.require_current()
+    except Exception:
         dialog.ok(translation(90522), translation(90838))
-        return
+        return False
 
     try:
-        id_ = manifest.get("id") or manifest.get("name")
-        if not id_:
-            dialog.ok(translation(90522), translation(90526))
-            return
-        addon_key = build_addon_instance_key({"manifest": manifest, "transportUrl": transport_url})
-
-        resources = manifest.get("resources", [])
-        # Normalize resources to list of dicts or strings
-        if isinstance(resources, (dict, str)):
-            resources = [resources]
-
-        # Determine capabilities
-        is_stream = False
-        is_catalog = False
-        is_tv_stream = False
-        types = manifest.get("types", [])
-
-        for res in resources:
-            if isinstance(res, dict):
-                res_types = res.get("types", types)
-                if res.get("name") == "stream":
-                    id_prefixes = res.get("idPrefixes", manifest.get("idPrefixes", []))
-                    normalized_prefixes = {
-                        str(prefix).rstrip(":") for prefix in id_prefixes if prefix is not None
-                    }
-                    supports_video_type = set(res_types or []).intersection(
-                        {"movie", "series", "anime"}
-                    )
-                    if supports_video_type and (
-                        not normalized_prefixes or normalized_prefixes.intersection({"tt", "tmdb"})
-                    ):
-                        is_stream = True
-                    if "tv" in res_types or "channel" in res_types:
-                        is_tv_stream = True
-
-                if res.get("name") == "catalog":
-                    is_catalog = True
-            elif isinstance(res, str):
-                if res == "stream":
-                    # For string resource, rely on top-level types.
-                    if "movie" in types or "series" in types:
-                        # Checking for 'tt' prefix would be safer, but strings do not expose it.
-                        is_stream = True
-                    if "tv" in types or "channel" in types:
-                        is_tv_stream = True
-                if res == "catalog":
-                    is_catalog = True
-
-        # Add to selected addons if stream
-        if is_stream:
-            selected_keys = decode_selected_ids(cache.get(STREMIO_ADDONS_KEY))
-            if addon_key not in selected_keys:
-                selected_keys.append(addon_key)
-                cache.set(
-                    STREMIO_ADDONS_KEY,
-                    encode_selected_ids(selected_keys),
-                    timedelta(days=365 * 20),
-                )
-
-        # Add to selected TV stream addons
-        if is_tv_stream:
-            selected_tv_keys = decode_selected_ids(cache.get(STREMIO_TV_ADDONS_KEY))
-            if addon_key not in selected_tv_keys:
-                selected_tv_keys.append(addon_key)
-                cache.set(
-                    STREMIO_TV_ADDONS_KEY,
-                    encode_selected_ids(selected_tv_keys),
-                    timedelta(days=365 * 20),
-                )
-
-        # Add to selected catalogs if catalog
-        if is_catalog:
-            selected_catalog_keys = decode_selected_ids(cache.get(STREMIO_ADDONS_CATALOGS_KEY))
-            if addon_key not in selected_catalog_keys:
-                selected_catalog_keys.append(addon_key)
-                cache.set(
-                    STREMIO_ADDONS_CATALOGS_KEY,
-                    encode_selected_ids(selected_catalog_keys),
-                    timedelta(days=365 * 20),
-                )
-
-        # Always add custom addon to user addons catalog
-        user_addons = list(cache.get(STREMIO_USER_ADDONS) or [])
-
-        custom_addon = {
-            "manifest": manifest,
-            "transportUrl": transport_url,
-            "transportName": "custom",
-        }
-        custom_merge_key = get_addon_merge_key(custom_addon)
-        if not any(get_addon_merge_key(a) == custom_merge_key for a in user_addons):
-            user_addons.append(custom_addon)
-            cache.set(STREMIO_USER_ADDONS, user_addons, timedelta(days=365 * 20))
-
-            if is_stream or is_catalog or is_tv_stream:
-                dialog.ok(translation(90522), translation(90527))
-            else:
-                dialog.ok(translation(90522), translation(90528))
-        else:
-            dialog.ok(translation(90522), translation(90529))
-    except Exception as e:
-        kodilog(f"Custom addon persistence failed: {type(e).__name__}")
+        expiry = timedelta(days=365 * 20)
+        with cache_profile(binding):
+            saved = list(cache.get(STREMIO_USER_ADDONS) or [])
+            if any(get_addon_merge_key(a) == key for a in saved):
+                dialog.ok(translation(90522), translation(90529))
+                return False
+            updates = {}
+            for category in sorted(enabled):
+                selected = list(decode_selected_ids(cache.get(category)))
+                if key not in selected:
+                    updates[category] = encode_selected_ids(selected + [key])
+            binding.require_current()
+            cache.set(STREMIO_USER_ADDONS, saved + [item], expiry)
+            for category, value in updates.items():
+                binding.require_current()
+                cache.set(category, value, expiry)
+    except Exception:
         dialog.ok(translation(90522), translation(90839))
+        return False
+    dialog.ok(translation(90522), translation(90527 if enabled else 90528))
+    return True
 
 
 def configure_stremio_addon(params=None):

@@ -72,18 +72,16 @@ def test_one_read_per_catalog_or_subscription(local,monkeypatch):
     monkeypatch.setattr(source_setup,'operation',lambda f:f(10**12,lambda:False))
     monkeypatch.setattr(t4_ui,'read',lambda u,*_:seen.append(u) or docs.pop(0))
     for url in [BASE,'https://catalog.invalid/example.json']:
-        d=Dialog(inputs=[url],answers=[True])
-        assert source_setup.paste(d,local,binding,None)
+        d=Dialog(answers=[True])
+        assert source_setup.connect(d,local,binding,*source_intake.address(url))
         assert 'private-value' not in str(d.messages)
     assert len(seen)==2 and {s.kind for s in local.sources()}=={'catalog','t4'}
 
 
-def test_no_unapproved_connection_or_profile_switch(local):
-    binding=SimpleNamespace(require_current=lambda:None)
-    assert not source_setup.paste(Dialog(inputs=['http://例子.invalid/sub'],answers=[False]),local,binding,None)
+def test_no_subscription_read_after_profile_switch(local):
     changed=SimpleNamespace(require_current=lambda:(_ for _ in ()).throw(ValueError('PROFILE_CHANGED')))
     with pytest.raises(ValueError,match='PROFILE_CHANGED'):
-        source_setup.paste(Dialog(inputs=[BASE]),local,changed,None)
+        source_setup.connect(Dialog(),local,changed,'url',BASE)
     assert not local.sources()
 
 
