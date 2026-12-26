@@ -46,7 +46,7 @@ from .emby_ws_client import (
     ws_accept_digest,
 )
 from .libraries import Registry
-from .owned_playback import emby_source_scope, register_next_resolver
+from .owned_playback import emby_source_scope
 from .pan_accounts import PanError
 from .server_emby import Client, static_original_url
 from .server_online import connection, initial_progress, online_client
@@ -604,6 +604,3 @@ def resolve_next_episode_data(current: dict, spec: dict, cancelled, *, host_call
         current, spec, cancelled, open_session=True, host_call=host_call, request_id=request_id
     )
     return res.candidate if res.outcome == 'candidate' else None
-
-
-register_next_resolver('emby_same_season', resolve_next_episode_result)

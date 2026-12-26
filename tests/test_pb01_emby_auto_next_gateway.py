@@ -1,18 +1,15 @@
 """PB-01 positive regression suite: Emby auto-next unified Host media gateway admission.
 
 Covers loopback Emby server, real Registry/Host/SourceStreams, EmbySessionReporter,
-emby_version_resume, native PlaybackControlServer, and standard StandardPlayback.
+emby_version_resume and stock Kodi StandardPlayback.
 """
 from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import replace
-import hashlib
 import importlib.util
 from pathlib import Path
 import sys
-from threading import Event
-import time
 from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -32,7 +29,6 @@ from bobbi_platform.emby_session import (
     resolve_next_episode_result,
 )
 from bobbi_platform.libraries import Registry
-from bobbi_platform.owned_playback import emby_source_scope
 from test_emby_playback_closed_loop import emby_env
 from test_library_plugin import plugin
 
@@ -331,151 +327,10 @@ def test_host_shutdown_closes_auto_next_gateway_stream(plugin, emby_env):
 
 
 # ---------------------------------------------------------------------------
-# 5. Native consumer submission contract (PlaybackControlServer)
+# 5. Stock Kodi admission through StandardPlayback and StandardSession.
 # ---------------------------------------------------------------------------
 
-def test_native_consumer_auto_next_submits_gateway_url_and_blocks_raw_or_contested(plugin, emby_env, monkeypatch):
-    env = emby_env
-    env.srv.media_etags.update(ms3='"ep3"', ms4='"ep4-native"')
-    _, ep3_req, ep3_data = _start_manual_ep3(plugin, env)
-
-    from bobbi_core.playback_authority import PlaybackAuthority
-    pc = _load_plugin_module('_pb01_playback_control', 'addons/plugin.video.bobbi/lib/services/playback_control.py')
-
-    class _FakeNative:
-        def __init__(self):
-            self.epoch = 1
-            self.gui = {'gui_generation': 1, 'gui_user_intent': 1, 'fullscreen_instance': ''}
-            self.current = None
-
-        def state(self):
-            return {
-                'protocol': 1,
-                'selection_epoch': self.epoch,
-                'playback': deepcopy(self.current),
-                **self.gui,
-            }
-
-        def intent(self, body):
-            assert body['expected_epoch'] == self.epoch
-            self.epoch += 1
-            return {'reserved': True, 'selection_epoch': self.epoch}
-
-    native = _FakeNative()
-    authority = PlaybackAuthority(native)
-    authority.configure_accounts(env.host.playback_accounts)
-    scope = emby_source_scope(
-        source_id=env.src_a.id, generation=env.rev_a, server_id='srv1', user_id='ua',
-    )
-    snap = authority.dispatch({'operation': 'snapshot'})
-    sel_id = 'transport:' + hashlib.sha256(f'emby://{env.src_a.id}/ep3'.encode()).hexdigest()
-    acc = authority.dispatch({
-        'operation': 'select', 'boot_id': snap['boot_id'], 'epoch': snap['epoch'],
-        'request_id': ep3_req, 'selection_identity': sel_id, 'account_scope': scope,
-    })
-    file_id = sel_id + '|' + hashlib.sha256(ep3_data['url'].encode()).hexdigest()
-    url_hash = hashlib.sha256(ep3_data['url'].encode()).hexdigest()
-    authority.dispatch({
-        'operation': 'bind_file', 'boot_id': snap['boot_id'], 'epoch': acc['epoch'],
-        'request_id': ep3_req, 'selection_identity': sel_id, 'file_identity': file_id, 'url_sha256': url_hash,
-    })
-    authority.dispatch({
-        'operation': 'claim_start', 'boot_id': snap['boot_id'], 'epoch': acc['epoch'],
-        'request_id': ep3_req, 'route': 'resolved_url',
-    })
-    inst_ep3 = '11111111-1111-4111-8111-111111111111'
-    native.current = dict(
-        protocol=1, native_instance=inst_ep3, request_id=ep3_req, file_identity=file_id,
-        url_sha256=url_hash, phase='AV_STARTED', sequence=1, user_intent=0, paused=False,
-        subtitle_intent=0, subtitle_auto_intent=0, audio_intent=0, open_epoch=native.epoch,
-    )
-    authority.refresh()
-
-    played = []
-    fake_li = SimpleNamespace(setProperty=lambda *a: None, getVideoInfoTag=lambda: SimpleNamespace())
-    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(ListItem=lambda *a, **kw: fake_li))
-    monkeypatch.setitem(
-        sys.modules,
-        'xbmc',
-        SimpleNamespace(Player=lambda: SimpleNamespace(
-            play=lambda url, item=None: played.append(url),
-            isPlayingVideo=lambda: native.current is not None,
-            getTime=lambda: 1195.0,
-            getTotalTime=lambda: 1200.0,
-        )),
-    )
-    monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(setResolvedUrl=lambda *a: None))
-
-    srv = pc.PlaybackControlServer.__new__(pc.PlaybackControlServer)
-    srv.host = env.host
-    srv.authority = authority
-    srv._owned_state = {
-        'boot_id': snap['boot_id'], 'epoch': acc['epoch'], 'request_id': ep3_req,
-        'native_instance': inst_ep3, 'account': scope, 'data': ep3_data,
-        'position': 1195.0, 'duration': 1200.0, 'observed_clock': True,
-        'paused': False, 'last_emit_at': time.monotonic(),
-        'last_obs_at': time.monotonic(), 'last_clock_at': time.monotonic(),
-        'prefetched_next': None,
-    }
-    srv._owned_poll_due = 0.0
-    srv._owned_resume_seek = None
-
-    # 1. Summary prefetch runs with open_session=False (zero PlaybackInfo for ep4).
-    pb_before = [c for c in env.srv.calls if c[1] == '/Items/ep4/PlaybackInfo']
-    srv._prepare_owned_next_summary(snap['boot_id'], acc['epoch'], ep3_req, inst_ep3, scope, ep3_data)
-    assert srv.drain_owned_next(2.0)
-    srv._observe_owned_tracks(time.monotonic())
-    assert [c for c in env.srv.calls if c[1] == '/Items/ep4/PlaybackInfo'] == pb_before
-    assert srv._owned_state['prefetched_next'] is not None
-    assert srv._owned_state['prefetched_next']['_next_recheck'] is True
-
-    # 2. Verified NATURAL_EOF acquires child reservation, opens Host gateway, and submits /stream/ URL!
-    comp = {'schema': 1, 'valid': True, 'position_ms': 1200000, 'duration_ms': 1200000, 'age_us': 500}
-    authority.event('xbmc', 'Player.OnBobiState', dict(
-        native.current, phase='TERMINAL', reason='NATURAL_EOF', sequence=2, completion_observation=comp,
-    ))
-    native.current = None
-    authority.refresh()
-
-    srv._observe_owned_tracks(time.monotonic())
-    assert srv.drain_owned_next(3.0)
-    srv._observe_owned_tracks(time.monotonic())
-
-    assert len(played) == 1
-    submitted_url = played[0]
-    assert '/stream/' in submitted_url and '/Videos/' not in submitted_url and '|' not in submitted_url
-    child_req = authority.owner.desired['request_id']
-    assert child_req != ep3_req
-    child_data = env.host.owned_tracks[child_req]['data']
-    assert child_data['_owned_source']['identity_mode'] == 'strong_etag'
-    assert len(child_data['_owned_source']['content_fingerprint']) == 64
-    assert child_data['_owned_source']['play_session_id'] == 'ps-ua-ep4-ms4'
-
-    # Equal-size ETag swap on submitted native URL is rejected by Host gateway!
-    with urlopen(Request(submitted_url, headers={'Range': 'bytes=0-0'}), timeout=2) as reply:
-        assert reply.status == 206 and reply.read() == b'x'
-    env.srv.media_etags['ms4'] = '"ep4-native-swapped"'
-    with pytest.raises(HTTPError) as swap_err:
-        urlopen(Request(submitted_url, headers={'Range': 'bytes=0-0'}), timeout=2)
-    assert swap_err.value.code == 503
-    swap_err.value.close()
-
-    # Defense in depth: _submit_owned_child_reservation NEVER submits raw /Videos/ URL!
-    cancelled_fake = []
-    fake_res = SimpleNamespace(
-        request_id='f' * 32, account_scope=scope,
-        cancel=lambda: cancelled_fake.append(True),
-        submit=lambda *a, **kw: pytest.fail('raw upstream URL must never be submitted'),
-    )
-    bad_cand = dict(child_data, url=env.srv.base + '/Videos/ep4/stream?Static=true&MediaSourceId=ms4')
-    assert srv._submit_owned_child_reservation(fake_res, bad_cand) is False
-    assert cancelled_fake == [True]
-
-
-# ---------------------------------------------------------------------------
-# 6. Standard consumer submission contract (StandardPlayback + StandardSession)
-# ---------------------------------------------------------------------------
-
+@pytest.mark.parametrize('emby_env', ('emby', 'jellyfin'), indirect=True)
 def test_standard_consumer_auto_next_prefetch_then_gateway_handoff_and_user_takeover(plugin, emby_env, monkeypatch):
     env = emby_env
     env.srv.media_etags.update(ms3='"ep3"', ms4='"ep4-std"')

@@ -49,7 +49,7 @@ def test_starting_reservation(tmp_path, when):
             return data
         if when == 'standard':
             host.bind_owner(session.dispatch)
-        url = 'http://127.0.0.1:1/fixture.mkv'
+        url = 'http://127.0.0.1:1/stream/' + 'b' * 32 + '/video.mkv'
         try:
             res = reserve_playback('emby://srv/u/fixture', scope, allow_starting=True,
                                    transport=(None, None, call))

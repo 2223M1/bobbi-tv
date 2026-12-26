@@ -22,11 +22,22 @@ def digest(value):
     return sha256(json.dumps(value, sort_keys=True, ensure_ascii=True, separators=(',', ':')).encode()).hexdigest()
 
 
+def check_stream_url(url):
+    """Kodi can receive a Host stream ticket, never a server URL or pipe options."""
+    match = re.fullmatch(r'http://127\.0\.0\.1:([0-9]{1,5})/stream/[0-9a-f]{32}/video\.[a-z0-9]+',
+                         url if isinstance(url, str) else '')
+    if not match or not 0 < int(match[1]) <= 65535:
+        raise LibraryError('SOURCE_STREAM_INVALID')
+    return url
+
+
 def local_media_url(result):
-    if isinstance(result,dict) and set(result)=={'url','identity_mode'} and result['identity_mode']=='vod_playlist':
-        match=re.fullmatch(r'http://127\.0\.0\.1:([0-9]{1,5})/stream/[0-9a-f]{32}/video\.m3u8',str(result['url']))
-        if not match or not 0<int(match[1])<=65535:raise LibraryError('SOURCE_STREAM_INVALID')
-        return result['url']
+    if (isinstance(result, dict) and set(result) == {'url', 'identity_mode'}
+            and result['identity_mode'] == 'vod_playlist'):
+        url = check_stream_url(result['url'])
+        if not url.endswith('/video.m3u8'):
+            raise LibraryError('SOURCE_STREAM_INVALID')
+        return url
     if (
         not isinstance(result, dict)
         or not ({'size', 'url'} <= set(result) <= {
@@ -37,12 +48,6 @@ def local_media_url(result):
             r'[a-z0-9.+-]+/[a-z0-9.+-]+', result['mime'])))
         or type(result['size']) is not int
         or not 0 < result['size'] < 2**63
-        or type(result['url']) is not str
-        or not re.fullmatch(
-            r'http://127\.0\.0\.1:[0-9]{1,5}/stream/[0-9a-f]{32}/video\.[a-z0-9]+',
-            result['url'],
-        )
-        or not 0 < urlsplit(result['url']).port <= 65535
         or (
             'play_session_id' in result
             and (
@@ -53,7 +58,7 @@ def local_media_url(result):
         )
     ):
         raise LibraryError('SOURCE_STREAM_INVALID')
-    return result['url']
+    return check_stream_url(result['url'])
 
 
 class SourceStreams:
