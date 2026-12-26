@@ -511,7 +511,10 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                 allow_starting=True,
             ) as reservation:
                 with client.session.budget(12):
+                    current()
                     client._identity()
+                    current()
+                    reservation.require_current()
                     detail = client._item(entry)
                 versions = detail.get('MediaSources')
                 if not isinstance(versions, list) or not 1 <= len(versions) <= 256:
@@ -645,6 +648,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                     except ValueError:
                         next_spec = None
 
+                from .osd_media import server_projection
                 reservation.submit(
                     handle,
                     result['url'] + options,
@@ -656,6 +660,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                     resume_offset=chosen_resume,
                     start_over=start_over,
                     next_candidate=next_spec,
+                    osd=server_projection(detail, ids[index]),
                     ready=is_current_source,
                 )
                 submitted = True
@@ -808,7 +813,10 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
     except (LibraryError, PanError, ValueError, OSError, RuntimeError) as error:
         if browsing and (listing.dismissed() or aborted() or str(error) == 'PAN_OPERATION_CANCELLED'):
             return
-        if isinstance(error, PanError):
+        if str(error) == 'PAN_ACCOUNT_CHANGED':
+            message = _t('账号已切换或连接已更改，请重新打开片库。',
+                         'The account or connection changed. Reopen the library.')
+        elif isinstance(error, PanError):
             # Loading the error UI imports the cloud providers on a cold invoker.
             from .pan_ui import _failure
             message = _failure(error)

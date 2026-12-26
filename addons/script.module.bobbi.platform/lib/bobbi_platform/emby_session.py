@@ -552,6 +552,7 @@ def resolve_next_episode_result(
     if open_session:
         owned_source['identity_mode'] = identity_mode
         owned_source['content_fingerprint'] = content_fingerprint
+    from .osd_media import server_projection
     # Season grouping ref identifies SxxExx media ref only; never claim same-release version proof from season_id.
     return NextResolution(
         'candidate',
@@ -580,6 +581,7 @@ def resolve_next_episode_result(
             },
             'tv_data': {'season': season_num, 'episode': episode_num + 1},
             '_owned_source': owned_source,
+            '_osd': server_projection(detail, mid),
             '_owned_next': {
                 'resolver': 'emby_same_season',
                 'profile_root': root_str,

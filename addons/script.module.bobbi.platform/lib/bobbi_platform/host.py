@@ -618,10 +618,22 @@ class Host:
                     or saved['provider'] == 'plex' and op in ('favorite', 'unfavorite')):
                 raise PanError('PAN_SCOPE_INVALID')
             def before_write():
+                from contextlib import closing
+                from .libraries import Registry
+                from bobbi_core.library_contract import LibraryError
                 if (self.stopping.is_set() or not self.check_profile()
                         or self.playback_accounts is None or not self.playback_accounts.is_current(scope_val)):
                     raise PanError('PAN_ACCOUNT_CHANGED')
+                # Manual commands belong to the visible card, not a running
+                # playback. Its original browse revision must still be current.
+                try:
+                    with closing(Registry(self.root / 'libraries.sqlite3', read_only=True)) as registry:
+                        if registry.source_snapshot(sid)[1] != gen:
+                            raise PanError('PAN_ACCOUNT_CHANGED')
+                except LibraryError:
+                    raise PanError('PAN_ACCOUNT_CHANGED') from None
 
+            before_write()
             client.before_write = before_write
             try:
                 with client.session.budget(8):
@@ -635,8 +647,7 @@ class Host:
                 elif str(exc) == 'PAN_SERVER_FORBIDDEN':
                     hub.mark_auth_state(sid, gen, 'FORBIDDEN')
                 raise
-            if self.playback_accounts is not None and not self.playback_accounts.is_current(scope_val):
-                raise PanError('PAN_ACCOUNT_CHANGED')
+            before_write()
             hub.notify_event(sid, gen, item_ids=[body['item_id']], kind='ManualUserState')
             return res
         if action == 'emby_invalidation_status' and {'source_id', 'generation'} <= set(body) <= {
