@@ -274,7 +274,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
-        "line": 55,
+        "line": 60,
         "anchor": "def _coalesce(self, key, snapshot):"
       },
       "note": "Only the latest complete snapshot from the same file, request, generation, session and profile can replace a job."
@@ -778,7 +778,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
-        "line": 411,
+        "line": 421,
         "anchor": "def _resource_snapshot(self):"
       },
       "note": "A matching Kodi item and path protect prepared resources. Unknown ownership defers recycling."
@@ -1174,7 +1174,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
-        "line": 474,
+        "line": 484,
         "anchor": "self.prepared_session = from_host(self.host, body.get('account'))"
       },
       "note": "Standard playback captures PreparedSession at request admission and keeps that same session for continuation; a missing session is not replaced by an ambient lookup. Reviewed static responsibility, not device execution evidence."
@@ -1294,7 +1294,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_osd.py",
-        "line": 126,
+        "line": 127,
         "anchor": "def notify(self, sender, method):"
       },
       "note": "The resident listener filters the sender and gesture before scheduling work on its owner."
@@ -1318,7 +1318,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_osd.py",
-        "line": 437,
+        "line": 452,
         "anchor": "def _open_tracks(self, kind, token):"
       },
       "note": "The track chooser publishes just the current snapshot and page, preserving actual indices."
@@ -1474,7 +1474,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
-        "line": 474,
+        "line": 484,
         "anchor": "self.prepared_session = from_host(self.host, body.get('account'))"
       },
       "note": "Capture the active account at playback admission. Later login cannot take over this request."
@@ -1486,7 +1486,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
-        "line": 384,
+        "line": 394,
         "anchor": "def _prepare_after_start(self, row):"
       },
       "note": "Background preparation is allowed only after attributable progress on the same request and account."
@@ -1798,7 +1798,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
-        "line": 331,
+        "line": 341,
         "anchor": "class StandardPlayback:"
       },
       "note": "The current resident owner coordinates callbacks, subtitles, active item protection, prefetch and bounded history."
@@ -2086,7 +2086,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/emby_ws_client.py",
-        "line": 693,
+        "line": 701,
         "anchor": "def _ws_loop(self):"
       },
       "note": "One shared WebSocket event loop invalidates provider state and closes sockets before joining."

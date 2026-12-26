@@ -325,3 +325,28 @@ def test_changed_credentials_after_read_before_write_cancel_the_post(plugin, emb
     finally:
         reporter.close()
         hub.close()
+
+
+def test_initial_socket_is_not_a_content_change_but_rejoining_after_a_gap_is(emby_env):
+    hub = EmbyInvalidationHub(emby_env.tmp_path)
+    key = emby_env.src_a.id, emby_env.rev_a
+
+    def wait_for(predicate):
+        deadline = monotonic() + 4
+        while not predicate() and monotonic() < deadline:
+            sleep(.01)
+        assert predicate()
+
+    try:
+        hub.ensure_ws_listener(*key)
+        wait_for(lambda: hub.snapshot(*key)['ws_connected'])
+        baseline = hub.snapshot(*key)
+        assert baseline['revision'] == 1 and baseline['sync_state'] == 'idle'
+        hub.retain_ws_listeners(set())
+        wait_for(lambda: not hub.snapshot(*key)['ws_connected'])
+        hub.ensure_ws_listener(*key, force=True)
+        wait_for(lambda: hub.snapshot(*key)['ws_connected'])
+        resumed = hub.snapshot(*key)
+        assert resumed['revision'] == 2 and resumed['sync_state'] == 'dirty'
+    finally:
+        assert hub.close()

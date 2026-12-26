@@ -152,7 +152,10 @@ def test_shutdown_revokes_account_without_reentering_skin_settings(lifecycle, mo
 
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(getCondVisibility=blocked))
     controller = lifecycle.controller
+    revision = 'Bobbi.Rail.Revision.continue_watching'
+    before = int(lifecycle.props[revision])
     controller.close()
+    assert int(lifecycle.props[revision]) == before + 1
     assert not lifecycle.legacy.listeners and not lifecycle.pans.listeners
     assert not any(value for key, value in lifecycle.props.items()
                    if '.Scope.' in key or '.Account.' in key)

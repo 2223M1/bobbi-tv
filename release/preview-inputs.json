@@ -33,6 +33,7 @@
       "lib/bobbi_platform/ce_share_origin.py",
       "lib/bobbi_platform/ce_storage.py",
       "lib/bobbi_platform/ce_update_notice.py",
+      "lib/bobbi_platform/cinema_start.py",
       "lib/bobbi_platform/cloud115.py",
       "lib/bobbi_platform/cloud_hub.py",
       "lib/bobbi_platform/cloud_ui.py",

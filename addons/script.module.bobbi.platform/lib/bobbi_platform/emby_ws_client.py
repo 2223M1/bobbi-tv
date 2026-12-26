@@ -338,6 +338,7 @@ class EmbyInvalidationHub:
                 'auth_state': 'OK',
                 'changed_items': OrderedDict(),
                 'ws_connected': False,
+                'ws_seen': False,
                 'ws_failures': 0,
                 'next_ws_at': 0.0,
             }
@@ -374,13 +375,17 @@ class EmbyInvalidationHub:
             st = self._states.get((source_id, generation))
             return st['auth_state'] if st else 'OK'
 
+    @staticmethod
+    def _dirty(st, now):
+        st['revision'] += 1
+        st['last_event_at'] = now
+        st['sync_state'] = 'dirty'
+
     def notify_event(self, source_id: str, generation: str, *, item_ids=(), kind: str = 'UserDataChanged') -> int:
         now = self.clock()
         with self._lock:
             st = self._entry(source_id, generation)
-            st['revision'] += 1
-            st['last_event_at'] = now
-            st['sync_state'] = 'dirty'
+            self._dirty(st, now)
             for iid in item_ids[:32]:
                 if isinstance(iid, str) and iid:
                     st['changed_items'][iid] = (kind, now)
@@ -471,9 +476,7 @@ class EmbyInvalidationHub:
             st['last_poll_digest'] = digest
             st['last_confirmed_at'] = now
             if prev_digest is not None and prev_digest != digest:
-                st['revision'] += 1
-                st['last_event_at'] = now
-                st['sync_state'] = 'dirty'
+                self._dirty(st, now)
             elif st['sync_state'] == 'offline':
                 st['sync_state'] = 'synced'
             return self._snapshot_locked(st)
@@ -630,8 +633,13 @@ class EmbyInvalidationHub:
         with self._lock:
             if stop.is_set() or self._stop.is_set() or key not in self._states:
                 return False
-            self._states[key].update(ws_connected=True, ws_failures=0, next_ws_at=0.0)
-        self.notify_event(*key, kind='WSReconnected')
+            state = self._states[key]
+            # A fresh handshake is not a library change. Canceling the first
+            # Home query here would immediately issue it again on slow boxes.
+            # A reconnect, failed attempt or earlier read can have missed events.
+            if state['ws_seen'] or state['ws_failures'] or state['last_confirmed_at'] is not None:
+                self._dirty(state, self.clock())
+            state.update(ws_seen=True, ws_connected=True, ws_failures=0, next_ws_at=0.0)
         return not initial or self._frames(key, stop, holder, initial)
 
     def _frames(self, key, stop, holder, chunk):

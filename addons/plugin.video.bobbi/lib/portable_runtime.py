@@ -126,7 +126,7 @@ def main():
     except Exception:
         glass_watch = None
 
-    def tick_presentation():
+    def tick_glass():
         nonlocal next_glass_poll
         now = time.monotonic()
         if glass_watch is not None and now >= next_glass_poll:
@@ -135,11 +135,7 @@ def main():
                 glass_watch.tick()
             except (ImportError, AttributeError, OSError, RuntimeError, ValueError):
                 pass  # Optional presentation must never interrupt playback.
-        if presentation is not None:
-            try:
-                presentation.tick()
-            except Exception:
-                pass  # Optional Home presentation cannot stop playback.
+
     try:
         host.start()
         _sync_host_ui_properties()
@@ -190,10 +186,17 @@ def main():
             while not host.stopping.is_set() and not (osd.wait() if osd else monitor.waitForAbort(.1)):
                 host.tick()
                 if not host.stopping.is_set():
+                    # Publish account revocations before playback observes
+                    # this tick. Glass sampling can wait until after input.
+                    if presentation is not None:
+                        try:
+                            presentation.tick()
+                        except Exception:
+                            pass  # Optional Home rows cannot stop playback.
                     standard.tick()
                     if osd:
                         osd.process()
-                    tick_presentation()
+                    tick_glass()
         finally:
             try:
                 if osd:

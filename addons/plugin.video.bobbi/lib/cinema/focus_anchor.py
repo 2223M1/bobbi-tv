@@ -126,7 +126,7 @@ class HomeRailLifecycle:
         self.window.setProperty(key, value)
         return changed
 
-    def _bump_account_rails(self, changed_providers=None):
+    def _bump_account_rails(self, changed_providers=None, *, closing=False):
         if changed_providers is None:
             targets = self._account_rails
         else:
@@ -136,9 +136,14 @@ class HomeRailLifecycle:
                 targets.extend(self._emby_rails)
         for rail_key in targets:
             bump(self.window, rail_key)
-        # Consult settings only on an account event. Unbound pins have no
-        # provider, scope work, or periodic tick of their own.
         from bobbi_platform.home_rails_meta import HOME_PIN_SLOTS
+        if closing:
+            # Supersede in-flight requests without re-entering the skin lock
+            # Kodi holds while it waits for this service on a profile switch.
+            # An unbound slot has no provider to wake.
+            for key in HOME_PIN_SLOTS:
+                bump(self.window, key)
+            return
         try:
             from xbmc import getCondVisibility
         except ImportError:
@@ -158,11 +163,8 @@ class HomeRailLifecycle:
             acct_changed = self._set_prop(RailProperties.account_key(provider), '')
             if scope_changed or acct_changed:
                 changed_providers.add(provider)
-        # Kodi stops services while changing profiles. Looking up a skin
-        # condition here can block on the very lock held by that operation.
-        # Revoke the scopes, but never request fresh content on a closing UI.
-        if changed_providers and not closing:
-            self._bump_account_rails(changed_providers)
+        if changed_providers:
+            self._bump_account_rails(changed_providers, closing=closing)
 
     def changed(self, previous, current):
         self.dirty = True
