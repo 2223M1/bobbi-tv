@@ -47,8 +47,8 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
         body['discovered_id'] = discovered.identity
     if provider == 'plex':
         if not dialog.yesno(_t(None, '使用已有 Plex 登录', 'Use Existing Plex Sign-In'),
-                _t(None, '请先在原 Plex 设置中登录并选择服务器，然后重启插件服务。现在核验并登记该服务器？\n不另存 token；首次核验需要连接 plex.tv。',
-                   'Sign in and select a server in Plex settings first, then restart the add-on service. Verify and register that server now?\nNo separate token copy is stored; initial verification contacts plex.tv.')):
+                _t(None, '通过 plex.tv 核验旧版设置中的登录和服务器。要浏览在线海报和同步进度，请改用电视短码登录。',
+                   'Verify the saved sign-in and server with plex.tv. Use a TV code for online posters and progress sync.')):
             return False
     else:
         location = address or dialog.input(label + _t(None, ' 服务器地址', ' server address'),
