@@ -218,6 +218,25 @@ def test_even_a_quiet_clock_observation_revokes_a_switched_remote_profile(run):
     assert 'nuvio' not in [p for p, _ in run.actions()]
 
 
+def test_replaying_a_after_b_revokes_unfinished_old_a_writes(run):
+    blocked, release = Event(), Event()
+    def hold(_, cancelled):
+        blocked.set()
+        assert release.wait(2)
+    run.block = hold
+    run.login = dict(simkl=LOGIN['simkl'])
+    run.observer.observe(sample('AV_START'))
+    assert blocked.wait(2)
+    run.observer.observe(sample('TERMINAL', position=91, reason='STOP'))
+    other = data('b', ids={'tmdb_id': 88})
+    run.observer.observe(sample('AV_START', entry=other, generation=2))
+    run.observer.observe(sample('TERMINAL', entry=other, generation=2, reason='STOP'))
+    run.observer.observe(sample('AV_START', entry=data('c'), generation=3, position=4))
+    release.set()
+    wait_until(lambda: run.sent and run.sent[-1][2]['current_time'] == 4)
+    assert [s['current_time'] for _, _, s in run.sent if s['ids']['tmdb_id'] == 42] == [4]
+
+
 @pytest.mark.parametrize('status', [401, 403, 429])
 def test_rejections_do_not_retry_or_interrupt_other_services(sync, run, status):
     attempts = []

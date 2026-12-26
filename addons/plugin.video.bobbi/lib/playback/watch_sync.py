@@ -141,7 +141,7 @@ class WatchSync:
     def __init__(self, host, *, read=_accounts, send=_post, build=_report):
         self.host, self.read, self.send, self.build = host, read, send, build
         self.closed, self.changed = Event(), Condition()
-        self.current = self.worker = None
+        self.current = self.worker = self.inflight = None
         self.cooldown = {}
         self.pending, self.generation = deque(maxlen=8), 0
 
@@ -161,8 +161,16 @@ class WatchSync:
             self.generation = key[1]
             target = tracking_target(data)
             previous, self.current = self.current, None
-            if previous and (not previous.finished or previous.target == target):
+            if previous and not previous.finished:
                 previous.revoked.set()
+            # An old terminal may still be queued after another title. Once
+            # the same work starts again it owns every subsequent report.
+            with self.changed:
+                if self.inflight and self.inflight.target == target:
+                    self.inflight.revoked.set()
+                for pending, *_ in self.pending:
+                    if pending.target == target:
+                        pending.revoked.set()
             if (not target or data.get('selection_policy') != 'exact'
                     or any(flag in data for flag in ('_pan_file', '_owned_source', '_mounted_path'))
                     or not self.host.check_profile()):
@@ -263,6 +271,7 @@ class WatchSync:
                     self.worker = None
                     return
                 session, providers, action, sample, observed, deadline = self.pending.popleft()
+                self.inflight = session
             for provider in providers:
                 outcome = ''
                 try:
@@ -286,6 +295,8 @@ class WatchSync:
                         self.host.report('WATCH_SYNC_' + provider.upper() + '_' + outcome)
                     except Exception:
                         pass
+            with self.changed:
+                self.inflight = None
 
     def close(self):
         with self.changed:
