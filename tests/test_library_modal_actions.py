@@ -86,6 +86,17 @@ def test_script_action_entry_reports_error_without_ending_invalid_directory_hand
     assert not plugin.ended and not plugin.resolved and not plugin.rows
 
 
+def test_remote_unavailable_directory_finishes_without_tv_confirmation(plugin, monkeypatch):
+    monkeypatch.setattr(plugin.module.xbmc, 'log', lambda *args: None, raising=False)
+    monkeypatch.setattr(plugin.module.xbmc, 'LOGWARNING', 2, raising=False)
+    monkeypatch.setattr(sys, 'argv', ['plugin://plugin.video.bobbi.library/', '17', '?action=browse&source=' + 'f' * 32])
+    parsed = ast.parse(Path(plugin.module.__file__).read_text(encoding='utf-8'))
+    namespace = dict(plugin.module.__dict__, __name__='__main__')
+    exec(compile(ast.Module(body=[parsed.body[-1]], type_ignores=[]), plugin.module.__file__, 'exec'), namespace)
+    assert not plugin.calls and not plugin.resolved and not plugin.rows
+    assert plugin.ended == [((17,), {'succeeded': False, 'cacheToDisc': False})]
+
+
 @pytest.mark.parametrize('provider', ['emby', 'jellyfin', 'plex'])
 def test_server_folders_use_the_directory_owner_and_close_the_registry(plugin, monkeypatch, provider):
     source = Source('a' * 32, 'Fixture server', 'media_server', 'http://127.0.0.1:8096',

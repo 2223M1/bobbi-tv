@@ -9,7 +9,7 @@ import json
 import pytest
 
 from bobbi_core.catalog_display import filename_specs
-from bobbi_platform.libraries import Registry, vfs_source
+from bobbi_platform.libraries import LibraryError, Registry, vfs_source
 from bobbi_platform import library_listing
 from bobbi_platform.host import Host
 from test_library_plugin import plugin
@@ -74,6 +74,19 @@ def test_missing_disc_index_leaves_normal_folder_browsable(plugin, tmp_path):
     browse(plugin, root)
     (target, _, folder), = plugin.rows
     assert folder and params(target)['action'] == 'browse'
+
+
+def test_changed_disc_marker_is_checked_again_at_playback(plugin, tmp_path):
+    root = tmp_path / 'Disc'
+    (root / 'BDMV').mkdir(parents=True)
+    marker = root / 'BDMV' / 'index.bdmv'
+    marker.write_bytes(b'disc')
+    browse(plugin, root)
+    target, = [params(url) for url, _, folder in plugin.rows if not folder]
+    marker.write_bytes(b'')
+    with pytest.raises(LibraryError, match='INVALID_MEDIA_URL'):
+        plugin.module.execute(17, target)
+    assert len(plugin.resolved) == 1 and not plugin.resolved[0][1]
 
 
 def test_current_network_disc_response_does_not_generate_more_stat_or_credential_urls(plugin, monkeypatch):

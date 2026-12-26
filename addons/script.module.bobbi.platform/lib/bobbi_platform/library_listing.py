@@ -5,7 +5,7 @@ import os
 import stat
 from urllib.parse import unquote, urlsplit
 
-from bobbi_core.library_contract import directory_item
+from bobbi_core.library_contract import SCHEMES, directory_item
 from .libraries import LibraryError, MAX_DIRECTORY_ITEMS, directory_items
 
 
@@ -115,15 +115,22 @@ def native_listing(response, path):
         raise ValueError('INCOMPLETE_DIRECTORY')
     dirs, files, metadata = [], [], {}
     prefix = path.rstrip('/') + '/'
+    location = urlsplit(prefix)
+    # Kodi can redact the username and password in its response. Accept only
+    # that redaction of the exact same directory, never a different authority.
+    public = (location._replace(netloc=location.netloc.rsplit('@', 1)[-1]).geturl()
+              if location.scheme in SCHEMES else prefix)
     for row in rows:
         if not isinstance(row, dict) or row.get('filetype') not in ('file', 'directory'):
             raise ValueError('INVALID_DIRECTORY_ROW')
         target = row.get('file', '')
-        if not isinstance(target, str) or not target.startswith(prefix):
+        if not isinstance(target, str) or not target.startswith((prefix, public)):
             raise ValueError('DIRECTORY_PATH_CHANGED')
-        name = target[len(prefix):].rstrip('/')
-        if urlsplit(path).scheme in ('smb', 'nfs', 'dav', 'davs'):
-            name = unquote(name)
+        name = target[len(prefix if target.startswith(prefix) else public):].rstrip('/')
+        if location.scheme in SCHEMES:
+            if '?' in name or '#' in name:
+                raise ValueError('DIRECTORY_PATH_CHANGED')
+            name = unquote(name, errors='strict')
         if not name or '/' in name or '\\' in name:
             raise ValueError('NOT_IMMEDIATE_CHILD')
         folder = row['filetype'] == 'directory'
@@ -165,6 +172,22 @@ def file_card(path, relative, folder, name, metadata):
         details.append(name)
     details.extend([filename_specs(name), size_label(info.get('size'))])
     return child, dict(label=label, folder=False, label2=' · '.join(filter(None, details)), info=info, art=art)
+
+
+def verify_disc(path):
+    """A forged URL or a changed local marker cannot turn another file into a disc."""
+    if not path.casefold().endswith(('index.bdmv', 'video_ts.ifo')):
+        raise LibraryError('INVALID_MEDIA_URL')
+    from bobbi_core.disc_media import disc_entry
+    if not disc_entry(path):
+        raise LibraryError('INVALID_MEDIA_URL')
+    if urlsplit(path).scheme not in SCHEMES:
+        native = path.encode('utf-8') if os.name == 'posix' else path
+        if not _local_art_root(os.path.dirname(native)):
+            raise LibraryError('INVALID_MEDIA_URL')
+        info = os.lstat(native)
+        if not _ordinary_file(info) or not info.st_size:
+            raise LibraryError('INVALID_MEDIA_URL')
 
 
 def _path(path, name):
