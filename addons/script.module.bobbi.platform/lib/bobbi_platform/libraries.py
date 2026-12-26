@@ -10,6 +10,7 @@ import secrets
 from contextlib import contextmanager
 
 # Compatibility imports are the same objects, not parallel validators/models.
+from bobbi_core.server_ref import PROVIDERS as SERVER_PROVIDERS
 from bobbi_core.library_contract import (
     MAX_CATALOG_BYTES, MAX_ITEMS, MAX_SOURCES, MAX_DIRECTORY_ITEMS,
     SCHEMES, VIDEO_EXTENSIONS, LibraryError, Item, Source,
@@ -201,13 +202,19 @@ class Registry:
         return source
 
     def emby_binding(self):
+        return self.server_binding('emby')
+
+    def server_binding(self, provider):
         """The only implicit binding allowed is a single legacy connection.
 
         Keep a removed selection as an inactive marker: never log in to the
         remaining user just because somebody removed the foreground one.
         """
-        marker = self.db.execute("SELECT value FROM metadata WHERE key='emby_active_source'").fetchone()
-        rows = [row for row in self.sources(kind='media_server') if row.metadata['provider'] == 'emby']
+        if provider not in SERVER_PROVIDERS:
+            raise LibraryError('INVALID_SOURCE')
+        marker = self.db.execute('SELECT value FROM metadata WHERE key=?',
+                                 (provider + '_active_source',)).fetchone()
+        rows = [row for row in self.sources(kind='media_server') if row.metadata['provider'] == provider]
         active = (next((row for row in rows if row.id == marker[0]), None) if marker else
                   rows[0] if len(rows) == 1 else None)
         rev = self.db.execute('SELECT value FROM metadata WHERE key=?',
@@ -232,8 +239,16 @@ class Registry:
         except sqlite3.Error:
             raise LibraryError('STORAGE_UNAVAILABLE') from None
 
-    def save(self, source, expected_snapshot=None, *, activate_emby=None):
+    def save(self, source, expected_snapshot=None, *, activate_server=None, activate_emby=None):
         source = validate_source(source)
+        server = source.kind == 'media_server'
+        provider = source.metadata['provider'] if server else None
+        if activate_emby is not None:  # v1 Emby clients use the same compare-and-swap.
+            if provider != 'emby' or activate_server is not None:
+                raise LibraryError('CATALOG_AUTHORITY_CHANGED')
+            activate_server = activate_emby
+        if activate_server is not None and not server:
+            raise LibraryError('CATALOG_AUTHORITY_CHANGED')
         record = dict(source.__dict__, items=[item.__dict__ for item in source.items])
         raw = json.dumps(record, ensure_ascii=False)
         if len(raw.encode('utf-8')) > MAX_CATALOG_BYTES * 2:
@@ -252,29 +267,27 @@ class Registry:
                     if actual != expected_snapshot:
                         raise LibraryError('CATALOG_AUTHORITY_CHANGED')
                 content_changed = previous is None or self._read(previous[0]) != source
-                is_emby = source.kind == 'media_server' and source.metadata.get('provider') == 'emby'
                 if content_changed:
                     self.db.execute('DELETE FROM metadata WHERE key GLOB ?',
                                     ('emby_version_resume:' + source.id + ':*',))
                     self.db.execute('DELETE FROM metadata WHERE key=?',
                                     ('emby_retained_revisions:' + source.id,))
-                    if is_emby:
+                    if server:
                         self._ensure_emby_secret(source.id, rotate=True)
                     else:
                         self.db.execute('DELETE FROM metadata WHERE key=?',
                                         ('emby_credential_secret:' + source.id,))
                 switched = False
-                if source.kind == 'media_server':
-                    provider = source.metadata['provider']
-                    siblings = [row for row in self.sources() if row.id != source.id and row.kind == 'media_server'
-                                and row.metadata['provider'] == provider]
-                    if siblings and (provider != 'emby' or any(
+                if server:
+                    siblings = [row for row in self.sources(kind='media_server')
+                                if row.id != source.id and row.metadata['provider'] == provider]
+                    if siblings and (not previous and activate_server is None or any(
                             all(row.metadata[k] == source.metadata[k] for k in ('server_id', 'user_id'))
-                            for row in siblings) or not previous and activate_emby is None):
+                            for row in siblings)):
                         raise LibraryError('INVALID_SOURCE')
-                if activate_emby is not None:
-                    active, binding = self.emby_binding()
-                    if source.kind != 'media_server' or source.metadata['provider'] != 'emby' or binding != activate_emby:
+                if activate_server is not None:
+                    active, binding = self.server_binding(provider)
+                    if binding != activate_server:
                         raise LibraryError('CATALOG_AUTHORITY_CHANGED')
                     switched = active is None or active.id != source.id
                     if active and switched:
@@ -284,9 +297,10 @@ class Registry:
                                          self._mint_emby_revision(active_secret, active.id)))
                     if switched and not content_changed and previous is not None:
                         self._ensure_emby_secret(source.id, rotate=False)
-                    self.db.execute("INSERT OR REPLACE INTO metadata VALUES ('emby_active_source',?)", (source.id,))
+                    self.db.execute('INSERT OR REPLACE INTO metadata VALUES (?,?)',
+                                    (provider + '_active_source', source.id))
                 if content_changed or switched:
-                    if is_emby:
+                    if server:
                         secret = self._ensure_emby_secret(source.id, rotate=False)
                         next_rev = self._mint_emby_revision(secret, source.id)
                     else:
@@ -365,14 +379,14 @@ class Registry:
                         (key, json.dumps(history, separators=(',', ':'))))
 
     def source_session_snapshot(self, source_id, generation):
-        """Verify source snapshot, accepting credential-epoch Emby revisions across browse-only switches."""
+        """Verify source snapshot, accepting credential-epoch revisions across browse-only switches."""
         source, rev = self.source_snapshot(source_id)
         return source, self._session_generation_matches(source, rev, generation)
 
     def _session_generation_matches(self, source, rev, generation):
         if rev == generation:
             return True
-        if (source.kind != 'media_server' or source.metadata.get('provider') != 'emby'
+        if (source.kind != 'media_server' or source.metadata.get('provider') not in SERVER_PROVIDERS
                 or type(generation) is not str or not re.fullmatch('[0-9a-f]{64}', generation)):
             return False
         try:
@@ -406,7 +420,7 @@ class Registry:
                 source = self.get(meta['source_id'])
                 row = self.db.execute('SELECT value FROM metadata WHERE key=?',
                                       ('source_revision:' + source.id,)).fetchone()
-                if (source.kind != 'media_server' or source.metadata.get('provider') != 'emby'
+                if (source.kind != 'media_server' or source.metadata.get('provider') != meta.get('provider')
                         or not source.password or row is None
                         or not self._session_generation_matches(source, row[0], meta['source_generation'])
                         or source.metadata.get('server_id') != meta['server_id']
@@ -452,7 +466,7 @@ class Registry:
             if revision is not None:
                 token = revision[0]
             else:
-                if source.kind == 'media_server' and source.metadata.get('provider') == 'emby':
+                if source.kind == 'media_server':
                     secret = self._ensure_emby_secret(source.id, rotate=False)
                     token = self._mint_emby_revision(secret, source.id)
                 else:

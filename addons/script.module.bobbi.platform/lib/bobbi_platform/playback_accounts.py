@@ -3,6 +3,7 @@ from pathlib import Path
 import re
 
 from bobbi_core.library_contract import LibraryError
+from bobbi_core.server_ref import PROVIDERS
 from .libraries import Registry, RegistryBusy
 from .pan_accounts import PanError, scope
 
@@ -29,7 +30,7 @@ class _RegistrySourceAccounts:
             return False
         store = Registry(self.path, read_only=True, timeout=0.25)
         try:
-            if kind == 'emby_source' or (kind is None and expected.get('provider') == 'emby'):
+            if kind == 'emby_source' or (kind is None and expected.get('provider') in PROVIDERS):
                 source, matched_gen = store.source_session_snapshot(source_id, generation)
             else:
                 source, rev = store.source_snapshot(source_id)
@@ -47,22 +48,22 @@ class _RegistrySourceAccounts:
         if kind == 'emby_source':
             return (
                 set(expected) == {'kind', 'provider', 'server_id', 'user_id', 'source_id', 'generation'}
-                and expected.get('provider') == 'emby'
+                and expected.get('provider') in PROVIDERS
                 and source.kind == 'media_server'
-                and source.metadata.get('provider') == 'emby'
+                and source.metadata.get('provider') == expected.get('provider')
                 and bool(source.password)
                 and source.metadata.get('server_id') == expected.get('server_id')
                 and source.metadata.get('user_id') == expected.get('user_id')
             )
-        if kind is None and expected.get('provider') == 'emby':
+        if kind is None and expected.get('provider') in PROVIDERS:
             from .server_accounts import Accounts as ServerAccounts
             try:
-                checked = scope(expected, 'emby', authenticated=True)
+                checked = scope(expected, authenticated=True)
             except PanError:
                 return False
             return (
                 source.kind == 'media_server'
-                and source.metadata.get('provider') == 'emby'
+                and source.metadata.get('provider') == expected.get('provider')
                 and bool(source.password)
                 and ServerAccounts._scope(source, generation) == checked
             )
@@ -103,7 +104,7 @@ class PlaybackAccounts:
             return self.registry_sources
         if type(expected) is dict and 'provider' in expected:
             scope(expected, authenticated=True)
-            if expected.get('provider') == 'emby':
+            if expected.get('provider') in PROVIDERS and expected['provider'] != 'plex':
                 if self.registry_sources is not None:
                     return self.registry_sources
                 owner = self.pan_owner()

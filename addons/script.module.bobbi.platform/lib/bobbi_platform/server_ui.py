@@ -110,7 +110,7 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
 
 
 def browse(dialog, source):
-    if source.metadata['provider'] == 'emby':
+    if source.password:
         from .emby_dynamic import link
         import xbmc
         xbmc.executebuiltin('ActivateWindow(Videos,' + link(action='browse', source=source.id) + ',return)')
@@ -124,11 +124,12 @@ def browse(dialog, source):
 
 
 def activate_emby_account(dialog, store, source):
-    """Switch the default browsing Emby account via existing CAS Host authority."""
+    """Switch only this provider's default library, preserving active playback."""
     from .pan_ui import _failure, _status
-    active, _ = store.emby_binding()
+    provider = source.metadata['provider']
+    active, _ = store.server_binding(provider)
     if active is not None and active.id == source.id:
-        dialog.ok(_t(None, '当前浏览账号', 'Active Browsing Account'), _q(source.name) + _t(None, '已是默认片库的当前浏览账号。主页仍汇总各 Emby 连接。', ' is already active for Library. Home still combines your Emby connections.'))
+        dialog.ok(_t(None, '当前浏览账号', 'Active Browsing Account'), _q(source.name) + _t(None, '已是默认片库的当前浏览账号。主页仍汇总各服务器连接。', ' is already active for Library. Home still combines your servers.'))
         return False
     try:
         target, generation = store.source_snapshot(source.id)
@@ -136,11 +137,11 @@ def activate_emby_account(dialog, store, source):
         from .library_ui import message
         dialog.ok(_t(None, '未能切换账号', 'Could Not Switch Account'), message(error))
         return False
-    if target.kind != 'media_server' or target.metadata.get('provider') != 'emby':
+    if target != source or target.kind != 'media_server' or target.metadata.get('provider') != provider:
         dialog.ok(_t(None, '未能切换账号', 'Could Not Switch Account'), _t(None, '此连接已变更，请返回刷新后再试。', 'This connection changed; go back to refresh and try again.'))
         return False
     try:
-        rows = [row for row in _status(servers=True) if row['provider'] == 'emby']
+        rows = [row for row in _status(servers=True) if row['provider'] == provider]
         if len(rows) != 1:
             raise PanError('PAN_STATUS_INVALID')
         expected = rows[0]['account']
@@ -148,21 +149,21 @@ def activate_emby_account(dialog, store, source):
                 and expected.get('generation') == generation):
             dialog.ok(_t(None, '当前浏览账号', 'Active Browsing Account'), _q(target.name) + _t(None, '已是当前浏览账号。', ' is already the active browsing account.'))
             return False
-        call('pan_server_activate_emby', {
+        call('pan_server_activate_emby' if provider == 'emby' else 'pan_server_activate', {
             'source_id': target.id,
             'generation': generation,
             'expected': expected,
         }, timeout=8)
     except (ValueError, OSError, RuntimeError, KeyError, TypeError) as error:
         try:
-            current_active, _ = store.emby_binding()
+            current_active, _ = store.server_binding(provider)
         except Exception:
             current_active = None
         if current_active is not None and current_active.id == target.id:
             dialog.ok(_t(None, '已切换当前浏览账号', 'Switched Active Browsing Account'), _t(None, '核对确认当前浏览账号已切换为', 'Confirmed active browsing account switched to ') + _q(target.name) + (_t(None, '。', '.')))
             return True
         current_label = ((_t(None, '当前仍为', 'Still using ') + _q(current_active.name) + _t(None, '。', '.')) if current_active is not None
-                         else _t(None, '当前没有启用的默认 Emby 浏览账号。', 'No default Emby browsing account is currently active.'))
+                         else _t(None, '当前没有启用的默认浏览账号。', 'No default browsing account is currently active.'))
         dialog.ok(_t(None, '未确认切换结果', 'Switch Outcome Unconfirmed'), _failure(error) + '\n' + current_label)
         return False
     try:
@@ -172,33 +173,34 @@ def activate_emby_account(dialog, store, source):
         xbmc.executebuiltin('Container.Refresh')
     except Exception:
         pass
-    dialog.ok(_t(None, '已切换当前浏览账号', 'Switched Active Browsing Account'), _t(None, '默认片库已切换到', 'Library switched to ') + _q(target.name) + _t(None, '。主页仍汇总各 Emby 连接，优先加载当前账号。正在播放的影片不受影响。', '. Home still combines your Emby connections and loads this account first. Active playback is unaffected.'))
+    dialog.ok(_t(None, '已切换当前浏览账号', 'Switched Active Browsing Account'), _t(None, '默认片库已切换到', 'Library switched to ') + _q(target.name) + _t(None, '。主页仍汇总各服务器连接，优先加载当前账号。正在播放的影片不受影响。', '. Home still combines your servers and loads this account first. Active playback is unaffected.'))
     return True
 
 
 def manage(dialog, store, source):
-    is_emby = source.metadata.get('provider') == 'emby'
-    active_emby = store.emby_binding()[0] if is_emby else None
-    is_active_emby = is_emby and active_emby is not None and active_emby.id == source.id
+    active, _ = store.server_binding(source.metadata['provider'])
+    selected = active is not None and active.id == source.id
+    before = store.source_snapshot(source.id)
+    if before[0] != source:
+        return CANCELLED
     options = [
-        _t(None, '浏览在线片库', 'Browse Online Library') if is_emby else _t(None, '浏览与选择扫描目录', 'Browse & Select Folders to Scan'),
+        _t(None, '浏览在线片库', 'Browse Online Library') if source.password else
+        _t(None, '浏览与选择扫描目录', 'Browse & Select Folders to Scan'),
         _t(None, '重新核验 / 更新连接', 'Re-verify / Update Connection'),
         _t(None, '移除服务器连接', 'Remove Server Connection'),
+        _t(None, '当前浏览账号 · 已启用', 'Active Browsing Account · Enabled') if selected else
+        _t(None, '设为当前浏览账号', 'Set as Active Browsing Account'),
     ]
-    if is_emby:
-        uid = source.metadata.get('user_id', '')
-        suffix = ((_t(None, ' · 用户 ', ' · User ') + uid[:16]) if isinstance(uid, str) and uid else '')
-        options.append((_t(None, '当前浏览账号 · 已启用', 'Active Browsing Account · Enabled') if is_active_emby else _t(None, '设为当前浏览账号', 'Set as Active Browsing Account')) + suffix)
-    heading = source.name + (_t(None, ' · 当前浏览账号', ' · Active Account') if is_active_emby else '') + _t(None, ' · 媒体服务器', ' · Media Server')
+    heading = source.name + (_t(None, ' · 当前浏览账号', ' · Active Account') if selected else '') + _t(None, ' · 媒体服务器', ' · Media Server')
     choice = dialog.select(heading, options)
     if choice == 0:
         return NAVIGATED if browse(dialog, source) else CANCELLED
     if choice == 1:
         return CHANGED if add(dialog, store, source) else CANCELLED
     if choice == 2 and dialog.yesno(_t(None, '移除服务器连接？', 'Remove Server Connection?'), _t(None, '移除本机连接并撤销相关播放权限；索引整理与历史保留，服务器媒体不变。', 'Removes this local connection and revokes its playback scope; organized catalog records, history, and server media are kept.')):
-        store.remove(source.id)
+        store.remove(source.id, expected_snapshot=before)
         return CHANGED
-    if is_emby and choice == 3:
+    if choice == 3:
         return CHANGED if activate_emby_account(dialog, store, source) else CANCELLED
     return CANCELLED
 

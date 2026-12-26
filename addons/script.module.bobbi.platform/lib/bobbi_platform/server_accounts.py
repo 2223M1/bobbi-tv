@@ -10,6 +10,7 @@ from threading import RLock
 from uuid import uuid4
 
 from bobbi_core.library_contract import Source, LibraryError, server_location, validate_source
+from bobbi_core.server_ref import PROVIDERS
 from .libraries import Registry, RegistryBusy
 from .pan_accounts import PanError, SERVER_PROVIDERS, empty_scope, scope
 
@@ -66,13 +67,8 @@ class Accounts:
 
     def _source(self, store, provider):
         try:
-            if provider == 'emby':
-                active, _ = store.emby_binding()
-                return store.source_snapshot(active.id) if active else (None, None)
-            rows = [source for source in store.sources(kind='media_server') if source.metadata['provider'] == provider]
-            if len(rows) > 1:
-                raise PanError('PAN_ACCOUNT_ID_INVALID')
-            return store.source_snapshot(rows[0].id) if rows else (None, None)
+            active, _ = store.server_binding(provider)
+            return store.source_snapshot(active.id) if active else (None, None)
         except sqlite3.Error:
             raise OSError('Account storage temporarily unavailable') from None
 
@@ -90,13 +86,15 @@ class Accounts:
         data = source.metadata
         saved = dict(provider=data['provider'], location=source.location,
                      server_id=data['server_id'], user_id=data['user_id'])
-        if data['provider'] == 'plex':
+        if data['provider'] == 'plex' and not source.password:
             if (self.plex is None or not self.plex.current() or
                     server_location(self.plex.saved.get('location', '')) != source.location):
                 raise PanError('PAN_CREDENTIALS_CHANGED')
             saved.update(token=self.plex.saved['token'], user_token=self.plex.saved['user_token'])
         else:
             saved['token'] = source.password
+            if data['provider'] == 'plex':
+                saved['device_id'] = source.id
         return saved
 
     def _notify(self, value):
@@ -217,21 +215,21 @@ class Accounts:
             raise PanError('PAN_ACCOUNT_CHANGED')
         if type(expected) is dict and expected.get('kind') == 'emby_source':
             if (set(expected) != {'kind', 'provider', 'server_id', 'user_id', 'source_id', 'generation'}
-                    or expected.get('provider') != 'emby'):
+                    or expected.get('provider') not in PROVIDERS):
                 raise PanError('PAN_SCOPE_INVALID')
             source, matched = store.source_session_snapshot(expected['source_id'], expected['generation'])
             if (not matched or source.kind != 'media_server'
-                    or source.metadata.get('provider') != 'emby'
+                    or source.metadata.get('provider') != expected['provider']
                     or source.metadata.get('server_id') != expected.get('server_id')
-                    or source.metadata.get('user_id') != expected.get('user_id')
-                    or not source.password):
+                    or source.metadata.get('user_id') != expected.get('user_id')):
                 raise PanError('PAN_ACCOUNT_CHANGED')
             return source
-        checked = scope(expected, 'emby', authenticated=True)
+        checked = scope(expected, authenticated=True)
+        if checked['provider'] not in PROVIDERS:
+            raise PanError('PAN_SCOPE_INVALID')
         source, matched = store.source_session_snapshot(checked['source_id'], checked['generation'])
         if (not matched or source.kind != 'media_server'
-                or source.metadata.get('provider') != 'emby'
-                or not source.password
+                or source.metadata.get('provider') != expected['provider']
                 or self._scope(source, checked['generation']) != checked):
             raise PanError('PAN_ACCOUNT_CHANGED')
         return source
@@ -369,15 +367,9 @@ class Accounts:
             raise PanError('PAN_PROVIDER_INVALID')
         store = self._registry(timeout=1)  # Interactive registration, outside the playback actor.
         try:
-            activate_emby = None
-            if provider == 'emby':
-                _, activate_emby = store.emby_binding()
-                previous, revision = store.source_snapshot(expected_source) if expected_source else (None, None)
-                if previous and (previous.kind != 'media_server' or previous.metadata['provider'] != provider):
-                    raise PanError('PAN_ACCOUNT_CHANGED')
-            else:
-                previous, revision = self._source(store, provider)
-            if (previous.id if previous else None) != expected_source:
+            _, binding = store.server_binding(provider)
+            previous, revision = store.source_snapshot(expected_source) if expected_source else (None, None)
+            if previous and (previous.kind != 'media_server' or previous.metadata['provider'] != provider):
                 raise PanError('PAN_ACCOUNT_CHANGED')
             device = None
             if username is not None or password is not None:
@@ -427,31 +419,35 @@ class Accounts:
             if not self.current() or not current():
                 raise PanError('PAN_ACCOUNT_CHANGED')
             self._publish_edit(publish, current, lambda: store.save(source,
-                expected_snapshot=(previous, revision), activate_emby=activate_emby))
+                expected_snapshot=(previous, revision), activate_server=binding))
         finally:
             store.close()
         return self.snapshot(provider)
 
     def activate_emby(self, source_id, generation, expected, *, publish=lambda fn: fn()):
-        """Explicit account switch with CAS on both selection and destination."""
-        if not self.current():
+        return self.activate_server(source_id, generation, scope(expected, 'emby'), publish=publish)
+
+    def activate_server(self, source_id, generation, expected, *, publish=lambda fn: fn()):
+        """A switch compares both the displayed selection and destination inside the save."""
+        expected = scope(expected)
+        provider = expected['provider']
+        if not self.current() or provider not in PROVIDERS:
             raise PanError('PAN_ACCOUNT_CHANGED')
-        expected = scope(expected, 'emby', authenticated=False)
         store = self._registry()
         try:
-            _, binding = store.emby_binding()
-            if self._snapshot(store, 'emby') != expected:
+            _, binding = store.server_binding(provider)
+            if self._snapshot(store, provider) != expected:
                 raise PanError('PAN_ACCOUNT_CHANGED')
             target, revision = store.source_snapshot(source_id)
-            if (revision != generation or target.kind != 'media_server' or target.metadata['provider'] != 'emby'
+            if (revision != generation or target.kind != 'media_server' or target.metadata['provider'] != provider
                     or not self.current()):
                 raise PanError('PAN_ACCOUNT_CHANGED')
             self._credentials(target)
             self._publish_edit(publish, self.current, lambda: store.save(target,
-                expected_snapshot=(target, revision), activate_emby=binding))
+                expected_snapshot=(target, revision), activate_server=binding))
         finally:
             store.close()
-        return self.snapshot('emby')
+        return self.snapshot(provider)
 
     def logout(self, expected):
         self.require_current(expected)
@@ -463,6 +459,7 @@ class Accounts:
                 store.db.execute('DELETE FROM metadata WHERE key=?', ('source_revision:' + source.id,))
                 store.db.execute('DELETE FROM metadata WHERE key=?', ('emby_credential_secret:' + source.id,))
                 store.db.execute('DELETE FROM metadata WHERE key=?', ('emby_retained_revisions:' + source.id,))
+                store.db.execute('DELETE FROM metadata WHERE key GLOB ?', ('emby_version_resume:' + source.id + ':*',))
             store.run_if_current(source, expected['generation'], remove)
         finally:
             store.close()
