@@ -69,6 +69,7 @@ class Host:
         self.pans = None  # Optional native providers; never replaces the 115 owner.
         self.source_streams = None  # Optional STRM/T4; no listener or IO at startup.
         self.catalog = None  # Opt-in personal directory index; no startup IO.
+        self.catalog_open = Lock()
         self.playback_accounts = None
         self.pan_unsubscribe = lambda: None
         self.owner = self.preparation = None
@@ -209,15 +210,23 @@ class Host:
                 self.report('PAN_STOP_QUEUE_FULL')
 
     def _catalog(self):
+        if self.catalog is not None and not self.stopping.is_set():
+            return self.catalog
         pans = self._pans()
-        with self.lock:
-            if self.stopping.is_set():
+        # A first upgrade can rebuild many thousands of projections. Serialize
+        # only this owner, so playback and account revocation can still proceed.
+        with self.catalog_open:
+            if self.stopping.is_set() or not self.check_profile():
                 raise ValueError('RUNTIME_NOT_READY')
             if self.catalog is None:
                 from .catalog_service import CatalogService
-                self.catalog = CatalogService(self.root, pans, playing=lambda: self.playing,
+                opened = CatalogService(self.root, pans, playing=lambda: self.playing,
                     file_facts=getattr(self.file_history, 'media_facts', None), profile_current=self.check_profile,
                     catalog_titles=self.catalog_titles)
+                if self.stopping.is_set() or not self.check_profile():
+                    opened.close()
+                    raise ValueError('RUNTIME_NOT_READY')
+                self.catalog = opened
             return self.catalog
 
     def _emby_runtime(self, *, playback=True):
@@ -1035,6 +1044,7 @@ class Host:
             job.done.set()
         with self.lock:
             pans = self.pans
+        with getattr(self, 'catalog_open', self.lock):
             catalog = self.catalog
         if catalog is not None:
             drain(catalog.close, 'LIBRARY_SCANNER')

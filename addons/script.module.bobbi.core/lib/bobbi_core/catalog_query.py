@@ -139,12 +139,17 @@ def create_projection(db, table='catalog_rows'):
                'provider TEXT NOT NULL,account TEXT NOT NULL,current TEXT NOT NULL) WITHOUT ROWID')
 
 
-def project(db, file_id, table='catalog_rows'):
-    assert table in ('catalog_rows', 'catalog_rows_build')
-    row = db.execute('SELECT o.provider,o.account,o.ref,r.state,r.mapping,r.candidates,r.provenance,t.first_seen,t.updated '
+PROJECT_ROWS = ('SELECT o.id,o.provider,o.account,o.ref,r.state,r.mapping,r.candidates,r.provenance,t.first_seen,t.updated '
         "FROM (SELECT id,provider,account,ref FROM objects UNION ALL SELECT id,'mounted_path',source,ref FROM typed_objects) o "
-        'JOIN reviews r ON r.file=o.id LEFT JOIN object_times t ON t.file=o.id '
-        'WHERE o.id=?', (file_id,)).fetchone()
+        'LEFT JOIN reviews r ON r.file=o.id LEFT JOIN object_times t ON t.file=o.id ')
+
+
+def project(db, file_id, table='catalog_rows', row=None):
+    assert table in ('catalog_rows', 'catalog_rows_build')
+    if row is None:
+        row = db.execute(PROJECT_ROWS + 'WHERE o.id=?', (file_id,)).fetchone()
+    if row is None or row['state'] is None:
+        raise ValueError('CATALOG_STORAGE_UNSAFE')
     ref = json.loads(row['ref'])
     provider = ref.get('reference_kind', row['provider'])
     mapping = json.loads(row['mapping']) if row['mapping'] else None
@@ -580,7 +585,7 @@ class CatalogQuery:
             if after is not None:
                 page += f' AND ({first},p.work_id)>({bind(after[0])},{bind(after[1])})'
             page += (' AND NOT EXISTS(SELECT 1 FROM catalog_rows peer INDEXED BY catalog_rows_identity '
-                     f'WHERE peer.work_id=p.work_id AND ({peer_first},peer.id)<({first},p.id) '
+                     f'WHERE peer.work_id=p.work_id AND ({peer_first},peer.rowid)<({first},p.rowid) '
                      'AND ' + where.replace('p.', 'peer.') + ')')
         else:
             page = f'SELECT p.{key} AS entity_id,{sort} AS sort_key FROM catalog_rows p WHERE {where}'
@@ -601,7 +606,9 @@ class CatalogQuery:
             'LEFT JOIN catalog_sources s ON s.source=m.source ' +
             ('JOIN visible v ON v.source=m.source AND v.provider=p.provider AND v.account=p.account ' if wall else '') +
             'GROUP BY p.' + key + ')')
-        sql += (', grouped AS (SELECT p.' + key + ' AS entity_id,MIN(p.title) AS title,MIN(p.filename) AS filename,'
+        sql += (', grouped AS (SELECT p.' + key + ' AS entity_id,'
+            "COALESCE(MIN(CASE WHEN p.review_state='confirmed' THEN p.title END),MIN(p.title)) AS title,"
+            'MIN(p.filename) AS filename,'
             'MIN(p.media_kind) AS media_kind,MIN(p.season) AS season,MIN(p.episode) AS episode,'
             'MIN(p.id) AS only_file,MIN(p.metadata_key) AS metadata_key,MIN(p.year) AS year,'
             'MIN(p.review_state) AS review_state,COUNT(DISTINCT p.id) AS variant_count,'

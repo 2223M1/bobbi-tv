@@ -437,11 +437,13 @@ def _append_page(entry, account, query, page, mode, source_name=''):
             detail += ' · ' + ({'local_path': _tr(91609, '本地'), 'network_path': _tr(91610, '网络目录（实验）')}.get(account.get('reference_kind'), 'CD2') + _tr(91611, ' · 从头播放，不继承旧路径进度') if mounted else
                               NAMES.get(account['provider'], account['provider']))
             from bobbi_core.catalog_display import file_description, filename_specs
-            descriptions = [file_description(card)]
+            # A disc index is only a few KiB. Its size is not the disc size.
+            disc = card.get('disc') in ('BDMV', 'DVD')
+            descriptions = [file_description(dict(card, file_size=None) if disc else card)]
             specs = filename_specs(card.get('disc_title') or card.get('file_name', ''))
             if specs:
                 descriptions.insert(0, specs)
-            if card.get('disc') in ('BDMV', 'DVD'):
+            if disc:
                 descriptions.insert(0, card['disc'])
                 if card.get('disc_title'):
                     title = card['disc_title'] + ' · ' + card['disc']
