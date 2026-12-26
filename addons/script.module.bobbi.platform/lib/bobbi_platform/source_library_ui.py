@@ -39,12 +39,12 @@ def message(error):
             if en else '暂时连不上，请检查网址和网络后重试。原来源保留。')
 
 
-def operation(action, *, heading=None, message_text=None):
+def operation(action, *, heading=None, message_text=None, timeout=18):
     import xbmc
     import xbmcgui
     from bobbi_core.source_library import SourceLibraryError
     stopped, done, result = Event(), Event(), {}
-    deadline = time.monotonic() + 18
+    deadline = time.monotonic() + timeout
     def work():
         try:
             result['value'] = action(deadline, stopped.is_set)

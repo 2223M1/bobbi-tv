@@ -80,19 +80,37 @@ class Wire:
         return rows
 
 
-def test_two_opt_in_queries_sorted_deduplicated_and_bounded():
-    wire = Wire([[packet(), packet(name='Living Room')], [packet(), packet(BASE+'/alpha','Alpha','other')]])
+def test_three_opt_in_queries_sorted_deduplicated_and_bounded():
+    wire = Wire([[packet(), packet(name='Living Room')], [packet(), packet(BASE+'/alpha','Alpha','other')], []])
     assert [(r.provider,r.name) for r in wire.run()] == [('emby','Alpha'), ('jellyfin','Living Room')]
-    assert [p for p,_ in wire.sent] == [b'Who is JellyfinServer?', b'who is EmbyServer?']
-    assert all(dest == ('255.255.255.255',7359) for _,dest in wire.sent)
-    assert Wire([[packet()], [packet(identity='changed'), packet()]]).run() == []
-    assert len(Wire([[packet(BASE+'/'+str(i)) for i in range(180)], []]).run()) == 24
+    assert [p for p, _ in wire.sent[:2]] == [b'Who is JellyfinServer?', b'who is EmbyServer?']
+    assert all(dest == ('255.255.255.255', 7359) for _, dest in wire.sent[:2])
+    assert wire.sent[2] == (b'M-SEARCH * HTTP/1.0', ('239.0.0.250', 32414))
+    assert Wire([[packet()], [packet(identity='changed'), packet()], []]).run() == []
+    assert len(Wire([[packet(BASE+'/'+str(i)) for i in range(180)], [], []]).run()) == 24
 
 
-def test_cancel_discards_partial_results_and_closes_both_sockets():
-    wire = Wire([[packet()], []])
+def test_cancel_discards_partial_results_and_closes_all_sockets():
+    wire = Wire([[packet()], [], []])
     assert wire.run(lambda: wire.now > 1) == []
-    assert len(wire.sockets) == 2
+    assert len(wire.sockets) == 3
+
+
+def test_plex_gdm_uses_sender_and_requires_the_same_public_identity(monkeypatch):
+    from bobbi_platform import server_plex
+    message = (b'HTTP/1.0 200 OK\r\nContent-Type: plex/media-server\r\nName: Lounge\r\n'
+               b'Port: 32400\r\nHost: wrong.invalid\r\nResource-Identifier: pms1\r\n')
+    row, = Wire([[], [], [message, message]]).run()
+    assert row == nearby.Server('plex', 'Lounge', 'http://' + PEER + ':32400', 'pms1')
+    for bad in (message.replace(b'32400', b'808080'), message.replace(b'pms1', b'../wrong'),
+                message + b'PORT: 1234\r\n', message.replace(b'media-server', b'media-player')):
+        assert nearby.announcement(bad, PEER, 'plex') is None
+    assert nearby.announcement(message, '8.8.8.8', 'plex') is None
+    monkeypatch.setattr(server_plex, 'public_identity', lambda *args: 'other')
+    with pytest.raises(LibraryError, match='SERVER_DISCOVERY_CHANGED'):
+        nearby.verify(row, 9, lambda: False)
+    monkeypatch.setattr(server_plex, 'public_identity', lambda *args: 'pms1')
+    assert nearby.verify(row, 9, lambda: False) == 'plex'
 
 
 def test_existing_connection_handoff_and_no_write(monkeypatch):

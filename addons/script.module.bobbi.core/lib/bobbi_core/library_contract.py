@@ -211,10 +211,12 @@ def validate_source(source):
         from .server_ref import identifier, PROVIDERS
         data = source.metadata
         if (set(data) != {'schema', 'provider', 'server_id', 'user_id'}
-                or type(data['schema']) is not int or data['schema'] != 1
+                or type(data['schema']) is not int
                 or type(data['provider']) is not str or data['provider'] not in PROVIDERS or source.username or source.items
                 or server_location(source.location) != source.location
-                or data['provider'] == 'plex' and source.password):
+                # Legacy Plex uses the external settings binding. A paired
+                # source holds only that user's PMS credential, never the PIN.
+                or data['schema'] != (2 if data['provider'] == 'plex' and source.password else 1)):
             raise LibraryError('INVALID_SOURCE')
         try:
             identifier(data['server_id'])

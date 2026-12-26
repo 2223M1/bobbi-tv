@@ -8,8 +8,9 @@ from urllib.parse import urlsplit
 
 from bobbi_core.library_contract import LibraryError, _json, _text, server_location
 
-_QUERIES = (('jellyfin', b'Who is JellyfinServer?'), ('emby', b'who is EmbyServer?'))
 _DEST = ('255.255.255.255', 7359)
+_QUERIES = (('jellyfin', b'Who is JellyfinServer?', _DEST), ('emby', b'who is EmbyServer?', _DEST),
+            ('plex', b'M-SEARCH * HTTP/1.0', ('239.0.0.250', 32414)))
 _HOME = tuple(ipaddress.ip_network(v) for v in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
 
 
@@ -43,6 +44,11 @@ def identify(address, deadline, cancelled, *, read=None):
 
 
 def verify(row, deadline, cancelled, *, read=None):
+    if row.provider == 'plex':
+        from .server_plex import public_identity
+        if public_identity(row.address, deadline, cancelled) != row.identity:
+            raise LibraryError('SERVER_DISCOVERY_CHANGED')
+        return row.provider
     checked = identify(row.address, deadline, cancelled, read=read)
     if checked.identity != row.identity:
         raise LibraryError('SERVER_DISCOVERY_CHANGED')
@@ -52,7 +58,7 @@ def verify(row, deadline, cancelled, *, read=None):
 def _name(value, provider):
     name = _text(value or '', 100, True).strip()
     if not name or re.search(r'[\[\]$]|://|[\u202a-\u202e\u2066-\u2069]', name):
-        return 'Jellyfin' if provider == 'jellyfin' else 'Emby'
+        return {'jellyfin': 'Jellyfin', 'plex': 'Plex'}.get(provider, 'Emby')
     return name
 
 
@@ -60,9 +66,31 @@ def announcement(data, sender, provider):
     """Never follow an advertised cross-host, external, credentialed or scripted URL."""
     try:
         peer = ipaddress.IPv4Address(sender)
-        if (provider not in ('emby', 'jellyfin') or not any(peer in n for n in _HOME)
+        if (provider not in ('emby', 'jellyfin', 'plex') or not any(peer in n for n in _HOME)
                 or not isinstance(data, bytes) or not 1 <= len(data) <= 4096):
             return None
+        if provider == 'plex':
+            status, *lines = data.decode('utf-8').splitlines()
+            if not re.fullmatch(r'HTTP/1\.[01] 200 OK', status):
+                return None
+            headers = {}
+            for line in lines:
+                if not line:
+                    break
+                key, sep, value = line.partition(':')
+                key = key.strip().lower()
+                if not sep or key in headers:
+                    return None
+                headers[key] = value.strip()
+            identity = headers.get('resource-identifier', '')
+            port = headers.get('port', '')
+            if (headers.get('content-type') != 'plex/media-server'
+                    or not re.fullmatch(r'[a-zA-Z0-9_-]{1,128}', identity)
+                    or not re.fullmatch(r'[1-9][0-9]{0,4}', port) or not 1024 <= int(port) <= 65535):
+                return None
+            # The GDM Host is advisory. Never direct a request to another
+            # origin based on an unauthenticated announcement.
+            return Server(provider, _name(headers.get('name'), provider), f'http://{peer}:{port}', identity)
         row = _json(data)
         if not isinstance(row, dict):
             return None
@@ -84,14 +112,17 @@ def find(deadline, cancelled, *, make_socket=socket.socket, clock=time.monotonic
     end = min(deadline, clock() + 1.65)
     channels, found, conflicts = [], {}, set()
     try:
-        for provider, message in _QUERIES:
+        for provider, message, destination in _QUERIES:
             if cancelled() or clock() >= end:
                 return []
             try:
                 sock = make_socket(socket.AF_INET, socket.SOCK_DGRAM)
                 channels.append((provider, sock))
-                sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-                sock.sendto(message, _DEST)
+                if provider == 'plex':
+                    sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+                else:
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+                sock.sendto(message, destination)
             except OSError:
                 if channels and channels[-1][0] == provider:
                     channels.pop()[1].close()
@@ -103,7 +134,7 @@ def find(deadline, cancelled, *, make_socket=socket.socket, clock=time.monotonic
                 if remaining <= 0 or clock() >= end:
                     break
                 try:
-                    sock.settimeout(max(.001, min(.045, end - clock())))
+                    sock.settimeout(max(.001, min(.09 / len(channels), end - clock())))
                     raw, peer = sock.recvfrom(4097)
                 except socket.timeout:
                     continue
