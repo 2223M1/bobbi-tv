@@ -393,13 +393,13 @@
       </control>
     </control>
 
-    <!-- native glass Section Tab Bar @ x=80, top=456, height=54 -->
+    <!-- Section tabs align with the content below. -->
     <control type="grouplist">
-      <left>80</left><top>456</top><width>1760</width><height>54</height>
+      <left>80</left><top>448</top><width>1760</width><height>66</height>
       <orientation>horizontal</orientation><itemgap>10</itemgap>
       <onup>10</onup>
       <control type="button" id="20">
-        <width min="156">auto</width><height>52</height>
+        <width min="156">auto</width><height>66</height>
         <onfocus>SetProperty(active_tab,overview)</onfocus>
         <onright>21</onright>
         <onleft condition="Control.IsVisible(27)">27</onleft>
@@ -409,56 +409,56 @@
         <ondown>2000</ondown>
         <label>剧情简介</label>
         <font>Button24</font><textcolor>D9EBEBF5</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
-        <texturefocus colordiffuse="FFFFFFFF" border="26,0,26,0">bobbi/glass/capsule-52.png</texturefocus>
-        <texturenofocus colordiffuse="20FFFFFF" border="26,0,26,0">bobbi/glass/capsule-52.png</texturenofocus>
+        <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
+        <texturenofocus colordiffuse="20FFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>
         <align>center</align><aligny>center</aligny><textoffsetx>28</textoffsetx>
       </control>
       <control type="button" id="21">
-        <width min="156">auto</width><height>52</height>
+        <width min="156">auto</width><height>66</height>
         <onfocus>SetProperty(active_tab,cast)</onfocus>
         <onright>22</onright><onleft>20</onleft><onup>10</onup><ondown>2050</ondown>
         <label>演职人员</label>
         <font>Button24</font><textcolor>D9EBEBF5</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
-        <texturefocus colordiffuse="FFFFFFFF" border="26,0,26,0">bobbi/glass/capsule-52.png</texturefocus>
-        <texturenofocus colordiffuse="20FFFFFF" border="26,0,26,0">bobbi/glass/capsule-52.png</texturenofocus>
+        <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
+        <texturenofocus colordiffuse="20FFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>
         <align>center</align><aligny>center</aligny><textoffsetx>28</textoffsetx>
       </control>
       <control type="button" id="22">
-        <width min="156">auto</width><height>52</height>
+        <width min="156">auto</width><height>66</height>
         <onfocus>SetProperty(active_tab,similar)</onfocus>
         <onright>23</onright><onleft>21</onleft><onup>10</onup>
         <ondown condition="!Integer.IsGreater(Container(2051).NumItems,0) + Integer.IsGreater(Container(2052).NumItems,0)">2052</ondown>
         <ondown>2051</ondown>
         <label>相似作品</label>
         <font>Button24</font><textcolor>D9EBEBF5</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
-        <texturefocus colordiffuse="FFFFFFFF" border="26,0,26,0">bobbi/glass/capsule-52.png</texturefocus>
-        <texturenofocus colordiffuse="20FFFFFF" border="26,0,26,0">bobbi/glass/capsule-52.png</texturenofocus>
+        <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
+        <texturenofocus colordiffuse="20FFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>
         <align>center</align><aligny>center</aligny><textoffsetx>28</textoffsetx>
       </control>
       <control type="button" id="23">
-        <width min="124">auto</width><height>52</height>
+        <width min="124">auto</width><height>66</height>
         <onfocus>SetProperty(active_tab,reviews)</onfocus>
         <onright>24</onright><onleft>22</onleft><onup>10</onup>
         <ondown condition="!Integer.IsGreater(Container(2054).NumItems,0) + Integer.IsGreater(Container(2055).NumItems,0)">2055</ondown>
         <ondown>2054</ondown>
         <label>影评</label>
         <font>Button24</font><textcolor>D9EBEBF5</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
-        <texturefocus colordiffuse="FFFFFFFF" border="26,0,26,0">bobbi/glass/capsule-52.png</texturefocus>
-        <texturenofocus colordiffuse="20FFFFFF" border="26,0,26,0">bobbi/glass/capsule-52.png</texturenofocus>
+        <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
+        <texturenofocus colordiffuse="20FFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>
         <align>center</align><aligny>center</aligny><textoffsetx>28</textoffsetx>
       </control>
       <control type="button" id="24">
-        <width min="180">auto</width><height>52</height>
+        <width min="180">auto</width><height>66</height>
         <onfocus>SetProperty(active_tab,videos)</onfocus>
         <onright>25</onright><onleft>23</onleft><onup>10</onup><ondown>2060</ondown>
         <label>预告与花絮</label>
         <font>Button24</font><textcolor>D9EBEBF5</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
-        <texturefocus colordiffuse="FFFFFFFF" border="26,0,26,0">bobbi/glass/capsule-52.png</texturefocus>
-        <texturenofocus colordiffuse="20FFFFFF" border="26,0,26,0">bobbi/glass/capsule-52.png</texturenofocus>
+        <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
+        <texturenofocus colordiffuse="20FFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>
         <align>center</align><aligny>center</aligny><textoffsetx>28</textoffsetx>
       </control>
       <control type="button" id="25">
-        <width min="156">auto</width><height>52</height>
+        <width min="156">auto</width><height>66</height>
         <onfocus>SetProperty(active_tab,trivia)</onfocus>
         <onright>26</onright><onleft>24</onleft><onup>10</onup>
         <ondown condition="!Integer.IsGreater(Container(2056).NumItems,0) + Integer.IsGreater(Container(2057).NumItems,0)">2057</ondown>
@@ -466,12 +466,12 @@
         <ondown>2056</ondown>
         <label>幕后故事</label>
         <font>Button24</font><textcolor>D9EBEBF5</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
-        <texturefocus colordiffuse="FFFFFFFF" border="26,0,26,0">bobbi/glass/capsule-52.png</texturefocus>
-        <texturenofocus colordiffuse="20FFFFFF" border="26,0,26,0">bobbi/glass/capsule-52.png</texturenofocus>
+        <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
+        <texturenofocus colordiffuse="20FFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>
         <align>center</align><aligny>center</aligny><textoffsetx>28</textoffsetx>
       </control>
       <control type="button" id="26">
-        <width min="124">auto</width><height>52</height>
+        <width min="124">auto</width><height>66</height>
         <onfocus>SetProperty(active_tab,more)</onfocus>
         <onright condition="Control.IsVisible(27)">27</onright>
         <onright condition="!Control.IsVisible(27)">20</onright>
@@ -482,17 +482,17 @@
         <ondown>2061</ondown>
         <label>更多</label>
         <font>Button24</font><textcolor>D9EBEBF5</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
-        <texturefocus colordiffuse="FFFFFFFF" border="26,0,26,0">bobbi/glass/capsule-52.png</texturefocus>
-        <texturenofocus colordiffuse="20FFFFFF" border="26,0,26,0">bobbi/glass/capsule-52.png</texturenofocus>
+        <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
+        <texturenofocus colordiffuse="20FFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>
         <align>center</align><aligny>center</aligny><textoffsetx>28</textoffsetx>
       </control>
       <control type="button" id="27">
-        <width min="204">auto</width><height>52</height>
+        <width min="204">auto</width><height>66</height>
         <onright>20</onright><onleft>26</onleft><onup>10</onup><ondown>27</ondown>
         <label>个人补充视频</label>
         <font>Button24</font><textcolor>D9EBEBF5</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
-        <texturefocus colordiffuse="FFFFFFFF" border="26,0,26,0">bobbi/glass/capsule-52.png</texturefocus>
-        <texturenofocus colordiffuse="20FFFFFF" border="26,0,26,0">bobbi/glass/capsule-52.png</texturenofocus>
+        <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
+        <texturenofocus colordiffuse="20FFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>
         <align>center</align><aligny>center</aligny><textoffsetx>28</textoffsetx>
         <visible>String.IsEqual(Window.Property(personal_supplements),true)</visible>
       </control>

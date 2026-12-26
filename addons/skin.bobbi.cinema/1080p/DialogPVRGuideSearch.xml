@@ -73,7 +73,7 @@
         <description>Include Description</description>
         <left>0</left>
         <top>0</top>
-        <height>53</height>
+        <height>56</height>
         <width>600</width>
         <font>font12</font>
         <textcolor>white</textcolor>
@@ -92,8 +92,8 @@
       <control type="radiobutton" id="11">
         <description>Case Sensitive</description>
         <left>0</left>
-        <top>53</top>
-        <height>53</height>
+        <top>56</top>
+        <height>56</height>
         <width>600</width>
         <font>font12</font>
         <textcolor>white</textcolor>
@@ -112,9 +112,9 @@
       <control type="edit" id="14">
         <description>Start Date</description>
         <left>0</left>
-        <top>105</top>
+        <top>112</top>
         <width>600</width>
-        <height>53</height>
+        <height>56</height>
         <font>font12</font>
         <textcolor>white</textcolor>
         <focusedcolor>white</focusedcolor>
@@ -130,9 +130,9 @@
       <control type="edit" id="15">
         <description>Stop Date</description>
         <left>0</left>
-        <top>158</top>
+        <top>168</top>
         <width>600</width>
-        <height>53</height>
+        <height>56</height>
         <font>font12</font>
         <textcolor>white</textcolor>
         <focusedcolor>white</focusedcolor>
@@ -148,9 +148,9 @@
       <control type="spincontrolex" id="18">
         <description>Genre</description>
         <left>0</left>
-        <top>210</top>
+        <top>224</top>
         <width>600</width>
-        <height>53</height>
+        <height>56</height>
         <font>font12</font>
         <texturefocus colordiffuse="FF454545">am6b/white.png</texturefocus>
         <texturenofocus colordiffuse="FF242424">am6b/white.png</texturenofocus>
@@ -163,8 +163,8 @@
       <control type="radiobutton" id="20">
         <description>Include unknown Genres</description>
         <left>0</left>
-        <top>263</top>
-        <height>53</height>
+        <top>280</top>
+        <height>56</height>
         <width>600</width>
         <font>font12</font>
         <textcolor>white</textcolor>
@@ -184,8 +184,8 @@
       <control type="radiobutton" id="22">
         <description>FTA only</description>
         <left>0</left>
-        <top>315</top>
-        <height>53</height>
+        <top>336</top>
+        <height>56</height>
         <width>600</width>
         <font>font12</font>
         <textcolor>white</textcolor>
@@ -205,8 +205,8 @@
       <control type="radiobutton" id="24">
         <description>Ignore Timers</description>
         <left>0</left>
-        <top>368</top>
-        <height>53</height>
+        <top>392</top>
+        <height>56</height>
         <width>600</width>
         <font>font12</font>
         <textcolor>white</textcolor>
@@ -232,7 +232,7 @@
         <left>0</left>
         <top>0</top>
         <width>600</width>
-        <height>53</height>
+        <height>56</height>
         <font>font12</font>
         <texturefocus colordiffuse="FF454545">am6b/white.png</texturefocus>
         <texturenofocus colordiffuse="FF242424">am6b/white.png</texturenofocus>
@@ -245,9 +245,9 @@
       <control type="spincontrolex" id="13">
         <description>Max Duration</description>
         <left>0</left>
-        <top>53</top>
+        <top>56</top>
         <width>600</width>
-        <height>53</height>
+        <height>56</height>
         <font>font12</font>
         <texturefocus colordiffuse="FF454545">am6b/white.png</texturefocus>
         <texturenofocus colordiffuse="FF242424">am6b/white.png</texturenofocus>
@@ -260,9 +260,9 @@
       <control type="edit" id="16">
         <description>Start time</description>
         <left>0</left>
-        <top>105</top>
+        <top>112</top>
         <width>600</width>
-        <height>53</height>
+        <height>56</height>
         <font>font12</font>
         <textcolor>white</textcolor>
         <focusedcolor>white</focusedcolor>
@@ -278,9 +278,9 @@
       <control type="edit" id="17">
         <description>Stop time</description>
         <left>0</left>
-        <top>158</top>
+        <top>168</top>
         <width>600</width>
-        <height>53</height>
+        <height>56</height>
         <font>font12</font>
         <textcolor>white</textcolor>
         <focusedcolor>white</focusedcolor>
@@ -296,9 +296,9 @@
       <control type="radiobutton" id="19">
         <description>avoid repeats</description>
         <left>0</left>
-        <top>210</top>
+        <top>224</top>
         <width>600</width>
-        <height>53</height>
+        <height>56</height>
         <font>font12</font>
         <textcolor>white</textcolor>
         <focusedcolor>white</focusedcolor>
@@ -317,9 +317,9 @@
       <control type="spincontrolex" id="21">
         <description>Groups</description>
         <left>0</left>
-        <top>263</top>
+        <top>280</top>
         <width>600</width>
-        <height>53</height>
+        <height>56</height>
         <font>font12</font>
         <texturefocus colordiffuse="FF454545">am6b/white.png</texturefocus>
         <texturenofocus colordiffuse="FF242424">am6b/white.png</texturenofocus>
@@ -332,9 +332,9 @@
       <control type="spincontrolex" id="23">
         <description>Channels</description>
         <left>0</left>
-        <top>315</top>
+        <top>336</top>
         <width>600</width>
-        <height>53</height>
+        <height>56</height>
         <font>font12</font>
         <texturefocus colordiffuse="FF454545">am6b/white.png</texturefocus>
         <texturenofocus colordiffuse="FF242424">am6b/white.png</texturenofocus>
@@ -347,8 +347,8 @@
       <control type="radiobutton" id="27">
         <description>Ignore Recordings</description>
         <left>0</left>
-        <top>368</top>
-        <height>53</height>
+        <top>392</top>
+        <height>56</height>
         <width>600</width>
         <font>font12</font>
         <textcolor>white</textcolor>

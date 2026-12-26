@@ -474,11 +474,15 @@ def validate_layout_and_typography_contracts(root: Path = ROOT) -> list[str]:
 
     # 4. Includes_Views row & grid width contracts
     views_tree = _parse_xml(skin_1080p / 'Includes_Views.xml')
-    for row_inc in ('MenuRow', 'FileRow'):
-        inc_node = views_tree.find(f"include[@name='{row_inc}']")
-        widths = [w.text for w in inc_node.iter('width') if w.text == '1194'] if inc_node is not None else []
-        if len(widths) != 2:
-            errors.append(f'Includes_Views.xml: {row_inc} expected 2 labels with <width>1194</width> (got {len(widths)})')
+    # The source menu reserves more space for status than a regular file
+    # listing. Focus must not move either column or cover the disclosure icon.
+    for row_inc, title_width, status_left in (('MenuRow', 970, 1064), ('FileRow', 1194, 1300)):
+        inc = views_tree.find(f"include[@name='{row_inc}']")
+        labels = inc.findall(".//control[@type='label']") if inc is not None else []
+        actual = [(label.findtext('left'), label.findtext('width')) for label in labels]
+        expected = [('78', str(title_width))] * 2 + [(str(status_left), str(1696 - status_left))] * 2
+        if actual != expected:
+            errors.append(f'Includes_Views.xml: {row_inc} expected label positions and widths {expected}')
 
     # 5. Home hero / rail / SideNav performance & layout contracts
     home = _parse_xml(skin_1080p / 'Home.xml')

@@ -18,11 +18,11 @@
       <align>center</align><aligny>center</aligny>
     </control>
     <control type="radiobutton" id="20">
-      <left>1640</left><top>68</top><width>200</width><height>52</height>
+      <left>1640</left><top>60</top><width>200</width><height>66</height>
       <font>Card24</font><textcolor>D9EBEBF5</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
       <textoffsetx>0</textoffsetx><align>center</align><aligny>center</aligny>
-      <texturefocus colordiffuse="FFFFFFFF" border="26,0,26,0">bobbi/glass/capsule-52.png</texturefocus>
-      <texturenofocus colordiffuse="22FFFFFF" border="26,0,26,0">bobbi/glass/capsule-52.png</texturenofocus>
+      <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
+      <texturenofocus colordiffuse="22FFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>
       <radiowidth>1</radiowidth><radioheight>1</radioheight>
       <textureradioonfocus /><textureradioonnofocus /><textureradioofffocus /><textureradiooffnofocus />
       <onclick>SettingsLevelChange</onclick>

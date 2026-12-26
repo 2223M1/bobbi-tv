@@ -850,7 +850,7 @@ msgstr "已保存的视图"
 
 msgctxt "#31529"
 msgid "Cloud & Shares"
-msgstr "云盘与共享源"
+msgstr "云盘与共享"
 
 msgctxt "#31530"
 msgid "Media Servers"

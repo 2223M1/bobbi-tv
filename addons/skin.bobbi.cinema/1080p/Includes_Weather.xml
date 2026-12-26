@@ -1137,6 +1137,7 @@
         <top>848</top>
         <width>38</width>
         <height>38</height>
+        <hitrect x="856" y="834" w="66" h="66" />
         <label />
         <texturefocus>scroll-right-focus.png</texturefocus>
         <texturenofocus>scroll-right.png</texturenofocus>
@@ -1149,6 +1150,7 @@
         <top>848</top>
         <width>38</width>
         <height>38</height>
+        <hitrect x="54" y="834" w="66" h="66" />
         <label />
         <texturefocus>scroll-left-focus.png</texturefocus>
         <texturenofocus>scroll-left.png</texturenofocus>

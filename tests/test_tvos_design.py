@@ -165,9 +165,11 @@ def test_inline_detail_tabs_and_player_sheets_clear_control_rows():
         assert view.find(".//animation[@condition='VideoPlayer.SubtitlesEnabled']") is not None
 
 
-def test_native_knob_is_sized_from_intrinsic_texture_heights():
+@pytest.mark.parametrize('page, number', [('DialogSlider.xml',11), ('MusicOSD.xml',87)])
+def test_native_knob_is_sized_from_intrinsic_texture_heights(page, number):
     import struct
-    slider = control(ET.parse(SKIN / 'DialogSlider.xml'), 11)
+    slider = control(ET.parse(SKIN / page), number)
+    assert int(slider.find('hitrect').get('h')) >= 66
     def dimensions(field):
         path = SKIN.parent / 'media' / slider.findtext(field)
         return struct.unpack('>II', path.read_bytes()[16:24])
@@ -265,3 +267,39 @@ def test_grid_next_to_the_library_sidebar_preserves_readable_captions():
         for name in {n.text for n in tile.iter('font')} | {params['title_font'],params['info_font']}:
             for fontset in fonts.findall('fontset'):
                 assert int(fontset.findtext(f"font[name='{name}']/size")) * scale >= 23
+
+
+def test_focusable_actions_keep_minimum_target_size_on_all_tv_surfaces():
+    # A toggle with enable=false is also used to draw noninteractive badges.
+    # Mouse-only window decorations never receive a directional key.
+    types = ('button','togglebutton','radiobutton','edit','spincontrol','spincontrolex','slider')
+    problems = []
+    for path in [*SKIN.glob('*.xml'), SOURCE, *PICKERS.glob('*.xml')]:
+        for c in ET.parse(path).iter('control'):
+            if c.get('type') not in types or c.findtext('enable') == 'false':
+                continue
+            if c.findtext('visible','').lower() == 'system.getbool(input.enablemouse)':
+                continue
+            hit = c.find('hitrect')
+            for key in ('width','height'):
+                raw = hit.get(key[0], '') if hit is not None else c.findtext(key, '')
+                if raw.isdecimal() and 2 < int(raw) < 56:
+                    problems.append((path.name, c.get('id'), c.get('type'), key, raw))
+    assert not problems
+
+
+def test_storefront_and_settings_header_buttons_keep_their_full_hit_area():
+    panel = ET.parse(SKIN/'Includes_Views.xml')
+    bar = control(panel,9040)
+    within(bounds(bar),66)
+    assert bounds(bar)[3] < int(panel.findtext("include[@name='DirectoryPanel']/control/top"))
+    pill = panel.find("include[@name='StoreCategoryPill']/definition/control")
+    assert int(pill.findtext('height')) == int(bar.findtext('height'))
+    assert int(pill.find('width').get('min')) >= 66
+    within(bounds(control(ET.parse(SKIN/'SettingsCategory.xml'),20)),66)
+    # The two columns of the native guide finish before its button row.
+    pvr = ET.parse(SKIN/'DialogPVRGuideSearch.xml')
+    for group in pvr.findall('controls/control[top="345"]'):
+        cells = [bounds(c,(0,345)) for c in group.findall('control') if c.get('id')]
+        assert len(cells) == 8 and max(r[-1] for r in cells) < int(control(pvr,9000).findtext('top'))
+        separate(cells)

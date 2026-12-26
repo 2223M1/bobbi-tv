@@ -54,6 +54,12 @@ def test_png_visual_artwork_manifest_matches_and_excludes_non_artwork():
 
 @pytest.mark.parametrize('rel_path, needle, mutated, check_fn, expected_substr', [
     ('addons/skin.bobbi.cinema/1080p/Includes_Views.xml',
+     '<width>970</width>', '<width>971</width>',
+     'validate_layout_and_typography_contracts', 'MenuRow'),
+    ('addons/skin.bobbi.cinema/1080p/Includes_Views.xml',
+     '<left>1064</left><top>5</top><width>632</width>', '<left>1100</left><top>5</top><width>632</width>',
+     'validate_layout_and_typography_contracts', 'MenuRow'),
+    ('addons/skin.bobbi.cinema/1080p/Includes_Views.xml',
      '<width>1194</width>', '<width>1195</width>',
      'validate_layout_and_typography_contracts', '1194'),
     ('addons/skin.bobbi.cinema/colors/defaults.xml',

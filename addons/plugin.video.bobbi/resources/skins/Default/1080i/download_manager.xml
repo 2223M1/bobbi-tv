@@ -43,24 +43,24 @@
     <control type="group">
       <left>360</left><top>116</top><width>1200</width><height>848</height>
       <control type="label">
-        <top>0</top><width>1100</width><height>52</height>
+        <top>0</top><width>1100</width><height>66</height>
         <font>Head34</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
         <label>$ADDON[plugin.video.bobbi 90792]</label>
       </control>
       <control type="button" id="14008">
-        <left>1148</left><top>0</top><width>52</width><height>52</height>
+        <left>1134</left><top>0</top><width>66</width><height>66</height>
         <label />
         <texturefocus colordiffuse="FFFFFFFF">bobbi/glass/circle-128.png</texturefocus>
         <texturenofocus colordiffuse="24FFFFFF">bobbi/glass/circle-128.png</texturenofocus>
         <onleft>14001</onleft><onright>14001</onright><ondown>14001</ondown><onup>14001</onup>
       </control>
       <control type="image">
-        <left>1160</left><top>12</top><width>28</width><height>28</height>
+        <left>1153</left><top>19</top><width>28</width><height>28</height>
         <texture colordiffuse="FFF5F5F7">bobbi/glass/icons/xmark.png</texture>
         <visible>!Control.HasFocus(14008)</visible>
       </control>
       <control type="image">
-        <left>1160</left><top>12</top><width>28</width><height>28</height>
+        <left>1153</left><top>19</top><width>28</width><height>28</height>
         <texture colordiffuse="FF1D1D1F">bobbi/glass/icons/xmark.png</texture>
         <visible>Control.HasFocus(14008)</visible>
       </control>

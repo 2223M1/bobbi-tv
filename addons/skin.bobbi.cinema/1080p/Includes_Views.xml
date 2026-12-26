@@ -2,7 +2,7 @@
 <includes>
   <variable name="ResultsEmptyTitle">
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),history)">$LOCALIZE[31854]</value>
-    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),history_loading)">$LOCALIZE[31550]</value>
+    <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),history_loading)">$LOCALIZE[31854]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),history_error)">$LOCALIZE[31855]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),unavailable)">$LOCALIZE[31980]</value>
     <value condition="String.IsEqual(Container.Property(Bobbi.Search.State),unindexed)">$LOCALIZE[31972]</value>
@@ -438,18 +438,18 @@
     <param name="visible">true</param>
     <definition>
       <control type="togglebutton" id="$PARAM[id]">
-        <width min="148">auto</width><height>54</height>
+        <width min="148">auto</width><height>66</height>
         <label>$PARAM[label]</label>
         <altlabel>$PARAM[label]</altlabel>
-        <font>Card24</font>
+        <font>Label28</font>
         <textcolor>EBEBEBF5</textcolor>
         <focusedcolor>FF1D1D1F</focusedcolor>
         <textoffsetx>26</textoffsetx>
         <align>center</align><aligny>center</aligny>
-        <texturefocus colordiffuse="FFFFFFFF" border="27,0,27,0">bobbi/glass/capsule-56.png</texturefocus>
-        <texturenofocus diffuse="bobbi/glass/lg-nav-pill.png" border="27,0,27,0">bobbi/glass/glass-pill-54.png</texturenofocus>
-        <alttexturefocus colordiffuse="FFFFFFFF" border="27,0,27,0">bobbi/glass/capsule-56.png</alttexturefocus>
-        <alttexturenofocus diffuse="bobbi/glass/lg-nav-pill-active.png" border="27,0,27,0">bobbi/glass/glass-pill-54-active.png</alttexturenofocus>
+        <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
+        <texturenofocus diffuse="bobbi/glass/lg-nav-pill.png" border="33,0,33,0">bobbi/glass/glass-pill-66.png</texturenofocus>
+        <alttexturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</alttexturefocus>
+        <alttexturenofocus diffuse="bobbi/glass/lg-nav-pill-active.png" border="33,0,33,0">bobbi/glass/glass-pill-66-active.png</alttexturenofocus>
         <usealttexture>$PARAM[active]</usealttexture>
         <pulseonselect>false</pulseonselect>
         <visible>$PARAM[visible]</visible>
@@ -460,7 +460,7 @@
 
   <include name="StorefrontFilterStrip">
     <control type="grouplist" id="9040">
-      <left>80</left><top>248</top><width>1760</width><height>54</height>
+      <left>80</left><top>242</top><width>1760</width><height>66</height>
       <orientation>horizontal</orientation>
       <itemgap>10</itemgap>
       <onup condition="Control.IsVisible(9050)">9050</onup>
@@ -977,39 +977,40 @@
         <visible>!$EXP[IsKodiDefaultIcon]</visible>
       </control>
       <control type="label">
-        <left>78</left><top>5</top><width>1194</width><height>66</height>
+        <left>78</left><top>5</top><width>970</width><height>66</height>
         <label>$VAR[BobbiMenuTitle]</label>
         <font>Label28</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
         <visible>!$PARAM[focused]</visible>
       </control>
       <control type="label">
-        <left>78</left><top>5</top><width>1194</width><height>66</height>
+        <left>78</left><top>5</top><width>970</width><height>66</height>
         <label>$VAR[BobbiMenuTitle]</label>
         <font>Label28</font><textcolor>FF1D1D1F</textcolor><aligny>center</aligny>
         <include>MotionLabel</include>
         <visible>$PARAM[focused]</visible>
       </control>
       <control type="label">
-        <left>1300</left><top>5</top><width>396</width><height>66</height>
-        <label>$INFO[ListItem.Label2]</label>
+        <left>1064</left><top>5</top><width>632</width><height>66</height>
+        <label>$VAR[BobbiLibraryLocation]</label>
         <font>Meta22</font><textcolor>text2</textcolor><align>right</align><aligny>center</aligny>
         <visible>!$PARAM[focused]</visible>
       </control>
       <control type="label">
-        <left>1300</left><top>5</top><width>396</width><height>66</height>
-        <label>$INFO[ListItem.Label2]</label>
-        <font>Meta22</font><textcolor>B31D1D1F</textcolor><align>right</align><aligny>center</aligny>
+        <left>1064</left><top>5</top><width>632</width><height>66</height>
+        <label>$VAR[BobbiLibraryLocation]</label>
+        <font>Meta22</font><textcolor>D91D1D1F</textcolor><align>right</align><aligny>center</aligny>
+        <include>MotionLabel</include>
         <visible>$PARAM[focused]</visible>
       </control>
       <control type="image">
         <left>1712</left><top>27</top><width>22</width><height>22</height>
         <texture colordiffuse="9CEBEBF5">bobbi/glass/icons/chevron-right.png</texture>
-        <visible>ListItem.IsFolder + !$PARAM[focused]</visible>
+        <visible>ListItem.IsFolder + !ListItem.IsParentFolder + !$PARAM[focused]</visible>
       </control>
       <control type="image">
         <left>1712</left><top>27</top><width>22</width><height>22</height>
         <texture colordiffuse="FF1D1D1F">bobbi/glass/icons/chevron-right.png</texture>
-        <visible>ListItem.IsFolder + $PARAM[focused]</visible>
+        <visible>ListItem.IsFolder + !ListItem.IsParentFolder + $PARAM[focused]</visible>
       </control>
     </definition>
   </include>

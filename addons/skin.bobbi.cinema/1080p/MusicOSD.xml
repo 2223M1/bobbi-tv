@@ -17,14 +17,15 @@
       <top>839</top>
       <width>1760</width>
       <height>20</height>
+      <hitrect x="80" y="816" w="1760" h="66" />
       <onup>100</onup>
       <ondown>100</ondown>
       <action>seek</action>
       <info>Player.Progress</info>
       <enable>Player.SeekEnabled</enable>
-      <texturesliderbar border="7">bobbi/glass/osd-scrubber-track.png</texturesliderbar>
-      <textureslidernib colordiffuse="D9FFFFFF">bobbi/glass/circle-128.png</textureslidernib>
-      <textureslidernibfocus colordiffuse="FFFFFFFF">bobbi/glass/circle-128.png</textureslidernibfocus>
+      <texturesliderbar colordiffuse="4CFFFFFF" border="10,0,10,0">bobbi/glass/progress-track.png</texturesliderbar>
+      <textureslidernib colordiffuse="D9FFFFFF">bobbi/glass/progress-nub.png</textureslidernib>
+      <textureslidernibfocus colordiffuse="FFFFFFFF">bobbi/glass/progress-nub.png</textureslidernibfocus>
       <animation effect="fade" time="150" condition="!Skin.HasSetting(BobbiReduceMotion)">VisibleChange</animation>
       <visible>![Window.IsVisible(AddonSettings) | Window.IsVisible(SelectDialog) | Window.IsVisible(VisualisationPresetList) | Window.IsVisible(PVROSDChannels) | Window.IsVisible(PVRChannelGuide) | Window.IsVisible(PVRRadioRDSInfo)]</visible>
     </control>

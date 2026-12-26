@@ -250,6 +250,7 @@
 
       <control type="spincontrol" id="121">
         <left>1124</left><top>757</top><width>36</width><height>36</height>
+        <hitrect x="1109" y="742" w="66" h="66" />
         <font>CardSub22</font>
         <align>right</align><aligny>center</aligny>
         <subtype>page</subtype>

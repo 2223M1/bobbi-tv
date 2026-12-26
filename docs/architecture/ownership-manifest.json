@@ -490,7 +490,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/utils/views/personal_catalog.py",
-        "line": 225,
+        "line": 237,
         "anchor": "def manage(params=None, rpc=None):"
       },
       "note": "Entry supplies the existing metadata adapter and a lazy phone launcher per invocation. No global capability registry or duplicate renderer; missing optional capabilities do not prevent browsing/manual review. Static responsibility, not device acceptance."
@@ -1138,7 +1138,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/network_sources.py",
-        "line": 125,
+        "line": 126,
         "anchor": "def open_scan(self, authority, cancel=None, seconds=1800, max_pages=1200, max_items=12000):"
       },
       "note": "Provides a bounded page session to the single CatalogService worker. Cancellation is between I/O; blocked Kodi VFS calls cannot be preempted, and incomplete scans cannot infer deletion. Reviewed static responsibility, not device execution evidence."
@@ -1906,7 +1906,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_plugin_invoker.py",
-        "line": 568,
+        "line": 606,
         "anchor": "def test_repeated_plugin_entry(case, tmp_path):"
       },
       "note": "Candidate mapping. See the execution record for actual results."
