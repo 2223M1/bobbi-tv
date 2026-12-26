@@ -145,7 +145,8 @@ def composition(database, monkeypatch):
     subject = module('injected_portable_runtime_subject', 'addons/plugin.video.bobbi/lib/portable_runtime.py')
     state = SimpleNamespace(created=[], reports=[], started=False, closed=False, playback=False)
     binding = ProfileBinding(lambda addon: root / 'A' / addon)
-    monkeypatch.setitem(sys.modules, 'bobbi_platform.paths', SimpleNamespace(ProfileBinding=lambda: binding))
+    from bobbi_platform import paths
+    monkeypatch.setattr(paths, 'ProfileBinding', lambda: binding)
     monkeypatch.setitem(sys.modules, 'bobbi_core.runtime_paths', SimpleNamespace(
         configure=lambda *args, **kwargs: None))
     monkeypatch.setitem(sys.modules, 'lib.db.file_history', history)

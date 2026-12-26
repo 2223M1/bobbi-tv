@@ -85,8 +85,8 @@ def resident(product, monkeypatch, tmp_path):
         def is_current(self):
             return True
 
-    monkeypatch.setitem(sys.modules, 'bobbi_platform.paths', SimpleNamespace(
-        ProfileBinding=TestProfileBinding))
+    from bobbi_platform import paths
+    monkeypatch.setattr(paths, 'ProfileBinding', TestProfileBinding)
     monkeypatch.setitem(sys.modules, 'bobbi_core.runtime_paths', SimpleNamespace(
         configure=lambda *a, **kw: None))
     xbmc = sys.modules['xbmc']
