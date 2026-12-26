@@ -78,6 +78,9 @@ def drain(full):
 @pytest.mark.parametrize('action', ['STOP', 'EOF', 'CLOSE'])
 def test_real_17_sessions_keep_terminal_when_32_queue_slots_are_full(full, action, monkeypatch):
     disk, actor, writer = full.disk, full.actor, full.writer
+    # Keep EOF observable as 'ended' regardless of the profile's autoplay
+    # preference. The fixture disables next_loader, so no new file can open.
+    actor.session.next_policy = lambda _: True
     position = 99 if action == 'EOF' else 42
     reason = {'STOP': 'STOP', 'EOF': 'NATURAL_EOF', 'CLOSE': 'SERVICE_CLOSED'}[action]
     disk.observe(position)
