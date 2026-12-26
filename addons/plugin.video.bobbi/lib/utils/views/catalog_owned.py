@@ -18,10 +18,11 @@ def annotate(cards, rpc=None):
         target = route(action='personal_catalog', mode='owned', metadata_key=key)
         label = '查看资料库版本'
         row = found.get(key)
-        if row and row.get('state') == 'observed' and page.get('expected'):
-            expected = page['expected']
-            target = (variants_target(row, expected) if row['media_kind'] == 'movie' else
-                      card_target(row, expected)[0])
+        if row and row.get('state') == 'observed' and (page.get('expected') or page.get('stamp')):
+            expected, stamp = page.get('expected'), page.get('stamp')
+            versions = variants_target(row, expected, wall_stamp=stamp)
+            target = versions if row['media_kind'] == 'movie' else card_target(row, expected, wall_stamp=stamp)[0]
+            item.setProperty('Bobbi.Catalog.Variants', versions)
             label = '资料库 · %d 个文件' % row['file_count']
             item.setProperty('Bobbi.Catalog.OwnedCount', str(row['file_count']))
         elif row and row.get('state') == 'not_indexed':

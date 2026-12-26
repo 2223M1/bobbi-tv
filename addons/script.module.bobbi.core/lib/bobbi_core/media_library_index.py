@@ -404,10 +404,11 @@ class MediaIndex:
     def _page_indexes(self):
         # Upgrade the read model in place and restore the same paths on an explicit rebuild.
         self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_filename ON catalog_rows(provider,account,filename_sort,id)')
-        self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_season ON catalog_rows(provider,account,season_id,episode_id)')
+        self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_season ON catalog_rows(season_id,provider,account,episode_id)')
         self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_identity ON catalog_rows(work_id,title_sort,id)')
         self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_title ON catalog_rows(title_sort,work_id,id)')
-        self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_episode ON catalog_rows(episode_id)')
+        self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_episode ON catalog_rows(episode_id) WHERE episode_id IS NOT NULL')
+        self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_added ON catalog_rows(-COALESCE(first_seen,0),work_id,id)')
 
     def rebuild_projection(self):
         with self.transaction():
@@ -433,8 +434,8 @@ class MediaIndex:
     def parent_descriptor(self, expected, parent_id):
         return self.query_reader.parent_descriptor(expected, parent_id)
 
-    def holdings(self, expected, identities):
-        return self.query_reader.holdings(expected, identities)
+    def holdings(self, expected, identities, *, wall=None):
+        return self.query_reader.holdings(expected, identities, wall=wall)
 
     def manual_records(self, expected, file_ids=None, offset=0, limit=5, projection_revision=None):
         """Host-only bounded migration descriptions, retaining exact stored evidence."""

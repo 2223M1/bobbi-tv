@@ -8,7 +8,7 @@ from .runtime import call
 LABELS = {'queued': '排队中', 'running': '扫描中', 'completed': '扫描完成',
           'interrupted': '已中断', 'failed': '未完成', 'canceled': '已取消',
           'unmatched': '待匹配', 'ambiguous': '身份不明确', 'proposed': '文件名建议',
-          'confirmed': '人工确认', 'ignored': '已忽略', 'uncertain': '结果待核对',
+          'confirmed': '人工确认', 'auto_matched': '自动匹配', 'ignored': '已忽略', 'uncertain': '结果待核对',
           'unknown': '状态未知', 'suppressed': '已停止准备'}
 PREPARATION_LABELS = dict(LABELS, running='准备中', completed='准备完成')
 SEGMENT_LABELS = {'intro': '片头', 'recap': '回顾', 'outro': '片尾', 'credits_scene': '彩蛋'}
@@ -99,12 +99,18 @@ def review_item(dialog, expected, item, source_id=None, context=None, *, candida
     context = context or _review_context(expected)
     binding, invoke = context
     binding.require_current()
-    choice = dialog.select(item['file']['name'], [_t(None, '搜索并选择作品候选', 'Search & Choose Candidate'), _t(None, '查看原文件与建议', 'View Original File & Hint'),
+    automatic = item.get('automatic')
+    choices = [_t(None, '搜索并选择作品候选', 'Search & Choose Candidate'), _t(None, '查看原文件与建议', 'View Original File & Hint'),
         _t(None, '解除绑定', 'Unbind'), _t(None, '忽略此项', 'Ignore Item'), _t(None, '撤回上次修改', 'Undo Last Edit'), _t(None, '高级：手填编号 / 自定义名称', 'Advanced: Manual ID / Custom Title'), _t(None, '同目录分集整理（逐项预览）', 'Organize Folder Episodes (Preview)'), _t(None, '编辑文件版本备注', 'Edit Version Note'),
-        _t(None, '编辑本文件片段（人工观察）', 'Edit File Segments (Manual)'), _t(None, '查看本文件片段与证据', 'View File Segments & Evidence')])
+        _t(None, '编辑本文件片段（人工观察）', 'Edit File Segments (Manual)'), _t(None, '查看本文件片段与证据', 'View File Segments & Evidence')]
+    if automatic:
+        choices.append(_t(None, '确认自动匹配 · ', 'Confirm automatic match · ') + automatic['title'])
+    choice = dialog.select(item['file']['name'], choices)
     binding.require_current()
     candidate = None
-    if choice in (0, 6):
+    if choice == 10 and automatic:
+        action, value = 'confirm', automatic
+    elif choice in (0, 6):
         candidate = choose_candidate(dialog, item, candidate_tools=candidate_tools)
         if candidate is None:
             return
@@ -786,6 +792,7 @@ LABELS_EN = {
     'unmatched': 'Unmatched',
     'ambiguous': 'Ambiguous identity',
     'proposed': 'Filename suggestion',
+    'auto_matched': 'Automatic match',
     'confirmed': 'Confirmed',
     'ignored': 'Ignored',
     'uncertain': 'Needs verification',

@@ -132,7 +132,7 @@ def test_private_detail_version_action_preserves_scope_and_filters(catalog, kind
     target, item, folder = catalog.rows[0]
     assert folder
     if kind == 'episode':
-        assert 'Bobbi.Catalog.Variants' not in item.properties
+        assert item.properties['Bobbi.Catalog.Variants'] == target
         files = target
     else:
         files = item.properties['Bobbi.Catalog.Variants']

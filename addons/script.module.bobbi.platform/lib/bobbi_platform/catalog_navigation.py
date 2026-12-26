@@ -4,7 +4,6 @@ import re
 
 from bobbi_core.catalog_query import REPLY_BYTES, wire
 from bobbi_core.file_ref import same_file
-from bobbi_core.file_ref import PROVIDERS
 from .pan_accounts import scope
 
 
@@ -54,19 +53,8 @@ def history_links(catalog, pans, history_ids, history=None):
 
 
 def public_holdings(catalog, pans, identities):
-    """Auto-overlay only an unambiguous scope; selecting among scopes stays explicit."""
-    if (type(identities) is not list or not 1 <= len(identities) <= 20 or
-            any(type(key) is not str or not re.fullmatch(r'tmdb:(movie|tv):[1-9]\d{0,8}', key)
-                for key in identities)):
-        raise ValueError('CATALOG_PAGE_INVALID')
-    accounts = [scope(current, authenticated=True) for current in
-        (pans.accounts.snapshot(provider) for provider in sorted(PROVIDERS)) if current.get('authenticated')]
-    mounted = (catalog.mounted.dispatch('catalog_mount_sources', {})['items'] +
-               catalog.mounted.dispatch('catalog_local_sources', {})['items'] +
-               catalog.mounted.dispatch('catalog_network_sources', {})['items'])
-    if len(accounts) + len(mounted) != 1:
-        return dict(state='choose_scope' if accounts or mounted else 'unknown', items=[])
-    expected = accounts[0] if accounts else catalog.mounted.port_for(mounted[0]).scope(mounted[0]['id'])
-    def read():
-        return dict(catalog.index.holdings(expected, identities), expected=expected, state='ready')
-    return catalog.run_in_scope(expected, read)
+    """One local set of counts, with the same access checks as the version page."""
+    visible = catalog.visible_sources()
+    result = catalog.index.holdings(None, identities, wall=visible)
+    catalog.visible_sources(visible.stamp)
+    return dict(result, stamp=visible.stamp, state='ready' if visible.owners else 'unknown')
