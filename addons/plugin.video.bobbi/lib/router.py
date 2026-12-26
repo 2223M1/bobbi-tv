@@ -73,6 +73,30 @@ def _custom_emby_rail(_action, params):
     return execute_home_rail(handle, params)
 
 
+def _open_remote_page(_action, params):
+    """An explicit remote shortcut always opens the named page in the active profile."""
+    if int(sys.argv[1]) >= 0 or set(params) != {"action", "section"}:
+        return False
+    target = {"works": "personal_catalog&wall=1",
+              "watch": "continue_watching_menu"}.get(params["section"])
+    if not target:
+        return False
+    from os import urandom
+    import xbmc
+    import xbmcgui
+
+    # With "return", Kodi restores the last child when the start URI matches.
+    # Keep Back for deep links and give only the window entry a new identity.
+    uri = "plugin://plugin.video.bobbi/?action=" + target + "&visit=" + urandom(16).hex()
+    if xbmc.Monitor().abortRequested():
+        return False
+    if xbmcgui.getCurrentWindowId() == 10025:
+        xbmc.executebuiltin('Container.Update("' + uri + '")')
+    else:
+        xbmc.executebuiltin('ActivateWindow(Videos,"' + uri + '",return)')
+    return True
+
+
 def _custom_retry_rail(_action, params):
     from lib.cinema.focus_anchor import bump
     import xbmcgui
@@ -206,6 +230,8 @@ ROUTE_SPECS = (
                      "stremio_manage_phone": "open_keyboard",
                      "add_custom_stremio_addon": "open_keyboard"}, "lib.services.paste_intake",
           completion="end_directory_failed_if_handle", bypass_prepare_catalog=True, ensure_tmdb=False),
+    _spec("direct", ("bobbi_remote_page",), completion="end_directory_failed_if_handle",
+          bypass_prepare_catalog=True, ensure_tmdb=False, custom=_open_remote_page),
     _spec("direct", ("bobbi_retry_rail",), completion="run_plugin", ensure_tmdb=False, custom=_custom_retry_rail),
     _spec("direct", {"bobbi_retry_sources": "open_picker"}, "lib.utils.player.next_source_picker",
           completion="run_plugin", bypass_prepare_catalog=True, ensure_tmdb=False),

@@ -19,6 +19,18 @@
 
 详见 [Kodi 控制设置](https://kodi.wiki/view/Settings/Services/Control)、[Kodi 21.3 服务开关](https://github.com/xbmc/xbmc/blob/21.3-Omega/system/settings/settings.xml) 和 [Yatse 连接指南](https://www.yatse.tv/wiki/configure-kodi-remote-control-access)。
 
+## 用遥控器接上 NAS
+
+在波比影院打开 **添加来源 → 快速添加**。知道地址时，选择「粘贴地址或分享码」。不知道地址时，选择「查找媒体服务器」找 Emby、Jellyfin 和 Plex，或「浏览附近的共享」打开 Kodi 自带的网络位置。设备需要在同一受信任局域网且已公开相应服务。搜索不到时仍可在「文件夹」中选择 SMB / NFS，或在「网盘」中输入 WebDAV 地址。
+
+选择设备内的实际影片文件夹。波比只保存确认过的地址和单独填写的认证信息。请核对来源名称、主机及路径，遇到未加密提示时优先使用 HTTPS。若 Kodi 已经保存这个目录，在「更多方式」中可以直接选 **查找 Kodi 已保存的共享**。
+
+## 在电视上批量整理
+
+从 **设置 → 账号与来源 → 批量整理片库** 选择当前来源。第一次使用时先从该来源的操作列表开始扫描。可以按「自动匹配」筛选，也能跨页勾选最多 100 个文件。选择「处理已选的项目」后，核对片名、原文件和版本。只有确认保存才会修改本机记录。
+
+每 5 项为一批。返回或停止只取消还没提交的批次。网络中断后可核对原提交回执，避免反复写入。多人共用盒子时，切换 Kodi 档案会终止原有选择。
+
 ## 可选的 Yatse 快捷指令
 
 在 Android Yatse 的自定义指令面板点「+」，选 **Built-In**。显示名可自定，指令栏逐条粘贴下面的完整内容，包含括号。部分自定义功能或按键绑定可能需要 Unlocker。免费用户和 iOS 用户可以通过电视上的相应菜单操作。也可以使用单独的可选指令包。操作方法见 [Yatse 自定义指令](https://www.yatse.tv/wiki/yatse-custom-commands)。
@@ -34,10 +46,10 @@
 | 波比皮肤的音轨 | `ActivateWindow(1145)` |
 | VS10 菜单，需波比皮肤和设备支持 | `ActivateWindow(1116)` |
 | 控制中心 | `ActivateWindow(ShutdownMenu)` |
-| 资料库 | `ActivateWindow(Videos,plugin://plugin.video.bobbi.library/,return)` |
-| 全部作品 | `ActivateWindow(Videos,plugin://plugin.video.bobbi/?action=personal_catalog&wall=1,return)` |
+| 资料库 | `ActivateWindow(Videos,plugin://plugin.video.bobbi.library/)` |
+| 全部作品 | `RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_remote_page&section=works)` |
 | 批量整理片库 | `RunPlugin(plugin://plugin.video.bobbi/?action=personal_catalog_manage&mode=batch)` |
-| 继续观看 | `ActivateWindow(Videos,plugin://plugin.video.bobbi/?action=continue_watching_menu,return)` |
+| 继续观看 | `RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_remote_page&section=watch)` |
 | 播放控制 | `ActivateWindow(VideoOSD)` |
 | 字幕延迟 | `Action(SubtitleDelay)` |
 | 音频延迟 | `Action(AudioDelay)` |
