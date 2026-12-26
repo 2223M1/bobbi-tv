@@ -622,7 +622,7 @@ def is_eligible_for_auto_play(
         return False
     if isinstance(source, OwnedFile):
         # The catalogue clips filenames at 160 characters.
-        if len(source.title) >= 160 or not indexed_transport or owned_target_fn is None:
+        if not source.reviewed or len(source.title) >= 160 or not indexed_transport or owned_target_fn is None:
             return False
         target = owned_target_fn(context["ids"], context["mode"], context.get("tv_data", {}))
         return source.match.get("target") == target

@@ -1,12 +1,12 @@
-"""Small local projection of explicitly matched, currently registered server files."""
+"""One indexed search over currently authorized files. Never opens a provider."""
 from collections import Counter
 import json
 import re
 
-from bobbi_core.catalog_query import REPLY_BYTES, opaque, wire
-from .catalog_routes import scope_key
-
-PROVIDERS = ('emby', 'jellyfin')
+from bobbi_core.catalog_query import REPLY_BYTES, VisibleSources, opaque, wire, work_id
+from bobbi_core.file_ref import PROVIDERS
+from bobbi_core.typed_ref import KINDS as PATH_KINDS
+from .catalog_routes import scope_key, scope_params
 
 
 def target_key(target):
@@ -24,76 +24,106 @@ def target_key(target):
     return key, season, episode
 
 
-def project(index, expected, target, names, *, file_id=None):
+def _variants(index, sources, target, *, file_id=None, owner=None):
     key, season, episode = target_key(target)
-    if expected['provider'] not in PROVIDERS:
-        raise ValueError('CATALOG_QUERY_INVALID')
-    result = dict(scope=scope_key(expected), items=[], truncated=False)
-    if not names:
+    result = dict(items=[], truncated=False)
+    if owner is not None:
+        result['scope'] = scope_key(owner)
+    if not sources.owners:
         return result
-    duplicates = Counter(label.strip().casefold() for label in names.values())
-    # Apply the directory allowlist before limiting. Removed/absent members
-    # of the same file must not acquire the live member's library label.
-    _, kind, tmdb = key.split(':')
-    # The work index is already partitioned by provider/account. The separate
-    # confirmed metadata predicate remains mandatory; a derived ID is no grant.
-    work = opaque(expected['provider'], expected['account_id'], kind, int(tmdb))
-    args = [expected['provider'], expected['account_id'], work, key, season, episode, *names]
+
+    args = []
+
+    def bind(value):
+        args.append(value)
+        return '?'
+
+    tables, memberships = sources.memberships(bind)
+    work = work_id(key)
+    args.extend((work, key, season, episode))
     clause = ''
+    if episode is not None:
+        clause += ' AND p.episode_id=?'
+        args.append(opaque(work, 'episode', season, episode))
     if file_id is not None:
-        clause = ' AND p.id=?'
+        clause += ' AND p.id=?'
         args.append(file_id)
+    # A work id only positions the index. Recheck its actual metadata, episode,
+    # state and registered memberships before limiting or exposing any labels.
     with index.lock:
         rows = index.db.execute(
-            'SELECT p.id,p.filename,o.ref,r.revision,r.mapping,m.source FROM catalog_rows p '
-            'JOIN objects o ON o.id=p.id JOIN reviews r ON r.file=p.id '
-            'JOIN memberships m ON m.file=p.id JOIN catalog_sources s ON s.source=m.source '
-            "WHERE p.provider=? AND p.account=? AND p.work_id=? AND p.metadata_key=? AND p.review_state='confirmed' "
-            'AND p.season IS ? AND p.episode IS ? AND m.available=1 AND s.active=1 '
-            'AND NOT EXISTS(SELECT 1 FROM file_supplements e WHERE e.file=p.id) AND m.source IN ('
-            + ','.join('?' for _ in names) + ')' + clause + ' ORDER BY p.id,m.source LIMIT 129', args)
-        grouped = {}
-        for i, row in enumerate(rows):
-            if i == 128:
-                result['truncated'] = True
-                break
-            item = grouped.get(row['id'])
-            if item is None:
-                ref = json.loads(row['ref'])
-                item = grouped[row['id']] = dict(file=row['id'], name=row['filename'][:160],
-                    size=ref['size'], version=(json.loads(row['mapping']).get('version') or '')[:80],
-                    stamp=opaque(ref, row['revision']), libraries={})
-            source = row['source']
-            label = names[source]
-            item['libraries'][source] = (label + ' · ' + source[:8].upper()
-                if duplicates[label.strip().casefold()] > 1 else label)
-        for item in grouped.values():
-            if len(wire(dict(result, items=result['items'] + [item]))) > REPLY_BYTES:
-                result['truncated'] = True
-                break
-            result['items'].append(item)
+            f'WITH {tables}, matches AS ('
+            'SELECT p.id,p.filename,p.review_state,r.revision,r.mapping,coalesce(o.ref,t.ref) AS ref,'
+            f'(SELECT group_concat(wm.source) {memberships}) AS libraries '
+            'FROM catalog_rows p JOIN reviews r ON r.file=p.id '
+            'LEFT JOIN objects o ON o.id=p.id LEFT JOIN typed_objects t ON t.id=p.id '
+            'WHERE p.work_id=? AND p.metadata_key=? AND p.season IS ? AND p.episode IS ? '
+            "AND p.review_state IN ('confirmed','auto_matched') "
+            'AND NOT EXISTS(SELECT 1 FROM file_supplements e WHERE e.file=p.id)' + clause +
+            ') SELECT * FROM matches WHERE libraries IS NOT NULL ORDER BY id LIMIT 129', args).fetchall()
+
+    repeated = Counter(label.strip().casefold() for label in sources.names.values())
+    remaining = REPLY_BYTES - len(wire(result))
+    for row in rows:
+        ids = sorted(row['libraries'].split(','))
+        ref = json.loads(row['ref'])
+        labels = {}
+        for source in ids:
+            label = sources.names[source]
+            if repeated[label.strip().casefold()] > 1:
+                label += ' · ' + source[:8].upper()
+            labels[source] = label
+        item = dict(file=row['id'], name=row['filename'][:160], size=ref['size'],
+                    version=(json.loads(row['mapping'] or '{}').get('version') or '')[:80],
+                    stamp=opaque(ref, row['revision'], row['review_state']), libraries=labels,
+                    reviewed=row['review_state'] == 'confirmed')
+        if owner is None:
+            item['route'] = scope_params(sources.owners[ids[0]])
+        remaining -= len(wire(item)) + bool(result['items'])
+        if remaining < 0 or len(result['items']) >= 128:
+            result['truncated'] = True
+            break
+        result['items'].append(item)
     return result
+
+
+def project(index, expected, target, names, *, file_id=None):
+    if expected.get('provider') not in PROVIDERS and expected.get('reference_kind') not in PATH_KINDS:
+        raise ValueError('CATALOG_QUERY_INVALID')
+    sources = VisibleSources(dict.fromkeys(names, expected), names, '')
+    return _variants(index, sources, target, file_id=file_id, owner=expected)
 
 
 def registered(catalog, expected):
     store = catalog._registry()
     try:
+        if expected.get('reference_kind') in PATH_KINDS:
+            source = store.get(expected['source_id'])
+            return {source.id: source.name} if source.kind == 'vfs' else {}
         return {r['id']: r['name'] for r in store.directories() if
                 (r['provider'], r['account_id']) == (expected['provider'], expected['account_id'])}
     finally:
         store.close()
 
 
-def discover(host, provider, target):
+def discover(host, target, provider=None):
     target_key(target)
-    if provider not in PROVIDERS:
-        raise ValueError('CATALOG_QUERY_INVALID')
-    expected = host._pans().accounts.snapshot(provider)
-    if not expected['authenticated']:
-        return dict(items=[], truncated=False)
+    if provider is not None:
+        # Existing invokers may still be completing a provider-specific search.
+        if provider not in PROVIDERS:
+            raise ValueError('CATALOG_QUERY_INVALID')
+        expected = host._pans().accounts.snapshot(provider)
+        if not expected['authenticated']:
+            return dict(items=[], truncated=False)
+        catalog = host._catalog()
+        return catalog.run_in_scope(expected, lambda: project(
+            catalog.index, expected, target, registered(catalog, expected)))
     catalog = host._catalog()
-    return catalog.run_in_scope(expected, lambda: project(catalog.index, expected, target,
-                                                        registered(catalog, expected)))
+    visible = catalog.visible_sources()
+    result = _variants(catalog.index, visible, target)
+    if result['items']:
+        catalog.visible_sources(stamp=visible.stamp)
+    return result
 
 
 def require_match(catalog, expected, file_id, proof):

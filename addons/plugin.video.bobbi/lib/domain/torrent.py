@@ -101,3 +101,4 @@ class TorrentStream:
 class OwnedFile(TorrentStream):
     indexed_params: dict = field(default_factory=dict)
     match: dict = field(default_factory=dict)
+    reviewed: bool = True

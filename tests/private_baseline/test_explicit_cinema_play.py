@@ -73,6 +73,8 @@ def test_auto_play_reuses_rank_evidence(window, monkeypatch):
     assert window._eligible_for_auto_play(source, context)
     identity.assert_called_once_with(source, context)
     resolution.assert_called_once()
+    source.reviewed = False  # Inferred associations still require a deliberate choice.
+    assert not window._eligible_for_auto_play(source, context)
 
 
 def owned(file_id):
@@ -289,13 +291,14 @@ def test_detail_through_real_search_and_native_picker(entry_filters, monkeypatch
     monkeypatch.setattr(prepared_sessions, 'capture', lambda *a, **kw: None)
     monkeypatch.setattr(native_support, 'available', lambda: True)
     monkeypatch.setattr(native_support, 'return_anchor_available', lambda: False)
-    monkeypatch.setattr(owned_sources, 'registered_providers', lambda *a: ('emby',))
+    monkeypatch.setattr(owned_sources, 'has_index', lambda *a: True)
     def call(action, body, **kw):
-        assert action == 'catalog_picker_variants'
+        assert action == 'catalog_picker_variants' and set(body) == {'target'}
         marker = '2024' if mode == 'movies' else 'S01E02'
         if extra:
             marker += '.' + extra
         return dict(scope='scope', truncated=False, items=[dict(file='one', name=f'Fixture.{marker}.1080p.mkv',
+                    route=dict(provider='emby', scope='scope'),
                     libraries={'1'*32: 'Library'}, version='version-a', size=2**30, stamp='stamp')])
     client = SimpleNamespace(read_snapshot=lambda: {'intent': 'fixture'})
     monkeypatch.setattr(playback_client, 'capture', lambda: client)

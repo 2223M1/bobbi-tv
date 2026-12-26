@@ -90,15 +90,19 @@ class VisibleSources:
             names[source] = self.names[source]
         return tuple(grouped.values())
 
-    def sql(self, bind):
-        """One allowlist for pages, variants and the public ownership overlay."""
+    def memberships(self, bind):
+        """SQL matching only the live memberships of the current catalog row."""
         values = ','.join('(' + ','.join(map(bind, row)) + ')' for row in self.permissions())
         prefix = 'visible(source,provider,account,namespace,generation) AS (VALUES ' + values + ')'
-        visible = ('EXISTS(SELECT 1 FROM memberships wm JOIN catalog_sources ws ON ws.source=wm.source '
+        visible = ('FROM memberships wm JOIN catalog_sources ws ON ws.source=wm.source '
                    'JOIN visible v ON v.source=wm.source WHERE wm.file=p.id AND wm.available=1 AND ws.active=1 '
                    'AND v.provider=p.provider AND v.account=p.account AND (v.namespace IS NULL OR v.namespace=p.namespace) '
-                   "AND (v.provider!='network_path' OR v.generation=p.authority_generation))")
+                   "AND (v.provider!='network_path' OR v.generation=p.authority_generation)")
         return prefix, visible
+
+    def sql(self, bind):
+        prefix, memberships = self.memberships(bind)
+        return prefix, f'EXISTS(SELECT 1 {memberships})'
 
 
 def parameters(value):

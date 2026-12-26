@@ -5,7 +5,7 @@ from bobbi_core.library_labels import ref, visible_name
 from bobbi_core.search_completion import SearchCompletion, SearchResults
 from lib.domain.torrent import OwnedFile, catalog_identity
 
-LABELS = {'emby': 'Emby', 'jellyfin': 'Jellyfin'}
+PATH_LABELS = {'local_path': '本地', 'network_path': 'NAS', 'mounted_path': 'CD2'}
 
 
 def target_for(ids, mode, tv):
@@ -21,35 +21,38 @@ def target_for(ids, mode, tv):
     return dict(key='tmdb:tv:' + tmdb, season=int(se), episode=int(ep))
 
 
-def registered_providers(binding):
-    from bobbi_platform.libraries import Registry
-    path = binding.root() / 'libraries.sqlite3'
-    if not path.is_file():
-        return ()
-    store = Registry(path, read_only=True, timeout=.1)
+def has_index(binding):
+    # No owner startup or SQLite opens on a device with no personal index.
     try:
-        registered = {row['provider'] for row in store.directories()}
-    finally:
-        store.close()
-    binding.require_current()
-    return tuple(p for p in LABELS if p in registered)
+        root = binding.root()
+        return ((root / 'media-index.sqlite3').is_file()
+                and (root / 'libraries.sqlite3').is_file() and binding.is_current())
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 def candidates(transport, provider, target):
-    page = transport[2]('catalog_picker_variants', dict(provider=provider, target=target), timeout=2)
+    from bobbi_platform.pan_accounts import ALL_NAMES
+    query = dict(target=target)
+    if provider is not None:
+        query['provider'] = provider
+    page = transport[2]('catalog_picker_variants', query, timeout=2)
     rows = []
     identity = catalog_identity(target['key'].rsplit(':', 1)[1],
                                 'tv' if target['episode'] is not None else 'movies',
                                 target['season'], target['episode'])
     for record in page['items']:
-        params = dict(provider=provider, scope=page['scope'], object_id=record['file'])
-        labels = {ref('owned:' + provider, k): (visible_name(v) or '片库 ' + k[:8]) + ' · ' + LABELS[provider]
+        route = record.get('route') or dict(provider=provider, scope=page['scope'])
+        kind = route.get('provider') or route.get('reference_kind', 'mounted_path')
+        label = ALL_NAMES.get(kind) or PATH_LABELS[kind]
+        labels = {ref('owned:' + kind, k): (visible_name(v) or '片库 ' + k[:8]) + ' · ' + label
                   for k, v in record['libraries'].items()}
         proof = dict(target=dict(target), stamp=record['stamp'], libraries=sorted(record['libraries']))
-        rows.append(OwnedFile(type='Direct', indexer=LABELS[provider], provider=LABELS[provider],
-            guid='owned:' + provider + ':' + page['scope'] + ':' + record['file'],
+        rows.append(OwnedFile(type='Direct', indexer=label, provider=label,
+            guid='owned:' + kind + ':' + route['scope'] + ':' + record['file'],
             title=record['name'], size=record['size'], sourceReleaseNote=record['version'],
-            sourceLibraries=labels, catalogIdentity=identity, indexed_params=params, match=proof))
+            sourceLibraries=labels, catalogIdentity=identity, indexed_params=dict(route, object_id=record['file']),
+            match=proof, reviewed=record.get('reviewed', True)))
     return SearchResults(rows, SearchCompletion(planned=1, succeeded=1, truncated=int(page['truncated'])))
 
 

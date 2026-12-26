@@ -1,5 +1,7 @@
 """Registered path lanes inside the existing CatalogService/index/worker owner."""
 from collections import OrderedDict
+from copy import deepcopy
+from dataclasses import dataclass, field
 from threading import Event
 import time
 
@@ -7,6 +9,25 @@ from bobbi_core import typed_ref
 from bobbi_core.media_library_index import identifier
 from .scan_sources import MountedPort, LocalPort
 from .network_sources import NetworkPort
+
+
+@dataclass
+class _Selection:
+    """A single request, carried unchanged from admission through final verification."""
+    authority: dict
+    object_id: str
+    intent: str
+    match: object
+    cancelled: Event = field(default_factory=Event)
+    reference: dict = None
+    expires: float = 0
+
+    def check(self, owner):
+        if self.cancelled.is_set():
+            raise ValueError('CATALOG_SELECTION_CANCELLED')
+        if self.match is not None:
+            from .catalog_picker import require_match
+            require_match(owner, self.authority, self.object_id, self.match)
 
 
 class MountedCatalog:
@@ -91,10 +112,10 @@ class MountedCatalog:
             request = identifier(body['request_id'])
             with self.owner.lock:
                 prior = self.attempts.get(request)
-                if prior and (prior[0]['source_id'] != body['source_id'] or prior[0]['reference_kind'] != kind):
+                if prior and (prior.authority['source_id'] != body['source_id'] or prior.authority['reference_kind'] != kind):
                     raise ValueError('CATALOG_REFERENCE_INVALID')
                 if prior:
-                    prior[2].set()
+                    prior.cancelled.set()
                 self.cancelled[request] = body['source_id']
                 while len(self.cancelled) > 128:
                     self.cancelled.popitem(last=False)
@@ -154,7 +175,7 @@ class MountedCatalog:
         authority = self.authority(body['source_id'], kind)
         if action == 'catalog_mount_scan' and not args:
             return self.owner.start_mounted_scan(authority)
-        if action == 'catalog_mount_prepare' and set(args) == {'object_id', 'request_id', 'intent'}:
+        if action == 'catalog_mount_prepare' and set(args) - {'picker_match'} == {'object_id', 'request_id', 'intent'}:
             return self.prepare(authority, **args)
         if action == 'catalog_mount_verify' and set(args) == {'object_id', 'request_id'}:
             with self.owner.lock:
@@ -163,11 +184,11 @@ class MountedCatalog:
             return dict(valid=True)
         raise ValueError('CATALOG_ACTION_INVALID')
 
-    def prepare(self, authority, object_id, request_id, intent):
+    def prepare(self, authority, object_id, request_id, intent, picker_match=None):
         port = self.port_for(authority)
         identifier(object_id, 64)
         identifier(request_id)
-        if intent not in ('play', 'play_from_start'):
+        if intent not in ('play', 'play_from_start') or (picker_match is not None and intent != 'play'):
             raise ValueError('CATALOG_ACTION_INVALID')
         with self.owner.play_lock:
             self.live()
@@ -177,21 +198,22 @@ class MountedCatalog:
                     raise ValueError('CATALOG_SELECTION_CANCELLED')
                 prior = self.attempts.get(request_id)
                 if prior:
-                    if (prior[0], prior[1], prior[4]) != (authority, object_id, intent):
+                    if (prior.authority, prior.object_id, prior.intent, prior.match) != (
+                            authority, object_id, intent, picker_match):
                         raise ValueError('CATALOG_REQUEST_REUSED')
-                    if prior[2].is_set():
-                        raise ValueError('CATALOG_SELECTION_CANCELLED')
-                    if not prior[3]:
+                    prior.check(self.owner)
+                    if prior.reference is None:
                         raise ValueError('CATALOG_RECHECK_INCOMPLETE')
                     return dict(ticket=request_id)  # Never remint after claim.
-                cancelled = Event()
-                self.attempts[request_id] = (authority, object_id, cancelled, False, intent)
+                record = _Selection(authority, object_id, intent, deepcopy(picker_match))
+                self.attempts[request_id] = record
                 while len(self.attempts) > 128:
-                    self.attempts.popitem(last=False)
+                    self.attempts.popitem(last=False)[1].cancelled.set()
+            record.check(self.owner)
             reference = self.owner.index.trusted_mounted_file(authority, object_id)
             # Match a bounded, freshly enumerated original directory, then
             # check stat again. No by-ID/stat-only shortcut to a selection.
-            with port.open_scan(authority, cancelled, seconds=24, max_pages=8, max_items=160) as session:
+            with port.open_scan(authority, record.cancelled, seconds=24, max_pages=8, max_items=160) as session:
                 selected = port.select_reference(authority, reference, session, self.live,
                                                  allow_changed=intent == 'play_from_start')
                 session.check()
@@ -201,8 +223,10 @@ class MountedCatalog:
                     def publish_selection():
                         if intent == 'play_from_start':
                             self.owner.index.observe_mounted(authority, selected)
-                        self.tickets[request_id] = (time.monotonic() + 120, authority, selected, cancelled)
-                        self.attempts[request_id] = (authority, object_id, cancelled, True, intent)
+                        record.check(self.owner)
+                        record.reference = selected
+                        record.expires = time.monotonic() + 120
+                        self.tickets[request_id] = record
                         while len(self.tickets) > 32:
                             self.tickets.popitem(last=False)
                     port.publish(authority, publish_selection)
@@ -210,20 +234,21 @@ class MountedCatalog:
 
     def verify_record(self, record, authority=None, object_id=None):
         self.live()
-        if record is None or time.monotonic() >= record[0] or record[3].is_set():
+        if record is None or time.monotonic() >= record.expires or record.cancelled.is_set():
             raise ValueError('CATALOG_PLAY_EXPIRED')
-        if authority is not None and record[1] != authority or object_id is not None and record[2]['id'] != object_id:
+        if ((authority is not None and record.authority != authority)
+                or (object_id is not None and record.object_id != object_id)):
             raise ValueError('CATALOG_REFERENCE_INVALID')
-        self.port_for(record[1]).stat_by_reference(record[1], record[2], self.live)
-        if record[3].is_set():
-            raise ValueError('CATALOG_SELECTION_CANCELLED')
+        self.port_for(record.authority).stat_by_reference(record.authority, record.reference, self.live)
+        self.live()
+        record.check(self.owner)
         return record
 
     def claim(self, ticket, kind='mounted_path'):
         identifier(ticket)
         with self.owner.lock:
             record = self.tickets.get(ticket)
-            if record is not None and record[1]['reference_kind'] != kind:
+            if record is not None and record.authority['reference_kind'] != kind:
                 raise ValueError('CATALOG_REFERENCE_INVALID')
             record = self.tickets.pop(ticket, None)
         self.verify_record(record)
@@ -233,13 +258,13 @@ class MountedCatalog:
                 self.claims[ticket] = record
                 while len(self.claims) > 32:
                     self.claims.popitem(last=False)
-            self.port_for(record[1]).publish(record[1], publish_claim)
-        reference = record[2]
+            self.port_for(record.authority).publish(record.authority, publish_claim)
+        reference = record.reference
         return dict(source_id=reference['source_id'], object_id=reference['id'], relative=reference['relative'],
                     title=reference['name'], identity=typed_ref.digest(reference), resume_supported=False)
 
     def close(self):
-        for authority, object_id, cancelled, completed, intent in self.attempts.values():
-            cancelled.set()
+        for record in self.attempts.values():
+            record.cancelled.set()
         self.tickets.clear()
         self.claims.clear()

@@ -448,7 +448,12 @@ def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, 
             control_snapshot=None, return_window_id=None, request_sink=None):
     """Reserve explicit user intent before IO; the index itself grants no playback right."""
     if params.get('source'):
-        return mounted(params)
+        if single is None:
+            return mounted(params)
+        if set(single) != {'picker_match'} or not isinstance(single.get('picker_match'), dict):
+            return False
+        return mounted(params, handle=-1, transport=transport, picker_match=single['picker_match'],
+                       playback_adapter=playback_adapter, control_snapshot=control_snapshot, request_sink=request_sink)
     import xbmcgui
     from uuid import uuid4
     from lib.utils.views.personal_catalog import account_for
@@ -525,6 +530,7 @@ def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, 
 
 
 MOUNTED_MESSAGES = {
+    'CATALOG_SINGLE_CHANGED': '片库文件或作品关联已变化，请重新搜索后再选择。',
     'CATALOG_NETWORK_INCOMPLETE': '网络目录的文件列表不完整，请回原目录选择。',
     'CATALOG_NETWORK_METADATA_REQUIRED': '网络目录缺少文件大小或精确修改时间，请回原目录选择。',
     'CATALOG_CURSOR_STALE': '片库已更新，请返回刷新后继续。',
@@ -537,9 +543,12 @@ MOUNTED_MESSAGES = {
 }
 
 
-def _reserve_mounted(request, source_id, object_id, rpc):
+def _reserve_mounted(request, source_id, object_id, rpc, *, adapter=None, snapshot=None):
     """Reuse the resident selection barrier, never claim native AV ownership."""
-    snapshot = rpc('playback', dict(operation='snapshot'), timeout=2)
+    if snapshot is None:
+        snapshot = rpc('playback', dict(operation='snapshot'), timeout=2)
+    if adapter is not None and snapshot.get('adapter', 'native') != adapter:
+        raise ValueError('CATALOG_SELECTION_CANCELLED')
     if snapshot.get('adapter') == 'standard':
         # A real, possibly unauthenticated Host scope guards this lifecycle.
         # It is not a CD2 credential and no second cloud login is required.
@@ -576,7 +585,8 @@ def _cancel_owner(request, rpc):
     rpc('playback', body, timeout=2)
 
 
-def mounted(params, handle=None, rpc=None):
+def mounted(params, handle=None, rpc=None, *, transport=_CAPTURE_PLAYBACK, picker_match=None,
+            playback_adapter=None, control_snapshot=None, request_sink=None):
     import sys
     from uuid import uuid4
     from lib.utils.views.personal_catalog import mounted_for, _profile_rpc
@@ -591,6 +601,8 @@ def mounted(params, handle=None, rpc=None):
     from bobbi_platform.libraries import joined_path
     from bobbi_platform.kodi import standard_handoff
     request = uuid4().hex
+    if isinstance(request_sink, dict):
+        request_sink['request_id'] = request
     window = xbmcgui.Window(10000)
     progress, monitor = xbmcgui.DialogProgress(), xbmc.Monitor()
     handoff = None
@@ -606,18 +618,28 @@ def mounted(params, handle=None, rpc=None):
     prefix = action_prefix(params.get('reference_kind', 'mounted_path'))
     source_label = {'catalog_local_': '本地目录', 'catalog_network_': '网络目录（实验）'}.get(prefix, 'CD2')
     try:
-        if supplied_rpc is None or params.get('reference_kind') == 'network_path':
+        if picker_match is not None:
+            if transport is _CAPTURE_PLAYBACK or not transport or not transport[0]:
+                return False
+            binding, _, rpc = transport
+            binding.require_current()
+        elif supplied_rpc is None or params.get('reference_kind') == 'network_path':
             binding, rpc = _profile_rpc(supplied_rpc)
         expected = mounted_for(params, rpc)
-        if not xbmcgui.Dialog().yesno('从头播放当前文件？',
-                '旧进度会保留，本次不续播。'):
+        if picker_match is None and not xbmcgui.Dialog().yesno(
+                '从头播放当前文件？', '旧进度会保留，本次不续播。'):
             return
         window.setProperty('bobbi.portable_selection', request)
         progress.create('准备从头播放 · ' + source_label, _cancel_hint())
         selection_attempted = True
-        selection = _reserve_mounted(request, source_id, object_id, rpc)
-        ticket = _wait_result(prefix + 'prepare', dict(request_scope(expected), object_id=object_id,
-            request_id=request, intent='play_from_start'), 28, progress, current, rpc)['ticket']
+        selection = _reserve_mounted(request, source_id, object_id, rpc,
+                                     adapter=playback_adapter, snapshot=control_snapshot)
+        body = dict(request_scope(expected), object_id=object_id, request_id=request, intent='play_from_start')
+        if picker_match is not None:
+            # The picker identified an exact edition. A replacement at the same
+            # path requires a new selection, even when starting from zero.
+            body.update(intent='play', picker_match=picker_match)
+        ticket = _wait_result(prefix + 'prepare', body, 28, progress, current, rpc)['ticket']
         if ticket != request or not current() or not _owner_current(selection, rpc):
             raise ValueError('CATALOG_SELECTION_CANCELLED')
         selected = _wait_result(prefix + 'claim', dict(ticket=ticket), 28, progress, current, rpc)
@@ -645,8 +667,9 @@ def mounted(params, handle=None, rpc=None):
         result = handoff.submit(selected['identity'], dict(url=url, title=selected['title'], _mounted_path=True))
         if not result['opened']:
             raise ValueError('CATALOG_SELECTION_CANCELLED')
+        return True
     except (ValueError, OSError, RuntimeError, KeyError, TypeError) as error:
-        if handoff is None or handoff.state in ('selected', 'cancelled'):
+        if handle >= 0 and (handoff is None or handoff.state in ('selected', 'cancelled')):
             xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
         failure = str(error)
     finally:

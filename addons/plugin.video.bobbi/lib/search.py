@@ -1209,14 +1209,8 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
         nonlocal identity_state
         phase('SETUP_BEGIN')
         transport = getattr(session, 'indexed_transport', None)
-        if owned_target and transport and transport[0]:
-            try:
-                providers = owned_sources.registered_providers(binding)
-            except (ValueError, OSError, RuntimeError):
-                providers = ()
-            for provider in providers:
-                manager.submit_task(owned_sources.LABELS[provider], 'owned-' + provider,
-                    owned_sources.candidates, transport, provider, owned_target)
+        if owned_target and transport and transport[0] and owned_sources.has_index(binding):
+            manager.submit_task('我的片库', 'owned-files', owned_sources.candidates, transport, None, owned_target)
         if active_local_providers:
             if not local_live(manager):
                 return
