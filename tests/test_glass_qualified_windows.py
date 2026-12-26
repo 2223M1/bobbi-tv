@@ -579,6 +579,8 @@ def test_only_manifest_listed_dialog_receives_its_own_modal_frame(qualified_rend
     home = s.gui.Window
     props = {'xmlfile': 'special://home/addons/' + filename}
     dialog = SimpleNamespace(getProperty=props.get, setProperty=props.__setitem__)
+    sys.modules['xbmc'].getInfoLabel = lambda key: (
+        props['xmlfile'] if key == 'Window(13002).Property(xmlfile)' else 'resource.language.en_gb')
     s.gui.Window = lambda wid: dialog if wid == 13002 else home(wid)
     assert DRAW_MODE not in props
     for count in (12, 13):
@@ -627,3 +629,16 @@ def test_video_osd_uses_its_own_scene_instead_of_a_hidden_navigation_bar():
     assert screen.find(".//include[.='LGBarrierScene']") is not None
     chips = screen.findall(".//include[@content='GlassCapsule']")
     assert chips and all(x.findtext("param[@name='optics']") == 'bobbi/glass/lg-osd-pill.png' for x in chips)
+
+
+def test_disposed_modal_is_never_opened_just_to_clear_its_draw_mode(qualified_renderer):
+    s = qualified_renderer
+    s.live()
+    modal_id = 13001
+    s.watch.modal = (10000, modal_id, next(iter(gs._modal_paths())))
+    home = s.gui.Window
+    s.gui.Window = lambda n: pytest.fail('Kodi logs a stale Window lookup') if n == modal_id else home(n)
+    sys.modules['xbmc'].getInfoLabel = lambda _: ''
+    s.surface[:] = 10000, 9999
+    s.tick()
+    assert s.watch.modal is None

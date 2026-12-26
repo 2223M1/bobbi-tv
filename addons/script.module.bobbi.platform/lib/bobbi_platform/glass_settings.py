@@ -404,11 +404,14 @@ def _modal_paths():
     return frozenset(data['modal_dialogs'])
 
 
-def _modal_path(gui, window_id):
+def _modal_path(window_id):
     if type(window_id) is not int or not 13000 <= window_id < 13100:
         return None
     try:
-        xml = gui.Window(window_id).getProperty('xmlfile') or ''
+        # A cancelled Python dialog may have disappeared since the last
+        # frame. Kodi logs an exception even for a caught Window(id) lookup.
+        import xbmc
+        xml = xbmc.getInfoLabel(f'Window({window_id}).Property(xmlfile)') or ''
         for prefix in ('special://home/addons/', '/storage/.kodi/addons/'):
             if xml.startswith(prefix) and xml[len(prefix):] in _modal_paths():
                 return xml[len(prefix):]
@@ -538,7 +541,7 @@ class RendererWatch:
                 import xbmc
                 if xbmc.getCondVisibility(_SETTINGS_NAV) is True:
                     return base, dialog, 'navigation'
-            modal = _modal_path(gui, base if dialog in (-1, 0, 9999) else dialog)
+            modal = _modal_path(base if dialog in (-1, 0, 9999) else dialog)
             return (base, dialog, modal) if modal else (base, dialog)
         except (AttributeError, RuntimeError):
             return None
@@ -651,14 +654,14 @@ class RendererWatch:
         # handle past its lifetime, or clear a different dialog reusing the ID.
         if self.modal and self.modal != surface:
             previous = _modal_window(self.modal)
-            if _modal_path(gui, previous) == self.modal[2]:
+            if _modal_path(previous) == self.modal[2]:
                 try:
                     gui.Window(previous).setProperty(PROP_DRAW_MODE, '')
                 except RuntimeError:
                     pass
             self.modal = None
         current = _modal_window(surface)
-        if current is not None and _modal_path(gui, current) == surface[2]:
+        if current is not None and _modal_path(current) == surface[2]:
             try:
                 _GlassWindowState(gui.Window(current)).set_if_changed(PROP_DRAW_MODE, mode)
                 self.modal = surface
