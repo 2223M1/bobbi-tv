@@ -24,7 +24,7 @@ def test_every_hero_field_requires_the_current_rail(slots, name):
         document.pop('spaces')
         document['rails'] = [{key: value for key, value in row.items()
                               if key not in ('label_id', 'title_en')}
-                             for row in document['rails']]
+                             for row in document['rails'] if row['route'] != 'pinned']
     tree = ET.fromstring(generator.render_hero(document))
     variable = tree.find(f"variable[@name='{name}']")
     assert variable is not None

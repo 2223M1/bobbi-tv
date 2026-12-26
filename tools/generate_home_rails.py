@@ -188,7 +188,8 @@ def validate(spec, *, root=ROOT):
             raise ValueError('Unreviewed rail content limit')
         if type(rail['preloaditems']) is not int or rail['preloaditems'] != 2:
             raise ValueError('Unreviewed rail preload budget')
-        route_path(rail)
+        if route_path(rail) is None and not spec.get('slot_preferences'):
+            raise ValueError('Pinned rows require slot preferences')
         keys.add(key)
         ids.add(control_id)
 
@@ -288,7 +289,7 @@ def _pin_feeds(feed, rail, enabled, revision):
         ('server', main + 'emby_rail&$INFO[Skin.String(' + pin + 'Query)]' + revision),
         ('library', library + 'home_browse&source=$INFO[Skin.String(' + pin + 'Query)]'),
         ('drives', library + 'home_drives'),
-        ('wall', main + 'personal_catalog&wall=1&view=works&sort=recent_added' + revision),
+        ('wall', main + 'personal_catalog&wall=1&mode=rail&view=works&sort=recent_added' + revision),
         ('collection', main + 'handle_collection_details&collection_id=$INFO[Skin.String(' + pin + 'Query)]&rail=' + rail['key']),
     ):
         _value(feed, target, f'{enabled} + String.IsEqual(Skin.String({pin}Kind),{kind})')
@@ -316,6 +317,11 @@ def _rank_labels(doc, rows, rails):
     the preceding slots matched' into every Up, Down and preview predicate.
     No Python runs on navigation. An unbound pin creates no controls at all.
     """
+    # With no overrides the first seven rows can use slots 1..7 directly.
+    # Do not walk the entire custom permutation to reach the default tail.
+    ET.SubElement(doc, 'expression', name='BobbiDefaultRailOrder').text = ' + '.join(
+        f'String.IsEmpty(Skin.String(BobbiRailSlot{slot}))' for slot in range(1, len(rails) + 1)
+    )
     template = ET.SubElement(doc, 'include', name='HomeRailRank')
     for param in ('id', 'rank'):
         ET.SubElement(template, 'param', name=param)
@@ -327,6 +333,7 @@ def _rank_labels(doc, rows, rails):
         name = f'BobbiRailRank_{cid}'
         var = ET.SubElement(doc, 'variable', name=name)
         _value(var, 0, f'!$EXP[BobbiRailAvailable_{cid}]')
+        _value(var, fallback - len(rails), '$EXP[BobbiDefaultRailOrder]')
         if rail['key'] == 'continue_watching':
             # Old profiles could keep only the server row. Its position wins
             # until the first explicit save rewrites the normalized order.

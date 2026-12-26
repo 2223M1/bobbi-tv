@@ -160,7 +160,8 @@ def test_private_detail_version_action_preserves_scope_and_filters(catalog, kind
     assert button.findtext('visible') == '$EXP[DetailHasVersions]'
     navigation = button.find("include[@content='DetailInlineTab']")
     assert navigation.findtext("param[@name='pane']") == 'versions'
-    assert navigation.findtext("param[@name='target']") == '$INFO[ListItem.Property(Bobbi.Catalog.Variants)]'
+    feed = ET.parse(skin_dir/'Includes_Views.xml').find("variable[@name='DetailInlineFeed']")
+    assert feed[0].text.startswith('$INFO[ListItem.Property(Bobbi.Catalog.Variants)]')
     native_version = [row for row in tree.findall(".//include[@content='TextPill']")
                       if any(param.attrib.get('name') == 'id' and param.text == '14' for param in row)]
     assert len(native_version) == 1 and 'ListItem.DBID' in ET.tostring(native_version[0], encoding='unicode')

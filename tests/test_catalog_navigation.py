@@ -38,12 +38,14 @@ def detail_actions(identifier):
 
 
 def selected_actions(identifier, *, videos, folder=True, bobbi=True, library=False, active=True,
-                     ready=False, loading=False, allowed=True):
+                     ready=False, loading=False, allowed=True, retry=False):
     values = {'true': True, 'Window.IsVisible(videos)': videos, 'ListItem.IsFolder': folder,
               'String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/)': bobbi,
               'String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi.library/)': library,
               '$EXP[DetailVersions]': active, '$EXP[DetailCast]': active, '$EXP[DetailRelated]': active,
               '$EXP[DetailInlineReady]': ready, 'Container(9880).IsUpdating': loading,
+              '$EXP[DetailInlineEmpty]': not ready and not loading,
+              'String.IsEmpty(Window(movieinformation).Property(Bobbi.Detail.Retry))': not retry,
               'Integer.IsGreater(Container(9880).NumItems,0)': ready,
               '$EXP[DetailInlineTarget]': allowed, '$EXP[DetailInlineLeaf]': allowed and not folder,
               'Container(9880).ListItem.IsFolder': folder}
@@ -56,9 +58,12 @@ def selected_actions(identifier, *, videos, folder=True, bobbi=True, library=Fal
 @pytest.mark.parametrize('identifier, pane', [('985', 'versions'), ('984', 'cast'), ('988', 'related')])
 def test_first_click_expands_inline_loading_cannot_navigate_and_second_click_enters_ready_list(identifier, pane):
     assert selected_actions(identifier, videos=True, active=False) == [
+        'ClearProperty(Bobbi.Detail.Retry,movieinformation)',
         f'SetProperty(Bobbi.Detail.Pane,{pane},movieinformation)']
     assert selected_actions(identifier, videos=True, loading=True) == ['noop']
     assert selected_actions(identifier, videos=True, ready=True) == ['SetFocus(9880)']
+    assert selected_actions(identifier, videos=True) == ['SetProperty(Bobbi.Detail.Retry,1,movieinformation)']
+    assert selected_actions(identifier, videos=True, retry=True) == ['ClearProperty(Bobbi.Detail.Retry,movieinformation)']
 
 
 def test_inline_selection_captures_native_card_and_drops_untrusted_targets():
@@ -73,9 +78,7 @@ def test_inline_selection_captures_native_card_and_drops_untrusted_targets():
 
 @pytest.mark.parametrize('identifier,source', [
     ('981', '$INFO[ListItem.FilenameAndPath]'),
-    ('9880', '$INFO[Container(9880).ListItem.FilenameAndPath]'),
-    ('985', '$INFO[ListItem.Property(Bobbi.Catalog.Variants)]'),
-    ('984', '$INFO[ListItem.Property(Bobbi.Relationships)]')])
+    ('9880', '$INFO[Container(9880).ListItem.FilenameAndPath]')])
 @pytest.mark.parametrize('videos', [True, False])
 def test_detail_navigation_captures_then_closes_then_navigates_without_replacing_history(identifier, source, videos):
     # Kodi selects conditions before dispatch; it resolves each action's labels

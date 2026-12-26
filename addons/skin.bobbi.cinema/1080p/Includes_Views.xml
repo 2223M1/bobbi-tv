@@ -125,6 +125,7 @@
   <!-- Only the pressed tab supplies a directory. No work runs on focus or dialog open. -->
   <expression name="DetailInlineOpen">!String.IsEmpty(Window(movieinformation).Property(Bobbi.Detail.Pane))</expression>
   <expression name="DetailInlineReady">$EXP[DetailInlineOpen] + !Container(9880).IsUpdating + Integer.IsGreater(Container(9880).NumItems,0)</expression>
+  <expression name="DetailInlineEmpty">$EXP[DetailInlineOpen] + !Container(9880).IsUpdating + !Integer.IsGreater(Container(9880).NumItems,0)</expression>
   <expression name="DetailInlineTarget">$EXP[DetailInlineReady] + String.StartsWith(Container(9880).ListItem.FilenameAndPath,plugin://plugin.video.bobbi/?action=)</expression>
   <expression name="DetailInlineLeaf">$EXP[DetailInlineTarget] + !Container(9880).ListItem.IsFolder</expression>
   <expression name="DetailNativeCast">!$EXP[DetailInlineOpen] + Integer.IsGreater(Container(50).NumItems,0)</expression>
@@ -134,9 +135,9 @@
   <expression name="DetailCast">String.IsEqual(Window(movieinformation).Property(Bobbi.Detail.Pane),cast)</expression>
   <expression name="DetailRelated">String.IsEqual(Window(movieinformation).Property(Bobbi.Detail.Pane),related)</expression>
   <variable name="DetailInlineFeed">
-    <value condition="$EXP[DetailVersions] + $EXP[DetailHasVersions]">$INFO[ListItem.Property(Bobbi.Catalog.Variants)]</value>
-    <value condition="$EXP[DetailCast] + $EXP[DetailHasRelationships]">$INFO[ListItem.Property(Bobbi.Relationships)]&amp;pane=cast</value>
-    <value condition="$EXP[DetailRelated] + $EXP[DetailHasRelationships]">$INFO[ListItem.Property(Bobbi.Relationships)]&amp;pane=related</value>
+    <value condition="$EXP[DetailVersions] + $EXP[DetailHasVersions]">$INFO[ListItem.Property(Bobbi.Catalog.Variants)]$INFO[Window(movieinformation).Property(Bobbi.Detail.Retry),&amp;retry=]</value>
+    <value condition="$EXP[DetailCast] + $EXP[DetailHasRelationships]">$INFO[ListItem.Property(Bobbi.Relationships)]&amp;pane=cast$INFO[Window(movieinformation).Property(Bobbi.Detail.Retry),&amp;retry=]</value>
+    <value condition="$EXP[DetailRelated] + $EXP[DetailHasRelationships]">$INFO[ListItem.Property(Bobbi.Relationships)]&amp;pane=related$INFO[Window(movieinformation).Property(Bobbi.Detail.Retry),&amp;retry=]</value>
   </variable>
   <variable name="DetailInlineOrigin">
     <value condition="$EXP[DetailVersions] + Control.IsVisible(985)">985</value>
@@ -157,16 +158,15 @@
   <include name="DetailInlineTab">
     <param name="pane" />
     <param name="active" />
-    <param name="target" />
     <definition>
+      <onclick condition="!$PARAM[active]">ClearProperty(Bobbi.Detail.Retry,movieinformation)</onclick>
       <onclick condition="!$PARAM[active]">SetProperty(Bobbi.Detail.Pane,$PARAM[pane],movieinformation)</onclick>
       <onclick condition="$PARAM[active] + $EXP[DetailInlineReady]">SetFocus(9880)</onclick>
       <onclick condition="$PARAM[active] + Container(9880).IsUpdating">noop</onclick>
-      <!-- Empty or failed widget. An explicit retry can use the full directory. -->
-      <include content="DetailFolderNavigation">
-        <param name="condition">$PARAM[active] + !Container(9880).IsUpdating + !Integer.IsGreater(Container(9880).NumItems,0)</param>
-        <param name="target">$PARAM[target]</param>
-      </include>
+      <!-- Alternate between two URLs only on explicit retry. Loading and
+           Back leave the original dialog, selection and directory untouched. -->
+      <onclick condition="$PARAM[active] + $EXP[DetailInlineEmpty] + String.IsEmpty(Window(movieinformation).Property(Bobbi.Detail.Retry))">SetProperty(Bobbi.Detail.Retry,1,movieinformation)</onclick>
+      <onclick condition="$PARAM[active] + $EXP[DetailInlineEmpty] + !String.IsEmpty(Window(movieinformation).Property(Bobbi.Detail.Retry))">ClearProperty(Bobbi.Detail.Retry,movieinformation)</onclick>
       <onback condition="$EXP[DetailInlineOpen]">ClearProperty(Bobbi.Detail.Pane,movieinformation)</onback>
     </definition>
   </include>
@@ -193,7 +193,7 @@
           <left>24</left><top>19</top><width>368</width><height>40</height>
           <label>$INFO[ListItem.Label]</label>
           <font>Head30</font><textcolor>text</textcolor><aligny>center</aligny>
-          <scroll>$PARAM[focused] + !Skin.HasSetting(BobbiReduceMotion)</scroll>
+          <include condition="Skin.HasSetting(BobbiReduceMotion)">MotionLabelStill</include>
         </control>
         <control type="textbox">
           <left>24</left><top>70</top><width>368</width><height>122</height>
@@ -223,7 +223,7 @@
           <left>-8</left><top>226</top><width>160</width><height>32</height>
           <label>$INFO[ListItem.Label]</label>
           <font>Card24</font><textcolor>text</textcolor><align>center</align><aligny>center</aligny>
-          <scroll>$PARAM[focused] + !Skin.HasSetting(BobbiReduceMotion)</scroll>
+          <include condition="Skin.HasSetting(BobbiReduceMotion)">MotionLabelStill</include>
         </control>
       </control>
     </definition>
@@ -1105,7 +1105,7 @@
           <left>-20</left><top>172</top><width>192</width><height>28</height>
           <label>$INFO[ListItem.Label]</label>
           <font>Card26</font><textcolor>E6F5F5F7</textcolor><align>center</align><aligny>center</aligny>
-          <scroll>$PARAM[focused]</scroll>
+          <include condition="Skin.HasSetting(BobbiReduceMotion)">MotionLabelStill</include>
         </control>
         <control type="label">
           <left>-20</left><top>200</top><width>192</width><height>24</height>
