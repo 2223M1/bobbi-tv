@@ -1,5 +1,5 @@
 """One real renderer for native and typed scopes; metadata has no file authority."""
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from copy import deepcopy
 import importlib.util
@@ -381,3 +381,30 @@ def test_rendered_source_name_has_no_authority_and_scan_rechecks_the_local_label
     assert len(calls) == 1 and 'Office ［CR］ Films' in calls[0]
     assert str(source.location) not in calls[0]
     assert all(not cmd.endswith('_scan') for cmd, _ in mounted_ui.calls)
+
+
+def test_personal_page_groups_public_lookups_and_never_sends_private_names(catalog, monkeypatch):
+    opened, queued, calls = [], [], []
+    @contextmanager
+    def catalog_page(works):
+        opened.append(list(works))
+        yield
+    def apply(item, identifier, mode, **kw):
+        calls.append((mode,identifier))
+    monkeypatch.setitem(sys.modules, 'lib.clients.tmdb.frontend_metadata', SimpleNamespace(
+        apply=apply, catalog_page=catalog_page, flush=lambda:queued.append('sent')))
+    cards = [card(metadata_key=key) for key in (
+        'tmdb:tv:123','tmdb:tv:123','tmdb:movie:47','tmdb:tv:123&hidden=Test',None)]
+    for i, part in enumerate(cards):
+        part['display_title'] = f'Private file {i}'
+        part['entity_id'] = f'{i + 1:064x}'
+    catalog.page['items'] = cards
+    catalog.catalog.execute(catalog.params, 17, catalog.rpc)
+    assert len(catalog.rows) == 5
+    assert opened == [[('tv','123'),('movie','47')]]
+    assert calls == [('tv',123), ('tv',123), ('movie',47)]
+    assert queued == ['sent']
+    catalog.rows.clear()
+    catalog.page['items'] = cards[-2:]
+    catalog.catalog.execute(catalog.params, 17, catalog.rpc)
+    assert len(catalog.rows) == 2 and len(opened) == len(queued) == 1

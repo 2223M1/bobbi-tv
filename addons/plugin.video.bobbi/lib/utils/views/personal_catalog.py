@@ -149,6 +149,15 @@ def query_page(rpc, expected, **values):
     return rpc('catalog_query', dict(expected=expected, **values))
 
 
+_PUBLIC_WORK = re.compile(r'tmdb:(movie|tv):([1-9]\d{0,8})')
+
+
+def _work(card):
+    key = card.get('metadata_key')
+    match = _PUBLIC_WORK.fullmatch(key) if isinstance(key, str) else None
+    return match.groups() if match else None
+
+
 def decorate(item, card, projections=None):
     """Public descriptions only, using the existing cache and bounded metadata queue."""
     if card.get('server_description') is not None:
@@ -162,10 +171,10 @@ def decorate(item, card, projections=None):
             tag.setPlot(text(description))
             if description['year'] is not None:
                 tag.setYear(description['year'])
-    key = card.get('metadata_key')
-    if type(key) is not str or not re.fullmatch(r'tmdb:(movie|tv):[1-9]\d{0,8}', key):
+    key = _work(card)
+    if not key:
         return
-    _, kind, identifier = key.split(':')
+    kind, identifier = key
     item.setProperty('Bobbi.Metadata.Key', kind + ':' + identifier)
     mode = {'season': 'season', 'episode': 'episode'}.get(card['entity_kind'], kind)
     season = card.get('season')
@@ -437,6 +446,23 @@ def file_size(value):
 
 
 def _append_page(entry, account, query, page, mode, source_name=''):
+    """Read public metadata once per page. A local filename never starts a client."""
+    from contextlib import ExitStack
+    works = dict.fromkeys(filter(None, map(_work, page['items'])))
+    with ExitStack() as batch:
+        if works:
+            try:
+                from bobbi_platform.artwork import image_batch
+                from lib.clients.tmdb.frontend_metadata import catalog_page
+                batch.enter_context(image_batch())
+                batch.enter_context(catalog_page(works))
+            except (ImportError, AttributeError, OSError, RuntimeError, TypeError, ValueError):
+                pass  # Optional metadata cannot hide a real local file.
+        _append_cards(entry, account, query, page, mode, source_name)
+    return bool(works)
+
+
+def _append_cards(entry, account, query, page, mode, source_name):
     """All entry points use the same scope-bound actions, history and file identity."""
     from bobbi_platform.pan_accounts import ALL_NAMES as NAMES
     revision = page.get('projection_revision', '')
@@ -585,14 +611,15 @@ def _wall_page(params, handle, binding, rpc, entry, rows):
     stamp = page['stamp']
     if not re.fullmatch('[a-f0-9]{64}', stamp):
         raise ValueError('CATALOG_REPLY_INVALID')
-    _append_page(entry, None, query, page, params.get('mode', ''))
+    decorated = _append_page(entry, None, query, page, params.get('mode', ''))
     if page.get('next_cursor') and not rail:
         entry(_tr(91255, '下一页'), route(action='personal_catalog', wall='1', stamp=stamp,
               cursor=page['next_cursor'], **query), properties={'Bobbi.NextPage': 'true'})
     empty = not rows and not rail and not query.get('parent_entity_id')
     if empty and getattr(xbmc, 'getSkinDir', lambda: '')() != 'skin.bobbi.cinema':
         entry(_tr(92009, '片库还没有收录作品'), route(action='personal_catalog', mode='index_sources'))
-    _flush_metadata()
+    if decorated:
+        _flush_metadata()
     if rail:
         from lib.cinema.frontend_contract import apply_rail_state
         apply_rail_state(rows, 'ready' if rows else 'empty', revision=page['projection_revision'], scope=stamp)
@@ -716,17 +743,18 @@ def _search_indexes(params, handle, binding, rpc, entry, rows):
             failed.append(name)
 
     pages, more = [], []
+    decorated = False
     for name, account, page in results:
         first = len(rows)
         try:
-            _append_page(entry, account, query, page, 'search_scopes', source_name=name)
+            decorated |= _append_page(entry, account, query, page, 'search_scopes', source_name=name)
         except _READ_ERRORS:
             del rows[first:]
             failed.append(name)
             continue
         pages.append((name, account, rows[first:], page.get('next_cursor')))
         del rows[first:]
-    if pages:
+    if decorated:
         _flush_metadata()
 
     # Revalidate after the last slow read. A changed account or mount cannot
@@ -997,7 +1025,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                     except (OSError, ValueError, RuntimeError):
                         pass  # A cache write cannot discard a fresh directory.
                 revision = page.get('projection_revision', '')
-                _append_page(entry, account, query, page, mode)
+                decorated = _append_page(entry, account, query, page, mode)
                 if page.get('next_cursor') and mode != 'rail':
                     entry(_tr(91255, '下一页'), route(**base, **query, cursor=page['next_cursor']),
                           properties={'Bobbi.NextPage': 'true'})
@@ -1014,7 +1042,8 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                     if not rail and not query.get('parent_entity_id'):
                         entry(_tr(91562, '保存为常用视图'), route(action='personal_catalog_manage', mode='view_save',
                             **scope_params(account), **query), False)
-                _flush_metadata()
+                if decorated:
+                    _flush_metadata()
         if mounted:
             # Re-read the fixed local namespace after IO; an edited root cannot
             # publish a stale page or silently turn it into the replacement root.

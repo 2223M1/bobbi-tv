@@ -250,7 +250,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/emby_dynamic.py",
-        "line": 347,
+        "line": 345,
         "anchor": "def execute(handle, params, store, item, *, binding=None, previous=None, handoff=VISIBLE_PAGE_HANDOFF):"
       },
       "note": "The directory command validates its scope before publishing a bounded page."
@@ -490,7 +490,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/utils/views/personal_catalog.py",
-        "line": 237,
+        "line": 246,
         "anchor": "def manage(params=None, rpc=None):"
       },
       "note": "Entry supplies the existing metadata adapter and a lazy phone launcher per invocation. No global capability registry or duplicate renderer; missing optional capabilities do not prevent browsing/manual review. Static responsibility, not device acceptance."
@@ -670,7 +670,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/paths.py",
-        "line": 59,
+        "line": 78,
         "anchor": "class ProfileBinding:"
       },
       "note": "Reviewed responsibility declaration: Sticky profile binding; retired A binding does not revive after A-B-A. Not a runtime test result."
@@ -1738,7 +1738,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/db/pickle_db.py",
-        "line": 308,
+        "line": 309,
         "anchor": "def _commit(self, observed=None):"
       },
       "note": "The original writer lock and atomic save determine applied, ignored_stale, superseded_in_commit or failed for the exact staged operation. No submit-then-read inference, second journal, callback or network IO is introduced; later pending replay cannot revive a receipt. Static persistence responsibility, not lifecycle or remote authority."
@@ -1762,7 +1762,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/server_progress.py",
-        "line": 86,
+        "line": 104,
         "anchor": "def inspect_progress(catalog, history, expected, object_id):"
       },
       "note": "Internal explicit read reuses injected FileHistory, existing CatalogService/MediaIndex and provider metadata budgets; it rechecks profile/account/source generation, exact FileRef/mapping and pending history without holding index locks over HTTP. Server progress is item-level only, always experimental with resume_allowed/write_allowed false. No UI/IPC route, polling, local overwrite, remote writer, automatic synchronization or new authority is registered."
@@ -1810,7 +1810,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/server_ui.py",
-        "line": 133,
+        "line": 134,
         "anchor": "def activate_server_account(dialog, store, source):"
       },
       "note": "Activate the explicitly chosen server account using the registered provider and revision."
@@ -1834,7 +1834,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/paths.py",
-        "line": 24,
+        "line": 43,
         "anchor": "def installation_root():"
       },
       "note": "The active program, recovery lock and downgrade floor follow Kodi masterprofile."
@@ -1870,7 +1870,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/db/pickle_db.py",
-        "line": 347,
+        "line": 349,
         "anchor": "class LazyPickleDatabase:"
       },
       "note": "Staged writes remain bound to their initial Kodi profile until retry."
@@ -1906,7 +1906,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_plugin_invoker.py",
-        "line": 606,
+        "line": 641,
         "anchor": "def test_repeated_plugin_entry(case, tmp_path):"
       },
       "note": "Candidate mapping. See the execution record for actual results."
@@ -2074,7 +2074,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/private_baseline/test_merged_resume.py",
-        "line": 164,
+        "line": 170,
         "anchor": "def test_cold_home_does_no_network_and_hot_home_combines_three_servers_and_original_actions(scene):"
       },
       "note": "Candidate mapping. See the execution record for actual results."
