@@ -30,17 +30,9 @@ from lib.sources.source_presenter import (
 )
 from lib.utils.general.release_quality import cinema_quality_order
 from lib.utils.general.source_platform import DELIVERY
-from lib.gui.base_window import (
-    ACTION_NAV_BACK,
-    ACTION_PREVIOUS_MENU,
-    BaseRegularWindow,
-    BaseWindow,
-    BaseWindowMixin,
-    _CAPTURE_PLAYBACK,
-)
+from lib.gui.base_window import BaseWindow, _CAPTURE_PLAYBACK
 from lib.gui.filter_items_window import FilterWindow
 from lib.gui.filter_type_window import FilterTypeWindow, _tr
-from lib.gui.resolver_window import ResolverWindow
 from lib.gui.resume_window import ResumeDialog
 
 from lib.utils.debrid.debrid_utils import (
@@ -66,7 +58,6 @@ from lib.utils.kodi.utils import (
     get_setting,
     kodilog,
     notification,
-    set_property,
     translation,
 )
 from lib.utils.parsers.title_parser import parse_release_badges
@@ -110,8 +101,8 @@ def _addon_filter_options(sources):
     return source_presenter.addon_filter_options(sources, aliases=cache.get(STREMIO_ADDON_ALIASES_KEY))
 
 
-class _SourcePicker:
-    """Shared behavior for the two Kodi window types; never copy bound methods."""
+class SourceSelect(BaseWindow):
+    """One Kodi dialog owns the visible list and its exact selection."""
     def add_item_information_to_window(self, item_information):
         super().add_item_information_to_window(item_information)
         self._refresh_frontend_metadata(force=True)
@@ -161,7 +152,6 @@ class _SourcePicker:
         self._pending_selection = None
         self._restore_position = None
         self._selection_locked = False
-        self._resolution_answered = False
         self.last_error = ""
         self.source_session = None
         from bobbi_platform.source_libraries import capture_context
@@ -185,16 +175,8 @@ class _SourcePicker:
         self._auto_select_pending = self.item_information.get('auto_select_sources') is True
 
     def onInit(self) -> None:
-        guard = getattr(self, '_next_picker_guard', None)
-        if guard is not None:
-            from lib.utils.player.next_source_picker import picker_note, picker_status
-            picker_note('WINDOW_INIT')
-            self._next_picker_guard = None
-            snapshot = picker_status(guard, playback_client=self.playback_client)
-            if snapshot is None:
-                self.close()
-                return
-            self._control_snapshot = snapshot
+        if getattr(self, '_source_closed', None) is not None and self._source_closed.is_set():
+            return
         # Kodi recreates controls when a closed resolver returns to this dialog.
         self._rendered_cards = {}
         self._rendered_card_values = {}
@@ -216,6 +198,8 @@ class _SourcePicker:
             # selectItem is queued; reading the old native selection here would
             # overwrite the card captured before the resolver closed us.
             self._refresh_progressive_sources(capture_focus=False, force=True)
+            if getattr(self, '_source_closed', None) is not None and self._source_closed.is_set():
+                return
         else:
             self.populate_qualities_header()
             self.populate_sources_list()
@@ -226,7 +210,10 @@ class _SourcePicker:
             restored = getattr(self, '_restore_key', None)
             if restored and self.source_session:
                 position = next((i for i, row in enumerate(self.list_sources)
-                                 if self.source_session.key(row) == restored), position)
+                                 if self.source_session.key(row) == restored), 0)
+                if self.source_session.key(self.list_sources[position]) == restored:
+                    self._cursor_after_bind = (restored, position)
+                    self._restore_key = None
             self.display_list.selectItem(max(0, min(position, len(self.list_sources) - 1)))
             self.setFocus(self.display_list)
         else:
@@ -234,8 +221,6 @@ class _SourcePicker:
         super().onInit()
         if hasattr(self, '_source_ready'):
             self._source_ready.set()
-        if guard is not None and self.list_sources:
-            picker_note('FIRST_CARDS_BOUND')
 
     def populate_qualities_header(self, *, align_active=False):
         qualities_list = self.getControl(1300)
@@ -288,212 +273,23 @@ class _SourcePicker:
                                       else min(selected_position, len(keys) - 1))
 
     def doModal(self) -> bool:
-        from lib.native_support import available
-        self._native_owner = available()
-        if not self._native_owner:
-            if '_next_picker_context' in self.item_information:
-                from lib.utils.player.next_source_picker import picker_note
-                picker_note('NATIVE_UNAVAILABLE')
-                return False  # An EOF permit cannot downgrade to an unguarded portable UI.
-            if self._uses_return_anchor():
-                # The owner can change between the capability probe and entry.
-                # The caller can reuse the live search in an actual dialog.
-                self._activation_refused = True
-                return False
-            from lib.portable import manual_modal
-            return manual_modal(self, super().doModal)
-        # An automatic EOF entry is not a fresh user click. Preserve its CAS
-        # snapshot and reject superseded GUI/account intent before first show.
-        next_picker = self.item_information.pop('_next_picker_context', None)
-        if next_picker is not None:
-            from lib.utils.player.next_source_picker import picker_note, picker_status
-            self._next_picker_guard = dict(_next_picker_context=next_picker,
-                                          _account=self.item_information.get('_account'))
-        prepared_retry = None
-        prepared_retry_cancelled = None
-        after_failed_source = False
-        while True:
-            read_snapshot = self.playback_client.read_snapshot
-            try:
-                if next_picker is not None:
-                    # Recheck after window construction, not just before search.
-                    self._control_snapshot = picker_status(dict(
-                        _next_picker_context=next_picker, _account=self.item_information.get('_account')),
-                        playback_client=self.playback_client)
-                    next_picker = None
-                    if self._control_snapshot is None:
-                        return False
-                    picker_note('WINDOW_PERMITTED')
-                else:
-                    self._control_snapshot = read_snapshot()
-            except (OSError, ValueError, RuntimeError):
-                self.last_error = '播放器尚未就绪，请稍后重试'
-                self.setProperty('playback_error', self.last_error)
-                # This dialog has not been shown yet; a property alone is invisible.
-                notification(self.last_error, time=5000)
-                if getattr(self, 'source_pump', None):
-                    self.source_pump.cancel()
-                if getattr(self, 'source_session', None):
-                    self.source_session.cancel()
-                cleanup = getattr(self, '_cleanup_anchored_exit', None)
-                if cleanup is not None:
-                    cleanup(close_if_foreground=True)
-                return False
-            self._pending_selection = None
-            self._selection_locked = False
-            self.setProperty("instant_close", "false")
-            self.setProperty("resolving", "false")
-            uses_anchor = getattr(self, '_uses_return_anchor', None)
-            anchored = bool(uses_anchor()) if uses_anchor is not None else False
-            if prepared_retry is not None:
-                from lib.cinema.prepared_retry import unchanged
-                cloud_source, prior_snapshot, retry_account = prepared_retry
-                prepared_retry = None
-                retry_cancelled = prepared_retry_cancelled
-                prepared_retry_cancelled = None
-                if ((retry_cancelled and retry_cancelled())
-                        or not unchanged(prior_snapshot, self._control_snapshot)):
-                    cleanup = getattr(self, '_cleanup_anchored_exit', None)
-                    if cleanup is not None:
-                        cleanup(close_if_foreground=False)
-                    return False  # A new selection/restart wins over a late retry.
-                self._resolve_item(cloud_source, retry_account=retry_account, retry_cancelled=retry_cancelled)
-            elif getattr(self, 'source_session', None) is None and not anchored:
-                super().doModal()
-            else:
-                self._run_progressive_window()
-            pending = self._pending_selection
-            if pending is None:
-                if not getattr(self, '_activation_refused', False) and getattr(self, 'source_pump', None):
-                    self.source_pump.cancel()
-                    self.source_session.cancel()
-                cleanup = getattr(self, '_cleanup_anchored_exit', None)
-                if cleanup is not None:
-                    cleanup(close_if_foreground=False)
-                return self.resolved
-            # Resolution runs outside the source dialog's GUI callback. For
-            # dialog mode the source dialog has closed; for anchored WindowXML
-            # mode it stays on Kodi's history stack bounded by native C++ gates.
-            source, options = pending
-            rwid_fn = getattr(self, '_return_window_id_for_playback', None)
-            rwid = rwid_fn() if rwid_fn is not None else None
-            resume_fn = getattr(self, '_should_resume_after_playback', None)
-            from lib.clients.owned_sources import OwnedFile, play_selected
-            if isinstance(source, OwnedFile):
-                req_sink = {}
-                played = (play_selected(self, source, return_window_id=rwid, request_sink=req_sink)
-                          if rwid is not None else play_selected(self, source))
-                if played:
-                    if resume_fn is not None and resume_fn(req_sink.get('request_id', '')):
-                        self._resolution_answered = True
-                        self.last_error = ""
-                        self.setProperty("playback_error", "")
-                        if getattr(self, 'source_session', None):
-                            self.source_session.reopen()
-                        continue
-                    if getattr(self, 'source_pump', None):
-                        self.source_pump.cancel()
-                    if getattr(self, 'source_session', None):
-                        self.source_session.cancel()
-                    cleanup = getattr(self, '_cleanup_anchored_exit', None)
-                    if cleanup is not None:
-                        cleanup(close_if_foreground=False)
-                    return True
-                if getattr(self, 'source_session', None):
-                    self.source_session.reopen()
-                continue
-            if self._resolution_answered:
-                self.item_information["direct_playback_handoff"] = True
-            force_pack = options.pop("pack_select", False)
-            resolver_info = dict(self.item_information, _retry_after_failed_source=after_failed_source)
-            if rwid is not None:
-                resolver_info['_return_window_id'] = rwid
-            else:
-                resolver_info.pop('_return_window_id', None)
-            resolver = ResolverWindow(
-                "resolver.xml", ADDON_PATH, source=source,
-                playback_client=self.playback_client,
-                item_information=resolver_info, **options,
-                share_reader=getattr(getattr(self, 'source_session', None), 'share_reader', getattr(self, '_share_reader', None)),
-            )
-            self.resolved = resolver.doModal(force_pack)
-            self.last_error = getattr(resolver, "error_message", "")
-            natural_continuation = bool(getattr(resolver, 'natural_continuation', False))
-            failure = getattr(resolver, 'share_failure', None)
-            if (isinstance(failure, dict) and failure.get('code') in {'share_revoked', 'identity_changed'}
-                    and getattr(self, 'source_session', None)):
-                self.source_session.invalidate_share(self.source_session.epoch, source, failure['code'],
-                                                     state=failure.get('share_state'))
-            self._resolution_answered = self._resolution_answered or getattr(resolver, "resolution_answered", False)
-            if (not self.resolved and not resolver.user_cancelled
-                    and resolver.startup_failure_category in {'buffer_timeout', 'preload_error', 'prepared_ready'}
-                    and isinstance(resolver.playback_info, dict)):
-                from lib.cinema.prepared_retry import ready_source
-                def retry_cancelled(pending=resolver, request_id=self.item_information.get('request_id')):
-                    return (pending.user_cancelled or xbmc.Monitor().abortRequested()
-                        or (pending.startup_failure_category == 'prepared_ready' and
-                            (pending.cancel_event.is_set() or get_property('bobbi_cinema_cancel') == request_id)))
-                prepared_retry = ready_source(resolver.playback_info, resolver.startup_failure_category,
-                    resolver.preparation_intent, retry_cancelled,
-                    session=getattr(resolver, 'prepared_session', None))
-                if prepared_retry:
-                    prepared_retry_cancelled = retry_cancelled
-                    kodilog('[CINEMA-PREPARE] SAME_FILE_CLOUD_RETRY request='
-                            + self.item_information['request_id'])
-            del resolver
-            if self.resolved:
-                if resume_fn is not None and resume_fn(
-                        self.item_information.get('request_id', ''),
-                        natural_continuation=natural_continuation):
-                    self._resolution_answered = True
-                    self.resolved = False
-                    self.last_error = ""
-                    after_failed_source = False
-                    self.setProperty("playback_error", "")
-                    if getattr(self, 'source_session', None):
-                        self.source_session.reopen()
-                    continue
-                if getattr(self, 'source_pump', None):
-                    self.source_pump.cancel()
-                if getattr(self, 'source_session', None):
-                    self.source_session.cancel()
-                cleanup = getattr(self, '_cleanup_anchored_exit', None)
-                if cleanup is not None:
-                    cleanup(close_if_foreground=False)
-                return True
-            if get_property("bobbi_cinema_selection") != self.item_information.get("request_id"):
-                cleanup = getattr(self, '_cleanup_anchored_exit', None)
-                if cleanup is not None:
-                    cleanup(close_if_foreground=False)
-                return False
-            after_failed_source = True
-            if prepared_retry is not None:
-                continue  # One new exact request; never repeat the failed BT opener.
-            self._restore_position = getattr(self, 'position', -1)
-            self._restore_key = self.source_session.key(source) if getattr(self, "source_session", None) else None
-            if getattr(self, 'source_session', None):
-                self.source_session.reopen()
-            self.setProperty("resolving", "false")
+        from lib.portable import manual_modal, remembered_choice
 
-    def _uses_return_anchor(self) -> bool:
-        return False
-
-    def _return_window_id_for_playback(self) -> Optional[int]:
-        return None
-
-    def _should_resume_after_playback(self, request_id: str, *, natural_continuation: bool = False) -> bool:
-        return False
-
-    def _finish_selection_for_handoff(self, selected_source, *, instant_close: bool) -> None:
-        if instant_close:
-            self.setProperty("instant_close", "true")
-        self.close()
-
-    def _cleanup_anchored_exit(self, *, close_if_foreground: bool = False) -> None:
-        pass
+        if self.source_session is None and not self._picker_transport[0]:
+            notification('播放器尚未就绪，请稍后重试。', time=5000)
+            return False
+        self._picker_account = (self.item_information.get('_account')
+                                or getattr(getattr(self, 'prepared_session', None), 'account', None))
+        if self.item_information.get('direct_playback_handoff') is True:
+            from lib.utils.player.next_source_picker import current_view
+            self._picker_view = current_view()  # Before the source dialog covers the caller.
+        self._restore_key = remembered_choice(self)
+        return manual_modal(self, super().doModal)
 
     def close(self):
         if getattr(self, '_source_closed', None) is not None:
+            if self._source_closed.is_set():
+                return
             self._source_closed.set()
         super().close()
 
@@ -503,15 +299,19 @@ class _SourcePicker:
         from threading import Event
         self._source_ready, self._source_closed = Event(), Event()
         self._auto_select_deadline = monotonic() + 30.0
+        opening_deadline = monotonic() + 2.5
         monitor = xbmc.Monitor()
-        self.show()
         try:
+            self.show()
             while not self._source_closed.is_set() and not monitor.abortRequested():
                 # WindowXMLDialog.show queues onInit/onAction on this Python
                 # interpreter. Event.wait does not dispatch Kodi callbacks;
                 # the finite native wait does. Recheck closure after dispatch
                 # so Back cannot redraw or reopen a closed selection window.
                 if monitor.waitForAbort(0.12) or self._source_closed.is_set():
+                    break
+                if not self._source_ready.is_set() and monotonic() >= opening_deadline:
+                    notification('未能打开片源列表，请返回后重试。', time=5000)
                     break
                 if self._source_ready.is_set() and not self._selection_locked and not getattr(self, '_source_modal', False):
                     self._refresh_progressive_sources()
@@ -575,7 +375,7 @@ class _SourcePicker:
             return
         self._auto_select_pending = False
         self._source_revision = -1  # Clear the automatic-selection hint on fallback.
-        if not self._native_owner or status['cancelled'] or status['confirmed']:
+        if not providers or status['cancelled'] or status['confirmed']:
             return
         if not self.source_pump.scope_current() or not getattr(session, 'auto_quality', None):
             return
@@ -644,6 +444,16 @@ class _SourcePicker:
             position = keys.index(self.source_session.focus_key) if self.source_session.focus_key in keys else min(
                 self.source_session.focus_position, len(keys) - 1)
             self.display_list.selectItem(position)
+        if capture_focus and getattr(self, '_restore_key', None) and not self._source_interacted:
+            # The previous card can arrive after the first provider. Any remote
+            # navigation cancels this one-time hint before it can move focus.
+            keys = self._rendered_keys
+            if self._restore_key in keys:
+                position = keys.index(self._restore_key)
+                self._cursor_after_bind = self._restore_key, position
+                self._restore_key = None
+                self.display_list.selectItem(position)
+                self.setFocus(self.display_list)
         pending = sum(row['state'] not in self.source_session.TERMINAL for row in snapshot['providers'].values())
         self.setProperty('source_loading', 'true' if pending else 'false')
         pump = getattr(self, 'source_pump', None)
@@ -1004,7 +814,6 @@ class _SourcePicker:
         else:
             selected_source = self.list_sources[self.position]
 
-        self.set_cached_focus(control_id, self.position)
         self._resolve_item(selected_source, pack_select=False)
         # The enclosing search still owns its original deadline and cancellation
         # on exit. An early manual click must not close the retry list's providers.
@@ -1323,105 +1132,38 @@ class _SourcePicker:
         pack_select: bool = False,
         is_subtitle_download=False,
         local_subtitle_path: Optional[str] = None,
-        retry_account=None,
-        retry_cancelled=None,
         local_subtitle_origin: str = "local",
     ) -> None:
         from lib.clients.owned_sources import OwnedFile
+        from lib.portable import queue_selected, selection_current
+
+        if self._selection_locked or not selection_current(self):
+            return
+        session = getattr(self, 'source_session', None)
+        self._restore_position = getattr(self, 'position', -1)
+        self._restore_key = session.key(selected_source) if session else None
+        # Context menus and file browsers can outlive the card they inspected.
+        # Capture it again by identity before sending any selection command.
+        inspected = session is not None and session.confirmed != self._restore_key
+        if inspected:
+            selected_source = session.capture(session.epoch, self._restore_key, collect_siblings=True)
+            if selected_source is None:
+                self.setProperty('playback_error', '片源列表已更新，请重新选择当前显示的版本')
+                return
         if isinstance(selected_source, OwnedFile):
-            if self._selection_locked or not getattr(self, 'source_session', None):
+            # Only the original indexed transport can authorize this file.
+            if session is None or session.confirmed != self._restore_key:
                 return
             self._selection_locked = True
-            self._restore_key, self._restore_position = self.source_session.key(selected_source), getattr(self, 'position', -1)
-            self._pending_selection = (selected_source, {}) if self._native_owner else selected_source
-            finish = getattr(self, '_finish_selection_for_handoff', None)
-            if finish is not None:
-                finish(selected_source, instant_close=False)
-            else:
-                self.close()
+            self._pending_selection = selected_source
+            self.close()
             return
-        if not getattr(self, "_native_owner", False):
-            from lib.portable import queue_selected
-            return queue_selected(self, selected_source, pack_select, is_subtitle_download, local_subtitle_path)
-        owned_pack = False
-        if pack_select:
-            from lib.utils.debrid.debrid_utils import PROVIDER_FILE_TYPES
-            owned_pack = selected_source.debridType in PROVIDER_FILE_TYPES
-        if (not pack_select or owned_pack) and not is_subtitle_download:
-            if self._selection_locked:
-                return
-            self._selection_locked = True
-            self.last_error = ""
-            # A binding belongs to one selected release, not the reusable list.
-            self.item_information.pop("episode_binding", None)
-            self.item_information.pop('_account', None)
-            self.item_information["request_id"] = uuid4().hex
-            self.item_information["selection_policy"] = "exact"
-            from bobbi_core.playback_request import source_identity, context
-            select = self.playback_client.select
-            try:
-                if retry_cancelled is not None and retry_cancelled():
-                    self._selection_locked = False
-                    return
-                if retry_account is None:
-                    accepted = select(self._control_snapshot, self.item_information['request_id'], source_identity(selected_source))
-                else:
-                    from bobbi_core.account_scope import validate_snapshot
-                    retry_account = validate_snapshot(retry_account, authenticated=True)
-                    prior = self._control_snapshot['desired']
-                    retry_from = dict(request_id=prior['request_id'], selection_identity=prior['selection_identity'],
-                                      category=prior['resolver_failure']['category'])
-                    accepted = select(self._control_snapshot, self.item_information['request_id'], source_identity(selected_source),
-                           account_scope=retry_account, retry_from=retry_from)
-                    self.item_information['_account'] = retry_account
-                self.item_information['_selection_context'] = context(accepted, self.item_information['request_id'])
-            except (AttributeError, KeyError, OSError, TypeError, ValueError, RuntimeError):
-                self._selection_locked = False
-                self.last_error = '片源选择已变化或播放控制不可用，请重试'
-                self.setProperty('playback_error', self.last_error)
-                return
-            set_property("bobbi_cinema_selection", self.item_information["request_id"])
-            # Invalidate an older pending child immediately, before this source
-            # starts potentially slow resolution.
-            set_property("bobbi_active_player_session", self.item_information["request_id"])
-            self._restore_position = getattr(self, 'position', -1)
-            self._restore_key = (self.source_session.key(selected_source)
-                                 if getattr(self, 'source_session', None) else None)
-            pending_options = {
-                "is_subtitle_download": False,
-                "local_subtitle_path": local_subtitle_path,
-            }
-            if local_subtitle_path:
-                pending_options["local_subtitle_origin"] = local_subtitle_origin
-            self._pending_selection = (selected_source, pending_options)
-            if owned_pack:
-                self._pending_selection[1]["pack_select"] = True
-            finish = getattr(self, '_finish_selection_for_handoff', None)
-            if finish is not None:
-                finish(selected_source, instant_close=True)
-            else:
-                self.setProperty("instant_close", "true")
-                self.close()
-            return
-        self.setProperty("resolving", "true")
-        # Explicit advanced actions must not inherit a failed exact request.
-        advanced_information = dict(self.item_information)
-        for key in ("selection_policy", "request_id", "episode_binding", "direct_playback_handoff"):
-            advanced_information.pop(key, None)
-        resolver_window = ResolverWindow(
-            "resolver.xml",
-            ADDON_PATH,
-            source=selected_source,
-            playback_client=self.playback_client,
-            previous_window=self,
-            item_information=advanced_information,
-            is_subtitle_download=is_subtitle_download,
-            local_subtitle_path=local_subtitle_path,
-            local_subtitle_origin=local_subtitle_origin,
-            share_reader=getattr(getattr(self, 'source_session', None), 'share_reader', getattr(self, '_share_reader', None)),
-        )
-        self.resolved = resolver_window.doModal(pack_select)
-        del resolver_window
+        subtitle = {}
+        if local_subtitle_path:
+            subtitle = dict(local_subtitle=local_subtitle_path, local_subtitle_origin=local_subtitle_origin)
+        queue_selected(self, selected_source, pack_select, is_subtitle_download, **subtitle)
+        if inspected and not self._selection_locked:
+            session.reopen()
 
     def show_resume_dialog(self, playback_percent: float) -> Optional[bool]:
         try:
@@ -1437,262 +1179,3 @@ class _SourcePicker:
 
     def _get_all_languages(self):
         return source_presenter.collect_all_languages(self.sources)
-
-
-class SourceSelect(_SourcePicker, BaseWindow):
-    """Stock Kodi and guarded next-episode dialog."""
-
-
-class SourceSelectWindow(_SourcePicker, BaseRegularWindow):
-    """Regular WindowXML source picker guarded by Native Host C++ return anchors.
-
-    Only constructed when native_support.return_anchor_available() is True.
-    Never calls WindowXML.close() while hidden behind fullscreen video or
-    another regular window, because Kodi's WindowXML.close() emits global
-    TMSG_GUI_PREVIOUS_WINDOW. Hidden retirement exits doModal() silently so
-    del window triggers CGUIWindowManager::Remove() without touching playback.
-    """
-
-    def __init__(
-        self,
-        xml_file: str,
-        location: str,
-        item_information: Optional[Dict] = None,
-        sources: Optional[List[TorrentStream]] = None,
-        uncached: Optional[List[TorrentStream]] = None,
-        playback_client=_CAPTURE_PLAYBACK,
-    ):
-        super().__init__(
-            xml_file,
-            location,
-            item_information=item_information,
-            sources=sources,
-            uncached=uncached,
-            playback_client=playback_client,
-        )
-        self._anchor_token = uuid4().hex
-        self.setProperty('AM6B.SourceAnchorToken', self._anchor_token)
-        self._anchor_window_id = 0
-        self._anchor_shown = False
-        self._anchor_initialized = False
-        self._anchor_user_closed = False
-        self._activation_refused = False
-        self._caller_window_id = 10000
-        self._source_pause_loop = None
-        # Exclude ACTION_PLAYER_STOP so Stop never dismisses an anchored picker.
-        self.action_exitkeys_id = {ACTION_PREVIOUS_MENU, ACTION_NAV_BACK}
-
-    def _uses_return_anchor(self) -> bool:
-        return True
-
-    def _is_foreground_window(self) -> bool:
-        return bool(self._anchor_window_id and xbmcgui.getCurrentWindowId() == self._anchor_window_id)
-
-    def _capture_anchor_window_id(self) -> bool:
-        matches = []
-        for wid in range(13000, 13100):
-            if not xbmc.getCondVisibility('Window.IsVisible({})'.format(wid)):
-                continue
-            if xbmc.getInfoLabel('Window({}).Property(AM6B.SourceAnchorToken)'.format(wid)) == self._anchor_token:
-                matches.append(wid)
-                if len(matches) > 1:
-                    return False
-        if len(matches) != 1:
-            return False
-        self._anchor_window_id = matches[0]
-        xbmcgui.Window(10000).setProperty('bobbi.source_anchor.active', self._anchor_token)
-        return True
-
-    def _release_anchor_token(self) -> None:
-        with contextlib.suppress(BaseException):
-            home = xbmcgui.Window(10000)
-            if home.getProperty('bobbi.source_anchor.active') == self._anchor_token:
-                home.setProperty('bobbi.source_anchor.active', '')
-
-    def _return_window_id_for_playback(self) -> Optional[int]:
-        if 13000 <= self._anchor_window_id <= 13099:
-            return self._anchor_window_id
-        return None
-
-    def _controls_intact(self) -> bool:
-        if not self._anchor_initialized or not self.list_sources or not getattr(self, '_quality_keys', ()):
-            return False
-        try:
-            display_list = self.getControlList(1000)
-            qualities_list = self.getControl(1300)
-        except (RuntimeError, ValueError, AttributeError):
-            return False
-        return (
-            display_list.size() == len(self.list_sources)
-            and qualities_list.size() == len(self._quality_keys)
-        )
-
-    def onInit(self) -> None:
-        if not self._anchor_window_id:
-            self._capture_anchor_window_id()
-        if self._controls_intact():
-            self.display_list = self.getControlList(1000)
-            self.setProperty("playback_error", self.last_error)
-            self._restore_visible_selection()
-            BaseWindowMixin.onInit(self)
-            if hasattr(self, '_source_ready'):
-                self._source_ready.set()
-            return
-        super().onInit()
-        self._anchor_initialized = True
-
-    def onAction(self, action) -> None:
-        action_id = action.getId()
-        if action_id in self.action_exitkeys_id:
-            if not self._anchor_shown or self._is_foreground_window():
-                self._anchor_user_closed = True
-                if self._selection_locked and self._is_foreground_window():
-                    self._release_anchor_token()
-                    target = self._caller_window_id
-                    if not (isinstance(target, int) and 10000 <= target < 13000 and target != 12005):
-                        target = 10000
-                    xbmc.executebuiltin(f'ActivateWindow({target})')
-                self.close()
-            elif not self._anchor_window_id and not self._selection_locked:
-                self._anchor_user_closed = True
-                if hasattr(self, '_source_closed') and self._source_closed is not None:
-                    self._source_closed.set()
-            return
-        if self._selection_locked:
-            return
-        super().onAction(action)
-
-    def onClick(self, control_id) -> None:
-        if self._selection_locked:
-            return
-        super().onClick(control_id)
-
-    def close(self) -> None:
-        if hasattr(self, '_source_closed') and self._source_closed is not None:
-            self._source_closed.set()
-        if hasattr(self, '_source_pause_loop') and self._source_pause_loop is not None:
-            self._source_pause_loop.set()
-        if self._is_foreground_window():
-            super().close()
-
-    def _finish_selection_for_handoff(self, selected_source, *, instant_close: bool) -> None:
-        if self._source_pause_loop is not None:
-            self._source_pause_loop.set()
-
-    def _cleanup_anchored_exit(self, *, close_if_foreground: bool = False) -> None:
-        self._release_anchor_token()
-        if close_if_foreground and self._is_foreground_window():
-            self.close()
-
-    def _restore_visible_selection(self) -> None:
-        if not self.list_sources or not hasattr(self, 'display_list'):
-            return
-        position = self._restore_position if self._restore_position is not None else 0
-        restored = getattr(self, '_restore_key', None)
-        if restored and getattr(self, 'source_session', None):
-            position = next(
-                (i for i, row in enumerate(self.list_sources) if self.source_session.key(row) == restored),
-                position,
-            )
-        position = max(0, min(position, len(self.list_sources) - 1))
-        current_item = self.display_list.getSelectedItem()
-        current_key = current_item.getProperty('source_key') if current_item else ''
-        if self.display_list.getSelectedPosition() != position or (restored and current_key != restored):
-            self.display_list.selectItem(position)
-        self.setFocus(self.display_list)
-
-    def _run_progressive_window(self) -> None:
-        from threading import Event
-        self._source_closed = Event()
-        self._source_pause_loop = Event()
-        monitor = xbmc.Monitor()
-        show_deadline = None
-        if not self._anchor_shown:
-            self._source_ready = Event()
-            self._auto_select_deadline = monotonic() + 30.0
-            self._anchor_shown = True
-            self._activation_refused = False
-            caller_wid = xbmcgui.getCurrentWindowId()
-            if isinstance(caller_wid, int) and 10000 <= caller_wid < 13000 and caller_wid != 12005:
-                self._caller_window_id = caller_wid
-            show_deadline = monotonic() + 1.5
-            self.show()
-        else:
-            if not hasattr(self, '_source_ready'):
-                self._source_ready = Event()
-            self._source_ready.set()
-            self.setProperty("playback_error", self.last_error)
-            if getattr(self, 'source_session', None) is not None and hasattr(self, 'display_list'):
-                self._refresh_progressive_sources(capture_focus=False, force=not self._controls_intact())
-            self._restore_visible_selection()
-        while (not self._source_closed.is_set()
-               and not self._source_pause_loop.is_set()
-               and not monitor.abortRequested()):
-            if (monitor.waitForAbort(0.12)
-                    or self._source_closed.is_set()
-                    or self._source_pause_loop.is_set()):
-                break
-            if (show_deadline is not None
-                    and not self._source_ready.is_set()
-                    and monotonic() >= show_deadline):
-                kodilog(
-                    '[CINEMA-SOURCE-SELECT] SourceSelectWindow activation refused '
-                    '(onInit did not fire); falling back to modal dialog',
-                    level=xbmc.LOGWARNING,
-                )
-                self._activation_refused = True
-                break
-            if (self._source_ready.is_set()
-                    and self._anchor_window_id > 0
-                    and not self._selection_locked
-                    and not self._is_foreground_window()):
-                break
-            if (self._source_ready.is_set()
-                    and not self._selection_locked
-                    and not getattr(self, '_source_modal', False)
-                    and getattr(self, 'source_session', None) is not None):
-                self._refresh_progressive_sources()
-                self._maybe_auto_select()
-
-    def _read_native_return_anchor(self):
-        try:
-            reply = self.playback_client.call({'operation': 'return_anchor_state'}, timeout=0.3)
-        except (OSError, ValueError, RuntimeError):
-            return None
-        if (isinstance(reply, dict)
-                and reply.get('protocol') == 1
-                and isinstance(reply.get('anchor'), dict)):
-            return reply['anchor']
-        return None
-
-    def _anchor_matches(self, anchor, request_id: str) -> bool:
-        return bool(
-            isinstance(anchor, dict)
-            and anchor.get('active') is True
-            and anchor.get('valid') is True
-            and anchor.get('window_id') == self._anchor_window_id
-            and (not request_id or anchor.get('request_id') == request_id)
-        )
-
-    def _should_resume_after_playback(self, request_id: str, *, natural_continuation: bool = False) -> bool:
-        if natural_continuation or self._anchor_user_closed or self._anchor_window_id <= 0:
-            return False
-        monitor = xbmc.Monitor()
-        if monitor.abortRequested():
-            return False
-        if xbmcgui.Window(10000).getProperty('bobbi.source_anchor.active') != self._anchor_token:
-            return False
-        anchor = self._read_native_return_anchor()
-        if not self._anchor_matches(anchor, request_id):
-            return False
-        # Fullscreen 12005 -> anchored 13000 runs on Kodi's GUI thread; allow a
-        # brief settle window only while 12005 is still closing.
-        deadline = monotonic() + 0.5
-        while xbmcgui.getCurrentWindowId() == 12005 and monotonic() < deadline:
-            if self._anchor_user_closed or monitor.waitForAbort(0.025):
-                return False
-        if xbmcgui.getCurrentWindowId() != self._anchor_window_id:
-            return False
-        if xbmcgui.Window(10000).getProperty('bobbi.source_anchor.active') != self._anchor_token:
-            return False
-        return self._anchor_matches(self._read_native_return_anchor(), request_id)

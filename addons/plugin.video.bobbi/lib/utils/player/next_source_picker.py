@@ -1,11 +1,11 @@
-"""Read-only next-episode discovery; a native EOF permit owns its eventual UI.
+"""Explicit manual recovery for an unconfirmed start or an unavailable next episode.
 
-No discovered candidate is resolved or played here. A manual source click must
-create a new exact selection through the normal picker.
+The resident issues a one-use prompt for a known source-picker submission.
+Only an affirmative answer can start a fresh search, never a playback command.
 """
-from copy import deepcopy
 from datetime import date
-from threading import Event, Lock, Thread
+import json
+import re
 from time import monotonic
 from uuid import uuid4
 
@@ -14,9 +14,10 @@ def _position(data):
     if data.get('mode') not in ('tv', 'anime', 'episode'):
         return None
     try:
-        values = tuple(int(value) for value in ((data.get('ids') or {})['tmdb_id'],
-            (data.get('tv_data') or {})['season'], (data.get('tv_data') or {})['episode']))
-        return values if min(values) > 0 else None
+        values = ((data.get('ids') or {})['tmdb_id'], (data.get('tv_data') or {})['season'],
+                  (data.get('tv_data') or {})['episode'])
+        if all(type(v) in (str, int) and re.fullmatch('[1-9][0-9]{0,8}', str(v)) for v in values):
+            return tuple(map(int, values))
     except (KeyError, TypeError, ValueError):
         return None
 
@@ -39,7 +40,7 @@ def target_episode(current, cancelled):
     episodes = value(details, 'episodes') or []
     numbers = [value(row, 'episode_number') for row in episodes]
     # A stale/out-of-range current episode is not a season-ending receipt.
-    if numbers.count(episode) != 1:
+    if any(type(n) is not int for n in numbers) or numbers.count(episode) != 1:
         return None
     next_season, next_episode = season, episode + 1
     if next_episode not in numbers:
@@ -57,7 +58,7 @@ def target_episode(current, cancelled):
             return None
         episodes = value(details, 'episodes') or []
     matches = [row for row in episodes if value(row, 'episode_number') == next_episode]
-    if len(matches) != 1:
+    if len(matches) != 1 or type(value(matches[0], 'episode_number')) is not int:
         return None
     target = matches[0]
     try:
@@ -72,186 +73,182 @@ def target_episode(current, cancelled):
     return data
 
 
-def picker_note(reason):
-    # Callers pass only fixed lifecycle labels, never titles, IDs or URLs.
+def current_view():
+    """Return a presentation identity only while the original directory is visible."""
     import xbmc
-    from lib.utils.kodi.utils import kodilog
-    kodilog('[CINEMA-NEXT] PICKER_' + reason, level=xbmc.LOGINFO)
+    import xbmcgui
+    from lib.cinema.focus_anchor import opaque
 
-
-class NextSourceSearch:
-    """One bounded, cancellable prefetch using the ordinary progressive search."""
-    def __init__(self, current, stopped):
-        self.current = deepcopy(current)
-        self.stopped = stopped
-        self.closed = Event()
-        self.finished = Event()
-        self.lock = Lock()
-        self.entry = None
-        self.account = None
-        self.deadline = monotonic() + 35
-
-    def cancelled(self):
-        return self.closed.is_set() or self.stopped.is_set() or monotonic() >= self.deadline
-
-    def start(self):
-        try:
-            Thread(target=self._prepare, name='BobbiNextSources', daemon=True).start()
-        except RuntimeError:
-            self.finished.set()
-        return self
-
-    def _prepare(self):
-        phase = 'ACCOUNT'
-        try:
-            from bobbi_core.account_scope import validate_snapshot
-            from bobbi_core.metadata_transport import request_budget
-            from bobbi_platform.runtime import call
-            # Bind before even metadata IO. A BT parent may be independent of
-            # 115, but a prefetched personal-library card is not accountless.
-            account = validate_snapshot(call('account_status', {}, timeout=.3), authenticated=True)
-            expected = self.current.get('_account')
-            if expected is not None and validate_snapshot(expected, authenticated=True) != account:
-                picker_note('ACCOUNT_CHANGED')
-                return
-            with self.lock:
-                if self.cancelled():
-                    return
-                self.account = account
-                self.current['_account'] = deepcopy(account)
-            phase = 'TARGET'
-            with request_budget(self.deadline, self.cancelled, quiet=True):
-                data = target_episode(self.current, self.cancelled)
-            if not data or self.cancelled():
-                picker_note('TARGET_UNVERIFIED' if not self.cancelled() else 'DISCOVERY_CANCELLED')
-                return
-            phase = 'SEARCH'
-            from lib.search import create_next_source_search
-            session, pump = create_next_source_search(data, budget=min(30, max(.1, self.deadline - monotonic())))
-            with self.lock:
-                if self.cancelled():
-                    pump.cancel()
-                    return
-                self.entry = (data, session, pump)
-                pump.start()
-            picker_note('SEARCH_STARTED')
-        except Exception:
-            # No background failure can open a window or turn into autoplay.
-            picker_note(phase + '_UNAVAILABLE')
-        finally:
-            self.finished.set()
-
-    def snapshot(self):
-        with self.lock:
-            return self.entry
-
-    def account_scope(self):
-        with self.lock:
-            return deepcopy(self.account)
-
-    def cancel(self):
-        self.closed.set()
-        with self.lock:
-            if self.entry:
-                self.entry[2].cancel()
-
-
-def prefetch(player):
-    job = getattr(player, '_cinema_picker_search', None)
-    if job is None and _position(player.data):
-        job = NextSourceSearch(player.data, player._cinema_cancel).start()
-        player._cinema_picker_search = job
-    return job
-
-
-def queue(player, entries):
-    """Consume EOF immediately, before any metadata, source search or history IO."""
-    if player.data.get('selection_policy') != 'exact' or not _position(player.data):
-        return False
-    from bobbi_core.account_scope import validate_snapshot
-    from bobbi_core.playback_request import context
-    call = player.playback_client.call
-    child = uuid4().hex
-    account = deepcopy(player.data.get('_account'))
-    job = getattr(player, '_cinema_picker_search', None)
-    captured = job.account_scope() if job is not None else None
-    if captured is not None:
-        if account is not None and account != captured:
-            return False
-        account = captured
-    owner = None
     try:
-        result = call(dict(player._owner_context, operation='reserve_next_picker',
-            native_instance=player._native_instance, child_request_id=child,
-            **({'account_scope': account} if account is not None else {})))
-        if not result.get('reserved'):
-            return False
-        owner = context(result['snapshot'], child)
-        account = validate_snapshot(result.get('account_scope'), authenticated=True)
-    except (KeyError, AttributeError, OSError, ValueError, RuntimeError):
-        if owner is not None:
-            release({'_next_picker_context': owner}, playback_client=player.playback_client)
-        return False  # Never replay a possibly accepted one-use reservation.
-    player._cinema_natural_queued = True
-    job = prefetch(player)
-    entries.append(dict(data={'_next_picker_context': owner, '_account': account}, next_picker=job))
-    return True
-
-
-def picker_status(data, *, playback_client, wait_retry=None):
-    call = playback_client.call
-    owner = data.get('_next_picker_context')
-    if not isinstance(owner, dict):
-        return None
-    message = dict(owner, operation='next_picker_status',
-                   **({'account_scope': deepcopy(data['_account'])} if data.get('_account') is not None else {}))
-    # An interactive window gets one immediate readback. At EOF, teardown can
-    # occupy consecutive owner ticks; give the *reserved* child a bounded,
-    # cancellable recovery window. Never retry the reservation or a player op.
-    delays = (.08, .16, .32, .64) if wait_retry is not None else (0,)
-    for attempt in range(len(delays) + 1):
-        try:
-            status = call(message)
-        except OSError as error:
-            if str(error) in ('RUNTIME_INSTANCE_CHANGED', 'PLAYBACK_BINDING_UNAVAILABLE', 'PROFILE_CHANGED'):
-                picker_note('PERMIT_BINDING_RETIRED')
-                break
-            if attempt >= len(delays):
-                picker_note('PERMIT_READ_UNAVAILABLE')
-                break
-            if wait_retry is not None and not wait_retry(delays[attempt]):
-                break
-            picker_note('PERMIT_READ_RECHECK')
-            continue
-        except (ValueError, RuntimeError):
-            picker_note('PERMIT_REJECTED')
-            break
-        if not isinstance(status, dict):
-            picker_note('PERMIT_READ_UNAVAILABLE')
-            break
-        if status.get('allowed') is True:
-            snapshot = status.get('snapshot')
-            return snapshot if isinstance(snapshot, dict) else None
-        picker_note('PERMIT_REVOKED')
-        break
+        window = xbmcgui.getCurrentWindowId()
+        if (type(window) is not int or not 10000 <= window < 12000
+                or xbmc.getCondVisibility('System.HasActiveModalDialog')):
+            return None
+        path = xbmc.getInfoLabel('Container.FolderPath')
+        card = xbmc.getInfoLabel('ListItem.Property(Bobbi.CardKey)') or xbmc.getInfoLabel('ListItem.FileNameAndPath')
+        if card and isinstance(card, str) and isinstance(path, str):
+            return opaque((window, path, card))
+    except (AttributeError, TypeError, RuntimeError, ValueError):
+        pass
     return None
 
 
-def release(data, *, playback_client):
-    """Retire only this UI reservation; a subsequent manual selection is untouched."""
-    call = playback_client.call
+def _media(item):
+    """A search target has no locator, provider, account, or prior playback rights."""
     try:
-        call(dict(data['_next_picker_context'], operation='cancel'))
-    except (KeyError, OSError, ValueError, RuntimeError):
+        raw = item['ids']['tmdb_id']
+        if type(raw) not in (str, int) or not re.fullmatch('[1-9][0-9]{0,8}', str(raw)):
+            return None
+        tmdb = int(raw)
+        title = item.get('query') or item.get('title')
+        if (not isinstance(title, str) or not title.strip()
+                or not title.isprintable() or len(title) > 240 or '://' in title):
+            return None
+        media = dict(ids={'tmdb_id': tmdb}, query=title.strip(), mode='movies', tv_data={})
+        if item.get('mode') in ('movie', 'movies'):
+            return media
+        position = _position(item)
+        if position:
+            media.update(mode='tv', tv_data=dict(season=position[1], episode=position[2]))
+            return media
+    except (AttributeError, KeyError, ValueError, TypeError):
         pass
+    return None
 
 
-def discard(player, entries):
-    job = getattr(player, '_cinema_picker_search', None)
-    if job is None:
+def watch_submission(transport, request, item, view):
+    """Opt in only after Kodi accepted the exact foreground dialog submission."""
+    if not view or not transport or not request or item.get('direct_playback_handoff') is not True:
         return
-    job.cancel()
-    for entry in list(entries):
-        if entry.get('next_picker') is job:
-            release(entry['data'], playback_client=player.playback_client)
-            entries.remove(entry)
+    media = _media(item)
+    if not media:
+        return
+    try:
+        transport[2]('standard_playback', dict(operation='watch_picker',
+            request_id=request, media=media, view=view), timeout=.25)
+    except (OSError, ValueError, RuntimeError, TypeError):
+        pass  # A lost optional UI reply never repeats the playback submission.
+
+
+def picker_request(owner, body):
+    """Called only on the resident's serialized control lane."""
+    session = owner.session
+    row = session.current
+    if not row or session.closed or row.get('picker_blocked'):
+        return {}
+    if body.get('operation') == 'watch_picker':
+        media = _media(body.get('media'))
+        observed = _media(row.get('data'))
+        if observed and media and any(observed[k] != media[k] for k in ('mode', 'ids', 'tv_data')):
+            return {}
+        view = body.get('view')
+        if (media and isinstance(view, str) and re.fullmatch('[0-9a-f]{64}', view)
+                and row['state'] in ('submitted', 'playing') and not row.get('picker')
+                and session.current_request(body.get('request_id'))):
+            row['picker'] = dict(media=media, view=view)
+        return {}
+
+    picker = row.get('picker')
+    if not picker or not picker.get('ticket') or picker['ticket'] != body.get('ticket'):
+        return {}
+    if (session.clock() >= picker['expires'] or not _visible(owner, row, picker)
+            or picker['step'] != body.get('step')):
+        row.pop('picker', None)
+        return {}
+    if picker['step'] == 'read':
+        picker['step'] = 'show'
+        return dict(media=picker['media'], reason=picker['reason'])
+    if picker['step'] == 'show':
+        picker['step'] = 'confirm'
+    else:
+        row.pop('picker')
+    return {'allowed': True}
+
+
+def _visible(owner, row, picker):
+    return (owner.host.check_profile() and owner.session.accounts.is_current(row['account'])
+            and not owner.player.isPlaying() and current_view() == picker['view'])
+
+
+def offer(owner, row):
+    """No polling or blocking dialogs on the resident thread."""
+    from bobbi_core.file_evidence import PLAY_ONCE_EVIDENCE
+    import xbmc
+
+    picker = row['picker']
+    if picker.get('ticket'):
+        if owner.session.clock() >= picker['expires']:
+            row.pop('picker', None)
+        return
+    if row.get('startup_expired'):
+        reason = 'start'
+    elif (row['state'] == 'ended' and row.get('next_final_checked') and not row.get('next_data')
+          and picker['media']['mode'] == 'tv'
+          and (row.get('data') or {}).get('file_evidence') not in PLAY_ONCE_EVIDENCE):
+        if owner.session.clock() - row['terminal'] < .25:
+            return
+        reason = 'next'
+    else:
+        return
+    if not _visible(owner, row, picker):
+        row.pop('picker')
+        return
+    picker.update(reason=reason, ticket=uuid4().hex, step='read', expires=owner.session.clock() + 15)
+    xbmc.executebuiltin('RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_retry_sources&ticket='
+                        + picker['ticket'] + ')')
+
+
+def open_picker(params):
+    """Kodi RunPlugin callback. A denied or stale offer is a silent return."""
+    import xbmc
+    import xbmcgui
+    from bobbi_platform.playback_client import capture_transport
+    from lib.utils.kodi.utils import get_addon_handle, get_setting
+
+    ticket = params.get('ticket', '')
+    if get_addon_handle() >= 0 or not re.fullmatch('[0-9a-f]{32}', ticket):
+        return False
+    binding, client, call = capture_transport()
+    if not binding:
+        return False
+    monitor = xbmc.Monitor()
+    def cancelled():
+        return monitor.abortRequested() or not binding.is_current()
+    def check(step):
+        if cancelled():
+            return {}
+        return call('standard_playback', dict(operation='picker_offer', ticket=ticket, step=step), timeout=.4)
+
+    try:
+        reply = check('read')
+        media = _media(reply.get('media'))
+        if not media:
+            return False
+        from lib.utils.tmdb_init import ensure_tmdb_init
+        ensure_tmdb_init()
+        if reply.get('reason') == 'next':
+            if not get_setting('cinema_continuity_enabled', False):
+                return False
+            from bobbi_core.metadata_transport import request_budget
+            with request_budget(monotonic() + 3, cancelled=cancelled, quiet=True):
+                media = target_episode(media, cancelled)
+            if not media:
+                return False
+            episode = media['tv_data']
+            message = f"第{episode['season']}季第{episode['episode']}集未能自动续播。要选择片源吗？"
+        elif reply.get('reason') == 'start':
+            message = "未确认影片开始播放。要重新选择片源吗？"
+        else:
+            return False
+        if check('show').get('allowed') is not True:
+            return False
+        if not xbmcgui.Dialog().yesno('波比 TV', message, nolabel='返回', yeslabel='选择片源', autoclose=8000):
+            return False
+        if check('confirm').get('allowed') is not True or cancelled():
+            return False
+    except (AttributeError, OSError, KeyError, ValueError, TypeError, RuntimeError):
+        return False
+    from lib.search import run_search_entry
+    return run_search_entry(dict(mode=media['mode'], ids=json.dumps(media['ids']),
+                                 tv_data=json.dumps(media['tv_data']), query=media['query'],
+                                 force_select=True, skip_cancel_on_back=True), playback_client=client)

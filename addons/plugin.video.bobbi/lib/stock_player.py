@@ -88,8 +88,8 @@ class JacktookPLayer:
             self._resolution_answered = result['opened']
         except Exception:
             # A lost Kodi acknowledgement is not permission to resolve again.
-            if handle >= 0 and handoff.state == 'submission_unknown':
-                self._resolution_answered = True
+            if handoff.state == 'submission_unknown':
+                self._resolution_answered = handle >= 0
                 self._startup_failure_category = 'submission_unknown'
             raise
         # No on_started/on_handoff callbacks: standard submission is not a

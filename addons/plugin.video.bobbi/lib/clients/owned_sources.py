@@ -56,19 +56,12 @@ def candidates(transport, provider, target):
     return SearchResults(rows, SearchCompletion(planned=1, succeeded=1, truncated=int(page['truncated'])))
 
 
-def play_selected(window, source, *, return_window_id=None, request_sink=None):
+def play_selected(window, source, *, request_sink=None):
     from lib.pan_playback import indexed
     session = getattr(window, 'source_session', None)
     transport = getattr(session, 'indexed_transport', None)
     if not transport or not transport[0] or not transport[0].is_current():
         return False
-    # This is a manual file selection. Do not enter the general URL resolver,
-    # or inherit a cloud account/selection reserved for a different card.
-    kwargs = dict(single={'picker_match': source.match},
-                  transport=transport, playback_adapter='native' if window._native_owner else 'standard',
-                  control_snapshot=window._control_snapshot if window._native_owner else None)
-    if type(return_window_id) is int and 13000 <= return_window_id <= 13099:
-        kwargs['return_window_id'] = return_window_id
-    if isinstance(request_sink, dict):
-        kwargs['request_sink'] = request_sink
-    return bool(indexed(source.indexed_params, **kwargs))
+    # The selected card carries a catalogue proof, never a reusable media URL.
+    return bool(indexed(source.indexed_params, single={'picker_match': source.match},
+                        transport=transport, request_sink=request_sink))

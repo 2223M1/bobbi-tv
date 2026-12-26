@@ -65,6 +65,7 @@ def product(monkeypatch):
     host = SimpleNamespace(accounts=SimpleNamespace(require_current=require, is_current=lambda v: v == account),
         report=state.reports.append, bind_owner=lambda fn: None, sidecar_candidate=None, stopping=Event())
     actor = module.StandardPlayback(host)
+    actor.session.next_policy = lambda prefetch: True  # This fixture exercises both opt-in paths.
     clock = [100.]
     actor.session.clock = lambda: clock[0]
     monkeypatch.setattr(module, 'discover', lambda *args: {'file': '/profile/Chinese.ass'})

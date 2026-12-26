@@ -1,7 +1,6 @@
 import contextlib
 import json
 from concurrent.futures import ThreadPoolExecutor
-from typing import Dict, List
 from bobbi_platform.artwork import image_url as tmdb_image_url
 
 import xbmcgui
@@ -13,7 +12,7 @@ from lib.gui.play_next_window import PlayNext
 from lib.gui.resolver_window import ResolverWindow
 from lib.gui.resume_window import ResumeDialog
 from lib.gui.search_status_window import SearchStatusWindow, SearchTaskManager
-from lib.gui.source_select import SourceSelect, SourceSelectWindow
+from lib.gui.source_select import SourceSelect
 from lib.gui.base_window import _CAPTURE_PLAYBACK
 from lib.utils.kodi.utils import (
     ADDON_PATH,
@@ -24,16 +23,6 @@ from lib.utils.kodi.utils import (
     sleep,
     translation,
 )
-
-
-def publish_playback_details(params):
-    """OSD reads the same resident projection as the phone; no player actions."""
-    from bobbi_platform.playback_client import capture
-    call = capture().call
-    try:
-        return call(dict(operation='playback_presentation'))
-    except (OSError, RuntimeError, ValueError):
-        return dict(available=False)
 
 
 class CustomWindow(WindowXML):
@@ -131,93 +120,13 @@ _mock_information = {
 }
 
 
-def _cond_is_true(cond, expr: str) -> bool:
-    val = cond(expr)
-    return isinstance(val, (bool, int)) and bool(val)
-
-
-def _clear_modal_dialogs_for_window() -> bool:
-    """Close transient busy dialogs before activating WindowXML (13001).
-
-    Kodi refuses ActivateWindow(13001) while any modal dialog is active
-    (e.g. DialogBusy shown during search startup or DialogVideoInfo closing).
-    Returns True when no modal dialog remains, or False so the caller falls
-    back to WindowXMLDialog (SourceSelect) instead of silently failing.
-    """
-    import xbmc
-    from lib.utils.kodi.utils import execute_builtin
-
-    cond = getattr(xbmc, 'getCondVisibility', None)
-    if not callable(cond):
-        return True
-    try:
-        has_modal = _cond_is_true(cond, 'System.HasActiveModalDialog')
-        busy = _cond_is_true(cond, 'Window.IsVisible(busydialog) | Window.IsVisible(busydialognocancel)')
-    except Exception:
-        return True
-    if not has_modal and not busy:
-        return True
-
-    with contextlib.suppress(Exception):
-        execute_builtin('Dialog.Close(busydialognocancel,true)')
-        execute_builtin('Dialog.Close(busydialog,true)')
-
-    for _ in range(16):
-        try:
-            if not _cond_is_true(cond, 'System.HasActiveModalDialog'):
-                return True
-        except Exception:
-            return True
-        sleep(25)
-
-    try:
-        return not _cond_is_true(cond, 'System.HasActiveModalDialog')
-    except Exception:
-        return True
-
-
-def source_select(item_info: Dict[str, str], xml_file: str, sources: List[TorrentStream], source_session=None, source_pump=None, *, playback_client=_CAPTURE_PLAYBACK) -> bool:
-    guarded = '_next_picker_context' in item_info
-    if guarded:
-        from lib.utils.player.next_source_picker import picker_note
-        picker_note('WINDOW_CONSTRUCT')
-    window_cls = SourceSelect
-    if not guarded:
-        from lib.native_support import return_anchor_available
-        if return_anchor_available():
-            if _clear_modal_dialogs_for_window():
-                window_cls = SourceSelectWindow
-            else:
-                kodilog('[CINEMA-SOURCE-SELECT] Active modal dialog persisted; using modal SourceSelect')
-    window = window_cls(
-        xml_file,
-        ADDON_PATH,
-        item_information=item_info,
-        sources=sources,
-        uncached=sources,
-        playback_client=playback_client,
-    )
+def source_select(item_info, xml_file, sources, source_session=None, source_pump=None, *,
+                  playback_client=_CAPTURE_PLAYBACK) -> bool:
+    window = SourceSelect(xml_file, ADDON_PATH, item_information=item_info, sources=sources,
+                          uncached=sources, playback_client=playback_client)
     window.source_session = source_session
     window.source_pump = source_pump
-    if guarded:
-        picker_note('WINDOW_READY')
-    resolved = window.doModal()
-    activation_refused = window_cls is SourceSelectWindow and bool(getattr(window, '_activation_refused', False))
-    del window
-    if activation_refused:
-        fallback = SourceSelect(
-            xml_file,
-            ADDON_PATH,
-            item_information=item_info,
-            sources=sources,
-            uncached=sources,
-            playback_client=playback_client,
-        )
-        fallback.source_session = source_session
-        fallback.source_pump = source_pump
-        resolved = fallback.doModal()
-        del fallback
-    return resolved
+    return window.doModal()
 
 
 def run_next_dialog(params):
@@ -293,34 +202,6 @@ def run_resume_dialog(params):
     finally:
         if resume_window is not None:
             del resume_window
-
-
-def run_skip_intro_dialog(params):
-    """Show skip intro/recap overlay during playback."""
-    from bobbi_platform.playback_client import capture
-    playback_client = capture()
-    window = None
-    try:
-        segment_data = json.loads(params.get("segment_data", "{}"))
-        context = json.loads(params.get("segment_context", "null"))
-        label = params.get("skip_label", translation(90160))
-
-        from lib.gui.skip_intro_window import SkipIntroWindow
-
-        window = SkipIntroWindow(
-            "skip_intro.xml",
-            ADDON_PATH,
-            playback_client=playback_client,
-            segment_data=segment_data,
-            label=label,
-            context=context,
-        )
-        window.doModal()
-    except Exception as e:
-        kodilog(f"Error in run_skip_intro_dialog: {e}")
-    finally:
-        if window is not None:
-            del window
 
 
 def run_next_mock():

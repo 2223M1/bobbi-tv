@@ -117,24 +117,12 @@ def test_picker_super_keeps_exact_native_window_type(monkeypatch, major):
         with pytest.raises(AttributeError, match='read-only'):
             WindowXML.extra_method = lambda self: None
 
-    # Execute both class declarations under the restricted native metaclass.
+    # The stock picker inherits the wrapped Kodi dialog type directly.
     base = fresh(base_window)
     monkeypatch.setitem(sys.modules, base_window.__name__, base)
     ui = fresh(source_select)
-    for picker, parent, native in (
-            (ui.SourceSelect, base.BaseWindow, WindowXMLDialog),
-            (ui.SourceSelectWindow, base.BaseRegularWindow, WindowXML)):
-        assert picker.__mro__[1:5] == (ui._SourcePicker, parent, base.BaseWindowMixin, native)
-        assert type(ui._SourcePicker) is type
-        win = picker('source_select.xml', 'addon', playback_client=object())
-        assert lifecycle == [('opened', win, 'source_select.xml', 'addon')]
-        assert win._uses_return_anchor() is (native is WindowXML)
-        if native is WindowXML:
-            win._anchor_window_id = 13004
-            monkeypatch.setattr(gui, 'getCurrentWindowId', lambda: 12005)
-            win.close()
-            assert len(lifecycle) == 1  # Do not close the fullscreen player behind the picker.
-            monkeypatch.setattr(gui, 'getCurrentWindowId', lambda: 13004)
-        win.close()
-        assert lifecycle[1:] == [('closed', win)]
-        lifecycle.clear()
+    assert ui.SourceSelect.__mro__[1:3] == (base.BaseWindow, WindowXMLDialog)
+    win = ui.SourceSelect('source_select.xml', 'addon', playback_client=object())
+    assert lifecycle == [('opened', win, 'source_select.xml', 'addon')]
+    win.close()
+    assert lifecycle[1:] == [('closed', win)]

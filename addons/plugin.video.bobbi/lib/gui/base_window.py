@@ -25,18 +25,21 @@ ACTION_NAV_BACK = 92
 _CAPTURE_PLAYBACK = object()
 
 
-class BaseWindowMixin:
+class BaseWindow(xbmcgui.WindowXMLDialog):
     def __init__(self, xml_file, location, item_information=None, previous_window=None,
                  playback_client=_CAPTURE_PLAYBACK):
         super().__init__(xml_file, location)
         if playback_client is _CAPTURE_PLAYBACK:
-            from bobbi_platform.playback_client import capture
-            playback_client = capture()
-        from bobbi_core.playback_request import unavailable
-        self.playback_client = unavailable() if playback_client is None else playback_client
+            from bobbi_platform.playback_client import capture_transport
+            self._picker_transport = capture_transport()
+        else:
+            self._picker_transport = (getattr(playback_client, 'binding', None), playback_client,
+                                      getattr(playback_client, 'host_call', None))
+        binding, self.playback_client, _ = self._picker_transport
         self.item_information = {}
         from bobbi_platform.prepared_sessions import capture
-        self.prepared_session = capture(dict(item_information or {}))
+        self.prepared_session = (capture(dict(item_information or {}), binding=binding)
+                                 if binding is not None else None)
         self.previous_window = previous_window
         self.CACHE_KEY = ""
         self._last_focused_control = (None, None)
@@ -152,8 +155,10 @@ class BaseWindowMixin:
         from lib.clients.catalog_providers import provider_for, resolve_source
         catalog_provider = provider_for(source)
         if catalog_provider:
-            from bobbi_platform.runtime import call
-            account = call('account_status', {})
+            from lib.portable import _control
+            account = _control(self, 'account_status', {})
+            if self.item_information.get('_account', account) != account:
+                raise ValueError('STANDARD_SELECTION_CHANGED')
             self.item_information['_account'] = account
             # Resolve only the exact selected file. Do not mutate the stable
             # source card, and never put signed CDN addresses in quick-play.
@@ -425,11 +430,3 @@ class BaseWindowMixin:
     @abc.abstractmethod
     def handle_action(self, action_id, control_id=None):
         pass
-
-
-class BaseWindow(BaseWindowMixin, xbmcgui.WindowXMLDialog):
-    pass
-
-
-class BaseRegularWindow(BaseWindowMixin, xbmcgui.WindowXML):
-    pass

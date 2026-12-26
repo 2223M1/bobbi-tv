@@ -153,11 +153,8 @@ def test_back_reopens_category_then_selecting_exact_scan_narrows_a_broad_tab(win
     assert window.quality.getSelectedItem().getProperty('quality') == '__all__'
 
 
-def test_native_owner_disappears_during_open_falls_back_once_without_losing_results(monkeypatch):
-    from lib import native_support, portable
-    monkeypatch.setattr(native_support, 'return_anchor_available', lambda:True)
-    monkeypatch.setattr(native_support, 'available', lambda:False)
-    monkeypatch.setattr(custom_dialogs, '_clear_modal_dialogs_for_window', lambda:True)
+def test_stock_dialog_opens_once_with_the_original_results_and_jobs(monkeypatch):
+    from lib import portable
     calls = []
     monkeypatch.setattr(ui.BaseWindow, 'doModal', lambda self: True)
     def manual(window, show):
