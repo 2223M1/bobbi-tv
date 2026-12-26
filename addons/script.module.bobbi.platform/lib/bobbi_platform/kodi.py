@@ -32,7 +32,6 @@ def _resume_percent(data):
 
 def make_item(url, data):
     import xbmcgui
-    raw_url = url.partition('|')[0]
     item = xbmcgui.ListItem(label=data.get('title', 'bobbi'), path=url)
     item.setProperty('IsPlayable', 'true')
     if isinstance(data.get('mime'), str) and data['mime']:
@@ -65,12 +64,6 @@ def make_item(url, data):
         item.setProperty('bobbi.standard.request', request)
         if hasattr(tag, 'setUniqueID'):
             tag.setUniqueID(request, 'bobbi_request')
-    owner_claim = data.get('_owner_claim')
-    if isinstance(owner_claim, dict):
-        if isinstance(owner_claim.get('request_id'), str) and owner_claim['request_id']:
-            item.setProperty('bobitv.request_id', owner_claim['request_id'])
-        if isinstance(owner_claim.get('file_identity'), str) and owner_claim['file_identity']:
-            item.setProperty('bobitv.file_identity', owner_claim['file_identity'])
     resume_pos = data.get('_resume_offset_seconds')
     if data.get('_pan_file') and resume_pos is None:
         resume_pos = data.get('_file_resume_position', 0)
@@ -102,7 +95,6 @@ def make_item(url, data):
             item.setProperty('StartPercent', str(percent))
     # Do not override global audio/HDR/codec/refresh-rate/OSD settings. Original
     # language and Chinese preference are a first-run user-confirmed setting.
-    _ = raw_url
     return item
 
 

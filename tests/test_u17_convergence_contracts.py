@@ -7,7 +7,7 @@ import importlib.util
 import json
 from pathlib import Path
 import sys
-from threading import Event
+from threading import Event, Thread
 from types import ModuleType, SimpleNamespace
 
 import pytest
@@ -69,64 +69,57 @@ def test_u17_routespec_single_declaration_legacy_aliases_and_completion_contract
     assert ended == [(3, False, False)]
 
 
-def test_u17_owned_next_worker_retired_and_host_close_enforces_cancel_and_lease_retention(tmp_path):
+def test_u17_stock_next_work_drains_before_host_releases_profile_lease(tmp_path):
+    """An in-flight lookup can acknowledge cancellation before it actually returns."""
     from bobbi_platform.host import Host
     from bobbi_platform.instance_lock import InstanceLock
-    from lib.services.playback_control import PlaybackControlServer
+    from bobbi_platform.standard_session import StandardSession
 
-    # Verify legacy untracked _owned_next_worker attribute and raw Thread spawns are gone
-    pc_src = (PLUGIN_ROOT / "lib" / "services" / "playback_control.py").read_text(encoding="utf-8")
-    assert "_owned_next_worker" not in pc_src
-    assert "bobbi-native-next-summary" not in pc_src
+    entered, observed_cancel, release = Event(), Event(), Event()
+    opened, errors = [], []
 
-    # 1. Normal cancel + drain receipt on Host.close()
-    codes = []
-    host = Host(tmp_path / "clean", report=codes.append)
-    host.start()
-    srv = PlaybackControlServer(native=SimpleNamespace(poll_io=None, close=None), path=None, host=host)
-    host.playback = srv
-    entered = Event()
-    observed_cancel = Event()
-
-    def cancellable_job(cancelled):
+    def next_item(_data, cancelled):
         entered.set()
-        while not cancelled():
-            Event().wait(0.02)
+        while not cancelled() and not release.wait(.01):
+            pass
         observed_cancel.set()
+        release.wait(4)
+        return {'title': 'Late result'}
 
-    assert host.owned_next.submit("summary", cancellable_job)
-    assert entered.wait(1.0)
-    host.close()
-    assert observed_cancel.is_set()
-    assert "SHUTDOWN_BEGIN_OWNED_NEXT" in codes
-    assert "SHUTDOWN_DRAINED_OWNED_NEXT" in codes
-    claimant = InstanceLock(str(tmp_path / "clean" / "runtime.json") + ".lock")
+    host = Host(tmp_path)
+    host.start()
+    session = StandardSession(host.playback_accounts, next_loader=next_item, open_next=opened.append)
+    host.playback = session
+    host.bind_owner(session.dispatch)
+    request = 'a' * 32
+    account = host.accounts.snapshot()
+    data = dict(request_id=request, _account=account, url='http://127.0.0.1:1/movie.mkv')
+    session.select(request, account)
+    assert session.register(request, data)['accepted']
+    assert session.observe(request, data['url'], 1199., 1200.)
+    session.tick(playing=True)
+    assert entered.wait(1)
+
+    def close_host():
+        try:
+            host.close()
+        except Exception as error:
+            errors.append(error)
+
+    closer = Thread(target=close_host)
+    claimant = InstanceLock(str(tmp_path / 'runtime.json') + '.lock')
+    closer.start()
+    try:
+        assert observed_cancel.wait(2) and closer.is_alive()
+        with pytest.raises(OSError):
+            claimant.acquire()
+    finally:
+        release.set()
+        closer.join(4)
+        claimant.close()
+    assert not closer.is_alive() and not errors and not opened
     claimant.acquire()
     claimant.close()
-
-    # 2. Wedged worker retains runtime.lease and raises OWNED_NEXT_DRAIN_PENDING
-    release_wedged = Event()
-    wedged_entered = Event()
-    host2 = Host(tmp_path / "wedged", report=lambda _c: None)
-    host2.start()
-    host2.owned_next.close = lambda timeout=0.05: Host.__dict__  # replaced below with bounded close
-    from bobbi_platform.owned_playback import OwnedNextCoordinator
-    coord2 = OwnedNextCoordinator(stopping=host2.stopping, profile_current=host2.check_profile)
-    host2.owned_next = SimpleNamespace(close=lambda: coord2.close(timeout=0.1))
-
-    assert coord2.submit("candidate", lambda _cancelled: (wedged_entered.set(), release_wedged.wait(5.0)))
-    assert wedged_entered.wait(1.0)
-    try:
-        with pytest.raises(RuntimeError, match="OWNED_NEXT_DRAIN_PENDING"):
-            host2.close()
-        claimant2 = InstanceLock(str(tmp_path / "wedged" / "runtime.json") + ".lock")
-        with pytest.raises(OSError):
-            claimant2.acquire()
-    finally:
-        release_wedged.set()
-        assert coord2.close(timeout=2.0)
-        host2.owned_next = SimpleNamespace(close=lambda: True)
-        host2.close()
 
 
 def test_u17_debrid_single_make_request_contract_and_nuvio_stremio_scope_isolation(monkeypatch):
@@ -214,7 +207,7 @@ def test_u17_capabilities_docs_and_deterministic_architecture_graph(tmp_path, mo
         "R00",
         "R19",
         "RouteSpec",
-        "OwnedNextCoordinator",
+        "StandardSession",
     ):
         assert required_token in cap_doc, required_token
 

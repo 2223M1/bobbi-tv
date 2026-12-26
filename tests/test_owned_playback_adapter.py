@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from bobbi_core.library_contract import Source, vfs_source
-from bobbi_core.playback_request import Client as PlaybackClient, SelectionChanged
+from bobbi_core.playback_request import SelectionChanged
 from bobbi_platform.host import Host
 from bobbi_platform.libraries import Registry
 from bobbi_platform.owned_playback import (
@@ -86,13 +86,12 @@ def _make_standard_transport(host: Host):
     host.bind_owner(session.dispatch)
 
     def direct_host_call(action, body, timeout=3):
-        if action in ('playback', 'standard_playback'):
+        if action == 'standard_playback':
             return session.dispatch(body)
         return host.dispatch(action, body)
 
     binding = SimpleNamespace(is_current=lambda: True, require_current=lambda: None)
-    client = PlaybackClient(lambda msg, timeout=0.3: direct_host_call('playback', msg, timeout=timeout))
-    return (binding, client, direct_host_call), session, events, paused, clock
+    return (binding, None, direct_host_call), session, events, paused, clock
 
 
 def test_owned_playback_has_zero_reverse_imports_into_plugin():
@@ -127,10 +126,11 @@ def test_r08_01_02_07_resume_900s_start_over_and_infotag_handoff(tmp_path, monke
         scope = emby_source_scope(source_id=src.id, generation=gen, server_id='srv1', user_id='usr1')
 
         resolved_items = []
+        gateway = 'http://127.0.0.1:41000/stream/' + 'a' * 32 + '/video.mkv'
         with reserve_playback('emby://srv1/usr1/ep10', scope, transport=transport) as res:
             out = res.submit(
                 11,
-                'http://192.168.1.10:8096/Videos/ep10/stream?Static=true&MediaSourceId=ms1|redirect-limit=0',
+                gateway,
                 title='Episode 10',
                 source_meta={
                     'provider': 'emby',
@@ -159,26 +159,27 @@ def test_r08_01_02_07_resume_900s_start_over_and_infotag_handoff(tmp_path, monke
         assert li.info['video']['plot'] == 'Pilot'
 
         # Observe actual AV-start (e.g. player started at 900.2s), backward seek, pause, and natural EOF
-        url_no_opts = 'http://192.168.1.10:8096/Videos/ep10/stream?Static=true&MediaSourceId=ms1'
-        assert session.observe(out['request_id'], url_no_opts, 900.2, 2400.0)
+        assert li.tag.unique == {'bobbi_request': out['request_id']}
+        assert li.path == gateway
+        assert session.observe(out['request_id'], gateway, 900.2, 2400.0)
         assert events[-1]['event'] == 'AV_START' and events[-1]['position'] == 900.2
 
         # Backward seek to 120s emits immediate TimeUpdate with real position 120.0 (never max())
         clock[0] += 1.0
-        assert session.observe(out['request_id'], url_no_opts, 120.0, 2400.0)
+        assert session.observe(out['request_id'], gateway, 120.0, 2400.0)
         assert events[-1]['event'] == 'PROGRESS' and events[-1]['position'] == 120.0
 
         # Pause emits immediate Pause trigger
         paused[0] = True
         clock[0] += 0.5
-        assert session.observe(out['request_id'], url_no_opts, 120.0, 2400.0)
+        assert session.observe(out['request_id'], gateway, 120.0, 2400.0)
         assert events[-1]['event'] == 'PROGRESS' and events[-1]['trigger'] == 'Pause' and events[-1]['paused'] is True
 
         # Start Over explicitly sets StartOffset='0'
         with reserve_playback('emby://srv1/usr1/ep10', scope, transport=transport) as res2:
             res2.submit(
                 12,
-                url_no_opts + '|redirect-limit=0',
+                gateway,
                 title='Episode 10',
                 resume_offset=900,
                 start_over=True,
@@ -250,3 +251,102 @@ def test_r08_04_05_late_a_cannot_preempt_b_and_source_revocation_is_scoped(tmp_p
         assert events[-1]['event'] == 'TERMINAL' and events[-1]['reason'] == 'ACCOUNT_CHANGED'
     finally:
         host.close()
+
+
+@pytest.mark.parametrize('handle', [17, -1])
+def test_t4_reservation_uses_exactly_one_stock_kodi_handoff(tmp_path, monkeypatch, handle):
+    monkeypatch.setitem(__import__('sys').modules, 'xbmcgui', SimpleNamespace(ListItem=_FakeListItem))
+    store = Registry(tmp_path / 'libraries.sqlite3')
+    source = vfs_source('Library', str(tmp_path))
+    store.save(source)
+    _, revision = store.source_snapshot(source.id)
+    store.close()
+    host = Host(tmp_path)
+    host.start()
+    try:
+        transport, session, events, _, _ = _make_standard_transport(host)
+        scope = library_source_scope(source.id, revision)
+        gateway = 'http://127.0.0.1:41000/stream/' + 'c' * 32 + '/video.m3u8'
+        calls = []
+        with reserve_playback('t4://library/item1', scope, transport=transport) as reservation:
+            out = reservation.submit(handle, gateway, title='Example', start_over=True,
+                source_meta=dict(provider='t4', source_id=source.id, source_generation=revision, item_id='p1'),
+                resolve_fn=lambda h, ok, row: calls.append(('resolve', h, ok, row)),
+                play_fn=lambda url, row: calls.append(('play', url, row)))
+            with pytest.raises(SelectionChanged, match='RESERVATION_CLOSED'):
+                reservation.submit(handle, gateway, title='Duplicate')
+        assert len(calls) == 1
+        assert calls[0][:-1] == (('resolve', handle, True) if handle >= 0 else ('play', gateway))
+        item = calls[0][-1]
+        assert item.path == gateway and item.properties['StartOffset'] == '0'
+        assert item.properties['bobbi.standard.request'] == out['request_id']
+        assert out['adapter'] == 'standard' and not events
+        assert session.observe(out['request_id'], gateway, 1., 600.)
+        assert [event['event'] for event in events] == ['AV_START']
+    finally:
+        host.close()
+
+
+@pytest.mark.parametrize('adapter', ['unknown', 'starting', None])
+def test_unknown_or_unrequested_startup_adapter_never_selects(adapter):
+    calls = []
+    def call(action, body, **kwargs):
+        calls.append(action)
+        return {'playback_adapter': adapter}
+    with pytest.raises(RuntimeError, match='PLAYBACK_ADAPTER_UNAVAILABLE'):
+        reserve_playback('library', {}, transport=(None, None, call))
+    assert calls == ['status']
+
+
+@pytest.mark.parametrize('url', ['http://server.invalid/Videos/id/stream',
+    'http://127.0.0.1:99999/stream/' + 'a' * 32 + '/video.mkv',
+    'http://127.0.0.1:41000/stream/' + 'a' * 32 + '/video.mkv?api_key=forbidden',
+    'http://127.0.0.1:41000/stream/' + 'a' * 32 + '/video.mkv|Authorization=forbidden'])
+def test_server_handoff_never_registers_a_raw_origin_or_pipe_options(url):
+    calls = []
+    def call(action, body, **kwargs):
+        if action == 'status':
+            return {'playback_adapter': 'standard'}
+        calls.append(body['operation'])
+        return {'request_id': body['request_id']}
+    scope = emby_source_scope(provider='jellyfin', source_id='a' * 32, generation='b' * 64,
+                              server_id='server', user_id='u')
+    with pytest.raises(ValueError, match='SOURCE_STREAM_INVALID'):
+        with reserve_playback('jellyfin://source/item', scope, transport=(None, None, call)) as res:
+            res.submit(1, url, title='Movie')
+    assert calls == ['select', 'cancel']
+
+
+@pytest.mark.parametrize('adapter', ['standard', 'starting'])
+def test_lost_selection_reply_cancels_exactly_the_original_request(adapter):
+    calls = []
+    def call(action, body, **kwargs):
+        if action == 'status':
+            return {'playback_adapter': adapter}
+        calls.append((action, body.get('operation'), body['request_id']))
+        if len(calls) == 1:
+            raise TimeoutError('reply lost')
+        return {'cancelled': True}
+    request = 'd' * 32
+    with pytest.raises(TimeoutError, match='reply lost'):
+        reserve_playback('library', {}, transport=(None, None, call), allow_starting=True, request_id=request)
+    if adapter == 'standard':
+        assert calls == [('standard_playback', op, request) for op in ('select', 'cancel')]
+    else:
+        assert calls == [('owned_playback_' + op, None, request) for op in ('reserve', 'cancel')]
+
+
+def test_server_selection_rejects_cross_account_metadata_before_registration():
+    calls = []
+    def call(action, body, **kwargs):
+        if action == 'status':
+            return {'playback_adapter': 'standard'}
+        calls.append(body['operation'])
+        return {'request_id': body['request_id']}
+    scope = emby_source_scope(provider='jellyfin', source_id='a' * 32, generation='b' * 64,
+                              server_id='server', user_id='u')
+    with pytest.raises(SelectionChanged):
+        with reserve_playback('jellyfin://source/item', scope, transport=(None, None, call)) as res:
+            res.submit(1, 'http://127.0.0.1:41000/stream/' + 'e' * 32 + '/video.mkv',
+                       title='Movie', source_meta={'user_id': 'other'})
+    assert calls == ['select', 'cancel']

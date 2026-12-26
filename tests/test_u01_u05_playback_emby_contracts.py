@@ -1,25 +1,11 @@
-"""Contract regression suite for U01, U02, U03, U04, and U05.
-
-Covers contract groups:
-- CT-INVALIDATION (A01-01, PB-01)
-- CT-DRAIN (A01-03, A03-04, A15-02, PB-10)
-- CT-EVENT-OWNER (R07-01..04, R08-04..05, A15-01, F-PB-04-1..4)
-- CT-RESUME (R08-01..03)
-- CT-NEXT-GRANT (R08-06, A02-01, A02-02, F-PB-02-1..3, PB-03)
-- CT-NEXT-FACTS (A02-03, A02-04, PB-09)
-- CT-TRACK-INTENT (R08-07)
-- CT-EMBY-CONFLICT (A03-01..03, PB-07)
-- CT-STORAGE-RECOVERY (F-PB-05-1..3)
-- CT-PROGRESS-QUEUE (F-PB-06-1..4)
-- CT-WEBSOCKET (A04-01..02, PB-08)
+"""Stock Kodi playback and server contracts, including stale callbacks, EOF,
+remote progress conflicts, WebSocket hints and graceful shutdown.
 """
 from __future__ import annotations
 
 from contextlib import nullcontext
 from copy import deepcopy
-import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import importlib.util
 import json
 from pathlib import Path
 from queue import Queue
@@ -40,9 +26,8 @@ for rel in ('addons/script.module.bobbi.core/lib', 'addons/script.module.bobbi.p
         sys.path.insert(0, str(ROOT / rel))
 
 from bobbi_core.library_contract import Source
-from bobbi_core.next_episode_summary import NextResolution, label, project
-from bobbi_core.playback_authority import PlaybackAuthority
-from bobbi_core.playback_completion import terminal_end
+from bobbi_core.next_episode_summary import label, project
+from bobbi_platform.standard_session import StandardSession
 from bobbi_platform import emby_session as emby_mod
 from bobbi_platform.emby_session import (
     EmbyInvalidationHub,
@@ -59,58 +44,10 @@ from bobbi_platform.libraries import Registry
 from bobbi_platform.owned_playback import (
     OwnedPlaybackReservation,
     emby_source_scope,
-    next_selection_identity,
+    resolve_owned_next_result,
 )
 from bobbi_platform.pan_accounts import PanError
 from bobbi_platform.server_http import Session as ServerHttpSession
-
-
-def _load_playback_control():
-    spec = importlib.util.spec_from_file_location(
-        '_u01_u05_playback_control',
-        ROOT / 'addons/plugin.video.bobbi/lib/services/playback_control.py',
-    )
-    mod = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
-    spec.loader.exec_module(mod)
-    return mod
-
-
-class _NativeHarness:
-    """Deterministic Native boundary driving real PlaybackAuthority."""
-
-    def __init__(self):
-        self.current = None
-        self.commands = []
-        self.subtitle_commands = []
-        self.epoch = 0
-        self.gui = {'gui_generation': 1, 'gui_user_intent': 1, 'fullscreen_instance': '', 'windows': []}
-        self.subtitles_payload = None
-        self.on_state_read = None
-
-    def state(self):
-        if self.on_state_read is not None:
-            self.on_state_read()
-        return dict(protocol=1, selection_epoch=self.epoch, playback=deepcopy(self.current), **deepcopy(self.gui))
-
-    def intent(self, cmd):
-        if cmd['expected_epoch'] != self.epoch:
-            return {'reserved': False, 'selection_epoch': self.epoch}
-        self.epoch += 1
-        return {'reserved': True, 'selection_epoch': self.epoch}
-
-    def control(self, cmd):
-        self.commands.append(deepcopy(cmd))
-        return {'queued': True, 'command_id': cmd['command_id']}
-
-    def subtitles(self):
-        if self.subtitles_payload is None:
-            raise RuntimeError('Subtitles unavailable on legacy boundary')
-        return deepcopy(self.subtitles_payload)
-
-    def subtitle(self, cmd):
-        self.subtitle_commands.append(deepcopy(cmd))
-        return {'queued': True}
 
 
 def _make_server_frame(opcode: int, payload: bytes, *, fin: bool = True) -> bytes:
@@ -202,667 +139,126 @@ def test_u01_three_fast_paths_complete_under_100ms_with_zero_io_and_multi_accoun
 
 
 # ==============================================================================
-# U02: CT-EVENT-OWNER, CT-RESUME, CT-TRACK-INTENT,PB-02, PB-04
+# Stock playback supplies an observed player clock and a request property.
 # ==============================================================================
 
-@pytest.mark.parametrize(
-    'case,comp,legacy_pos,expected_reason,expect_next',
-    [
-        ('valid_eof', {'schema': 1, 'valid': True, 'position_ms': 3599000, 'duration_ms': 3600000, 'age_us': 2000}, 3598.0, 'NATURAL_EOF', True),
-        ('early_eof', {'schema': 1, 'valid': True, 'position_ms': 120000, 'duration_ms': 3600000, 'age_us': 1000}, 3599.0, 'ERROR', False),
-        ('invalid_flag', {'schema': 1, 'valid': False, 'position_ms': 0, 'duration_ms': 0, 'age_us': 0}, 3599.0, 'ERROR', False),
-        ('stale_age', {'schema': 1, 'valid': True, 'position_ms': 3600000, 'duration_ms': 3600000, 'age_us': 6_000_000}, 3599.0, 'ERROR', False),
-        ('instance_mismatch', 'MISMATCH', 3599.0, 'ERROR', False),
-        ('legacy_near_end', None, 3598.5, 'NATURAL_EOF', True),
-        ('legacy_early_cut', None, 120.0, 'ERROR', False),
-    ],
-)
-def test_u02_pb02_unified_terminal_end_drives_emby_and_next_identically(
-    tmp_path, case, comp, legacy_pos, expected_reason, expect_next
-):
-    """F-PB-02-1..3, R08-06: Only terminal_end-verified NATURAL_EOF marks Played or launches auto-next."""
-    pc = _load_playback_control()
-    inst = '11111111-1111-4111-8111-111111111111'
-    other_inst = '22222222-2222-4222-8222-222222222222'
-    req = 'a' * 32
-    sid, gen = 'b' * 32, 'c' * 64
-    meta = {
-        'provider': 'emby',
-        'source_id': sid,
-        'source_generation': gen,
-        'server_id': 'srv1',
-        'user_id': 'u1',
-        'item_id': 'ep1',
-        'media_source_id': 'ms1',
-        'play_session_id': 'ps1',
-    }
-    data = {'_owned_source': meta, '_owned_next': {'resolver': 'emby_same_season'}}
+@pytest.mark.parametrize('kind, position, duration, age, reason', [
+    ('ENDED', 3599., 3600., 0, 'NATURAL_EOF'),
+    ('ENDED', 3597., 3600., 3, 'NATURAL_EOF'),
+    ('ENDED', 120., 3600., 0, 'ERROR'),
+    ('ENDED', 3599., 3600., 5, 'ERROR'),
+    ('ENDED', 0., 0., 0, 'ERROR'),
+    ('STOPPED', 3599., 3600., 0, 'STOP'),
+    ('ERROR', 3599., 3600., 0, 'ERROR'),
+])
+def test_u02_pb02_only_observed_end_marks_played_and_opens_a_successor(tmp_path, kind, position, duration, age, reason):
+    clock, events, opened, played = [100.], [], [], []
+    account = emby_source_scope(source_id='a' * 32, generation='b' * 64, server_id='server', user_id='user')
+    meta = dict(provider='emby', server_id='server', user_id='user', source_id=account['source_id'],
+                source_generation=account['generation'], item_id='episode', media_source_id='cut',
+                initial_ticks='0', initial_played='0')
+    request = 'c' * 32
+    data = dict(request_id=request, _account=account, _owned_source=meta,
+                url='http://127.0.0.1:44321/stream/' + request + '/video.mkv')
+    remote = dict(PlaybackPositionTicks=0, Played=False)
 
-    played_marked = []
-    stopped_bodies = []
+    def post(_path, *, data, **_):
+        remote['PlaybackPositionTicks'] = data['PositionTicks']
 
-    class _Client:
-        session = SimpleNamespace(
-            budget=lambda *_: nullcontext(),
-            request=lambda path, **kw: stopped_bodies.append((path, deepcopy(kw.get('data')))),
-        )
-
-        def _item(self, _iid):
-            return {'UserData': {'Played': False, 'PlaybackPositionTicks': 0}}
-
-        def set_played(self, iid, val):
-            played_marked.append((iid, val))
-
+    client = SimpleNamespace(session=SimpleNamespace(budget=lambda _: nullcontext(), request=post),
+                             _item=lambda _: dict(UserData=remote), set_played=lambda *args: played.append(args))
     hub = EmbyInvalidationHub(tmp_path)
-    reporter = EmbySessionReporter(tmp_path, hub, client_loader=lambda *_: (_Client(), {}), start_worker=False)
-    events = []
-    launched = []
+    reporter = EmbySessionReporter(tmp_path, hub, client_loader=lambda *_: (client, {}), start_worker=False)
 
-    def _notify(ev):
-        events.append(ev)
-        reporter.on_playback_event(ev)
+    def notify(event):
+        events.append(event)
+        assert reporter.on_playback_event(event)
+        reporter.drain_once()
 
-    reporter.on_playback_event({
-        'event': 'AV_START',
-        'request_id': req,
-        'position': 10.0,
-        'duration': 3600.0,
-        'observed_clock': True,
-        'data': data,
-    })
-    reporter.drain_once()
-
-    if comp == 'MISMATCH':
-        last_nat = {
-            'native_instance': other_inst,
-            'completion_observation': {'schema': 1, 'valid': True, 'position_ms': 3600000, 'duration_ms': 3600000, 'age_us': 500},
-        }
-        term_dict = {'native_instance': inst, 'request_id': req, 'reason': 'NATURAL_EOF'}
-    elif comp is None:
-        last_nat = {'native_instance': inst}
-        term_dict = {'native_instance': inst, 'request_id': req, 'reason': 'NATURAL_EOF'}
-    else:
-        last_nat = {'native_instance': inst, 'completion_observation': comp}
-        term_dict = {'native_instance': inst, 'request_id': req, 'reason': 'NATURAL_EOF', 'completion_observation': comp}
-
-    srv = pc.PlaybackControlServer.__new__(pc.PlaybackControlServer)
-    srv.host = SimpleNamespace(
-        lock=Lock(),
-        owned_tracks={req: {'cancelled': False, 'account': {}, 'data': data}},
-        notify_playback_event=_notify,
-    )
-    srv.authority = SimpleNamespace(
-        owner=SimpleNamespace(observed=None, terminal=term_dict, boot_id='d' * 32, epoch=1),
-        last_native=last_nat,
-        terminal_seen_at=99.8,
-    )
-    srv._owned_state = {
-        'boot_id': 'd' * 32,
-        'epoch': 1,
-        'request_id': req,
-        'native_instance': inst,
-        'account': {},
-        'data': data,
-        'position': legacy_pos,
-        'duration': 3600.0,
-        'observed_clock': True,
-        'last_obs_at': 99.0,
-        'last_clock_at': 99.0,
-    }
-    srv._launch_owned_next = launched.append
-
-    srv._observe_owned_tracks(100.0)
-    reporter.drain_once()
-
-    assert len(events) == 1
-    assert events[0]['reason'] == expected_reason
-    assert bool(launched) is expect_next
-    assert bool(played_marked) is expect_next
-    stop_call = next(b for p, b in stopped_bodies if p == '/Sessions/Playing/Stopped')
-    assert stop_call['Failed'] is (expected_reason == 'ERROR')
-    reporter.close()
-    hub.close()
+    accounts = SimpleNamespace(require_current=lambda *a, **kw: None, is_current=lambda value: value == account)
+    session = StandardSession(accounts, clock=lambda: clock[0], observer=notify,
+                              next_loader=lambda *_: {'title': 'Second'}, open_next=opened.append)
+    try:
+        session.select(request, account)
+        assert session.register(request, data)['accepted']
+        assert not session.observe('d' * 32, data['url'], position, duration)
+        assert not session.observe(request, data['url'] + '.other', position, duration)
+        assert session.observe(request, data['url'], position, duration)
+        clock[0] += age
+        assert not session.terminal('d' * 32, kind)
+        natural = reason == 'NATURAL_EOF'
+        assert session.terminal(request, kind) == natural
+        assert events[-1]['reason'] == reason
+        assert played == ([('episode', True)] if natural else [])
+        session.tick(playing=False)
+        if session.worker is not None:
+            session.worker.join(1)
+        clock[0] += .3
+        session.tick(playing=False)
+        session.tick(playing=False)
+        assert opened == ([{'title': 'Second'}] if natural else [])
+    finally:
+        session.close()
+        reporter.close()
+        hub.close()
 
 
-def test_u02_pb04_same_instance_clock_and_mid_call_switch_rejection(monkeypatch):
-    """F-PB-04-1..4, A15-01: Rejects cross-instance B clock (including mid-call switch); preserves valid A clock."""
-    pc = _load_playback_control()
-    native = _NativeHarness()
-    authority = PlaybackAuthority(native)
-    req_a = 'a' * 32
-    inst_a = '11111111-1111-4111-8111-111111111111'
-    inst_b = '22222222-2222-4222-8222-222222222222'
-
-    snap = authority.dispatch({'operation': 'snapshot'})
-    accepted = authority.dispatch({
-        'operation': 'select',
-        'boot_id': snap['boot_id'],
-        'epoch': snap['epoch'],
-        'request_id': req_a,
-        'selection_identity': 'rel-a',
-    })
-    ctx = {'boot_id': snap['boot_id'], 'epoch': accepted['epoch'], 'request_id': req_a}
-    assert authority.dispatch(dict(ctx, operation='bind_file', selection_identity='rel-a', file_identity='rel-a|fa', url_sha256='1' * 64))['bound']
-    assert authority.dispatch(dict(ctx, operation='claim_start', route='resolved_url'))['status'] == 'CLAIMED'
-    native.current = dict(
-        protocol=1,
-        native_instance=inst_a,
-        request_id=req_a,
-        file_identity='rel-a|fa',
-        url_sha256='1' * 64,
-        phase='AV_STARTED',
-        sequence=1,
-        user_intent=0,
-        paused=False,
-        subtitle_intent=0,
-        subtitle_auto_intent=0,
-        audio_intent=0,
-        open_epoch=native.epoch,
-    )
-    authority.refresh()
-
-    emitted = []
-    data_a = {'_owned_source': {'provider': 'emby', 'source_id': 'a' * 32, 'source_generation': 'b' * 64, 'server_id': 's', 'user_id': 'u', 'item_id': 'm1', 'media_source_id': 'ms1'}}
-    srv = pc.PlaybackControlServer.__new__(pc.PlaybackControlServer)
-    srv.host = SimpleNamespace(
-        lock=Lock(),
-        owned_tracks={req_a: {'cancelled': False, 'account': {}, 'data': data_a}},
-        notify_playback_event=emitted.append,
-    )
-    srv.native = native
-    srv.authority = authority
-    srv._owned_state = None
-    srv._owned_poll_due = 0.0
-    srv._owned_resume_seek = None
-
-    # 1. Valid bracketed read for A (120s / 3600s), pause, and seek to 300s (F-PB-04-4)
-    clock_box = {'pos': 120.0, 'dur': 3600.0, 'switch_mid_call': False}
-
-    def _get_time():
-        if clock_box['switch_mid_call']:
-            # Simulate native switching from A to B AFTER before_state and isPlayingVideo()!
-            native.epoch += 1
-            native.current = dict(native.current, native_instance=inst_b, request_id='', file_identity='', open_epoch=native.epoch)
-            return 2700.0
-        return clock_box['pos']
-
-    monkeypatch.setitem(
-        sys.modules,
-        'xbmc',
-        SimpleNamespace(
-            Player=lambda: SimpleNamespace(
-                isPlayingVideo=lambda: True,
-                getTime=_get_time,
-                getTotalTime=lambda: 4000.0 if clock_box['switch_mid_call'] else clock_box['dur'],
-            )
-        ),
-    )
-
-    srv._observe_owned_tracks(10.0)
-    assert len(emitted) == 1 and emitted[0]['event'] == 'AV_START' and emitted[0]['position'] == 120.0
-
-    # Seek on A to 300s -> emits PROGRESS with 300.0
-    clock_box['pos'] = 300.0
-    srv._observe_owned_tracks(12.0)
-    assert emitted[-1]['event'] == 'PROGRESS' and emitted[-1]['position'] == 300.0
-
-    # 2. Switch mid-call between isPlayingVideo() and getTime()/getTotalTime() (F-PB-04-2)!
-    clock_box['switch_mid_call'] = True
-    srv._observe_owned_tracks(14.0)
-    # Must NOT emit PROGRESS with 2700.0!
-    assert all(e['position'] != 2700.0 for e in emitted)
-    assert srv._owned_state['position'] == 300.0
-
-    # Next tick after authority refreshes observes B's takeover and emits TERMINAL for A with 300.0 (never 2700.0!)
-    authority.refresh()
-    srv._observe_owned_tracks(15.0)
-    assert emitted[-1]['event'] == 'TERMINAL'
-    assert emitted[-1]['position'] == 300.0 and emitted[-1]['duration'] == 3600.0
-
-
-def test_u02_track_intent_manual_subtitle_preserved_over_late_auto():
-    """R08-07 (CT-TRACK-INTENT): Manual subtitle/audio user intent is never overwritten by late automatic discovery."""
-    native = _NativeHarness()
-    authority = PlaybackAuthority(native)
-    req = 'a' * 32
-    inst = '11111111-1111-4111-8111-111111111111'
-    snap = authority.dispatch({'operation': 'snapshot'})
-    acc = authority.dispatch({'operation': 'select', 'boot_id': snap['boot_id'], 'epoch': snap['epoch'], 'request_id': req, 'selection_identity': 'rel-sub'})
-    ctx = {'boot_id': snap['boot_id'], 'epoch': acc['epoch'], 'request_id': req}
-    authority.dispatch(dict(ctx, operation='bind_file', selection_identity='rel-sub', file_identity='rel-sub|f1', url_sha256='2' * 64))
-    authority.dispatch(dict(ctx, operation='claim_start', route='resolved_url'))
-
-    # User manually toggled subtitles off (subtitle_intent=2 != subtitle_auto_intent=0)
-    native.current = dict(
-        protocol=1,
-        native_instance=inst,
-        request_id=req,
-        file_identity='rel-sub|f1',
-        url_sha256='2' * 64,
-        phase='AV_STARTED',
-        sequence=1,
-        user_intent=1,
-        paused=False,
-        subtitle_intent=2,
-        subtitle_auto_intent=0,
-        audio_intent=1,
-        open_epoch=native.epoch,
-    )
-    native.subtitles_payload = {
-        'control_protocol': 1,
-        'status': 'READY',
-        'selection_epoch': native.epoch,
-        'receipt': deepcopy(native.current),
-        'visible': False,
-        'current_index': 0,
-        'audio_index': 1,
-        'position_ms': 15000,
-        'duration_ms': 1200000,
-        'can_seek': True,
-        'audio_streams': [{'index': 1, 'stream_key': '3' * 64, 'name': 'Japanese', 'language': 'jpn'}],
-        'streams': [{'index': 0, 'stream_key': '4' * 64, 'name': '简体中文', 'language': 'zho'}],
-    }
-    authority.refresh()
-    res = authority.dispatch(dict(ctx, operation='auto_chinese_subtitle', native_instance=inst))
-    assert res['status'] == 'MANUAL_PRESERVED'
-    assert native.subtitle_commands == []
-    pres = authority.dispatch({'operation': 'playback_presentation', 'include_owner': True})
-    assert pres['available'] is True and '手动控制' in pres['audio_status']
-
-
-def test_u02_ct_resume_exact_instance_seek_and_supersession_guard():
-    """A04-04 (CT-RESUME): Resume seek binds exact (boot_id, epoch, request_id, native_instance) and never leaks to B."""
-    pc = _load_playback_control()
-    native = _NativeHarness()
-    authority = PlaybackAuthority(native)
-    req_a, req_b = 'a' * 32, 'b' * 32
-    inst_a, inst_b = '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'
-    snap = authority.dispatch({'operation': 'snapshot'})
-    acc_a = authority.dispatch({'operation': 'select', 'boot_id': snap['boot_id'], 'epoch': snap['epoch'], 'request_id': req_a, 'selection_identity': 'rel-a'})
-    ctx_a = {'boot_id': snap['boot_id'], 'epoch': acc_a['epoch'], 'request_id': req_a}
-    authority.dispatch(dict(ctx_a, operation='bind_file', selection_identity='rel-a', file_identity='rel-a|fa', url_sha256='1' * 64))
-    authority.dispatch(dict(ctx_a, operation='claim_start', route='resolved_url'))
-    native.current = dict(
-        protocol=1, native_instance=inst_a, request_id=req_a, file_identity='rel-a|fa', url_sha256='1' * 64,
-        phase='AV_STARTED', sequence=1, user_intent=0, paused=False,
-        subtitle_intent=0, subtitle_auto_intent=0, audio_intent=0, open_epoch=native.epoch,
-    )
-    native.subtitles_payload = {
-        'control_protocol': 1, 'status': 'READY', 'selection_epoch': native.epoch, 'receipt': deepcopy(native.current),
-        'visible': True, 'current_index': -1, 'audio_index': 0, 'position_ms': 1000, 'duration_ms': 1200000,
-        'can_seek': True, 'audio_streams': [], 'streams': [],
-    }
-    authority.refresh()
-    srv = pc.PlaybackControlServer.__new__(pc.PlaybackControlServer)
-    srv.host = SimpleNamespace(
-        lock=Lock(),
-        owned_tracks={
-            req_a: {'cancelled': False, 'account': {}, 'data': {'_resume_offset_seconds': 600.0}},
-            req_b: {'cancelled': False, 'account': {}, 'data': {}},
-        },
-        notify_playback_event=lambda _e: None,
-    )
-    srv.native = native
-    srv.authority = authority
-    srv._owned_state = None
-    srv._owned_poll_due = 0.0
-    srv._owned_resume_seek = None
-
-    srv._observe_owned_tracks(time.monotonic())
-    seek_cmds = [c for c in native.commands if c.get('action') == 'seek']
-    assert len(seek_cmds) == 1
-    assert [c for c in native.commands if c.get('native_instance') == inst_b] == []
-    assert native.commands[0]['action'] == 'seek'
-    assert native.commands[0]['position_ms'] == 600000
-    assert native.commands[0]['native_instance'] == inst_a
-
-    # Supersede with fresh selection B (start from 0s) -> B never receives A's 600s seek
-    snap2 = authority.dispatch({'operation': 'snapshot'})
-    acc_b = authority.dispatch({'operation': 'select', 'boot_id': snap2['boot_id'], 'epoch': snap2['epoch'], 'request_id': req_b, 'selection_identity': 'rel-b'})
-    ctx_b = {'boot_id': snap2['boot_id'], 'epoch': acc_b['epoch'], 'request_id': req_b}
-    authority.dispatch(dict(ctx_b, operation='bind_file', selection_identity='rel-b', file_identity='rel-b|fb', url_sha256='2' * 64))
-    authority.dispatch(dict(ctx_b, operation='claim_start', route='resolved_url'))
-    native.current = dict(native.current, native_instance=inst_b, request_id=req_b, file_identity='rel-b|fb', url_sha256='2' * 64, open_epoch=native.epoch)
-    native.subtitles_payload = dict(native.subtitles_payload, selection_epoch=native.epoch, receipt=deepcopy(native.current), position_ms=1000)
-    authority.refresh()
-    srv._observe_owned_tracks(time.monotonic())
-    seek_cmds = [c for c in native.commands if c.get('action') == 'seek']
-    assert len(seek_cmds) == 1
-    assert [c for c in native.commands if c.get('native_instance') == inst_b] == []
-
-
-# ==============================================================================
-# U03: CT-NEXT-GRANT & CT-NEXT-FACTS (PB-03, PB-09)
-# ==============================================================================
-
-def _setup_playing_episode_a(pc, monkeypatch):
-    native = _NativeHarness()
-    authority = PlaybackAuthority(native)
-    req_a = 'a' * 32
-    inst_a = '11111111-1111-4111-8111-111111111111'
-    sid, gen = 'c' * 32, 'd' * 64
-    scope = emby_source_scope(source_id=sid, generation=gen, server_id='srv1', user_id='u1')
-    accounts = SimpleNamespace(
-        is_current=lambda s: s == scope,
-        require_current=lambda s, authenticated=True: s if s == scope else (_ for _ in ()).throw(PanError('PAN_ACCOUNT_CHANGED')),
-        run_if_current=lambda s, fn, authenticated=True: fn() if s == scope else (_ for _ in ()).throw(PanError('PAN_ACCOUNT_CHANGED')),
-    )
-    authority.configure_accounts(accounts)
-
-    snap = authority.dispatch({'operation': 'snapshot'})
-    acc = authority.dispatch({
-        'operation': 'select',
-        'boot_id': snap['boot_id'],
-        'epoch': snap['epoch'],
-        'request_id': req_a,
-        'selection_identity': 'transport:' + '1' * 64,
-        'account_scope': scope,
-    })
-    ctx = {'boot_id': snap['boot_id'], 'epoch': acc['epoch'], 'request_id': req_a}
-    url_a = 'http://127.0.0.1/ep1.mkv|redirect-limit=0'
-    authority.dispatch(dict(
-        ctx,
-        operation='bind_file',
-        selection_identity='transport:' + '1' * 64,
-        file_identity='transport:' + '1' * 64 + '|' + '2' * 64,
-        url_sha256=hashlib.sha256(url_a.encode()).hexdigest(),
-        file_evidence='AUTO_VERIFIED_FILE',
-    ))
-    authority.dispatch(dict(ctx, operation='claim_start', route='resolved_url'))
-    native.current = dict(
-        protocol=1,
-        native_instance=inst_a,
-        request_id=req_a,
-        file_identity='transport:' + '1' * 64 + '|' + '2' * 64,
-        url_sha256=hashlib.sha256(url_a.encode()).hexdigest(),
-        phase='AV_STARTED',
-        sequence=1,
-        user_intent=0,
-        paused=False,
-        subtitle_intent=0,
-        subtitle_auto_intent=0,
-        audio_intent=0,
-        open_epoch=native.epoch,
-    )
-    authority.refresh()
-
-    data_a = {
-        'request_id': req_a,
-        '_account': deepcopy(scope),
-        'mode': 'tv',
-        'selection_policy': 'exact',
-        'file_evidence': 'AUTO_VERIFIED_FILE',
-        '_emby_season_ref': 'abcd1234abcd1234',
-        'tv_data': {'season': 1, 'episode': 1},
-        '_owned_source': {
-            'provider': 'emby',
-            'source_id': sid,
-            'source_generation': gen,
-            'server_id': 'srv1',
-            'user_id': 'u1',
-            'item_id': 'ep1',
-            'media_source_id': 'ms1',
-        },
-        '_owned_next': {
-            'resolver': 'test_emby_next',
-            'profile_root': '/tmp',
-            'season_id': 's1',
-            'season': 1,
-            'episode': 1,
-        },
-    }
-    host = SimpleNamespace(
-        lock=Lock(),
-        stopping=Event(),
-        check_profile=lambda: True,
-        playback_accounts=accounts,
-        owned_tracks={req_a: {'cancelled': False, 'account': deepcopy(scope), 'data': deepcopy(data_a)}},
-        notify_playback_event=lambda _ev: None,
-    )
-    now0 = time.monotonic()
-    srv = pc.PlaybackControlServer.__new__(pc.PlaybackControlServer)
-    srv.host = host
-    srv.native = native
-    srv.authority = authority
-    srv._owned_state = {
-        'boot_id': ctx['boot_id'],
-        'epoch': ctx['epoch'],
-        'request_id': req_a,
-        'native_instance': inst_a,
-        'account': deepcopy(scope),
-        'data': deepcopy(data_a),
-        'prefetched_next': None,
-        'position': 1199.0,
-        'duration': 1200.0,
-        'observed_clock': True,
-        'paused': False,
-        'last_obs_at': now0 - 1.0,
-        'last_clock_at': now0 - 1.0,
-        'last_emit_at': now0 - 5.0,
-    }
-    srv._owned_poll_due = 0.0
-    srv._local_owned_next = None
-    srv._owned_next_summaries = Queue(maxsize=8)
-    srv._owned_next_candidates = Queue(maxsize=4)
-    srv._owned_next_ready = Queue(maxsize=4)
-    srv._owned_next_consumed_parents = []
-    srv._owned_terminal_parent = None
-    srv._owned_resume_seek = None
-    return srv, authority, native, host, scope, req_a, inst_a, data_a
-
-
-def test_u03_positive_uncontested_natural_eof_launches_child_once_without_generic_select(monkeypatch):
-    """A02-02: Uncontested NATURAL_EOF within 3s window uses authorize_next + reserve_child and plays child exactly once."""
-    pc = _load_playback_control()
-    srv, authority, native, host, scope, req_a, inst_a, data_a = _setup_playing_episode_a(pc, monkeypatch)
-
-    played_urls = []
-    open_session_flags = []
-
-    def _fake_resolver(_cur, _spec, _cancelled, *, open_session=True):
-        open_session_flags.append(open_session)
-        cand = {
-            '_account': deepcopy(scope),
-            'mode': 'tv',
-            '_emby_season_ref': 'abcd1234abcd1234',
-            'prepared_version_key': None,
-            '_next_cloud_verified': False,
-            '_next_recheck': not open_session,
-            'url': 'http://127.0.0.1/ep2.mkv|redirect-limit=0',
-            'title': 'Episode 2',
-            'mime': 'video/x-matroska' if open_session else '',
-            'video_info': {'title': 'Episode 2', 'mediatype': 'episode', 'season': 1, 'episode': 2},
-            'tv_data': {'season': 1, 'episode': 2},
-            '_owned_source': {
-                'provider': 'emby',
-                'source_id': scope['source_id'],
-                'source_generation': scope['generation'],
-                'server_id': 'srv1',
-                'user_id': 'u1',
-                'item_id': 'ep2',
-                'media_source_id': 'ms2',
-                'play_session_id': 'ps-ep2' if open_session else '',
-            },
-            '_owned_next': {'resolver': 'test_emby_next', 'profile_root': '/tmp', 'season_id': 's1', 'season': 1, 'episode': 2},
-        }
-        return NextResolution('candidate', candidate=cand)
-
-    from bobbi_platform import owned_playback as op_mod
-    monkeypatch.setitem(op_mod._NEXT_RESOLVERS, 'test_emby_next', _fake_resolver)
-    monkeypatch.setattr(
-        op_mod,
-        'reserve_playback',
-        lambda *a, **kw: (_ for _ in ()).throw(AssertionError('Generic reserve_playback must NEVER be called by auto-next')),
-    )
-    fake_li = SimpleNamespace(setProperty=lambda *a: None, getVideoInfoTag=lambda: SimpleNamespace())
-    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(ListItem=lambda *a, **kw: fake_li))
-    monkeypatch.setitem(
-        sys.modules,
-        'xbmc',
-        SimpleNamespace(Player=lambda: SimpleNamespace(play=lambda url, item=None: played_urls.append(url))),
-    )
-    monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(setResolvedUrl=lambda *a: None))
-
-    # 1. Summary prefetch runs during playback with open_session=False
-    srv._prepare_owned_next_summary(authority.owner.boot_id, authority.owner.epoch, req_a, inst_a, scope, data_a)
-    deadline = time.monotonic() + 1.0
-    while srv._owned_next_summaries.empty() and time.monotonic() < deadline:
-        time.sleep(0.01)
-    srv._observe_owned_tracks(time.monotonic())
-    assert open_session_flags == [False]
-    assert srv._owned_state['prefetched_next'] is not None
-
-    # 2. Parent A reaches verified NATURAL_EOF and player becomes idle
-    comp = {'schema': 1, 'valid': True, 'position_ms': 1200000, 'duration_ms': 1200000, 'age_us': 800}
-    eof_row = dict(native.current, phase='TERMINAL', reason='NATURAL_EOF', sequence=2, completion_observation=comp)
-    authority.event('xbmc', 'Player.OnBobiState', eof_row)
-    native.current = None
-    authority.refresh()
-
-    srv._observe_owned_tracks(time.monotonic())
-    assert srv.drain_owned_next(1.0)
-    srv._observe_owned_tracks(time.monotonic())
-
-    assert open_session_flags == [False, True]
-    assert played_urls == ['http://127.0.0.1/ep2.mkv|redirect-limit=0']
-    child_req = authority.owner.desired['request_id']
-    assert child_req != req_a and child_req in host.owned_tracks
-
-    # 3. Duplicate _launch_owned_next for same parent is strictly rejected (one-use grant!)
-    srv._launch_owned_next(data_a)
-    srv._observe_owned_tracks(time.monotonic())
-    assert len(played_urls) == 1
-
-
-@pytest.mark.parametrize('interference', ['b_not_open', 'b_open', 'b_av_started', 'gui_back', 'account_changed', 'expired_window'])
-def test_u03_negative_contested_or_expired_never_hijacks_new_selection(monkeypatch, interference):
-    """A02-01, A02-02, PB-03: Slow resolution contested by B (any phase), GUI action, account change, or >3s expiry never plays A-next."""
-    pc = _load_playback_control()
-    srv, authority, native, host, scope, req_a, inst_a, data_a = _setup_playing_episode_a(pc, monkeypatch)
+@pytest.mark.parametrize('interference', ['another_request', 'foreign_file', 'late_stop', 'expired', 'account'])
+def test_u03_inflight_next_never_preempts_a_later_choice(interference):
+    clock, current, opened = [100.], [True], []
     entered, release = Event(), Event()
-    played_urls = []
+    accounts = SimpleNamespace(require_current=lambda *_a, **_kw: None, is_current=lambda _: current[0])
 
-    def _slow_resolver(_cur, _spec, _cancelled, *, open_session=True):
+    def next_item(_data, _cancelled):
         entered.set()
-        release.wait(2.0)
-        return NextResolution('candidate', candidate={
-            '_account': deepcopy(scope),
-            'mode': 'tv',
-            '_emby_season_ref': 'abcd1234abcd1234',
-            '_next_recheck': False,
-            'url': 'http://127.0.0.1/ep2.mkv|redirect-limit=0',
-            'title': 'Episode 2',
-            '_owned_source': {
-                'provider': 'emby',
-                'source_id': scope['source_id'],
-                'source_generation': scope['generation'],
-                'server_id': 'srv1',
-                'user_id': 'u1',
-                'item_id': 'ep2',
-                'media_source_id': 'ms2',
-            },
-        })
+        assert release.wait(2)
+        return {'title': 'Late result'}
 
-    from bobbi_platform import owned_playback as op_mod
-    monkeypatch.setitem(op_mod._NEXT_RESOLVERS, 'test_emby_next', _slow_resolver)
-    monkeypatch.setitem(
-        sys.modules,
-        'xbmc',
-        SimpleNamespace(Player=lambda: SimpleNamespace(play=lambda url, item=None: played_urls.append(url))),
-    )
-    monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(setResolvedUrl=lambda *a: None))
-
-    comp = {'schema': 1, 'valid': True, 'position_ms': 1200000, 'duration_ms': 1200000, 'age_us': 500}
-    authority.event('xbmc', 'Player.OnBobiState', dict(native.current, phase='TERMINAL', reason='NATURAL_EOF', sequence=2, completion_observation=comp))
-    native.current = None
-    authority.refresh()
-
-    # Trigger cold auto-next on A's NATURAL_EOF
-    srv._observe_owned_tracks(time.monotonic())
-    assert entered.wait(1.0)
-
-    req_b = 'b' * 32
-    inst_b = '33333333-3333-4333-8333-333333333333'
-    if interference in ('b_not_open', 'b_open', 'b_av_started'):
-        snap = authority.dispatch({'operation': 'snapshot'})
-        acc_b = authority.dispatch({
-            'operation': 'select',
-            'boot_id': snap['boot_id'],
-            'epoch': snap['epoch'],
-            'request_id': req_b,
-            'selection_identity': 'transport:' + '9' * 64,
-            'account_scope': scope,
-        })
-        url_b = 'http://127.0.0.1/movie-b.mkv'
-        authority.dispatch({
-            'operation': 'bind_file',
-            'boot_id': snap['boot_id'],
-            'epoch': acc_b['epoch'],
-            'request_id': req_b,
-            'selection_identity': 'transport:' + '9' * 64,
-            'file_identity': 'transport:' + '9' * 64 + '|' + '8' * 64,
-            'url_sha256': hashlib.sha256(url_b.encode()).hexdigest(),
-        })
-        authority.dispatch({'operation': 'claim_start', 'boot_id': snap['boot_id'], 'epoch': acc_b['epoch'], 'request_id': req_b, 'route': 'resolved_url'})
-        if interference in ('b_open', 'b_av_started'):
-            native.current = dict(
-                protocol=1,
-                native_instance=inst_b,
-                request_id=req_b,
-                file_identity='transport:' + '9' * 64 + '|' + '8' * 64,
-                url_sha256=hashlib.sha256(url_b.encode()).hexdigest(),
-                phase='OPEN' if interference == 'b_open' else 'AV_STARTED',
-                sequence=1,
-                user_intent=0,
-                paused=False,
-                subtitle_intent=0,
-                subtitle_auto_intent=0,
-                audio_intent=0,
-                open_epoch=native.epoch,
-            )
-            authority.refresh()
-    elif interference == 'gui_back':
-        native.gui['gui_user_intent'] += 1
-        authority.refresh()
-        authority.dispatch({
-            'operation': 'return_to_menu',
-            'boot_id': authority.owner.boot_id,
-            'epoch': authority.owner.epoch,
-            'request_id': req_a,
-            'native_instance': inst_a,
-            'account_scope': scope,
-        })
-    elif interference == 'account_changed':
-        scope['generation'] = 'f' * 64
-    elif interference == 'expired_window':
-        authority.terminal_seen_at -= 3.5
-
-    release.set()
-    assert srv.drain_owned_next(1.0)
-    srv._observe_owned_tracks(time.monotonic())
-
-    assert played_urls == []
-    if interference in ('b_not_open', 'b_open', 'b_av_started'):
-        assert authority.owner.desired['request_id'] == req_b
-        assert not authority.owner.desired['cancelled']
+    session = StandardSession(accounts, clock=lambda: clock[0], next_loader=next_item, open_next=opened.append)
+    request, other = 'a' * 32, 'b' * 32
+    data = dict(request_id=request, _account={}, url='http://127.0.0.1/current.mkv')
+    try:
+        session.select(request, {})
+        assert session.register(request, data)['accepted']
+        assert session.observe(request, data['url'], 600., 600.)
+        assert session.terminal(request, 'ENDED')
+        session.tick(playing=False)
+        assert entered.wait(1)
+        if interference == 'another_request':
+            session.select(other, {})
+        elif interference == 'foreign_file':
+            assert session.observe_other('', 'http://127.0.0.1/other.mkv')
+        elif interference == 'late_stop':
+            session.terminal(request, 'STOPPED')
+        elif interference == 'expired':
+            clock[0] += 21
+        else:
+            current[0] = False
+        release.set()
+        session.worker.join(1)
+        clock[0] += .3
+        session.tick(playing=False)
+        assert not opened
+        if interference == 'another_request':
+            assert session.current_request(other)
+    finally:
+        release.set()
+        session.close()
 
 
-def test_u03_pb09_five_distinct_summary_states_and_4k_to_1080p_not_same_release(tmp_path, monkeypatch):
+def test_u03_pb09_six_distinct_summary_states_and_4k_to_1080p_not_same_release(tmp_path, monkeypatch):
     """A02-03, A02-04, PB-09: Distinct states for offline/auth/multi_version/page_limit/confirmed_end; 4K->1080p never SAME_RELEASE_PREPARED; zero PlaybackInfo during summary."""
-    pc = _load_playback_control()
     sid, gen = 'a' * 32, 'b' * 64
     scope = emby_source_scope(source_id=sid, generation=gen, server_id='srv', user_id='usr')
     res_obj = OwnedPlaybackReservation(
         binding=None,
-        playback_client=None,
         host_call=None,
-        adapter='native',
+        adapter='standard',
         request_id='d' * 32,
-        selection_identity='cur',
         account_scope=scope,
     )
     current = res_obj.build_data(
-        'http://127.0.0.1/ep1-4k.mkv',
+        'http://127.0.0.1:8096/stream/' + 'd' * 32 + '/video.mkv',
         title='Current 4K',
         source_meta={'provider': 'emby', 'server_id': 'srv', 'user_id': 'usr', 'source_id': sid, 'source_generation': gen, 'item_id': 'ep1', 'media_source_id': 'v4k'},
         info={'season': 1, 'episode': 1},
@@ -903,11 +299,8 @@ def test_u03_pb09_five_distinct_summary_states_and_4k_to_1080p_not_same_release(
     got = {}
     for mode in ('network', 'auth', 'multi_version', 'confirmed_end', 'page_limit', 'single_1080'):
         monkeypatch.setattr(emby_mod, '_load_emby_client', lambda *_a, _m=mode, **_k: (_ModeClient(_m), saved))
-        srv = pc.PlaybackControlServer.__new__(pc.PlaybackControlServer)
-        srv.host = SimpleNamespace(stopping=Event(), check_profile=lambda: True)
-        srv._owned_next_summaries = Queue(maxsize=8)
-        srv._prepare_owned_next_summary('e' * 32, 1, current['request_id'], 'inst-1', scope, current)
-        got[mode] = srv._owned_next_summaries.get(timeout=1.0)['summary']
+        result = resolve_owned_next_result(current, current['_owned_next'], lambda: False, open_session=False)
+        got[mode] = project(current, resolution=result)
 
     assert pb_sessions == []
     states = [got[m]['state'] for m in ('network', 'auth', 'multi_version', 'confirmed_end', 'page_limit', 'single_1080')]

@@ -1,8 +1,7 @@
-"""Unified platform-to-owner playback admission adapter (R08 / PB-01).
+"""Reserve and deliver one selected file through stock Kodi.
 
-Lives strictly in bobbi_platform with zero reverse imports into plugin.video.bobbi.
-Routes reserve -> resolve -> register/bind -> handoff -> scoped cancel through the
-single resident Host playback owner (standard or native).
+An active StandardSession owns normal requests. Before the resident player
+has bound its observer, the startup host holds a revocable reservation.
 """
 from __future__ import annotations
 
@@ -10,28 +9,14 @@ from copy import deepcopy
 import hashlib
 import re
 import time
-from urllib.parse import urlsplit
 from uuid import uuid4
-
-import inspect
 
 from bobbi_core.next_episode_summary import NextResolution
 from bobbi_core.server_ref import PROVIDERS
-from bobbi_core.playback_request import (
-    SelectionChanged,
-    bind_and_claim,
-    context,
-)
+from bobbi_core.playback_request import SelectionChanged
 from .kodi import make_item
 from .playback import Handoff, check_media, selected_identity
 from .playback_client import capture_transport
-
-
-_NEXT_RESOLVERS: dict = {}
-
-
-def _sha256(text: str) -> str:
-    return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 
 def next_selection_locator(candidate: dict) -> str:
@@ -48,61 +33,20 @@ def next_selection_locator(candidate: dict) -> str:
 
 
 def next_selection_identity(candidate: dict) -> str:
-    return 'transport:' + _sha256(next_selection_locator(candidate))
+    return 'transport:' + selected_identity(next_selection_locator(candidate))
 
 
-def register_next_resolver(name: str, fn) -> None:
-    _NEXT_RESOLVERS[name] = fn
-
-
-def _coerce_next_resolution(raw, cancelled) -> NextResolution:
-    if isinstance(raw, NextResolution):
-        return raw
-    if isinstance(raw, dict):
-        return NextResolution('candidate', candidate=raw)
+def resolve_owned_next_result(current, spec, cancelled, *, open_session=True,
+                              host_call=None, request_id=None) -> NextResolution:
     if cancelled():
         return NextResolution('cancelled')
-    return NextResolution('error', detail='unresolved')
-
-
-def resolve_owned_next_result(
-    current: dict,
-    spec: dict,
-    cancelled,
-    *,
-    open_session: bool = True,
-    host_call=None,
-    request_id: str | None = None,
-) -> NextResolution:
-    if cancelled():
-        return NextResolution('cancelled')
-    if resolve_owned_next is not _default_resolve_owned_next:
-        return _coerce_next_resolution(resolve_owned_next(current, spec, cancelled), cancelled)
-    fn = _NEXT_RESOLVERS.get(spec.get('resolver')) if isinstance(spec, dict) else None
-    if fn is None:
+    if not isinstance(spec, dict) or spec.get('resolver') != 'emby_same_season':
         return NextResolution('error', detail='unknown_resolver')
-    kwargs = {}
-    try:
-        sig = inspect.signature(fn)
-        has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
-        if has_varkw or 'open_session' in sig.parameters:
-            kwargs['open_session'] = open_session
-        if host_call is not None and (has_varkw or 'host_call' in sig.parameters):
-            kwargs['host_call'] = host_call
-        if request_id is not None and (has_varkw or 'request_id' in sig.parameters):
-            kwargs['request_id'] = request_id
-    except (TypeError, ValueError):
-        pass
-    raw = fn(current, spec, cancelled, **kwargs)
-    return _coerce_next_resolution(raw, cancelled)
-
-
-def _default_resolve_owned_next(current: dict, spec: dict, cancelled) -> dict | None:
-    res = resolve_owned_next_result(current, spec, cancelled, open_session=True)
-    return res.candidate if res.outcome == 'candidate' else None
-
-
-resolve_owned_next = _default_resolve_owned_next
+    # The resident can receive a next-episode request in a different invoker
+    # from the one that built the directory. No import-time registration.
+    from .emby_session import resolve_next_episode_result
+    return resolve_next_episode_result(current, spec, cancelled, open_session=open_session,
+                                       host_call=host_call, request_id=request_id)
 
 
 def library_source_scope(source_id: str, generation: str) -> dict:
@@ -187,74 +131,29 @@ def validate_owned_source_meta(meta: dict | None) -> dict:
 class OwnedPlaybackReservation:
     """Single user-intent playback reservation owned by Host."""
 
-    def __init__(
-        self,
-        *,
-        binding,
-        playback_client,
-        host_call,
-        adapter: str,
-        request_id: str,
-        selection_identity: str,
-        account_scope: dict,
-        owner_context: dict | None = None,
-    ):
+    def __init__(self, *, binding, host_call, adapter, request_id, account_scope):
+        if adapter not in ('standard', 'starting'):
+            raise RuntimeError('PLAYBACK_ADAPTER_UNAVAILABLE')
         self.binding = binding
-        self.playback_client = playback_client
         self.host_call = host_call
         self.adapter = adapter
         self.request_id = request_id
-        self.selection_identity = selection_identity
         self.account_scope = deepcopy(account_scope)
-        self.owner_context = deepcopy(owner_context) if owner_context else None
         self.submitted = False
         self.cancelled = False
 
-    @classmethod
-    def from_child_reservation(
-        cls,
-        *,
-        reserved_snapshot: dict,
-        child_request_id: str,
-        selection_identity: str,
-        account_scope: dict,
-        playback_client,
-        host_call,
-        binding=None,
-    ) -> OwnedPlaybackReservation:
-        if not isinstance(child_request_id, str) or not re.fullmatch(r'[0-9a-f]{32}', child_request_id):
-            raise ValueError('OWNED_REQUEST_ID_INVALID')
-        owner_ctx = context(reserved_snapshot, child_request_id)
-        return cls(
-            binding=binding,
-            playback_client=playback_client,
-            host_call=host_call,
-            adapter='native',
-            request_id=child_request_id,
-            selection_identity=selection_identity,
-            account_scope=account_scope,
-            owner_context=owner_ctx,
-        )
+    def _request(self, operation, **fields):
+        body = dict(request_id=self.request_id, **fields)
+        if self.adapter == 'standard':
+            return self.host_call('standard_playback', dict(body, operation=operation))
+        action = {'select': 'reserve', 'register': 'track'}.get(operation, operation)
+        return self.host_call('owned_playback_' + action, body)
 
-    def is_current(self) -> bool:
-        if self.cancelled:
-            return False
-        if self.binding is not None and not self.binding.is_current():
+    def is_current(self):
+        if self.cancelled or self.binding is not None and not self.binding.is_current():
             return False
         try:
-            if self.adapter == 'native':
-                self.playback_client.owned_state(self.request_id, self.owner_context)
-                return True
-            if self.adapter == 'standard':
-                reply = self.host_call(
-                    'standard_playback',
-                    {'operation': 'current', 'request_id': self.request_id},
-                )
-                return isinstance(reply, dict) and reply.get('current') is True
-            reply = self.host_call(
-                'owned_playback_current',
-                {'request_id': self.request_id},
-            )
+            reply = self._request('current')
             return isinstance(reply, dict) and reply.get('current') is True
         except (SelectionChanged, OSError, ValueError, RuntimeError):
             return False
@@ -278,9 +177,17 @@ class OwnedPlaybackReservation:
         next_candidate: dict | None = None,
         osd: dict | None = None,
     ) -> dict:
-        raw_url = url.partition('|')[0]
-        check_media({'url': raw_url})
+        check_media({'url': url})
+        if self.account_scope.get('kind') in ('emby_source', 'library_source'):
+            from .source_streams import check_stream_url
+            check_stream_url(url)
         meta = validate_owned_source_meta(source_meta)
+        # A callback cannot attach another account's metadata to this file.
+        if self.account_scope.get('kind') == 'emby_source':
+            if (any(key in meta and meta[key] != self.account_scope[key]
+                    for key in ('provider', 'source_id', 'server_id', 'user_id'))
+                    or 'source_generation' in meta and meta['source_generation'] != self.account_scope['generation']):
+                raise SelectionChanged('PLAYBACK_SELECTION_SUPERSEDED')
         if meta.get('provider') in PROVIDERS and 'handoff_monotonic' not in meta:
             meta['handoff_monotonic'] = f'{time.monotonic():.3f}'
         info_dict = dict(info or {})
@@ -320,7 +227,6 @@ class OwnedPlaybackReservation:
                 next_candidate.get('resolver') == 'emby_same_season'
                 and isinstance(next_candidate.get('season_id'), str)
             ):
-                import hashlib
                 data['mode'] = 'tv'
                 data['_emby_season_ref'] = hashlib.sha256(
                     f"{meta.get('source_id', '')}:{next_candidate['season_id']}".encode('utf-8')
@@ -378,72 +284,35 @@ class OwnedPlaybackReservation:
         raw_url = url.partition('|')[0]
         handoff_id = selected_identity(f'{self.request_id}\n{raw_url}')
 
-        if self.adapter == 'native':
-            route = 'resolved_url' if handle >= 0 else 'player_play'
-            file_identity = f'{self.selection_identity}|{_sha256(raw_url)}'
-            # Native C++ VideoPlayer hashes file.GetDynPath() (full url including pipe options).
-            claim = bind_and_claim(
-                self.request_id,
-                file_identity,
-                url,
-                lambda: self.cancelled or (ready is not None and not ready()),
-                route,
-                file_evidence=data['file_evidence'],
-                owner_call=self.playback_client.call,
-            )
-            data['_owner_claim'] = claim
-            self.host_call(
-                'owned_playback_track',
-                {'request_id': self.request_id, 'account': deepcopy(self.account_scope), 'data': deepcopy(data)},
-            )
-        elif self.adapter == 'standard':
-            body = {'operation': 'register', 'request_id': self.request_id, 'data': data}
+        if self.adapter == 'standard':
             if data.get('_osd'):
                 from .runtime import encode_message, MAX_MESSAGE_BYTES
-                # Optional chapter names must never displace the selected
-                # file identity or push a previously valid registration over budget.
-                message = {'action': 'standard_playback', 'body': body}
+                # Bound optional display metadata, never trim the selected file.
+                body = dict(operation='register', request_id=self.request_id, data=data)
+                message = dict(action='standard_playback', body=body)
                 if len(encode_message(message)) > MAX_MESSAGE_BYTES:
                     data['_osd'].pop('chapters', None)
                     if len(encode_message(message)) > MAX_MESSAGE_BYTES:
                         data.pop('_osd')
-            reg = self.host_call('standard_playback', body)
+            reg = self._request('register', data=data)
             if not isinstance(reg, dict) or reg.get('accepted') is not True:
                 raise SelectionChanged('STANDARD_REGISTRATION_REJECTED')
             if reg.get('subtitles_path'):
                 data['subtitles_path'] = reg['subtitles_path']
         else:
-            self.host_call(
-                'owned_playback_track',
-                {'request_id': self.request_id, 'account': deepcopy(self.account_scope), 'data': deepcopy(data)},
-            )
+            tracked = self._request('register', account=deepcopy(self.account_scope), data=deepcopy(data))
+            if not isinstance(tracked, dict) or tracked.get('tracked') is not True:
+                raise SelectionChanged('OWNED_SELECTION_SUPERSEDED')
 
-        if resolve_fn is None or play_fn is None:
-            import xbmc
+        if handle >= 0 and resolve_fn is None:
             import xbmcplugin
-            resolve_fn = resolve_fn or xbmcplugin.setResolvedUrl
-            play_fn = play_fn or xbmc.Player().play
+            resolve_fn = xbmcplugin.setResolvedUrl
+        elif handle < 0 and play_fn is None:
+            import xbmc
+            play_fn = xbmc.Player().play
 
-        def check_ready() -> bool:
-            if self.cancelled:
-                return False
-            if self.binding is not None and not self.binding.is_current():
-                return False
-            if ready is not None and not ready():
-                return False
-            if self.adapter == 'standard':
-                cur = self.host_call(
-                    'standard_playback',
-                    {'operation': 'current', 'request_id': self.request_id},
-                )
-                return isinstance(cur, dict) and cur.get('current') is True
-            if self.adapter == 'starting':
-                cur = self.host_call(
-                    'owned_playback_current',
-                    {'request_id': self.request_id},
-                )
-                return isinstance(cur, dict) and cur.get('current') is True
-            return True
+        def check_ready():
+            return (ready is None or ready()) and self.is_current()
 
         handoff = Handoff(handoff_id, handle, resolve_fn, play_fn, item_factory, check_ready)
         outcome = handoff.submit(handoff_id, data)
@@ -463,18 +332,7 @@ class OwnedPlaybackReservation:
             return
         self.cancelled = True
         try:
-            if self.adapter == 'native' and self.owner_context is not None:
-                self.playback_client.call(dict(self.owner_context, operation='cancel'))
-            elif self.adapter == 'standard':
-                self.host_call(
-                    'standard_playback',
-                    {'operation': 'cancel', 'request_id': self.request_id},
-                )
-            else:
-                self.host_call(
-                    'owned_playback_cancel',
-                    {'request_id': self.request_id},
-                )
+            self._request('cancel')
         except (OSError, ValueError, RuntimeError):
             pass
 
@@ -496,164 +354,27 @@ def reserve_playback(
     request_id: str | None = None,
     allow_starting: bool = False,
 ) -> OwnedPlaybackReservation:
-    """Step 1: Reserve request_id/epoch on Host BEFORE slow remote resolution."""
+    """Reserve with the resident before any remote resolution or version dialog."""
     if not isinstance(selection_locator, str) or not selection_locator:
         raise ValueError('OWNED_SELECTION_LOCATOR_REQUIRED')
-    active_transport = transport if transport is not None else capture_transport(binding=binding)
-    bound_profile, playback_client, host_call = active_transport
-    status = host_call('status', {}, timeout=1.5)
-    adapter = status.get('playback_adapter') if isinstance(status, dict) else None
-    allowed_adapters = ('native', 'standard', 'starting') if allow_starting else ('native', 'standard')
-    if adapter not in allowed_adapters:
-        raise RuntimeError('PLAYBACK_ADAPTER_UNAVAILABLE')
-
     req_id = request_id or uuid4().hex
     if not isinstance(req_id, str) or not re.fullmatch(r'[0-9a-f]{32}', req_id):
         raise ValueError('OWNED_REQUEST_ID_INVALID')
-    sel_identity = 'transport:' + _sha256(selection_locator)
-
-    owner_ctx = None
-    if adapter == 'native':
-        snapshot = playback_client.read_snapshot()
-        accepted = playback_client.select(
-            snapshot,
-            req_id,
-            sel_identity,
-            account_scope=deepcopy(account_scope),
-        )
-        owner_ctx = context(accepted, req_id)
-    elif adapter == 'standard':
-        host_call(
-            'standard_playback',
-            {'operation': 'select', 'request_id': req_id, 'account': deepcopy(account_scope)},
-        )
-    else:
-        host_call(
-            'owned_playback_reserve',
-            {'request_id': req_id, 'account': deepcopy(account_scope)},
-        )
-
-    return OwnedPlaybackReservation(
-        binding=bound_profile,
-        playback_client=playback_client,
-        host_call=host_call,
-        adapter=adapter,
-        request_id=req_id,
-        selection_identity=sel_identity,
-        account_scope=account_scope,
-        owner_context=owner_ctx,
-    )
-
-
-class OwnedNextCoordinator:
-    """Host-owned lifecycle for native next-episode summary prefetch and continuation probes.
-
-    Tracks every background worker with explicit per-job cancellation so Host.close()
-    can cancel and drain all in-flight next-episode work before releasing runtime.lease.
-    """
-
-    def __init__(self, *, stopping=None, profile_current=None):
-        from threading import Event, Lock
-        self._stopping = stopping
-        self._profile_current = profile_current or (lambda: True)
-        self._lock = Lock()
-        self._closed = False
-        self._jobs = {}
-        self._seq = 0
-        self._drained_total = 0
-
-    def _is_stopping(self) -> bool:
-        return bool(
-            self._closed
-            or (self._stopping is not None and self._stopping.is_set())
-            or not self._profile_current()
-        )
-
-    def has_active_kind(self, kind: str) -> bool:
-        with self._lock:
-            dead = [jid for jid, row in self._jobs.items() if not row['thread'].is_alive()]
-            for jid in dead:
-                self._jobs.pop(jid, None)
-                self._drained_total += 1
-            return any(row['kind'] == kind and row['thread'].is_alive() for row in self._jobs.values())
-
-    def submit(self, kind: str, fn, *, singleton: bool = False) -> bool:
-        from threading import Event, Thread
-        with self._lock:
-            if self._is_stopping():
-                return False
-            dead = [jid for jid, row in self._jobs.items() if not row['thread'].is_alive()]
-            for jid in dead:
-                self._jobs.pop(jid, None)
-                self._drained_total += 1
-            if singleton and any(row['kind'] == kind and row['thread'].is_alive() for row in self._jobs.values()):
-                return False
-            self._seq += 1
-            job_id = self._seq
-            cancel_event = Event()
-
-            def _cancelled() -> bool:
-                return cancel_event.is_set() or self._is_stopping()
-
-            def _runner():
-                try:
-                    if not _cancelled():
-                        fn(_cancelled)
-                finally:
-                    with self._lock:
-                        if self._jobs.pop(job_id, None) is not None:
-                            self._drained_total += 1
-
-            worker = Thread(target=_runner, name=f'bobbi-owned-next-{kind}-{job_id}', daemon=True)
-            self._jobs[job_id] = {'kind': kind, 'cancel': cancel_event, 'thread': worker}
-            worker.start()
-            return True
-
-    def cancel_all(self) -> int:
-        with self._lock:
-            items = list(self._jobs.values())
-        for row in items:
-            row['cancel'].set()
-        return len(items)
-
-    def wait_idle(self, timeout: float = 1.0) -> bool:
-        deadline = time.monotonic() + max(0.0, float(timeout))
-        while True:
-            with self._lock:
-                workers = [row['thread'] for row in self._jobs.values() if row['thread'].is_alive()]
-            if not workers:
-                return True
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                return False
-            workers[0].join(min(remaining, 0.05))
-
-    def snapshot(self) -> dict:
-        with self._lock:
-            active = [row['kind'] for row in self._jobs.values() if row['thread'].is_alive()]
-            return {
-                'closed': self._closed,
-                'active_count': len(active),
-                'active_kinds': tuple(active),
-                'drained_total': self._drained_total,
-            }
-
-    def close(self, timeout: float = 5.0) -> bool:
-        with self._lock:
-            self._closed = True
-            items = list(self._jobs.values())
-        for row in items:
-            row['cancel'].set()
-        deadline = time.monotonic() + max(0.0, float(timeout))
-        for row in items:
-            worker = row['thread']
-            if worker.is_alive():
-                remaining = max(0.0, deadline - time.monotonic())
-                worker.join(remaining)
-        with self._lock:
-            dead = [jid for jid, row in self._jobs.items() if not row['thread'].is_alive()]
-            for jid in dead:
-                self._jobs.pop(jid, None)
-                self._drained_total += 1
-            still_alive = any(row['thread'].is_alive() for row in self._jobs.values())
-        return not still_alive
+    bound_profile, _, host_call = transport if transport is not None else capture_transport(binding=binding)
+    status = host_call('status', {}, timeout=1.5)
+    adapter = status.get('playback_adapter') if isinstance(status, dict) else None
+    if adapter == 'starting' and not allow_starting:
+        raise RuntimeError('PLAYBACK_ADAPTER_UNAVAILABLE')
+    reservation = OwnedPlaybackReservation(binding=bound_profile, host_call=host_call, adapter=adapter,
+                                             request_id=req_id, account_scope=account_scope)
+    try:
+        reply = reservation._request('select', account=deepcopy(account_scope))
+        if (not isinstance(reply, dict) or reply.get('request_id') != req_id
+                or adapter == 'starting' and reply.get('reserved') is not True):
+            raise SelectionChanged('OWNED_SELECTION_SUPERSEDED')
+    except (ValueError, OSError, RuntimeError):
+        # Selection may have reached the owner before its reply was lost.
+        # Cancel only this request. Do not retry the selection or stop Kodi.
+        reservation.cancel()
+        raise
+    return reservation

@@ -26,8 +26,8 @@ def test_chapters_are_optional_but_the_selected_file_is_not(plot_size, with_titl
         assert len(encode_message(dict(action=action, body=body))) <= MAX_MESSAGE_BYTES
         return {'accepted': True}
 
-    reservation = OwnedPlaybackReservation(binding=None, playback_client=None, host_call=call,
-        adapter='standard', request_id='1' * 32, selection_identity='item', account_scope={})
+    reservation = OwnedPlaybackReservation(binding=None, host_call=call,
+        adapter='standard', request_id='1' * 32, account_scope={})
     media = dict(Id='A', RunTimeTicks=60_000_000_000,
                  Chapters=[dict(Name='字' * 55, StartPositionTicks=i * 100_000_000) for i in range(80)])
     hints = osd_media.server_projection(dict(MediaSources=[media, dict(Id='B')]), 'A')
