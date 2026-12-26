@@ -985,7 +985,7 @@ def add_directory_items_batch(items):
         if get_setting("simkl_enabled"):
             from lib.utils.simkl_indicators import apply_simkl_indicators
             apply_simkl_indicators(items)
-        addDirectoryItems(get_addon_handle(), items)
+        return addDirectoryItems(get_addon_handle(), items)
 
 
 def is_widget():

@@ -20,9 +20,10 @@ def owner_visible(owner, scopes):
     return scopes[prop] == token
 
 
-def visible_history(rows):
+def visible_history(rows, *, scopes=None):
     deps = None
-    scopes = {}
+    if scopes is None:
+        scopes = {}
     for row in rows:
         data = row[1]
         if '_file_record' in data:

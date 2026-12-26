@@ -213,6 +213,7 @@ ROUTE_SPECS = (
     _spec("direct", {"bobbi_relationships": "PeopleClient.relationships"}, "lib.clients.tmdb.people_client", completion="directory", ensure_tmdb=False),
     _spec("direct", {"bobbi_resume_card": "open_resume_card"}, "lib.utils.views.continue_watching", completion="script_or_dialog", ensure_tmdb=False),
     _spec("direct", {"continue_watching_menu": "show_continue_watching"}, "lib.utils.views.continue_watching", completion="directory", bypass_prepare_catalog=True, ensure_tmdb=False),
+    _spec("direct", {"bobbi_refresh_resume": "warm"}, "lib.cinema.resume_timeline", completion="run_plugin", bypass_prepare_catalog=True, ensure_tmdb=False),
     _spec("direct", ("emby_rail",), completion="directory", bypass_prepare_catalog=True, ensure_tmdb=False, custom=_custom_emby_rail),
     _spec("direct", ("source_import_manage_phone",), "lib.services.companion_drop",
           completion="end_directory_failed_if_handle", bypass_prepare_catalog=True, ensure_tmdb=False),

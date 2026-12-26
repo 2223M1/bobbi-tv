@@ -408,7 +408,8 @@ def test_emby_home_rail_zero_network_when_unconfigured_and_multi_account_isolate
 
 
 @pytest.mark.parametrize('section', ['resume', 'recent'])
-def test_emby_home_shows_active_first_without_reordering_registry_or_reusing_routes(tmp_path, monkeypatch, section):
+@pytest.mark.parametrize('limits', [(4, 4, 4, 4, 4), (4, 4, 3, 3, 3, 3)])
+def test_emby_home_shows_active_first_without_reordering_registry_or_reusing_routes(tmp_path, monkeypatch, section, limits):
     from contextlib import nullcontext
     from urllib.parse import parse_qs, urlsplit
     from bobbi_platform import emby_dynamic, paths
@@ -427,13 +428,13 @@ def test_emby_home_shows_active_first_without_reordering_registry_or_reusing_rou
         endOfDirectory=lambda _h, **kw: ended.append(kw)))
 
     store = Registry(tmp_path / 'libraries.sqlite3')
-    ids = [letter * 32 for letter in 'abcdef']
+    ids = [letter * 32 for letter in 'abcdef'[:len(limits)]]
     try:
         for i, source_id in enumerate(ids):
             store.save(Source(source_id, f'Source {i}', 'media_server', 'https://emby.example.test',
                 password=f'token-{i}', metadata={'schema': 1, 'provider': 'emby', 'server_id': 'server',
                     'user_id': f'user{i}'}), activate_emby=store.emby_binding()[1])
-        assert store.emby_binding()[0].id == ids[5]
+        assert store.emby_binding()[0].id == ids[-1]
 
         def activate(i):
             store.save(store.get(ids[i]), activate_emby=store.emby_binding()[1])
@@ -450,7 +451,7 @@ def test_emby_home_shows_active_first_without_reordering_registry_or_reusing_rou
                 requested.append(self.index)
 
             def page_rows(self, query, page, size, **_kw):
-                assert (query, page) == ('view:' + section, 1)
+                assert (query, page, size) == ('view:' + section, 1, 4)
                 if switch_during_read[0]:
                     switch_during_read[0] = False
                     activate(4)
@@ -464,26 +465,27 @@ def test_emby_home_shows_active_first_without_reordering_registry_or_reusing_rou
             emby_dynamic.execute_home_rail(11, {'section': section})
             return [parse_qs(urlsplit(target).query) for target, _, _ in rows]
 
-        cards = read()
-        assert requested == [5, 0, 1, 2, 3]
-        assert [c['source'][0] for c in cards] == [sid for sid in ids[5:] + ids[:4] for _ in range(4)]
-        assert [c['id'][0] for c in cards] == ['item0', 'item1', 'item2', 'item3'] * 5
-        assert ended == [dict(succeeded=True, cacheToDisc=False)]
+        def verify(active):
+            cards = read()
+            order = [active] + [i for i in range(len(ids)) if i != active]
+            assert requested == order and len(cards) == 20
+            assert [c['source'][0] for c in cards] == [
+                ids[i] for i, limit in zip(order, limits) for _ in range(limit)]
+            assert [c['id'][0] for c in cards] == [f'item{n}' for limit in limits for n in range(limit)]
+            assert ended == [dict(succeeded=True, cacheToDisc=False)]
+            return cards
+
+        cards = verify(len(ids) - 1)
 
         first_old_generation = cards[4]['revision'][0]  # The first card of account A.
         activate(0)
-        cards = read()
-        assert requested == [0, 1, 2, 3, 4]
-        assert [c['source'][0] for c in cards] == [sid for sid in ids[:5] for _ in range(4)]
+        cards = verify(0)
         assert cards[0]['revision'][0] != first_old_generation
-        assert [c['id'][0] for c in cards] == ['item0', 'item1', 'item2', 'item3'] * 5
 
         switch_during_read[0] = True
         assert read() == []
         assert ended == [dict(succeeded=False, cacheToDisc=False)]
-        cards = read()
-        assert requested == [4, 0, 1, 2, 3]
-        assert [c['source'][0] for c in cards] == [sid for sid in ids[4:5] + ids[:4] for _ in range(4)]
+        verify(4)
         assert [source.id for source in store.sources()] == ids
     finally:
         store.close()

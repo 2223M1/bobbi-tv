@@ -33,8 +33,9 @@ def _tr(po_id, zh_text):
 
 def has_continue_watching_items():
     try:
-        return next(visible_history(_history_snapshot(PickleDatabase())[1]), None) is not None
-    except (OSError, ValueError, TypeError, AttributeError):
+        from lib.cinema.resume_timeline import has_destination
+        return has_destination(lambda: _history_snapshot(PickleDatabase())[1])
+    except (OSError, ValueError, TypeError, AttributeError, RuntimeError):
         # Keep the destination discoverable so it can show its unavailable
         # state. A broken optional history store must not break the root menu.
         return True
@@ -175,10 +176,10 @@ def _history_snapshot(database):
     except (ValueError, TypeError):
         files, unavailable = [], True
     for row in files:
-        items.append([row['id'], dict(_file_record=row,
-            timestamp=datetime.fromtimestamp(row['updated_at']).strftime('%a, %d %b %Y %H:%M:%S')), []])
+        items.append([row['id'], dict(_file_record=row), []])
     if files:  # history_rows already orders title records; only a mixed timeline needs merging.
-        items.sort(key=lambda row: parse_time((row[0], row[1])), reverse=True)
+        items.sort(key=lambda row: (datetime.fromtimestamp(row[1]['_file_record']['updated_at'])
+                   if '_file_record' in row[1] else parse_time((row[0], row[1]))), reverse=True)
     if unavailable:
         items.append(['', {'_file_unavailable': True}, []])
     return history, items
@@ -231,53 +232,64 @@ def _file_item(record, link=None):
 
 
 def show_continue_watching(params=None):
-    if params is None:
-        params = {}
+    """Publish local history and server bookmarks once, using one profile binding."""
+    from contextlib import closing
+    from lib.cinema.resume_timeline import ResumeListing
+    params = params or {}
+    handle = get_addon_handle()
+    try:
+        listing = ResumeListing(params, handle, add_directory_items_batch, end_of_directory)
+    except (OSError, RuntimeError, ValueError):
+        import xbmcplugin
+        xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
+        return
+    with closing(listing):
+        if listing.delivery.cancelled():
+            return
+        setPluginCategory(handle, translation(90200))
+        setContent(handle, "videos")
+        if not listing.delivery.cancelled():
+            _render_listing(params, listing)
 
-    setPluginCategory(get_addon_handle(), translation(90200))
-    setContent(get_addon_handle(), "videos")
 
+def _render_listing(params, listing):
     preview = params.get('resume_preview') == 'true'
     rail = params.get('rail') == 'continue_watching'
     per_page = 1 if preview else 20 if rail else 10
-    page = 1 if preview else max(1, int(params.get("page", 1)))
-
     try:
-        history, filtered_items = _history_snapshot(PickleDatabase())
-    except (OSError, ValueError, TypeError, AttributeError):
-        error_row = _resume_status('error')
-        if rail:
-            error_row = (build_url('bobbi_retry_rail', rail='continue_watching'), error_row[1], False)
-        add_directory_items_batch([error_row])
-        end_of_directory(cache=False)
-        return
-
-    # Only account-bound cards need a live visibility gate. An expired or
-    # malformed owner cannot be displayed and must not displace a neighbour.
-    from itertools import islice
+        page = 1 if preview or rail else max(1, min(10000, int(params.get('page', 1))))
+    except (TypeError, ValueError):
+        page = 1
+    history, filtered_items, unavailable = {}, [], False
+    if listing.local:
+        try:
+            history, filtered_items = _history_snapshot(PickleDatabase())
+        except (OSError, ValueError, TypeError, AttributeError):
+            unavailable = True
     start = (page - 1) * per_page
-    end = start + per_page
-    # Look one visible row ahead only for the paged directory. An inactive
-    # account cannot occupy the preview or produce an empty next page.
-    page_cards = list(islice(visible_history(filtered_items), start, end if preview or rail else end + 1))
+    page_cards = listing.page(filtered_items, parse_time, start, per_page if preview or rail else per_page + 1)
+    if listing.delivery.cancelled():
+        return
     has_next = len(page_cards) > per_page
     if has_next:
         page_cards.pop()
-    links = {}
-    file_ids = [data['_file_record']['id'] for (_, data, _), _gate in page_cards if '_file_record' in data]
-    if file_ids:
-        try:
-            from bobbi_platform.runtime import call
-            links = {row['entity_id']: row for row in call('catalog_history_links', dict(history_ids=file_ids))['items']}
-        except (ImportError, OSError, ValueError, RuntimeError, TypeError, KeyError):
-            pass  # Missing catalogue does not remove or prevent original-file resume.
+    directory_items = []
+    if not page_cards and (unavailable or rail or preview):
+        row = _resume_status('error' if unavailable else 'empty')
+        if rail:
+            if unavailable or (listing.server is not None and listing.server.outcome in ('cold', 'unavailable')):
+                row = (build_url('bobbi_retry_rail', rail='continue_watching'), row[1], False)
+            else:
+                row = (build_url('am6b_streaming_catalog', section='movie', page=1), row[1], True)
+        directory_items.append(row)
 
-    directory_items = [_resume_status('empty')] if (preview or rail) and not page_cards else []
-    if rail and directory_items:
-        row = directory_items[0]
-        directory_items[0] = (build_url('am6b_streaming_catalog', section='movie', page=1), row[1], True)
-
-    for (title, data, source_keys), rail_gate in page_cards:
+    for entry, link in page_cards:
+        if listing.stopped():
+            return
+        if entry.remote:
+            directory_items.append(entry.payload())
+            continue
+        (title, data, source_keys), rail_gate = entry.payload
         if data.get('_file_unavailable'):
             unavailable = make_list_item(label=_tr(91227, '个人文件观看记录暂不可用'))
             unavailable.setProperty('IsPlayable', 'false')
@@ -287,7 +299,7 @@ def show_continue_watching(params=None):
                                     if rail else '', unavailable, False))
             continue
         if '_file_record' in data:
-            directory_items.append(_file_item(data['_file_record'], links.get(data['_file_record']['id'])))
+            directory_items.append(_file_item(data['_file_record'], link))
             continue
         # Display is a separate projection. Playback receives the original payload.
         # Retain release317's URL-decoding at the playback boundary.
@@ -351,12 +363,8 @@ def show_continue_watching(params=None):
         list_item = make_list_item(label=_tr(91255, "下一页"))
         list_item.setProperty("Bobbi.NextPage", "true")
         list_item.setArt({"icon": os.path.join(ADDON_PATH, "resources", "img", "nextpage.png")})
-        directory_items.append(
-            (build_url("continue_watching_menu", page=page + 1), list_item, True)
-        )
+        filters = {name: '0' for name in ('local_resume', 'server_resume') if params.get(name) == '0'}
+        directory_items.append((build_url('continue_watching_menu', page=page + 1, **filters), list_item, True))
 
-    add_directory_items_batch(directory_items)
-
-    end_of_directory(cache=False)
-    if not preview and not rail:
+    if listing.publish(directory_items) and not preview and not rail and listing.current():
         apply_section_view("view.history", content_type="videos")

@@ -408,7 +408,7 @@ class EmbyHomeRailFence:
         self.clock = clock
         self.observer = observer
 
-    def execute(self, params: dict):
+    def execute(self, params: dict, *, cache_only=False):
         started = self.clock()
         outcome = 'ok'
         succeeded = False
@@ -516,9 +516,13 @@ class EmbyHomeRailFence:
                 # revision still matches, skip the disk cache and fall back to
                 # a live read instead of failing GetDirectory with succeeded=False.
                 if cache.current(now):
-                    cached_pages = cache.read(now)
+                    cached_pages = cache.peek(now) if cache_only else cache.read(now)
                 else:
                     cache.ticket = None
+
+            if cache_only and cached_pages is None:
+                succeeded = current()
+                return 'cold' if succeeded else outcome
 
             for index, (source, rev) in enumerate(emby_sources):
                 if len(rows) >= PAGE:
@@ -569,10 +573,14 @@ class EmbyHomeRailFence:
                         return outcome
                     if len(rows) - start >= slots:
                         break
-                    rendered = self.card_renderer(
-                        root, store, record, source, rev, tag,
-                        resume=section == 'resume', multi_source=multi_source,
-                    )
+                    try:
+                        rendered = self.card_renderer(
+                            root, store, record, source, rev, tag,
+                            resume=section == 'resume', multi_source=multi_source,
+                        )
+                    except (PanError, ValueError, TypeError, KeyError, AttributeError):
+                        outcome = 'unavailable'
+                        continue  # A malformed item cannot swallow another account's page.
                     if rendered is None:
                         continue
                     row, media_type = rendered

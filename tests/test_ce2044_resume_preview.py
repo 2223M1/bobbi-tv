@@ -26,11 +26,18 @@ def module_at(name, path):
 
 
 @pytest.fixture
-def renderer(monkeypatch):
+def renderer(monkeypatch, tmp_path):
     monkeypatch.syspath_prepend(str(PLUGIN))
     contract = module_at('preview_contract', PLUGIN/'lib/cinema/frontend_contract.py')
     visibility = module_at('preview_visibility', PLUGIN/'lib/cinema/history_visibility.py')
     calls = SimpleNamespace(rows=[], enriched=[], ended=[], views=[], reads=0)
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
+        Monitor=lambda: SimpleNamespace(abortRequested=lambda: False), getCondVisibility=lambda _: False))
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(
+        Window=lambda _: SimpleNamespace(getProperty=lambda _: '')))
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _: str(tmp_path)))
+    monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(
+        addDirectoryItems=lambda h, rows, count: not rows and not count))
     state = dict(history={}, failed=False)
     class Database:
         def get_key_checked(self, key):
