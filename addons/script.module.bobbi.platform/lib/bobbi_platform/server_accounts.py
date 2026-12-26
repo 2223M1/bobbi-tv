@@ -12,6 +12,7 @@ from uuid import uuid4
 from bobbi_core.library_contract import Source, LibraryError, server_location, validate_source
 from bobbi_core.server_ref import PROVIDERS
 from .libraries import Registry, RegistryBusy
+from .paths import file_stamp
 from .pan_accounts import PanError, SERVER_PROVIDERS, empty_scope, scope
 
 
@@ -46,8 +47,7 @@ class Accounts:
     def _storage_stamp(self):
         def _stat_pair(target):
             try:
-                info = target.stat()
-                return (info.st_mtime_ns, info.st_size, info.st_ino)
+                return file_stamp(target)
             except FileNotFoundError:
                 return None
             except OSError:

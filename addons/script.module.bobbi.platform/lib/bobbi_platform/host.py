@@ -5,6 +5,7 @@ from threading import Event, Lock, Thread
 import time
 
 from .account_manager import AccountManager, AccountError
+from .paths import file_stamp
 from .runtime import Runtime
 from bobbi_core.server_ref import PROVIDERS as SERVER_PROVIDERS
 
@@ -79,7 +80,7 @@ class Host:
         self.owned_tracks = {}
         self.emby_invalidation = None
         self.emby_sessions = None
-        self._registry_mtime_ns = None
+        self._registry_stamp = None
         self.lock = Lock()
         self.engine_check = 0
         self.diagnostic_due, self.diagnostic_worker = time.monotonic() + 30, None
@@ -734,16 +735,15 @@ class Host:
             if root is not None:
                 reg_path = root / 'libraries.sqlite3'
                 try:
-                    info = reg_path.stat() if reg_path.is_file() else None
-                    reg_stamp = (info.st_mtime_ns, info.st_size) if info is not None else None
+                    reg_stamp = file_stamp(reg_path)
                 except OSError:
                     reg_stamp = None
-                prev_stamp = getattr(self, '_registry_mtime_ns', None)
+                prev_stamp = getattr(self, '_registry_stamp', None)
                 stamp_changed = reg_stamp != prev_stamp
                 if stamp_changed:
                     if prev_stamp is not None:
                         self.account_changes.set()
-                    self._registry_mtime_ns = reg_stamp
+                    self._registry_stamp = reg_stamp
             servers = getattr(self.pans, 'servers', None)
             if servers is not None:
                 try:

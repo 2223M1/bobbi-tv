@@ -1,5 +1,6 @@
 """Targeted regressions for HOME-01 r2: cold continue_watching imports, zero spurious boot bumps, and absolute <onback>."""
 import builtins
+import os
 import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
@@ -193,6 +194,8 @@ def test_widget_refresh_seed_initial_absent_first_write_and_coalesced_reads(monk
 
         def write(progress):
             db.set_key("jt:lfh", {"review-fixture": {"progress": progress, "label": f"{progress}%"}})
+            # Atomically replaced, equal-size files can share a filesystem tick.
+            os.utime(db._database_path, (1700000000, 1700000000))
 
         if mode == "absent_first_write":
             assert not Path(db._database_path).exists()

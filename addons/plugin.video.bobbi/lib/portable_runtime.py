@@ -79,7 +79,7 @@ def main():
     import xbmc
     from sqlite3 import Error as SQLiteError
     from bobbi_platform.host import Host
-    from bobbi_platform.paths import ProfileBinding
+    from bobbi_platform.paths import ProfileBinding, file_stamp
     from bobbi_core.runtime_paths import configure
     binding = ProfileBinding()
     plugin_root = binding.root('plugin.video.bobbi')
@@ -169,8 +169,7 @@ def main():
                         stamp = object()
                     else:
                         try:
-                            info = settings_path.stat()
-                            stamp = (info.st_mtime_ns, info.st_size)
+                            stamp = file_stamp(settings_path)
                         except FileNotFoundError:
                             stamp = None
                         except OSError:

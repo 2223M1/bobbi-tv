@@ -218,15 +218,14 @@ class WidgetRefreshService:
         from lib.db.file_history import KEY
         from lib.db.catalog_views import KEY as VIEWS_KEY
         from lib.cinema.frontend_contract import history_digest
-        import os
+        from bobbi_platform.paths import file_stamp
         values = {}
         try:
             if self.history_database is None:
                 root = getattr(self.host, 'plugin_root', None)
                 self.history_database = PickleDatabase(profile_root=root) if root is not None else PickleDatabase()
             database = self.history_database
-            stat = os.stat(database._database_path)
-            stamp = stat.st_mtime_ns, stat.st_size
+            stamp = file_stamp(database._database_path)
             if stamp != self.history_stamp:
                 snapshot = database.get_keys_checked(('jt:lfh', KEY, VIEWS_KEY))
                 values['continue_watching'] = history_digest({key: value for key, value in snapshot.items() if key != VIEWS_KEY})

@@ -1,5 +1,12 @@
 """Resolve per-device profile paths; never assume CE /storage on Android."""
+import os
 from pathlib import Path
+
+
+def file_stamp(path):
+    """Cheap invalidation hint. An atomic rename can preserve byte count and timestamp."""
+    info = os.stat(path)
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
 def _translated_profile_root(addon_id):
