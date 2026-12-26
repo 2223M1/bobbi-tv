@@ -2,7 +2,7 @@
 import json
 import re
 
-from .catalog_query import opaque
+from .catalog_query import opaque, work_id
 from .catalog_review import text
 
 KINDS = ('bonus', 'interview', 'deleted', 'trailer', 'other')
@@ -125,7 +125,7 @@ def summary(index, expected, relation):
         where, args = index.query_reader._partition(expected)
         if not index.db.execute('SELECT 1 FROM catalog_rows p WHERE ' + where +
                 " AND p.work_id=? AND p.review_state='confirmed' AND NOT EXISTS("
-                'SELECT 1 FROM file_supplements s WHERE s.file=p.id) LIMIT 1', args + [relation['parent_work_id']]).fetchone():
+                'SELECT 1 FROM file_supplements s WHERE s.file=p.id) LIMIT 1', args + [work_id(relation['metadata_key'])]).fetchone():
             state = 'verification_required'
     return dict(value, state=state)
 

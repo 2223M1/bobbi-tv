@@ -352,7 +352,7 @@ def test_actual_baseline_reader_writer_scan_undo_transfer_and_upgrade_roundtrip(
         original = {file['id']: current.item(scene.expected, file['id'])['candidates'] for file in (first, second)}
         current_shape = sql_shape(current)
         assert current.db.execute('PRAGMA user_version').fetchone()[0] == 4
-        assert current.db.execute('SELECT schema FROM catalog_meta').fetchone()[0] == 7
+        assert current.db.execute('SELECT schema FROM catalog_meta').fetchone()[0] == catalog_query.PROJECTION_SCHEMA
     finally:
         current.close()
     old = legacy.media_library_index.MediaIndex(path)
@@ -388,7 +388,7 @@ def test_actual_baseline_reader_writer_scan_undo_transfer_and_upgrade_roundtrip(
     try:
         assert sql_shape(upgraded) == current_shape
         assert upgraded.db.execute('PRAGMA user_version').fetchone()[0] == 4
-        assert upgraded.db.execute('SELECT schema FROM catalog_meta').fetchone()[0] == 7
+        assert upgraded.db.execute('SELECT schema FROM catalog_meta').fetchone()[0] == catalog_query.PROJECTION_SCHEMA
         assert {key: value for key, value in authority(upgraded).items() if key != 'catalog_rows'} == legacy_authority
         cards = {row['entity_id']: row for row in upgraded.query(scene.expected)['items']}
         assert 'server_description' not in cards[first['id']]

@@ -62,7 +62,8 @@ class MediaIndex:
         self.file_facts = file_facts  # Optional bound local read; never an ambient history lookup.
         self.path, self.now, self.lock = Path(path), now, RLock()
         self.migration_backup_path = None
-        if any(p.is_symlink() for p in (self.path, *self.path.parents)):
+        if (any(p.is_symlink() for p in (self.path, *self.path.parents))
+                or any(Path(str(self.path) + suffix).is_symlink() for suffix in ('-journal', '-wal', '-shm'))):
             raise ValueError('CATALOG_STORAGE_UNSAFE')
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if not self.path.exists():
@@ -107,19 +108,29 @@ class MediaIndex:
                 # transactions without adding a persistent schema/cache.
                 self.db.execute('CREATE TEMP TABLE scan_point_observations('
                     'task TEXT NOT NULL,file TEXT NOT NULL,PRIMARY KEY(task,file))')
-                self.db.execute('INSERT OR IGNORE INTO object_times SELECT id,NULL,0 FROM objects')
-                self.db.execute('INSERT OR IGNORE INTO object_times SELECT id,NULL,0 FROM typed_objects')
-                self.db.execute('INSERT OR IGNORE INTO catalog_sources SELECT DISTINCT source,1 FROM memberships')
                 catalog_query.create_projection(self.db)
                 meta = self.db.execute('SELECT * FROM catalog_meta WHERE singleton=1').fetchone()
                 rebuild = (meta is None or meta['schema'] != catalog_query.PROJECTION_SCHEMA or self.db.execute(
                     'SELECT count(*) FROM catalog_rows').fetchone()[0] != self.db.execute(
                     'SELECT (SELECT count(*) FROM objects)+(SELECT count(*) FROM typed_objects)').fetchone()[0])
                 if rebuild:
+                    # New observations publish their rows in the same transaction.
+                    # Avoid three full-table upserts every time the Host reopens.
+                    self.db.execute('INSERT OR IGNORE INTO object_times SELECT id,NULL,0 FROM objects')
+                    self.db.execute('INSERT OR IGNORE INTO object_times SELECT id,NULL,0 FROM typed_objects')
+                    self.db.execute('INSERT OR IGNORE INTO catalog_sources SELECT DISTINCT source,1 FROM memberships')
                     self._rebuild_projection()
                 else:
                     self._page_indexes()
-                self.db.execute('PRAGMA user_version=4')
+                if version != 4:
+                    self.db.execute('PRAGMA user_version=4')
+            # Open only the captured profile. Do not touch the journal of an
+            # unsupported schema, or change it before backing up a migration.
+            if self.db.execute('PRAGMA journal_mode').fetchone()[0] != 'wal':
+                if self.db.execute('PRAGMA journal_mode=WAL').fetchone()[0] != 'wal':
+                    raise ValueError('CATALOG_STORAGE_UNAVAILABLE')
+            self.db.execute('PRAGMA synchronous=FULL')  # Manual corrections are durable.
+            self.db.execute('PRAGMA cache_size=-2048')
             self._attach_frontier()
             self.query_reader = catalog_query.CatalogQuery(self)
         except BaseException:
@@ -129,7 +140,7 @@ class MediaIndex:
     def _attach_frontier(self):
         """Open bounded sidecar frontier DB (WAL) without altering main user_version=4 shape."""
         self.frontier_path = Path(str(self.path) + '.frontier.sqlite3')
-        if self.frontier_path.is_symlink():
+        if any(Path(str(self.frontier_path) + suffix).is_symlink() for suffix in ('', '-journal', '-wal', '-shm')):
             raise ValueError('CATALOG_STORAGE_UNSAFE')
         if self.frontier_path.exists():
             healthy = False
@@ -383,7 +394,7 @@ class MediaIndex:
                 catalog_query.project(self.db, row[0], 'catalog_rows_build')
         self.db.execute('DROP TABLE catalog_rows')
         self.db.execute('ALTER TABLE catalog_rows_build RENAME TO catalog_rows')
-        self.db.execute('CREATE INDEX catalog_rows_scope ON catalog_rows(provider,account,title_sort,id)')
+        self.db.execute('CREATE INDEX catalog_rows_scope ON catalog_rows(provider,account,title_sort,work_id,id)')
         self.db.execute('CREATE INDEX catalog_rows_work ON catalog_rows(provider,account,work_id,season_id,episode_id)')
         self.db.execute('CREATE INDEX catalog_rows_group ON catalog_rows(group_key,id)')
         self._page_indexes()
@@ -394,6 +405,9 @@ class MediaIndex:
         # Upgrade the read model in place and restore the same paths on an explicit rebuild.
         self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_filename ON catalog_rows(provider,account,filename_sort,id)')
         self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_season ON catalog_rows(provider,account,season_id,episode_id)')
+        self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_identity ON catalog_rows(work_id,title_sort,id)')
+        self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_title ON catalog_rows(title_sort,work_id,id)')
+        self.db.execute('CREATE INDEX IF NOT EXISTS catalog_rows_episode ON catalog_rows(episode_id)')
 
     def rebuild_projection(self):
         with self.transaction():
