@@ -146,6 +146,11 @@ def _user_state(row: dict) -> tuple[float, bool, bool, int]:
     return resume_sec, played, favorite, raw_ticks
 
 
+def _resume_cut(entry, media):
+    from hashlib import sha256
+    return sha256((entry + ':' + media).encode('ascii')).hexdigest()
+
+
 def projection(row):
     ident = identifier(row.get('Id'))
     title = clean(row.get('Name'), 512)
@@ -499,7 +504,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
         client = online_client(saved, emby_factory=Client)
         rows = []
         if play:
-            if set(params) - {'action', 'source', 'revision', 'id', 'resume_mode'} or 'id' not in params:
+            if set(params) - {'action', 'source', 'revision', 'id', 'resume_mode', 'resume_cut'} or 'id' not in params:
                 raise PanError('PAN_ROUTE_REJECTED')
             resume_mode = params.get('resume_mode')
             if resume_mode is not None and resume_mode not in ('resume', 'start_over'):
@@ -529,6 +534,11 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                     if mid in ids:
                         raise PanError('PAN_REPLY_INVALID')
                     ids.append(mid)
+                # The Home snapshot is not authority. Compare its single cut
+                # against the newly authenticated detail before using UserData.
+                if 'resume_cut' in params and (resume_mode != 'resume' or len(ids) != 1
+                                                or params['resume_cut'] != _resume_cut(entry, ids[0])):
+                    raise PanError('PAN_FILE_CHANGED')
                 labels = version_labels(versions)
                 current()
                 reservation.require_current()
@@ -856,14 +866,21 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
 def _home_card(record, data, source, revision, profile_tag, poster, *, resume, multi_source):
     import xbmcgui
     ident, title, folder, info, tag = data
-    target, status, props, *_ = _card_playback(
+    target, status, props, can_resume, *_ = _card_playback(
         record, data, source, revision, profile_tag, resume_on_open=resume)
+    if resume and can_resume:
+        target += '&resume_cut=' + _resume_cut(ident, record['MediaSources'][0]['Id'])
     item = xbmcgui.ListItem(label=title, offscreen=True)
     detail = ' · '.join(part for part in (source.name if multi_source else '', status) if part)
     if detail:
         item.setLabel2(detail)
     for key, value in props.items():
         item.setProperty(key, value)
+    if resume:
+        item.setProperty('Bobbi.Resume.State', 'ready')
+        item.setProperty('Bobbi.Rail.State', 'ready')
+        item.setProperty('Bobbi.SourceKind', source.name)
+        item.setProperty('Bobbi.CardKey', 'server:' + source.id + ':' + ident)
     if not folder:
         item.setProperty('IsPlayable', 'true')
     item.setInfo('video', info if folder else {'size': -1, **info})
@@ -879,7 +896,91 @@ def _home_card(record, data, source, revision, profile_tag, poster, *, resume, m
     return (target, item, folder), info.get('mediatype', 'video')
 
 
-def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> None:
+class ResumePage:
+    """Collect one fenced server snapshot without consuming the caller's directory handle.
+
+    A foreground read only peeks. The explicit worker is the sole owner of a
+    miss ticket. The registry stays open until the *merged* listing is handed
+    off, so a switch while preparing local cards invalidates the entire result.
+    """
+    has_handle = True
+
+    def __init__(self, binding, window, stopped, *, expected=''):
+        self.binding, self.window, self.is_aborted = binding, window, stopped
+        self.expected = expected
+        self.store = self.cache = None
+        self.rows, self.succeeded, self.outcome = (), False, None
+
+    def read(self):
+        from bobbi_core.ui_properties import RailProperties
+        rev = self.window.getProperty(RailProperties.revision_key('emby_resume'))
+        self.outcome = execute_home_rail(-1, dict(section='resume', rail='emby_resume', revision=rev), collector=self)
+        return self
+
+    def close(self):
+        if self.store is not None:
+            self.store.close()
+            self.store = None
+        self.rows, self.cache = (), None
+
+    def make_cancel_probe(self, stopped, clock):
+        return stopped
+
+    def set_content(self, content):
+        pass  # The outer mixed directory owns its Kodi content type.
+
+    def submit_items(self, rows):
+        self.rows = rows
+        return True
+
+    def end_directory(self, *, succeeded, cache_to_disc):
+        self.succeeded = succeeded
+
+    def scope(self):
+        from hashlib import sha256
+        return sha256(self.cache.scope).hexdigest() if self.cache is not None else ''
+
+    def current(self):
+        return (self.succeeded and not self.is_aborted() and self.binding.is_current()
+                and (self.cache is None or (self.store is not None
+                     and self.cache.current(time.monotonic()) and self.cache.sources_current(self.store))))
+
+    def collect(self, row, data, source, revision, render):
+        from bobbi_core.resume_identity import Resume, server_file, server_time, server_work
+        from .server_accounts import Accounts
+        if data[2] or _user_state(row)[0] <= 0:
+            return None
+        if self.expected:
+            return True, data[3].get('mediatype', 'video')  # No Kodi cards or artwork in the worker.
+        file_key = None
+        versions = row.get('MediaSources')
+        if isinstance(versions, list) and len(versions) == 1 and isinstance(versions[0], dict):
+            try:
+                part = identifier(versions[0].get('Id'))
+                account = Accounts._scope(source, revision)
+                file_key = server_file(account['provider'], account['account_id'], source.metadata['server_id'],
+                                       data[0], part)
+            except (KeyError, ValueError):
+                pass  # May still be a valid server entry with manual version selection.
+        visible = ''
+        if self.cache is not None:
+            revision, prop = self.cache.revision, self.cache.prop
+            if not revision:
+                visible = f'String.IsEmpty(Window(Home).Property({prop}))'
+            elif revision.isdecimal() and len(revision) <= 20:
+                visible = f'String.IsEqual(Window(Home).Property({prop}),{revision})'
+
+        def selected():
+            # Do not construct offscreen Kodi items, thumbnails or artwork
+            # signers for the losing cut or the other nineteen preview rows.
+            card, _ = render()
+            if visible:
+                card[1].setProperty('node.visible', visible)
+            return card
+        return Resume(server_time(row), server_work(row), file_key, selected, True), data[3].get('mediatype', 'video')
+
+
+def execute_home_rail(handle: int, params: dict, *, registry_factory=None, collector=None):
     """Populate Home Emby rails (`emby_resume` / `emby_recent`) with a single directory exit."""
     import xbmc
     import xbmcgui
@@ -889,7 +990,7 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
     from .libraries import Registry
     from .optimization import observe
 
-    listing = _KodiListingAdapter(xbmc, xbmcplugin, handle)
+    listing = collector if collector is not None else _KodiListingAdapter(xbmc, xbmcplugin, handle)
     posters = {}
 
     def open_registry(root):
@@ -898,6 +999,9 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
             return None, False, True
         if registry_factory is not None:
             return registry_factory(), False, False
+        if collector is not None:
+            collector.store = Registry(reg_path, read_only=True, timeout=0 if not collector.expected else HOME_REGISTRY_TIMEOUT_SECONDS)
+            return collector.store, False, False
         return Registry(reg_path, read_only=True, timeout=HOME_REGISTRY_TIMEOUT_SECONDS), True, False
 
     def fetch_origin(source, revision, query, limit, budget, *, cancelled, current, store):
@@ -917,28 +1021,36 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None) -> No
         data = projection(record)
         if data is None:
             return None
-        key = (source.id, revision)
-        poster = posters.get(key)
-        if poster is None:
-            poster = poster_factory(root, source.id, revision, store)
-            posters[key] = poster
-        return _home_card(
-            record, data, source, revision, tag, poster,
-            resume=resume, multi_source=multi_source,
+        def render():
+            key = (source.id, revision)
+            if key not in posters:
+                posters[key] = poster_factory(root, source.id, revision, store)
+            return _home_card(record, data, source, revision, tag, posters[key],
+                              resume=resume, multi_source=multi_source)
+        if collector is not None:
+            return collector.collect(record, data, source, revision, render)
+        return render()
+
+    def make_cache(binding, rail, rev, browse_binding, sources):
+        cache = HomeCache(
+            binding, collector.window if collector is not None else xbmcgui.Window(10000), rail, rev,
+            browse_binding, sources, view=tuple(params.get(key, '') for key in ('section', 'provider', 'source', 'library')),
         )
+        if collector is not None:
+            collector.cache = cache
+            if collector.expected and (collector.scope() != collector.expected or cache.key is None):
+                raise ValueError('RESUME_SCOPE_CHANGED')
+        return cache
 
     fence = EmbyHomeRailFence(
         listing=listing,
-        binding_factory=ProfileBinding,
+        binding_factory=ProfileBinding if collector is None else lambda: collector.binding,
         registry_opener=open_registry,
-        cache_factory=lambda binding, rail, rev, browse_binding, sources: HomeCache(
-            binding, xbmcgui.Window(10000), rail, rev, browse_binding, sources,
-            view=tuple(params.get(key, '') for key in ('section', 'provider', 'source', 'library')),
-        ),
+        cache_factory=make_cache,
         origin_fetcher=fetch_origin,
         card_renderer=render_card,
         content_type_fn=_content_type,
         clock=lambda: time.monotonic(),
-        observer=observe,
+        observer=observe if collector is None or collector.expected else None,
     )
-    fence.execute(params)
+    return fence.execute(params, cache_only=collector is not None and not collector.expected)

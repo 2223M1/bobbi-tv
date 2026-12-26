@@ -113,6 +113,12 @@ class HomeRailLifecycle:
         self.pans, self.unsubscribe, self.dirty = None, lambda: None, True
         self._revoked_providers = set()
         self.clear()
+        waiting = window.getProperty(RailProperties.RESUME_BOOT)
+        if waiting and getattr(host, 'root', None) is not None:
+            from bobbi_platform.emby_directory_fence import profile_tag
+            if waiting == profile_tag(host.root):
+                window.setProperty(RailProperties.RESUME_BOOT, '')
+                bump(window, 'continue_watching')
         self.legacy_unsubscribe = host.accounts.subscribe(self.changed)
 
     def _set_prop(self, key, value):

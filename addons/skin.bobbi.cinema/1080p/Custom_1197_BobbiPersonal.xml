@@ -21,7 +21,7 @@
       <hitrect x="0" y="0" w="0" h="0" />
       <itemlayout width="1" height="1" />
       <focusedlayout width="1" height="1" />
-      <content target="videos" limit="1" browse="never">plugin://plugin.video.bobbi/?action=continue_watching_menu&amp;resume_preview=true</content>
+      <content target="videos" limit="1" browse="never">plugin://plugin.video.bobbi/?action=continue_watching_menu&amp;resume_preview=true&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.continue_watching)]</content>
     </control>
 
     <!-- Left Category Rail @ x=46, y=161 (318x70 stadium pill, 75 px pitch, 1:1 premium TV Library + migrated tools) -->

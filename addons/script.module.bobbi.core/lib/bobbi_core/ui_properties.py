@@ -50,6 +50,8 @@ class RailProperties:
     RAIL = "BobbiRail"
     SECTION = "BobbiSection"
     PERSONAL_TAB = "BobbiPersonalTab"
+    RESUME_WARM = "Bobbi.Rail.ResumeWarm"
+    RESUME_BOOT = "Bobbi.Rail.ResumeBoot"
 
     @classmethod
     def revision_key(cls, rail_key: str) -> str:

@@ -63,6 +63,7 @@ def page(monkeypatch):
     monkeypatch.setattr(pickle_db, 'PickleDatabase', Database)
     monkeypatch.setattr(continuing, 'PickleDatabase', Database)
     monkeypatch.setattr(runtime, 'call', account_status)
+    monkeypatch.setattr(runtime, 'bind_call', lambda path: account_status)
     monkeypatch.setattr(simkl, 'is_simkl_authenticated', lambda: False)
     monkeypatch.setattr(metadata, 'apply', lambda *a, **k: None)
     monkeypatch.setattr(metadata, 'episode_projection', lambda *a: None)
@@ -153,11 +154,14 @@ def test_inactive_history_cannot_fill_home_or_supersede_a_completed_neighbour(pa
     page.history['active'] = watched(identifier=33, minute=10, _account=page.account, file_identity='cut-a')
     page.history['local'] = watched(identifier=33, minute=9, file_identity='cut-l')
     continuing.show_continue_watching({'rail':'continue_watching'})
-    assert len(page.rows) == 2
+    # The newer visible account record and the local cut describe the same
+    # episode. Keep the complete newer route, never a mix of the two records.
+    assert len(page.rows) == 1
     assert 'Bobbi.Rail.Scope.115)' in page.rows[0][1].getProperty('node.visible')
-    assert not page.rows[1][1].getProperty('node.visible')
+    assert 'cut-l' not in str(page.rows[0][1].menu)
     assert all('finished' not in str(item.menu) for _,item,_ in page.rows)
-    assert reads == ['Bobbi.Rail.Scope.115'] and page.calls == 0
+    # One owner snapshot plus bounded final checks, never a lookup per record.
+    assert 2 <= reads.count('Bobbi.Rail.Scope.115') <= 6 and page.calls == 0
     page.rows.clear()
     page.account = other
     continuing.show_continue_watching({'rail':'continue_watching'})
@@ -204,6 +208,12 @@ def test_same_title_writer_preserves_local_and_private_progress_and_last_files_l
 
 
 def test_resume_rereads_latest_progress_and_removal_requires_current_owner_and_snapshot(page, profile, monkeypatch):
+    # The history writer timestamps by minute. Set a distinct older local
+    # timestamp so this test explicitly selects the private account's record.
+    saved = profile.db.get_key('jt:lfh')
+    for key, data in saved.items():
+        if '_account' not in data:
+            profile.db.set_item('jt:lfh', key, dict(data, timestamp='Mon, 01 Jan 2001 01:00 AM'))
     play = Mock()
     monkeypatch.setitem(sys.modules, 'lib.navigation', SimpleNamespace(play_media=play))
     def card():

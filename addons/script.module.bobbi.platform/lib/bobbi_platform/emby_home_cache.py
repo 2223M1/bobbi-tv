@@ -8,6 +8,7 @@ import secrets
 import tempfile
 
 from bobbi_core.library_contract import LibraryError
+from bobbi_core.resume_identity import server_time, server_work
 from bobbi_core.server_ref import identifier
 from .instance_lock import InstanceLock
 from .runtime import _registration
@@ -49,6 +50,8 @@ def _card(record):
     data = record.get('UserData')
     if isinstance(data, dict):
         card['UserData'] = {k: data[k] for k in ('IsFavorite', 'Played') if type(data.get(k)) is bool}
+        if server_time(record):
+            card['UserData']['LastPlayedDate'] = data['LastPlayedDate']
         ticks = data.get('PlaybackPositionTicks')
         if type(ticks) is int and 0 < ticks < 2**63:
             card['UserData']['PlaybackPositionTicks'] = ticks
@@ -58,16 +61,40 @@ def _card(record):
     versions = record.get('MediaSources')
     if isinstance(versions, list) and len(versions) == 1 and isinstance(versions[0], dict):
         card['MediaSources'] = [{'Id': identifier(versions[0].get('Id'))}]
+    public = server_work(record)
+    if public:
+        card['SeriesProviderIds' if public[0] == 'tv' else 'ProviderIds'] = {'Tmdb': str(public[1])}
     return card
 
 
 def _cache_body(created, partial, pages, sources):
-    clean = {index: [_card(row) for row in rows] for index, rows in pages.items()}
-    text = json.dumps([created, partial, clean], ensure_ascii=False, separators=(',', ':'))
-    if _PRIVATE.search(text) or any(source.password in text for source, _ in sources):
+    clean = {}
+    for index, rows in pages.items():
+        safe = []
+        for row in rows:
+            try:
+                card = _card(row)
+                text = json.dumps(card, ensure_ascii=False, separators=(',', ':'))
+                if _PRIVATE.search(text) or any(source.password in text for source, _ in sources):
+                    partial = True
+                    continue
+                safe.append(card)
+            except (KeyError, TypeError, ValueError):
+                partial = True
+        if safe or not rows:
+            clean[index] = safe
+    if not clean:
         return None
-    body = text.encode('utf-8')
-    return body if len(body) + MAC_BYTES <= MAX_BYTES else None
+    for lean in (False, True):
+        if lean:
+            for rows in clean.values():
+                for card in rows:
+                    card.pop('Overview', None)
+                    card.pop('Genres', None)
+        body = json.dumps([created, partial, clean], ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        if len(body) + MAC_BYTES <= MAX_BYTES:
+            return body
+    return None
 
 
 class HomeCache:
@@ -92,11 +119,21 @@ class HomeCache:
         self.binding = binding
         self.profile = profile
         self.expires = None
+        self.written = False
 
     def matches_revision(self):
         try:
             return self.window.getProperty(self.prop) == self.revision
         except (AttributeError, RuntimeError):
+            return False
+
+    def can_warm(self):
+        """Recheck a cold-boot race after the caller leaves its startup marker."""
+        if self.key is not None:
+            return True
+        try:
+            return bool(_key(self.path.parent, self.scope))
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError):
             return False
 
     def current(self, now):
@@ -127,6 +164,15 @@ class HomeCache:
             # Lock contention never delays listing or grants write permission.
             return self._read(now)
 
+    def peek(self, now):
+        """Foreground reads must never supersede the worker's pending write ticket."""
+        return self._read(now) if self.key is not None else None
+
+    def sources_current(self, store):
+        from .emby_directory_fence import same_server_selection, same_source
+        return (same_server_selection(store, self.binding)
+                and all(same_source(store, source, rev) for source, rev in self.sources))
+
     def _read(self, now):
         try:
             if self.path.is_symlink() or not self.path.is_file():
@@ -149,10 +195,8 @@ class HomeCache:
         # No Kodi handle probes after endOfDirectory. A switch during
         # publication invalidates even a successfully submitted listing.
         try:
-            from .emby_directory_fence import same_server_selection
             if (self.ticket is None or self.path.is_symlink() or stopped() or not self.profile.is_current()
-                    or not same_server_selection(store, self.binding)
-                    or any(store.source_snapshot(s.id) != (s, rev) for s, rev in self.sources)):
+                    or not self.sources_current(store)):
                 return
             body = _cache_body(created, partial, pages, self.sources)
             if body is None:
@@ -168,8 +212,10 @@ class HomeCache:
                 with closing(InstanceLock(self.lock_path)) as lock:
                     lock.acquire()
                     os.lseek(lock.fd, 1, os.SEEK_SET)
-                    if os.read(lock.fd, len(self.ticket)) == self.ticket:
+                    if (os.read(lock.fd, len(self.ticket)) == self.ticket and not stopped()
+                            and self.profile.is_current() and self.sources_current(store) and self.current(created)):
                         os.replace(temp, self.path)
+                        self.written = True
             finally:
                 if os.path.exists(temp):
                     os.unlink(temp)

@@ -1,0 +1,330 @@
+"""One Continue Watching listing and an explicit, single-use server cache fill."""
+from contextlib import closing
+from hashlib import sha256
+from heapq import merge
+from itertools import islice
+import json
+import re
+import time
+
+from bobbi_core.resume_identity import Resume, personal_file, work
+from bobbi_core.server_ref import PROVIDERS
+from bobbi_core.ui_properties import RailProperties as Rail
+from bobbi_platform.directory import DirectoryDelivery
+from bobbi_platform.paths import ProfileBinding
+from .frontend_contract import history_identity
+from .history_visibility import visible_history
+
+_REVISION = Rail.revision_key('continue_watching')
+
+
+def _hidden(xbmc, key):
+    return xbmc.getCondVisibility('Skin.HasSetting(BobbiHideRail_' + key + ')') is True
+
+
+def _surface(xbmc, xbmcgui):
+    window = xbmcgui.getCurrentWindowId()
+    path = xbmc.getInfoLabel('Container.FolderPath') if window == 10025 else ''
+    return [window, sha256(path.encode('utf-8')).hexdigest()]
+
+
+def _pending(window):
+    try:
+        data = json.loads(window.getProperty(Rail.RESUME_WARM))
+        if (isinstance(data, list) and len(data) == 6 and type(data[1]) in (int, float)
+                and 0 < data[1] - time.monotonic() <= 15):
+            return data
+    except (TypeError, ValueError, RecursionError):
+        pass
+    return None
+
+
+def _reserve(binding, window, change):
+    # Skin properties are shared by invokers. Serialize only the short claim,
+    # never hold a lock during HTTP, artwork processing or RunPlugin.
+    from bobbi_platform.instance_lock import InstanceLock
+    with closing(InstanceLock(binding.root() / 'emby_resume_warm.lock')) as lock:
+        lock.acquire()
+        value = change(_pending(window))
+        if value is not None and binding.is_current():
+            raw = json.dumps(value, separators=(',', ':')) if value else ''
+            window.setProperty(Rail.RESUME_WARM, raw)
+            return raw
+    return ''
+
+
+def warm(params):
+    """A stale URL, another profile or a duplicate invocation has no fetch authority."""
+    import xbmc
+    import xbmcgui
+    from .focus_anchor import bump
+    from bobbi_platform.emby_dynamic import ResumePage
+    ticket = params.get('ticket')
+    if not isinstance(ticket, str) or not re.fullmatch('[0-9a-f]{32}', ticket):
+        return
+    window, monitor = xbmcgui.Window(10000), xbmc.Monitor()
+    running = ''
+    replacement = []
+    try:
+        binding = ProfileBinding()
+        request = _pending(window)
+        if not request or request[0] != ticket or request[2] != 'queued':
+            return
+        _, deadline, _, scope, owner, revision = request
+        revoked = False
+
+        def stopped():
+            nonlocal revoked
+            if not revoked:
+                revoked = bool(monitor.abortRequested() or time.monotonic() >= deadline
+                               or not binding.is_current() or _hidden(xbmc, 'emby_resume')
+                               or _surface(xbmc, xbmcgui) != owner or window.getProperty(_REVISION) != revision
+                               or (running and window.getProperty(Rail.RESUME_WARM) != running))
+            return revoked
+
+        if stopped() or not isinstance(scope, str) or not re.fullmatch('[0-9a-f]{64}', scope):
+            _reserve(binding, window, lambda prior: [] if prior == request else None)
+            return
+        running = _reserve(binding, window, lambda prior:
+                           [ticket, deadline, 'running', scope, owner, revision] if prior == request else None)
+        if not running:
+            return
+        with closing(ResumePage(binding, window, stopped, expected=scope)) as page:
+            page.read()
+            if (page.rows and page.current() and page.cache is not None
+                    and (page.cache.written or page.cache.expires is not None) and not stopped()):
+                # The server cache belongs to emby_resume. Bumping that key
+                # would invalidate our own result and cause an endless reload.
+                bump(window, 'continue_watching')
+                if (owner[0] == 10025 and binding.is_current() and _surface(xbmc, xbmcgui) == owner
+                        and xbmc.getCondVisibility('Window.IsTopMost(videos) + !System.HasModalDialog + !Container.Scrolling')
+                        and xbmc.getInfoLabel('Container.FolderPath').startswith(
+                            'plugin://plugin.video.bobbi/?action=continue_watching_menu')):
+                    xbmc.executebuiltin('Container.Refresh')
+            elif page.outcome == 'unavailable' and not stopped():
+                # A failing server must not be hammered by repeated Home
+                # opens. A manual retry changes the revision immediately.
+                from bobbi_platform.emby_home_cache import PARTIAL_TTL
+                replacement = [ticket, time.monotonic() + PARTIAL_TTL, 'failed', scope, owner, revision]
+    except (OSError, RuntimeError, ValueError, TypeError):
+        return  # Optional background I/O cannot invalidate an already delivered local page.
+    finally:
+        if running:
+            try:
+                _reserve(binding, window, lambda prior: replacement if prior and prior[0] == ticket else None)
+            except (OSError, RuntimeError, ValueError):
+                pass  # A replacement lease belongs to the newer request.
+
+
+def _not_server(row):
+    data = row[1]
+    record = data.get('_file_record')
+    owner = record['file_ref'] if record else data.get('_account')
+    return not isinstance(owner, dict) or owner.get('provider') not in PROVIDERS
+
+
+def has_destination(read_history):
+    """An enabled server makes the menu useful even before the first cache fill."""
+    import xbmc
+    servers = not _hidden(xbmc, 'emby_resume')
+    if not _hidden(xbmc, 'continue_watching'):
+        rows = read_history()
+        if next(visible_history(rows if servers else filter(_not_server, rows)), None) is not None:
+            return True
+    if not servers:
+        return False
+    binding = ProfileBinding()
+    path = binding.root() / 'libraries.sqlite3'
+    if not path.is_file():
+        return False
+    from bobbi_platform.libraries import Registry
+    with closing(Registry(path, read_only=True, timeout=0)) as store:
+        return bool(any(source.password and revision for source, revision, _ in store.directory_rows(servers_only=True))
+                    and binding.is_current())
+
+
+def _local(rows, parse_time):
+    for row, gate in rows:
+        key, data, _ = row
+        record = data.get('_file_record')
+        file_key = public = None
+        if record:
+            file_key = personal_file(record['file_ref'])
+            when = record['updated_at']
+        else:
+            stamp = parse_time((key, data))
+            try:
+                when = stamp if type(stamp) in (int, float) else stamp.timestamp()
+            except (OSError, OverflowError, ValueError):
+                when = 0
+            identity = history_identity(data)
+            if identity[0] in ('movie', 'tv'):
+                public = work(*identity)
+            if not public and (data.get('file_identity') or data.get('prepared_resource_id') or data.get('video_context')):
+                from .focus_anchor import resume_key
+                ref = resume_key(data)
+                if ref:
+                    file_key = 'local', ref
+        yield Resume(when, public, file_key, (row, gate))
+
+
+def _file_work(link):
+    if not link or link.get('review_state') not in ('confirmed', 'auto_matched'):
+        return None
+    match = re.fullmatch(r'tmdb:(movie|tv):([1-9][0-9]{0,8})', str(link.get('metadata_key') or ''))
+    if match and link.get('media_kind') == match[1] and not link.get('supplement'):
+        return work(match[1], match[2], link.get('season'), link.get('episode'))
+    return None
+
+
+def merged_page(local, remote, start, count, cancelled, describe):
+    """Select whole records before pagination. Never copy timing or actions between editions."""
+    by_time = lambda r: r.when
+    ordered = merge(local, sorted(remote, key=by_time, reverse=True), key=by_time, reverse=True)
+    works, files, result, selected = set(), {}, [], 0
+    while len(result) < count:
+        if cancelled():
+            return []
+        batch = list(islice(ordered, min(20, start + count - selected)))
+        if not batch:
+            break
+        ids = [entry.payload[0][1]['_file_record']['id'] for entry in batch
+               if not entry.remote and '_file_record' in entry.payload[0][1]]
+        links = describe(ids) if ids else {}
+        for entry in batch:
+            public, link = entry.work, None
+            if not entry.remote:
+                record = entry.payload[0][1].get('_file_record')
+                if record:
+                    item = links.get(record['id'])
+                    expected = item.get('expected') if isinstance(item, dict) else None
+                    if isinstance(expected, dict) and all(expected.get(k) == record['file_ref'][k]
+                                                          for k in ('provider', 'account_id')):
+                        link = item
+                        public = _file_work(link)
+            if public and public in works:
+                if entry.file:
+                    files.setdefault(entry.file, public)
+                continue
+            if entry.file in files and (not public or not files[entry.file]):
+                if public:
+                    works.add(public)
+                    files[entry.file] = public
+                continue
+            if public:
+                works.add(public)
+            if entry.file:
+                files[entry.file] = public
+            if selected >= start:
+                result.append((entry, link))
+            selected += 1
+    return result
+
+
+class ResumeListing:
+    """One Kodi handle. The cache collector never submits or ends this directory."""
+
+    def __init__(self, params, handle, submit, complete):
+        import xbmc
+        import xbmcgui
+        import xbmcplugin
+        self.xbmc, self.gui = xbmc, xbmcgui
+        self.window = xbmcgui.Window(10000)
+        self.binding = ProfileBinding()
+        self.monitor = xbmc.Monitor()
+        self.revision = params.get('revision', self.window.getProperty(_REVISION))
+        self.local = params.get('local_resume') != '0' and not _hidden(xbmc, 'continue_watching')
+        self.servers = params.get('server_resume') != '0' and not _hidden(xbmc, 'emby_resume')
+        self.owner = None
+        self.server = None
+        self.scopes = {}
+        self.link_budget = .15
+        self.history_rpc = None
+        self.delivery = DirectoryDelivery(submit,
+            lambda ok: complete(cache=False) if ok else xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False),
+            self.stopped, self.current, probe=lambda: xbmcplugin.addDirectoryItems(handle, [], 0))
+
+    def stopped(self):
+        return (self.monitor.abortRequested() is True or self.window.getProperty(_REVISION) != self.revision
+                or (self.local and _hidden(self.xbmc, 'continue_watching'))
+                or (self.servers and _hidden(self.xbmc, 'emby_resume'))
+                or (self.owner is not None and self.owner != _surface(self.xbmc, self.gui)))
+
+    def current(self):
+        return (self.binding.is_current() and all(self.window.getProperty(k) == value for k, value in self.scopes.items())
+                and (self.server is None or self.server.current()))
+
+    def close(self):
+        try:
+            self.delivery.finish()
+        finally:
+            if self.server is not None:
+                self.server.close()
+                self.server = None
+            self.history_rpc = None
+            self.delivery = None  # Drop bound callbacks before the invoker can be reused.
+
+    def page(self, history, parse_time, start, count):
+        remote = ()
+        if self.servers and (self.binding.root() / 'libraries.sqlite3').is_file():
+            from bobbi_platform.emby_dynamic import ResumePage
+            self.owner = _surface(self.xbmc, self.gui)
+            self.server = ResumePage(self.binding, self.window, self.stopped)
+            self.server.read()
+            if self.server.succeeded:
+                remote = self.server.rows
+        visible = history if self.servers else filter(_not_server, history)
+        local = _local(visible_history(visible, scopes=self.scopes), parse_time)
+        return merged_page(local, remote, start, count, self.delivery.cancelled, self.describe)
+
+    def describe(self, ids):
+        """One shared deadline across deep pages. Never resolve a new profile's runtime."""
+        if self.link_budget <= 0 or self.delivery.cancelled():
+            return {}
+        started = time.monotonic()
+        try:
+            from bobbi_platform.runtime import bind_call
+            self.binding.require_current()
+            if self.history_rpc is None:
+                self.history_rpc = bind_call(self.binding.root() / 'runtime.json')
+            rows = self.history_rpc('catalog_history_links', dict(history_ids=ids), timeout=self.link_budget)['items']
+            self.binding.require_current()
+            return {row['entity_id']: row for row in rows if row['entity_id'] in ids}
+        except (ImportError, OSError, ValueError, RuntimeError, TypeError, KeyError):
+            self.link_budget = 0
+            return {}  # The original file remains usable when the index is offline.
+        finally:
+            self.link_budget -= time.monotonic() - started
+
+    def publish(self, rows):
+        if not self.delivery.publish(rows):
+            return False
+        if self.server is not None and self.server.outcome == 'cold' and self.delivery.active():
+            self._schedule()
+        return True
+
+    def _schedule(self):
+        from secrets import token_hex
+        from bobbi_platform.emby_directory_fence import profile_tag
+        try:
+            if self.server.cache.key is None:
+                tag = profile_tag(self.binding.root())
+                self.window.setProperty(Rail.RESUME_BOOT, tag)
+                if not self.server.cache.can_warm() or not self.delivery.active():
+                    return
+                if self.window.getProperty(Rail.RESUME_BOOT) == tag:
+                    self.window.setProperty(Rail.RESUME_BOOT, '')
+            scope, ticket = self.server.scope(), token_hex(16)
+            target = [scope, self.owner, self.revision]
+            def reserve(prior):
+                if prior and prior[3:] == target:
+                    return None
+                return [ticket, time.monotonic() + 12, 'queued', *target]
+            if _reserve(self.binding, self.window, reserve):
+                if self.delivery.active():
+                    self.xbmc.executebuiltin('RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_refresh_resume&ticket='
+                                             + ticket + ')')
+                else:
+                    _reserve(self.binding, self.window, lambda prior: [] if prior and prior[0] == ticket else None)
+        except (OSError, RuntimeError, ValueError):
+            pass
