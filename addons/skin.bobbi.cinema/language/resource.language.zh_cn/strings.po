@@ -1417,8 +1417,8 @@ msgid "Personal Cloud"
 msgstr "我的网盘"
 
 msgctxt "#31702"
-msgid "Cloud accounts · CD2 mounts · LAN shares"
-msgstr "连接云盘账号 · CD2 挂载 · 局域网共享"
+msgid "Cloud · CD2 · LAN"
+msgstr "网盘 · CD2 · 家庭共享"
 
 msgctxt "#31703"
 msgid "Browse cloud files"
@@ -2503,6 +2503,10 @@ msgstr "本机解码"
 msgctxt "#31948"
 msgid "Kodi passthrough"
 msgstr "Kodi 正在直通"
+
+msgctxt "#31942"
+msgid "Movies · TV · Versions"
+msgstr "电影 · 剧集 · 多版本"
 
 msgctxt "#31943"
 msgid "Match video refresh rate"

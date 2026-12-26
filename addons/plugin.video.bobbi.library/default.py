@@ -97,8 +97,9 @@ def item(label, target, folder=True, label2='', properties=None, info=None, *, p
 
 def _source_row(source, revision, profile, *, badge='', favourite=False, poster=''):
     kind, detail = source_presentation(source)
-    if favourite:
-        detail = _tr(None, '已收藏', 'Favourite') + ' · ' + detail
+    star = _tr(None, '已收藏', 'Favourite') if favourite else ''
+    if star:
+        detail = star + ' · ' + detail
     if badge:
         detail = ' · '.join(filter(None, (detail, badge)))
     # Only legacy Plex bindings need the explicit login dialog.
@@ -106,6 +107,9 @@ def _source_row(source, revision, profile, *, badge='', favourite=False, poster=
     ownership = dict(profile=profile, revision=revision) if source.kind == 'media_server' and folder and revision else {}
     target = route(action='browse', source=source.id, **ownership)
     props = {'Bobbi.Library.Kind': kind}
+    if kind == 'media_server':
+        provider = source.metadata['provider'].capitalize()
+        props['Bobbi.Library.Caption'] = ' · '.join(filter(None, (provider, badge or star)))
     if folder:
         props['Bobbi.Library.Open'] = target
     art = {'thumb': poster, 'poster': poster} if poster else None

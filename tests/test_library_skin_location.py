@@ -8,12 +8,16 @@ def test_actual_source_tile_uses_location_after_kodi_clears_label2():
     home = ET.parse(SKIN / 'Includes_Home.xml').getroot()
     hint = home.find("variable[@name='LibraryTileHint']")
     values = hint.findall('value')
-    assert values[0].attrib['condition'] == '$EXP[BobbiIsManage]'
-    assert values[1].text == '$VAR[BobbiLibraryLocation]'
-    assert 'ListItem.Property(Bobbi.Library.Location)' in values[1].attrib['condition']
-    assert 'ListItem.Label2' in values[1].attrib['condition']
+    hints = {v.get('condition'): v.text for v in values}
+    assert hints['$EXP[BobbiIsManage]'] == '$LOCALIZE[31702]'
+    location = next(v for v in values if v.text == '$VAR[BobbiLibraryLocation]')
+    caption = next(v for v in values if v.text == '$INFO[ListItem.Property(Bobbi.Library.Caption)]')
+    assert 'ListItem.Property(Bobbi.Library.Location)' in location.get('condition')
+    assert 'ListItem.Label2' in location.get('condition')
+    assert values.index(caption) < values.index(location)
     tile = home.find("include[@name='LibraryTile']")
-    assert sum(n.text == '$VAR[LibraryTileHint]' for n in tile.iter('label')) == 2
+    labels = [c for c in tile.iter('control') if c.findtext('label') == '$VAR[LibraryTileHint]']
+    assert len(labels) == 1 and labels[0].find('visible') is None and labels[0].findtext('scroll') == 'false'
     variables = ET.parse(SKIN / 'Variables.xml').getroot()
     location = variables.find("variable[@name='BobbiLibraryLocation']")
     assert [v.text for v in location.findall('value')] == [

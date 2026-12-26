@@ -187,3 +187,14 @@ def test_saved_drive_folder_keeps_management_reachable_with_host_offline(plugin)
     assert plugin.ended == [((17,), {'succeeded': True, 'cacheToDisc': False})]
     assert_action(plugin.rows[-1])
     assert not plugin.calls and not plugin.resolved
+
+
+@pytest.mark.parametrize('provider', ['emby', 'plex', 'jellyfin'])
+@pytest.mark.parametrize('star,badge,status', [(False, '', ''), (True, '', ' · 已收藏'), (True, '当前浏览账号', ' · 当前浏览账号')])
+def test_server_card_keeps_full_vfs_location_separate_from_short_caption(plugin, provider, star, badge, status):
+    source = Source('f'*32, 'TV', 'media_server', 'http://192.0.2.3',
+                    password='fixture', metadata={'provider': provider})
+    _, card, folder = plugin.module._source_row(source, 'abc', 'scope', favourite=star, badge=badge)
+    assert folder and card.properties['Bobbi.Library.Caption'] == provider.capitalize() + status
+    assert '动态片库' in card.properties['Bobbi.Library.Location'] == card.label2
+    assert 'fixture' not in card.label2 and '192.0.2.' not in card.label2

@@ -446,6 +446,7 @@
   <!-- library source tile (TV.app "Channels & Apps" tile): glass body, type-tinted
        glow, a large centred native glyph; the name lives under the card -->
   <variable name="LibraryTileGlow">
+    <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),media_server)">9D5667DE</value>
     <value condition="$EXP[BobbiIsManage]">38FFFFFF</value>
     <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),personal_catalog) | String.Contains(ListItem.Label,海报库) | String.Contains(ListItem.Label,作品片库)">967B52F5</value>
     <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),native_pan) | String.Contains(ListItem.Label,云盘) | String.Contains(ListItem.Label,网盘) | String.Contains(ListItem.Label,115)">962F7BFF</value>
@@ -607,6 +608,8 @@
   <variable name="LibraryTileIcon">
     <value condition="ListItem.IsParentFolder">bobbi/glass/icons/chevron-left.png</value>
     <value condition="$EXP[BobbiIsManage]">bobbi/glass/icons/plus.png</value>
+    <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),media_server)">bobbi/glass/icons/tv-outline.png</value>
+    <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),local)">bobbi/glass/icons/drive-outline.png</value>
     <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),personal_catalog) | String.Contains(ListItem.Label,海报库) | String.Contains(ListItem.Label,作品片库)">bobbi/glass/icons/stack-outline.png</value>
     <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),native_pan) | String.Contains(ListItem.Label,网盘) | String.Contains(ListItem.Label,云) | String.Contains(ListItem.Label,115) | String.Contains(ListItem.Label,WebDAV)">bobbi/glass/icons/cloud-outline.png</value>
     <value condition="String.Contains(ListItem.Label,CD2) | String.Contains(ListItem.Label,NAS) | String.Contains(ListItem.Label,SMB) | String.Contains(ListItem.Label,NFS)">bobbi/glass/icons/drive-outline.png</value>
@@ -620,11 +623,15 @@
     <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),personal_catalog) | String.Contains(ListItem.Label,作品片库)">$LOCALIZE[31527]</value>
     <value>$INFO[ListItem.Label]</value>
   </variable>
+  <!-- The selected item's complete location remains in the shelf footer. -->
   <variable name="LibraryTileHint">
-    <value condition="$EXP[BobbiIsManage]">$LOCALIZE[31702]</value>
-    <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Library.Location)) | !String.IsEmpty(ListItem.Label2)">$VAR[BobbiLibraryLocation]</value>
     <value condition="ListItem.IsParentFolder"></value>
+    <value condition="$EXP[BobbiIsManage] + $EXP[ShelfServer]">Emby · Jellyfin · Plex</value>
+    <value condition="$EXP[BobbiIsManage]">$LOCALIZE[31702]</value>
+    <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Library.Caption))">$INFO[ListItem.Property(Bobbi.Library.Caption)]</value>
     <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),native_pan)">$LOCALIZE[31703]</value>
+    <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),personal_catalog)">$LOCALIZE[31942]</value>
+    <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Library.Location)) | !String.IsEmpty(ListItem.Label2)">$VAR[BobbiLibraryLocation]</value>
     <value condition="ListItem.IsFolder">$LOCALIZE[31704]</value>
     <value condition="Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)">$LOCALIZE[31705]</value>
     <value>$LOCALIZE[31571]</value>
@@ -709,15 +716,7 @@
         <left>0</left><top>284</top><width>400</width><height>40</height>
         <label>$VAR[LibraryTileHint]</label>
         <font>Label28</font><textcolor>BFEBEBF5</textcolor>
-        <align>center</align><aligny>center</aligny>
-        <visible>!$PARAM[focused]</visible>
-      </control>
-      <control type="label">
-        <left>0</left><top>284</top><width>400</width><height>40</height>
-        <label>$VAR[LibraryTileHint]</label>
-        <font>Label28</font><textcolor>BFEBEBF5</textcolor>
-        <align>center</align><aligny>center</aligny>
-        <visible>$PARAM[focused]</visible>
+        <align>center</align><aligny>center</aligny><scroll>false</scroll>
       </control>
     </definition>
   </include>

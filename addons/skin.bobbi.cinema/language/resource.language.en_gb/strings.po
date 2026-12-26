@@ -1416,7 +1416,7 @@ msgid "Personal Cloud"
 msgstr ""
 
 msgctxt "#31702"
-msgid "Cloud accounts · CD2 mounts · LAN shares"
+msgid "Cloud · CD2 · LAN"
 msgstr ""
 
 msgctxt "#31703"
@@ -2501,6 +2501,10 @@ msgstr ""
 
 msgctxt "#31948"
 msgid "Kodi passthrough"
+msgstr ""
+
+msgctxt "#31942"
+msgid "Movies · TV · Versions"
 msgstr ""
 
 msgctxt "#31943"

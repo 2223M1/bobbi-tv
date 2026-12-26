@@ -311,3 +311,24 @@ def test_storefront_and_settings_header_buttons_keep_their_full_hit_area():
         cells = [bounds(c,(0,345)) for c in group.findall('control') if c.get('id')]
         assert len(cells) == 8 and max(r[-1] for r in cells) < int(control(pvr,9000).findtext('top'))
         separate(cells)
+
+
+def test_directory_heading_clears_back_button_filters_and_first_row():
+    view = ET.parse(SKIN/'Includes_Views.xml')
+    header = view.find("include[@name='DirectoryHeader']")
+    stage = next(c for c in header.findall('control') if c.findtext('control/label') == '$VAR[DirKicker]')
+    offset = stage.find("animation[@effect='slide']")
+    assert 'BobbiInLibrary' in offset.get('condition') and 'episodes' in offset.get('condition')
+    top = int(stage.findtext('top'))
+    x, y = int(stage.findtext('left')), top + int(offset.get('end').split(',')[1])
+    category = bounds(stage.find('control'), (x,y))
+    title, location = [bounds(c, (x,y)) for c in stage.findall('control')[-1].findall('control')]
+    for box in (category, title, location):
+        within(box)
+    assert category[1] >= bounds(control(view,9050))[3] + 12
+    assert category[3] + 4 <= title[1] and title[3] + 2 <= location[1]
+    assert location[3] + 24 <= int(view.findtext("include[@name='DirectoryPanel']/control/top"))
+    assert title[3] + 8 <= bounds(header.find("control[@type='textbox']"))[1]
+    # The public wall keeps its extra strip of 66 pt actions.
+    wall = stage.find("control/control[@type='grouplist']")
+    assert bounds(wall,(x,top))[3] <= bounds(control(view,9040))[1]

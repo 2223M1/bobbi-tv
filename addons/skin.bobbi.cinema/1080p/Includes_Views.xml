@@ -305,7 +305,10 @@
     </control>
     <!-- Stage Typography @ x=80 -->
     <control type="group">
-      <left>80</left><top>116</top>
+      <left>80</left><top>108</top>
+      <!-- A folder or episode has a category line. Keep it below the
+           60..120 back button; the storefront uses that space for tabs. -->
+      <animation effect="slide" start="0,0" end="0,28" time="0" reversible="false" condition="$EXP[BobbiInLibrary] | Container.Content(seasons) | Container.Content(episodes)">Conditional</animation>
       <visible>!$EXP[PreviewShow] + !$EXP[PreviewSearch] + !$EXP[LibraryShelf]</visible>
       <control type="label">
         <left>2</left><top>0</top><width>1200</width><height>26</height>
@@ -317,13 +320,13 @@
       <control type="group">
         <visible>!$EXP[BobbiInLibrary] + [Container.Content(movies) | Container.Content(tvshows) | Container.Content(sets) | Container.Content(videos)] + !$EXP[BobbiIsRetry] + !$EXP[BobbiIsMore] + !String.IsEmpty(ListItem.Label) + String.IsEmpty(Container.Property(Bobbi.Search.State))</visible>
         <control type="label">
-          <left>0</left><top>24</top><width>1320</width><height>66</height>
+          <left>0</left><top>32</top><width>1320</width><height>66</height>
           <label>$VAR[PosterPlaceholderTitle]</label>
           <font>Hero60</font><textcolor>FFFFFFFF</textcolor><shadowcolor>40000000</shadowcolor>
           <aligny>center</aligny>
         </control>
         <control type="grouplist">
-          <left>2</left><top>92</top><width>1480</width><height>32</height>
+          <left>2</left><top>100</top><width>1480</width><height>32</height>
           <orientation>horizontal</orientation><itemgap>14</itemgap>
           <usecontrolcoords>true</usecontrolcoords>
           <control type="label">
@@ -353,19 +356,19 @@
       <control type="group">
         <visible>!$EXP[BobbiInLibrary] + ![[Container.Content(movies) | Container.Content(tvshows) | Container.Content(sets) | Container.Content(videos)] + !$EXP[BobbiIsRetry] + !$EXP[BobbiIsMore] + !String.IsEmpty(ListItem.Label) + String.IsEmpty(Container.Property(Bobbi.Search.State))]</visible>
         <control type="label">
-          <left>0</left><top>24</top><width>1360</width><height>66</height>
+          <left>0</left><top>32</top><width>1360</width><height>66</height>
           <label>$VAR[DirHeading]</label>
           <font>Hero60</font><textcolor>FFFFFFFF</textcolor><shadowcolor>40000000</shadowcolor>
           <aligny>center</aligny>
         </control>
         <control type="label">
-          <left>2</left><top>92</top><width>1360</width><height>32</height>
+          <left>2</left><top>100</top><width>1360</width><height>32</height>
           <label>$LOCALIZE[31725]</label>
           <font>HeroPlot24</font><textcolor>9CEBEBF5</textcolor><aligny>center</aligny>
           <visible>$EXP[BobbiIsRetry]</visible>
         </control>
         <control type="label">
-          <left>2</left><top>92</top><width>1360</width><height>32</height>
+          <left>2</left><top>100</top><width>1360</width><height>32</height>
           <label>$VAR[WallTitle]$INFO[ListItem.Year,   ·   ]</label>
           <font>HeroMeta24</font><textcolor>BFEBEBF5</textcolor><aligny>center</aligny>
           <visible>Container.Content(seasons) + !$EXP[BobbiIsRetry]</visible>
@@ -376,12 +379,12 @@
       <control type="group">
         <visible>$EXP[BobbiInLibrary]</visible>
         <control type="label">
-          <left>0</left><top>24</top><width>1500</width><height>66</height>
+          <left>0</left><top>32</top><width>1500</width><height>66</height>
           <label>$VAR[LibraryHeading]</label>
           <font>Hero60</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
         </control>
         <control type="label">
-          <left>2</left><top>94</top><width>1500</width><height>32</height>
+          <left>2</left><top>100</top><width>1500</width><height>32</height>
           <label>$VAR[LibraryPath]</label>
           <font>HeroPlot24</font><textcolor>9CEBEBF5</textcolor><aligny>center</aligny>
         </control>

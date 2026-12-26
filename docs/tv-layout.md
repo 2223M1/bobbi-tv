@@ -9,7 +9,7 @@
 | 检查 | Bobbi TV 使用的尺寸和行为 |
 | --- | --- |
 | [安全区及网格](https://developer.apple.com/design/human-interface-guidelines/layout) | 主内容左右各留 80，上下各留 60。全宽三、四、七列分别按 560、410、217 设计。卡片间水平留 40，行间至少留 100。窄栏根据剩余宽度计算，列表和按钮组单独排版。 |
-| [文字](https://developer.apple.com/design/human-interface-guidelines/typography) | 正文参考 29，辅助文字下限 23。用随包字体完成中文、英文和混排。检查真实中文长标题、英文日期、片源和文件名。 |
+| [文字](https://developer.apple.com/design/human-interface-guidelines/typography) | 正文参考 29，辅助文字下限 23。用随包字体完成中文、英文和混排。检查真实中文长标题、英文日期、片源和文件名。资料库的来源卡仅显示简短的类别和账号状态，完整位置放在下方详情区。分集和文件夹的分类行在返回按钮下方留出间距。 |
 | [可操作区域](https://developer.apple.com/design/human-interface-guidelines/accessibility) | 常用操作优先 66 × 66，最小 56 × 56。细滑杆和页码箭头保留细小图形，用独立点击区域承接操作。 |
 | [焦点](https://developer.apple.com/design/human-interface-guidelines/focus-and-selection) | 用轮廓、尺寸、明暗传递焦点。已勾选项同时保留勾号。减少动态效果后，仍须看得出选中的条目和当前落点。 |
 | [材料](https://developer.apple.com/design/human-interface-guidelines/materials) | 玻璃用于导航、操作与浮层。长文本、海报和视频保持清晰。每个独立窗口需要现场确认实时采样。不兼容时保留有足够对比的内置材质。 |
