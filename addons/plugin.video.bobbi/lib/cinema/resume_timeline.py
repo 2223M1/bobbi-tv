@@ -19,7 +19,11 @@ _REVISION = Rail.revision_key('continue_watching')
 
 
 def _hidden(xbmc, key):
-    return xbmc.getCondVisibility('Skin.HasSetting(BobbiHideRail_' + key + ')') is True
+    return xbmc.getCondVisibility(_hidden_condition(key)) is True
+
+
+def _hidden_condition(key):
+    return 'Skin.HasSetting(BobbiHideRail_' + key + ')'
 
 
 def _directory_tag(params):
@@ -124,7 +128,11 @@ def warm(params):
                 # A confirmed empty response can retire the foreground's
                 # progress message without invalidating any Home providers.
                 if (owner[0] == 10025 and len(owner) == 2 and binding.is_current() and _surface(xbmc, xbmcgui) == owner
-                        and xbmc.getCondVisibility('Window.IsTopMost(videos) + !System.HasModalDialog + !Container.Scrolling')
+                        # IsTopMost tests dialogs. On a plain Kodi 21 Videos
+                        # window it stays false even with no dialog open.
+                        and xbmc.getCondVisibility('Window.IsActive(videos) + !System.HasModalDialog + !Container.Scrolling + !Container.IsUpdating')
+                        and xbmcgui.getCurrentWindowDialogId() in (0, 9999)
+                        and _surface(xbmc, xbmcgui) == owner
                         and xbmc.getInfoLabel('Container.FolderPath').startswith(
                             'plugin://plugin.video.bobbi/?action=continue_watching_menu')):
                     xbmc.executebuiltin('Container.Refresh')
@@ -262,6 +270,8 @@ class ResumeListing:
         self.revision = params.get('revision', self.window.getProperty(_REVISION))
         self.local = params.get('local_resume') != '0' and not _hidden(xbmc, 'continue_watching')
         self.servers = params.get('server_resume') != '0' and not _hidden(xbmc, 'emby_resume')
+        self.revocation = ' | '.join(_hidden_condition(key) for key, active in (
+            ('continue_watching', self.local), ('emby_resume', self.servers)) if active)
         self.destination = (None if params.get('rail') or params.get('resume_preview') == 'true'
                             else _directory_tag(params))
         self.owner = None
@@ -283,13 +293,18 @@ class ResumeListing:
             self.stopped, self.current, probe=lambda: xbmcplugin.addDirectoryItems(handle, [], 0))
 
     def stopped(self):
+        # The foreground only reads snapshots. These inexpensive cancellation
+        # signals run inside the local merge and at every cache source.
         return (self.monitor.abortRequested() is True or self.window.getProperty(_REVISION) != self.revision
-                or (self.local and _hidden(self.xbmc, 'continue_watching'))
-                or (self.servers and _hidden(self.xbmc, 'emby_resume'))
                 or (self.owner is not None and not _same_surface(self.owner, _surface(self.xbmc, self.gui))))
 
     def current(self):
-        return (self.binding.is_current() and all(self.window.getProperty(k) == value for k, value in self.scopes.items())
+        # A skin condition can wait a full display frame. Read it at admission,
+        # on the directory probe, on both sides of delivery and before scheduling.
+        # The network worker has its own stricter, per-request visibility guard.
+        return (self.binding.is_current()
+                and not (self.revocation and self.xbmc.getCondVisibility(self.revocation) is True)
+                and all(self.window.getProperty(k) == value for k, value in self.scopes.items())
                 and (self.server is None or self.server.current()))
 
     def close(self):

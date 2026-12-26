@@ -588,7 +588,42 @@ def first_source(host):
                                        'bobbi_platform.local_spider'})
 
 
-SCENARIOS = (pages, first_source, public_boot, public_page, accounts, exits, workers, installation, pressure, search_imports, repeated)
+def empty_timeline(host):
+    """Read real registered sources without importing networking, players or transfer UI."""
+    gui, api, plugin = (sys.modules[k] for k in ('xbmcgui','xbmc','xbmcplugin'))
+    gui.getCurrentWindowId = lambda: 10025
+    gui.getCurrentWindowDialogId = lambda: 9999
+    query = 'action=continue_watching_menu'
+    api.getInfoLabel = lambda key: 'plugin://plugin.video.bobbi/?' + query if key == 'Container.FolderPath' else ''
+    reads, stacks = [], []
+    api.getCondVisibility = lambda expr: reads.append(expr) or False
+    def close(*args, **kwargs):
+        stacks.append(set(sys.modules))
+        return host.end(*args, **kwargs)
+    plugin.endOfDirectory = close
+
+    def seed():
+        from bobbi_platform.libraries import Registry, Source
+        root = host.root/'A/addon_data/script.module.bobbi.platform'
+        root.mkdir(parents=True, exist_ok=True)
+        (root/'runtime.json').write_text(json.dumps(dict(port=19234, token='a'*64)))
+        with closing(Registry(root/'libraries.sqlite3')) as store:
+            for char, kind in zip('abc', ('emby', 'jellyfin', 'plex')):
+                store.save(Source(char*32, 'Lab ' + kind, 'media_server', 'http://127.0.0.1:19234',
+                                  password='fixture', metadata=dict(schema=2 if kind=='plex' else 1,
+                                  provider=kind,server_id='lab'+char,user_id='1')))
+
+    from contextlib import closing
+    assert host.invoke(query, before=seed) == []
+    assert len(stacks)==1 and host.directory['Bobbi.Search.State']=='history_loading'
+    assert len([s for s in reads if 'Skin.HasSetting(' in s]) <= 10
+    assert not stacks[0].intersection({'bobbi_platform.cloud115',
+        'bobbi_platform.server_emby','bobbi_platform.emby_session','bobbi_platform.emby_ws_client',
+        'bobbi_platform.emby_session_reporter','bobbi_platform.runtime','http.server','urllib.request'})
+    assert sum('action=bobbi_refresh_resume' in command for command in host.commands) == 1
+
+
+SCENARIOS = (pages, first_source, empty_timeline, public_boot, public_page, accounts, exits, workers, installation, pressure, search_imports, repeated)
 
 if __name__ == '__main__':
     for name in ('TMDB_LANGUAGE', 'TMDB_API_KEY', 'TMDB_SESSION_ID'):

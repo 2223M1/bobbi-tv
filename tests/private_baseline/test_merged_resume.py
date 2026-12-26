@@ -78,7 +78,13 @@ def scene(tmp_path, monkeypatch):
     monkeypatch.setattr(xbmcgui, 'ListItem', Card)
     monkeypatch.setattr(xbmcgui, 'getCurrentWindowId', lambda: st.window, raising=False)
     monkeypatch.setattr(xbmc, 'getInfoLabel', lambda key: st.folder if key == 'Container.FolderPath' else '')
-    monkeypatch.setattr(xbmc, 'getCondVisibility', lambda key: key in st.hidden or key.startswith('Window.IsTopMost'))
+    st.modal, st.scrolling, st.updating = 9999, False, False
+    monkeypatch.setattr(xbmcgui, 'getCurrentWindowDialogId', lambda: st.modal, raising=False)
+    def visible(key):
+        if key.startswith('Window.IsActive(videos)'):
+            return st.window == 10025 and not st.scrolling and not st.updating
+        return any(condition in st.hidden for condition in key.split(' | '))
+    monkeypatch.setattr(xbmc, 'getCondVisibility', visible)
     monkeypatch.setattr(xbmc, 'Monitor', lambda: SimpleNamespace(abortRequested=lambda: st.aborted))
     monkeypatch.setattr(xbmc, 'executebuiltin', st.commands.append)
     monkeypatch.setattr(xbmcplugin, 'endOfDirectory', lambda h, **kw: st.done.append(kw))
@@ -599,3 +605,34 @@ def test_empty_worker_only_settles_its_own_visible_loading_message(scene, monkey
     assert st.props[REV] == '7' and st.commands[-1] == 'Container.Refresh'
     assert st.show('directory') == []
     assert len(st.commands) == 2 and st.requests == ['a']
+
+
+@pytest.mark.parametrize('blocker,value', [
+    ('modal', 10100), ('modal', 12000), ('scrolling', True), ('updating', True),
+])
+def test_empty_resume_does_not_reload_behind_a_modal_or_move_a_browsing_list(scene, monkeypatch, blocker, value):
+    import xbmc
+    st = scene
+    st.window = 10025
+    st.folder = 'plugin://plugin.video.bobbi/?action=continue_watching_menu&visit=' + 'b' * 32
+    st.history.set_key('jt:lfh', {})
+    st.add(items=[])
+    original = xbmc.getInfoLabel
+    monkeypatch.setattr(xbmc, 'getInfoLabel', lambda key:
+        'history_loading' if key == 'Container.Property(Bobbi.Search.State)' else original(key))
+    assert st.show('directory', visit='b' * 32) == []
+    setattr(st, blocker, value)
+    st.fill()
+    assert len(st.requests) == 1 and 'Container.Refresh' not in st.commands
+
+
+@pytest.mark.parametrize('branch', ['continue_watching','emby_resume'])
+def test_visibility_revoked_during_render_rejects_entire_foreground_delivery(scene, branch):
+    st = scene
+    st.add()
+    st.show()
+    st.fill()
+    st.before_item = lambda: st.hidden.add(f'Skin.HasSetting(BobbiHideRail_{branch})')
+    st.show()
+    assert st.submitted == 0
+    assert st.done == [dict(succeeded=False, cacheToDisc=False)] and len(st.commands) == 1
