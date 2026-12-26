@@ -23,6 +23,8 @@
 
 在波比影院打开 **添加来源 → 快速添加**。知道地址时，选择「粘贴地址或分享码」。不知道地址时，选择「查找媒体服务器」找 Emby、Jellyfin 和 Plex，或「浏览附近的共享」打开 Kodi 自带的网络位置。设备需要在同一受信任局域网且已公开相应服务。搜索不到时仍可在「文件夹」中选择 SMB / NFS，或在「网盘」中输入 WebDAV 地址。
 
+粘贴 SMB、WebDAV 或 AList 共享地址后，电视会显示协议和主机。公开目录选 **匿名添加**，需要认证就选 **使用账号**，按提示单独填写用户名和密码。NFS 选 **添加**。请勿把密码放进地址。选 **取消** 或按返回可以退出。添加后可以直接浏览，也能稍后再选 **扫描** 加入海报墙。
+
 选择设备内的实际影片文件夹。波比只保存确认过的地址和单独填写的认证信息。请核对来源名称、主机及路径，遇到未加密提示时优先使用 HTTPS。若 Kodi 已经保存这个目录，在「更多方式」中可以直接选 **查找 Kodi 已保存的共享**。
 
 ## 在电视上批量整理
@@ -58,11 +60,11 @@
 
 播放工具请在视频全屏播放时打开，按返回键收起。速度面板根据原厂播放器的能力显示倍速或快进快退。打开延迟面板不会改动数值。播放信息仅显示播放器可提供的数据，无法据此认定电视接收到了完整信号。
 
-**章节与队列**　单个文件的「上一个」「下一个」优先使用经过核对的服务器片段，否则采用 [Kodi 进度条公布的章节刻度](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/guilib/guiinfo/PlayerGUIInfo.cpp#L692-L706) 和当前播放时间。在 AM6B+ 上，硬解缓冲期间 Kodi 报告的章节名称可能领先画面。暂停栏显示片名、时长和刻度，章节列表从「书签与章节」打开。跳转由原厂播放器执行，实际位置受关键帧和刻度精度影响。多项队列与无刻度的普通视频保留 [Kodi 自己的上一项、下一项处理](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/interfaces/builtins/PlayerBuiltins.cpp#L698-L739)。
+**章节与队列**　单个文件的「上一个」「下一个」优先使用经过核对的服务器片段，否则采用 [Kodi 进度条公布的章节刻度](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/guilib/guiinfo/PlayerGUIInfo.cpp#L692-L706) 和当前播放时间。在 AM6B+ 上，硬解缓冲期间 Kodi 报告的章节名称可能领先画面。暂停栏显示片名、时长和刻度，章节列表从「书签与章节」打开。跳转由原厂播放器执行，实际位置受关键帧和刻度精度影响。对本地 MKV，按切章键时会读取文件开头最多 64 KiB。在单一平面章节表、总时长、章节数和每个整秒刻度都对应时，采用[文件中的章节起点](https://www.matroska.org/technical/elements.html#ChapterTimeStart)补足[原厂 Kodi 截掉的不足一秒的部分](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/cores/VideoPlayer/DVDDemuxers/DVDDemuxFFmpeg.cpp#L1931-L1942)。网络地址、云盘挂载和无法核实的文件沿用原厂刻度。多项队列与无刻度的普通视频保留 [Kodi 自己的上一项、下一项处理](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/interfaces/builtins/PlayerBuiltins.cpp#L698-L739)。
 
 ### 可选的手机指令包和快速移动
 
-拿到 `BobbiTV-Yatse-Shortcuts.zip` 后在 Android 手机解压，选择需要的 `.yac` 文件，用 Yatse 打开并检查命令。文件按 [Yatse 社区公开样例](https://community.yatse.tv/t/useful-commands/1482) 的 v5 Built-In 字段生成，不含主机地址和账号，也不会覆盖方向键。手机版本或主机类型不兼容时，请按上表手动添加。可在源码目录运行 `python -B tools/build_yatse_shortcuts.py BobbiTV-Yatse-Shortcuts.zip` 生成同一份内容。
+包内包括上表 18 条命令和下方的四个方向操作。拿到 `BobbiTV-Yatse-Shortcuts.zip` 后在 Android 手机解压，选择需要的 `.yac` 文件，用 Yatse 打开并检查命令。文件按 [Yatse 社区公开样例](https://community.yatse.tv/t/useful-commands/1482) 的 v5 Built-In 字段生成，不含主机地址和账号，也不会覆盖方向键。手机版本或主机类型不兼容时，请按上表手动添加。可在源码目录运行 `python -B tools/build_yatse_shortcuts.py BobbiTV-Yatse-Shortcuts.zip` 生成同一份内容。
 
 如果连续快速按同一方向偶尔少走一步，可从自定义指令面板试用包里的 `Action(Up)`、`Action(Down)`、`Action(Left)`、`Action(Right)`。也可选 JSON-RPC，方法分别填写 `Input.Up`、`Input.Down`、`Input.Left`、`Input.Right`，参数为 `{}`。每次选一种方式。Yatse 的按键重映射面向非导航键，见[官方说明](https://www.yatse.tv/wiki/yatse-custom-commands)。
 
