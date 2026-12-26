@@ -74,6 +74,20 @@ def test_incomplete_or_outside_listing_falls_back():
         native_listing({'result':{'files':[],'limits':{'total':10001}}}, 'smb://nas/a/')
 
 
+def test_redacted_kodi_response_keeps_metadata_without_relaxing_origin_or_credentials():
+    root = 'smb://user:secret@nas.local/Movies/'
+    def read(target):
+        rows = [dict(file=target, filetype='file', size=99)]
+        return native_listing(dict(result=dict(files=rows)), root)
+    listed, metadata = read('smb://nas.local/Movies/Some%20movie.mkv')
+    assert listed == ((False, 'Some movie.mkv'),)
+    assert metadata['Some movie.mkv'] == {'size': 99}
+    for target in ('smb://other@nas.local/Movies/Movie.mkv', 'smb://nas.local/Photos/Movie.mkv',
+                   'smb://nas.local/Movies/file?secret=hidden.mkv', 'smb://nas.local/Movies/other%2Fmovie.mkv'):
+        with pytest.raises(ValueError):
+            read(target)
+
+
 @pytest.mark.parametrize('fields', [{'size':-1},{'size':True},{'modified':'bad'},{'modified':7}])
 def test_catalog_rejects_invalid_optional_metadata(fields):
     row = dict(id='1',title='Film',url='https://example.org/video.mkv',**fields)

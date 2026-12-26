@@ -348,9 +348,8 @@ def execute(handle, params):
                         raise LibraryError('INVALID_MEDIA_URL')
                     url, title = joined_path(source, relative), relative.rsplit('/', 1)[-1]
                     if not directory_items([], [title]):
-                        from bobbi_core.disc_media import disc_entry
-                        if not disc_entry(url):
-                            raise LibraryError('INVALID_MEDIA_URL')
+                        from bobbi_platform.library_listing import verify_disc
+                        verify_disc(url)
                 identity = selected_identity(source.id + '\n' + url)
                 def ready():
                     return (not xbmc.Monitor().abortRequested()
@@ -402,7 +401,7 @@ def execute(handle, params):
                 else:
                     if not xbmcvfs.exists(path):
                         raise LibraryError('SOURCE_UNAVAILABLE')
-                    listing, metadata = listing_with_metadata(path, page, aborted, **({'after': after} if after else {}))
+                    listing, metadata = listing_with_metadata(path, page, aborted, after=after)
                 for folder, name in listing[page]:
                     if aborted():
                         break
@@ -454,7 +453,15 @@ if __name__ == '__main__':
         _take_emby_page()
         xbmc.log('[bobbi] library operation failed: ' + type(error).__name__, xbmc.LOGWARNING)
         if not xbmc.Monitor().abortRequested():
-            xbmcgui.Dialog().ok(_tr(32012, '片库暂时不可用', 'Library Temporarily Unavailable'), message(error))
+            title = _tr(32012, '片库暂时不可用', 'Library Temporarily Unavailable')
+            dialog = xbmcgui.Dialog()
+            if handle >= 0 and query.get('action') in ('browse', 'native_files', 'pan_folder', 'play', 'play_pointer'):
+                # A remote Files.GetDirectory request must not wait for a TV acknowledgement.
+                notify = getattr(dialog, 'notification', None)
+                if notify:
+                    notify(title, message(error))
+            else:
+                dialog.ok(title, message(error))
         # No alternate source or playback retry after an uncertain submission.
         if handle >= 0 and query.get('action') not in ('play', 'play_pointer', 'emby_play', 'emby_mark', 't4_play'):
             xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)

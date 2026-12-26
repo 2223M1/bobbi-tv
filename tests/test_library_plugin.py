@@ -163,8 +163,8 @@ def test_nested_directory_uses_kodi_folder_exists_semantics(plugin, monkeypatch,
     def folder_exists(path):
         checked.append(path)
         return path == expected  # Kodi treats a slashless path as a file.
-    def listing(path, page, cancelled):
-        assert page == slice(0, 200) and not cancelled()
+    def listing(path, page, cancelled, *, after):
+        assert page == slice(0, 200) and not cancelled() and not after
         listed.append(path)
         return ((False, 'film.mkv'),), {}
     monkeypatch.setattr(plugin.module.xbmcvfs, 'exists', folder_exists)
