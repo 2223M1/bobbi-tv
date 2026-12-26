@@ -65,7 +65,7 @@ def filesystem(path):
     return dict(device=info.st_dev, unit=unit, free_bytes=available, free_inodes=inodes)
 
 
-def component_layout(data, item):
+def component_layout(data, item, *, manifests=None):
     """A bounded component only, using exactly the extraction layout contract."""
     folders, sizes = set(), []
     try:
@@ -73,7 +73,12 @@ def component_layout(data, item):
     except zipfile.BadZipFile as error:
         raise UpdateError('Invalid component archive') from error
     with archive:
-        for row in archive_rows(archive, item):
+        rows = archive_rows(archive, item)
+        if manifests is not None:
+            name = item['id'] + '/addon.xml'
+            if name in archive.namelist():
+                manifests[item['id']] = archive.read(name)
+        for row in rows:
             path = PurePosixPath(row.filename)
             folders.update(parent.as_posix() for parent in path.parents if str(parent) != '.')
             if row.is_dir():
@@ -83,21 +88,15 @@ def component_layout(data, item):
     return dict(id=item['id'], files=sizes, directories=len(folders))
 
 
-def bundle_layout(signed):
-    return [component_layout(signed.read(row['file'], row['size']), row)
+def bundle_layout(signed, *, manifests=None):
+    return [component_layout(signed.read(row['file'], row['size']), row, manifests=manifests)
             for row in signed.manifest['components']]
 
 
 def bundle_manifests(signed):
     """Read verified addon.xml bytes per component without extracting to disk."""
     manifests = {}
-    for row in signed.manifest['components']:
-        data = signed.read(row['file'], row['size'])
-        with zipfile.ZipFile(BytesIO(data)) as archive:
-            archive_rows(archive, row)
-            target = row['id'] + '/addon.xml'
-            if target in archive.namelist():
-                manifests[row['id']] = archive.read(target)
+    bundle_layout(signed, manifests=manifests)
     return manifests
 
 
@@ -261,8 +260,8 @@ def footprint(path, budget=None, device=None):
 
 def install_plan(signed, addons, work, state, managed):
     """Extra allocation, not compressed-size multipliers or existing-file copies."""
-    layout = bundle_layout(signed)
-    manifests = bundle_manifests(signed)
+    manifests = {}
+    layout = bundle_layout(signed, manifests=manifests)
     dep_plan = plan_dependencies(
         addons,
         None,
@@ -286,6 +285,7 @@ def install_plan(signed, addons, work, state, managed):
     complete = backup_complete and all(row[1] for row in old_sizes)
     return dict(report, sequence=signed.manifest['sequence'],
         archive_bytes=signed.path.stat().st_size, archive_already_present=True,
+        stage_files=sum(len(row['files']) for row in layout),
         component_zip_bytes=sum(row['size'] for row in signed.manifest['components']),
         expanded_bytes=sum(sum(row['files']) for row in layout), stage_bytes=stage, dependency_copy_bytes=seed,
         current_program_bytes=sum(row[0] for row in old_sizes), retained_backup_bytes=backup,

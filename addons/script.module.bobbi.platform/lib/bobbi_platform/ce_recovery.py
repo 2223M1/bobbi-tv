@@ -264,17 +264,19 @@ class RecoveryStore:
             require_installed_upstream=(details is None),
         )
 
+    def _archive_names(self):
+        if self.root.exists():
+            for count, child in enumerate(self.root.iterdir(), 1):
+                if count > 128:
+                    raise UpdateError('RECOVERY_STORE_LIMIT')
+                if NAME.fullmatch(child.name):
+                    yield child.name
+
     def list(self):
-        if not self.root.exists():
-            return dict(points=[], unavailable=0)
         points, unavailable = [], 0
-        for count, path in enumerate(self.root.iterdir(), 1):
-            if count > 128:
-                raise UpdateError('RECOVERY_STORE_LIMIT')
-            if not NAME.fullmatch(path.name):
-                continue  # Unknown and interrupted files are never GC authority.
+        for name in self._archive_names():
             try:
-                points.append(self.inspect(path.name))
+                points.append(self.inspect(name))
             except (OSError, ValueError, UpdateError, zipfile.BadZipFile):
                 unavailable += 1
         return dict(points=sorted(points, key=lambda row: (row['sequence'], row['name']), reverse=True),
@@ -318,6 +320,10 @@ class RecoveryStore:
                 self.inspect(name)  # Do not silently replace a damaged recovery point.
             else:
                 os.replace(temporary, destination)
+            # There is no candidate for pruning until the slot limit is
+            # exceeded. Restoring still reopens and checks every selected point.
+            if sum(1 for _ in self._archive_names()) <= KEEP:
+                return dict(saved=True, name=name)
             retained = {name, *protected}
             rows = self.list()['points']
             keep = {row['name'] for row in rows if row['name'] in retained}

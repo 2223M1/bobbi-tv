@@ -670,15 +670,42 @@ class Installer:
         # The private apply path repeats validation under the transaction lock.
         return self._apply(RecoveryStore(self.work, self.trust).path(name), restoring=True)
 
-    def apply(self, bundle):
-        return self._apply(bundle)
+    def apply(self, bundle, *, progress=None):
+        return self._apply(bundle, progress=progress)
 
-    def _apply(self, bundle, restoring=False):
+    def _stage(self, signed, tx, stage, count, notify):
+        manifest = signed.manifest
+        engine = UpdateEngine(self.addons, tx / 'validator', self.trust['components'],
+            manifest['channel'], 'coreelec', lambda *_: False, lambda *_: None,
+            lambda: False, nullcontext, offline=True)
+        written = 0
+
+        def advanced(files):
+            nonlocal written
+            written += files
+            notify(phase, 5 + 70 * written // max(count, 1))
+
+        engine.stage_progress = advanced
+        phases = {'skin.bobbi.cinema': 'skin', 'script.module.bobbi.catalog': 'catalog'}
+        for row in manifest['components']:
+            phase = phases.get(row['id'], 'files')
+            advanced(0)
+            engine._extract(signed.read(row['file'], row['size']), row, stage)
+
+    def _apply(self, bundle, restoring=False, progress=None):
+        def notify(phase, percent):
+            if progress:
+                try:
+                    progress(phase, percent)
+                except Exception:
+                    pass  # A closed or reloaded window cannot change a transaction.
+
         with _Lock(self.work / 'installation.lock'):
             previous = self._read()
             if previous and (previous.get('host_pending') or previous['phase'] not in ('complete', 'restored')):
                 raise UpdateError('INSTALLATION_RECOVERY_REQUIRED')
             self._check_idle()
+            notify('verify', 1)
             with SignedBundle(bundle, self.trust, 'coreelec') as signed:
                 manifest = signed.check_all()
                 # Before preparation cleanup, dependencies, journals or code
@@ -706,12 +733,8 @@ class Installer:
                     record_preparation(self.work, txid, manifest['sequence'])
                     stage.mkdir()
                     backup.mkdir()
-                    # Share the signed archive validator, not its host lifecycle.
-                    engine = UpdateEngine(self.addons, tx / 'validator', self.trust['components'],
-                        manifest['channel'], 'coreelec', lambda *_: False, lambda *_: None,
-                        lambda: False, nullcontext, offline=True)
-                    for row in manifest['components']:
-                        engine._extract(signed.read(row['file'], row['size']), row, stage)
+                    self._stage(signed, tx, stage, space['stage_files'], notify)
+                    notify('dependencies', 77)
                     # Kodi's independently installed dependencies remain installed.
                     self.host.dependencies(stage)
                     require_space(program_budget(self.addons, self.work, MANAGED,
@@ -741,6 +764,7 @@ class Installer:
                         check_pre_handoff()
                     prepare_skin = getattr(self.host, 'prepare_install_skin', None)
                     if prepare_skin:
+                        notify('handoff', 80)
                         prepare_skin()
                     self._check_idle()
                     self._write(state)  # From this point only journal recovery owns tx.
@@ -753,6 +777,7 @@ class Installer:
                     except (OSError, ValueError, UpdateError):
                         pass  # Preserve the original error and unproven recovery data.
                     raise
+                notify('switch', 83)
                 quiesced = False
                 try:
                     self.host.quiesce()
@@ -793,6 +818,7 @@ class Installer:
                 # Transient RPC failure keeps activation pending, not a falsely
                 # complete install or an unnecessary destructive swap-back.
                 self._activate(state)
+                notify('recovery', 90)
                 # Optional complete-package retention cannot undo a successful
                 # install. Original one-step rollback remains independent.
                 from .ce_recovery import RecoveryStore

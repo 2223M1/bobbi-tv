@@ -176,6 +176,55 @@ def archive_rows(archive, item):
     return rows
 
 
+def _write_member(archive, row, target):
+    """One stream, one exclusive output, one durable file before publication."""
+    with archive.open(row) as source, target.open('xb') as output:
+        remaining = row.file_size
+        while remaining:
+            chunk = source.read(min(65536, remaining))
+            if not chunk:
+                raise UpdateError('Truncated archive entry')
+            output.write(chunk)
+            remaining -= len(chunk)
+        if source.read(1):
+            raise UpdateError('Archive entry size changed')
+        output.flush()
+        os.fsync(output.fileno())
+
+
+def _stage_members(archive, rows, stage, *, parallel, progress=None):
+    # The archive has been validated. Create shared parents on the owner
+    # thread, then give each file a single writer.
+    files, folders = [], set()
+    for row in rows:
+        target = stage.joinpath(*PurePosixPath(row.filename).parts)
+        folder = target if row.is_dir() else target.parent
+        if folder not in folders:
+            folder.mkdir(parents=True, exist_ok=True)
+            folders.add(folder)
+        if not row.is_dir():
+            files.append((row, target))
+    batch_size = 24
+    if not parallel or len(files) < batch_size:
+        for row, target in files:
+            _write_member(archive, row, target)
+        if progress:
+            progress(len(files))
+        return
+
+    # On CE eMMC independent file writes can wait on the same journal commit.
+    # Bound queued work and always join before closing the ZIP or cleaning up.
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=8, thread_name_prefix='bobbi-stage') as pool:
+        for start in range(0, len(files), batch_size):
+            pending = [pool.submit(_write_member, archive, row, target)
+                       for row, target in files[start:start + batch_size]]
+            for future in pending:
+                future.result()
+            if progress:
+                progress(len(pending))
+
+
 class _Lock:
     def __init__(self, path):
         self.path = path
@@ -227,6 +276,7 @@ class UpdateEngine:
                 raise UpdateError('Unreviewed partial component ownership')
         self.dependency_check = dependency_check
         self.layout_reader = layout_reader
+        self.stage_progress = None
         component_check = (lambda item: isinstance(item, str) and
             re.fullmatch(r'[a-z0-9][a-z0-9._-]{1,100}', item)) if offline else _component
         if not self.expected or any(not component_check(item) for item in self.expected):
@@ -368,24 +418,7 @@ class UpdateEngine:
         try:
             with zipfile.ZipFile(BytesIO(data)) as archive:
                 rows = archive_rows(archive, item)
-                for row in rows:
-                    target = stage.joinpath(*PurePosixPath(row.filename).parts)
-                    if row.is_dir():
-                        target.mkdir(parents=True, exist_ok=True)
-                    else:
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        with archive.open(row) as source, open(str(target), 'xb') as output:
-                            remaining = row.file_size
-                            while remaining:
-                                chunk = source.read(min(65536, remaining))
-                                if not chunk:
-                                    raise UpdateError('Truncated archive entry')
-                                output.write(chunk)
-                                remaining -= len(chunk)
-                            if source.read(1):
-                                raise UpdateError('Archive entry size changed')
-                            output.flush()
-                            os.fsync(output.fileno())
+                _stage_members(archive, rows, stage, parallel=self.profile == 'coreelec', progress=self.stage_progress)
         except (zipfile.BadZipFile, RuntimeError, EOFError) as error:
             raise UpdateError('Invalid addon archive') from error
         if self._addon(stage / item['id'] / 'addon.xml') != (item['id'], item['version']):

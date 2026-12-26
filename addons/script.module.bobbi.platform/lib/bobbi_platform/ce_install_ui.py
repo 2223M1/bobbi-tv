@@ -912,6 +912,74 @@ def confirm_local(dialog, host, plan):
         dialog.textviewer(details, plan_text(plan, host=host))
 
 
+@contextmanager
+def _install_progress(host, mode):
+    """A non-modal view. Release its handle before Kodi replaces the skin."""
+    import xbmcgui
+    create = getattr(xbmcgui, 'DialogProgressBG', None)
+    if mode == 'auto' or not callable(create):
+        yield None
+        return
+
+    locale = active_locale(host=host)
+    title = tr('install_confirm_title', locale)
+    view = previous = None
+
+    def close():
+        nonlocal view
+        old, view = view, None
+        if old is not None:
+            try:
+                old.close()
+            except (RuntimeError, AttributeError):
+                pass
+
+    def update(phase, percent):
+        nonlocal view, previous
+        if phase == 'handoff':
+            close()
+            return
+        if previous == (phase, percent):
+            return
+        previous = phase, percent
+        try:
+            message = tr('install_' + phase, locale)
+            if view is None:
+                view = create()
+                view.create(title, message)
+            view.update(percent, title, message)
+        except (AttributeError, RuntimeError, TypeError):
+            close()
+
+    try:
+        yield update
+    finally:
+        close()
+
+
+def _install_selected(installer, host, selected, mode, sequence=None):
+    """Use the generation that actually committed for all three install paths."""
+    with _install_progress(host, mode) as progress:
+        applied = installer.apply(selected, progress=progress) if progress else installer.apply(selected)
+        if isinstance(applied, dict) and type(applied.get('sequence')) is int:
+            sequence = applied['sequence']
+        if sequence is None:
+            sequence = (installer._read() or {}).get('sequence')
+        if progress:
+            progress('entry', 98)
+        outcome = {}
+        sync_entry_from_bundle(
+            selected, getattr(installer, 'addons', None), getattr(installer, 'trust', None),
+            host=host, work=getattr(installer, 'work', None), expected_sequence=sequence,
+            report_outcome=outcome)
+    status = outcome.get('status')
+    pending = status not in ('updated', 'unchanged', 'kept_newer')
+    kodi = getattr(host, 'xbmc', None)
+    if pending and hasattr(kodi, 'log'):
+        kodi.log(f'[bobbi-install] {mode} · ENTRY_SYNC_FAILED', getattr(kodi, 'LOGWARNING', 2))
+    return status, pending
+
+
 def install_online(installer, host, dialog, *, outcome=None):
     """A manual online action downloads first, then reuses the offline transaction."""
     import xbmcgui
@@ -965,29 +1033,9 @@ def install_online(installer, host, dialog, *, outcome=None):
             return False
         host.check_idle()
         progress.close()
-        applied = installer.apply(selected)
-        applied_seq = (
-            applied['sequence']
-            if isinstance(applied, dict) and type(applied.get('sequence')) is int
-            else offer['sequence']
-        )
-        entry_outcome = {}
-        sync_entry_from_bundle(
-            selected,
-            getattr(installer, 'addons', None),
-            getattr(installer, 'trust', None),
-            host=host,
-            work=getattr(installer, 'work', None),
-            expected_sequence=applied_seq,
-            report_outcome=entry_outcome,
-        )
-        entry_pending = entry_outcome.get('status') not in ('updated', 'unchanged', 'kept_newer')
+        status, pending = _install_selected(installer, host, selected, 'online', offer['sequence'])
         if isinstance(outcome, dict):
-            outcome.update(entry_status=entry_outcome.get('status'), entry_pending=entry_pending)
-        if entry_pending:
-            xbmc_mod = getattr(host, 'xbmc', None)
-            if xbmc_mod is not None and hasattr(xbmc_mod, 'log'):
-                xbmc_mod.log('[bobbi-install] online · ENTRY_SYNC_FAILED', getattr(xbmc_mod, 'LOGWARNING', 2))
+            outcome.update(entry_status=status, entry_pending=pending)
         ensure_host_language(host, installer, dialog, payload=selected)
         return True
     except Cancelled:
@@ -1372,7 +1420,7 @@ def install_auto_online(installer, host, *, outcome=None):
         prev_pre_handoff = getattr(host, 'check_pre_handoff', None)
         host.check_pre_handoff = _require_auto_pre_handoff
         try:
-            applied = installer.apply(selected)
+            entry_status, entry_pending = _install_selected(installer, host, selected, 'auto', offer['sequence'])
         finally:
             if prev_pre_handoff is None:
                 try:
@@ -1381,24 +1429,6 @@ def install_auto_online(installer, host, *, outcome=None):
                     pass
             else:
                 host.check_pre_handoff = prev_pre_handoff
-        applied_seq = (
-            applied['sequence']
-            if isinstance(applied, dict) and type(applied.get('sequence')) is int
-            else offer['sequence']
-        )
-        entry_outcome = {}
-        sync_entry_from_bundle(
-            selected,
-            getattr(installer, 'addons', None),
-            getattr(installer, 'trust', None),
-            host=host,
-            work=getattr(installer, 'work', None),
-            expected_sequence=applied_seq,
-            report_outcome=entry_outcome,
-        )
-        entry_pending = entry_outcome.get('status') not in ('updated', 'unchanged', 'kept_newer')
-        if entry_pending and hasattr(xbmc_mod, 'log'):
-            xbmc_mod.log('[bobbi-install] auto · ENTRY_SYNC_FAILED', getattr(xbmc_mod, 'LOGWARNING', 2))
         ensure_host_language(host, installer, None, payload=selected)
         restore_skin = getattr(host, 'restore_skin_after_install', None)
         skin_ok = restore_skin(previous_skin) if callable(restore_skin) else True
@@ -1406,7 +1436,7 @@ def install_auto_online(installer, host, *, outcome=None):
             xbmc_mod.log('[bobbi-install] auto · SKIN_RESTORE_INCOMPLETE', getattr(xbmc_mod, 'LOGWARNING', 2))
         if isinstance(outcome, dict):
             outcome.update(
-                entry_status=entry_outcome.get('status'),
+                entry_status=entry_status,
                 entry_pending=entry_pending,
                 skin_ok=bool(skin_ok is not False),
             )
@@ -1878,25 +1908,7 @@ def main(payload=None, online=False, storage=False, auto=False):
                 return
             host.check_idle()
             stage = 'apply'
-            applied = installer.apply(selected)
-            applied_seq = (
-                applied['sequence']
-                if isinstance(applied, dict) and type(applied.get('sequence')) is int
-                else (installer._read() or {}).get('sequence')
-            )
-            offline_entry_outcome = {}
-            sync_entry_from_bundle(
-                selected,
-                getattr(installer, 'addons', None),
-                getattr(installer, 'trust', None),
-                host=host,
-                work=getattr(installer, 'work', None),
-                expected_sequence=applied_seq,
-                report_outcome=offline_entry_outcome,
-            )
-            offline_entry_pending = offline_entry_outcome.get('status') not in ('updated', 'unchanged', 'kept_newer')
-            if offline_entry_pending and hasattr(xbmc, 'log'):
-                xbmc.log('[bobbi-install] offline · ENTRY_SYNC_FAILED', getattr(xbmc, 'LOGWARNING', xbmc.LOGERROR))
+            _, offline_entry_pending = _install_selected(installer, host, selected, 'offline')
             ensure_host_language(host, installer, dialog, payload=selected)
             if diagnostic_root is not None:
                 observe(diagnostic_root, 'install', 'handoff' if offline_entry_pending else 'ok', started)
