@@ -3,10 +3,15 @@
   <animation effect="fade" start="0" end="100" time="150" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowOpen</animation>
   <animation effect="fade" start="100" end="0" time="100" tween="cubic" easing="in" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowClose</animation>
   <controls>
-    <!-- Use the original opaque sidebar in this dialog without a live renderer. -->
     <control type="image"><left>0</left><top>0</top><width>1920</width><height>1080</height><texture>bobbi/glass/settings-bg.png</texture></control>
     <control type="image"><left>-29</left><top>-29</top><width>468</width><height>1138</height><texture colordiffuse="48FFFFFF">bobbi/glass/sidebar-shadow.png</texture></control>
-    <control type="image"><left>35</left><top>35</top><width>340</width><height>1010</height><texture>bobbi/glass/sidebar-classic.png</texture></control>
+    <control type="image">
+      <width>1</width><height>1</height>
+      <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-modal.png</texture>
+      <visible>[Skin.HasSetting(BobbiLiquidGlassEnabled) | Skin.HasSetting(BobbiLiquidGlassAuto)] + [String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),live) | String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),probe)]</visible>
+      <animation effect="slide" start="0,0" end="4,0" time="100" pulse="true" condition="String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),probe)">Conditional</animation>
+    </control>
+    <control type="image"><left>35</left><top>35</top><width>340</width><height>1010</height><texture diffuse="bobbi/glass/lg-modal-panel.png">bobbi/glass/sidebar-classic.png</texture></control>
     <control type="image"><left>35</left><top>35</top><width>340</width><height>1010</height><texture colordiffuse="32FFFFFF">bobbi/glass/sidebar-rim.png</texture></control>
     <control type="image"><left>55</left><top>55</top><width>50</width><height>50</height><texture>bobbi/glass/avatar-disc.png</texture></control>
     <control type="label"><left>120</left><top>55</top><width>132</width><height>50</height><label>$INFO[Window.Property(brand)]</label><font>NavUser25</font><textcolor>FFF5F5F7</textcolor><align>left</align><aligny>center</aligny></control>

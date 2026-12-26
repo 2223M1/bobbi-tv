@@ -128,12 +128,20 @@ def test_picker_geometry_and_reduced_motion():
     assert right.findtext('onleft') == '9800' and left.findtext('onright') == '9810'
     sidebar, = (node for node in page.iter('texture') if node.text == 'bobbi/glass/sidebar-classic.png')
     assert sidebar.get('colordiffuse') is None
+    assert sidebar.get('diffuse') == 'bobbi/glass/lg-modal-panel.png'
+    frames = page.findall('controls/control')
+    barrier = next(node for node in frames if node.findtext('texture') == 'bobbi/glass/lg-barrier-modal.png')
+    assert frames[frames.index(barrier) + 1].find('texture') == sidebar
+    assert 'Window().Property(Bobbi.Glass.DrawMode)' in barrier.findtext('visible')
     assert any(n.text == '$VAR[BobbiTimeAMPM]' for n in page.iter('label'))
     assert left.findtext('width') == '320'
     assert left.find('itemlayout').get('height') == '78'
     assert int(right.findtext('height')) == 5 * int(right.find('itemlayout').get('height'))
     for animation in page.iter('animation'):
-        assert '!Skin.HasSetting(BobbiReduceMotion)' in animation.get('condition', '')
+        if animation.get('pulse') == 'true':
+            assert animation in list(barrier) and animation.get('condition') == 'String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),probe)'
+        else:
+            assert '!Skin.HasSetting(BobbiReduceMotion)' in animation.get('condition', '')
     for row in page.iter('control'):
         if row.findtext('scroll') == 'true':
             assert '!Skin.HasSetting(BobbiReduceMotion)' in row.findtext('visible')

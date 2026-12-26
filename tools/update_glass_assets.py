@@ -191,7 +191,8 @@ def build_manifest(root: Path = ROOT) -> dict[str, object]:
     dialogs = []
     for addon in ('plugin.video.bobbi', 'script.bobbi.setup', 'script.module.bobbi.platform'):
         for path in sorted((addons / addon / 'resources/skins/Default/1080i').glob('*.xml')):
-            if b'lg-barrier-modal.png' in path.read_bytes():
+            template = path.read_bytes()
+            if b'lg-barrier-modal.png' in template or b'>BobbiPickerClock</include>' in template:
                 rel = path.relative_to(addons).as_posix()
                 dialogs.append(rel)
                 materials[rel] = sha256_file(path)

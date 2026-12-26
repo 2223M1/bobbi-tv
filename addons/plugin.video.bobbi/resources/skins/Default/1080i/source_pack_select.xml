@@ -22,6 +22,7 @@
       <left>0</left><top>0</top><width>1920</width><height>1080</height>
       <texture>bobbi/glass/scrim-vignette.png</texture>
     </control>
+    <include condition="Skin.HasSetting(BobbiLiquidGlassEnabled) | Skin.HasSetting(BobbiLiquidGlassAuto)">BobbiPickerClock</include>
 
     <control type="label">
       <left>360</left><top>46</top><width>1200</width><height>64</height>

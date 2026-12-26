@@ -800,14 +800,22 @@ def test_gles2_liquid_glass_steganographic_tags_and_barriers():
     assert 'bgAlpha < 0.05' in c_src
     assert 'end_internal_gl_pass' in c_src
 
-    # native HIG scope: barriers precede genuine glass chrome; Settings, SourceSelect & content cards are NOT forced glass
+    # Glass is scoped to the clock and unselected filters. Content rows keep the native contrast.
     views_raw = (SKIN / '1080p/Includes_Views.xml').read_text(encoding='utf-8')
     assert '<include>LGBarrierNav</include>' in views_raw
     assert 'diffuse="bobbi/glass/lg-nav-pill.png"' in views_raw
     for non_glass_xml in ('Settings.xml', 'SkinSettings.xml'):
         assert 'lg-' not in (SKIN / '1080p' / non_glass_xml).read_text(encoding='utf-8')
     for src_xml in ('source_select.xml', 'source_select_direct.xml', 'source_pack_select.xml'):
-        assert 'lg-' not in (ROOT / 'addons/plugin.video.bobbi/resources/skins/Default/1080i' / src_xml).read_text(encoding='utf-8')
+        picker = ET.parse(ROOT / 'addons/plugin.video.bobbi/resources/skins/Default/1080i' / src_xml)
+        include = picker.find("controls/include[.='BobbiPickerClock']")
+        assert include.get('condition') == 'Skin.HasSetting(BobbiLiquidGlassEnabled) | Skin.HasSetting(BobbiLiquidGlassAuto)'
+        assert 'lg-' not in ET.tostring(picker.find(".//control[@id='1000']"), encoding='unicode')
+    clock = ET.parse(SKIN / '1080p/Includes.xml').find("include[@name='BobbiPickerClock']")
+    assert clock[0].findtext('texture') == 'bobbi/glass/lg-barrier-modal.png'
+    assert 'Window().Property(Bobbi.Glass.DrawMode)' in clock[0].findtext('visible')
+    assert clock[1].find('texture').get('diffuse') == 'bobbi/glass/lg-modal-pill.png'
+    assert clock[2].findtext('label') == '$VAR[BobbiTimeAMPM]'
     wall_tile = ET.parse(SKIN / '1080p/Includes_Views.xml').getroot().find("include[@name='WallTile']")
     assert 'lg-' not in ET.tostring(wall_tile, encoding='unicode')
     home_inc = ET.parse(SKIN / '1080p/Includes_Home.xml').getroot()
