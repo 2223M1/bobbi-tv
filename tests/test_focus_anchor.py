@@ -159,3 +159,26 @@ def test_shutdown_revokes_account_without_reentering_skin_settings(lifecycle, mo
     assert not lifecycle.legacy.listeners and not lifecycle.pans.listeners
     assert not any(value for key, value in lifecycle.props.items()
                    if '.Scope.' in key or '.Account.' in key)
+
+
+def test_first_lazy_grant_reveals_active_cards_without_refetching_all_three_rows(focus):
+    props = {'Bobbi.Home.Starting': 'true'}
+    w = SimpleNamespace(getProperty=lambda k: props.get(k, ''), setProperty=props.__setitem__)
+    host = SimpleNamespace(accounts=Accounts({}, legacy=True), pans=None)
+    home = focus.HomeRailLifecycle(host, w)
+    home.tick()
+    assert not any('Revision.' in key for key in props)
+    pans = Accounts({'plex': dict(provider='plex', account_id='plex:'+'a'*64, epoch=0, authenticated=True,
+                                  source_id='b'*32, generation='c'*64)})
+    host.pans = SimpleNamespace(accounts=pans)
+    home.tick()
+    assert props['Bobbi.Rail.Scope.plex'] and props['Bobbi.Rail.Account.plex']
+    assert not any('Revision.' in key for key in props)
+    pans.change('plex', generation='d'*64)
+    assert props['Bobbi.Rail.Scope.plex'] == ''
+    home.tick()
+    for name in ('continue_watching', 'emby_recent', 'personal_library'):
+        assert props['Bobbi.Rail.Revision.' + name] == '1'
+    props['Bobbi.Public.Wall.popular_tv'] = 'old'
+    home.close()
+    assert not props['Bobbi.Public.Wall.popular_tv'] and not props['Bobbi.Public.Visit']

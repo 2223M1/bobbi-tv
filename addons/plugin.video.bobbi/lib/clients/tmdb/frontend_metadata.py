@@ -20,7 +20,7 @@ _page = ContextVar('bobbi_catalog_display', default=None)
 
 
 @contextmanager
-def catalog_page(works):
+def catalog_page(works, *, cached_only=False):
     """Prefetch display-only fields. Never reuse them across listings or for playback."""
     from lib.db.cached import cache
     keys = []
@@ -36,9 +36,17 @@ def catalog_page(works):
         values = cache.db.display_values(keys) if keys else {}
     except Exception:
         values = {}  # Optional cache failure falls back to per-value lookup.
+    if cached_only:
+        now = time.time()
+        for key in keys:
+            if key.startswith((PREFIX, 'am6b_season_card_v1:')):
+                record = values.get(key)
+                if not isinstance(record, dict) or not record.get('refresh_after', 0) > now:
+                    yield False
+                    return
     token = _page.set(values)
     try:
-        yield
+        yield True
     finally:
         _page.reset(token)
 
@@ -154,18 +162,13 @@ def source_window(info):
     return window_fields(info, details, season_details)
 
 
-@image_batch()
-def apply(item, identifier, mode, data=None, titles=None, projection=None, *, wall=False):
-    """Set display metadata only; caller owns route/payload/search identity."""
+def describe(identifier, mode, data=None, titles=None, projection=None):
+    """Join public display fields once. No Kodi objects, local paths or playback grants."""
     data, titles = data or {}, titles or {}
     identifier = integer(identifier)
     if mode not in ('movie', 'movies', 'tv', 'tvshow', 'season', 'episode'):
         return
     kind = 'movie' if mode in ('movie', 'movies') else 'tv'
-    if identifier:
-        from urllib.parse import urlencode
-        item.setProperty('Bobbi.Relationships', 'plugin://plugin.video.bobbi/?' + urlencode(
-            dict(action='bobbi_relationships', id=identifier, kind=kind)))
     season = integer(data.get('season', data.get('season_number')))
     view = (projection if isinstance(projection, EpisodeProjection)
             and mode == 'episode' and projection.identifier == identifier
@@ -187,89 +190,67 @@ def apply(item, identifier, mode, data=None, titles=None, projection=None, *, wa
     original = text(details.get('original_title') or details.get('original_name')
                     or data.get('original_title') or data.get('original_name'))
     work = zh or clean_title(data.get('show_title') or data.get('title') or data.get('name')) or en or original
-    tag = item.getVideoInfoTag()
     dbtype = 'movie' if kind == 'movie' else mode if mode in ('season', 'episode') else 'tvshow'
-    tag.setMediaType(dbtype)
+    trailer = ''
     if dbtype in ('movie', 'tvshow'):
-        from lib.clients.tmdb.trailers import card_trailer_url
-        trailer = card_trailer_url(data, details, kind)
-        if trailer:
-            tag.setTrailer(trailer)
-    for language, value in (('zh', zh), ('en', en)):
-        item.setProperty('Bobbi.Title.' + language, value)
-        item.setProperty('AM6B.Title.' + language, value)
-    if original:
-        tag.setOriginalTitle(original)
-        item.setProperty('AM6B.Title.original', original)
-    if en:
-        item.setLabel2(en)
-    if kind == 'tv':
-        tag.setTvShowTitle(work)
+        from lib.clients.tmdb.trailers import card_trailer_id
+        trailer = card_trailer_id(data, details)
+    name = ''
     episode = integer(data.get('episode', data.get('episode_number')))
     season_data, ep_data = {}, {}
     if kind == 'tv' and season is not None:
-        tag.setSeason(season)
         if identifier and dbtype in ('episode', 'season'):
             season_data = view.season_data if view is not None else _cached('tv:{}:season:{}'.format(identifier, season), urgent=urgent)
         if episode is not None:
-            tag.setEpisode(episode)
             ep_data = (view.episodes.get(episode, {}) if view is not None else
                 next((e for e in season_data.get('episodes', []) if e.get('episode_number') == episode), {}))
         name = season_name(season_data.get('name') or data.get('season_name'))
-        item.setProperty('Bobbi.SeasonName', name)
+    title = work
     if dbtype == 'episode':
         title = text(ep_data.get('name') or data.get('episode_title') or data.get('name'))
-        tag.setTitle(title)
-        item.setLabel(work or title)
     elif dbtype == 'season':
-        tag.setTitle(text(season_data.get('name') or data.get('name')) or work)
-    else:
-        tag.setTitle(work)
-        item.setLabel(work)
+        title = text(season_data.get('name') or data.get('name')) or work
     poster = text(season_data.get('poster_path') or details.get('poster_path') or data.get('poster_path') or data.get('poster'))
     fanart = text(details.get('backdrop_path') or data.get('backdrop_path') or data.get('fanart'))
-    if wall:
-        from bobbi_core.artwork import poster_art
-        art = poster_art(poster, fanart)
-        if identifier:
-            tag.setUniqueIDs({'tmdb': str(identifier)}, 'tmdb')
-        date = text(data.get('release_date' if kind == 'movie' else 'first_air_date'))
-        if date and len(date) == 10 and date[:4].isdigit():
-            if kind == 'movie':
-                tag.setPremiered(date)
-            else:
-                tag.setFirstAired(date)
-    else:
-        poster, fanart = image_url(poster, 'w342'), image_url(fanart, 'w1280')
-        art = {k: v for k, v in dict(poster=poster, fanart=fanart).items() if v}
-        if dbtype == 'episode' or data.get('continue_watching'):
-            still = image_url(ep_data.get('still_path') or data.get('still_path'), 'w780')
-            if still or fanart:
-                art.update(landscape=still or fanart, thumb=still or fanart)
-        elif poster:
-            art['thumb'] = poster
-    if art:
-        item.setArt(art)
     overview = text(ep_data.get('overview') or details.get('overview') or data.get('overview'))
-    if overview:
-        tag.setPlot(overview)
     release = text(details.get('release_date') or details.get('first_air_date')
                    or data.get('release_date') or data.get('first_air_date'))
     year = integer(release[:4]) if release else integer(data.get('year'))
-    if year:
-        tag.setYear(year)
     genres = [g.get('name') for g in details.get('genres', []) if isinstance(g, dict) and g.get('name')]
-    if genres:
-        tag.setGenres(genres)
     # Kodi's default rating is displayed as the rating of the selected item.
     # A missing episode score must never be filled with the series average.
     rated = ep_data if dbtype == 'episode' else season_data if dbtype == 'season' else details
     if dbtype == 'episode' and data.get('episode_vote_average') is not None:
         rated = {'vote_average': data['episode_vote_average'], 'vote_count': data.get('episode_vote_count')}
     score, votes = rated.get('vote_average'), rated.get('vote_count')
-    if (type(score) in (int, float) and 0 < score <= 10
+    if not (type(score) in (int, float) and 0 < score <= 10
             and (votes is None or type(votes) is int and 0 < votes <= 2147483647)):
-        tag.setRating(float(score), votes=votes or 0)
+        score = votes = None
+    return dict(id=identifier, kind=kind, dbtype=dbtype, work=work, title=title, zh=zh, en=en,
+                original=original, trailer=trailer, plot=overview, year=year, genres=genres,
+                score=score, votes=votes, season=season, episode=episode, season_name=name,
+                poster=poster, fanart=fanart, still=ep_data.get('still_path') or data.get('still_path'))
+
+
+@image_batch()
+def apply(item, identifier, mode, data=None, titles=None, projection=None):
+    """Project detail, episode and resume items. The caller owns the route."""
+    from lib.catalog_cards import paint
+    display = describe(identifier, mode, data, titles, projection)
+    if display is None:
+        return
+    paint(item, display)
+    poster = image_url(display['poster'], 'w342')
+    fanart = image_url(display['fanart'], 'w1280')
+    art = {k: v for k, v in dict(poster=poster, fanart=fanart).items() if v}
+    if display['dbtype'] == 'episode' or (data or {}).get('continue_watching'):
+        still = image_url(display['still'], 'w780')
+        if still or fanart:
+            art.update(landscape=still or fanart, thumb=still or fanart)
+    elif poster:
+        art['thumb'] = poster
+    if art:
+        item.setArt(art)
 
 
 def _valid_key(key):
@@ -412,6 +393,9 @@ def hydrate(_params=None):
             remaining = _queue(queue) if completed else None
             if remaining and remaining['pending'] and not xbmc.Player().isPlayingVideo():
                 _wake()
+            if updated:
+                from lib.public_page import invalidate
+                invalidate(window)
             if updated and not xbmc.Player().isPlayingVideo():
                 home_ready = ((not remaining or not remaining['pending'])
                               and xbmc.getCondVisibility('Window.IsActive(home)'))

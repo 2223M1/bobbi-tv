@@ -5,6 +5,7 @@ import time
 from datetime import timedelta
 from urllib.parse import urlencode
 from bobbi_platform.artwork import image_batch
+from lib.utils.kodi.directory_focus import delivery as _delivery
 
 import xbmc
 import xbmcgui
@@ -229,11 +230,9 @@ def _queue_deferred_plugin_call(action, lease, **params):
 
 
 def _refresh_visible_container():
-    """Refresh Home only; a background completion must not reload a directory.
-
-Directory results consume the enriched cache on their next explicit visit.
-Never apply a late result for page N to a newer page, season or source list.
-"""
+    """Refresh Home only. Consume enriched results on the next explicit visit elsewhere."""
+    from lib.public_page import invalidate
+    invalidate()
     window = None
     try:
         window = _window()
@@ -511,49 +510,41 @@ def hydrate_am6b_anime_search(params):
     return True
 
 
-def _wall_card(result, identifier, mode, titles, kind, *, localized=False):
-    """Anime and film walls share one display pass and one stable play target."""
-    from lib.cinema.companion_search import attach_search
-    from lib.cinema.focus_anchor import public_card, public_target
-    from lib.clients.tmdb.frontend_metadata import apply
-
+def _wall_card(result, identifier, mode, titles, kind, *, localized=False, cards=None):
+    """Publish public metadata only. Artwork endpoints and actions belong to the new visit."""
+    from lib.catalog_cards import wall_row
+    from lib.clients.tmdb.frontend_metadata import describe
     movie = mode == 'movies'
     original = _am6b_value(result, 'original_title' if movie else 'original_name')
     original = original.strip() if isinstance(original, str) else ''
     title = titles.get('zh') or titles.get('en') or _am6b_catalog_title(result, mode) or original
     if not title:
         return None
-
-    item = xbmcgui.ListItem(label=title, offscreen=True)
-    attach_search(item, title)
-    item.setContentLookup(False)
-    item.setProperty('AM6B.Media.kind', kind)
-    if localized and not titles.get('en'):
-        item.setProperty('AM6B.Metadata.pending', 'true')
-    if not localized and original and original != title:
-        item.setLabel2(original)
-    display = {key: _am6b_value(result, key) for key in
-               ('overview', 'poster_path', 'backdrop_path', 'first_air_date', 'release_date')}
-    display.update(title=title, original_title=original)
-    apply(item, identifier, mode, display, titles, wall=True)
-    if movie:
-        from lib.clients.cinema_ui import catalog_playable_property
-        item.setProperty('IsPlayable', catalog_playable_property())
-    else:
-        from lib.clients.tmdb.season_cards import apply as apply_season
-        apply_season(item, identifier, title, titles.get('en') or '', titles.get('zh') or '')
-    item.setProperty('Bobbi.CardKey', public_card(mode, identifier))
-    return public_target(mode, identifier), item, not movie
+    data = {key: _am6b_value(result, key) for key in
+            ('overview', 'poster_path', 'backdrop_path', 'first_air_date', 'release_date')}
+    data.update(title=title, original_title=original)
+    display = describe(identifier, mode, data, titles)
+    if not display['id']:
+        return None
+    display.update(query=title, media=kind, pending=localized and not titles.get('en'),
+                   secondary=original if not localized and original != title else '',
+                   air_date=data['release_date' if movie else 'first_air_date'] or '', cover=None)
+    if not movie:
+        from lib.clients.tmdb.season_cards import season_cover
+        display['cover'] = season_cover(identifier)
+    if cards is not None:
+        return cards(display)
+    return wall_row(display, xbmcgui.ListItem)
 
 
-def _catalog_item(result, mode, title_map):
+def _catalog_item(result, mode, title_map, *, cards=None):
     identifier = _am6b_value(result, 'id')
     if not identifier:
         return None
     pair = title_map.get(identifier, {}) if isinstance(title_map, dict) else {}
     titles = {lang: str(pair.get(lang) or '').strip() for lang in ('zh', 'en')}
     kind = 'anime_movie' if mode == 'movies' else 'anime_series'
-    return _wall_card(result, identifier, mode, titles, kind, localized=True)
+    return _wall_card(result, identifier, mode, titles, kind, localized=True, cards=cards)
 
 
 def _is_animation(result):
@@ -572,7 +563,7 @@ def _anime_search_item(result, mode, title_map):
     return _catalog_item(result, mode, title_map)
 
 
-def _generic_item(result, forced_section=None):
+def _generic_item(result, forced_section=None, *, cards=None):
     tmdb_id = _am6b_value(result, "id", "")
     if not tmdb_id:
         return None
@@ -593,7 +584,7 @@ def _generic_item(result, forced_section=None):
         return None
 
     titles = {'zh': _am6b_catalog_localized_title(result, mode, 'zh-CN') or '', 'en': ''}
-    return _wall_card(result, tmdb_id, mode, titles, media_kind)
+    return _wall_card(result, tmdb_id, mode, titles, media_kind, cards=cards)
 
 
 def _preferred_source_title(metadata, mode, fallback_title=""):
@@ -733,16 +724,6 @@ def _add_next_item(directory_items, action, page, label="下一页", **params):
     directory_items.append((_build_url(action, **params), next_item, True))
 
 
-def _delivery(handle, current, stopped, *, probe=False):
-    from bobbi_platform.directory import DirectoryDelivery
-    return DirectoryDelivery(
-        lambda rows: xbmcplugin.addDirectoryItems(handle, rows),
-        lambda ok: xbmcplugin.endOfDirectory(handle, succeeded=ok, cacheToDisc=False),
-        stopped, current,
-        probe=(lambda: xbmcplugin.addDirectoryItems(handle, [])) if probe and handle >= 0 else None,
-    )
-
-
 @contextlib.contextmanager
 def _foreground(*, rail=False):
     from bobbi_platform.paths import ProfileBinding
@@ -767,7 +748,7 @@ def _foreground(*, rail=False):
 
 
 def _render_directory(data, item_builder, category_label, content_type, next_action=None, page=1, next_params=None,
-                      rail='', prompted=False, *, listing=None):
+                      rail='', prompted=False, *, listing=None, preview=None):
     handle = _plugin_handle()
     listing = listing or _delivery(handle, lambda: True, lambda: False)
     if listing.cancelled(boundary=True):
@@ -846,12 +827,15 @@ def _render_directory(data, item_builder, category_label, content_type, next_act
             global_row = xbmcgui.ListItem(label='用同一关键词搜全部影视')
             global_row.setProperty('IsPlayable', 'false')
             directory_items.append((_build_url(next_action, section='multi', query=next_params['query'], page=1), global_row, True))
+        shown = len(directory_items)
         if next_action and total_pages > page and not rail:
             _add_next_item(directory_items, next_action, page, **(next_params or {}))
 
         if search and not directory_items:
             finish_cards = partial(finish_cards, empty_state='online')
         if listing.publish(directory_items, completion=finish_cards) and listing.active():
+            if preview is not None:
+                preview.save(shown, total_pages > page)
             from lib.clients.tmdb.frontend_metadata import flush
             flush()
             if listing.active():
@@ -863,8 +847,12 @@ def _render_directory(data, item_builder, category_label, content_type, next_act
 def _render_anime(listing, localized, mode, label, **options):
     zh, tw, en = (localized.get(lang) for lang in AM6B_ANIME_CATALOG_LANGUAGES)
     titles = _am6b_build_catalog_title_map(zh, en, mode, zh_fallback_data=tw)
-    build = _anime_search_item if options['next_action'] == 'am6b_streaming_search' else _catalog_item
-    _render_directory(zh or tw or en, lambda row: build(row, mode, titles), label,
+    preview = options.get('preview')
+    def build(row):
+        if options['next_action'] == 'am6b_streaming_search':
+            return _anime_search_item(row, mode, titles)
+        return _catalog_item(row, mode, titles, cards=preview.add if preview else None)
+    _render_directory(zh or tw or en, build, label,
                       "movies" if mode == "movies" else "tvshows", listing=listing, **options)
 
 
@@ -879,8 +867,10 @@ def handle_am6b_anime_catalog(params, next_page=False):
     with _foreground(rail=rail) as listing:
         if listing.cancelled():
             return True
+        from lib.public_page import capture
+        preview = capture(sys.argv)
         localized = _localized_catalogs(category, mode, page, schedule_hydration=False)
-        _render_anime(listing, localized, mode, label, next_action="next_page_anime", page=page,
+        _render_anime(listing, localized, mode, label, next_action="next_page_anime", page=page, preview=preview,
                       next_params=dict(mode='anime', submode=mode, category=category), rail=rail)
         if listing.accepted and listing.active():
             _schedule_missing_catalog_locales(category, mode, page, localized)
@@ -898,10 +888,12 @@ def handle_am6b_streaming_catalog(params, next_page=False):
     with _foreground(rail=rail) as listing:
         if listing.cancelled():
             return True
+        from lib.public_page import capture
+        preview = capture(sys.argv)
         data = _safe_fetch(section + " catalog", lambda: _load_streaming_page("catalog", section, page))
-        _render_directory(data, lambda row: _generic_item(row, forced_section=section), label,
+        _render_directory(data, lambda row: _generic_item(row, forced_section=section, cards=preview.add if preview else None), label,
                           "movies" if mode == "movies" else "tvshows", next_action="am6b_streaming_catalog",
-                          page=page, next_params={"section": section}, rail=rail, listing=listing)
+                          page=page, next_params={"section": section}, rail=rail, listing=listing, preview=preview)
     return True
 
 
@@ -987,6 +979,46 @@ def handle_am6b_streaming_search(params):
             _render_directory(data, lambda row: _generic_item(row, forced_section=forced_section),
                               label, content, listing=listing, **options)
     return True
+
+
+def prime_public_shelves(window, monitor):
+    """Read page one from this profile's existing local cache. Never fetch on boot."""
+    from lib.clients.tmdb.frontend_metadata import catalog_page
+    from lib.public_page import cached_shelves
+
+    for preview in cached_shelves(window, monitor):
+        with cache_profile(preview.binding):
+            movie = preview.content == 'movies'
+            if preview.key in ('current_anime', 'anime_movies'):
+                category = 'Anime_Movies_New' if movie else 'Anime_Current_Quarter'
+                mode = AM6B_FAST_CATALOGS[category][0]
+                localized = _cached_anime_catalogs(category, mode, 1)
+                zh, tw, en = (localized.get(lang) for lang in AM6B_ANIME_CATALOG_LANGUAGES)
+                if not zh or not en:
+                    continue  # The normal directory queues missing translations.
+                data = zh
+                titles = _am6b_build_catalog_title_map(zh, en, mode, zh_fallback_data=tw)
+                def collect(row):
+                    _catalog_item(row, mode, titles, cards=preview.cards.append)
+            else:
+                section = 'movie' if movie else 'tv'
+                data = cache.get(_am6b_streaming_cache_key('catalog', section, 1))
+                def collect(row):
+                    _generic_item(row, section, cards=preview.cards.append)
+
+            records = _am6b_value(data, 'results', []) or []
+            if not 1 <= len(records) <= 20:
+                continue
+            kind = 'movie' if movie else 'tv'
+            works = [(kind, _am6b_value(row, 'id', 0)) for row in records]
+            with catalog_page(works, cached_only=True) as complete:
+                if not complete:
+                    continue
+                for row in records:
+                    if monitor.abortRequested():
+                        return
+                    collect(row)
+            preview.save(len(preview.cards), _positive_int(_am6b_value(data, 'total_pages', 0), 0) > 1)
 
 
 def warm_am6b_primary_catalogs(refresh_existing=False):

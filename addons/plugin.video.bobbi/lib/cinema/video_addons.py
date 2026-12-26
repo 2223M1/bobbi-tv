@@ -1,7 +1,6 @@
 """Local preferences for Kodi video plugins. Stored separately from portable Bobbi data."""
 from contextlib import closing, contextmanager
 import re
-import sqlite3
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 _ID = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}\Z")
@@ -51,6 +50,7 @@ class Preferences:
 
     @contextmanager
     def connection(self, *, read_only=False):
+        import sqlite3
         self.binding.require_current()
         try:
             if read_only:

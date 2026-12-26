@@ -8,8 +8,9 @@ Existing-window Python wrappers cannot intercept native window key presses.
 """
 import hashlib
 import json
+import os
 import re
-from urllib.parse import urlencode
+from lib.catalog_cards import public_card, public_target
 
 from bobbi_core.ui_properties import RailProperties
 
@@ -41,20 +42,6 @@ def _derive_account_rails():
 def opaque(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=True,
                                     separators=(',', ':')).encode()).hexdigest()
-
-
-def public_card(kind, identifier):
-    kind = {'movies': 'movie', 'tvshow': 'tv'}.get(kind, kind)
-    if kind not in ('movie', 'tv') or not str(identifier).isdecimal() or int(identifier) <= 0:
-        raise ValueError('CARD_IDENTITY_INVALID')
-    return 'tmdb:%s:%d' % (kind, int(identifier))
-
-
-def public_target(kind, identifier):
-    key = public_card(kind, identifier)
-    _, kind, identifier = key.split(':')
-    return 'plugin://plugin.video.bobbi/?' + urlencode(dict(action='am6b_open_streaming_item',
-        mode='movies' if kind == 'movie' else 'tv', id=identifier, media_type=kind))
 
 
 def resume_key(data):
@@ -113,6 +100,8 @@ class HomeRailLifecycle:
         self.pans, self.unsubscribe, self.dirty = None, lambda: None, True
         self._revoked_providers = set()
         self.clear()
+        self.initial_grants = window.getProperty(RailProperties.STARTING) == 'true'
+        window.setProperty(RailProperties.PUBLIC_VISIT, os.urandom(16).hex())
         waiting = window.getProperty(RailProperties.RESUME_BOOT)
         if waiting and getattr(host, 'root', None) is not None:
             from bobbi_platform.emby_directory_fence import profile_tag
@@ -178,6 +167,12 @@ class HomeRailLifecycle:
 
     def _publish_scope(self):
         pans = self.host.pans
+        # First access to the registry creates PanService. The initial Home
+        # requests already read these same sources and node.visible follows
+        # their live grants. A real account event always invalidates the rows.
+        opening = self.initial_grants and pans is not None
+        if opening:
+            self.initial_grants = False
         if pans is not self.pans:
             self.unsubscribe()
             self.pans, self.dirty = pans, True
@@ -220,7 +215,7 @@ class HomeRailLifecycle:
                     # Same original account owner, two explicit scope
                     # shapes. Preserve legacy share-card tokens unchanged.
                     updated = self._set_prop(_PERSONAL_115_SCOPE_KEY, personal_115) or updated
-                if updated:
+                if updated and not (opening and account['authenticated'] and provider != '115'):
                     changed_providers.add(provider)
 
             if not account['authenticated']:
@@ -240,3 +235,9 @@ class HomeRailLifecycle:
         self.unsubscribe()
         self.legacy_unsubscribe()
         self.clear(closing=True)
+        self.window.setProperty(RailProperties.PUBLIC_VISIT, '')
+        from bobbi_platform.home_rails_meta import HOME_RAIL_KEYS
+        for key in HOME_RAIL_KEYS:
+            slot = RailProperties.PUBLIC_PREFIX + key
+            if self.window.getProperty(slot):
+                self.window.setProperty(slot, '')

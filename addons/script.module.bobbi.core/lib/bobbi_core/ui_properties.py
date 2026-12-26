@@ -4,6 +4,7 @@ Pure Python contract with zero Kodi/platform/plugin imports. Centralizes the
 canonical Window(10000) property names so plugin, platform, skin, and core
 modules reference one typed source of truth without typo drift.
 """
+from .rail_properties import RailProperties
 from dataclasses import dataclass
 import json
 from types import MappingProxyType
@@ -35,40 +36,6 @@ class GlassProperties:
     REQUESTED = "Bobbi.Glass.Requested"
     STATE = "Bobbi.Glass.State"
     STATE_LABEL = "Bobbi.Glass.StateLabel"
-
-
-class RailProperties:
-    """Home rail revisions, scoping, section selection, and state keys."""
-
-    STATE = "Bobbi.Rail.State"
-    REASON = "Bobbi.Rail.Reason"
-    REVISION = "Bobbi.Rail.Revision"
-    SCOPE = "Bobbi.Rail.Scope"
-    REVISION_PREFIX = "Bobbi.Rail.Revision."
-    SCOPE_PREFIX = "Bobbi.Rail.Scope."
-    ACCOUNT_PREFIX = "Bobbi.Rail.Account."
-    CATALOG_RAIL_PREFIX = "bobbi.catalog.rail."
-    RAIL = "BobbiRail"
-    SECTION = "BobbiSection"
-    PERSONAL_TAB = "BobbiPersonalTab"
-    RESUME_WARM = "Bobbi.Rail.ResumeWarm"
-    RESUME_BOOT = "Bobbi.Rail.ResumeBoot"
-
-    @classmethod
-    def revision_key(cls, rail_key: str) -> str:
-        return f"{cls.REVISION_PREFIX}{rail_key}"
-
-    @classmethod
-    def scope_key(cls, rail_key: str) -> str:
-        return f"{cls.SCOPE_PREFIX}{rail_key}"
-
-    @classmethod
-    def account_key(cls, rail_key: str) -> str:
-        return f"{cls.ACCOUNT_PREFIX}{rail_key}"
-
-    @classmethod
-    def catalog_rail_key(cls, name: str) -> str:
-        return f"{cls.CATALOG_RAIL_PREFIX}{name}"
 
 
 class EmbyProperties:
@@ -248,6 +215,9 @@ _ALL_DESCRIPTORS: Tuple[HomePropertyKey, ...] = (
     HomePropertyKey(GlassProperties.STATE, "glass", transient=True, description="Liquid Glass runtime state"),
     HomePropertyKey(GlassProperties.STATE_LABEL, "glass", transient=True, description="Liquid Glass localized state label"),
     # Rail
+    HomePropertyKey(RailProperties.STARTING, "rail", transient=True, description="Hold providers during first local read"),
+    HomePropertyKey(RailProperties.PUBLIC_VISIT, "rail", transient=True, description="Public artwork visit"),
+    HomePropertyKey(RailProperties.PUBLIC_PREFIX, "rail", transient=True, is_prefix=True, description="Public shelf display fields"),
     HomePropertyKey(RailProperties.STATE, "rail", transient=True, description="Active rail loading/error state"),
     HomePropertyKey(RailProperties.REASON, "rail", transient=True, description="Active rail status reason"),
     HomePropertyKey(RailProperties.REVISION, "rail", transient=True, description="Active rail revision marker"),

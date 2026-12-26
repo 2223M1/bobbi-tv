@@ -362,10 +362,29 @@ class WidgetRefreshService:
             from bobbi_platform.i18n import is_english
             notification('Refreshing Home' if is_english() else '正在刷新首页栏目', time=2500)
 
+    def _prime_shelves(self):
+        from bobbi_core.rail_properties import RailProperties as Keys
+        if not self.seed_initial or not self.window or self.window.getProperty(Keys.STARTING) != 'true':
+            return
+        visit = self.window.getProperty(Keys.PUBLIC_VISIT)
+        root = getattr(self.host, 'plugin_root', None)
+        try:
+            if (root and (root / 'plugin.video.bobbi.cached.sqlite').is_file()
+                    and not self.player.isPlayingVideo() and self._profile_current()):
+                from lib.clients.tmdb.anime_fast_catalog import prime_public_shelves
+                prime_public_shelves(self.window, self.monitor)
+        finally:
+            if not self.stop.is_set() and self.window.getProperty(Keys.PUBLIC_VISIT) == visit:
+                self.window.setProperty(Keys.STARTING, '')
+
     def run(self):
         from bobbi_core.ui_properties import ServiceProperties
         from lib.utils.kodi.utils import get_property, kodilog
         monitor, player = self.monitor, self.player
+        try:
+            self._prime_shelves()
+        except (AttributeError, ImportError, OSError, KeyError, TypeError, ValueError, RuntimeError):
+            kodilog('Home will use ordinary directories', level=xbmc.LOGDEBUG)
         next_local_due = 0.0
         while not self.stop.is_set() and not monitor.abortRequested():
             try:

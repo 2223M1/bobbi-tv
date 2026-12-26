@@ -1906,7 +1906,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_plugin_invoker.py",
-        "line": 479,
+        "line": 567,
         "anchor": "def test_repeated_plugin_entry(case, tmp_path):"
       },
       "note": "Candidate mapping. See the execution record for actual results."

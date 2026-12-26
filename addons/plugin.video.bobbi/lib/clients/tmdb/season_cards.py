@@ -10,7 +10,6 @@ import os
 import sys
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit
-from bobbi_core.artwork import poster_art
 from bobbi_platform.artwork import image_batch
 
 from lib.clients.tmdb.season_card import latest_season, poster_path, title_for
@@ -61,47 +60,25 @@ def _fresh(identifier, record=None):
         return False
 
 
-@image_batch()
-def apply(item, identifier, series_title, english_title='', chinese_title=''):
-    """Project cached art/title only. The caller retains its original URL."""
+def season_cover(identifier):
+    from lib.cinema.frontend_contract import season_name
     view = cached_view(identifier)
     if not view:
-        return False
-    chinese_title = item.getProperty('Bobbi.Title.zh') or chinese_title
-    english_title = item.getProperty('Bobbi.Title.en') or english_title
-    series_title = chinese_title or series_title
-    label = series_title
-    item.setLabel(label)
-    tag = item.getVideoInfoTag()
-    tag.setTitle(label)
-    tag.setTvShowTitle(series_title)
-    tag.setSeason(view['season'])
-    from lib.cinema.frontend_contract import season_name
-    item.setProperty('Bobbi.SeasonName', season_name(view.get('season_name')))
-    if chinese_title:
-        item.setProperty('AM6B.Title.zh', chinese_title)
-        item.setProperty('Bobbi.Title.zh', chinese_title)
-    item.setProperty('AM6B.SeriesTitle', series_title)
-    item.setProperty('AM6B.Season.number', str(view['season']))
-    item.setProperty('AM6B.Season.poster_origin', view.get('poster_origin', 'series_fallback'))
-    if english_title:
-        secondary = english_title
-        item.setLabel2(secondary)
-        item.setProperty('AM6B.Title.en', secondary)
-        item.setProperty('Bobbi.Title.en', secondary)
+        return None
     try:
         started = date.fromisoformat(view.get('air_date', ''))
     except (TypeError, ValueError):
         started = None
-    if started:
-        tag.setYear(started.year)
-        tag.setFirstAired(started.isoformat())
-    art = poster_path(view.get('poster_path'))
-    if art:
-        item.setArt(poster_art(art))
-    # Keep series synopsis/fanart and identity, rather than mixing a later
-    # season plot into the series detail/search contract.
-    return True
+    return dict(season=view['season'], name=season_name(view.get('season_name')),
+                origin=view.get('poster_origin', 'series_fallback'),
+                air_date=started.isoformat() if started else '', poster=poster_path(view.get('poster_path')))
+
+
+@image_batch()
+def apply(item, identifier, series_title, english_title='', chinese_title=''):
+    """Project cached art/title only. The caller retains its original URL."""
+    from lib.catalog_cards import apply_season
+    return apply_season(item, season_cover(identifier), series_title, english_title, chinese_title)
 
 
 def _queue(queue, add=(), origin='', take=False):
@@ -346,6 +323,9 @@ def _hydrate_owned(queue):
             future.result()
     # Cache enrichment is consumed on the next directory visit. Even a result
     # for the same page can interrupt scrolling or race a pending page change.
+    if updated and queue.binding.is_current():
+        from lib.public_page import invalidate
+        invalidate()
     if updated and queue.binding.is_current() and not _playing():
         home = xbmc.getCondVisibility('Window.IsActive(home)')
         if 'home' in origins and home:

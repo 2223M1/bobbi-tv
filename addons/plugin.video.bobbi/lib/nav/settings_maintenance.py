@@ -160,5 +160,7 @@ def settings(params):
 
 
 def clear_all_cached(params):
+    from lib.public_page import invalidate
+    invalidate()
     clear_all_cache()
     notification(translation(30244))

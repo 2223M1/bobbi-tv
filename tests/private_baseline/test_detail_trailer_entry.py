@@ -39,13 +39,14 @@ def test_card_only_advertises_a_known_trailer_for_this_work(monkeypatch, mode, s
 def test_catalogue_result_with_api_wrapped_videos_survives_a_cache_hit(monkeypatch):
     from lib.api.tmdbv3api.as_obj import AsObj
     from lib.clients.tmdb.tmdb import TmdbClient, cache
-    from lib.clients.tmdb.trailers import card_trailer_url
+    from lib.clients.tmdb.trailers import card_trailer_id
+    from lib.catalog_cards import trailer_target
     item = AsObj({"id": 92, "title":"Test", "videos":{"results":[
         {"type":"Trailer", "site":"YouTube", "key":"abcdefgh123"}]}})
     monkeypatch.setattr(cache, "get", lambda *_: {"title":"Cached title", "videos":[]})
     data = TmdbClient._get_cached_tmdb_item_metadata(item, "movies")
     assert data["title"] == "Cached title"
-    assert dict(parse_qsl(urlsplit(card_trailer_url(data, {}, "movie")).query))["yt_id"] == "abcdefgh123"
+    assert dict(parse_qsl(urlsplit(trailer_target(card_trailer_id(data, {}), "movie")).query))["yt_id"] == "abcdefgh123"
 
 
 @pytest.mark.parametrize('kind', ['movie','tv'])

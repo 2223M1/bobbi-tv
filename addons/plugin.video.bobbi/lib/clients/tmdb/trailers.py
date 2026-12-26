@@ -85,7 +85,7 @@ def choose_tmdb_trailer(videos: Optional[Iterable[dict]]) -> Optional[dict]:
     }
 
 
-def card_trailer_url(data, cached, kind):
+def card_trailer_id(data, cached):
     """Project confirmed videos only. Rendering a directory must not do a lookup."""
     for record in (data, cached):
         for key in ("trailer_yt_id", "yt_id", "ytId", "trailer_url", "youtube_url"):
@@ -101,8 +101,7 @@ def card_trailer_url(data, cached, kind):
             selected = choose_tmdb_trailer(videos) if isinstance(videos, (list, tuple)) else None
             video = (selected or {}).get("yt_id")
         if video:
-            return "plugin://plugin.video.bobbi/?" + urlencode({
-                "action":"play_trailer", "yt_id":video, "media_type":kind, "resolve":"1"})
+            return video
     return ""
 
 

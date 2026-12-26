@@ -461,7 +461,95 @@ def repeated(host):
     print(f'{after[2]} thread(s), {after[3]} exit callbacks, {after[-1] - before[-1]} bytes after 100 entries')
 
 
-SCENARIOS = (pages, accounts, exits, workers, installation, pressure, search_imports, repeated)
+def public_boot(host):
+    import time
+    from lib.clients.tmdb import anime_fast_catalog as catalog
+    from lib.db.cached import cache
+    from lib.public_page import capture, invalidate
+    xbmc = sys.modules['xbmc']
+    xbmc.ISO_639_1 = 0
+    host.home['Bobbi.Public.Visit'] = 'cold'
+    host.before = ignore
+    monitor = xbmc.Monitor()
+    window = sys.modules['xbmcgui'].Window(10000)
+    slot = 'Bobbi.Public.Wall.popular_movies'
+    host.seed_wall()
+    catalog.prime_public_shelves(window, monitor)
+    assert slot not in host.home  # A normal listing must still schedule missing metadata.
+    for i in range(1, 21):
+        v = dict(trailer_yt_id='abcdefgh123', poster_path='/a.jpg', vote_average=7.4, vote_count=30)
+        cache.set('bobbi_frontend_v1:movie:'+str(i), dict(refresh_after=time.time()+900, data=v))
+    xbmc.getCondVisibility = lambda q: 'BobbiHideRail_popular_movies' in q
+    catalog.prime_public_shelves(window, monitor)
+    assert slot not in host.home
+    xbmc.getCondVisibility = lambda q: False
+    catalog.prime_public_shelves(window, monitor)
+    assert slot in host.home and 'plugin://' not in host.home[slot]
+    assert len(host.invoke(WALL)) == 21 and host.directory['Bobbi.PublicPage'] == 'warm'
+    stale = capture(sys.argv)
+    assert stale and stale.current()
+    invalidate(window)
+    assert not stale.current() and not stale.rows()
+    cache.close()
+
+
+def public_page(host):
+    xbmc = sys.modules['xbmc']
+    xbmc.ISO_639_1 = 0
+    host.home['Bobbi.Public.Visit'] = 'visit-a'
+    rail = WALL + '&rail=popular_movies&revision='
+    first = host.invoke(rail, before=host.seed_wall)
+    original = list(host.rows)
+    assert len(first) == 20
+    assert 'Bobbi.PublicPage' not in host.directory
+    assert 'Bobbi.FirstCard' not in host.directory
+    slot = 'Bobbi.Public.Wall.popular_movies'
+    raw = host.home[slot]
+    assert not any(s in raw for s in ('127.0.0.1', 'plugin://', 'special://', 'http://', str(host.root)))
+    assert host.invoke(WALL) == first + ['下一页']
+    assert host.directory['Bobbi.PublicPage'] == 'warm'
+    visit = host.directory['Bobbi.FirstCard']
+    assert 'lib.clients.tmdb.anime_fast_catalog' not in host.imports
+    assert host.rows[-1][0].endswith('catalog&section=movie&page=2')
+    for (old, item, folder), (target, live, destination) in zip(original, host.rows):
+        assert target == old and item is not live and folder == destination
+        assert {k:v for k,v in live.props.items() if v} == {k:v for k,v in item.props.items() if v}
+    assert host.invoke(WALL) == first + ['下一页']
+    assert host.directory['Bobbi.FirstCard'] != visit
+    assert host.invoke(rail) == first and 'Bobbi.FirstCard' not in host.directory
+
+    for query in (WALL+'&text=private', WALL+'&page=2', WALL+'&rail=popular_tv&revision=',
+                  WALL+'&rail=popular_movies&revision=3', SEARCH):
+        from lib.public_page import capture
+        assert capture(['plugin://plugin.video.bobbi/', '12', '?'+query]) is None
+    for field, change in (('poster', 'http://127.0.0.1:10001/secret'),
+                          ('id', '1&action=play_url'), ('kind', 'tv')):
+        value = json.loads(raw)
+        value[3][0][field] = change
+        host.home[slot] = json.dumps(value)
+        assert host.invoke(WALL)[0] == first[0]
+        assert 'Bobbi.PublicPage' not in host.directory
+    value = json.loads(raw)
+    value[1] -= 181
+    host.home[slot] = json.dumps(value)
+    assert host.invoke(WALL)[0] == first[0]
+    assert 'Bobbi.PublicPage' not in host.directory
+    for key in ('Bobbi.Rail.Revision.popular_movies', 'Bobbi.Public.Visit'):
+        host.home[key] = 'new'
+        assert host.invoke(WALL)[0] == first[0]
+        assert 'Bobbi.PublicPage' not in host.directory
+    host.profile = 'B'
+    assert host.invoke(WALL, before=host.seed_wall)[0] == 'B Movie 1'
+    assert 'Bobbi.PublicPage' not in host.directory
+    host.home['Bobbi.CancelRead'] = 'true'
+    assert not host.invoke(WALL) and len(host.ended) == 1
+    host.home['Bobbi.CancelRead'] = ''
+    host.profile = 'A'
+    assert host.invoke(WALL)[0] == 'A Movie 1'
+    assert 'Bobbi.PublicPage' not in host.directory
+
+
+SCENARIOS = (pages, public_boot, public_page, accounts, exits, workers, installation, pressure, search_imports, repeated)
 
 if __name__ == '__main__':
     for name in ('TMDB_LANGUAGE', 'TMDB_API_KEY', 'TMDB_SESSION_ID'):

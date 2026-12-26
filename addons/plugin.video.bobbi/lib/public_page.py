@@ -1,0 +1,194 @@
+"""Short-lived, presentation-only copies of the four public Home shelves.
+
+Only the canonical page-one routes may participate. A miss falls back to the
+normal provider. No search, selection, playback grant, directory handle or
+Kodi object survives a visit. A page can be consumed by another interpreter.
+"""
+import json
+import os
+import re
+import time
+
+from bobbi_core.rail_properties import RailProperties as Keys
+
+# query, shelf id, content, label, next. Kodi's legacy anime action increments
+# the *current* page. Movie/TV actions expect the *next* page instead.
+_STREAM = 'action=am6b_streaming_catalog&section='
+_ANIME = 'action=search_item&api=tmdb&mode=anime&submode='
+_PAGES = {
+    _STREAM + 'movie&page=1': ('popular_movies', 'movies', '电影', _STREAM + 'movie&page=2'),
+    _STREAM + 'tv&page=1': ('popular_tv', 'tvshows', '电视剧', _STREAM + 'tv&page=2'),
+    _ANIME + 'tv&category=Anime_Current_Quarter': (
+        'current_anime', 'tvshows', '本季度动漫',
+        'action=next_page_anime&mode=anime&submode=tv&category=Anime_Current_Quarter&page=1'),
+    _ANIME + 'movies&category=Anime_Movies_New': (
+        'anime_movies', 'movies', '动漫电影',
+        'action=next_page_anime&mode=anime&submode=movies&category=Anime_Movies_New&page=1'),
+}
+_PREFIX = 'plugin://plugin.video.bobbi/?'
+_LIMIT = 128 * 1024
+_SECONDS = 180
+_IMAGE = re.compile(r'/[A-Za-z0-9_-]{1,128}\.(?:jpg|jpeg|png|webp)')
+_MISS = (ImportError, ValueError, OSError, RuntimeError, TypeError, KeyError,
+         AttributeError, OverflowError, RecursionError, IndexError)
+
+
+def invalidate(window=None):
+    """Retire in-flight fills too, including those still building their first card."""
+    try:
+        if window is None:
+            import xbmcgui
+            window = xbmcgui.Window(10000)
+        if window.getProperty(Keys.PUBLIC_VISIT):
+            window.setProperty(Keys.PUBLIC_VISIT, os.urandom(16).hex())
+    except _MISS:
+        return
+
+
+def _fits(cards, content):
+    if not isinstance(cards, list) or not 1 <= len(cards) <= 20:
+        return False
+    movie = content == 'movies'
+    for card in cards:
+        if (type(card['id']) is not int or not 0 < card['id'] <= 999999999
+                or card['kind'] != ('movie' if movie else 'tv')
+                or card['dbtype'] != ('movie' if movie else 'tvshow')
+                or card['season'] is not None or card['episode'] is not None):
+            return False
+        cover = card['cover']
+        if cover and (movie or type(cover['season']) is not int or not 1 <= cover['season'] <= 100):
+            return False
+        # Never carry a loopback URL, stored token or arbitrary image origin
+        # into another invocation. Only raw TMDb names are allowed.
+        for value in (card['poster'], card['fanart'], cover and cover['poster']):
+            if value and not _IMAGE.fullmatch(value):
+                return False
+    return True
+
+
+class Page:
+    def __init__(self, page, shelf, monitor=None):
+        import xbmc
+        import xbmcgui
+        from bobbi_platform.paths import ProfileBinding
+        self.key, self.content, self.label, self.next = page
+        self.shelf = shelf
+        self.window = xbmcgui.Window(10000)
+        self.binding = ProfileBinding()
+        self.monitor = monitor or xbmc.Monitor()
+        import hashlib
+        self.profile = hashlib.sha256(os.fsencode(self.binding.root())).hexdigest()
+        self.slot = Keys.PUBLIC_PREFIX + self.key
+        self.stamp = self._stamp()
+        self.cards = []
+
+    def _stamp(self):
+        import xbmc
+        return (self.window.getProperty(Keys.PUBLIC_VISIT), self.profile,
+                self.window.getProperty(Keys.revision_key(self.key)),
+                xbmc.getLanguage(xbmc.ISO_639_1))
+
+    def current(self):
+        return (bool(self.stamp[0]) and self.binding.is_current()
+                and not self.monitor.abortRequested()
+                and self.window.getProperty('Bobbi.CancelRead') != 'true'
+                and self.stamp == self._stamp())
+
+    def add(self, display):
+        import xbmcgui
+        from lib.catalog_cards import wall_row
+        self.cards.append(display)
+        return wall_row(display, xbmcgui.ListItem)
+
+    def save(self, count, more):
+        try:
+            if len(self.cards) != count or not _fits(self.cards, self.content) or not self.current():
+                return
+            raw = json.dumps([self.stamp, time.monotonic(), more, self.cards],
+                             ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+            if len(raw) <= _LIMIT and self.current():
+                self.window.setProperty(self.slot, raw)
+        except _MISS:
+            return  # Optional acceleration never owns directory completion.
+
+    def rows(self):
+        import xbmcgui
+        raw = self.window.getProperty(self.slot)
+        if not raw or len(raw) > _LIMIT:
+            return
+        stamp, born, more, cards = json.loads(raw)
+        if (stamp != list(self.stamp) or not 0 <= time.monotonic() - born <= _SECONDS
+                or type(more) is not bool or not _fits(cards, self.content) or not self.current()):
+            return
+        from bobbi_core.artwork import image_batch
+        from lib.catalog_cards import wall_row
+        with image_batch(self.binding.root(), is_current=self.binding.is_current):
+            result = [wall_row(card, xbmcgui.ListItem) for card in cards]
+        for _, item, _ in result:
+            item.setProperty(Keys.STATE, 'ready')
+            item.setProperty(Keys.SCOPE, 'public')
+        if more and not self.shelf:
+            item = xbmcgui.ListItem(label='下一页', offscreen=True)
+            item.setProperty('Bobbi.NextPage', 'true')
+            result.append((_PREFIX + self.next, item, True))
+        return result
+
+
+def cached_shelves(window, monitor):
+    """Let the existing, cancellable worker prepare only visible public shelves."""
+    import xbmc
+    visit = window.getProperty(Keys.PUBLIC_VISIT)
+    if not visit:
+        return
+    for spec in _PAGES.values():
+        if monitor.abortRequested() or window.getProperty(Keys.PUBLIC_VISIT) != visit:
+            break
+        if not xbmc.getCondVisibility(f'Skin.HasSetting(BobbiHideRail_{spec[0]})'):
+            yield Page(spec, True, monitor)
+
+
+def capture(argv):
+    """Fail closed on additional selectors, changed revisions, other skins or scripts."""
+    try:
+        if len(argv) < 3 or argv[0] != _PREFIX[:-1] or int(argv[1]) < 0 or not argv[2].startswith('?'):
+            return
+        query, _, params = argv[2][1:].partition('&rail=')
+        spec = _PAGES.get(query)
+        if not spec:
+            return
+        import xbmc
+        import xbmcgui
+        if xbmc.getSkinDir() != 'skin.bobbi.cinema' or not xbmcgui.Window(10000).getProperty(Keys.PUBLIC_VISIT):
+            return
+        page = Page(spec, bool(params))
+        if argv[2] != '?' + query and params != f'{page.key}&revision={page.stamp[2]}':
+            return
+        if page.current():
+            return page
+    except _MISS:
+        return
+
+
+def serve(argv):
+    """Only a fully rebuilt, current page may replace a normal invocation."""
+    page = capture(argv)
+    if not page:
+        return False
+    try:
+        rows = page.rows()
+    except _MISS:
+        return False
+    if not rows:
+        return False
+    from lib.utils.kodi.directory_focus import delivery, finish_results
+    import xbmcplugin
+    handle = int(argv[1])
+    listing = delivery(handle, page.current, page.monitor.abortRequested, probe=not page.shelf)
+    if not listing.cancelled(boundary=True):
+        xbmcplugin.setContent(handle, page.content)
+        xbmcplugin.setPluginCategory(handle, page.label)
+        xbmcplugin.setProperty(handle, 'Bobbi.PublicPage', 'warm')
+        listing.publish(rows, completion=None if page.shelf else lambda: finish_results(handle))
+    else:
+        listing.finish()
+    return True
