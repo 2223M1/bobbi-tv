@@ -68,7 +68,7 @@ def test_directory_readback_cannot_confirm_invalidation_arriving_during_fetch(tm
         def page_rows(self, *_, **__):
             hub.notify_event(sid, generation, item_ids=['later-update'])
             return [], 0
-    monkeypatch.setattr(emby_dynamic, 'Client', Client)
+    monkeypatch.setattr('bobbi_platform.server_emby.Client', Client)
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Monitor=lambda: SimpleNamespace(abortRequested=lambda: False)))
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(
         Dialog=lambda: SimpleNamespace(ok=lambda *_: None),

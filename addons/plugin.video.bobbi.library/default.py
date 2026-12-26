@@ -6,14 +6,11 @@ import xbmc
 import xbmcgui
 import xbmcplugin
 import xbmcvfs
-from bobbi_platform.library_ui import message
 from bobbi_platform.paths import ProfileBinding
 from bobbi_platform.libraries import (Registry, LibraryError, MAX_DIRECTORY_ITEMS, directory_items,
                                       joined_path, relative_path)
 from bobbi_platform.directory import DirectoryDelivery
 from bobbi_platform.emby_directory_fence import VISIBLE_PAGE_HANDOFF, profile_tag
-from bobbi_platform.kodi import standard_handoff
-from bobbi_platform.playback import selected_identity
 from bobbi_platform.library_listing import source_presentation, local_listing, file_card, file_info
 
 PAGE_SIZE = 200
@@ -356,6 +353,8 @@ def execute(handle, params):
                     if not directory_items([], [title]):
                         from bobbi_platform.library_listing import verify_disc
                         verify_disc(url)
+                from bobbi_platform.kodi import standard_handoff
+                from bobbi_platform.playback import selected_identity
                 identity = selected_identity(source.id + '\n' + url)
                 def ready():
                     return (not xbmc.Monitor().abortRequested()
@@ -459,6 +458,7 @@ if __name__ == '__main__':
         _take_emby_page()
         xbmc.log('[bobbi] library operation failed: ' + type(error).__name__, xbmc.LOGWARNING)
         if not xbmc.Monitor().abortRequested():
+            from bobbi_platform.library_ui import message
             title = _tr(32012, '片库暂时不可用', 'Library Temporarily Unavailable')
             dialog = xbmcgui.Dialog()
             if handle >= 0 and query.get('action') in ('browse', 'native_files', 'pan_folder', 'play', 'play_pointer'):

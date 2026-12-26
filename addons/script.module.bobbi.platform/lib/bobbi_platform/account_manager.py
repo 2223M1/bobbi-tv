@@ -13,10 +13,10 @@ import tempfile
 from threading import RLock
 
 from bobbi_core.account_scope import AccountError, validate_snapshot
-from .cloud115 import credentials, CloudError
 
 
 def account_id(value):
+    from .cloud115 import credentials
     # 115 UID suffix contains client/session detail. Renewal of that suffix
     # must not masquerade as another user or discard this user's ready state.
     uid = credentials(value)['cookies']['UID'].split('_', 1)[0]
@@ -54,6 +54,7 @@ class AccountManager:
     def _load(self):
         if not self.path.exists():
             return
+        from .cloud115 import CloudError, credentials
         if (not self.path.is_file() or self.path.stat().st_size > 16384
                 or any(p.is_symlink() for p in (self.path, *self.path.parents))):
             raise AccountError('ACCOUNT_STORAGE_INVALID')
@@ -151,6 +152,7 @@ class AccountManager:
         return dict(scope)
 
     def install(self, value, expected):
+        from .cloud115 import credentials
         value = credentials(value)
         identity = account_id(value)
         with self.lock:

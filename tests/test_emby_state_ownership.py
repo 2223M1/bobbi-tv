@@ -19,7 +19,8 @@ from test_library_plugin import plugin
 @pytest.mark.parametrize('section', ['resume', 'recent'])
 def test_home_does_not_contact_a_removed_source(plugin, emby_env, monkeypatch, section):
     env = emby_env
-    original = emby_dynamic.Client.page_rows
+    from bobbi_platform import server_emby
+    original = server_emby.Client.page_rows
     removed = []
 
     def read(self, *args, **kwargs):
@@ -35,7 +36,7 @@ def test_home_does_not_contact_a_removed_source(plugin, emby_env, monkeypatch, s
             removed.append((len(env.srv.calls), victim))
         return result
 
-    monkeypatch.setattr(emby_dynamic.Client, 'page_rows', read)
+    monkeypatch.setattr(server_emby.Client, 'page_rows', read)
     emby_dynamic.execute_home_rail(19, {'section': section})
     index, victim = removed[0]
     assert [path for _, path, token, _ in env.srv.calls[index:] if token == victim.password] == []
@@ -43,7 +44,8 @@ def test_home_does_not_contact_a_removed_source(plugin, emby_env, monkeypatch, s
 
 def test_home_rechecks_credentials_after_slow_identity(plugin, emby_env, monkeypatch):
     env = emby_env
-    original = emby_dynamic.Client._identity
+    from bobbi_platform import server_emby
+    original = server_emby.Client._identity
     removed = []
 
     def verify(self, **kwargs):
@@ -57,7 +59,7 @@ def test_home_rechecks_credentials_after_slow_identity(plugin, emby_env, monkeyp
             removed.append(len(env.srv.calls))
         return result
 
-    monkeypatch.setattr(emby_dynamic.Client, '_identity', verify)
+    monkeypatch.setattr(server_emby.Client, '_identity', verify)
     emby_dynamic.execute_home_rail(19, {'section': 'resume'})
     assert len(removed) == 1
     assert not [path for _, path, token, _ in env.srv.calls[removed[0]:] if token == env.src_a.password]

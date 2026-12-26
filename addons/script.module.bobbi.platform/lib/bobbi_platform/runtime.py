@@ -10,7 +10,7 @@ import tempfile
 from threading import BoundedSemaphore, Thread
 from urllib.request import HTTPHandler, HTTPRedirectHandler, Request
 from .direct_http import build_opener
-from .paths import profile
+from .paths import profile, runtime_registration as _registration
 
 MAX_MESSAGE_BYTES = 16384
 LOGIN_ERROR_PHASES = frozenset(('qr', 'confirm', 'exchange', 'identity'))
@@ -41,17 +41,6 @@ class NoRedirect(HTTPRedirectHandler):
 class ServiceRejected(ValueError):
     """A fixed local category, never exception text from a remote service."""
     code = 'SELECTION_UNVERIFIED'
-
-
-def _registration(path):
-    path = Path(path)
-    if not path.is_file() or path.is_symlink() or path.stat().st_size > 4096:
-        raise OSError('bobbi runtime is not ready')
-    data = json.loads(path.read_text(encoding='utf-8'))
-    if (set(data) != {'port', 'token'} or type(data['port']) is not int or not 1024 <= data['port'] <= 65535
-            or not isinstance(data['token'], str) or len(data['token']) != 64):
-        raise ValueError('Invalid local runtime configuration')
-    return data
 
 
 def bind_call(path):

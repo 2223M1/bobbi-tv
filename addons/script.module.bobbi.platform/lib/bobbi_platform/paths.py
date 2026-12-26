@@ -21,6 +21,25 @@ def _translated_profile_root(addon_id):
     return root
 
 
+def runtime_registration(path):
+    """Read the profile's local endpoint without importing its HTTP client or listener."""
+    import json
+    from pathlib import Path
+    path = Path(path)
+    if not path.is_file() or path.is_symlink() or path.stat().st_size > 4096:
+        raise OSError('bobbi runtime is not ready')
+    with path.open('rb') as stream:
+        raw = stream.read(4097)
+    if len(raw) > 4096:
+        raise OSError('bobbi runtime is not ready')
+    data = json.loads(raw.decode('utf-8'))
+    if (not isinstance(data, dict) or set(data) != {'port', 'token'}
+            or type(data['port']) is not int or not 1024 <= data['port'] <= 65535
+            or not isinstance(data['token'], str) or len(data['token']) != 64):
+        raise ValueError('Invalid local runtime configuration')
+    return data
+
+
 def installation_root():
     """Kodi shares installed add-ons and their recovery journal across profiles."""
     import xbmcvfs

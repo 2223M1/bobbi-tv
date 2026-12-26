@@ -3,10 +3,26 @@
 An index comparison stays read-only. Only an admitted player sees the exact
 item/version and can compare its captured position with current UserData.
 """
-from bobbi_core.catalog_query import opaque
-from bobbi_core.file_ref import validate
+from __future__ import annotations
+
 from bobbi_core.server_ref import PROVIDERS, identifier, parts
 from .pan_accounts import PanError, scope
+
+# Emby and Jellyfin use the same 100 ns clock for lists and playback.
+# Reading a duration must not initialize an HTTP client or a playback session.
+TICKS_PER_SECOND = 10_000_000
+
+
+def seconds_to_ticks(seconds: float | int) -> int:
+    if type(seconds) not in (int, float) or seconds <= 0:
+        return 0
+    return max(0, int(round(float(seconds) * TICKS_PER_SECOND)))
+
+
+def ticks_to_seconds(ticks: int | None) -> float:
+    if type(ticks) is not int or ticks <= 0:
+        return 0.0
+    return ticks / TICKS_PER_SECOND
 
 
 def playback_baseline(detail, meta):
@@ -42,7 +58,7 @@ def item_progress(provider, entry, item):
         if type(user) is not dict:
             raise PanError('PAN_REPLY_INVALID')
         position, duration, played = user.get('PlaybackPositionTicks'), item.get('RunTimeTicks'), user.get('Played')
-        unit = 10000000
+        unit = TICKS_PER_SECOND
         if played is not None and type(played) is not bool:
             raise PanError('PAN_REPLY_INVALID')
     def seconds(value):
@@ -59,6 +75,8 @@ def item_progress(provider, entry, item):
 
 
 def _target(catalog, expected, object_id):
+    from bobbi_core.catalog_query import opaque
+    from bobbi_core.file_ref import validate
     """Reuse the original source guard and FileRef; never search by title."""
     catalog._play_source(expected, object_id)
     index = catalog.index
@@ -91,6 +109,7 @@ def inspect_progress(catalog, history, expected, object_id):
     Local index locks are released before HTTP; publication rechecks the exact
     scope and catalogue revision. The returned observations are not a lease.
     """
+    from bobbi_core.catalog_query import opaque
     expected = scope(expected, authenticated=True)
     if expected['provider'] not in PROVIDERS:
         raise PanError('PAN_PROVIDER_INVALID')

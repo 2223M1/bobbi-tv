@@ -314,7 +314,7 @@ def test_emby_home_rail_zero_network_when_unconfigured_and_multi_account_isolate
         def __init__(self, *_a, **_kw):
             network_calls.append('constructed')
 
-    monkeypatch.setattr(emby_dynamic, 'Client', ForbiddenClient)
+    monkeypatch.setattr('bobbi_platform.server_emby.Client', ForbiddenClient)
 
     # Case 1: No libraries.sqlite3 -> 0 network calls, empty directory
     emby_dynamic.execute_home_rail(11, {'action': 'emby_rail', 'section': 'resume'})
@@ -380,7 +380,7 @@ def test_emby_home_rail_zero_network_when_unconfigured_and_multi_account_isolate
                 'UserData': {'PlaybackPositionTicks': pos, 'Played': False, 'IsFavorite': True},
             }], 1)
 
-    monkeypatch.setattr(emby_dynamic, 'Client', MockClient)
+    monkeypatch.setattr('bobbi_platform.server_emby.Client', MockClient)
     emby_dynamic.execute_home_rail(13, {'action': 'emby_rail', 'section': 'resume'})
     assert network_calls == ['srvB02', 'srvA01']
     _, rows, count = added[-1]
@@ -460,7 +460,7 @@ def test_emby_home_shows_active_first_without_reordering_registry_or_reusing_rou
                 return ([dict(Id=f'item{i}', Name=f'Item {i}', Type='Movie', MediaSources=[{'Id': 'cut'}],
                     UserData={'PlaybackPositionTicks': (self.index + 1) * 10_000_000}) for i in range(size)], size)
 
-        monkeypatch.setattr(emby_dynamic, 'Client', MockClient)
+        monkeypatch.setattr('bobbi_platform.server_emby.Client', MockClient)
 
         def read():
             rows.clear(); ended.clear(); requested.clear()

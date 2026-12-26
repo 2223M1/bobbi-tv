@@ -41,13 +41,14 @@ def home(plugin, monkeypatch):
                     MediaSources=[dict(Id='secret-cut', Path='file:///private', AccessToken=session.secret)])
         return dict(Items=[item], TotalRecordCount=1)
 
-    client = emby_dynamic.Client
+    from bobbi_platform import server_emby
+    client = server_emby.Client
 
     def mock_client(provider, saved):
         session = server_http.Session(provider, saved['location'], saved['token'], clock=lambda: state.now)
         return client(provider, saved, session=session)
 
-    monkeypatch.setattr(emby_dynamic, 'Client', mock_client)
+    monkeypatch.setattr('bobbi_platform.server_emby.Client', mock_client)
     monkeypatch.setattr(server_http.Session, 'request', request)
 
     def visit(section='resume'):
@@ -277,7 +278,7 @@ def test_cached_card_has_no_playback_authority(home, plugin, monkeypatch, revoke
         raise PanError('PAN_SERVER_UNAUTHORIZED')
 
     monkeypatch.setattr(server_http.Session, 'request', deny)
-    monkeypatch.setattr(emby_dynamic, 'reserve_playback', lambda *args, **kwargs: nullcontext())
+    monkeypatch.setattr('bobbi_platform.owned_playback.reserve_playback', lambda *args, **kwargs: nullcontext())
     with pytest.raises(LibraryError, match='SOURCE_NOT_FOUND') if revoked else nullcontext():
         plugin.module.execute(19, params)
     assert home.calls == ([] if revoked else ['/System/Info/Public'])

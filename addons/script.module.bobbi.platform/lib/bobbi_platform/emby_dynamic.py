@@ -23,14 +23,12 @@ from .emby_directory_fence import (
     resolve_emby_source,
     same_source as _same_source,
 )
-from .emby_session import TICKS_PER_SECOND, ticks_to_seconds
+from .server_progress import TICKS_PER_SECOND, ticks_to_seconds
 from .i18n import is_english
-from .owned_playback import emby_source_scope, reserve_playback
 from .pan_accounts import PanError, SERVER_PROVIDERS
 from .server_online import connection, initial_progress, online_client
 from .pan_tokens import page_number
 from .paths import ProfileBinding
-from .server_emby import Client
 
 BASE = 'plugin://plugin.video.bobbi.library/?'
 FOLDERS = {'Folder', 'CollectionFolder', 'BoxSet', 'Series', 'Season', 'UserView', 'Genre'}
@@ -276,7 +274,7 @@ def libraries(store, source, *, current=lambda: True):
     before = store.source_snapshot(source.id)
     if before[0] != source or not current():
         raise PanError('PAN_ACCOUNT_CHANGED')
-    client = online_client(connection(source), emby_factory=Client)
+    client = online_client(connection(source))
     client.session.cancelled = lambda: not current()
     libraries = []
     with client.session.budget(8):
@@ -387,6 +385,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
         saved = connection(source)
         provider = saved['provider']
         label = dict(SERVER_PROVIDERS)[provider]
+        from .owned_playback import emby_source_scope
         emby_scope = emby_source_scope(
             provider=provider,
             source_id=source.id,
@@ -501,7 +500,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
             outcome = 'ok'
             return
 
-        client = online_client(saved, emby_factory=Client)
+        client = online_client(saved)
         rows = []
         if play:
             if set(params) - {'action', 'source', 'revision', 'id', 'resume_mode', 'resume_cut'} or 'id' not in params:
@@ -511,6 +510,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                 raise PanError('PAN_ROUTE_REJECTED')
             entry = identifier(params['id'])
 
+            from .owned_playback import reserve_playback
             with reserve_playback(
                 f'{provider}://{source.id}/{entry}',
                 emby_scope,
@@ -985,10 +985,11 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None, colle
     import xbmc
     import xbmcgui
     import xbmcplugin
-    from .emby_artwork import poster_factory
     from .emby_home_cache import HomeCache
     from .libraries import Registry
-    from .optimization import observe
+    observe = None
+    if collector is None or collector.expected:
+        from .optimization import observe
 
     listing = collector if collector is not None else _KodiListingAdapter(xbmc, xbmcplugin, handle)
     posters = {}
@@ -1005,7 +1006,7 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None, colle
         return Registry(reg_path, read_only=True, timeout=HOME_REGISTRY_TIMEOUT_SECONDS), True, False
 
     def fetch_origin(source, revision, query, limit, budget, *, cancelled, current, store):
-        client = online_client(connection(source), emby_factory=Client)
+        client = online_client(connection(source))
         client.session.cancelled = cancelled
         with client.session.budget(budget):
             client._identity(user_scoped_read=True)
@@ -1024,6 +1025,7 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None, colle
         def render():
             key = (source.id, revision)
             if key not in posters:
+                from .emby_artwork import poster_factory
                 posters[key] = poster_factory(root, source.id, revision, store)
             return _home_card(record, data, source, revision, tag, posters[key],
                               resume=resume, multi_source=multi_source)
@@ -1051,6 +1053,6 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None, colle
         card_renderer=render_card,
         content_type_fn=_content_type,
         clock=lambda: time.monotonic(),
-        observer=observe if collector is None or collector.expected else None,
+        observer=observe,
     )
     return fence.execute(params, cache_only=collector is not None and not collector.expected)

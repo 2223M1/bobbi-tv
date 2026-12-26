@@ -424,7 +424,8 @@ def folder_pair(plugin, directory, monkeypatch):
         plugin.rows.clear()
         plugin.module.execute(17, params)
 
-    monkeypatch.setattr(emby_dynamic.Client, 'page_rows', page_rows)
+    from bobbi_platform import server_emby
+    monkeypatch.setattr(server_emby.Client, 'page_rows', page_rows)
     open_page(parent)
     target, item, folder = plugin.rows[0]
     assert folder

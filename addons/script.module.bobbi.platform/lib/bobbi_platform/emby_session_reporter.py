@@ -20,26 +20,14 @@ from bobbi_core.library_contract import LibraryError
 from bobbi_core.server_ref import PROVIDERS
 from . import emby_version_resume
 from .pan_accounts import PanError
+from .server_progress import TICKS_PER_SECOND, seconds_to_ticks, ticks_to_seconds
 
 if TYPE_CHECKING:
     from .emby_ws_client import EmbyInvalidationHub
     from .server_emby import Client
 
-TICKS_PER_SECOND = 10_000_000
 PENDING_STOP_TTL_SECONDS = 600.0
 ALLOWED_EVENT_NAMES = frozenset({'TimeUpdate', 'Pause', 'Unpause'})
-
-
-def seconds_to_ticks(seconds: float | int) -> int:
-    if type(seconds) not in (int, float) or seconds <= 0:
-        return 0
-    return max(0, int(round(float(seconds) * TICKS_PER_SECOND)))
-
-
-def ticks_to_seconds(ticks: int | None) -> float:
-    if type(ticks) is not int or ticks <= 0:
-        return 0.0
-    return ticks / TICKS_PER_SECOND
 
 
 def _scope_key(meta: dict) -> tuple[str, str, str, str]:

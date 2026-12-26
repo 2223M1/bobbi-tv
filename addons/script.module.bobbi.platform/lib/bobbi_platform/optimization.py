@@ -1,7 +1,5 @@
 """Small profile-bound outbox. Only typed events leave Bobbi; never read kodi.log."""
 from contextlib import closing, contextmanager
-import gzip
-import http.client
 import json
 from pathlib import Path
 import re
@@ -76,6 +74,8 @@ def observe(root, stage, outcome, started):
 
 
 def send(event):
+    import gzip
+    import http.client
     body = gzip.compress(json.dumps(event, separators=(',', ':')).encode(), mtime=0)
     with closing(http.client.HTTPSConnection(HOST, timeout=3)) as connection:
         connection.request('POST', '/v1/diagnostics', body=body, headers={
@@ -88,6 +88,7 @@ def flush_one(root, current, transport=send):
     """Reserve one attempt, release DB before HTTP. Opt-out cancels queued retries."""
     if not current() or not (Path(root) / FILE).is_file():
         return
+    import http.client
     try:
         now = int(time.time())
         with transaction(root) as db:

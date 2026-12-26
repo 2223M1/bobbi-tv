@@ -250,7 +250,7 @@ def test_home_rail_directory_ends_once_across_all_six_scenarios(tmp_path, monkey
         return list(calls)
 
     net_hits = []
-    monkeypatch.setattr(emby_dynamic, 'Client', lambda *a, **kw: (_ for _ in ()).throw(AssertionError('zero network expected')))
+    monkeypatch.setattr('bobbi_platform.server_emby.Client', lambda *a, **kw: (_ for _ in ()).throw(AssertionError('zero network expected')))
 
     # 1. No DB
     res = run_case()
@@ -308,7 +308,7 @@ def test_home_rail_directory_ends_once_across_all_six_scenarios(tmp_path, monkey
                 profile_active[0] = False
             return ([{'Id': '10', 'Name': 'Movie A', 'Type': 'Movie'}], 1)
 
-    monkeypatch.setattr(emby_dynamic, 'Client', FakeClient)
+    monkeypatch.setattr('bobbi_platform.server_emby.Client', FakeClient)
 
     # 4. Valid Emby
     res = run_case(probes=True)

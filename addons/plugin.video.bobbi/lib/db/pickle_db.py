@@ -4,10 +4,7 @@ Kodi runs several plugin interpreters. A stale in-memory dictionary must not
 erase newer entries, and readers must never see a truncated file during save.
 """
 import copy
-import logging
 import os
-import pickle
-import tempfile
 import threading
 import time
 from contextlib import contextmanager
@@ -58,6 +55,7 @@ def _read(path):
         with open(path, "rb") as stream:
             if os.fstat(stream.fileno()).st_size > _MAX_BYTES:
                 raise ValueError("History exceeds size limit")
+            import pickle
             database = pickle.load(stream)
     except FileNotFoundError:
         database = {}
@@ -69,6 +67,8 @@ def _read(path):
 
 
 def _atomic_save(path, database):
+    import pickle
+    import tempfile
     encoded = pickle.dumps(database, protocol=4)
     if len(encoded) > _MAX_BYTES:
         raise ValueError("History exceeds size limit")
@@ -122,6 +122,7 @@ class PickleDatabase:
         except Exception as error:
             # Unreadable history is not evidence that nothing was watched.
             # The original stays untouched; commit also fails closed.
+            import logging
             logging.getLogger(__name__).warning("History read unavailable; original preserved: %s", type(error).__name__)
             available = False
         for operation in self._pending:
@@ -334,6 +335,7 @@ class PickleDatabase:
                 self._pending.clear()
             return True, disposition
         except Exception as error:
+            import logging
             logging.getLogger(__name__).warning("History save deferred; original preserved: %s", type(error).__name__)
             return False, 'failed'
 

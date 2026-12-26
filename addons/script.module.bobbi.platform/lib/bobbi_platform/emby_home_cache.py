@@ -11,7 +11,7 @@ from bobbi_core.library_contract import LibraryError
 from bobbi_core.resume_identity import server_time, server_work
 from bobbi_core.server_ref import identifier
 from .instance_lock import InstanceLock
-from .runtime import _registration
+from .paths import runtime_registration
 
 TTL = 25.0
 PARTIAL_TTL = 5.0
@@ -23,7 +23,7 @@ _PRIVATE = re.compile(r'(?i)://|[/\\]{2}|%2f%2f|(?:api[_-]?key|token|authorizati
 def _key(root, scope):
     # A service restart invalidates even a same-path profile with reset widget
     # counters. No runtime token, source key, route or remote address is saved.
-    token = _registration(root / 'runtime.json')['token']
+    token = runtime_registration(root / 'runtime.json')['token']
     if not re.fullmatch('[a-f0-9]{64}', token):
         raise ValueError
     return hmac.digest(bytes.fromhex(token), b'bobbi/home/emby/v1\0' + scope, 'sha256')

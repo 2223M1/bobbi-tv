@@ -12,8 +12,8 @@ import time
 
 from bobbi_core.server_ref import PROVIDERS, identifier
 from .libraries import Registry
+from .server_progress import TICKS_PER_SECOND
 
-TICKS_PER_SECOND = 10_000_000
 MAX_RECORDS_PER_SOURCE = 256
 
 
