@@ -1,6 +1,6 @@
 # 波比 TV 架构导览
 
-产品只在原厂 Kodi 上运行。先读 [ADR-0004](docs/adr/0004-stock-kodi-only.md) 了解交付、播放和实时玻璃的边界，再读 [ADR-0005](docs/adr/0005-stock-kodi-plugin-invocations.md) 了解解释器复用。领域名词见 [GLOSSARY.md](GLOSSARY.md)。
+产品只在原厂 Kodi 上运行。先读 [ADR-0004](docs/adr/0004-stock-kodi-only.md) 了解交付、播放和实时玻璃的边界，再读 [ADR-0005](docs/adr/0005-stock-kodi-plugin-invocations.md) 了解目录缓存和档案隔离。电视界面遵循[布局与遥控验收](docs/tv-layout.md)。领域名词见 [GLOSSARY.md](GLOSSARY.md)。
 
 ## 从按键到屏幕
 
