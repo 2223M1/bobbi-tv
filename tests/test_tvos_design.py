@@ -347,3 +347,22 @@ def test_notifications_respect_the_visible_safe_area_and_fit_the_text():
     for line in lines:
         within(line)
         assert frame[0] < line[0] and line[2] <= frame[2] - 24
+
+
+def test_settings_and_focus_palette_contrast_at_tv_text_sizes():
+    colors = {node.get('name'): node.text for node in ET.parse(SKIN.parent/'colors/defaults.xml').iter('color')}
+    def luminance(token):
+        value = colors[token]
+        assert value.startswith('FF')
+        channels = (int(value[i:i+2],16)/255 for i in (2,4,6))
+        linear = (n/12.92 if n <= .04045 else ((n+.055)/1.055)**2.4 for n in channels)
+        return sum(w*n for w,n in zip((.2126,.7152,.0722),linear))
+
+    # Use the lighter of our opaque panel tokens. Actual video and
+    # partially transparent live materials are checked separately on TV.
+    track = max(map(luminance, ('classic_panel', 'classic_control', 'surface_hi')))
+    disabled, primary = map(luminance, ('text_disabled', 'text'))
+    assert primary > disabled > track
+    assert (disabled+.05)/(track+.05) >= 3
+    assert (primary+.05)/(track+.05) >= 4.5
+    assert (luminance('focus')+.05)/(luminance('on_focus')+.05) >= 4.5
