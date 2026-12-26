@@ -1294,7 +1294,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_osd.py",
-        "line": 124,
+        "line": 118,
         "anchor": "def notify(self, sender, method):"
       },
       "note": "The resident listener filters the sender and gesture before scheduling work on its owner."
@@ -1306,7 +1306,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_osd.py",
-        "line": 76,
+        "line": 70,
         "anchor": "class StockOSD:"
       },
       "note": "The existing service hosts the OSD. Player commands use stock APIs."
@@ -1318,7 +1318,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_osd.py",
-        "line": 449,
+        "line": 436,
         "anchor": "def _open_tracks(self, kind, token):"
       },
       "note": "The track chooser publishes just the current snapshot and page, preserving actual indices."
@@ -1330,7 +1330,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/osd_playback.py",
-        "line": 58,
+        "line": 88,
         "anchor": "binding, _, call = capture_transport()"
       },
       "note": "A saved command captures its profile and live request before a confirmation dialog."
@@ -1678,7 +1678,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/osd_playback.py",
-        "line": 37,
+        "line": 67,
         "anchor": "def run(bobbi_osd):"
       },
       "note": "Saved actions compare visit and player before and after the dialog. No retry on uncertain delivery."
