@@ -25,6 +25,21 @@ def current_selection(data):
         return data['_bt_current_selected']
     if data.get('video_context'):
         return checked_video(data['video_context'])['selected']
+    if data.get('file_evidence') == 'AUTO_VERIFIED_FILE' and data.get('_torrent'):
+        from bobbi_core.playback_request import torrent_file_identity
+        from bobbi_core.torrent_subtitles import checked_context
+        try:
+            metadata = data['_torrent']
+            file = metadata['file']
+            identity = torrent_file_identity(metadata['info_hash'], file['id'], file['path'], file['length'])
+            verified = checked_context(metadata, identity)
+            if (data.get('info_hash') != verified['info_hash'] or data.get('file_id') != file['id']
+                    or data.get('torrent_path') != file['path']):
+                return None
+            return dict(source_info_hash=verified['info_hash'], torrent_file_id=file['id'],
+                        torrent_path=file['path'], torrent_file_bytes=file['length'])
+        except (KeyError, TypeError, ValueError):
+            return None
     return None
 
 
@@ -114,10 +129,8 @@ def choose_next(current, index, cancelled=lambda: False, fresh=False, fresh_budg
                 candidate['_next_cloud_verified'] = True
                 candidate['video_context'] = entries[0].get('video_context')
         except TimeoutError:
-            # Native EOF's three-second reservation receipt cannot be spent
-            # waiting on optional cloud IO. Pending is NOT evidence of absence:
-            # retain this qualified 115 route and let the normal child resolver
-            # finish fresh verification. It may fail, but never bounces to BT.
+            # A pending cloud read does not justify replacing the selected
+            # episode. The final stock handoff must verify this file again.
             candidate['_next_cloud_pending'] = True
         except (OSError, ValueError, KeyError, TypeError, RuntimeError):
             candidate = None
@@ -154,6 +167,8 @@ def resolve_standard(data, cancelled, client=None):
     result = deepcopy(data)
     result.pop('magnet', None)
     result.update(url=resolved['url'], is_torrent=False, resolved_backend='local_torrserver',
+                  _torrent=dict(info_hash=resolved['info_hash'], file=dict(id=resolved['file_id'],
+                      path=resolved['file_path'], length=resolved['size'])),
                   file_id=selected['torrent_file_id'], torrent_path=selected['torrent_path'],
                   torrent_file_bytes=selected['torrent_file_bytes'], file_evidence='AUTO_VERIFIED_FILE')
     return result

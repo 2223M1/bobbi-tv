@@ -185,6 +185,36 @@ def test_standard_bt_resolution_requires_same_real_tuple_without_ui(proved, chan
         result = bt_continuity.resolve_standard(data, lambda: False, SimpleNamespace(select_source=resolve))
         assert not result['is_torrent'] and 'magnet' not in result
         assert result['video_context'] == data['video_context']
+        assert result['_torrent'] == dict(info_hash=selected['source_info_hash'],
+            file=dict(id=file.id, path=file.path, length=file.size))
     else:
         with pytest.raises(ValueError):
             bt_continuity.resolve_standard(data, lambda: False, SimpleNamespace(select_source=resolve))
+
+
+@pytest.mark.parametrize('change', ['none', 'manual', 'changed_id', 'changed_path', 'changed_size', 'changed_hash'])
+def test_stock_observed_torrent_tuple_is_scoped_to_this_episode(proved, change):
+    current = proved.current
+    selected = current.pop('_bt_current_selected')
+    current.update(resolved_backend='local_torrserver', file_evidence='AUTO_VERIFIED_FILE', is_torrent=False,
+                   file_id=selected['torrent_file_id'], torrent_path=selected['torrent_path'],
+                   _manual_subtitles=True, _torrent=dict(info_hash=selected['source_info_hash'],
+                       file=dict(id=selected['torrent_file_id'], path=selected['torrent_path'],
+                                 length=selected['torrent_file_bytes'])))
+    if change == 'manual':
+        current['file_evidence'] = 'USER_CONFIRMED_FILE'
+    elif change == 'changed_id':
+        current['_torrent']['file']['id'] += 1
+    elif change == 'changed_path':
+        current['_torrent']['file']['path'] = 'other.mkv'
+    elif change == 'changed_size':
+        current['_torrent']['file']['length'] += 1
+    elif change == 'changed_hash':
+        current['_torrent']['info_hash'] = '9' * 40
+    outcome = bt_continuity.choose_next(current, {'titles': []}, session=proved.session)
+    if change == 'none':
+        assert outcome['tv_data']['episode'] == 2
+        assert '_manual_subtitles' not in outcome and '_torrent' not in outcome
+        assert outcome['_bt_next_selected']['torrent_file_id'] != current['file_id']
+    else:
+        assert outcome is None
