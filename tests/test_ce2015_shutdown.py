@@ -64,11 +64,11 @@ def test_real_entry_drains_consumers_before_replacement(product, monkeypatch, tm
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda value:
         str(tmp_path if value.endswith('/script.module.bobbi.platform') else tmp_path/'plugin.video.bobbi')))
     monkeypatch.setitem(sys.modules, 'bobbi_core.runtime_paths', SimpleNamespace(configure=lambda *a, **kw: None))
-    monkeypatch.setattr(sys.modules['xbmc'], 'Monitor', lambda: SimpleNamespace(waitForAbort=lambda _: True), raising=False)
+    monkeypatch.setattr(sys.modules['xbmc'], 'Monitor', lambda: SimpleNamespace(abortRequested=lambda: False, waitForAbort=lambda _: True), raising=False)
     monkeypatch.setattr(sys.modules['xbmc'], 'log', lambda *a: None, raising=False)
     monkeypatch.setattr(sys.modules['xbmc'], 'LOGINFO', 1, raising=False)
     def run():
-        try: portable_runtime.main()
+        try: portable_runtime.main(sys.modules['xbmc'].Monitor())
         except BaseException as error: errors.append(error)
         finally: finished.set()
     worker = Thread(target=run); worker.start()

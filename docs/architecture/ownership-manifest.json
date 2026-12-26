@@ -1294,7 +1294,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_osd.py",
-        "line": 133,
+        "line": 123,
         "anchor": "def notify(self, sender, method):"
       },
       "note": "The resident listener filters the sender and gesture before scheduling work on its owner."
@@ -1306,7 +1306,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_osd.py",
-        "line": 83,
+        "line": 75,
         "anchor": "class StockOSD:"
       },
       "note": "The existing service hosts the OSD. Player commands use stock APIs."
@@ -1318,7 +1318,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_osd.py",
-        "line": 458,
+        "line": 448,
         "anchor": "def _open_tracks(self, kind, token):"
       },
       "note": "The track chooser publishes just the current snapshot and page, preserving actual indices."
@@ -1342,7 +1342,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/skin.bobbi.cinema/1080p/Includes_OSD.xml",
-        "line": 425,
+        "line": 427,
         "anchor": "<onclick>NotifyAll(bobbi.osd,BobbiPick.$PARAM[slot].$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</onclick>"
       },
       "note": "A track button returns a bounded slot and visit to the resident monitor."
@@ -1390,7 +1390,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_standard_osd.py",
-        "line": 271,
+        "line": 274,
         "anchor": "def test_stream_popover_page_find_clear_and_choose_use_original_indices(pad):"
       },
       "note": "Static test mapping only. Execution and device acceptance require independent evidence."
@@ -1702,7 +1702,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_standard_osd.py",
-        "line": 195,
+        "line": 198,
         "anchor": "def test_old_transport_cannot_control_new_scope(pad, change):"
       },
       "note": "Static test mapping only. Execution and device acceptance require independent evidence."
@@ -1714,7 +1714,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_standard_osd.py",
-        "line": 312,
+        "line": 315,
         "anchor": "def test_late_or_stale_track_never_applies_or_closes_another_dialog(pad, change):"
       },
       "note": "Static test mapping only. Execution and device acceptance require independent evidence."
@@ -1847,9 +1847,9 @@
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/background_service.py",
         "line": 219,
-        "anchor": "class CinemaMonitor(xbmc.Monitor):"
+        "anchor": "class CinemaServices:"
       },
-      "note": "The two playback adapters share idle checks, policy wakeups and cancellation. This monitor cannot commit an installation."
+      "note": "A cinema skin visit owns idle checks and policy wakeups. Kodi's service monitor owns cancellation. Neither can commit an installation."
     },
     {
       "source": "file:addons/plugin.video.bobbi/lib/clients/tmdb/metadata_queue.py",
@@ -1906,7 +1906,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_plugin_invoker.py",
-        "line": 477,
+        "line": 479,
         "anchor": "def test_repeated_plugin_entry(case, tmp_path):"
       },
       "note": "Candidate mapping. See the execution record for actual results."

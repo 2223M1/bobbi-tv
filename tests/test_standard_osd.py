@@ -99,6 +99,9 @@ def pad(product, monkeypatch):
         return False
 
     class Monitor:
+        def bind_input(self, callback):
+            self.on_input = callback
+
         def waitForAbort(self, seconds):
             view.waits.append(seconds)
             return False
@@ -119,7 +122,7 @@ def pad(product, monkeypatch):
     view.props = state.props
 
     def notify(message, sender='bobbi.osd'):
-        view.osd.listener.onNotification(sender, message, '')
+        view.osd.monitor.on_input(sender, message)
         view.osd.process()
     view.notify = notify
 
@@ -812,10 +815,10 @@ def test_managed_osd_uses_existing_monitor_and_unregisters_before_its_visit_ends
             pytest.fail('A second native monitor would register redundant playback callbacks')
     monkeypatch.setattr(sys.modules['xbmc'], 'Monitor', NoExtraMonitors)
     controls = standard_osd.attach(pad.actor, bound)
-    assert controls.listener is bound
+    assert controls.monitor is bound
     callbacks[0]('xbmc', 'Player.OnAVStart')
     assert controls.generation == 1
     controls.close()
-    assert callbacks[1] is None and controls.listener is None
+    assert callbacks[1] is None and len(callbacks) == 2
     callbacks[0]('xbmc', 'Player.OnAVStart')
     assert controls.generation == 1

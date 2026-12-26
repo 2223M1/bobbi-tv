@@ -21,6 +21,7 @@ def test_actual_portable_service_entrypoint_with_empty_profile(tmp_path):
 from pathlib import Path
 class Monitor:
  def __init__(self): self.n=0
+ def abortRequested(self): return False
  def waitForAbort(self, seconds): self.n+=1; return self.n>1
 class Player:
  def isPlaying(self): return False
@@ -30,7 +31,7 @@ xbmc=types.SimpleNamespace(Monitor=Monitor,Player=Player,getGlobalIdleTime=lambd
 sys.modules['xbmc']=xbmc
 sys.modules['xbmcvfs']=types.SimpleNamespace(translatePath=lambda p:str(Path(sys.argv[1])/p.split('/')[-1]))
 from lib.portable_runtime import main
-main()
+main(xbmc.Monitor())
 assert 'lib.native_player' not in sys.modules
 assert 'bobbi_core.preparation_host' not in sys.modules
 assert 'bobbi_platform.native_engine' not in sys.modules

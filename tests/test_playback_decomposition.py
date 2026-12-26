@@ -27,6 +27,44 @@ def test_stock_startup_does_not_import_another_player_or_probe_private_methods()
     assert 'Player.Bobi' not in startup
 
 
+@pytest.mark.parametrize('stop', ['before_ready', 'active'])
+def test_service_owns_abort_from_first_import_through_skin_visits(stop, monkeypatch):
+    import runpy
+    log = []
+    class Monitor:
+        def __init__(self):
+            log.append('registered')
+
+        def abortRequested(self):
+            return stop == 'before_ready'
+
+    def ready():
+        assert log == ['registered']
+        log.append('gated')
+        return True
+
+    def start(monitor):
+        assert stop == "active" and isinstance(monitor, Monitor)
+        monitor.maintenance = SimpleNamespace(notify=log.append, pause=lambda: log.append('pause'),
+            resume=lambda: log.append('resume'), settings_changed=lambda: log.append('settings'))
+        monitor.bind_input(lambda sender, method: log.append(sender))
+        monitor.onScreensaverActivated()
+        monitor.onScreensaverDeactivated()
+        monitor.onSettingsChanged()
+        monitor.onNotification('kodi', 'tap', '')
+        monitor.maintenance = None
+        monitor.bind_input(None)
+        monitor.onNotification('old', 'stale', '')
+        monitor.onSettingsChanged()
+
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Monitor=Monitor))
+    monkeypatch.setitem(sys.modules, 'lib.boot_gate', SimpleNamespace(ready=ready))
+    monkeypatch.setitem(sys.modules, 'lib.portable_runtime', SimpleNamespace(main=start))
+    runpy.run_path(str(ROOT / 'addons/plugin.video.bobbi/service.py'))
+    assert log == ['registered', 'gated'] + (
+        ['pause', 'resume', 'settings', 'kodi', 'tap'] if stop == 'active' else [])
+
+
 def test_handoff_cannot_reuse_profile_check_after_building_item(tmp_path):
     from bobbi_platform.paths import ProfileBinding
     from bobbi_platform.playback import Handoff, selected_identity

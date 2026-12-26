@@ -98,6 +98,7 @@ def resident(product, monkeypatch, tmp_path):
     monkeypatch.setattr(xbmc, 'getCondVisibility', lambda key: True, raising=False)
     monkeypatch.setattr(xbmc, 'LOGERROR', 4, raising=False)
     monkeypatch.setattr(xbmc, 'Monitor', lambda: SimpleNamespace(
+        abortRequested=lambda: False, bind_input=lambda callback: None,
         waitForAbort=lambda seconds: trace.ticks >= trace.limit), raising=False)
     real_standard_tick = product.actor.tick
     def standard_tick():
@@ -106,7 +107,7 @@ def resident(product, monkeypatch, tmp_path):
     monkeypatch.setattr(product.actor, 'tick', standard_tick)
     monkeypatch.setitem(sys.modules, 'lib.services.standard_playback', SimpleNamespace(
         StandardPlayback=lambda h: product.actor))
-    trace.invoke = portable_runtime.main
+    trace.invoke = lambda: portable_runtime.main(xbmc.Monitor())
     trace.account, trace.pans, trace.legacy = account, pans, legacy
     trace.host, trace.product, trace.db = host, product, db
     yield trace
@@ -209,10 +210,12 @@ def test_native_skin_switch_retires_each_visit_but_keeps_the_stock_player(reside
         elif state.ticks == 3:
             active[0] = 'skin.estuary'
 
-    def monitor(xbmc, report, player):
+    owners = []
+    def maintenance(owner, report, player):
+        owners.append(owner)
         assert player is old.player
         sessions.append('start')
-        return xbmc.Monitor(), lambda: sessions.append('stop')
+        return SimpleNamespace(close=lambda: sessions.append('stop'))
 
     def attach(player, monitor):
         assert player is old
@@ -221,11 +224,12 @@ def test_native_skin_switch_retires_each_visit_but_keeps_the_stock_player(reside
                                close=lambda: sessions.append('close'))
 
     state.host.tick = host_tick
-    monkeypatch.setattr(portable_runtime, '_standard_monitor', monitor)
+    monkeypatch.setattr(portable_runtime, '_maintenance', maintenance)
     monkeypatch.setattr(standard_osd, 'attach', attach)
     state.invoke()
     assert state.closed and state.worker_alive_at_host_close is False
     assert sessions == ['start', 'open', 'close', 'stop'] * 2
+    assert owners[0] is owners[1] and owners[0].maintenance is None
     assert [row[0] for row in seen] == ['skin.estuary', 'skin.bobbi.cinema', 'skin.bobbi.cinema'] * 2
     assert all(pans == legacy == 0 for skin, pans, legacy in seen if skin == 'skin.estuary')
     assert not state.pans.listeners and not state.legacy.listeners
@@ -272,3 +276,12 @@ def test_user_refresh_timer_only_updates_public_bobbi_rows_while_idle(resident, 
     job._schedule_public(1800)
     job._schedule_public(10800)
     assert job.mailbox.empty() and len(notices) == 1
+
+
+def test_shutdown_while_loading_the_service_never_claims_the_new_profile(resident, monkeypatch):
+    from lib import portable_runtime
+    monitor = SimpleNamespace(abortRequested=lambda: True)
+    monkeypatch.setattr(sys.modules['bobbi_platform.paths'], 'ProfileBinding',
+                        lambda: pytest.fail("The abort preceded profile binding"))
+    portable_runtime.main(monitor)
+    assert resident.ticks == 0 and not resident.product.state.opened

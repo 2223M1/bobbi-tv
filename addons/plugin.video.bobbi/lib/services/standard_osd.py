@@ -34,17 +34,9 @@ def attach(owner, monitor):
         import xbmcgui
         from bobbi_platform.kodi import rpc
 
-        class Input(xbmc.Monitor):
-            def onNotification(self, sender, method, data):
-                controls.notify(sender, method)
-
         controls = StockOSD(owner, monitor, xbmcgui.Window(10000), rpc, xbmc, xbmcgui)
         controls.start()
-        if hasattr(monitor, 'bind_input'):
-            monitor.bind_input(controls.notify)
-            controls.listener = monitor
-        else:
-            controls.listener = Input()
+        monitor.bind_input(controls.notify)
         return controls
     except (ImportError, AttributeError, OSError, RuntimeError, TypeError, ValueError):
         return None
@@ -119,9 +111,7 @@ class StockOSD:
         owned = self._ours()
         self.closed = True
         self.events.clear()
-        if getattr(self, 'listener', None) is self.monitor:
-            self.monitor.bind_input(None)
-        self.listener = None
+        self.monitor.bind_input(None)
         if owned:
             self._clear(Keys.RESIDENT, Keys.STOCK, Keys.NEXT_SCOPE, Keys.NEXT_STREAM_PANEL, Keys.TAP_SCOPE,
                         Keys.STREAM_PANEL, Keys.STREAM_PANEL_READ, Keys.MODE, Keys.PREPARING, *_PUBLISHED, *_TRACK)

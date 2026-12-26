@@ -216,13 +216,12 @@ class DebridExpirationCheck:
             kodilog(f"Error in DebridExpirationCheck: {e}", level=xbmc.LOGERROR)
 
 
-class CinemaMonitor(xbmc.Monitor):
+class CinemaServices:
     """Own idle catalogue warming, enabled account sync and signed updates."""
 
-    def __init__(self, player=None):
-        super().__init__()
+    def __init__(self, monitor, player):
+        self._monitor = monitor
         self._player = player
-        self._on_input = None
         self._owner_stopped = Event()
         self._auxiliary_thread = None
         self._auxiliary_status = 'NOT_STARTED'
@@ -234,11 +233,7 @@ class CinemaMonitor(xbmc.Monitor):
                                         name='AuxiliaryStartup', daemon=True)
         self._auxiliary_thread.start()
 
-    def bind_input(self, callback):
-        self._on_input = callback
-
     def close(self):
-        self._on_input = None
         self._owner_stopped.set()
         # Startup can still be registering child jobs. Drain it before taking
         # the final child inventory; Kodi's addon abort wakes their stop loops.
@@ -258,15 +253,15 @@ class CinemaMonitor(xbmc.Monitor):
 
     def _worker_monitor(self):
         from bobbi_platform.stop_monitor import StopMonitor
-        return StopMonitor(self._owner_stopped, self, self._player)
+        return StopMonitor(self._owner_stopped, self._monitor, self._player)
 
     def _start_auxiliary_services(self):
         self._auxiliary_status = 'RUNNING'
         try:
-            if self._owner_stopped.is_set() or self.abortRequested():
+            if self._owner_stopped.is_set() or self._monitor.abortRequested():
                 return
             self._start_maintenance()
-            if not self._owner_stopped.is_set() and not self.abortRequested():
+            if not self._owner_stopped.is_set() and not self._monitor.abortRequested():
                 self._start_integrations()
             self._auxiliary_status = 'STOPPED' if self._owner_stopped.is_set() else 'COMPLETE'
         except Exception as error:
@@ -296,7 +291,7 @@ class CinemaMonitor(xbmc.Monitor):
                      if get_setting("debrid_expiration_enabled") else None),
         )
         for operation in operations:
-            if self._owner_stopped.is_set() or self.abortRequested():
+            if self._owner_stopped.is_set() or self._monitor.abortRequested():
                 return
             worker = operation()
             if worker is not None:
@@ -304,16 +299,16 @@ class CinemaMonitor(xbmc.Monitor):
         if get_setting("auto_start_jacktook", False) and not self._owner_stopped.is_set():
             xbmc.executebuiltin("RunAddon(plugin.video.bobbi)")
 
-    def onScreensaverActivated(self):
+    def pause(self):
         set_property_no_fallback(pause_services_prop, "true")
         kodilog("PAUSING services due to device sleep", level=xbmc.LOGINFO)
 
-    def onScreensaverDeactivated(self):
+    def resume(self):
         clear_property(pause_services_prop)
         self._auto_update_wake.set()
         kodilog("UNPAUSING services due to device awake", level=xbmc.LOGINFO)
 
-    def onSettingsChanged(self):
+    def settings_changed(self):
         clear_cached_settings()
         from lib.utils.tmdb_init import ensure_tmdb_init
 
@@ -328,22 +323,10 @@ class CinemaMonitor(xbmc.Monitor):
             level=xbmc.LOGINFO,
         )
 
-    def onNotification(self, sender, method, data):
-        if self._on_input is not None:
-            self._on_input(sender, method)
-        # Player state belongs to the file-bound standard session.
+    def notify(self, method):
         if method == "System.OnSleep":
-            set_property_no_fallback(pause_services_prop, "true")
-            kodilog(
-                "PAUSING services due to device sleep",
-                level=xbmc.LOGINFO,
-            )
+            self.pause()
         elif method in ("System.OnWake", "Other.System.OnWake"):
-            clear_property(pause_services_prop)
-            self._auto_update_wake.set()
-            kodilog(
-                "UNPAUSING services due to device awake",
-                level=xbmc.LOGINFO,
-            )
+            self.resume()
         elif method == "Other.AutoUpdatePolicyChanged":
             self._auto_update_wake.set()

@@ -271,11 +271,11 @@ def test_successor_exception_stays_in_request_and_host_keeps_running(product, mo
         translatePath=lambda value: str(tmp_path / value.rsplit('/', 1)[-1])))
     monkeypatch.setitem(sys.modules, 'bobbi_core.runtime_paths', SimpleNamespace(
         configure=lambda *a, **kw: None))
-    monkeypatch.setattr(sys.modules['xbmc'], 'Monitor', lambda: SimpleNamespace(waitForAbort=wait), raising=False)
+    monkeypatch.setattr(sys.modules['xbmc'], 'Monitor', lambda: SimpleNamespace(abortRequested=lambda: False, waitForAbort=wait), raising=False)
     monkeypatch.setattr(sys.modules['xbmc'], 'LOGINFO', 1, raising=False)
     monkeypatch.setattr(sys.modules['xbmc'], 'log', lambda *a: None, raising=False)
     monkeypatch.setitem(sys.modules, 'lib.services.standard_playback', SimpleNamespace(StandardPlayback=lambda h: product.actor))
-    portable_runtime.main()
+    portable_runtime.main(sys.modules['xbmc'].Monitor())
     assert state.abort and state.ticks == 4 and state.closed
     assert product.actor.last_handoff == dict(request_id=successor['request_id'], status=status)
     assert len(product.state.opened) == (2 if boundary == 'play' else 1)

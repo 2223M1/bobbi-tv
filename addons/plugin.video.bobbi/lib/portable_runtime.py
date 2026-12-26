@@ -59,26 +59,27 @@ def _sync_host_ui_properties(*, sys_root=Path('/sys'), platform_name=None):
         pass
 
 
-def _standard_monitor(xbmc, report, player=None):
+def _maintenance(monitor, report, player):
     """Only an installed generation may run maintenance and signed update checks."""
     try:
         from bobbi_platform.ce_update_notice import supported
-        if supported():
-            from lib.services.background_service import CinemaMonitor
-            monitor = CinemaMonitor(player)
-            monitor.start()
-            return monitor, monitor.close
+        if supported() and not monitor.abortRequested():
+            from lib.services.background_service import CinemaServices
+            jobs = CinemaServices(monitor, player)
+            jobs.start()
+            return jobs
     except (ImportError, AttributeError, OSError, RuntimeError, TypeError, ValueError):
         report('MAINTENANCE_UNAVAILABLE')
-    return xbmc.Monitor(), None
 
 
-def main():
+def main(monitor):
     import xbmc
     from sqlite3 import Error as SQLiteError
     from bobbi_platform.host import Host
     from bobbi_platform.paths import ProfileBinding, file_stamp
     from bobbi_core.runtime_paths import configure
+    if monitor.abortRequested():
+        return
     binding = ProfileBinding()
     plugin_root = binding.root('plugin.video.bobbi')
     subtitle_root = configure(plugin_root, current=binding.is_current)
@@ -110,6 +111,8 @@ def main():
         with cache_profile(binding):
             return cache.db.public_titles(identities)
 
+    if monitor.abortRequested():
+        return
     host = Host(binding.root(), report=report,
                 profile_current=binding.is_current,
                 plugin_root=plugin_root, file_history=file_history, plex_binding=plex_binding,
@@ -118,7 +121,11 @@ def main():
         host.report('FILE_HISTORY_UNAVAILABLE')
     try:
         host.start()
+        if monitor.abortRequested():
+            return
         from lib.services.standard_playback import StandardPlayback
+        if monitor.abortRequested():
+            return
         playback = StandardPlayback(host)
         player = getattr(playback, 'player', None) or xbmc.Player()
         host.can_quiesce = lambda: not player.isPlaying()
@@ -148,12 +155,12 @@ def main():
             return not host.playing and xbmc.getGlobalIdleTime() >= 30
         # Remote refresh is attached lazily only after an explicit URL is saved.
         host.idle_probe = idle
-        _run(host, playback, xbmc, report)
+        _run(host, playback, xbmc, report, monitor)
     finally:
         host.close()
 
 
-def _run(host, player, xbmc, report):
+def _run(host, player, xbmc, report, monitor):
     """Keep the stock player independent of renewable skin visits.
 
     A change of skin closes every Bobbi UI consumer. Switching back starts a
@@ -168,7 +175,7 @@ def _run(host, player, xbmc, report):
     def in_cinema():
         return current_skin() == 'skin.bobbi.cinema'
 
-    while not host.stopping.is_set():
+    while not host.stopping.is_set() and not monitor.abortRequested():
         active = in_cinema()
         with ExitStack() as visit:
             home = glass = osd = None
@@ -177,9 +184,13 @@ def _run(host, player, xbmc, report):
                 from lib.services.standard_osd import attach
                 _sync_host_ui_properties()
                 native = player.player
-                monitor, stop = _standard_monitor(xbmc, report, native)
-                if stop:
-                    visit.callback(stop)
+                jobs = _maintenance(monitor, report, native)
+                if jobs:
+                    monitor.maintenance = jobs
+                    visit.callback(jobs.close)
+                    visit.callback(setattr, monitor, 'maintenance', None)
+                if monitor.abortRequested():
+                    return
                 home = _open_home(host, visit, monitor, native)
                 try:
                     from bobbi_platform.glass_settings import RendererWatch
@@ -190,8 +201,6 @@ def _run(host, player, xbmc, report):
                 osd = attach(player, monitor)
                 if osd:
                     visit.callback(osd.close)
-            else:
-                monitor = xbmc.Monitor()
 
             while not host.stopping.is_set():
                 aborted = osd.wait() if osd else monitor.waitForAbort(.1)
