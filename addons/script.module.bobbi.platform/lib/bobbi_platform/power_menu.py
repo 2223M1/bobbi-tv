@@ -161,8 +161,9 @@ def collect_display_summary(*, get_info=None, rpc_call=None, sysfs_root: Path = 
                 screen_mode = str(mode_val['value'])
         except (OSError, RuntimeError, ValueError):
             pass
-    hdmi_mode = (_read_sysfs_line(sysfs_root / 'amhdmitx/amhdmitx0/disp_mode')
-                 or _read_sysfs_line(sysfs_root / 'display/mode') or 'N/A')
+    hdmi_mode = _read_sysfs_line(sysfs_root / 'amhdmitx/amhdmitx0/disp_mode')
+    if not hdmi_mode or hdmi_mode.startswith('VIC:'):
+        hdmi_mode = _read_sysfs_line(sysfs_root / 'display/mode') or hdmi_mode or 'N/A'
     fb_axis = _read_sysfs_line(sysfs_root / 'graphics/fb0/window_axis') or 'N/A'
     return {
         'gui_resolution': gui_res,

@@ -622,6 +622,14 @@ def test_fel_mel_and_source_audio_are_independent_of_language_or_extension():
     process = (SKIN / 'DialogPlayerProcessInfo.xml').read_text('utf8')
     assert '$VAR[BobbiEnhancementLayer]' in process and '$VAR[BobbiSpatialAudio,' in process
     assert 'Bobbi.OSD.SourceAudio' in process
+    # Amlogic exposes the display format even with no file loaded. Never
+    # present it as the bit depth of the H.264 / HEVC source.
+    assert process.index('Player.Process(amlogic.displaymode)') < process.index('Player.Process(amlogic.pixformat)')
+    assert 'Skin.String(netspeed)' not in process and 'System.Memory(free)' in process
+    assert '$VAR[BobbiVideoCodec]' in process
+    codec = ET.parse(SKIN / 'Variables.xml').find("variable[@name='BobbiVideoCodec']")
+    assert codec[0].get('condition') == 'Integer.IsGreater(Player.Process(video.bit.depth),0)'
+    assert codec[-1].text == '$INFO[VideoPlayer.VideoCodec]'
 
 
 @pytest.mark.parametrize('outcome', ['accept', 'cancel', 'switched', 'hidden', 'profile'])

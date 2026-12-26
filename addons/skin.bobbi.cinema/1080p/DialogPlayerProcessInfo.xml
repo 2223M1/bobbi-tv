@@ -88,18 +88,13 @@
           </include>
           <include content="OSDTelemetryRow">
             <param name="label">$LOCALIZE[31871]</param>
-            <param name="value">$INFO[VideoPlayer.VideoCodec]$INFO[Player.Process(video.bit.depth),  ·  , bit]</param>
+            <param name="value">$VAR[BobbiVideoCodec]</param>
             <param name="visible">!String.IsEmpty(VideoPlayer.VideoCodec)</param>
           </include>
           <include content="OSDTelemetryRow">
             <param name="label">$LOCALIZE[31012]</param>
             <param name="value">$INFO[Player.Process(videodecoder)]</param>
             <param name="visible">!String.IsEmpty(Player.Process(videodecoder))</param>
-          </include>
-          <include content="OSDTelemetryRow">
-            <param name="label">$LOCALIZE[31872]</param>
-            <param name="value">$INFO[Player.Process(amlogic.pixformat)]</param>
-            <param name="visible">!String.IsEmpty(Player.Process(amlogic.pixformat))</param>
           </include>
           <include content="OSDTelemetryRow">
             <param name="label">$LOCALIZE[31873]</param>
@@ -292,6 +287,12 @@
           </include>
           <include content="OSDTelemetryRow">
             <param name="h">42</param>
+            <param name="label">$LOCALIZE[31872]</param>
+            <param name="value">$INFO[Player.Process(amlogic.pixformat)]</param>
+            <param name="visible">!String.IsEmpty(Player.Process(amlogic.pixformat))</param>
+          </include>
+          <include content="OSDTelemetryRow">
+            <param name="h">42</param>
             <param name="label">$LOCALIZE[31890]</param>
             <param name="value">$INFO[System.FPS,, fps]</param>
             <param name="visible">Player.HasVideo</param>
@@ -304,16 +305,16 @@
           </include>
           <include content="OSDTelemetryRow">
             <param name="h">42</param>
-            <param name="label">处理器</param>
-            <param name="value">$INFO[System.CPUUsage]$INFO[System.CPUTemperature,  ·  ,]</param>
+            <param name="label">$LOCALIZE[31867]$INFO[System.CPUTemperature,  ]</param>
+            <param name="value">$LOCALIZE[31997]  $INFO[System.Memory(free)]</param>
             <param name="visible">Player.HasVideo</param>
           </include>
-          <include content="OSDTelemetryRow">
-            <param name="h">42</param>
-            <param name="label">网络吞吐</param>
-            <param name="value">$INFO[Skin.String(netspeed)]</param>
-            <param name="visible">!String.IsEmpty(Skin.String(netspeed))</param>
-          </include>
+          <control type="label">
+            <width>776</width><height>42</height>
+            <label>$INFO[System.CPUUsage]</label>
+            <font>Meta22</font><textcolor>FFFFFFFF</textcolor><align>right</align><aligny>center</aligny>
+            <visible>Player.HasVideo</visible>
+          </control>
         </control>
       </control>
     </control>

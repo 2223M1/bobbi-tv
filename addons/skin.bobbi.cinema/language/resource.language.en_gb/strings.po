@@ -2056,7 +2056,7 @@ msgid "Codec"
 msgstr ""
 
 msgctxt "#31872"
-msgid "Pixel Format"
+msgid "Output Pixel Format"
 msgstr ""
 
 msgctxt "#31873"
@@ -2473,4 +2473,8 @@ msgstr ""
 
 msgctxt "#31996"
 msgid "Press OK to add a cloud drive, media server, local folder or USB drive"
+msgstr ""
+
+msgctxt "#31997"
+msgid "Free memory"
 msgstr ""

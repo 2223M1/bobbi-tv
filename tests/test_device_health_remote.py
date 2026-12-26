@@ -212,3 +212,38 @@ def test_first_run_keeps_cinema_first_and_never_reuses_a_previous_profiles_choic
     only, = device.dialog.events
     assert only[2][:2] == ['进入波比影院', '手机遥控 · Yatse / iOS']
     assert not device.reads and not device.writes and not device.commands
+
+
+def test_coreelec_hdmi_readout_never_confuses_the_capability_heading_with_a_mode(device, tmp_path):
+    root = tmp_path / 'sys'
+    hdmi = root / 'class/amhdmitx/amhdmitx0'
+    hdmi.mkdir(parents=True)
+    (hdmi / 'disp_mode').write_text('VIC:16\n')
+    (root / 'class/display').mkdir()
+    (root / 'class/display/mode').write_text('1080p60hz\n')
+    (hdmi / 'hdmi_hdr_status').write_text('SDR')
+    (hdmi / 'dv_cap').write_text('DolbyVision RX support list:\nVSVDB Version: V2\n'
+                                  'Support mode:\n DV_RGB_444_8BIT\n LL_YCbCr_422_12BIT\nVSVDB: PRIVATE\n')
+    host = DeviceSession()
+    body = device_health.report(host.info, host.rpc, host.profile, english=True, sys_root=root)
+    assert all(v in body for v in ('1080p60hz', 'SDR', 'DV RGB 444 8-bit', 'LL YCbCr 422 12-bit'))
+    assert 'support list' not in body and 'PRIVATE' not in body
+    (hdmi / 'dv_cap').write_text('DolbyVision RX support list:\n [B]invalid[/B]\n')
+    assert 'Dolby Vision capability  Unknown' in device_health.report(
+        host.info, host.rpc, host.profile, english=True, sys_root=root)
+
+
+def test_invisible_audio_switches_use_only_saved_flags_and_label_them(device, tmp_path):
+    settings = device.profile / 'guisettings.xml'
+    settings.write_text('<settings><setting id="audiooutput.passthrough">true</setting>'
+                        '<setting id="audiooutput.ac3passthrough">false</setting>'
+                        '<setting id="audiooutput.truehdpassthrough">false</setting>'
+                        '<setting id="audiooutput.dtshdpassthrough">true</setting>'
+                        '<setting id="audiooutput.dtshdpassthrough">false</setting>'
+                        '<setting id="services.webserverpassword">PRIVATE</setting></settings>')
+    host = DeviceSession()
+    body = device_health.report(host.info, host.rpc, host.profile, english=True, sys_root=tmp_path)
+    assert all(v in body for v in ('Passthrough Off', 'TrueHD On', 'AC3 Off*', 'DTS-HD Unknown', '* Saved'))
+    assert 'PRIVATE' not in body
+    settings.write_text('<!DOCTYPE settings><settings><setting id="audiooutput.ac3passthrough">true</setting></settings>')
+    assert 'AC3 Unknown' in device_health.report(host.info, host.rpc, host.profile, english=True, sys_root=tmp_path)

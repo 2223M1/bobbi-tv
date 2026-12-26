@@ -501,6 +501,10 @@
     <value condition="VideoPlayer.HasSubtitles">$LOCALIZE[31823]</value>
     <value>$LOCALIZE[31824]</value>
   </variable>
+  <variable name="BobbiVideoCodec">
+    <value condition="Integer.IsGreater(Player.Process(video.bit.depth),0)">$INFO[VideoPlayer.VideoCodec] · $INFO[Player.Process(video.bit.depth)] bit</value>
+    <value>$INFO[VideoPlayer.VideoCodec]</value>
+  </variable>
   <variable name="BobbiSourceHDR">
     <value condition="!String.IsEmpty(Player.Process(video.source.additional.hdr.type)) + !String.IsEqual(Player.Process(video.source.hdr.type),Player.Process(video.source.additional.hdr.type))">$INFO[Player.Process(video.source.hdr.type)]$INFO[Player.Process(video.source.additional.hdr.type),  +  ,]</value>
     <value>$INFO[Player.Process(video.source.hdr.type)]</value>

@@ -83,24 +83,65 @@ class RemoteStatus:
         return None
 
 
-def _cec_enabled(profile):
-    folder = profile / 'peripheral_data'
-    settings = folder / 'cec_CEC_Adapter.xml'
+def _settings(path, limit):
+    """Read bounded local Kodi settings only on demand. Never retain or log raw XML."""
     try:
-        if folder.is_symlink() or settings.is_symlink() or not settings.is_file():
-            return None
-        with settings.open('rb') as stream:
-            raw = stream.read(32769)
-        if len(raw) > 32768 or b'<!' in raw or b'\x00' in raw:
-            return None
-        # CoreELEC variants expose different *other* keys. Never infer bus
-        # activity from a setting and never open /dev/aocec, even for reading.
-        nodes = ElementTree.fromstring(raw).findall(".//setting[@id='enabled']")
-        if len(nodes) == 1:
-            return {'0': False, '1': True, 'true': True, 'false': False}.get(nodes[0].get('value'))
+        if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
+            return ()
+        with path.open('rb') as stream:
+            raw = stream.read(limit + 1)
+        if len(raw) <= limit and b'<!' not in raw and b'\0' not in raw:
+            return ElementTree.fromstring(raw).findall('.//setting')
     except (ElementTree.ParseError, ValueError, OSError, LookupError):
         pass
+    return ()
+
+
+def _cec_enabled(profile):
+    # Never infer bus activity from a setting or open the CEC device.
+    path = profile / 'peripheral_data' / 'cec_CEC_Adapter.xml'
+    values = [n.get('value') for n in _settings(path, 32768) if n.get('id') == 'enabled']
+    if len(values) == 1:
+        return {'0': False, '1': True, 'true': True, 'false': False}.get(values[0])
     return None
+
+
+def _audio_settings(profile, rpc, flag, title):
+    names = {title: 'passthrough', 'AC3': 'ac3passthrough',
+             'TrueHD': 'truehdpassthrough', 'DTS-HD': 'dtshdpassthrough'}
+    live = {label: _read(rpc, 'audiooutput.' + key) for label, key in names.items()}
+    missing = {'audiooutput.' + names[label]: label for label, value in live.items() if value is None}
+    saved = {}
+    if missing:
+        # Kodi can hide pass-through options for the current output device.
+        for node in _settings(profile / 'guisettings.xml', 2 * 1024 * 1024):
+            label = missing.get(node.get('id'))
+            if label:
+                saved[label] = None if label in saved else {'true': True, 'false': False}.get(node.text)
+    fallback = {key for key, value in saved.items() if value is not None}
+    return ' · '.join(f'{key} {flag(saved[key])}*' if key in fallback else f'{key} {flag(value)}'
+                      for key, value in live.items()), bool(fallback)
+
+
+def _dv_modes(path):
+    try:
+        with path.open('r', encoding='ascii', errors='replace') as stream:
+            lines = stream.read(4096).splitlines()
+    except OSError:
+        return ''
+    if not lines:
+        return ''
+    heading = lines[0].strip()
+    if not heading.endswith(':'):
+        return heading
+    modes = []
+    for line in lines:
+        match = re.fullmatch(r'(DV|LL)_(RGB|YCbCr)_(444|422|420)_(8|10|12)BIT', line.strip(), re.I)
+        if match:
+            mode, space, chroma, depth = match.groups()
+            channels = 'RGB' if space.upper() == 'RGB' else 'YCbCr'
+            modes.append(f'{mode.upper()} {channels} {chroma} {depth}-bit')
+    return ' / '.join(dict.fromkeys(modes))
 
 
 def report(info, rpc, profile, *, english, sys_root=Path('/sys')):
@@ -131,15 +172,13 @@ def report(info, rpc, profile, *, english, sys_root=Path('/sys')):
         dovi = t('已加载', 'Loaded') if (sys_root / 'module/dovi').is_dir() else unknown
     except OSError:
         dovi = unknown
-    audio = ' · '.join('{} {}'.format(label, flag(_read(rpc, 'audiooutput.' + key))) for label, key in (
-        (t('音频直通', 'Passthrough'), 'passthrough'), ('AC3', 'ac3passthrough'),
-        ('TrueHD', 'truehdpassthrough'), ('DTS-HD', 'dtshdpassthrough')))
+    audio, saved_audio = _audio_settings(profile, rpc, flag, t('音频直通', 'Passthrough'))
     version = field(_label(info, 'System.BuildVersionShort'))
     gui = field(display['gui_resolution'])
     zoom = field(display['skin_zoom'])
     mode = field(display['hdmi_mode'])
-    hdr = field(_read_sysfs_line(hdmi / 'hdr_status'))
-    dv = field(_read_sysfs_line(hdmi / 'dv_cap'))
+    hdr = field(_read_sysfs_line(hdmi / 'hdmi_hdr_status') or _read_sysfs_line(hdmi / 'hdr_status'))
+    dv = field(_dv_modes(hdmi / 'dv_cap'))
     cec = flag(_cec_enabled(profile))
     remote = RemoteStatus.inspect(info, rpc)
     lines = [
@@ -153,6 +192,9 @@ def report(info, rpc, profile, *, english, sys_root=Path('/sys')):
         + t('  ·  认证 ', '  ·  Auth ') + flag(remote.auth)
         + t('  ·  其他设备控制 ', '  ·  LAN control ') + flag(remote.application_control),
     ]
+    if saved_audio:
+        lines.append(t('* 档案上次保存的设置。Kodi 当前没有报告该开关。',
+                       '* Saved profile setting. Kodi did not expose this switch.'))
     if remote.http and remote.auth is not True:
         lines.append(t('请到 Kodi 服务设置核对 HTTP 认证，避免开放匿名访问。',
                        'Review HTTP authentication in Kodi service settings to prevent anonymous access.'))
