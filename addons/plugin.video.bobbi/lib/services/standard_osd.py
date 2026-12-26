@@ -15,6 +15,7 @@ from bobbi_platform.i18n import is_english
 from bobbi_platform.osd_media import track_format, timeline
 from bobbi_platform.osd_versions import version_count
 from lib.services.osd_session import Video, submit_version, observation
+from lib.services.osd_playback import SEEK_SECONDS
 from lib.services.osd_tracks import Tracks, WINDOWS, PAGE
 
 _PUBLISHED = (Keys.VERSIONS, Keys.CHAPTERS, Keys.MARKERS, Keys.SOURCE_AUDIO, Keys.AUDIO_BADGE,
@@ -404,8 +405,8 @@ class StockOSD:
                 lambda dialog: prepare_version(self.owner.host, original, seconds, dialog, require),
                 lambda candidate: submit_version(self.owner, candidate, require), require)
         elif self.kodi.getCondVisibility('Player.SeekEnabled'):
-            if action in ('seek_back', 'seek_forward'):
-                send('Seek', value={'seconds': -10 if action == 'seek_back' else 30})
+            if action in SEEK_SECONDS:
+                send('Seek', value={'seconds': SEEK_SECONDS[action]})
             elif action == 'seek':
                 def numeric(dialog):
                     seconds = dialog.numeric(0, ('跳转到第几秒', 'Jump to second')[is_english()])

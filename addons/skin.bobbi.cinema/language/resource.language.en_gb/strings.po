@@ -1528,7 +1528,7 @@ msgid "More"
 msgstr ""
 
 msgctxt "#31734"
-msgid "Left −10 s   ·   OK Jump to time   ·   Right +30 s"
+msgid "Left −10 s   ·   OK Jump to time   ·   Right +10 s"
 msgstr ""
 
 msgctxt "#31735"
@@ -2481,4 +2481,8 @@ msgstr ""
 
 msgctxt "#31998"
 msgid "Bobbi Cinema"
+msgstr ""
+
+msgctxt "#31949"
+msgid "Organize library"
 msgstr ""

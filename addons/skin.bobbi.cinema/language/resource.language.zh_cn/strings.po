@@ -1529,8 +1529,8 @@ msgid "More"
 msgstr "更多"
 
 msgctxt "#31734"
-msgid "Left −10 s   ·   OK Jump to time   ·   Right +30 s"
-msgstr "左退 10 秒   ·   确定输入时间   ·   右进 30 秒"
+msgid "Left −10 s   ·   OK Jump to time   ·   Right +10 s"
+msgstr "左退 10 秒   ·   确定输入时间   ·   右进 10 秒"
 
 msgctxt "#31735"
 msgid "Previous"
@@ -2483,3 +2483,7 @@ msgstr "可用内存"
 msgctxt "#31998"
 msgid "Bobbi Cinema"
 msgstr "波比影院"
+
+msgctxt "#31949"
+msgid "Organize library"
+msgstr "批量整理片库"

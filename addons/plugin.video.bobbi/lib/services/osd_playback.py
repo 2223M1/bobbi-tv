@@ -4,6 +4,11 @@ VideoOSD and the track popovers normally use the resident input path. Never
 keep a directory of pending actions, a player shell or a replayable command.
 """
 import re
+from types import MappingProxyType
+
+# Left and Right on the scrubber are symmetric. Keep the dedicated +30s
+# transport shortcut and previously saved remote commands working.
+SEEK_SECONDS = MappingProxyType({'seek_back': -10, 'step_forward': 10, 'seek_forward': 30})
 
 
 def _tr(po_id, zh_text):
@@ -86,8 +91,8 @@ def run(bobbi_osd):
             return rpc('Player.Seek', dict(playerid=player_id, value={'time': {
                 'hours': total // 3600, 'minutes': total // 60 % 60,
                 'seconds': total % 60, 'milliseconds': 0}}))
-        if bobbi_osd in ('seek_back', 'seek_forward'):
-            return rpc('Player.Seek', dict(playerid=player_id, value={'seconds': -10 if bobbi_osd == 'seek_back' else 30}))
+        if bobbi_osd in SEEK_SECONDS:
+            return rpc('Player.Seek', dict(playerid=player_id, value={'seconds': SEEK_SECONDS[bobbi_osd]}))
         controls = {'chapter_previous': 'PlayerControl(Previous)', 'chapter_next': 'PlayerControl(Next)',
                     'chapters': 'ActivateWindow(videobookmarks)'}
         if bobbi_osd in controls:

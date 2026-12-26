@@ -514,7 +514,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_ui.py",
-        "line": 714,
+        "line": 717,
         "anchor": "def manage_scope(expected, dialog=None, context=None, *, phone_launcher=None):"
       },
       "note": "Shared scope menu invokes only the explicit phone launcher; missing capability cannot create a grant. Existing phone launcher and PhoneManagement remain authorization owners."
@@ -538,7 +538,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_ui.py",
-        "line": 545,
+        "line": 548,
         "anchor": "def _open_catalog(expected, **query):"
       },
       "note": "Independent platform entry preserves synchronous ActivateWindow and the sole plugin directory renderer without importing that renderer. Saved legacy management URL compatibility remains."
@@ -670,7 +670,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/paths.py",
-        "line": 48,
+        "line": 59,
         "anchor": "class ProfileBinding:"
       },
       "note": "Reviewed responsibility declaration: Sticky profile binding; retired A binding does not revive after A-B-A. Not a runtime test result."
@@ -1294,7 +1294,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_osd.py",
-        "line": 123,
+        "line": 124,
         "anchor": "def notify(self, sender, method):"
       },
       "note": "The resident listener filters the sender and gesture before scheduling work on its owner."
@@ -1306,7 +1306,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_osd.py",
-        "line": 75,
+        "line": 76,
         "anchor": "class StockOSD:"
       },
       "note": "The existing service hosts the OSD. Player commands use stock APIs."
@@ -1318,7 +1318,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_osd.py",
-        "line": 448,
+        "line": 449,
         "anchor": "def _open_tracks(self, kind, token):"
       },
       "note": "The track chooser publishes just the current snapshot and page, preserving actual indices."
@@ -1330,7 +1330,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/osd_playback.py",
-        "line": 53,
+        "line": 58,
         "anchor": "binding, _, call = capture_transport()"
       },
       "note": "A saved command captures its profile and live request before a confirmation dialog."
@@ -1342,7 +1342,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/skin.bobbi.cinema/1080p/Includes_OSD.xml",
-        "line": 427,
+        "line": 438,
         "anchor": "<onclick>NotifyAll(bobbi.osd,BobbiPick.$PARAM[slot].$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</onclick>"
       },
       "note": "A track button returns a bounded slot and visit to the resident monitor."
@@ -1390,7 +1390,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_standard_osd.py",
-        "line": 274,
+        "line": 275,
         "anchor": "def test_stream_popover_page_find_clear_and_choose_use_original_indices(pad):"
       },
       "note": "Static test mapping only. Execution and device acceptance require independent evidence."
@@ -1678,7 +1678,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/osd_playback.py",
-        "line": 32,
+        "line": 37,
         "anchor": "def run(bobbi_osd):"
       },
       "note": "Saved actions compare visit and player before and after the dialog. No retry on uncertain delivery."
@@ -1702,7 +1702,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_standard_osd.py",
-        "line": 198,
+        "line": 199,
         "anchor": "def test_old_transport_cannot_control_new_scope(pad, change):"
       },
       "note": "Static test mapping only. Execution and device acceptance require independent evidence."
@@ -1714,7 +1714,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_standard_osd.py",
-        "line": 315,
+        "line": 316,
         "anchor": "def test_late_or_stale_track_never_applies_or_closes_another_dialog(pad, change):"
       },
       "note": "Static test mapping only. Execution and device acceptance require independent evidence."
@@ -1834,7 +1834,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/paths.py",
-        "line": 25,
+        "line": 24,
         "anchor": "def installation_root():"
       },
       "note": "The active program, recovery lock and downgrade floor follow Kodi masterprofile."
@@ -1906,7 +1906,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_plugin_invoker.py",
-        "line": 567,
+        "line": 568,
         "anchor": "def test_repeated_plugin_entry(case, tmp_path):"
       },
       "note": "Candidate mapping. See the execution record for actual results."
@@ -1990,7 +1990,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/remote_setup.py",
-        "line": 102,
+        "line": 111,
         "anchor": "def show(dialog, host):"
       },
       "note": "Guide the remote through supported Kodi controls and re-read explicit service changes."

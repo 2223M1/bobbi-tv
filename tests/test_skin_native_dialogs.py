@@ -66,11 +66,13 @@ def test_detailed_select_thumbnail_label_and_checkmark_never_overlap():
     group, = [g for g in root.findall(".//control[@type='group']") if g.findall("control[@type='label']")]
     label_right = int(group.findtext('left')) + 88 + max(
         int(node.findtext('width')) for node in group.findall('control'))
-    check = next(node for node in root.findall('definition/control')
-                 if node.findtext('visible') == 'ListItem.IsSelected')
-    check_left = int(check.findtext('left'))
-    assert label_right < check_left
-    assert check_left + int(check.findtext('width')) <= 744
+    checks = [node for node in root.findall('definition/control')
+              if 'ListItem.IsSelected' in node.findtext('visible','')]
+    assert len(checks) == 2
+    for check in checks:
+        check_left = int(check.findtext('left'))
+        assert label_right < check_left
+        assert check_left + int(check.findtext('width')) <= 744
 
 
 @pytest.mark.parametrize('name', ['SelectRow', 'SelectRowDetailed'])

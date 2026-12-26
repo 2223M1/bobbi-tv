@@ -436,13 +436,16 @@ _GLASS_WINDOWS = frozenset((
     10116,  # DialogPlayerProcessInfo
     10123,  # OSDVideoSettings (DialogSettings)
     10124,  # OSDAudioSettings (DialogSettings)
+    10125,  # VideoOSDBookmarks
     10126,  # FileBrowser
     10140,  # DialogAddonSettings
+    10145,  # DialogSlider
     10147,  # DialogTextViewer
     10159,  # OSDSubtitleSettings (DialogSettings)
     10502,  # MyMusicNav
     10821,  # MyGames
     11114,  # custom_OptionsDialog
+    11115,  # custom_PlaySpeed
     11116,  # custom_1116_VS10
     11142,  # Custom_1142_OSD_Cast
     11144,  # Custom_1144_OSD_subtitles

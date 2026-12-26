@@ -1,0 +1,165 @@
+"""Living-room layout checks, in the skin's 1920×1080 design coordinates.
+
+References: the tvOS chapters of Apple's HIG Layout, Accessibility, Materials
+and Focus and selection. These are measurable bounds for our Kodi adaptation,
+not a certification of an Apple framework or pixel identity on physical TVs.
+"""
+from itertools import combinations
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+import pytest
+
+ADDONS = Path(__file__).resolve().parents[1]/'addons'
+SKIN = ADDONS/'skin.bobbi.cinema/1080p'
+PICKERS = ADDONS/'plugin.video.bobbi/resources/skins/Default/1080i'
+SOURCE = ADDONS/'script.module.bobbi.platform/resources/skins/Default/1080i/source-picker.xml'
+LEFT, TOP, RIGHT, BOTTOM = 80, 60, 1840, 1020
+
+
+def control(root, control_id):
+    item = root.find(f".//control[@id='{control_id}']")
+    assert item is not None, control_id
+    return item
+
+
+def bounds(item, origin=(0, 0), *, target=False):
+    x, y = origin
+    hit = item.find('hitrect') if target else None
+    if hit is not None:
+        left, top, w, h = [int(hit.get(k)) for k in ('x', 'y', 'w', 'h')]
+    else:
+        left, top, w, h = [int(item.findtext(k, '0')) for k in ('left', 'top', 'width', 'height')]
+    return x+left, y+top, x+left+w, y+top+h
+
+
+def within(frame, minimum=0):
+    x, y, right, bottom = frame
+    assert LEFT <= x < right <= RIGHT and TOP <= y < bottom <= BOTTOM, frame
+    assert min(right-x, bottom-y) >= minimum, frame
+
+
+def separate(rectangles):
+    for a, b in combinations(rectangles, 2):
+        assert a[2] <= b[0] or a[0] >= b[2] or a[3] <= b[1] or a[1] >= b[3], (a,b)
+
+
+def test_legible_typescale_within_original_arm_face_budget():
+    fonts = list(ET.parse(SKIN/'Font.xml').iter('font'))
+    sizes = {f.findtext('name'):int(f.findtext('size')) for f in fonts}
+    assert min(sizes.values()) >= 23
+    assert min(sizes[k] for k in ('Body26','Nav29','Plot26','Label28','Head30','RailTitle30')) >= 29
+    assert len({(f.findtext('filename'), f.findtext('size')) for f in fonts}) <= 20
+
+
+def test_add_source_and_shared_sidebar_place_content_inside_the_safe_area():
+    dialog = ET.parse(SOURCE)
+    base = ET.parse(SKIN/'Includes.xml')
+    for c in (control(dialog,9800),control(dialog,9810),control(dialog,9820)):
+        within(bounds(c), 66)
+    first = control(dialog,9800)
+    assert first.findtext('onright') == '9810' and control(dialog,9810).findtext('onleft') == '9800'
+    for c in dialog.findall('controls/control[@type="label"]'):
+        within(bounds(c))
+    for c in base.findall(".//control[@id='9701']") + base.findall(".//control[@id='9730']"):
+        within(bounds(c), 56)
+    for content in (dialog, base):
+        for group in content.findall(".//control[@type='image']"):
+            if (group.findtext('texture') or '').endswith('sidebar-classic.png'):
+                # The sheet bleeds two points. The focused item can grow by 2%.
+                assert int(group.findtext('left')) + 10 - 4 >= LEFT
+
+
+@pytest.mark.parametrize('name', ['source_select.xml','source_select_direct.xml','source_pack_select.xml'])
+def test_source_controls_have_room_for_focus_and_a_local_frame(name):
+    root = ET.parse(PICKERS/name)
+    assert root.find("controls/include[.='BobbiPickerClock']") is not None
+    grid = control(root,1000)
+    within(bounds(grid))
+    assert min(int(grid.find(kind).get('height')) for kind in ('itemlayout','focusedlayout')) >= 66
+    if name == 'source_pack_select.xml':
+        return
+    filters = control(root, 1400)
+    owner = next(p for p in root.iter('control') if filters in list(p))
+    rectangles = [bounds(control(root,1300)), bounds(filters, bounds(owner)[:2])]
+    if name == 'source_select.xml':
+        rectangles.append(bounds(control(root,1500)))
+    for r in rectangles:
+        within(r, 66)
+    separate([*rectangles, bounds(grid)])
+
+
+def test_checkmarks_remain_distinct_in_both_multiselect_focus_states():
+    includes = ET.parse(SKIN/'Includes_Dialogs.xml')
+    pane = includes.find("include[@name='BobbiSelectSheet']")
+    box = next(g for g in pane.iter('control') if g.find("control[@id='3']") is not None)
+    origin = (1920-int(box.findtext('width'))-int(box.findtext('right')),0)
+    footer = bounds(control(pane,9000), origin)
+    within(footer, 66)
+    for number, name in ((3, 'SelectRow'), (6, 'SelectRowDetailed')):
+        rows = control(pane,number)
+        within(bounds(rows,origin))
+        separate([bounds(rows,origin),footer])
+        assert int(rows.find('itemlayout').get('height')) >= 66
+        assert rows.findtext('ondown') == '9000'
+        template = includes.find(f"include[@name='{name}']")
+        ticks = [c for c in template.iter('control') if c.findtext('texture','').endswith('/checkmark.png')]
+        assert len(ticks) == 2 and {c.find('texture').get('colordiffuse') for c in ticks} == {'ok','on_focus'}
+        assert all('ListItem.IsSelected' in c.findtext('visible','') for c in ticks)
+
+
+@pytest.mark.parametrize('caption_shift', [0, -140])
+def test_native_transport_targets_and_caption_space(caption_shift):
+    page = ET.parse(SKIN/'VideoOSD.xml')
+    targets = []
+    for cid in (600, 700, 710, 720, 87):
+        action = control(page, cid)
+        rect = bounds(action, (0,caption_shift))
+        within(rect,66)
+        targets.append(rect)
+        if caption_shift:
+            assert rect[-1] <= 850
+        if cid != 87:
+            layout = action.find('itemlayout')
+            assert min(int(layout.get(k)) for k in ('width','height')) >= 66
+    separate(targets)
+    assert control(page,87).findtext('onup') == '700'
+    assert control(page,87).findtext('ondown') == '600'
+    within(bounds(control(page,9651)))
+
+
+def test_slider_hit_rectangle_preserves_a_thin_visual_track():
+    panel = ET.parse(SKIN/'DialogSlider.xml')
+    slider = control(panel,11)
+    assert int(slider.findtext('height')) < 30
+    for y in (804,644):
+        within(bounds(slider,(360,y),target=True),66)
+
+
+def test_personal_grid_card_spacing_and_scroll_viewport():
+    dialog = ET.parse(SKIN/'Includes_Dialogs.xml')
+    home = ET.parse(SKIN/'Custom_1197_BobbiPersonal.xml')
+    within(bounds(control(home,9100)))
+    panes = [dialog.find("include[@name='PersonalPosterPanel']/definition/control"),control(home,9205),control(home,9207)]
+    for p, w, h in zip(panes,(200,200,440),(300,300,220)):
+        pitch = int(p.find('itemlayout').get('width'))
+        rows = int(p.find('itemlayout').get('height'))
+        columns = int(p.findtext('width'))//pitch
+        assert pitch-w >= 40 and rows-h >= 100
+        start = int(p.findtext('left'))+20
+        assert start+(columns-1)*pitch+w <= RIGHT
+        assert int(p.findtext('top'))+int(p.findtext('height')) <= BOTTOM
+
+
+def test_inline_detail_tabs_and_player_sheets_clear_control_rows():
+    detail = ET.parse(SKIN/'DialogVideoInfo.xml')
+    actions = bounds(control(detail,9000))
+    within(actions, 66)
+    for number in (50, 9880):
+        _, top, _, bottom = bounds(control(detail,number))
+        assert actions[3] < top < bottom <= BOTTOM
+    for name in ('VideoOSDBookmarks.xml','custom_PlaySpeed.xml','DialogSlider.xml'):
+        view = ET.parse(SKIN/name)
+        assert view.find('controls/include[.="LGBarrierModal"]') is not None
+        assert view.find(".//include[@content='BobbiModalFace']") is not None
+        assert view.find(".//animation[@condition='VideoPlayer.SubtitlesEnabled']") is not None

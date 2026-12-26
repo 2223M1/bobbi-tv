@@ -4,19 +4,14 @@
   <coordinates><left>360</left><top>804</top></coordinates>
   <depth>DepthOSD</depth>
   <include content="PanelOpen"><param name="slide">0,16</param></include>
+  <animation effect="slide" end="0,-160" time="0" condition="VideoPlayer.SubtitlesEnabled">Conditional</animation>
   <controls>
+    <include>LGBarrierModal</include>
     <control type="image">
       <left>-44</left><top>-44</top><width>1288</width><height>284</height>
       <texture border="64">bobbi/glass/modal-shadow.png</texture>
     </control>
-    <control type="image">
-      <left>0</left><top>0</top><width>1200</width><height>196</height>
-      <texture colordiffuse="$VAR[BobbiMattePanelColor]" border="46">bobbi/glass/modal-glass.png</texture>
-    </control>
-    <control type="image">
-      <left>0</left><top>0</top><width>1200</width><height>196</height>
-      <texture colordiffuse="glass_rim" border="46">bobbi/glass/modal-glass-rim.png</texture>
-    </control>
+    <include content="BobbiModalFace"><param name="w">1200</param><param name="h">196</param></include>
     <control type="label" id="10">
       <left>48</left><top>28</top><width>760</width><height>44</height>
       <font>Head30</font><textcolor>text</textcolor><aligny>center</aligny>
@@ -27,6 +22,7 @@
     </control>
     <control type="slider" id="11">
       <left>48</left><top>98</top><width>1104</width><height>20</height>
+      <hitrect x="48" y="75" w="1104" h="66" />
       <texturesliderbar border="7">bobbi/glass/osd-scrubber-track.png</texturesliderbar>
       <textureslidernib colordiffuse="D9FFFFFF">bobbi/glass/circle-128.png</textureslidernib>
       <textureslidernibfocus colordiffuse="FFFFFFFF">bobbi/glass/circle-128.png</textureslidernibfocus>

@@ -174,7 +174,7 @@
       <font>RailTitle30</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
     </control>
     <control type="panel" id="9300">
-      <left>50</left><top>454</top><width>1820</width><height>626</height>
+      <left>50</left><top>454</top><width>1820</width><height>566</height>
       <orientation>vertical</orientation>
       <include>ListMotion</include>
       <preloaditems>2</preloaditems>
@@ -183,13 +183,13 @@
       <onleft condition="Skin.HasSetting(BobbiNavTopBar)">noop</onleft>
       <onright>noop</onright>
       <ondown>noop</ondown>
-      <itemlayout width="260" height="364">
+      <itemlayout width="260" height="400">
         <control type="group">
           <left>30</left><top>16</top>
           <include content="PosterArt"><param name="w">200</param><param name="h">300</param><param name="captionwidth">168</param></include>
         </control>
       </itemlayout>
-      <focusedlayout width="260" height="364">
+      <focusedlayout width="260" height="400">
         <control type="group">
           <left>30</left><top>16</top>
           <control type="group">

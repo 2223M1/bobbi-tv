@@ -600,6 +600,7 @@ def test_only_manifest_listed_dialog_receives_its_own_modal_frame(qualified_rend
     (10116, 'DialogPlayerProcessInfo.xml'), (10126, 'FileBrowser.xml'),
     (10140, 'DialogAddonSettings.xml'), (10147, 'DialogTextViewer.xml'),
     (11144, 'Includes_OSD.xml'), (11145, 'Includes_OSD.xml'),
+    (10125, 'VideoOSDBookmarks.xml'), (11115, 'custom_PlaySpeed.xml'), (10145, 'DialogSlider.xml'),
 ])
 def test_material_and_capture_share_a_layer_and_fallback_is_exclusive(qualified_renderer, dialog, source):
     from pathlib import Path

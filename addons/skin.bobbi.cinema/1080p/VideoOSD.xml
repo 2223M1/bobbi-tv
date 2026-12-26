@@ -20,21 +20,7 @@
     <control type="group">
       <visible>![Window.IsVisible(1144) | Window.IsVisible(1145) | Window.IsVisible(1114) | Window.IsVisible(1115) | Window.IsVisible(1116) | Window.IsVisible(shutdownmenu) | Window.IsVisible(PlayerProcessInfo) | Window.IsVisible(OSDSubtitleSettings) | Window.IsVisible(OSDAudioSettings) | Window.IsVisible(OSDVideoSettings) | Window.IsVisible(VideoBookmarks) | Window.IsVisible(SliderDialog)]</visible>
       <include>FadeVisible</include>
-      <include content="OSDScrim">
-        <param name="top">480</param><param name="visible">!VideoPlayer.SubtitlesEnabled</param>
-      </include>
-      <!-- With captions, shade the controls and fade out before the subtitle baseline. -->
-      <control type="group" id="9653">
-        <visible>VideoPlayer.SubtitlesEnabled</visible>
-        <control type="image">
-          <left>0</left><top>100</top><width>1920</width><height>630</height>
-          <texture>bobbi/glass/scrim-bottom.png</texture>
-        </control>
-        <control type="image">
-          <left>0</left><top>730</top><width>1920</width><height>330</height>
-          <texture flipy="true">bobbi/glass/scrim-bottom.png</texture>
-        </control>
-      </control>
+      <include content="OSDScrim"><param name="top">480</param></include>
 
       <!-- Top scrim + on-device AM/PM Liquid Glass clock pill @ right=1840 -->
       <control type="image">
@@ -46,10 +32,10 @@
         <visible>Player.HasVideo + !String.IsEmpty(Window(Home).Property(Bobbi.Next.Label)) + [String.IsEqual(Window(Home).Property(Bobbi.Next.State),ready) | String.IsEqual(Window(Home).Property(Bobbi.Next.State),preparing) | String.IsEqual(Window(Home).Property(Bobbi.Next.State),needs_selection)]</visible>
         <include content="GlassCapsule">
           <param name="optics">bobbi/glass/lg-osd-pill.png</param>
-          <param name="x">80</param><param name="y">46</param><param name="w">520</param><param name="h">52</param>
+          <param name="x">80</param><param name="y">60</param><param name="w">520</param><param name="h">52</param>
         </include>
         <control type="label" id="9651">
-          <left>104</left><top>46</top><width>472</width><height>52</height>
+          <left>104</left><top>60</top><width>472</width><height>52</height>
           <label>$INFO[Window(Home).Property(Bobbi.Next.Label)]</label>
           <font>NavClock20</font><textcolor>F2F5F5F7</textcolor><align>left</align><aligny>center</aligny>
           <scroll>false</scroll>
@@ -58,10 +44,10 @@
 
       <include content="GlassCapsule">
         <param name="optics">bobbi/glass/lg-osd-pill.png</param>
-        <param name="x">1684</param><param name="y">46</param><param name="w">156</param><param name="h">52</param>
+        <param name="x">1684</param><param name="y">60</param><param name="w">156</param><param name="h">52</param>
       </include>
       <control type="label">
-        <left>1684</left><top>46</top><width>156</width><height>52</height>
+        <left>1684</left><top>60</top><width>156</width><height>52</height>
         <label>$VAR[BobbiTimeAMPM]</label>
         <font>NavClock20</font><textcolor>FFFFFFFF</textcolor><align>center</align><aligny>center</aligny>
       </control>
@@ -82,7 +68,7 @@
         </control>
 
         <control type="list" id="700">
-          <left>1536</left><top>758</top><width>160</width><height>64</height>
+          <left>1520</left><top>758</top><width>160</width><height>66</height>
           <orientation>horizontal</orientation>
           <scrolltime>0</scrolltime>
           <onup>noop</onup>
@@ -90,11 +76,11 @@
           <ondown condition="!Player.SeekEnabled">720</ondown>
           <onleft>noop</onleft>
           <onright>710</onright>
-          <itemlayout width="80" height="64">
-            <include content="RoundItem"><param name="list">700</param><param name="size">64</param><param name="glyph">28</param><param name="pad">18</param></include>
+          <itemlayout width="80" height="66">
+            <include content="RoundItem"><param name="list">700</param><param name="size">66</param><param name="glyph">28</param><param name="pad">19</param></include>
           </itemlayout>
-          <focusedlayout width="80" height="64">
-            <include content="RoundItem"><param name="list">700</param><param name="size">64</param><param name="glyph">28</param><param name="pad">18</param><param name="focused">true</param></include>
+          <focusedlayout width="80" height="66">
+            <include content="RoundItem"><param name="list">700</param><param name="size">66</param><param name="glyph">28</param><param name="pad">19</param><param name="focused">true</param></include>
           </focusedlayout>
           <content>
             <item>
@@ -111,7 +97,7 @@
         </control>
 
         <control type="list" id="710">
-          <left>1696</left><top>758</top><width>160</width><height>64</height>
+          <left>1680</left><top>758</top><width>160</width><height>66</height>
           <orientation>horizontal</orientation>
           <scrolltime>0</scrolltime>
           <onup>noop</onup>
@@ -119,11 +105,11 @@
           <ondown condition="!Player.SeekEnabled">720</ondown>
           <onleft>700</onleft>
           <onright>noop</onright>
-          <itemlayout width="80" height="64">
-            <include content="RoundItem"><param name="list">710</param><param name="size">64</param><param name="glyph">28</param><param name="pad">18</param></include>
+          <itemlayout width="80" height="66">
+            <include content="RoundItem"><param name="list">710</param><param name="size">66</param><param name="glyph">28</param><param name="pad">19</param></include>
           </itemlayout>
-          <focusedlayout width="80" height="64">
-            <include content="RoundItem"><param name="list">710</param><param name="size">64</param><param name="glyph">28</param><param name="pad">18</param><param name="focused">true</param></include>
+          <focusedlayout width="80" height="66">
+            <include content="RoundItem"><param name="list">710</param><param name="size">66</param><param name="glyph">28</param><param name="pad">19</param><param name="focused">true</param></include>
           </focusedlayout>
           <content>
             <item>
@@ -142,19 +128,25 @@
         <!-- Full-Width on-device Liquid Glass Scrubber (x=80..1840, w=1760, top=842) -->
         <include content="OSDProgress"><param name="top">842</param></include>
 
-        <!-- Seek trigger button (contract 87) -->
+        <!-- The focus ring follows the thin timeline. The hit area includes
+             the times and seek hint, with a gap to both button rows. -->
+        <control type="image">
+          <left>80</left><top>836</top><width>1760</width><height>26</height>
+          <texture border="13">bobbi/glass/osd-scrubber-focus.png</texture>
+          <visible>Control.HasFocus(87)</visible>
+        </control>
         <control type="button" id="87">
-          <left>74</left><top>836</top><width>1772</width><height>26</height>
+          <left>80</left><top>830</top><width>1760</width><height>66</height>
           <label />
           <onclick condition="!$EXP[StockOSD]">RunScript(plugin.video.bobbi,bobbi_osd=seek)</onclick>
           <onclick condition="$EXP[StockOSD]">NotifyAll(bobbi.osd,BobbiTap.seek.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
           <enable>Player.SeekEnabled</enable>
           <texturenofocus />
-          <texturefocus border="13">bobbi/glass/osd-scrubber-focus.png</texturefocus>
+          <texturefocus>-</texturefocus>
           <onleft condition="$EXP[StockOSD]">NotifyAll(bobbi.osd,BobbiTap.seek_back.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onleft>
-          <onright condition="$EXP[StockOSD]">NotifyAll(bobbi.osd,BobbiTap.seek_forward.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onright>
+          <onright condition="$EXP[StockOSD]">NotifyAll(bobbi.osd,BobbiTap.step_forward.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onright>
           <onleft condition="!$EXP[StockOSD]">RunScript(plugin.video.bobbi,bobbi_osd=seek_back)</onleft>
-          <onright condition="!$EXP[StockOSD]">RunScript(plugin.video.bobbi,bobbi_osd=seek_forward)</onright>
+          <onright condition="!$EXP[StockOSD]">RunScript(plugin.video.bobbi,bobbi_osd=step_forward)</onright>
           <onup>700</onup>
           <ondown>600</ondown>
         </control>
@@ -171,9 +163,9 @@
           <visible>String.IsEqual(Window(Home).Property(Bobbi.OSD.Preparing),true)</visible>
         </control>
 
-        <!-- Bottom Row Left (y=924, h=64): Kodi Transport (contract 600: 6 fixed slots, play at index 2) -->
+        <!-- Bottom Row Left (y=922, h=66): Kodi Transport (contract 600: 6 fixed slots, play at index 2) -->
         <control type="list" id="600">
-          <left>80</left><top>924</top><width>456</width><height>64</height>
+          <left>88</left><top>922</top><width>456</width><height>66</height>
           <orientation>horizontal</orientation>
           <scrolltime>0</scrolltime>
           <onup condition="Player.SeekEnabled">87</onup>
@@ -181,11 +173,11 @@
           <ondown>noop</ondown>
           <onleft>noop</onleft>
           <onright>720</onright>
-          <itemlayout width="76" height="64">
-            <include content="RoundItem"><param name="list">600</param><param name="size">64</param><param name="glyph">28</param><param name="pad">18</param></include>
+          <itemlayout width="76" height="66">
+            <include content="RoundItem"><param name="list">600</param><param name="size">66</param><param name="glyph">28</param><param name="pad">19</param></include>
           </itemlayout>
-          <focusedlayout width="76" height="64">
-            <include content="RoundItem"><param name="list">600</param><param name="size">64</param><param name="glyph">28</param><param name="pad">18</param><param name="focused">true</param></include>
+          <focusedlayout width="76" height="66">
+            <include content="RoundItem"><param name="list">600</param><param name="size">66</param><param name="glyph">28</param><param name="pad">19</param><param name="focused">true</param></include>
           </focusedlayout>
           <content>
             <item>
@@ -232,7 +224,7 @@
 
         <!-- Five complete actions, with the final capsule ending on the scrubber margin. -->
         <control type="list" id="720">
-          <left>572</left><top>924</top><width>1280</width><height>64</height>
+          <left>560</left><top>922</top><width>1280</width><height>66</height>
           <orientation>horizontal</orientation>
           <include>ListMotion</include>
           <onup condition="Player.SeekEnabled">87</onup>
@@ -240,11 +232,11 @@
           <ondown>noop</ondown>
           <onleft>600</onleft>
           <onright>noop</onright>
-          <itemlayout width="256" height="64">
-            <include content="ChipItem"><param name="w">244</param><param name="labelWidth">162</param><param name="list">720</param></include>
+          <itemlayout width="256" height="66">
+            <include content="ChipItem"><param name="w">244</param><param name="h">66</param><param name="labelWidth">162</param><param name="list">720</param></include>
           </itemlayout>
-          <focusedlayout width="256" height="64">
-            <include content="ChipItem"><param name="w">244</param><param name="labelWidth">162</param><param name="list">720</param><param name="focused">true</param></include>
+          <focusedlayout width="256" height="66">
+            <include content="ChipItem"><param name="w">244</param><param name="h">66</param><param name="labelWidth">162</param><param name="list">720</param><param name="focused">true</param></include>
           </focusedlayout>
           <content>
             <item>

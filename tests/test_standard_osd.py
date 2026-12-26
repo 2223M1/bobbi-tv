@@ -177,12 +177,13 @@ def test_actual_owner_boot_has_zero_idle_reads_and_no_private_method_or_worker(p
 
 def test_yatse_transport_and_supported_tempo_cycle_no_pause_side_effect(pad):
     pad.open()
-    for action in ('toggle_pause', 'seek_back', 'seek_forward', 'audio_delay', 'subtitle_delay',
+    for action in ('toggle_pause', 'seek_back', 'step_forward', 'seek_forward', 'audio_delay', 'subtitle_delay',
                    'tempo', 'tempo', 'tempo', 'stop'):
         pad.tap(action)
     assert pad.actions == [
         ('Player.PlayPause', dict(playerid=1, play=False)),
         ('Player.Seek', dict(playerid=1, value={'seconds': -10})),
+        ('Player.Seek', dict(playerid=1, value={'seconds': 10})),
         ('Player.Seek', dict(playerid=1, value={'seconds': 30})),
         'Action(AudioDelay)', 'Action(SubtitleDelay)',
         *[('Player.SetTempo', dict(playerid=1, tempo=v)) for v in (1.25, 1.5, 1.)],
@@ -190,7 +191,7 @@ def test_yatse_transport_and_supported_tempo_cycle_no_pause_side_effect(pad):
     pad.state.paused = True
     pad.tap('tempo')
     pad.tap('toggle_pause')
-    assert len(pad.actions) == 10 and pad.actions[-1][1]['play'] is True
+    assert len(pad.actions) == 11 and pad.actions[-1][1]['play'] is True
 
 
 @pytest.mark.parametrize('change', ['account', 'file', 'tag', 'profile', 'replacement', 'retired',

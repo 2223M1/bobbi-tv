@@ -289,15 +289,15 @@ def test_glass26_concentric_corners_and_liquid_glass_translucency():
     # Outside stage whisper dim (<= 10% alpha, never 50% blackout)
     dim = sidenav.find("control[@type='image']/texture")
     assert int(dim.get('colordiffuse')[:2], 16) <= 0x20
-    # Concentric 10 px inset: 320x72 focus capsule @ x=45 inside 340x1010 sidebar @ (35, 35)
+    # Leave 10 points of material on each side and at least 80 to the screen edge.
     fills = [c for c in sidenav.findall("control[@id='9700']/control[@type='image']")
              if c.findtext('texture') in ('bobbi/glass/sidebar-fill.png', 'bobbi/glass/sidebar-classic.png')]
     assert len(fills) == 2
     for fill in fills:
         assert (fill.findtext('left'), fill.findtext('top'),
-                fill.findtext('width'), fill.findtext('height')) == ('35', '35', '340', '1010')
+                fill.findtext('width'), fill.findtext('height')) == ('78', '50', '340', '980')
     grouplist = sidenav.find("control[@id='9700']/control[@id='9701']")
-    assert (grouplist.findtext('left'), grouplist.findtext('width')) == ('45', '320')
+    assert (grouplist.findtext('left'), grouplist.findtext('width')) == ('88', '320')
     row = includes.find("include[@name='SideNavSpaceRow']/definition/control[@type='group']")
     assert (row.findtext('width'), row.findtext('height')) == ('320', '76')
     pill = next(c for c in row.findall("control[@type='image']") if c.findtext('texture') == 'bobbi/glass/pill-320x72.png')
@@ -448,12 +448,12 @@ def test_personal_page_replicates_glass_library_1to1_and_migrates_settings_out()
     personal = ET.parse(SKIN / '1080p/Custom_1197_BobbiPersonal.xml').getroot()
     raw = (SKIN / '1080p/Custom_1197_BobbiPersonal.xml').read_text(encoding='utf-8')
     rail = personal.find(".//control[@id='9100']")
-    assert (rail.findtext('left'), rail.findtext('top'), rail.findtext('width')) == ('46', '161', '318')
+    assert (rail.findtext('left'), rail.findtext('top'), rail.findtext('width')) == ('80', '158', '318')
     # Right 6-column 200x300 poster grid starts at x=420+20=440..1840, y=142+18=160
     dialogs = ET.parse(SKIN / '1080p/Includes_Dialogs.xml').getroot()
     p_panel = dialogs.find("include[@name='PersonalPosterPanel']/definition/control")
     assert (p_panel.findtext('left'), p_panel.findtext('top'), p_panel.findtext('width')) == ('420', '142', '1440')
-    assert p_panel.find('itemlayout').attrib == {'width': '240', 'height': '364'}
+    assert p_panel.find('itemlayout').attrib == {'width': '240', 'height': '400'}
     # Top-left Library capsule enabled (< [stack 我的])
     assert personal.find(".//include[@content='TopBar']/param[@name='library_pill']").get('value') == 'true'
     # System/skin/power modals stay out of Personal; Accounts Center, FileManager & Wizard live in Personal per SETTINGS_IA.md

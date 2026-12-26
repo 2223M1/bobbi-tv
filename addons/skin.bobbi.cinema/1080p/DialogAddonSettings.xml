@@ -65,7 +65,7 @@
         <onleft>5</onleft><onright>9000</onright><onback>5</onback>
       </control>
       <control type="textbox" id="6">
-        <left>512</left><top>750</top><width>1012</width><height>96</height>
+        <left>512</left><top>750</top><width>1012</width><height>100</height>
         <font>Meta22</font><textcolor>$VAR[BobbiPanelCaption]</textcolor>
         <autoscroll delay="5000" time="2000" repeat="6000">ControlGroup(5).HasFocus</autoscroll>
       </control>

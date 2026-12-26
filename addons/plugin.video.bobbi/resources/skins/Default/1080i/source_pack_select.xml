@@ -25,7 +25,7 @@
     <include condition="Skin.HasSetting(BobbiLiquidGlassEnabled) | Skin.HasSetting(BobbiLiquidGlassAuto)">BobbiPickerClock</include>
 
     <control type="label">
-      <left>360</left><top>46</top><width>1200</width><height>64</height>
+      <left>360</left><top>60</top><width>1200</width><height>64</height>
       <label>$INFO[Window().Property(pack.heading)]</label>
       <font>SettingsTitle50</font><textcolor>FF989DA8</textcolor>
       <align>center</align><aligny>center</aligny>

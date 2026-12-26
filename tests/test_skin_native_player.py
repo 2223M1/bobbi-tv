@@ -234,9 +234,10 @@ def test_dialog_seekbar_only_shows_in_fullscreen_playback_or_visualisation():
 
 def test_subtitles_have_a_clear_lower_lane_and_seek_keys_keep_the_live_visit():
     root = document('VideoOSD.xml')
-    scrim = root.find(".//include[@content='OSDScrim']")
-    assert scrim.findtext("param[@name='visible']") == '!VideoPlayer.SubtitlesEnabled'
-    shade = control(root, 9653)
+    assert root.find(".//include[@content='OSDScrim']") is not None
+    scrim = document('Includes_OSD.xml').find("include[@name='OSDScrim']/definition")
+    assert scrim.findtext('control/visible') == '!VideoPlayer.SubtitlesEnabled'
+    shade = control(scrim, 9653)
     assert shade.findtext('visible') == 'VideoPlayer.SubtitlesEnabled'
     upper, lower = shade.findall('control')
     assert int(upper.findtext('top')) + int(upper.findtext('height')) == int(lower.findtext('top'))
@@ -250,7 +251,7 @@ def test_subtitles_have_a_clear_lower_lane_and_seek_keys_keep_the_live_visit():
     pitch = int(chips.find('itemlayout').get('width'))
     assert int(chips.findtext('width')) == 5 * pitch
     assert int(chips.findtext('top')) + int(chips.findtext('height')) - 140 <= 850
-    for key, action in (('onleft', 'seek_back'), ('onright', 'seek_forward')):
+    for key, action in (('onleft', 'seek_back'), ('onright', 'step_forward')):
         handlers = control(tray, 87).findall(key)
         assert [h.get('condition') for h in handlers] == ['$EXP[StockOSD]', '!$EXP[StockOSD]']
         assert handlers[0].text == f'NotifyAll(bobbi.osd,BobbiTap.{action}.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])'

@@ -180,7 +180,7 @@
       </control>
       <include>LGBarrierModal</include>
       <control type="group">
-        <right>0</right><top>0</top><width>$PARAM[width]</width><height>1080</height>
+        <right>48</right><top>0</top><width>$PARAM[width]</width><height>1080</height>
         <include content="PanelOpen"><param name="slide">48,0</param></include>
         <control type="image">
           <left>-32</left><top>-28</top><width>900</width><height>1136</height>
@@ -313,7 +313,12 @@
       <control type="image">
         <left>692</left><top>29</top><width>28</width><height>28</height>
         <texture colordiffuse="ok">bobbi/glass/icons/checkmark.png</texture>
-        <visible>ListItem.IsSelected</visible>
+        <visible>ListItem.IsSelected + ![$PARAM[focused] + Control.HasFocus($PARAM[list])]</visible>
+      </control>
+      <control type="image">
+        <left>692</left><top>29</top><width>28</width><height>28</height>
+        <texture colordiffuse="on_focus">bobbi/glass/icons/checkmark.png</texture>
+        <visible>ListItem.IsSelected + $PARAM[focused] + Control.HasFocus($PARAM[list])</visible>
       </control>
     </definition>
   </include>
@@ -323,14 +328,14 @@
     <control type="group">
       <include content="SheetShell"><param name="width">840</param><param name="headingid">1</param></include>
       <control type="group">
-        <right>0</right><top>0</top><width>840</width><height>1080</height>
+        <right>48</right><top>0</top><width>840</width><height>1080</height>
         <include content="PanelOpen"><param name="slide">48,0</param></include>
         <control type="label" id="2">
           <left>48</left><top>116</top><width>744</width><height>32</height>
           <font>Meta22</font><textcolor>$VAR[BobbiPanelCaption]</textcolor><aligny>center</aligny>
         </control>
         <control type="list" id="3">
-          <left>48</left><top>168</top><width>744</width><height>784</height>
+          <left>48</left><top>156</top><width>744</width><height>784</height>
           <orientation>vertical</orientation>
           <include>ListMotion</include>
           <pagecontrol>61</pagecontrol>
@@ -340,7 +345,7 @@
           <focusedlayout width="744" height="86"><include content="SelectRow"><param name="focused">true</param></include></focusedlayout>
         </control>
         <control type="list" id="6">
-          <left>48</left><top>168</top><width>744</width><height>784</height>
+          <left>48</left><top>156</top><width>744</width><height>784</height>
           <orientation>vertical</orientation>
           <include>ListMotion</include>
           <pagecontrol>62</pagecontrol>
@@ -350,7 +355,7 @@
           <focusedlayout width="744" height="112"><include content="SelectRowDetailed"><param name="focused">true</param></include></focusedlayout>
         </control>
         <control type="scrollbar" id="61">
-          <left>804</left><top>172</top><width>4</width><height>776</height>
+          <left>804</left><top>160</top><width>4</width><height>776</height>
           <orientation>vertical</orientation>
           <showonepage>false</showonepage>
           <visible>Control.IsVisible(3)</visible>
@@ -360,7 +365,7 @@
           <onleft>3</onleft><onright>9000</onright><onback>3</onback>
         </control>
         <control type="scrollbar" id="62">
-          <left>804</left><top>172</top><width>4</width><height>776</height>
+          <left>804</left><top>160</top><width>4</width><height>776</height>
           <orientation>vertical</orientation>
           <showonepage>false</showonepage>
           <visible>Control.IsVisible(6)</visible>
@@ -370,7 +375,7 @@
           <onleft>6</onleft><onright>9000</onright><onback>6</onback>
         </control>
         <control type="grouplist" id="9000">
-          <left>48</left><top>968</top><width>744</width><height>68</height>
+          <left>48</left><top>948</top><width>744</width><height>68</height>
           <orientation>horizontal</orientation><itemgap>12</itemgap>
           <onup condition="Control.IsVisible(6)">6</onup>
           <onup condition="!Control.IsVisible(6)">3</onup>
@@ -466,7 +471,12 @@
       <control type="image">
         <left>688</left><top>40</top><width>32</width><height>32</height>
         <texture colordiffuse="ok">bobbi/glass/icons/checkmark.png</texture>
-        <visible>ListItem.IsSelected</visible>
+        <visible>ListItem.IsSelected + ![$PARAM[focused] + Control.HasFocus(6)]</visible>
+      </control>
+      <control type="image">
+        <left>688</left><top>40</top><width>32</width><height>32</height>
+        <texture colordiffuse="on_focus">bobbi/glass/icons/checkmark.png</texture>
+        <visible>ListItem.IsSelected + $PARAM[focused] + Control.HasFocus(6)</visible>
       </control>
     </definition>
   </include>
@@ -1173,7 +1183,7 @@
     <param name="active_cond" />
     <definition>
       <control type="panel" id="$PARAM[id]">
-        <left>420</left><top>142</top><width>1440</width><height>938</height>
+        <left>420</left><top>142</top><width>1440</width><height>878</height>
         <orientation>vertical</orientation>
         <preloaditems>2</preloaditems>
         <include>ListMotion</include>
@@ -1184,10 +1194,10 @@
         <ondown>noop</ondown>
         <enable>Integer.IsGreater(Container($PARAM[id]).NumItems,0)</enable>
         <animation effect="slide" start="0,0" end="0,2160" time="0" condition="![$PARAM[active_cond]]">Conditional</animation>
-        <itemlayout width="240" height="364">
+        <itemlayout width="240" height="400">
           <include content="PersonalPosterTile"><param name="grid" value="$PARAM[id]" /></include>
         </itemlayout>
-        <focusedlayout width="240" height="364">
+        <focusedlayout width="240" height="400">
           <include content="PersonalPosterTile"><param name="focused" value="true" /><param name="grid" value="$PARAM[id]" /></include>
         </focusedlayout>
         <content target="videos">$PARAM[content]</content>

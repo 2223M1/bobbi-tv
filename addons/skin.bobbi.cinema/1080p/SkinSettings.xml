@@ -10,17 +10,17 @@
       <texture>bobbi/glass/settings-bg.png</texture>
     </control>
 
-    <!-- Keep the full title with the sidebar. Top navigation occupies y=40..116. -->
+    <!-- Keep the full title with the sidebar. Leave a gap below the top navigation. -->
     <control type="label">
       <visible>!Control.IsEnabled(9731)</visible>
-      <left>0</left><top>62</top><width>1920</width><height>62</height>
+      <left>80</left><top>62</top><width>1760</width><height>62</height>
       <label>$LOCALIZE[31630]</label>
       <font>SettingsTitle50</font><textcolor>page_title</textcolor>
       <align>center</align><aligny>center</aligny>
     </control>
     <control type="label">
       <visible>Control.IsEnabled(9731)</visible>
-      <left>360</left><top>128</top><width>1200</width><height>42</height>
+      <left>360</left><top>138</top><width>1200</width><height>36</height>
       <label>$LOCALIZE[31630]</label>
       <font>Head30</font><textcolor>FF989A9F</textcolor>
       <align>center</align><aligny>center</aligny>

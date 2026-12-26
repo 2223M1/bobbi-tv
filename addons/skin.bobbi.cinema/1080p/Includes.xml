@@ -295,11 +295,11 @@
       <animation effect="slide" start="0,0" end="4,0" time="100" pulse="true" condition="String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),probe)">Conditional</animation>
     </control>
     <control type="image">
-      <left>1684</left><top>52</top><width>156</width><height>52</height>
+      <left>1684</left><top>60</top><width>156</width><height>52</height>
       <texture diffuse="bobbi/glass/lg-modal-pill.png" border="26,0,26,0">bobbi/glass/glass-pill-52.png</texture>
     </control>
     <control type="label">
-      <left>1684</left><top>52</top><width>156</width><height>52</height>
+      <left>1684</left><top>60</top><width>156</width><height>52</height>
       <label>$VAR[BobbiTimeAMPM]</label>
       <font>NavClock20</font><textcolor>FFFFFFFF</textcolor><align>center</align><aligny>center</aligny>
     </control>
@@ -496,19 +496,19 @@
         <visible>!ControlGroup(9700).HasFocus() + !$PARAM[library_pill] + !$PARAM[hide_pill] + !$PARAM[home_nav]</visible>
         <include>NavFade</include>
         <control type="image">
-          <left>29</left><top>68</top><width>20</width><height>24</height>
+          <left>81</left><top>78</top><width>20</width><height>24</height>
           <texture colordiffuse="F2F5F5F7">bobbi/glass/icons/chevron-left.png</texture>
         </control>
         <control type="image">
-          <left>50</left><top>50</top><width>180</width><height>60</height>
+          <left>102</left><top>60</top><width>180</width><height>60</height>
           <texture diffuse="bobbi/glass/lg-nav-pill.png">bobbi/glass/back-pill-180x60.png</texture>
         </control>
         <control type="image">
-          <left>55</left><top>55</top><width>50</width><height>50</height>
+          <left>107</left><top>65</top><width>50</width><height>50</height>
           <texture>bobbi/glass/avatar-disc.png</texture>
         </control>
         <control type="label">
-          <left>117</left><top>50</top><width>100</width><height>60</height>
+          <left>169</left><top>60</top><width>100</width><height>60</height>
           <label>$LOCALIZE[31520]</label>
           <font>Button24</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
         </control>
@@ -517,23 +517,23 @@
         <visible>$PARAM[home_nav] + !ControlGroup(9700).HasFocus() + !$PARAM[hide_pill]</visible>
         <include>NavFade</include>
         <control type="image">
-          <left>29</left><top>68</top><width>20</width><height>24</height>
+          <left>81</left><top>78</top><width>20</width><height>24</height>
           <texture colordiffuse="F2F5F5F7">bobbi/glass/icons/chevron-left.png</texture>
         </control>
         <control type="image">
-          <left>50</left><top>50</top><width>164</width><height>60</height>
+          <left>102</left><top>60</top><width>164</width><height>60</height>
           <texture diffuse="bobbi/glass/lg-nav-pill.png">bobbi/glass/back-pill-164x60.png</texture>
         </control>
         <control type="image">
-          <left>55</left><top>55</top><width>50</width><height>50</height>
+          <left>107</left><top>65</top><width>50</width><height>50</height>
           <texture>bobbi/glass/pill-disc-50.png</texture>
         </control>
         <control type="image">
-          <left>64</left><top>64</top><width>32</width><height>32</height>
+          <left>116</left><top>74</top><width>32</width><height>32</height>
           <texture colordiffuse="FFFFFFFF">bobbi/glass/icons/house.png</texture>
         </control>
         <control type="label">
-          <left>117</left><top>50</top><width>88</width><height>60</height>
+          <left>169</left><top>60</top><width>88</width><height>60</height>
           <label>$LOCALIZE[31521]</label>
           <font>Button24</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
         </control>
@@ -543,28 +543,28 @@
         <visible>!ControlGroup(9700).HasFocus() + $PARAM[library_pill] + !$PARAM[hide_pill]</visible>
         <include>NavFade</include>
         <control type="image">
-          <left>29</left><top>68</top><width>20</width><height>24</height>
+          <left>81</left><top>78</top><width>20</width><height>24</height>
           <texture colordiffuse="F2F5F5F7">bobbi/glass/icons/chevron-left.png</texture>
         </control>
         <control type="image">
-          <left>50</left><top>50</top><width>164</width><height>60</height>
+          <left>102</left><top>60</top><width>164</width><height>60</height>
           <texture diffuse="bobbi/glass/lg-nav-pill.png">bobbi/glass/back-pill-164x60.png</texture>
         </control>
         <control type="image">
-          <left>55</left><top>55</top><width>50</width><height>50</height>
+          <left>107</left><top>65</top><width>50</width><height>50</height>
           <texture>bobbi/glass/pill-disc-50.png</texture>
         </control>
         <control type="image">
-          <left>64</left><top>64</top><width>32</width><height>32</height>
+          <left>116</left><top>74</top><width>32</width><height>32</height>
           <texture colordiffuse="FFFFFFFF">bobbi/glass/icons/stack.png</texture>
         </control>
         <control type="label">
-          <left>117</left><top>50</top><width>88</width><height>60</height>
+          <left>169</left><top>60</top><width>88</width><height>60</height>
           <label>$LOCALIZE[31475]</label>
           <font>Button24</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
         </control>
       </control>
-      <!-- expanded panel: on-device TV.app sub-pixel fit (340 x 1010 @ 35,35, continuous r=40.5) -->
+      <!-- The 320-unit focus pill can expand without crossing the safe area. -->
       <control type="group" id="9700">
         <left>0</left><top>0</top><width>440</width><height>1080</height>
         <animation type="Conditional" condition="!ControlGroup(9700).HasFocus() + !Skin.HasSetting(BobbiReduceMotion)" reversible="true">
@@ -575,41 +575,41 @@
           <effect type="fade" start="100" end="0" time="0" />
         </animation>
         <control type="image">
-          <left>-29</left><top>-29</top><width>468</width><height>1138</height>
+          <left>14</left><top>-14</top><width>468</width><height>1108</height>
           <texture colordiffuse="48FFFFFF">bobbi/glass/sidebar-shadow.png</texture>
           <visible>String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)</visible>
         </control>
         <control type="image">
-          <left>35</left><top>35</top><width>340</width><height>1010</height>
+          <left>78</left><top>50</top><width>340</width><height>980</height>
           <texture colordiffuse="glass_blur" diffuse="bobbi/glass/lg-sidebar.png">bobbi/glass/sidebar-fill.png</texture>
           <visible>String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)</visible>
         </control>
         <control type="image">
-          <left>35</left><top>35</top><width>340</width><height>1010</height>
+          <left>78</left><top>50</top><width>340</width><height>980</height>
           <texture diffuse="bobbi/glass/lg-sidebar.png">bobbi/glass/sidebar-classic.png</texture>
           <visible>!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)</visible>
         </control>
         <control type="image">
-          <left>35</left><top>35</top><width>340</width><height>1010</height>
+          <left>78</left><top>50</top><width>340</width><height>980</height>
           <texture colordiffuse="glass_rim">bobbi/glass/sidebar-rim.png</texture>
           <visible>!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)</visible>
         </control>
-        <!-- header: 50x50 circular user avatar @ (55,55), 波比TV title @ x=120, clock @ right=352 -->
+        <!-- Keep name and time in distinct columns. -->
         <control type="image">
-          <left>55</left><top>55</top><width>50</width><height>50</height>
+          <left>98</left><top>70</top><width>50</width><height>50</height>
           <texture>bobbi/glass/avatar-disc.png</texture>
           <visible>ControlGroup(9700).HasFocus()</visible>
           <include>NavFade</include>
         </control>
         <control type="label">
-          <left>120</left><top>55</top><width>132</width><height>50</height>
+          <left>160</left><top>70</top><width>111</width><height>50</height>
           <label>$LOCALIZE[31520]</label>
           <font>NavUser25</font><textcolor>text</textcolor><aligny>center</aligny>
           <visible>ControlGroup(9700).HasFocus()</visible>
           <include>NavFade</include>
         </control>
         <control type="label">
-          <left>202</left><top>55</top><width>150</width><height>50</height>
+          <left>272</left><top>70</top><width>127</width><height>50</height>
           <label>$VAR[BobbiTimeAMPM]</label>
           <font>NavClock20</font><textcolor>$VAR[BobbiSidebarClockColor]</textcolor><align>right</align><aligny>center</aligny>
           <visible>ControlGroup(9700).HasFocus()</visible>
@@ -620,7 +620,7 @@
           <visible>$PARAM[home_nav] + $EXP[BobbiHomeSearchShortcut]</visible>
           <control type="button" id="9705">
             <visible>$PARAM[home_nav] + $EXP[BobbiHomeSearchShortcut]</visible>
-            <left>45</left><top>162</top><width>320</width><height>72</height>
+            <left>88</left><top>162</top><width>320</width><height>72</height>
             <label>$LOCALIZE[31532]</label><font>Nav29</font>
             <textcolor>F2F5F5F7</textcolor><focusedcolor>on_focus</focusedcolor>
             <textoffsetx>75</textoffsetx><aligny>center</aligny>
@@ -632,18 +632,18 @@
             <onclick>ActivateWindow(1196)</onclick>
           </control>
           <control type="image">
-            <left>68</left><top>185</top><width>26</width><height>26</height>
+            <left>111</left><top>185</top><width>26</width><height>26</height>
             <texture colordiffuse="DDEBEBF5">bobbi/glass/icons/search.png</texture>
             <visible>!Control.HasFocus(9705)</visible>
           </control>
           <control type="image">
-            <left>68</left><top>185</top><width>26</width><height>26</height>
+            <left>111</left><top>185</top><width>26</width><height>26</height>
             <texture colordiffuse="on_focus">bobbi/glass/icons/search.png</texture>
             <visible>Control.HasFocus(9705)</visible>
           </control>
         </control>
         <control type="list" id="9701">
-          <left>45</left><top>160</top><width>320</width><height>702</height>
+          <left>88</left><top>160</top><width>320</width><height>702</height>
           <animation type="Conditional" condition="Control.IsVisible(9705)">
             <effect type="slide" start="0,0" end="0,78" time="0" />
           </animation>
@@ -674,7 +674,7 @@
              Keep source setup independent of that count on the default sidebar. -->
         <control type="group">
           <visible>$PARAM[home_nav] + Integer.IsLess(Container(9701).NumItems,9)</visible>
-          <left>45</left><top>864</top><width>320</width><height>72</height>
+          <left>88</left><top>864</top><width>320</width><height>72</height>
           <control type="button" id="9732">
             <width>320</width><height>72</height><label>$LOCALIZE[31563]</label>
             <font>Nav29</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
@@ -698,12 +698,12 @@
         </control>
         <!-- Hairline divider above fixed Tools & Power footer -->
         <control type="image">
-          <left>65</left><top>940</top><width>280</width><height>1</height>
+          <left>108</left><top>940</top><width>280</width><height>1</height>
           <texture colordiffuse="1EFFFFFF">bobbi/white.png</texture>
         </control>
         <!-- Fixed bottom Tools & Power button (always visible & reachable even if all optional spaces are hidden) -->
         <control type="button" id="9730">
-          <left>45</left><top>952</top><width>320</width><height>72</height>
+          <left>88</left><top>946</top><width>320</width><height>72</height>
           <label>$LOCALIZE[31534]</label>
           <font>Nav29</font>
           <textcolor>text</textcolor>
@@ -727,17 +727,17 @@
           <onclick>ActivateWindow(ShutdownMenu)</onclick>
         </control>
         <control type="image">
-          <left>59</left><top>966</top><width>44</width><height>44</height>
+          <left>102</left><top>960</top><width>44</width><height>44</height>
           <texture>bobbi/glass/icon-disc-44.png</texture>
           <visible>!Control.HasFocus(9730)</visible>
         </control>
         <control type="image">
-          <left>59</left><top>966</top><width>44</width><height>44</height>
+          <left>102</left><top>960</top><width>44</width><height>44</height>
           <texture>bobbi/glass/icon-disc-focus.png</texture>
           <visible>Control.HasFocus(9730)</visible>
         </control>
         <control type="image">
-          <left>68</left><top>975</top><width>26</width><height>26</height>
+          <left>111</left><top>969</top><width>26</width><height>26</height>
           <texture colordiffuse="text">bobbi/glass/icons/control-center.png</texture>
         </control>
       </control>
@@ -752,10 +752,10 @@
       <control type="group" id="9700">
         <left>0</left><top>0</top><width>1920</width><height>140</height>
         <include content="GlassCapsule">
-          <param name="x">80</param><param name="y">40</param><param name="w">1416</param><param name="h">76</param>
+          <param name="x">80</param><param name="y">54</param><param name="w">1416</param><param name="h">76</param>
         </include>
         <control type="list" id="9701">
-          <left>92</left><top>46</top><width>1392</width><height>64</height>
+          <left>92</left><top>60</top><width>1392</width><height>64</height>
           <orientation>horizontal</orientation>
           <include>ListMotion</include>
           <onup>noop</onup>
@@ -779,7 +779,7 @@
         </control>
         <!-- Fixed Tools & Power capsule on TopNav -->
         <control type="button" id="9730">
-          <left>1512</left><top>46</top><width>168</width><height>64</height>
+          <left>1512</left><top>60</top><width>168</width><height>64</height>
           <label>$LOCALIZE[31535]</label>
           <font>Card26</font>
           <textcolor>text</textcolor>
@@ -802,17 +802,17 @@
           <onclick>ActivateWindow(ShutdownMenu)</onclick>
         </control>
         <control type="image">
-          <left>1512</left><top>46</top><width>168</width><height>64</height>
+          <left>1512</left><top>60</top><width>168</width><height>64</height>
           <texture colordiffuse="glass_rim" border="32,0,32,0">bobbi/glass/capsule-64-rim.png</texture>
           <visible>!Control.HasFocus(9730)</visible>
         </control>
         <control type="image">
-          <left>1532</left><top>65</top><width>26</width><height>26</height>
+          <left>1532</left><top>79</top><width>26</width><height>26</height>
           <texture colordiffuse="text">bobbi/glass/icons/control-center.png</texture>
           <visible>!Control.HasFocus(9730)</visible>
         </control>
         <control type="image">
-          <left>1532</left><top>65</top><width>26</width><height>26</height>
+          <left>1532</left><top>79</top><width>26</width><height>26</height>
           <texture colordiffuse="on_focus">bobbi/glass/icons/control-center.png</texture>
           <visible>Control.HasFocus(9730)</visible>
         </control>
@@ -822,10 +822,10 @@
           <visible>!Window.IsActive(shutdownmenu)</visible>
           <include>NavFade</include>
           <include content="GlassCapsule">
-            <param name="x">1698</param><param name="y">52</param><param name="w">156</param>
+            <param name="x">1684</param><param name="y">64</param><param name="w">156</param>
           </include>
           <control type="label">
-            <left>1698</left><top>52</top><width>156</width><height>56</height>
+            <left>1684</left><top>64</top><width>156</width><height>56</height>
             <label>$VAR[BobbiTimeAMPM]</label>
             <font>Clock27</font><textcolor>text</textcolor><align>center</align><aligny>center</aligny>
           </control>
