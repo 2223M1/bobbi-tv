@@ -65,6 +65,9 @@ def test_shared_code_cannot_drop_profile_specific_reader(tmp_path, records, requ
                 op()
         assert before == (path.read_bytes(), Path(str(path)+'-wal').read_bytes())
         new = b"REGISTRY_READ_FEATURES = ('multi_emby', 'multi_server_v2', 't4')\n"+old
+        # The actual packaged reader must declare the feature too.
+        reader = Path(__file__).resolve().parents[1] / 'addons' / guard.CORE / guard.REGISTRY_PROGRAM
+        guard.check_bundle(userdata, package(reader.read_bytes()))
         program(target, new)
         guard.check_program(userdata, target)
         guard.check_bundle(userdata, package(new))
