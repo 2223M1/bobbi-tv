@@ -87,3 +87,17 @@ def test_saved_action_and_resident_paths_are_exclusive():
         for builtin in ('PlayerControl(Play)', 'PlayerControl(Stop)'):
             assert any(n.text == builtin and n.get('condition') == '!Player.HasVideo' for n in nodes)
             assert any(n.text == builtin and n.get('condition') is None for n in nodes)
+
+
+@pytest.mark.parametrize('multi,boundaries,expected', [
+    (True,'0.00000,50.00000','PlayerControl(Next)'),
+    (False,'','PlayerControl(Next)'),
+    (False,'0.00000,50.00000',('Player.Seek',dict(playerid=1,value={'time':dict(hours=0,minutes=0,seconds=12,milliseconds=0)}))),
+])
+def test_saved_chapter_command_uses_stock_queue_or_the_bound_file(sidebar,multi,boundaries,expected):
+    kodi = sys.modules['xbmc']
+    kodi.Player=lambda: SimpleNamespace(getTotalTime=lambda:24.,getTime=lambda:3.)
+    kodi.getCondVisibility=lambda cond: multi and 'Playlist.Length(video)' in cond
+    kodi.getInfoLabel={'Player.Chapters':boundaries, 'Player.ChapterCount':'02'}.__getitem__
+    sidebar.run('chapter_next')
+    assert sidebar.calls==[expected]

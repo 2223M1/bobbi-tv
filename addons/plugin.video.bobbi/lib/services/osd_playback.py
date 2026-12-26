@@ -11,6 +11,36 @@ from types import MappingProxyType
 SEEK_SECONDS = MappingProxyType({'seek_back': -10, 'step_forward': 10, 'seek_forward': 30})
 
 
+def seek_value(ms):
+    total, millis = divmod(ms, 1000)
+    return {'time': {'hours': total // 3600, 'minutes': total // 60 % 60,
+                     'seconds': total % 60, 'milliseconds': millis}}
+
+
+def step_chapter(action, player, kodi, require, seek_current, rows=()):
+    """Read the timeline only on a real tap, then recheck the active playback."""
+    from bobbi_platform.osd_media import chapter_marks
+    forward = action == 'chapter_next'
+    points = [at for at, _, _ in rows]
+    if not points and not kodi.getCondVisibility('Integer.IsGreater(Playlist.Length(video),1)'):
+        points = chapter_marks(kodi.getInfoLabel('Player.Chapters'),
+                               kodi.getInfoLabel('Player.ChapterCount'), player.getTotalTime())
+    if not points:
+        # Retain stock queue navigation and unchaptered file handling.
+        require()
+        return kodi.executebuiltin('PlayerControl(Next)' if forward else 'PlayerControl(Previous)')
+    now = player.getTime() * 1000
+    if forward:
+        # A paused stock seek to 10s can settle on the preceding frame
+        # (e.g. 9.983s). Do not keep jumping to the very same marker.
+        threshold = now if rows else now + 100
+        target = next((at for at in points if at > threshold), None)
+    else:
+        target = next((at for at in reversed(points) if at < now - 1000), 0)
+    if target is not None:
+        return seek_current(target)  # Rechecks the original playback immediately before Seek.
+
+
 def _tr(po_id, zh_text):
     try:
         from bobbi_platform.i18n import tr
@@ -87,16 +117,21 @@ def run(bobbi_osd):
                 return rpc('Player.PlayPause', dict(playerid=player_id, play=resume))
             return
         if bobbi_osd == 'seek':
-            total = int(seconds)
-            return rpc('Player.Seek', dict(playerid=player_id, value={'time': {
-                'hours': total // 3600, 'minutes': total // 60 % 60,
-                'seconds': total % 60, 'milliseconds': 0}}))
+            return rpc('Player.Seek', dict(playerid=player_id, value=seek_value(int(seconds) * 1000)))
         if bobbi_osd in SEEK_SECONDS:
             return rpc('Player.Seek', dict(playerid=player_id, value={'seconds': SEEK_SECONDS[bobbi_osd]}))
-        controls = {'chapter_previous': 'PlayerControl(Previous)', 'chapter_next': 'PlayerControl(Next)',
-                    'chapters': 'ActivateWindow(videobookmarks)'}
-        if bobbi_osd in controls:
-            return xbmc.executebuiltin(controls[bobbi_osd])
+        if bobbi_osd == 'chapters':
+            return xbmc.executebuiltin('ActivateWindow(videobookmarks)')
+        if bobbi_osd in ('chapter_previous', 'chapter_next'):
+            def require():
+                if before != capture() or not binding.is_current():
+                    raise ValueError('OSD_VISIT_RETIRED')
+
+            def jump(ms):
+                require()
+                return rpc('Player.Seek', dict(playerid=player_id, value=seek_value(ms)))
+
+            return step_chapter(bobbi_osd, xbmc.Player(), xbmc, require, jump)
         return _notice('rejected')
     except (AttributeError, OSError, KeyError, RuntimeError, TypeError, ValueError):
         return _notice('unavailable')

@@ -847,3 +847,29 @@ def test_stock_audio_caption_compacts_only_matching_kodi_evidence(pad, name, cod
         assert name.casefold() in search
     if '0 channels' in name:
         assert '0 channels' in _row(track, 1, True)[1]
+
+
+@pytest.mark.parametrize('action,position,expected', [
+    ('chapter_next',2.918,10), ('chapter_previous',9.983,0), ('chapter_previous',17.,10),
+    ('chapter_next',9.983,None), ('chapter_next',15.,None),
+])
+def test_native_chapter_uses_current_video_clock_even_if_demuxer_is_ahead(pad,monkeypatch,action,position,expected):
+    pad.actor.session.current['data'].pop('_osd',None)
+    pad.state.total, pad.state.position = 24.021, position
+    pad.open()
+    labels = {'Player.Chapters':'0.00000,41.63024','Player.ChapterCount':'02'}
+    monkeypatch.setattr(pad.osd.kodi,'getInfoLabel',labels.__getitem__)
+    pad.tap(action)
+    assert pad.actions == ([] if expected is None else [
+        ('Player.Seek', dict(playerid=1, value={'time': dict(hours=0,minutes=0,seconds=expected,milliseconds=0)}))])
+
+
+def test_clock_mark_read_cannot_cross_a_late_video_change(pad,monkeypatch):
+    pad.actor.session.current['data'].pop('_osd',None)
+    pad.open()
+    def moved(key):
+        pad.state.url='/another-item.mkv'
+        return '02' if key=='Player.ChapterCount' else '0.00000,50.00000'
+    monkeypatch.setattr(pad.osd.kodi,'getInfoLabel',moved)
+    pad.tap('chapter_next')
+    assert not pad.actions

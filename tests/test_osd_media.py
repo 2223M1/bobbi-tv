@@ -82,3 +82,24 @@ def test_emby_chapter_marker_types_are_file_scoped_and_not_localized_guesses(iss
         assert hints['markers'] == dict(credits=91000)
     detail['MediaSources'].append({'Id': 'other-cut'})
     assert not osd_media.server_projection(detail, 'other-cut')['markers']
+
+
+def test_native_chapter_ranges_use_the_marks_shown_by_stock_kodi():
+    marks = osd_media.chapter_marks
+    # Observed on Omega 21.3: the demuxer said chapter 02 while the displayed
+    # frame was still at 2.918 seconds. Only the timeline was position based.
+    assert marks('0.00000,41.63024', '02', 24.021) == (10000,)
+    assert marks('0.00000,20.00000,20.00000,70.00000', '03', 100.) == (20000,70000)
+    assert marks('0.00000,20.00000,20.00000,70.00000', '02', 100.) == (20000,70000)
+
+
+@pytest.mark.parametrize('label,count,total', [
+    ('','00',24.), ('0.0,40','02',0), ('0.0,40','02',float('nan')), ('0.0,40','02',float('inf')),
+    ('0,0','02',100), ('0,100','02',100), ('0,41.12345','35',24.),
+    ('-1,10','02',10), ('0,10,20','03',100), ('0,10,11,30','03',100), ('0,10,10,9','03',100),
+    ('0,20,20,20','03',100), ('0,10.0x','02',100), ('0,NaN','02',100), ('0,inf','02',100),
+    ('0,20','1.00',100), ('0,20','-2',100), ('0,20','01',False), ('0,4'*3000,'02',100),
+    (None, '02',1), ('0,10',None,24.), ('0,10','00',24.),
+])
+def test_missing_or_untrustworthy_chapter_ranges_do_not_authorize_a_seek(label,count,total):
+    assert not osd_media.chapter_marks(label,count,total)

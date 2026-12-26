@@ -58,6 +58,8 @@
 
 播放工具请在视频全屏播放时打开，按返回键收起。速度面板根据原厂播放器的能力显示倍速或快进快退。打开延迟面板不会改动数值。播放信息仅显示播放器可提供的数据，无法据此认定电视接收到了完整信号。
 
+**章节与队列**　单个文件的「上一个」「下一个」优先使用经过核对的服务器片段，否则采用 [Kodi 进度条公布的章节刻度](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/guilib/guiinfo/PlayerGUIInfo.cpp#L692-L706) 和当前播放时间。在 AM6B+ 上，硬解缓冲期间 Kodi 报告的章节名称可能领先画面。暂停栏显示片名、时长和刻度，章节列表从「书签与章节」打开。跳转由原厂播放器执行，实际位置受关键帧和刻度精度影响。多项队列与无刻度的普通视频保留 [Kodi 自己的上一项、下一项处理](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/interfaces/builtins/PlayerBuiltins.cpp#L698-L739)。
+
 ### 可选的手机指令包和快速移动
 
 拿到 `BobbiTV-Yatse-Shortcuts.zip` 后在 Android 手机解压，选择需要的 `.yac` 文件，用 Yatse 打开并检查命令。文件按 [Yatse 社区公开样例](https://community.yatse.tv/t/useful-commands/1482) 的 v5 Built-In 字段生成，不含主机地址和账号，也不会覆盖方向键。手机版本或主机类型不兼容时，请按上表手动添加。可在源码目录运行 `python -B tools/build_yatse_shortcuts.py BobbiTV-Yatse-Shortcuts.zip` 生成同一份内容。

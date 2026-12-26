@@ -15,7 +15,7 @@ from bobbi_platform.i18n import is_english
 from bobbi_platform.osd_media import track_format, timeline
 from bobbi_platform.osd_versions import version_count
 from lib.services.osd_session import Video, submit_version, observation
-from lib.services.osd_playback import SEEK_SECONDS
+from lib.services.osd_playback import SEEK_SECONDS, seek_value, step_chapter
 from lib.services.osd_tracks import Tracks, WINDOWS, PAGE
 
 _PUBLISHED = (Keys.VERSIONS, Keys.CHAPTERS, Keys.MARKERS, Keys.SOURCE_AUDIO, Keys.AUDIO_BADGE,
@@ -49,12 +49,6 @@ def _intro_enabled():
         return get_setting('skip_intro_enabled') is True
     except (ImportError, RuntimeError, OSError, ValueError):
         return False
-
-
-def _seek(ms):
-    total, millis = divmod(ms, 1000)
-    return {'time': {'hours': total // 3600, 'minutes': total // 60 % 60,
-                     'seconds': total % 60, 'milliseconds': millis}}
 
 
 def _choose_chapter(dialog, rows):
@@ -377,7 +371,7 @@ class StockOSD:
                 require()
                 self.kodi.executebuiltin('ActivateWindow(videobookmarks)')
             elif type(ms) is int and 0 <= ms < self.owner.player.getTotalTime() * 1000:
-                send('Seek', value=_seek(ms))
+                send('Seek', value=seek_value(ms))
             else:
                 raise ValueError('OSD_SEEK_RANGE')
 
@@ -424,20 +418,13 @@ class StockOSD:
                     now = self.owner.player.getTime() * 1000
                     if marks.get('intro', float('inf')) <= now < marks.get('after_intro', 0):
                         jump(marks['after_intro'])
-                elif not rows:
-                    require()
-                    self.kodi.executebuiltin({'chapters': 'ActivateWindow(videobookmarks)',
-                        'chapter_next': 'PlayerControl(Next)', 'chapter_previous': 'PlayerControl(Previous)'}[action])
                 elif action == 'chapters':
-                    self._modal('chapters', lambda dialog: _choose_chapter(dialog, rows), jump, require)
-                else:
-                    now = self.owner.player.getTime() * 1000
-                    if action == 'chapter_next':
-                        target = next((at for at, *_ in rows if at > now), None)
+                    if rows:
+                        self._modal('chapters', lambda dialog: _choose_chapter(dialog, rows), jump, require)
                     else:
-                        target = next((at for at, *_ in reversed(rows) if at < now - 1000), 0)
-                    if target is not None:
-                        jump(target)
+                        jump('bookmarks')
+                else:
+                    step_chapter(action, self.owner.player, self.kodi, require, jump, rows)
 
     def _find_subtitles(self, require, *, panel=None):
         proof = observation(self.owner, self.rpc, subtitles=True)['proof']

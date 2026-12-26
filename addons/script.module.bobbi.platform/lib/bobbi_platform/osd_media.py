@@ -146,6 +146,36 @@ def server_projection(detail, media_source_id):
     return hints
 
 
+def chapter_marks(ranges, count, seconds):
+    """Kodi exposes adjacent [from, to] percentages, omitting a start at 0.
+
+    The demuxer's current chapter can be ahead of the displayed frame. Read
+    the same marks as the native progress bar. Reject incomplete lists.
+    """
+    if (not isinstance(ranges, str) or not 0 < len(ranges) <= _MAX_CHAPTERS * 24
+            or not isinstance(count, str) or not re.fullmatch(r'[0-9]{1,3}', count)
+            or type(seconds) not in (float, int) or not 0 < seconds < _MAX_MS / 1000):
+        return ()
+    fields = ranges.split(',')
+    chapters = int(count)
+    if not 1 <= chapters <= _MAX_CHAPTERS or len(fields) not in (2 * chapters, 2 * (chapters - 1)):
+        return ()
+    if not all(re.fullmatch(r'[0-9]{1,3}(?:[.][0-9]{1,5})?', s) for s in fields):
+        return ()
+    points = []
+    previous = 0
+    for start, end in zip(fields[::2], fields[1::2]):
+        value = float(end)
+        if float(start) != previous or not previous < value < 100:
+            return ()
+        ms = round(seconds * 10 * value)
+        if ms <= (points[-1] if points else 0) or ms >= seconds * 1000:
+            return ()
+        points.append(ms)
+        previous = value
+    return tuple(points)
+
+
 def timeline(hints, seconds):
     """Return validated seek points plus the percentage pairs Kodi ranges consumes."""
     if not isinstance(hints, dict) or type(seconds) not in (float, int) or not 0 < seconds < _MAX_MS / 1000:
