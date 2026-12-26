@@ -352,7 +352,7 @@ class Client:
             return matching[0], (psid or '')
         return matching[0]
 
-    def _probe_direct_media(self, item_id, media_id, *, authenticated=False, is_playback=False):
+    def _direct_media(self, item_id, media_id, *, authenticated, is_playback):
         if type(authenticated) is not bool:
             raise PanError('PAN_ROUTE_REJECTED')
         entry, mid = _id(item_id), _id(media_id)
@@ -392,30 +392,34 @@ class Client:
             # A File may prompt only for an actual anonymous 401/403, never a malformed URL.
             raise PanError('PAN_MEDIA_UNSUPPORTED' if current['Protocol'] == 'File'
                            else 'PAN_EMBY_DIRECT_AUTH_REQUIRED')
-        observation = {}
-        if is_playback:
-            size, mime, observation = self.session.probe_media(
-                url, authenticated=authenticated, with_identity=True)
-        else:
-            size, mime = self.session.probe_media(url, authenticated=authenticated)
-        for declared in (chosen.get('Size'), current.get('Size')):
-            if declared is not None and number(declared, 1) != size:
-                raise PanError('PAN_FILE_CHANGED')
+        sizes = {number(value, 1) for value in (chosen.get('Size'), current.get('Size')) if value is not None}
+        if len(sizes) > 1:
+            raise PanError('PAN_FILE_CHANGED')
+        result = dict(url=url, size=next(iter(sizes), None), play_session_id=play_session_id)
         suffix = str(current.get('Path') or '').lower()
         if current['Protocol'] == 'File' and suffix.endswith(('.iso', '.m2ts')):
-            observation['extension'] = suffix.rsplit('.', 1)[1]
-        return url, mime, play_session_id, observation
+            result['extension'] = suffix.rsplit('.', 1)[1]
+        return result
+
+    def prepare_playback(self, item_id, media_id):
+        """The gateway verifies the first Range before publishing its local URL."""
+        return self._direct_media(item_id, media_id, authenticated=True, is_playback=True)
 
     def direct_original(self, item_id, media_id, *, authenticated=False):
         """One selection and probe. No streaming proxy or credentials in the returned URL."""
-        url, mime, _, _ = self._probe_direct_media(item_id, media_id, authenticated=authenticated, is_playback=False)
-        return dict(url=url, mime=mime)
+        media = self._direct_media(item_id, media_id, authenticated=authenticated, is_playback=False)
+        size, mime = self.session.probe_media(media['url'], authenticated=authenticated)
+        if media['size'] not in (None, size):
+            raise PanError('PAN_FILE_CHANGED')
+        return dict(url=media['url'], mime=mime)
 
     def open_playback_session(self, item_id, media_id, *, authenticated=False):
-        """Explicit playback session inquiry (IsPlayback=True) + finite direct probe."""
-        url, mime, play_session_id, observation = self._probe_direct_media(
-            item_id, media_id, authenticated=authenticated, is_playback=True)
-        return dict(url=url, mime=mime, play_session_id=play_session_id, **observation)
+        """Direct callers require their own finite probe, independently of the gateway."""
+        media = self._direct_media(item_id, media_id, authenticated=authenticated, is_playback=True)
+        size, mime, observation = self.session.probe_media(media['url'], authenticated=authenticated, with_identity=True)
+        if media.pop('size') not in (None, size):
+            raise PanError('PAN_FILE_CHANGED')
+        return dict(media, mime=mime, **observation)
 
     def set_played(self, item_id, played):
         """Explicit manual/EOF played toggle on server UserData."""
