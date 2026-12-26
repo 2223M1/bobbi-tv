@@ -31,11 +31,10 @@ def digest(path):
 
 
 class ReleaseFontLoader:
-    def __init__(self, provider, qualifier, root, tool, allowed, decoder=None):
+    def __init__(self, provider, qualifier, root, tool, allowed):
         self.provider, self.qualifier = provider, qualifier
         self.root, self.tool = safe_directory(root), Path(tool)
         self.allowed = allowed
-        self.decoder = decoder
 
     def release_workspace(self, result):
         """Remove only this loader's completed private extraction directory."""
@@ -97,8 +96,6 @@ class ReleaseFontLoader:
 
     def _decode(self, archive, sha256, output):
         self._guard()
-        if self.decoder is not None:
-            return self.decoder(archive, sha256, output, self.allowed)
         if (any(p.is_symlink() for p in (self.tool, *self.tool.parents))
                 or not self.tool.is_file() or self.tool.stat().st_size > 4*1024*1024
                 or digest(self.tool) != TOOL_HASH):

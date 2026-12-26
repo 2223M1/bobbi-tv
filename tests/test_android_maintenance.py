@@ -1,98 +1,66 @@
-"""Android entry points cannot install the CoreELEC generation by accident."""
-import importlib.util
+"""The entry ZIP must run on a blank stock profile with no installed script.module packages."""
+import ast
 from pathlib import Path
+import shutil
+import subprocess
 import sys
-from types import SimpleNamespace
 
 import pytest
 
-from bobbi_platform import android_ui, ce_install_ui
+from bobbi_platform.ce_install_ui import _ENTRY_BOOTSTRAP_FILES
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.fixture
-def ui(monkeypatch):
-    state = SimpleNamespace(playing=False, choice=2, builtins=[], dialogs=[], rows=[])
-    def select(title, rows):
-        state.rows = rows
-        return state.choice
-    state.dialog = SimpleNamespace(select=select, ok=lambda *args: state.dialogs.append(args))
-    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
-        Player=lambda: SimpleNamespace(isPlaying=lambda: state.playing),
-        getCondVisibility=lambda name: name == 'System.Platform.Android',
-        executebuiltin=state.builtins.append))
-    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: state.dialog))
-    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(
-        exists=lambda path: path == 'special://xbmc/system/bobbi-components.json'))
-    return state
-
-
-def test_real_install_entry_never_constructs_ce_installer_on_android(ui, monkeypatch):
-    def forbidden(*args, **kwargs):
-        pytest.fail('Android entered the CE installation transaction')
-    monkeypatch.setattr(ce_install_ui, 'KodiHost', forbidden)
-    monkeypatch.setattr(ce_install_ui, 'Installer', forbidden)
-    ce_install_ui.main()
-    assert ui.builtins == ['RunScript(script.bobbi.setup)']
-
-
-def test_stock_android_opens_zip_installer_without_bundled_apk_or_engine(ui, monkeypatch, tmp_path):
-    from bobbi_platform import android_engine
-    monkeypatch.setattr(sys.modules['xbmcvfs'], 'exists', lambda path: False)
-    monkeypatch.setattr(sys.modules['xbmcvfs'], 'translatePath', lambda path: str(tmp_path), raising=False)
-    monkeypatch.setattr(ce_install_ui, 'KodiHost', object)
-    monkeypatch.setattr(ce_install_ui, 'profile', lambda name: tmp_path / name)
-    constructed = []
-    monkeypatch.setattr(ce_install_ui, 'Installer', lambda *args: constructed.append(args))
-    monkeypatch.setattr(ce_install_ui, 'readable_text', lambda *args: False)
-    assert not android_engine.available()
-    ce_install_ui.main()
-    assert len(constructed) == 1 and ui.builtins == []
-
-
-@pytest.mark.parametrize('options', [dict(online=True), dict(storage=True)])
-def test_old_maintenance_links_explain_apk_updates_without_mutation(ui, options):
-    ce_install_ui.main(**options)
-    assert ui.builtins == []
-    assert 'APK' in str(ui.dialogs) and '直接覆盖安装' in str(ui.dialogs)
-    assert all('恢复上一版本' not in row and '本地完整包' not in row for row in ui.rows)
-
-
-def test_playback_blocks_android_maintenance_without_stop(ui):
-    ui.playing = True
-    assert android_ui.show_updates(ui.dialog) is False
-    assert ui.rows == [] and ui.builtins == []
-
-
-@pytest.mark.parametrize('choice,target', [(0, 'dependencies'), (1, 'user/all')])
-def test_dependency_management_remains_available(ui, choice, target):
-    ui.choice = choice
-    assert android_ui.show_updates(ui.dialog) is True
-    assert ui.builtins == ['ActivateWindow(addonbrowser,addons://%s/,return)' % target]
-
-
-def test_playback_beginning_during_dialog_cancels_navigation(ui):
-    ui.choice = 0
-    ui.dialog.ok = lambda *args: setattr(ui, 'playing', True)
-    assert android_ui.show_updates(ui.dialog) is False
-    assert ui.builtins == []
-
-
-def test_cancel_does_nothing(ui):
-    ui.choice = -1
-    assert android_ui.show_updates(ui.dialog) is False
-    assert ui.dialogs == [] and ui.builtins == []
-
-
-def test_actual_start_script_routes_android_without_bootstrap_install(ui, monkeypatch, tmp_path):
-    monkeypatch.setitem(sys.modules, 'xbmcaddon', SimpleNamespace(Addon=lambda _: SimpleNamespace(
-        getAddonInfo=lambda _: str(tmp_path))))
-    monkeypatch.setattr(sys, 'argv', ['script.bobbi.start'])
-    previous = list(sys.path)
-    try:
-        spec = importlib.util.spec_from_file_location('android_start_entry', ROOT/'addons/script.bobbi.start/default.py')
-        spec.loader.exec_module(importlib.util.module_from_spec(spec))
-    finally:
-        sys.path[:] = previous
-    assert ui.builtins == ['RunScript(script.bobbi.setup)']
+@pytest.mark.parametrize('android', [True, False])
+def test_isolated_stock_entry_has_all_local_control_dependencies(tmp_path, android):
+    build = ast.parse((ROOT / 'tools/build_ce_entry.py').read_text(encoding='utf-8'))
+    inventory = next(ast.literal_eval(node.value) for node in build.body
+                     if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', '') == 'BOOTSTRAP')
+    assert inventory == _ENTRY_BOOTSTRAP_FILES and 'direct_http.py' in inventory
+    entry = tmp_path / 'addons/script.bobbi.start'
+    target = entry / 'bootstrap/bobbi_platform'
+    target.mkdir(parents=True)
+    shutil.copyfile(ROOT / 'addons/script.bobbi.start/default.py', entry / 'default.py')
+    for name in inventory:
+        shutil.copyfile(ROOT / 'addons/script.module.bobbi.platform/lib/bobbi_platform' / name, target / name)
+    script = r'''
+import importlib, runpy, socket, sys, types
+from pathlib import Path
+root = Path(sys.argv[1])
+android = sys.argv[2] == 'True'
+entry = root / 'addons/script.bobbi.start'
+def forbidden(*args, **kwargs):
+    raise AssertionError('Unexpected network, APK, dialog or external dependency')
+def addon(name):
+    assert name == 'script.bobbi.start'
+    return types.SimpleNamespace(getAddonInfo=lambda key: str(entry))
+def translate(name):
+    for prefix, folder in [('special://home/', root), ('special://masterprofile/', root / 'userdata'),
+                           ('special://profile/', root / 'userdata')]:
+        if name.startswith(prefix):
+            return str(folder / name[len(prefix):])
+    raise AssertionError(name)
+socket.create_connection = forbidden
+sys.modules['xbmcaddon'] = types.SimpleNamespace(Addon=addon)
+sys.modules['xbmc'] = types.SimpleNamespace(Monitor=object, LOGERROR=3, LOGWARNING=2,
+    getCondVisibility=lambda flag: android and flag == 'System.Platform.Android',
+    executeJSONRPC=forbidden, executebuiltin=forbidden, log=forbidden)
+sys.modules['xbmcgui'] = types.SimpleNamespace(Dialog=forbidden)
+sys.modules['xbmcvfs'] = types.SimpleNamespace(translatePath=translate, exists=forbidden)
+sys.argv = [str(entry / 'default.py'), 'auto']
+runpy.run_path(sys.argv[0], run_name='__main__')
+from bobbi_platform import ce_install_ui as ui, runtime, direct_http
+for name in ui._ENTRY_BOOTSTRAP_FILES:
+    if name.endswith('.py') and name != '__init__.py':
+        module = importlib.import_module('bobbi_platform.' + name[:-3])
+        assert Path(module.__file__).resolve().parent == entry / 'bootstrap/bobbi_platform'
+assert 'bobbi_core' not in sys.modules
+assert not (root / 'addons/script.module.bobbi.platform').exists()
+assert not list(root.rglob('installation.json'))
+print('stock entry complete')
+'''
+    child = subprocess.run([sys.executable, '-I', '-S', '-B', '-c', script, str(tmp_path.resolve()), str(android)],
+                           timeout=15, capture_output=True, text=True)
+    assert child.returncode == 0, child.stderr
+    assert child.stdout.strip() == 'stock entry complete'

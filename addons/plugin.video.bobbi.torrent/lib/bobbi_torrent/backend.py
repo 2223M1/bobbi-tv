@@ -96,8 +96,7 @@ def config_path():
     return Path(xbmcvfs.translatePath(xbmcaddon.Addon(ADDON_ID).getAddonInfo('profile'))) / CONFIG_NAME
 
 
-def load_config(path=None):
-    path = Path(path) if path is not None else config_path()
+def _read_backend(path):
     if any(p.is_symlink() for p in (path, *path.parents)):
         raise BackendError('TORRENT_BACKEND_CONFIG_INVALID')
     if not path.exists():
@@ -110,19 +109,44 @@ def load_config(path=None):
         raise BackendError('TORRENT_BACKEND_CONFIG_INVALID') from None
 
 
-def playback_config(cancelled=lambda: False):
+def load_config(path=None):
+    """An explicit file wins. Only a live profile can fall back to its local pairing."""
+    if path is not None:
+        return _read_backend(Path(path))
+    from bobbi_platform.paths import ProfileBinding
     try:
-        return load_config()
-    except BackendError as error:
-        if error.code != 'TORRENT_BACKEND_NOT_CONFIGURED':
-            raise
-        from bobbi_platform.android_engine import available, configuration
-        if not available():
-            raise
+        binding = ProfileBinding()
+        path = config_path()
+        if path != binding.root().parent / ADDON_ID / CONFIG_NAME:
+            raise ValueError('PROFILE_CHANGED')
         try:
-            return validate_backend_config(configuration(cancelled=cancelled))
-        except (OSError, ValueError, RuntimeError):
-            raise BackendError('TORRENT_ANDROID_ENGINE_UNAVAILABLE') from None
+            result = _read_backend(path)
+        except BackendError as error:
+            if error.code != 'TORRENT_BACKEND_NOT_CONFIGURED':
+                raise
+            from bobbi_platform.pairing import engine_document, load
+            pair = load(binding.root() / 'helper-pairing.json')
+            if pair is None:
+                raise
+            doc = engine_document(pair)
+            result = validate_backend_config(dict(schema=1, endpoint=doc['url'],
+                auth=dict(username=doc['username'], password=doc['password']),
+                metadata_seconds=30, buffering_seconds=90))
+        binding.require_current()
+        return result
+    except BackendError:
+        raise
+    except (OSError, ValueError, RuntimeError, ImportError, AttributeError):
+        raise BackendError('TORRENT_BACKEND_CONFIG_INVALID') from None
+
+
+def playback_config(cancelled=lambda: False):
+    if cancelled():
+        raise BackendError('TORRENT_CANCELLED', 'cancelled')
+    config = load_config()
+    if cancelled():
+        raise BackendError('TORRENT_CANCELLED', 'cancelled')
+    return config
 
 
 def subtitle_connection():

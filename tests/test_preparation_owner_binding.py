@@ -432,7 +432,7 @@ def test_missing_resource_read_remains_unknown_not_idle(account_font_actor, fail
 @pytest.fixture
 def actual_composition_binding(account_font_actor, monkeypatch):
     from bobbi_core import preparation_host
-    from bobbi_platform import android_engine, native_engine
+    from bobbi_platform import native_engine
     p = account_font_actor
     class DeferredThread:
         def __init__(self, **kwargs):
@@ -443,7 +443,6 @@ def actual_composition_binding(account_font_actor, monkeypatch):
             pass
     monkeypatch.setattr(preparation_host, 'Thread', DeferredThread)
     monkeypatch.setattr(preparation_host, 'configuration', lambda _: p.session.config)
-    monkeypatch.setattr(android_engine, 'available', lambda: False)
     monkeypatch.setattr(native_engine, 'architecture', lambda: 'fixture-architecture')
     p.host.root.mkdir()
     (p.host.root / 'preparation.json').write_text('fixture-only')

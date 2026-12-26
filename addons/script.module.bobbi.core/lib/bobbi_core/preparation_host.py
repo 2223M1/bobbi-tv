@@ -52,7 +52,7 @@ def configuration(path):
             value[key] = _endpoint(value[key])
     if value.get('playback_transport', 'mount') not in ('mount', 'http'):
         raise ValueError('PREPARATION_TRANSPORT')
-    if value.get('font_decoder', 'ce') not in ('ce', 'android'):
+    if value.get('font_decoder', 'ce') != 'ce':
         raise ValueError('PREPARATION_FONT_DECODER')
     import re
     from .preparation import scope_path
@@ -319,7 +319,7 @@ class PreparationHost:
 class Session:
     """Preparation policies with explicit installation-owned capabilities."""
     def __init__(self, root, config, lease, playing, report, *, lock_factory, owner_call,
-                 pairing_loader=None, font_decoder_factory=None, subtitle_exporter=None):
+                 pairing_loader=None, subtitle_exporter=None):
         if not callable(lock_factory):
             raise ValueError('PREPARATION_LOCK_REQUIRED')
         if not callable(owner_call):
@@ -328,11 +328,9 @@ class Session:
             raise ValueError('PREPARATION_SUBTITLE_EXPORTER_REQUIRED')
         if config.get('torrserver_pairing_file') and not callable(pairing_loader):
             raise ValueError('PREPARATION_PAIRING_REQUIRED')
-        if (config.get('font_tool') and config.get('font_decoder') == 'android'
-                and not callable(font_decoder_factory)):
-            raise ValueError('PREPARATION_FONT_DECODER_REQUIRED')
+        if config.get('font_decoder', 'ce') != 'ce':
+            raise ValueError('PREPARATION_FONT_DECODER')
         self.lock_factory, self.pairing_loader = lock_factory, pairing_loader
-        self.font_decoder_factory = font_decoder_factory
         self.owner_call = owner_call
         self.subtitle_exporter = subtitle_exporter
         self.resources = ExitStack()
@@ -434,13 +432,8 @@ class Session:
             from .subtitle_font_preparation import SubtitleFontPreparation
             self.font_cache = FontCache(self.ledger, c.get('font_cache_directory', state / 'fonts'), c['font_native_directory'])
             store.font_cache = self.font_cache
-            decode = None
-            if c.get('font_decoder') == 'android':
-                decode = self.font_decoder_factory(c['font_tool'])
-                if not callable(decode):
-                    raise ValueError('PREPARATION_FONT_DECODER_REQUIRED')
             loader = ReleaseFontLoader(self.provider, qualifier, c.get('font_work_directory', state / 'font-work'), c['font_tool'],
-                                       lambda: self.lease.valid() and not self.playing, decoder=decode)
+                                       lambda: self.lease.valid() and not self.playing)
             self.font_work = SubtitleFontPreparation(self.subtitles, self.font_cache, loader,
                 lambda: self.lease.valid() and not self.playing, exporter=self.subtitle_exporter)
         from .font_playback_preflight import FontPlaybackPreflight

@@ -11,7 +11,7 @@ from bobbi_core import preparation_host, project_metadata
 from bobbi_core.preparation_host import Lease, PreparationHost, Session
 from bobbi_platform.host import Host
 from bobbi_platform.instance_lock import InstanceLock
-from bobbi_platform import android_engine, android_tools, native_engine, pairing, paths
+from bobbi_platform import native_engine, pairing, paths
 from test_accounts import logged_in
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,7 +69,7 @@ def test_falsy_callable_session_factory_is_retained(setup):
     ({}, dict(lock_factory=None), 'PREPARATION_LOCK_REQUIRED'),
     ({'torrserver_pairing_file': 'fixture'}, dict(lock_factory=InstanceLock), 'PREPARATION_PAIRING_REQUIRED'),
     ({'font_tool': 'fixture', 'font_decoder': 'android'}, dict(lock_factory=InstanceLock),
-     'PREPARATION_FONT_DECODER_REQUIRED'),
+     'PREPARATION_FONT_DECODER'),
 ])
 def test_missing_required_capability_fails_before_local_state(tmp_path, config, capabilities, code):
     root = tmp_path / 'untouched'
@@ -84,28 +84,25 @@ def test_disabled_optional_capabilities_are_never_called(setup):
         pytest.fail('disabled optional capability was invoked')
     session = Session(setup.root, setup.config, Lease(setup.accounts, setup.scope), lambda: False,
         lambda _: None, lock_factory=InstanceLock, owner_call=lambda _: None, subtitle_exporter=lambda *args: None,
-        pairing_loader=forbidden, font_decoder_factory=forbidden)
+        pairing_loader=forbidden)
     session.close()
 
 
-def test_pairing_and_android_decoder_are_supplied_to_real_session(setup, tmp_path):
-    seen, decoder = [], lambda *args: pytest.fail('decoder executed at startup')
+def test_real_session_keeps_explicit_pairing_and_the_pinned_ce_font_tool(setup, tmp_path):
+    seen = []
     config = dict(setup.config, torrserver_pairing_file=str(tmp_path / 'pairing'),
         font_tool=str(tmp_path / 'tool'), font_native_directory=str(tmp_path / 'native-fonts'),
-        font_decoder='android')
+        font_decoder='ce')
     def load(path):
         seen.append(('pairing', path))
         return SimpleNamespace(endpoint=config['torrserver_endpoint'], username='fixture', password='private')
-    def decode(tool):
-        seen.append(('decoder', tool))
-        return decoder
     session = Session(setup.root, config, Lease(setup.accounts, setup.scope), lambda: False,
         lambda _: None, lock_factory=InstanceLock, owner_call=lambda _: None, subtitle_exporter=lambda *args: None,
-        pairing_loader=load, font_decoder_factory=decode)
+        pairing_loader=load)
     try:
         assert session.torrent_session.auth == ('fixture', 'private')
-        assert session.font_work.loader.decoder is decoder
-        assert seen == [('pairing', Path(config['torrserver_pairing_file'])), ('decoder', config['font_tool'])]
+        assert session.font_work.loader.tool == Path(config['font_tool'])
+        assert seen == [('pairing', Path(config['torrserver_pairing_file']))]
     finally:
         session.close()
 
@@ -152,22 +149,27 @@ def test_lock_failure_stops_before_pairing_or_database(setup):
     assert not list(setup.root.rglob('*.sqlite'))
 
 
-@pytest.mark.parametrize('result', [None, False, 'not-a-decoder'])
-def test_android_missing_decoder_never_falls_back_to_ce(setup, tmp_path, result):
-    config = dict(setup.config, font_tool=str(tmp_path / 'tool'),
-        font_native_directory=str(tmp_path / 'fonts'), font_decoder='android')
-    locks = []
-    def lock_factory(path):
-        lock = InstanceLock(path)
-        locks.append(lock)
-        return lock
-    with pytest.raises(ValueError, match='PREPARATION_FONT_DECODER_REQUIRED'):
-        Session(setup.root, config, Lease(setup.accounts, setup.scope), lambda: False, lambda _: None,
-            lock_factory=lock_factory, font_decoder_factory=lambda tool: result, owner_call=lambda _: None, subtitle_exporter=lambda *args: None)
-    assert len(locks) == 1 and locks[0].fd is None
-    replacement = InstanceLock(locks[0].path)
-    replacement.acquire()
-    replacement.close()
+@pytest.mark.parametrize('decoder', ['android', False, 'unknown'])
+def test_unsupported_font_config_does_not_launch_a_fallback_tool(setup, tmp_path, decoder):
+    import json
+    config = dict(setup.config, schema=1, enabled=True, font_tool=str(tmp_path / 'tool'),
+                  font_native_directory=str(tmp_path / 'fonts'), font_decoder=decoder)
+    path = tmp_path / 'preparation.json'
+    path.write_text(json.dumps(config))
+    with pytest.raises(ValueError, match='PREPARATION_FONT_DECODER'):
+        preparation_host.configuration(path)
+    assert not setup.root.exists()
+
+
+@pytest.mark.parametrize('allowed,error', [(False, InterruptedError), (True, ValueError)])
+def test_paused_or_unverified_font_tool_never_starts_a_child(tmp_path, monkeypatch, allowed, error):
+    from bobbi_core.release_font_loader import ReleaseFontLoader
+    tool = tmp_path / 'unverified-tool'
+    tool.write_bytes(b'fixture')
+    loader = ReleaseFontLoader(None, None, tmp_path / 'work', tool, lambda: allowed)
+    monkeypatch.setattr(subprocess, 'Popen', lambda *args, **kwargs: pytest.fail('started an untrusted tool'))
+    with pytest.raises(error):
+        loader._decode(tmp_path / 'archive', 'a' * 64, tmp_path / 'out')
 
 
 @pytest.mark.parametrize('close_failure', [False, True])
@@ -230,8 +232,8 @@ def test_shutdown_drains_io_and_closes_sqlite_before_releasing_lock(setup, monke
     replacement.close()
 
 
-@pytest.mark.parametrize('android', [False, True])
-def test_real_host_composition_captures_profile_and_platform_capabilities(setup, tmp_path, monkeypatch, android):
+@pytest.mark.parametrize('transport', ['mount', 'http'])
+def test_real_host_composition_captures_profile_and_platform_capabilities(setup, tmp_path, monkeypatch, transport):
     class DeferredThread:
         def __init__(self, **kwargs):
             pass
@@ -240,10 +242,9 @@ def test_real_host_composition_captures_profile_and_platform_capabilities(setup,
         def join(self):
             pass
     monkeypatch.setattr(preparation_host, 'Thread', DeferredThread)
-    monkeypatch.setattr(android_engine, 'available', lambda: android)
     monkeypatch.setattr(native_engine, 'architecture', lambda: 'aarch64')
     monkeypatch.setattr(paths, 'profile', lambda *args: pytest.fail('worker resolved current profile'))
-    config = dict(setup.config, playback_transport='http' if android else 'mount')
+    config = dict(setup.config, playback_transport=transport)
     monkeypatch.setattr(preparation_host, 'configuration', lambda path: config)
     platform_root = tmp_path / 'platform-a'
     platform_root.mkdir()
@@ -260,7 +261,7 @@ def test_real_host_composition_captures_profile_and_platform_capabilities(setup,
         assert prepared.factory.keywords['subtitle_exporter'] == host.export_subtitle
         assert prepared.current == host.check_profile
         assert {key: value for key, value in prepared.factory.keywords.items() if key not in ('owner_call', 'subtitle_exporter')} == dict(lock_factory=InstanceLock,
-            pairing_loader=pairing.load, font_decoder_factory=android_tools.font_decoder)
+            pairing_loader=pairing.load)
         config['cd2_token_file'] = 'new-profile-token'
         host.configure_preparation(tmp_path / 'plugin-b')
         host.root = tmp_path / 'platform-b'

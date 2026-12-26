@@ -986,7 +986,7 @@ class _StartProfileBinding(ProfileBinding):
 
 
 _ENTRY_BOOTSTRAP_FILES = (
-    '__init__.py', 'bootstrap_i18n.py', 'ce_installer.py', 'ce_install_ui.py', 'android_ui.py',
+    '__init__.py', 'bootstrap_i18n.py', 'ce_installer.py', 'ce_install_ui.py', 'direct_http.py',
     'ce_storage.py', 'ce_recovery.py', 'offline_updates.py', 'catalog_compatibility.py',
     'optimization.py', 'updates.py', 'upstream_addons.py', 'signatures.py', 'release_trust.json',
     'paths.py', 'kodi.py', 'playback.py', 'capabilities.py', 'runtime.py', 'instance_lock.py',
@@ -1723,9 +1723,6 @@ def readable_text(host, dialog, *, locale=None, cjk_needed=None, rpc_fn=None):
 
 def main(payload=None, online=False, storage=False, auto=False):
     import xbmc
-    from .android_ui import bundled_host, start
-    if bundled_host():
-        return None if auto else start(online=online, storage=storage)
     import xbmcgui
     import xbmcvfs
     dialog = None if auto else xbmcgui.Dialog()

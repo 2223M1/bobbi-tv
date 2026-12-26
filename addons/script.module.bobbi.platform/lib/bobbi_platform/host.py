@@ -950,16 +950,10 @@ class Host:
             from functools import partial
             from bobbi_core.preparation_host import configuration, PreparationHost, Session
             config = configuration(path)
-            from .android_engine import available
-            if available():
-                if config.get('playback_transport') != 'http':
-                    raise ValueError('ANDROID_PREPARATION_REQUIRES_HTTP')
-            else:
-                from .native_engine import architecture
-                architecture()
+            from .native_engine import architecture
+            architecture()
             from .instance_lock import InstanceLock
             from .pairing import load
-            from .android_tools import font_decoder
             dispatch = self.dispatch
             def owner_call(body):
                 if self.stopping.is_set():
@@ -973,7 +967,7 @@ class Host:
             # Capture installation capabilities here. Session receives the
             # already-bound root/config; no worker resolves the current profile.
             session_factory = partial(Session, lock_factory=InstanceLock,
-                pairing_loader=load, font_decoder_factory=font_decoder, owner_call=owner_call,
+                pairing_loader=load, owner_call=owner_call,
                 subtitle_exporter=self.export_subtitle)
             self.preparation = PreparationHost(self.preparation_root, self.accounts, config,
                 playing=lambda: self.playing, report=self.report, session_factory=session_factory,

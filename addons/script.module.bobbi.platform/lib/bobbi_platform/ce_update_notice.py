@@ -35,10 +35,7 @@ def coreelec(os_release=Path('/etc/os-release')):
 
 
 def supported():
-    """Choose the update owner by installation, not the name of the OS."""
-    from .android_ui import bundled_host
-    if bundled_host():
-        return False  # The bundled Android application owns its APK updates.
+    """Enable notices only for this installation's managed plugin generation."""
     try:
         binding = NoticeProfile()
         state = read_installation(binding.installation)
