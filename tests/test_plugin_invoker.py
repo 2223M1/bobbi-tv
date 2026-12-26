@@ -156,7 +156,9 @@ MENU = 'action=search_menu'
 
 def pages(host):
     metadata = ElementTree.parse(PLUGIN / 'addon.xml')
-    assert metadata.findtext("extension[@point='xbmc.addon.metadata']/reuselanguageinvoker") == 'true'
+    # The reuse harness deliberately goes beyond what our stock Kodi metadata
+    # permits. Native Home can launch concurrent invocations before Python runs.
+    assert metadata.findtext("extension[@point='xbmc.addon.metadata']/reuselanguageinvoker") == 'false'
     host.home['bobbitv.search.last.multi'] = 'legacy-other-profile'
     for handle, profile, locale in ((31, 'A', 'zh-CN'), (12, 'B', 'en-US'), (83, 'A', 'ja-JP')):
         host.profile, host.locale = profile, locale
