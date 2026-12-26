@@ -9,6 +9,8 @@ SKIN = Path(__file__).resolve().parents[1] / 'addons/skin.bobbi.cinema/1080p'
 def active_markup():
     documents = {p.name: ET.parse(p).getroot() for p in SKIN.glob('*.xml')}
     loaded, pending = set(), ['Includes.xml']
+    pending.extend(inc.get('file') for doc in documents.values() if doc.tag == 'window'
+                   for inc in doc.iter('include') if inc.get('file'))
     definitions = defaultdict(list)
     while pending:
         name = pending.pop()

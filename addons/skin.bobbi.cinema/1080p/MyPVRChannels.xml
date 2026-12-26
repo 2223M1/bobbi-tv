@@ -48,7 +48,7 @@
         <texture colordiffuse="FF161616">am6b/white.png</texture>
       </control>
     </control>
-    <include>PVRHeader</include>
+    <include file="Includes_PVR.xml" content="PVRHeader" />
     <control type="group">
       <description>Small Media Window</description>
       <left>795</left>

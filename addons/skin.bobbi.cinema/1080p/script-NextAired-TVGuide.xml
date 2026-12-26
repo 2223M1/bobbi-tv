@@ -181,7 +181,7 @@
           <ondown>200</ondown>
           <onleft>9000</onleft>
           <onright>201</onright>
-          <include>TVNextAiredListCommonLayout</include>
+          <include file="Includes_PVR.xml" content="TVNextAiredListCommonLayout" />
         </control>
       </control>
       <control type="group">

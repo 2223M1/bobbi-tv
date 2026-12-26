@@ -33,7 +33,9 @@
           <height>500</height>
           <visible>!String.IsEmpty(Player.Art(thumb))</visible>
           <visible>!Skin.HasSetting(posterinplaypage)</visible>
-          <include>musicplaydiscrotate</include>
+          <animation type="WindowOpen" reversible="false" condition="!Skin.HasSetting(BobbiReduceMotion)">
+            <effect type="slide" delay="100" start="-250,0" end="0,0" time="180" tween="cubic" easing="inout" />
+          </animation>
           <animation effect="rotate" start="0" end="-360" center="auto" time="8000" loop="true" condition="Player.Playing + !Skin.HasSetting(BobbiReduceMotion)">conditional</animation>
           <control type="image">
             <depth>DepthOSDPopout</depth>
@@ -157,47 +159,6 @@
         <width>1980</width>
         <height>345</height>
         <texture colordiffuse="EE18181C">am6b/white.png</texture>
-      </control>
-      <control type="image">
-        <depth>DepthOSDPopout</depth>
-        <description>cover image</description>
-        <left>30</left>
-        <top>375r</top>
-        <width>450</width>
-        <height>345</height>
-        <texture fallback="DefaultAlbumCover.png">$INFO[Player.Art(thumb)]</texture>
-        <aspectratio aligny="bottom">keep</aspectratio>
-        <bordertexture infill="false" border="8">ThumbShadow.png</bordertexture>
-        <bordersize>8</bordersize>
-        <visible>!Window.IsVisible(script-cu-lrclyrics-main.xml)</visible>
-        <visible>String.IsEmpty(Player.Art(thumb)) | Skin.HasSetting(posterinplaypage)</visible>
-      </control>
-      <control type="group">
-        <depth>DepthOSDPopout</depth>
-        <left>80</left>
-        <bottom>15</bottom>
-        <width>350</width>
-        <height>350</height>
-        <visible>!Window.IsVisible(script-cu-lrclyrics-main.xml)</visible>
-        <visible>!String.IsEmpty(Player.Art(thumb))</visible>
-        <visible>!Skin.HasSetting(posterinplaypage)</visible>
-        <animation effect="rotate" start="0" end="-360" center="auto" time="8000" loop="true" condition="Player.Playing + !Skin.HasSetting(BobbiReduceMotion)">conditional</animation>
-        <control type="image">
-          <depth>DepthOSDPopout</depth>
-          <texture background="true">$INFO[Player.Art(discart)]</texture>
-        </control>
-        <control type="image" id="1">
-          <depth>DepthOSDPopout</depth>
-          <visible>String.IsEmpty(Player.Art(discart))</visible>
-          <aspectratio scalediffuse="false" aligny="top">stretch</aspectratio>
-          <texture background="true" diffuse="cdart/sets/cdart-mask.png">$INFO[Player.Art(thumb)]</texture>
-        </control>
-        <control type="image" id="1">
-          <depth>DepthOSDPopout</depth>
-          <visible>String.IsEmpty(Player.Art(discart))</visible>
-          <texture>cdart/sets/cdarttop.png</texture>
-          <visible>!String.IsEmpty(Player.Art(thumb))</visible>
-        </control>
       </control>
       <control type="group">
         <left>495</left>

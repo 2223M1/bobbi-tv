@@ -41,7 +41,8 @@ def test_weather_spinner_keeps_overlay_label_and_white_arrows_on_dark_background
 
 def test_legacy_button_focus_background_agrees_with_new_default_text():
     for name in ('Custom_1195_AM6BStreamingHub.xml', 'DialogPVRChannelManager.xml',
-                 'Includes_Compatibility.xml', 'SmartPlaylistEditor.xml', 'SmartPlaylistRule.xml'):
+                 'Includes_Compatibility.xml', 'Includes_PVR.xml', 'Includes_Weather.xml',
+                 'Includes_Controllers.xml', 'Includes_MusicInfo.xml', 'SmartPlaylistEditor.xml', 'SmartPlaylistRule.xml'):
         for node in ET.parse(SKIN / name).iter('control'):
             if node.get('type') not in ('button', 'edit', 'radiobutton'):
                 continue
@@ -112,14 +113,15 @@ def test_native_dialog_buttons_do_not_override_white_focus_with_white_text():
     cases = {'custom_1126_Confirm.xml': {'10','11'}, 'DialogSubtitles.xml': {'160'},
         'DialogVideoManager.xml': {'21','22','23','27','24','28','26','25'},
         'custom_SideMenuHelp.xml': {'100'},
-        'Includes_Compatibility.xml': {'10825','10826','18','19','5','7'}}
+        'Includes_Compatibility.xml': {'10825','10826','5','7'},
+        'Includes_Controllers.xml': {'18','19','7'}}
     for name, ids in cases.items():
         for node in ET.parse(SKIN / name).iter('control'):
             if (node.get('type') == 'button' and node.get('id') in ids
                     and node.find('texturefocus') is None):
                 assert node.findtext('focusedcolor') != 'white', (name, node.get('id'))
     for name, cid in [('EventLog.xml','4'), ('DialogPVRGroupManager.xml','34'),
-                      ('Includes_Compatibility.xml','4')]:
+                      ('Includes_PVR.xml','4')]:
         nodes = [n for n in ET.parse(SKIN/name).iter('control')
                  if n.get('id') == cid and n.get('type') == 'togglebutton']
         assert nodes
@@ -134,7 +136,7 @@ def test_compatibility_does_not_keep_shadow_control_defaults():
 
 def test_pvr_menu_is_reachable_with_or_without_motion():
     root = ET.parse(SKIN / 'Includes_Compatibility.xml')
-    menu = root.find("include[@name='PVRSideBlade']/control")
+    menu = ET.parse(SKIN / 'Includes_PVR.xml').find("include[@name='PVRSideBlade']/control")
     blade = root.find(f"include[@name='{menu.findtext('include')}']")
     offset = -int(menu.findtext('left'))
     slides = [a for a in blade.findall("animation[@effect='slide']")
@@ -149,7 +151,7 @@ def test_pvr_menu_is_reachable_with_or_without_motion():
 
 
 def test_pvr_rows_fit_their_slot_and_keep_legible_ink_when_focus_leaves_the_list():
-    root = ET.parse(SKIN / 'Includes_Compatibility.xml')
+    root = ET.parse(SKIN / 'Includes_PVR.xml')
     active = 'Control.HasFocus(50)'
     for screen in ('Channels', 'Recordings', 'Search', 'Timers'):
         listing = ET.parse(SKIN / f'MyPVR{screen}.xml').find(".//control[@type='list'][@id='50']")

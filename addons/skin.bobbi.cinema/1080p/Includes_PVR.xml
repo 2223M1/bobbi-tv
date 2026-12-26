@@ -1,0 +1,1104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<includes>
+  <include name="PVRGuideViewTimeline">
+    <control type="group">
+      <description>TV Guide Timeline</description>
+      <visible>Control.IsVisible(10)</visible>
+      <include>VisibleFadeEffect</include>
+      <control type="image">
+        <description>separator image</description>
+        <left>120</left>
+        <top>152</top>
+        <width>1650</width>
+        <height>1</height>
+        <colordiffuse>88FFFFFF</colordiffuse>
+        <texture>am6b/separator.png</texture>
+      </control>
+      <control type="epggrid" id="10">
+        <description>EPG Grid</description>
+        <left>120</left>
+        <top>107</top>
+        <width>1658</width>
+        <height>629</height>
+        <onleft>101</onleft>
+        <onright>60</onright>
+        <onup>10</onup>
+        <ondown>10</ondown>
+        <viewtype label="19032">list</viewtype>
+        <pagecontrol>60</pagecontrol>
+        <include>ListMotion</include>
+        <timeblocks>40</timeblocks>
+        <rulerunit>6</rulerunit>
+        <progresstexture border="0,48,18,14">PVR-EpgProgressIndicator.png</progresstexture>
+        <rulerlayout height="53" width="60">
+          <control type="label" id="2">
+            <left>0</left>
+            <top>0</top>
+            <width>51</width>
+            <height>44</height>
+            <font>font12</font>
+            <aligny>center</aligny>
+            <selectedcolor>selected</selectedcolor>
+            <align>center</align>
+            <label>$INFO[ListItem.Label]</label>
+            <visible>!ListItem.Property(DateLabel)</visible>
+          </control>
+          <control type="label" id="2">
+            <left>0</left>
+            <top>0</top>
+            <width>51</width>
+            <height>44</height>
+            <font>font12</font>
+            <aligny>center</aligny>
+            <selectedcolor>selected</selectedcolor>
+            <align>left</align>
+            <label>$INFO[ListItem.Label]</label>
+            <visible>ListItem.Property(DateLabel)</visible>
+          </control>
+        </rulerlayout>
+        <channellayout height="72" width="420">
+          <control type="image">
+            <left>0</left>
+            <top>0</top>
+            <width>405</width>
+            <height>72</height>
+            <texture colordiffuse="0018181C">am6b/white.png</texture>
+            <include>VisibleFadeEffect</include>
+          </control>
+          <control type="label">
+            <left>8</left>
+            <top>8</top>
+            <width>60</width>
+            <height>53</height>
+            <font>font12</font>
+            <align>left</align>
+            <aligny>center</aligny>
+            <textcolor>grey</textcolor>
+            <selectedcolor>grey</selectedcolor>
+            <info>ListItem.ChannelNumberLabel</info>
+          </control>
+          <control type="image">
+            <left>68</left>
+            <top>6</top>
+            <width>68</width>
+            <height>66</height>
+            <texture>$INFO[ListItem.Icon]</texture>
+            <aspectratio>keep</aspectratio>
+          </control>
+          <control type="label" id="1">
+            <left>141</left>
+            <top>0</top>
+            <width>240</width>
+            <height>72</height>
+            <font>font13</font>
+            <aligny>center</aligny>
+            <selectedcolor>selected</selectedcolor>
+            <align>left</align>
+            <label>$INFO[ListItem.ChannelName]</label>
+          </control>
+        </channellayout>
+        <focusedchannellayout height="72" width="420">
+          <control type="image">
+            <left>0</left>
+            <top>0</top>
+            <width>405</width>
+            <height>72</height>
+            <texture colordiffuse="0018181C">am6b/white.png</texture>
+            <visible>!Control.HasFocus(10)</visible>
+            <include>VisibleFadeEffect</include>
+          </control>
+          <control type="image">
+            <left>0</left>
+            <top>0</top>
+            <width>405</width>
+            <height>72</height>
+            <texture colordiffuse="FF383838">am6b/white.png</texture>
+            <visible>Control.HasFocus(10)</visible>
+            <include>VisibleFadeEffect</include>
+          </control>
+          <control type="label">
+            <left>8</left>
+            <top>8</top>
+            <width>60</width>
+            <height>53</height>
+            <font>font12</font>
+            <align>left</align>
+            <aligny>center</aligny>
+            <textcolor>grey</textcolor>
+            <selectedcolor>grey</selectedcolor>
+            <info>ListItem.ChannelNumberLabel</info>
+          </control>
+          <control type="image">
+            <left>68</left>
+            <top>6</top>
+            <width>68</width>
+            <height>66</height>
+            <texture>$INFO[ListItem.Icon]</texture>
+            <aspectratio>keep</aspectratio>
+          </control>
+          <control type="label" id="1">
+            <left>141</left>
+            <top>0</top>
+            <width>240</width>
+            <height>72</height>
+            <font>font13</font>
+            <aligny>center</aligny>
+            <selectedcolor>selected</selectedcolor>
+            <align>left</align>
+            <label>$INFO[ListItem.ChannelName]</label>
+          </control>
+        </focusedchannellayout>
+        <itemlayout height="72" width="60">
+          <control type="image" id="2">
+            <width>60</width>
+            <height>72</height>
+            <left>0</left>
+            <top>0</top>
+            <aspectratio>stretch</aspectratio>
+            <texture border="3">epg-genres/$INFO[ListItem.Property(GenreType)].png</texture>
+          </control>
+          <control type="label" id="1">
+            <left>15</left>
+            <top>5</top>
+            <width>30</width>
+            <height>38</height>
+            <font>font12</font>
+            <aligny>center</aligny>
+            <selectedcolor>selected</selectedcolor>
+            <align>left</align>
+            <info>ListItem.Label</info>
+          </control>
+          <control type="image">
+            <left>9</left>
+            <top>42</top>
+            <width>24</width>
+            <height>24</height>
+            <texture>$VAR[PVRTimerIcon]</texture>
+          </control>
+        </itemlayout>
+        <focusedlayout height="72" width="60">
+          <control type="image" id="14">
+            <width>60</width>
+            <height>72</height>
+            <left>0</left>
+            <top>0</top>
+            <texture border="5">folder-focus.png</texture>
+          </control>
+          <control type="image" id="2">
+            <width>60</width>
+            <height>72</height>
+            <left>0</left>
+            <top>0</top>
+            <aspectratio>stretch</aspectratio>
+            <texture border="3">epg-genres/$INFO[ListItem.Property(GenreType)].png</texture>
+          </control>
+          <control type="label" id="1">
+            <left>15</left>
+            <top>5</top>
+            <width>30</width>
+            <height>38</height>
+            <font>font12</font>
+            <aligny>center</aligny>
+            <selectedcolor>selected</selectedcolor>
+            <align>left</align>
+            <info>ListItem.Label</info>
+          </control>
+          <control type="image">
+            <left>9</left>
+            <top>42</top>
+            <width>24</width>
+            <height>24</height>
+            <texture>$VAR[PVRTimerIcon]</texture>
+          </control>
+        </focusedlayout>
+      </control>
+      <control type="scrollbar" id="60">
+        <left>1782</left>
+        <top>156</top>
+        <width>10</width>
+        <height>582</height>
+        <texturesliderbackground colordiffuse="FF303030">am6b/white.png</texturesliderbackground>
+        <texturesliderbar colordiffuse="FF888888">am6b/white.png</texturesliderbar>
+        <texturesliderbarfocus colordiffuse="FFF5F5F5">am6b/white.png</texturesliderbarfocus>
+        <textureslidernib colordiffuse="00000000">am6b/white.png</textureslidernib>
+        <textureslidernibfocus colordiffuse="00000000">am6b/white.png</textureslidernibfocus>
+        <onleft>10</onleft>
+        <onright>101</onright>
+        <showonepage>false</showonepage>
+        <orientation>vertical</orientation>
+        <visible>Control.IsVisible(10)</visible>
+      </control>
+      <control type="group">
+        <visible>!String.IsEmpty(ListItem.Label)</visible>
+        <left>120</left>
+        <top>762</top>
+        <control type="image">
+          <left>93</left>
+          <top>9</top>
+          <width>195</width>
+          <height>195</height>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <aspectratio align="center" aligny="top">keep</aspectratio>
+        </control>
+        <control type="label">
+          <left>420</left>
+          <top>0</top>
+          <width>1260</width>
+          <height>30</height>
+          <label>[B]$INFO[ListItem.Label]$INFO[ListItem.EpisodeName, (,)][/B]</label>
+          <font>font13</font>
+          <textcolor>white</textcolor>
+        </control>
+        <control type="label">
+          <left>420</left>
+          <top>38</top>
+          <width>1260</width>
+          <height>30</height>
+          <label>$INFO[ListItem.StartTime]$INFO[ListItem.EndTime, - ]$INFO[ListItem.Season, • $LOCALIZE[20373] ]$INFO[ListItem.Episode, • $LOCALIZE[20359] ]$INFO[ListItem.Genre, • ]</label>
+          <font>font12</font>
+          <textcolor>grey</textcolor>
+        </control>
+        <control type="textbox">
+          <description>Plot value</description>
+          <left>420</left>
+          <top>86</top>
+          <width>1260</width>
+          <height>95</height>
+          <font>font12</font>
+          <align>justify</align>
+          <textcolor>grey</textcolor>
+          <autoscroll delay="10000" time="3000" repeat="6000">true</autoscroll>
+          <label>$INFO[ListItem.Plot]</label>
+        </control>
+      </control>
+    </control>
+  </include>
+  <include name="PVRGuideViewNext">
+    <control type="group">
+      <description>TV Guide Next</description>
+      <visible>Control.IsVisible(12)</visible>
+      <include>VisibleFadeEffect</include>
+      <control type="group">
+        <left>120</left>
+        <top>90</top>
+        <control type="label">
+          <description>Time label</description>
+          <left>0</left>
+          <top>30</top>
+          <width>150</width>
+          <height>30</height>
+          <font>font13_title</font>
+          <textcolor>white</textcolor>
+          <shadowcolor>black</shadowcolor>
+          <align>center</align>
+          <aligny>center</aligny>
+          <label>555</label>
+        </control>
+        <control type="label">
+          <description>Channel label</description>
+          <left>150</left>
+          <top>30</top>
+          <width>375</width>
+          <height>30</height>
+          <font>font13_title</font>
+          <textcolor>white</textcolor>
+          <shadowcolor>black</shadowcolor>
+          <align>center</align>
+          <aligny>center</aligny>
+          <label>19148</label>
+        </control>
+        <control type="label">
+          <description>Title</description>
+          <left>525</left>
+          <top>30</top>
+          <width>825</width>
+          <height>30</height>
+          <font>font13_title</font>
+          <textcolor>white</textcolor>
+          <shadowcolor>black</shadowcolor>
+          <align>center</align>
+          <aligny>center</aligny>
+          <label>369</label>
+        </control>
+        <control type="label">
+          <description>Status header label</description>
+          <left>1440</left>
+          <top>30</top>
+          <width>210</width>
+          <height>30</height>
+          <font>font13_title</font>
+          <textcolor>white</textcolor>
+          <shadowcolor>black</shadowcolor>
+          <align>center</align>
+          <aligny>center</aligny>
+          <label>126</label>
+        </control>
+        <control type="image">
+          <description>separator image</description>
+          <left>0</left>
+          <top>75</top>
+          <width>1650</width>
+          <height>1</height>
+          <colordiffuse>88FFFFFF</colordiffuse>
+          <texture>am6b/separator.png</texture>
+        </control>
+        <control type="list" id="12">
+          <viewtype label="19031">list</viewtype>
+          <left>0</left>
+          <top>90</top>
+          <width>1650</width>
+          <height>750</height>
+          <onup>12</onup>
+          <ondown>12</ondown>
+          <onleft>101</onleft>
+          <onright>76</onright>
+          <pagecontrol>76</pagecontrol>
+          <include>ListMotion</include>
+          <itemlayout height="60">
+            <control type="image">
+              <left>0</left>
+              <top>0</top>
+              <width>1650</width>
+              <height>62</height>
+              <texture colordiffuse="0018181C">am6b/white.png</texture>
+            </control>
+            <control type="image">
+              <left>150</left>
+              <top>0</top>
+              <width>375</width>
+              <height>60</height>
+              <colordiffuse>33FFFFFF</colordiffuse>
+              <texture border="5">StackFO.png</texture>
+            </control>
+            <control type="image">
+              <left>1440</left>
+              <top>0</top>
+              <width>210</width>
+              <height>60</height>
+              <colordiffuse>33FFFFFF</colordiffuse>
+              <texture border="5">StackFO.png</texture>
+            </control>
+            <control type="label">
+              <left>0</left>
+              <top>0</top>
+              <width>150</width>
+              <height>60</height>
+              <font>font12</font>
+              <align>center</align>
+              <aligny>center</aligny>
+              <textcolor>grey2</textcolor>
+              <selectedcolor>selected</selectedcolor>
+              <info>ListItem.StartTime</info>
+            </control>
+            <control type="image">
+              <left>165</left>
+              <top>8</top>
+              <width>45</width>
+              <height>45</height>
+              <info>ListItem.Icon</info>
+              <aspectratio>keep</aspectratio>
+            </control>
+            <control type="label">
+              <left>225</left>
+              <top>0</top>
+              <width>285</width>
+              <height>53</height>
+              <font>font12</font>
+              <align>left</align>
+              <aligny>center</aligny>
+              <textcolor>grey2</textcolor>
+              <selectedcolor>selected</selectedcolor>
+              <info>ListItem.ChannelName</info>
+            </control>
+            <control type="label">
+              <left>540</left>
+              <top>0</top>
+              <width>885</width>
+              <height>53</height>
+              <font>font13</font>
+              <align>left</align>
+              <aligny>center</aligny>
+              <textcolor>grey2</textcolor>
+              <selectedcolor>selected</selectedcolor>
+              <label>$INFO[ListItem.Label]$INFO[ListItem.EpisodeName, (,)]</label>
+            </control>
+            <control type="image">
+              <left>1455</left>
+              <top>15</top>
+              <width>30</width>
+              <height>30</height>
+              <texture>$VAR[PVRTimerIcon]</texture>
+            </control>
+            <control type="label">
+              <left>1500</left>
+              <top>0</top>
+              <width>120</width>
+              <height>60</height>
+              <font>font10</font>
+              <align>left</align>
+              <aligny>center</aligny>
+              <textcolor>grey2</textcolor>
+              <selectedcolor>selected</selectedcolor>
+              <label>$VAR[PVRTimerLabel]</label>
+            </control>
+          </itemlayout>
+          <focusedlayout height="150">
+            <control type="image">
+              <left>0</left>
+              <top>1</top>
+              <width>1650</width>
+              <height>147</height>
+              <colordiffuse>AAFFFFFF</colordiffuse>
+              <texture border="5">am6b/black.png</texture>
+            </control>
+            <control type="image">
+              <left>0</left>
+              <top>0</top>
+              <width>1650</width>
+              <height>150</height>
+              <texture colordiffuse="0018181C">am6b/white.png</texture>
+            </control>
+            <control type="image">
+              <left>150</left>
+              <top>0</top>
+              <width>375</width>
+              <height>60</height>
+              <colordiffuse>AAFFFFFF</colordiffuse>
+              <texture border="5">StackFO.png</texture>
+              <visible>!Control.HasFocus(12)</visible>
+            </control>
+            <control type="image">
+              <left>1440</left>
+              <top>0</top>
+              <width>210</width>
+              <height>60</height>
+              <colordiffuse>AAFFFFFF</colordiffuse>
+              <texture border="5">StackFO.png</texture>
+              <visible>!Control.HasFocus(12)</visible>
+            </control>
+            <control type="image">
+              <left>150</left>
+              <top>0</top>
+              <width>375</width>
+              <height>60</height>
+              <colordiffuse>88FFFFFF</colordiffuse>
+              <texture border="5">StackFO.png</texture>
+              <visible>Control.HasFocus(12)</visible>
+            </control>
+            <control type="image">
+              <left>1440</left>
+              <top>0</top>
+              <width>210</width>
+              <height>60</height>
+              <colordiffuse>88FFFFFF</colordiffuse>
+              <texture border="5">StackFO.png</texture>
+              <visible>Control.HasFocus(12)</visible>
+            </control>
+            <control type="label">
+              <left>0</left>
+              <top>0</top>
+              <width>150</width>
+              <height>60</height>
+              <font>font12</font>
+              <align>center</align>
+              <aligny>center</aligny>
+              <textcolor>white</textcolor>
+              <selectedcolor>selected</selectedcolor>
+              <info>ListItem.StartTime</info>
+            </control>
+            <control type="image">
+              <left>165</left>
+              <top>8</top>
+              <width>45</width>
+              <height>45</height>
+              <info>ListItem.Icon</info>
+              <aspectratio>keep</aspectratio>
+            </control>
+            <control type="label">
+              <left>225</left>
+              <top>0</top>
+              <width>285</width>
+              <height>53</height>
+              <font>font12</font>
+              <align>left</align>
+              <aligny>center</aligny>
+              <textcolor>white</textcolor>
+              <selectedcolor>selected</selectedcolor>
+              <info>ListItem.ChannelName</info>
+            </control>
+            <control type="label">
+              <left>540</left>
+              <top>0</top>
+              <width>885</width>
+              <height>53</height>
+              <font>font13</font>
+              <align>left</align>
+              <aligny>center</aligny>
+              <textcolor>white</textcolor>
+              <selectedcolor>selected</selectedcolor>
+              <label>$INFO[ListItem.Label]$INFO[ListItem.EpisodeName, (,)]</label>
+            </control>
+            <control type="textbox">
+              <description>Plot Value for TVShow</description>
+              <left>75</left>
+              <top>56</top>
+              <width>1500</width>
+              <height>87</height>
+              <font>font12</font>
+              <align>justify</align>
+              <textcolor>grey2</textcolor>
+              <shadowcolor>black</shadowcolor>
+              <pagecontrol />
+              <label>$INFO[ListItem.Plot]</label>
+            </control>
+            <control type="image">
+              <left>1455</left>
+              <top>15</top>
+              <width>30</width>
+              <height>30</height>
+              <texture>$VAR[PVRTimerIcon]</texture>
+            </control>
+            <control type="label">
+              <left>1500</left>
+              <top>0</top>
+              <width>120</width>
+              <height>60</height>
+              <font>font10</font>
+              <align>left</align>
+              <aligny>center</aligny>
+              <textcolor>grey2</textcolor>
+              <selectedcolor>selected</selectedcolor>
+              <label>$VAR[PVRTimerLabel]</label>
+            </control>
+          </focusedlayout>
+        </control>
+        <control type="scrollbar" id="76">
+          <left>1658</left>
+          <top>90</top>
+          <width>10</width>
+          <height>750</height>
+          <texturesliderbackground colordiffuse="FF303030">am6b/white.png</texturesliderbackground>
+          <texturesliderbar colordiffuse="FF888888">am6b/white.png</texturesliderbar>
+          <texturesliderbarfocus colordiffuse="FFF5F5F5">am6b/white.png</texturesliderbarfocus>
+          <textureslidernib colordiffuse="00000000">am6b/white.png</textureslidernib>
+          <textureslidernibfocus colordiffuse="00000000">am6b/white.png</textureslidernibfocus>
+          <onleft>12</onleft>
+          <onright>101</onright>
+          <showonepage>false</showonepage>
+          <orientation>vertical</orientation>
+        </control>
+      </control>
+      <control type="label">
+        <depth>DepthFooter</depth>
+        <animation effect="slide" start="0,0" end="-135,0" time="0" condition="[system.getbool(input.enablemouse)] + !Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
+        <description>Page Count Label</description>
+        <right>60</right>
+        <top>80r</top>
+        <width>750</width>
+        <height>30</height>
+        <font>font12</font>
+        <textcolor>grey</textcolor>
+        <scroll>false</scroll>
+        <align>right</align>
+        <aligny>center</aligny>
+        <label>([COLOR=blue]$INFO[Container(12).NumItems][/COLOR]) $LOCALIZE[31025] - $LOCALIZE[31024] ([COLOR=blue]$INFO[Container(12).CurrentPage]/$INFO[Container(12).NumPages][/COLOR])</label>
+      </control>
+    </control>
+  </include>
+  <include name="PVRHeader">
+    <control type="group">
+      <depth>DepthHeader</depth>
+      <control type="image">
+        <description>Section header image</description>
+        <left>30</left>
+        <top>5</top>
+        <width>53</width>
+        <height>53</height>
+        <aspectratio>keep</aspectratio>
+        <texture>icon_video.png</texture>
+      </control>
+      <control type="grouplist">
+        <left>98</left>
+        <top>8</top>
+        <width>1500</width>
+        <height>45</height>
+        <orientation>horizontal</orientation>
+        <align>left</align>
+        <itemgap>8</itemgap>
+        <control type="label">
+          <include>WindowTitleCommons</include>
+          <label>$LOCALIZE[19020]</label>
+          <visible>String.IsEmpty(Window.Property(IsRadio))</visible>
+        </control>
+        <control type="label">
+          <include>WindowTitleCommons</include>
+          <label>$LOCALIZE[19021]</label>
+          <visible>!String.IsEmpty(Window.Property(IsRadio))</visible>
+        </control>
+        <control type="label">
+          <include>WindowTitleCommons</include>
+          <label>[COLOR=blue] - [/COLOR]$LOCALIZE[19019]</label>
+          <visible>Window.IsActive(TVChannels) | Window.IsActive(RadioChannels)</visible>
+        </control>
+        <control type="label">
+          <include>WindowTitleCommons</include>
+          <label>[COLOR=blue] - [/COLOR]$LOCALIZE[22020]</label>
+          <visible>Window.IsActive(TVGuide) | Window.IsActive(RadioGuide)</visible>
+        </control>
+        <control type="label">
+          <include>WindowTitleCommons</include>
+          <label>[COLOR=blue] - [/COLOR]$LOCALIZE[19017]</label>
+          <visible>Window.IsActive(TVRecordings) | Window.IsActive(RadioRecordings)</visible>
+        </control>
+        <control type="label">
+          <include>WindowTitleCommons</include>
+          <label>[COLOR=blue] - [/COLOR]$LOCALIZE[19138]</label>
+          <visible>Window.IsActive(TVTimerRules) | Window.IsActive(RadioTimerRules)</visible>
+        </control>
+        <control type="label">
+          <include>WindowTitleCommons</include>
+          <label>[COLOR=blue] - [/COLOR]$LOCALIZE[19040]</label>
+          <visible>Window.IsActive(TVTimers) | Window.IsActive(RadioTimers)</visible>
+        </control>
+        <control type="label">
+          <include>WindowTitleCommons</include>
+          <label>[COLOR=blue] - [/COLOR]$LOCALIZE[137]</label>
+          <visible>Window.IsActive(TVSearch) | Window.IsActive(RadioSearch)</visible>
+        </control>
+        <control type="label">
+          <include>WindowTitleCommons</include>
+          <label>$INFO[Control.GetLabel(29),[COLOR=blue] - [/COLOR]]</label>
+        </control>
+        <control type="label">
+          <include>WindowTitleCommons</include>
+          <label>$INFO[Control.GetLabel(30),[COLOR=blue] - [/COLOR]]</label>
+        </control>
+      </control>
+      <control type="label" id="29">
+        <description>Empty so we can pass the values up one level</description>
+        <visible>False</visible>
+      </control>
+      <control type="label" id="30">
+        <description>Empty so we can pass the values up one level</description>
+        <visible>False</visible>
+      </control>
+      <include>Clock</include>
+    </control>
+  </include>
+  <include name="PVRSideButton">
+    <font>Label28</font>
+    <textcolor>text</textcolor>
+    <focusedcolor>on_focus</focusedcolor>
+    <texturefocus colordiffuse="focus" border="30,0,30,0">bobbi/glass/capsule-60.png</texturefocus>
+    <height>60</height>
+    <width>375</width>
+    <textoffsetx>20</textoffsetx>
+    <textwidth>300</textwidth>
+    <aligny>center</aligny>
+    <texturenofocus />
+    <pulseonselect>false</pulseonselect>
+  </include>
+  <variable name="PVRRowText">
+    <value condition="Control.HasFocus(50)">on_focus</value>
+    <value>text</value>
+  </variable>
+  <variable name="PVRRowDetail">
+    <value condition="Control.HasFocus(50)">B31D1D1F</value>
+    <value>text2</value>
+  </variable>
+  <variable name="PVRRowSelected">
+    <value condition="Control.HasFocus(50)">on_focus</value>
+    <value>selected</value>
+  </variable>
+  <include name="PVRRowFocus">
+    <param name="width" />
+    <param name="height" />
+    <definition>
+      <control type="image">
+        <width>$PARAM[width]</width>
+        <height>$PARAM[height]</height>
+        <texture colordiffuse="14FFFFFF" border="26">bobbi/glass/row-glass.png</texture>
+        <visible>!Control.HasFocus(50)</visible>
+      </control>
+      <control type="image">
+        <width>$PARAM[width]</width>
+        <height>$PARAM[height]</height>
+        <texture colordiffuse="66FFFFFF" border="26">bobbi/glass/row-glass-rim.png</texture>
+        <visible>!Control.HasFocus(50)</visible>
+      </control>
+      <control type="image">
+        <width>$PARAM[width]</width>
+        <height>$PARAM[height]</height>
+        <texture colordiffuse="focus" border="26">bobbi/glass/row-glass.png</texture>
+        <visible>Control.HasFocus(50)</visible>
+      </control>
+    </definition>
+  </include>
+  <include name="PVRSideBlade">
+    <control type="group">
+      <left>-375</left>
+      <include>SideBladeLeft</include>
+      <control type="grouplist" id="9000">
+        <left>0</left>
+        <top>83</top>
+        <width>375</width>
+        <onleft>9000</onleft>
+        <onright>50</onright>
+        <onup>9000</onup>
+        <ondown>9000</ondown>
+        <itemgap>0</itemgap>
+        <control type="label" id="200">
+          <width>375</width>
+          <height>53</height>
+          <font>Label28</font>
+          <label>33063</label>
+          <textcolor>text2</textcolor>
+          <align>center</align>
+          <aligny>center</aligny>
+        </control>
+        <control type="button" id="100">
+          <description>Channels</description>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
+          <label>19019</label>
+          <onclick condition="Window.IsActive(TVChannels) | Window.IsActive(RadioChannels)">NextChannelGroup</onclick>
+          <onclick condition="String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(TVChannels)</onclick>
+          <onclick condition="!String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(RadioChannels)</onclick>
+        </control>
+        <control type="button" id="101">
+          <description>TV Guide</description>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
+          <label>22020</label>
+          <onclick condition="Window.IsActive(TVGuide) | Window.IsActive(RadioGuide)">NextChannelGroup</onclick>
+          <onclick condition="String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(TVGuide)</onclick>
+          <onclick condition="!String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(RadioGuide)</onclick>
+        </control>
+        <control type="button" id="102">
+          <description>Recordings</description>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
+          <label>19163</label>
+          <onclick condition="String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(TVRecordings)</onclick>
+          <onclick condition="!String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(RadioRecordings)</onclick>
+        </control>
+        <control type="button" id="105">
+          <description>Timer Rules</description>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
+          <label>19138</label>
+          <onclick condition="String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(TVTimerRules)</onclick>
+          <onclick condition="!String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(RadioTimerRules)</onclick>
+        </control>
+        <control type="button" id="103">
+          <description>Timers</description>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
+          <label>19040</label>
+          <onclick condition="String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(TVTimers)</onclick>
+          <onclick condition="!String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(RadioTimers)</onclick>
+        </control>
+        <control type="button" id="104">
+          <description>Search</description>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
+          <label>137</label>
+          <onclick condition="String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(TVSearch)</onclick>
+          <onclick condition="!String.IsEmpty(Window.Property(IsRadio))">ActivateWindow(RadioSearch)</onclick>
+        </control>
+        <control type="label" id="201">
+          <width>375</width>
+          <height>53</height>
+          <font>Meta24</font>
+          <label>31006</label>
+          <textcolor>text2</textcolor>
+          <align>center</align>
+          <aligny>center</aligny>
+        </control>
+        <control type="button" id="28">
+          <description>Channel Groups</description>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
+          <label />
+        </control>
+        <control type="button" id="2">
+          <description>View As button</description>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
+          <label />
+        </control>
+        <control type="button" id="3">
+          <description>Sort by button</description>
+          <include>PVRSideButton</include>
+          <label>103</label>
+        </control>
+        <control type="togglebutton" id="4">
+          <description>Sort asc</description>
+          <texturefocus border="14">bobbi/row-focus.png</texturefocus>
+          <include>ButtonCommonValues</include>
+          <alttexturefocus border="14">bobbi/row-focus.png</alttexturefocus>
+          <alttexturenofocus />
+          <label>31051</label>
+          <altlabel>31050</altlabel>
+          <usealttexture>Container.SortDirection(Ascending)</usealttexture>
+        </control>
+        <control type="radiobutton" id="31">
+          <description>Filter</description>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
+          <label>587</label>
+          <selected>Container.Filtered</selected>
+          <onclick>right</onclick>
+          <visible>Window.IsActive(TVChannels) | Window.IsActive(RadioChannels)</visible>
+        </control>
+        <control type="label" id="205">
+          <width>375</width>
+          <height>53</height>
+          <font>Meta24</font>
+          <label>31026</label>
+          <textcolor>text2</textcolor>
+          <align>center</align>
+          <aligny>center</aligny>
+          <visible>Control.IsVisible(5) | Control.IsVisible(6) | Control.IsVisible(7) | Control.IsVisible(8) | Control.IsVisible(10)</visible>
+        </control>
+        <control type="button" id="10">
+          <description>Watched Toggle</description>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
+          <label>20367</label>
+          <visible>Window.IsActive(TVRecordings)</visible>
+        </control>
+        <control type="radiobutton" id="5">
+          <description>Group recording items by folder structure</description>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
+          <label>19270</label>
+          <visible>Window.IsActive(TVRecordings) | Window.IsActive(RadioRecordings)</visible>
+        </control>
+        <control type="radiobutton" id="6">
+          <description>Show hidden channels</description>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
+          <label>19051</label>
+          <visible>Window.IsActive(TVChannels) | Window.IsActive(RadioChannels)</visible>
+        </control>
+        <control type="radiobutton" id="7">
+          <description>Show deleted recordings</description>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
+          <label>19184</label>
+          <visible>Window.IsActive(TVRecordings) | Window.IsActive(RadioRecordings)</visible>
+        </control>
+        <control type="radiobutton" id="8">
+          <description>Hide disabled timers</description>
+          <textwidth>330</textwidth>
+          <include>PVRSideButton</include>
+          <label>19077</label>
+          <visible>Window.IsActive(TVTimers) | Window.IsActive(RadioTimers) | Window.IsActive(TVTimerRules) | Window.IsActive(RadioTimerRules)</visible>
+        </control>
+        <include>CommonNowPlaying_Controls</include>
+      </control>
+    </control>
+  </include>
+  <variable name="PVRTimerLabel">
+    <value condition="ListItem.IsRecording">$LOCALIZE[19043]</value>
+    <value condition="ListItem.HasTimer + !ListItem.TimerIsActive">$LOCALIZE[19057]</value>
+    <value condition="ListItem.HasTimer">$LOCALIZE[31510]</value>
+  </variable>
+  <include name="ScrollOffsetLabel">
+    <control type="group">
+      <depth>DepthSideBlade</depth>
+      <visible>[Container.Scrolling + [String.IsEqual(Container.SortMethod,$LOCALIZE[551]) | String.IsEqual(Container.SortMethod,$LOCALIZE[561]) | String.IsEqual(Container.SortMethod,$LOCALIZE[558]) | String.IsEqual(Container.SortMethod,$LOCALIZE[557]) | String.IsEqual(Container.SortMethod,$LOCALIZE[556])]] | [Control.HasFocus(60) + [String.IsEqual(Container.SortMethod,$LOCALIZE[551]) | String.IsEqual(Container.SortMethod,$LOCALIZE[561]) | String.IsEqual(Container.SortMethod,$LOCALIZE[558]) | String.IsEqual(Container.SortMethod,$LOCALIZE[557]) | String.IsEqual(Container.SortMethod,$LOCALIZE[556])]]</visible>
+      <animation effect="slide" start="0,0" end="-70,0" time="50" condition="!Skin.HasSetting(BobbiReduceMotion)">Visible</animation>
+      <animation effect="slide" start="-70,0" end="0,0" delay="4000" time="75" condition="!Skin.HasSetting(BobbiReduceMotion)">Hidden</animation>
+      <left>1920</left>
+      <top>450</top>
+      <control type="image">
+        <left>0</left>
+        <top>0</top>
+        <width>105</width>
+        <height>98</height>
+        <texture border="12,12,12,2">am6b/notification.png</texture>
+      </control>
+      <control type="label">
+        <left>-10</left>
+        <top>0</top>
+        <width>98</width>
+        <height>90</height>
+        <align>center</align>
+        <aligny>center</aligny>
+        <label>$INFO[ListItem.SortLetter]</label>
+        <textcolor>white</textcolor>
+        <font>font30_title</font>
+      </control>
+    </control>
+  </include>
+  <include name="TVNextAiredListCommonLayout">
+    <itemlayout height="225" width="420">
+      <control type="image">
+        <left>0</left>
+        <top>0</top>
+        <width>420</width>
+        <height>218</height>
+        <texture colordiffuse="FF242424">am6b/white.png</texture>
+      </control>
+      <control type="image">
+        <description>Thumb</description>
+        <left>8</left>
+        <top>8</top>
+        <width>405</width>
+        <height>83</height>
+        <aspectratio>keep</aspectratio>
+        <texture background="true">$INFO[ListItem.Property(Art(poster))]</texture>
+        <visible>String.IsEqual(Window(Home).Property(TVGuide.ThumbType),0)</visible>
+      </control>
+      <control type="image">
+        <description>Banner</description>
+        <left>8</left>
+        <top>8</top>
+        <width>405</width>
+        <height>83</height>
+        <aspectratio>keep</aspectratio>
+        <texture background="true">$INFO[ListItem.Property(Art(banner))]</texture>
+        <visible>String.IsEqual(Window(Home).Property(TVGuide.ThumbType),1)</visible>
+      </control>
+      <control type="image">
+        <description>Logo</description>
+        <left>8</left>
+        <top>8</top>
+        <width>405</width>
+        <height>83</height>
+        <aspectratio>keep</aspectratio>
+        <texture background="true">$INFO[ListItem.Property(Path),,logo.png]</texture>
+        <visible>String.IsEqual(Window(Home).Property(TVGuide.ThumbType),2)</visible>
+      </control>
+      <control type="label">
+        <description>Episode Number</description>
+        <left>15</left>
+        <top>90</top>
+        <width>390</width>
+        <height>23</height>
+        <label>$INFO[ListItem.Property(NextNumber),$LOCALIZE[20359] [COLOR=blue]-[/COLOR] ]</label>
+        <textcolor>white</textcolor>
+        <font>font12</font>
+        <align>center</align>
+      </control>
+      <control type="label">
+        <description>Episode Name</description>
+        <left>15</left>
+        <top>120</top>
+        <width>390</width>
+        <height>23</height>
+        <label>$INFO[ListItem.Property(NextTitle)]</label>
+        <textcolor>white</textcolor>
+        <font>font12</font>
+        <align>center</align>
+      </control>
+      <control type="label">
+        <description>Next air date/time</description>
+        <left>15</left>
+        <top>150</top>
+        <width>390</width>
+        <height>23</height>
+        <label>$INFO[ListItem.Property(ShortTime)]$INFO[ListItem.Property(NextDate), [COLOR=blue]-[/COLOR] ]</label>
+        <textcolor>grey2</textcolor>
+        <font>font12</font>
+        <align>center</align>
+      </control>
+      <control type="label">
+        <description>Duration</description>
+        <left>15</left>
+        <top>180</top>
+        <width>390</width>
+        <height>23</height>
+        <label>$INFO[ListItem.Property(Runtime),, $LOCALIZE[12391]]$INFO[ListItem.Property(Network), [COLOR=blue]-[/COLOR] (,)]</label>
+        <textcolor>grey2</textcolor>
+        <font>font12</font>
+        <align>center</align>
+      </control>
+    </itemlayout>
+    <focusedlayout height="225" width="420">
+      <control type="image">
+        <left>0</left>
+        <top>0</top>
+        <width>420</width>
+        <height>218</height>
+        <texture colordiffuse="FF454545">am6b/white.png</texture>
+      </control>
+      <control type="image">
+        <description>Thumb</description>
+        <left>8</left>
+        <top>8</top>
+        <width>405</width>
+        <height>83</height>
+        <aspectratio>keep</aspectratio>
+        <texture background="true">$INFO[ListItem.Property(Art(poster))]</texture>
+        <visible>String.IsEqual(Window(Home).Property(TVGuide.ThumbType),0)</visible>
+      </control>
+      <control type="image">
+        <description>Banner</description>
+        <left>8</left>
+        <top>8</top>
+        <width>405</width>
+        <height>83</height>
+        <aspectratio>keep</aspectratio>
+        <texture background="true">$INFO[ListItem.Property(Art(banner))]</texture>
+        <visible>String.IsEqual(Window(Home).Property(TVGuide.ThumbType),1)</visible>
+      </control>
+      <control type="image">
+        <description>Logo</description>
+        <left>8</left>
+        <top>8</top>
+        <width>405</width>
+        <height>83</height>
+        <aspectratio>keep</aspectratio>
+        <texture background="true">$INFO[ListItem.Property(Path),,logo.png]</texture>
+        <visible>String.IsEqual(Window(Home).Property(TVGuide.ThumbType),2)</visible>
+      </control>
+      <control type="label">
+        <description>Episode Number</description>
+        <left>15</left>
+        <top>90</top>
+        <width>390</width>
+        <height>23</height>
+        <label>$INFO[ListItem.Property(NextNumber),$LOCALIZE[20359] [COLOR=blue]-[/COLOR] ]</label>
+        <textcolor>selected</textcolor>
+        <font>font12</font>
+        <align>center</align>
+      </control>
+      <control type="label">
+        <description>Episode Name</description>
+        <left>15</left>
+        <top>120</top>
+        <width>390</width>
+        <height>23</height>
+        <label>$INFO[ListItem.Property(NextTitle)]</label>
+        <textcolor>selected</textcolor>
+        <font>font12</font>
+        <align>center</align>
+      </control>
+      <control type="label">
+        <description>Next air date/time</description>
+        <left>15</left>
+        <top>150</top>
+        <width>390</width>
+        <height>23</height>
+        <label>$INFO[ListItem.Property(ShortTime)]$INFO[ListItem.Property(NextDate), [COLOR=blue]-[/COLOR] ]</label>
+        <textcolor>white</textcolor>
+        <font>font12</font>
+        <align>center</align>
+      </control>
+      <control type="label">
+        <description>Duration</description>
+        <left>15</left>
+        <top>180</top>
+        <width>390</width>
+        <height>23</height>
+        <label>$INFO[ListItem.Property(Runtime),, $LOCALIZE[12391]]$INFO[ListItem.Property(Network), [COLOR=blue]-[/COLOR] (,)]</label>
+        <textcolor>white</textcolor>
+        <font>font12</font>
+        <align>center</align>
+      </control>
+    </focusedlayout>
+  </include>
+</includes>
