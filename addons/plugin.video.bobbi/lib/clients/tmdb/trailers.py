@@ -1,4 +1,3 @@
-import os
 import re
 from typing import Iterable, Optional
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -120,8 +119,7 @@ def _normalize_videos(videos):
     return list(videos)
 
 
-def _tmdb_language_attempts():
-    current = os.environ.get("TMDB_LANGUAGE") or "en-US"
+def _tmdb_language_attempts(current):
     attempts = []
 
     def add(language, include_video_language=None):
@@ -147,9 +145,8 @@ def resolve_tmdb_trailer(tmdb_id, media_type: Optional[str]) -> Optional[dict]:
     client = TMDb()
     path = f"/{normalized_media_type}/{tmdb_id}/videos"
     seen = set()
-    for language, include_video_language in _tmdb_language_attempts():
-        # The legacy language setter changes the process-wide preference. An
-        # English fallback must not switch the language of the next movie.
+    for language, include_video_language in _tmdb_language_attempts(client.language):
+        # An English fallback must not switch the language of the next movie.
         params = {"language": language, "page": 1}
         if normalized_media_type == "tv" and include_video_language:
             params["include_video_language"] = include_video_language

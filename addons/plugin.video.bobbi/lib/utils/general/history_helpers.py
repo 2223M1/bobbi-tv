@@ -162,14 +162,13 @@ def clear_cache_on_update():
 
 
 def clear_trakt_db_cache():
-    from lib.api.trakt.lists_cache import lists_cache
-    from lib.api.trakt.main_cache import main_cache
+    from lib.api.trakt.base_cache import lists_cache, main_cache
     from lib.api.trakt.trakt_cache import trakt_cache, trakt_watched_cache
 
     trakt_cache.clear_all()
     trakt_watched_cache.clear_all()
-    lists_cache.delete_all_lists()
-    main_cache.delete_all()
+    lists_cache.clear()
+    main_cache.clear()
     _general_attr("notification", notification)(_general_attr("translation", translation)(30244))
 
 

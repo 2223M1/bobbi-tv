@@ -1,4 +1,5 @@
 """Trakt watchlist/collection/history sync, scrobble, playback progress, and cache operations."""
+from contextlib import closing
 import datetime
 import math
 import random
@@ -116,7 +117,7 @@ class _TraktWatchlistSyncMixin(_trakt.TraktBase):
             with_auth=True,
             pagination=False,
         )
-        _trakt.lists_cache.delete_prefix(
+        _trakt.lists_cache.clear(
             "trakt_%s_watchlist_" % ("movies" if media_type == "movies" else "tv")
         )
         _trakt.clear_trakt_collection_watchlist_data("watchlist", original_media_type)
@@ -136,7 +137,7 @@ class _TraktWatchlistSyncMixin(_trakt.TraktBase):
             with_auth=True,
             pagination=False,
         )
-        _trakt.lists_cache.delete_prefix(
+        _trakt.lists_cache.clear(
             "trakt_%s_watchlist_" % ("movies" if media_type == "movies" else "tv")
         )
         _trakt.clear_trakt_collection_watchlist_data("watchlist", original_media_type)
@@ -157,7 +158,7 @@ class _TraktWatchlistSyncMixin(_trakt.TraktBase):
             with_auth=True,
             pagination=False,
         )
-        _trakt.lists_cache.delete_prefix(
+        _trakt.lists_cache.clear(
             "trakt_%s_collection_" % ("movies" if media_type == "movies" else "tv")
         )
         _trakt.clear_trakt_collection_watchlist_data("collection", original_media_type)
@@ -177,7 +178,7 @@ class _TraktWatchlistSyncMixin(_trakt.TraktBase):
             with_auth=True,
             pagination=False,
         )
-        _trakt.lists_cache.delete_prefix(
+        _trakt.lists_cache.clear(
             "trakt_%s_collection_" % ("movies" if media_type == "movies" else "tv")
         )
         _trakt.clear_trakt_collection_watchlist_data("collection", original_media_type)
@@ -619,10 +620,9 @@ class TraktScrobble(_trakt.TraktBase):
 class TraktCache(_trakt.TraktBase):
     def clear_all_trakt_cache_data(self):
         try:
-            dbcon = _trakt.connect_database("trakt_db")
-            for table in ("trakt_data", "progress", "watched", "watched_status"):
-                dbcon.execute(_trakt.BASE_DELETE % table)
-            dbcon.execute("VACUUM")
+            with closing(_trakt.connect_database("trakt_db")) as dbcon:
+                for table in ("trakt_data", "progress", "watched", "watched_status"):
+                    dbcon.execute(f"DELETE FROM {table}")
             return True
         except Exception:
             return False
@@ -632,7 +632,7 @@ class TraktCache(_trakt.TraktBase):
         if cache_type == "trakt":
             success = self.clear_all_trakt_cache_data()
         elif cache_type == "list":
-            success = _trakt.lists_cache.delete_all_lists()
+            success = _trakt.lists_cache.clear()
         if success:
             return success
 

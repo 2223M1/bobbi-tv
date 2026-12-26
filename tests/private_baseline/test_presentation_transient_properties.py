@@ -1,9 +1,7 @@
 """Real property helpers keep presentation labels out of persistent storage."""
-import ast
+import importlib.util
 from datetime import timedelta
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any
 
 import pytest
 
@@ -25,29 +23,18 @@ def load_property_api(window, cache):
     object, not a factory. The loaded functions share their own globals, so a
     test may mutate that namespace for an in-memory negative control.
     """
-    functions = {'get_property', 'set_property', 'clear_property'}
-    original = ast.parse(SOURCE.read_text(encoding='utf-8'))
-    selected = []
-    for node in original.body:
-        if isinstance(node, ast.FunctionDef) and node.name in functions:
-            selected.append(node)
-        elif (isinstance(node, ast.Assign)
-              and any(isinstance(target, ast.Name)
-                      and target.id == 'TRANSIENT_PLAYBACK_PROPERTIES'
-                      for target in node.targets)):
-            selected.append(node)
-    assert len(selected) == len(functions) + 1, 'Production property API changed'
+    spec = importlib.util.spec_from_file_location('isolated_kodi_properties', SOURCE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
 
     def home_window(identifier):
         assert identifier == 10000
         return window
 
-    scope = dict(Window=home_window, cache=cache, timedelta=timedelta, Any=Any,
-                 xbmc=SimpleNamespace(LOGDEBUG=0), kodilog=lambda *a, **kw: None)
-    tree = ast.fix_missing_locations(ast.Module(body=selected, type_ignores=[]))
-    exec(compile(tree, str(SOURCE), 'exec'), scope)
-    return SimpleNamespace(**{name: scope[name] for name in
-                              functions | {'TRANSIENT_PLAYBACK_PROPERTIES'}})
+    module.Window = home_window
+    module.cache = cache
+    module.kodilog = lambda *args, **kwargs: None
+    return module
 
 
 class MemoryWindow:

@@ -3,7 +3,7 @@ import json
 from hashlib import sha256
 from threading import RLock
 
-from lib.api.trakt.base_cache import connect_database
+from lib.api.trakt.base_cache import _resolve_userdata_path, connect_database
 from lib.utils.kodi.settings import EMPTY_USER
 from lib.utils.kodi.utils import get_property, get_setting, kodilog
 
@@ -44,7 +44,7 @@ def trakt_account_scope():
     """Capture the login before IO; never persist or log its credential."""
     token = get_property('trakt_token')
     fingerprint = sha256(token.encode()).digest() if isinstance(token, str) else None
-    return _active_trakt_user(), fingerprint
+    return _active_trakt_user(), fingerprint, _resolve_userdata_path()
 
 
 def trakt_account_current(scope):
@@ -324,10 +324,15 @@ trakt_watched_cache = TraktWatched()
 
 
 def cache_trakt_object(function, string, url, expected_type, item_type=None):
+    owner = trakt_account_scope()
     cache = trakt_cache.get(string, expected_type, item_type=item_type)
+    if not trakt_account_current(owner):
+        return None
     if cache:
         return cache
     result = function(url)
+    if not trakt_account_current(owner):
+        return None
     if result is not None:
         trakt_cache.set(string, result)
     return result

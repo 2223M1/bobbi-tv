@@ -11,9 +11,7 @@ from typing import Any, Dict
 import requests
 import xbmc
 
-from lib.api.trakt.base_cache import BASE_DELETE, connect_database
-from lib.api.trakt.lists_cache import lists_cache, lists_cache_object
-from lib.api.trakt.main_cache import cache_object
+from lib.api.trakt.base_cache import cache_object, connect_database, lists_cache, lists_cache_object
 from lib.api.trakt.trakt_cache import (
     cache_trakt_object,
     clear_trakt_collection_watchlist_data,

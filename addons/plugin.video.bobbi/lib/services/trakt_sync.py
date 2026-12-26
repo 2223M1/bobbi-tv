@@ -3,7 +3,7 @@ from time import monotonic
 
 import xbmc
 
-from lib.api.trakt.lists_cache import lists_cache
+from lib.api.trakt.base_cache import lists_cache
 from lib.api.trakt.trakt import TraktAPI, TraktBase
 from lib.api.trakt.trakt_cache import (
     clear_trakt_calendar,
@@ -516,18 +516,18 @@ class TraktSyncService:
 
     def invalidate_cached_buckets(self, changes):
         if "collection_movies" in changes:
-            lists_cache.delete_prefix("trakt_movies_collection_")
+            lists_cache.clear("trakt_movies_collection_")
         if "collection_shows" in changes:
-            lists_cache.delete_prefix("trakt_tv_collection_")
+            lists_cache.clear("trakt_tv_collection_")
         if "watchlist_movies" in changes or "watchlist_shows" in changes:
             clear_trakt_watchlist()
             clear_trakt_calendar()
         if "favorites_movies" in changes or "favorites_shows" in changes:
             clear_trakt_favorites()
         if "recommendations_movies" in changes:
-            lists_cache.delete_prefix("trakt_recommendations_movies")
+            lists_cache.clear("trakt_recommendations_movies")
         if "recommendations_shows" in changes:
-            lists_cache.delete_prefix("trakt_recommendations_shows")
+            lists_cache.clear("trakt_recommendations_shows")
         if "lists" in changes:
             clear_trakt_list_data("my_lists")
             clear_trakt_list_data("liked_lists")

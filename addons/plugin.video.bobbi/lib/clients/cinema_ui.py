@@ -84,16 +84,23 @@ def search_prompt(params):
     memory_key = 'bobbitv.search.last.' + section
     # A private query must never reappear in an online prompt or its disk cache.
     private = section in ('personal', 'other')
-    previous = get_property('bobbitv.search.last.multi' if private else memory_key) or ''
-    binding = None
-    if private:
-        from bobbi_platform.paths import ProfileBinding
+    from bobbi_platform.paths import ProfileBinding
+    try:
         binding = ProfileBinding()
+    except ImportError:
+        if private:
+            return
+        binding = None  # Standalone keyboard adapter without a Kodi VFS.
+    except (OSError, ValueError, RuntimeError):
+        return
+    previous = get_property('bobbitv.search.last.multi' if private else memory_key) or ''
+    if binding is not None and not binding.is_current():
+        return
     initial = params.get('query', previous)
     again = (section == 'personal' and params.get('again') in ('edit', 'retry')
              or section == 'multi' and params.get('again') == 'edit')
     if again:
-        initial = _current_search_query(xbmc, binding)
+        initial = _current_search_query(xbmc, binding if private else None)
         if not initial:
             return
     if not isinstance(initial, str):
@@ -112,7 +119,7 @@ def search_prompt(params):
             if not query_text(query):
                 xbmcgui.Dialog().ok(heading, _tr(91939, '请输入 1 至 120 个可显示字符。', 'Enter between 1 and 120 printable characters.'))
                 return
-        if private and not binding.is_current():
+        if binding is not None and not binding.is_current():
             return
         if section == 'other':
             from lib.cinema.search_groups import choose_destination
@@ -127,7 +134,7 @@ def search_prompt(params):
             url = 'plugin://plugin.video.bobbi/?' + urlencode(dict(action='am6b_streaming_search',
                 section=section, query=query, page=1))
             set_property(memory_key, query)
-        if private and not binding.is_current():
+        if binding is not None and not binding.is_current():
             return
         xbmcgui.Window(10000).setProperty('BobbiSection', 'search')
         if xbmc.getCondVisibility('Window.IsActive(videos)'):

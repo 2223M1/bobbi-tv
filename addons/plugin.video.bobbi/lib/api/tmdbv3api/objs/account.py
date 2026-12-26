@@ -1,5 +1,3 @@
-import os
-
 from lib.api.tmdbv3api.exceptions import TMDbException
 from lib.api.tmdbv3api.tmdb import TMDb
 
@@ -21,9 +19,9 @@ class Account(TMDb):
 
     @property
     def account_id(self):
-        if not os.environ.get("TMDB_ACCOUNT_ID"):
-            os.environ["TMDB_ACCOUNT_ID"] = str(self.details()["id"])
-        return os.environ.get("TMDB_ACCOUNT_ID")
+        # details() is already cached by session. A second, unkeyed cache
+        # would return the previous account after a new login.
+        return str(self.details()["id"])
 
     def details(self):
         """

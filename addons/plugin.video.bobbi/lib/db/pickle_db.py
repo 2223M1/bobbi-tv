@@ -382,16 +382,14 @@ class LazyPickleDatabase:
         if root == self._bound_root:
             return self._db
 
-        db = self._deferred.get(root)
-        if db is None:
-            db = PickleDatabase(profile_root=root)
+        db = PickleDatabase(profile_root=root)
         for key, companion in self._companions:
             db.register_companion(key, companion)
         if self._root() != root:
             raise ValueError('PROFILE_CHANGED')
         if self._db is not None and self._db.has_pending():
-            self._deferred[self._bound_root] = self._db
-        self._deferred.pop(root, None)
+            self._deferred[self._bound_root] = self._db._pending
+        db._pending = self._deferred.pop(root, [])
         self._db, self._bound_root = db, root
         return db
 
@@ -400,6 +398,21 @@ class LazyPickleDatabase:
         with self._lock:
             if self._db is not None and not self._db.has_pending():
                 self._db = self._bound_root = None
+
+    def suspend(self):
+        """Move only uncommitted operation journals between plugin calls."""
+        with self._lock:
+            if self._db is not None and self._db.has_pending():
+                self._deferred[self._bound_root] = self._db._pending
+            self._db = self._bound_root = None
+            deferred, self._deferred = self._deferred, {}
+            if deferred:
+                return deferred, self._companions
+
+    def resume(self, journals):
+        """Restore ownership without opening any profile or replaying a write."""
+        with self._lock:
+            self._deferred, self._companions = journals
 
     def has_pending(self):
         with self._lock:
