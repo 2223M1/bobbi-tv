@@ -1232,7 +1232,7 @@ def test_u04_pb10_real_host_close_retains_lease_on_undrained_worker_and_aborts_r
 
         def _item(self, _iid):
             starts.append(('GET_ITEM', time.monotonic()))
-            return {'UserData': {}}
+            return {'UserData': {'PlaybackPositionTicks': 0, 'Played': False}}
 
     hub = EmbyInvalidationHub(tmp_path)
     reporter = EmbySessionReporter(tmp_path, hub, client_loader=lambda *_: (_SlowBoundary(), {'server_id': 's', 'user_id': 'u'}))
@@ -1303,7 +1303,9 @@ def test_u04_pb10_real_host_close_retains_lease_on_undrained_worker_and_aborts_r
     staller = Thread(target=_stall_server, daemon=True)
     staller.start()
     hub2 = EmbyInvalidationHub(tmp_path)
-    real_client = SimpleNamespace(session=ServerHttpSession('emby', f'http://127.0.0.1:{port}', 'tok123'))
+    from bobbi_platform.server_emby import Client
+    real_client = Client('emby', {'user_id': 'u'},
+                         session=ServerHttpSession('emby', f'http://127.0.0.1:{port}', 'tok123'))
     reporter2 = EmbySessionReporter(tmp_path, hub2, client_loader=lambda *_: (real_client, {'server_id': 's', 'user_id': 'u'}))
     try:
         reporter2.on_playback_event({'event': 'AV_START', 'request_id': '2' * 32, 'position': 1.0, 'duration': 100.0, 'observed_clock': True, 'data': {'_owned_source': meta}})

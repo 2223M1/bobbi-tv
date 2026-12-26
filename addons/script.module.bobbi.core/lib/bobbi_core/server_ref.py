@@ -35,6 +35,6 @@ def resumable(ref):
 
 
 def verified_resume_record(record):
-    return (record['file_ref']['provider'] == 'emby'
+    return (record['file_ref']['provider'] in PROVIDERS
             and type(record.get('resume_stamp')) is str
             and re.fullmatch('[0-9a-f]{64}', record['resume_stamp']) is not None)

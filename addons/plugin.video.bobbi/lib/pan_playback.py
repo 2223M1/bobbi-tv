@@ -4,6 +4,7 @@ from hashlib import sha256
 import re
 import time
 
+from bobbi_core.server_ref import PROVIDERS as SERVER_PROVIDERS
 from bobbi_platform.pan_accounts import PanError, scope
 from bobbi_platform.pan_stream import body as stream_body
 
@@ -144,7 +145,7 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
         progress.close()
         history = data.get('_file_history')
         stamp = reply.get('resume_stamp')
-        if history and expected['provider'] == 'emby' and stamp is not None:
+        if history and expected['provider'] in SERVER_PROVIDERS and stamp is not None:
             if type(stamp) is not str or not re.fullmatch('[0-9a-f]{64}', stamp):
                 raise PanError('PAN_REPLY_INVALID')
             data['_file_resume_stamp'] = stamp
@@ -162,7 +163,7 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK, playback_adap
                     if choice not in (0, 1):
                         return
                     accounts = call('pan_status', {})['providers']
-                    if [r['account'] for r in accounts if r['provider'] == 'emby'] != [expected]:
+                    if [r['account'] for r in accounts if r['provider'] == expected['provider']] != [expected]:
                         raise PanError('PAN_ACCOUNT_CHANGED')
                     if choice == 1:
                         offset = 0
@@ -374,7 +375,7 @@ def resume(params):
         restart = params.get('start_over') == 'true' or record.get('completion_reason') == 'NATURAL_EOF'
         reservation = dict(account=expected, owner=owner, file_ref=ref,
                            position=0 if restart else record['position'], **(
-                               dict(from_history=True, restart=restart) if ref['provider'] == 'emby' else {}))
+                               dict(from_history=True, restart=restart) if ref['provider'] in SERVER_PROVIDERS else {}))
         play(dict(ticket=request), reservation=reservation, transport=transport, playback_adapter=adapter)
         handed = True
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:

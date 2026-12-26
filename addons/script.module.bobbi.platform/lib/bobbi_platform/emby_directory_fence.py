@@ -12,6 +12,7 @@ from urllib.parse import parse_qsl
 
 from bobbi_core.library_contract import LibraryError
 from bobbi_core.ui_properties import EmbyProperties
+from bobbi_core.server_ref import PROVIDERS, identifier
 from .directory import directory_cancelled, publish_rows
 from .pan_accounts import PanError
 
@@ -19,6 +20,7 @@ PAGE = 20
 MAX_PAGE = 10000
 HOME_RAIL_TOTAL_BUDGET_SECONDS = 6.0
 HOME_SOURCE_MAX_BUDGET_SECONDS = 4.5
+HOME_MAX_SOURCES = 6
 HOME_REGISTRY_TIMEOUT_SECONDS = 0.3
 FOCUS_TICKET_PROPERTY = EmbyProperties.FOLDER_TICKET
 
@@ -37,6 +39,8 @@ def same_source(store, source, revision) -> bool:
 
 def same_emby_binding(store, expected_binding) -> bool:
     try:
+        if hasattr(store, 'server_selections'):
+            return store.server_selections() == expected_binding
         return store.emby_binding()[1] == expected_binding
     except LibraryError:
         return False
@@ -49,24 +53,36 @@ def home_source_budget(remaining: float, count: int, index: int) -> float:
     return min(HOME_RAIL_TOTAL_BUDGET_SECONDS / 4, remaining / (count - index))
 
 
-def collect_home_sources(store, stopped):
-    active, binding = store.emby_binding()
+def collect_home_sources(store, stopped, provider='all', source_id=''):
+    if hasattr(store, 'server_selections'):
+        binding = store.server_selections()
+        active = {row[1] for row in binding}
+    else:
+        selected, binding = store.emby_binding()
+        active = {selected.id} if selected else set()
     sources = []
-    for source in store.sources(kind='media_server'):
+    if source_id:
+        # A pin names one server. Never open, or fall back to, a different one.
+        source, rev = store.source_snapshot(source_id)
+        candidates = (source,)
+    else:
+        candidates = store.sources(kind='media_server')
+    for source in candidates:
         if stopped():
             break
-        if (
-            source.metadata.get('provider') != 'emby'
-            or not source.password
-        ):
+        if source.kind != 'media_server' or not source.password:
+            continue
+        kind = source.metadata.get('provider')
+        if kind not in PROVIDERS or provider not in ('all', kind):
             continue
         try:
-            sources.append(store.source_snapshot(source.id))
+            sources.append((source, rev) if source_id else store.source_snapshot(source.id))
         except LibraryError:
             continue
-    if active is not None:
-        sources.sort(key=lambda row: row[0].id != active.id)  # Stable, active account first.
-    return sources, binding
+    sources.sort(key=lambda row: row[0].id not in active)
+    # Give up to six sources a chance to fill a sparse page. A dedicated
+    # pin always bypasses this aggregate limit.
+    return sources[:HOME_MAX_SOURCES], binding
 
 
 # A reused Kodi invoker runs serially. Keep at most the visible display
@@ -182,7 +198,9 @@ def resolve_emby_source(store, action: str, params: dict, expected_profile_tag: 
             source, matched = store.source_session_snapshot(checked.get('source', ''), req_rev)
             if not matched:
                 raise PanError('PAN_ACCOUNT_CHANGED')
-            _, rev = store.source_snapshot(source.id)
+            current, rev = store.source_snapshot(source.id)
+            if current != source:
+                raise PanError('PAN_ACCOUNT_CHANGED')
         else:
             req_rev = checked.get('revision', '')
             source, rev = store.source_snapshot(checked.get('source', ''))
@@ -192,7 +210,7 @@ def resolve_emby_source(store, action: str, params: dict, expected_profile_tag: 
         raise PanError('PAN_ACCOUNT_CHANGED') from exc
     if (
         source.kind != 'media_server'
-        or source.metadata.get('provider') != 'emby'
+        or source.metadata.get('provider') not in PROVIDERS
         or not source.password
     ):
         raise PanError('PAN_ACCOUNT_CHANGED')
@@ -247,9 +265,8 @@ class EmbyDirectoryFence:
         if self._aborted() or not self.binding.is_current():
             return False
         try:
-            if hasattr(self.store, 'source_session_snapshot'):
-                cur_src, ok = self.store.source_session_snapshot(self.source.id, self.revision)
-                return ok and cur_src == self.source
+            # In-flight presentation must use this exact browse revision.
+            # An existing player has a separate credential-epoch check.
             cur_src, cur_rev = self.store.source_snapshot(self.source.id)
             return cur_src == self.source and cur_rev == self.revision
         except LibraryError:
@@ -434,8 +451,21 @@ class EmbyHomeRailFence:
 
         try:
             section = params.get('section', '')
-            if section not in ('resume', 'recent') or stopped():
+            provider = params.get('provider', 'all')
+            source_id = params.get('source', '')
+            if (provider != 'all' and provider not in PROVIDERS
+                    or section not in ('resume', 'recent', 'nextup', 'favorites', 'genres', 'collections', 'library')
+                    or stopped()):
                 return outcome
+            if section == 'library':
+                if not source_id:
+                    return outcome
+                try:
+                    query = 'folder:' + identifier(params.get('library'))
+                except ValueError:
+                    return outcome
+            else:
+                query = 'view:' + section
             try:
                 binding = self.binding_factory()
                 root = binding.root()
@@ -456,7 +486,7 @@ class EmbyHomeRailFence:
                 return outcome
 
             try:
-                emby_sources, browse_binding = collect_home_sources(store, stopped)
+                emby_sources, browse_binding = collect_home_sources(store, stopped, provider, source_id)
             except LibraryError:
                 outcome = 'unavailable'
                 succeeded = True
@@ -484,13 +514,13 @@ class EmbyHomeRailFence:
                 return True
 
             multi_source = len(emby_sources) > 1
-            query = 'view:' + section
             per_source_limit = min(PAGE, max(4, PAGE // len(emby_sources)))
             rail_deadline = started + HOME_RAIL_TOTAL_BUDGET_SECONDS
 
-            rail = 'emby_' + section
             if 'rail' in params:
-                if params['rail'] != rail:
+                rail = params['rail']
+                expected = ('emby' if provider == 'all' else provider) + '_' + section
+                if rail not in (expected, 'pinned_1', 'pinned_2'):
                     outcome = 'changed'
                     return outcome
                 try:
@@ -520,6 +550,8 @@ class EmbyHomeRailFence:
                 if not current():
                     return outcome
                 if not same_source(store, source, rev):
+                    continue
+                if source.metadata['provider'] == 'plex' and section in ('favorites', 'genres'):
                     continue
                 if cached_pages is not None:
                     page_rows = cached_pages.get(str(index), [])

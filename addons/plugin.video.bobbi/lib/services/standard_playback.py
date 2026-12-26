@@ -162,7 +162,8 @@ def resolve_selected(data, cancelled, *, session=None):
 
 def _is_valid_standard_emby_url(data):
     meta = data.get('_owned_source') if isinstance(data, dict) else None
-    if not isinstance(meta, dict) or meta.get('provider') != 'emby':
+    from bobbi_core.server_ref import PROVIDERS
+    if not isinstance(meta, dict) or meta.get('provider') not in PROVIDERS:
         return True
     if data.get('_next_recheck') is True:
         return False

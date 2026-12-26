@@ -16,6 +16,7 @@ from uuid import uuid4
 import inspect
 
 from bobbi_core.next_episode_summary import NextResolution
+from bobbi_core.server_ref import PROVIDERS
 from bobbi_core.playback_request import (
     SelectionChanged,
     bind_and_claim,
@@ -126,10 +127,12 @@ def emby_source_scope(
     generation: str,
     server_id: str,
     user_id: str,
+    provider: str = 'emby',
 ) -> dict:
-    """Playback scope bound to a specific Emby connection without global browse switching."""
+    """Keep the original wire kind while binding the actual server and user."""
     if (
-        not isinstance(source_id, str)
+        provider not in PROVIDERS
+        or not isinstance(source_id, str)
         or not re.fullmatch(r'[0-9a-f]{32}', source_id)
         or not isinstance(generation, str)
         or not re.fullmatch(r'[0-9a-f]{64}', generation)
@@ -141,7 +144,7 @@ def emby_source_scope(
         raise ValueError('OWNED_EMBY_SCOPE_INVALID')
     return {
         'kind': 'emby_source',
-        'provider': 'emby',
+        'provider': provider,
         'server_id': server_id,
         'user_id': user_id,
         'source_id': source_id,
@@ -277,7 +280,7 @@ class OwnedPlaybackReservation:
         raw_url = url.partition('|')[0]
         check_media({'url': raw_url})
         meta = validate_owned_source_meta(source_meta)
-        if meta.get('provider') == 'emby' and 'handoff_monotonic' not in meta:
+        if meta.get('provider') in PROVIDERS and 'handoff_monotonic' not in meta:
             meta['handoff_monotonic'] = f'{time.monotonic():.3f}'
         info_dict = dict(info or {})
         art_dict = dict(art or {})

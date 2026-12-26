@@ -1,13 +1,30 @@
-"""Experimental read-only server progress, bound to the existing catalogue.
+"""Server progress observations and the write precondition for live playback.
 
-PMS viewOffset and Jellyfin/Emby UserData are item-level observations, not
-version/Part content evidence. This module never saves history, reserves a
-session, seeks, changes a mapping or sends progress. There is no sync database.
+An index comparison stays read-only. Only an admitted player sees the exact
+item/version and can compare its captured position with current UserData.
 """
 from bobbi_core.catalog_query import opaque
 from bobbi_core.file_ref import validate
 from bobbi_core.server_ref import PROVIDERS, identifier, parts
 from .pan_accounts import PanError, scope
+
+
+def playback_baseline(detail, meta):
+    """Require a complete user state and reject a changed item or version."""
+    if type(detail) is not dict or detail.get('Id', meta['item_id']) != meta['item_id']:
+        raise PanError('PAN_FILE_CHANGED')
+    versions = detail.get('MediaSources')
+    if versions is not None and (
+            type(versions) is not list or not 1 <= len(versions) <= 256
+            or sum(isinstance(row, dict) and row.get('Id') == meta['media_source_id'] for row in versions) != 1
+            or meta['provider'] == 'plex' and len(versions) != 1):
+        raise PanError('PAN_FILE_CHANGED')
+    data = detail.get('UserData')
+    if (type(data) is not dict or type(data.get('Played')) is not bool
+            or type(data.get('PlaybackPositionTicks')) is not int
+            or not 0 <= data['PlaybackPositionTicks'] < 2**63):
+        raise PanError('PAN_FILE_CHANGED')
+    return dict(Played=data['Played'], PlaybackPositionTicks=data['PlaybackPositionTicks'])
 
 
 def item_progress(provider, entry, item):

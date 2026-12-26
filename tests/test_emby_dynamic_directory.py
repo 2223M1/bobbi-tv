@@ -136,7 +136,8 @@ def test_from_root_to_episodes_pagination_refresh_search_and_direct_handoff(plug
     start = next((params(t), f) for t, row, f in plugin.rows if row.label == 'My Emby')
     assert start[1] is True
     top = visit(start[0])
-    assert [r.label for _, r, _ in top] == ['最近新增','服务器的继续观看','搜索 Emby','TV']
+    assert [r.label for _, r, _ in top] == [
+        '最近新增', '服务器的继续观看', '搜索 Emby', '接着看下一集', '合集', '收藏', '按类型浏览', 'TV']
     assert len(visit(top[1][0])) == 1 and online.calls[-1][1].endswith('/Items/Resume')
     assert len(visit(top[2][0])) == 1 and online.calls[-1][2]['SearchTerm'] == ['searchword']
     rows = visit(visit(visit(top[-1][0])[0][0])[0][0])

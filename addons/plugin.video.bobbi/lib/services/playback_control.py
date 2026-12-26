@@ -1048,7 +1048,8 @@ class PlaybackControlServer:
     @staticmethod
     def _is_valid_emby_child_url(candidate):
         meta = candidate.get('_owned_source') if isinstance(candidate, dict) else None
-        if not isinstance(meta, dict) or meta.get('provider') != 'emby':
+        from bobbi_core.server_ref import PROVIDERS
+        if not isinstance(meta, dict) or meta.get('provider') not in PROVIDERS:
             return True
         if candidate.get('_next_recheck') is True:
             return False

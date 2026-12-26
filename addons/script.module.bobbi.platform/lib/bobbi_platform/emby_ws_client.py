@@ -22,6 +22,7 @@ import time
 from urllib.parse import urlencode, urlsplit
 
 from bobbi_core.bounded_http import AttemptHandle, open_connection
+from bobbi_core.server_ref import identifier
 from .pan_accounts import PanError
 
 WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
@@ -311,13 +312,15 @@ class EmbyInvalidationHub:
     WS_IDLE_PING_SECONDS = 60.0
     WS_IDLE_PONG_TIMEOUT_SECONDS = 15.0
 
-    def __init__(self, root: Path, *, clock=time.monotonic):
+    def __init__(self, root: Path, *, clock=time.monotonic, observe_server=None):
         self.root = Path(root)
         self.clock = clock
         self._lock = Lock()
         self._states: OrderedDict[tuple[str, str], dict] = OrderedDict()
         self._stop = Event()
         self._ws_workers: dict[tuple[str, str], tuple[Event, Thread, dict]] = {}
+        self._worker = None
+        self._observe_server = observe_server
 
     def _entry(self, source_id: str, generation: str) -> dict:
         key = (source_id, generation)
@@ -471,33 +474,54 @@ class EmbyInvalidationHub:
                 st['sync_state'] = 'synced'
             return self._snapshot_locked(st)
 
-    def ingest_ws_message(self, source_id: str, generation: str, expected_user_id: str, raw_text: str) -> bool:
-        """Validate and process one Emby WebSocket JSON frame as an invalidation hint only."""
+    def ingest_ws_message(self, source_id, generation, expected_user_id, raw_text, *, provider='emby'):
+        """Invalidate views immediately. Never delete or write a catalogue row from a frame."""
         try:
             msg = json.loads(raw_text)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             return False
         if not isinstance(msg, dict):
             return False
-        mtype = msg.get('MessageType')
-        data = msg.get('Data')
-        if mtype == 'UserDataChanged' and isinstance(data, dict):
-            if data.get('UserId') and data.get('UserId') != expected_user_id:
+        if provider == 'plex':
+            from .server_plex import notification
+            hint = notification(msg, expected_user_id)
+            if hint is None:
                 return False
-            entries = data.get('UserDataList') if isinstance(data.get('UserDataList'), list) else []
-            iids = [str(r.get('ItemId')) for r in entries[:32] if isinstance(r, dict) and r.get('ItemId')]
-            self.notify_event(source_id, generation, item_ids=iids, kind='UserDataChanged')
-            return True
-        if mtype in ('LibraryChanged', 'SeriesTimerCreated', 'RefreshProgress'):
-            iids = []
-            if isinstance(data, dict):
-                for field in ('ItemsAdded', 'ItemsUpdated', 'ItemsRemoved'):
-                    vals = data.get(field)
-                    if isinstance(vals, list):
-                        iids.extend(str(v) for v in vals[:16] if isinstance(v, (str, int)))
-            self.notify_event(source_id, generation, item_ids=iids, kind=str(mtype))
-            return True
-        return False
+            kind, ids = hint
+            changes = ids if kind == 'LibraryChanged' else ()
+        else:
+            kind = msg.get('MessageType')
+            data = msg.get('Data')
+            if not isinstance(data, dict):
+                return False
+            if data.get('UserId') and data['UserId'] != expected_user_id:
+                return False
+            changes = ()
+            if kind == 'UserDataChanged':
+                rows = data.get('UserDataList')
+                ids = [row.get('ItemId') for row in rows[:32] if isinstance(row, dict)] if isinstance(rows, list) else []
+            elif kind in ('LibraryChanged', 'SeriesTimerCreated', 'RefreshProgress'):
+                def values(key):
+                    raw = data.get(key)
+                    return raw[:16] if isinstance(raw, list) else []
+                changes = values('ItemsAdded') + values('ItemsUpdated')
+                ids = changes + values('ItemsRemoved')
+            else:
+                return False
+
+        def valid(items):
+            for value in items:
+                try:
+                    yield identifier(str(value) if type(value) is int else value)
+                except ValueError:
+                    continue
+
+        self.notify_event(source_id, generation, item_ids=tuple(valid(ids)), kind=kind)
+        if changes and self._observe_server is not None:
+            positive = tuple(dict.fromkeys(valid(changes)))[:16]
+            if positive:
+                self._observe_server(source_id, generation, positive)
+        return True
 
     def retain_ws_listeners(self, active: set[tuple[str, str]]) -> None:
         """Retire stale browse sockets; playback retains its own credential epoch."""
@@ -510,225 +534,182 @@ class EmbyInvalidationHub:
             _close_ws_resources(holder)
 
     def ensure_ws_listener(self, source_id: str, generation: str, *, connect_fn=None, force: bool = False) -> None:
-        key = (source_id, generation)
-        now = self.clock()
+        """All admitted accounts share one select loop. The owner never waits for DNS or HTTP."""
+        key = source_id, generation
         with self._lock:
-            if self._stop.is_set():
+            if self._stop.is_set() or key in self._ws_workers:
                 return
-            st = self._entry(source_id, generation)
+            st = self._entry(*key)
             if st['auth_state'] == 'AUTH_REQUIRED':
                 return
-            existing = self._ws_workers.get(key)
-            if existing is not None:
-                if existing[1].is_alive():
-                    return
-                self._ws_workers.pop(key, None)
-            if not force and connect_fn is None and now < st.get('next_ws_at', 0.0):
+            if not force and connect_fn is None and self.clock() < st.get('next_ws_at', 0.0):
                 return
-            stop_ev = Event()
-            holder: dict = {'attempt': None, 'conn': None, 'reply': None, 'sock': None}
-            worker = Thread(
-                target=self._ws_loop,
-                args=(source_id, generation, stop_ev, holder, connect_fn),
-                name=f'bobbi-emby-ws-{source_id[:8]}',
-                daemon=True,
-            )
-            entry = (stop_ev, worker, holder)
-            self._ws_workers[key] = entry
-            worker.start()
+            start = self._worker is None
+            if start:
+                self._worker = Thread(target=self._ws_loop, name='bobbi-server-ws', daemon=True)
+            self._ws_workers[key] = (Event(), self._worker, {'connect': connect_fn})
+            if start:
+                self._worker.start()
 
-    def _ws_loop(
-        self,
-        source_id: str,
-        generation: str,
-        stop_ev: Event,
-        holder: dict,
-        connect_fn=None,
-    ) -> None:
-        key = (source_id, generation)
-        upgraded = False
-        try:
-            _, saved = _load_client(self.root, source_id, generation)
-        except PanError as exc:
-            if str(exc) == 'PAN_SERVER_UNAUTHORIZED':
-                self.mark_auth_state(source_id, generation, 'AUTH_REQUIRED')
-            with self._lock:
-                st = self._states.get(key)
-                if st is not None:
-                    fails = int(st.get('ws_failures', 0)) + 1
-                    st['ws_failures'] = fails
-                    st['next_ws_at'] = self.clock() + min(25.0, float(2 ** min(fails - 1, 4)))
-                cur = self._ws_workers.get(key)
-                if cur is not None and cur[0] is stop_ev:
-                    self._ws_workers.pop(key, None)
-            return
-
-        u = urlsplit(saved['location'])
-        base_path = u.path.rstrip('/')
-        ws_target = f'{base_path}/embywebsocket?{urlencode({"deviceId": "bobbitv-" + source_id[:16]})}'
-        ws_url = f'{u.scheme}://{u.netloc}{ws_target}'
-        ws_key = base64.b64encode(os.urandom(16)).decode('ascii')
-        headers = {
-            'Host': u.netloc,
-            'Upgrade': 'websocket',
-            'Connection': 'Upgrade',
-            'Sec-WebSocket-Version': '13',
-            'Sec-WebSocket-Key': ws_key,
-            'X-Emby-Token': saved['token'],
-            'User-Agent': 'Bobbi-MediaServer/1',
-        }
-        try:
-            with AttemptHandle(
-                deadline=time.monotonic() + 5.0,
-                cancelled=lambda: stop_ev.is_set() or self._stop.is_set(),
-            ) as attempt:
+    def _open_ws(self, key, stop, holder):
+        from .server_http import Session
+        _, saved = _load_client(self.root, *key)
+        provider = saved.get('provider', 'emby')
+        base = urlsplit(saved['location'])
+        session = Session(provider, saved['location'], saved['token'], device_id=saved.get('device_id'))
+        if provider == 'plex':
+            paths = ('/:/websockets/notifications', '/:/websocket/notifications')
+        else:
+            path = '/socket' if provider == 'jellyfin' else '/embywebsocket'
+            paths = (path + '?' + urlencode({'deviceId': 'bobbitv-' + key[0][:16]}),)
+        # One failed origin can delay other sockets only for this short attempt.
+        deadline = time.monotonic() + 2.0
+        for path in paths:
+            if stop.is_set() or self._stop.is_set():
+                return False
+            url = saved['location'].rstrip('/') + path
+            ws_key = base64.b64encode(os.urandom(16)).decode('ascii')
+            headers = {
+                **session.headers(), 'Host': base.netloc, 'Upgrade': 'websocket', 'Connection': 'Upgrade',
+                'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': ws_key,
+            }
+            with AttemptHandle(deadline=deadline, cancelled=lambda: stop.is_set() or self._stop.is_set()) as attempt:
                 holder['attempt'] = attempt
-                if connect_fn is not None:
-                    conn, target = connect_fn(ws_url, attempt)
+                connect = holder['connect']
+                if connect is None:
+                    conn, target = _emby_attr('open_connection', open_connection)(url, attempt, connect_cap=2.0)
                 else:
-                    conn_opener = _emby_attr('open_connection', open_connection)
-                    conn, target = conn_opener(ws_url, attempt, connect_cap=4.0)
+                    conn, target = connect(url, attempt)
                 holder['conn'] = conn
                 conn.request('GET', target, headers=headers)
-                reply = conn.getresponse()
-                holder['reply'] = reply
+                reply = holder['reply'] = conn.getresponse()
                 if reply.status == 401:
-                    self.mark_auth_state(source_id, generation, 'AUTH_REQUIRED')
-                    return
+                    self.mark_auth_state(*key, 'AUTH_REQUIRED')
+                    return False
+                if reply.status == 404 and path != paths[-1]:
+                    reply.close()
+                    conn.close()
+                    continue
                 if not verify_ws_handshake(reply, ws_key):
-                    return
-                raw_sock = getattr(conn.sock, '_raw', conn.sock)
-                holder['sock'] = raw_sock
-                raw_sock.setblocking(False)
+                    return False
+                sock = holder['sock'] = getattr(conn.sock, '_raw', conn.sock)
+                sock.setblocking(False)
                 attempt.finish()
-            # Handshake succeeded; detach 5s connect attempt while keeping socket in holder for close().
             holder['attempt'] = None
-            upgraded = True
+            break
 
-            stream = _WSFrameStream()
-            # Drain any post-101 bytes buffered inside HTTPResponse.fp BufferedReader before raw recv!
-            fp = getattr(holder.get('reply'), 'fp', None)
-            raw_io = getattr(fp, 'raw', None) if fp is not None else None
-            if fp is not None and raw_io is not None and hasattr(fp, 'read'):
-                try:
-                    raw_io.readinto = lambda _b: 0
-                    initial_bytes = fp.read(WS_MAX_FRAME_BYTES) or b''
-                except Exception:
-                    initial_bytes = b''
-            else:
-                initial_bytes = b''
+        # HTTPResponse may have buffered the first frame after the 101 headers.
+        initial = b''
+        fp = getattr(reply, 'fp', None)
+        raw_io = getattr(fp, 'raw', None)
+        if raw_io is not None and hasattr(fp, 'read'):
+            try:
+                raw_io.readinto = lambda _b: 0
+                initial = fp.read(WS_MAX_FRAME_BYTES) or b''
+            except (AttributeError, OSError, ValueError):
+                pass
+        holder.update(provider=provider, user_id=saved['user_id'], stream=_WSFrameStream(),
+                      last_rx=self.clock(), ping_at=None)
+        with self._lock:
+            if stop.is_set() or self._stop.is_set() or key not in self._states:
+                return False
+            self._states[key].update(ws_connected=True, ws_failures=0, next_ws_at=0.0)
+        self.notify_event(*key, kind='WSReconnected')
+        return not initial or self._frames(key, stop, holder, initial)
 
-            with self._lock:
-                st = self._entry(source_id, generation)
-                st['ws_connected'] = True
-                st['ws_failures'] = 0
-                st['next_ws_at'] = 0.0
-            # On reconnect, immediately mark dirty once so missed offline deltas are reconciled (R10-04).
-            self.notify_event(source_id, generation, kind='WSReconnected')
+    def _frames(self, key, stop, holder, chunk):
+        sock = holder['sock']
+        for kind, data in holder['stream'].feed(chunk):
+            if stop.is_set() or self._stop.is_set():
+                return False
+            holder.update(last_rx=self.clock(), ping_at=None)
+            if kind == 'text':
+                self.ingest_ws_message(*key, holder['user_id'], data, provider=holder['provider'])
+            elif kind in ('pong', 'close'):
+                frame = build_ws_client_frame(0xA if kind == 'pong' else 0x8, data)
+                if not _ws_send_frame(sock, frame, stop, self._stop) or kind == 'close':
+                    return False
+        return True
 
-            last_rx_at = self.clock()
-            ping_sent_at: float | None = None
-
-            def _handle_events(ev_list) -> bool:
-                nonlocal last_rx_at, ping_sent_at
-                for kind, data in ev_list:
-                    last_rx_at = self.clock()
-                    ping_sent_at = None
-                    if kind == 'pong':
-                        pong_frame = build_ws_client_frame(0xA, data)  # type: ignore[arg-type]
-                        if not _ws_send_frame(raw_sock, pong_frame, stop_ev, self._stop):
-                            return False
-                    elif kind == 'pong_ack':
-                        continue
-                    elif kind == 'close':
-                        close_frame = build_ws_client_frame(0x8, data)  # type: ignore[arg-type]
-                        _ws_send_frame(raw_sock, close_frame, stop_ev, self._stop)
-                        return False
-                    elif kind == 'text':
-                        self.ingest_ws_message(
-                            source_id,
-                            generation,
-                            saved['user_id'],
-                            data,  # type: ignore[arg-type]
-                        )
+    def _step(self, key, stop, holder, ready):
+        sock = holder['sock']
+        if ready or (hasattr(sock, 'pending') and sock.pending()):
+            try:
+                chunk = sock.recv(8192)
+            except (BlockingIOError, ssl.SSLWantReadError, ssl.SSLWantWriteError):
                 return True
+            return bool(chunk) and self._frames(key, stop, holder, chunk)
+        now = self.clock()
+        if holder['ping_at'] is not None:
+            return now - holder['ping_at'] < self.WS_IDLE_PONG_TIMEOUT_SECONDS
+        if now - holder['last_rx'] >= self.WS_IDLE_PING_SECONDS:
+            holder['ping_at'] = now
+            return _ws_send_frame(sock, build_ws_client_frame(0x9, b'hb'), stop, self._stop)
+        return True
 
-            if initial_bytes:
-                if not _handle_events(stream.feed(initial_bytes)):
-                    return
+    def _retire_ws(self, key, stop, holder):
+        _close_ws_resources(holder)
+        with self._lock:
+            self._ws_workers.pop(key, None)
+            st = self._states.get(key)
+            if st is None:
+                return
+            connected, st['ws_connected'] = st['ws_connected'], False
+            if stop.is_set() or self._stop.is_set():
+                return
+            fails = 1 if connected else st['ws_failures'] + 1
+            st.update(ws_failures=fails, next_ws_at=self.clock() + min(25.0, 2 ** min(fails - 1, 5)))
 
-            while not stop_ev.is_set() and not self._stop.is_set():
-                if self.auth_state(source_id, generation) == 'AUTH_REQUIRED':
-                    break
-                rlist, _, xlist = select.select([raw_sock], [], [raw_sock], 1.0)
-                if stop_ev.is_set() or self._stop.is_set():
-                    break
-                if xlist:
-                    break
-                if not rlist:
-                    now_c = self.clock()
-                    if ping_sent_at is not None:
-                        if (now_c - ping_sent_at) >= self.WS_IDLE_PONG_TIMEOUT_SECONDS:
-                            break
-                    elif (now_c - last_rx_at) >= self.WS_IDLE_PING_SECONDS:
-                        ping_frame = build_ws_client_frame(0x9, b'hb')
-                        if not _ws_send_frame(raw_sock, ping_frame, stop_ev, self._stop):
-                            break
-                        ping_sent_at = now_c
-                    continue
-                try:
-                    chunk = raw_sock.recv(8192)
-                except (BlockingIOError, ssl.SSLWantReadError, ssl.SSLWantWriteError):
-                    continue
-                except OSError:
-                    break
-                if not chunk:
-                    break
-                if not _handle_events(stream.feed(chunk)):
-                    break
-        except _WSProtocolError as proto_err:
-            raw_sock = holder.get('sock')
-            if raw_sock is not None:
-                try:
-                    close_frame = build_ws_client_frame(0x8, struct.pack('!H', proto_err.close_code))
-                    _ws_send_frame(raw_sock, close_frame, stop_ev, self._stop)
-                except Exception:
-                    pass
-        except Exception:
-            pass
-        finally:
-            _close_ws_resources(holder)
+    def _ws_loop(self):
+        while True:
             with self._lock:
-                st = self._states.get(key)
-                if st is not None:
-                    st['ws_connected'] = False
-                    if not stop_ev.is_set() and not self._stop.is_set():
-                        if upgraded:
-                            st['next_ws_at'] = self.clock() + 1.0
-                        else:
-                            fails = int(st.get('ws_failures', 0)) + 1
-                            st['ws_failures'] = fails
-                            st['next_ws_at'] = self.clock() + min(25.0, float(2 ** min(fails - 1, 4)))
-                cur = self._ws_workers.get(key)
-                if cur is not None and cur[0] is stop_ev:
-                    self._ws_workers.pop(key, None)
+                if not self._ws_workers:
+                    self._worker = None
+                    return
+                entries = tuple(self._ws_workers.items())
+            sockets = [h['sock'] for _, (stop, _, h) in entries if not stop.is_set() and 'sock' in h]
+            ready = errors = ()
+            if sockets and not self._stop.is_set():
+                try:
+                    ready, _, errors = select.select(sockets, [], sockets, .25)
+                except (ValueError, OSError):
+                    # A removal can close one descriptor during select.
+                    errors = [sock for sock in sockets if sock.fileno() < 0]
+            opened = False
+            for key, (stop, _, holder) in entries:
+                try:
+                    if stop.is_set() or self._stop.is_set():
+                        keep = False
+                    elif 'sock' in holder:
+                        sock = holder['sock']
+                        keep = sock not in errors and self._step(key, stop, holder, sock in ready)
+                    elif not opened:
+                        opened = True
+                        keep = self._open_ws(key, stop, holder)
+                    else:
+                        continue  # Service established sockets between connection attempts.
+                except _WSProtocolError as error:
+                    _ws_send_frame(holder['sock'], build_ws_client_frame(0x8, struct.pack('!H', error.close_code)),
+                                   stop, self._stop)
+                    keep = False
+                except PanError as exc:
+                    if str(exc) == 'PAN_SERVER_UNAUTHORIZED':
+                        self.mark_auth_state(*key, 'AUTH_REQUIRED')
+                    keep = False
+                except Exception:
+                    # Isolate a failed handshake/descriptor from every other account.
+                    keep = False
+                if not keep:
+                    self._retire_ws(key, stop, holder)
 
     def close(self) -> bool:
         self._stop.set()
         with self._lock:
-            workers = list(self._ws_workers.items())
-        for _key, entry in workers:
-            entry[0].set()
-            _close_ws_resources(entry[2])
-        drained = True
-        for key, entry in workers:
-            wk = entry[1]
-            if wk is not current_thread():
-                wk.join(1.0)
-            if wk.is_alive():
-                drained = False
-            else:
-                with self._lock:
-                    if self._ws_workers.get(key) is entry:
-                        self._ws_workers.pop(key, None)
-        return drained
+            worker = self._worker
+            entries = tuple(self._ws_workers.values())
+        for stop, _, holder in entries:
+            stop.set()
+            _close_ws_resources(holder)
+        if worker is not None and worker is not current_thread():
+            worker.join(1.0)
+        return worker is None or not worker.is_alive()

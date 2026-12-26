@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import time
 
-from bobbi_core.server_ref import identifier
+from bobbi_core.server_ref import PROVIDERS, identifier
 from .libraries import Registry
 
 TICKS_PER_SECOND = 10_000_000
@@ -18,7 +18,7 @@ MAX_RECORDS_PER_SOURCE = 256
 
 
 def selection_key(meta):
-    if (not isinstance(meta, dict) or meta.get('provider') != 'emby'
+    if (not isinstance(meta, dict) or meta.get('provider') not in PROVIDERS
             or not re.fullmatch('[0-9a-f]{32}', str(meta.get('source_id', '')))
             or not re.fullmatch('[0-9a-f]{64}', str(meta.get('source_generation', '')))):
         return None
