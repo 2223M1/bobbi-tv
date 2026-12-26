@@ -95,6 +95,22 @@ def item(label, target, folder=True, label2='', properties=None, info=None, *, p
     return target, row, folder
 
 
+def _source_row(source, *, badge='', favourite=False, poster=''):
+    kind, detail = source_presentation(source)
+    if favourite:
+        detail = _tr(None, '已收藏', 'Favourite') + ' · ' + detail
+    if badge:
+        detail = ' · '.join(filter(None, (detail, badge)))
+    # Only legacy Plex bindings need the explicit login dialog.
+    folder = source.kind != 'media_server' or bool(source.password)
+    target = route(action='browse', source=source.id)
+    props = {'Bobbi.Library.Kind': kind}
+    if folder:
+        props['Bobbi.Library.Open'] = target
+    art = {'thumb': poster, 'poster': poster} if poster else None
+    return item(source.name, target, folder=folder, playable=False, label2=detail, properties=props, art=art)
+
+
 def listing_with_metadata(path, page, cancelled):
     # Kodi already obtains size/date while listing SMB/NFS/WebDAV. A single
     # native listing replaces listdir + up to 200 separate remote Stat calls.
@@ -170,19 +186,8 @@ def execute(handle, params):
                                  properties={'Bobbi.Library.Manage': 'true'}))
                 cards = store.catalog_cards()
                 for source in sorted(store.sources(), key=lambda s: not cards.get(s.id, (False, ''))[0]):
-                    kind, label2 = source_presentation(source)
                     favourite, poster = cards.get(source.id, (False, ''))
-                    if favourite:
-                        label2 = _tr(None, '已收藏', 'Favourite') + ' · ' + label2
-                    folder = source.kind != 'media_server' or source.metadata.get('provider') == 'emby'
-                    target = route(action='browse', source=source.id)
-                    props = {'Bobbi.Library.Kind': kind}
-                    if folder:
-                        props['Bobbi.Library.Open'] = target
-                    row = item(source.name, target, folder=folder, playable=False, label2=label2, properties=props)
-                    if poster:
-                        row[1].setArt({'thumb': poster, 'poster': poster})
-                    rows.append(row)
+                    rows.append(_source_row(source, favourite=favourite, poster=poster))
                 rows.append(item(_tr(32003, '我的网盘', 'Personal Cloud Drives'), route(action='native_files'), False, playable=False,
                     label2=_tr(32004, '浏览已连接的网盘，或使用已有 CD2 挂载', 'Browse connected cloud drives or existing CD2 mounts'),
                     properties={'Bobbi.Library.Kind': 'native_pan'}))
@@ -191,20 +196,13 @@ def execute(handle, params):
                     properties={'Bobbi.Library.Kind': 'personal_catalog'}))
             elif kind_filter == 'media_server':
                 category = _tr(32013, '媒体服务器', 'Media Servers')
-                active_emby = store.emby_binding()[0]
                 rows.append(item(_tr(32014, '管理媒体服务器', 'Manage Media Servers'), route(action='manage', kind='media_server'), False, playable=False,
                                  label2=_tr(32015, '添加、核验或切换当前浏览的 Emby / Jellyfin / Plex 连接',
                                             'Add, verify, or switch Emby / Jellyfin / Plex connections'),
                                  properties={'Bobbi.Library.Manage': 'true'}))
                 active_tag = _tr(32016, '当前浏览账号', 'Active Account')
-                for source in store.sources(kind='media_server'):
-                    kind, label2 = source_presentation(source)
-                    if (source.metadata.get('provider') == 'emby'
-                            and active_emby is not None and active_emby.id == source.id):
-                        label2 = (label2 + ' · ' + active_tag) if label2 else active_tag
-                    rows.append(item(source.name, route(action='browse', source=source.id),
-                                     folder=source.metadata.get('provider') == 'emby', playable=False,
-                                     label2=label2, properties={'Bobbi.Library.Kind': kind}))
+                rows.extend(_source_row(source, badge=active_tag if active else '')
+                            for source, active in store.server_directory())
             else:
                 raise LibraryError('INVALID_VALUE')
         elif action in (
@@ -229,7 +227,7 @@ def execute(handle, params):
                         or not term.isprintable() or revision != params.get('rev')):
                     raise LibraryError('CATALOG_AUTHORITY_CHANGED')
             if action.startswith('emby_') or (action == 'browse' and source.kind == 'media_server'
-                                              and source.metadata.get('provider') == 'emby'):
+                                              and source.password):
                 from bobbi_platform.emby_dynamic import execute as online
                 if action in ('browse', 'emby_page', 'emby_search'):
                     _media_cards(handle)

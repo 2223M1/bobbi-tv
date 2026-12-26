@@ -85,14 +85,39 @@ def test_script_action_entry_reports_error_without_ending_invalid_directory_hand
     assert not plugin.ended and not plugin.resolved and not plugin.rows
 
 
-def test_server_browser_is_also_an_action_and_closes_its_registry(plugin, monkeypatch):
+@pytest.mark.parametrize('provider', ['emby', 'jellyfin'])
+def test_server_folders_use_the_directory_owner_and_close_the_registry(plugin, monkeypatch, provider):
     source = Source('a' * 32, 'Fixture server', 'media_server', 'http://127.0.0.1:8096',
-                    password='fixture-token', metadata=dict(schema=1, provider='jellyfin',
+                    password='fixture-token', metadata=dict(schema=1, provider=provider,
                         user_id='fixture-user', server_id='fixture-server'))
     store = Registry(plugin.path)
     store.save(source)
     store.close()
     plugin.module.execute(17, {})
+    row = next(row for row in plugin.rows if row[1].label == source.name)
+    assert row[2] and row[1].properties['Bobbi.Library.Open'] == row[0]
+    assert set(dict(parse_qsl(urlsplit(row[0]).query))) == {'action', 'source'}
+    assert 'fixture-token' not in row[0] and 'fixture-user' not in row[0]
+    calls = []
+    def browse(handle, params, store, item, *, binding, previous):
+        calls.append((handle, store.get(params['source']), binding.is_current()))
+        plugin.module.xbmcplugin.endOfDirectory(handle, succeeded=True, cacheToDisc=False)
+    monkeypatch.setitem(sys.modules, 'bobbi_platform.emby_dynamic', SimpleNamespace(execute=browse))
+    plugin.ended.clear()
+    plugin.rows.clear()
+    plugin.module.execute(18, dict(parse_qsl(urlsplit(row[0]).query)))
+    assert calls == [(18, source, True)] and plugin.closed == 2
+    assert plugin.ended == [((18,), {'succeeded': True, 'cacheToDisc': False})]
+    assert not plugin.calls and not plugin.resolved
+
+
+def test_legacy_plex_binding_still_opens_its_explicit_login_action(plugin, monkeypatch):
+    source = Source('a' * 32, 'Legacy Plex', 'media_server', 'http://127.0.0.1:32400',
+                    metadata=dict(schema=1, provider='plex', user_id='old', server_id='pms'))
+    store = Registry(plugin.path)
+    store.save(source)
+    store.close()
+    plugin.module.execute(17, {'kind': 'media_server'})
     row = next(row for row in plugin.rows if row[1].label == source.name)
     assert_action(row)
     calls = []
@@ -111,3 +136,35 @@ def test_old_saved_folder_routes_still_complete_their_existing_directory_handle(
     plugin.module.execute(17, {'action': action})
     assert plugin.ended == [((17,), {'succeeded': False, 'cacheToDisc': False})]
     assert not plugin.resolved
+
+
+def test_server_directory_never_combines_credentials_and_metadata_of_two_logins(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from contextlib import closing
+    path = tmp_path / 'libraries.sqlite3'
+    first = Source('1' * 32, 'Jellyfin', 'media_server', 'http://127.0.0.1:8096', password='temporary',
+                   metadata=dict(schema=1, provider='jellyfin', user_id='a', server_id='srv'))
+    with closing(Registry(path)) as reader, closing(Registry(path)) as writer:
+        reader.db.execute('PRAGMA journal_mode=WAL')
+        writer.save(first, activate_server=writer.server_binding('jellyfin')[1])
+        before = writer.server_binding('jellyfin')
+        changed = replace(first, password='updated')
+        original = reader._read
+        rotated = False
+
+        def decode(raw):
+            nonlocal rotated
+            if not rotated:
+                rotated = True
+                writer.save(changed)
+            return original(raw)
+        monkeypatch.setattr(reader, '_read', decode)
+        assert reader.server_binding('jellyfin') == before
+        assert rotated and not reader.db.in_transaction
+        assert reader.server_binding('jellyfin') != before
+        reader.db.execute('BEGIN IMMEDIATE')
+        reader.db.execute("INSERT INTO metadata VALUES('in-progress','1')")
+        assert reader.server_directory() == ((changed, True),)
+        assert reader.db.in_transaction
+        reader.db.rollback()
+        assert not writer.db.execute("SELECT * FROM metadata WHERE key='in-progress'").fetchall()

@@ -64,12 +64,12 @@ def _local_artwork(root, listing, images):
 
 
 def source_presentation(source):
-    if source.kind == 'media_server' and source.metadata.get('provider') == 'emby':
-        return 'media_server', 'Emby 动态片库 · 在线浏览，无需同步到本机'
+    if source.kind == 'media_server':
+        provider = {'emby': 'Emby', 'jellyfin': 'Jellyfin', 'plex': 'Plex'}[source.metadata['provider']]
+        hint = '动态片库 · 在线浏览，无需同步到本机' if source.password else '· 使用已有服务器连接'
+        return 'media_server', provider + ' ' + hint
     if source.kind == 't4':
         return 't4', '小雅 / TVBox · %d 个站点' % len(source.metadata['sites'])
-    if source.kind == 'media_server':
-        return 'media_server', source.metadata['provider'] + ' · 媒体服务器 · 实验接入'
     if source.kind == 'catalog':
         return 'catalog', '目录 · %d 项' % len(source.items)
     location = urlsplit(source.location)

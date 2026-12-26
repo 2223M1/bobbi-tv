@@ -204,22 +204,45 @@ class Registry:
     def emby_binding(self):
         return self.server_binding('emby')
 
-    def server_binding(self, provider):
-        """The only implicit binding allowed is a single legacy connection.
+    def _server_bindings(self):
+        """Pin both the selected login and its credential revision to one read.
 
-        Keep a removed selection as an inactive marker: never log in to the
-        remaining user just because somebody removed the foreground one.
+        Reuse an enclosing edit transaction. A reader must never commit the
+        caller's changes or combine a source with a more recent revision.
         """
+        own_read = not self.db.in_transaction
+        try:
+            if own_read:
+                self.db.execute('BEGIN')
+            sources = self.sources(kind='media_server')
+            meta = dict(self.db.execute(
+                "SELECT key,value FROM metadata WHERE key GLOB '*_active_source' OR key GLOB 'source_revision:*'"))
+        except sqlite3.Error as error:
+            raise self._storage_error(error) from None
+        finally:
+            if own_read:
+                self.db.rollback()
+
+        bindings = {}
+        for provider in SERVER_PROVIDERS:
+            rows = [s for s in sources if s.metadata['provider'] == provider]
+            marker = meta.get(provider + '_active_source')
+            # A removed selection remains inactive, even with one sibling left.
+            active = (next((s for s in rows if s.id == marker), None) if marker is not None else
+                      rows[0] if len(rows) == 1 else None)
+            active_id = active.id if active else None
+            rev = meta.get('source_revision:' + active_id) if active else None
+            bindings[provider] = active, (marker, active_id, rev)
+        return sources, bindings
+
+    def server_binding(self, provider):
         if provider not in SERVER_PROVIDERS:
             raise LibraryError('INVALID_SOURCE')
-        marker = self.db.execute('SELECT value FROM metadata WHERE key=?',
-                                 (provider + '_active_source',)).fetchone()
-        rows = [row for row in self.sources(kind='media_server') if row.metadata['provider'] == provider]
-        active = (next((row for row in rows if row.id == marker[0]), None) if marker else
-                  rows[0] if len(rows) == 1 else None)
-        rev = self.db.execute('SELECT value FROM metadata WHERE key=?',
-                              ('source_revision:' + active.id,)).fetchone() if active else None
-        return active, (marker[0] if marker else None, active.id if active else None, rev[0] if rev else None)
+        return self._server_bindings()[1][provider]
+
+    def server_directory(self):
+        sources, bindings = self._server_bindings()
+        return tuple((source, bindings[source.metadata['provider']][0] is source) for source in sources)
 
     def emby_art_key(self):
         """Profile-private signing key. Only the first page with artwork creates it."""
