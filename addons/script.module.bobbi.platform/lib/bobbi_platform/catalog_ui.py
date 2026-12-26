@@ -744,31 +744,29 @@ def _watch_jobs(expected, offset=0, kind='scan', context=None):
         progress.close()
 
 
-def manage_scope(expected, dialog=None, context=None, *, phone_launcher=None):
-    """One scoped management entry for native and registered mounted catalogs."""
+def manage_scope(expected, dialog=None, context=None, *, organize=None, phone_launcher=None):
+    """Only offer tools supplied by this entry. Native review stays ahead of optional phone use."""
     import xbmcgui
     context = context or _review_context(expected)
     binding, _ = context
     binding.require_current()
     dialog = dialog or xbmcgui.Dialog()
-    choice = dialog.select(_t(32085, '当前片库管理', 'Current Library Management'), [_t(32110, '后台任务', 'Background Tasks'), _t(32111, '实时查看任务', 'Live Task Status'), _t(32112, '手机详细管理', 'Phone Management'),
-        _t(32113, '待整理工作台', 'Organize Workbench'), _t(32114, '查询待核对的原提交', 'Check Pending Receipts'), _t(32115, '管理索引来源', 'Manage Indexed Sources')])
+    choices = []
+    if organize:
+        choices.append((_t(None, '批量整理片库', 'Organize library'), organize))
+    choices.extend((
+        (_t(32113, '待整理工作台', 'Organize Workbench'), lambda: _open_catalog(expected, mode='review')),
+        (_t(32115, '管理索引来源', 'Manage Indexed Sources'), lambda: manage_sources(expected, dialog, context=context)),
+        (_t(32110, '后台任务', 'Background Tasks'), lambda: _jobs(dialog, expected, context=context)),
+        (_t(32111, '实时查看任务', 'Live Task Status'), lambda: _watch_jobs(expected, context=context)),
+        (_t(32114, '查询待核对的原提交', 'Check Pending Receipts'), lambda: query_receipt(dialog, expected, context=context)),
+    ))
+    if phone_launcher:
+        choices.append((_t(32112, '手机详细管理', 'Phone Management'), lambda: phone_launcher(expected)))
+    index = dialog.select(_t(32085, '当前片库管理', 'Current Library Management'), [label for label, _ in choices])
     binding.require_current()
-    if choice == 0:
-        return _jobs(dialog, expected, context=context)
-    if choice == 1:
-        return _watch_jobs(expected, context=context)
-    if choice == 2:
-        if not callable(phone_launcher):
-            dialog.ok(_t(None, '手机管理暂不可用', 'Phone Management Unavailable'), _t(None, '当前入口未提供手机管理组件；未创建授权。电视片库与原文件浏览仍可使用。', 'Phone management is not wired in this entry; no session was created. TV library browsing remains available.'))
-            return
-        return phone_launcher(expected)
-    if choice == 3:
-        return _open_catalog(expected, mode='review')
-    if choice == 4:
-        return query_receipt(dialog, expected, context=context)
-    if choice == 5:
-        return manage_sources(expected, dialog, context=context)
+    if 0 <= index < len(choices):
+        return choices[index][1]()
 
 
 def manage_sources(expected, dialog, context=None):

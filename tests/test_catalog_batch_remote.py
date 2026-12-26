@@ -169,3 +169,89 @@ def test_malformed_pages_bad_indices_and_limit_do_not_change_selection(batch, mo
     with pytest.raises(ValueError):
         batch._select(d, [row], selected, lambda: None)
     assert selected == original
+
+
+def registered_context(local):
+    service, source, _, _ = local
+    events = []
+    owner = SimpleNamespace(valid=True)
+    owner.root = lambda: service.root
+    def current():
+        if not owner.valid:
+            raise ValueError('PROFILE_CHANGED')
+    owner.require_current = current
+    def request(action, body, **options):
+        events.append((action, body))
+        if action == 'catalog_local_jobs' and service.worker is not None:
+            service.worker.join(5)
+        return service.dispatch(action, body)
+    expected = request('catalog_local_scope', dict(source_id=source.id))
+    return expected, catalog_ui._review_context(expected, binding=owner, rpc=request), events
+
+
+def test_blank_folder_to_scan_and_preview_without_reopening_or_picking_each_file(batch, local):
+    owner, source, media, _ = local
+    nfo = media/'Movie.nfo'
+    nfo.write_text('<movie><title>Film</title><tmdbid>12</tmdbid></movie>', 'utf8')
+    expected, context, events = registered_context(local)
+    d = Remote('扫描此来源', None, '预览自动匹配')
+    result = batch.run(d, expected, context, name=source.name)
+    assert result['saved'] == 1 and not d.steps and len(d.receipts)==2
+    assert 'Movie.mkv' in d.receipts[0][1] and 'TMDb 12' in d.receipts[0][1]
+    assert sum(a=='catalog_local_scan' for a,_ in events)==1
+    assert sum(a=='catalog_local_preview' for a,_ in events)==2
+    assert sum(a=='catalog_local_apply' for a,_ in events)==1
+    assert (media/'Movie.mkv').read_bytes()==b'original video'
+
+
+@pytest.mark.parametrize('consent',[True,False])
+def test_automatic_preview_is_limited_to_the_visible_twenty_and_excludes_unmatched_files(batch,local,consent):
+    _,source,media,_ = local
+    for n in range(25):
+        (media/f'Lab{n}.mkv').write_bytes(b'sample')
+        (media/f'Lab{n}.nfo').write_text(f'<movie><title>Lab {n}</title><tmdbid>{n+1}</tmdbid></movie>','utf8')
+    assert scan(local)['state']=='completed'
+    expected, context, events = registered_context(local)
+    d = Remote('预览自动匹配',None,consent=consent)
+    result = batch.run(d,expected,context,name=source.name)
+    preview = d.receipts[0][1]
+    assert preview.count('自动匹配 → 人工确认')==20 and 'Movie.mkv' not in preview
+    submitted = [r for a,r in events if a=='catalog_local_apply']
+    if not consent:
+        assert result is None and not submitted
+        return
+    assert result['saved']==20 and len(submitted)==4
+    assert all(len(chunk['commands'])==5 for chunk in submitted)
+    assert len(set(c['file_id'] for r in submitted for c in r['commands']))==20
+    d = Remote('预览自动匹配')
+    assert batch.run(d,expected,context,name=source.name)['saved']==5
+    assert d.receipts[0][1].count('自动匹配 → 人工确认')==5
+
+
+@pytest.mark.parametrize('step',['scan','preview','confirm'])
+def test_automatic_and_scan_shortcuts_do_not_commit_late_dialog_results(batch,local,step):
+    _,source,media,_=local
+    (media/'Movie.nfo').write_text('<movie><tmdbid>1</tmdbid></movie>','utf8')
+    if step!='scan':
+        assert scan(local)['state']=='completed'
+    expected, context, events=registered_context(local)
+    d=Remote('扫描此来源' if step=='scan' else '预览自动匹配')
+    def revoke(at):
+        if at==('confirm' if step=='scan' else step):
+            context[0].valid=False
+    d.check=revoke
+    with pytest.raises(ValueError,match='PROFILE_CHANGED'):
+        batch.run(d,expected,context,name=source.name)
+    assert not [a for a,_ in events if a in ('catalog_local_apply','catalog_local_scan')]
+
+
+def test_organize_stays_first_and_phone_review_remains_optional(ui):
+    seen=[]
+    def choose(title,options):
+        seen.extend(options)
+        return 0
+    ui.dialog.select=choose
+    action=catalog_ui.manage_scope(ui.expected,dialog=ui.dialog,organize=lambda:'handled',
+        phone_launcher=lambda *_:pytest.fail('No phone session on the default action'))
+    assert action=='handled' and seen[0]=='批量整理片库' and '手机' in seen[-1]
+    assert not ui.calls and not ui.views

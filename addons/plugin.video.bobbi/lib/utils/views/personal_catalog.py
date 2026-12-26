@@ -271,11 +271,12 @@ def manage(params=None, rpc=None):
             from .catalog_batch import choose_scope, run
             dialog = xbmcgui.Dialog()
             candidates, unavailable = _index_scopes(rpc)
-            expected = choose_scope(dialog, candidates, unavailable, binding.require_current)
-            if expected is None:
+            selected = choose_scope(dialog, candidates, unavailable, binding.require_current)
+            if selected is None:
                 return
+            name, expected = selected
             context = catalog_ui._review_context(expected, binding=binding, rpc=rpc)
-            return run(dialog, expected, context)
+            return run(dialog, expected, context, name=name)
         except _READ_ERRORS:
             xbmcgui.Dialog().ok(_tr(91571, '片库范围已变化'), _tr(91572, '请返回重新选择来源。已保存的整理与原文件均保留。'))
             return
@@ -284,18 +285,21 @@ def manage(params=None, rpc=None):
     try:
         name = ''
         if params.get('source'):
-            expected, name = _registration(params, rpc, named=params.get('mode') == 'scan')
+            expected, name = _registration(params, rpc, named=params.get('mode', '') in ('', 'scan', 'batch'))
         else:
             expected = account_for(params, [scope(row['account'], authenticated=True)
                 for row in rpc('pan_status', {})['providers']
                 if 'provider' in row['account'] and row['account'].get('authenticated')])
         context = catalog_ui._review_context(expected, binding=binding, rpc=rpc)
-        if params.get('mode') == 'batch':
+        def organize():
             from .catalog_batch import run
-            result = run(xbmcgui.Dialog(), expected, context)
+            result = run(xbmcgui.Dialog(), expected, context, name=name)
             if result and origin_is_current(params, expected, origin, rpc):
                 xbmc.executebuiltin('Container.Refresh')
             return result
+
+        if params.get('mode') == 'batch':
+            return organize()
         if params.get('mode') == 'filters':
             return filters(xbmcgui.Dialog(), params, expected, origin, rpc, scope_check=binding.require_current)
         if params.get('mode') == 'view_save':
@@ -350,16 +354,11 @@ def manage(params=None, rpc=None):
                     xbmc.executebuiltin('Container.Refresh')
             return result
         mode = params.get('mode')
-        if mode in ('scan', 'cancel') and expected.get('reference_kind') in TYPED_KINDS:
-            body = request_scope(expected)
-            if mode == 'scan':
-                message = _tr(91578, '只建立本机作品索引，不移动或修改原文件。')
-                if not xbmcgui.Dialog().yesno(_tr(91577, '扫描当前已登记来源？'),
-                                              name + '\n' + message if name else message):
-                    return
-                rpc(typed_action(expected, 'scan'), body)
-            else:
-                rpc(typed_action(expected, 'cancel'), dict(body, task_id=params.get('task', '')))
+        if mode == 'scan' and expected.get('reference_kind') in TYPED_KINDS:
+            from .catalog_batch import scan
+            return scan(xbmcgui.Dialog(), expected, context, name)
+        if mode == 'cancel' and expected.get('reference_kind') in TYPED_KINDS:
+            context[1]('catalog_cancel', task_id=params.get('task', ''))
             return catalog_ui._jobs(xbmcgui.Dialog(), expected, context=context)
         if mode == 'jobs':
             return catalog_ui._jobs(xbmcgui.Dialog(), expected, context=context)
@@ -373,7 +372,7 @@ def manage(params=None, rpc=None):
                                     _tr(91579, '手机管理组件未就绪；未创建授权。电视片库与原文件浏览仍可使用。'))
                 return
             return catalog_manage_phone(account)
-        return catalog_ui.manage_scope(expected, context=context, phone_launcher=launch_phone)
+        return catalog_ui.manage_scope(expected, context=context, organize=organize, phone_launcher=launch_phone)
     except (ValueError, OSError, RuntimeError, KeyError, TypeError):
         xbmcgui.Dialog().ok(_tr(91571, '片库范围已变化'), _tr(91572, '请返回重新选择来源。已保存的整理与原文件均保留。'))
 

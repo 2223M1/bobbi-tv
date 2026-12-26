@@ -1,6 +1,7 @@
 """Remote-friendly, local-only selection. The existing Host owns every preview and edit."""
 from bobbi_core import catalog_review
 from bobbi_core.catalog_query import opaque
+from bobbi_core.typed_ref import KINDS as PATH_KINDS
 from bobbi_platform import catalog_ui
 from bobbi_platform.i18n import tr
 
@@ -71,10 +72,14 @@ def _select(dialog, rows, selected, check):
     selected.update((ids[i], rows[i]) for i in sorted(indices))
 
 
+def _matched(row):
+    return row['state'] == 'auto_matched' and row.get('available') and row.get('automatic')
+
+
 def _edit(dialog, expected, selected, context):
-    binding, invoke = context
+    binding, _ = context
     choices = []
-    if all(r.get('available') and r.get('automatic') and r['state'] == 'auto_matched' for r in selected):
+    if all(map(_matched, selected)):
         choices.append(('confirm_match', _t('确认各自的自动匹配', 'Confirm each automatic match')))
     if len(selected) == 1:
         choices.append(('details', _t('单独核对 · 匹配作品或编辑分集', 'Review title or episodes')))
@@ -92,6 +97,7 @@ def _edit(dialog, expected, selected, context):
         from lib.clients.tmdb import catalog_candidates
         return catalog_ui.review_item(dialog, expected, selected[0], context=context,
                                       candidate_tools=catalog_candidates)
+    note = None
     if action == 'version':
         note = dialog.input(_t('输入版本备注 · 最多 80 字', 'Version note · Up to 80 characters')).strip()
         binding.require_current()
@@ -102,6 +108,11 @@ def _edit(dialog, expected, selected, context):
         except ValueError:
             dialog.ok(_t('未修改备注', 'No changes'), _t('请使用 80 字以内的普通文字。', 'Use plain text up to 80 characters.'))
             return
+    return _preview(dialog, expected, selected, context, action, note)
+
+
+def _preview(dialog, expected, selected, context, action, note=None):
+    binding, invoke = context
     entries = []
     for item in selected:
         file = item['file']
@@ -130,10 +141,41 @@ def choose_scope(dialog, candidates, unavailable, check):
     title = _t('选择要整理的片库', 'Choose a library')
     if unavailable:
         title += _t(' · %d 个来源暂不可用', ' · %d unavailable') % len(unavailable)
-    return _choose(dialog, title, [(account, catalog_ui.plain_label(name)) for name, account in candidates], check)
+    return _choose(dialog, title, [(pair, catalog_ui.plain_label(pair[0])) for pair in candidates], check)
 
 
-def run(dialog, expected, context):
+def scan(dialog, expected, context, name=''):
+    """Scan a registered folder only after validating the original source and profile."""
+    if expected.get('reference_kind') not in PATH_KINDS:
+        raise ValueError('CATALOG_SCOPE_INVALID')
+    binding, invoke = context
+    message = tr(91578, '只建立本机作品索引，不移动或修改原文件。',
+                 'Index on this device only. Media files are not moved or changed.', addon_id='plugin.video.bobbi')
+    if name and '://' not in name:
+        message = catalog_ui.plain_label(name) + '\n' + message
+    binding.require_current()
+    if dialog.yesno(tr(91577, '扫描当前已登记来源？', 'Scan this registered source?',
+                       addon_id='plugin.video.bobbi'), message):
+        binding.require_current()
+        invoke('catalog_scan')
+        catalog_ui._jobs(dialog, expected, context=context)
+
+
+def _automatic(dialog, expected, context):
+    binding, invoke = context
+    rows, _ = _page(invoke, 'auto_matched', 0)
+    binding.require_current()
+    matched = [row for row in rows if _matched(row)]
+    if not matched:
+        dialog.ok(_t('没有可确认的自动匹配', 'No matches to confirm'),
+                  _t('可以先扫描来源，或勾选文件单独核对。', 'Scan the source or select individual files to review.'))
+        return
+    # The same revision, observation, two previews and per-batch confirmations
+    # are required as for a manually checked set. Never accept a hidden page.
+    return _preview(dialog, expected, matched, context, 'confirm_match')
+
+
+def run(dialog, expected, context, *, name=''):
     """A selection never crosses a source or survives a dialog session."""
     binding, invoke = context
     check = binding.require_current
@@ -150,6 +192,11 @@ def run(dialog, expected, context):
         options = []
         if count:
             options.append(('review', _t('处理已选的 %d 项', 'Review %d selected files') % count))
+        if not count and state is None and len(stack) == 1:
+            if rows:
+                options.append(('automatic', _t('预览自动匹配 · 最多 %d 项', 'Preview automatic matches · Up to %d') % _COUNT))
+            if expected.get('reference_kind') in PATH_KINDS:
+                options.append(('scan', _t('扫描此来源', 'Scan this source')))
         if rows:
             options.append(('pick', _t('勾选文件 · 第 %d 页', 'Select files · Page %d') % len(stack)))
         if more is not None:
@@ -168,8 +215,12 @@ def run(dialog, expected, context):
             return
         if op == 'pick':
             _select(dialog, rows, selected, check)
-        elif op == 'review':
-            result = _edit(dialog, expected, list(selected.values()), context)
+        elif op == 'scan':
+            scan(dialog, expected, context, name)
+            current = None
+        elif op in ('review', 'automatic'):
+            result = (_automatic(dialog, expected, context) if op == 'automatic' else
+                      _edit(dialog, expected, list(selected.values()), context))
             if result is not None:
                 return result
         elif op == 'clear':

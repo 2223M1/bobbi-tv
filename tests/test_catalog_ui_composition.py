@@ -351,9 +351,11 @@ def test_personal_candidate_import_failure_only_disables_candidate_choices(ui, m
 
 
 def test_missing_phone_launcher_does_not_grant_or_read_or_write(ui):
-    ui.choices = [2]
+    seen = []
+    ui.dialog.select = lambda title, labels: seen.extend(labels) or -1
     catalog_ui.manage_scope(ui.expected)
-    assert ui.messages[0][0] == '手机管理暂不可用'
+    assert '待整理工作台' in seen and all('手机' not in row for row in seen)
+    assert not ui.messages
     assert not ui.calls and not ui.views and not ui.builtins
     assert ui.bindings == ['A']  # Admission only; no second phone-session binding.
 
@@ -370,7 +372,7 @@ def test_personal_phone_import_failure_is_local_before_any_approval_or_grant(ui,
 
     monkeypatch.setattr(builtins, '__import__', without_phone)
     ui.dialog.yesno = lambda *args, **kwargs: pytest.fail('Unavailable phone component requested approval')
-    ui.choices = [2]
+    ui.choices = [6]  # Optional phone review follows all native tools.
     result = ui.catalog.manage(ui.catalog.scope_params(ui.expected))
     assert result is None and attempts == ['lib.services.companion_drop']
     assert not ui.choices and ui.messages[0][0] == '手机管理暂不可用'
@@ -395,8 +397,8 @@ def test_personal_manage_phone_uses_real_launcher_grant_and_scope(ui, monkeypatc
         def rpc(action, body, **options):
             if action == 'catalog_network_scope':
                 ui.calls.append((Path(path).parent.parent.name, action, deepcopy(body)))
-                assert body == dict(source_id=expected['source_id'])
-                return deepcopy(expected)
+                assert body == dict(source_id=expected['source_id'], include_label=True)
+                return dict(expected, display_label='Lab folder')
             return original(action, body, **options)
         return rpc
 
@@ -442,7 +444,7 @@ def test_personal_manage_phone_uses_real_launcher_grant_and_scope(ui, monkeypatc
         return approved
 
     ui.dialog.yesno = confirm
-    ui.choices = [2]
+    ui.choices = [6]  # Optional phone review follows all native tools.
     params = ui.catalog.scope_params(expected)
     assert ui.catalog.manage(params) is approved
     assert prompts[0][0] == '允许手机管理当前片库？'

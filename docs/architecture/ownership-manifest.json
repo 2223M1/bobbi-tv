@@ -515,9 +515,9 @@
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_ui.py",
         "line": 747,
-        "anchor": "def manage_scope(expected, dialog=None, context=None, *, phone_launcher=None):"
+        "anchor": "def manage_scope(expected, dialog=None, context=None, *, organize=None, phone_launcher=None):"
       },
-      "note": "Shared scope menu invokes only the explicit phone launcher; missing capability cannot create a grant. Existing phone launcher and PhoneManagement remain authorization owners."
+      "note": "The shared scope menu prefers the supplied TV organizer. Only the explicit phone launcher may start a phone grant. PhoneManagement owns its authorization."
     },
     {
       "source": "file:addons/script.module.bobbi.platform/lib/bobbi_platform/catalog_routes.py",
@@ -1978,7 +1978,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_device_health_remote.py",
-        "line": 54,
+        "line": 58,
         "anchor": "def test_device_health_has_no_storage_or_configuration_side_effects(device):"
       },
       "note": "Candidate mapping. See the execution record for actual results."
@@ -2002,7 +2002,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_device_health_remote.py",
-        "line": 110,
+        "line": 114,
         "anchor": "def test_explicit_consent_only_enables_one_stock_switch_then_reads_it_back(device, switch, label):"
       },
       "note": "Candidate mapping. See the execution record for actual results."
