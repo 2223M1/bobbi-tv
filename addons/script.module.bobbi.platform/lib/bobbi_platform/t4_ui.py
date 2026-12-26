@@ -507,10 +507,11 @@ def confirm_import(dialog, parsed, diag, previous=None):
 
 
 def add(dialog, vfs, store, previous=None, *, _handoff=None):
-    from .paths import ProfileBinding
+    from .account_dialog import profile_dialog
     from .source_library_ui import operation
     en = is_english()
-    binding = ProfileBinding()
+    dialog = profile_dialog(dialog)
+    binding = dialog.binding
     expected = store.source_snapshot(previous.id) if previous else (None, None)
     method = _pick(
         dialog,
@@ -531,7 +532,7 @@ def add(dialog, vfs, store, previous=None, *, _handoff=None):
             _handoff.append('NAVIGATED')
         return False
     if method == 'native_handoff':
-        from . import library_ui, server_ui
+        from . import library_ui
         target = _pick(
             dialog,
             'Select Native Connection Type' if en else '选择原生连接方式',
@@ -540,17 +541,12 @@ def add(dialog, vfs, store, previous=None, *, _handoff=None):
                 ('Emby / Jellyfin Media Server' if en else 'Emby / Jellyfin 媒体服务器', 'server'),
             ],
         )
-        if target == 'webdav':
-            src = library_ui._network(dialog, 'webdav')
-            if src is not None and dialog.yesno(
-                (f'Add "{src.name}"' if en else '添加“' + src.name + '”'),
-                src.location + ('\nSaved locally only.' if en else '\n仅保存到本机。'),
-            ):
-                store.save(src)
-                return True
-        elif target == 'server':
-            return bool(server_ui.add(dialog, store))
-        return False
+        if not target:
+            return False
+        # Native connections must use exactly the same profile guard, final
+        # confirmation and optional scan as the main source picker.
+        return library_ui.add_source(dialog, vfs, store,
+                                     kind_key='webdav' if target == 'webdav' else 'media_server')
     subscription = ''
     if method == 'url':
         location = dialog.input('Enter TVBox Config URL (saved locally only)' if en else '输入 TVBox 配置网址（仅本机保存）')

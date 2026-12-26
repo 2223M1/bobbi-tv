@@ -511,3 +511,24 @@ def test_router_dispatches_source_import_manage_phone_without_tmdb_init(monkeypa
     assert len(called) == 2
     assert ended == [(7, False, False)]
 
+
+
+def test_tvbox_handoff_rejects_switch_before_webdav_credentials(tmp_path, monkeypatch):
+    from contextlib import closing
+    from bobbi_platform import library_ui
+    from bobbi_platform.libraries import Registry
+    from bobbi_platform import t4_ui
+    profile = [tmp_path/'A']
+    monkeypatch.setitem(sys.modules,'xbmcvfs',SimpleNamespace(translatePath=lambda _:str(profile[0])))
+    with closing(Registry(profile[0]/'libraries.sqlite3')) as store:
+        selections = iter([3,0])
+        def select(*_):
+            item = next(selections)
+            if item == 0:
+                profile[0] = tmp_path/'B'
+            return item
+        dialog = SimpleNamespace(select=select,input=lambda *a,**kw:pytest.fail('stale prompt'))
+        monkeypatch.setattr(library_ui,'_credential_input',lambda *a,**kw:pytest.fail('stale credentials'))
+        with pytest.raises(ValueError,match='PROFILE_CHANGED'):
+            t4_ui.add(dialog, None, store)
+        assert not store.sources()

@@ -167,6 +167,7 @@ def _credential_input(heading, *, hidden=False):
 
 
 def _network(dialog, kind, previous=None, *, address=''):
+    dialog = profile_dialog(dialog)
     en = is_english()
     prefix = {'smb': 'smb://', 'nfs': 'nfs://', 'webdav': 'davs://'}[kind]
     heading = {
