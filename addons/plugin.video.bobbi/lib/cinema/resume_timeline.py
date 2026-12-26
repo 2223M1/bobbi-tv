@@ -263,8 +263,17 @@ class ResumeListing:
         self.scopes = {}
         self.link_budget = .15
         self.history_rpc = None
-        self.delivery = DirectoryDelivery(submit,
-            lambda ok: complete(cache=False) if ok else xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False),
+        self.empty_state = ''
+
+        def finish(ok):
+            if not ok:
+                return xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
+            if self.destination is not None:
+                from lib.utils.kodi.directory_focus import mark_results
+                mark_results(handle, empty_state=self.empty_state)
+            return complete(cache=False)
+
+        self.delivery = DirectoryDelivery(submit, finish,
             self.stopped, self.current, probe=lambda: xbmcplugin.addDirectoryItems(handle, [], 0))
 
     def stopped(self):
@@ -322,6 +331,9 @@ class ResumeListing:
             self.link_budget -= time.monotonic() - started
 
     def publish(self, rows):
+        if self.destination is not None and not rows and not self.empty_state:
+            outcome = self.server.outcome if self.server else None
+            self.empty_state = {'unavailable': 'history_error', 'cold': 'history_loading'}.get(outcome, 'history')
         if not self.delivery.publish(rows):
             return False
         if self.server is not None and self.server.outcome == 'cold' and self.delivery.active():

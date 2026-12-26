@@ -9,7 +9,7 @@ def _t(zh, en):
 
 def setup(local, mounted):
     search = Row('discover', _t('查找媒体服务器', 'Find media servers'),
-                 _t('在当前网络查找 Emby 和 Jellyfin', 'Find Emby and Jellyfin on this network'), 'search')
+                 _t('在当前网络查找 Emby、Jellyfin 和 Plex', 'Find Emby, Jellyfin and Plex on this network'), 'search')
     phone = Row('phone_catalog', _t('从手机上传文件', 'Upload a file from your phone'),
                 _t('扫码上传片库或订阅文件，在电视上核对', 'Scan to upload a library or subscription file, then review on TV'), 'control-center')
     paste = Row('paste', _t('粘贴地址或分享码', 'Paste a link or code'),

@@ -1,0 +1,153 @@
+"""Stock Kodi dialog lifecycle over real per-profile SQLite and local scans."""
+from types import SimpleNamespace
+from pathlib import Path
+import sys
+
+import pytest
+
+from test_catalog_ui_profile_admission import ui
+from test_media_library_index import ref
+from test_local_catalog_source import local, scan
+from bobbi_platform import catalog_ui
+
+
+@pytest.fixture
+def batch(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / 'addons/plugin.video.bobbi'))
+    from lib.utils.views import catalog_batch
+    return catalog_batch
+
+
+class Remote:
+    def __init__(self, *steps, picks=(), consent=True):
+        self.steps = list(steps)
+        self.picks = list(picks)
+        self.consent = consent
+        self.receipts = []
+        self.messages = []
+        self.check = lambda kind: None
+
+    def select(self, title, labels, **kwargs):
+        self.check('select')
+        choice = self.steps.pop(0)
+        if choice is None:
+            return -1
+        return next(i for i, name in enumerate(labels) if name.startswith(choice))
+
+    def multiselect(self, title, labels, preselect):
+        self.check('pick')
+        return self.picks.pop(0)
+
+    def yesno(self, title, text):
+        self.check('confirm')
+        return self.consent
+
+    def ok(self, title, text):
+        self.messages.append(title)
+
+    def textviewer(self, title, text):
+        self.receipts.append((title, text))
+        self.check('preview')
+
+
+def test_direct_remote_never_opens_phone_and_uses_the_real_typed_index(batch, local, monkeypatch, tmp_path):
+    from lib.utils.views import personal_catalog
+    owner, source, media, _ = local
+    data = b'<movie><title>Film</title><tmdbid>12</tmdbid></movie>'
+    nfo = media / 'Movie.nfo'
+    nfo.write_bytes(data)
+    assert scan(local)['state'] == 'completed'
+    calls = []
+    def send(action, body):
+        calls.append(action)
+        if action == 'pan_status':
+            return dict(providers=[])
+        return owner.dispatch(action, body)
+    control = Remote(source.name, '筛选', '自动匹配', '勾选', '处理', '确认各自', picks=[[0]])
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(getInfoLabel=lambda _: '', getSkinDir=lambda: 'skin.bobbi.cinema'))
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: control))
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda url: str(tmp_path / url.rsplit('/',1)[-1])))
+    result = personal_catalog.manage(dict(mode='batch'), rpc=send)
+    assert result and result['saved'] == 1, (control.messages, calls)
+    assert calls.count('catalog_local_preview') == 2 and calls.count('catalog_local_apply') == 1
+    assert not control.steps and 'Film' in control.receipts[0][1]
+    records = owner.dispatch('catalog_local_items', dict(source_id=source.id, state='confirmed'))['items']
+    assert len(records) == 1 and records[0]['mapping']['tmdb_id'] == 12
+    assert nfo.read_bytes() == data and (media/'Movie.mkv').read_bytes() == b'original video'
+
+
+def native_context(ui, calls):
+    def call(action, body, **_):
+        calls.append((action, body))
+        if action == 'catalog_items':
+            return ui.indexes['A'].items(**body)
+        return ui.rpc(action, body)
+    return catalog_ui._review_context(ui.expected, rpc=call)
+
+
+def test_cross_page_selection_preserves_original_ids_and_five_command_limit(batch, ui):
+    files = [ref(i) for i in range(3, 26)]
+    index = ui.indexes['A']
+    task = index.start('a' * 32, ui.expected)
+    index.begin(task)
+    index.batch(task, files[:20], dict(page=1), 20)
+    index.batch(task, [ui.main, ui.extra, *files[20:]], dict(page=2), 5)
+    index.finish(task, 'completed')
+    calls = []
+    d = Remote('勾选', '下一页', '勾选', '处理', '忽略', picks=[list(range(20)), [0, 1, 2, 3, 4]])
+    result = batch.run(d, ui.expected, native_context(ui, calls))
+    assert result['complete'] and result['saved'] == 25 and len(d.receipts) == 2
+    writes = [x for action, x in calls if action == 'catalog_apply']
+    assert len(writes) == len({x['request_id'] for x in writes}) == 5
+    assert all(len(x['commands']) == 5 for x in writes)
+    assert {c['file_id'] for x in writes for c in x['commands']} == {
+        f['id'] for f in [ui.main, ui.extra, *files]}
+    assert len([1 for a, _ in calls if a == 'catalog_items']) == 5
+    assert ui.indexes['B'].item(ui.expected, ui.extra['id'])['revision'] == 0
+
+
+@pytest.mark.parametrize('step', ['select', 'pick', 'preview', 'confirm'])
+def test_profile_switch_at_any_dialog_prevents_all_writes(batch, ui, step):
+    calls = []
+    d = Remote('勾选', '处理', '忽略', picks=[[0,1]])
+    def revoke(event):
+        if event == step:
+            ui.active = 'B'
+    d.check = revoke
+    with pytest.raises(ValueError, match='PROFILE_CHANGED'):
+        batch.run(d, ui.expected, native_context(ui, calls))
+    assert not any(a == 'catalog_apply' for a, _ in calls)
+    assert all(db.item(ui.expected, ui.extra['id'])['revision'] == 0 for db in ui.indexes.values())
+
+
+@pytest.mark.parametrize('consent', [False, True])
+def test_cancel_or_ambiguous_commit_never_resubmits(batch, ui, consent):
+    calls = []
+    d = Remote('勾选', '处理', '忽略', None, picks=[[0,1]], consent=consent)
+    binding, send = native_context(ui, calls)
+    def invoke(action, **body):
+        result = send(action, **body)
+        if action == 'catalog_apply':
+            raise TimeoutError('publication response lost')
+        return result
+    result = batch.run(d, ui.expected, (binding,invoke))
+    if consent:
+        assert result['saved'] == 2 and result['complete']
+        assert [a for a,_ in calls][-2:] == ['catalog_apply','catalog_receipt']
+        assert sum(a == 'catalog_apply' for a,_ in calls) == 1
+    else:
+        assert result is None and all(a != 'catalog_apply' for a,_ in calls)
+
+
+def test_malformed_pages_bad_indices_and_limit_do_not_change_selection(batch):
+    with pytest.raises(ValueError):
+        batch._page(lambda *a, **kw: dict(items=[], next_offset=1), None, 0)
+    selected = {str(i): object() for i in range(100)}
+    original = dict(selected)
+    d = Remote(picks=[[0],[True]])
+    row = dict(file={'id':'f'*64,'name':'Test.mkv'},state='unmatched')
+    batch._select(d, [row], selected, lambda: None)
+    assert d.messages and selected == original
+    with pytest.raises(ValueError):
+        batch._select(d, [row], selected, lambda: None)
+    assert selected == original

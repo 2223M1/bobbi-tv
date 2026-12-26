@@ -1,0 +1,190 @@
+"""Remote-friendly, local-only selection. The existing Host owns every preview and edit."""
+from bobbi_core import catalog_review
+from bobbi_core.catalog_query import opaque
+from bobbi_platform import catalog_ui
+from bobbi_platform.i18n import tr
+
+_COUNT = 20
+_MAX = 100
+
+
+def _t(zh, en):
+    return tr(None, zh, en)
+
+
+def _label(value):
+    # File names are data, never Kodi formatting or controls.
+    return ' '.join(str(value).split()).replace('[', '［').replace(']', '］')
+
+
+def _row(item):
+    work = item.get('automatic') or item.get('mapping') or {}
+    title = work.get('title')
+    name = _label(item['file']['name'])
+    return '  ·  '.join(filter(None, (catalog_ui._lbl(item['state']),
+                                      _label(title) if title else '', name)))
+
+
+def _page(invoke, state, offset):
+    """Keep a bounded UI page. A wire page may contain fewer than five long names."""
+    rows = []
+    while len(rows) < _COUNT:
+        size = min(5, _COUNT - len(rows))
+        page = invoke('catalog_items', state=state, offset=offset, limit=size)
+        items, following = page['items'], page.get('next_offset')
+        if (len(items) > size or following is not None and (
+                not items or type(following) is not int or following != offset + len(items))):
+            raise ValueError('CATALOG_PAGE_INVALID')
+        rows.extend(items)
+        if following is None:
+            break
+        offset = following
+    if len({row['file']['id'] for row in rows}) != len(rows):
+        raise ValueError('CATALOG_PAGE_CHANGED')
+    return rows, following
+
+
+def _choose(dialog, title, options, check):
+    check()
+    n = dialog.select(title, [label for key, label in options])
+    check()
+    return options[n][0] if type(n) is int and 0 <= n < len(options) else None
+
+
+def _select(dialog, rows, selected, check):
+    ids = [r['file']['id'] for r in rows]
+    indices = dialog.multiselect(_t('选择文件 · 尚未修改', 'Select files · No changes yet'),
+                                 [_row(r) for r in rows],
+                                 preselect=[n for n, key in enumerate(ids) if key in selected])
+    check()
+    if indices is None:
+        return
+    if (not isinstance(indices, list) or any(type(i) is not int or not 0 <= i < len(rows) for i in indices)
+            or len(set(indices)) != len(indices)):
+        raise ValueError('CATALOG_SELECTION_INVALID')
+    if len(selected.keys() - set(ids)) + len(indices) > _MAX:
+        dialog.ok(_t('本次最多选择 100 项', 'Select up to 100 files'), _t('原选择已保留。', 'Previous selection kept.'))
+        return
+    for key in ids:
+        selected.pop(key, None)
+    selected.update((ids[i], rows[i]) for i in sorted(indices))
+
+
+def _edit(dialog, expected, selected, context):
+    binding, invoke = context
+    choices = []
+    if all(r.get('available') and r.get('automatic') and r['state'] == 'auto_matched' for r in selected):
+        choices.append(('confirm_match', _t('确认各自的自动匹配', 'Confirm each automatic match')))
+    if len(selected) == 1:
+        choices.append(('details', _t('单独核对 · 匹配作品或编辑分集', 'Review title or episodes')))
+    if all(r.get('mapping') for r in selected):
+        choices.append(('version', _t('统一版本备注', 'Set version notes')))
+    choices.append(('ignore', _t('忽略所选文件', 'Ignore selected files')))
+    if all(r.get('mapping') or r.get('automatic') for r in selected):
+        choices.append(('unbind', _t('解除作品关联', 'Remove title links')))
+    if all(r['revision'] > 0 for r in selected):
+        choices.append(('undo', _t('逐个撤回上次修改', 'Undo the last edit for each file')))
+    action = _choose(dialog, _t('核对 %d 项', 'Review %d files') % len(selected), choices, binding.require_current)
+    if not action:
+        return
+    if action == 'details':
+        from lib.clients.tmdb import catalog_candidates
+        return catalog_ui.review_item(dialog, expected, selected[0], context=context,
+                                      candidate_tools=catalog_candidates)
+    if action == 'version':
+        note = dialog.input(_t('输入版本备注 · 最多 80 字', 'Version note · Up to 80 characters')).strip()
+        binding.require_current()
+        if not note:
+            return
+        try:
+            note = catalog_review.text(note, 80)
+        except ValueError:
+            dialog.ok(_t('未修改备注', 'No changes'), _t('请使用 80 字以内的普通文字。', 'Use plain text up to 80 characters.'))
+            return
+    entries = []
+    for item in selected:
+        file = item['file']
+        value = None
+        if action == 'confirm_match':
+            value = dict(candidate_key=opaque(file['observation_key'], item['automatic']))
+        elif action == 'version':
+            value = dict(item['mapping'], version=note)
+        cmd = dict(file_id=file['id'], expected_revision=item['revision'],
+                   action='confirm' if action == 'version' else action, mapping=value)
+        entries.append(dict(name=_label(file['name']), command=cmd))
+    return catalog_ui.review_entries(dialog, expected, entries, invoke=invoke,
+                                     scope_check=binding.require_current, profile_root=binding.root())
+
+
+def choose_scope(dialog, candidates, unavailable, check):
+    check()
+    if not candidates:
+        from bobbi_platform.library_ui import open_library
+        if dialog.yesno(_t('还没有可整理的来源', 'No libraries ready'),
+                        _t('先添加或检查资料库来源，打开文件夹后选择扫描。现在打开资料库吗？',
+                           'Add or check a library source, then choose Scan in the folder. Open Library?')):
+            check()
+            open_library(dialog)
+        return None
+    title = _t('选择要整理的片库', 'Choose a library')
+    if unavailable:
+        title += _t(' · %d 个来源暂不可用', ' · %d unavailable') % len(unavailable)
+    return _choose(dialog, title, [(account, _label(name)) for name, account in candidates], check)
+
+
+def run(dialog, expected, context):
+    """A selection never crosses a source or survives a dialog session."""
+    binding, invoke = context
+    check = binding.require_current
+    filters = [(None, _t('全部文件', 'All files'))]
+    filters.extend((s, catalog_ui._lbl(s)) for s in catalog_review.STATES)
+    selected, stack, state = {}, [0], None
+    current = None
+    while True:
+        check()
+        if current != (state, stack[-1]):
+            rows, more = _page(invoke, state, stack[-1])
+            current = state, stack[-1]
+        count = len(selected)
+        options = []
+        if count:
+            options.append(('review', _t('处理已选的 %d 项', 'Review %d selected files') % count))
+        if rows:
+            options.append(('pick', _t('勾选文件 · 第 %d 页', 'Select files · Page %d') % len(stack)))
+        if more is not None:
+            options.append(('next', _t('下一页', 'Next page')))
+        if len(stack) > 1:
+            options.append(('back', _t('上一页', 'Previous page')))
+        options.append(('filter', _t('筛选 · ', 'Filter · ') + dict(filters)[state]))
+        if count:
+            options.append(('clear', _t('清空选择', 'Clear selection')))
+        options.extend((('sources', _t('来源与扫描', 'Sources and scans')),
+                        ('jobs', _t('查看后台任务', 'Background tasks')),
+                        ('receipts', _t('核对原提交回执', 'Check previous receipts'))))
+        title = _t('批量整理 · 本页 %d 项', 'Organize · %d files on this page') % len(rows)
+        op = _choose(dialog, title, options, check)
+        if op is None:
+            return
+        if op == 'pick':
+            _select(dialog, rows, selected, check)
+        elif op == 'review':
+            result = _edit(dialog, expected, list(selected.values()), context)
+            if result is not None:
+                return result
+        elif op == 'clear':
+            selected.clear()
+        elif op == 'filter':
+            choice = _choose(dialog, _t('按整理状态筛选', 'Filter by status'),
+                             list(enumerate(label for _, label in filters)), check)
+            if choice is not None:
+                state, stack = filters[choice][0], [0]
+        elif op == 'next':
+            stack.append(more)
+        elif op == 'back':
+            stack.pop()
+        elif op == 'sources':
+            return catalog_ui.manage_sources(expected, dialog, context=context)
+        elif op == 'jobs':
+            return catalog_ui._jobs(dialog, expected, context=context)
+        elif op == 'receipts':
+            return catalog_ui.query_receipt(dialog, expected, context=context)

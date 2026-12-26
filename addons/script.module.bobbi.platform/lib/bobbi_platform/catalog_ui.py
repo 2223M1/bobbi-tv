@@ -493,6 +493,7 @@ def review_entries(dialog, expected, entries, invoke=None, scope_check=None, pro
     scope_text = (_t(None, '本次只整理当前登记来源的本地记录。', 'Local records of this registered source only.')
                   if expected.get('reference_kind') else _t(None, '本次只整理当前账号的本地记录。', 'Local records of the current account only.'))
     dialog.textviewer(_t(None, '逐项预览（尚未保存）', 'Item Preview (Not Saved Yet)'), scope_text + '\n\n' + '\n\n'.join(previews))
+    scope_check()
     if not dialog.yesno(_t(None, '确认分批保存？', 'Save in Batches?'), _t(None, '%s 项将分 %s 批。已保存批次不会因后续冲突自动回滚；每批开始前仍会检查修订。', 'Saves %s items across %s batches. Committed batches do not roll back on later conflicts; revisions are rechecked per batch.') % (len(entries), len(chunks))):
         return
     for number, chunk in enumerate(chunks):
@@ -502,9 +503,11 @@ def review_entries(dialog, expected, entries, invoke=None, scope_check=None, pro
         if number and not dialog.yesno(_t(None, '继续下一批？', 'Continue Next Batch?'), _t(None, '已保存 %s/%s。可停止未开始批次，已保存结果保留。', 'Saved %s/%s. You can stop unstarted batches while keeping saved edits.') % (saved, len(entries))):
             break
         commands = [entry['command'] for entry in chunk['entries']]
+        scope_check()
         preview = invoke('catalog_preview', commands=commands)['items']
         if len(preview) != len(commands) or any(row['status'] != 'ready' for row in preview):
             receipts.append(_t(None, '后续批次出现冲突，停止提交。', 'Conflict detected in subsequent batch; submission stopped.'));break
+        scope_check()
         try:
             rows = invoke('catalog_apply', request_id=chunk['request_id'], commands=commands)['items']
             results = dict(enumerate(rows))

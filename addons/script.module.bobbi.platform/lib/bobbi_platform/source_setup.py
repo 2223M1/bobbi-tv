@@ -263,7 +263,7 @@ def choose(dialog, vfs, store, source_store, handoff):
     if local:
         rows.insert(-1, ('local', _t('使用本机扩展', 'Use installed extension'),
                          _t('可添加 %d 个站点', '%d sites available') % len(local)))
-    rows.insert(-1, ('discover', _t('查找媒体服务器', 'Find media servers'), 'Emby · Jellyfin'))
+    rows.insert(-1, ('discover', _t('查找媒体服务器', 'Find media servers'), 'Emby · Jellyfin · Plex'))
     panels = source_sections.setup(local, bool(library_ui.cd2_mounts.discover())) if source_picker.available() else None
     position = None
     focus = None

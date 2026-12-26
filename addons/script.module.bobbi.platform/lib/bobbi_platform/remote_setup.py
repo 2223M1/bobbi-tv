@@ -16,6 +16,15 @@ SHORTCUTS = (
     ('音轨（波比皮肤）', 'Audio tracks (Bobbi skin)', 'ActivateWindow(1145)'),
     ('VS10 菜单（波比皮肤，需设备支持）', 'VS10 menu (Bobbi skin, supported devices)', 'ActivateWindow(1116)'),
     ('控制中心', 'Control center', 'ActivateWindow(ShutdownMenu)'),
+    ('资料库', 'Library', 'ActivateWindow(Videos,plugin://plugin.video.bobbi.library/,return)'),
+    ('全部作品', 'All titles', 'ActivateWindow(Videos,plugin://plugin.video.bobbi/?action=personal_catalog&wall=1,return)'),
+    ('批量整理片库', 'Organize library', 'RunPlugin(plugin://plugin.video.bobbi/?action=personal_catalog_manage&mode=batch)'),
+    ('继续观看', 'Continue watching', 'ActivateWindow(Videos,plugin://plugin.video.bobbi/?action=continue_watching_menu,return)'),
+    ('播放控制', 'Playback controls', 'ActivateWindow(VideoOSD)'),
+    ('字幕延迟', 'Subtitle delay', 'Action(SubtitleDelay)'),
+    ('音频延迟', 'Audio delay', 'Action(AudioDelay)'),
+    ('书签与章节', 'Bookmarks and chapters', 'ActivateWindow(VideoBookmarks)'),
+    ('播放速度（波比皮肤）', 'Playback speed (Bobbi skin)', 'ActivateWindow(1115)'),
 )
 
 

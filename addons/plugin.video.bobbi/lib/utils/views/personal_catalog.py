@@ -245,6 +245,19 @@ def manage(params=None, rpc=None):
     except (ValueError, OSError, RuntimeError):
         xbmcgui.Dialog().ok(_tr(91571, '片库范围已变化'), _tr(91572, '请返回重新选择来源。已保存的整理与原文件均保留。'))
         return
+    if params.get('mode') == 'batch' and not params.get('provider') and not params.get('source'):
+        try:
+            from .catalog_batch import choose_scope, run
+            dialog = xbmcgui.Dialog()
+            candidates, unavailable = _index_scopes(rpc)
+            expected = choose_scope(dialog, candidates, unavailable, binding.require_current)
+            if expected is None:
+                return
+            context = catalog_ui._review_context(expected, binding=binding, rpc=rpc)
+            return run(dialog, expected, context)
+        except _READ_ERRORS:
+            xbmcgui.Dialog().ok(_tr(91571, '片库范围已变化'), _tr(91572, '请返回重新选择来源。已保存的整理与原文件均保留。'))
+            return
     if not params.get('provider') and not params.get('source'):
         return catalog_ui.manage(scope_check=binding.require_current)
     try:
@@ -252,6 +265,12 @@ def manage(params=None, rpc=None):
             [scope(row['account'], authenticated=True) for row in rpc('pan_status', {})['providers']
              if 'provider' in row['account'] and row['account'].get('authenticated')]))
         context = catalog_ui._review_context(expected, binding=binding, rpc=rpc)
+        if params.get('mode') == 'batch':
+            from .catalog_batch import run
+            result = run(xbmcgui.Dialog(), expected, context)
+            if result and origin_is_current(params, expected, origin, rpc):
+                xbmc.executebuiltin('Container.Refresh')
+            return result
         if params.get('mode') == 'filters':
             return filters(xbmcgui.Dialog(), params, expected, origin, rpc, scope_check=binding.require_current)
         if params.get('mode') == 'view_save':
@@ -553,7 +572,8 @@ def _wall_page(params, handle, binding, rpc, entry, rows):
     if page.get('next_cursor') and not rail:
         entry(_tr(91255, '下一页'), route(action='personal_catalog', wall='1', stamp=stamp,
               cursor=page['next_cursor'], **query), properties={'Bobbi.NextPage': 'true'})
-    if not rows and not rail and not query.get('parent_entity_id'):
+    empty = not rows and not rail and not query.get('parent_entity_id')
+    if empty and getattr(xbmc, 'getSkinDir', lambda: '')() != 'skin.bobbi.cinema':
         entry(_tr(92009, '片库还没有收录作品'), route(action='personal_catalog', mode='index_sources'))
     _flush_metadata()
     if rail:
@@ -573,7 +593,12 @@ def _wall_page(params, handle, binding, rpc, entry, rows):
     binding.require_current()
     xbmcplugin.setPluginCategory(handle, _tr(91601, '全部作品'))
     xbmcplugin.setContent(handle, {'seasons': 'seasons', 'episodes': 'episodes'}.get(query['view'], 'videos'))
-    xbmcplugin.addDirectoryItems(handle, rows, len(rows))
+    accepted = xbmcplugin.addDirectoryItems(handle, rows, len(rows))
+    if accepted is False or not binding.is_current() or xbmc.Monitor().abortRequested():
+        return xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
+    if not rail:
+        from lib.utils.kodi.directory_focus import finish_results
+        return finish_results(handle, empty_state='unindexed' if empty and not rows else '')
     return xbmcplugin.endOfDirectory(handle, cacheToDisc=False)
 
 
@@ -586,6 +611,32 @@ def _accounts(rpc):
             if 'provider' in row['account'] and row['account'].get('authenticated')]
 
 
+def _index_scopes(rpc):
+    """Only current registered roots, shared by search and remote organization."""
+    from bobbi_platform.pan_accounts import ALL_NAMES as names
+    failed = []
+    candidates = []
+    try:
+        for account in _accounts(rpc):
+            candidates.append((names.get(account['provider'], account['provider']), account))
+    except _READ_ERRORS:
+        failed.append(_tr(92003, '网盘'))
+    for kind, label in (('mounted_path', 'CD2'), ('local_path', _tr(91609, '本地')),
+                        ('network_path', _tr(92004, '网络目录'))):
+        try:
+            for source in rpc(action_prefix(kind) + 'sources', {})['items']:
+                name = source.get('name') or label
+                try:
+                    account = mounted_for(dict(source=source['id'], reference_kind=kind), rpc)
+                except _READ_ERRORS:
+                    failed.append(name)
+                    continue
+                candidates.append((name, account))
+        except _READ_ERRORS:
+            failed.append(label)
+    return candidates, failed
+
+
 def _search_indexes(params, handle, binding, rpc, entry, rows):
     """Search existing indexes only. Do not enumerate a drive or invoke an external search."""
     import xbmc
@@ -593,7 +644,6 @@ def _search_indexes(params, handle, binding, rpc, entry, rows):
     import xbmcplugin
     import time
     from bobbi_platform.emby_dynamic import _profile_tag
-    from bobbi_platform.pan_accounts import ALL_NAMES as names
     from lib.cinema.search_groups import query_text
     from lib.utils.kodi.directory_focus import finish_results
     term = query_text(params.get('text'))
@@ -619,27 +669,7 @@ def _search_indexes(params, handle, binding, rpc, entry, rows):
         xbmcplugin.setContent(handle, 'videos')
         return finish_results(handle, empty_state='error')
     start = time.monotonic()
-    failed = []
-    candidates = []
-    try:
-        for account in _accounts(rpc):
-            candidates.append((names.get(account['provider'], account['provider']), account))
-    except _READ_ERRORS:
-        failed.append(_tr(92003, '网盘'))
-    for kind, label in (('mounted_path', 'CD2'), ('local_path', _tr(91609, '本地')),
-                        ('network_path', _tr(92004, '网络目录'))):
-        try:
-            for source in rpc(action_prefix(kind) + 'sources', {})['items']:
-                name = source.get('name') or label
-                try:
-                    account = mounted_for(dict(source=source['id'], reference_kind=kind), rpc)
-                except _READ_ERRORS:
-                    failed.append(name)
-                    continue
-                candidates.append((name, account))
-        except _READ_ERRORS:
-            failed.append(label)
-
+    candidates, failed = _index_scopes(rpc)
     # Bound the number of scopes per interaction. Continuations are bound to
     # this profile and the ordered list, and never silently skip a changed root.
     partitions = [scope_key(account) for _, account in candidates]
@@ -970,7 +1000,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
             from lib.cinema.frontend_contract import apply_rail_state
             apply_rail_state(rows, state, revision=revision, scope=presentation_scope)
         xbmcplugin.addDirectoryItems(handle, rows, len(rows))
-        if mode == 'index_sources':
+        if not rail and rows:
             from lib.utils.kodi.directory_focus import finish_results
             return finish_results(handle)
         xbmcplugin.endOfDirectory(handle, cacheToDisc=False)

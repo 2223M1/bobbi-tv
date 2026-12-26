@@ -179,3 +179,21 @@ def test_skin_waits_for_item_bound_empty_state_and_preview_uses_shared_route():
     assert 'Bobbi.Resume.State),empty' in empty
     assert entries[-1][0] is None and entries[-1][1]=='$LOCALIZE[31832]'
     assert 'HubResumeStateTitle' in ET.tostring(root.getroot(),encoding='unicode')
+
+
+@pytest.mark.parametrize('failed, expected', [(False, 'history'), (True, 'history_error')])
+def test_direct_history_has_a_single_action_and_widgets_never_take_focus(renderer, failed, expected):
+    render, state, calls = renderer
+    sys.modules['xbmc'].getSkinDir = lambda: 'skin.bobbi.cinema'
+    props = {}
+    sys.modules['xbmcplugin'].setProperty = lambda handle, key, value: props.update({key: value})
+    state['failed'] = failed
+    render({})
+    assert props['Bobbi.Search.State'] == expected
+    assert len(props['Bobbi.FirstCard']) == 32 and not calls.rows
+    props.clear()
+    render({'resume_preview': 'true'})
+    assert not props and len(calls.rows) == 1
+    calls.rows.clear()
+    render({'rail': 'continue_watching'})
+    assert not props and len(calls.rows) == 1

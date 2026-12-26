@@ -34,8 +34,17 @@
 | 波比皮肤的音轨 | `ActivateWindow(1145)` |
 | VS10 菜单，需波比皮肤和设备支持 | `ActivateWindow(1116)` |
 | 控制中心 | `ActivateWindow(ShutdownMenu)` |
+| 资料库 | `ActivateWindow(Videos,plugin://plugin.video.bobbi.library/,return)` |
+| 全部作品 | `ActivateWindow(Videos,plugin://plugin.video.bobbi/?action=personal_catalog&wall=1,return)` |
+| 批量整理片库 | `RunPlugin(plugin://plugin.video.bobbi/?action=personal_catalog_manage&mode=batch)` |
+| 继续观看 | `ActivateWindow(Videos,plugin://plugin.video.bobbi/?action=continue_watching_menu,return)` |
+| 播放控制 | `ActivateWindow(VideoOSD)` |
+| 字幕延迟 | `Action(SubtitleDelay)` |
+| 音频延迟 | `Action(AudioDelay)` |
+| 书签与章节 | `ActivateWindow(VideoBookmarks)` |
+| 播放速度（波比皮肤） | `ActivateWindow(1115)` |
 
-字幕、轨道和信号信息请在视频播放时打开。播放信息仅显示播放器可提供的数据，无法据此认定电视接收到了完整信号。
+播放工具请在视频全屏播放时打开，按返回键收起。速度面板根据原厂播放器的能力显示倍速或快进快退。打开延迟面板不会改动数值。播放信息仅显示播放器可提供的数据，无法据此认定电视接收到了完整信号。
 
 ### 可选的手机指令包和快速移动
 

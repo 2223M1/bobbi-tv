@@ -274,7 +274,12 @@ def _render_listing(params, listing):
     if has_next:
         page_cards.pop()
     directory_items = []
-    if not page_cards and (unavailable or rail or preview):
+    if not page_cards and unavailable and not (rail or preview):
+        if getattr(listing.xbmc, 'getSkinDir', lambda: '')() == 'skin.bobbi.cinema':
+            listing.empty_state = 'history_error'
+        else:
+            directory_items.append(_resume_status('error'))
+    if not page_cards and (rail or preview):
         server = listing.server.outcome if listing.server is not None else None
         state = 'error' if unavailable or server == 'unavailable' else 'empty'
         url, card, _ = _resume_status(state)
