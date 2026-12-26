@@ -46,9 +46,12 @@ def _page(invoke, state, offset):
     return rows, following
 
 
-def _choose(dialog, title, options, check):
+def _choose(dialog, title, options, check, focus=None):
+    # Remember the action, never an index that can change when options appear.
+    labels = [label for _, label in options]
+    position = next((i for i, (key, _) in enumerate(options) if key == focus), -1)
     check()
-    n = dialog.select(title, [label for key, label in options])
+    n = dialog.select(title, labels, preselect=position) if position >= 0 else dialog.select(title, labels)
     check()
     return options[n][0] if type(n) is int and 0 <= n < len(options) else None
 
@@ -70,6 +73,7 @@ def _select(dialog, rows, selected, check):
     for key in ids:
         selected.pop(key, None)
     selected.update((ids[i], rows[i]) for i in sorted(indices))
+    return True
 
 
 def _matched(row):
@@ -160,6 +164,8 @@ def scan(dialog, expected, context, name=''):
         binding.require_current()
         invoke('catalog_scan')
         catalog_ui._jobs(dialog, expected, context=context)
+        return True
+    return False
 
 
 def _automatic(dialog, expected, context):
@@ -183,7 +189,7 @@ def run(dialog, expected, context, *, name=''):
     filters = [(None, _t('全部文件', 'All files'))]
     filters.extend((s, catalog_ui._lbl(s)) for s in catalog_review.STATES)
     selected, stack, state = {}, [0], None
-    current = None
+    current = focus = None
     while True:
         check()
         if current != (state, stack[-1]):
@@ -211,14 +217,18 @@ def run(dialog, expected, context, *, name=''):
                         ('jobs', _t('查看后台任务', 'Background tasks')),
                         ('receipts', _t('核对原提交回执', 'Check previous receipts'))))
         title = _t('批量整理 · 本页 %d 项', 'Organize · %d files on this page') % len(rows)
-        op = _choose(dialog, title, options, check)
+        op = _choose(dialog, title, options, check, focus)
+        focus = None
         if op is None:
             return
         if op == 'pick':
-            _select(dialog, rows, selected, check)
+            changed = _select(dialog, rows, selected, check)
+            focus = 'review' if changed and selected else 'pick'
         elif op == 'scan':
-            scan(dialog, expected, context, name)
-            current = None
+            if scan(dialog, expected, context, name):
+                current = None
+            else:
+                focus = 'scan'
         elif op in ('review', 'automatic'):
             result = (_automatic(dialog, expected, context) if op == 'automatic' else
                       _edit(dialog, expected, list(selected.values()), context))
@@ -229,12 +239,16 @@ def run(dialog, expected, context, *, name=''):
         elif op == 'filter':
             choice = _choose(dialog, _t('按整理状态筛选', 'Filter by status'),
                              list(enumerate(label for _, label in filters)), check)
-            if choice is not None:
+            if choice is None:
+                focus = 'filter'
+            else:
                 state, stack = filters[choice][0], [0]
         elif op == 'next':
             stack.append(more)
+            focus = 'pick'
         elif op == 'back':
             stack.pop()
+            focus = 'pick'
         elif op == 'sources':
             return catalog_ui.manage_sources(expected, dialog, context=context)
         elif op == 'jobs':

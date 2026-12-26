@@ -24,11 +24,14 @@ class Remote:
         self.picks = list(picks)
         self.consent = consent
         self.receipts = []
+        self.focus = []
         self.messages = []
         self.check = lambda kind: None
 
     def select(self, title, labels, **kwargs):
         self.check('select')
+        if title.startswith('批量整理'):
+            self.focus.append(labels[max(0, kwargs.get('preselect', -1))])
         choice = self.steps.pop(0)
         if choice is None:
             return -1
@@ -257,3 +260,26 @@ def test_organize_stays_first_and_phone_review_remains_optional(ui):
         phone_launcher=lambda *_:pytest.fail('No phone session on the default action'))
     assert action=='handled' and seen[0]=='批量整理片库' and '手机' in seen[-1]
     assert not ui.calls and not ui.views
+
+
+@pytest.mark.parametrize('action,options,prefix', [
+    ('勾选', dict(picks=[None]), '勾选文件'),
+    ('勾选', dict(picks=[[0]]), '处理已选'),
+    ('筛选', {}, '筛选'),
+])
+def test_back_keeps_the_originating_action_and_confirm_moves_to_review(batch, ui, action, options, prefix):
+    calls = []
+    steps = [action, None, None] if action == '筛选' else [action, None]
+    d = Remote(*steps, **options)
+    assert batch.run(d, ui.expected, native_context(ui, calls)) is None
+    assert len(d.focus) == 2 and d.focus[-1].startswith(prefix)
+    assert all(name != 'catalog_apply' for name, _ in calls)
+
+
+def test_declining_a_new_scan_stays_on_scan_without_fetching_the_same_page_again(batch, local):
+    expected, context, events = registered_context(local)
+    d = Remote('扫描此来源', None, consent=False)
+    assert batch.run(d, expected, context) is None
+    assert d.focus[-1] == '扫描此来源'
+    assert sum(name == 'catalog_local_items' for name, _ in events) == 1
+    assert not any(name == 'catalog_local_scan' for name, _ in events)
