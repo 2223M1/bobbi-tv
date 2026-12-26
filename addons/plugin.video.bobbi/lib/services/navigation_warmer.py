@@ -115,7 +115,7 @@ def ready(player):
     import xbmc
     try:
         return (not player.isPlaying() and xbmc.getCondVisibility('System.HasNetwork')
-                and not xbmc.getCondVisibility('System.HasModalDialog')
+                and not xbmc.getCondVisibility('System.HasVisibleModalDialog')
                 and (xbmc.getCondVisibility('Window.IsActive(home)')
                      or xbmc.getCondVisibility('Window.IsActive(videos)'))
                 and resources_available())

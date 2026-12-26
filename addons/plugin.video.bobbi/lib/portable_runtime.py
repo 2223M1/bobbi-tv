@@ -154,7 +154,8 @@ def main(monitor):
                     if stamp != source_lib_state['stamp'] or needs_clear:
                         libraries.observe_host(host)
                         source_lib_state['stamp'] = stamp
-            return not host.playing and xbmc.getGlobalIdleTime() >= 30
+            return (not host.playing and xbmc.getGlobalIdleTime() >= 30
+                    and not xbmc.getCondVisibility('System.HasVisibleModalDialog'))
         # Remote refresh is attached lazily only after an explicit URL is saved.
         host.idle_probe = idle
         _run(host, playback, xbmc, report, monitor)

@@ -593,7 +593,7 @@ def gui_observation():
     def window():
         return rpc('GUI.GetProperties', {'properties': ['currentwindow', 'currentcontrol']})
     before = window()
-    keys = ['System.HasModalDialog', 'System.ScreenSaverActive', 'System.DPMSActive'] + [
+    keys = ['System.HasVisibleModalDialog', 'System.ScreenSaverActive', 'System.DPMSActive'] + [
         'Window.IsVisible({})'.format(i) for i in RETIRING_WINDOWS]
     visible = rpc('XBMC.GetInfoBooleans', {'booleans': keys})
     assert all(type(visible.get(key)) is bool for key in keys), 'WINDOW_RECEIPT_UNAVAILABLE'
@@ -602,7 +602,7 @@ def gui_observation():
     window_id = before['currentwindow']['id']
     assert type(window_id) is int, 'GUI_RECEIPT_UNAVAILABLE'
     return dict(window=window_id, control=before.get('currentcontrol', {}).get('id'), labels=labels,
-        modal=visible.get('System.HasModalDialog') is True,
+        modal=visible.get('System.HasVisibleModalDialog') is True,
         asleep=visible['System.ScreenSaverActive'] or visible['System.DPMSActive'],
         visible=[i for i in RETIRING_WINDOWS if visible.get('Window.IsVisible({})'.format(i)) is True],
         stable=before == after, evidence='stock_window_double_read')

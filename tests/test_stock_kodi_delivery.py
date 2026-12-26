@@ -92,6 +92,8 @@ def test_missing_stale_and_redirected_packages_fail_closed(tmp_path, damage):
 
 @pytest.mark.parametrize(('name', 'value'), [
     ('Code.py', b'case alias'), ('../outside.py', b''), ('dir//a.py', b''), ('unsafe\\alias.py', b''),
+    ('popup.py', b"getCondVisibility('System.HasModalDialog')"),
+    ('Timers.xml', b'<start>!System.HasModalDialog</start>'),
     ('probe.py', b'rpc("Player.BobiState", {})'), ('command.xml', b'Player.OnBobiWindow'),
     ('setup.py', b'request("System.BobiAndroid")'),
     ('system/addon-manifest.xml', b'<addons/>'), ('userdata/guisettings.xml', b'<settings/>'),

@@ -12,9 +12,12 @@
        Never interrupt setup and never unmount a provider after release. -->
   <timer>
     <name>bobbi_public_start</name>
-    <start>Window.IsActive(home) + String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),local)</start>
-    <stop>!String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),local) | !Window.IsActive(home) | [!System.HasModalDialog + !Player.HasMedia + [Skin.HasSetting(BobbiHideRail_continue_watching) | !String.IsEmpty(Skin.String(BobbiRailSlot1)) | [Integer.IsGreater(Container(9810).NumItems,0) + !String.IsEqual(Container(9810).ListItem.Property(Bobbi.Resume.Action),add)] | [Integer.IsGreaterOrEqual(Skin.TimerElapsedSecs(bobbi_public_start),3) + System.IdleTime(2)] | Integer.IsGreaterOrEqual(Skin.TimerElapsedSecs(bobbi_public_start),6)]]</stop>
-    <onstop condition="Window.IsActive(home) + String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),local)">SetProperty(Bobbi.Home.Ready,true,home)</onstop>
+    <start reset="true">Window.IsActive(home) + String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),local)</start>
+    <!-- The source picker shares list ID 9810 with Home. Its five actions
+         must never count as five resume items, even with Home underneath. -->
+    <reset>System.HasVisibleModalDialog | Player.HasMedia</reset>
+    <stop>!String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),local) | !Window.IsActive(home) | [!System.HasVisibleModalDialog + !Player.HasMedia + [Skin.HasSetting(BobbiHideRail_continue_watching) | !String.IsEmpty(Skin.String(BobbiRailSlot1)) | [Integer.IsGreater(Container(9810).NumItems,0) + !String.IsEqual(Container(9810).ListItem.Property(Bobbi.Resume.Action),add)] | [Integer.IsGreaterOrEqual(Skin.TimerElapsedSecs(bobbi_public_start),3) + System.IdleTime(2)] | Integer.IsGreaterOrEqual(Skin.TimerElapsedSecs(bobbi_public_start),6)]]</stop>
+    <onstop condition="Window.IsActive(home) + !System.HasVisibleModalDialog + !Player.HasMedia + String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),local)">SetProperty(Bobbi.Home.Ready,true,home)</onstop>
   </timer>
   <!-- Kodi owns skin settings. Publish only the two edges, so its Python
        observer never needs the skin lock during a profile switch. -->
@@ -35,7 +38,7 @@
        a restored row, a toolbar selection or a later visit to the parent. -->
   <timer>
     <name>bobbi_first_card</name>
-    <start>Window.IsActive(videos) + !Container.IsUpdating + !String.IsEmpty(Container.Property(Bobbi.FirstCard)) + !String.IsEqual(Container.Property(Bobbi.FirstCard),Window(Home).Property(Bobbi.CardHandled)) + !System.HasModalDialog + !Window.IsVisible(busydialog) + !Window.IsVisible(busydialognocancel) + !String.IsEmpty(System.CurrentControlID) + [String.StartsWith(Container.FolderPath,plugin://plugin.video.bobbi/) | [String.StartsWith(Container.FolderPath,plugin://plugin.video.bobbi.library/) + String.IsEqual(Container.Property(Bobbi.MediaCards),true)]] + [[Control.IsVisible(50) + Integer.IsGreater(Container(50).NumItems,0) + String.IsEmpty(Container.Property(Bobbi.Search.State))] | [Control.IsVisible(9080) + !String.IsEmpty(Container.Property(Bobbi.Search.State))]]</start>
+    <start>Window.IsActive(videos) + !Container.IsUpdating + !String.IsEmpty(Container.Property(Bobbi.FirstCard)) + !String.IsEqual(Container.Property(Bobbi.FirstCard),Window(Home).Property(Bobbi.CardHandled)) + !System.HasVisibleModalDialog + !Window.IsVisible(busydialog) + !Window.IsVisible(busydialognocancel) + !String.IsEmpty(System.CurrentControlID) + [String.StartsWith(Container.FolderPath,plugin://plugin.video.bobbi/) | [String.StartsWith(Container.FolderPath,plugin://plugin.video.bobbi.library/) + String.IsEqual(Container.Property(Bobbi.MediaCards),true)]] + [[Control.IsVisible(50) + Integer.IsGreater(Container(50).NumItems,0) + String.IsEmpty(Container.Property(Bobbi.Search.State))] | [Control.IsVisible(9080) + !String.IsEmpty(Container.Property(Bobbi.Search.State))]]</start>
     <stop>true</stop>
     <onstart>SetProperty(Bobbi.CardHandled,$INFO[Container.Property(Bobbi.FirstCard)],home)</onstart>
     <onstart condition="Control.IsVisible(9080) + !String.IsEmpty(Container.Property(Bobbi.Search.State)) + Control.HasFocus(50)">SetFocus(9080)</onstart>
@@ -47,7 +50,7 @@
        on blur, so a late reply cannot take over another tab or window. -->
   <timer>
     <name>bobbi_personal_grid</name>
-    <start>Window.IsActive(11197) + !String.IsEmpty(Window(Home).Property(Bobbi.PendingGrid)) + !System.HasModalDialog + [[String.IsEqual(Window(Home).Property(Bobbi.PendingGrid),9201) + !Container(9201).IsUpdating + [Control.IsEnabled(9201) | !Integer.IsGreater(Container(9201).NumItems,0)]] | [String.IsEqual(Window(Home).Property(Bobbi.PendingGrid),9205) + !Container(9205).IsUpdating + [Control.IsEnabled(9205) | !Integer.IsGreater(Container(9205).NumItems,0)]] | [String.IsEqual(Window(Home).Property(Bobbi.PendingGrid),9207) + !Container(9207).IsUpdating + [Control.IsEnabled(9207) | !Integer.IsGreater(Container(9207).NumItems,0)]]]</start>
+    <start>Window.IsActive(11197) + !String.IsEmpty(Window(Home).Property(Bobbi.PendingGrid)) + !System.HasVisibleModalDialog + [[String.IsEqual(Window(Home).Property(Bobbi.PendingGrid),9201) + !Container(9201).IsUpdating + [Control.IsEnabled(9201) | !Integer.IsGreater(Container(9201).NumItems,0)]] | [String.IsEqual(Window(Home).Property(Bobbi.PendingGrid),9205) + !Container(9205).IsUpdating + [Control.IsEnabled(9205) | !Integer.IsGreater(Container(9205).NumItems,0)]] | [String.IsEqual(Window(Home).Property(Bobbi.PendingGrid),9207) + !Container(9207).IsUpdating + [Control.IsEnabled(9207) | !Integer.IsGreater(Container(9207).NumItems,0)]]]</start>
     <stop>true</stop>
     <onstart condition="String.IsEqual(Window(Home).Property(Bobbi.PendingGrid),9201) + Integer.IsGreater(Container(9201).NumItems,0) + Control.IsEnabled(9201)">SetFocus(9201)</onstart>
     <onstart condition="String.IsEqual(Window(Home).Property(Bobbi.PendingGrid),9205) + Integer.IsGreater(Container(9205).NumItems,0) + Control.IsEnabled(9205)">SetFocus(9205)</onstart>
@@ -58,7 +61,7 @@
        leave that root if this window was opened by a personal source card. -->
   <timer>
     <name>bobbi_cancelled_source</name>
-    <start>Window.IsActive(videos) + Window.Previous(11197) + String.IsEqual(Window(Home).Property(Bobbi.SourceVisit),true) + !System.HasModalDialog + !Container.IsUpdating + Control.HasFocus(50) + Integer.IsGreater(Container(50).NumItems,0) + String.IsEmpty(Container.FolderPath) + String.IsEmpty(Container.Property(Bobbi.FirstCard))</start>
+    <start>Window.IsActive(videos) + Window.Previous(11197) + String.IsEqual(Window(Home).Property(Bobbi.SourceVisit),true) + !System.HasVisibleModalDialog + !Container.IsUpdating + Control.HasFocus(50) + Integer.IsGreater(Container(50).NumItems,0) + String.IsEmpty(Container.FolderPath) + String.IsEmpty(Container.Property(Bobbi.FirstCard))</start>
     <stop>true</stop>
     <onstart>ClearProperty(Bobbi.SourceVisit,Home)</onstart>
     <onstart>Action(Back)</onstart>
@@ -75,10 +78,11 @@
        Recover only when the settled topmost directory actually has no focus. -->
   <timer>
     <name>bobbi_directory_focus</name>
-    <start>Window.IsTopMost(videos) + !System.HasModalDialog + !Container.IsUpdating + String.IsEmpty(System.CurrentControlID) + Control.IsVisible(9701)</start>
-    <stop>!Window.IsTopMost(videos) | !String.IsEmpty(System.CurrentControlID)</stop>
-    <onstart condition="Control.IsVisible(50) + Integer.IsGreater(Container(50).NumItems,0)">SetFocus(50)</onstart>
-    <onstart condition="!Control.IsVisible(50) | !Integer.IsGreater(Container(50).NumItems,0)">SetFocus(9701)</onstart>
+    <start>Window.IsActive(videos) + !System.HasVisibleModalDialog + !Container.IsUpdating + !Window.IsVisible(busydialog) + !Window.IsVisible(busydialognocancel) + String.IsEmpty(System.CurrentControlID) + Control.IsVisible(9701) + !String.IsEmpty(Container.Property(Bobbi.FirstCard))</start>
+    <stop>!Window.IsActive(videos) | System.HasVisibleModalDialog | !String.IsEmpty(System.CurrentControlID)</stop>
+    <onstart condition="Control.IsVisible(9080) + !String.IsEmpty(Container.Property(Bobbi.Search.State))">SetFocus(9080)</onstart>
+    <onstart condition="Control.IsVisible(50) + Integer.IsGreater(Container(50).NumItems,0) + String.IsEmpty(Container.Property(Bobbi.Search.State))">SetFocus(50)</onstart>
+    <onstart condition="!Control.IsVisible(9080) + [!Control.IsVisible(50) | !Integer.IsGreater(Container(50).NumItems,0)]">SetFocus(9701)</onstart>
   </timer>
   <!-- original auto-SDR behaviour; the inverted setting name is kept so saved values still apply -->
   <timer>

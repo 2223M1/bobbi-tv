@@ -47,7 +47,7 @@ def test_native_video_root_is_only_left_once_after_an_explicit_cancelled_card():
     conditions = {
         'Window.IsActive(videos)': True, 'Window.Previous(11197)': True,
         'String.IsEqual(Window(Home).Property(Bobbi.SourceVisit),true)': True,
-        'System.HasModalDialog': False, 'Container.IsUpdating': False,
+        'System.HasVisibleModalDialog': False, 'Container.IsUpdating': False,
         'Control.HasFocus(50)': True, 'Integer.IsGreater(Container(50).NumItems,0)': True,
         'String.IsEmpty(Container.FolderPath)': True,
         'String.IsEmpty(Container.Property(Bobbi.FirstCard))': True,
@@ -71,7 +71,7 @@ def test_busy_back_stays_in_dialog_while_emby_cancels_and_does_not_capture_other
         assert signal.text == 'SetProperty(Bobbi.CancelRead,true,Home)'
         # Only moving to another focusable control consumes ACTION_NAV_BACK.
         assert move.text == other and move.get('condition') == signal.get('condition')
-        flags = {'True': True, 'False': False, 'Window.IsActive(videos)': True, 'Player.HasMedia': False,
+        flags = {'Window.IsActive(videos)': True, 'Player.HasMedia': False,
                  'String.IsEqual(Window(Home).Property(Bobbi.EmbyVisit),true)': False,
                  'String.StartsWith(Container.FolderPath,plugin://plugin.video.bobbi.library/)': False,
                  'String.Contains(Container.FolderPath,action=emby_page)': False}
@@ -91,8 +91,8 @@ def test_pending_right_is_cancelled_on_blur_and_runs_only_when_layout_is_ready(g
     assert row.findtext('onunfocus') == clear
     assert ET.parse(SKIN / 'Custom_1197_BobbiPersonal.xml').findtext('onunload') == clear
     def simulate(pending, count, updating, ready):
-        values = {'True': True, 'False': False, 'Window.IsActive(11197)': True,
-                  'System.HasModalDialog': False, 'String.IsEmpty(Window(Home).Property(Bobbi.PendingGrid))': not pending}
+        values = {'Window.IsActive(11197)': True,
+                  'System.HasVisibleModalDialog': False, 'String.IsEmpty(Window(Home).Property(Bobbi.PendingGrid))': not pending}
         for i in (9201, 9205, 9207):
             values.update({
                 f'String.IsEqual(Window(Home).Property(Bobbi.PendingGrid),{i})': pending == i,
@@ -111,6 +111,7 @@ def test_pending_right_is_cancelled_on_blur_and_runs_only_when_layout_is_ready(g
 
 
 def enabled(expr, values):
+    values = {**values, 'True': True, 'False': False}
     def group(match):
         return str(enabled(match[1], values))
 
@@ -124,9 +125,8 @@ def frame(*, plugin='bobbi.library', cards=True, count=2, parent=True, focus=50,
           state='', visible=True, active=True, modal=False, busy=False, updating=False,
           ticket='new', handled='', onfocus=False, index=None):
     values = {
-        'True': True, 'False': False,
         'Window.IsActive(videos)': active, 'Container.IsUpdating': updating,
-        'System.HasModalDialog': modal, 'Window.IsVisible(busydialog)': busy,
+        'System.HasVisibleModalDialog': modal, 'Window.IsVisible(busydialog)': busy,
         'Window.IsVisible(busydialognocancel)': busy, 'String.IsEmpty(System.CurrentControlID)': not focus,
         'String.IsEmpty(Container.Property(Bobbi.FirstCard))': not ticket,
         'String.IsEqual(Container.Property(Bobbi.FirstCard),Window(Home).Property(Bobbi.CardHandled))': ticket == handled,
@@ -230,3 +230,45 @@ def test_focus_and_timer_share_one_delivery_even_for_a_single_child(plugin, pare
     assert (handled, actions) == ('new', ['SetFocus(50,1,absolute)'] if parent else [])
     assert frame(onfocus=timer_first, handled=handled, plugin=plugin, parent=True) == (handled, [])
     assert frame(onfocus=True, handled=handled, plugin=plugin, parent=True) == (handled, [])
+
+
+def test_source_picker_on_top_of_home_never_releases_recommendations():
+    timer = ET.parse(SKIN / 'Timers.xml').find("./timer[name='bobbi_public_start']")
+    # Stock 21.3 reports active Home underneath WindowXMLDialog and exposes
+    # the picker's nonempty list as Container(9810), the same ID as Resume.
+    state = {
+        'Window.IsActive(home)': True, 'System.HasVisibleModalDialog': True,
+        'String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),local)': True,
+        'Player.HasMedia': False, 'Skin.HasSetting(BobbiHideRail_continue_watching)': False,
+        'String.IsEmpty(Skin.String(BobbiRailSlot1))': True,
+        'Integer.IsGreater(Container(9810).NumItems,0)': True,
+        'String.IsEqual(Container(9810).ListItem.Property(Bobbi.Resume.Action),add)': False,
+        'Integer.IsGreaterOrEqual(Skin.TimerElapsedSecs(bobbi_public_start),3)': True,
+        'System.IdleTime(2)': True,
+        'Integer.IsGreaterOrEqual(Skin.TimerElapsedSecs(bobbi_public_start),6)': True,
+    }
+    release = timer.find('onstop').get('condition')
+    assert enabled(timer.findtext('reset'),state)
+    assert not enabled(timer.findtext('stop'),state) and not enabled(release,state)
+    state['System.HasVisibleModalDialog'] = False
+    assert enabled(timer.findtext('stop'),state) and enabled(release,state)
+    state['Player.HasMedia'] = True
+    assert enabled(timer.findtext('reset'),state) and not enabled(release,state)
+
+
+def test_missing_focus_repair_requires_a_delivered_bobbi_directory_without_a_modal():
+    timer = ET.parse(SKIN / 'Timers.xml').find("./timer[name='bobbi_directory_focus']")
+    state = {
+        'Window.IsActive(videos)': True, 'System.HasVisibleModalDialog': False,
+        'Container.IsUpdating': False, 'Window.IsVisible(busydialog)': False,
+        'Window.IsVisible(busydialognocancel)': False, 'String.IsEmpty(System.CurrentControlID)': True,
+        'Control.IsVisible(9701)': True, 'String.IsEmpty(Container.Property(Bobbi.FirstCard))': False,
+    }
+    assert enabled(timer.findtext('start'),state)
+    for key,value in state.items():
+        assert not enabled(timer.findtext('start'), {**state,key:not value})
+    for number in (50,9080,9701):
+        controls = {'Control.IsVisible(9080)': number==9080, 'Control.IsVisible(50)': number==50,
+                    'Integer.IsGreater(Container(50).NumItems,0)': number==50,
+                    'String.IsEmpty(Container.Property(Bobbi.Search.State))': number!=9080}
+        assert [a.text for a in timer.findall('onstart') if enabled(a.get('condition'), controls)] == [f'SetFocus({number})']

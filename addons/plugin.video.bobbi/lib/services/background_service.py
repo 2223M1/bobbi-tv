@@ -117,7 +117,7 @@ class AutoUpdateCheck:
                         monitor.abortRequested()
                         or player.isPlaying()
                         or xbmc.getGlobalIdleTime() < 20
-                        or xbmc.getCondVisibility('System.HasModalDialog')
+                        or xbmc.getCondVisibility('System.HasVisibleModalDialog')
                         or not binding.is_current()
                     )
 

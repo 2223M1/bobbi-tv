@@ -103,7 +103,7 @@ class FirstCinema:
         """Wait for Kodi to persist the preference itself. Never edit its XML."""
         xbmc = kodi.xbmc
         for _ in range(24):
-            if not kept() or xbmc.getCondVisibility('System.HasModalDialog'):
+            if not kept() or xbmc.getCondVisibility('System.HasVisibleModalDialog'):
                 return False
             if glass.boot.opted_in(self.host.storage / '.kodi/userdata'):
                 return (read_installation(self.work) == self.state

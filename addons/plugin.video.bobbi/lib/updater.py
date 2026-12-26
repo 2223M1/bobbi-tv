@@ -16,7 +16,7 @@ def updates_check_addon(automatic=False, monitor=None):
     player = getattr(monitor, 'player', None) or xbmc.Player()
     def cancelled():
         return (monitor.abortRequested() or player.isPlaying() or xbmc.getGlobalIdleTime() < 30
-                or xbmc.getCondVisibility('System.HasModalDialog') or not binding.is_current())
+                or xbmc.getCondVisibility('System.HasVisibleModalDialog') or not binding.is_current())
     def notify(tag):
         xbmcgui.Dialog().notification('波比 TV 有新版本', tag + ' · 影院设置 → 更新与恢复', sound=False)
     return check(work, cancelled, notify, installation=binding.installation)

@@ -90,7 +90,7 @@ def test_startup_does_not_schedule_removed_background_refresh(tmp_path, monkeypa
     closed = []
     playback = [False]
     properties = {}
-    skin = ['skin.estuary']
+    skin, popup = ['skin.estuary'], [False]
     host = SimpleNamespace(start=lambda: None, configure_preparation=lambda *a: None,
         configure_catalog_refresh=unexpected, close=lambda: closed.append(True),
         stopping=SimpleNamespace(is_set=lambda: False), report=lambda code: None, pans=None,
@@ -102,6 +102,7 @@ def test_startup_does_not_schedule_removed_background_refresh(tmp_path, monkeypa
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
         Player=lambda: SimpleNamespace(isPlaying=lambda: playback[0]),
         Monitor=lambda: SimpleNamespace(abortRequested=lambda: False, waitForAbort=lambda _: True),
+        getCondVisibility=lambda condition: popup[0] and condition == 'System.HasVisibleModalDialog',
         getSkinDir=lambda: skin[0], getGlobalIdleTime=lambda: 60, log=lambda *args: None, LOGINFO=1))
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Window=lambda _: SimpleNamespace(
         getProperty=lambda key: properties.get(key, ''),
@@ -128,6 +129,9 @@ def test_startup_does_not_schedule_removed_background_refresh(tmp_path, monkeypa
     assert host.idle_probe() is False and host.playing is False
     skin[0] = 'skin.bobbi.cinema'
     assert host.idle_probe() is True
+    popup[0] = True
+    assert host.idle_probe() is False
+    popup[0] = False
     playback[0] = True
     assert host.idle_probe() is False and host.playing is True
 

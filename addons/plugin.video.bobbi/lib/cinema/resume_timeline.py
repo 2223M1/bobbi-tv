@@ -124,7 +124,7 @@ def warm(params):
                 if (owner[0] == 10025 and len(owner) == 2 and binding.is_current() and _surface(xbmc, xbmcgui) == owner
                         # IsTopMost tests dialogs. On a plain Kodi 21 Videos
                         # window it stays false even with no dialog open.
-                        and xbmc.getCondVisibility('Window.IsActive(videos) + !System.HasModalDialog + !Container.Scrolling + !Container.IsUpdating')
+                        and xbmc.getCondVisibility('Window.IsActive(videos) + !System.HasVisibleModalDialog + !Container.Scrolling + !Container.IsUpdating')
                         and xbmcgui.getCurrentWindowDialogId() in (0, 9999)
                         and _surface(xbmc, xbmcgui) == owner
                         and xbmc.getInfoLabel('Container.FolderPath').startswith(

@@ -99,14 +99,14 @@ class StartupPreloader:
         except Exception:
             idle_seconds = 0
         return (has_network and not playing_video and idle_seconds >= AM6B_PRELOAD_REQUIRED_IDLE_SECONDS
-                and not xbmc.getCondVisibility('System.HasModalDialog') and resources_available())
+                and not xbmc.getCondVisibility('System.HasVisibleModalDialog') and resources_available())
 
     @staticmethod
     def _run_deferred_hydration(player):
         """Launch one queued metadata job only after playback and network recover."""
         try:
             from lib.services.navigation_warmer import resources_available
-            if (player.isPlaying() or xbmc.getCondVisibility('System.HasModalDialog')
+            if (player.isPlaying() or xbmc.getCondVisibility('System.HasVisibleModalDialog')
                     or not resources_available()):
                 return False
             if not xbmc.getCondVisibility("System.HasNetwork"):
@@ -141,7 +141,7 @@ class StartupPreloader:
             window = xbmcgui.Window(10000)
             if window.getProperty(AM6B_REFRESH_PENDING_PROPERTY) != "true":
                 return False
-            if (player.isPlaying() or xbmc.getCondVisibility('System.HasModalDialog')
+            if (player.isPlaying() or xbmc.getCondVisibility('System.HasVisibleModalDialog')
                     or int(xbmc.getGlobalIdleTime()) < AM6B_PRELOAD_REQUIRED_IDLE_SECONDS):
                 return False
             home_active = xbmc.getCondVisibility("Window.IsActive(home)")

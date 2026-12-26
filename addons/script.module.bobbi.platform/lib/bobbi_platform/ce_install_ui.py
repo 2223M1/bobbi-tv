@@ -1493,7 +1493,7 @@ def install_auto_online(installer, host, *, outcome=None):
                 return True
             if callable(idle_fn) and idle_fn() < MIN_AUTO_IDLE_SECONDS:
                 return True
-            if cond_fn('System.HasModalDialog'):
+            if cond_fn('System.HasVisibleModalDialog'):
                 return True
             if not profile_ok():
                 return True

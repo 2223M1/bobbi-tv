@@ -550,7 +550,7 @@ def test_rls02_rls03_pre_handoff_idle_recheck_sequence_binding_and_entry_pending
             effects, notices, logs = [], [], []
             kodi = sys.modules['xbmc']
             kodi.Player = lambda: SimpleNamespace(isPlaying=lambda: False)
-            kodi.getCondVisibility = lambda c: modal_val[0] if c == 'System.HasModalDialog' else False
+            kodi.getCondVisibility = lambda c: modal_val[0] if c == 'System.HasVisibleModalDialog' else False
             kodi.getGlobalIdleTime = lambda: idle_val[0]
             kodi.log = lambda line, *_a: logs.append(line)
             env.host.xbmc = kodi

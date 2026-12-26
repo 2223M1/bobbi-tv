@@ -82,6 +82,10 @@ def _payload(name, data):
                 r'skin\.bobbi\.cinema/extras/(?:ur02|cmbremote|zidoo)/[^/]+', name))):
         raise ValueError('Host, executable or unreviewed member in stock Kodi package: ' + name)
     if path.suffix in ('.py', '.xml', '.js', '.conf'):
+        # Kodi 18 dropped this label. An unknown guard silently reads false,
+        # allowing a refresh or an app restart over a user's open dialog.
+        if b'system.hasmodaldialog' in data.lower():
+            raise ValueError('Removed Kodi modal condition in ' + name)
         if _PRIVATE_PLAYER.search(data):
             raise ValueError('Private Kodi player method in ' + name)
         if _HOST_ACTION.search(data):

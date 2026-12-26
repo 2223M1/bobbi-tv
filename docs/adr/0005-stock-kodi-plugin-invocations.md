@@ -28,6 +28,8 @@
 
 [原厂目录窗口](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/windows/GUIMediaWindow.cpp#L1575-L1607) 将插件刷新消息排到窗口初始化之后。皮肤仅在首次取得焦点且确认有子项时跳过父目录。若弹窗、载入或刷新还未结束，交给计时器。两条路径消费同一份目录标记，后续主动返回上一级不会被弹回。
 
+原厂 Kodi 在弹窗上层仍可报告主页处于活动状态。同一个控件编号在不同窗口中可能有不同含义。后台刷新、自动更新和焦点恢复都要检查 `System.HasVisibleModalDialog`。[Kodi 18 起弃用的旧条件](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/GUIInfoManager.cpp#L9833-L9835) 在 21.3 上会静默返回假。原厂兼容检查会拒绝仍使用旧条件的安装包。
+
 ## 复用试验及其代价
 
 复用试验曾启用 `reuselanguageinvoker`。入口临时在 Python 的 `PathFinder` 之前安装一个仅处理自研源码的查找器。它沿用标准路径查找，复用编译结果，每次在全新的模块中执行。延迟解析类型注解，避免 `typing` 通过旧类保留整份模块。新增自研代码如需读取类型注解，应使用 `typing.get_type_hints`。

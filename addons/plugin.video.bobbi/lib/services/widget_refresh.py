@@ -172,7 +172,7 @@ class WidgetRefreshService:
             rec['container'] = folder
             if not rec['generation'] and folder_gen:
                 rec['generation'] = folder_gen
-        modal = bool(xbmc.getCondVisibility('System.HasModalDialog')) if hasattr(xbmc, 'getCondVisibility') else False
+        modal = bool(xbmc.getCondVisibility('System.HasVisibleModalDialog')) if hasattr(xbmc, 'getCondVisibility') else False
         if modal:
             return
         dedup = (rec['profile'], rec['source_id'], rec['generation'], rec['revision'], folder)

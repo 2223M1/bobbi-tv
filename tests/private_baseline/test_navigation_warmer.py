@@ -68,7 +68,7 @@ def test_focus_debounce_recent_limit_and_cancel_do_not_refresh_or_play(monkeypat
 @pytest.mark.parametrize('audio,modal', [(True, False), (False, True)])
 def test_any_playback_and_modal_work_preempt_background(monkeypatch, audio, modal):
     import xbmc
-    monkeypatch.setattr(xbmc, 'getCondVisibility', lambda key: modal if key == 'System.HasModalDialog' else True)
+    monkeypatch.setattr(xbmc, 'getCondVisibility', lambda key: modal if key == 'System.HasVisibleModalDialog' else True)
     monkeypatch.setattr(warmer, 'resources_available', lambda: True)
     assert not warmer.ready(SimpleNamespace(isPlaying=lambda: audio))
 

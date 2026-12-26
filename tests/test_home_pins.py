@@ -220,7 +220,7 @@ def test_cold_provider_release_keeps_local_handles_and_skips_hidden_recommendati
     timers = ET.parse(ROOT / 'addons/skin.bobbi.cinema/1080p/Timers.xml')
     timer = next(t for t in timers.iter('timer') if t.findtext('name') == 'bobbi_public_start')
     stop = timer.findtext('stop')
-    assert 'System.IdleTime(' in stop and '!System.HasModalDialog' in stop
+    assert 'System.IdleTime(' in stop and '!System.HasVisibleModalDialog' in stop
     assert 'Skin.TimerElapsedSecs(bobbi_public_start),6' in stop
     assert 'Window.IsActive(home)' in timer.find('onstop').get('condition')
     assert timer.findtext('onstop') == 'SetProperty(Bobbi.Home.Ready,true,home)'
