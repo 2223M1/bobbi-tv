@@ -474,16 +474,16 @@ def public_boot(host):
     window = sys.modules['xbmcgui'].Window(10000)
     slot = 'Bobbi.Public.Wall.popular_movies'
     host.seed_wall()
-    catalog.prime_public_shelves(window, monitor)
+    assert not catalog.prime_public_shelves(window, monitor)
     assert slot not in host.home  # A normal listing must still schedule missing metadata.
     for i in range(1, 21):
         v = dict(trailer_yt_id='abcdefgh123', poster_path='/a.jpg', vote_average=7.4, vote_count=30)
         cache.set('bobbi_frontend_v1:movie:'+str(i), dict(refresh_after=time.time()+900, data=v))
     xbmc.getCondVisibility = lambda q: 'BobbiHideRail_popular_movies' in q
-    catalog.prime_public_shelves(window, monitor)
+    assert not catalog.prime_public_shelves(window, monitor)
     assert slot not in host.home
     xbmc.getCondVisibility = lambda q: False
-    catalog.prime_public_shelves(window, monitor)
+    assert catalog.prime_public_shelves(window, monitor)
     assert slot in host.home and 'plugin://' not in host.home[slot]
     assert len(host.invoke(WALL)) == 21 and host.directory['Bobbi.PublicPage'] == 'warm'
     stale = capture(sys.argv)

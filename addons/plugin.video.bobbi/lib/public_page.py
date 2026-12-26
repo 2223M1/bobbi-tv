@@ -108,6 +108,7 @@ class Page:
                              ensure_ascii=False, separators=(',', ':'), allow_nan=False)
             if len(raw) <= _LIMIT and self.current():
                 self.window.setProperty(self.slot, raw)
+                return True
         except _MISS:
             return  # Optional acceleration never owns directory completion.
 

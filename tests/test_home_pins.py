@@ -203,3 +203,24 @@ def test_first_home_waits_for_the_local_reader_with_a_bounded_fallback():
     timer = next(t for t in timers.iter('timer') if t.findtext('name') == 'bobbi_shelf_start')
     assert 'Skin.TimerElapsedSecs(bobbi_shelf_start),3' in timer.findtext('stop')
     assert timer.findtext('onstop') == 'SetProperty(Bobbi.Home.Ready,true,home)'
+
+
+def test_cold_provider_release_keeps_local_handles_and_skips_hidden_recommendations():
+    tree = ET.parse(ROOT / generator.OUTPUT)
+    def feeds(local, **values):
+        state = dict(local_only=local, bools=dict(BobbiPinned1=True, BobbiHideRail_popular_movies=True, **values),
+                     strings={'BobbiPinned1Kind': 'wall'})
+        return {cid: _eval_var(tree, f'BobbiRailFeed_{cid}', {}, state)
+                for cid in (9810, 9825, 9820, 9816, 9830, 9840, 9850, 9860)}
+    first, full = feeds(True), feeds(False)
+    assert {cid for cid, url in first.items() if url} == {9810, 9825, 9820, 9816}
+    assert {cid for cid, url in full.items() if url and not first[cid]} == {9830, 9850, 9860}
+    assert all(url == full[cid] for cid, url in first.items() if url)
+    assert 'server_resume=0' in feeds(True, BobbiHideRail_emby_resume=True)[9810]
+    timers = ET.parse(ROOT / 'addons/skin.bobbi.cinema/1080p/Timers.xml')
+    timer = next(t for t in timers.iter('timer') if t.findtext('name') == 'bobbi_public_start')
+    stop = timer.findtext('stop')
+    assert 'System.IdleTime(' in stop and '!System.HasModalDialog' in stop
+    assert 'Skin.TimerElapsedSecs(bobbi_public_start),6' in stop
+    assert 'Window.IsActive(home)' in timer.find('onstop').get('condition')
+    assert timer.findtext('onstop') == 'SetProperty(Bobbi.Home.Ready,true,home)'

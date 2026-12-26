@@ -276,3 +276,37 @@ def test_addon_version_write_is_skipped_when_already_current():
     src = (ROOT / "addons/plugin.video.bobbi/lib/services/background_service.py").read_text(encoding="utf-8")
     assert 'set_setting("addon_version"' not in src
     assert "set_setting('addon_version'" not in src
+
+
+@pytest.mark.parametrize('arrival, expected', [
+    ('empty', ['local']), ('warm', ['true']), ('timeout', []), ('replacement', []),
+    ('closed', []), ('other_profile', []), ('absent', []),
+])
+def test_home_startup_never_reopens_or_releases_another_visits_providers(monkeypatch, tmp_path, arrival, expected):
+    import sys
+    from bobbi_core.rail_properties import RailProperties as Keys
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace())
+    mod = _load_module('cold_providers', 'addons/plugin.video.bobbi/lib/services/widget_refresh.py')
+    (tmp_path / 'plugin.video.bobbi.cached.sqlite').touch()
+    props = {Keys.PUBLIC_VISIT: '' if arrival == 'absent' else 'one'}
+    current, writes = True, []
+    window = SimpleNamespace(getProperty=lambda key: props.get(key, ''),
+                             setProperty=lambda key, value: writes.append((key, value)))
+    host = SimpleNamespace(plugin_root=tmp_path, check_profile=lambda: current)
+    service = mod.WidgetRefreshService(host=host, window=window, seed_initial=True,
+                                       player=SimpleNamespace(isPlayingVideo=lambda: False))
+
+    def read(*args):
+        nonlocal current
+        if arrival == 'timeout':
+            props[Keys.READY] = 'true'
+        if arrival == 'replacement':
+            props[Keys.PUBLIC_VISIT] = 'two'
+        if arrival == 'closed':
+            service.stop.set()
+        current = arrival != 'other_profile'
+        return arrival == 'warm'
+
+    monkeypatch.setitem(sys.modules, 'lib.clients.tmdb.anime_fast_catalog', SimpleNamespace(prime_public_shelves=read))
+    service._prime_shelves()
+    assert writes == [(Keys.READY, value) for value in expected]

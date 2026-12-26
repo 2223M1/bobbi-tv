@@ -364,18 +364,23 @@ class WidgetRefreshService:
 
     def _prime_shelves(self):
         from bobbi_core.rail_properties import RailProperties as Keys
-        if not self.seed_initial or not self.window or self.window.getProperty(Keys.READY) == 'true':
+        if not self.seed_initial or not self.window or self.window.getProperty(Keys.READY):
             return
         visit = self.window.getProperty(Keys.PUBLIC_VISIT)
         root = getattr(self.host, 'plugin_root', None)
+        prepared = False
         try:
             if (root and (root / 'plugin.video.bobbi.cached.sqlite').is_file()
                     and not self.player.isPlayingVideo() and self._profile_current()):
                 from lib.clients.tmdb.anime_fast_catalog import prime_public_shelves
-                prime_public_shelves(self.window, self.monitor)
+                prepared = prime_public_shelves(self.window, self.monitor)
         finally:
-            if not self.stop.is_set() and self.window.getProperty(Keys.PUBLIC_VISIT) == visit:
-                self.window.setProperty(Keys.READY, 'true')
+            # Only advance this visit. Kodi may have already released every
+            # provider while a slow disk was serving the local read.
+            if (not self.stop.is_set() and self._profile_current() and visit
+                    and self.window.getProperty(Keys.PUBLIC_VISIT) == visit
+                    and not self.window.getProperty(Keys.READY)):
+                self.window.setProperty(Keys.READY, 'true' if prepared else 'local')
 
     def run(self):
         from bobbi_core.ui_properties import ServiceProperties

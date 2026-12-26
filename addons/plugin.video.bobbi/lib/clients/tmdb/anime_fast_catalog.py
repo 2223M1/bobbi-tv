@@ -986,6 +986,7 @@ def prime_public_shelves(window, monitor):
     from lib.clients.tmdb.frontend_metadata import catalog_page
     from lib.public_page import cached_shelves
 
+    prepared = False
     for preview in cached_shelves(window, monitor):
         with cache_profile(preview.binding):
             movie = preview.content == 'movies'
@@ -1018,7 +1019,9 @@ def prime_public_shelves(window, monitor):
                     if monitor.abortRequested():
                         return
                     collect(row)
-            preview.save(len(preview.cards), _positive_int(_am6b_value(data, 'total_pages', 0), 0) > 1)
+            if preview.save(len(preview.cards), _positive_int(_am6b_value(data, 'total_pages', 0), 0) > 1):
+                prepared = True
+    return prepared
 
 
 def warm_am6b_primary_catalogs(refresh_existing=False):

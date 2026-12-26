@@ -393,13 +393,15 @@ def render(spec, title_source, *, root=ROOT):
             item.set('condition', f'Skin.HasSetting({_pin(rail)})')
         if slot_mode:
             # An empty provider URL does not enqueue a Kodi directory job.
-            # Hold requests during the first local read only. Providers stay
-            # mounted after that, including while the user moves between rows.
+            # On a cold Home only the public recommendations can wait.
+            # Once released, even offscreen providers stay mounted.
             name = f"BobbiRailFeed_{rail['control_id']}"
             feed = ET.SubElement(doc, 'variable', name=name)
             key = rail['key']
             revision = f'&rail={key}&revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.{key})]'
-            ready = 'String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),true) + '
+            ready = '!String.IsEmpty(Window(Home).Property(Bobbi.Home.Ready)) + '
+            if rail['route'] in ('catalog', 'anime_catalog'):
+                ready = 'String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),true) + '
             enabled = ready + _enabled(rail)
             if _pin(rail):
                 _pin_feeds(feed, rail, enabled, revision)

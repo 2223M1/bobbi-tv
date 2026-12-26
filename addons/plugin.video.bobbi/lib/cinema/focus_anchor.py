@@ -100,7 +100,7 @@ class HomeRailLifecycle:
         self.pans, self.unsubscribe, self.dirty = None, lambda: None, True
         self._revoked_providers = set()
         self.clear()
-        self.initial_grants = getattr(host, 'pans', None) is None and window.getProperty(RailProperties.READY) != 'true'
+        self.initial_grants = getattr(host, 'pans', None) is None and not window.getProperty(RailProperties.READY)
         window.setProperty(RailProperties.PUBLIC_VISIT, os.urandom(16).hex())
         waiting = window.getProperty(RailProperties.RESUME_BOOT)
         if waiting and getattr(host, 'root', None) is not None:

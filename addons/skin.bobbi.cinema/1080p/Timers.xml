@@ -1,12 +1,20 @@
 <?xml version='1.0' encoding='utf-8'?>
 <timers>
-  <!-- The local reader releases the shelves as soon as it has checked the
-       profile. A disabled or crashed service cannot strand an empty Home. -->
+  <!-- A disabled service or slow disk must never strand Home. -->
   <timer>
     <name>bobbi_shelf_start</name>
-    <start>Window.IsActive(home) + !String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),true)</start>
-    <stop>String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),true) | Integer.IsGreaterOrEqual(Skin.TimerElapsedSecs(bobbi_shelf_start),3)</stop>
-    <onstop condition="Window.IsActive(home) + !String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),true)">SetProperty(Bobbi.Home.Ready,true,home)</onstop>
+    <start>Window.IsActive(home) + String.IsEmpty(Window(Home).Property(Bobbi.Home.Ready))</start>
+    <stop>!String.IsEmpty(Window(Home).Property(Bobbi.Home.Ready)) | Integer.IsGreaterOrEqual(Skin.TimerElapsedSecs(bobbi_shelf_start),3)</stop>
+    <onstop condition="Window.IsActive(home) + String.IsEmpty(Window(Home).Property(Bobbi.Home.Ready))">SetProperty(Bobbi.Home.Ready,true,home)</onstop>
+  </timer>
+  <!-- Cold start only. Give the first action priority over four new Python
+       invokers. Release immediately for a configured library or custom Home.
+       Never interrupt setup and never unmount a provider after release. -->
+  <timer>
+    <name>bobbi_public_start</name>
+    <start>Window.IsActive(home) + String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),local)</start>
+    <stop>!String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),local) | !Window.IsActive(home) | [!System.HasModalDialog + !Player.HasMedia + [Skin.HasSetting(BobbiHideRail_continue_watching) | !String.IsEmpty(Skin.String(BobbiRailSlot1)) | [Integer.IsGreater(Container(9810).NumItems,0) + !String.IsEqual(Container(9810).ListItem.Property(Bobbi.Resume.Action),add)] | [Integer.IsGreaterOrEqual(Skin.TimerElapsedSecs(bobbi_public_start),3) + System.IdleTime(2)] | Integer.IsGreaterOrEqual(Skin.TimerElapsedSecs(bobbi_public_start),6)]]</stop>
+    <onstop condition="Window.IsActive(home) + String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),local)">SetProperty(Bobbi.Home.Ready,true,home)</onstop>
   </timer>
   <!-- Kodi owns skin settings. Publish only the two edges, so its Python
        observer never needs the skin lock during a profile switch. -->
