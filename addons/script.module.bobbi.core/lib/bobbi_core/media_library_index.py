@@ -33,9 +33,10 @@ RESUMABLE_SCAN_REASONS = frozenset({
     'INTERRUPTED_BY_RESTART',
 })
 MAX_JOBS = 128
-# Scan starts are serialized. For equal clock ticks use insertion order, since
-# the public task IDs are random and carry no ordering information.
-SCAN_RECENCY = 'updated DESC, rowid DESC'
+# Each start is serialized after the previous terminal transition. The wall
+# clock can step backwards (boot, NTP or resume), so it cannot order tasks.
+# The journal is append-only apart from pruning the oldest completed jobs.
+SCAN_RECENCY = 'rowid DESC'
 PAGE_SIZE = 5  # Long multilingual FileRefs remain inside the 16 KiB runtime.
 REPLY_BYTES = 15000  # Leaves room for runtime/phone response envelopes.
 

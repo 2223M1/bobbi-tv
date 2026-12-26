@@ -139,13 +139,15 @@ def test_r03_01_02_03_short_page_preserves_members_and_complete_scan_withdraws_d
     ('total_drift', 'interrupted', 'PAN_PAGE_EXPIRED'),
     ('cross_page_duplicate', 'interrupted', 'PAN_PAGE_EXPIRED'),
 ])
+@pytest.mark.parametrize('clock_delta', [0, -30], ids=['same_tick', 'clock_rewound'])
 def test_r03_04_duplicate_and_total_drift_never_withdraw_unseen_members(
-    tmp_path, monkeypatch, fault, expected_state, expected_reason
+    tmp_path, monkeypatch, fault, expected_state, expected_reason, clock_delta
 ):
     catalog, pans, _, wire, expected, source_id = _make_cloud_catalog(tmp_path, 'quark')
     try:
-        # All tasks share one clock tick, and later UUIDs sort before earlier ones.
-        catalog.index.now = lambda: 1000
+        # A fresh boot can correct the clock backwards. IDs also sort in reverse.
+        clock = [1000]
+        catalog.index.now = lambda: clock[0]
         task_ids = iter((UUID(int=3), UUID(int=2), UUID(int=1)))
         monkeypatch.setattr(media_library_index, 'uuid4', lambda: next(task_ids))
 
@@ -153,6 +155,7 @@ def test_r03_04_duplicate_and_total_drift_never_withdraw_unseen_members(
         assert job1['state'] == 'completed' and counts1 == {1: 21}
 
         wire.mode = fault
+        clock[0] += clock_delta
         job2, source2, counts2 = _run_scan(catalog, expected, source_id)
         assert job2['state'] == expected_state
         assert job2['result_summary'] == expected_reason
@@ -163,6 +166,7 @@ def test_r03_04_duplicate_and_total_drift_never_withdraw_unseen_members(
         assert counts2 == {1: 21}
 
         wire.mode = 'complete_20'
+        clock[0] += clock_delta
         job3, source3, counts3 = _run_scan(catalog, expected, source_id)
         assert job3['state'] == 'completed'
         assert source3['coverage'] == 'complete'
