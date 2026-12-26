@@ -149,9 +149,9 @@ class HomeCache:
         # No Kodi handle probes after endOfDirectory. A switch during
         # publication invalidates even a successfully submitted listing.
         try:
-            from .emby_directory_fence import same_emby_binding
+            from .emby_directory_fence import same_server_selection
             if (self.ticket is None or self.path.is_symlink() or stopped() or not self.profile.is_current()
-                    or not same_emby_binding(store, self.binding)
+                    or not same_server_selection(store, self.binding)
                     or any(store.source_snapshot(s.id) != (s, rev) for s, rev in self.sources)):
                 return
             body = _cache_body(created, partial, pages, self.sources)

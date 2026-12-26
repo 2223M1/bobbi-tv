@@ -95,6 +95,28 @@ def test_rail_requests_only_its_share_of_each_account(home, accounts, limit):
     assert home.visit() == (0, 0., accounts)
 
 
+def test_six_full_sources_share_twenty_places_and_cached_order(home, plugin, monkeypatch):
+    from collections import Counter
+    for user in 'bcdef':
+        home.save(user)
+    original = server_http.Session.request
+
+    def full_page(session, path, **kwargs):
+        value = original(session, path, **kwargs)
+        if 'Items' not in value:
+            return value
+        values = [dict(value['Items'][0], Id=f'm{n}') for n in range(4)]
+        return dict(Items=values, TotalRecordCount=4)
+
+    monkeypatch.setattr(server_http.Session, 'request', full_page)
+    assert home.visit()[2] == 20
+    labels = [item.properties['Bobbi.Emby.SourceId'] for _, item, _ in plugin.rows]
+    assert labels[0] == 'f' * 32
+    assert sorted(Counter(labels).values()) == [3, 3, 3, 3, 4, 4]
+    assert home.visit() == (0, 0., 20)
+    assert [item.properties['Bobbi.Emby.SourceId'] for _, item, _ in plugin.rows] == labels
+
+
 def test_replaced_rail_skips_remaining_accounts_and_cache(home, plugin):
     home.save('b')
     home.on_page = lambda: plugin.props.update({'Bobbi.Rail.Revision.emby_resume': '2'})

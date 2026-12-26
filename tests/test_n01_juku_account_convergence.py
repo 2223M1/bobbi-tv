@@ -247,7 +247,7 @@ def test_n01b_emby_multi_account_ui_switch_inflight_playback_isolation_and_remov
 
         def commit_then_timeout(action, body, timeout=8):
             res = orig_call(action, body, timeout=timeout)
-            if action == 'pan_server_activate_emby':
+            if action == 'pan_server_activate':
                 raise TimeoutError('simulated lost IPC reply after commit')
             return res
 

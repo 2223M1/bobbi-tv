@@ -37,11 +37,9 @@ def same_source(store, source, revision) -> bool:
         return False
 
 
-def same_emby_binding(store, expected_binding) -> bool:
+def same_server_selection(store, expected_binding) -> bool:
     try:
-        if hasattr(store, 'server_selections'):
-            return store.server_selections() == expected_binding
-        return store.emby_binding()[1] == expected_binding
+        return store.server_selections() == expected_binding
     except LibraryError:
         return False
 
@@ -54,34 +52,20 @@ def home_source_budget(remaining: float, count: int, index: int) -> float:
 
 
 def collect_home_sources(store, stopped, provider='all', source_id=''):
-    if hasattr(store, 'server_selections'):
-        binding = store.server_selections()
-        active = {row[1] for row in binding}
-    else:
-        selected, binding = store.emby_binding()
-        active = {selected.id} if selected else set()
+    """Read at most one directory snapshot. A pin opens only its named source."""
+    binding = store.server_selections()
     if source_id:
-        # A pin names one server. Never open or fall back to a different one.
         source, rev = store.source_snapshot(source_id)
-        if (source.kind != 'media_server' or not source.password or stopped()
-                or provider not in ('all', source.metadata.get('provider'))):
-            return [], binding
-        return [(source, rev)], binding
-    candidates = [source for source in store.sources(kind='media_server') if source.password
-                  and source.metadata.get('provider') in PROVIDERS
-                  and provider in ('all', source.metadata['provider'])]
-    candidates.sort(key=lambda source: source.id not in active)
-    # Resolve at most six live revisions before a fetch, even when a profile
-    # has saved every supported connection. Explicit pins bypass this cap.
+        candidates = [(source, rev, True)]
+    else:
+        candidates = store.directory_rows(servers_only=True)
+        candidates.sort(key=lambda row: not row[2])  # Stable, active accounts first.
     sources = []
-    for source in candidates:
+    for source, revision, _ in candidates:
         if stopped() or len(sources) >= HOME_MAX_SOURCES:
             break
-        try:
-            selected, revision = store.source_snapshot(source.id)
-        except LibraryError:
-            continue
-        if selected == source:
+        if (source.kind == 'media_server' and source.password and revision
+                and provider in ('all', source.metadata['provider'])):
             sources.append((source, revision))
     return sources, binding
 
@@ -499,7 +483,7 @@ class EmbyHomeRailFence:
                 if (
                     (cache is not None and not cache.matches_revision())
                     or not binding.is_current()
-                    or not same_emby_binding(store, browse_binding)
+                    or not same_server_selection(store, browse_binding)
                 ):
                     outcome = 'changed'
                     return False
@@ -575,11 +559,15 @@ class EmbyHomeRailFence:
                 if not page_rows and cache is not None and cache.ticket is not None:
                     pages[index] = []
                 start = len(rows)
+                # Six full four-card responses must not crowd out the last
+                # account. Redistribute unused places as each result arrives.
+                remaining_sources = len(emby_sources) - index
+                slots = min(per_source_limit, (PAGE - start + remaining_sources - 1) // remaining_sources)
                 for record in page_rows:
                     if cancelled():
                         outcome = None
                         return outcome
-                    if len(rows) >= PAGE or len(rows) - start >= per_source_limit:
+                    if len(rows) - start >= slots:
                         break
                     rendered = self.card_renderer(
                         root, store, record, source, rev, tag,
@@ -623,7 +611,7 @@ class EmbyHomeRailFence:
             if (
                 not cache_valid
                 or not binding.is_current()
-                or not same_emby_binding(store, browse_binding)
+                or not same_server_selection(store, browse_binding)
             ):
                 outcome = 'changed'
                 return outcome
