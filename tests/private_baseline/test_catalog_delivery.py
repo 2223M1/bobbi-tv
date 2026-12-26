@@ -11,7 +11,7 @@ from lib.clients.tmdb import anime_fast_catalog as catalog, frontend_metadata, s
 from lib.db import cached
 
 
-@pytest.mark.parametrize('route', ['search', 'catalog'])
+@pytest.mark.parametrize('route', ['search', 'catalog', 'rail'])
 @pytest.mark.parametrize('event', ['profile', 'back', 'rejected', 'end_rejected', 'lost_reply', 'ok'])
 def test_directory_follows_original_profile_and_settles_once(monkeypatch, tmp_path, event, route):
     state = {'root': 'A', 'cancel': ''}
@@ -66,7 +66,7 @@ def test_directory_follows_original_profile_and_settles_once(monkeypatch, tmp_pa
             assert catalog.handle_am6b_streaming_search(dict(section='multi', query='A-search'))
             key = catalog._am6b_streaming_cache_key('search', 'multi', 1, 'A-search')
         else:
-            assert catalog.handle_am6b_streaming_catalog(dict(section='tv'))
+            assert catalog.handle_am6b_streaming_catalog(dict(section='tv', rail='popular_tv' if route == 'rail' else ''))
             key = catalog._am6b_streaming_cache_key('catalog', 'tv', 1)
         if event == 'profile':
             assert proxy.get(key) is None and not built
@@ -77,7 +77,7 @@ def test_directory_follows_original_profile_and_settles_once(monkeypatch, tmp_pa
         assert ended == [completed]
         assert flushed == ([True] if event == 'ok' else [])
         assert queued == ([20] if event == 'ok' else [])
-        assert ('Bobbi.FirstCard' in focus) == (route == 'search' and completed)
+        assert ('Bobbi.FirstCard' in focus) == (route != 'rail' and completed)
     finally:
         proxy.close()
 

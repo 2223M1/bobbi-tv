@@ -70,3 +70,21 @@ def test_home_hero_selector_work_grows_with_rail_count():
     home = ET.parse(ROOT/generator.SKIN/'Home.xml')
     assert home.find(".//control[@id='9790']") is None
     assert home.findtext(".//control[@id='9792']/label") == '$VAR[HomeNextRail]'
+
+
+def test_empty_home_and_failed_history_use_an_action_without_playback_controls():
+    doc = generator.load_spec(ROOT/generator.SPEC)
+    xml = ET.fromstring(generator.render_hero(doc))
+    for name, expected in [('HeroPlayLabel', ('31563', '31978')), ('HeroCaptionHint', ('31996', '31579'))]:
+        choices = xml.find(f"variable[@name='{name}']")
+        for state, text in zip(('add', 'retry'), expected):
+            first = next(v for v in choices if 'Container(9810)' in v.get('condition')
+                         and f'Property(Bobbi.Resume.Action),{state})' in v.get('condition'))
+            assert first.text == f'$LOCALIZE[{text}]'
+            assert not any(v.get('condition').endswith('NumItems,0)') and '9810' in v.get('condition')
+                           for v in list(choices)[:list(choices).index(first)])
+    home = ET.parse(ROOT/'addons/skin.bobbi.cinema/1080p/Includes_Home.xml')
+    group = home.find(".//control[@id='9680']")
+    assert group.find(".//control[@id='9681']") is not None
+    secondary = group.find("control[visible='!$EXP[BobbiHeroStatus]']")
+    assert secondary is not None and secondary.find(".//control[@id='9684']") is not None

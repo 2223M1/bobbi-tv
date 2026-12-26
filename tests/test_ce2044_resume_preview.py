@@ -106,6 +106,18 @@ def test_confirmed_empty_is_an_explicit_nonplayable_preview_status(renderer):
     assert not calls.rows  # Home keeps its genuinely empty rail semantics.
 
 
+@pytest.mark.parametrize('failed,action', [(False, 'bobbi_add_source'), (True, 'bobbi_retry_rail')])
+def test_first_home_is_an_action_not_an_empty_movie_wall(renderer, failed, action):
+    render, state, calls = renderer
+    state['failed'] = failed
+    render({'rail':'continue_watching'})
+    assert len(calls.rows) == 1
+    url, item, folder = calls.rows[0]
+    assert not folder and json.loads(url)['action'] == action
+    assert item.props['Bobbi.Resume.Action'] == ('retry' if failed else 'add')
+    assert item.props['IsPlayable'] == 'false' and not calls.enriched
+
+
 def test_widget_never_applies_a_directory_view_to_the_owners_window(renderer):
     render, state, calls = renderer
     state['history'] = history(2)

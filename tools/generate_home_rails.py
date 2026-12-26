@@ -711,11 +711,26 @@ def render_hero(spec, *, root=ROOT):
     ET.SubElement(doc, 'expression', {'name': 'BobbiHeroHasLogo'}).text = ' | '.join(has_logo)
     caption = ET.SubElement(doc, 'variable', {'name': 'HeroCaption'})
     hint = ET.SubElement(doc, 'variable', {'name': 'HeroCaptionHint'})
+    play_lbl = ET.SubElement(doc, 'variable', {'name': 'HeroPlayLabel'})
+    icon = ET.SubElement(doc, 'variable', {'name': 'HeroActionIcon'})
     quiet = []
+    status = []
     for rail in rails:
         i = rail['control_id']
         rtitle = _rail_label_expr(rail)
         condition = _current(i) + ' + ' + _has(i) + ' + ' + _no_art(i)
+        if rail['route'] == 'continue_watching':
+            prop = f'Container({i}).ListItem.Property(Bobbi.Resume.Action)'
+            status.append(f'[{condition} + !String.IsEmpty({prop})]')
+            for action, glyph, label, message in (
+                ('add', 'plus', (31563, '添加来源'), (31996, '按确定添加网盘、媒体服务器、本地目录或 U 盘')),
+                ('retry', 'refresh', (31978, '重试'), (31579, '按确定重试')),
+            ):
+                selected = f'{condition} + String.IsEqual({prop},{action})'
+                _value(icon, f'bobbi/glass/icons/{glyph}.png', selected)
+                _value(play_lbl, f'$LOCALIZE[{label[0]}]' if localized else label[1], selected)
+                _value(hint, f'$LOCALIZE[{message[0]}]' if localized else message[1], selected)
+                _value(caption, f'$INFO[Container({i}).ListItem.Label]', selected)
         _value(caption, f'{rtitle}  ·  $INFO[Container({i}).ListItem.Label]', condition)
         if rail['route'] == 'personal_catalog':
             _value(hint, '$LOCALIZE[31565]' if localized else '按确定打开  ·  网盘与 NAS 在「我的」里添加或管理', condition)
@@ -736,7 +751,8 @@ def render_hero(spec, *, root=ROOT):
 
     meta_line = ET.SubElement(doc, 'variable', {'name': 'HeroMetaLine'})
     badge_lbl = ET.SubElement(doc, 'variable', {'name': 'HeroBadgeLabel'})
-    play_lbl = ET.SubElement(doc, 'variable', {'name': 'HeroPlayLabel'})
+    _value(icon, 'bobbi/glass/icons/play.png')
+    ET.SubElement(doc, 'expression', {'name': 'BobbiHeroStatus'}).text = ' | '.join(status) or 'false'
     for rail, cond in targets:
         i = rail['control_id']
         rtitle = _rail_label_expr(rail)

@@ -871,14 +871,20 @@ def _render_directory(data, item_builder, category_label, content_type, next_act
         return True
     xbmcplugin.setContent(handle, content_type)
     xbmcplugin.setPluginCategory(handle, category_label)
-    search = next_action == 'am6b_streaming_search' and not rail and hasattr(xbmcplugin, 'setProperty')
+    # A successful foreground directory may ask the skin to skip '..'.
+    # A background Home row cannot take focus from the user's current screen.
+    finish_cards = None
+    if not rail and hasattr(xbmcplugin, 'setProperty'):
+        from functools import partial
+        from lib.utils.kodi.directory_focus import finish_results
+        finish_cards = partial(finish_results, handle)
+    search = finish_cards is not None and next_action == 'am6b_streaming_search'
     if data is None:
         # Retry the current search in place. A second directory here adds a
         # history entry and Back launches another request for the same title.
         # Interactive bookmarks without a query still need a query-bearing URL.
         if search and not prompted and getattr(xbmc, 'getSkinDir', lambda: '')() == 'skin.bobbi.cinema':
-            from lib.utils.kodi.directory_focus import finish_results
-            listing.finish(listing.active(), completion=lambda: finish_results(handle, empty_state='unavailable'))
+            listing.finish(listing.active(), completion=partial(finish_cards, empty_state='unavailable'))
             return True
         # Kodi discards a failed directory and can expose its generic video
         # root. Return an explicitly failed, non-playable retry row instead:
@@ -901,11 +907,7 @@ def _render_directory(data, item_builder, category_label, content_type, next_act
             )
             target = (_build_url('bobbi_retry_rail', rail=rail) if rail
                       else _build_url(retry_action, **retry_params))
-            def finish_retry():
-                from lib.utils.kodi.directory_focus import finish_results
-                return finish_results(handle)
-
-            if listing.publish([(target, retry, not bool(rail))], completion=finish_retry if search else None):
+            if listing.publish([(target, retry, not bool(rail))], completion=finish_cards):
                 kodilog("AM6B directory provider unavailable; retry row retained", xbmc.LOGWARNING)
         else:
             listing.finish()
@@ -943,11 +945,9 @@ def _render_directory(data, item_builder, category_label, content_type, next_act
         if next_action and total_pages > page and not rail:
             _add_next_item(directory_items, next_action, page, **(next_params or {}))
 
-        def finish_search():
-            from lib.utils.kodi.directory_focus import finish_results
-            return finish_results(handle, empty_state='' if directory_items else 'online')
-
-        if listing.publish(directory_items, completion=finish_search if search else None) and listing.active():
+        if search and not directory_items:
+            finish_cards = partial(finish_cards, empty_state='online')
+        if listing.publish(directory_items, completion=finish_cards) and listing.active():
             from lib.clients.tmdb.frontend_metadata import flush
             flush()
             if listing.active():

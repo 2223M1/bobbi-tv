@@ -169,6 +169,14 @@ def _play(dialog, kind, address, binding):
                 control('cancel')
 
 
+def add_source(params):
+    """Give an empty Home card the same local picker as Setup, without a second script."""
+    if set(params) - {'action'}:
+        return False
+    from bobbi_platform.library_ui import manage_outcome
+    return manage_outcome(add_only=True)
+
+
 def open_keyboard(params):
     """An action-only route for TV, Yatse and Kodi Remote. Never accept URL parameters."""
     if set(params) - {'action'}:

@@ -275,13 +275,19 @@ def _render_listing(params, listing):
         page_cards.pop()
     directory_items = []
     if not page_cards and (unavailable or rail or preview):
-        row = _resume_status('error' if unavailable else 'empty')
+        server = listing.server.outcome if listing.server is not None else None
+        state = 'error' if unavailable or server == 'unavailable' else 'empty'
+        url, card, _ = _resume_status(state)
         if rail:
-            if unavailable or (listing.server is not None and listing.server.outcome in ('cold', 'unavailable')):
-                row = (build_url('bobbi_retry_rail', rail='continue_watching'), row[1], False)
+            # A cold server has not answered yet. Never invite the user to add
+            # another source on the strength of an unfinished or failed read.
+            if state == 'error' or server == 'cold':
+                card.setProperty('Bobbi.Resume.Action', 'retry')
+                url = build_url('bobbi_retry_rail', rail='continue_watching')
             else:
-                row = (build_url('am6b_streaming_catalog', section='movie', page=1), row[1], True)
-        directory_items.append(row)
+                card.setProperty('Bobbi.Resume.Action', 'add')
+                url = build_url('bobbi_add_source')
+        directory_items.append((url, card, False))
 
     for entry, link in page_cards:
         if listing.stopped():
@@ -295,6 +301,8 @@ def _render_listing(params, listing):
             unavailable.setProperty('IsPlayable', 'false')
             unavailable.setProperty('Bobbi.Resume.State', 'error')
             unavailable.setProperty('Bobbi.Rail.State', 'error')
+            if rail:
+                unavailable.setProperty('Bobbi.Resume.Action', 'retry')
             directory_items.append((build_url('bobbi_retry_rail', rail='continue_watching')
                                     if rail else '', unavailable, False))
             continue

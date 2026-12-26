@@ -1,4 +1,4 @@
-"""One-shot focus for search results, seasons and episodes."""
+"""One-shot focus for foreground video directories."""
 
 
 def finish_results(handle, *, empty_state='', cache_to_disc=False):

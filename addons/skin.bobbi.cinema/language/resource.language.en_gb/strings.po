@@ -2470,3 +2470,7 @@ msgstr ""
 msgctxt "#31995"
 msgid "Show"
 msgstr ""
+
+msgctxt "#31996"
+msgid "Press OK to add a cloud drive, media server, local folder or USB drive"
+msgstr ""

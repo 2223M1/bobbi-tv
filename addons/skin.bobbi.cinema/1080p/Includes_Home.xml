@@ -994,7 +994,9 @@
           <texturefocus>bobbi/glass/hero-play-pill.png</texturefocus>
           <texturenofocus colordiffuse="EBFFFFFF">bobbi/glass/hero-play-pill.png</texturenofocus>
           <include content="Lift"><param name="zoom">104</param></include>
-          <onleft>9701</onleft><onright>9682</onright><onup>9701</onup><onback>9701</onback>
+          <onleft>9701</onleft><onright condition="!$EXP[BobbiHeroStatus]">9682</onright>
+          <onright condition="$EXP[BobbiHeroStatus]">SetFocus($VAR[HomeContentFocus])</onright>
+          <onup>9701</onup><onback>9701</onback>
           <ondown>SetFocus($VAR[HomeContentFocus])</ondown>
           <onclick>SetFocus($VAR[HomeContentFocus])</onclick><onclick>Action(Select)</onclick>
         </control>
@@ -1004,7 +1006,7 @@
           <orientation>horizontal</orientation><align>center</align><itemgap>12</itemgap>
           <control type="image">
             <width>28</width><height>74</height><aspectratio>keep</aspectratio>
-            <texture colordiffuse="FF0D0D0F">bobbi/glass/icons/play.png</texture>
+            <texture colordiffuse="FF0D0D0F">$VAR[HeroActionIcon]</texture>
           </control>
           <control type="label">
             <width min="1" max="170">auto</width><height>74</height>
@@ -1012,41 +1014,44 @@
             <aligny>center</aligny><textcolor>FF0D0D0F</textcolor>
           </control>
         </control>
-        <include content="HeroRoundAction">
-          <param name="id">9682</param><param name="x">324</param>
-          <param name="prev">9681</param><param name="next">9683</param>
-          <param name="icon">list-bullet</param><param name="label">$LOCALIZE[31733]</param>
-          <param name="action">ContextMenu</param>
-        </include>
-        <include content="HeroRoundAction">
-          <param name="id">9683</param><param name="x">413</param>
-          <param name="prev">9682</param><param name="next">9684</param>
-          <param name="icon">info</param><param name="label">$LOCALIZE[31033]</param>
-          <param name="action">Info</param>
-        </include>
-        <control type="button" id="9684">
-          <left>493</left><top>574</top><width>66</width><height>66</height>
-          <label>$LOCALIZE[31739]</label><textcolor>00FFFFFF</textcolor><focusedcolor>00FFFFFF</focusedcolor>
-          <texturefocus colordiffuse="focus">bobbi/glass/circle-128.png</texturefocus>
-          <texturenofocus>-</texturenofocus>
-          <onleft>9683</onleft><onright>noop</onright><onup>9701</onup><onback>9701</onback>
-          <ondown>SetFocus($VAR[HomeContentFocus])</ondown>
-          <onclick>SetFocus($VAR[HomeContentFocus])</onclick><onclick>Action(Right)</onclick>
-          <onclick>SetFocus(9681)</onclick>
+        <control type="group">
+          <visible>!$EXP[BobbiHeroStatus]</visible>
+          <include content="HeroRoundAction">
+            <param name="id">9682</param><param name="x">324</param>
+            <param name="prev">9681</param><param name="next">9683</param>
+            <param name="icon">list-bullet</param><param name="label">$LOCALIZE[31733]</param>
+            <param name="action">ContextMenu</param>
+          </include>
+          <include content="HeroRoundAction">
+            <param name="id">9683</param><param name="x">413</param>
+            <param name="prev">9682</param><param name="next">9684</param>
+            <param name="icon">info</param><param name="label">$LOCALIZE[31033]</param>
+            <param name="action">Info</param>
+          </include>
+          <control type="button" id="9684">
+            <left>493</left><top>574</top><width>66</width><height>66</height>
+            <label>$LOCALIZE[31739]</label><textcolor>00FFFFFF</textcolor><focusedcolor>00FFFFFF</focusedcolor>
+            <texturefocus colordiffuse="focus">bobbi/glass/circle-128.png</texturefocus>
+            <texturenofocus>-</texturenofocus>
+            <onleft>9683</onleft><onright>noop</onright><onup>9701</onup><onback>9701</onback>
+            <ondown>SetFocus($VAR[HomeContentFocus])</ondown>
+            <onclick>SetFocus($VAR[HomeContentFocus])</onclick><onclick>Action(Right)</onclick>
+            <onclick>SetFocus(9681)</onclick>
+          </control>
+          <control type="image">
+            <left>513</left><top>594</top><width>26</width><height>26</height>
+            <texture colordiffuse="F5FFFFFF">bobbi/glass/icons/chevron-right.png</texture>
+            <visible>!Control.HasFocus(9684)</visible>
+          </control>
+          <control type="image">
+            <left>513</left><top>594</top><width>26</width><height>26</height>
+            <texture colordiffuse="on_focus">bobbi/glass/icons/chevron-right.png</texture>
+            <visible>Control.HasFocus(9684)</visible>
+          </control>
+          <include content="HeroActionHint"><param name="id">9682</param><param name="x">267</param></include>
+          <include content="HeroActionHint"><param name="id">9683</param><param name="x">356</param></include>
+          <include content="HeroActionHint"><param name="id">9684</param><param name="x">436</param></include>
         </control>
-        <control type="image">
-          <left>513</left><top>594</top><width>26</width><height>26</height>
-          <texture colordiffuse="F5FFFFFF">bobbi/glass/icons/chevron-right.png</texture>
-          <visible>!Control.HasFocus(9684)</visible>
-        </control>
-        <control type="image">
-          <left>513</left><top>594</top><width>26</width><height>26</height>
-          <texture colordiffuse="on_focus">bobbi/glass/icons/chevron-right.png</texture>
-          <visible>Control.HasFocus(9684)</visible>
-        </control>
-        <include content="HeroActionHint"><param name="id">9682</param><param name="x">267</param></include>
-        <include content="HeroActionHint"><param name="id">9683</param><param name="x">356</param></include>
-        <include content="HeroActionHint"><param name="id">9684</param><param name="x">436</param></include>
       </control>
       <control type="group">
         <include content="HomeStageOffset"><param name="y">166</param></include>

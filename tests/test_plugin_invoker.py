@@ -53,6 +53,7 @@ class Host:
         self.root, self.profile, self.locale = root, 'A', 'zh-CN'
         self.settings, self.home, self.played = {}, {}, []
         self.input, self.prompts, self.closed = '', [], []
+        self.directory = {}
         self.modal, self.commands = ignore, []
         self.main = {'__name__': '__main__', '__file__': str(SCRIPT)}
         sys.path[:0] = [str(PLUGIN), *(str(p) for p in ADDONS.glob('script.module.bobbi.*/lib'))]
@@ -106,7 +107,7 @@ class Host:
                                     Dialog=lambda: SimpleNamespace(ok=ignore), DialogProgress=progress),
             xbmcvfs=SimpleNamespace(translatePath=translate, File=object, listdir=lambda _: ([], []),
                                    delete=ignore, mkdirs=lambda p: Path(p).mkdir(parents=True, exist_ok=True)),
-            xbmcplugin=SimpleNamespace(setContent=ignore, setProperty=ignore, addDirectoryItem=ignore,
+            xbmcplugin=SimpleNamespace(setContent=ignore, setProperty=lambda h, k, v: self.directory.update({k:v}), addDirectoryItem=ignore,
                                        setPluginCategory=lambda *_: self.callback(), setResolvedUrl=ignore,
                                        addDirectoryItems=self.add, endOfDirectory=self.end),
         )
@@ -128,6 +129,7 @@ class Host:
         fn()
 
     def invoke(self, query='', *, handle=1, before=ignore):
+        self.directory.clear()
         self.handle, self.rows, self.ended, self.before = handle, [], [], before
         sys.argv = ['plugin://plugin.video.bobbi/', str(handle), '?' + query if query else '', 'resume:false']
         hooks = tuple(sys.meta_path)
@@ -168,7 +170,9 @@ def pages(host):
         labels = host.invoke(WALL, handle=handle, before=host.seed_wall if handle != 83 else ignore)
         assert len(labels) == 21 and labels[0] == profile + ' Movie 1'
         assert parse_qs(urlsplit(host.rows[-1][0]).query)['page'] == ['2']
-        assert host.ended == [{'succeeded': True, 'cacheToDisc': False}]
+        assert 'Bobbi.FirstCard' in host.directory
+        assert 'Bobbi.Search.State' not in host.directory
+        assert host.ended == [{'cacheToDisc': False}]
         assert host.invoke(SEARCH, handle=handle)[:20] == labels[:20]
         assert len(host.ended) == 1
         host.input = 'first' if handle == 31 else ''
