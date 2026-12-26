@@ -202,4 +202,4 @@ def test_first_home_waits_for_the_local_reader_with_a_bounded_fallback():
     timers = ET.parse(ROOT / 'addons/skin.bobbi.cinema/1080p/Timers.xml')
     timer = next(t for t in timers.iter('timer') if t.findtext('name') == 'bobbi_shelf_start')
     assert 'Skin.TimerElapsedSecs(bobbi_shelf_start),3' in timer.findtext('stop')
-    assert timer.findtext('onstop') == 'ClearProperty(Bobbi.Home.Starting,home)'
+    assert timer.findtext('onstop') == 'SetProperty(Bobbi.Home.Ready,true,home)'

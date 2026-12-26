@@ -30,18 +30,8 @@ def _cmd(action, **params):
 
 
 def search_menu(title):
-    # The directory render is offline/O(1) per card. Discovery occurs only after an explicit click.
-    if not valid_title(title):
-        return []
-    return [(_text(91879), _cmd('bobbi_plugin_search', title=title.strip()))]
-
-
-def attach_search(item, title):
-    add_menu = getattr(item, 'addContextMenuItems', None)
-    if callable(add_menu):
-        entries = search_menu(title)
-        if entries:
-            add_menu(entries)
+    from lib import catalog_cards
+    return catalog_cards.search_menu(catalog_cards.search_title(title), _text(91879))
 
 
 def listing(params):

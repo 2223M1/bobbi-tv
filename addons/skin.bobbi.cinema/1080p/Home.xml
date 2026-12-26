@@ -6,7 +6,6 @@
   <onload condition="Skin.HasSetting(BobiNavTopBar)">Skin.SetBool(BobbiNavTopBar)</onload>
   <onload condition="Skin.HasSetting(BobiNavTopBar)">Skin.Reset(BobiNavTopBar)</onload>
   <onload>SetProperty(BobbiSection,home,Home)</onload>
-  <onload condition="String.IsEmpty(Window(Home).Property(Bobbi.Public.Visit))">SetProperty(Bobbi.Home.Starting,true,home)</onload>
   <include>PageOpen</include>
   <controls>
     <include>Canvas</include>
@@ -57,7 +56,7 @@
     </control>
     <!-- offline / all catalogue rails empty or hidden -->
     <control type="group">
-      <visible>!String.IsEqual(Window(Home).Property(Bobbi.Home.Starting),true) + !$EXP[BobbiHomeUpdating] + !$EXP[BobbiHomeHasItems]</visible>
+      <visible>String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),true) + !$EXP[BobbiHomeUpdating] + !$EXP[BobbiHomeHasItems]</visible>
       <!-- Keep the first action and its explanation clear of the open sidebar. -->
       <control type="image">
         <left>906</left><top>298</top><width>108</width><height>108</height>

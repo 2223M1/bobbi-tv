@@ -136,3 +136,9 @@ def test_live_preference_edit_cannot_hide_installed_plugins_or_local_search(tmp_
     rows.clear()
     ui.listing({'pins':'1'})
     assert rows == ['plugin://' + A + '/'] and p.all()[A] == (True, '/?q={title}')
+
+
+@pytest.mark.parametrize("text", ['abc&action=play', 'a"b', 'RunPlugin(other)', '%', 'a%2', 'x,y', 'x\n'])
+def test_cached_title_cannot_add_another_parameter_or_command(text):
+    from lib.catalog_cards import search_menu
+    assert not search_menu(text, 'Search')

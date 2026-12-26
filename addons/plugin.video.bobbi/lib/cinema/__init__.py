@@ -1,6 +1,5 @@
 """Legacy namespace bridge; implementations live only in bobbi_core."""
 import importlib
-from pathlib import Path
 import sys
 
 try:
@@ -10,6 +9,7 @@ except ModuleNotFoundError as error:
         raise
     # Kodi adds declared module dependencies. This exact sibling fallback also
     # supports repository tests and offline tools without importing Kodi.
+    from pathlib import Path
     _library = Path(__file__).resolve().parents[3] / 'script.module.bobbi.core/lib'
     if not (_library / 'bobbi_core/__init__.py').is_file():
         raise RuntimeError('AM6B shared core dependency is missing') from None

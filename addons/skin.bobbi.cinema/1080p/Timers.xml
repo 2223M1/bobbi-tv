@@ -4,9 +4,9 @@
        profile. A disabled or crashed service cannot strand an empty Home. -->
   <timer>
     <name>bobbi_shelf_start</name>
-    <start>String.IsEqual(Window(Home).Property(Bobbi.Home.Starting),true)</start>
-    <stop>!String.IsEqual(Window(Home).Property(Bobbi.Home.Starting),true) | Integer.IsGreaterOrEqual(Skin.TimerElapsedSecs(bobbi_shelf_start),3)</stop>
-    <onstop condition="String.IsEqual(Window(Home).Property(Bobbi.Home.Starting),true)">ClearProperty(Bobbi.Home.Starting,home)</onstop>
+    <start>Window.IsActive(home) + !String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),true)</start>
+    <stop>String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),true) | Integer.IsGreaterOrEqual(Skin.TimerElapsedSecs(bobbi_shelf_start),3)</stop>
+    <onstop condition="Window.IsActive(home) + !String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),true)">SetProperty(Bobbi.Home.Ready,true,home)</onstop>
   </timer>
   <!-- Kodi owns skin settings. Publish only the two edges, so its Python
        observer never needs the skin lock during a profile switch. -->

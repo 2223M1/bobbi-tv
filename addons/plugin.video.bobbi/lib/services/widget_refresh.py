@@ -364,7 +364,7 @@ class WidgetRefreshService:
 
     def _prime_shelves(self):
         from bobbi_core.rail_properties import RailProperties as Keys
-        if not self.seed_initial or not self.window or self.window.getProperty(Keys.STARTING) != 'true':
+        if not self.seed_initial or not self.window or self.window.getProperty(Keys.READY) == 'true':
             return
         visit = self.window.getProperty(Keys.PUBLIC_VISIT)
         root = getattr(self.host, 'plugin_root', None)
@@ -375,7 +375,7 @@ class WidgetRefreshService:
                 prime_public_shelves(self.window, self.monitor)
         finally:
             if not self.stop.is_set() and self.window.getProperty(Keys.PUBLIC_VISIT) == visit:
-                self.window.setProperty(Keys.STARTING, '')
+                self.window.setProperty(Keys.READY, 'true')
 
     def run(self):
         from bobbi_core.ui_properties import ServiceProperties

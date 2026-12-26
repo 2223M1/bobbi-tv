@@ -512,7 +512,7 @@ def hydrate_am6b_anime_search(params):
 
 def _wall_card(result, identifier, mode, titles, kind, *, localized=False, cards=None):
     """Publish public metadata only. Artwork endpoints and actions belong to the new visit."""
-    from lib.catalog_cards import wall_row
+    from lib.catalog_cards import wall_row, search_title
     from lib.clients.tmdb.frontend_metadata import describe
     movie = mode == 'movies'
     original = _am6b_value(result, 'original_title' if movie else 'original_name')
@@ -526,7 +526,7 @@ def _wall_card(result, identifier, mode, titles, kind, *, localized=False, cards
     display = describe(identifier, mode, data, titles)
     if not display['id']:
         return None
-    display.update(query=title, media=kind, pending=localized and not titles.get('en'),
+    display.update(query=title, search=search_title(title), media=kind, pending=localized and not titles.get('en'),
                    secondary=original if not localized and original != title else '',
                    air_date=data['release_date' if movie else 'first_air_date'] or '', cover=None)
     if not movie:
@@ -732,11 +732,11 @@ def _foreground(*, rail=False):
     try:
         binding = ProfileBinding()
     except (OSError, RuntimeError, ValueError):
-        listing = _delivery(handle, lambda: False, lambda: True)
+        listing = _delivery(xbmcplugin, handle, lambda: False, lambda: True)
         listing.finish()
         yield listing
         return
-    listing = _delivery(handle, binding.is_current, _search_cancelled(), probe=not rail)
+    listing = _delivery(xbmcplugin, handle, binding.is_current, _search_cancelled(), probe=not rail)
     try:
         with cache_profile(binding):
             yield listing
@@ -750,7 +750,7 @@ def _foreground(*, rail=False):
 def _render_directory(data, item_builder, category_label, content_type, next_action=None, page=1, next_params=None,
                       rail='', prompted=False, *, listing=None, preview=None):
     handle = _plugin_handle()
-    listing = listing or _delivery(handle, lambda: True, lambda: False)
+    listing = listing or _delivery(xbmcplugin, handle, lambda: True, lambda: False)
     if listing.cancelled(boundary=True):
         listing.finish()
         return True

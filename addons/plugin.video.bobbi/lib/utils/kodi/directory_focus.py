@@ -1,7 +1,7 @@
 """One-shot focus for foreground video directories."""
 
 
-def finish_results(handle, *, empty_state='', cache_to_disc=False):
+def mark_results(handle, *, empty_state=''):
     """Hand off once. Kodi may already be closing this script when the panel becomes visible."""
     import xbmc
     import xbmcplugin
@@ -12,11 +12,15 @@ def finish_results(handle, *, empty_state='', cache_to_disc=False):
             setter(handle, 'Bobbi.Search.State', empty_state)
         if getattr(xbmc, 'getSkinDir', lambda: '')() == 'skin.bobbi.cinema':
             setter(handle, 'Bobbi.FirstCard', urandom(16).hex())
+
+
+def finish_results(handle, *, empty_state='', cache_to_disc=False):
+    import xbmcplugin
+    mark_results(handle, empty_state=empty_state)
     return xbmcplugin.endOfDirectory(handle, cacheToDisc=cache_to_disc)
 
 
-def delivery(handle, current, stopped, *, probe=False):
-    import xbmcplugin
+def delivery(xbmcplugin, handle, current, stopped, *, probe=False):
     from bobbi_platform.directory import DirectoryDelivery
     return DirectoryDelivery(
         lambda rows: xbmcplugin.addDirectoryItems(handle, rows),

@@ -60,13 +60,31 @@ def paint(item, display):
         tag.setRating(float(display['score']), votes=display['votes'] or 0)
 
 
+def search_title(title):
+    from urllib.parse import quote_plus
+    from lib.cinema.video_addons import valid_title
+    return quote_plus(title.strip()) if valid_title(title) else ''
+
+
+def search_menu(component, label):
+    # Home is a public UI surface. Even a corrupt record can only supply an
+    # encoded title, never a command, plugin ID or another query parameter.
+    if component and re.fullmatch(r'(?:[A-Za-z0-9_.~+\-]|%[0-9A-F]{2}){1,1024}', component):
+        return [(label, f'RunPlugin("{BASE}action=bobbi_plugin_search&title={component}")')]
+    return []
+
+
 def wall_row(display, make_item):
     """Build fresh controls and resolve artwork at display time for the current Kodi visit."""
     from bobbi_core.artwork import poster_art
-    from lib.cinema.companion_search import attach_search
     kind, identifier = display['kind'], display['id']
     item = make_item(label=display['query'], offscreen=True)
-    attach_search(item, display['query'])
+    if display['search'] and hasattr(item, 'addContextMenuItems'):
+        import xbmcaddon
+        label = xbmcaddon.Addon('plugin.video.bobbi').getLocalizedString(91879)
+        entries = search_menu(display['search'], label)
+        if entries:
+            item.addContextMenuItems(entries)
     item.setContentLookup(False)
     item.setProperty('AM6B.Media.kind', display['media'])
     if display['pending']:

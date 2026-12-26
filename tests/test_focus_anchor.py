@@ -162,7 +162,7 @@ def test_shutdown_revokes_account_without_reentering_skin_settings(lifecycle, mo
 
 
 def test_first_lazy_grant_reveals_active_cards_without_refetching_all_three_rows(focus):
-    props = {'Bobbi.Home.Starting': 'true'}
+    props = {}
     w = SimpleNamespace(getProperty=lambda k: props.get(k, ''), setProperty=props.__setitem__)
     host = SimpleNamespace(accounts=Accounts({}, legacy=True), pans=None)
     home = focus.HomeRailLifecycle(host, w)

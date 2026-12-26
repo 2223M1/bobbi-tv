@@ -2,9 +2,9 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 import json
-from pathlib import Path
+import os
 import re
-from urllib.parse import urlsplit
+import stat
 
 ART = re.compile(r'/t/p/(original|[wh][1-9][0-9]{1,3})/([A-Za-z0-9_-]{1,128}\.(?:jpg|jpeg|png|webp))')
 _presentation = ContextVar('bobbi_artwork_presentation', default=None)
@@ -36,7 +36,7 @@ def _endpoint(root):
     try:
         if root is None:
             return None  # Pure presentation does not discover a runtime profile.
-        config = _configuration(Path(root) / 'image-runtime.json')
+        config = _configuration(os.path.join(root, 'image-runtime.json'))
         if config is not None:
             return 'http://127.0.0.1:{}/art/{}/'.format(config['port'], config['token'])
     except (OSError, ValueError, TypeError, ImportError):
@@ -62,9 +62,16 @@ def _presentation_endpoint(root):
 
 def _configuration(location):
     try:
-        if location.is_symlink() or location.stat().st_size > 512:
+        source = os.lstat(location)
+        if not stat.S_ISREG(source.st_mode) or source.st_size > 512:
             return None
-        config = json.loads(location.read_text(encoding='utf-8'))
+        with open(location, 'rb') as file:
+            if not os.path.samestat(source, os.fstat(file.fileno())):
+                return None
+            raw = file.read(513)
+        if len(raw) > 512:
+            return None
+        config = json.loads(raw)
         if (set(config) == {'port', 'token'} and type(config['port']) is int
                 and 1024 <= config['port'] <= 65535 and isinstance(config['token'], str)
                 and re.fullmatch('[a-f0-9]{64}', config['token'])):
@@ -80,6 +87,7 @@ def image_path(value, size=None):
     if value.startswith('/') and not value.startswith('//'):
         path = '/t/p/' + (size or 'original') + value
     else:
+        from urllib.parse import urlsplit
         parts = urlsplit(value)
         if (parts.scheme not in ('http', 'https') or parts.hostname != 'image.tmdb.org'
                 or parts.port not in (None, 80, 443) or parts.username or parts.password
@@ -99,6 +107,9 @@ def _public_path(value, size):
     try:
         # Rebind old presentation-only local URLs when rendering stored resume
         # metadata. This permits only our exact public TMDb image path grammar.
+        if value.startswith('/'):
+            return image_path(value, size)
+        from urllib.parse import urlsplit
         parsed = urlsplit(value)
         if (parsed.scheme == 'http' and parsed.hostname == '127.0.0.1'
                 and not parsed.query and not parsed.fragment and not parsed.username

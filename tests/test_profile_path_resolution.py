@@ -50,7 +50,12 @@ def measure(monkeypatch):
 def test_default_capture_and_live_checks_halve_real_resolution_work(mapping, measure, record_testsuite_property):
     binding, capture = measure(paths.ProfileBinding)
     assert mapping.calls == list(paths.ProfileBinding.ADDONS) * 2
-    assert capture['resolve'] == 4
+    if os.name == 'posix':
+        visible = {p for root in mapping.roots.values() for p in (*root.parents, root) if p.parent != p}
+        assert capture['resolve'] == 0 and capture['lstat'] == 2 * len(visible)
+    else:
+        assert capture['resolve'] == 4
+    assert binding.root_name() == os.fspath(mapping.roots[paths.ProfileBinding.ADDONS[0]])
     # Explicitly supplying the public canonical resolver reproduces the old
     # default's two real resolve passes; no filesystem operation is stubbed.
     legacy, legacy_capture = measure(lambda: paths.ProfileBinding(paths.profile_root))

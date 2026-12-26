@@ -1,6 +1,5 @@
 """Resolve per-device profile paths; never assume CE /storage on Android."""
 import os
-from pathlib import Path
 from stat import S_ISLNK
 
 
@@ -16,8 +15,8 @@ def _translated_profile_root(addon_id):
     if (type(addon_id) is not str or not addon_id.startswith(('script.', 'plugin.'))
             or 'bobbi' not in addon_id.split('.') or '/' in addon_id or '\\' in addon_id):
         raise ValueError('bobbi addon profile required')
-    root = Path(xbmcvfs.translatePath('special://profile/addon_data/' + addon_id))
-    if not root.is_absolute():
+    root = xbmcvfs.translatePath('special://profile/addon_data/' + addon_id)
+    if not isinstance(root, str) or not os.path.isabs(root):
         raise ValueError('Absolute profile path required')
     return root
 
@@ -25,6 +24,7 @@ def _translated_profile_root(addon_id):
 def installation_root():
     """Kodi shares installed add-ons and their recovery journal across profiles."""
     import xbmcvfs
+    from pathlib import Path
     work = Path(xbmcvfs.translatePath('special://masterprofile/addon_data/script.bobbi.start'))
     if not work.is_absolute():
         raise ValueError('Absolute installation path required')
@@ -33,7 +33,11 @@ def installation_root():
 
 def profile_root(addon_id='script.module.bobbi.platform'):
     """Read the current Kodi ownership boundary without creating directories."""
-    return _translated_profile_root(addon_id).resolve()
+    from pathlib import Path
+    root = Path(_translated_profile_root(addon_id))
+    if not root.is_absolute():
+        raise ValueError('Absolute profile path required')
+    return root.resolve()
 
 
 def profile(addon_id='script.module.bobbi.platform', name=''):
@@ -45,6 +49,13 @@ def profile(addon_id='script.module.bobbi.platform', name=''):
     return target
 
 
+def _ancestors(path):
+    parent = os.path.dirname(path)
+    if parent != path:
+        yield from _ancestors(parent)
+        yield path
+
+
 class ProfileBinding:
     """One instance's captured roots; a switch requires closing that instance.
 
@@ -54,19 +65,22 @@ class ProfileBinding:
     ADDONS = ('script.module.bobbi.platform', 'plugin.video.bobbi')
 
     def __init__(self, resolver=None):
-        # _read canonicalizes both default and injected roots exactly once.
         self._resolver = resolver or _translated_profile_root
         self._components = ()
-        self._roots = self._read()
-        # Refuse a capture spanning a profile change between the two roots.
-        if self._roots != self._read():
+        names = self._names()
+        if resolver is None and os.name == 'posix' and all(
+                s == os.path.normpath(s) and not s.startswith('//') for s in names):
+            # Kodi normally maps the two roots to absolute siblings. Inspect
+            # every path component on *each* observation, shared parents once.
+            self._components = tuple(dict.fromkeys(p for root in names for p in _ancestors(root)))
+        self._names_at_capture = names
+        self._roots = self._canonical(names)
+        if self._roots != self._canonical(self._names()):
             raise ValueError('PROFILE_CHANGED')
         self._revoked = False
-        if resolver is None and os.name == 'posix':
-            # Keep names only. Never cache lstat results or profile validity.
-            self._components = tuple(dict.fromkeys(
-                str(part) for root in self._roots for part in (*reversed(root.parents), root)
-                if part.parent != part))
+
+    def _names(self):
+        return tuple(os.fspath(self._resolver(addon)) for addon in self.ADDONS)
 
     def _no_symlinks(self):
         for part in self._components:
@@ -77,21 +91,26 @@ class ProfileBinding:
                 continue  # A profile may not have created both addon directories yet.
         return True
 
-    def _read(self):
-        roots = tuple(Path(self._resolver(addon_id)) for addon_id in self.ADDONS)
-        # Kodi normally returns canonical siblings. Recheck both translations
-        # and every path component, sharing the common prefix once per call.
-        if self._components and roots == self._roots and self._no_symlinks():
-            return self._roots
+    def _canonical(self, names):
+        if self._components and names == self._names_at_capture and self._no_symlinks():
+            return names
+        # Noncanonical spellings and live aliases need full resolution,
+        # including loop detection. Never compare a symlink by text alone.
+        from pathlib import Path
+        roots = tuple(map(Path, names))
         if any(not root.is_absolute() for root in roots):
             raise ValueError('Absolute profile path required')
-        return tuple(root.resolve() for root in roots)
+        return tuple(str(root.resolve()) for root in roots)
 
-    def root(self, addon_id='script.module.bobbi.platform'):
+    def root_name(self, addon_id='script.module.bobbi.platform'):
         try:
             return self._roots[self.ADDONS.index(addon_id)]
         except ValueError:
             raise ValueError('Profile root not captured') from None
+
+    def root(self, addon_id='script.module.bobbi.platform'):
+        from pathlib import Path
+        return Path(self.root_name(addon_id))
 
     def is_current(self):
         # Once observed revoked, A -> B -> A cannot revive A's old leases,
@@ -101,9 +120,9 @@ class ProfileBinding:
         # Kodi can change profiles while constructing a ListItem, servicing a
         # callback or waiting on IO, all within a single resident iteration.
         try:
-            if self._read() != self._roots:
+            if self._canonical(self._names()) != self._roots:
                 self._revoked = True
-        except (OSError, ValueError, RuntimeError):
+        except (OSError, TypeError, ValueError, RuntimeError):
             self._revoked = True
         return not self._revoked
 

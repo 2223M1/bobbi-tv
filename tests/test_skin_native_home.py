@@ -27,12 +27,13 @@ def _expressions():
     }
 
 
-def matches(expression, populated=(), focus=0, remembered=0, updating=(), hidden=(), slots=None, position=0, ranks=None):
+def matches(expression, populated=(), focus=0, remembered=0, updating=(), hidden=(), slots=None, position=0, ranks=None, ready=True):
     """Evaluate only the skin's navigation predicates, not Kodi presentation state."""
     if expression is None:
         return True
     exprs = _expressions()
     slots = slots or {}
+    expression = expression.replace("String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),true)", str(ready))
     while '$EXP[' in expression:
         expression = re.sub(
             r'\$EXP\[([^]]+)\]',
@@ -133,6 +134,7 @@ def test_home_empty_state_is_not_loading_and_offers_a_real_destination():
                  if group.find("control[@id='9870']") is not None)
     visible = state.findtext('visible')
     assert matches(visible)
+    assert not matches(visible, ready=False)
     assert not matches(visible, updating=(9810,))
     assert not matches(visible, populated=(9840,))
     button = state.find("control[@id='9870']")

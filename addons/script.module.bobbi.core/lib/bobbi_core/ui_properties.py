@@ -215,7 +215,7 @@ _ALL_DESCRIPTORS: Tuple[HomePropertyKey, ...] = (
     HomePropertyKey(GlassProperties.STATE, "glass", transient=True, description="Liquid Glass runtime state"),
     HomePropertyKey(GlassProperties.STATE_LABEL, "glass", transient=True, description="Liquid Glass localized state label"),
     # Rail
-    HomePropertyKey(RailProperties.STARTING, "rail", transient=True, description="Hold providers during first local read"),
+    HomePropertyKey(RailProperties.READY, "rail", transient=True, description="Initial local shelf read has finished"),
     HomePropertyKey(RailProperties.PUBLIC_VISIT, "rail", transient=True, description="Public artwork visit"),
     HomePropertyKey(RailProperties.PUBLIC_PREFIX, "rail", transient=True, is_prefix=True, description="Public shelf display fields"),
     HomePropertyKey(RailProperties.STATE, "rail", transient=True, description="Active rail loading/error state"),

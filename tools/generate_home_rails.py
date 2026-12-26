@@ -399,7 +399,7 @@ def render(spec, title_source, *, root=ROOT):
             feed = ET.SubElement(doc, 'variable', name=name)
             key = rail['key']
             revision = f'&rail={key}&revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.{key})]'
-            ready = '!String.IsEqual(Window(Home).Property(Bobbi.Home.Starting),true) + '
+            ready = 'String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),true) + '
             enabled = ready + _enabled(rail)
             if _pin(rail):
                 _pin_feeds(feed, rail, enabled, revision)

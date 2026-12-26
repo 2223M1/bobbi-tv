@@ -77,7 +77,7 @@ class Page:
         self.binding = ProfileBinding()
         self.monitor = monitor or xbmc.Monitor()
         import hashlib
-        self.profile = hashlib.sha256(os.fsencode(self.binding.root())).hexdigest()
+        self.profile = hashlib.sha256(os.fsencode(self.binding.root_name())).hexdigest()
         self.slot = Keys.PUBLIC_PREFIX + self.key
         self.stamp = self._stamp()
         self.cards = []
@@ -122,7 +122,7 @@ class Page:
             return
         from bobbi_core.artwork import image_batch
         from lib.catalog_cards import wall_row
-        with image_batch(self.binding.root(), is_current=self.binding.is_current):
+        with image_batch(self.binding.root_name(), is_current=self.binding.is_current):
             result = [wall_row(card, xbmcgui.ListItem) for card in cards]
         for _, item, _ in result:
             item.setProperty(Keys.STATE, 'ready')
@@ -183,7 +183,7 @@ def serve(argv):
     from lib.utils.kodi.directory_focus import delivery, finish_results
     import xbmcplugin
     handle = int(argv[1])
-    listing = delivery(handle, page.current, page.monitor.abortRequested, probe=not page.shelf)
+    listing = delivery(xbmcplugin, handle, page.current, page.monitor.abortRequested, probe=not page.shelf)
     if not listing.cancelled(boundary=True):
         xbmcplugin.setContent(handle, page.content)
         xbmcplugin.setPluginCategory(handle, page.label)

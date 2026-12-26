@@ -15,7 +15,7 @@ class RailProperties:
     PERSONAL_TAB = "BobbiPersonalTab"
     RESUME_WARM = "Bobbi.Rail.ResumeWarm"
     RESUME_BOOT = "Bobbi.Rail.ResumeBoot"
-    STARTING = "Bobbi.Home.Starting"
+    READY = "Bobbi.Home.Ready"
     PUBLIC_VISIT = "Bobbi.Public.Visit"
     PUBLIC_PREFIX = "Bobbi.Public.Wall."
 

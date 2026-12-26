@@ -509,7 +509,8 @@ def public_page(host):
     assert host.invoke(WALL) == first + ['下一页']
     assert host.directory['Bobbi.PublicPage'] == 'warm'
     visit = host.directory['Bobbi.FirstCard']
-    assert 'lib.clients.tmdb.anime_fast_catalog' not in host.imports
+    assert not host.imports.intersection({'lib.clients.tmdb.anime_fast_catalog', 'lib.cinema.video_addons',
+                                          'lib.cinema.companion_search'})
     assert host.rows[-1][0].endswith('catalog&section=movie&page=2')
     for (old, item, folder), (target, live, destination) in zip(original, host.rows):
         assert target == old and item is not live and folder == destination
