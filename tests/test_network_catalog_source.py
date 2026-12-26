@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 
-from bobbi_core import network_ref, typed_ref
+from bobbi_core import typed_ref
 from bobbi_core.library_contract import MAX_DIRECTORY_ITEMS
 from bobbi_platform.catalog_service import CatalogService
 from bobbi_platform.libraries import Registry, vfs_source
@@ -211,7 +211,7 @@ def test_metadata_change_requires_explicit_start_selection_not_exact_resume(netw
     claim = service.dispatch('catalog_network_claim', dict(ticket=ticket))
     assert claim['resume_supported'] is False
     current = service.index.trusted_mounted_file(authority, selected)
-    assert current['id'] == prior['id'] and not network_ref.same_observation(prior, current)
+    assert current['id'] == prior['id'] and not typed_ref.same_observation(prior, current)
     assert service.mounted.network_port.capabilities['strong_content_identity'] is False
 
 

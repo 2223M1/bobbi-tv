@@ -4,7 +4,7 @@ import pytest
 from test_media_library_index import scope, ref, insert
 from test_scan_source_ports import cd2, scan, query, movie
 from test_catalog_service import service as native_service, wait
-from bobbi_core import mounted_ref
+from bobbi_core import typed_ref
 from bobbi_core.media_library_index import MediaIndex, encode, REPLY_BYTES
 from bobbi_platform.catalog_service import source_list
 
@@ -131,7 +131,7 @@ def test_missing_and_reappearing_file_counts_do_not_invent_complete_scan(cd2):
     service.index.begin(task)
     service.index.finish(task, 'failed', 'CATALOG_RECHECK_INCOMPLETE')
     (media / 'Movie.mkv').write_bytes(b'newly returned movie')
-    fresh = mounted_ref.observed(authority, 'Movie.mkv', (media / 'Movie.mkv').stat())
+    fresh = typed_ref.observed(authority, 'Movie.mkv', (media / 'Movie.mkv').stat())
     service.index.observe_mounted(authority, fresh)
     recovered = service.index.source_observation(authority, source.id)
     assert (recovered['present_count'], recovered['absent_count']) == (2, 0)

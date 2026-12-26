@@ -15,7 +15,7 @@ from uuid import uuid4
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'addons/script.module.bobbi.core/lib'))
-from bobbi_core import mounted_ref
+from bobbi_core import typed_ref
 from bobbi_core.file_ref import PROVIDERS
 from bobbi_platform.catalog_service import CatalogService
 from bobbi_platform.libraries import Registry, vfs_source
@@ -203,7 +203,7 @@ def test_mounted_path_validation_does_not_extend_native_fileref(cd2):
     assert value['reference_kind'] == 'mounted_path'
     for relative in ('../private.mkv', '/etc/video.mkv', 'nested/../video.mkv', 'smb://secret/file.mkv', 'bad.strm|exec'):
         with pytest.raises(ValueError):
-            mounted_ref.validate(dict(value, relative=relative))
+            typed_ref.validate(dict(value, relative=relative))
     from bobbi_core.file_ref import validate
     with pytest.raises(ValueError):
         validate(value)
@@ -261,7 +261,7 @@ def test_bounded_large_directory_recheck_does_not_probe_unlimited_pages(cd2):
     with os.scandir(media) as entries:
         name = [entry.name for entry in entries if entry.is_file()][-1]
     authority = service.mounted.authority(source.id)
-    target = mounted_ref.observed(authority, name, (media / name).stat())
+    target = typed_ref.observed(authority, name, (media / name).stat())
     with pytest.raises(ValueError, match='RECHECK_INCOMPLETE'):
         prepare(cd2, target['id'])
     assert not service.mounted.tickets

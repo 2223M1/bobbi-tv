@@ -12,7 +12,7 @@ import stat
 from threading import Event
 import time
 
-from bobbi_core import mounted_ref, typed_ref
+from bobbi_core import typed_ref
 from bobbi_core.file_ref import from_selected
 from . import cd2_mounts
 from .libraries import Registry, joined_path, VIDEO_EXTENSIONS, MAX_DIRECTORY_ITEMS
@@ -42,7 +42,7 @@ def mount_records():
                 continue
             path = re.sub(r'\\(040|011|012|134)', lambda m: chr(int(m.group(1), 8)), fields[4])
             if path in allowed:
-                result.append(dict(path=path, generation=mounted_ref.digest(boot, before, after)))
+                result.append(dict(path=path, generation=typed_ref.digest(boot, before, after)))
         return tuple(result)
     except (OSError, UnicodeError, ValueError):
         return ()
@@ -159,7 +159,7 @@ class MountedPort:
                 not (source.location.startswith('/') or re.match(r'^[A-Za-z]:[/\\]', source.location))):
             raise ValueError('CATALOG_SOURCE_UNSUPPORTED')
         return dict(reference_kind='mounted_path', source_id=source.id,
-                    namespace=mounted_ref.digest('cd2', source.location), generation='')
+                    namespace=typed_ref.digest('cd2', source.location), generation='')
 
     def snapshot(self, expected):
         source = self.source(expected['source_id'])
@@ -176,7 +176,7 @@ class MountedPort:
         mounts = [row for row in mounts if root == row['path'] or root.startswith(row['path'].rstrip('/') + '/')]
         if mounts:
             mount = max(mounts, key=lambda row: len(row['path']))
-            current['generation'] = mounted_ref.digest(current['namespace'], mount['generation'])
+            current['generation'] = typed_ref.digest(current['namespace'], mount['generation'])
         return current
 
     def publish(self, expected, write):
@@ -224,7 +224,7 @@ class MountedPort:
         return source
 
     def path(self, source, relative):
-        mounted_ref.relative(relative, empty=True)
+        typed_ref.relative(relative, empty=True)
         target = native_path(joined_path(source, relative))
         root = os.path.realpath(native_path(source.location))
         # Reject symlinks at every level, including links which happen to point
@@ -372,7 +372,7 @@ class MountedSession:
                 raise ValueError('CATALOG_RECHECK_INCOMPLETE')
             name = entry.name.decode('utf-8') if isinstance(entry.name, bytes) else entry.name
             child = parent + '/' + name if parent else name
-            mounted_ref.relative(child)
+            typed_ref.relative(child)
             if entry.is_symlink():
                 raise ValueError('CATALOG_SOURCE_UNSUPPORTED')
             # Windows DirEntry.stat reports zero inode/device in CPython;

@@ -6,7 +6,7 @@ import pytest
 
 from test_media_library_index import scope, ref, insert, command, index
 from test_scan_source_ports import cd2, scan, query
-from bobbi_core import catalog_query, mounted_ref
+from bobbi_core import catalog_query, typed_ref
 from bobbi_core.media_library_index import MediaIndex
 
 
@@ -154,7 +154,7 @@ def test_real_schema5_records_upgrade_atomically_and_keep_receipts(tmp_path, mon
         namespace='e' * 64, generation='f' * 64)
     local_file = tmp_path / 'Local.mkv'
     local_file.write_bytes(b'local media fixture')
-    mounted_file = mounted_ref.observed(mounted_scope, local_file.name, local_file.stat())
+    mounted_file = typed_ref.observed(mounted_scope, local_file.name, local_file.stat())
     task = index.start(mounted_scope['source_id'], mounted_scope)
     index.begin(task)
     index.mounted_batch(task, [mounted_file], dict(page=1), 1)

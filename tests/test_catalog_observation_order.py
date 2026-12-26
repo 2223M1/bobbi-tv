@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 
 from test_scan_source_ports import cd2, movie, scan
-from bobbi_core import mounted_ref
+from bobbi_core import typed_ref
 
 
 def guards(index):
@@ -85,7 +85,7 @@ def test_point_guard_never_crosses_source_namespace_or_mount(cd2, mismatch):
     other = dict(authority, **{mismatch: 'f' * (32 if mismatch == 'source_id' else 64)})
     task = service.index.start(other['source_id'], other)
     service.index.begin(task)
-    reference = mounted_ref.observed(authority, 'Movie.mkv', (media / 'Movie.mkv').stat())
+    reference = typed_ref.observed(authority, 'Movie.mkv', (media / 'Movie.mkv').stat())
     service.index.observe_mounted(authority, reference)
     assert guards(service.index) == []
     service.index.finish(task, 'failed', 'FIXTURE')
@@ -117,7 +117,7 @@ def test_point_guard_and_final_cleanup_rollback_with_their_transactions(cd2):
     task = service.index.start(source.id, authority)
     service.index.begin(task)
     (media / 'Movie.mkv').write_bytes(b'new observation')
-    reference = mounted_ref.observed(authority, 'Movie.mkv', (media / 'Movie.mkv').stat())
+    reference = typed_ref.observed(authority, 'Movie.mkv', (media / 'Movie.mkv').stat())
     tables = ('memberships', 'typed_objects', 'typed_observations', 'catalog_rows', 'catalog_scope_revisions')
     def snapshot():
         return {table: [tuple(row) for row in service.index.db.execute('SELECT * FROM ' + table)] for table in tables}

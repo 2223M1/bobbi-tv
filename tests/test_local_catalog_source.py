@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 
-from bobbi_core import local_ref, mounted_ref, typed_ref
+from bobbi_core import typed_ref
 from bobbi_platform.catalog_service import CatalogService
 from bobbi_platform.libraries import Registry, vfs_source
 from bobbi_platform.scan_sources import LocalPort, MountedPort, MountedSession
@@ -101,16 +101,16 @@ def test_local_register_scan_review_work_version_exact_claim_and_no_cd2_identity
 def test_strict_local_reference_cannot_be_cast_to_mount_or_native(local):
     service, source, media, _ = local
     authority = service.mounted.authority(source.id, 'local_path')
-    reference = local_ref.observed(authority, 'Movie.mkv', (media / 'Movie.mkv').stat())
+    reference = typed_ref.observed(authority, 'Movie.mkv', (media / 'Movie.mkv').stat())
     assert typed_ref.validate(reference) == reference
     assert reference['root_signature']['inode'] == media.stat().st_ino
     with pytest.raises(ValueError):
-        mounted_ref.validate(reference)
+        typed_ref.validate(reference, kind='mounted_path')
     for patch in (dict(reference_kind='mounted_path'), dict(source_generation=''),
                   dict(root_signature={'inode': 1}), dict(relative='../Movie.mkv'),
                   dict(mount_generation='a' * 64), dict(signature={'device': True})):
         with pytest.raises(ValueError):
-            local_ref.validate(dict(reference, **patch))
+            typed_ref.validate(dict(reference, **patch))
     assert 'local_path' not in __import__('bobbi_core.file_ref', fromlist=['PROVIDERS']).PROVIDERS
 
 
@@ -213,3 +213,33 @@ def test_local_tv_exact_selection_reuses_resident_owner_and_standard_handoff(loc
     assert any(action == 'catalog_local_verify' for action, body in mounted_ui.calls)
     assert not any(action.startswith('catalog_mount_') for action, body in mounted_ui.calls)
     assert mounted_ui.plugin.resolved[-1][1] is True
+
+
+@pytest.mark.parametrize('kind', typed_ref.KINDS)
+def test_existing_path_ids_and_generation_evidence_stay_typed(tmp_path, kind):
+    path = tmp_path / '影片.mkv'
+    path.write_bytes(b'abc')
+    scope = dict(reference_kind=kind, source_id='a' * 32, namespace='b' * 64, generation='c' * 64)
+    if kind == 'local_path':
+        scope['root_signature'] = dict(device=3, inode=7)
+    stat = dict(size=3, modified='2026-12-24 15:05:06') if kind == 'network_path' else path.stat()
+    row = typed_ref.observed(scope, path.name, stat)
+    assert row['id'] == typed_ref.digest(kind, 1, scope['source_id'], scope['namespace'], path.name)
+    assert typed_ref.same_observation(row, typed_ref.validate(row, kind=kind))
+    for other in typed_ref.KINDS:
+        if other != kind:
+            with pytest.raises(ValueError, match='CATALOG_REFERENCE_INVALID'):
+                typed_ref.validate(row, kind=other)
+    generation = 'mount_generation' if kind == 'mounted_path' else 'source_generation'
+    assert not typed_ref.same_observation(row, dict(row, **{generation: 'd' * 64}))
+    for patch in (dict(id='d' * 64), dict(size=True), dict(parent='other'),
+                  dict(name='other.mkv'), dict(schema=True), dict(extra=True)):
+        with pytest.raises(ValueError):
+            typed_ref.validate(dict(row, **patch))
+    if kind == 'local_path':
+        scope['root_signature']['inode'] = 8
+        assert row['root_signature']['inode'] == 7
+    if kind != 'network_path':
+        copy = typed_ref.validate(row)
+        copy['signature']['inode'] += 1
+        assert not typed_ref.same_observation(row, copy)

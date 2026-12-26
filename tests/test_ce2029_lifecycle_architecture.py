@@ -6,7 +6,6 @@ No real device, network account, or native player is controlled by these tests.
 """
 from copy import deepcopy
 import importlib.util
-from pathlib import Path
 import socket
 import sys
 from threading import Event, Thread
@@ -16,7 +15,7 @@ import pytest
 
 from test_ce2029_lifecycle_audit import native_prepare
 from test_accounts import credential
-from bobbi_core import preparation_client, subtitle_lookup, subtitle_lookup_portable
+from bobbi_core import preparation_client, subtitle_lookup_portable
 import bobbi_platform.runtime as runtime
 
 
@@ -107,28 +106,13 @@ def test_status_absent_is_not_authority_to_submit_after_late_change(native_prepa
     assert not getattr(p.player, prefix + 'sent', False)
 
 
-def test_legacy_subtitle_import_is_exactly_the_portable_class():
-    assert subtitle_lookup.SubtitleLookup is subtitle_lookup_portable.SubtitleLookup
-
-
-def test_plugin_compatibility_import_keeps_the_same_portable_class(native_prepare, monkeypatch):
-    # Legacy lib.cinema.subtitle_lookup shim has been retired; callers use
-    # bobbi_core.subtitle_lookup / bobbi_core.subtitle_lookup_portable directly.
-    path = Path(__file__).resolve().parents[1] / 'addons/plugin.video.bobbi/lib/cinema/subtitle_lookup.py'
-    assert not path.exists()
-    assert subtitle_lookup.SubtitleLookup is subtitle_lookup_portable.SubtitleLookup
-
-
-@pytest.mark.parametrize('entry', ['legacy', 'portable'])
-def test_both_subtitle_imports_drain_worker_and_discard_late_success(entry):
+def test_subtitle_lookup_drains_worker_and_discards_late_success():
     began, release, closed = Event(), Event(), Event()
     def call(method, body, timeout):
         began.set()
         assert release.wait(2)
         return {'state': 'ready', 'request_id': body['request_id']}
-    cls = (subtitle_lookup.SubtitleLookup if entry == 'legacy'
-           else subtitle_lookup_portable.SubtitleLookup)
-    lookup = cls(call=call)
+    lookup = subtitle_lookup_portable.SubtitleLookup(call=call)
     closer = Thread(target=lambda: (lookup.close(), closed.set()), daemon=True)
     try:
         assert lookup.request({'request_id': 'A'}) == {'state': 'pending'}

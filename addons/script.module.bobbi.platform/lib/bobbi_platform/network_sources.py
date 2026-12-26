@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from threading import Event
 from urllib.parse import unquote, urlsplit
 
-from bobbi_core import network_ref, typed_ref
+from bobbi_core import typed_ref
 from bobbi_core.library_contract import SCHEMES, VIDEO_EXTENSIONS, MAX_DIRECTORY_ITEMS, joined_path
 from .libraries import Registry
 from .scan_sources import MountedPort
@@ -48,7 +48,7 @@ def network_listing(result, path, maximum=MAX_DIRECTORY_ITEMS):
         names.add(name)
         info = None
         if not folder and any(name.lower().endswith(ext) for ext in VIDEO_EXTENSIONS):
-            info = network_ref.metadata(row.get('size'), row.get('lastmodified'))
+            info = typed_ref.network_metadata(row.get('size'), row.get('lastmodified'))
         items.append(dict(name=name, directory=folder, metadata=info))
     return items
 
@@ -138,15 +138,15 @@ class NetworkPort(MountedPort):
         return self._lookup(authority, reference, check, allow_changed=False)
 
     def _lookup(self, authority, reference, check, allow_changed):
-        reference = network_ref.validate(reference)
+        reference = typed_ref.validate(reference, kind='network_path')
         if (reference['source_id'], reference['namespace']) != (authority['source_id'], authority['namespace']):
             raise ValueError('CATALOG_REFERENCE_INVALID')
         # Kodi supplies sibling metadata in the directory response. Validate
         # completeness/uniqueness for the entire bounded response before matching.
         for row in self.listing(authority, reference['parent'], MAX_DIRECTORY_ITEMS, check):
             if row['name'] == reference['name'] and row['metadata'] is not None:
-                current = network_ref.observed(authority, reference['relative'], row['metadata'])
-                if allow_changed or network_ref.same_observation(reference, current):
+                current = typed_ref.observed(authority, reference['relative'], row['metadata'])
+                if allow_changed or typed_ref.same_observation(reference, current):
                     return current
                 break
         raise ValueError('CATALOG_FILE_CHANGED')
@@ -182,7 +182,7 @@ class NetworkSession:
         for row in self.rows[self.offset:self.offset + 20]:
             child = parent + '/' + row['name'] if parent else row['name']
             rows.append(dict(directory=row['directory'], relative=child,
-                reference=network_ref.observed(self.authority, child, row['metadata'])
+                reference=typed_ref.observed(self.authority, child, row['metadata'])
                     if row['metadata'] is not None else None))
         self.offset += len(rows)
         self.items += len(rows)

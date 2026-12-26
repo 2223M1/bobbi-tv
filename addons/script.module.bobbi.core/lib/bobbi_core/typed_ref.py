@@ -1,8 +1,37 @@
-"""Strict dispatch for registered path observations, not a provider API."""
-from . import local_ref, mounted_ref, network_ref
-from .mounted_ref import digest, hexid, relative
+"""Registered paths have one identity and three distinct kinds of evidence.
+
+A path identifies a location within one registered root. File observations
+detect replacement, never grant playback or prove unchanged content.
+"""
+import hashlib
+import json
+import re
 
 KINDS = ('mounted_path', 'local_path', 'network_path')
+_COMMON = {'reference_kind', 'schema', 'id', 'source_id', 'namespace', 'relative', 'name', 'parent', 'size'}
+_FIELDS = {
+    'mounted_path': _COMMON | {'mount_generation', 'signature'},
+    'local_path': _COMMON | {'source_generation', 'signature', 'root_signature'},
+    'network_path': _COMMON | {'source_generation', 'modified'},
+}
+_ROOT_FIELDS = {'device', 'inode'}
+_STAT_FIELDS = _ROOT_FIELDS | {'mtime_ns', 'ctime_ns'}
+
+
+def digest(*parts):
+    return hashlib.sha256(json.dumps(parts, ensure_ascii=True, separators=(',', ':')).encode('ascii')).hexdigest()
+
+
+def hexid(value, length=64):
+    return type(value) is str and re.fullmatch('[0-9a-f]{%d}' % length, value) is not None
+
+
+def relative(value, empty=False):
+    if (type(value) is not str or len(value) > 4096 or not value and not empty or
+            any(ord(c) < 32 or ord(c) == 127 for c in value) or any(c in value for c in ('\\', ':', '|')) or
+            value and any(part in ('', '.', '..') for part in value.split('/'))):
+        raise ValueError('CATALOG_REFERENCE_INVALID')
+    return value
 
 
 def action_prefix(kind):
@@ -20,36 +49,85 @@ def request_scope(expected):
     return value
 
 
-def _format(value):
-    if type(value) is dict:
-        if value.get('reference_kind') == mounted_ref.KIND:
-            return mounted_ref
-        if value.get('reference_kind') == local_ref.KIND:
-            return local_ref
-        if value.get('reference_kind') == network_ref.KIND:
-            return network_ref
-    raise ValueError('CATALOG_REFERENCE_INVALID')
+def network_metadata(size, modified):
+    # Require an actual time, retaining server precision/timezone verbatim.
+    # Matching metadata does not establish unchanged bytes or exact resume.
+    if (type(size) is not int or not 0 < size <= 512 * 1024**3 or
+            type(modified) is not str or not re.fullmatch(
+                r'\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})?', modified)):
+        raise ValueError('CATALOG_NETWORK_METADATA_REQUIRED')
+    try:
+        from datetime import datetime
+        datetime.fromisoformat(modified.replace('Z', '+00:00'))
+    except ValueError:
+        raise ValueError('CATALOG_NETWORK_METADATA_REQUIRED') from None
+    return dict(size=size, modified=modified)
 
 
-def validate(reference):
-    return _format(reference).validate(reference)
+def _stat_fields(value, fields):
+    if type(value) is not dict or set(value) != fields or any(type(v) is not int or v < 0 for v in value.values()):
+        raise ValueError('CATALOG_REFERENCE_INVALID')
+    return dict(value)
+
+
+def _identity(kind, source_id, namespace, path):
+    return dict(id=digest(kind, 1, source_id, namespace, path),
+                name=path.rsplit('/', 1)[-1], parent=path.rpartition('/')[0])
+
+
+def _evidence(ref, kind):
+    generation = 'mount_generation' if kind == 'mounted_path' else 'source_generation'
+    if not hexid(ref[generation]):
+        raise ValueError('CATALOG_REFERENCE_INVALID')
+    if kind == 'network_path':
+        network_metadata(ref['size'], ref['modified'])
+    else:
+        if type(ref['size']) is not int or not 0 < ref['size'] <= 512 * 1024**3:
+            raise ValueError('CATALOG_REFERENCE_INVALID')
+        ref['signature'] = _stat_fields(ref['signature'], _STAT_FIELDS)
+        if kind == 'local_path':
+            ref['root_signature'] = _stat_fields(ref['root_signature'], _ROOT_FIELDS)
+    return ref
+
+
+def validate(reference, *, kind=None):
+    if type(reference) is not dict or reference.get('reference_kind') not in KINDS:
+        raise ValueError('CATALOG_REFERENCE_INVALID')
+    actual = reference['reference_kind']
+    if ((kind is not None and kind != actual) or set(reference) != _FIELDS[actual]
+            or type(reference['schema']) is not int or reference['schema'] != 1
+            or not hexid(reference['source_id'], 32) or not hexid(reference['namespace'])):
+        raise ValueError('CATALOG_REFERENCE_INVALID')
+    identity = _identity(actual, reference['source_id'], reference['namespace'], relative(reference['relative']))
+    if any(reference[k] != v for k, v in identity.items()):
+        raise ValueError('CATALOG_REFERENCE_INVALID')
+    return _evidence(dict(reference), actual)
 
 
 def observed(authority, path, stat):
-    scope_key(authority)
-    return _format(authority).observed(authority, path, stat)
+    kind, source, namespace = scope_key(authority)
+    path = relative(path)
+    ref = dict(reference_kind=kind, schema=1, source_id=source, namespace=namespace, relative=path,
+               **_identity(kind, source, namespace, path))
+    if kind == 'network_path':
+        ref.update(size=stat.get('size'), modified=stat.get('modified'))
+    else:
+        ref.update(size=stat.st_size, signature=dict(device=stat.st_dev, inode=stat.st_ino,
+                   mtime_ns=stat.st_mtime_ns, ctime_ns=stat.st_ctime_ns))
+        if kind == 'local_path':
+            ref['root_signature'] = authority.get('root_signature')
+    ref['mount_generation' if kind == 'mounted_path' else 'source_generation'] = authority['generation']
+    return _evidence(ref, kind)
 
 
 def same_observation(saved, current):
-    if _format(saved) is not _format(current):
-        return False
-    return _format(saved).same_observation(saved, current)
+    return validate(saved) == validate(current)
 
 
 def scope_key(expected):
     fields = {'reference_kind', 'source_id', 'namespace', 'generation'}
-    if type(expected) is dict and expected.get('reference_kind') == local_ref.KIND and 'root_signature' in expected:
-        local_ref.root_signature(expected['root_signature'])
+    if type(expected) is dict and expected.get('reference_kind') == 'local_path' and 'root_signature' in expected:
+        _stat_fields(expected['root_signature'], _ROOT_FIELDS)
         fields.add('root_signature')
     if (type(expected) is not dict or
             set(expected) != fields or
