@@ -163,6 +163,19 @@ def test_cloud_scan_uses_only_public_ids_and_unique_cached_aliases_never_private
         assert lookups == [None, ['tmdb:movie:1']]
         assert owner.pans.calls == [('root', 1, None)]
         assert not owner.index.manual_records(account)['items']
+        owner.catalog_titles = lambda _: {}
+        owner.start_scan(account, source)
+        assert wait(owner)['state'] == 'completed'
+        row, = owner.dispatch('catalog_query', dict(expected=account,
+            query=dict(text='Film.2020')))['items']
+        assert row['metadata_key'] == 'tmdb:movie:1'
+        owner.catalog_titles = lambda _: {**cache(None), 'tmdb:movie:4': dict(
+            kind='movie', aliases=['Film'], year=2020, tmdb_id=4)}
+        owner.start_scan(account, source)
+        assert wait(owner)['state'] == 'completed'
+        row, = owner.dispatch('catalog_query', dict(expected=account,
+            query=dict(text='Film.2020')))['items']
+        assert row['metadata_key'] is None and row['review_state'] == 'ambiguous'
     finally:
         owner.close()
 

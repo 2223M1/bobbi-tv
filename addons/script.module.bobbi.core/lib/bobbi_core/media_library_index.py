@@ -920,8 +920,12 @@ class MediaIndex:
         else:
             candidates = json.loads(row['candidates'])
         if evidence is not None:
+            # Expiration or eviction of a public display cache does not erase
+            # the last exact match for an unchanged private file. Contradictory
+            # aliases, a new NFO or a changed observation still replace it.
+            incoming = evidence.get(file) or [c for c in candidates if c.get('origin') == 'public_cache']
             candidates = [c for c in candidates if c.get('origin') not in ('nfo', 'public_cache')]
-            candidates.extend(evidence.get(file, ()))
+            candidates.extend(incoming)
         if file in descriptions:
             from .server_description import replace_candidate
             candidates = replace_candidate(candidates, descriptions[file])
