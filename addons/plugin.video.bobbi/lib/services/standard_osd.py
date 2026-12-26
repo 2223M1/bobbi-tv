@@ -227,13 +227,21 @@ class StockOSD:
 
     def _handle(self, method):
         if method == 'retire':
+            # An AV notification and a genuinely new OSD can arrive in one
+            # wait. Retire the old visit, preserving only an unconsumed seed
+            # which the still-open window has already taken for a fresh read.
+            opening = ('Refresh' in self.events and self._visible('videoosd')
+                       and self.window.getProperty(Keys.TAP_SCOPE) == self.next_scope)
+            opening_tracks = (self.window.getProperty(Keys.STREAM_PANEL) == self.next_panel and
+                              any('Tracks.' + kind + '.' + self.next_panel in self.events for kind in WINDOWS))
             self.video = self.tracks = None
             self.scope = ''
             self.awake_until = 0
             self._clear(*_PUBLISHED, *_TRACK, Keys.PREPARING)
             if self._visible(1126) and not self.kodi.getCondVisibility('Player.HasAudio + !Player.HasVideo'):
                 self.kodi.executebuiltin('Dialog.Close(1126,true)')
-            self._seed()
+            if not opening and not opening_tracks:
+                self._seed()
             return
         if method in ('Hide', 'CloseTracks'):
             if not self.window.getProperty(Keys.STREAM_PANEL):

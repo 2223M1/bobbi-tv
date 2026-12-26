@@ -36,7 +36,7 @@
           </include>
           <include content="TechChip">
             <param name="label">$VAR[HDRLabel]$VAR[BobbiEnhancementLayer, · ]</param>
-            <param name="visible">Player.HasVideo</param>
+            <param name="visible">Player.HasVideo + $EXP[BobbiHasHDRInfo]</param>
           </include>
           <include content="TechChip">
             <param name="label">$VAR[AudioCodecLabel]$INFO[VideoPlayer.AudioChannels, ,ch]$VAR[BobbiSpatialAudio, · ]</param>
