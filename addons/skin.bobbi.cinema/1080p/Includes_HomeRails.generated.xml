@@ -160,14 +160,14 @@
     <value condition="Skin.HasSetting(BobbiPinned1) + !Skin.HasSetting(BobbiHideRail_pinned_1) + String.IsEqual(Skin.String(BobbiPinned1Kind),server)">plugin://plugin.video.bobbi/?action=emby_rail&amp;$INFO[Skin.String(BobbiPinned1Query)]&amp;rail=pinned_1&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.pinned_1)]</value>
     <value condition="Skin.HasSetting(BobbiPinned1) + !Skin.HasSetting(BobbiHideRail_pinned_1) + String.IsEqual(Skin.String(BobbiPinned1Kind),library)">plugin://plugin.video.bobbi.library/?action=home_browse&amp;source=$INFO[Skin.String(BobbiPinned1Query)]</value>
     <value condition="Skin.HasSetting(BobbiPinned1) + !Skin.HasSetting(BobbiHideRail_pinned_1) + String.IsEqual(Skin.String(BobbiPinned1Kind),drives)">plugin://plugin.video.bobbi.library/?action=home_drives</value>
-    <value condition="Skin.HasSetting(BobbiPinned1) + !Skin.HasSetting(BobbiHideRail_pinned_1) + String.IsEqual(Skin.String(BobbiPinned1Kind),wall)">plugin://plugin.video.bobbi/?action=personal_catalog&amp;wall=1&amp;view=works&amp;sort=recent_added&amp;rail=pinned_1&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.pinned_1)]</value>
+    <value condition="Skin.HasSetting(BobbiPinned1) + !Skin.HasSetting(BobbiHideRail_pinned_1) + String.IsEqual(Skin.String(BobbiPinned1Kind),wall)">plugin://plugin.video.bobbi/?action=personal_catalog&amp;wall=1&amp;mode=rail&amp;view=works&amp;sort=recent_added&amp;rail=pinned_1&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.pinned_1)]</value>
     <value condition="Skin.HasSetting(BobbiPinned1) + !Skin.HasSetting(BobbiHideRail_pinned_1) + String.IsEqual(Skin.String(BobbiPinned1Kind),collection)">plugin://plugin.video.bobbi/?action=handle_collection_details&amp;collection_id=$INFO[Skin.String(BobbiPinned1Query)]&amp;rail=pinned_1</value>
   </variable>
   <variable name="BobbiRailFeed_9817">
     <value condition="Skin.HasSetting(BobbiPinned2) + !Skin.HasSetting(BobbiHideRail_pinned_2) + String.IsEqual(Skin.String(BobbiPinned2Kind),server)">plugin://plugin.video.bobbi/?action=emby_rail&amp;$INFO[Skin.String(BobbiPinned2Query)]&amp;rail=pinned_2&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.pinned_2)]</value>
     <value condition="Skin.HasSetting(BobbiPinned2) + !Skin.HasSetting(BobbiHideRail_pinned_2) + String.IsEqual(Skin.String(BobbiPinned2Kind),library)">plugin://plugin.video.bobbi.library/?action=home_browse&amp;source=$INFO[Skin.String(BobbiPinned2Query)]</value>
     <value condition="Skin.HasSetting(BobbiPinned2) + !Skin.HasSetting(BobbiHideRail_pinned_2) + String.IsEqual(Skin.String(BobbiPinned2Kind),drives)">plugin://plugin.video.bobbi.library/?action=home_drives</value>
-    <value condition="Skin.HasSetting(BobbiPinned2) + !Skin.HasSetting(BobbiHideRail_pinned_2) + String.IsEqual(Skin.String(BobbiPinned2Kind),wall)">plugin://plugin.video.bobbi/?action=personal_catalog&amp;wall=1&amp;view=works&amp;sort=recent_added&amp;rail=pinned_2&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.pinned_2)]</value>
+    <value condition="Skin.HasSetting(BobbiPinned2) + !Skin.HasSetting(BobbiHideRail_pinned_2) + String.IsEqual(Skin.String(BobbiPinned2Kind),wall)">plugin://plugin.video.bobbi/?action=personal_catalog&amp;wall=1&amp;mode=rail&amp;view=works&amp;sort=recent_added&amp;rail=pinned_2&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.pinned_2)]</value>
     <value condition="Skin.HasSetting(BobbiPinned2) + !Skin.HasSetting(BobbiHideRail_pinned_2) + String.IsEqual(Skin.String(BobbiPinned2Kind),collection)">plugin://plugin.video.bobbi/?action=handle_collection_details&amp;collection_id=$INFO[Skin.String(BobbiPinned2Query)]&amp;rail=pinned_2</value>
   </variable>
   <expression name="BobbiRailVisible_9810">String.IsEqual(Control.GetLabel(9791),9810) | String.IsEqual(Control.GetLabel(9792),9810)</expression>
@@ -294,6 +294,7 @@
   <expression name="BobbiRailAvailable_9820">!Skin.HasSetting(BobbiHideRail_personal_library) + Integer.IsGreater(Container(9820).NumItems,0)</expression>
   <expression name="BobbiRailAvailable_9816">Skin.HasSetting(BobbiPinned1) + !Skin.HasSetting(BobbiHideRail_pinned_1) + Integer.IsGreater(Container(9816).NumItems,0)</expression>
   <expression name="BobbiRailAvailable_9817">Skin.HasSetting(BobbiPinned2) + !Skin.HasSetting(BobbiHideRail_pinned_2) + Integer.IsGreater(Container(9817).NumItems,0)</expression>
+  <expression name="BobbiDefaultRailOrder">String.IsEmpty(Skin.String(BobbiRailSlot1)) + String.IsEmpty(Skin.String(BobbiRailSlot2)) + String.IsEmpty(Skin.String(BobbiRailSlot3)) + String.IsEmpty(Skin.String(BobbiRailSlot4)) + String.IsEmpty(Skin.String(BobbiRailSlot5)) + String.IsEmpty(Skin.String(BobbiRailSlot6)) + String.IsEmpty(Skin.String(BobbiRailSlot7)) + String.IsEmpty(Skin.String(BobbiRailSlot8)) + String.IsEmpty(Skin.String(BobbiRailSlot9))</expression>
   <include name="HomeRailRank">
     <param name="id" />
     <param name="rank" />
@@ -308,6 +309,7 @@
   </include>
   <variable name="BobbiRailRank_9810">
     <value condition="!$EXP[BobbiRailAvailable_9810]">0</value>
+    <value condition="$EXP[BobbiDefaultRailOrder]">1</value>
     <value condition="Skin.HasSetting(BobbiHideRail_continue_watching) + String.IsEqual(Skin.String(BobbiRailSlot1),emby_resume)">1</value>
     <value condition="Skin.HasSetting(BobbiHideRail_continue_watching) + String.IsEqual(Skin.String(BobbiRailSlot2),emby_resume)">2</value>
     <value condition="Skin.HasSetting(BobbiHideRail_continue_watching) + String.IsEqual(Skin.String(BobbiRailSlot3),emby_resume)">3</value>
@@ -330,6 +332,7 @@
   </variable>
   <variable name="BobbiRailRank_9825">
     <value condition="!$EXP[BobbiRailAvailable_9825]">0</value>
+    <value condition="$EXP[BobbiDefaultRailOrder]">2</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot1),emby_recent)">1</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot2),emby_recent)">2</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot3),emby_recent)">3</value>
@@ -343,6 +346,7 @@
   </variable>
   <variable name="BobbiRailRank_9830">
     <value condition="!$EXP[BobbiRailAvailable_9830]">0</value>
+    <value condition="$EXP[BobbiDefaultRailOrder]">3</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot1),popular_tv)">1</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot2),popular_tv)">2</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot3),popular_tv)">3</value>
@@ -356,6 +360,7 @@
   </variable>
   <variable name="BobbiRailRank_9840">
     <value condition="!$EXP[BobbiRailAvailable_9840]">0</value>
+    <value condition="$EXP[BobbiDefaultRailOrder]">4</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot1),popular_movies)">1</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot2),popular_movies)">2</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot3),popular_movies)">3</value>
@@ -369,6 +374,7 @@
   </variable>
   <variable name="BobbiRailRank_9850">
     <value condition="!$EXP[BobbiRailAvailable_9850]">0</value>
+    <value condition="$EXP[BobbiDefaultRailOrder]">5</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot1),current_anime)">1</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot2),current_anime)">2</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot3),current_anime)">3</value>
@@ -382,6 +388,7 @@
   </variable>
   <variable name="BobbiRailRank_9860">
     <value condition="!$EXP[BobbiRailAvailable_9860]">0</value>
+    <value condition="$EXP[BobbiDefaultRailOrder]">6</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot1),anime_movies)">1</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot2),anime_movies)">2</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot3),anime_movies)">3</value>
@@ -395,6 +402,7 @@
   </variable>
   <variable name="BobbiRailRank_9820">
     <value condition="!$EXP[BobbiRailAvailable_9820]">0</value>
+    <value condition="$EXP[BobbiDefaultRailOrder]">7</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot1),personal_library)">1</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot2),personal_library)">2</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot3),personal_library)">3</value>
@@ -408,6 +416,7 @@
   </variable>
   <variable name="BobbiRailRank_9816">
     <value condition="!$EXP[BobbiRailAvailable_9816]">0</value>
+    <value condition="$EXP[BobbiDefaultRailOrder]">8</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot1),pinned_1)">1</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot2),pinned_1)">2</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot3),pinned_1)">3</value>
@@ -421,6 +430,7 @@
   </variable>
   <variable name="BobbiRailRank_9817">
     <value condition="!$EXP[BobbiRailAvailable_9817]">0</value>
+    <value condition="$EXP[BobbiDefaultRailOrder]">9</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot1),pinned_2)">1</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot2),pinned_2)">2</value>
     <value condition="String.IsEqual(Skin.String(BobbiRailSlot3),pinned_2)">3</value>

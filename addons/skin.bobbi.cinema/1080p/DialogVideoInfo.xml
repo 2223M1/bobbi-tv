@@ -2,7 +2,9 @@
 <window>
   <defaultcontrol always="true">981</defaultcontrol>
   <onload>ClearProperty(Bobbi.Detail.Pane,movieinformation)</onload>
+  <onload>ClearProperty(Bobbi.Detail.Retry,movieinformation)</onload>
   <onunload>ClearProperty(Bobbi.Detail.Pane,movieinformation)</onunload>
+  <onunload>ClearProperty(Bobbi.Detail.Retry,movieinformation)</onunload>
   <include>PageOpen</include>
   <controls>
     <include>Canvas</include>
@@ -253,7 +255,6 @@
         <include content="DetailInlineTab">
           <param name="pane">versions</param>
           <param name="active">$EXP[DetailVersions]</param>
-          <param name="target">$INFO[ListItem.Property(Bobbi.Catalog.Variants)]</param>
         </include>
       </control>
       <control type="button" id="987">
@@ -278,7 +279,6 @@
         <include content="DetailInlineTab">
           <param name="pane">related</param>
           <param name="active">$EXP[DetailRelated]</param>
-          <param name="target">$INFO[ListItem.Property(Bobbi.Relationships)]&amp;pane=related</param>
         </include>
       </control>
       <control type="button" id="984">
@@ -291,7 +291,6 @@
         <include content="DetailInlineTab">
           <param name="pane">cast</param>
           <param name="active">$EXP[DetailCast]</param>
-          <param name="target">$INFO[ListItem.Property(Bobbi.Relationships)]</param>
         </include>
       </control>
       <include content="TextPill"><param name="id">11</param><param name="label">$LOCALIZE[31693]</param><param name="width">184</param><param name="visible">!String.IsEmpty(ListItem.Trailer)</param></include>

@@ -109,8 +109,14 @@ def manage_home_rails(dialog, get_bool, get_string, set_bool, set_string, reset_
     order, hidden = read_home_rail_prefs(get_bool, get_string, rail_specs=rail_specs)
     resume = _resume_choice(get_bool)
     compact = get_bool('BobbiCompactHome')
+    before = (order.copy(), hidden.copy(), resume)
+    before_compact = compact
     slots = HOME_PIN_SLOTS if choose_pin else {}
-    pin_titles = {key: get_string(slot + 'Title') if get_bool(slot) else '' for key, slot in slots.items()}
+    def snapshot(key):
+        slot = slots[key]
+        return tuple(get_string(slot + field) for field in ('Title', 'Kind', 'Query')) if get_bool(slot) else ()
+    origins = {key: snapshot(key) for key in slots}
+    pin_titles = {key: value[0] if value else '' for key, value in origins.items()}
     edits = {}
 
     def pin(key):
@@ -125,6 +131,7 @@ def manage_home_rails(dialog, get_bool, get_string, set_bool, set_string, reset_
 
     dirty = False
     save_requested = False
+    cursor = 0
     while is_current():
         rows = []
         for idx, key in enumerate(order, start=1):
@@ -143,9 +150,11 @@ def manage_home_rails(dialog, get_bool, get_string, set_bool, set_string, reset_
         reset_index = len(rows)
         rows.append('Restore Default Order & Show All' if english else '恢复默认顺序与全部显示')
         rows.append('Save & Apply' if english else '完成并保存')
-        pick = dialog.select('Edit Home Rows' if english else '编辑主页栏目', rows)
+        pick = dialog.select('Edit Home Rows' if english else '编辑主页栏目', rows,
+                             **({'preselect': cursor} if choose_pin else {}))
         if pick < 0 or not is_current():
             break
+        cursor = pick
         if choose_pin and pick == len(order):
             compact = not compact
             dirty = True
@@ -165,27 +174,21 @@ def manage_home_rails(dialog, get_bool, get_string, set_bool, set_string, reset_
             if chosen_key in slots and not pin_titles[chosen_key]:
                 pin(chosen_key)
                 continue
-            if english:
-                vis_action = 'Show Row' if chosen_key in hidden else 'Hide Row'
-                ops = [(vis_action, 'toggle')]
-                if pick > 0:
-                    ops.append(('Move Up', 'up'))
-                if pick + 1 < len(order):
-                    ops.append(('Move Down', 'down'))
-                ops.append(('Back to Home Rows', 'back'))
-            else:
-                vis_action = '设为显示' if chosen_key in hidden else '设为隐藏'
-                ops = [(vis_action, 'toggle')]
-                if pick > 0:
-                    ops.append(('上移一位', 'up'))
-                if pick + 1 < len(order):
-                    ops.append(('下移一位', 'down'))
-                ops.append(('返回栏目列表', 'back'))
+            show = 'Show Row' if english else '设为显示'
+            hide = 'Hide Row' if english else '设为隐藏'
+            ops = [(show if chosen_key in hidden else hide, 'toggle')]
+            if pick > 0:
+                ops.append(('Move Up' if english else '上移一位', 'up'))
+            if pick + 1 < len(order):
+                ops.append(('Move Down' if english else '下移一位', 'down'))
             if chosen_key in slots:
-                ops[-1:-1] = [('Change Source' if english else '更换来源', 'pin'),
-                              ('Unpin' if english else '取消钉选', 'unpin')]
+                ops.extend([('Change Source' if english else '更换来源', 'pin'),
+                            ('Unpin' if english else '取消钉选', 'unpin')])
             elif chosen_key == 'continue_watching':
-                ops.insert(-1, ('Choose Sources' if english else '选择进度来源', 'resume'))
+                ops.append(('Choose Sources' if english else '选择进度来源', 'resume'))
+            if pick > 1:
+                ops.append(('Move to Top' if english else '移到首位', 'first'))
+            ops.append(('Back to Home Rows' if english else '返回栏目列表', 'back'))
             sub = dialog.select(chosen_title, [lbl for lbl, _ in ops])
             if 0 <= sub < len(ops) and is_current():
                 op = ops[sub][1]
@@ -210,21 +213,32 @@ def manage_home_rails(dialog, get_bool, get_string, set_bool, set_string, reset_
                     else:
                         hidden.add(chosen_key)
                     dirty = True
-                elif op == 'up':
-                    order[pick - 1], order[pick] = order[pick], order[pick - 1]
-                    dirty = True
-                elif op == 'down':
-                    order[pick + 1], order[pick] = order[pick], order[pick + 1]
+                elif op in ('up', 'down', 'first'):
+                    cursor = {'up': pick - 1, 'down': pick + 1, 'first': 0}[op]
+                    order.insert(cursor, order.pop(pick))
                     dirty = True
     if save_requested and (dirty or edits) and is_current():
+        changed_layout = (order, hidden, resume) != before
+        if (any(snapshot(key) != origins[key] for key in edits)
+                or (compact != before_compact and get_bool('BobbiCompactHome') != before_compact)
+                or (changed_layout and (*read_home_rail_prefs(get_bool, get_string, rail_specs=rail_specs),
+                                        _resume_choice(get_bool)) != before)):
+            if is_current() and hasattr(dialog, 'ok'):
+                dialog.ok('Home Rows' if english else '主页栏目',
+                          'The layout changed. Reopen the editor.' if english else '栏目已变化，请重新打开编辑。')
+            return False
         def apply(order, hidden, flag, string, reset):
             if edits:
                 from .home_pins import apply_pin
                 for key, value in edits.items():
                     apply_pin(slots[key], value, flag, string, reset)
-            if choose_pin and compact != get_bool('BobbiCompactHome'):
-                flag('BobbiCompactHome', True) if compact else reset('BobbiCompactHome')
-            apply_home_rail_prefs(order, hidden, flag, string, reset, rail_specs=rail_specs, resume=resume)
+            if compact != before_compact:
+                if compact:
+                    flag('BobbiCompactHome', True)
+                else:
+                    reset('BobbiCompactHome')
+            if changed_layout:
+                apply_home_rail_prefs(order, hidden, flag, string, reset, rail_specs=rail_specs, resume=resume)
         return _save_current(apply, order, hidden, (set_bool, set_string, reset_setting), is_current)
     return False
 

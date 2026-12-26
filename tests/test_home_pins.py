@@ -91,6 +91,45 @@ def test_profile_revocation_interrupts_pin_writes_before_the_row_becomes_visible
     assert not settings.get('BobbiPinned1')
 
 
+def test_editing_preserves_cursor_after_moving_a_bound_row_directly_to_top():
+    settings = {'BobbiPinned1': True, 'BobbiPinned1Kind': 'wall', 'BobbiPinned1Title': '收藏'}
+    seen = []
+    def select(title, rows, **kwargs):
+        if title == '收藏':
+            return rows.index('移到首位')
+        seen.append(kwargs['preselect'])
+        if len(seen) == 1:
+            return next(i for i, label in enumerate(rows) if '收藏' in label)
+        assert rows[0].startswith('1. 收藏')
+        return rows.index('完成并保存')
+    assert prefs.manage_home_rails(SimpleNamespace(select=select), lambda key: bool(settings.get(key)),
+                                   lambda key: settings.get(key, ''), settings.__setitem__, settings.__setitem__,
+                                   lambda key: settings.pop(key, None), choose_pin=lambda: None)
+    assert seen == [0, 0] and settings['BobbiRailSlot1'] == 'pinned_1'
+
+
+def test_pure_density_edit_writes_a_single_setting_and_stale_pin_cannot_replace_another_editor():
+    settings, writes = {}, []
+    count = len(prefs.HOME_RAIL_KEYS)
+    assert editor(settings, [count, count + 2], writes=writes)
+    assert writes == [('BobbiCompactHome', True)]
+    def choices():
+        yield prefs.HOME_RAIL_KEYS.index('pinned_1')
+        settings.update(BobbiPinned1=True, BobbiPinned1Title='保留新选择', BobbiPinned1Kind='wall')
+        yield count + 2
+    assert not editor(settings, choices(), home_pins.Pin('drives', '', '我的网盘'), writes=writes)
+    assert writes == [('BobbiCompactHome', True)] and settings['BobbiPinned1Kind'] == 'wall'
+
+
+@pytest.mark.parametrize('slot', (True, '1', 0, 2, 5, -1, 'plugin://evil/'))
+def test_pin_slot_requires_a_bounded_integer_matching_the_declared_key(slot):
+    spec = generator.load_spec(ROOT / generator.SPEC)
+    pin = next(row for row in spec['rails'] if row['key'] == 'pinned_1')
+    pin['params']['slot'] = slot
+    with pytest.raises(ValueError):
+        generator.validate(spec)
+
+
 def choose(path, choices, text=(), active=lambda: True):
     choices, text = iter(choices), iter(text)
     dialog = SimpleNamespace(select=lambda *_: next(choices), input=lambda *a, **kw: next(text), ok=lambda *_: None)
@@ -143,6 +182,8 @@ def test_generated_routes_are_closed_and_hidden_or_unbound_pins_never_fetch(kind
     assert not feed()
     state['bools']['BobbiPinned1'] = True
     assert feed().startswith('plugin://plugin.video.bobbi') and '?action=' + action in feed()
+    if kind == 'wall':
+        assert '&wall=1&mode=rail&' in feed()
     state['bools']['BobbiHideRail_pinned_1'] = True
     assert not feed()
     state['bools'].clear()

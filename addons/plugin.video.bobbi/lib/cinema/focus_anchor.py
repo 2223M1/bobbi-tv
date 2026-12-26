@@ -138,7 +138,8 @@ class HomeRailLifecycle:
         except ImportError:
             return
         for key, slot in HOME_PIN_SLOTS.items():
-            if getCondVisibility(f'Skin.HasSetting({slot}) + [Skin.String({slot}Kind,wall) | Skin.String({slot}Kind,server)]'):
+            if getCondVisibility(f'Skin.HasSetting({slot}) + !Skin.HasSetting(BobbiHideRail_{key}) + '
+                                 f'[String.IsEqual(Skin.String({slot}Kind),wall) | String.IsEqual(Skin.String({slot}Kind),server)]'):
                 bump(self.window, key)
 
     def clear(self):

@@ -135,7 +135,9 @@ def test_dialog_video_info_removes_scrollbar_trap_and_preserves_horizontal_actio
     assert all(f'Control.IsVisible({v.text})' in v.get('condition') for v in origin[:-1])
     feed = views.find("variable[@name='DetailInlineFeed']")
     assert all(v.get('condition') and '$EXP[DetailHas' in v.get('condition') for v in feed)
-    assert [v.text for v in feed] == ['$INFO[ListItem.Property(Bobbi.Catalog.Variants)]',
+    retry = '$INFO[Window(movieinformation).Property(Bobbi.Detail.Retry),&retry=]'
+    assert all(v.text.endswith(retry) for v in feed)
+    assert [v.text.removesuffix(retry) for v in feed] == ['$INFO[ListItem.Property(Bobbi.Catalog.Variants)]',
         '$INFO[ListItem.Property(Bobbi.Relationships)]&pane=cast',
         '$INFO[ListItem.Property(Bobbi.Relationships)]&pane=related']
     scrollbar = root.find(".//control[@id='983']")
