@@ -45,7 +45,7 @@ class Dialog:
         self.messages.append(label)
         return next(self.inputs)
 
-    def yesno(self, title, body):
+    def yesno(self, title, body, *buttons):
         self.messages.extend([title, body])
         return next(self.answers)
 

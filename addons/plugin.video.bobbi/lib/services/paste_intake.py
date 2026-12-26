@@ -4,7 +4,7 @@ import re
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
-from bobbi_platform.i18n import tr
+from bobbi_platform.i18n import action_labels, tr
 from bobbi_platform.paths import ProfileBinding
 
 
@@ -13,12 +13,15 @@ def _t(zh, en):
 
 
 def _confirm(dialog, kind, address):
-    names = {'emby': 'Emby', 'jellyfin': 'Jellyfin', 'plex': 'Plex', 'smb': 'SMB', 'nfs': 'NFS',
-             'webdav': 'WebDAV', 'alist': 'AList / OpenList · WebDAV', 'stremio': 'Stremio',
-             'server': _t('媒体服务器', 'Media server'), 'code': _t('片库分享码', 'Library code'),
-             'library': _t('在线源库', 'Online source library'), 'video': _t('直链影片', 'Video link'),
-             'url': _t('订阅或片库', 'Subscription or library'),
-             'share115': _t('115 分享', '115 share'), 'magnet': _t('磁力链接', 'Magnet link')}
+    names = {'emby': 'Emby', 'jellyfin': 'Jellyfin', 'plex': 'Plex', 'stremio': 'Stremio'}
+    name = names.get(kind)
+    if not name:
+        name = _t(*{
+            'server': ('媒体服务器', 'Media server'), 'code': ('片库分享码', 'Library code'),
+            'library': ('在线源库', 'Online source library'), 'video': ('直链影片', 'Video link'),
+            'url': ('订阅或片库', 'Subscription or library'),
+            'share115': ('115 分享', '115 share'), 'magnet': ('磁力链接', 'Magnet link'),
+        }[kind])
     if kind == 'magnet':
         detail = _t('使用已配对的本机 BT 助手选片播放。', 'Choose a file using the paired local BT helper.')
     elif kind == 'share115':
@@ -29,7 +32,8 @@ def _confirm(dialog, kind, address):
         # Never display paths, query parameters, codes or the pasted payload.
         parts = urlsplit(address)
         detail = parts.scheme + '://' + parts.netloc
-    return dialog.yesno(_t('继续添加或打开？', 'Add or open this source?'), names[kind] + '\n' + detail)
+    return dialog.yesno(_t('继续添加或打开？', 'Add or open this source?'), name + '\n' + detail,
+                        *action_labels('继续', 'Continue'))
 
 
 def _share_choice(dialog, address, rpc, binding, account):
@@ -105,7 +109,8 @@ def _play(dialog, kind, address, binding):
         if not account.get('authenticated'):
             from bobbi_platform.pan_ui import login
             if not dialog.yesno(_t('登录 115', 'Sign in to 115'),
-                                _t('使用 115 官方扫码登录后浏览本次分享？', 'Sign in with the official 115 app to browse this share?')):
+                                _t('使用 115 官方扫码登录后浏览本次分享？', 'Sign in with the official 115 app to browse this share?'),
+                                *action_labels('登录', 'Sign In')):
                 return False
             binding.require_current()
             row = next((row for row in rpc('pan_status', {})['providers'] if row['provider'] == '115'), None)
@@ -202,18 +207,22 @@ def _prompt(binding=None):
             address, upgrade = t4.subscription_url(address)
             if upgrade:
                 kind, address = source_intake.address(address)
-                if not dialog.yesno(_t('改用 HTTPS 连接？', 'Use HTTPS instead?'), urlsplit(address).netloc):
+                if not dialog.yesno(_t('改用 HTTPS 连接？', 'Use HTTPS instead?'), urlsplit(address).netloc,
+                                    *action_labels('改用 HTTPS', 'Use HTTPS')):
                     return False
                 binding.require_current()
-        if not _confirm(dialog, kind, address):
+        share = kind in ('smb', 'nfs', 'webdav', 'alist')
+        if not share and not _confirm(dialog, kind, address):
             return False
         binding.require_current()
-
         if kind in ('magnet', 'share115'):
             return _play(dialog, kind, address, binding)
         if kind == 'stremio':
             from lib.clients.stremio.addon_selection import install_manifest
             changed = install_manifest(dialog, address, binding)
+        elif share:
+            from bobbi_platform.library_ui import paste_share
+            changed = paste_share(dialog, binding, kind, address)
         else:
             from bobbi_platform import library_ui, source_setup, source_libraries
             with closing(library_ui.registry_for(binding)) as store:

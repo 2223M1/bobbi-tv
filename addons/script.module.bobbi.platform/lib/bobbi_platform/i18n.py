@@ -154,6 +154,11 @@ def is_english():
     return current_locale() == 'en_gb'
 
 
+def action_labels(zh, en):
+    """Use one live locale for the Cancel and action labels in Kodi yes/no prompts."""
+    return ('Cancel', en) if is_english() else ('取消', zh)
+
+
 def addon_po_string(addon_id, msg_id, lang=None):
     """Lookup ``msg_id`` directly from shipped ``strings.po`` for ``addon_id``."""
     lang = lang or current_locale()

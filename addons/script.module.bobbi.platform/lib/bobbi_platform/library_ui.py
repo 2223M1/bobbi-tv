@@ -3,7 +3,7 @@ from urllib.parse import urlsplit, urlencode, unquote
 from . import cd2_mounts
 from .account_dialog import profile_dialog
 from .environment import private_path
-from .i18n import is_english, tr
+from .i18n import action_labels, is_english, tr
 from .libraries import (Registry, LibraryError, MAX_CATALOG_BYTES, import_catalog,
                         vfs_source, joined_path, directory_items, split_location)
 
@@ -166,24 +166,14 @@ def _credential_input(heading, *, hidden=False):
     return keyboard.getText() if keyboard.isConfirmed() else None
 
 
-def _network(dialog, kind, previous=None, *, address=''):
-    dialog = profile_dialog(dialog)
-    en = is_english()
-    prefix = {'smb': 'smb://', 'nfs': 'nfs://', 'webdav': 'davs://'}[kind]
-    heading = {
-        'smb': tr(32104, 'NAS 地址和共享目录，例如 nas.local/Movies', 'NAS host and shared folder, e.g. nas.local/Movies'),
-        'nfs': tr(32105, 'NFS 地址和导出目录，例如 nas.local/volume1/video', 'NFS host and export path, e.g. nas.local/volume1/video'),
-        'webdav': tr(32106, 'WebDAV 地址，例如 https://nas.example/dav/', 'WebDAV URL, e.g. https://nas.example/dav/'),
-    }[kind]
-    location = address or dialog.input(heading, defaultt=previous.location if previous else '')
-    if not location:
-        return None
+def _network_root(dialog, kind, location):
     if kind == 'webdav':
         if location.startswith('https://'):
             location = 'davs://' + location[8:]
         elif location.startswith('http://'):
             location = 'dav://' + location[7:]
     if '://' not in location:
+        prefix = {'smb': 'smb://', 'nfs': 'nfs://', 'webdav': 'davs://'}[kind]
         location = prefix + location
     root, embedded_user, embedded_password = split_location(location)
     if urlsplit(root).scheme not in ({'dav', 'davs'} if kind == 'webdav' else {kind}):
@@ -195,11 +185,33 @@ def _network(dialog, kind, previous=None, *, address=''):
                'Remove username and password from the URL; you will enter them in the next step.'),
         )
         return None
-    default_name = ('My NAS' if kind != 'webdav' else 'My Cloud') if en else ('我的 NAS' if kind != 'webdav' else '我的网盘')
-    name = (urlsplit(root).netloc[:80] if address else
-            dialog.input(tr(32107, '给这个连接起名', 'Name this connection'), defaultt=previous.name if previous else default_name))
-    if not name:
+    return root
+
+
+def _network(dialog, kind, previous=None, *, address=''):
+    dialog = profile_dialog(dialog)
+    location = address
+    if not location:
+        question = {
+            'smb': (32104, 'NAS 地址和共享目录，例如 nas.local/Movies', 'NAS host and shared folder, e.g. nas.local/Movies'),
+            'nfs': (32105, 'NFS 地址和导出目录，例如 nas.local/volume1/video', 'NFS host and export path, e.g. nas.local/volume1/video'),
+            'webdav': (32106, 'WebDAV 地址，例如 https://nas.example/dav/', 'WebDAV URL, e.g. https://nas.example/dav/'),
+        }[kind]
+        location = dialog.input(tr(*question), defaultt=previous.location if previous else '')
+        if not location:
+            return None
+    root = _network_root(dialog, kind, location)
+    if not root:
         return None
+    if address:
+        name = urlsplit(root).netloc[:80]
+    else:
+        default = tr(None, '我的网盘', 'My Cloud') if kind == 'webdav' else tr(None, '我的 NAS', 'My NAS')
+        name = dialog.input(tr(32107, '给这个连接起名', 'Name this connection'), defaultt=previous.name if previous else default)
+    return _network_account(dialog, kind, root, name, previous) if name else None
+
+
+def _network_account(dialog, kind, root, name, previous=None):
     username = password = ''
     if kind != 'nfs':
         credential_action = 1
@@ -229,9 +241,46 @@ def _network(dialog, kind, previous=None, *, address=''):
         tr(32109,
            'HTTP 会明文传输账号密码。仅建议在可信家庭网络使用，远程访问请改用 HTTPS。',
            'HTTP sends username and password in plaintext. Use only on a trusted home network; use HTTPS for remote access.'),
+        *action_labels('继续', 'Continue'),
     ):
         return None
     return vfs_source(name, root, username, password, source_id=previous.id if previous else None)
+
+
+def paste_share(dialog, binding, kind, address):
+    """A pasted address can be added as a guest in a single attended step."""
+    from contextlib import closing
+
+    dialog = profile_dialog(dialog, binding)
+    protocol = {'smb': 'SMB', 'nfs': 'NFS', 'webdav': 'WebDAV', 'alist': 'AList / OpenList'}[kind]
+    kind = 'webdav' if kind == 'alist' else kind
+    # Normalize and reject embedded credentials before showing an origin.
+    root = _network_root(dialog, kind, address)
+    if not root:
+        return False
+    server = urlsplit(root)
+    name = server.netloc[:80]
+    title = tr(None, '添加 %s 共享？', 'Add %s share?') % protocol
+    message = server.netloc + '\n' + tr(None, '仅保存到当前档案，扫描需另行确认。',
+                                      'Save in this profile only. Scanning is a separate choice.')
+    if server.scheme == 'dav':
+        message += tr(None, '\nHTTP 未加密，仅限可信局域网。', '\nHTTP is unencrypted. Trusted LAN only.')
+    account = False
+    if kind == 'nfs':
+        if not dialog.yesno(title, message, *action_labels('添加', 'Add')):
+            return False
+    else:
+        choice = dialog.yesnocustom(title, message, tr(None, '使用账号', 'Sign In'),
+                                    *action_labels('匿名添加', 'Add as Guest'))
+        if type(choice) is not int or choice not in (1, 2):
+            return False
+        account = choice == 2
+    source = _network_account(dialog, kind, root, name) if account else vfs_source(name, root)
+    if not source:
+        return False
+    save = confirm_folder if account else _save_folder
+    with closing(registry_for(binding)) as store:
+        return save(dialog, store, source, binding.require_current)
 
 
 def _saved_share(dialog, binding):
@@ -317,7 +366,7 @@ def edit_source(dialog, vfs, store, previous):
         f'Update connection settings for "{previous.name}"? Media files are kept.'
         if en else ('更新“' + previous.name + '”的连接设置，媒体文件保留。')
     )
-    if not dialog.yesno(tr(None, '保存修改？', 'Save Changes?'), confirm_body):
+    if not dialog.yesno(tr(None, '保存修改？', 'Save Changes?'), confirm_body, *action_labels('保存', 'Save')):
         return False
     # The whole document is validated before replacing any existing record.
     binding.require_current()
@@ -428,6 +477,7 @@ def _offer_index(dialog, store, source, current):
             tr(None, '来源已保存，加入海报墙？', 'Source saved. Add to the poster library?'),
             tr(None, '扫描“%s”和子目录，在本机整理影片。文件保持原样，也可以稍后再扫描。',
                'Scan “%s” and its subfolders to organize videos locally. Files are untouched. You can scan later.') % source.name,
+            *action_labels('扫描', 'Scan'),
         ):
             return True
         current()
@@ -466,8 +516,12 @@ def confirm_folder(dialog, store, source, current=lambda: None):
               else (f'{len(source.items)} direct-link items' if en else str(len(source.items)) + ' 个视频直链条目'))
     confirm_title = f'Add "{source.name}"' if en else ('添加“' + source.name + '”')
     confirm_body = detail + ('\nSaved locally only; media files are untouched.' if en else '\n仅保存到本机，不改动媒体文件。')
-    if not dialog.yesno(confirm_title, confirm_body):
+    if not dialog.yesno(confirm_title, confirm_body, *action_labels('添加', 'Add')):
         return False
+    return _save_folder(dialog, store, source, current)
+
+
+def _save_folder(dialog, store, source, current):
     current()
     store.save(source)
     if source.kind == 'vfs' and _offer_index(dialog, store, source, current):
@@ -647,6 +701,7 @@ def manage_outcome(legacy_root='', *, add_only=False, menu=None):
                         tr(None, '移除来源？', 'Remove Source?'),
                         (f'Remove connection and saved credentials for "{source.name}"? Media files are kept.'
                          if en else ('将移除“' + source.name + '”的连接和已存账号，媒体文件保留。')),
+                        *action_labels('移除', 'Remove'),
                     ):
                         binding.require_current()
                         store.remove(source.id, expected_snapshot=observed)

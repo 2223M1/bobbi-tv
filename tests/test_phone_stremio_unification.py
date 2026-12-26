@@ -64,8 +64,12 @@ class Dialog:
         self.messages.append((prompt, rows))
         return self.choices.pop(0)
 
-    def yesno(self, title, body):
-        self.messages.append((title, body))
+    def yesnocustom(self, title, body, custom, cancel, action):
+        self.messages.append((title, body, custom, cancel, action))
+        return self.answers.pop(0) if self.answers else 1
+
+    def yesno(self, title, body, *buttons):
+        self.messages.append((title, body, *buttons))
         return self.answers.pop(0) if self.answers else True
 
     def ok(self, *args):
@@ -164,9 +168,62 @@ def test_keyboard_forwards_exact_server_to_existing_signin(keyboard, monkeypatch
 ])
 def test_native_network_source_is_saved_to_original_registry(keyboard, value, root):
     assert keyboard.run(value)
+    assert len([m for m in keyboard.dialog.messages if isinstance(m, tuple) and '取消' in m]) == 1
     saved, = keyboard.sources()
     assert saved.kind == 'vfs' and saved.location == root
     assert keyboard.calls == ['Container.Refresh']
+
+
+@pytest.mark.parametrize('choice', [-1, 0, True, None, 3, '1'])
+def test_cancel_pasted_share_before_store_or_credentials(keyboard, monkeypatch, choice):
+    monkeypatch.setattr(library_ui, '_credential_input', lambda *a, **kw: pytest.fail('Unexpected keyboard'))
+    keyboard.dialog.answers = [choice]
+    assert not keyboard.run('smb://nas.lan/SecretFolder')
+    assert not list(keyboard.root.rglob('*.sqlite3')) and not keyboard.calls
+    assert keyboard.dialog.messages[-1][2:] == ('使用账号', '取消', '匿名添加')
+    assert 'SecretFolder' not in repr(keyboard.dialog.messages)
+
+
+def test_paste_follows_live_language_and_keeps_the_host_only(keyboard, monkeypatch):
+    keyboard.dialog.answers = [0, 0]
+    monkeypatch.setattr(i18n, 'current_locale', lambda: 'en_gb')
+    assert not keyboard.run('smb://nas.lan/SecretFolder')
+    assert keyboard.dialog.messages[-1][2:] == ('Sign In', 'Cancel', 'Add as Guest')
+    monkeypatch.setattr(i18n, 'current_locale', lambda: 'zh_cn')
+    assert not keyboard.run('smb://nas.lan/SecretFolder')
+    assert keyboard.dialog.messages[-1][2:] == ('使用账号', '取消', '匿名添加')
+    assert 'SecretFolder' not in repr(keyboard.dialog.messages) and not keyboard.calls
+
+
+def test_anonymous_share_skips_credentials_and_does_not_grant_a_scan(keyboard, monkeypatch):
+    monkeypatch.setattr(library_ui, '_credential_input', lambda *a, **kw: pytest.fail('Unexpected keyboard'))
+    keyboard.dialog.answers = [1]
+    assert keyboard.run('https://nas.lan/dav/Films')
+    source, = keyboard.sources()
+    assert not source.username and not source.password
+    assert keyboard.calls == ['Container.Refresh'] and not keyboard.dialog.answers
+
+
+@pytest.mark.parametrize('mode', ['ok', 'switched', 'cancel_login', 'cancel_save'])
+def test_paste_with_account_waits_for_credentials_and_fresh_consent(keyboard, monkeypatch, mode):
+    def credentials(prompt, hidden=False):
+        if hidden and mode == 'switched':
+            keyboard.root = keyboard.root.parent / 'B'
+        if hidden and mode == 'cancel_login':
+            return None
+        return 'private-password' if hidden else 'member'
+    monkeypatch.setattr(library_ui, '_credential_input', credentials)
+    keyboard.dialog.answers = [2, mode != 'cancel_save']
+    assert bool(keyboard.run('smb://nas.lan/Movies')) is (mode == 'ok')
+    assert 'private-password' not in repr((keyboard.dialog.messages, keyboard.logs, keyboard.calls))
+    if mode == 'ok':
+        source, = keyboard.sources()
+        assert source.username == 'member' and source.password == 'private-password'
+        assert keyboard.calls == ['Container.Refresh']
+    else:
+        assert not keyboard.calls and not keyboard.sources()
+        keyboard.root = keyboard.root.parent / 'A'
+        assert not keyboard.sources()
 
 
 def test_library_code_uses_webdav_without_publishing_the_code(keyboard, monkeypatch):

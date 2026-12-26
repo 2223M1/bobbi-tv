@@ -1,5 +1,6 @@
 """Media-server connection UI, intentionally separate from cloud QR/CD2."""
 from .pan_accounts import SERVER_PROVIDERS, PanError
+from .i18n import action_labels
 from .runtime import call
 
 NAVIGATED = 'NAVIGATED'
@@ -48,7 +49,8 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
     if provider == 'plex':
         if not dialog.yesno(_t(None, '使用已有 Plex 登录', 'Use Existing Plex Sign-In'),
                 _t(None, '通过 plex.tv 核验旧版设置中的登录和服务器。要浏览在线海报和同步进度，请改用电视短码登录。',
-                   'Verify the saved sign-in and server with plex.tv. Use a TV code for online posters and progress sync.')):
+                   'Verify the saved sign-in and server with plex.tv. Use a TV code for online posters and progress sync.'),
+                *action_labels('核验', 'Verify')):
             return False
     else:
         location = address or dialog.input(label + _t(None, ' 服务器地址', ' server address'),
@@ -97,7 +99,8 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
             body['name'] = (title + ' · ' + origin.netloc)[:80]
         if not dialog.yesno(_t(32080, '核验并保存服务器？', 'Verify and Save Server?'),
                             label + ' · ' + origin.scheme + '://' + origin.netloc + '\n' +
-                            _t(None, '只保存登录令牌，不保存密码。', 'Only the access token is saved.') + warn + switch):
+                            _t(None, '只保存登录令牌，不保存密码。', 'Only the access token is saved.') + warn + switch,
+                            *action_labels('保存', 'Save')):
             return False
     try:
         # Bounded request, no background registration continuing after a
@@ -215,7 +218,11 @@ def manage(dialog, store, source):
         return NAVIGATED if browse(dialog, source) else CANCELLED
     if choice == 1:
         return CHANGED if add(dialog, store, source, current=current) else CANCELLED
-    if choice == 2 and dialog.yesno(_t(None, '移除服务器连接？', 'Remove Server Connection?'), _t(None, '移除本机连接并撤销相关播放权限；索引整理与历史保留，服务器媒体不变。', 'Removes this local connection and revokes its playback scope; organized catalog records, history, and server media are kept.')):
+    if choice == 2 and dialog.yesno(
+            _t(None, '移除服务器连接？', 'Remove server connection?'),
+            _t(None, '移除本机连接并撤销播放权限。已整理的片库、观看记录和服务器文件保留。',
+               'This removes local access. Your library edits, history and files on the server stay.'),
+            *action_labels('移除', 'Remove')):
         current()
         store.remove(source.id, expected_snapshot=before)
         return CHANGED
