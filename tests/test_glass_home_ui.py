@@ -406,7 +406,7 @@ def test_secondary_pages_align_with_glass26_design_system():
 
     plugin_dialogs = (
         'extras.xml', 'source_select.xml', 'source_select_direct.xml', 'source_pack_select.xml',
-        'playing_next.xml', 'skip_intro.xml', 'resume_dialog.xml', 'resolver.xml',
+        'playing_next.xml', 'resume_dialog.xml', 'resolver.xml',
         'filter_items.xml', 'filter_type.xml', 'search_status.xml',
         'customdialog.xml', 'custom_progress_dialog.xml', 'download_manager.xml',
         'qr_dialog.xml', 'terminal-actions.xml',

@@ -259,6 +259,17 @@ def next_data(current, cancelled, *, session=None, host=None):
     return resolve_selected(data, cancelled, session=session)
 
 
+def _next_enabled(prefetch):
+    """Only the foreground profile's own settings permit background work or playback."""
+    try:
+        from lib.utils.kodi.utils import get_setting
+        if prefetch:
+            return get_setting('autoscrape_next_episode', False) is True
+        return get_setting('cinema_continuity_enabled', False) is True
+    except (ImportError, OSError, ValueError, RuntimeError):
+        return False
+
+
 class StandardPlayback:
     def __init__(self, host):
         import xbmc
@@ -281,7 +292,7 @@ class StandardPlayback:
         self.subtitle_worker = self.subtitle_job = self.subtitle_pending = None
         self.history = HistoryWriter(host.report, profile_root=getattr(host, 'plugin_root', None))
         self.session = StandardSession(getattr(host, 'playback_accounts', host.accounts), history=self.history.save,
-            next_loader=self.next_with_subtitle, open_next=self.open_next,
+            next_loader=self.next_with_subtitle, open_next=self.open_next, next_policy=_next_enabled,
             paused=lambda: xbmc.getCondVisibility('Player.Paused'),
             observer=getattr(host, 'notify_playback_event', None))
         parent = self
@@ -310,6 +321,9 @@ class StandardPlayback:
             from bobbi_platform.prepared_sessions import from_host
             self.prepared_request = body.get('request_id')
             self.prepared_session = from_host(self.host, body.get('account'))
+        if operation in ('watch_picker', 'picker_offer'):
+            from lib.utils.player.next_source_picker import picker_request
+            return picker_request(self, body)
         if operation in ('subtitle_context', 'video_context'):
             from bobbi_platform.kodi import rpc
             from lib.services.osd_session import observation
@@ -543,6 +557,11 @@ class StandardPlayback:
                 request, kind = queued
                 epoch = 0
             row = self.session.current
+            if kind == 'STOPPED' and row and not request:
+                # Before the first matched sample there is no bound request.
+                # A possible user stop can suppress a prompt, never start one.
+                row.pop('picker', None)
+                row['picker_blocked'] = True
             if not request or not row or (epoch and row['generation'] != epoch):
                 continue
             self.session.terminal(request, kind, playing)
@@ -566,6 +585,13 @@ class StandardPlayback:
             except RuntimeError:
                 pass  # Opening/seeking is not evidence of end or error.
         self.session.tick(playing=self.player.isPlaying())
+        row = self.session.current
+        if row and row.get('picker') and row['state'] in ('ended', 'retired'):
+            from lib.utils.player.next_source_picker import offer
+            try:
+                offer(self, row)
+            except (AttributeError, OSError, ValueError, TypeError, RuntimeError):
+                row.pop('picker', None)  # Optional UI cannot interrupt monitoring.
         self._publish_next_summary()
         if self.session.current and self.session.current['cancel'].is_set():
             self.clear_subtitle_state()

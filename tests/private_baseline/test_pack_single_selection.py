@@ -50,7 +50,7 @@ def pack(monkeypatch):
     obj._owns_selection = lambda: state.current
     obj._merge_item_information = lambda: setattr(state, "merged", state.merged + 1)
     obj._cache_playback_info = lambda: setattr(state, "cached", state.cached + 1)
-    obj.close_windows = lambda: state.closes.append("resolver")
+    obj.close = lambda: state.closes.append("resolver")
     return SimpleNamespace(state=state, owner=owner, source=source, info=information, resolver=obj)
 
 

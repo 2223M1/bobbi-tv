@@ -186,7 +186,7 @@ def test_native_normal_movie_uses_discovered_snapshot_and_rechecks_owner(monkeyp
     obj.cancel_event=Event()
     obj._owns_selection=lambda:state["owner"]
     obj.item_information={}
-    obj.close_windows=lambda:None
+    obj.close=lambda:None
     obj._merge_item_information=obj._cache_playback_info=lambda:None
     obj._ensure_playback_info=lambda source:helper.get_link(source.infoHash, {})
     obj.resolve_single_source()

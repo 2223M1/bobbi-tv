@@ -428,14 +428,6 @@ def _has_get_setting_call(tree, key: str) -> bool:
     return False
 
 
-def _has_attr_load(tree, attr: str) -> bool:
-    import ast
-    return any(
-        isinstance(node, ast.Attribute) and node.attr == attr and isinstance(node.ctx, ast.Load)
-        for node in ast.walk(tree)
-    )
-
-
 def _has_call_name(tree, target: str) -> bool:
     import ast
     for node in ast.walk(tree):
@@ -443,15 +435,6 @@ def _has_call_name(tree, target: str) -> bool:
             func = node.func
             name = func.id if isinstance(func, ast.Name) else (func.attr if isinstance(func, ast.Attribute) else None)
             if name == target:
-                return True
-    return False
-
-
-def _has_dict_get(tree, key: str) -> bool:
-    import ast
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'get':
-            if node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == key:
                 return True
     return False
 
@@ -506,26 +489,23 @@ def test_playback_prefs_omits_dead_skip_intro_auto_and_every_toggle_has_live_con
         assert node.findtext('visible') != 'false', f'Quick playback toggle {key} is hidden in settings.xml'
 
     # 3. Verify every exposed setting maps to a real runtime consumer (not merely a dead assignment or setSetting).
-    native_src = (ROOT / 'addons/plugin.video.bobbi/lib/native_player.py').read_text(encoding='utf-8')
-    native_tree = ast.parse(native_src)
-    search_tree = ast.parse((ROOT / 'addons/plugin.video.bobbi/lib/search.py').read_text(encoding='utf-8'))
-    kodi_settings_tree = ast.parse((ROOT / 'addons/plugin.video.bobbi/lib/utils/kodi/settings.py').read_text(encoding='utf-8'))
+    lib = ROOT / 'addons/plugin.video.bobbi/lib'
+    def tree(name):
+        return ast.parse((lib / name).read_text(encoding='utf-8'))
 
-    # IntroDB auto-skip stays disabled (no Load of self.skip_intro_auto; manual dialog only).
-    assert not _has_attr_load(native_tree, 'skip_intro_auto')
-    check_skip = next(
-        node for node in ast.walk(native_tree)
-        if isinstance(node, ast.FunctionDef) and node.name == 'check_skip_intro'
-    )
-    assert 'run_skip_intro_dialog' in (ast.get_source_segment(native_src, check_skip) or '')
-
+    standard, tracks = tree('services/standard_playback.py'), tree('services/startup_tracks.py')
+    osd = tree('services/standard_osd.py')
+    search_tree, kodi_settings_tree = tree('search.py'), tree('utils/kodi/settings.py')
+    # The stock OSD acts on a user gesture and validates the actual playback clock.
+    assert not _has_get_setting_call(osd, 'skip_intro_auto')
+    assert 'BobbiTap.skip_intro.' in (ROOT / 'addons/skin.bobbi.cinema/1080p/VideoOSD.xml').read_text(encoding='utf-8')
     consumer_checks = {
-        'cinema_continuity_enabled': lambda: _has_get_setting_call(native_tree, 'cinema_continuity_enabled') and _has_dict_get(native_tree, 'cinema_continuity'),
+        'cinema_continuity_enabled': lambda: _has_get_setting_call(standard, 'cinema_continuity_enabled'),
         'silent_resume': lambda: _has_get_setting_call(search_tree, 'silent_resume'),
-        'skip_intro_enabled': lambda: _has_get_setting_call(native_tree, 'skip_intro_enabled') and _has_attr_load(native_tree, 'skip_intro_enabled'),
-        'subtitle_automation': lambda: _has_get_setting_call(kodi_settings_tree, 'subtitle_automation') and _has_call_name(native_tree, 'subtitle_automation_enabled'),
+        'skip_intro_enabled': lambda: _has_get_setting_call(osd, 'skip_intro_enabled'),
+        'subtitle_automation': lambda: _has_get_setting_call(kodi_settings_tree, 'subtitle_automation') and _has_call_name(tracks, 'subtitle_automation_enabled'),
         'auto_play': lambda: _has_get_setting_call(kodi_settings_tree, 'auto_play') and _has_call_name(search_tree, 'auto_play_enabled'),
-        'autoscrape_next_episode': lambda: _has_get_setting_call(native_tree, 'autoscrape_next_episode'),
+        'autoscrape_next_episode': lambda: _has_get_setting_call(standard, 'autoscrape_next_episode'),
     }
     assert set(exposed_keys) == set(consumer_checks), f'Unverified quick playback keys: {set(exposed_keys) ^ set(consumer_checks)}'
     for key, check in consumer_checks.items():

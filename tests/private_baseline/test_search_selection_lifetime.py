@@ -14,7 +14,7 @@ from bobbi_platform.standard_session import StandardSession
 from lib import portable, search
 from lib.clients.stremio import addon_client
 from lib.domain.torrent import TorrentStream
-from lib.gui.source_select import _SourcePicker
+from lib.gui.source_select import SourceSelect
 from lib.search_planner import SearchSelectionSnapshot
 from test_ce2089_shared_search import shared
 from test_ce2095_picker_startup import build
@@ -70,13 +70,13 @@ def test_standard_picker_stays_with_original_profile(monkeypatch, tmp_path, swit
         position=0, source_session=session, source_pump=pump, list_sources=[src], resolved=False,
         close=lambda: None, setProperty=lambda *a: None, set_cached_focus=lambda *a: None,
         _source_cursor=lambda: (key, 0), _ensure_playback_info=resolve)
-    win._resolve_item = lambda *a, **kw: _SourcePicker._resolve_item(win, *a, **kw)
+    win._resolve_item = lambda *a, **kw: SourceSelect._resolve_item(win, *a, **kw)
 
     def choose():
         move('before')
         if switch == 'before':
             assert not pump.scope_current()
-        _SourcePicker._handle_select_action(win, 1000)
+        SourceSelect._handle_select_action(win, 1000)
 
     win._run_progressive_window = choose
     pump.start()

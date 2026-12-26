@@ -86,7 +86,7 @@ def owned(file_id):
 
 
 @pytest.mark.parametrize('case', ['eligible', 'multiple', 'partial', 'pending', 'timeout', 'hand',
-                                   'back', 'non_native', 'quality', 'wrong', 'risk', 'generic',
+                                   'back', 'missing_transport', 'quality', 'wrong', 'risk', 'generic',
                                    'stale', 'filtered', 'failed', 'profile', 'post_hand', 'post_back',
                                    'post_profile', 'post_disabled', 'post_reopened'])
 def test_automatic_choice_is_single_exact_and_revocable(window, monkeypatch, case):
@@ -118,7 +118,8 @@ def test_automatic_choice_is_single_exact_and_revocable(window, monkeypatch, cas
     window._auto_select_deadline = 0 if case == 'timeout' else float('inf')
     window._selection_locked = window._source_interacted = False
     window._source_closed = Event()
-    window._native_owner = case != 'non_native'
+    if case == 'missing_transport':
+        session.indexed_transport = None
     window.filter_applied = case == 'filtered'
     window._filtered_rows = lambda rows: []
     first = owned('a')
@@ -177,7 +178,7 @@ def test_prepared_file_requires_current_account_and_bound_probe(prepared, window
     pool.auto_prepared = SimpleNamespace(account='account', account_current=account_current)
     pool.publish(pool.epoch, '115-local-index', [first])
     window.source_pump = SimpleNamespace(scope_current=lambda: True)
-    window._auto_select_pending = window._native_owner = True
+    window._auto_select_pending = True
     window._selection_locked = window._source_interacted = False
     window._source_closed = Event()
     window.list_sources = [first]
@@ -238,7 +239,7 @@ def test_filename_disagreement_cannot_auto_handoff(window, monkeypatch, mode, fi
     rows = owned_sources.candidates(pool.indexed_transport, 'emby', target)
     pool.publish(pool.epoch, 'owned-emby:1', rows)
     window.source_pump = SimpleNamespace(scope_current=lambda: True)
-    window._auto_select_pending = window._native_owner = True
+    window._auto_select_pending = True
     window._selection_locked = window._source_interacted = False
     window._source_closed = Event()
     window._pending_selection = None
@@ -246,7 +247,7 @@ def test_filename_disagreement_cannot_auto_handoff(window, monkeypatch, mode, fi
     window._maybe_auto_select()
     assert bool(pool.confirmed) is eligible
     if eligible:
-        assert window._pending_selection == (rows[0], {})
+        assert window._pending_selection == rows[0]
     else:
         assert window._pending_selection is None
         assert pool.capture(pool.epoch, pool.key(rows[0])) == rows[0]
@@ -259,11 +260,11 @@ def test_filename_disagreement_cannot_auto_handoff(window, monkeypatch, mode, fi
     'Behind.the.Scenes', 'Featurette', 'Making-Of', '幕后花絮', '第03集', 'Season.1',
     'S00.Complete.WEB-DL', 'S01.Complete.DD5.1.x264',
 )])
-def test_detail_through_real_search_and_native_picker(entry_filters, monkeypatch, mode, change, extra):
+def test_detail_through_real_search_and_stock_picker(entry_filters, monkeypatch, mode, change, extra):
     from bobbi_core import share_failure
     from bobbi_core.movie_years import MovieYears
     from bobbi_platform import playback_client, prepared_sessions
-    from lib import search, native_support, pan_playback
+    from lib import search, pan_playback
     from lib.clients import cinema_ui, mdsub_provider
     from lib.clients.tmdb import anime_fast_catalog as catalog, frontend_metadata, movie_years
     from lib.clients.tmdb.utils import utils as tmdb
@@ -289,8 +290,7 @@ def test_detail_through_real_search_and_native_picker(entry_filters, monkeypatch
     monkeypatch.setattr(mdsub_provider, 'find_sources', lambda *a: [])
     monkeypatch.setattr(share_failure, 'account_scope', lambda **kw: None)
     monkeypatch.setattr(prepared_sessions, 'capture', lambda *a, **kw: None)
-    monkeypatch.setattr(native_support, 'available', lambda: True)
-    monkeypatch.setattr(native_support, 'return_anchor_available', lambda: False)
+    monkeypatch.setattr(search.xbmc, 'Monitor', lambda: SimpleNamespace(abortRequested=lambda: False))
     monkeypatch.setattr(owned_sources, 'has_index', lambda *a: True)
     def call(action, body, **kw):
         assert action == 'catalog_picker_variants' and set(body) == {'target'}
@@ -300,7 +300,7 @@ def test_detail_through_real_search_and_native_picker(entry_filters, monkeypatch
         return dict(scope='scope', truncated=False, items=[dict(file='one', name=f'Fixture.{marker}.1080p.mkv',
                     route=dict(provider='emby', scope='scope'),
                     libraries={'1'*32: 'Library'}, version='version-a', size=2**30, stamp='stamp')])
-    client = SimpleNamespace(read_snapshot=lambda: {'intent': 'fixture'})
+    client = object()
     monkeypatch.setattr(playback_client, 'capture', lambda: client)
     monkeypatch.setattr(playback_client, 'capture_transport', lambda binding: (binding, client, call))
     selected = []
@@ -337,7 +337,8 @@ def test_detail_through_real_search_and_native_picker(entry_filters, monkeypatch
     params, options = selected[0]
     assert params == dict(scope='scope', object_id='one', provider='emby')
     assert options['single']['picker_match']['stamp'] == 'stamp'
-    assert options['playback_adapter'] == 'native'
+    assert options['transport'][1:] == (client, call)
+    assert set(options) == {'single', 'transport', 'request_sink'}
 
 
 @pytest.mark.parametrize('title', ['Episode 50', 'Behind the Scenes', 'The Interview', 'Featurette'])

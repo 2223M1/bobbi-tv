@@ -13,13 +13,16 @@ from .playback import check_media
 
 
 class StandardSession:
+    START_TIMEOUT = 20
+
     def __init__(self, accounts, history=lambda data: None, next_loader=None,
                  open_next=lambda data: None, clock=time.monotonic, *, paused=lambda: False,
-                 observer=None):
+                 observer=None, next_policy=lambda prefetch: True):
         self.accounts, self.history = accounts, history
         self.next_loader, self.open_next, self.clock = next_loader, open_next, clock
         self.paused = paused
         self.observer = observer
+        self.next_policy = next_policy
         self.current = None
         self.generation = 0
         self.worker = self.job = None
@@ -63,6 +66,8 @@ class StandardSession:
     def retire(self, reason='SUPERSEDED'):
         row = self.current
         if row:
+            if reason != 'UNCONFIRMED_START':
+                row.pop('picker', None)
             row['cancel'].set()
             row['next_data'] = None
             if row['state'] == 'playing':
@@ -90,7 +95,7 @@ class StandardSession:
             return {'accepted': False}
         if data.get('request_id') != request or data.get('_account') != self.current['account']:
             raise ValueError('STANDARD_SELECTION_CHANGED')
-        self.current.update(data=deepcopy(data), state='submitted')
+        self.current.update(data=deepcopy(data), state='submitted', submitted_at=self.clock())
         # Standard observations do not have native's atomic instance proof.
         self.current['data'].pop('_file_start_observation', None)
         return {'accepted': True}
@@ -104,8 +109,11 @@ class StandardSession:
         if operation == 'current':
             return {'current': self.current_request(body['request_id'])}
         if operation == 'cancel':
-            if self.current_request(body['request_id']):
-                self.retire('CANCELLED')
+            if self.current and self.current['request_id'] == body['request_id']:
+                self.current.pop('picker', None)
+            if not self.current_request(body['request_id']):
+                return {'cancelled': False}
+            self.retire('CANCELLED')
             return {'cancelled': True}
         if operation == 'snapshot':
             row = self.current
@@ -171,11 +179,16 @@ class StandardSession:
         selections can also still see the old video while resolution finishes.
         """
         row = self.current
-        if (not row or row['state'] not in ('playing', 'ended')
-                or not url):
+        if not row or row['state'] not in ('submitted', 'playing', 'ended') or not url:
             return False
         expected = str((row['data'] or {}).get('url', '')).partition('|')[0]
         if url != expected or (request and request != row['request_id']):
+            if row['state'] == 'submitted':
+                # The old video may still be closing. It cannot cancel this
+                # submission, but an ambiguous transition cannot open a dialog.
+                row.pop('picker', None)
+                row['picker_blocked'] = True
+                return False
             if not self.current_request(row['request_id']):
                 return False
             self.retire('EXTERNAL_PLAYBACK')
@@ -186,6 +199,9 @@ class StandardSession:
         if not self.current_request(request):
             return False
         row = self.current
+        if kind == 'STOPPED':
+            row.pop('picker', None)
+            row['picker_blocked'] = True
         if playing:
             # Kodi sometimes delivers STOP/ERROR just before isPlaying falls.
             # Keep it on this generation only. Never infer EOF from an idle poll.
@@ -258,6 +274,12 @@ class StandardSession:
                 row['retry_at'] = self.clock() + (5, 15, 30, 30, 30)[min(row['attempts'] - 1, 4)]
         if not row or self.closed or row['cancel'].is_set() or self.current is not row:
             return
+        if row['state'] == 'submitted' and self.clock() - row['submitted_at'] >= self.START_TIMEOUT:
+            # A successful Kodi submission is not evidence of an AV start.
+            # Never stop a player or save an invented position on timeout.
+            row['startup_expired'] = not playing
+            self.retire('UNCONFIRMED_START')
+            return
         # Expire independently of a ready candidate or unrelated active player.
         if row['state'] == 'ended' and self.clock() - row['terminal'] >= 20:
             self.retire('NEXT_DEADLINE')
@@ -266,6 +288,13 @@ class StandardSession:
                     and row['duration'] - row['position'] <= 120
                     and row.get('attempts', 0) < 5 and self.clock() >= row.get('retry_at', 0))
         final_scan = row['state'] == 'ended' and not row.get('final_scan')
+        if near_end:
+            if 'prefetch' not in row:
+                row['prefetch'] = self.next_policy(True)
+            near_end = row['prefetch']
+        if final_scan and not self.next_policy(False):
+            self.retire('CONTINUITY_DISABLED')
+            return
         provisional = bool(row['next_data'] and row['next_data'].get('_next_transport') == 'bt')
         needs_final = bool(row['next_data'] and row['next_data'].get('_next_recheck'))
         if (self.next_loader and self.worker is None and (not row['next_data'] or provisional or (final_scan and needs_final))
@@ -302,6 +331,9 @@ class StandardSession:
             self.worker.start()
         if row['state'] == 'ended' and not playing and self.clock() - row['terminal'] >= .25:
             if row['next_data'] and (not row['next_data'].get('_next_recheck') or row.get('next_final_checked')):
+                if not self.next_policy(False):
+                    self.retire('CONTINUITY_DISABLED')
+                    return
                 if not self.current_request(row['request_id']):
                     return
                 data = row['next_data']

@@ -14,14 +14,50 @@ from bobbi_platform.torrserver import TorrServerClient, TorrServerError, Cancell
 from bobbi_platform.runtime import call
 
 SELECTION = 'bobbi.portable_selection'
+PICKER_FOCUS = 'Bobbi.SourcePicker.Focus'
 
 
-def _share_error_message(error):
+def _transport(window):
+    session = getattr(window, 'source_session', None)
+    return getattr(session, 'indexed_transport', None) or getattr(window, '_picker_transport', None)
+
+
+def remembered_choice(window, source=None):
+    """One opaque, presentation-only cursor. Never persist a card or its URL."""
+    session, transport = getattr(window, 'source_session', None), _transport(window)
+    account = getattr(window, '_picker_account', None)
+    if not session or not transport or account is None:
+        return None
+    try:
+        from lib.cinema.focus_anchor import opaque
+        binding = transport[0]
+        if not binding or not binding.is_current():
+            return None
+        scope = opaque((str(binding.root()), account, session.media))
+        home = xbmcgui.Window(10000)
+        if source is not None:
+            key = session.key(source)
+            if len(key) == 64 and all(ch in '0123456789abcdef' for ch in key):
+                home.setProperty(PICKER_FOCUS, scope + '.' + key)
+        else:
+            owner, _, key = home.getProperty(PICKER_FOCUS).partition('.')
+            if owner == scope and len(key) == 64:
+                return key
+    except (AttributeError, OSError, ValueError, RuntimeError, TypeError):
+        pass  # Focus never grants or blocks playback.
+    return None
+
+
+def _share_error_message(error, window, source):
     try:
         from bobbi_catalog.api import ShareError
         if isinstance(error, ShareError):
-            from bobbi_core.share_failure import message as share_message
-            return share_message(error.code)
+            from bobbi_core.share_failure import PERMANENT, failure_value, message
+            session = getattr(window, 'source_session', None)
+            if session is not None and error.code in PERMANENT:
+                failure = failure_value(error)
+                session.invalidate_share(session.epoch, source, error.code, state=failure.get('share_state'))
+            return message(error.code)
     except ImportError:
         pass
     return None
@@ -138,6 +174,9 @@ def resolve_torrent(source, still_selected, information=None, force_picker=False
 
 def selection_current(window):
     """Query completion is not cancellation of a displayed source selection."""
+    transport = _transport(window)
+    if transport is not None and (not transport[0] or not transport[0].is_current()):
+        return False
     pump = getattr(window, 'source_pump', None)
     check = getattr(pump, 'scope_current', None)
     return (check is None or check()) and not getattr(getattr(window, 'source_session', None), 'cancelled', False)
@@ -146,7 +185,7 @@ def selection_current(window):
 def _control(window, action, body):
     if not selection_current(window):
         raise Cancelled('SELECTION_CHANGED')
-    transport = getattr(getattr(window, 'source_session', None), 'indexed_transport', None)
+    transport = _transport(window)
     # Legacy dialogs without a search session keep their direct runtime path.
     invoke = transport[2] if transport is not None else call
     reply = invoke(action, body)
@@ -200,8 +239,11 @@ def _provider_file(window, source, force_picker, current):
 
 def manual_modal(window, base_modal):
     from lib.utils.kodi.utils import get_addon_handle
-    window._auto_select_pending = False
+    window._auto_select_pending = bool(window.item_information.get('auto_select_sources') is True
+                                       and getattr(window, 'source_session', None))
     while not xbmc.Monitor().abortRequested():
+        if not selection_current(window):
+            return False
         window._selection_locked = False
         window._pending_selection = None
         window.setProperty("instant_close", "false")
@@ -211,15 +253,23 @@ def manual_modal(window, base_modal):
         else:
             window._run_progressive_window()
         source = window._pending_selection
+        window._auto_select_pending = False  # A retry always belongs to the viewer.
         if source is None or not selection_current(window):
             if getattr(window, 'source_pump', None):
                 window.source_pump.cancel()
                 window.source_session.cancel()
             return False
         from lib.clients.owned_sources import OwnedFile, play_selected
+        from lib.utils.player.next_source_picker import watch_submission
+        view = getattr(window, '_picker_view', None)
         if isinstance(source, OwnedFile):
-            if play_selected(window, source):
+            request = {}
+            if play_selected(window, source, request_sink=request):
+                remembered_choice(window, source)
+                watch_submission(_transport(window), request.get('request_id'), window.item_information, view)
                 return True
+            if not selection_current(window):
+                return False
             window.source_session.reopen()
             continue
         request_id = window.item_information.get('request_id')
@@ -227,6 +277,23 @@ def manual_modal(window, base_modal):
             return bool(request_id and selection_current(window) and not xbmc.Monitor().abortRequested()
                         and window.item_information.get('request_id') == request_id
                         and xbmcgui.Window(10000).getProperty(SELECTION) == request_id)
+
+        def current_request():
+            try:
+                return still_selected() and _control(window, 'standard_playback',
+                    dict(operation='current', request_id=request_id)).get('current') is True
+            except (AttributeError, OSError, ValueError, RuntimeError):
+                return False
+
+        def retire():
+            if not current_request():
+                return False
+            try:
+                result = _control(window, 'standard_playback', dict(operation='cancel', request_id=request_id))
+                return result.get('cancelled') is True and still_selected()
+            except (AttributeError, OSError, ValueError, RuntimeError):
+                return False
+
         handoff = None
         try:
             identity = selected_identity(str(source.guid or source.url or source.infoHash))
@@ -251,16 +318,13 @@ def manual_modal(window, base_modal):
             _control(window, 'standard_playback', dict(operation='subtitle_start', request_id=request_id,
                                            data=compact_subtitle_data(subtitle_data)))
             if provider_files:
-                def provider_current():
-                    return still_selected() and _control(window, 'standard_playback',
-                        dict(operation='current', request_id=request_id)).get('current') is True
                 try:
-                    data = _provider_file(window, source, options.get('pack_select', False), provider_current)
+                    data = _provider_file(window, source, options.get('pack_select', False), current_request)
                 except Cancelled:
                     raise
                 except Exception:
                     raise ValueError('PROVIDER_FILE_UNAVAILABLE') from None
-                if not provider_current():
+                if not current_request():
                     return False
                 if data and data.get('provider_file_key'):
                     identity = selected_identity(identity + ':' + data['provider_file_key'])
@@ -310,11 +374,13 @@ def manual_modal(window, base_modal):
             result = handoff.submit(identity, data)
             if result['opened']:
                 window.resolved = True
+                remembered_choice(window, source)
+                watch_submission(_transport(window), request_id, window.item_information, view)
                 return True
             return False
         except Cancelled:
             # User cancellation is not a failure or permission to switch.
-            if not still_selected():
+            if not retire():
                 return False
             window._restore_position = window.position
             if getattr(window, 'source_session', None):
@@ -325,16 +391,19 @@ def manual_modal(window, base_modal):
         except UnsupportedPlayback as error:
             window.last_error = str(error)
         except (ValueError, OSError, RuntimeError) as error:
-            window.last_error = _share_error_message(error) or '片源解析失败，请重试或选择其他片源。'
-            if handoff is not None and handoff.state == 'submission_unknown':
-                # The command may have reached Kodi. Never retry it or invoke
-                # legacy cancellation that stops another/current video.
-                window.last_error = '未确认是否已开播，请打开播放控制查看。本次不会自动重试。'
-                xbmcgui.Dialog().ok('bobbi', window.last_error)
+            if not current_request():
                 return False
-        if not selection_current(window):
+            if handoff is not None and handoff.state == 'submission_unknown':
+                # The command may have reached Kodi. Never obscure a new
+                # video with a blocking dialog or replay the handoff.
+                window.last_error = '未确认是否已开播，请打开播放控制查看。本次不会自动重试。'
+                notify = getattr(xbmcgui.Dialog(), 'notification', None)
+                if notify:
+                    notify('波比 TV', window.last_error, time=4500, sound=False)
+                return False
+            window.last_error = _share_error_message(error, window, source) or '片源解析失败，请重试或选择其他片源。'
+        if not retire():
             return False
-        _control(window, 'standard_playback', dict(operation='cancel', request_id=request_id))
         xbmcgui.Dialog().ok('片源暂不可用', window.last_error)
         # Preserve the actual candidate pool and user's position on retry.
         window._restore_position = window.position
