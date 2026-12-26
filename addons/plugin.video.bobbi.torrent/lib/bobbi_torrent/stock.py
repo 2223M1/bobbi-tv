@@ -1,0 +1,97 @@
+"""Bind a controlled BT request to the existing stock Kodi playback selection."""
+from urllib.parse import urlsplit
+import re
+
+from bobbi_core.playback_request import digest, torrent_file_identity
+from .torrent_identity import magnet_hash
+
+
+def selected_source(locator, expected_hash=''):
+    """Use the verified magnet hash or the exact selected HTTP torrent URL."""
+    if not isinstance(locator, str) or not 0 < len(locator) <= 16384:
+        raise ValueError('TORRENT_SOURCE_INVALID')
+    if locator.startswith('magnet:?'):
+        info_hash = magnet_hash(locator)
+        if expected_hash:
+            comparison = magnet_hash('magnet:?xt=urn:btih:' + expected_hash)
+            if info_hash != comparison:
+                raise ValueError('TORRENT_SOURCE_CHANGED')
+        return 'bt:' + info_hash
+    parsed = urlsplit(locator)
+    if parsed.scheme not in ('https', 'http') or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError('TORRENT_SOURCE_INVALID')
+    return 'transport:' + digest(locator)
+
+
+def media(result):
+    """Only the final resolved file goes to Kodi, never the magnet or plugin URL."""
+    chosen = {key: result['file'][key] for key in ('id', 'path', 'length')}
+    info_hash = result['info_hash']
+    torrent_file_identity(info_hash, chosen['id'], chosen['path'], chosen['length'])
+    return dict(url=result['url'], info_hash=info_hash, file_id=chosen['id'], torrent_path=chosen['path'],
+                _torrent=dict(info_hash=info_hash, file=chosen), resolved_backend='local_torrserver',
+                file_evidence=result.get('file_evidence', 'AUTO_VERIFIED_FILE'))
+
+
+class Selection:
+    """A reader of a previously authorised request. A plugin URL alone grants no playback."""
+
+    def __init__(self, request, call, *, prepare=False, expected_hash=''):
+        self.request = request
+        self.request_id = request['request_id']
+        self.call = call
+        self.expected_hash = (magnet_hash('magnet:?xt=urn:btih:' + expected_hash) if expected_hash else None)
+        self.locator = request['magnet'] if request['action'] == 'play_magnet' else request['url']
+        self.source = selected_source(self.locator, expected_hash)
+        operation = 'torrent_reserve' if prepare else 'torrent_current'
+        reserved = self._call(operation, selection_identity=self.source)
+        if (not isinstance(reserved, dict) or reserved.get('state') != 'selected'
+                or reserved.get('request_id') != self.request_id or reserved.get('selection_identity') != self.source
+                or type(reserved.get('generation')) is not int or reserved['generation'] < 1
+                or not isinstance(reserved.get('account'), dict)):
+            raise ValueError('TORRENT_NOT_SELECTED')
+        self.reserved = reserved
+
+    def _call(self, operation, **params):
+        return self.call('standard_playback', dict(operation=operation, request_id=self.request_id, **params))
+
+    def owned_state(self, request_id):
+        if request_id != self.request_id or self._call('torrent_current', selection_identity=self.source) != self.reserved:
+            raise ValueError('TORRENT_SELECTION_CHANGED')
+        return self.reserved
+
+    def resolve_torrent(self, request_id, locator, info_hash, verified):
+        if (locator != self.locator or not isinstance(info_hash, str) or not re.fullmatch('[a-f0-9]{40}', info_hash)
+                or info_hash != verified or self.expected_hash and self.expected_hash != info_hash
+                or self.source.startswith('bt:') and self.source != 'bt:' + info_hash):
+            raise ValueError('TORRENT_SOURCE_CHANGED')
+        self.owned_state(request_id)
+        return dict(generation=self.reserved['generation'], request_id=self.request_id,
+                    selection_identity=self.source, info_hash=info_hash)
+
+    def validate_torrent_resolution(self, request_id, resolution, info_hash):
+        if resolution != self.resolve_torrent(request_id, self.locator, info_hash, info_hash):
+            raise ValueError('TORRENT_SELECTION_CHANGED')
+        return self.source
+
+    def register(self, result):
+        self.validate_torrent_resolution(self.request_id, result['resolution'], result['info_hash'])
+        data = media(result)
+        data.update(request_id=self.request_id, _account=self.reserved['account'], selection_policy='exact',
+                    title=self.request.get('title') or data['torrent_path'],
+                    source_title=self.request.get('release_title') or data['torrent_path'],
+                    mode=self.request.get('category', 'movie'))
+        if self.request.get('season', '').isdecimal() and self.request.get('episode', '').isdecimal():
+            data['tv_data'] = dict(season=int(self.request['season']), episode=int(self.request['episode']))
+        response = self._call('register', data=data)
+        if not isinstance(response, dict) or response.get('accepted') is not True:
+            raise ValueError('TORRENT_REGISTRATION_REJECTED')
+        self.reserved = dict(self.reserved, state='submitted')
+        self.owned_state(self.request_id)
+        return response.get('subtitles_path') or []
+
+    def cancel(self):
+        if self.reserved['state'] != 'selected':
+            return False
+        self.owned_state(self.request_id)
+        return self._call('cancel').get('cancelled') is True

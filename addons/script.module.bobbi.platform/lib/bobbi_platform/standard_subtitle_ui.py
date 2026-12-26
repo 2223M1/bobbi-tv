@@ -59,9 +59,40 @@ def offer(player, dialog, call, current=lambda: True):
             # This is the user's own action, not a late automatic retry. Stock
             # Kodi lacks atomic conditional setters; never queue/retry it.
             confirmed = call('standard_playback', dict(operation='subtitle_candidate', request_id=request))
-            if (confirmed == candidate and current() and player.isPlayingVideo() and request_id(player) == request
-                    and player.getPlayingFile() == candidate['url'].partition('|')[0]):
+            from bobbi_core.manual_subtitle import matches
+            if (confirmed == candidate and matches(candidate.get('file'), candidate)
+                    and current() and player.isPlayingVideo() and request_id(player) == request):
                 player.setSubtitles(candidate['file'])
         return True
     except (AttributeError, ValueError, RuntimeError, OSError):
         return False
+
+
+class SelectedSubtitle:
+    """A pre-play choice. Keep its proof out of URLs, history and later episodes."""
+
+    def __init__(self, path, origin, request, account):
+        from bobbi_core.manual_subtitle import create
+        from .paths import ProfileBinding
+        self.binding = ProfileBinding()
+        if isinstance(path, str) and path.startswith('special://'):
+            import xbmcvfs
+            path = xbmcvfs.translatePath(path)
+        self.proof = create(path, request, origin=origin, account_scope=account)
+        self.binding.require_current()
+        if not self.proof:
+            raise ValueError('SUBTITLE_SELECTION_INVALID')
+
+    def apply(self, data):
+        self.binding.require_current()
+        if (self.proof['request_id'] != data.get('request_id')
+                or self.proof['account_scope'] != data.get('_account')):
+            raise ValueError('SUBTITLE_SELECTION_CHANGED')
+        data.update(subtitles_path=[self.proof['path']], _manual_subtitles=True)
+
+    def current(self, data):
+        from bobbi_core.manual_subtitle import checked
+        return (self.binding.is_current() and data.get('subtitles_path') == [self.proof['path']]
+                and checked(self.proof, data.get('request_id'),
+                            account_current=lambda scope: data.get('_account') == scope) is not None
+                and self.binding.is_current())

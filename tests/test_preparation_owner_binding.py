@@ -11,7 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from bobbi_core.playback_authority import PlaybackAuthority
+import sys
+from pathlib import Path
 from bobbi_core.preparation_host import Lease, Session
 from bobbi_core.prepared_index import MOUNT_ROOT
 from bobbi_platform import runtime
@@ -20,29 +21,6 @@ from bobbi_platform.instance_lock import InstanceLock
 from test_preparation_composition import setup
 
 FILE_PATH = '/115open/fixture/Fixture.mkv'
-URL_HASH = hashlib.sha256((MOUNT_ROOT + FILE_PATH).encode()).hexdigest()
-FILE_IDENTITY = 'bt:' + 'd' * 40 + '|transport:' + URL_HASH
-
-
-class NativeIdle:
-    def __init__(self):
-        self.epoch = 0
-        self.commands = []
-
-    def state(self):
-        return dict(protocol=1, selection_epoch=self.epoch, playback=None,
-                    gui_generation=0, gui_user_intent=0, fullscreen_instance='')
-
-    def intent(self, body):
-        assert body['expected_epoch'] == self.epoch
-        self.epoch += 1
-        return dict(reserved=True, selection_epoch=self.epoch)
-
-    def control(self, body):
-        self.commands.append(deepcopy(body))
-        return dict(queued=True, command_id=body['command_id'])
-
-
 class RecordedQueue(Queue):
     def __init__(self):
         super().__init__(maxsize=32)
@@ -61,7 +39,18 @@ def account_font_actor(setup, tmp_path, monkeypatch):
     host.engine_check = float('inf')
     ready, stop = Event(), Event()
     cas_entered, cas_completed = Event(), Event()
-    state = SimpleNamespace(errors=[], native=NativeIdle(), guard_results=[],
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / 'addons/plugin.video.bobbi'))
+    from lib.services.standard_playback import StandardPlayback
+    host.playback_accounts = setup.accounts
+    class IdlePlayer:
+        def isPlaying(self):
+            return state.playing
+        def isPlayingVideo(self):
+            return self.isPlaying()
+    window = SimpleNamespace(getProperty=lambda key: '', clearProperty=lambda key: None)
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Player=IdlePlayer, getCondVisibility=lambda _: False))
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Window=lambda _: window))
+    state = SimpleNamespace(errors=[], playing=False, guard_results=[],
                             observing=False, actor_ident=None)
     original_commit = setup.accounts.run_if_current
 
@@ -75,29 +64,20 @@ def account_font_actor(setup, tmp_path, monkeypatch):
         return result
 
     # Observe the real AccountManager CAS; its lock, validation and operation
-    # remain untouched. In particular, do not bypass authority.dispatch.
+    # remain untouched. In particular, do not bypass playback.dispatch.
     monkeypatch.setattr(setup.accounts, 'run_if_current', observed_commit)
 
     def actor():
         try:
             state.actor_ident = get_ident()
-            authority = PlaybackAuthority(state.native)
-            authority.configure_accounts(setup.accounts)
-            args = dict(boot_id=authority.owner.boot_id, epoch=0, request_id='a' * 32)
-            selected = authority.dispatch(dict(args, operation='select',
-                selection_identity='fixture-selection', account_scope=setup.scope))
-            args['epoch'] = selected['epoch']
-            assert authority.dispatch(dict(args, operation='bind_file',
-                selection_identity='fixture-selection', file_identity=FILE_IDENTITY,
-                url_sha256=URL_HASH)) == dict(bound=True)
-            assert authority.dispatch(dict(args, operation='claim_start',
-                route='resolved_url')) == dict(status='CLAIMED')
-            state.body = dict(args, file_identity=FILE_IDENTITY,
+            playback = StandardPlayback(host)
+            playback.session.select('a' * 32, setup.scope)
+            state.body = dict(request_id='a' * 32, verification_id='b' * 32,
                               resource_id='c' * 64, source_info_hash='d' * 40)
-            state.authority = authority
+            state.playback = playback
 
             def dispatch(body):
-                result = authority.dispatch(body)
+                result = playback.dispatch(body)
                 if body.get('operation') == 'font_preflight_guard':
                     state.guard_results.append(result)
                     if hasattr(state, 'after_guard'):
@@ -119,7 +99,7 @@ def account_font_actor(setup, tmp_path, monkeypatch):
     try:
         assert ready.wait(2) and not state.errors
         # Substitute only the transport, retaining the actual Host queue and
-        # the actual account-scoped PlaybackAuthority dispatch on its thread.
+        # the actual account-scoped standard owner dispatch on its thread.
         monkeypatch.setattr(runtime, 'call',
             lambda action, body, timeout=.3: host.dispatch(action, body))
         config = dict(setup.config, font_tool='not-executed',
@@ -143,19 +123,19 @@ def account_font_actor(setup, tmp_path, monkeypatch):
         host.close()
 
 
-def test_account_scoped_font_guard_succeeds_through_real_queue_without_outer_account_lock(account_font_actor):
-    p = account_font_actor
+def test_account_scoped_font_guard_succeeds_through_real_queue_without_outer_account_lock(prepared_fonts):
+    p = prepared_fonts
     assert p.session.font_preflight.worker.allowed(p.body) is True
     assert p.cas_entered.is_set() and p.cas_completed.is_set()
     assert p.guard_results == [dict(allowed=True)]
-    assert p.authority.selection_account == p.session.lease.scope
+    assert p.playback.session.current["account"] == p.session.lease.scope
     assert p.actor_ident != get_ident()
     assert p.host.calls.jobs[-1].value['operation'] == 'font_preflight_guard'
-    assert not p.native.commands
+    assert not p.playing
 
 
-def test_current_session_font_lane_outer_account_lock_forces_guard_timeout(account_font_actor):
-    p = account_font_actor
+def test_current_session_font_lane_outer_account_lock_forces_guard_timeout(prepared_fonts):
+    p = prepared_fonts
     assert p.session.font_preflight.request(p.body)['state'] == 'pending'
     began = time.monotonic()
     # This was the production expression before B: the real lane calls
@@ -167,11 +147,11 @@ def test_current_session_font_lane_outer_account_lock_forces_guard_timeout(accou
     assert .20 <= elapsed < 1.0
     job = p.host.calls.jobs[-1]
     assert job.value['operation'] == 'font_preflight_guard' and job.cancelled
-    # Releasing the preparation-side CAS finally lets the native actor enter
+    # Releasing the preparation-side CAS finally lets the playback actor enter
     # its own genuine CAS. The caller has already lost the same valid guard.
     assert p.cas_completed.wait(1) and job.done.wait(1)
     assert p.guard_results == [dict(allowed=True)]
-    assert not p.native.commands
+    assert not p.playing
 
 
 def font_bytes(family):
@@ -216,7 +196,15 @@ def prepared_fonts(account_font_actor, tmp_path, monkeypatch):
     queue.publish(task, rid, dict(source_info_hash=request['source_info_hash'], cloud_root_id='root',
         cloud_file_id=file['file_id'], cloud_path=FILE_PATH, torrent_path='Fixture.mkv', torrent_file_id=7, bytes=1000))
     body['resource_id'] = rid
-    session.resolve_lane.resolver.protection.arm(dict(body=body, file=ledger.get(rid)))
+    lane = session.resolve_lane
+    lane.resolver.provider = SimpleNamespace(account_scope=lambda: request['account'],
+        identified_files=lambda _: [dict(file_id=file['file_id'], path=FILE_PATH, bytes=file['bytes'])])
+    query = dict(body, account=request['account'], generation=queue.generation(), media_id=request['media_id'])
+    assert lane.request(query)['state'] == 'pending'
+    lane.tick()
+    lane.future.result(timeout=2)
+    lane.tick()
+    assert lane.confirms(body)
     video = prepared_video(queue, rid, body['source_info_hash'])
     old = cache.import_font(font_bytes('Previous Font'), 'local_exact', 'previous-release')
     old_binding = cache.bind('previous-release', ass_bytes('Previous Font'), [old['sha256']])
@@ -271,7 +259,7 @@ def test_real_session_tick_activates_account_scoped_fonts_without_lock_inversion
     assert len(p.guard_results) >= 6 and all(row == dict(allowed=True) for row in p.guard_results)
     assert all(thread == owner for stage, thread in stages if stage in ('owner_plan', 'owner_commit'))
     assert any(thread != owner for stage, thread in stages if stage == 'immutable_io')
-    assert not p.native.commands
+    assert not p.playing
 
 
 @pytest.mark.parametrize('stage', ['before', 'during_links', 'final_commit'])
@@ -391,14 +379,16 @@ def test_injected_core_font_and_resource_reads_do_not_import_environment(prepare
     p = prepared_fonts
     imported = builtins.__import__
     def checked(name, *args, **kwargs):
-        if name.startswith(('bobbi_platform', 'xbmc')):
+        source = (args[0] or {}).get('__name__', '') if args else ''
+        if source.startswith('bobbi_core.') and name.startswith(('bobbi_platform', 'xbmc')):
             pytest.fail('Core owner read rediscovered environment: ' + name)
         return imported(name, *args, **kwargs)
-    monkeypatch.setattr(builtins, '__import__', checked)
-    assert p.session._owner_read({'operation': 'resource_snapshot'}) == dict(protocol=1, playback=None)
-    start_font_check(p)
-    p.session.tick()
-    assert p.session.font_preflight.request(p.body)['state'] == 'ready'
+    with monkeypatch.context() as check:
+        check.setattr(builtins, '__import__', checked)
+        assert p.session._owner_read({'operation': 'resource_snapshot'}) == {'state': 'idle'}
+        start_font_check(p)
+        p.session.tick()
+        assert p.session.font_preflight.request(p.body)['state'] == 'ready'
 
 
 @pytest.mark.parametrize('owner_call', [None, False, object()])
@@ -430,10 +420,10 @@ def test_missing_resource_read_remains_unknown_not_idle(account_font_actor, fail
 
 
 @pytest.fixture
-def actual_composition_binding(account_font_actor, monkeypatch):
+def actual_composition_binding(prepared_fonts, monkeypatch):
     from bobbi_core import preparation_host
     from bobbi_platform import native_engine
-    p = account_font_actor
+    p = prepared_fonts
     class DeferredThread:
         def __init__(self, **kwargs):
             pass
@@ -482,3 +472,26 @@ def test_profile_return_cannot_revive_resident_owner_binding(actual_composition_
     p.host.profile_current = lambda: True
     assert p.session.font_preflight.worker.allowed(p.body) is False
     assert not p.guard_results
+
+
+@pytest.mark.parametrize('change', ['request', 'resource', 'source', 'verification', 'expired',
+                                    'already_playing', 'submitted', 'different_session'])
+def test_font_activation_requires_this_completed_file_probe_and_idle_selection(prepared_fonts, change):
+    p = prepared_fonts
+    body = dict(p.body)
+    before = activation_state(p)
+    if change in ('request', 'resource', 'source', 'verification'):
+        key = dict(request='request_id', resource='resource_id',
+                   source='source_info_hash', verification='verification_id')[change]
+        body[key] = '0' * len(body[key])
+    elif change == 'expired':
+        p.session.resolve_lane.records[body['verification_id']]['expires'] = 0
+    elif change == 'already_playing':
+        p.playing = True
+    elif change == 'submitted':
+        p.playback.session.current['state'] = 'submitted'
+    elif change == 'different_session':
+        p.playback.session.select('e' * 32, p.session.lease.scope)
+    assert not p.session.font_preflight.worker.allowed(body)
+    assert p.session.font_preflight.worker.plan(body)['state'] == 'stale'
+    assert activation_state(p) == before

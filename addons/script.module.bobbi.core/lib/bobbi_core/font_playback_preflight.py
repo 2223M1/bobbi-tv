@@ -23,20 +23,17 @@ class FontPlaybackPreflight:
 
     @measured('owner_plan')
     def plan(self, body):
-        required = {'request_id', 'resource_id', 'source_info_hash', 'file_identity', 'boot_id', 'epoch'}
+        required = {'request_id', 'resource_id', 'source_info_hash', 'verification_id'}
         if (not isinstance(body, dict) or set(body) != required
                 or not all(isinstance(body[k], str) and re.fullmatch(pattern, body[k])
                     for k, pattern in (('request_id', '[0-9a-f]{32}'), ('resource_id', '[0-9a-f]{64}'),
-                                       ('source_info_hash', '[0-9a-f]{40}'), ('boot_id', '[0-9a-f]{32}')))
-                or type(body['epoch']) is not int or body['epoch'] < 1
-                or not isinstance(body['file_identity'], str) or not 1 <= len(body['file_identity']) <= 1024):
+                                       ('source_info_hash', '[0-9a-f]{40}'), ('verification_id', '[0-9a-f]{32}')))):
             raise ValueError('Exact prepared font request required')
         if self.allowed(body) is not True:
             return dict(state='stale')
-        row = self.queue.db.execute('SELECT resource,payload,startup_until FROM prepared_playback_protection WHERE request=?',
+        row = self.queue.db.execute('SELECT resource,startup_until FROM prepared_playback_protection WHERE request=?',
                                     (body['request_id'],)).fetchone()
-        if (row is None or row['resource'] != body['resource_id'] or row['startup_until'] <= self.queue.now()
-                or body['file_identity'] not in json.loads(row['payload'])['identities']):
+        if row is None or row['resource'] != body['resource_id'] or row['startup_until'] <= self.queue.now():
             raise ValueError('Font request does not own this prepared file')
         video = prepared_video(self.queue, body['resource_id'], body['source_info_hash'])
         job = self.queue.db.execute('SELECT * FROM subtitle_preparation WHERE resource=?',
@@ -124,6 +121,7 @@ class FontPlaybackPreflight:
         if self.allowed(body) is not True:
             return dict(state='stale')
         return dict(state='ready', font_acceptance=state, request_id=body['request_id'], font_hashes=activation['hashes'],
+                    file=result['native'] if state == 'READY_NOT_VISUAL_PROOF' else None,
                     subtitle_sha256=record['subtitle_sha256'], scope='PRE_AV_INPUTS_NOT_RENDER_PROOF',
                     font_inputs_complete=activation['inputs_complete'], missing_font_count=activation['missing_count'])
 

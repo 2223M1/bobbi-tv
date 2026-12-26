@@ -12,7 +12,6 @@ from bobbi_core.cloud_mapping import map_torrent_file
 from bobbi_core.ledger import encode
 from bobbi_core.ledger_extension import install_extension
 from bobbi_core.media_probe import http_range_reader
-from bobbi_core.native_receipt import receipt
 from bobbi_core.subtitle_binding import prepared_video
 from bobbi_core.subtitle_pack import select, timing
 from bobbi_core.torrent_subtitles import MATCHER_POLICY
@@ -222,43 +221,3 @@ class SubtitlePreparation:
                              attempts, dict(detail, reason=type(error).__name__), delay=60)
                 return
         self._record(rid, key, record['state'], attempts, detail)
-
-    def for_playback(self, raw_receipt):
-        """Small local reply, bound through existing prepared-playback protection.
-
-The playback owner rechecks native identity/intent after this call and the
-native actor checks again when applying. A bare media ID is never sufficient.
-"""
-        current = receipt(raw_receipt)
-        if (current is None or current['phase'] != 'AV_STARTED'
-                or type(current.get('subtitle_intent')) is not int
-                or current['subtitle_intent'] != current.get('subtitle_auto_intent')):
-            return dict(state='unavailable', reason='PLAYBACK_OR_MANUAL_INTENT')
-        row = self.queue.db.execute('SELECT resource,payload FROM prepared_playback_protection WHERE request=?',
-                                    (current['request_id'],)).fetchone()
-        if row is None:
-            return dict(state='unavailable', reason='NO_PREPARED_PLAYBACK_BINDING')
-        protected = json.loads(row['payload'])
-        if (current['url_sha256'] != protected['url_sha256'] or current['file_identity'] not in protected['identities']
-                or protected.get('native_instance', current['native_instance']) != current['native_instance']):
-            return dict(state='unavailable', reason='ACTUAL_VIDEO_CHANGED')
-        jobs = self.queue.db.execute('SELECT detail,state,video_key FROM subtitle_preparation WHERE resource=?', (row['resource'],)).fetchone()
-        if jobs is None or jobs['state'] not in {'READY_NOT_VISUAL_PROOF', 'STYLE_REVIEW_REQUIRED'}:
-            return dict(state='pending' if jobs is None or jobs['state'] in {'RETRY', 'EXPORT_RETRY'} else 'unavailable',
-                        reason=jobs['state'] if jobs else 'SUBTITLE_NOT_PREPARED')
-        sources = self.queue.db.execute('SELECT DISTINCT t.source_hash FROM prepared_bindings b JOIN tasks t ON t.id=b.task '
-                                        'WHERE b.resource=?', (row['resource'],)).fetchall()
-        if len(sources) != 1:
-            return dict(state='unavailable', reason='AMBIGUOUS_SOURCE_BINDING')
-        video = prepared_video(self.queue, row['resource'], sources[0][0])
-        if video['key'] != jobs['video_key']:
-            return dict(state='unavailable', reason='PREPARED_VIDEO_VERSION_CHANGED')
-        # Export was verified on completion, not in this latency-sensitive IPC.
-        # The native actor independently validates immutable bytes at apply.
-        detail = json.loads(jobs['detail'])
-        file = detail.get('native_file')
-        if not file or file['sha256'] != detail['subtitle_sha256']:
-            return dict(state='unavailable', reason='SUBTITLE_NOT_EXPORTED')
-        return dict(state='ready', font_acceptance=jobs['state'], file=file, video_key=video['key'],
-                    native_instance=current['native_instance'], request_id=current['request_id'],
-                    subtitle_intent=current['subtitle_intent'])

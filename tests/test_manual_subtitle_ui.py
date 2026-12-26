@@ -37,10 +37,8 @@ finally:
 
 class RPC:
     def __init__(self):
-        self.state = {"protocol": 1, "selection_epoch": 4, "playback": {
-            "protocol": 1, "phase": "AV_STARTED", "native_instance": "11111111-1111-1111-1111-111111111111",
-            "request_id": "a" * 32, "file_identity": "bt:" + "d" * 40 + "|" + "e" * 64, "url_sha256": "b" * 64,
-            "open_epoch": 4, "subtitle_intent": 2}}
+        self.state = {"playback": {"request_id": "a"*32, "subtitle_intent": 2, "epoch": 0}}
+        self.metadata = {}
         self.item = {"type": "movie", "title": "中文电影", "originaltitle": "A Film", "year": 2008,
                      "uniqueid": {"tmdb": "98765432", "imdb": "tt0780536"},
                      "file": "https://media.invalid/A.Film.2008.mkv?token=not-exported"}
@@ -49,10 +47,8 @@ class RPC:
 
     def __call__(self, method, params):
         self.calls.append(method)
-        if method == "Player.BobiState":
-            return copy.deepcopy(self.state)
         if method == "Player.GetActivePlayers":
-            return [{"playerid": 1, "type": "video"}]
+            return [{"playerid": 1, "type": "video"}] if self.state["playback"] else []
         if method == "Player.GetItem":
             result = {"item": copy.deepcopy(self.item)}
             if self.after_item:
@@ -63,70 +59,49 @@ class RPC:
         raise AssertionError("Unexpected mutating or unrelated RPC: " + method)
 
 
+    def visit(self, calls=None):
+        baseline = copy.deepcopy(self.state)
+        def current():
+            self.calls.append('visit')
+            return baseline == self.state
+        def load(path):
+            if not current():
+                return False
+            calls.append(path)
+            return True
+        return types.SimpleNamespace(current=current, load=load, metadata=self.metadata)
+
+
 def test_read_context_sandwiched_and_url_never_escapes():
     rpc = RPC()
-    snap = context.capture(rpc)
-    assert snap.context["title"] == "A Film"
-    assert snap.context["tmdb"] == 98765432
-    assert snap.context["duration"] == 6423.125
-    assert snap.context["release"] == "A.Film.2008.mkv"
-    assert "token" not in json.dumps(snap.context)
-    assert rpc.calls[0] == rpc.calls[-1] == "Player.BobiState"
+    info = context.capture(rpc, rpc.visit())
+    assert info["title"] == "A Film"
+    assert info["tmdb"] == 98765432
+    assert info["duration"] == 6423.125
+    assert info["release"] == "A.Film.2008.mkv"
+    assert "token" not in json.dumps(info)
+    assert rpc.calls[0] == rpc.calls[-1] == "visit"
 
 
-@pytest.mark.parametrize("field,value", [("native_instance", "22222222-2222-2222-2222-222222222222"),
-    ("subtitle_intent", 3), ("file_identity", "other"), ("url_sha256", "c" * 64)])
+@pytest.mark.parametrize("field,value", [("request_id", "b" * 32), ("subtitle_intent", 3), ("epoch", 1)])
 def test_capture_rejects_identity_or_manual_intent_race(field, value):
     rpc = RPC()
     rpc.after_item = lambda: rpc.state["playback"].update({field: value})
     with pytest.raises(context.ContextUnavailable, match="PLAYBACK_CHANGED"):
-        context.capture(rpc)
+        context.capture(rpc, rpc.visit())
 
 
-def test_pending_new_selection_rejected_before_metadata():
-    rpc = RPC()
-    rpc.state["selection_epoch"] = 5
-    with pytest.raises(context.ContextUnavailable):
-        context.capture(rpc)
-    assert rpc.calls == ["Player.BobiState"]
-
-
-def test_tagged_episode_uses_am6b_parent_contract_and_specials_zero():
+def test_episode_uses_series_metadata_and_specials_zero():
     rpc = RPC()
     rpc.item.update(type="episode", showtitle="A Show", season=0, episode=3,
                     uniqueid={"tmdb": "1234", "imdb": "tt0999999"})
-    snap = context.capture(rpc)
-    assert snap.context["mode"] == "tv"
-    assert snap.context["season"] == 0
-    assert snap.context["tmdb"] == 1234 and snap.context["imdb"] == "tt0999999"
+    info = context.capture(rpc, rpc.visit())
+    assert info["mode"] == "tv" and info["season"] == 0 and info["episode"] == 3
+    assert info["tmdb"] is None and info["imdb"] is None
+    rpc.metadata = {"tmdb": 345}
+    assert context.capture(rpc, rpc.visit())["tmdb"] == 345
     rpc.item["uniqueid"]["tmdb.tv"] = "4567"
-    assert context.capture(rpc).context["tmdb"] == 4567
-
-
-def test_untagged_generic_episode_id_not_promoted():
-    rpc = RPC()
-    rpc.item.update(type="episode", showtitle="A Show", season=1, episode=3)
-    rpc.state["playback"].update(request_id="", file_identity="")
-    with pytest.raises(context.ContextUnavailable, match="MEDIA_CONTEXT_UNAVAILABLE"):
-        context.capture(rpc)
-
-
-@pytest.mark.parametrize("explicit", [{"tmdb.episode": "1234"}, {"imdb.episode": "tt0999999"}])
-def test_explicit_episode_ids_never_promoted_even_in_tagged_playback(explicit):
-    rpc = RPC()
-    rpc.item.update(type="episode", showtitle="A Show", season=1, episode=3,
-                    uniqueid=dict({"tmdb": "1234", "imdb": "tt0999999"}, **explicit))
-    with pytest.raises(context.ContextUnavailable, match="MEDIA_CONTEXT_UNAVAILABLE"):
-        context.capture(rpc)
-
-
-@pytest.mark.parametrize("identity", ["nonsense", "bt:" + "d" * 40, "transport:" + "c" * 64])
-def test_unbound_or_malformed_file_identity_does_not_inherit_parent_contract(identity):
-    rpc = RPC()
-    rpc.item.update(type="episode", showtitle="A Show", season=1, episode=3)
-    rpc.state["playback"]["file_identity"] = identity
-    with pytest.raises(context.ContextUnavailable, match="MEDIA_CONTEXT_UNAVAILABLE"):
-        context.capture(rpc)
+    assert context.capture(rpc, rpc.visit())["tmdb"] == 4567
 
 
 @pytest.mark.parametrize("changes", [{"year": 0}, {"originaltitle": "", "title": ""},
@@ -135,7 +110,7 @@ def test_missing_media_identity_not_guessed(changes):
     rpc = RPC()
     rpc.item.update(changes)
     with pytest.raises(context.ContextUnavailable, match="MEDIA_CONTEXT_UNAVAILABLE"):
-        context.capture(rpc)
+        context.capture(rpc, rpc.visit())
 
 
 class Progress:
@@ -223,20 +198,20 @@ def harness(tmp_path, dialogs=None):
         return value
     def run():
         return ui.run(rpc, dialogs, factory, types.SimpleNamespace(abortRequested=lambda: False),
-                      calls.append, lambda unused: provider, str(tmp_path), str(tmp_path),
+                      lambda unused: provider, str(tmp_path), str(tmp_path), visit=rpc.visit(calls),
                       lock_factory=NoLock)
     return run, rpc, dialogs, provider, calls, progresses
 
 
-def test_download_only_then_explicit_safe_browser(tmp_path):
+def test_download_then_explicit_load_for_same_playback(tmp_path):
     run, rpc, dialogs, provider, calls, progresses = harness(tmp_path)
-    assert run() == "browser_opened"
+    assert run() == "loaded"
     assert provider.downloads == 1
-    assert calls == ["Action(BrowseSubtitle,FullscreenVideo)"]
+    assert len(calls) == 1 and calls[0].is_file()
     assert all(p.closed for p in progresses)
     names = [p.name for p in tmp_path.iterdir()]
     assert any("手动下载-A Film 2008-简中-待校准-" in n for n in names)
-    assert "需手动加载" in dialogs.messages[-1][1]
+    assert "加载这份字幕" in dialogs.messages[-1][1]
     assert "时间可能需要调整" in dialogs.messages[-1][1]
 
 
@@ -265,7 +240,7 @@ def test_late_film_or_subtitle_change_never_applies(tmp_path, stage):
     assert all(p.closed for p in progresses)
 
 
-def test_download_can_be_saved_without_opening_browser(tmp_path):
+def test_download_can_be_saved_without_loading(tmp_path):
     run, rpc, dialogs, provider, calls, progresses = harness(tmp_path, Dialogs(browse=False))
     assert run() == "downloaded"
     assert provider.downloads == 1 and not calls
@@ -304,9 +279,9 @@ def test_alias_filename_uses_utf8_byte_limit_for_four_byte_cjk(tmp_path):
 
 def test_guard_cancelled_immediately_and_subtitle_read_is_throttled():
     rpc, progress = RPC(), Progress()
-    snap = context.capture(rpc)
+    snap = rpc.visit()
     tick = [10.0]
-    guard = ui.Guard(snap, rpc, types.SimpleNamespace(abortRequested=lambda: False), progress, lambda: tick[0])
+    guard = ui.Guard(snap, types.SimpleNamespace(abortRequested=lambda: False), progress, lambda: tick[0])
     assert not guard()
     count = len(rpc.calls)
     assert not guard() and len(rpc.calls) == count
@@ -314,29 +289,12 @@ def test_guard_cancelled_immediately_and_subtitle_read_is_throttled():
     assert guard()
 
 
-def test_no_playback_does_not_create_provider_or_browser(tmp_path):
+def test_no_playback_does_not_create_provider_or_load(tmp_path):
     run, rpc, dialogs, provider, calls, progresses = harness(tmp_path)
     rpc.state["playback"] = None
     assert run() == "failed"
     assert not provider.searches and not calls and not progresses
     assert "先开始播放" in dialogs.messages[-1][1]
-
-
-def test_account_epoch_change_invalidates_context_without_requiring_login():
-    rpc = RPC()
-    account = dict(account_id='', epoch=0, authenticated=False)
-    snap = context.capture(rpc, lambda: dict(account))
-    assert snap.current(rpc)
-    account['epoch'] = 1
-    assert not snap.current(rpc)
-
-
-def test_account_change_during_metadata_read_is_rejected():
-    rpc = RPC()
-    account = dict(account_id='', epoch=0, authenticated=False)
-    rpc.after_item = lambda: account.update(epoch=1)
-    with pytest.raises(context.ContextUnavailable, match='PLAYBACK_CHANGED'):
-        context.capture(rpc, lambda: dict(account))
 
 
 def test_missing_personal_key_has_useful_message():

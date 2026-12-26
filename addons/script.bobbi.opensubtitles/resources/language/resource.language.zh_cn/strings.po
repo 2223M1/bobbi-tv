@@ -70,10 +70,6 @@ msgctxt "#32014"
 msgid "Subtitle action did not complete; retry later. Existing subtitles and playback are kept."
 msgstr "字幕操作未完成，请稍后重试。原字幕和播放保留。"
 
-msgctxt "#32015"
-msgid "Subtitle downloaded; load it manually. Timing adjustment may be needed."
-msgstr "字幕已下载，需手动加载。时间可能需要调整。"
-
 msgctxt "#32016"
 msgid "Reused cached file without consuming download quota."
 msgstr "使用已下载文件，不占下载次数。"
@@ -85,10 +81,6 @@ msgstr "上次记录还可下载 %d 次，以网站为准。"
 msgctxt "#32018"
 msgid "Remaining downloads: %d (subject to website)."
 msgstr "还可下载 %d 次，以网站为准。"
-
-msgctxt "#32019"
-msgid "Select \"Browse Subtitles\" and pick the following file in local cache"
-msgstr "点击“浏览字幕”，在本地缓存中选择以下文件"
 
 msgctxt "#32020"
 msgid "Searching Chinese subtitles for current video; press Back to cancel."
@@ -109,10 +101,6 @@ msgstr "正在下载所选字幕；仅保存到本地，不自动应用。"
 msgctxt "#32024"
 msgid "Later"
 msgstr "稍后"
-
-msgctxt "#32025"
-msgid "Browse Subtitles"
-msgstr "浏览字幕"
 
 msgctxt "#32026"
 msgid "Another subtitle search window is active; finish or cancel it first."

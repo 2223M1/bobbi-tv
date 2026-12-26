@@ -49,15 +49,29 @@ class JacktookPLayer:
         request = data.get('request_id') or uuid4().hex
         account = data.get('_account') or call('account_status', {})
         data.update(request_id=request, _account=account, selection_policy='exact')
+        selected = data.pop('_manual_subtitle_file', None)
+        manual = None
+        if selected:
+            from bobbi_platform.standard_subtitle_ui import SelectedSubtitle
+            manual = SelectedSubtitle(*selected, request, account)
         if data.get('_ui_reserved_request') == request:
             if call('standard_playback', dict(operation='current', request_id=request)).get('current') is not True:
                 return
         else:
             call('standard_playback', dict(operation='select', request_id=request, account=account))
-        if not data.get('_pan_file'):
+        if str(data.get('url', '')).startswith('plugin://plugin.video.bobbi.torrent/'):
+            from bobbi_torrent.entry import resolve_for_stock
+            data.update(resolve_for_stock(data, call, self._cinema_cancel.is_set, self.prepared_session))
+            for flag in ('magnet', 'is_pack', 'is_torrent', 'require_catalog_episode_binding'):
+                data.pop(flag, None)
+        if not manual and not data.get('_pan_file'):
             call('standard_playback', dict(operation='subtitle_start', request_id=request,
                                            data=compact_subtitle_data(data)))
+        if manual:
+            data['_manual_subtitles'] = True
         data = resolve_selected(data, self._cinema_cancel.is_set, session=self.prepared_session)
+        if manual:
+            manual.apply(data)
         result = call('standard_playback', dict(operation='register', request_id=request,
                                                 data=compact_standard_register_data(data, request_id=request)))
         if not result.get('accepted'):
@@ -67,6 +81,7 @@ class JacktookPLayer:
         identity = selected_identity(data.get('url'))
         handle = -1 if data.get('direct_playback_handoff') else get_addon_handle()
         handoff = standard_handoff(identity, handle, ready=lambda: not self._cinema_cancel.is_set()
+            and (not manual or manual.current(data))
             and call('standard_playback', dict(operation='current', request_id=request)).get('current') is True)
         try:
             result = handoff.submit(identity, data)

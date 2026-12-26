@@ -70,10 +70,6 @@ msgctxt "#32014"
 msgid "Subtitle action did not complete; retry later. Existing subtitles and playback are kept."
 msgstr ""
 
-msgctxt "#32015"
-msgid "Subtitle downloaded; load it manually. Timing adjustment may be needed."
-msgstr ""
-
 msgctxt "#32016"
 msgid "Reused cached file without consuming download quota."
 msgstr ""
@@ -84,10 +80,6 @@ msgstr ""
 
 msgctxt "#32018"
 msgid "Remaining downloads: %d (subject to website)."
-msgstr ""
-
-msgctxt "#32019"
-msgid "Select \"Browse Subtitles\" and pick the following file in local cache"
 msgstr ""
 
 msgctxt "#32020"
@@ -108,10 +100,6 @@ msgstr ""
 
 msgctxt "#32024"
 msgid "Later"
-msgstr ""
-
-msgctxt "#32025"
-msgid "Browse Subtitles"
 msgstr ""
 
 msgctxt "#32026"

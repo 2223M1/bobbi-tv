@@ -448,24 +448,15 @@ def test_missing_profile_settings_uses_declared_defaults_and_bad_integer_stays_i
     assert getter('jackett_timeout') == '30'
 
 
-@pytest.mark.parametrize('during_lookup', [False, True])
-def test_shared_native_export_root_does_not_authorize_revoked_profile(profiles, during_lookup):
-    from copy import deepcopy
-    from test_subtitle_external_owner import setup
-    owner, native, args, catalog, value, message = setup()
-    owner.profile_current = profiles.binding.is_current
-    shared_native_root = owner.subtitle_root
-    if during_lookup:
-        def lookup(_):
-            profiles.revoke()
-            return deepcopy(value)
-        native.external_subtitle = lookup
-    else:
-        profiles.revoke()
-    answer = owner.dispatch(message)
-    assert answer['status'] in ('STALE', 'SUBTITLE_SERVICE_UNAVAILABLE')
-    assert owner.subtitle_root == shared_native_root
-    assert not native.commands
+def test_cached_caption_cannot_cross_revoked_profile(profiles):
+    from bobbi_core.subtitle_candidates import publish
+    from lib.services.subtitle_fallback import kodi_candidate
+    directory = profiles.root / 'subtitle-browser'
+    record = dict(file=publish(b'content', '.srt', directory))
+    provider = SimpleNamespace(candidate_current=lambda _: profiles.binding.is_current())
+    assert kodi_candidate(record, provider, directory, lambda: False)
+    profiles.revoke()
+    assert not kodi_candidate(record, provider, directory, lambda: False)
 
 
 def test_new_widget_reads_committed_cache_while_another_widget_holds_writer(tmp_path):

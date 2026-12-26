@@ -14,6 +14,35 @@ class ResolveLane:
         record = self.records.pop(key)
         self.resolver.finish(record['plan'], False)
 
+    def confirms(self, body):
+        """Read a completed verification without starting IO or renewing a lease.
+
+        This can run inside a font activation transaction. Calling request()
+        here would re-arm playback protection and nest a ledger write.
+        """
+        from .prepared_qualification import qualification_token
+        if not isinstance(body, dict) or not isinstance(body.get('verification_id'), str):
+            return False
+        record = self.records.get(body['verification_id'])
+        if (not record or record['state'] != 'done' or record['expires'] <= self.clock()
+                or record['result'].get('state') != 'ready'):
+            return False
+        plan = record['plan']
+        requested = plan['body']
+        if any(requested.get(key) != body.get(key)
+               for key in ('request_id', 'verification_id', 'resource_id', 'source_info_hash')):
+            return False
+        try:
+            queue = self.resolver.queue
+            current = queue.ledger.get(body['resource_id'])
+            return (current['state'] == 'ready' and not current['suppressed']
+                    and all(current[key] == plan['file'][key] for key in
+                            ('account', 'file_id', 'cloud_path', 'bytes', 'version_key', 'media_id'))
+                    and ('qualification' in requested or queue.generation() == requested['generation'])
+                    and qualification_token(queue, current, body['source_info_hash']) == plan['qualification'])
+        except (KeyError, ValueError, RuntimeError):
+            return False
+
     def _finish(self, plan, verified):
         try:
             return self.resolver.finish(plan, verified)

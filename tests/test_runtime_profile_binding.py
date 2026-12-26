@@ -75,34 +75,8 @@ for call in (lambda: p.ProfilePath('assrt-token'), lambda: search_admission.try_
     try: call()
     except (TypeError, ValueError): pass
     else: raise AssertionError('uncaptured path accepted')
-assert sorted(item.name for item in root.iterdir()) == ['runtime-paths.json', 'subtitle-browser']
+assert sorted(item.name for item in root.iterdir()) == ['subtitle-browser']
 ''', tmp_path / 'profile')
-
-
-@pytest.mark.parametrize('legacy', [False, True])
-def test_independent_interpreters_read_same_descriptor_and_upgrade_resets_only_new_captures(tmp_path, legacy):
-    script = r'''
-import sys, json
-from pathlib import Path
-sys.path.insert(0, sys.argv[1])
-from bobbi_core import runtime_paths as p
-root, legacy, mode = Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4]
-p.CE_F9_ROOT = str(legacy)
-p._coreelec = lambda: True
-if mode == 'legacy':
-    p.configure(root, subtitle_root=str(legacy), native_sha256=p.CE_F9_SHA256)
-elif mode == 'profile': p.configure(root)
-print(str(p.ProfilePath('subtitle-browser', profile=root)))
-'''
-    profile, native = tmp_path / 'profile', tmp_path / 'native-abi'
-    expected = str(native if legacy else profile / 'subtitle-browser')
-    assert isolated(script, profile, native, 'legacy' if legacy else 'profile').strip() == expected
-    assert isolated(script, profile, native, 'read').strip() == expected
-    marker = json.loads((profile / runtime_paths.CONFIG).read_text())
-    assert marker == (dict(schema=1, subtitle_abi='ce-f9', native_sha256=runtime_paths.CE_F9_SHA256)
-                      if legacy else dict(schema=1, subtitle_abi='profile'))
-    assert isolated(script, profile, native, 'profile').strip() == str(profile / 'subtitle-browser')
-    assert isolated(script, profile, native, 'read').strip() == str(profile / 'subtitle-browser')
 
 
 def test_frozen_original_control_proves_implicit_drift_and_unrevoked_configured_binding(tmp_path):
@@ -333,12 +307,11 @@ def test_configuring_second_profile_never_rebinds_existing_concrete_path(profile
     assert str(path) == str(profiles.root / 'subtitle-browser')  # paths are not authorization
 
 
-@pytest.mark.parametrize('kind', ['candidate', 'prepared', 'assrt-cache', 'descriptor'])
+@pytest.mark.parametrize('kind', ['candidate', 'prepared', 'assrt-cache'])
 def test_switch_during_fsync_cannot_publish_or_move_old_async_write(profiles, monkeypatch, kind):
     import os
     root = profiles.root
     runtime_paths.configure(root)
-    original_descriptor = (root / runtime_paths.CONFIG).read_bytes()
     provider = subtitle_candidates.AssrtCandidates(None, root / 'subtitle-cache283',
         current=profiles.binding.is_current)
     raw = b'bounded immutable subtitle'
@@ -356,12 +329,9 @@ def test_switch_during_fsync_cannot_publish_or_move_old_async_write(profiles, mo
                 root / 'subtitle-browser', current=profiles.binding.is_current)
         elif kind == 'assrt-cache':
             provider.save('candidates.json', ['late'])
-        else:
-            runtime_paths.configure(root, current=profiles.binding.is_current)
     assert not profiles.other.exists()
     assert list((root / 'subtitle-browser').iterdir()) == []
     assert list((root / 'subtitle-cache283').iterdir()) == []
-    assert (root / runtime_paths.CONFIG).read_bytes() == original_descriptor
     assert not list(root.glob('.runtime-paths-*'))
 
 
@@ -541,8 +511,9 @@ def test_manual_ui_keeps_original_profile_and_never_opens_browser_after_switch(p
     elif stage == 'select': dialogs.onselect = profiles.revoke
     elif stage == 'download': provider.ondownload = profiles.revoke
     else: dialogs.onyes = profiles.revoke
-    result = ui.run(RPC(), dialogs, Progress, SimpleNamespace(abortRequested=lambda: False),
-        calls.append, lambda _: provider, profiles.root / 'manual-state', root=root,
+    rpc = RPC()
+    result = ui.run(rpc, dialogs, Progress, SimpleNamespace(abortRequested=lambda: False),
+        lambda _: provider, profiles.root / 'manual-state', root=root, visit=rpc.visit(calls),
         lock_factory=NoLock, current=profiles.binding.is_current)
     assert result in ('cancelled', 'downloaded') and not calls
     assert not profiles.other.exists()
@@ -558,18 +529,19 @@ def test_manual_entry_captures_own_state_and_export_root_before_ui(profiles, mon
         lambda addon: profiles.root.parent.parent / profiles.active[0] / addon)
     runtime_paths.configure(profiles.root)
     seen, captures = [], []
-    def absent_runtime(path):
+    def bind(path):
         captures.append(path)
-        raise OSError('initial runtime unavailable')
-    monkeypatch.setattr(runtime, 'bind_call', absent_runtime)
+        return lambda action, body: {'proof': '1' * 64}
+    monkeypatch.setattr(runtime, 'bind_call', bind)
     def run(*args, **kwargs):
-        seen.append((args[6], str(kwargs['root'])))
+        seen.append((args[5], str(kwargs['root'])))
         assert kwargs['current']()
         monkeypatch.setattr(runtime, 'bind_call', lambda path: pytest.fail('late runtime capture'))
-        with pytest.raises(OSError, match='RUNTIME_NOT_CAPTURED'):
-            kwargs['account_reader']()
+        assert kwargs['visit'].call('standard_playback', {})['proof'] == '1' * 64
         profiles.active[0] = 'B'
         assert not kwargs['current']()
+        with pytest.raises(ValueError, match='PROFILE_CHANGED'):
+            kwargs['visit'].call('standard_playback', {})
         profiles.active[0] = 'A'
         assert not kwargs['current']()
         return 'cancelled'
@@ -579,7 +551,7 @@ def test_manual_entry_captures_own_state_and_export_root_before_ui(profiles, mon
         'xbmcgui': dict(Dialog=lambda: None, DialogProgress=lambda: None),
         'resources.lib.provider': dict(Provider=lambda *a, **kw: None),
         'resources.lib.ui': dict(run=run),
-        'bobbi_platform.standard_subtitle_ui': dict(offer=lambda *a: False),
+        'bobbi_platform.standard_subtitle_ui': dict(offer=lambda *a: False, SubtitleVisit=lambda p, call, token: SimpleNamespace(current=lambda: True, call=call)),
     }
     for name, values in fixtures.items():
         module = types.ModuleType(name)

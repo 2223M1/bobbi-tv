@@ -75,8 +75,8 @@ class InvocationLock:
 
 
 class Guard:
-    def __init__(self, snapshot, rpc, monitor, progress, clock=time.monotonic, current=lambda: True):
-        self.snapshot, self.rpc, self.monitor, self.progress = snapshot, rpc, monitor, progress
+    def __init__(self, visit, monitor, progress, clock=time.monotonic, current=lambda: True):
+        self.visit, self.monitor, self.progress = visit, monitor, progress
         self.clock, self.next_read, self.stopped = clock, 0.0, False
         self.current = current
 
@@ -87,7 +87,7 @@ class Guard:
             self.stopped = True
         elif force or self.clock() >= self.next_read:
             self.next_read = self.clock() + 0.25
-            self.stopped = not self.snapshot.current(self.rpc)
+            self.stopped = not self.visit.current()
         return self.stopped
 
 
@@ -131,7 +131,7 @@ def readable_alias(result, context, root, cancelled=lambda: False):
                 or hashlib.sha256(target.read_bytes()).hexdigest() != digest):
             raise ValueError("ALIAS_COLLISION")
         return target
-    # Native browsing refuses >512 entries. Leave room for its staged copies.
+    # Keep this local cache bounded even if the same lookup is repeated.
     for count, unused in enumerate(directory.iterdir(), 1):
         if count >= 480:
             raise ValueError("BROWSER_CAPACITY")
@@ -196,8 +196,7 @@ def _failure(error):
 
 
 def _completion_message(alias, result):
-    lines = [_tr(32015, "字幕已下载，需手动加载。时间可能需要调整。",
-                 "Subtitle downloaded; load it manually. Timing adjustment may be needed.")]
+    lines = [_tr(32028, "加载这份字幕吗？时间可能需要调整。", "Load this subtitle? Timing may need adjustment.")]
     cached = result.get("cached") is True
     if cached:
         lines.append(_tr(32016, "使用已下载文件，不占下载次数。",
@@ -210,33 +209,28 @@ def _completion_message(alias, result):
         else:
             lines.append(_tr(32018, "还可下载 %d 次，以网站为准。",
                              "Remaining downloads: %d (subject to website).") % remaining)
-    lines.extend([
-        _tr(32019, "点击“浏览字幕”，在本地缓存中选择以下文件",
-            "Select \"Browse Subtitles\" and pick the following file in local cache"),
-        alias.name,
-    ])
+    lines.append(alias.name)
     return "\n".join(lines)
 
 
-def run(rpc, dialogs, progress_factory, monitor, builtin, provider_factory,
-        state_directory, root, clock=time.monotonic, lock_factory=InvocationLock,
-        account_reader=None, current=lambda: True, stock=None):
-    """Only this user-driven script displays UI; provider never applies subtitles."""
+def run(rpc, dialogs, progress_factory, monitor, provider_factory, state_directory,
+        root, visit, *, clock=time.monotonic, lock_factory=InvocationLock, current=lambda: True):
+    """Only an explicit choice can load an inspected file, once per invocation."""
     heading = _heading()
     try:
         if current() is not True:
             return 'cancelled'
         with lock_factory(state_directory):
-            snapshot = capture(rpc, account_reader, stock)
+            context = capture(rpc, visit)
             provider = provider_factory(state_directory)
             if getattr(provider, "shared_search", False) is True:
                 heading = _tr(32027, "找中文字幕", "Find Chinese Subtitles")
             progress = progress_factory()
             progress.create(heading, _tr(32020, "正在搜索当前影片的中文字幕；可返回取消。",
                                          "Searching Chinese subtitles for current video; press Back to cancel."))
-            guard = Guard(snapshot, rpc, monitor, progress, clock, current)
+            guard = Guard(visit, monitor, progress, clock, current)
             try:
-                choices = provider.search(snapshot.context, clock() + OPERATION_SECONDS, guard)
+                choices = provider.search(context, clock() + OPERATION_SECONDS, guard)
                 if guard(force=True):
                     return "cancelled"
             finally:
@@ -253,50 +247,35 @@ def run(rpc, dialogs, progress_factory, monitor, builtin, provider_factory,
             )
             if type(selected) is not int or not 0 <= selected < len(choices):
                 return "cancelled"
-            if current() is not True or not snapshot.current(rpc) or monitor.abortRequested():
+            if current() is not True or not visit.current() or monitor.abortRequested():
                 return "cancelled"
             progress = progress_factory()
             progress.create(heading, _tr(32023, "正在下载所选字幕；仅保存到本地，不自动应用。",
                                          "Downloading selected subtitle; saved locally only and never auto-applied."))
-            guard = Guard(snapshot, rpc, monitor, progress, clock, current)
+            guard = Guard(visit, monitor, progress, clock, current)
             try:
-                result = provider.download(choices[selected], snapshot.context,
+                result = provider.download(choices[selected], context,
                                            clock() + OPERATION_SECONDS, guard, root)
                 if guard(force=True):
                     return "cancelled"
-                alias = readable_alias(result, snapshot.context, root, lambda: guard(force=True))
+                alias = readable_alias(result, context, root, lambda: guard(force=True))
                 if guard(force=True):
                     return "cancelled"
             finally:
                 progress.close()
-            if stock is not None:
-                confirm = dialogs.yesno(
-                    heading, _tr(32028, "加载这份字幕吗？时间可能需要调整。", "Load this subtitle? Timing may need adjustment.")
-                    + "\n" + alias.name,
-                    nolabel=_tr(32024, "稍后", "Later"),
-                    yeslabel=_tr(32029, "加载字幕", "Load subtitle"))
-                if not confirm:
-                    return "downloaded"
-                if not current() or monitor.abortRequested():
-                    return "cancelled"
-                # Verify the immutable alias again after an open-ended dialog.
-                checked = readable_alias(result, snapshot.context, root, lambda: not current())
-                if checked == alias and current() and not monitor.abortRequested() and stock.load(checked):
-                    return "loaded"
-                return "cancelled"
-            message = _completion_message(alias, result)
-            browse = dialogs.yesno(
-                heading,
-                message,
+            confirm = dialogs.yesno(
+                heading, _completion_message(alias, result),
                 nolabel=_tr(32024, "稍后", "Later"),
-                yeslabel=_tr(32025, "浏览字幕", "Browse Subtitles"),
-            )
-            if browse and current() is True and snapshot.current(rpc) and not monitor.abortRequested():
-                # This opens the patched native browser. The user chooses a
-                # file there; ReserveBobiSubtitle + native actor own application.
-                builtin("Action(BrowseSubtitle,FullscreenVideo)")
-                return "browser_opened"
-            return "downloaded"
+                yeslabel=_tr(32029, "加载字幕", "Load subtitle"))
+            if not confirm:
+                return "downloaded"
+            if not current() or monitor.abortRequested():
+                return "cancelled"
+            # Recheck the immutable copy after the open-ended dialog.
+            checked = readable_alias(result, context, root, lambda: not current())
+            if checked == alias and current() and not monitor.abortRequested() and visit.load(checked):
+                return "loaded"
+            return "cancelled"
     except AlreadyRunning:
         dialogs.ok(heading, _tr(32026, "已有字幕搜索窗口，请先完成或取消上次操作。",
                                 "Another subtitle search window is active; finish or cancel it first."))

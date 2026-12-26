@@ -1,4 +1,4 @@
-"""Exercise the OSD shipped by the actual ZIP and the stock Kodi installer."""
+"""Stock OSD packaging and independent script entry checks."""
 import builtins
 import hashlib
 import importlib.util
@@ -45,7 +45,7 @@ def test_real_release_zip_contains_owned_osd_and_matches_reviewed_inventory(pack
     assert packaged_osd.inventory == reviewed['components']['plugin.video.bobbi']
     with zipfile.ZipFile(packaged_osd.path) as archive:
         assert set(archive.namelist()) == {'plugin.video.bobbi/' + name for name in packaged_osd.inventory}
-        for name in ('osd.py', 'lib/services/osd_playback.py', 'lib/services/standard_osd.py', 'lib/router.py', 'addon.xml'):
+        for name in ('osd.py', 'lib/services/osd_playback.py', 'lib/services/standard_osd.py', 'lib/services/osd_tracks.py', 'lib/services/osd_session.py', 'lib/router.py', 'addon.xml'):
             raw = archive.read('plugin.video.bobbi/' + name)
             assert hashlib.sha256(raw).hexdigest() == packaged_osd.inventory[name]
         addon = ET.fromstring(archive.read('plugin.video.bobbi/addon.xml'))
@@ -109,7 +109,7 @@ def test_signed_install_preserves_upstream_and_installed_owned_osd_still_runs(
     assert (vendor / 'origin').read_text() == 'original-kodi-repository'
 
     installed = env.addons / 'plugin.video.bobbi'
-    for name in ('osd.py', 'lib/services/osd_playback.py', 'lib/services/standard_osd.py', 'lib/router.py', 'addon.xml'):
+    for name in ('osd.py', 'lib/services/osd_playback.py', 'lib/services/standard_osd.py', 'lib/services/osd_tracks.py', 'lib/services/osd_session.py', 'lib/router.py', 'addon.xml'):
         assert hashlib.sha256((installed / name).read_bytes()).hexdigest() == packaged_osd.inventory[name]
     original_import = builtins.__import__
 
@@ -123,6 +123,7 @@ def test_signed_install_preserves_upstream_and_installed_owned_osd_still_runs(
     seen = []
     monkeypatch.setattr(installed_osd, 'run', lambda **params: seen.append(params))
     monkeypatch.setattr(installed_osd, '_notice', seen.append)
+    monkeypatch.syspath_prepend(str(installed))
     monkeypatch.setitem(sys.modules, 'lib.services.osd_playback', installed_osd)
     boot_gate = load('installed_owned_osd_boot_gate', installed / 'lib/boot_gate.py')
     monkeypatch.setitem(sys.modules, 'lib.boot_gate', boot_gate)
@@ -132,11 +133,12 @@ def test_signed_install_preserves_upstream_and_installed_owned_osd_still_runs(
     entry = load('installed_owned_osd_entry', installed / 'osd.py')
     entry.main(['bobbi_osd=audio_delay'])
     entry.main(['bobbi_osd=audio_delay', 'bobbi_osd=stop'])
-    assert seen == [{'bobbi_osd': 'audio_delay'}, 'rejected']
+    entry.main(['bobbi_osd=apply', 'token=untrusted'])
+    assert seen == [{'bobbi_osd': 'audio_delay'}, 'rejected', 'rejected']
     assert vendor_hashes() == before
     monkeypatch.setattr(boot_gate, 'ready', lambda: False)
     entry.main(['bobbi_osd=stop'])
-    assert len(seen) == 2
+    assert len(seen) == 3
 
 
 def test_owned_script_declares_runtime_dependencies_and_vendor_is_not_bobbi_owner():

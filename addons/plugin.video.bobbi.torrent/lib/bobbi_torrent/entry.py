@@ -5,7 +5,8 @@ import re
 import sys
 from urllib.parse import parse_qsl, urlsplit
 
-from .backend import Backend, BackendError, load_config
+from .backend import Backend, BackendError, playback_config
+from .stock import Selection, media
 from .owner import Owner
 from .resolver import Resolver, checked_expected_file
 
@@ -70,7 +71,7 @@ def parse_request(argv):
         raise BackendError('TORRENT_REQUEST_INVALID', 'invalid_request')
     fields = {'magnet', 'url', 'title', 'description', 'poster', 'category',
               'season', 'episode', 'release_title', 'selection_policy', 'request_id',
-              'episode_binding', 'movie_binding', 'original_audio_hint', 'manual_subtitle',
+              'episode_binding', 'movie_binding',
               'expected_file', 'ready_context'}
     if (set(request) - fields or request.get('selection_policy') != 'exact'
             or not re.fullmatch('[0-9a-f]{32}', request.get('request_id', ''))):
@@ -96,11 +97,6 @@ def parse_request(argv):
             decode_context(request['ready_context'], request['request_id'])
         except (ValueError, RuntimeError, TypeError):
             raise BackendError('TORRENT_REQUEST_INVALID', 'invalid_request') from None
-    if 'manual_subtitle' in request:
-        from time import time
-        from bobbi_core.manual_subtitle import checked as checked_manual_subtitle
-        if checked_manual_subtitle(request['manual_subtitle'], request['request_id'], time(), verify_file=False) is None:
-            raise BackendError('TORRENT_REQUEST_INVALID', 'invalid_request')
     request['action'] = action
     return request
 
@@ -128,10 +124,8 @@ def execute(request, owner, backend, download_session, list_item, resolve_url,
         if request.get('poster'):
             item.setArt({'poster': request['poster']})
         owner.progress('starting', 100)
-        bind_kwargs = {'manual_subtitle': request['manual_subtitle']} if request.get('manual_subtitle') else {}
         owner.bind(item, result['info_hash'], result['file'], result['url'],
-            result['resolution'], request.get('original_audio_hint', ''),
-            result.get('file_evidence', 'AUTO_VERIFIED_FILE'), **bind_kwargs)
+                   result['resolution'], result.get('file_evidence', 'AUTO_VERIFIED_FILE'))
         owner.selected(result['info_hash'], result['file'], final_url=result['url'])
         owner.active()
         answered = True  # Kodi may accept a throwing call; never answer it twice.
@@ -139,7 +133,7 @@ def execute(request, owner, backend, download_session, list_item, resolve_url,
         return True
     except Exception as error:
         category = error.category if isinstance(error, BackendError) else 'playback_failed'
-        if category != 'prepared_ready':
+        if not answered and category != 'prepared_ready':
             owner.failure(category)
         if not answered:
             answered = True
@@ -161,19 +155,16 @@ def main(argv=None):
     entered = False
     try:
         request = parse_request(argv)
-        from bobbi_platform.playback_client import capture
-        owner = Owner(request['request_id'], protocol=capture())
+        from bobbi_platform.playback_client import capture_transport
+        binding, _, call = capture_transport()
+        if binding is None:
+            raise BackendError('TORRENT_OWNER_UNAVAILABLE', 'superseded')
+        owner = Owner(request['request_id'], protocol=Selection(request, call))
         owner.active()
         def cancelled():
             owner.active()
             return xbmc.Monitor().abortRequested()
-        try:
-            config = load_config()
-        except BackendError as error:
-            if error.code != 'TORRENT_BACKEND_NOT_CONFIGURED':
-                raise
-            from .backend import playback_config
-            config = playback_config(cancelled=cancelled)
+        config = playback_config(cancelled=cancelled)
         backend = Backend(config)
         session = requests.Session()
         entered = True
@@ -198,3 +189,57 @@ def main(argv=None):
                 session.close()
         if owner is not None and getattr(owner, 'prepared_ready_answered', False):
             owner.failure('prepared_ready')
+
+
+def resolve_for_stock(data, call, cancelled, prepared_session=None):
+    """Resolve in the existing selection window. Only its caller hands a ListItem to Kodi."""
+    import requests
+    import xbmcgui
+
+    parts = urlsplit(data['url'])
+    if parts.scheme != 'plugin' or parts.netloc != 'plugin.video.bobbi.torrent' or parts.fragment or cancelled():
+        raise BackendError('TORRENT_REQUEST_INVALID', 'invalid_request')
+    request = parse_request([data['url'], '-1', '?' + parts.query])
+    if request['request_id'] != data['request_id']:
+        raise BackendError('TORRENT_SUPERSEDED', 'superseded')
+    selection = Selection(request, call, prepare=True, expected_hash=data.get('info_hash'))
+    if selection.reserved['account'] != data['_account'] or cancelled():
+        raise BackendError('TORRENT_SUPERSEDED', 'superseded')
+    window = xbmcgui.Window(10000)
+    window.setProperty('bobbi.portable_selection', request['request_id'])
+    if prepared_session and 'ready_context' not in request:
+        from bobbi_core.prepared_retry import attach_context
+        from urllib.parse import parse_qs
+        with_context = urlsplit(attach_context(data['url'], data))
+        ready = parse_qs(with_context.query, max_num_fields=25).get('ready_context')
+        if ready:
+            request['ready_context'] = ready[0]
+    owner = Owner(request['request_id'], protocol=selection, window=window, prepared_session=prepared_session)
+    owner.cancel_probe = cancelled
+    owner.active()
+    backend = Backend(playback_config(cancelled=cancelled))
+    try:
+        with requests.Session() as session:
+            session.trust_env = False
+            try:
+                result = Resolver(backend, owner, session).resolve(request)
+            except BackendError as error:
+                ready = getattr(owner.ready_probe, 'ready', None)
+                if not ready or error.category != 'prepared_ready':
+                    raise
+                # The same exact file is already available in the user's
+                # prepared library. The final stock resolver verifies it again.
+                _, entry, ticket = ready
+                if selection.owned_state(request['request_id']) != ticket:
+                    raise BackendError('TORRENT_SUPERSEDED', 'superseded') from None
+                choice = entry['video_context']['selected']
+                owner.active()
+                return dict(prepared_resource_id=entry['key'], prepared_source_info_hash=choice['source_info_hash'],
+                            prepared_version_key=entry['prepared_version_key'], file_evidence='AUTO_VERIFIED_FILE',
+                            _torrent=dict(info_hash=choice['source_info_hash'], file=dict(id=choice['torrent_file_id'],
+                                path=choice['torrent_path'], length=choice['torrent_file_bytes'])))
+            selection.validate_torrent_resolution(request['request_id'], result['resolution'], result['info_hash'])
+            owner.active()
+            return media(result)
+    finally:
+        backend.close()

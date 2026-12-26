@@ -119,11 +119,26 @@ class HistoryWriter:
 
 
 def discover(data, host, deadline, cancelled):
-    from lib.services.subtitle_fallback import playback_context, discover_candidate
+    from lib.services.subtitle_fallback import playback_context, discover_candidate, kodi_candidate
+    from bobbi_core.subtitle_language import CHINESE_CODES
+    from lib.services.startup_tracks import preferred_subtitle
+    if cancelled() or not host.check_profile() or (preferred_subtitle() or '').casefold() not in CHINESE_CODES:
+        return None
     provider = host.subtitle_candidates()
-    return discover_candidate(playback_context(data, None), deadline,
-        lambda: cancelled() or not host.check_profile(), provider, host.sidecar_candidate,
-        root=host.subtitle_root)
+    context = playback_context(data, None)
+    evidence = None
+    if data.get('_torrent'):
+        from bobbi_core.playback_request import torrent_file_identity
+        from bobbi_core.torrent_subtitles import checked_context
+        metadata = data['_torrent']
+        file = metadata['file']
+        identity = torrent_file_identity(metadata['info_hash'], file['id'], file['path'], file['length'])
+        context['_torrent'] = checked_context(metadata, identity)
+        evidence = dict(file_identity=identity)
+    stopped = lambda: cancelled() or not host.check_profile()
+    candidate = discover_candidate(context, deadline, stopped, provider, host.sidecar_candidate,
+                                   evidence, root=host.subtitle_root)
+    return kodi_candidate(candidate, provider, host.subtitle_root, stopped)
 
 
 def resolve_selected_cloud(data, cancelled, session):
@@ -148,16 +163,46 @@ def resolve_selected(data, cancelled, *, session=None):
         snapshot = load_prepared_index(session=session)
         entries = [entry for title in snapshot['titles'] for entry in title['sources']
                    if entry['key'] == data['prepared_resource_id']]
-        entry = session.resolve_entry(data, snapshot, entries[0], cancelled) if session and len(entries) == 1 else None
-        if not entry:
+        verified = (session.resolve_entry(data, snapshot, entries[0], cancelled, return_verification=True)
+                    if session and len(entries) == 1 else None)
+        if not verified:
             raise ValueError('SELECTED_CLOUD_FILE_CHANGED')
+        entry = verified['entry']
         data.update(url=playback_path(snapshot['mount_root'], entry),
                     source_title=entry['title'], video_context=entry.get('video_context'),
                     subtitles_path=[] if entry.get('_playback_url') else [local_path(snapshot['mount_root'], path)
                                     for path in entry.get('subtitles', [])[:4]])
+        if not cancelled() and not data.get('_manual_subtitles'):
+            _prepare_caption(session, data, verified['verification'], cancelled)
     if cancelled():
         raise RuntimeError('SELECTION_CANCELLED')
     return data
+
+
+def _prepare_caption(session, data, verification, cancelled):
+    """Use the exact completed file probe. Cold or stale fonts cannot block video."""
+    try:
+        from lib.services.startup_tracks import preferred_subtitle
+        from bobbi_core.subtitle_language import CHINESE_CODES
+        from bobbi_core.manual_subtitle import matches
+        from bobbi_core.runtime_paths import ProfilePath
+        from pathlib import Path
+        if (preferred_subtitle() or '').casefold() not in CHINESE_CODES:
+            return
+        context = {k: verification[k] for k in ('request_id', 'verification_id')}
+        if (context['request_id'] != data['request_id'] or verification['resource_id'] != data['prepared_resource_id']
+                or verification['source_info_hash'] != data.get('prepared_source_info_hash')):
+            return
+        result = session.prepare_fonts(data, context, cancelled)
+        descriptor = result.get('file')
+        root = Path(ProfilePath('subtitle-browser', profile=session.root))
+        if (result.get('state') == 'ready' and result.get('request_id') == data['request_id']
+                and isinstance(descriptor, dict) and descriptor.get('sha256') == result.get('subtitle_sha256')
+                and Path(descriptor['path']).parent == root and matches(descriptor['path'], descriptor)
+                and not cancelled() and session.account_current(data['_account'])):
+            data['subtitles_path'] = [descriptor['path']]
+    except (AttributeError, ImportError, KeyError, OSError, ValueError, RuntimeError, TypeError):
+        return
 
 
 def _is_valid_standard_emby_url(data):
@@ -187,38 +232,32 @@ def next_data(current, cancelled, *, session=None, host=None):
         from bobbi_platform import owned_playback as op
         owned_next = deepcopy(current['_owned_next'])
         is_final = bool(current.get('_continuation_final'))
-        if op.resolve_owned_next is not op._default_resolve_owned_next:
-            next_item = op.resolve_owned_next(current, owned_next, cancelled)
-            if not next_item or cancelled():
-                return None
-            req_id = next_item.get('request_id') or uuid4().hex
-        else:
-            req_id = uuid4().hex
-            host_call = None
-            if is_final and host is not None and hasattr(host, '_dispatch'):
-                def host_call(action, body, timeout=24):
-                    if host.stopping.is_set() or (hasattr(host, 'check_profile') and not host.check_profile()):
-                        raise OSError('PROFILE_CHANGED')
-                    return host._dispatch(action, body)
-            res = op.resolve_owned_next_result(
-                current,
-                owned_next,
-                cancelled,
-                open_session=is_final,
-                host_call=host_call,
-                request_id=req_id if is_final else None,
-            )
-            if res.outcome != 'candidate' or not isinstance(res.candidate, dict) or cancelled():
-                if is_final and host is not None and getattr(host, 'source_streams', None) is not None:
+        req_id = uuid4().hex
+        host_call = None
+        if is_final and host is not None and hasattr(host, '_dispatch'):
+            def host_call(action, body, timeout=24):
+                if host.stopping.is_set() or (hasattr(host, 'check_profile') and not host.check_profile()):
+                    raise OSError('PROFILE_CHANGED')
+                return host._dispatch(action, body)
+        res = op.resolve_owned_next_result(
+            current,
+            owned_next,
+            cancelled,
+            open_session=is_final,
+            host_call=host_call,
+            request_id=req_id if is_final else None,
+        )
+        if res.outcome != 'candidate' or not isinstance(res.candidate, dict) or cancelled():
+            if is_final and host is not None and getattr(host, 'source_streams', None) is not None:
+                host.source_streams.revoke(req_id)
+            return None
+        next_item = res.candidate
+        if is_final:
+            expected_sel = current.get('_continuation_owned_identity')
+            if expected_sel and op.next_selection_identity(next_item) != expected_sel:
+                if host is not None and getattr(host, 'source_streams', None) is not None:
                     host.source_streams.revoke(req_id)
                 return None
-            next_item = res.candidate
-            if is_final:
-                expected_sel = current.get('_continuation_owned_identity')
-                if expected_sel and op.next_selection_identity(next_item) != expected_sel:
-                    if host is not None and getattr(host, 'source_streams', None) is not None:
-                        host.source_streams.revoke(req_id)
-                    return None
         next_item.update(
             request_id=req_id,
             selection_policy='exact',
@@ -289,6 +328,11 @@ class StandardPlayback:
             def onAVStarted(self):
                 parent.av_generation += 1
                 parent.stream_revision += 1
+                try:
+                    from lib.services.startup_tracks import apply_once
+                    apply_once(parent)
+                except (ImportError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+                    pass  # Kodi's initial selection remains valid if preferences are unavailable.
             def onAVChange(self):
                 parent.stream_revision += 1
             def onPlayBackEnded(self):
@@ -343,6 +387,28 @@ class StandardPlayback:
         operation = body.get('operation')
         if operation == 'resource_snapshot' and len(body) == 1:
             return self._resource_snapshot()
+        if operation == 'font_preflight_guard':
+            row = self.session.current
+            if (not row or row['state'] != 'selected' or row['request_id'] != body.get('request_id')
+                    or row['account'] != body.get('account') or not self.host.check_profile()):
+                return {'allowed': False}
+            def idle():
+                return (not self.closed and not row['cancel'].is_set() and self.session.current is row
+                        and not self.player.isPlaying() and self.host.check_profile())
+            return {'allowed': self.host.accounts.run_if_current(row['account'], idle) is True}
+        if operation in ('torrent_reserve', 'torrent_current'):
+            import re
+            request, chosen = body['request_id'], body['selection_identity']
+            if (not self.session.current_request(request) or not isinstance(chosen, str)
+                    or not re.fullmatch('bt:[0-9a-f]{40}|transport:[0-9a-f]{64}', chosen)):
+                return {}
+            row = self.session.current
+            if operation == 'torrent_reserve' and row['state'] == 'selected':
+                row.setdefault('torrent_selection', chosen)
+            if row.get('torrent_selection') != chosen or row['state'] not in ('selected', 'submitted'):
+                return {}
+            return dict(request_id=request, generation=row['generation'], state=row['state'],
+                        selection_identity=chosen, account=deepcopy(row['account']))
         if operation == 'select':
             self.clear_subtitle_state()
             from bobbi_platform.prepared_sessions import from_host
@@ -356,12 +422,13 @@ class StandardPlayback:
             request = body['request_id']
             if self.session.current_request(request) and self.session.current['state'] == 'playing':
                 row = self.session.current
-                if row.get('subtitle'):
-                    return dict(file=row['subtitle']['file'], url=row['data']['url'], request_id=request)
+                if row.get('subtitle') and self._candidate_current(row['subtitle']):
+                    return dict(row['subtitle'], request_id=request)
             return {}
         if operation == 'subtitle_start':
             request, data = body['request_id'], body['data']
-            if not self.session.current_request(request) or data.get('_account') != self.session.current['account']:
+            if (not self.session.current_request(request) or data.get('_account') != self.session.current['account']
+                    or (self.session.current.get('data') or {}).get('_manual_subtitles')):
                 return {'state': 'stale'}
             self.subtitle_pending = dict(request_id=request, data=deepcopy(data),
                 cancel=self.session.current['cancel'], deadline=time.monotonic() + 30)
@@ -371,7 +438,22 @@ class StandardPlayback:
             self._subtitles()
             body = deepcopy(body)
             row = self.session.current
-            if row and body['request_id'] == row['request_id'] and row.get('subtitle'):
+            if row and row.get('torrent_selection'):
+                from bobbi_core.playback_request import torrent_file_identity
+                from bobbi_core.torrent_subtitles import checked_context
+                data = body['data']
+                selected = row['torrent_selection']
+                metadata = data.get('_torrent') or {}
+                file = metadata.get('file') or {}
+                info_hash = metadata.get('info_hash')
+                identity = torrent_file_identity(info_hash, file.get('id'), file.get('path'), file.get('length'))
+                checked_context(metadata, identity)
+                if selected.startswith('bt:') and selected != 'bt:' + info_hash:
+                    return {'accepted': False}
+            if row and body['request_id'] == row['request_id'] and body['data'].get('_manual_subtitles'):
+                row.pop('subtitle', None)
+            if (row and body['request_id'] == row['request_id'] and row.get('subtitle')
+                    and self._candidate_current(row['subtitle'])):
                 if not body['data'].get('subtitles_path') and not body['data'].get('_manual_subtitles'):
                     body['data']['subtitles_path'] = [row['subtitle']['file']]
             result = self.session.dispatch(body)
@@ -405,13 +487,7 @@ class StandardPlayback:
         accounts = getattr(self.host, 'playback_accounts', None) or self.host.accounts
         guard = lambda: cancelled() or not accounts.is_current(current['_account'])
         prepared = self.prepared_session if self.prepared_request == current.get('request_id') else None
-        from inspect import Parameter, signature
-        try:
-            params = signature(next_data).parameters
-            accepts_host = 'host' in params or any(p.kind is Parameter.VAR_KEYWORD for p in params.values())
-        except (TypeError, ValueError):
-            accepts_host = False
-        data = next_data(current, guard, session=prepared, host=self.host) if accepts_host else next_data(current, guard, session=prepared)
+        data = next_data(current, guard, session=prepared, host=self.host)
         if current.get('_continuation_final') or (data and (data.get('_next_transport') == 'bt'
                                                             or data.get('_catalog_next')
                                                             or data.get('_next_recheck'))):
@@ -436,11 +512,18 @@ class StandardPlayback:
                 pass
         return data if not guard() else None
 
+    def _candidate_current(self, candidate):
+        scope = candidate.get('account_scope')
+        return scope is None or self.host.accounts.is_current(scope) is True
+
     def _subtitles(self):
         if self.subtitle_worker and not self.subtitle_worker.is_alive():
             self.subtitle_worker.join()
             job, self.subtitle_job, self.subtitle_worker = self.subtitle_job, None, None
             if (self.session.current_request(job['request_id']) and job.get('result')
+                    and self.session.current['cancel'] is job['cancel'] and not job['cancel'].is_set()
+                    and self._candidate_current(job['result'])
+                    and not (self.session.current.get('data') or {}).get('_manual_subtitles')
                     and time.monotonic() < job['deadline']):
                 row = self.session.current
                 row['subtitle'] = job['result']
@@ -452,7 +535,6 @@ class StandardPlayback:
                     window = xbmcgui.Window(10000)
                     window.setProperty('AM6B.SubtitleStateOwner', job['request_id'])
                     window.setProperty('AM6B.SubtitleState', '中文字幕候选已就绪 · 字幕菜单可选择')
-                    window.setProperty('bobbi.standard.subtitle', job['result']['file'])
         if self.subtitle_worker is not None or self.subtitle_pending is None:
             return
         job, self.subtitle_pending = self.subtitle_pending, None

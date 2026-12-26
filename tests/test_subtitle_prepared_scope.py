@@ -121,39 +121,14 @@ def test_unscoped_old_local_cache_receipt_has_no_legacy_authority(tmp_path):
     assert provider.candidate_current(dict(origin='assrt:public')) is True
 
 
-def fallback():
-    spec = importlib.util.spec_from_file_location('prepared_scope_fallback',
-        ROOT / 'addons/plugin.video.bobbi/lib/services/subtitle_fallback.py')
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module, module.SubtitleFallback(clock=lambda: 0)
-
-
-def test_late_account_change_is_checked_again_when_owner_requests_candidate():
-    module, worker = fallback()
-    accounts = worker.accounts = Accounts()
-    row = dict(native_instance='native', request_id='request', file_identity='file', url_sha256='url',
-               subtitle_intent=0, subtitle_auto_intent=0)
-    worker.key, worker.deadline = module.receipt_key(row), 30
-    worker.result = dict(state='candidate', account_scope=dict(SCOPE), file={'path': 'immutable'})
-    assert worker.request(row)['state'] == 'candidate'
+def test_final_candidate_requires_identical_profile_bytes_and_live_account(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / 'addons/plugin.video.bobbi'))
+    from lib.services.subtitle_fallback import kodi_candidate
+    provider, accounts, _, directory, _ = setup(tmp_path, monkeypatch)
+    record = provider.candidates(CONTEXT, 30, lambda: False, root=directory)
+    ready = kodi_candidate(record, provider, directory, lambda: False)
+    assert ready['file'] == record['file']['path']
+    assert kodi_candidate(record, provider, tmp_path / 'other', lambda: False) is None
+    assert kodi_candidate(record, provider, directory, lambda: True) is None
     accounts.scope = dict(SCOPE, epoch=2)
-    assert worker.request(row) == dict(state='unavailable', reason='SUBTITLE_ACCOUNT_CHANGED')
-    # Even an already computed cache result cannot supersede a user's choice.
-    assert worker.request(dict(row, subtitle_intent=1)) == dict(state='unavailable', reason='MANUAL_PRESERVED')
-    assert worker.cancel.is_set()
-
-
-def test_manual_cancel_during_local_lookup_never_publishes_fallback_result(monkeypatch):
-    module, worker = fallback()
-    worker.accounts = Accounts()
-    row = dict(native_instance='native', request_id='request', file_identity='file', url_sha256='url',
-               subtitle_intent=0, subtitle_auto_intent=0)
-    key = worker.key = module.receipt_key(row)
-    cancelled = worker.cancel = Event()
-    def candidate(*args):
-        assert worker.request(dict(row, subtitle_intent=1))['reason'] == 'MANUAL_PRESERVED'
-        return dict(file={}, origin='local:fixture', account_scope=dict(SCOPE))
-    worker.factory = lambda: type('Provider', (), {'candidates': staticmethod(candidate)})()
-    worker._run(key, row, dict(mode='series'), cancelled, 30)
-    assert worker.result is None and cancelled.is_set()
+    assert kodi_candidate(record, provider, directory, lambda: False) is None

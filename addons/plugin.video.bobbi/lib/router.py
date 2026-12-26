@@ -54,18 +54,6 @@ def _spec(
     )
 
 
-def _custom_osd_streams(_action, params):
-    from lib.services.osd_playback import stream_directory
-
-    return stream_directory(int(sys.argv[1]), params.get("stream_type"), params.get("panel"))
-
-
-def _custom_osd_apply(_action, params):
-    from lib.services.osd_playback import run
-
-    return run("apply", token=params.get("token"))
-
-
 def _custom_emby_rail(_action, params):
     handle = int(sys.argv[1])
     if params.get("section") in ("resume", "recent"):
@@ -198,8 +186,6 @@ def _invoke_spec(spec, action, params):
 
 ROUTE_SPECS = (
     # OSD popup bypass routes (never trigger prepare_catalog or ensure_tmdb_init)
-    _spec("osd", ("osd_streams",), completion="directory", bypass_prepare_catalog=True, ensure_tmdb=False, custom=_custom_osd_streams),
-    _spec("osd", ("osd_apply",), completion="end_directory_finally", bypass_prepare_catalog=True, ensure_tmdb=False, custom=_custom_osd_apply),
     # Direct / pre-TMDb routes
     _spec("direct", {"bobbi_video_addons": "listing"}, "lib.cinema.companion_search", bypass_prepare_catalog=True, ensure_tmdb=False),
     _spec("direct", {"bobbi_section_plugin": "plugin_shortcut"}, "lib.cinema.section_ui", bypass_prepare_catalog=True, ensure_tmdb=False),

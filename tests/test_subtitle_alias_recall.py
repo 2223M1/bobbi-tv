@@ -426,7 +426,7 @@ def test_movie_discovery_reads_existing_identity_once_and_preserves_media_key(mo
     assert subtitles.identity(incoming) == subtitles.identity(seen[0])
 
 
-def test_standard_and_native_use_the_same_cache_enriched_discovery(monkeypatch):
+def test_standard_uses_cache_enriched_discovery(monkeypatch, tmp_path):
     import ast
     from threading import Event
     evidence, calls = titles(), []
@@ -438,15 +438,13 @@ def test_standard_and_native_use_the_same_cache_enriched_discovery(monkeypatch):
                     and node.name == 'discover')
     namespace = {}
     exec(compile(ast.Module(body=[function], type_ignores=[]), '<production-standard-candidate>', 'exec'), namespace)
-    p = SimpleNamespace(candidates=lambda context, *args, **kwargs: calls.append(context) or {'file': {'fixture': True}})
-    controller = fallback.SubtitleFallback(factory=lambda: p, clock=lambda: 0)
-    receipt = dict(native_instance='fixture', request_id='request', subtitle_intent=0)
-    controller.key = fallback.receipt_key(receipt)
-    controller._run(controller.key, receipt, CONTEXT, Event(), 30)
-    assert controller.result['state'] == 'candidate'
-    monkeypatch.setattr(subtitles, 'AssrtCandidates', lambda *args, **kwargs: p)
-    namespace['discover'](dict(mode='tv', showtitle=CONTEXT['title'], ids={'tmdb_id': 208891},
+    descriptor = subtitles.publish(b'bounded subtitle', '.srt', tmp_path)
+    p = SimpleNamespace(candidate_current=lambda _: True,
+        candidates=lambda context, *args, **kwargs: calls.append(context) or {'file': descriptor})
+    stub(monkeypatch, 'lib.services.startup_tracks', preferred_subtitle=lambda: 'zho')
+    found = namespace['discover'](dict(mode='tv', showtitle=CONTEXT['title'], ids={'tmdb_id': 208891},
         year=2023, tv_data=dict(season=1, episode=1)),
         SimpleNamespace(subtitle_candidates=lambda: p, sidecar_candidate=None,
-                        subtitle_root=None, check_profile=lambda: True), 30, lambda: False)
-    assert len(calls) == 2 and all(context['_subtitle_titles'] is evidence for context in calls)
+                        subtitle_root=tmp_path, check_profile=lambda: True), 30, lambda: False)
+    assert found['file'] == descriptor['path']
+    assert len(calls) == 1 and calls[0]['_subtitle_titles'] is evidence

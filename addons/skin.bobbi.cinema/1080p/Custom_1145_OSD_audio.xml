@@ -3,7 +3,8 @@
   <defaultcontrol always="true">2024</defaultcontrol>
   <depth>DepthOSD</depth>
   <onload>SetProperty(Bobbi.OSD.StreamPanel,$VAR[BobbiNextStreamPanel],Home)</onload>
-  <onload condition="!$EXP[StockOSD] + [String.IsEmpty(Window(Home).Property(Bobbi.OSD.NextStreamPanel)) | String.IsEqual(Window(Home).Property(Bobbi.OSD.StreamPanel),opening)]">RunScript(plugin.video.bobbi,bobbi_osd=open_audio_panel)</onload>
+  <onload condition="!$EXP[StockOSD]">Dialog.Close(1145,true)</onload>
+  <onload condition="!$EXP[StockOSD]">ActivateWindow(OSDAudioSettings)</onload>
   <onload condition="$EXP[StockOSD]">NotifyAll(bobbi.osd,BobbiTracks.audio.$VAR[BobbiNextStreamPanel])</onload>
   <onload>ClearProperty(Bobbi.OSD.NextStreamPanel,Home)</onload>
   <onunload>ClearProperty(Bobbi.OSD.StreamPanel,Home)</onunload>
@@ -16,14 +17,8 @@
     </control>
     <include content="OSDScrim"><param name="top">520</param></include>
     <include content="StreamPicker">
-      <param name="type">audio</param>
       <param name="issub">false</param>
       <param name="title">$LOCALIZE[31731]</param>
-      <param name="full">OSDAudioSettings</param>
-      <param name="fulllabel">$LOCALIZE[31758]</param>
-      <param name="offlabel" />
-      <param name="window">1145</param>
-      <param name="apply">set_player_audiostream</param>
     </include>
   </controls>
 </window>
