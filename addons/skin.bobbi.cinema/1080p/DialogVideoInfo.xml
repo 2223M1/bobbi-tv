@@ -184,21 +184,25 @@
         <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder">RunPlugin("$INFO[Window(Home).Property(Bobbi.Detail.Target)]")</onclick>
         <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !ListItem.IsFolder">ClearProperty(Bobbi.Detail.Target,home)</onclick>
       </control>
-      <control type="image">
-        <left>18</left><top>21</top><width>24</width><height>24</height>
-        <texture colordiffuse="$VAR[DetailPrimaryInk]">$VAR[DetailPrimaryIcon]</texture>
-      </control>
-      <control type="label">
-        <left>50</left><top>0</top><width>170</width><height>66</height>
-        <label>$VAR[DetailPrimaryLabel]</label>
-        <font>HeroPlay29</font><textcolor>$VAR[DetailPrimaryInk]</textcolor><aligny>center</aligny>
-        <visible>String.IsEmpty(ListItem.Property(Bobbi.Catalog.ActionLabel))</visible>
-      </control>
-      <control type="label">
-        <left>50</left><top>0</top><width>170</width><height>66</height>
-        <label>$VAR[DetailPrimaryLabel]</label>
-        <font>Button24</font><textcolor>$VAR[DetailPrimaryInk]</textcolor><aligny>center</aligny>
-        <visible>!String.IsEmpty(ListItem.Property(Bobbi.Catalog.ActionLabel))</visible>
+      <control type="grouplist">
+        <width>234</width><height>66</height>
+        <orientation>horizontal</orientation><align>center</align><itemgap>10</itemgap>
+        <control type="image">
+          <width>24</width><height>66</height><aspectratio>keep</aspectratio>
+          <texture colordiffuse="$VAR[DetailPrimaryInk]">$VAR[DetailPrimaryIcon]</texture>
+        </control>
+        <control type="label">
+          <width min="1" max="170">auto</width><height>66</height>
+          <label>$INFO[Control.GetLabel(981)]</label>
+          <font>HeroPlay29</font><textcolor>$VAR[DetailPrimaryInk]</textcolor><aligny>center</aligny>
+          <visible>String.IsEmpty(ListItem.Property(Bobbi.Catalog.ActionLabel))</visible>
+        </control>
+        <control type="label">
+          <width min="1" max="170">auto</width><height>66</height>
+          <label>$INFO[Control.GetLabel(981)]</label>
+          <font>Button24</font><textcolor>$VAR[DetailPrimaryInk]</textcolor><aligny>center</aligny>
+          <visible>!String.IsEmpty(ListItem.Property(Bobbi.Catalog.ActionLabel))</visible>
+        </control>
       </control>
     </control>
 

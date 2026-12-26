@@ -7,32 +7,32 @@
     <include>LGBarrierModal</include>
     <control type="group">
       <centerleft>50%</centerleft><centertop>50%</centertop>
-      <width>760</width><height>420</height>
+      <width>920</width><height>504</height>
       <include content="PanelOpen"><param name="slide">0,16</param></include>
       <control type="image">
-        <left>-48</left><top>-48</top><width>856</width><height>516</height>
+        <left>-48</left><top>-48</top><width>1016</width><height>600</height>
         <texture border="64">bobbi/glass/modal-shadow.png</texture>
       </control>
-      <include content="BobbiModalFace"><param name="w">760</param><param name="h">420</param></include>
+      <include content="BobbiModalFace"><param name="w">920</param><param name="h">504</param></include>
       <control type="label" id="1">
-        <left>48</left><top>40</top><width>664</width><height>48</height>
+        <left>48</left><top>40</top><width>824</width><height>48</height>
         <font>Head34</font><textcolor>FFFFFFFF</textcolor>
         <align>center</align><aligny>center</aligny>
         <scroll>true</scroll><scrollspeed>40</scrollspeed>
       </control>
       <control type="textbox" id="9">
-        <left>56</left><top>104</top><width>648</width><height>156</height>
+        <left>56</left><top>104</top><width>808</width><height>232</height>
         <font>Plot26</font><textcolor>D9EBEBF5</textcolor>
         <align>center</align><aligny>center</aligny>
         <autoscroll delay="5000" time="2000" repeat="6000">true</autoscroll>
       </control>
       <control type="progress" id="20">
-        <left>56</left><top>274</top><width>648</width><height>6</height>
+        <left>56</left><top>354</top><width>808</width><height>6</height>
         <texturebg colordiffuse="48FFFFFF" border="4">bobbi/glass/progress-track.png</texturebg>
         <midtexture colordiffuse="FFFFFFFF" border="4">bobbi/glass/progress-fill.png</midtexture>
       </control>
       <control type="grouplist" id="9000">
-        <left>48</left><top>308</top><width>664</width><height>66</height>
+        <left>48</left><top>392</top><width>824</width><height>66</height>
         <!-- Kodi restores the group's own last child separately. Start on
              No for every choice; OK-only prompts fall through to button 11. -->
         <defaultcontrol always="true">10</defaultcontrol>
@@ -40,9 +40,10 @@
         <align>center</align>
         <itemgap>14</itemgap>
         <onup>noop</onup><ondown>noop</ondown>
-        <include content="DialogButton"><param name="id">11</param><param name="width">208</param></include>
-        <include content="DialogButton"><param name="id">10</param><param name="width">208</param></include>
-        <include content="DialogButton"><param name="id">12</param><param name="width">208</param></include>
+        <onleft>noop</onleft><onright>noop</onright>
+        <include content="DialogButton"><param name="id">10</param><param name="width">260</param></include>
+        <include content="DialogButton"><param name="id">11</param><param name="width">260</param></include>
+        <include content="DialogButton"><param name="id">12</param><param name="width">260</param></include>
       </control>
     </control>
   </controls>

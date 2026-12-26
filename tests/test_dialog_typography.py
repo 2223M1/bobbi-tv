@@ -75,7 +75,8 @@ def test_confirmation_never_inherits_an_affirmative_choice_from_the_previous_dia
         default = owner.find('defaultcontrol')
         assert default is not None and default.get('always')=='true' and default.text==expected
     ids = [child.findtext("param[@name='id']") for child in group.findall("include[@content='DialogButton']")]
-    assert ids == ['11','10','12']
+    assert ids == ['10','11','12']
+    assert group.findtext('onleft') == group.findtext('onright') == 'noop'
     # A hidden No (OK-only) falls back to the first visible control.
     for visible, wanted in (({'10','11','12'},'10'),({'10','11'},'10'),({'11'},'11')):
         preferred = group.findtext('defaultcontrol')

@@ -105,7 +105,7 @@ def test_checkmarks_remain_distinct_in_both_multiselect_focus_states():
         template = includes.find(f"include[@name='{name}']")
         ticks = [c for c in template.iter('control') if c.findtext('texture','').endswith('/checkmark.png')]
         assert len(ticks) == 2 and {c.find('texture').get('colordiffuse') for c in ticks} == {'ok','on_focus'}
-        assert all('ListItem.IsSelected' in c.findtext('visible','') for c in ticks)
+        assert all('Control.IsVisible(5) + ListItem.IsSelected' in c.findtext('visible','') for c in ticks)
 
 
 @pytest.mark.parametrize('caption_shift', [0, -140])
@@ -474,3 +474,34 @@ def test_details_keep_named_remote_actions_and_a_single_bright_focus_over_fanart
     for cid in (2054,2055,2056,2057,2058):
         row = control(page,cid)
         assert row.find("itemlayout/control/texture").get('colordiffuse') == 'AF24262C'
+
+
+def test_confirm_dialog_body_has_four_lines_before_the_button_row():
+    root = ET.parse(SKIN/'DialogConfirm.xml')
+    panel = root.find("controls/control[@type='group']")
+    w, h = int(panel.findtext('width')), int(panel.findtext('height'))
+    origin = (1920-w)//2, (1080-h)//2
+    nodes = [control(root, i) for i in (1, 9, 20, 9000)]
+    rects = [bounds(c, origin) for c in nodes]
+    separate(rects)
+    for r in rects:
+        within(r)
+    text = nodes[1]
+    assert int(text.findtext('width')) >= 27 * 29 and int(text.findtext('height')) >= 4 * 56
+    buttons = nodes[-1]
+    widths = [int(c.findtext("param[@name='width']")) for c in buttons.findall('include')]
+    assert sum(widths) + 2 * int(buttons.findtext('itemgap')) <= int(buttons.findtext('width'))
+    within(rects[-1], 66)
+
+
+def test_detail_primary_icon_and_localized_title_share_the_center_of_the_real_button():
+    page = ET.parse(SKIN/'DialogVideoInfo.xml')
+    row = control(page, 9819).find("control[@type='grouplist']")
+    assert row.findtext('align') == 'center'
+    assert bounds(row) == bounds(control(page, 981))
+    space = int(row.findtext('width')) - int(row.findtext('itemgap')) - int(row.findtext('control/width'))
+    labels = row.findall("control[@type='label']")
+    assert len(labels) == 2 and labels[1].findtext('visible') == '!' + labels[0].findtext('visible')
+    for label in labels:
+        assert label.findtext('width') == 'auto' and int(label.find('width').get('max')) <= space - 24
+        assert label.findtext('label') == '$INFO[Control.GetLabel(981)]'

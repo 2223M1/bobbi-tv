@@ -280,6 +280,8 @@
   </include>
 
   <!-- ===== list row for select-style lists ===== -->
+  <!-- Omega treats preselect on a simple action menu as a selected item.
+       Reserve ticks for pickers that actually offer a confirmation button. -->
   <include name="SelectRow">
     <param name="w">744</param>
     <param name="h">78</param>
@@ -313,12 +315,12 @@
       <control type="image">
         <left>692</left><top>29</top><width>28</width><height>28</height>
         <texture colordiffuse="ok">bobbi/glass/icons/checkmark.png</texture>
-        <visible>ListItem.IsSelected + ![$PARAM[focused] + Control.HasFocus($PARAM[list])]</visible>
+        <visible>Control.IsVisible(5) + ListItem.IsSelected + ![$PARAM[focused] + Control.HasFocus($PARAM[list])]</visible>
       </control>
       <control type="image">
         <left>692</left><top>29</top><width>28</width><height>28</height>
         <texture colordiffuse="on_focus">bobbi/glass/icons/checkmark.png</texture>
-        <visible>ListItem.IsSelected + $PARAM[focused] + Control.HasFocus($PARAM[list])</visible>
+        <visible>Control.IsVisible(5) + ListItem.IsSelected + $PARAM[focused] + Control.HasFocus($PARAM[list])</visible>
       </control>
     </definition>
   </include>
@@ -471,12 +473,12 @@
       <control type="image">
         <left>688</left><top>40</top><width>32</width><height>32</height>
         <texture colordiffuse="ok">bobbi/glass/icons/checkmark.png</texture>
-        <visible>ListItem.IsSelected + ![$PARAM[focused] + Control.HasFocus(6)]</visible>
+        <visible>Control.IsVisible(5) + ListItem.IsSelected + ![$PARAM[focused] + Control.HasFocus(6)]</visible>
       </control>
       <control type="image">
         <left>688</left><top>40</top><width>32</width><height>32</height>
         <texture colordiffuse="on_focus">bobbi/glass/icons/checkmark.png</texture>
-        <visible>ListItem.IsSelected + $PARAM[focused] + Control.HasFocus(6)</visible>
+        <visible>Control.IsVisible(5) + ListItem.IsSelected + $PARAM[focused] + Control.HasFocus(6)</visible>
       </control>
     </definition>
   </include>
