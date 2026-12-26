@@ -141,7 +141,7 @@ def _get_icon_path(name):
     img_path = os.path.join(ADDON_PATH, "resources", "img", icon_name)
     if os.path.exists(img_path):
         return img_path
-    return os.path.join(ADDON_PATH, "icon.png")
+    return os.path.join(ADDON_PATH, "resources", "bobbi-app.png")
 
 
 def _load_stremio_addons():

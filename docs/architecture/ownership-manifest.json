@@ -778,7 +778,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
-        "line": 421,
+        "line": 424,
         "anchor": "def _resource_snapshot(self):"
       },
       "note": "A matching Kodi item and path protect prepared resources. Unknown ownership defers recycling."
@@ -1174,7 +1174,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
-        "line": 484,
+        "line": 487,
         "anchor": "self.prepared_session = from_host(self.host, body.get('account'))"
       },
       "note": "Standard playback captures PreparedSession at request admission and keeps that same session for continuation; a missing session is not replaced by an ambient lookup. Reviewed static responsibility, not device execution evidence."
@@ -1294,7 +1294,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_osd.py",
-        "line": 127,
+        "line": 133,
         "anchor": "def notify(self, sender, method):"
       },
       "note": "The resident listener filters the sender and gesture before scheduling work on its owner."
@@ -1306,7 +1306,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_osd.py",
-        "line": 79,
+        "line": 83,
         "anchor": "class StockOSD:"
       },
       "note": "The existing service hosts the OSD. Player commands use stock APIs."
@@ -1318,7 +1318,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_osd.py",
-        "line": 452,
+        "line": 458,
         "anchor": "def _open_tracks(self, kind, token):"
       },
       "note": "The track chooser publishes just the current snapshot and page, preserving actual indices."
@@ -1474,7 +1474,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
-        "line": 484,
+        "line": 487,
         "anchor": "self.prepared_session = from_host(self.host, body.get('account'))"
       },
       "note": "Capture the active account at playback admission. Later login cannot take over this request."
@@ -1486,7 +1486,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
-        "line": 394,
+        "line": 397,
         "anchor": "def _prepare_after_start(self, row):"
       },
       "note": "Background preparation is allowed only after attributable progress on the same request and account."

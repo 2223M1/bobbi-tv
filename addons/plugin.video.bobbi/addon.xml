@@ -27,10 +27,8 @@
     <description lang="zh_CN">浏览电影与剧集，手动选择片源后播放。</description>
     <source>https://github.com/2223M1/bobbi-tv</source>
     <assets>
-      <icon>icon.png</icon>
-      <fanart>fanart.png</fanart>
-      <screenshot>resources/screenshots/home.png</screenshot>
-      <screenshot>resources/screenshots/tv.png</screenshot>
+      <icon>resources/bobbi-app.png</icon>
+      <fanart>resources/welcome-coast.jpg</fanart>
     </assets>
  </extension>
 </addon>

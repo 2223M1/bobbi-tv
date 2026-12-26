@@ -185,7 +185,7 @@ def build_list_item(label, icon="", poster_path=""):
             "poster": poster_path,
             "icon": os.path.join(addon_path, "resources", "img", icon),
             "thumb": os.path.join(addon_path, "resources", "img", icon),
-            "fanart": os.path.join(addon_path, "fanart.png"),
+            "fanart": os.path.join(addon_path, "resources", "welcome-coast.jpg"),
         }
     )
     return item

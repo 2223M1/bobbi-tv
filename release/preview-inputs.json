@@ -176,6 +176,7 @@
       "addon.xml",
       "default.py",
       "metadata_credits.py",
+      "resources/bobbi-app.png",
       "resources/language/resource.language.en_gb/strings.po",
       "resources/language/resource.language.zh_cn/strings.po",
       "resources/skins/Default/1080i/tmdb-attribution.xml",
@@ -187,6 +188,7 @@
     "plugin.video.bobbi.library": [
       "addon.xml",
       "default.py",
+      "resources/bobbi-app.png",
       "resources/language/resource.language.en_gb/strings.po",
       "resources/language/resource.language.zh_cn/strings.po"
     ],
