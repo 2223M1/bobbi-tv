@@ -70,12 +70,18 @@ class Session:
                 return self._active_attempt
             t = req.timeout if isinstance(req.timeout, (int, float)) else 8.0
             return AttemptHandle(deadline=self.clock() + t, clock=self.clock)
-        self.opener = opener or build_opener(
-            ProxyHandler({}),
-            NoRedirect(),
-            BoundedHTTPHandler(_current_attempt),
-            BoundedHTTPSHandler(_current_attempt, ssl_context=ssl_context),
-        )
+        if opener is not None:
+            self.opener = opener
+        elif self.base.startswith('http://'):
+            from . import direct_http
+            self.opener = direct_http.build_opener(BoundedHTTPHandler(_current_attempt), NoRedirect())
+        else:
+            self.opener = build_opener(
+                ProxyHandler({}),
+                NoRedirect(),
+                BoundedHTTPHandler(_current_attempt),
+                BoundedHTTPSHandler(_current_attempt, ssl_context=ssl_context),
+            )
 
     def _check_budget(self):
         if self.operation:

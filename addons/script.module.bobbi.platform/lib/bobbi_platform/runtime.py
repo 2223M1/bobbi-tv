@@ -8,7 +8,8 @@ import secrets
 from socketserver import ThreadingMixIn
 import tempfile
 from threading import BoundedSemaphore, Thread
-from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
+from urllib.request import HTTPHandler, HTTPRedirectHandler, Request
+from .direct_http import build_opener
 from .paths import profile
 
 MAX_MESSAGE_BYTES = 16384
@@ -98,7 +99,7 @@ def call(action, body, timeout=3, *, path=None, expected_token=None):
         raise ValueError('Local request too large')
     request = Request('http://127.0.0.1:%d/control' % data['port'], data=raw,
         headers={'Authorization': 'Bearer ' + data['token'], 'Content-Type': 'application/json'})
-    with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=timeout) as response:
+    with build_opener(HTTPHandler(), NoRedirect()).open(request, timeout=timeout) as response:
         reply = response.read(MAX_MESSAGE_BYTES + 1)
     if expected_token is not None:
         _bound_registration(path, expected_token)
