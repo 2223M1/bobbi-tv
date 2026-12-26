@@ -296,7 +296,7 @@ def test_network_selection_rejects_truncated_or_over_budget_sibling_evidence(net
         prepare(network)
 
 
-def test_network_tv_handoff_uses_same_owner_start_zero_and_never_native_history(network, mounted_ui):
+def test_network_handoff_checks_first_frame_without_exposing_credentials_or_title_history(network, mounted_ui):
     scan(network)
     source = network[1]
     mounted_ui.playback.mounted(dict(reference_kind='network_path', source=source.id,
@@ -307,6 +307,14 @@ def test_network_tv_handoff_uses_same_owner_start_zero_and_never_native_history(
     assert item.path.startswith('smb://private-user:secret-password@nas/')
     assert any(action == 'catalog_network_verify' for action, _ in mounted_ui.calls)
     assert not any('history' in action or action.startswith('pan_') for action, _ in mounted_ui.calls)
+    assert not any(secret in repr(mounted_ui.calls) for secret in ('private-user', 'secret-password'))
+    request = item.properties['bobbi.standard.request']
+    assert not mounted_ui.owner.observe(request, 'smb://nas/other.mkv', 2, 80)
+    assert mounted_ui.owner.observe(request, item.path, 2, 80)
+    public = item.path.replace('private-user:secret-password@', '')
+    assert not mounted_ui.owner.observe_other(request, public)
+    assert mounted_ui.owner.observe(request, public, 3, 80)
+    assert not mounted_ui.history
 
 
 def test_phone_network_grant_is_single_scope_and_credentials_revoke_it(phone, network):

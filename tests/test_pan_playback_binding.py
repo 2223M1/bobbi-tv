@@ -18,12 +18,9 @@ REAL_CAPTURE = playback_client.capture_transport
 def bound(entry, tmp_path, monkeypatch):
     state = SimpleNamespace(profile='A', captures=[], action_hook=None, replacement_calls=[], bindings=[], observed_b=Event())
     original_call = entry.module.call
-    native_client = entry.client
     def dispatch(action, body):
         if state.action_hook:
             state.action_hook(action, body)
-        if action == 'playback':
-            return native_client.call(body)
         return original_call(action, body)
     first = runtime.Runtime(dispatch, tmp_path/'A/script.module.bobbi.platform/runtime.json')
     second = runtime.Runtime(lambda action, body: state.replacement_calls.append((action, deepcopy(body))) or {},
@@ -42,12 +39,10 @@ def bound(entry, tmp_path, monkeypatch):
     def capture():
         state.captures.append(True)
         profile, client, call = REAL_CAPTURE()
-        entry.client = client
+        state.bound_call = call
         return profile, client, call
     monkeypatch.setattr(paths, 'ProfileBinding', binding)
     monkeypatch.setattr(playback_client, 'capture_transport', capture)
-    monkeypatch.setattr(sys.modules['lib.native_support'], 'available',
-                        lambda: pytest.fail('Adapter must come from the bound Host'))
     state.first, state.second, state.entry = first, second, entry
     try:
         yield state
@@ -56,13 +51,12 @@ def bound(entry, tmp_path, monkeypatch):
         second.close()
 
 
-@pytest.mark.parametrize('native', [False, True])
-def test_manual_file_uses_bound_adapter_and_one_host_for_claim_open_and_player(bound, native):
+def test_manual_file_uses_one_host_for_claim_open_and_player(bound):
     entry = bound.entry
-    entry.native = native
     entry.module.play({'ticket': entry.ticket})
     assert len(bound.captures) == 1 and len(entry.played) == 1 and not entry.errors
-    assert [action for action, _ in entry.calls].count('status') == 1
+    assert entry.player_host is bound.bound_call
+    assert [action for action, _ in entry.calls] == ['pan_claim_play', 'standard_playback', 'pan_open_stream']
     assert not bound.replacement_calls
 
 
@@ -92,7 +86,7 @@ def test_late_reply_cannot_rebind_player_or_cleanup_to_replacement(bound, monkey
 
 def test_explicit_unavailable_inherited_transport_never_captures(entry, monkeypatch):
     monkeypatch.setattr(playback_client, 'capture_transport', lambda: pytest.fail('late capture'))
-    entry.module.play({'ticket': entry.ticket}, transport=None, playback_adapter='standard')
+    entry.module.play({'ticket': entry.ticket}, transport=None)
     assert entry.errors and not entry.played and not entry.calls
 
 

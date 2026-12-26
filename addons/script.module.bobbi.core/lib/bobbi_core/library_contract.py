@@ -255,6 +255,14 @@ def joined_path(source, relative=''):
     return source.location + relative.replace('/', '\\') if '\\' in source.location else source.location + relative
 
 
+def public_vfs_path(path):
+    """The same VFS target without the login Kodi uses to open the share."""
+    parts = urlsplit(path)
+    if parts.scheme in SCHEMES and '@' in parts.netloc:
+        return parts._replace(netloc=parts.netloc.rsplit('@', 1)[1]).geturl()
+    return path
+
+
 def directory_item(folder, name, *, pointers=False):
     """One safe child, also used by the bounded local page iterator."""
     if (not isinstance(name, str) or not name or len(name) > 4096

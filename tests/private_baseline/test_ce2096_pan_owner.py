@@ -1,12 +1,10 @@
-"""Actual serialized owner + account store, simulated native receipts only."""
-from copy import deepcopy
+"""Stock session revocation against a real profile and synthetic drive sign-ins."""
+from types import SimpleNamespace
 
 import pytest
 
-from bobbi_core.playback_authority import PlaybackAuthority
 from bobbi_platform.host import Host
-from bobbi_platform.pan_accounts import PanError
-from test_playback_authority import Native, row, select
+from bobbi_platform.standard_session import StandardSession
 
 
 def credential(provider):
@@ -18,55 +16,57 @@ def credential(provider):
 def personal(tmp_path):
     host = Host(tmp_path)
     host.start()
-    pans = host._pans()
-    account = pans.accounts.install(credential('xunlei'), pans.accounts.snapshot('xunlei'))
-    native = Native()
-    owner = PlaybackAuthority(native)
-    owner.configure_accounts(host.playback_accounts)
-    state = owner.dispatch(dict(operation='snapshot'))
-    state = owner.dispatch(dict(operation='select', boot_id=state['boot_id'], epoch=state['epoch'],
-        request_id='a'*32, selection_identity='personal-file', account_scope=account))
-    args = dict(boot_id=state['boot_id'], epoch=state['epoch'], request_id='a'*32)
-    yield host, pans, account, native, owner, args
-    host.close()
+    host.dispatch('pan_status', {})
+    accounts = host.pans.accounts
+    account = accounts.install(credential('xunlei'), accounts.snapshot('xunlei'))
+    events = []
+    session = StandardSession(host.playback_accounts, observer=events.append)
+    request = 'a' * 32
+    data = dict(request_id=request, _account=account, url='http://127.0.0.1:12345/fixture.mkv',
+                _pan_file=True, selection_policy='exact', file_evidence='USER_CONFIRMED_FILE')
+    try:
+        session.select(request, account)
+        yield SimpleNamespace(host=host, accounts=accounts, account=account, session=session,
+                              request=request, data=data, events=events)
+    finally:
+        session.close()
+        host.close()
 
 
-def bind_and_play(personal):
-    host, pans, account, native, owner, args = personal
-    assert owner.dispatch(dict(args, operation='bind_file', selection_identity='personal-file',
-        file_identity='personal-file|transport', url_sha256='b'*64,
-        file_evidence='USER_CONFIRMED_FILE')) == {'bound': True}
-    assert owner.dispatch(dict(args, operation='claim_start', route='player_play')) == {'status': 'CLAIMED'}
-    native.current = row(args['request_id'], 'personal-file|transport', url_sha256='b'*64)
-    owner.refresh()
+def test_other_drive_logout_preserves_playback_but_own_logout_revokes_observation(personal):
+    p = personal
+    assert p.session.register(p.request, p.data)['accepted']
+    assert p.session.observe(p.request, p.data['url'], 1, 100)
+    other = p.accounts.install(credential('guangya'), p.accounts.snapshot('guangya'))
+    p.accounts.logout(other)
+    assert p.session.current_request(p.request)
+    assert p.session.observe(p.request, p.data['url'], 2, 100)
+    p.accounts.logout(p.account)
+    assert not p.session.current_request(p.request)
+    assert not p.session.observe(p.request, p.data['url'], 3, 100)
 
 
-def test_other_drive_logout_preserves_personal_playback_own_logout_stops_exact_instance(personal):
-    host, pans, account, native, owner, args = personal
-    bind_and_play(personal)
-    other = pans.accounts.install(credential('guangya'), pans.accounts.snapshot('guangya'))
-    pans.accounts.logout(other)
-    assert not owner.account_changed() and native.commands == []
-    pans.accounts.logout(account)
-    assert owner.account_changed()
-    assert native.commands[-1]['action'] == 'stop'
-    assert native.commands[-1]['native_instance'] == native.current['native_instance']
-    assert owner.owner.desired['cancelled']
+@pytest.mark.parametrize('registered', [False, True])
+def test_sign_out_and_same_user_reauthentication_reject_late_file_and_first_frame(personal, registered):
+    p = personal
+    if registered:
+        assert p.session.register(p.request, p.data)['accepted']
+    fresh = p.accounts.install(credential('xunlei'), p.accounts.logout(p.account))
+    assert fresh['account_id'] == p.account['account_id'] and fresh['epoch'] != p.account['epoch']
+    assert not p.session.current_request(p.request)
+    assert not p.session.register(p.request, p.data)['accepted']
+    assert not p.session.observe(p.request, p.data['url'], 1, 100)
+    assert not p.events
 
 
-def test_logout_before_bind_rejects_late_personal_result(personal):
-    host, pans, account, native, owner, args = personal
-    pans.accounts.logout(account)
-    with pytest.raises(PanError, match='ACCOUNT_CHANGED'):
-        bind_and_play(personal)
-    assert not native.commands
-
-
-def test_late_pan_logout_never_stops_new_external_selection(personal):
-    host, pans, account, native, owner, args = personal
-    bind_and_play(personal)
-    select(owner, 'external-new')
-    native.current = row('c'*32, 'external', url_sha256='c'*64)
-    before = deepcopy(native.commands)
-    pans.accounts.logout(account)
-    assert not owner.account_changed() and native.commands == before
+def test_late_drive_logout_and_cancel_leave_the_newer_selection_current(personal):
+    p = personal
+    assert p.session.register(p.request, p.data)['accepted']
+    assert p.session.observe(p.request, p.data['url'], 1, 100)
+    assert p.session.observe_other('b' * 32, 'http://127.0.0.1:12345/other.mkv')
+    newer = 'c' * 32
+    p.session.select(newer, p.host.dispatch('account_status', {}))
+    p.accounts.logout(p.account)
+    p.session.dispatch(dict(operation='cancel', request_id=p.request))
+    assert p.session.current_request(newer)
+    assert not p.session.observe(p.request, p.data['url'], 8, 100)

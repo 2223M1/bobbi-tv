@@ -5,7 +5,7 @@ import os
 import stat
 from urllib.parse import unquote, urlsplit
 
-from bobbi_core.library_contract import SCHEMES, directory_item
+from bobbi_core.library_contract import SCHEMES, directory_item, public_vfs_path
 from .libraries import LibraryError, MAX_DIRECTORY_ITEMS, directory_items
 
 
@@ -118,8 +118,7 @@ def native_listing(response, path):
     location = urlsplit(prefix)
     # Kodi can redact the username and password in its response. Accept only
     # that redaction of the exact same directory, never a different authority.
-    public = (location._replace(netloc=location.netloc.rsplit('@', 1)[-1]).geturl()
-              if location.scheme in SCHEMES else prefix)
+    public = public_vfs_path(prefix)
     for row in rows:
         if not isinstance(row, dict) or row.get('filetype') not in ('file', 'directory'):
             raise ValueError('INVALID_DIRECTORY_ROW')

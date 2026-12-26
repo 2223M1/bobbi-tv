@@ -455,33 +455,31 @@ def test_phone_full_server_scope_is_revoked_before_business_after_revision(tmp_p
     assert manager.closed and all(action == 'pan_status' for action,_ in calls)
 
 
-def test_native_scope_and_existing_osd_authority_revoke_source_removal(tmp_path, server, monkeypatch):
-    from pathlib import Path
-    monkeypatch.syspath_prepend(str(Path(__file__).parent/'private_baseline'))
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]/'addons/plugin.video.bobbi'))
-    from test_playback_authority import Native, row
-    from bobbi_core.playback_authority import PlaybackAuthority
+@pytest.mark.parametrize('phase', ['selected', 'registered', 'playing'])
+def test_source_removal_invalidates_the_exact_stock_session(tmp_path, server, phase):
     from bobbi_platform.playback_accounts import PlaybackAccounts
-    native = Native()
-    owner = PlaybackAuthority(native)
-    owner.configure_accounts(PlaybackAccounts(server.pans.legacy,lambda:server.pans))
-    snapshot = owner.dispatch(dict(operation='snapshot'))
-    state = owner.dispatch(dict(operation='select',boot_id=snapshot['boot_id'],epoch=snapshot['epoch'],
-        request_id='a'*32,selection_identity='server-file',account_scope=server.expected))
-    args = dict(boot_id=state['boot_id'],epoch=state['epoch'],request_id='a'*32)
-    assert owner.selection_account == server.expected
-    assert owner.dispatch(dict(args,operation='bind_file',selection_identity='server-file',
-        file_identity='server-file|part',url_sha256='b'*64,file_evidence='USER_CONFIRMED_FILE')) == {'bound':True}
-    assert owner.dispatch(dict(args,operation='claim_start',route='player_play'))['status'] == 'CLAIMED'
-    native.current = row('a'*32,'server-file|part',url_sha256='b'*64)
-    owner.refresh()
-    store = Registry(tmp_path/'libraries.sqlite3')
-    store.remove(server.expected['source_id'])
-    store.close()
-    assert owner.account_changed()
-    assert owner.owner.desired['cancelled']
-    assert native.commands[-1]['action'] == 'stop'
-    assert native.commands[-1]['native_instance'] == native.current['native_instance']
+    from bobbi_platform.standard_session import StandardSession
+    accounts = PlaybackAccounts(server.pans.legacy, lambda: server.pans, registry_root=tmp_path)
+    owner = StandardSession(accounts)
+    request = 'a' * 32
+    data = dict(request_id=request, _account=server.expected, url='http://127.0.0.1:12345/media.mkv')
+    try:
+        assert owner.select(request, server.expected)['request_id'] == request
+        if phase != 'selected':
+            assert owner.register(request, data)['accepted']
+        if phase == 'playing':
+            assert owner.observe(request, data['url'], 1, 100)
+        assert owner.current_request(request)
+        store = Registry(tmp_path / 'libraries.sqlite3')
+        try:
+            store.remove(server.expected['source_id'])
+        finally:
+            store.close()
+        assert not owner.current_request(request)
+        assert not owner.register(request, data)['accepted']
+        assert not owner.observe(request, data['url'], 2, 100)
+    finally:
+        owner.close()
 
 
 def test_late_registration_cannot_overwrite_new_registry_revision(tmp_path, server):
@@ -624,25 +622,21 @@ def configure_server_entry(entry, provider):
 
 
 @pytest.mark.parametrize('provider', ['plex', 'jellyfin', 'emby'])
-@pytest.mark.parametrize('native', [True, False])
-def test_server_handoff_discards_old_position_for_native_and_standard(entry, provider, native):
+def test_server_handoff_discards_unauthorized_position(entry, provider):
     ref = configure_server_entry(entry, provider)
-    entry.native = native
     entry.module.play({'ticket':entry.ticket}, reservation=dict(account=entry.expected,
-        owner={'request_id':entry.ticket}, file_ref=ref, position=42))
+        file_ref=ref, position=42))
     assert len(entry.played) == 1 and not entry.errors
     assert entry.played[0]['_file_resume_position'] == 0
     assert entry.played[0]['_bobbi_start_over'] is True
 
 
 @pytest.mark.parametrize('provider', ['plex', 'jellyfin', 'emby'])
-@pytest.mark.parametrize('native', [True, False])
 @pytest.mark.parametrize('route', ['implicit_history', 'start_history', 'indexed'])
 def test_server_ui_never_reserves_implicit_resume_or_offers_old_position(
-        entry, provider, native, route, monkeypatch):
+        entry, provider, route, monkeypatch):
     import sys
     ref = configure_server_entry(entry, provider)
-    entry.native = native
     record = dict(file_ref=ref, position=42, completion_reason='STOP')
     monkeypatch.setitem(sys.modules, 'lib.db.file_history', SimpleNamespace(
         FileHistory=lambda *args: SimpleNamespace(get=lambda identifier: record)))
@@ -666,7 +660,7 @@ def test_server_ui_never_reserves_implicit_resume_or_offers_old_position(
         entry.module.resume(dict(history_id=ref['id'],
             **({'start_over':'true'} if route == 'start_history' else {})))
     if route == 'implicit_history':
-        assert entry.calls == [('status', {})] and not entry.played
+        assert not entry.calls and not entry.played
         assert '不继承旧进度' in entry.errors[0][1]
     else:
         assert len(entry.played) == 1 and not entry.errors

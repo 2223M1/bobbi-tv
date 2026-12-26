@@ -66,10 +66,10 @@ def prepare(cd2, object_id=None, request=None):
         request_id=request or uuid4().hex, intent='play'))
 
 
-@pytest.fixture(params=['native', 'standard'])
-def mounted_ui(cd2, plugin, monkeypatch, request):
+@pytest.fixture
+def mounted_ui(cd2, plugin, monkeypatch):
     """Real owner state/select commands; only Kodi and mount evidence are fake."""
-    from bobbi_core.playback_owner import PlaybackOwner
+    from bobbi_platform.playback_accounts import PlaybackAccounts
     from bobbi_platform.standard_session import StandardSession
     from bobbi_platform import library_ui
     root = Path(__file__).resolve().parents[1] / 'addons/plugin.video.bobbi'
@@ -83,45 +83,32 @@ def mounted_ui(cd2, plugin, monkeypatch, request):
     catalog = load('lib.utils.views.personal_catalog', 'lib/utils/views/personal_catalog.py')
     playback = load('mounted_playback_test', 'lib/pan_playback.py')
     service = cd2[0]
-    state = SimpleNamespace(plugin=plugin, adapter=request.param, calls=[], cancelled=False,
+    state = SimpleNamespace(plugin=plugin, calls=[], cancelled=False, history=[],
         closed=0, after_action=None, catalog=catalog, playback=playback, confirmed=True,
         account=dict(account_id='', epoch=0, authenticated=False))
     def require(account, authenticated=False):
-        assert authenticated is False  # Mounted playback never requires login.
+        assert authenticated is False
         if account != state.account:
             raise ValueError('ACCOUNT_CHANGED')
-    state.owner = (PlaybackOwner() if state.adapter == 'native' else StandardSession(
-        SimpleNamespace(require_current=require, is_current=lambda value: value == state.account)))
+    accounts = PlaybackAccounts(
+        SimpleNamespace(require_current=require, is_current=lambda value: value == state.account),
+        lambda: pytest.fail('No cloud login for a registered directory'), registry_root=service.root)
+    state.owner = StandardSession(accounts, history=state.history.append)
     def dispatch(action, body, **kwargs):
         state.calls.append((action, deepcopy(body)))
         if action == 'pan_status':
             return dict(providers=[])
         if action == 'account_status':
             return deepcopy(state.account)
-        if action == 'playback':
-            if state.adapter == 'standard':
-                return state.owner.dispatch(body)
-            operation = body['operation']
-            if operation == 'snapshot':
-                return state.owner.snapshot()
-            args = (body['boot_id'], body['epoch'], body['request_id'])
-            if operation == 'select':
-                return state.owner.select(*args, body['selection_identity'])
-            if operation == 'cancel':
-                return dict(cancelled=state.owner.cancel(*args))
-            pytest.fail('Mounted UI must not bind/claim/start native playback: ' + operation)
+        if action == 'standard_playback':
+            return state.owner.dispatch(body)
         result = service.dispatch(action, body)
         if state.after_action:
             state.after_action(action, body)
         return result
     def select_other(identifier):
-        body = dict(operation='select', request_id=identifier)
-        if state.adapter == 'native':
-            snapshot = state.owner.snapshot()
-            body.update(boot_id=snapshot['boot_id'], epoch=snapshot['epoch'], selection_identity='transport:other')
-        else:
-            body['account'] = deepcopy(state.account)
-        return dispatch('playback', body)
+        return dispatch('standard_playback', dict(
+            operation='select', request_id=identifier, account=deepcopy(state.account)))
     state.select_other = select_other
     state.dispatch = dispatch
     state.play = lambda identifier: playback.mounted(dict(source=cd2[1].id, object_id=identifier), handle=17, rpc=state.dispatch)
@@ -133,8 +120,7 @@ def mounted_ui(cd2, plugin, monkeypatch, request):
         create=lambda *args: None, iscanceled=lambda: state.cancelled,
         close=lambda: setattr(state, 'closed', state.closed + 1)), raising=False)
     yield state
-    if state.adapter == 'standard':
-        state.owner.close()
+    state.owner.close()
 
 
 def test_real_list_index_query_recheck_original_handoff_identity(cd2):
@@ -321,29 +307,69 @@ def test_real_other_entry_select_revokes_late_mounted_handoff(cd2, mounted_ui, p
     plugin, newer = mounted_ui.plugin, '9' * 32
     def replace(action, body):
         if action == phase:
-            mounted_ui.select_other(newer)  # Same real select operation used by pan/native entry.
+            mounted_ui.select_other(newer)
     mounted_ui.after_action = replace
     mounted_ui.play(movie(cd2)['entity_id'])
     assert len(plugin.resolved) == 1 and plugin.resolved[0][1] is False
-    snapshot = mounted_ui.dispatch('playback', dict(operation='snapshot'))
-    assert snapshot['desired']['request_id'] == newer and not snapshot['desired']['cancelled']
+    assert mounted_ui.owner.current_request(newer)
     assert not service.mounted.tickets and not service.mounted.claims
 
 
-def test_mounted_selection_revokes_older_pending_entry_without_native_claim(cd2, mounted_ui):
+def test_mounted_selection_revokes_older_pending_entry(cd2, mounted_ui):
     service, source, media, mounts = cd2
     scan(cd2)
-    previous = mounted_ui.select_other('8' * 32)
+    mounted_ui.select_other('8' * 32)
     mounted_ui.play(movie(cd2)['entity_id'])
     assert mounted_ui.plugin.resolved[0][1] is True
-    if mounted_ui.adapter == 'native':
-        assert not mounted_ui.owner.bind_file(previous['boot_id'], previous['epoch'], '8' * 32,
-            'transport:other', 'late-file')
-        assert not mounted_ui.owner.desired['start_claimed']
-        assert mounted_ui.owner.observed is None  # Standard handoff is not a native receipt.
-    else:
-        assert not mounted_ui.owner.register('8' * 32, dict(request_id='8' * 32,
-            _account=mounted_ui.account, url='https://example.test/late.mkv'))['accepted']
+    assert not mounted_ui.owner.register('8' * 32, dict(request_id='8' * 32,
+        _account=mounted_ui.account, url='https://example.test/late.mkv'))['accepted']
+
+
+def test_mounted_registration_rechecks_the_current_request_before_handoff(cd2, mounted_ui, monkeypatch):
+    scan(cd2)
+    newer = '9' * 32
+    original = mounted_ui.dispatch
+    def replace(action, body, **kw):
+        reply = original(action, body, **kw)
+        if action == 'standard_playback' and body['operation'] == 'register':
+            mounted_ui.select_other(newer)
+        return reply
+    monkeypatch.setattr(mounted_ui, 'dispatch', replace)
+    mounted_ui.play(movie(cd2)['entity_id'])
+    assert [opened for _, opened, _ in mounted_ui.plugin.resolved] == [False]
+    assert mounted_ui.owner.current_request(newer)
+
+
+def test_mounted_lost_kodi_ack_does_not_revoke_the_submitted_first_frame(cd2, mounted_ui):
+    scan(cd2)
+    mounted_ui.plugin.submit_error = True
+    assert not mounted_ui.play(movie(cd2)['entity_id'])
+    (_, opened, item), = mounted_ui.plugin.resolved
+    assert opened
+    request = item.properties['bobbi.standard.request']
+    assert mounted_ui.owner.current_request(request)
+    assert mounted_ui.owner.observe(request, item.path, 3, 120)
+    assert not mounted_ui.history
+    assert not any(body.get('operation') == 'cancel' for _, body in mounted_ui.calls)
+
+
+def test_registered_source_change_before_first_frame_does_not_inherit_old_scope(cd2, mounted_ui):
+    scan(cd2)
+    mounted_ui.play(movie(cd2)['entity_id'])
+    (_, opened, item), = mounted_ui.plugin.resolved
+    assert opened
+    request = item.properties['bobbi.standard.request']
+    # A separate cloud sign-in is independent of the mounted directory.
+    mounted_ui.account['epoch'] += 1
+    assert mounted_ui.owner.current_request(request)
+    store = Registry(cd2[0].root / 'libraries.sqlite3')
+    try:
+        store.remove(cd2[1].id)
+        store.save(cd2[1])
+    finally:
+        store.close()
+    assert not mounted_ui.owner.observe(request, item.path, 1, 120)
+    assert not mounted_ui.history
 
 
 @pytest.mark.parametrize('phase', ['catalog_mount_prepare', 'catalog_mount_claim', 'catalog_mount_verify'])
@@ -366,8 +392,8 @@ def test_cancel_progress_before_late_result_never_opens(cd2, mounted_ui, phase):
         assert not thread.is_alive() and mounted_ui.closed == 1
         assert not any(row[1] for row in mounted_ui.plugin.resolved)
         assert not service.mounted.tickets and not service.mounted.claims
-        snapshot = mounted_ui.dispatch('playback', dict(operation='snapshot'))
-        assert snapshot['desired']['cancelled']
+        request = next(b['request_id'] for a, b in mounted_ui.calls if a == 'standard_playback')
+        assert not mounted_ui.owner.current_request(request)
     finally:
         release.set()
         thread.join(3)
@@ -382,16 +408,15 @@ def test_unknown_selection_reply_is_never_reselected_and_only_own_intent_is_canc
     original = mounted_ui.dispatch
     def dropped(action, body, **kwargs):
         result = original(action, body, **kwargs)
-        if action == 'playback' and body['operation'] == 'select':
+        if action == 'standard_playback' and body['operation'] == 'select':
             raise RuntimeError('lost select acknowledgement')
         return result
     monkeypatch.setattr(mounted_ui, 'dispatch', dropped)
     mounted_ui.play(movie(cd2)['entity_id'])
     assert not any(row[1] for row in mounted_ui.plugin.resolved)
-    assert len([body for action, body in mounted_ui.calls
-                if action == 'playback' and body['operation'] == 'select']) == 1
-    snapshot = mounted_ui.dispatch('playback', dict(operation='snapshot'))
-    assert snapshot['desired']['cancelled']
+    selection, = [body for action, body in mounted_ui.calls
+                  if action == 'standard_playback' and body['operation'] == 'select']
+    assert not mounted_ui.owner.current_request(selection['request_id'])
 
 
 def test_kernel_mount_snapshot_binds_boot_id_and_mount_id(monkeypatch):

@@ -217,9 +217,8 @@ def test_projected_115_private_account_can_render_a_scope_bound_rail(catalog):
     assert catalog.catalog.scope_key(catalog.account) in visible
 
 
-@pytest.mark.parametrize('native', [True, False])
 @pytest.mark.parametrize('extension', ['mkv', 'iso'])
-def test_115_indexed_selection_reserves_the_existing_playback_owner(entry, monkeypatch, native, extension):
+def test_115_indexed_selection_reserves_the_existing_playback_owner(entry, monkeypatch, extension):
     from bobbi_platform.pan_stream import body as stream_body
     spec = importlib.util.spec_from_file_location('lib.utils.views.personal_catalog',
         ROOT/'addons/plugin.video.bobbi/lib/utils/views/personal_catalog.py')
@@ -228,7 +227,6 @@ def test_115_indexed_selection_reserves_the_existing_playback_owner(entry, monke
     monkeypatch.setitem(sys.modules, 'lib.utils.views.personal_catalog', catalog)
     monkeypatch.setitem(sys.modules, 'lib.db.file_history', SimpleNamespace(
         FileHistory=lambda *args: SimpleNamespace(get=lambda identifier: None)))
-    entry.native = native
     entry.expected = dict(provider='115', account_id='115:' + 'a' * 64, epoch=3, authenticated=True)
     entry.file = dict(file_id='101', parent='42', name='movie.' + extension, size=8, directory=False, sha1='a' * 40)
     entry.body = stream_body('115', entry.file, entry.ticket)
@@ -248,7 +246,7 @@ def test_115_indexed_selection_reserves_the_existing_playback_owner(entry, monke
     monkeypatch.setattr(entry.module, 'call', call)
     entry.module.indexed(dict(object_id=ref['id'], provider='115', scope=catalog.scope_key(entry.expected)))
     actions = [action for action, _ in entry.calls]
-    assert actions.index('native_select' if native else 'standard_playback') < actions.index('catalog_prepare_play')
+    assert actions.index('standard_playback') < actions.index('catalog_prepare_play')
     assert len(entry.played) == 1 and not entry.errors
     assert entry.played[0]['_account'] == entry.expected
 
@@ -273,10 +271,9 @@ def test_late_private_result_after_real_thread_account_switch_is_rejected(catalo
     assert not any('Bobbi.CardKey' in item.properties for _, item, _ in catalog.rows)
 
 
-@pytest.mark.parametrize('native', [True, False])
 @pytest.mark.parametrize('cancel', [True, False])
 @pytest.mark.parametrize('logged_in_115', [False, True])
-def test_index_selection_reserves_existing_owner_before_verification(entry, monkeypatch, native, cancel, logged_in_115):
+def test_index_selection_reserves_existing_owner_before_verification(entry, monkeypatch, cancel, logged_in_115):
     spec = importlib.util.spec_from_file_location('lib.utils.views.personal_catalog',
         ROOT/'addons/plugin.video.bobbi/lib/utils/views/personal_catalog.py')
     catalog = importlib.util.module_from_spec(spec)
@@ -284,7 +281,6 @@ def test_index_selection_reserves_existing_owner_before_verification(entry, monk
     monkeypatch.setitem(sys.modules, 'lib.utils.views.personal_catalog', catalog)
     monkeypatch.setitem(sys.modules, 'lib.db.file_history', SimpleNamespace(
         FileHistory=lambda *args: SimpleNamespace(get=lambda identifier: None)))
-    entry.native = native
     ref = from_selected(entry.expected, entry.file, '0')
     entry.claim_extra = dict(file_ref=ref)
     original = entry.module.call
@@ -306,8 +302,8 @@ def test_index_selection_reserves_existing_owner_before_verification(entry, monk
     monkeypatch.setattr(entry.module, 'call', call)
     entry.module.indexed(dict(object_id=ref['id'], provider='quark', scope=catalog.scope_key(entry.expected)))
     actions = [a for a, _ in entry.calls]
-    assert actions.index('native_select' if native else 'standard_playback') < actions.index('catalog_prepare_play')
-    assert actions.count('native_select' if native else 'standard_playback') == (2 if cancel and not native else 1)
+    assert actions.index('standard_playback') < actions.index('catalog_prepare_play')
+    assert actions.count('standard_playback') == (2 if cancel else 1)
     if cancel:
         assert not entry.played and 'pan_claim_play' not in actions
         assert 'pan_cancel_operation' in actions and 'pan_close_stream' in actions
@@ -321,6 +317,6 @@ def test_mismatched_index_claim_cannot_play_another_file(entry):
     ref = from_selected(entry.expected, entry.file, '0')
     entry.claim_extra = dict(file_ref=ref)
     entry.module.play(dict(ticket=entry.ticket), reservation=dict(account=entry.expected,
-        owner={'request_id': entry.ticket}, object_id='0'*64, file_ref=None, position=0))
+        object_id='0'*64, file_ref=None, position=0))
     assert not entry.played and entry.errors
     assert 'pan_open_stream' not in [a for a, _ in entry.calls]
