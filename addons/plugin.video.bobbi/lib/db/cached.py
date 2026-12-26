@@ -2,9 +2,7 @@ import atexit
 import os
 import pickle
 import sqlite3
-import sys
 import threading
-import traceback
 import weakref
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -16,15 +14,10 @@ from pathlib import Path
 import xbmc
 import xbmcaddon
 import xbmcgui
+from xbmcvfs import translatePath
 
 from bobbi_core.ui_properties import SettingsProperties
 from lib.utils.kodi.logging import kodilog
-
-PY3 = sys.version_info.major >= 3
-if PY3:
-    from xbmcvfs import translatePath
-else:
-    from xbmc import translatePath
 
 _DEFAULT_ADDON_ID = "plugin.video.bobbi"
 
@@ -41,8 +34,6 @@ def _resolve_addon_id():
 
 def _resolve_addon_data(*, create=False):
     addon_data = translatePath(xbmcaddon.Addon(_DEFAULT_ADDON_ID).getAddonInfo("profile"))
-    if not PY3 and isinstance(addon_data, bytes):
-        addon_data = addon_data.decode("utf-8")
     if create and addon_data:
         # Independent home widgets initialize this cache concurrently on first launch.
         os.makedirs(addon_data, exist_ok=True)
@@ -253,11 +244,7 @@ class MemoryCache(_BaseCache):
             if not self._live():
                 return
             self.delete(key)  # A failed overwrite must not leave the old L1 value.
-            kodilog(
-                f"[MemoryCache] Error storing key {key!r}: {e!s}",
-                level=xbmc.LOGERROR,
-            )
-            kodilog(traceback.format_exc(), level=xbmc.LOGERROR)
+            kodilog(f"[MemoryCache] Store failed: {type(e).__name__}", level=xbmc.LOGERROR)
 
     def delete(self, key):
         if not self._live():
@@ -609,8 +596,7 @@ class SQLiteCache(_BaseCache):
             except Exception as e:
                 if strict:
                     raise RuntimeError('CACHE_READ_UNAVAILABLE') from e
-                kodilog(f"SQL error for key {key!r}: {e}", level=xbmc.LOGERROR)
-                kodilog(traceback.format_exc(), level=xbmc.LOGERROR)
+                kodilog(f"Cache read failed: {type(e).__name__}", level=xbmc.LOGERROR)
                 return None
             if result:
                 try:

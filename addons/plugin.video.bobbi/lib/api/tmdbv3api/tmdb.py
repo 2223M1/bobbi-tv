@@ -1,16 +1,9 @@
-import logging
 import os
 import time
+from functools import lru_cache
 
 from .as_obj import AsObj
 from .exceptions import TMDbException
-
-try:
-    from functools import lru_cache
-except ImportError:
-    from backports.functools_lru_cache import lru_cache
-
-logger = logging.getLogger(__name__)
 
 
 class TMDb:
@@ -300,8 +293,8 @@ class TMDb:
                 self._config[field] = str(payload[field])
 
         if self.debug:
-            logger.info(payload)
-            logger.info(self.cached_request.cache_info())
+            import logging
+            logging.getLogger(__name__).info("TMDb %s %s", method_upper, self.cached_request.cache_info())
 
         if "errors" in payload:
             raise TMDbException(payload["errors"])

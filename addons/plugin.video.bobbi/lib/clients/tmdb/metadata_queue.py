@@ -2,7 +2,6 @@
 from contextlib import contextmanager
 import json
 import os
-import tempfile
 
 from bobbi_platform.instance_lock import InstanceLock
 
@@ -45,6 +44,7 @@ class MetadataQueue:
     def replace(self, value):
         # Optional work may be dropped on a profile change. Neither the
         # destination nor its lock may be looked up again via special://.
+        import tempfile
         fd, temporary = tempfile.mkstemp(prefix='.queue-', dir=self.root)
         try:
             with os.fdopen(fd, 'w', encoding='utf-8') as stream:

@@ -5,14 +5,12 @@ canonical Window(10000) property names so plugin, platform, skin, and core
 modules reference one typed source of truth without typo drift.
 """
 from .rail_properties import RailProperties
-from dataclasses import dataclass
 import json
 from types import MappingProxyType
-from typing import Any, Dict, FrozenSet, Iterable, Mapping, Optional, Tuple
+from typing import Any, Dict, FrozenSet, Iterable, Mapping, NamedTuple, Optional, Tuple
 
 
-@dataclass(frozen=True)
-class HomePropertyKey:
+class HomePropertyKey(NamedTuple):
     """Metadata descriptor for a canonical Window(10000) property."""
 
     name: str
@@ -215,7 +213,7 @@ _ALL_DESCRIPTORS: Tuple[HomePropertyKey, ...] = (
     HomePropertyKey(GlassProperties.STATE, "glass", transient=True, description="Liquid Glass runtime state"),
     HomePropertyKey(GlassProperties.STATE_LABEL, "glass", transient=True, description="Liquid Glass localized state label"),
     # Rail
-    HomePropertyKey(RailProperties.READY, "rail", transient=True, description="Initial local shelf read has finished"),
+    HomePropertyKey(RailProperties.READY, "rail", transient=True, description="Home providers released for this visit: local or all"),
     HomePropertyKey(RailProperties.PUBLIC_VISIT, "rail", transient=True, description="Public artwork visit"),
     HomePropertyKey(RailProperties.PUBLIC_PREFIX, "rail", transient=True, is_prefix=True, description="Public shelf display fields"),
     HomePropertyKey(RailProperties.STATE, "rail", transient=True, description="Active rail loading/error state"),

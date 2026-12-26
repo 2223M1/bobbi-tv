@@ -2,11 +2,11 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
-from dataclasses import dataclass
 from datetime import timedelta
 import json
 import time
 from types import MappingProxyType
+from typing import NamedTuple
 from urllib.parse import urlencode, urlsplit, parse_qsl
 from bobbi_platform.artwork import image_batch
 
@@ -85,8 +85,7 @@ def _cached(key, urgent=False):
     return record.get('data') or {}
 
 
-@dataclass(frozen=True)
-class EpisodeProjection:
+class EpisodeProjection(NamedTuple):
     """One directory's public display data, explicitly shared with its workers."""
     identifier: int
     season: int
