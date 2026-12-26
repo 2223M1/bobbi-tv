@@ -1330,7 +1330,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/osd_playback.py",
-        "line": 88,
+        "line": 95,
         "anchor": "binding, _, call = capture_transport()"
       },
       "note": "A saved command captures its profile and live request before a confirmation dialog."
@@ -1678,7 +1678,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/osd_playback.py",
-        "line": 67,
+        "line": 74,
         "anchor": "def run(bobbi_osd):"
       },
       "note": "Saved actions compare visit and player before and after the dialog. No retry on uncertain delivery."
