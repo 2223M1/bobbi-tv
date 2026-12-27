@@ -160,11 +160,13 @@ def test_leaving_the_skin_only_drops_browse_subscriptions_and_cancels_the_idle_r
     from bobbi_platform.host import Host
     observations = []
     active_session = object()
+    titles = SimpleNamespace(interrupt=lambda: observations.append('titles'))
     host = SimpleNamespace(idle=True, idle_check=60, emby_sessions=active_session,
+                           catalog=SimpleNamespace(keywords=titles),
                            emby_invalidation=SimpleNamespace(retain_ws_listeners=observations.append))
     Host.leave_home(host)
-    assert observations == [set()] and host.emby_sessions is active_session
+    assert observations == ['titles', set()] and host.emby_sessions is active_session
     assert host.idle is False and host.idle_check == 0
-    host.emby_invalidation = None
+    host.catalog = host.emby_invalidation = None
     Host.leave_home(host)
     assert host.emby_invalidation is None

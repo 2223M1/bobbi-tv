@@ -72,6 +72,8 @@ class CatalogService:
         from .catalog_updates import ServerUpdates
         self.mounted = MountedCatalog(self)
         self.updates = ServerUpdates(self)
+        from .catalog_keywords import IdleTitles
+        self.keywords = IdleTitles(self)
 
     def observe_server(self, source_id, generation, item_ids, added=()):
         return self.updates.observe(source_id, generation, item_ids, added)
@@ -935,6 +937,7 @@ class CatalogService:
             worker, operation = self.worker, self.operation
             if operation is not None:
                 operation.cancelled.set()
+        self.keywords.close()
         if worker is not None:
             worker.join(5)
             if worker.is_alive():

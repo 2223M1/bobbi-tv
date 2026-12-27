@@ -944,6 +944,56 @@ class MediaIndex:
             self.db.execute('UPDATE reviews SET candidates=? WHERE file=?', (after, file))
         return True
 
+    def keyword_batch(self, visible, after):
+        """At most one page of unresolved, available files from the captured wall."""
+        from .catalog_match import search_key
+        if not visible.owners:
+            return (), ''
+        bindings = []
+
+        def bind(value):
+            bindings.append(value)
+            return '?'
+
+        prefix, memberships = visible.memberships(bind)
+        with self.lock:
+            rows = self.db.execute(f'WITH {prefix} SELECT p.id,p.filename,r.candidates,'
+                f'(SELECT MIN(wm.source) {memberships}) AS source '
+                'FROM catalog_rows p JOIN reviews r ON r.file=p.id '
+                "WHERE p.id>? AND p.review_state IN ('unmatched','proposed') AND r.revision=0 "
+                "AND r.provenance='filename' AND r.mapping IS NULL AND p.metadata_key IS NULL "
+                'AND NOT EXISTS(SELECT 1 FROM file_supplements f WHERE f.file=p.id) '
+                'ORDER BY p.id LIMIT 32', (*bindings, after)).fetchall()
+        matches = []
+        for row in rows:
+            if not row['source'] or any(candidate['origin'] != 'filename'
+                                        for candidate in json.loads(row['candidates'])):
+                continue
+            key = search_key(row['filename'])
+            if key:
+                matches.append((row['id'], row['source'], key))
+        return matches, rows[-1]['id'] if len(rows) == 32 else ''
+
+    def suggest_title(self, expected, source, file, key, description):
+        """Attach the same public evidence as a scan. Never commit a manual mapping."""
+        from .catalog_match import search_key
+        with self.transaction():
+            item = self._item(file, expected)
+            present = self.db.execute('SELECT 1 FROM memberships m JOIN catalog_sources s ON m.source=s.source '
+                'WHERE m.source=? AND m.file=? AND m.available=1 AND s.active=1', (source, file)).fetchone()
+            if (not present
+                    or item['revision'] or item['mapping'] or item.get('supplement')
+                    or item['state'] not in ('unmatched', 'proposed') or item['provenance'] != 'filename'
+                    or any(candidate['origin'] != 'filename' for candidate in item['candidates'])
+                    or search_key(item['file_ref']['name']) != key):
+                return False
+            hint = dict(origin='public_cache', description=description)
+            if not self._refresh_evidence(item['file_ref'], {}, {file: [hint]}):
+                return False
+            self._project_file(file)
+            self._changed(expected)
+            return True
+
     def indexed_server_items(self, expected, sources, server_id, item_ids):
         """An event cannot grant permission to enumerate another server item."""
         if not sources or not item_ids:

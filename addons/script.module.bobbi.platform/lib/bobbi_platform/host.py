@@ -252,6 +252,8 @@ class Host:
         """Drop browse-only work, keeping the player's original session and credentials."""
         self.idle = False
         self.idle_check = 0
+        if self.catalog is not None:
+            self.catalog.keywords.interrupt()
         if self.emby_invalidation is not None:
             self.emby_invalidation.retain_ws_listeners(set())
 
@@ -870,13 +872,16 @@ class Host:
             except Exception:
                 self.idle = False
             self.idle_check = now + (1.0 if (self.idle and not getattr(self, 'playing', True)) else .5)
+            catalog = getattr(self, 'catalog', None)
             if not getattr(self, 'playing', True):
                 inbox = getattr(self, 'server_inbox', None)
-                if getattr(self, 'catalog', None) is not None:
-                    self.catalog.updates.flush(inbox)
+                if catalog is not None:
+                    catalog.updates.flush(inbox)
                 elif inbox and not self.stopping.is_set() and not (self.index_worker and self.index_worker.is_alive()):
                     self.index_worker = Thread(target=self._open_existing_index, name='bobbi-catalog-open', daemon=True)
                     self.index_worker.start()
+            if catalog is not None:
+                catalog.keywords.tick(self.idle)
         # Idle observation also throttles preparation when no catalogue runs.
         if self.refresh is None:
             return

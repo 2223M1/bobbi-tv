@@ -87,6 +87,61 @@ class PublicTitles:
             return dict(kind=kind, tmdb_id=self.entries[key], year=year)
 
 
+def search_key(name):
+    """A deliberately small subset of releases is safe for an opt-in title lookup."""
+    if (type(name) is not str or not re.fullmatch(r"[\w .()'’\-]{5,180}", name)
+            or re.search(r'(?i)https?|www|\.com\b|magnet|password|token|secret|credential|api.?key|'
+                         r'密码|密钥|账号|邀请码|\d{6}|[0-9a-f]{16}', name)):
+        return None
+    parsed = parse_filename(name)
+    if parsed.markers and len(parsed.episode_pairs()) != 1:
+        return None
+    kind = 'tv' if parsed.markers else 'movie'
+    try:
+        title, year = release_title(name, kind)
+    except ValueError:
+        return None
+    if (year is None or not 2 <= len(title) <= 60 or len(title.split()) > 9
+            or not any(c.isalpha() for c in title)
+            or any(len(token) > 24 or re.search(r'[a-z]\d+[a-z]', token) for token in title.split())):
+        return None
+    return kind, title, year
+
+
+def exact_result(key, response):
+    """Require a complete result set and a unique kind, title and year match."""
+    kind, title, year = key
+    rows = response.get('results') if isinstance(response, dict) else None
+    if (type(rows) is not list or not 1 <= len(rows) <= 20
+            or any(type(response.get(k)) is not int for k in ('total_pages', 'page', 'total_results'))
+            or response.get('total_pages') != 1
+            or response.get('page') != 1 or response.get('total_results') != len(rows)):
+        return None
+    names = ('name', 'original_name') if kind == 'tv' else ('title', 'original_title')
+    date = 'first_air_date' if kind == 'tv' else 'release_date'
+    found = set()
+    for row in rows:
+        if type(row) is not dict or row.get('media_type') != kind:
+            continue
+        if not any(type(row.get(k)) is str and normalized(row[k]) == title for k in names):
+            continue
+        released = row.get(date)
+        if type(released) is not str or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', released):
+            return None
+        from datetime import date as calendar_date
+        try:
+            released_year = calendar_date.fromisoformat(released).year
+        except ValueError:
+            return None
+        if released_year == year:
+            value = row.get('id')
+            if type(value) is not int or not 0 < value < 10**9:
+                return None
+            found.add(value)
+    if len(found) == 1:
+        return dict(kind=kind, tmdb_id=found.pop(), year=year)
+
+
 def _display_title(name):
     stem = name.rpartition('.')[0] or name
     stem = _TAG.sub(' ', stem)
