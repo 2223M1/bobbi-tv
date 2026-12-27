@@ -1,5 +1,5 @@
 """One TV-approved, profile-bound LAN session for each file drop or catalog review."""
-from contextlib import suppress
+from contextlib import closing, suppress
 import re
 from threading import Event, Thread
 from uuid import uuid4
@@ -162,8 +162,7 @@ def catalog_manage_phone(expected):
 
 
 def _review_phone_catalog(dialog, binding, committed, manager=None):
-    from contextlib import closing
-    import xbmc, xbmcvfs
+    import xbmc
     from bobbi_platform.source_setup import personal_source
     from bobbi_core.library_contract import LibraryError
     from bobbi_platform import library_ui
@@ -176,24 +175,25 @@ def _review_phone_catalog(dialog, binding, committed, manager=None):
         if not committed.get('raw_bytes'):
             raise LibraryError(committed['diagnosis']['error_code'])
         source = personal_source(committed['raw_bytes'], committed['file_name'], committed.get('origin', ''))
-        with closing(library_ui.registry(xbmcvfs.translatePath)) as store:
+        with closing(library_ui.registry_for(binding)) as store:
             expected = snapshot(store, source.id)
             if expected[0] is not None and expected[0].kind != 'catalog':
                 raise LibraryError('CATALOG_AUTHORITY_CHANGED')
             apply = (lambda write: manager.finish_import_review(uid, 'saved', write) == 'saved') if manager else None
             if not import_source(dialog, store, source, expected, binding.require_current, apply=apply):
                 return finish('unchanged' if expected[0] == source else 'declined')
-        xbmc.executebuiltin('Container.Refresh')
+        if binding.is_current():
+            xbmc.executebuiltin('Container.Refresh')
         return 'saved'
     except (ValueError, OSError, RuntimeError) as exc:
-        dialog.ok(_tr(91288, '片库未更改'), library_ui.message(exc))
+        if binding.is_current():
+            dialog.ok(_tr(91288, '片库未更改'), library_ui.message(exc))
         return finish('failed')
 
 
 def _review_phone_import(dialog, binding, committed, manager=None):
     """Use the same TV preview for paired review and the legacy QR-close handoff."""
-    from contextlib import closing
-    import xbmc, xbmcvfs
+    import xbmc
     from bobbi_platform import library_ui, t4_ui
     from lib.services.phone_management import PhoneError
 
@@ -210,7 +210,7 @@ def _review_phone_import(dialog, binding, committed, manager=None):
 
     def services():
         binding.require_current()
-        with closing(library_ui.registry(xbmcvfs.translatePath)) as store:
+        with closing(library_ui.registry_for(binding)) as store:
             return t4_ui.saved_services(store)
 
     try:
@@ -223,7 +223,7 @@ def _review_phone_import(dialog, binding, committed, manager=None):
             return finish('declined' if diag.get('ok') else 'failed')
         parsed, location, diag, _ = prepared
         binding.require_current()
-        with closing(library_ui.registry(xbmcvfs.translatePath)) as store:
+        with closing(library_ui.registry_for(binding)) as store:
             expected = t4_ui.import_snapshot(store, location, parsed)
             if not t4_ui.confirm_import(dialog, parsed, diag, expected[0]):
                 return finish('declined')
@@ -236,9 +236,10 @@ def _review_phone_import(dialog, binding, committed, manager=None):
     except PhoneError:
         raise
     except (ValueError, OSError, RuntimeError) as exc:
-        dialog.ok(_tr(91288, '片库未更改'), library_ui.message(exc))
+        if binding.is_current():
+            dialog.ok(_tr(91288, '片库未更改'), library_ui.message(exc))
         return finish('failed')
-    if result == 'saved':
+    if result == 'saved' and binding.is_current():
         xbmc.executebuiltin('Container.Refresh')
         if not manager:
             dialog.ok(_tr(91299, 'TVBox 站点已保存'), _tr(91550, '打开“资料库”可按站点浏览与搜索。'))
@@ -250,7 +251,8 @@ def source_import_manage_phone(params):
     import xbmc
     import xbmcgui
     import xbmcvfs
-    from bobbi_platform import library_ui, server_ui
+    from bobbi_platform import library_ui
+    from bobbi_platform.account_dialog import profile_dialog
     from lib.services.phone_management import PhoneError, SOURCE_IMPORT_SCOPES
 
     dialog = xbmcgui.Dialog()
@@ -297,33 +299,24 @@ def source_import_manage_phone(params):
 
     result = _review_phone_import(dialog, binding, committed)
     diag = committed['diagnosis']
-    if result == 'declined' and not diag.get('can_save'):
-        if diag.get('pending_spiders'):
-            nxt = dialog.select(
-                _tr(91290, '后续操作建议'),
-                [
-                    _tr(91291, '暂不添加（保持原片库不变）'),
-                    _tr(91292, '改连原生 WebDAV / AList 网盘'),
-                    _tr(91293, '改连原生 Emby / Jellyfin 媒体服'),
-                ],
-            )
-            if nxt in (1, 2):
-                binding.require_current()
-                store = library_ui.registry(xbmcvfs.translatePath)
-                try:
-                    if nxt == 1:
-                        src = library_ui._network(dialog, 'webdav')
-                        if src is not None and dialog.yesno(
-                                _tr(91294, '添加“%s”') % src.name,
-                                _tr(91295, '%s\n仅保存到本机。') % src.location):
-                            binding.require_current()
-                            store.save(src)
-                            xbmc.executebuiltin('Container.Refresh')
-                            return True
-                    else:
-                        if server_ui.add(dialog, store, current=binding.require_current):
-                            xbmc.executebuiltin('Container.Refresh')
-                            return True
-                finally:
-                    store.close()
+    if result == 'declined' and not diag.get('can_save') and diag.get('pending_spiders') and binding.is_current():
+        nxt = dialog.select(
+            _tr(91290, '后续操作建议'),
+            [
+                _tr(91291, '暂不添加（保持原片库不变）'),
+                _tr(91292, '改连原生 WebDAV / AList 网盘'),
+                _tr(91293, '改连原生 Emby / Jellyfin 媒体服'),
+            ],
+        )
+        if nxt in (1, 2):
+            kind = 'webdav' if nxt == 1 else 'media_server'
+            try:
+                with closing(library_ui.registry_for(binding)) as store:
+                    added = library_ui.add_source(profile_dialog(dialog, binding), xbmcvfs, store, kind_key=kind)
+                if added and binding.is_current():
+                    xbmc.executebuiltin('Container.Refresh')
+                    return True
+            except (OSError, ValueError, RuntimeError) as error:
+                if binding.is_current():
+                    dialog.ok(_tr(91288, '片库未更改'), library_ui.message(error))
     return result == 'saved' or 'saved' in reviewed

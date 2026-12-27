@@ -222,3 +222,36 @@ def test_unavailable_home_network_does_not_open_a_loopback_qr(drop, monkeypatch)
     assert webserver.get_local_ip() is None
     monkeypatch.setitem(sys.modules,'xbmc',SimpleNamespace(getIPAddress=lambda:'192.168.44.3'))
     assert webserver.get_local_ip() == '192.168.44.3'
+
+
+@pytest.mark.parametrize('choice,kind', [(1, 'webdav'), (2, 'media_server')])
+@pytest.mark.parametrize('change', ['same', 'switch'])
+def test_phone_spider_fallback_uses_original_profile_and_shared_add_flow(drop, monkeypatch, choice, kind, change):
+    from bobbi_platform import library_ui
+    monkeypatch.setitem(sys.modules, 'lib.gui.qr_progress_dialog', SimpleNamespace(QRProgressDialog=object))
+    spec = importlib.util.spec_from_file_location('phone_handoff', PLUGIN/'lib/services/companion_drop.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    calls, commands = [], []
+    start = drop.binding.root()
+    def choose(*args):
+        if change == 'switch':
+            drop.root = drop.root.parent / 'B'
+        return choice
+    prompt = SimpleNamespace(yesno=lambda *args: True, select=choose, ok=lambda *args: None)
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(executebuiltin=commands.append))
+    monkeypatch.setattr(sys.modules['xbmcgui'], 'Dialog', lambda: prompt)
+    record = dict(diagnosis=dict(can_save=False, pending_spiders=True))
+    manager = SimpleNamespace(consume_committed_import=lambda: record)
+    monkeypatch.setattr(module, 'CompanionDrop', lambda: SimpleNamespace(
+        binding=drop.binding, present=lambda *a, **kw:manager))
+    monkeypatch.setattr(module, '_review_phone_import', lambda *args:'declined')
+    def add(dialog, vfs, store, *, kind_key):
+        assert dialog.binding is drop.binding and store.path == start / 'libraries.sqlite3'
+        calls.append(kind_key)
+        return True
+    monkeypatch.setattr(library_ui, 'add_source', add)
+    assert module.source_import_manage_phone({}) is (change == 'same')
+    assert calls == ([kind] if change == 'same' else [])
+    assert commands == (['Container.Refresh'] if change == 'same' else [])
+    assert not list((start.parent.parent/'B').rglob('*.sqlite3'))
