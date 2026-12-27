@@ -125,6 +125,28 @@ class Client:
             raise PanError('PAN_MEDIA_UNSUPPORTED')  # AdditionalParts are not alternate versions.
         return item
 
+    def media_segments(self, detail):
+        """Optional playback-only GET. Emby normally embeds typed Chapters."""
+        entry = _id(detail['Id'])
+        if self.provider == 'jellyfin':
+            from uuid import UUID
+            try:
+                UUID(entry)
+            except ValueError:
+                return None
+        elif detail.get('HasMediaSegments') is not True:
+            return None
+        try:
+            with self.session.budget(.6):
+                reply = self.session.request('/MediaSegments/' + entry)
+        except PanError as error:
+            if str(error) in ('PAN_ACCOUNT_CHANGED', 'PAN_OPERATION_CANCELLED', 'PAN_SERVER_UNAUTHORIZED'):
+                raise
+            return None  # Older servers and disabled segment plugins can still play.
+        rows = reply.get('Items') if isinstance(reply, dict) else None
+        if type(rows) is list and len(rows) <= 64:
+            return [row for row in rows if type(row) is dict and 'ItemId' in row]
+
     @staticmethod
     def _finite_video(media):
         """An ISO or explicit M2TS can be streamed. A disc directory cannot."""

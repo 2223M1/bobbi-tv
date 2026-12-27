@@ -377,3 +377,35 @@ def test_slow_handshake_does_not_delay_connected_socket(emby_env):
     finally:
         release.set()
         assert hub.close()
+
+
+@pytest.mark.parametrize('enabled', (True, False))
+def test_only_selected_playback_reads_segments_using_the_captured_account(plugin, emby_env, enabled):
+    from uuid import UUID
+    env = emby_env
+    uid, item = 'ua', 'a' * 32
+    detail = dict(env.srv.items[uid, 'ep3'], Id=item)
+    if env.src_a.metadata['provider'] == 'emby':
+        detail['HasMediaSegments'] = True
+    env.srv.items[uid, item] = detail
+    if enabled:
+        env.srv.segments[uid, item] = [
+            dict(ItemId=str(UUID(item)), Type='Intro', StartTicks=0, EndTicks=105_000_000),
+            dict(ItemId=item, Type=4, StartTicks=10_000_000_000, EndTicks=11_000_000_000),
+            dict(ItemId='b' * 32, Type='Intro', StartTicks=0, EndTicks=140_000_000),
+            dict(Type=4, StartTicks=5, EndTicks=500_000)]
+    client = Client(env.src_a.metadata['provider'], connection(env.src_a))
+    client.list_files('item:' + item)
+    client._item(item)
+    assert not any(path.startswith('/MediaSegments/') for _, path, *_ in env.srv.calls)
+    from fake_kodi_host import standard_handoff
+    session = standard_handoff(env.host, plugin.module.execute, 17,
+                               dict(action='emby_play', id=item, source=env.src_a.id, revision=env.rev_a))
+    _, ok, li = plugin.resolved[-1]
+    assert ok and not env.dialogs
+    assert session.current['request_id'] == li.properties['bobbi.standard.request']
+    data = session.current['data']
+    expected = dict(intro=0, after_intro=10500, credits=1000000, after_credits=1100000)
+    assert data['_osd']['markers'] == (expected if enabled else {})
+    assert [r for r in env.srv.calls if r[1].startswith('/MediaSegments/')] == [
+        ('GET', '/MediaSegments/' + item, 'token-a', None)]

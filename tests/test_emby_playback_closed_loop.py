@@ -51,6 +51,7 @@ class DualUserEmbyFixture:
     def __init__(self, provider='emby'):
         self.lock = Lock()
         self.queries = []
+        self.segments = {}
         self.calls: list[tuple[str, str, str, object]] = []
         self.ws_enabled = True
         self.ws_sockets: list[socket.socket] = []
@@ -207,6 +208,13 @@ class DualUserEmbyFixture:
                     return
                 if path == ('/Users/Me' if provider == 'jellyfin' else f'/Users/{uid}'):
                     self._json({'Id': uid})
+                    return
+                if path.startswith('/MediaSegments/'):
+                    rows = fixture.segments.get((uid, path.split('/')[-1]))
+                    if rows is None:
+                        self.send_error(404)
+                    else:
+                        self._json({'Items': rows, 'TotalRecordCount': len(rows)})
                     return
                 if path == f'/Users/{uid}/Views':
                     self._json({'Items': [dict(Id='films', Name='Films', Type='CollectionFolder', IsFolder=True)],

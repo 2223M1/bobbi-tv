@@ -26,7 +26,7 @@ from .emby_directory_fence import (
 from .server_progress import TICKS_PER_SECOND, ticks_to_seconds
 from .i18n import is_english
 from .pan_accounts import PanError, SERVER_PROVIDERS
-from .server_online import connection, initial_progress, online_client
+from .server_online import connection, initial_progress, online_client, protocol
 from .pan_tokens import page_number
 from .paths import ProfileBinding
 
@@ -574,6 +574,8 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
 
                 current()
                 reservation.require_current()
+                from .server_online import playback_projection
+                hints = playback_projection(client, detail, ids[index])
                 from .source_streams import (open_emby_file_gateway_playback,
                                              open_emby_http_gateway_playback)
                 gateway = (open_emby_file_gateway_playback
@@ -660,7 +662,6 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                     except ValueError:
                         next_spec = None
 
-                from .osd_media import server_projection
                 reservation.submit(
                     handle,
                     result['url'] + options,
@@ -672,7 +673,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                     resume_offset=chosen_resume,
                     start_over=start_over,
                     next_candidate=next_spec,
-                    osd=server_projection(detail, ids[index]),
+                    osd=hints,
                     ready=is_current_source,
                 )
                 submitted = True
@@ -733,7 +734,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                      item(_t(f'搜索 {label}', f'Search {label}'), route('emby_search')),
                      item(_t('接着看下一集', 'Next Up'), route('emby_page', parent='nextup')),
                      item(_t('合集', 'Collections'), route('emby_page', parent='collections'))]
-            if provider != 'plex':
+            if protocol(provider).favorites:
                 rows += [item(_t('收藏', 'Favorites'), route('emby_page', parent='favorites')),
                          item(_t('按类型浏览', 'Genres'), route('emby_page', parent='genres'))]
         from .emby_artwork import poster_factory
@@ -763,7 +764,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                         (_t('标记为未看', 'Mark as Unwatched') if played_flag else _t('标记为已看', 'Mark as Watched')),
                         f'RunPlugin({route("emby_mark", id=ident, op="unplayed" if played_flag else "played")})',
                     ))
-                    if provider != 'plex':
+                    if protocol(provider).favorites:
                         ctx.append((
                             (_t(f'从 {account_label} 的收藏中移除', f'Remove from Favorites for {account_label}') if fav_flag else
                              _t(f'加入 {account_label} 的收藏', f'Add to Favorites for {account_label}')) if account_label else

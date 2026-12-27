@@ -101,6 +101,50 @@ def _markers(source):
     return result
 
 
+def _same_item(left, right):
+    if not isinstance(left, str) or not isinstance(right, str):
+        return False
+    if left == right:
+        return True
+    # Jellyfin can serialize the GUID with or without dashes.
+    from uuid import UUID
+    try:
+        return UUID(left) == UUID(right)
+    except ValueError:
+        return False
+
+
+def _segments(detail, selected, single):
+    """One unambiguous interval per kind. Never infer an end or a file identity."""
+    scoped = 'MediaSegments' in selected
+    value = (selected if scoped else detail).get('MediaSegments')
+    if isinstance(value, dict):
+        value = value.get('Items')
+    if type(value) is not list or not 1 <= len(value) <= 64:
+        return {}
+    kinds = {'Intro': 'intro', 5: 'intro', 'Outro': 'credits', 'Credits': 'credits', 4: 'credits'}
+    spans = {'intro': set(), 'credits': set()}
+    for row in value:
+        if type(row) is not dict or type(row.get('Type')) not in (str, int):
+            continue
+        kind = kinds.get(row['Type'])
+        if not kind or 'ItemId' in row and not _same_item(row['ItemId'], detail.get('Id')):
+            continue
+        media = row.get('MediaSourceId')
+        if media is not None or not (single or scoped):
+            if media != selected['Id']:
+                continue
+        start = _ms(row.get('StartTicks', row.get('StartPositionTicks')))
+        end = _ms(row.get('EndTicks', row.get('EndPositionTicks')))
+        if start is not None and end is not None and start < end and (kind == 'intro' or start):
+            spans[kind].add((start, end))
+    result = {}
+    for key, intervals in spans.items():
+        if len(intervals) == 1:
+            result[key], result['after_' + key] = next(iter(intervals))
+    return result
+
+
 def _audio(media):
     streams = media.get('MediaStreams')
     if not isinstance(streams, list) or len(streams) > 256:
@@ -131,8 +175,15 @@ def server_projection(detail, media_source_id):
     selected = media[ids.index(media_source_id)]
     # With several different edits an item-level chapter table can belong
     # to another file. Require the server to identify the exact timeline.
-    source = {**detail, **selected} if len(media) == 1 or detail.get('MediaSourceId') == media_source_id else selected
-    hints = dict(versions=len(ids), chapters=_chapters(source), markers=_markers(source),
+    single = len(media) == 1 or detail.get('MediaSourceId') == media_source_id
+    source = {**detail, **selected} if single else selected
+    markers = _markers(source)
+    segments = _segments(detail, selected, single)
+    for key in ('intro', 'credits'):
+        if key in segments and key not in markers:
+            markers[key] = segments[key]
+            markers['after_' + key] = segments['after_' + key]
+    hints = dict(versions=len(ids), chapters=_chapters(source), markers=markers,
                  audio=_audio(selected), duration_ms=_ms(source.get('RunTimeTicks')) or 0)
     # OpenSubtitles wants the parent show ID, never an episode's provider ID.
     field = {'Movie': 'ProviderIds', 'Episode': 'SeriesProviderIds'}.get(detail.get('Type'))

@@ -23,7 +23,7 @@ from bobbi_platform.libraries import Registry
 from bobbi_platform.pan_accounts import PanError
 from bobbi_platform.server_plex import Client, notification
 from bobbi_platform.source_streams import SourceStreams, local_media_url
-from bobbi_platform.standard_session import StandardSession
+from fake_kodi_host import standard_handoff
 from test_emby_primary_artwork import PNG
 from test_library_plugin import plugin
 
@@ -288,16 +288,7 @@ def test_kodi_directory_to_pinned_library_and_hub_resume_uses_only_local_routes(
         assert not is_folder and params['id'] == '42' and params['resume_mode'] == 'resume'
         assert card.properties['IsPlayable'] == 'true' and card.properties['PercentPlayed'] == '42'
         assert not any('/library/metadata/42' in path for _, path, *_ in pms.calls)
-        session = StandardSession(host.playback_accounts)
-        host.bind_owner(session.dispatch)
-        # The standard owner drains Kodi requests on the resident thread.
-        invoker = Thread(target=plugin.module.execute, args=(17, params), daemon=True)
-        invoker.start()
-        deadline = time.monotonic() + 6
-        while invoker.is_alive() and time.monotonic() < deadline:
-            host.tick()
-            invoker.join(.01)
-        assert not invoker.is_alive()
+        session = standard_handoff(host, plugin.module.execute, 17, params)
         assert plugin.resolved[-1][:2] == (17, True)
         played = plugin.resolved[-1][2]
         assert '/stream/' in played.path and 'fixture-' not in played.path and '|' not in played.path

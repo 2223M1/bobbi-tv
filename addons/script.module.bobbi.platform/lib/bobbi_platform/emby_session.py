@@ -453,6 +453,10 @@ def resolve_next_episode_result(
             else:
                 return NextResolution('needs_selection', selection=selection_ref, detail='unsupported_protocol')
 
+            if cancelled():
+                return NextResolution('cancelled')
+            from .server_online import playback_projection
+            hints = playback_projection(client if open_session else None, detail, mid)
             if open_session:
                 if cancelled():
                     return NextResolution('cancelled')
@@ -551,7 +555,6 @@ def resolve_next_episode_result(
     if open_session:
         owned_source['identity_mode'] = identity_mode
         owned_source['content_fingerprint'] = content_fingerprint
-    from .osd_media import server_projection
     # Season grouping ref identifies SxxExx media ref only; never claim same-release version proof from season_id.
     return NextResolution(
         'candidate',
@@ -580,7 +583,7 @@ def resolve_next_episode_result(
             },
             'tv_data': {'season': season_num, 'episode': episode_num + 1},
             '_owned_source': owned_source,
-            '_osd': server_projection(detail, mid),
+            '_osd': hints,
             '_owned_next': {
                 'resolver': 'emby_same_season',
                 'profile_root': root_str,

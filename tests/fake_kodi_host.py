@@ -61,3 +61,21 @@ class FakeKodiHost(SimpleNamespace):
             patch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(**plugin))
         if addon is not None:
             patch.setitem(sys.modules, 'xbmcaddon', SimpleNamespace(Addon=addon))
+
+
+def standard_handoff(host, invoke, *args):
+    """Drive the real owner on its own thread while Kodi invokes a directory."""
+    from threading import Thread
+    from time import monotonic
+    from bobbi_platform.standard_session import StandardSession
+
+    session = StandardSession(host.playback_accounts)
+    host.bind_owner(session.dispatch)
+    invoker = Thread(target=invoke, args=args, daemon=True)
+    invoker.start()
+    deadline = monotonic() + 6
+    while invoker.is_alive() and monotonic() < deadline:
+        host.tick()
+        invoker.join(.01)
+    assert not invoker.is_alive()
+    return session

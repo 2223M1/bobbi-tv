@@ -103,3 +103,32 @@ def test_native_chapter_ranges_use_the_marks_shown_by_stock_kodi():
 ])
 def test_missing_or_untrustworthy_chapter_ranges_do_not_authorize_a_seek(label,count,total):
     assert not osd_media.chapter_marks(label,count,total)
+
+
+def test_segment_hints_require_an_unambiguous_clock_and_version():
+    intro = dict(Type=5, StartTicks=1_000_000, EndTicks=20_000_000)
+    credits = dict(Type='Outro', StartPositionTicks=40_000_000, EndPositionTicks=55_000_000)
+    rows = [intro, dict(intro, MediaSourceId='b'), dict(credits, MediaSourceId='a'),
+            dict(intro, Type='Recap'), dict(intro, ItemId='other'), dict(intro, Type=[]),
+            dict(intro, EndTicks=True), dict(intro, StartTicks=-1)]
+    detail = dict(Id='movie', MediaSources=[dict(Id='a'), dict(Id='b')], MediaSegments=rows)
+    assert osd_media.server_projection(detail, 'a')['markers'] == dict(credits=4000, after_credits=5500)
+    assert osd_media.server_projection(detail, 'b')['markers'] == dict(intro=100, after_intro=2000)
+    rows.append(dict(intro, MediaSourceId='b', EndTicks=300_000_000))
+    assert not osd_media.server_projection(detail, 'b')['markers']
+    detail['MediaSources'][1]['MediaSegments'] = dict(Items=[credits])
+    assert osd_media.server_projection(detail, 'b')['markers'] == dict(credits=4000, after_credits=5500)
+
+
+def test_old_emby_never_pays_for_an_unadvertised_endpoint_or_another_versions_timeline():
+    from bobbi_platform.server_emby import Client
+    from bobbi_platform.server_online import playback_projection
+    client = Client('emby', {}, session=object())
+    detail = dict(Id='42', Type='Episode', MediaSources=[dict(Id='a')])
+    assert not playback_projection(client, detail, 'a')['markers']
+    detail['HasMediaSegments'] = True
+    detail['MediaSources'].append(dict(Id='b'))
+    assert not playback_projection(client, detail, 'b')['markers']
+    detail['MediaSources'].pop()
+    detail['MediaSegments'] = [dict(Type='Intro', StartTicks=0, EndTicks=80_000_000)]
+    assert playback_projection(client, detail, 'a')['markers'] == dict(intro=0, after_intro=8000)
