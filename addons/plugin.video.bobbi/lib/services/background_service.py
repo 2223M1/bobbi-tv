@@ -153,76 +153,117 @@ class AutoUpdateCheck:
                 delay = 300
 
 
-class DebridExpirationCheck:
-    def run(self):
-        kodilog("Debrid Expiration Check Service Started...", level=xbmc.LOGINFO)
-        if not get_setting("debrid_expiration_enabled"):
+# Only these clients expose an expiry date. Do not import their network
+# stacks until a provider is enabled and the current profile has a token.
+_EXPIRY = (
+    ('real_debrid', 'realdebrid', 'RealDebrid', 'Real-Debrid'),
+    ('alldebrid', 'alldebrid', 'AllDebrid', 'AllDebrid'),
+    ('torbox', 'torbox', 'Torbox', 'TorBox'),
+    ('premiumize', 'premiumize', 'Premiumize', 'Premiumize'),
+    ('debrider', 'debrider', 'Debrider', 'Debrider'),
+)
+
+
+def _subscription_token(key):
+    if get_setting(key + '_enabled') is True:
+        value = get_setting(key + '_token')
+        if isinstance(value, str) and value.strip():
+            return value
+
+
+class _ExpirySession:
+    """A single cancellable request at a time, including token initialization.
+
+    Closing an idle requests pool alone cannot interrupt a blocked read.
+    Use the existing bounded transport for DNS, TLS and the response body.
+    """
+    timeout = 2.0
+
+    def __init__(self, stopping):
+        self.stopping = stopping
+        self.active = None
+
+    def close(self):
+        attempt = self.active
+        if attempt is not None:
+            attempt.abort()
+
+    def request(self, method, url, *, headers, timeout, params=None, data=None, json=None):
+        from contextlib import closing
+        from requests import Request, Response
+        from bobbi_core.bounded_http import AttemptHandle, open_connection
+
+        if method not in ('GET', 'POST') or not url.startswith('https://'):
+            raise ValueError('EXPIRY_ENDPOINT')
+        req = Request(method, url, headers=headers, params=params, data=data, json=json).prepare()
+        req.headers.update({'Accept-Encoding': 'identity', 'Connection': 'close'})
+        deadline = time.monotonic() + min(timeout, self.timeout)
+        with AttemptHandle(deadline=deadline, read_window=1.5, cancelled=self.stopping.is_set) as attempt:
+            self.active = attempt
+            try:
+                attempt.check()
+                conn, target = open_connection(req.url, attempt, connect_cap=1.5)
+                with closing(conn):
+                    conn.request(method, target, body=req.body, headers=req.headers)
+                    with conn.getresponse() as reply:
+                        if not 200 <= reply.status < 300:
+                            raise OSError('EXPIRY_UNAVAILABLE')
+                        content = reply.read(256 * 1024 + 1)
+                        if len(content) > 256 * 1024:
+                            raise ValueError('EXPIRY_TOO_LARGE')
+                        attempt.finish()
+                        response = Response()
+                        response.status_code = reply.status
+                        response.headers.update(reply.getheaders())
+                        response._content = content
+                        return response
+            finally:
+                self.active = None
+
+
+def _check_expiry(current, session):
+    """One pass on the existing startup worker. Never notify another profile."""
+    if not current() or get_setting('debrid_expiration_enabled') is not True:
+        return
+    from importlib import import_module
+    from contextlib import closing
+
+    for key, module, name, label in _EXPIRY:
+        if not current():
             return
-
+        token = _subscription_token(key)
+        if not token:
+            continue
         try:
-            threshold = int(get_setting("debrid_expiration_threshold", 3))
-
-            def notify_expiration(name, days):
-                from lib.utils.kodi.utils import notification, translation
-
-                if days == 0:
-                    msg = translation(90231) % name
-                else:
-                    msg = translation(90230) % (name, days)
-                notification(msg, time=5000)
-
-            if get_setting("real_debrid_enabled") and get_setting("real_debrid_token"):
-                from lib.api.debrid.realdebrid import RealDebrid
-
-                rd = RealDebrid(str(get_setting("real_debrid_token", "")))
-                days = rd.days_remaining()
-                if days is not None and days <= threshold:
-                    notify_expiration("Real-Debrid", days)
-
-            alldebrid_token = get_setting("alldebrid_token")
-            if get_setting("alldebrid_enabled") and alldebrid_token:
-                from lib.api.debrid.alldebrid import AllDebrid
-
-                ad = AllDebrid(str(alldebrid_token))
-                days = ad.days_remaining()
-                if days is not None and days <= threshold:
-                    notify_expiration("AllDebrid", days)
-
-            if get_setting("torbox_enabled") and get_setting("torbox_token"):
-                from lib.api.debrid.torbox import Torbox
-
-                tb = Torbox(get_setting("torbox_token"))
-                days = tb.days_remaining()
-                if days is not None and days <= threshold:
-                    notify_expiration("Torbox", days)
-
-            if get_setting("premiumize_enabled") and get_setting("premiumize_token"):
-                from lib.api.debrid.premiumize import Premiumize
-
-                pm = Premiumize(str(get_setting("premiumize_token", "")))
-                days = pm.days_remaining()
-                if days is not None and days <= threshold:
-                    notify_expiration("Premiumize", days)
-
-            if get_setting("debrider_enabled") and get_setting("debrider_token"):
-                from lib.api.debrid.debrider import Debrider
-
-                db = Debrider(get_setting("debrider_token"))
-                days = db.days_remaining()
-                if days is not None and days <= threshold:
-                    notify_expiration("Debrider", days)
-
-        except Exception as e:
-            kodilog(f"Error in DebridExpirationCheck: {e}", level=xbmc.LOGERROR)
+            client = getattr(import_module('lib.api.debrid.' + module), name)
+            if not current() or token != _subscription_token(key):
+                continue
+            account = client(token, session=session, timeout=session.timeout)
+            with closing(account.session):
+                if not current():
+                    return
+                days = account.days_remaining()
+            if days is None or not current() or get_setting('debrid_expiration_enabled') is not True:
+                continue
+            if days > int(get_setting('debrid_expiration_threshold', 3)):
+                continue
+            from lib.utils.kodi.utils import notification, translation
+            text = translation(90231) % label if days == 0 else translation(90230) % (label, days)
+            if token == _subscription_token(key) and current():
+                notification(text, time=5000)
+        except Exception as error:
+            kodilog(label + ' expiry check failed: ' + type(error).__name__, level=xbmc.LOGERROR)
 
 
 class CinemaServices:
     """Own idle catalogue warming, enabled account sync and signed updates."""
 
-    def __init__(self, monitor, player):
+    def __init__(self, monitor, player, current):
+        self._current = current
         self._monitor = monitor
         self._player = player
         self._owner_stopped = Event()
+        self._expiry = _ExpirySession(self._owner_stopped)
         self._auxiliary_thread = None
         self._auxiliary_status = 'NOT_STARTED'
         self._auxiliary_workers = []
@@ -235,16 +276,19 @@ class CinemaServices:
 
     def close(self):
         self._owner_stopped.set()
-        # Startup can still be registering child jobs. Drain it before taking
-        # the final child inventory; Kodi's addon abort wakes their stop loops.
+        self._expiry.close()
+        # One deadline for startup and all children, including a worker
+        # registered while shutdown was being requested.
+        deadline = time.monotonic() + 1.5
+        def drain(worker):
+            worker.join(max(0, deadline - time.monotonic()))
+            if worker.is_alive():
+                xbmc.log('[BOBBI-SHUTDOWN] still stopping ' + worker.name, xbmc.LOGWARNING)
         if self._auxiliary_thread is not None:
-            xbmc.log('[BOBBI-SHUTDOWN] auxiliary startup join ' + self._auxiliary_status, xbmc.LOGINFO)
-            self._auxiliary_thread.join()
-        for worker in self._auxiliary_workers:
-            xbmc.log('[BOBBI-SHUTDOWN] auxiliary worker join ' + worker.name, xbmc.LOGINFO)
-            worker.join()
+            drain(self._auxiliary_thread)
+        for worker in tuple(self._auxiliary_workers):
+            drain(worker)
         self._player = None
-        xbmc.log('[BOBBI-SHUTDOWN] auxiliary workers drained', xbmc.LOGINFO)
 
     def _start_worker(self, target):
         worker = Thread(target=target, daemon=True)
@@ -276,6 +320,9 @@ class CinemaServices:
         from lib.services.preloader import StartupPreloader
         self._auxiliary_workers.append(StartupPreloader(self._worker_monitor()).run())
 
+    def _active(self):
+        return not self._owner_stopped.is_set() and not self._monitor.abortRequested() and self._current()
+
     def _start_integrations(self):
         """Start only the integrations explicitly enabled for this profile."""
         operations = (
@@ -287,17 +334,16 @@ class CinemaServices:
             lambda: _start_optional_sync("lib.services.nuvio_sync", "NuvioSyncService",
                                          ("nuvio_enabled", "nuvio_authenticated"),
                                          ("nuvio_access_token", "nuvio_profile_id"), monitor=self._worker_monitor()),
-            lambda: (self._start_worker(DebridExpirationCheck().run)
-                     if get_setting("debrid_expiration_enabled") else None),
         )
         for operation in operations:
-            if self._owner_stopped.is_set() or self._monitor.abortRequested():
+            if not self._active():
                 return
             worker = operation()
             if worker is not None:
                 self._auxiliary_workers.append(worker)
-        if get_setting("auto_start_jacktook", False) and not self._owner_stopped.is_set():
+        if get_setting('auto_start_jacktook', False) is True and self._active():
             xbmc.executebuiltin("RunAddon(plugin.video.bobbi)")
+        _check_expiry(self._active, self._expiry)
 
     def pause(self):
         set_property_no_fallback(pause_services_prop, "true")

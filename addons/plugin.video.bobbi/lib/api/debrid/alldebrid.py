@@ -10,9 +10,6 @@ class AllDebrid(DebridClient):
     BASE_URL = "https://api.alldebrid.com/v4"
     USER_AGENT = "jacktook"
 
-    def __init__(self, token: str):
-        super().__init__(token)
-
     def initialize_headers(self):
         self.headers = {"Authorization": f"Bearer {self.token}"}
 

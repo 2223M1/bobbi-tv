@@ -8,9 +8,9 @@ class Debrider(DebridClient):
     BASE_URL = "https://debrider.app/api/v1"
     AUTH_URL = "https://debrider.app/api/app"
 
-    def __init__(self, token, user_ip=None):
+    def __init__(self, token, user_ip=None, *, timeout=15, session=None):
         self.user_ip = user_ip
-        super().__init__(token)
+        super().__init__(token, timeout, session)
 
     def auth(self):
         kodilog("Debrider: Requesting device code for authentication.")

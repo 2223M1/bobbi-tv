@@ -15,10 +15,10 @@ from lib.utils.kodi.utils import (
 
 
 class Torbox(DebridClient):
-    def __init__(self, token, timeout=15):
-        session = requests.Session()
-        adapter = HTTPAdapter(max_retries=1)
-        session.mount("https://", adapter)
+    def __init__(self, token, timeout=15, session=None):
+        if session is None:
+            session = requests.Session()
+            session.mount("https://", HTTPAdapter(max_retries=1))
         super().__init__(token, timeout, session)
 
     BASE_URL = "https://api.torbox.app/v1/api"

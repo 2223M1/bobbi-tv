@@ -4,7 +4,8 @@ from pathlib import Path
 from threading import Event, Thread
 from types import SimpleNamespace
 import sys
-import time
+
+import pytest
 
 
 def test_managed_stock_kodi_runs_one_set_of_idle_jobs_and_drains_them(monkeypatch):
@@ -44,13 +45,19 @@ def test_managed_stock_kodi_runs_one_set_of_idle_jobs_and_drains_them(monkeypatc
     monkeypatch.setattr(service.AutoUpdateCheck, 'run', lambda self: wait(self.monitor, 1))
     monkeypatch.setitem(sys.modules, 'lib.services.preloader', SimpleNamespace(
         StartupPreloader=lambda monitor: SimpleNamespace(run=lambda: preload(monitor))))
+    # The reminder defaults to enabled even on a fresh installation, but
+    # without configured accounts it must not create any additional workers.
+    monkeypatch.setattr(service, 'get_setting',
+                        lambda key, default=None: key == 'debrid_expiration_enabled')
     reports = []
     player = object()
     monitor = xbmc.Monitor()
-    actor = portable_runtime._maintenance(monitor, reports.append, player)
+    actor = portable_runtime._maintenance(monitor, reports.append, player, lambda: True)
     assert type(actor) is service.CinemaServices and not reports
     try:
         assert all(event.wait(2) for event in entered)
+        actor._auxiliary_thread.join(2)
+        assert actor._auxiliary_status == 'COMPLETE' and not actor._auxiliary_thread.is_alive()
         assert registrations == [owner]
         worker = actor._worker_monitor()
         assert worker.monitor is monitor and worker.player is player
@@ -63,4 +70,99 @@ def test_managed_stock_kodi_runs_one_set_of_idle_jobs_and_drains_them(monkeypatc
     assert len(actor._auxiliary_workers) == 3
     assert all(not worker.is_alive() for worker in actor._auxiliary_workers)
     monkeypatch.setattr(notice, 'supported', lambda: False)
-    assert portable_runtime._maintenance(monitor, reports.append, player) is None
+    assert portable_runtime._maintenance(monitor, reports.append, player, lambda: True) is None
+
+
+@pytest.mark.parametrize('event', [
+    'ok', 'due', 'future', 'disabled', 'empty', 'new_profile', 'new_token', 'closed', 'error',
+])
+def test_optional_expiry_runs_on_startup_worker_and_only_notifies_the_same_login(monkeypatch, event):
+    from lib.services import background_service as service
+    from lib.utils.kodi import utils
+    from threading import get_ident
+
+    active = [True]
+    calls, messages, logs = [], [], []
+    settings = dict(debrid_expiration_enabled=event != 'disabled',
+                    real_debrid_enabled=True,
+                    real_debrid_token=' ' if event == 'empty' else 'TEST-CREDENTIAL')
+    monkeypatch.setattr(service, 'get_setting', settings.get)
+    monkeypatch.setattr(service, 'kodilog', lambda text, **kw: logs.append(text))
+    monkeypatch.setattr(utils, 'translation', lambda n: '%s today' if n == 90231 else '%s %d')
+    monkeypatch.setattr(utils, 'notification', lambda text, **kw: messages.append(text))
+    monitor = SimpleNamespace(abortRequested=lambda: False)
+    jobs = service.CinemaServices(monitor, object(), lambda: active[0])
+
+    class Account:
+        def __init__(self, token, *, session, timeout):
+            assert token == 'TEST-CREDENTIAL'
+            assert session is jobs._expiry and 0 < timeout <= 2
+            self.session = SimpleNamespace(close=lambda: calls.append('closed'))
+        def days_remaining(self):
+            calls.append(get_ident())
+            if event == 'error':
+                raise RuntimeError('TEST-CREDENTIAL')
+            if event == 'new_token':
+                settings['real_debrid_token'] = 'other'
+            if event == 'new_profile':
+                active[0] = False
+            if event == 'closed':
+                jobs._owner_stopped.set()
+            return {'due': 0, 'future': 14}.get(event, 2)
+    monkeypatch.setitem(sys.modules, 'lib.api.debrid.realdebrid', SimpleNamespace(RealDebrid=Account))
+    jobs._start_integrations()
+    assert not jobs._auxiliary_workers
+    assert calls == ([] if event in ('empty', 'disabled') else [get_ident(), 'closed'])
+    assert messages == {'ok':['Real-Debrid 2'], 'due':['Real-Debrid today']}.get(event, [])
+    assert bool(logs) == (event == 'error') and 'TEST-CREDENTIAL' not in repr(logs)
+
+
+def test_shutdown_interrupts_expiry_read_and_blocks_the_next_attempt(monkeypatch):
+    from http.client import HTTPConnection
+    from socket import socketpair
+    from time import monotonic
+    from bobbi_core import bounded_http
+    from lib.services import background_service as service
+    jobs = service.CinemaServices(SimpleNamespace(abortRequested=lambda: False), object(), lambda: True)
+    errors = []
+    local, peer = socketpair()
+    with local, peer:
+        def connected(url, attempt, **options):
+            assert url == 'https://account.invalid/status'
+            conn = HTTPConnection('account.invalid')
+            conn.sock = attempt.attach_tcp(local)
+            return conn, '/status'
+        monkeypatch.setattr(bounded_http, 'open_connection', connected)
+        def request():
+            return jobs._expiry.request('GET', 'https://account.invalid/status', headers={}, timeout=15)
+        def worker():
+            try:
+                request()
+            except OSError as error:
+                errors.append(type(error).__name__)
+        jobs._auxiliary_thread = Thread(target=worker, daemon=True)
+        jobs._auxiliary_thread.start()
+        peer.settimeout(2)
+        assert peer.recv(2048).startswith(b'GET /status ')
+        start = monotonic()
+        jobs.close()
+        assert monotonic() - start < 1
+        assert not jobs._auxiliary_thread.is_alive() and jobs._expiry.active is None and errors
+        with pytest.raises(bounded_http.AttemptCancelled):
+            request()
+
+
+def test_workers_share_one_shutdown_deadline_and_interrupt_before_the_first_join(monkeypatch):
+    from lib.services import background_service as service
+    clock, seen = [42.], []
+    monkeypatch.setattr(service, 'time', SimpleNamespace(monotonic=lambda: clock[0]))
+    jobs = service.CinemaServices(SimpleNamespace(abortRequested=lambda: False), object(), lambda: True)
+    jobs._expiry.active = SimpleNamespace(abort=lambda: seen.append('abort'))
+    def wait(timeout):
+        seen.append(timeout)
+        clock[0] += timeout
+    pending = SimpleNamespace(join=wait, is_alive=lambda: True, name='slow')
+    jobs._auxiliary_thread, jobs._auxiliary_workers = pending, [pending]*5
+    jobs.close()
+    assert seen == ['abort', 1.5, 0, 0, 0, 0, 0]
+    assert jobs._owner_stopped.is_set()

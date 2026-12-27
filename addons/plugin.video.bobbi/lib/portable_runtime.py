@@ -59,13 +59,13 @@ def _sync_host_ui_properties(*, sys_root=Path('/sys'), platform_name=None):
         pass
 
 
-def _maintenance(monitor, report, player):
+def _maintenance(monitor, report, player, current):
     """Only an installed generation may run maintenance and signed update checks."""
     try:
         from bobbi_platform.ce_update_notice import supported
         if supported() and not monitor.abortRequested():
             from lib.services.background_service import CinemaServices
-            jobs = CinemaServices(monitor, player)
+            jobs = CinemaServices(monitor, player, current)
             jobs.start()
             return jobs
     except (ImportError, AttributeError, OSError, RuntimeError, TypeError, ValueError):
@@ -187,7 +187,9 @@ def _run(host, player, xbmc, report, monitor):
                 from lib.services.standard_osd import attach
                 _sync_host_ui_properties()
                 native = player.player
-                jobs = _maintenance(monitor, report, native)
+                def current():
+                    return not host.stopping.is_set() and host.check_profile() and _in_cinema(xbmc)
+                jobs = _maintenance(monitor, report, native, current)
                 if jobs:
                     monitor.maintenance = jobs
                     visit.callback(jobs.close)

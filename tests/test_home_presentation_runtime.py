@@ -213,7 +213,9 @@ def test_native_skin_switch_retires_each_visit_but_keeps_the_stock_player(reside
             active[0] = 'skin.estuary'
 
     owners = []
-    def maintenance(owner, report, player):
+    state.host.check_profile = lambda: True
+    def maintenance(owner, report, player, current):
+        assert current()
         owners.append(owner)
         assert player is old.player
         sessions.append('start')
