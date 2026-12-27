@@ -180,10 +180,12 @@ def test_current_checkout_delivers_a_kodi_zip_without_host_sources_or_an_ssh_dep
 
 def test_ci_preserves_mesa_helper_http_and_stock_zip_checks():
     workflow = (ROOT / '.github/workflows/verify.yml').read_text(encoding='utf-8')
-    for command in ('tools/check_stock_kodi.py dist/repository-check --source-check',
-                    'ui/liquid_glass/test_resume.sh', 'tools/check_http_runtime_matrix.py',
-                    'tools/check_repository.py', 'tests/private_baseline', 'tests/preparation_regression',
-                    'android/tests'):
+    assert 'python -B tools/ci.py' in workflow
+    runner = (ROOT / 'tools/ci.py').read_text(encoding='utf-8')
+    for command in ('tools/check_stock_kodi.py', '--source-check', 'tools/check_repository.py',
+                    'tests/private_baseline', 'tests/preparation_regression', 'android/tests'):
+        assert command in runner
+    for command in ('ui/liquid_glass/test_resume.sh', 'tools/check_http_runtime_matrix.py'):
         assert command in workflow
     assert 'run_ci_gate.py' not in workflow and 'native/tests/' not in workflow
 

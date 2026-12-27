@@ -26,52 +26,21 @@ jobs:
           printf 'event=%s ref=%s\n' "$VERIFY_EVENT" "$VERIFY_REF"
           git show -s --format='commit=%H%ntree=%T%nparents=%P'
       - run: python -m pip install -r requirements-test.txt
-      - name: Reject changed components or bootstrap reusing published versions
-        run: python tools/check_release_versions.py --published-feed repository/stable/current.json
-      - name: Check diagnostic receiver with SQLite
-        run: node --test infra/diagnostics/intake.test.mjs
-      - name: Check paired phone frontend suites
-        run: node --test tests/frontend/test_*.cjs
-      - name: Verify pinned third-party notices offline (not distribution clearance)
-        run: python tools/vendor_licenses.py
-      - name: Check generated Home rails without rewriting sources
-        run: python tools/generate_home_rails.py --check
-      - name: Bundled HTTP runtime equivalence contracts
-        run: python -B -m pytest -q -rs tests/test_vendored_http_runtime.py --junitxml=test-results/ci-vendor-runtime.xml
-      # The inherited Kodi mock harness is intentionally a separate process.
-      - name: Primary tests
-        run: python -m pytest -q -rs tests --ignore=tests/private_baseline --ignore=tests/preparation_regression --junitxml=test-results/ci-primary.xml
-      - name: Isolated inherited Kodi harness
-        if: ${{ !cancelled() }}
-        run: python -m pytest -q -rs tests/private_baseline --junitxml=test-results/ci-baseline.xml
-      - name: Isolated preparation regression
-        if: ${{ !cancelled() }}
-        run: python -m pytest -q -rs tests/preparation_regression --junitxml=test-results/ci-preparation.xml
-      - name: Standalone Android helper bootstrap and package checks
-        if: ${{ !cancelled() }}
-        run: python -B -m pytest -q android/tests --junitxml=test-results/ci-android-bootstrap.xml
-      - name: Source-only component build (no application key or signing secrets)
-        if: ${{ !cancelled() }}
-        run: python tools/build_release.py --source-check --output dist/repository-check
-      - name: Check stock Kodi delivery from the actual component ZIPs
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          mkdir -p test-results
-          python -B tools/check_stock_kodi.py dist/repository-check --source-check | tee test-results/stock-kodi.json
-      - name: Verify reproducible builds
-        if: ${{ !cancelled() }}
-        run: |
-          python tools/build_release.py --source-check --output dist/repository-second
-          python tools/check_repository.py dist/repository-check dist/repository-second
-      - name: Preserve test receipts (not installable packages)
-        if: ${{ !cancelled() }}
+      - name: Preflight and isolated test suites
+        run: python -B tools/ci.py "$RUNNER_TEMP/bobbi-ci"
+      - name: Preserve test receipts
+        if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: verify-${{ github.event_name }}-${{ github.run_id }}
           path: |
-            test-results/ci-*.xml
-            test-results/stock-kodi.json
+            ${{ runner.temp }}/bobbi-ci/results.json
+            ${{ runner.temp }}/bobbi-ci/primary.xml
+            ${{ runner.temp }}/bobbi-ci/legacy.xml
+            ${{ runner.temp }}/bobbi-ci/preparation.xml
+            ${{ runner.temp }}/bobbi-ci/android.xml
+            ${{ runner.temp }}/bobbi-ci/vendor-runtime.xml
+            ${{ runner.temp }}/bobbi-ci/*.log
           if-no-files-found: warn
   glass-regression:
     runs-on: ubuntu-latest

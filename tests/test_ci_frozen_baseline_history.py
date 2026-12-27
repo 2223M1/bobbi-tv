@@ -15,8 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_primary_and_kodi_jobs_execute_historical_controls():
     workflow = (ROOT / '.github/workflows/verify.yml').read_text(encoding='utf-8')
     primary = workflow.split('\n  verify:\n', 1)[1].split('\n  glass-regression:', 1)[0]
-    assert 'python -m pytest -q -rs tests ' in primary
-    assert 'python -m pytest -q -rs tests/private_baseline ' in primary
+    assert 'python -B tools/ci.py' in primary
+    import runpy
+    runner = runpy.run_path(str(ROOT/'tools/ci.py'))
+    assert runner['ISOLATED'] == ('tests/private_baseline', 'tests/preparation_regression')
+    assert runner['FAST_SECONDS'] == 45
 
 
 def test_portable_records_bind_every_shipped_object():
