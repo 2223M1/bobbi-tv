@@ -1,5 +1,5 @@
 """Own one profile, one stock Kodi playback loop and its cancellable background work."""
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 import sys
 import time
@@ -120,7 +120,7 @@ def main(monitor):
     if file_history is None:
         host.report('FILE_HISTORY_UNAVAILABLE')
     try:
-        host.tick_scope = binding.tick_scope
+        host.tick_scope = getattr(binding, 'tick_scope', nullcontext)
         host.start()
         if monitor.abortRequested():
             return
@@ -227,7 +227,6 @@ def _run(host, player, xbmc, report, monitor):
                                 return
                         except (ImportError, OSError, ValueError, RuntimeError):
                             check_missing_at += 15  # A concurrent transaction owns the programs.
-                from contextlib import nullcontext
                 quiet = (getattr(xbmc, 'getGlobalIdleTime', lambda: 0)() >= 4
                          and not xbmc.getCondVisibility('System.HasVisibleModalDialog')
                          and (not player.player.isPlaying() or xbmc.getCondVisibility('Player.Paused')))
@@ -245,6 +244,7 @@ def _run(host, player, xbmc, report, monitor):
                         osd.process()
                     if glass is not None and time.monotonic() >= next_sample:
                         next_sample = time.monotonic() + (.8 if quiet else .25)
+                        glass.video = getattr(native, 'isPlayingVideo', lambda: False)()
                         _tick_optional(glass)
         # The last widget probe has joined. It cannot reopen a subscription
         # behind another skin. Process shutdown instead goes through Host.close.

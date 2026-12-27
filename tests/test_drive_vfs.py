@@ -385,6 +385,9 @@ def test_stock_resolver_hands_off_once_even_if_kodi_loses_ack(entry, monkeypatch
     def call(action, body, **kw):
         if action == 'pan_directory':
             return dict(ticket=entry.ticket)
+        if action == 'standard_playback' and body['operation'] == 'subtitle_start':
+            assert body['data']['_account']
+            return dict(state='pending')
         if action == 'standard_playback' and body['operation'] in ('current', 'register'):
             return dict(current=True, accepted=True)
         return original(action, body, **kw)

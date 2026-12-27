@@ -648,7 +648,7 @@ def test_background_video_picker_and_busy_never_flip_home_or_probe(qualified_ren
     s = qualified_renderer
     s.surface[:] = 10025, 0
     s.live()
-    sys.modules['xbmc'].getCondVisibility = lambda key: key == 'Player.HasVideo'
+    s.watch.video = True
     for dialog in (10138, 13000, 10101, 12000, 13001, 10160):
         s.surface[1] = dialog
         assert s.tick() == 'live' and not s.watch.modal

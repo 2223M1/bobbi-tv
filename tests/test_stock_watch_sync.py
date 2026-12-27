@@ -284,6 +284,9 @@ def test_outbox_pressure_is_bounded_and_close_cancels_the_single_worker(run):
 
 
 def test_host_subscription_and_provider_error_cannot_interrupt_local_history(product, sync, run, monkeypatch):
+    from lib.services import startup_tracks
+    monkeypatch.setattr(startup_tracks, '_audio', lambda: None)
+    monkeypatch.setattr(startup_tracks, 'preferred_subtitle', lambda: None)
     host = product.actor.host
     listeners = []
     host.subscribe_playback = listeners.append

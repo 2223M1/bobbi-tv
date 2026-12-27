@@ -12,6 +12,7 @@ from bobbi_platform import playback_client, paths
 from test_standard_product import product, selected
 from test_bobbi_torrent_adapter import ROOT, RID, HASH, FILE, MAGNET, config
 from bobbi_torrent import entry
+from bobbi_torrent.backend import BackendError
 from bobbi_torrent.stock import Selection, selected_source
 
 
@@ -136,14 +137,14 @@ def test_original_hash_and_generation_rechecked_after_buffering(surface, kind):
         selected(surface.product)
         Selection(request(), surface.call, prepare=True)
     elif kind == 'locator':
-        with pytest.raises(ValueError):
+        with pytest.raises(BackendError, match='^TORRENT_(SOURCE|SELECTION)_CHANGED$'):
             ticket.resolve_torrent(RID, 'https://other.invalid/torrent', HASH, HASH)
         return
     elif kind == 'hash':
         proof['info_hash'] = '2'*40
     elif kind == 'missing':
         proof = None
-    with pytest.raises(ValueError):
+    with pytest.raises(BackendError, match='^TORRENT_(SOURCE|SELECTION)_CHANGED$'):
         ticket.validate_torrent_resolution(RID, proof, HASH)
     assert 'register' not in surface.operations
 
@@ -154,7 +155,7 @@ def test_http_receipt_binds_the_selected_locator_and_known_expected_hash(surface
     req.pop('magnet')
     ticket = Selection(req, surface.call, prepare=True, expected_hash=HASH)
     assert selected_source(url).startswith('transport:')
-    with pytest.raises(ValueError):
+    with pytest.raises(BackendError, match='^TORRENT_(SOURCE|SELECTION)_CHANGED$'):
         ticket.resolve_torrent(RID, url, '9'*40, '9'*40)
     proof = ticket.resolve_torrent(RID, url, HASH, HASH)
     assert ticket.validate_torrent_resolution(RID, proof, HASH) == selected_source(url)

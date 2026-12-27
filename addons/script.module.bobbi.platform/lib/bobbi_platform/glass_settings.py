@@ -519,6 +519,7 @@ class RendererWatch:
     def __init__(self):
         self.fresh = _fresh_profile()
         self.modal = None
+        self.video = False
         self.process = None
         self.ce = coreelec()
         self._clear_frame()
@@ -546,8 +547,7 @@ class RendererWatch:
         except (AttributeError, RuntimeError):
             return None
 
-    @staticmethod
-    def _transient(surface, xbmc):
+    def _transient(self, surface, xbmc):
         if not surface or any(type(i) is not int for i in surface[:2]):
             return False
         base, dialog = surface[:2]
@@ -555,7 +555,7 @@ class RendererWatch:
             return True  # Progress and busy windows have no independent layer.
         if dialog in (-1, 0, 9999):
             return base == 12005
-        if base != 12005 and xbmc.getCondVisibility('Player.HasVideo'):
+        if base != 12005 and self.video:
             return True
         if 13000 <= dialog < 13100:
             xml = xbmc.getInfoLabel(f'Window({dialog}).Property(xmlfile)') or ''

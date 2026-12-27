@@ -37,6 +37,9 @@ def load(name, relative):
 
 @pytest.fixture
 def disk(product, monkeypatch, tmp_path):
+    from lib.services import startup_tracks
+    monkeypatch.setattr(startup_tracks, '_audio', lambda: None)
+    monkeypatch.setattr(startup_tracks, 'preferred_subtitle', lambda: None)
     active = {'name': 'A'}
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(
         translatePath=lambda path: str(tmp_path / active['name'] / path.rsplit('/', 1)[-1]),
