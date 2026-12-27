@@ -1,7 +1,7 @@
 """The entry ZIP must run on a blank stock profile with no installed script.module packages."""
-import ast
 from pathlib import Path
 import shutil
+from zipfile import ZipFile
 import subprocess
 import sys
 
@@ -13,17 +13,35 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize('android', [True, False])
-def test_isolated_stock_entry_has_all_local_control_dependencies(tmp_path, android):
-    build = ast.parse((ROOT / 'tools/build_ce_entry.py').read_text(encoding='utf-8'))
-    inventory = next(ast.literal_eval(node.value) for node in build.body
-                     if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', '') == 'BOOTSTRAP')
+@pytest.mark.parametrize('prior_installer', [False, True])
+def test_isolated_stock_entry_has_all_local_control_dependencies(tmp_path, android, prior_installer):
+    from build_ce_entry import BOOTSTRAP as inventory
     assert inventory == _ENTRY_BOOTSTRAP_FILES and 'direct_http.py' in inventory
     entry = tmp_path / 'addons/script.bobbi.start'
     target = entry / 'bootstrap/bobbi_platform'
     target.mkdir(parents=True)
-    shutil.copyfile(ROOT / 'addons/script.bobbi.start/default.py', entry / 'default.py')
-    for name in inventory:
-        shutil.copyfile(ROOT / 'addons/script.module.bobbi.platform/lib/bobbi_platform' / name, target / name)
+    platform = ROOT / 'addons/script.module.bobbi.platform/lib/bobbi_platform'
+    if prior_installer:
+        # The CE2255 writer copies the entire entry and this exact fixed list.
+        # It cannot discover a new platform import during an online upgrade.
+        from build_release import archive, files
+        legacy = ('__init__ bootstrap_i18n ce_installer ce_install_ui android_ui ce_storage ce_recovery '
+                  'offline_updates catalog_compatibility optimization updates upstream_addons signatures '
+                  'paths kodi playback capabilities runtime instance_lock online_updates online_transport '
+                  'online_partial online_components')
+        originals = {name + '.py' for name in legacy.split()} | {'release_trust.json'}
+        source = ROOT / 'addons/script.bobbi.start'
+        archive(source, files(source), tmp_path / 'entry.zip')
+        with ZipFile(tmp_path / 'entry.zip') as entry_zip:
+            entry_zip.extractall(entry.parent)
+        for name in originals:
+            shutil.copyfile(platform / name, target / name)
+        assert {p.name for p in target.iterdir()} == set(inventory)
+        assert all((target / name).read_bytes() == (platform / name).read_bytes() for name in inventory)
+    else:
+        shutil.copyfile(ROOT / 'addons/script.bobbi.start/default.py', entry / 'default.py')
+        for name in inventory:
+            shutil.copyfile(platform / name, target / name)
     script = r'''
 import importlib, runpy, socket, sys, types
 from pathlib import Path
@@ -64,3 +82,29 @@ print('stock entry complete')
                            timeout=15, capture_output=True, text=True)
     assert child.returncode == 0, child.stderr
     assert child.stdout.strip() == 'stock entry complete'
+
+
+def test_bootstrap_rejects_different_bytes_from_the_two_signed_components(tmp_path):
+    from bobbi_platform.ce_entry import _extract_expected_entry_tree, ENTRY_EXTENSIONS
+    from bobbi_platform.updates import UpdateError
+    from build_release import archive, files
+    start = ROOT / 'addons/script.bobbi.start'
+    platform = ROOT / 'addons/script.module.bobbi.platform'
+    archive(start, files(start), tmp_path / 'start.zip')
+    start_bytes = (tmp_path / 'start.zip').read_bytes()
+    addon = dict(id=start.name, version='0.2.176')
+
+    def assemble(corrupt=None):
+        target = tmp_path / 'platform.zip'
+        with ZipFile(target, 'w') as bundle:
+            for name in _ENTRY_BOOTSTRAP_FILES:
+                path = platform / 'lib/bobbi_platform' / name
+                data = b'wrong' if name == corrupt else path.read_bytes()
+                bundle.writestr(platform.name + '/lib/bobbi_platform/' + name, data)
+        return _extract_expected_entry_tree(start_bytes, addon, target.read_bytes(), dict(id=platform.name))
+
+    correct = assemble()
+    assert all(('bootstrap','bobbi_platform',name) in correct for name in ENTRY_EXTENSIONS)
+    for name in ENTRY_EXTENSIONS:
+        with pytest.raises(UpdateError, match='ENTRY_BOOTSTRAP_INCOMPLETE'):
+            assemble(name)

@@ -19,9 +19,9 @@ if str(ROOT / 'tools') not in sys.path:
 
 from bobbi_platform import bootstrap_i18n as bi18n
 from bobbi_platform.updates import UpdateError
-import bobbi_platform.ce_install_ui as ui
-from bobbi_platform.ce_install_ui import (
-    KodiHost,
+import bobbi_platform.ce_install_language as ui
+from bobbi_platform.ce_kodi_host import KodiHost
+from bobbi_platform.ce_install_language import (
     LANGUAGE_MARKER,
     classify_language_profile,
     ensure_host_language,

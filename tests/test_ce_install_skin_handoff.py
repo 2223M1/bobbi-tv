@@ -2,7 +2,7 @@
 from types import SimpleNamespace as NS
 
 import pytest
-from bobbi_platform import ce_install_ui as ui, runtime
+from bobbi_platform import ce_kodi_host as ui, runtime
 from test_ce_general_installer import environment, signing, package
 
 
@@ -29,7 +29,7 @@ def test_kodi_skin_handoff_waits_for_native_decision(monkeypatch, outcome):
         getInfoLabel=lambda _: 'Keep skin?', getLocalizedString=lambda n: 'Keep skin?' if n == 13123 else '',
         Player=lambda: NS(isPlaying=lambda: outcome == 'started-playing' and clock[0] > .8))
     monkeypatch.setattr(ui, 'time', NS(monotonic=lambda: clock[0]))
-    monkeypatch.setattr(ui, 'rpc', change)
+    monkeypatch.setattr(ui.kodi, 'rpc', change)
     if outcome in ('keep', 'missed-dialog'):
         host.prepare_install_skin()
         assert clock[0] >= (1.4 if outcome == 'keep' else 12.7)
@@ -83,7 +83,7 @@ def test_unknown_drain_response_is_reconciled_only_by_lease(tmp_path, monkeypatc
     monkeypatch.setattr(ui, 'profile', lambda **k: marker)
     monkeypatch.setattr(ui, 'time', NS(monotonic=lambda: clock[0]))
     monkeypatch.setattr(runtime, 'call', call)
-    monkeypatch.setattr(ui, 'rpc', lambda method, args: disabled.append(args['addonid']))
+    monkeypatch.setattr(ui.kodi, 'rpc', lambda method, args: disabled.append(args['addonid']))
     try:
         if drained:
             host.quiesce()
@@ -151,7 +151,7 @@ def test_restore_skin_after_install_and_confirmer_contracts(monkeypatch, scenari
         Player=lambda: NS(isPlaying=lambda: False),
     )
     monkeypatch.setattr(ui, 'time', NS(monotonic=lambda: clock[0]))
-    monkeypatch.setattr(ui, 'rpc', fake_rpc)
+    monkeypatch.setattr(ui.kodi, 'rpc', fake_rpc)
 
     if scenario == 'foreign_dialog':
         # Test _skin_keep_confirmer directly: #13123 replaced by unrelated yesnodialog within 200ms settle window

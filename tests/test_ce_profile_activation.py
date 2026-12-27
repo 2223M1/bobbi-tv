@@ -73,11 +73,11 @@ def profile(tmp_path, monkeypatch):
         Player=lambda: SimpleNamespace(isPlaying=lambda: p.playing),
         Monitor=lambda: SimpleNamespace(abortRequested=lambda: p.aborted, waitForAbort=lambda _: p.aborted),
         executebuiltin=p.commands.append))
-    monkeypatch.setattr(ui, 'rpc', rpc)
+    monkeypatch.setattr(ui.kodi, 'rpc', rpc)
     monkeypatch.setattr(ui, 'Installer', install)
     monkeypatch.setattr(ui, 'ensure_host_language', lambda *a, **kw: None)
     monkeypatch.setattr(ui, 'readable_text', lambda *a, **kw: True)
-    monkeypatch.setattr(ui, 'check_host_crypto', lambda: None)
+    monkeypatch.setattr('bobbi_platform.ce_kodi_host.check_host_crypto', lambda: None)
     monkeypatch.setattr(ui.KodiHost, 'locale', lambda self: 'resource.language.zh_cn')
     monkeypatch.setattr(runtime, 'call', call)
     from bobbi_platform import capabilities

@@ -34,6 +34,24 @@ def sources():
     return result
 
 
+def _entry_extensions(root):
+    """CE2255 copies only its original bootstrap plus the signed launcher's own files.
+
+    Account for new modules in both signed inventories, always reading the
+    same reviewed platform source. No generated copy lives in the checkout.
+    """
+    if root.name != 'script.bobbi.start':
+        return {}
+    import sys
+    platform = root.parent / 'script.module.bobbi.platform/lib/bobbi_platform'
+    sys.path.insert(0, str(ROOT / 'addons/script.module.bobbi.platform/lib'))
+    try:
+        from bobbi_platform.ce_entry import ENTRY_EXTENSIONS
+    finally:
+        sys.path.pop(0)
+    return {'bootstrap/bobbi_platform/' + name: platform / name for name in ENTRY_EXTENSIONS}
+
+
 def files(root):
     result = {}
     for path in sorted(root.rglob('*')):
@@ -51,6 +69,10 @@ def files(root):
                 # backups or SQLite's private WAL/SHM/rollback journal.
                 continue
             result[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    for name, path in _entry_extensions(root).items():
+        if name in result or path.is_symlink() or not path.is_file():
+            raise ValueError('Invalid launcher extension: ' + name)
+        result[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     require_clean(result, root.name)
     if root.name == 'skin.bobbi.cinema':
         # Source retains historical design inputs and their provenance. Ship
@@ -86,13 +108,18 @@ def refresh():
 
 
 def archive(root, names, output, extra=None):
+    extensions = _entry_extensions(root)
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as target:
         for name in sorted(names):
             info = zipfile.ZipInfo(root.name + '/' + name, (1980, 1, 1, 0, 0, 0))
             info.create_system = 3
             info.external_attr = 0o100644 << 16
-            target.writestr(info, (root / name).read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+            source = extensions.get(name, root / name)
+            raw = source.read_bytes()
+            if isinstance(names, dict) and hashlib.sha256(raw).hexdigest() != names[name]:
+                raise ValueError('Packaging input changed: ' + name)
+            target.writestr(info, raw, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
         for name, raw in sorted((extra or {}).items()):
             if name in names or (root.name, name) != LOCAL_RESOURCE:
                 raise ValueError('Unreviewed local build resource')

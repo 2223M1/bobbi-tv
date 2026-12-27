@@ -20,7 +20,7 @@ for rel in (
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from bobbi_platform import ce_install_ui as ui, ce_update_notice as notice, online_updates as online
+from bobbi_platform import ce_entry, ce_install_ui as ui, ce_update_notice as notice, online_updates as online
 from bobbi_platform.updates import UpdateError, auto_update_enabled
 from test_onboarding import setup_ui
 
@@ -252,11 +252,11 @@ def test_unattended_auto_online_installs_signed_update_without_modal_prompts(ent
     # A healthy boot verifies only the two inputs to the installed launcher.
     with monkeypatch.context() as scope:
         reads = []
-        read = ui.SignedBundle.read
+        read = ce_entry.SignedBundle.read
         def record_read(bundle, name, maximum):
             reads.append(name.split('/')[0])
             return read(bundle, name, maximum)
-        scope.setattr(ui.SignedBundle, 'read', record_read)
+        scope.setattr(ce_entry.SignedBundle, 'read', record_read)
         assert ui.ensure_entry_synced_from_recovery(entry.env.work, entry.env.addons, trust=signing[1]) is False
         assert reads == ['script.bobbi.start', 'script.module.bobbi.platform']
 
@@ -282,7 +282,7 @@ def test_unattended_auto_online_installs_signed_update_without_modal_prompts(ent
 
     # 9. Simulated os.replace failure on publish -> original script.bobbi.start is restored, NEVER deleted!
     start_xml.write_text('<addon id="script.bobbi.start" version="1.0.0"/>', encoding='utf-8')
-    real_replace = ui.os.replace
+    real_replace = ce_entry.os.replace
     live_entry_dir = entry.env.addons / 'script.bobbi.start'
 
     def fail_stage_publish(src, dst):
@@ -290,12 +290,12 @@ def test_unattended_auto_online_installs_signed_update_without_modal_prompts(ent
             raise OSError('simulated publish failure')
         return real_replace(src, dst)
 
-    monkeypatch.setattr(ui.os, 'replace', fail_stage_publish)
+    monkeypatch.setattr(ce_entry.os, 'replace', fail_stage_publish)
     fail_out = {}
     assert ui.sync_entry_from_bundle(
         next_pkg, entry.env.addons, trust=signing[1], work=entry.env.work, report_outcome=fail_out,
     ) is False
-    monkeypatch.setattr(ui.os, 'replace', real_replace)
+    monkeypatch.setattr(ce_entry.os, 'replace', real_replace)
     assert fail_out['status'] == 'failed'
     assert live_entry_dir.is_dir() and ET.fromstring(start_xml.read_bytes()).get('version') == '1.0.0'
 
@@ -483,7 +483,7 @@ def test_rls01_isolated_bootstrap_auto_executes_without_missing_modules_and_reje
             ")\n"
             "# Import bootstrap package exactly as default.py does\n"
             "sys.path.insert(0, str(addons_dir / 'script.bobbi.start/bootstrap'))\n"
-            "from bobbi_platform import ce_install_ui as boot_ui, ce_installer as boot_inst, online_updates as boot_online\n"
+            "from bobbi_platform import ce_entry as boot_ce_entry, ce_install_ui as boot_ui, ce_installer as boot_inst, online_updates as boot_online\n"
             "assert importlib.util.find_spec('bobbi_platform.ce_update_notice') is None\n"
             "vector = set()\n"
             "host = types.SimpleNamespace(\n"
@@ -500,7 +500,7 @@ def test_rls01_isolated_bootstrap_auto_executes_without_missing_modules_and_reje
             "boot_ui.Installer = lambda *_a: inst\n"
             "boot_ui.profile = lambda *_a, **_kw: work_dir\n"
             "raw_next = next_zip.read_bytes()\n"
-            "with boot_ui.SignedBundle(next_zip, trust_doc, 'coreelec') as sb:\n"
+            "with boot_ce_entry.SignedBundle(next_zip, trust_doc, 'coreelec') as sb:\n"
             "    next_mf = sb.check_all()\n"
             "offer = {'schema': 2, 'tag': 'ce2055', 'sequence': 2, 'size': len(raw_next),\n"
             "         'sha256': hashlib.sha256(raw_next).hexdigest(), 'track': 'stable', 'prerelease': False,\n"
@@ -584,9 +584,9 @@ def test_rls02_rls03_pre_handoff_idle_recheck_sequence_binding_and_entry_pending
             if scenario == 'entry_fail_notice':
                 live_entry = env.addons / 'script.bobbi.start'
                 assert ui.sync_entry_from_bundle(case_dir / 'base.zip', env.addons, trust=signing[1]) is True
-                real_rep = ui.os.replace
+                real_rep = ce_entry.os.replace
                 mp.setattr(
-                    ui.os,
+                    ce_entry.os,
                     'replace',
                     lambda s, d: (_ for _ in ()).throw(OSError('publish fail'))
                     if Path(d) == live_entry and Path(s).name.startswith('.bobbi-entry-stage-')

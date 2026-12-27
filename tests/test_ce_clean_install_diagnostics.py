@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 
 import pytest
 from bobbi_platform import ce_install_ui as ui
+from bobbi_platform.upstream_addons import UPSTREAM_COMPONENTS
 from bobbi_platform.updates import UpdateError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,9 +19,9 @@ def fresh_kodi(tmp_path, monkeypatch):
     live.mkdir(parents=True)
     enabled = {'script.module.pycryptodome': {'version':'3.4.3','enabled':True}}
     observed = []
-    for name in ui.MANAGED | ui.UPSTREAM_COMPONENTS:
+    for name in ui.MANAGED | UPSTREAM_COMPONENTS:
         # Use the production manifests for the actual required dependency edges.
-        src = (ROOT/('third_party/addons' if name in ui.UPSTREAM_COMPONENTS else 'addons')/name/'addon.xml')
+        src = (ROOT/('third_party/addons' if name in UPSTREAM_COMPONENTS else 'addons')/name/'addon.xml')
         (stage/name).mkdir(parents=True)
         shutil.copyfile(src,stage/name/'addon.xml')
     host = ui.KodiHost.__new__(ui.KodiHost)
@@ -33,7 +34,7 @@ def fresh_kodi(tmp_path, monkeypatch):
         assert method=='Addons.SetAddonEnabled' and params['enabled']
         name=params['addonid']
         imports=ET.parse(live/name/'addon.xml').findall('./requires/import')
-        if any(i.get('addon') in ui.UPSTREAM_COMPONENTS and i.get('optional')!='true'
+        if any(i.get('addon') in UPSTREAM_COMPONENTS and i.get('optional')!='true'
                and not enabled.get(i.get('addon'),{}).get('enabled') for i in imports):
             raise RuntimeError('Kodi RPC failed: Addons.SetAddonEnabled')
         enabled[name]['enabled']=True
@@ -42,7 +43,7 @@ def fresh_kodi(tmp_path, monkeypatch):
     host.refresh=refresh
     host.xbmc=SimpleNamespace(executebuiltin=lambda *args: pytest.fail('offline test must not download'))
     monkeypatch.setitem(sys.modules,'xbmcvfs',SimpleNamespace(translatePath=lambda _:str(live)))
-    monkeypatch.setattr(ui,'rpc',rpc)
+    monkeypatch.setattr(ui.kodi, 'rpc',rpc)
     return host,stage,live,enabled,observed
 
 
@@ -57,7 +58,7 @@ def test_package_dependencies_register_in_import_order_on_empty_profile(tmp_path
         'script.module.requests',
         'script.module.routing',
     }
-    unreferenced=ui.UPSTREAM_COMPONENTS-required
+    unreferenced=UPSTREAM_COMPONENTS-required
     assert all(enabled[n]['enabled'] for n in required)
     assert all(n not in enabled and not (live/n).exists() for n in unreferenced)
     for leaf in ('script.module.certifi','script.module.chardet','script.module.idna','script.module.urllib3'):
@@ -125,7 +126,7 @@ def test_owned_component_activation_failure_has_actionable_id(monkeypatch):
     host.details=lambda _: {'enabled':False}
     def denied(*_):
         raise RuntimeError('Kodi RPC failed: Addons.SetAddonEnabled')
-    monkeypatch.setattr(ui,'rpc',denied)
+    monkeypatch.setattr(ui.kodi, 'rpc',denied)
     with pytest.raises(UpdateError) as raised:
         host.activate({'plugin.video.bobbi':'1.0.0'})
     assert 'COMPONENT_ENABLE_FAILED · plugin.video.bobbi' in ui.diagnosis('apply',raised.value)

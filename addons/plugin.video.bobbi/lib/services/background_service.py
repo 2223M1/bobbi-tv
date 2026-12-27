@@ -124,7 +124,7 @@ class AutoUpdateCheck:
                 # Skin activation and the first Home directories have priority
                 # over reading the recovery ZIP and taking the install lock.
                 if verify_entry and not cancelled():
-                    from bobbi_platform.ce_install_ui import ensure_entry_synced_from_recovery
+                    from bobbi_platform.ce_entry import ensure_entry_synced_from_recovery
                     ensure_entry_synced_from_recovery(binding.installation)
                     verify_entry = False
 

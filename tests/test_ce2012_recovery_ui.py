@@ -33,7 +33,7 @@ def test_real_main_keeps_recovery_choices_reachable(installed, monkeypatch, choi
     monkeypatch.setattr(ui, 'profile', lambda *a, **kw: actor.work)
     monkeypatch.setattr(ui, 'KodiHost', lambda: actor.host)
     monkeypatch.setattr(ui, 'Installer', lambda *a: actor)
-    monkeypatch.setattr(ui, 'rpc', lambda method, params: {'value': 'Arial'})
+    monkeypatch.setattr(ui.kodi, 'rpc', lambda method, params: {'value': 'Arial'})
     ui.main()
     assert menus[0][0] == '安装未完成'
     assert len(menus[0][1]) == 3
@@ -56,7 +56,7 @@ def test_strict_snapshot_does_not_invent_disabled(monkeypatch, fallback):
             return {'addons': [{'broken': True}]}
         return {'addons': [] if fallback == 'absent' else [
             {'addonid': 'plugin.video.bobbi', 'enabled': fallback == 'enabled', 'version': '1'}]}
-    monkeypatch.setattr(ui, 'rpc', rpc)
+    monkeypatch.setattr(ui.kodi, 'rpc', rpc)
     host = ui.KodiHost.__new__(ui.KodiHost)
     if fallback in ('unknown', 'malformed'):
         with pytest.raises(RuntimeError): host.details('plugin.video.bobbi')
@@ -69,7 +69,7 @@ def test_strict_snapshot_does_not_invent_disabled(monkeypatch, fallback):
 def test_readiness_requires_actual_owner_queue_not_registration(tmp_path, monkeypatch):
     path = tmp_path/'runtime.json'
     monkeypatch.setattr(runtime, 'profile', lambda **_: path)
-    monkeypatch.setattr(ui, 'profile', lambda **_: path)
+    monkeypatch.setattr('bobbi_platform.ce_kodi_host.profile', lambda **_: path)
     server = Host(tmp_path)
     server.start()
     server.bind_owner(lambda body: {'adapter': 'standard', 'desired': None})
@@ -92,7 +92,7 @@ def test_readiness_requires_actual_owner_queue_not_registration(tmp_path, monkey
 
 
 def test_enabled_without_host_restarts_actual_service_once(tmp_path, monkeypatch):
-    monkeypatch.setattr(ui, 'profile', lambda **_: tmp_path/'runtime.json')
+    monkeypatch.setattr('bobbi_platform.ce_kodi_host.profile', lambda **_: tmp_path/'runtime.json')
     replies, commands, enabled = [False], [], [True]
     def call(*args, **kwargs):
         if not replies[0]: raise OSError('not running')
@@ -109,7 +109,7 @@ def test_enabled_without_host_restarts_actual_service_once(tmp_path, monkeypatch
         enabled[0] = params['enabled']
         replies[0] = enabled[0]
         return 'OK'
-    monkeypatch.setattr(ui, 'rpc', rpc)
+    monkeypatch.setattr(ui.kodi, 'rpc', rpc)
     host.monitor = SimpleNamespace(waitForAbort=lambda _: False)
     host.ensure_running()
     assert commands == [False, True] and enabled[0]
@@ -180,7 +180,7 @@ def test_persistent_restore_failure_keeps_retry_and_exit_reachable(installed, mo
     monkeypatch.setattr(ui, 'profile', lambda *a, **kw: actor.work)
     monkeypatch.setattr(ui, 'KodiHost', lambda: actor.host)
     monkeypatch.setattr(ui, 'Installer', lambda *a: actor)
-    monkeypatch.setattr(ui, 'rpc', lambda method, params: {'value': 'Arial'})
+    monkeypatch.setattr(ui.kodi, 'rpc', lambda method, params: {'value': 'Arial'})
     ui.main()
     assert len(menus) == 2 and all(len(menu) == 2 for menu in menus)
     assert actor._read()['host_pending'] == 'restore'

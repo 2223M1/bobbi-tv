@@ -255,7 +255,7 @@ def test_real_dependency_adapter_seeds_absent_original_without_overwriting_exist
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Window=lambda _: SimpleNamespace(
         getProperty=lambda key: properties.get(key, ''), clearProperty=lambda key: properties.pop(key, None))))
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _: str(live)))
-    monkeypatch.setattr(ui, 'rpc', lambda method, params: enabled.add(params['addonid']))
+    monkeypatch.setattr(ui.kodi, 'rpc', lambda method, params: enabled.add(params['addonid']))
     host = KodiHost()
     monkeypatch.setattr(host, 'details', details)
     host.dependencies(stage)
@@ -292,7 +292,7 @@ def test_actual_kodi_restore_restores_exact_vector_without_touching_other_addons
             else: enabled.discard(params['addonid'])
         elif method == 'Settings.SetSettingValue': skin[0] = params['value']
         else: raise AssertionError(method)
-    monkeypatch.setattr(ui, 'rpc', rpc)
+    monkeypatch.setattr(ui.kodi, 'rpc', rpc)
     host = KodiHost.__new__(KodiHost)
     host.details = lambda name: dict(enabled=name in enabled)
     host.skin = lambda: skin[0]
@@ -320,7 +320,7 @@ def test_entry_recovers_pending_activation_even_when_boot_is_allowed(tmp_path, m
 @pytest.mark.parametrize('working', ['Crypto', 'Cryptodome', None])
 def test_stock_kodi_verifies_real_sha256_in_either_host_namespace(monkeypatch, working):
     import hashlib, importlib
-    from bobbi_platform.ce_install_ui import check_host_crypto
+    from bobbi_platform.ce_kodi_host import check_host_crypto
     def module(name):
         if name == str(working) + '.Hash.SHA256':
             return SimpleNamespace(new=hashlib.sha256)

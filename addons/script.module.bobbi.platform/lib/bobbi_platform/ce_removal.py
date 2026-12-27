@@ -49,7 +49,7 @@ def exact_reinstall(state, signed, watermark):
 
 
 def _components(signed):
-    from .ce_install_ui import _signed_entry
+    from .ce_entry import _signed_entry
     for row in signed.manifest['components']:
         if row['id'] not in MANAGED:
             continue

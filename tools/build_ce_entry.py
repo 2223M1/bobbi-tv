@@ -12,18 +12,9 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'addons/script.module.bobbi.platform/lib'))
-from bobbi_platform.ce_install_ui import _ENTRY_BOOTSTRAP_FILES
+from bobbi_platform.ce_entry import _ENTRY_BOOTSTRAP_FILES as BOOTSTRAP
 from bobbi_platform.offline_updates import SignedBundle, load_trust
 from build_release import sources, files
-
-BOOTSTRAP = ('__init__.py', 'bootstrap_i18n.py', 'ce_installer.py', 'ce_install_ui.py', 'direct_http.py', 'ce_storage.py', 'ce_recovery.py', 'ce_removal.py', 'profile_files.py', 'remote_presets.py', 'offline_updates.py',
-             'catalog_compatibility.py', 'optimization.py',
-             'updates.py', 'upstream_addons.py', 'signatures.py', 'release_trust.json',
-             'paths.py', 'kodi.py', 'playback.py', 'capabilities.py',
-             'runtime.py', 'instance_lock.py', 'online_updates.py', 'online_transport.py', 'online_partial.py',
-             'online_components.py')
-if BOOTSTRAP != _ENTRY_BOOTSTRAP_FILES:
-    raise RuntimeError('BOOTSTRAP inventory out of sync with ce_install_ui._ENTRY_BOOTSTRAP_FILES')
 
 
 def build(bundle, output, online=False):
@@ -46,7 +37,10 @@ def build(bundle, output, online=False):
         with zipfile.ZipFile(BytesIO(signed.read(platform['file'], platform['size']))) as source:
             for name in BOOTSTRAP:
                 path = 'script.module.bobbi.platform/lib/bobbi_platform/' + name
-                payload['script.bobbi.start/bootstrap/bobbi_platform/' + name] = source.read(path)
+                dest = 'script.bobbi.start/bootstrap/bobbi_platform/' + name
+                raw = source.read(path)
+                if payload.setdefault(dest, raw) != raw:
+                    raise ValueError('Inconsistent signed launcher and platform module: ' + name)
         # Retain the checked archive bytes while its signed instance is open.
         signed.archive.fp.seek(0)
         from bobbi_platform.offline_updates import MAX_BUNDLE

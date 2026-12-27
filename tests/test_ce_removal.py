@@ -39,7 +39,8 @@ def installed(environment, signing, monkeypatch):
     e.bundle = package(e.root / 'input.zip', signing, sequence=7)
     e.installer.apply(e.bundle)
     with SignedBundle(e.bundle, e.installer.trust, 'coreelec') as signed:
-        entry, tree = ui._signed_entry(signed)
+        from bobbi_platform.ce_entry import _signed_entry
+        entry, tree = _signed_entry(signed)
         assert entry['id'] == ENTRY
         for parts, data in tree.items():
             dest = e.addons.joinpath(ENTRY, *parts)
@@ -177,7 +178,7 @@ def test_another_kodi_addons_required_import_blocks_removal(monkeypatch, other, 
         assert method == 'Addons.GetAddons' and args['enabled'] == 'all' and args['installed']
         return {'addons': [dict(addonid='script.other', dependencies=[
             dict(addonid='plugin.video.bobbi', optional=not other)])]}
-    monkeypatch.setattr(ui, 'rpc', rpc)
+    monkeypatch.setattr(ui.kodi, 'rpc', rpc)
     if allowed:
         host.check_dependants()
     else:
@@ -226,7 +227,7 @@ def test_switch_uses_native_settings_without_a_player_or_restart(monkeypatch, sk
         assert method == 'Settings.SetSettingValue' and params['setting'] == 'lookandfeel.skin'
         changes.append(params['value'])
         return True
-    monkeypatch.setattr(ui, 'rpc', rpc)
+    monkeypatch.setattr(ui.kodi, 'rpc', rpc)
     ui._switch_skin(host, dict(return_skin=stored), skin if result else 'skin.estuary')
     assert changes == ([result] if result else [])
 

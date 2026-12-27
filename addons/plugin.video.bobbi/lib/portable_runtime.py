@@ -252,7 +252,7 @@ def _restore_estuary_text():
         import xbmcgui
         if xbmcgui.getCurrentWindowDialogId() == 10100:
             return False
-        from bobbi_platform.ce_install_ui import KodiHost
+        from bobbi_platform.ce_kodi_host import KodiHost
         KodiHost().restore_stock_font()
     except (ImportError, AttributeError, OSError, RuntimeError, ValueError):
         pass

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import time
 
 import pytest
-from bobbi_platform import ce_install_ui as ui, runtime
+from bobbi_platform import ce_kodi_host as ui, runtime
 from bobbi_platform.host import Host
 from bobbi_platform.stop_monitor import StopMonitor
 
@@ -33,7 +33,7 @@ def test_installer_drains_before_addon_manager_disable(tmp_path, monkeypatch):
         assert actor._runtime_lease.fd is not None
         enabled[0] = False
         events.append('disable')
-    monkeypatch.setattr(ui, 'rpc', rpc)
+    monkeypatch.setattr(ui.kodi, 'rpc', rpc)
     actor = ui.KodiHost.__new__(ui.KodiHost)
     actor.xbmc = SimpleNamespace(Player=lambda: SimpleNamespace(isPlaying=lambda: False))
     actor.monitor = SimpleNamespace(waitForAbort=lambda seconds: time.sleep(seconds) or False)

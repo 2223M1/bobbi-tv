@@ -7,7 +7,7 @@ from bobbi_platform import ce_install_ui as ui
 
 @pytest.mark.parametrize('skin,font', [('skin.bobbi.cinema','Default'), ('skin.estuary','Arial'), ('skin.estuary','User')])
 def test_keeps_existing_skin_or_font(monkeypatch, skin, font):
-    monkeypatch.setattr(ui,'rpc',lambda method,params: {'value':font})
+    monkeypatch.setattr(ui.kodi, 'rpc',lambda method,params: {'value':font})
     host=SimpleNamespace(skin=lambda:skin)
     assert ui.readable_text(host,object()) is True
 
@@ -20,7 +20,7 @@ def test_first_stock_font_requires_explicit_choice(monkeypatch,accept):
         if method=='Settings.GetSettingValue':return {'value':state['font']}
         assert params=={'setting':'lookandfeel.font','value':'Arial'}
         state['font']='Arial';return True
-    monkeypatch.setattr(ui,'rpc',rpc)
+    monkeypatch.setattr(ui.kodi, 'rpc',rpc)
     checks=[]
     host=SimpleNamespace(skin=lambda:'skin.estuary',check_idle=lambda:checks.append('idle'))
     def choose(title, message, cancel, action):
@@ -34,7 +34,7 @@ def test_first_stock_font_requires_explicit_choice(monkeypatch,accept):
 
 
 def test_new_playback_during_prompt_prevents_font_change(monkeypatch):
-    monkeypatch.setattr(ui,'rpc',lambda method,params: {'value':'Default'} if method=='Settings.GetSettingValue' else pytest.fail('must not write'))
+    monkeypatch.setattr(ui.kodi, 'rpc',lambda method,params: {'value':'Default'} if method=='Settings.GetSettingValue' else pytest.fail('must not write'))
     calls=[]
     def idle():
         calls.append(1)
@@ -45,7 +45,7 @@ def test_new_playback_during_prompt_prevents_font_change(monkeypatch):
 
 
 def test_silent_setting_noop_is_not_success(monkeypatch):
-    monkeypatch.setattr(ui,'rpc',lambda method,params: {'value':'Default'} if method=='Settings.GetSettingValue' else True)
+    monkeypatch.setattr(ui.kodi, 'rpc',lambda method,params: {'value':'Default'} if method=='Settings.GetSettingValue' else True)
     messages=[]
     host=SimpleNamespace(skin=lambda:'skin.estuary',check_idle=lambda:None)
     dialog=SimpleNamespace(yesno=lambda *a:True,ok=lambda *a:messages.append(a))
@@ -65,7 +65,7 @@ def test_only_reinstate_the_previous_chinese_estuary_font(tmp_path, monkeypatch,
         calls.append(args['value'])
         context['font'] = args['value']
         return True
-    monkeypatch.setattr(ui, 'rpc', setting)
+    monkeypatch.setattr(ui.kodi, 'rpc', setting)
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(
         translatePath=lambda value: str(tmp_path / context['name'] / value.rsplit('/', 1)[-1])))
     host = ui.KodiHost.__new__(ui.KodiHost)

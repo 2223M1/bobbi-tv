@@ -20,6 +20,7 @@ if str(ROOT / 'addons/script.module.bobbi.platform/lib') not in sys.path:
     sys.path.insert(0, str(ROOT / 'addons/script.module.bobbi.platform/lib'))
 
 import bobbi_platform.ce_install_ui as ui
+from bobbi_platform import ce_kodi_host
 from bobbi_platform.ce_install_ui import KodiHost
 from bobbi_platform.ce_installer import MANAGED, Installer
 from bobbi_platform.ce_recovery import RecoveryStore
@@ -223,7 +224,7 @@ def test_retained_old_skinvariables_and_user_skin_succeed_with_zero_touch(tmp_pa
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(
         translatePath=lambda p: str(live) if str(p).startswith('special://') else str(p)
     ))
-    monkeypatch.setattr(ui, 'rpc', lambda method, params=None: rpc_calls.append((method, params)))
+    monkeypatch.setattr(ui.kodi, 'rpc', lambda method, params=None: rpc_calls.append((method, params)))
 
     host = KodiHost()
     monkeypatch.setattr(host, 'details', lambda aid: registered.get(aid))
@@ -305,7 +306,7 @@ def test_needs_upgrade_never_calls_fake_install_addon_and_supports_native_rechec
             return 'OK'
         raise AssertionError((method, params))
 
-    monkeypatch.setattr(ui, 'rpc', fake_rpc)
+    monkeypatch.setattr(ui.kodi, 'rpc', fake_rpc)
 
     def live_details(aid):
         if aid == 'script.module.pycryptodome':
@@ -434,7 +435,7 @@ def test_topological_seeding_disabled_enable_and_directory_conflict_protection(t
     enabled_log = []
     enabled_set = set()
     seed_order = []
-    orig_copytree = ui.shutil.copytree
+    orig_copytree = ce_kodi_host.shutil.copytree
 
     def tracked_copytree(source, dest, *a, **kw):
         seed_order.append(Path(source).name)
@@ -467,8 +468,8 @@ def test_topological_seeding_disabled_enable_and_directory_conflict_protection(t
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(
         translatePath=lambda p: str(live) if str(p).startswith('special://') else str(p)
     ))
-    monkeypatch.setattr(ui.shutil, 'copytree', tracked_copytree)
-    monkeypatch.setattr(ui, 'rpc', lambda method, params: (
+    monkeypatch.setattr(ce_kodi_host.shutil, 'copytree', tracked_copytree)
+    monkeypatch.setattr(ui.kodi, 'rpc', lambda method, params: (
         enabled_log.append(params['addonid']) or enabled_set.add(params['addonid'])
     ))
 
@@ -517,7 +518,7 @@ def test_rpc_detail_fallback_to_list_and_unknown_state_safety(tmp_path, monkeypa
             ]}
         raise AssertionError(method)
 
-    monkeypatch.setattr(ui, 'rpc', rpc_fallback)
+    monkeypatch.setattr(ui.kodi, 'rpc', rpc_fallback)
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Monitor=lambda: SimpleNamespace(waitForAbort=lambda _: False)))
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(
         translatePath=lambda p: str(live) if str(p).startswith('special://') else str(p)
@@ -530,7 +531,7 @@ def test_rpc_detail_fallback_to_list_and_unknown_state_safety(tmp_path, monkeypa
     def rpc_dead(method, params=None):
         raise RuntimeError('RPC offline')
 
-    monkeypatch.setattr(ui, 'rpc', rpc_dead)
+    monkeypatch.setattr(ui.kodi, 'rpc', rpc_dead)
     with pytest.raises(UpdateError, match=r'ADDON_STATE_UNKNOWN'):
         host.dependencies(stage)
     assert (live / 'script.module.requests/keep.txt').read_text(encoding='utf-8') == 'untouched'

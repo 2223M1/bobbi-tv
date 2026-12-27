@@ -4,7 +4,7 @@ import sys
 from types import SimpleNamespace
 
 import pytest
-from bobbi_platform import ce_install_ui as ui
+from bobbi_platform import ce_kodi_host as ui
 
 
 @pytest.mark.parametrize('mode', ['normal', 'lost', 'abort', 'late'])

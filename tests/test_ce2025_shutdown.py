@@ -5,7 +5,7 @@ import importlib.util
 import sys
 
 import pytest
-from bobbi_platform import ce_install_ui as ui, runtime
+from bobbi_platform import ce_kodi_host as ui, runtime
 from bobbi_platform.ce_installer import Installer
 from bobbi_platform.instance_lock import InstanceLock
 from test_ce_general_installer import signing, package
@@ -30,7 +30,7 @@ def boundary(tmp_path, monkeypatch):
             return {'addon': dict(version='1', enabled=enabled[0] if params['addonid']=='plugin.video.bobbi' else False)}
         assert method == 'Addons.SetAddonEnabled'
         events.append('disable'); enabled[0] = False
-    monkeypatch.setattr(ui, 'rpc', rpc)
+    monkeypatch.setattr(ui.kodi, 'rpc', rpc)
     def call(action, body, **kw):
         if action == 'status': return {'quiesce_protocol': 1}
         assert action == 'quiesce'
@@ -68,11 +68,11 @@ def test_explicit_legacy_reply_keeps_old_stop_path(boundary, monkeypatch):
     # Exact pre-protocol Host.status fields, not an empty or failed reply.
     monkeypatch.setattr(runtime, 'call', lambda *a, **kw: dict(ready=True, version='0.1.0',
         native_owner=False, preparation=False, shares=False, account={}, playback_adapter='standard'))
-    original = ui.rpc
+    original = ui.kodi.rpc
     def rpc(method, body):
         if method == 'Addons.SetAddonEnabled': boundary.lease.close()
         return original(method, body)
-    monkeypatch.setattr(ui, 'rpc', rpc)
+    monkeypatch.setattr(ui.kodi, 'rpc', rpc)
     actor=boundary.make()
     try:
         actor.quiesce(); assert boundary.events == ['disable']
