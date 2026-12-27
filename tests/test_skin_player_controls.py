@@ -94,7 +94,7 @@ def test_leaving_player_tools_does_not_reopen_an_unrelated_dialog_on_stop_or_bac
 def test_track_selection_preserves_pause_and_uses_bobbi_owned_stream_adapter():
     picker = document('Includes_OSD.xml').find("include[@name='StockStreamPicker']")
     row = document('Includes_OSD.xml').find("include[@name='StockTrack']")
-    assert 'BobbiPick.$PARAM[slot].$INFO[Window(Home).Property(Bobbi.OSD.StreamView)]' in row.findtext('.//onclick')
+    assert 'BobbiPick.$PARAM[slot].$INFO[Window(Home).Property(Bobbi.OSD.StreamView)]' in row.findtext(".//onclick[@condition='$EXP[StockFirstTrackReady]']")
     text = ET.tostring(picker, encoding='unicode')
     assert 'ShowSubtitles' not in text and 'PlayerControl(Play)' not in text
     assert 'BobbiPick.toggle.' in text and 'BobbiPick.delay.' in text
