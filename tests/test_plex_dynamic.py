@@ -219,7 +219,7 @@ def test_reporter_commits_or_stops_at_the_last_verified_user_state(tmp_path, reg
         emit('PROGRESS', 57.349)
         emit('TERMINAL', 61.123)
     states = [q['state'][0] for _, q in pms.writes]
-    if change == 'none':
+    if change in ('none', 'multi'):
         assert states == ['playing', 'paused', 'stopped'] and pms.item['viewOffset'] == 61123
     elif change == 'away':
         assert states == ['playing'] and pms.item['viewOffset'] == 68000
@@ -478,3 +478,49 @@ def test_notifications_are_invalidations_only_and_avoid_playing_chatter():
         TimelineEntry=[dict(itemID=9, state=5)])), '7') == ('LibraryChanged', ['9'])
     assert notification(dict(NotificationContainer=dict(type='timeline',
         TimelineEntry=[dict(itemID='bad/id', state=5)])), '7') is None
+
+
+def test_timeline_follows_only_the_selected_second_edition_even_if_media_are_reordered(pms):
+    pms.client.before_write = lambda: None
+    second = dict(id=85, duration=120000, Part=[dict(id=86, size=93, key='/library/parts/86/735/file.mkv')])
+    pms.item['Media'].append(second)
+    grant = pms.client.prepare_playback('42', '86')
+    msg = dict(ItemId='42', MediaSourceId='86', PlaySessionId=grant['play_session_id'],
+               Baseline=dict(PlaybackPositionTicks=420000000, Played=False), PositionTicks=510000000)
+    pms.item['Media'].reverse()
+    pms.client.report_playback('start', msg)
+    assert pms.writes[-1][1]['duration'] == ['120000']
+    msg['Baseline']['PlaybackPositionTicks'] = msg['PositionTicks']
+    with pytest.raises(PanError):
+        pms.client.report_playback('progress', dict(msg, MediaSourceId='84'))
+    second['id'] = 89
+    with pytest.raises(PanError):
+        pms.client.report_playback('progress', msg)
+    assert len(pms.writes) == 1
+
+
+@pytest.mark.parametrize('case', ['finish', 'already', 'newer', 'explicit_stop', 'replacement'])
+def test_plex_scrobbles_natural_completion_once_only_after_stop_readback(tmp_path, registered, case):
+    pms = registered
+    pms.item['Media'].append(dict(id=83, Part=[dict(id=87, size=100, key='/library/parts/87/735/file.mkv')]))
+    meta = dict(provider='plex', server_id='pms1', user_id='1', source_id=pms.source.id,
+                source_generation=pms.generation, item_id='42', media_source_id='84',
+                play_session_id=_body(pms)['PlaySessionId'], initial_ticks='420000000', initial_played='0')
+    def concurrent_state(path):
+        if path == '/library/metadata/42' and pms.writes and pms.writes[-1][1].get('state') == ['stopped']:
+            if case == 'already':
+                pms.item.update(viewOffset=0, viewCount=1)
+            if case == 'newer':
+                pms.item.update(viewOffset=6000)
+            if case == 'replacement':
+                pms.item['Media'].pop(0)
+    pms.before = concurrent_state
+    with closing(EmbyInvalidationHub(tmp_path)) as hub, closing(EmbySessionReporter(tmp_path, hub, start_worker=False)) as reporter:
+        for event, position in [('AV_START', 42.), ('TERMINAL', 99.99985)]:
+            assert reporter.on_playback_event(dict(request_id='f'*32, event=event, data={'_owned_source':meta},
+                duration=100., position=position, observed_clock=True, paused=False,
+                reason='STOP' if case=='explicit_stop' else 'NATURAL_EOF'))
+            reporter.drain_once()
+    assert [record[1]['state'] for record in pms.writes[:2]] == [['playing'], ['stopped']]
+    assert pms.writes[2:] == ([('PUT', dict(identifier=['com.plexapp.plugins.library'], key=['42']))]
+                              if case == 'finish' else [])

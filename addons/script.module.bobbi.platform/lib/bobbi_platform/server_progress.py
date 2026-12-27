@@ -30,10 +30,11 @@ def playback_baseline(detail, meta):
     if type(detail) is not dict or detail.get('Id', meta['item_id']) != meta['item_id']:
         raise PanError('PAN_FILE_CHANGED')
     versions = detail.get('MediaSources')
+    if versions is None and meta['provider'] == 'plex':
+        raise PanError('PAN_FILE_CHANGED')
     if versions is not None and (
             type(versions) is not list or not 1 <= len(versions) <= 256
-            or sum(isinstance(row, dict) and row.get('Id') == meta['media_source_id'] for row in versions) != 1
-            or meta['provider'] == 'plex' and len(versions) != 1):
+            or sum(isinstance(row, dict) and row.get('Id') == meta['media_source_id'] for row in versions) != 1):
         raise PanError('PAN_FILE_CHANGED')
     data = detail.get('UserData')
     if (type(data) is not dict or type(data.get('Played')) is not bool

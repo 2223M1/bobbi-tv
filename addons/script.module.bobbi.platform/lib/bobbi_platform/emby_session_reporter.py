@@ -548,7 +548,7 @@ class EmbySessionReporter:
         """Read, compare, then submit one observed clock. Never take max(position)."""
         baseline = sess.get('baseline_userdata')
         if meta['provider'] == 'plex':
-            # PMS revalidates both the account and single Part in its timeline adapter.
+            # PMS revalidates the account and the selected Media/Part before each write.
             if baseline is None:
                 raise PanError('PAN_FILE_CHANGED')
             payload = dict(body, Baseline=baseline, DurationTicks=sess['duration_ticks'])
@@ -738,8 +738,11 @@ class EmbySessionReporter:
         self._report(client, req_id, sess, meta, 'stop', stop_body, pending=pending)
         try:
             fresh = self._read_baseline(client, req_id, meta, pending)
-            if reason == 'NATURAL_EOF' and not fresh['Played'] and meta['provider'] != 'plex':
-                if fresh['PlaybackPositionTicks'] == stop_body['PositionTicks'] or fresh == sess.get('baseline_userdata'):
+            if reason == 'NATURAL_EOF' and not fresh['Played']:
+                position = stop_body['PositionTicks']
+                if meta['provider'] == 'plex':
+                    position = position // 10_000 * 10_000  # PMS stores whole milliseconds.
+                if fresh['PlaybackPositionTicks'] == position or fresh == sess.get('baseline_userdata'):
                     self._call_http(client, req_id, 'mark_completed',
                                     lambda: client.set_played(meta['item_id'], True), pending=pending)
         except _ShutdownAbort:
