@@ -600,7 +600,8 @@ class StandardPlayback:
                 elif not job['result']:
                     self.host.report('SUBTITLE_DISCOVERY_NO_MATCH')
             except Exception as error:
-                self.host.report('SUBTITLE_DISCOVERY_' + type(error).__name__)
+                from bobbi_core.subtitle_candidates import public_failure_reason
+                self.host.report('SUBTITLE_DISCOVERY_' + public_failure_reason(error))
                 job['result'] = None
         self.subtitle_worker = Thread(target=work, name='bobbi-standard-subtitles', daemon=True)
         self.subtitle_worker.start()

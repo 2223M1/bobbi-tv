@@ -117,16 +117,19 @@ def test_stream_picker_has_a_real_loading_and_empty_focus_target(name):
     assert group.findtext('defaultcontrol') == '2030'
     assert group.find('defaultcontrol').get('always') == 'true'
     stock = document('Includes_OSD.xml').find("include[@name='StockStreamPicker']")
-    placeholder = control(stock, 2037)
-    assert placeholder.get('type') == 'button'
-    assert placeholder.findtext('label') == '$VAR[BobbiTrackStatus]'
-    assert '!$EXP[StockTracksReady]' in placeholder.findtext('visible')
-    assert placeholder.findtext('onclick') == 'SetFocus(2038)'
+    first = stock.find(".//include[@content='StockTrack']")
+    assert first.findtext("param[@name='first']") == 'true'
+    assert first.findtext("param[@name='id']") == '2031'
+    assert first.findtext("param[@name='caption']") == '$VAR[BobbiFirstTrack]'
+    assert stock.find(".//control[@id='2037']") is None
     identity = document('Includes_OSD.xml').find("expression[@name='StockTracksReady']")
     assert 'Bobbi.OSD.StreamView' in identity.text and 'Bobbi.OSD.StreamPanelRead' in identity.text
     row = document('Includes_OSD.xml').find("include[@name='StockTrack']")
     assert '$EXP[StockTracksReady]' in row.findtext('.//visible')
-    assert 'Bobbi.OSD.StreamView' in row.findtext('.//onclick')
+    assert row.findtext('.//visible').startswith('$PARAM[first] | ')
+    fallback, choose = row.findall('.//onclick')
+    assert fallback.text == 'SetFocus(2038)' and '!$EXP[StockFirstTrackReady]' in fallback.get('condition')
+    assert 'Bobbi.OSD.StreamView' in choose.text and choose.get('condition') == '$EXP[StockFirstTrackReady]'
     assert not any('RunScript' in a.text for a in document(name).findall('onload'))
 
 

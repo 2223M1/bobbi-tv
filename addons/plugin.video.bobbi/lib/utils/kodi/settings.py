@@ -1,6 +1,6 @@
 import xbmc
 
-from .utils import ADDON_ID, get_setting, set_setting
+from .utils import ADDON_ID, get_setting
 
 EMPTY_USER = "unknown_user"
 

@@ -132,3 +132,29 @@ def test_revoked_source_result_never_publishes_or_mutates_cloud(offline_session)
         session.tick()
     assert session.queue.db.execute('SELECT COUNT(*) FROM tasks').fetchone()[0] == 0
     assert not session.snapshot_path.exists()
+
+
+def test_legacy_disconnected_loopback_catalog_recovers_translated_tv_identity(monkeypatch):
+    import json
+    import requests
+    from bobbi_core import metadata_transport, episode_identity
+    details = dict(id=31, name='Show', first_air_date='2025-01-01',
+                   translations={'translations':[{'data':{'name':'剧集标题'}}]},
+                   alternative_titles={'results':[{'title':'Alternate'}]})
+    calls = []
+    def fetch(url, deadline):
+        calls.append(url)
+        return dict(status=200, body=json.dumps(details if len(calls)==1 else {'results':[]}).encode())
+    monkeypatch.setattr(metadata_transport, 'fetch', fetch)
+    def failed(*args, **kw):
+        raise requests.ConnectionError('offline')
+    with requests.Session() as session:
+        monkeypatch.setattr(session, 'get', failed)
+        session.proxies = {'https':'http://127.0.0.1:17890'}
+        result = Catalog(session, 'fixture').lookup(dict(kind='tv',tmdb_id=31))
+        assert result['aliases'] == episode_identity.catalog_identity(details,31)['aliases']
+        assert len(calls)==2 and 'alternative_titles%2Ctranslations' in calls[0]
+        session.proxies = {'https':'http://proxy.example:1234'}
+        with pytest.raises(requests.ConnectionError):
+            Catalog(session, 'fixture').lookup(dict(kind='tv',tmdb_id=31))
+        assert len(calls)==2

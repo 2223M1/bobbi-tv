@@ -365,22 +365,12 @@
           <onup>2038</onup><ondown>2038</ondown>
           <onleft condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.StreamPaged),true)">NotifyAll(bobbi.osd,BobbiPick.prev.$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</onleft>
           <onright condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.StreamPaged),true)">NotifyAll(bobbi.osd,BobbiPick.next.$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</onright>
-          <include content="StockTrack"><param name="slot">0</param><param name="id">2031</param></include>
-          <include content="StockTrack"><param name="slot">1</param><param name="id">2032</param></include>
-          <include content="StockTrack"><param name="slot">2</param><param name="id">2033</param></include>
-          <include content="StockTrack"><param name="slot">3</param><param name="id">2034</param></include>
-          <include content="StockTrack"><param name="slot">4</param><param name="id">2035</param></include>
-          <include content="StockTrack"><param name="slot">5</param><param name="id">2036</param></include>
-          <control type="button" id="2037">
-            <width>652</width><height>64</height>
-            <visible>!$EXP[StockTracksReady] | String.IsEmpty(Window(Home).Property(Bobbi.OSD.Row.0))</visible>
-            <label>$VAR[BobbiTrackStatus]</label>
-            <font>Card26</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
-            <textoffsetx>28</textoffsetx><aligny>center</aligny>
-            <texturefocus colordiffuse="focus" border="32,0,32,0">bobbi/glass/capsule-64.png</texturefocus>
-            <texturenofocus colordiffuse="18FFFFFF" border="32,0,32,0">bobbi/glass/capsule-64.png</texturenofocus>
-            <onclick>SetFocus(2038)</onclick>
-          </control>
+          <include content="StockTrack"><param name="slot">0</param><param name="id">2031</param><param name="first">true</param><param name="caption">$VAR[BobbiFirstTrack]</param></include>
+          <include content="StockTrack"><param name="slot">1</param><param name="id">2032</param><param name="caption">$INFO[Window(Home).Property(Bobbi.OSD.Row.1)]</param></include>
+          <include content="StockTrack"><param name="slot">2</param><param name="id">2033</param><param name="caption">$INFO[Window(Home).Property(Bobbi.OSD.Row.2)]</param></include>
+          <include content="StockTrack"><param name="slot">3</param><param name="id">2034</param><param name="caption">$INFO[Window(Home).Property(Bobbi.OSD.Row.3)]</param></include>
+          <include content="StockTrack"><param name="slot">4</param><param name="id">2035</param><param name="caption">$INFO[Window(Home).Property(Bobbi.OSD.Row.4)]</param></include>
+          <include content="StockTrack"><param name="slot">5</param><param name="id">2036</param><param name="caption">$INFO[Window(Home).Property(Bobbi.OSD.Row.5)]</param></include>
         </control>
         <control type="grouplist" id="2038">
           <left>24</left><top>584</top><width>652</width><height>72</height>
@@ -419,18 +409,27 @@
     </definition>
   </include>
 
+  <expression name="StockFirstTrackReady">$EXP[StockTracksReady] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.Row.0))</expression>
+  <variable name="BobbiFirstTrack">
+    <value condition="$EXP[StockFirstTrackReady]">$INFO[Window(Home).Property(Bobbi.OSD.Row.0)]</value>
+    <value>$VAR[BobbiTrackStatus]</value>
+  </variable>
   <include name="StockTrack">
     <param name="id" /><param name="slot" />
+    <!-- Keep the same focusable control from loading through selection. -->
+    <param name="first">false</param>
+    <param name="caption" />
     <definition>
       <control type="button" id="$PARAM[id]">
         <width>652</width><height>64</height>
-        <visible>$EXP[StockTracksReady] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.Row.$PARAM[slot]))</visible>
-        <label>$INFO[Window(Home).Property(Bobbi.OSD.Row.$PARAM[slot])]</label>
+        <visible>$PARAM[first] | [$EXP[StockTracksReady] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.Row.$PARAM[slot]))]</visible>
+        <label>$PARAM[caption]</label>
         <font>Card26</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
         <textoffsetx>28</textoffsetx><aligny>center</aligny>
         <texturefocus colordiffuse="focus" border="32,0,32,0">bobbi/glass/capsule-64.png</texturefocus>
         <texturenofocus colordiffuse="18FFFFFF" border="32,0,32,0">bobbi/glass/capsule-64.png</texturenofocus>
-        <onclick>NotifyAll(bobbi.osd,BobbiPick.$PARAM[slot].$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</onclick>
+        <onclick condition="$PARAM[first] + !$EXP[StockFirstTrackReady]">SetFocus(2038)</onclick>
+        <onclick condition="$EXP[StockFirstTrackReady]">NotifyAll(bobbi.osd,BobbiPick.$PARAM[slot].$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</onclick>
       </control>
     </definition>
   </include>

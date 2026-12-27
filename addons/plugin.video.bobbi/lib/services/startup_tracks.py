@@ -51,7 +51,10 @@ class PlaybackSubtitleController:
         now = owner.session.clock()
         if self.stop.is_set():
             return
-        if now - self.started > (32 if self.searched else 8):
+        # Continue watching an outstanding candidate, but stop polling once
+        # discovery has completed and the startup track window has closed.
+        pending = self.searched and (owner.subtitle_worker is not None or row.get('subtitle'))
+        if now - self.started > (32 if pending else 8):
             self.finish()
             return
         if self.revision == owner.stream_revision and now < self.due and not row.get('subtitle'):

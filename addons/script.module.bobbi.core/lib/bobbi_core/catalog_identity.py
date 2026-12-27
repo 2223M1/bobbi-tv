@@ -162,8 +162,26 @@ class Catalog:
 
     def _get(self, path, params):
         values = dict(params, api_key=self.api_key)
-        with self.session.get('https://api.themoviedb.org/3/' + path,
-                              params=values, timeout=(3.05, 8), stream=True, allow_redirects=False) as response:
+        url = 'https://api.themoviedb.org/3/' + path
+        try:
+            response = self.session.get(url, params=values, timeout=(3.05, 8), stream=True, allow_redirects=False)
+        except OSError as error:
+            # Some old boxes still point preparation at the retired local
+            # relay. Only a connection failure there can use the same public
+            # TMDB transport as the catalogue. Keep custom proxy policy intact.
+            import requests
+            if (not isinstance(error, requests.ConnectionError) or isinstance(error, requests.exceptions.SSLError)
+                    or getattr(self.session, 'proxies', {}).get('https', '').rstrip('/') not in
+                    ('http://127.0.0.1:17890', 'http://localhost:17890')):
+                raise
+            from urllib.parse import urlencode
+            from .metadata_transport import fetch
+            reply = fetch(url + '?' + urlencode(values), time.monotonic() + 8)
+            raw = reply['body']
+            if reply['status'] != 200 or len(raw) > 1024 * 1024:
+                raise ValueError('Catalog identity unavailable')
+            return json.loads(raw), hashlib.sha256(raw).hexdigest()
+        with response:
             if response.status_code != 200:
                 raise ValueError('Catalog identity unavailable')
             raw = bytearray()

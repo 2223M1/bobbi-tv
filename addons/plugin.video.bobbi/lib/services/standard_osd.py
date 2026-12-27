@@ -473,9 +473,6 @@ class StockOSD:
                 self.video = Video.observe(self.owner, self.rpc, self.generation)
             self.tracks = Tracks(self.rpc, self.window, kind, token, self.video)
             self.tracks.publish(self._track_guard(self.tracks))
-            if (self.window.getProperty('Bobbi.OSD.Row.0') and self._visible(self.tracks.number)
-                    and self.kodi.getInfoLabel('System.CurrentControlID') in ('', '0', '2037')):
-                self.kodi.executebuiltin('SetFocus(2031)')
         except Exception:
             if (self._ours() and self.window.getProperty(Keys.STREAM_PANEL) == token
                     and self.owner.host.check_profile()):
