@@ -34,6 +34,10 @@ def surface(product, monkeypatch):
                             backend_config=[], closed=[], current=True)
     state.url = 'http://127.0.0.1:18090/stream/Fixture.mkv?link=' + HASH + '&index=2&play'
     state.monitor = SimpleNamespace(abortRequested=lambda: False)
+    state.progress = []
+    monkeypatch.setattr(sys.modules['xbmcgui'], 'DialogProgress', lambda: SimpleNamespace(
+        create=lambda *args: state.progress.append('create'), update=lambda *args: state.progress.append('update'),
+        close=lambda: state.progress.append('close'), iscanceled=lambda: False), raising=False)
     monkeypatch.setattr(sys.modules['xbmcgui'].ListItem, 'setContentLookup',
                         lambda item, lookup: setattr(item, 'lookup', lookup), raising=False)
     monkeypatch.setattr(sys.modules['xbmcgui'].ListItem, 'setMimeType',
@@ -171,9 +175,57 @@ def test_real_stock_player_runs_controlled_bt_and_preserves_the_manual_file(surf
     instance = player.JacktookPLayer(prepared_session=None, host_call=surface.call)
     instance.run(data)
     assert instance._resolution_answered and len(surface.opened) == 1
+    assert surface.progress == ['create', 'update', 'close']
     assert surface.opened[0][2].subs == [str(raw)]
     assert 'subtitle_start' not in surface.operations
     assert surface.operations.count('register') == 1
     assert surface.product.actor.session.current['data']['url'] == surface.url
     assert 'manual.srt' not in plugin + query
     assert sorted(surface.closed) == ['backend', 'download']
+
+
+@pytest.mark.parametrize('interrupt', [False, True])
+def test_progressive_tv_picker_keeps_adapter_request_without_helper_pairing(surface, monkeypatch, interrupt):
+    """Exercise the real manual window, inline stock resolver and resident reservation."""
+    import importlib
+    monkeypatch.syspath_prepend(str(ROOT/'addons/plugin.video.bobbi'))
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(get_addon_handle=lambda: 7))
+    monkeypatch.setitem(sys.modules, 'lib.clients.owned_sources', SimpleNamespace(OwnedFile=type('OwnedFile',(),{}), play_selected=None))
+    monkeypatch.setitem(sys.modules, 'lib.clients.catalog_providers', SimpleNamespace(provider_for=lambda src: None))
+    monkeypatch.setitem(sys.modules, 'lib.utils.player.next_source_picker', SimpleNamespace(watch_submission=lambda *args: None))
+    picker = importlib.import_module('lib.portable')
+    monkeypatch.setattr(picker, 'local_client', lambda: pytest.fail('Configured BT must not require a helper'))
+    monkeypatch.setattr(picker, 'uuid4', lambda: SimpleNamespace(hex=RID))
+    item = SimpleNamespace(type='Torrent', guid='provider:one', title='Fixture S01E02', url=MAGNET, infoHash=HASH, debridType='')
+    root, _, query = argv(season='1', episode='2', release_title=item.title)
+    account = surface.data['_account']
+    events = []
+    def call(action, body):
+        if action=='account_status':
+            return account
+        if body['operation']=='select':
+            return {'request_id':RID}
+        if body['operation']=='subtitle_start':
+            return {'state':'pending'}
+        return surface.call(action,body)
+    monkeypatch.setattr(picker,'call',call)
+    def progress():
+        return SimpleNamespace(create=lambda *a: events.append('show'), update=lambda *a: None,
+            iscanceled=lambda:interrupt, close=lambda: events.append('close'))
+    monkeypatch.setattr(sys.modules['xbmcgui'], 'DialogProgress', progress)
+    win = SimpleNamespace(_selection_locked=False, item_information={'title':'Fixture', 'mode':'tv',
+        'tv_data':{'season':1,'episode':2}}, position=1, close=lambda:None, setProperty=lambda *a: None,
+        _ensure_playback_info=lambda src: dict(url=root+query, info_hash=HASH, magnet=MAGNET, is_torrent=True),
+        source_session=SimpleNamespace(reopen=lambda:events.append('retry'),cancel=lambda:None),
+        source_pump=SimpleNamespace(cancel=lambda:None))
+    win._run_progressive_window=lambda: picker.queue_selected(win,item) if not events else None
+    if interrupt:
+        # A stop request can arrive while the backend is reading its first metadata.
+        monkeypatch.setattr(entry.Resolver,'resolve',lambda self,req:self.owner.active())
+    assert picker.manual_modal(win, None) is not interrupt
+    assert events==(['show','close','retry'] if interrupt else ['show','close'])
+    assert surface.operations.count('torrent_reserve') == 1
+    assert surface.operations.count('register') == len(surface.opened) == int(not interrupt)
+    if not interrupt:
+        assert surface.opened[0][2].path == surface.url
+        assert surface.product.actor.session.current['data']['_torrent']==dict(info_hash=HASH,file=FILE)

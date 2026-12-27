@@ -64,10 +64,21 @@ def _share_error_message(error, window, source):
 
 
 def local_client():
-    import xbmcvfs
-    from bobbi_platform.environment import private_path
+    from bobbi_platform.paths import ProfileBinding
     from bobbi_platform.pairing import load, engine_document
-    pair = load(private_path(xbmcvfs.translatePath, 'helper-pairing.json'))
+    binding = ProfileBinding()
+    path = binding.root().parent / 'plugin.video.bobbi.torrent' / 'backend.json'
+    if path.exists() or path.is_symlink():
+        from bobbi_torrent.backend import BackendError, load_config
+        from bobbi_torrent.stock import ConfiguredMagnet
+        try:
+            config = load_config(path)
+        except BackendError:
+            raise UnsupportedPlayback('已有 BT 配置无法读取，请在影院设置中检查 BT 后台。') from None
+        binding.require_current()
+        return ConfiguredMagnet(binding, config)
+    pair = load(binding.root() / 'helper-pairing.json')
+    binding.require_current()
     if pair is None:
         raise UnsupportedPlayback('请先在“影院设置”的“BT 播放”中连接本机助手。')
     return TorrServerClient(engine_document(pair))
@@ -351,7 +362,17 @@ def manual_modal(window, base_modal):
                 source_data = window._ensure_playback_info(source)
                 if not source_data:
                     raise ValueError('SELECTED_SOURCE_UNRESOLVED')
-                if not source_data.get('is_torrent', True):
+                if str(source_data.get('url', '')).startswith('plugin://plugin.video.bobbi.torrent/'):
+                    # The picker already built the signed-in profile's exact adapter
+                    # request, including its episode binding. Never resolve the raw
+                    # card a second time through the optional companion.
+                    from lib.stock_player import resolve_bt_selection
+                    source_data.update(request_id=request_id, _account=window.item_information['_account'])
+                    data = resolve_bt_selection(source_data, lambda action, body: _control(window, action, body),
+                                                lambda: not still_selected(), getattr(window, 'prepared_session', None),
+                                                choose_file=options.get('pack_select', False))
+                    identity = selected_identity(data.get('url') or data['prepared_resource_id'])
+                elif not source_data.get('is_torrent', True):
                     data = source_data
                 else:
                     identity, resolved = resolve_torrent(source, still_selected, source_data,

@@ -161,8 +161,8 @@ def _play(dialog, kind, address, binding):
         return False
     except UnsupportedPlayback:
         dialog.ok(_t('BT 播放', 'BT playback'),
-                  _t('先在「影院设置 → BT 播放」连接本机助手，再重试。',
-                     'Connect your local helper in Cinema Settings → BT playback, then try again.'))
+                  _t('请在「影院设置 → BT 播放」检查现有后台或连接助手，再重试。',
+                     'Check your BT backend or connect Helper in Cinema Settings → BT playback.'))
         return False
     except TorrServerError as error:
         from bobbi_platform.onboarding import engine_message

@@ -1,4 +1,5 @@
 """Use the one current bobbi owner; properties convey cancellation, never rights."""
+from contextlib import contextmanager
 import hashlib
 import json
 import math
@@ -20,6 +21,9 @@ class Owner:
         self.window, self.monitor = window, monitor
         self.failure_attempted = False
         self.cancel_probe = lambda: False
+        self._dialog = None
+        self._show_dialog = False
+        self.force_picker = False
         self.ready_probe = None
         self.prepared_session = prepared_session
 
@@ -46,7 +50,7 @@ class Owner:
     def active(self):
         if self.monitor.abortRequested():
             raise BackendError('TORRENT_ABORTED', 'aborted')
-        if self.cancel_probe():
+        if self.cancel_probe() or (self._dialog is not None and self._dialog.iscanceled()):
             raise BackendError('TORRENT_CANCELLED', 'cancelled')
         if self.window.getProperty('bobbi_cinema_cancel') == self.request_id:
             raise BackendError('TORRENT_CANCELLED', 'cancelled')
@@ -74,8 +78,40 @@ class Owner:
             raise BackendError('TORRENT_ABORTED', 'aborted')
         self.active()
 
+    @contextmanager
+    def show_progress(self):
+        """Only inline stock resolution owns a modal, never a second player."""
+        self._show_dialog = True
+        try:
+            self._paint('download', 0)
+            yield
+        finally:
+            self._show_dialog = False
+            self._close_progress()
+
+    def _close_progress(self):
+        dialog, self._dialog = self._dialog, None
+        if dialog is not None:
+            dialog.close()
+
+    def _paint(self, phase, percent):
+        if not self._show_dialog:
+            return
+        import xbmcgui
+        messages = {
+            'download': (32006, '正在连接 BT 后台', 'Connecting to BT backend'),
+            'metadata': (32007, '正在读取文件列表', 'Reading file list'),
+            'buffering': (32008, '正在缓冲所选文件', 'Buffering selected file'),
+        }
+        message = _tr(*messages[phase])
+        if self._dialog is None:
+            self._dialog = xbmcgui.DialogProgress()
+            self._dialog.create(_tr(32009, '正在准备片源', 'Preparing source'), message)
+        self._dialog.update(max(0, min(100, int(percent))), message)
+
     def progress(self, phase, percent=0):
         self.active()
+        self._paint(phase, percent)
         self.window.setProperty('bobbi_cinema_progress', json.dumps(dict(
             session=self.request_id, request_id=self.request_id,
             phase=phase, percent=max(0, min(100, int(percent))))))
@@ -114,6 +150,7 @@ class Owner:
         speed = detail.get('download_bps')
         rate = ('{:,} B/s'.format(speed) if type(speed) is int
                 and 0 <= speed <= MAX_DIAGNOSTIC_NUMBER else _tr(32000, '未知', 'unknown'))
+        self._close_progress()
         answer = xbmcgui.Dialog().yesno(
             _tr(32001, 'BT 下载较慢', 'Slow BT Buffering'),
             _tr(32002,
@@ -132,6 +169,7 @@ class Owner:
         self.active()
         # No preselection or timeout default. A choice means this file only,
         # never an assertion that its release/episode has been auto-verified.
+        self._close_progress()
         choice = xbmcgui.Dialog().select(
             _tr(32005, '请选择正片文件（本次不自动续播）', 'Select Main Feature File (No Auto-Continue)'),
             ['%s  ·  %.2f GiB' % (f['path'].replace('[', '［').replace(']', '］'),

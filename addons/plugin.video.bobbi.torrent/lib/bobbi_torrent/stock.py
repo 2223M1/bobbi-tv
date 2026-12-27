@@ -95,3 +95,49 @@ class Selection:
             return False
         self.owned_state(self.request_id)
         return self._call('cancel').get('cancelled') is True
+
+
+class ConfiguredMagnet:
+    """Use an installed backend for pasted magnets and a previously proved next file."""
+
+    def __init__(self, binding, config):
+        self.binding, self.config = binding, config
+
+    def select_source(self, expected_hash, magnet, choose_file, cancelled, budget, recheck_files=None):
+        from contextlib import closing
+        from time import monotonic, sleep
+        from bobbi_platform.torrserver import (Cancelled, MetadataTimeout, TorrServerError,
+            checked_files, choose_video, selected_magnet)
+        from .backend import Backend, BackendError
+
+        def check():
+            if cancelled() or not self.binding.is_current():
+                raise Cancelled('SELECTION_CHANGED')
+
+        info_hash, link = selected_magnet(expected_hash, magnet)
+        deadline = monotonic() + min(budget, self.config['metadata_seconds'])
+        check()
+        try:
+            with closing(Backend(self.config)) as backend:
+                backend.ready(check)
+                backend.add(info_hash, link, None, deadline, check)
+                while True:
+                    check()
+                    if monotonic() >= deadline:
+                        raise MetadataTimeout('METADATA_DEADLINE')
+                    files = checked_files(backend.status(info_hash, deadline, check), info_hash)
+                    if files:
+                        break
+                    sleep(min(.25, max(0, deadline - monotonic())))
+                selected = choose_video(files, choose_file, check)
+                if recheck_files is not None:
+                    latest = checked_files(backend.status(info_hash, monotonic()+2, check), info_hash)
+                    if selected not in latest or (recheck_files() and set(latest) != set(files)):
+                        raise TorrServerError('SELECTED_FILE_CHANGED')
+                check()
+                url = backend.stream_url(info_hash, {'id': selected.id, 'path': selected.path})
+                return dict(url=url, info_hash=info_hash, file_id=selected.id,
+                            file_path=selected.path, size=selected.size)
+        except BackendError as error:
+            check()
+            raise TorrServerError(error.code) from None

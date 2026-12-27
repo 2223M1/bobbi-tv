@@ -191,7 +191,7 @@ def main(argv=None):
             owner.failure('prepared_ready')
 
 
-def resolve_for_stock(data, call, cancelled, prepared_session=None):
+def resolve_for_stock(data, call, cancelled, prepared_session=None, *, choose_file=False):
     """Resolve in the existing selection window. Only its caller hands a ListItem to Kodi."""
     import requests
     import xbmcgui
@@ -216,10 +216,11 @@ def resolve_for_stock(data, call, cancelled, prepared_session=None):
             request['ready_context'] = ready[0]
     owner = Owner(request['request_id'], protocol=selection, window=window, prepared_session=prepared_session)
     owner.cancel_probe = cancelled
+    owner.force_picker = choose_file
     owner.active()
     backend = Backend(playback_config(cancelled=cancelled))
     try:
-        with requests.Session() as session:
+        with owner.show_progress(), requests.Session() as session:
             session.trust_env = False
             try:
                 result = Resolver(backend, owner, session).resolve(request)

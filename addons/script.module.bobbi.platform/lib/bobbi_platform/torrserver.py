@@ -215,6 +215,25 @@ def local_http(method, url, headers, body, timeout, max_bytes):
         connection.close()
 
 
+def choose_video(files, choose_file, check):
+    """Require an explicit member of this exact torrent across both local transports."""
+    candidates = tuple(file for file in files if file.size > 0
+                       and any(file.path.lower().endswith(ext) for ext in VIDEO_EXTENSIONS))
+    if not candidates:
+        raise TorrServerError('NO_PLAYABLE_VIDEO_FILE')
+    check()
+    try:
+        selected = choose_file(candidates)
+    except Exception:
+        raise TorrServerError('FILE_SELECTION_FAILED') from None
+    check()
+    if selected is None:
+        raise Cancelled('USER_CANCELLED_FILE_CHOICE')
+    if not isinstance(selected, VideoFile) or selected not in candidates:
+        raise TorrServerError('FILE_CHOICE_NOT_FROM_SELECTED_TORRENT')
+    return selected
+
+
 class TorrServerClient:
     """One paired engine, injected IO, and no background or automatic choice.
 
@@ -325,20 +344,7 @@ class TorrServerClient:
             files = checked_files(_json(raw), expected_hash)
         if not files:
             raise MetadataTimeout('METADATA_DEADLINE')
-        candidates = tuple(file for file in files if file.size > 0
-                           and any(file.path.lower().endswith(ext) for ext in VIDEO_EXTENSIONS))
-        if not candidates:
-            raise TorrServerError('NO_PLAYABLE_VIDEO_FILE')
-        self._cancelled(cancelled)
-        try:
-            selected = choose_file(candidates)
-        except Exception:
-            raise TorrServerError('FILE_SELECTION_FAILED') from None
-        self._cancelled(cancelled)
-        if selected is None:
-            raise Cancelled('USER_CANCELLED_FILE_CHOICE')
-        if not isinstance(selected, VideoFile) or selected not in candidates:
-            raise TorrServerError('FILE_CHOICE_NOT_FROM_SELECTED_TORRENT')
+        selected = choose_video(files, choose_file, lambda: self._cancelled(cancelled))
         if recheck_files is not None and recheck_files():
             # No file dialog attested this choice. Require the same metadata
             # including its cardinality immediately before returning the URL.

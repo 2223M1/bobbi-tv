@@ -33,3 +33,35 @@ msgstr ""
 msgctxt "#32005"
 msgid "Select Main Feature File (No Auto-Continue)"
 msgstr ""
+
+msgctxt "#32006"
+msgid "Connecting to BT backend"
+msgstr ""
+
+msgctxt "#32007"
+msgid "Reading file list"
+msgstr ""
+
+msgctxt "#32008"
+msgid "Buffering selected file"
+msgstr ""
+
+msgctxt "#32009"
+msgid "Preparing source"
+msgstr ""
+
+msgctxt "#32010"
+msgid "Could not read the BT file list in time. Check seeds or choose another source."
+msgstr ""
+
+msgctxt "#32011"
+msgid "No matching file was confirmed. Check the episode or choose another source."
+msgstr ""
+
+msgctxt "#32012"
+msgid "Buffering timed out. Check seeds or choose another source."
+msgstr ""
+
+msgctxt "#32013"
+msgid "Could not open this file. Check the BT backend or choose another source."
+msgstr ""

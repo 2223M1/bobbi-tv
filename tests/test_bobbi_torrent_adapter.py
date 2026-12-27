@@ -966,3 +966,41 @@ def test_first_buffer_deadline_still_requires_the_user_even_when_extra_prefix_is
     with pytest.raises(BackendError,match='TORRENT_BUFFER_TIMEOUT'):
         resolver._seekable_opening(HASH,row,2,lambda *_:None)
     assert len(prompts)==1 and opened.closed and clock.now==2 and not owner.bindings
+
+
+@pytest.mark.parametrize('case', ['pasted', 'next', 'changed', 'switched'])
+def test_configured_backend_uses_its_own_endpoint_and_exact_stream_id(monkeypatch, case):
+    from bobbi_torrent.stock import ConfiguredMagnet
+    from bobbi_platform.torrserver import TorrServerError, Cancelled
+    calls, state = [], [True]
+    client = ConfiguredMagnet(SimpleNamespace(is_current=lambda: state[0]), config())
+    rows = [dict(FILE, id=1, path='Series.S01E00.mkv'),dict(FILE)]
+    def checked(self, method, path, deadline, active, body=None, **kw):
+        active()
+        calls.append((method,path,body))
+        if path == '/echo':
+            return b'MatriX.144.1'
+        if body['action']=='add':
+            assert body['link']==MAGNET and body['save_to_db'] is False
+            return json.dumps(dict(hash=HASH)).encode()
+        assert body==dict(action='get',hash=HASH)
+        return json.dumps(dict(hash=HASH,file_stats=rows)).encode()
+    monkeypatch.setattr(Backend,'request',checked)
+    def choose(files):
+        if case=='switched':
+            state[0]=False
+        elif case=='changed':
+            rows[1]['path']='Series.S01E03.mkv'
+        return files[1]
+    def run():
+        return client.select_source(HASH,MAGNET,choose,lambda: False,8,
+                                    None if case=='next' else lambda:False)
+    if case in ('changed','switched'):
+        with pytest.raises(Cancelled if case=='switched' else TorrServerError):
+            run()
+    else:
+        result=run()
+        assert result['file_id']==2 and result['file_path']==FILE['path']
+        assert result['url'].startswith('http://127.0.0.1:18090/stream/')
+        assert parse_qs(urlsplit(result['url']).query)=={'index':['2'],'link':[HASH]}
+    assert sum(bool(body and body['action']=='add') for _,_,body in calls)==1

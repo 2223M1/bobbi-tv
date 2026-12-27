@@ -330,17 +330,24 @@ class Resolver:
         owner.active()
         self.phase('selector')
         evidence = 'AUTO_VERIFIED_FILE'
-        try:
-            file = select_file(info, request, info_hash, resolution, owner.protocol)
-        except BackendError as error:
-            choose = getattr(owner, 'choose_file', None)
-            if expected is not None or error.category != 'target_unresolved' or choose is None:
-                raise
+        choose = getattr(owner, 'choose_file', None)
+        file = None
+        explicit = expected is None and choose and getattr(owner, 'force_picker', False)
+        if not explicit:
+            try:
+                file = select_file(info, request, info_hash, resolution, owner.protocol)
+            except BackendError as error:
+                if expected is not None or error.category != 'target_unresolved' or choose is None:
+                    raise
+                unresolved = error
+        else:
+            unresolved = BackendError('TORRENT_EXACT_FILE_UNRESOLVED', 'target_unresolved')
+        if file is None:
             from bobbi_core.file_evidence import PlayOnceAction
             candidates = manual_candidates(info, request, info_hash, resolution, owner.protocol)
             action = PlayOnceAction.for_candidates(candidates)
             if action is PlayOnceAction.NO_MATCH:
-                raise
+                raise unresolved
             file = (candidates[0] if action is PlayOnceAction.USE_SOLE
                     else self.choose_with_status(choose, candidates, info_hash))
             owner.active()

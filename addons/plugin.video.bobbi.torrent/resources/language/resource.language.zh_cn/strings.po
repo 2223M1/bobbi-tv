@@ -33,3 +33,35 @@ msgstr "继续等待"
 msgctxt "#32005"
 msgid "Select Main Feature File (No Auto-Continue)"
 msgstr "请选择正片文件（本次不自动续播）"
+
+msgctxt "#32006"
+msgid "Connecting to BT backend"
+msgstr "正在连接 BT 后台"
+
+msgctxt "#32007"
+msgid "Reading file list"
+msgstr "正在读取文件列表"
+
+msgctxt "#32008"
+msgid "Buffering selected file"
+msgstr "正在缓冲所选文件"
+
+msgctxt "#32009"
+msgid "Preparing source"
+msgstr "正在准备片源"
+
+msgctxt "#32010"
+msgid "Could not read the BT file list in time. Check seeds or choose another source."
+msgstr "未能及时读取 BT 文件列表，请检查做种情况或选择其他片源。"
+
+msgctxt "#32011"
+msgid "No matching file was confirmed. Check the episode or choose another source."
+msgstr "此片源没有可确认的对应文件，请核对集数或选择其他片源。"
+
+msgctxt "#32012"
+msgid "Buffering timed out. Check seeds or choose another source."
+msgstr "所选文件缓冲超时，请检查做种情况或选择其他片源。"
+
+msgctxt "#32013"
+msgid "Could not open this file. Check the BT backend or choose another source."
+msgstr "BT 后台未能打开所选文件，请检查后台连接或选择其他片源。"

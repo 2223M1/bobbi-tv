@@ -10,6 +10,37 @@ _CAPTURE_PREPARED = object()
 _CAPTURE_HOST = object()
 
 
+def resolve_bt_selection(data, call, cancelled, prepared_session, *, choose_file=False):
+    """Consume the adapter URL once. Kodi only receives a resolved playable file."""
+    from bobbi_torrent.entry import resolve_for_stock, failure_log
+    from bobbi_torrent.backend import BackendError
+    from bobbi_platform.i18n import tr
+    from bobbi_platform.playback import UnsupportedPlayback
+    from bobbi_platform.torrserver import Cancelled
+    import xbmc
+
+    try:
+        media = resolve_for_stock(data, call, cancelled, prepared_session, choose_file=choose_file)
+    except BackendError as error:
+        if error.category in ('cancelled', 'aborted', 'superseded'):
+            raise Cancelled('SELECTION_CHANGED') from None
+        xbmc.log(failure_log(error, data['request_id']), xbmc.LOGWARNING)
+        reason = {
+            'metadata_timeout': (32010, '未能及时读取 BT 文件列表，请检查做种情况或选择其他片源。',
+                                 'Could not read the BT file list in time. Check seeds or choose another source.'),
+            'target_unresolved': (32011, '此片源没有可确认的对应文件，请核对集数或选择其他片源。',
+                                  'No matching file was confirmed. Check the episode or choose another source.'),
+            'buffer_timeout': (32012, '所选文件缓冲超时，请检查做种情况或选择其他片源。',
+                               'Buffering timed out. Check seeds or choose another source.'),
+        }.get(error.category, (32013, 'BT 后台未能打开所选文件，请检查后台连接或选择其他片源。',
+                                'Could not open this file. Check the BT backend or choose another source.'))
+        raise UnsupportedPlayback(tr(*reason, addon_id='plugin.video.bobbi.torrent')) from None
+    data.update(media)
+    for flag in ('magnet', 'is_pack', 'is_torrent', 'require_catalog_episode_binding'):
+        data.pop(flag, None)
+    return data
+
+
 class JacktookPLayer:
     """Keep importer compatibility, without pretending native receipt support."""
     def __init__(self, on_started=None, on_error=None, cancel_event=None,
@@ -60,10 +91,7 @@ class JacktookPLayer:
         else:
             call('standard_playback', dict(operation='select', request_id=request, account=account))
         if str(data.get('url', '')).startswith('plugin://plugin.video.bobbi.torrent/'):
-            from bobbi_torrent.entry import resolve_for_stock
-            data.update(resolve_for_stock(data, call, self._cinema_cancel.is_set, self.prepared_session))
-            for flag in ('magnet', 'is_pack', 'is_torrent', 'require_catalog_episode_binding'):
-                data.pop(flag, None)
+            resolve_bt_selection(data, call, self._cinema_cancel.is_set, self.prepared_session)
         if not manual and not data.get('_pan_file'):
             call('standard_playback', dict(operation='subtitle_start', request_id=request,
                                            data=compact_subtitle_data(data)))
