@@ -468,7 +468,8 @@ def validate_layout_and_typography_contracts(root: Path = ROOT) -> list[str]:
         for tex in dialogs_tree.iter('texture')
         if tex.get('diffuse') == 'bobbi/glass/lg-modal-panel.png'
     ]
-    if len(modal_textures) < 3 or any(t != 'bobbi/glass/glass-modal.png' for t in modal_textures):
+    faces = dialogs_tree.findall(".//include[@content='BobbiModalFace']")
+    if len(faces) < 3 or modal_textures != ['bobbi/glass/glass-modal.png']:
         errors.append(f'Includes_Dialogs.xml: every lg-modal-panel texture must be bobbi/glass/glass-modal.png (got {modal_textures})')
 
     # 4. Includes_Views row & grid width contracts
@@ -598,6 +599,9 @@ def validate_glass_tags_and_optin(root: Path = ROOT) -> list[str]:
                     if tex.text.endswith('/lg-barrier-cc-backdrop.png'):
                         if cond != '!$EXP[BobbiGlassCapture]':
                             errors.append(f'{xml_path.name}: cc-backdrop barrier must gate on !$EXP[BobbiGlassCapture]')
+                    elif tex.text == 'bobbi/glass/lg-barrier-modal.png':
+                        if cond != '$EXP[BobbiModalGlass]':
+                            errors.append('Modal capture must respect background video')
                     elif '$EXP[BobbiGlassCapture]' not in cond and not (
                         'Bobbi.Glass.DrawMode' in cond and ',probe)' in cond and ',live)' in cond
                     ):
