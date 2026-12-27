@@ -383,41 +383,41 @@ def installation(host):
 
 
 def pressure(host):
-    # Observe compilation, module execution and eviction through real imports.
-    # No direct access to the plugin's cache implementation.
+    # Stock CPython can read existing valid pyc even with -B. Compiled
+    # modules must have fresh state on each invocation, across profiles.
+    import py_compile
     probes = host.root / 'probes'
     probes.mkdir()
+    names = [f'page_{i}' for i in range(110)]
+    for name in names:
+        path = probes / (name + '.py')
+        path.write_text('rows = []\n')
+        py_compile.compile(str(path), doraise=True,
+                           invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
+
     compiled = []
     def observe(event, args):
         if event == 'compile' and str(args[1]).startswith(str(probes)):
             compiled.append(Path(args[1]).stem)
     sys.addaudithook(observe)
-
-    def load(names):
+    loaders = tuple(sys.meta_path)
+    def load():
         import lib
+        assert tuple(sys.meta_path) == loaders
         lib.__path__.append(str(probes))
         for name in names:
             provider = importlib.import_module('lib.' + name)
             assert provider.rows == []
             provider.rows.append(host.profile)
 
-    names = [f'page_{i}' for i in range(110)]
-    for name in names:
-        (probes / (name + '.py')).write_text('rows = []')
-    host.invoke(MENU, before=lambda: load(names))
-    assert compiled == names
-    compiled.clear()
+    host.invoke(MENU, before=load)
+    assert not compiled
     host.profile = 'B'
-    host.invoke(MENU, before=lambda: load([names[-1], names[0]]))
-    assert compiled == [names[0]]
-
-    heavy = ['first', 'last']
-    for name in heavy:
-        (probes / (name + '.py')).write_text('rows = []\n#' + 'x' * 600000)
-    host.invoke(MENU, before=lambda: load(heavy))
-    compiled.clear()
-    host.invoke(MENU, before=lambda: load(reversed(heavy)))
-    assert compiled == ['first']
+    host.invoke(MENU, before=load)
+    assert not compiled
+    (probes / 'page_0.py').write_text('rows = []\n# changed')
+    host.invoke(MENU, before=load)
+    assert compiled == ['page_0']
 
 
 def search_imports(host):

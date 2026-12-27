@@ -1,3 +1,4 @@
+from __future__ import annotations
 import contextlib
 from copy import deepcopy
 import json

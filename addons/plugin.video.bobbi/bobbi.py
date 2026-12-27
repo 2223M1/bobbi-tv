@@ -1,27 +1,22 @@
 #!/usr/bin/env python3
-"""One Kodi plugin call. Keep the interpreter, retire the application imports."""
-import __future__
-from _thread import allocate_lock
+"""One stock Kodi entry. Python owns bytecode lookup and validation."""
 from importlib import invalidate_caches
-from importlib.machinery import PathFinder, SourceFileLoader
 import os
 import sys
 from types import SimpleNamespace
 
 
-# Kodi runs this file again in the same __main__ dictionary. Keep one small
-# record there. No imported application module or active profile lives in it.
+# Keep cleanup idempotent in test hosts that invoke a script twice. The
+# shipped video plugin runs in its own interpreter (ADR-0005).
 if '_bobbi' not in globals():
-    _bobbi = SimpleNamespace(running=False, installation=None, code={}, lock=allocate_lock(),
-                             libraries={}, history=None, pending=None, shutdown_registered=False)
+    _bobbi = SimpleNamespace(running=False, installation=None, libraries={},
+                             history=None, pending=None, shutdown_registered=False)
 if _bobbi.running:
     raise RuntimeError('Kodi plugin entry already running')
 
 
 _PACKAGES = frozenset(('lib', 'bobbi_core', 'bobbi_platform', 'bobbi_catalog', 'bobbi_mdsub', 'bobbi_phone_l10n'))
 _DEPENDENCIES = frozenset(('requests', 'urllib3', 'certifi', 'chardet', 'idna', 'routing', 'infotagger', 'jurialmunkey'))
-_MAX_MODULES = 96
-_MAX_SOURCE_BYTES = 1024 * 1024
 
 
 def _stamp(path):
@@ -36,44 +31,6 @@ def _library_identity(name):
             return path, _stamp(path)
         except OSError:
             return None
-
-
-class _Source(SourceFileLoader):
-    """Cache only compiled Bobbi source. Execute it in a fresh module each time."""
-
-    @classmethod
-    def find_spec(cls, fullname, path=None, target=None):
-        if fullname.partition('.')[0] not in _PACKAGES:
-            return None
-        spec = PathFinder.find_spec(fullname, path, target)
-        if spec and type(spec.loader) is SourceFileLoader:
-            spec.loader = cls(fullname, spec.origin)
-            spec.loader_state = 'bobbi.plugin'
-        return spec
-
-    def get_code(self, fullname):
-        if fullname in ('lib', 'lib.boot_gate'):
-            # Always consult the currently installed gate before looking up code.
-            return self.source_to_code(self.get_data(self.path), self.path)
-        stamp = _stamp(self.path)
-        with _bobbi.lock:
-            old = _bobbi.code.pop(self.path, None)
-            if old and old[0] == stamp:
-                _bobbi.code[self.path] = old
-                return old[1]
-        # Read the installed source, even if an old .pyc has the same size and
-        # whole-second timestamp. Never write into an installed add-on.
-        # Postpone annotations. typing.List[RequestClass] otherwise pins the
-        # class and its entire module through the interpreter's type cache.
-        flags = 0 if 'vendor' in fullname else __future__.annotations.compiler_flag
-        code = compile(self.get_data(self.path), self.path, 'exec', flags=flags, dont_inherit=True)
-        if stamp[-1] <= _MAX_SOURCE_BYTES:
-            with _bobbi.lock:
-                _bobbi.code[self.path] = stamp, code
-                size = sum(row[0][-1] for row in _bobbi.code.values())
-                while len(_bobbi.code) > _MAX_MODULES or size > _MAX_SOURCE_BYTES:
-                    size -= _bobbi.code.pop(next(iter(_bobbi.code)))[0][-1]
-        return code
 
 
 def prepare_catalog():
@@ -117,6 +74,9 @@ def _shutdown():
 
 def _cleanup_request_state(imports, path):
     _release_resources()
+    gate = sys.modules.get('lib.boot_gate')
+    if gate is not None:
+        vars(gate).pop('plugin_cleanup', None)
 
     # A failed history save belongs to its original profile. Only staged
     # operations survive, never a connection, a callback or old program code.
@@ -168,15 +128,16 @@ def _invoke():
         _bobbi.pending = None
     imports, path, workers = set(sys.modules), sys.path[:], _workers()
     try:
-        if PathFinder in sys.meta_path:
-            sys.meta_path.insert(sys.meta_path.index(PathFinder), _Source)
-        from lib.boot_gate import ready
-        installation = ready()
+        from lib import boot_gate
+        installation = boot_gate.ready()
         if not installation:
             import xbmcgui
             xbmcgui.Dialog().ok('波比 TV', '安装尚未完成，请打开“波比 TV · 开始使用”恢复或重试。')
             raise SystemExit(0)
 
+        # The normal Python loader no longer needs to carry lifecycle
+        # information. This module belongs to this interpreter alone.
+        boot_gate.plugin_cleanup = True
         if installation != _bobbi.installation or any(
             _library_identity(name) != identity for name, identity in _bobbi.libraries.items() if '.' not in name
         ):
@@ -188,7 +149,6 @@ def _invoke():
             if _bobbi.installation is not None:
                 invalidate_caches()
             _bobbi.libraries.clear()
-            _bobbi.code.clear()
             _bobbi.installation = installation
         if _bobbi.history:
             from lib.db.pickle_db import pickle_db
@@ -201,8 +161,6 @@ def _invoke():
         from lib.router import addon_router
         addon_router(prepare_catalog=prepare_catalog)
     finally:
-        if _Source in sys.meta_path:
-            sys.meta_path.remove(_Source)
         if _workers() - workers:
             _bobbi.pending = imports, path, workers
             if not _bobbi.shutdown_registered:

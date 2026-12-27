@@ -1,4 +1,5 @@
 import atexit
+import sys
 import os
 import pickle
 import sqlite3
@@ -900,5 +901,5 @@ class ProfileBoundCacheProxy(_BaseCache):
 
 cache = ProfileBoundCacheProxy()
 # bobbi.py owns one close per invocation. A service closes at interpreter exit.
-if getattr(__spec__, 'loader_state', None) != 'bobbi.plugin':
+if not getattr(sys.modules.get('lib.boot_gate'), 'plugin_cleanup', False):
     atexit.register(cache.close)

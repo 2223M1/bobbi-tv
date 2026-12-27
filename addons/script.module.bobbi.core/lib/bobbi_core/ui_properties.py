@@ -4,6 +4,7 @@ Pure Python contract with zero Kodi/platform/plugin imports. Centralizes the
 canonical Window(10000) property names so plugin, platform, skin, and core
 modules reference one typed source of truth without typo drift.
 """
+from __future__ import annotations
 from .rail_properties import RailProperties
 import json
 from types import MappingProxyType

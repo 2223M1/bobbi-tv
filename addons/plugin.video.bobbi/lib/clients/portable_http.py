@@ -6,6 +6,7 @@ caller stops publishing at cancellation/deadline and never waits indefinitely
 for that worker, so repeated searches cannot create unlimited DNS threads.
 """
 import atexit
+import sys
 import copy
 from hashlib import sha256
 import json
@@ -101,7 +102,7 @@ def _close_all_pools():
             pass
 
 
-if getattr(__spec__, 'loader_state', None) != 'bobbi.plugin':
+if not getattr(sys.modules.get('lib.boot_gate'), 'plugin_cleanup', False):
     atexit.register(_close_all_pools)
 
 

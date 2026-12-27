@@ -4,6 +4,7 @@ Strictly free of Kodi GUI (`xbmc`/`xbmcgui`), database, and runtime service
 imports so every card projection, filter rule, and ordering edge case is
 independently unit-testable in an isolated Python interpreter.
 """
+from __future__ import annotations
 from collections import Counter
 import re
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
