@@ -10,6 +10,7 @@ from .pan_accounts import PanError
 from .pan_tokens import number, text, page_number
 from .plex_metadata import ident as _id, rows as _rows
 from .server_http import PLEX_ACCOUNT, Session, address
+from .server_online import ServerEvent
 
 _LIBRARY = 'com.plexapp.plugins.library'
 
@@ -39,7 +40,7 @@ def _local_page(rows, page, size):
 
 
 def notification(message, user_id):
-    """WS messages invalidate existing rows only. Never treat them as progress."""
+    """Only a fully processed PMS item is eligible for directory verification."""
     envelope = message.get('NotificationContainer') if type(message) is dict else None
     if type(envelope) is not dict:
         return None
@@ -49,7 +50,7 @@ def notification(message, user_id):
     if not field:
         return None
     try:
-        items, removed = [], False
+        items, processed, removed = [], set(), False
         for row in _rows(envelope, field, 64):
             user = row.get('userID', row.get('userId'))
             if user is not None and str(user) != user_id:
@@ -63,11 +64,16 @@ def notification(message, user_id):
             ident = _id(row.get('ratingKey', row.get('itemID')))
             if ident not in items:
                 items.append(ident)
+            if kind == 'timeline' and state == 5 and row.get('type') in (None, 1, 4, 'movie', 'episode'):
+                processed.add(ident)
         if items:
             # A deletion never authorizes an index fetch. A mixed frame can
             # still invalidate the view and leave fresh reads to the user.
-            change = 'LibraryRemoved' if removed else 'LibraryChanged'
-            return ('UserDataChanged' if kind == 'playing' else change), items[:32]
+            if kind == 'playing' or removed:
+                return ServerEvent('UserDataChanged' if kind == 'playing' else 'LibraryRemoved', tuple(items[:32]))
+            positive = tuple(items[:16])
+            return ServerEvent('LibraryChanged', tuple(items[:32]), positive,
+                               tuple(item for item in positive if item in processed))
     except PanError:
         return None
 
@@ -132,6 +138,10 @@ class Client:
         if (len(rows) != 1 or _id(rows[0].get('ratingKey')) != entry or not self._local(rows[0])
                 or value.get('identifier', _LIBRARY) != _LIBRARY):
             raise PanError('PAN_FILE_CHANGED')
+        if value.get('librarySectionID') is not None:
+            section = _id(value['librarySectionID'])
+            if _id(rows[0].setdefault('librarySectionID', section)) != section:
+                raise PanError('PAN_FILE_CHANGED')
         return rows[0]
 
     def _item(self, entry):
@@ -140,8 +150,29 @@ class Client:
             raise PanError('PAN_MEDIA_UNSUPPORTED')
         return result
 
-    def _files(self, entry, descriptions=None, progress=None):
+    @staticmethod
+    def _parents(item):
+        kind = item.get('type')
+        if kind not in ('movie', 'episode'):
+            return
+        yield 'root'
+        yield 'item:' + _id(item['ratingKey'])
+        if item.get('librarySectionID') is None:
+            return
+        section = _id(item['librarySectionID'])
+        if kind == 'movie':
+            yield 'section:' + section + ':movie'
+        else:
+            yield 'section:' + section + ':show'
+            if item.get('grandparentRatingKey'):
+                yield 'show:' + section + ':' + _id(item['grandparentRatingKey'])
+            if item.get('parentRatingKey'):
+                yield 'season:' + section + ':' + _id(item['parentRatingKey'])
+
+    def _files(self, entry, descriptions=None, progress=None, *, parents=None):
         item = self._metadata(entry)
+        if parents is not None:
+            parents.update(self._parents(item))
         if progress is not None:
             from .server_progress import item_progress
             progress.update(item_progress('plex', entry, item))
@@ -324,7 +355,12 @@ class Client:
         if re.fullmatch(r'item:[A-Za-z0-9_-]{1,128}', parent):
             operation = getattr(self.session, 'operation', None)
             descriptions = {} if operation is not None and operation.kind == 'scan' else None
-            result = _local_page([row for row, _ in self._files(parent[5:], descriptions)], page, size)
+            requested = getattr(operation, 'server_roots', ()) if descriptions is not None else ()
+            parents = set() if requested else None
+            files = self._files(parent[5:], descriptions, parents=parents)
+            result = _local_page([row for row, _ in files], page, size)
+            if requested:
+                result['catalog_parents'] = tuple(sorted(parents.intersection(requested)))
             if descriptions is not None:
                 result['catalog_descriptions'] = {row['file_id']: descriptions[row['file_id']] for row in result['items']}
             return result

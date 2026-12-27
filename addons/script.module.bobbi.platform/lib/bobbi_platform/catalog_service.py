@@ -73,8 +73,8 @@ class CatalogService:
         self.mounted = MountedCatalog(self)
         self.updates = ServerUpdates(self)
 
-    def observe_server(self, source_id, generation, item_ids):
-        return self.updates.observe(source_id, generation, item_ids)
+    def observe_server(self, source_id, generation, item_ids, added=()):
+        return self.updates.observe(source_id, generation, item_ids, added)
 
     def _registry(self):
         return self.registry.open()

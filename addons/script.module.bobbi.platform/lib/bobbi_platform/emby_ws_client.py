@@ -22,7 +22,6 @@ import time
 from urllib.parse import urlsplit
 
 from bobbi_core.bounded_http import AttemptHandle, open_connection
-from bobbi_core.server_ref import identifier
 from bobbi_core.library_contract import MAX_SOURCES
 from .pan_accounts import PanError
 from .server_online import protocol
@@ -496,53 +495,12 @@ class EmbyInvalidationHub:
 
     def _ingest(self, source_id, generation, expected_user_id, msg, provider):
         """Invalidate views immediately. Never delete or write a catalogue row from a frame."""
-        if provider == 'plex':
-            from .server_plex import notification
-            hint = notification(msg, expected_user_id)
-            if hint is None:
-                return False
-            kind, ids = hint
-            changes = ids if kind == 'LibraryChanged' else ()
-        else:
-            kind = msg.get('MessageType')
-            data = msg.get('Data')
-            if not isinstance(data, dict):
-                return False
-            user_id = data.get('UserId')
-            if user_id != expected_user_id and (user_id is not None or kind == 'UserDataChanged'):
-                if provider != 'jellyfin' or not isinstance(user_id, str):
-                    return False
-                from uuid import UUID
-                try:
-                    if UUID(user_id) != UUID(expected_user_id):
-                        return False
-                except ValueError:
-                    return False
-            changes = ()
-            if kind == 'UserDataChanged':
-                rows = data.get('UserDataList')
-                ids = [row.get('ItemId') for row in rows[:32] if isinstance(row, dict)] if isinstance(rows, list) else []
-            elif kind in ('LibraryChanged', 'SeriesTimerCreated', 'RefreshProgress'):
-                def values(key):
-                    raw = data.get(key)
-                    return raw[:16] if isinstance(raw, list) else []
-                changes = values('ItemsAdded') + values('ItemsUpdated')
-                ids = changes + values('ItemsRemoved')
-            else:
-                return False
-
-        def valid(items):
-            for value in items:
-                try:
-                    yield identifier(str(value) if type(value) is int else value)
-                except ValueError:
-                    continue
-
-        self.notify_event(source_id, generation, item_ids=tuple(valid(ids)), kind=kind)
-        if changes and self._observe_server is not None:
-            positive = tuple(dict.fromkeys(valid(changes)))[:16]
-            if positive:
-                self._observe_server(source_id, generation, positive)
+        event = protocol(provider).notification(msg, expected_user_id)
+        if event is None:
+            return False
+        self.notify_event(source_id, generation, item_ids=event.items, kind=event.kind)
+        if event.refresh and self._observe_server is not None:
+            self._observe_server(source_id, generation, event.refresh, event.added)
         return True
 
     def retain_ws_listeners(self, active: set[tuple[str, str]]) -> None:

@@ -221,7 +221,7 @@ def test_two_users_share_one_socket_worker_and_only_positive_index_hints(plugin,
         assert hub.snapshot(*a)['revision'] == start[0] and not hints
         env.srv.push_ws_json({'MessageType': 'LibraryChanged', 'Data': {'ItemsUpdated': ['abc'], 'ItemsRemoved': ['def']}})
         wait_for(lambda: len(hints) == 2)
-        assert set(hints) == {(*a, ('abc',)), (*b, ('abc',))}
+        assert set(hints) == {(*a, ('abc',), ()), (*b, ('abc',), ())}
         assert len({entry[1] for entry in hub._ws_workers.values()}) == 1
         assert any(count == 2 and timeout >= 1 for count, timeout in waits)
         hub.retain_ws_listeners({b})

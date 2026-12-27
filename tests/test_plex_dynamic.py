@@ -238,7 +238,7 @@ def test_notifications_fall_back_after_404_and_invalidate_on_the_shared_socket(t
         while not changed and time.monotonic() < deadline:
             time.sleep(.01)
     assert [p for _, p, *_ in pms.calls] == ['/:/websockets/notifications', '/:/websocket/notifications']
-    assert changed == [(pms.source.id, pms.generation, ('42',))]
+    assert changed == [(pms.source.id, pms.generation, ('42',), ('42',))]
     assert not pms.writes
 
 
@@ -460,13 +460,13 @@ def test_notifications_are_invalidations_only_and_avoid_playing_chatter():
     def event(state, user='7'):
         return dict(NotificationContainer=dict(type='playing',
             PlaySessionStateNotification=[dict(ratingKey='42', userID=user, state=state)]))
-    assert notification(event('paused'), '7') == ('UserDataChanged', ['42'])
+    assert notification(event('paused'), '7') == ('UserDataChanged', ('42',), (), ())
     assert notification(event('stopped', '8'), '7') is None
     assert notification(event('playing'), '7') is None
     assert notification(dict(NotificationContainer=dict(type='timeline',
-        TimelineEntry=[dict(itemID=9, state=5), dict(itemID=9, state=9)])), '7') == ('LibraryRemoved', ['9'])
+        TimelineEntry=[dict(itemID=9, state=5), dict(itemID=9, state=9)])), '7') == ('LibraryRemoved', ('9',), (), ())
     assert notification(dict(NotificationContainer=dict(type='timeline',
-        TimelineEntry=[dict(itemID=9, state=5)])), '7') == ('LibraryChanged', ['9'])
+        TimelineEntry=[dict(itemID=9, state=5)])), '7') == ('LibraryChanged', ('9',), ('9',), ('9',))
     assert notification(dict(NotificationContainer=dict(type='timeline',
         TimelineEntry=[dict(itemID='bad/id', state=5)])), '7') is None
 

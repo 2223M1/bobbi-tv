@@ -1,4 +1,5 @@
 """A profile-bound stock Kodi host. HTTP workers submit bounded requests to the playback owner."""
+from collections import deque
 from pathlib import Path
 from queue import Empty, Full, Queue
 from threading import Event, Lock, Thread
@@ -64,6 +65,7 @@ class Host:
         self.shared_directory = None
         self.catalog = None  # Opt-in personal directory index; no startup IO.
         self.catalog_open = Lock()
+        self.server_inbox, self.index_worker = deque(maxlen=64), None
         self.playback_accounts = None
         self.pan_unsubscribe = lambda: None
         self.owner = self.preparation = None
@@ -215,13 +217,20 @@ class Host:
                 self.playback_observers.append(self.emby_sessions.on_playback_event)
             return self.emby_invalidation, self.emby_sessions
 
-    def _observe_server(self, source_id, generation, item_ids):
-        """A push is only a refresh hint. Never create an index just for online browsing."""
-        if self.stopping.is_set() or not self.check_profile():
-            return
-        if self.catalog is None and not (self.root / 'media-index.sqlite3').is_file():
-            return
-        self._catalog().observe_server(source_id, generation, item_ids)
+    def _observe_server(self, source_id, generation, item_ids, added=()):
+        """The socket reader must never open SQLite or wait for a scanner."""
+        if not self.stopping.is_set():
+            self.server_inbox.append((source_id, generation, item_ids, added))
+
+    def _open_existing_index(self):
+        from sqlite3 import Error as SQLiteError
+        try:
+            if self.check_profile() and (self.root / 'media-index.sqlite3').is_file():
+                self._catalog()  # An existing index may need a first-use migration.
+            else:
+                self.server_inbox.clear()
+        except (OSError, ValueError, RuntimeError, SQLiteError):
+            self.server_inbox.clear()
 
     def emby_widget_sources(self):
         """Worker-only snapshot. Never expose credentials to the widget, even transiently."""
@@ -861,8 +870,13 @@ class Host:
             except Exception:
                 self.idle = False
             self.idle_check = now + (1.0 if (self.idle and not getattr(self, 'playing', True)) else .5)
-            if getattr(self, 'catalog', None) is not None and not getattr(self, 'playing', True):
-                self.catalog.updates.flush()
+            if not getattr(self, 'playing', True):
+                inbox = getattr(self, 'server_inbox', None)
+                if getattr(self, 'catalog', None) is not None:
+                    self.catalog.updates.flush(inbox)
+                elif inbox and not self.stopping.is_set() and not (self.index_worker and self.index_worker.is_alive()):
+                    self.index_worker = Thread(target=self._open_existing_index, name='bobbi-catalog-open', daemon=True)
+                    self.index_worker.start()
         # Idle observation also throttles preparation when no catalogue runs.
         if self.refresh is None:
             return
@@ -974,6 +988,7 @@ class Host:
         if engine is not None:
             drain(engine.close, 'ENGINE')
         for label, worker in (('ENGINE_WORKER', self.engine_worker), ('CATALOG_WORKER', self.refresh_worker),
+                              ('INDEX_WORKER', getattr(self, 'index_worker', None)),
                               ('DIAGNOSTIC_WORKER', self.diagnostic_worker)):
             if worker is not None:
                 drain(worker.join, label)

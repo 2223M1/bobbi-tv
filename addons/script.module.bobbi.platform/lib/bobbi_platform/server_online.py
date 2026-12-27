@@ -1,10 +1,16 @@
 """Online server selection. No scan, account switch or retained credentials."""
+from collections import namedtuple
 import re
 from urllib.parse import urlencode
 
 from bobbi_core.library_contract import LibraryError
 from bobbi_core.server_ref import PROVIDERS
 from .pan_accounts import PanError
+
+
+# Only 'added' IDs can trigger an authenticated membership check. Frames
+# never contain authoritative filenames, directory membership or progress.
+ServerEvent = namedtuple('ServerEvent', 'kind items refresh added', defaults=((), ()))
 
 
 class MediaBrowser:
@@ -42,6 +48,15 @@ class MediaBrowser:
     def socket_paths(cls, source_id):
         return (cls.socket_path + '?' + urlencode({'deviceId': 'bobbitv-' + source_id[:16]}),)
 
+    @classmethod
+    def notification(cls, message, expected_user):
+        from .server_emby import notification
+        return notification(message, expected_user, cls.same_user)
+
+    @staticmethod
+    def same_user(left, right):
+        return left == right
+
     @staticmethod
     def primary_info(client, item):
         return client.session.request('/Users/' + client.saved['user_id'] + '/Items/' + item,
@@ -62,6 +77,18 @@ class MediaBrowser:
 class Jellyfin(MediaBrowser):
     socket_path = '/socket'
     account_header = 'Authorization'
+
+    @staticmethod
+    def same_user(left, right):
+        if left == right:
+            return True
+        if type(left) is not str or type(right) is not str:
+            return False
+        from uuid import UUID
+        try:
+            return UUID(left) == UUID(right)
+        except ValueError:
+            return False
 
     @classmethod
     def headers(cls, secret, device):
@@ -104,6 +131,11 @@ class Plex:
     @staticmethod
     def socket_paths(source_id):
         return ('/:/websockets/notifications', '/:/websocket/notifications')
+
+    @staticmethod
+    def notification(message, expected_user):
+        from .server_plex import notification
+        return notification(message, expected_user)
 
     @staticmethod
     def primary_info(client, item):

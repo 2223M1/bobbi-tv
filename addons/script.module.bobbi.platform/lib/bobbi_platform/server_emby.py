@@ -11,6 +11,41 @@ from bobbi_core.server_description import observed
 from .pan_accounts import PanError
 from .pan_tokens import number, text, page_number
 from .server_http import ReplyTooLarge, Session, address, at_origin, token
+from .server_online import ServerEvent
+
+
+def notification(message, expected_user, same_user):
+    kind, data = message.get('MessageType'), message.get('Data')
+    if type(data) is not dict:
+        return None
+    if (kind == 'UserDataChanged' or data.get('UserId') is not None) and not same_user(data.get('UserId'), expected_user):
+        return None
+
+    def ids(values):
+        result = {}
+        for value in values:
+            try:
+                result[identifier(str(value) if type(value) is int else value)] = None
+            except ValueError:
+                continue
+        return tuple(result)
+
+    if kind == 'UserDataChanged':
+        rows = data.get('UserDataList')
+        rows = rows[:32] if type(rows) is list else []
+        return ServerEvent(kind, ids(row.get('ItemId') for row in rows if type(row) is dict))
+    if kind not in ('LibraryChanged', 'SeriesTimerCreated', 'RefreshProgress'):
+        return None
+
+    def values(key):
+        rows = data.get(key)
+        return ids(rows[:16]) if type(rows) is list else ()
+
+    added, updated, removed = values('ItemsAdded'), values('ItemsUpdated'), values('ItemsRemoved')
+    items = tuple(dict.fromkeys(added + updated + removed))
+    positive = tuple(item for item in items if item not in removed)[:16]
+    incoming = tuple(item for item in positive if item in added) if kind == 'LibraryChanged' else ()
+    return ServerEvent(kind, items, positive, incoming)
 
 
 def authenticate(location, username, password, device_id, *, provider='emby'):
@@ -298,6 +333,26 @@ class Client:
             raise PanError('PAN_REPLY_INVALID')
         return rows, total
 
+    def _verified_roots(self, item, requested):
+        """The authenticated item identifies a direct parent. Only ask for ancestors when needed."""
+        if (item.get('Type') not in ('Movie', 'Episode') or item.get('IsFolder')
+                or item.get('ServerId', self.saved['server_id']) != self.saved['server_id']):
+            return ()
+        parents = {'root', 'item:' + _id(item['Id'])}
+        for key in ('ParentId', 'SeasonId', 'SeriesId'):
+            if item.get(key):
+                parents.add('folder:' + _id(item[key]))
+        folders = {key for key in requested if key.startswith('folder:')}
+        if folders and not parents.intersection(requested):
+            rows = self.session.request('/Items/' + _id(item['Id']) + '/Ancestors',
+                                        query={'UserId': self.saved['user_id']})
+            if type(rows) is list and len(rows) <= 32:
+                for row in rows:
+                    if (type(row) is dict and row.get('IsFolder') is True
+                            and row.get('ServerId', self.saved['server_id']) == self.saved['server_id']):
+                        parents.add('folder:' + _id(row.get('Id')))
+        return tuple(sorted(parents.intersection(requested)))
+
     def list_files(self, parent='root', page=1, size=10):
         page_number(page, size)
         self._identity(user_scoped_read=True)
@@ -355,6 +410,9 @@ class Client:
                 series_title=item.get('SeriesName'), season=item.get('ParentIndexNumber'),
                 episode=item.get('IndexNumber'), ids=ids, series_tmdb=series[1] if series else None)
             result['catalog_descriptions'] = {row['file_id']: description for row in items}
+            requested = getattr(operation, 'server_roots', ())
+            if requested:
+                result['catalog_parents'] = self._verified_roots(item, requested)
         return result
 
     def _playback_source(self, entry, mid, *, is_playback=False):

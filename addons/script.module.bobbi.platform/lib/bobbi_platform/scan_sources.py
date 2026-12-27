@@ -131,7 +131,9 @@ class NativePort:
         return dict(items=entries, signature=tuple((r.get('file_id'), r.get('directory')) for r in rows),
                     has_more=has_more, next_cursor=result.get('next_cursor'),
                     excluded_versions=bool(result.get('excluded_versions')),
-                    declared_total=declared_total)
+                    declared_total=declared_total,
+                    **({'catalog_parents': result.get('catalog_parents', ())}
+                       if getattr(operation, 'server_roots', ()) else {}))
 
 
 class MountedPort:

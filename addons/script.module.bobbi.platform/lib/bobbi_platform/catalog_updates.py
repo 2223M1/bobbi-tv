@@ -14,36 +14,51 @@ class ServerUpdates:
         self.owner = owner
         self.pending = OrderedDict()
 
-    def observe(self, source_id, generation, item_ids):
-        owner = self.owner
+    def _queue(self, source_id, generation, item_ids, added):
         if not isinstance(item_ids, (tuple, list)) or not 1 <= len(item_ids) <= 16:
             return False
         try:
             identifier(source_id)
             identifier(generation, 64)
             items = tuple(server_item(item) for item in item_ids)
-        except ValueError:
+            if not isinstance(added, (tuple, list)) or len(added) > 16 or not set(added).issubset(items):
+                return False
+        except (TypeError, ValueError):
             return False
+        for item in items:
+            key = source_id, generation, item
+            self.pending[key] = item in added or self.pending.get(key, False)
+            self.pending.move_to_end(key)
+        while len(self.pending) > 64:
+            self.pending.popitem(last=False)
+        return True
+
+    def observe(self, source_id, generation, item_ids, added=()):
+        owner = self.owner
         with owner.lock:
             if owner.stop.is_set() or owner.profile_revoked.is_set():
                 return False
-            self.pending.update(((source_id, generation, item), None) for item in items)
-            while len(self.pending) > 64:
-                self.pending.popitem(last=False)
+            if not self._queue(source_id, generation, item_ids, added):
+                return False
         self.flush()
         return True
 
-    def flush(self):
+    def flush(self, inbox=None):
         """An idle Host tick only admits pending work. No polling thread or IO."""
         owner = self.owner
-        if not self.pending or owner.playing() or not owner.lock.acquire(blocking=False):
+        if not (inbox or self.pending) or owner.playing() or not owner.lock.acquire(blocking=False):
             return
         try:
-            if (not self.pending or owner.stop.is_set() or owner.profile_revoked.is_set()
-                    or owner.worker and owner.worker.is_alive()):
+            if owner.stop.is_set() or owner.profile_revoked.is_set():
+                return
+            if inbox:
+                for _ in range(len(inbox)):
+                    self._queue(*inbox.popleft())
+            if not self.pending or owner.worker and owner.worker.is_alive():
                 return
             source, generation, _ = next(iter(self.pending))
-            items = tuple(item for sid, rev, item in self.pending if (sid, rev) == (source, generation))[:16]
+            keys = [key for key in self.pending if key[:2] == (source, generation)][:16]
+            items = {key[2]: self.pending[key] for key in keys}
             owner.task, owner.cancel_event = None, Event()
             owner.worker = Thread(target=self._run, args=(owner, source, generation, items),
                                   daemon=True, name='bobbi-catalog-update')
@@ -73,13 +88,27 @@ class ServerUpdates:
                     return
 
                 def registered(registry):
-                    return [row['id'] for row in registry.directories()
-                            if (row['provider'], row['account_id']) == (provider, expected['account_id'])]
+                    return {row['id']: row['parent'] for row in registry.directories()
+                            if (row['provider'], row['account_id']) == (provider, expected['account_id'])}
 
-                known = owner.index.indexed_server_items(expected, registered(store),
-                                                         source.metadata['server_id'], items)
-            if not known:
+                directories = registered(store)
+                server_id = source.metadata['server_id']
+                known = owner.index.indexed_server_items(expected, directories, server_id, items)
+                completed = owner.index.completed_server_scans(expected, directories) if any(items.values()) else {}
+            roots = {directories[key] for key in completed}
+            broad = any(not parent.startswith('item:') for parent in roots)
+            eligible = tuple(item for item, added in items.items()
+                             if item in known or added and (broad or 'item:' + item in roots))
+            if not eligible:
                 return
+
+            def postpone(offset):
+                if not owner.playing():
+                    return False
+                rest = eligible[offset:]
+                owner.observe_server(source_id, generation, rest, tuple(i for i in rest if items[i]))
+                return True
+
             port = NativePort(owner.pans)
             with owner.pans.scan_operation(expected, max_pages=16, max_items=320,
                                            max_requests=48, seconds=20) as operation:
@@ -87,26 +116,37 @@ class ServerUpdates:
                     if owner.stop.is_set():
                         return
                     owner.operation = operation
-                for offset, item in enumerate(known):
+                for offset, item in enumerate(eligible):
+                    operation.server_roots = roots if items[item] else ()
                     page = 1
                     while True:
                         owner._profile()
-                        if owner.playing():
-                            owner.observe_server(source_id, generation, known[offset:])
+                        if postpone(offset):
                             return
                         operation.check()
-                        result = port.page(operation, expected, 'item:' + item, page, None)
+                        try:
+                            result = port.page(operation, expected, 'item:' + item, page, None)
+                        except ValueError as error:
+                            if str(error) not in ('PAN_SERVER_NOT_FOUND', 'PAN_FILE_CHANGED', 'PAN_MEDIA_UNSUPPORTED'):
+                                raise
+                            break  # A pushed folder or a vanished item cannot hide a sibling.
                         owner._profile()
-                        if owner.playing():
-                            owner.observe_server(source_id, generation, known[offset:])
+                        if postpone(offset):
                             return
+
+                        def publish(current):
+                            active = registered(current)
+                            parents = result.get('catalog_parents', ()) if items[item] else ()
+                            admitted = {key: task for key, task in completed.items()
+                                        if active.get(key) == directories[key] and directories[key] in parents}
+                            owner.index.refresh_server(expected, active, item, result['items'],
+                                                       server_id=server_id, admitted=admitted)
+
                         with owner.lock:
                             owner._live_profile()
                             if owner.stop.is_set() or operation.cancelled.is_set():
                                 return
-                            owner.pans.servers.run_in_registry(expected, lambda current:
-                                owner.index.refresh_server(expected, registered(current), item, result['items']),
-                                read_only=True)
+                            owner.pans.servers.run_in_registry(expected, publish, read_only=True)
                         if not result['has_more'] or not result['items']:
                             break
                         page += 1

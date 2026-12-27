@@ -1,12 +1,15 @@
 """A server notification reuses verified scan access. Only the wire is simulated."""
+from collections import deque
 from contextlib import closing
 from dataclasses import replace
+import json
 from threading import Event
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
+from bobbi_platform.emby_ws_client import EmbyInvalidationHub
 from bobbi_platform.host import Host
 from bobbi_platform.libraries import Registry
 from bobbi_platform.scan_sources import NativePort
@@ -156,3 +159,152 @@ def test_late_reply_cannot_overwrite_a_correction_or_publish_into_a_revoked_owne
         assert record['candidates'][-1]['description']['title'] == 'Changed source'
     else:
         assert authority(scene.index) == before
+
+
+def new_film(scene, *, registered=True, nested=False):
+    """Only the wire changes. Scan one real directory, then announce a second movie."""
+    plex = scene.provider == 'plex'
+    parent = 'section:1:movie' if plex else 'folder:library1'
+    with closing(Registry(scene.root / 'libraries.sqlite3')) as store:
+        scene.directory = store.save_directory('Films', scene.expected, parent)
+    item = '10' if plex else 'item2'
+    path = '/library/metadata/10' if plex else '/Users/user1/Items/item2'
+    request = scene.wire.request
+
+    def respond(endpoint, **kwargs):
+        if endpoint not in (path, '/Items/item2/Ancestors'):
+            return request(endpoint, **kwargs)
+        scene.wire.calls.append((endpoint, kwargs))
+        scene.wire.operation.consume_request()
+        if plex:
+            part = dict(id='789', key='/library/parts/789/7/file.mkv', size=20, file='/video/Film.mkv')
+            row = dict(ratingKey=item, type='movie', title='New Movie', year=2024,
+                       Media=[dict(id='17', Part=[part])], Guid=[dict(id='tmdb://70')])
+            return dict(MediaContainer=dict(librarySectionID=1 if registered else 2, Metadata=[row]))
+        if endpoint.endswith('/Ancestors'):
+            assert kwargs['query'] == {'UserId': 'user1'}
+            return [dict(IsFolder=True, Id='library1' if registered else 'library2', ServerId='server1')]
+        parent_id = 'nested' if nested else 'library1' if registered else 'library2'
+        return dict(Id=item, ParentId=parent_id, Type='Movie', Name='New Movie', ProductionYear=2024,
+                    MediaSources=[dict(Id='v2', Protocol='File', Path='/video/Film.mkv', Size=20)],
+                    ProviderIds=dict(Tmdb='70'))
+
+    scene.wire.request = respond
+    return item, path
+
+
+def push(scene, item, *, kind='add', listener=None):
+    account = scene.expected
+    if scene.provider == 'plex':
+        user = '77'
+        frame = dict(NotificationContainer=dict(type='timeline', TimelineEntry=[
+            dict(itemID=item, state={'add': 5, 'update': 1, 'remove': 9}[kind], type=1)]))
+    else:
+        user = 'user1'
+        field = {'add': 'ItemsAdded', 'update': 'ItemsUpdated', 'remove': 'ItemsRemoved'}[kind]
+        frame = dict(MessageType='LibraryChanged', Data={field: [item], 'UserId': user})
+    with closing(EmbyInvalidationHub(scene.root, observe_server=listener or scene.service.observe_server)) as hub:
+        assert hub.ingest_ws_message(account['source_id'], account['generation'], user,
+                                     json.dumps(frame), provider=scene.provider)
+
+
+def test_added_movie_requires_a_complete_registered_scan_and_fresh_server_proof(scene):
+    item, path = new_film(scene, nested=True)
+    push(scene, item)
+    drain(scene)
+    assert not any(endpoint == path for endpoint, _ in scene.wire.calls)
+    scan(scene)
+    jobs = scene.index.jobs(scene.expected)
+    before = scene.index.scope_revision(scene.expected)
+    push(scene, item, kind='update')
+    drain(scene)
+    assert all(endpoint != path for endpoint, _ in scene.wire.calls)
+    push(scene, item)
+    drain(scene)
+    cards = scene.service.dispatch('catalog_wall', {})['items']
+    assert {card['metadata_key'] for card in cards} == {'tmdb:movie:42', 'tmdb:movie:70'}
+    assert scene.index.scope_revision(scene.expected) == before + 1
+    assert scene.index.jobs(scene.expected) == jobs
+    assert not scene.pans.play_tickets
+    after = authority(scene.index)
+    push(scene, item)
+    drain(scene)
+    count = len(scene.wire.calls)
+    push(scene, item, kind='remove')
+    assert authority(scene.index) == after and len(scene.wire.calls) == count
+    assert scene.index.scope_revision(scene.expected) == before + 1
+    scan(scene)  # A complete traversal is still allowed to withdraw it.
+    assert len(scene.service.dispatch('catalog_wall', {})['items']) == 1
+
+
+@pytest.mark.parametrize('reason', ['other_library', 'removed', 'late_profile', 'late_reset'])
+def test_added_movie_cannot_escape_directory_and_profile_fences(scene, reason, monkeypatch):
+    item, path = new_film(scene, registered=reason != 'other_library')
+    scan(scene)
+    before = authority(scene.index)
+    original = NativePort.page
+
+    def change(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if reason == 'late_profile':
+            scene.active[0] = False
+        elif reason in ('removed', 'late_reset'):
+            with closing(Registry(scene.root / 'libraries.sqlite3')) as store:
+                if reason == 'removed':
+                    store.remove_directory(scene.directory['id'])
+                else:
+                    source = store.get(scene.expected['source_id'])
+                    store.save(replace(source, name='Different'))
+                    store.save(source)
+        return result
+
+    monkeypatch.setattr(NativePort, 'page', change)
+    push(scene, item)
+    drain(scene)
+    assert any(endpoint == path for endpoint, _ in scene.wire.calls)
+    assert authority(scene.index) == before
+
+
+def test_listener_only_queues_events_while_playing_and_coalesces_into_one_lookup(scene):
+    item, path = new_film(scene)
+    scan(scene)
+    host = SimpleNamespace(stopping=Event(), server_inbox=deque(maxlen=64), catalog=scene.service,
+                           playing=True, idle_probe=lambda: True, idle_check=0, refresh=None, idle=False)
+    scene.service.playing = lambda: host.playing
+    for kind in ('add', 'update', 'add', 'update'):
+        push(scene, item, kind=kind, listener=lambda *args: Host._observe_server(host, *args))
+    Host._tick_catalog(host)
+    assert len(host.server_inbox) == 4 and not any(endpoint == path for endpoint, _ in scene.wire.calls)
+    host.playing, host.idle_check = False, 0
+    Host._tick_catalog(host)
+    drain(scene)
+    assert not host.server_inbox
+    assert sum(endpoint == path for endpoint, _ in scene.wire.calls) == 1
+    assert len(scene.service.dispatch('catalog_wall', {})['items']) == 2
+
+
+def test_cold_notification_cannot_create_an_index_or_block_the_socket_reader(tmp_path):
+    host = Host(tmp_path)
+    try:
+        host.idle_probe = lambda: True
+        host.playing = False
+        host._observe_server('a'*32, 'b'*64, ('x',), ('x',))
+        assert host.index_worker is None
+        host._tick_catalog()
+        host.index_worker.join(2)
+        assert not host.index_worker.is_alive() and not host.server_inbox
+        assert host.catalog is None and not (tmp_path / 'media-index.sqlite3').exists()
+    finally:
+        host.close()
+
+
+@pytest.mark.parametrize('provider', ['emby', 'jellyfin'])
+def test_only_a_bound_positive_event_can_admit_a_new_item(tmp_path, provider):
+    observed = []
+    with closing(EmbyInvalidationHub(tmp_path, observe_server=lambda *args: observed.append(args))) as hub:
+        def send(data):
+            raw = json.dumps(dict(MessageType='LibraryChanged', Data=data))
+            return hub.ingest_ws_message('a'*32, 'b'*64, 'user1', raw, provider=provider)
+        assert not send(dict(UserId='user2', ItemsAdded=['x']))
+        assert send(dict(ItemsAdded=['removed', 'a', 'a', '../path'], ItemsUpdated=['b'], ItemsRemoved=['removed']))
+        assert observed == [('a'*32, 'b'*64, ('a', 'b'), ('a',))]

@@ -960,8 +960,48 @@ class MediaIndex:
             found = {keys[row[0]] for row in rows}
             return tuple(item for item in item_ids if item in found)
 
-    def refresh_server(self, expected, sources, item, rows):
-        """Publish a bounded positive observation, never a membership or completion."""
+    def completed_server_scans(self, expected, sources):
+        """The most recent scan must be complete under this exact credential epoch."""
+        if not sources:
+            return {}
+        with self.lock:
+            rows = self.db.execute(
+                'SELECT j.source,j.id,j.scope,j.state FROM scans j '
+                'JOIN catalog_sources s ON s.source=j.source AND s.active=1 '
+                'WHERE j.provider=? AND j.account=? ORDER BY j.rowid DESC LIMIT ?',
+                (expected['provider'], expected['account_id'], MAX_JOBS))
+            latest = {}
+            for source, task, saved, state in rows:
+                if source in sources and source not in latest:
+                    latest[source] = task if state == 'completed' and json.loads(saved) == expected else None
+            return {key: task for key, task in latest.items() if task}
+
+    def _native_object(self, ref):
+        previous = self.db.execute('SELECT ref FROM objects WHERE id=?', (ref['id'],)).fetchone()
+        changed = previous is None or json.loads(previous[0]) != ref
+        if changed:
+            self.db.execute('INSERT INTO objects VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET ref=excluded.ref',
+                (ref['id'], ref['provider'], ref['account_id'], encode(ref)))
+        return previous, changed
+
+    def _record_member(self, source, file, generation):
+        previous = self.db.execute('SELECT generation,available FROM memberships WHERE source=? AND file=?',
+                                   (source, file)).fetchone()
+        discovered = previous is None or previous[0] != generation
+        available = previous is None or not previous['available']
+        if discovered or available:
+            self.db.execute('INSERT INTO memberships VALUES(?,?,?,1) ON CONFLICT(source,file) DO UPDATE '
+                            'SET generation=excluded.generation,available=1', (source, file, generation))
+        return discovered, available
+
+    def _project_file(self, file):
+        now = self.now()
+        self.db.execute('INSERT INTO object_times VALUES(?,?,?) ON CONFLICT(file) DO UPDATE SET updated=excluded.updated',
+                        (file, now, now))
+        catalog_query.project(self.db, file)
+
+    def refresh_server(self, expected, sources, item, rows, *, server_id=None, admitted=None):
+        """Publish verified observations. A push cannot withdraw a file or complete a scan."""
         from .server_ref import parts
         from .server_description import checked
         if not sources or not rows:
@@ -970,30 +1010,38 @@ class MediaIndex:
             raise ValueError('CATALOG_BATCH_INVALID')
         with self.transaction():
             changed = False
+            members = {}
+            if admitted and server_id:
+                members = {key: task for key, task in self.completed_server_scans(expected, sources).items()
+                           if admitted.get(key) == task}
             for row in rows:
                 if row.get('reference') is None or 'description' not in row:
                     continue
                 ref = validate(row['reference'])
                 if ((ref['provider'], ref['account_id']) != (expected['provider'], expected['account_id'])
+                        or server_id is not None and ref['namespace'] != server_id
                         or ref['parent'] != 'item:' + item or parts(ref['file_id'])[0] != item):
                     raise ValueError('CATALOG_ACCOUNT_MISMATCH')
-                previous = self.db.execute('SELECT o.ref FROM objects o JOIN memberships m ON m.file=o.id '
-                    'JOIN catalog_sources s ON s.source=m.source WHERE o.id=? AND o.provider=? AND o.account=? '
-                    'AND m.available=1 AND s.active=1 AND m.source IN (' + ','.join('?' for _ in sources)
-                    + ') LIMIT 1', (ref['id'], expected['provider'], expected['account_id'], *sources)).fetchone()
-                if not previous:
-                    continue  # Even new versions require the normal directory traversal.
-                saved = json.loads(previous[0])
-                if saved['parent'] != ref['parent'] or saved['namespace'] != ref['namespace']:
-                    continue
+                if not members:
+                    previous = self.db.execute('SELECT 1 FROM memberships m JOIN catalog_sources s ON s.source=m.source '
+                        'WHERE m.file=? AND m.available=1 AND s.active=1 AND m.source IN ('
+                        + ','.join('?' for _ in sources) + ') LIMIT 1', (ref['id'], *sources)).fetchone()
+                    if not previous:
+                        continue  # Ordinary updates never create a file or revive a removed membership.
                 description = checked(row['description'], ref) if row['description'] is not None else None
-                observed = self._refresh_evidence(ref, {ref['id']: description}, None, replaced=saved != ref)
-                if saved == ref and not observed:
-                    continue
-                self.db.execute('UPDATE objects SET ref=? WHERE id=?', (encode(ref), ref['id']))
-                self.db.execute('UPDATE object_times SET updated=? WHERE file=?', (self.now(), ref['id']))
-                catalog_query.project(self.db, ref['id'])
-                changed = True
+                previous, replaced = self._native_object(ref)
+                if previous:
+                    saved = json.loads(previous[0])
+                    if saved['parent'] != ref['parent'] or saved['namespace'] != ref['namespace']:
+                        raise ValueError('CATALOG_ACCOUNT_MISMATCH')
+                for source, task in members.items():
+                    _, available = self._record_member(source, ref['id'], task)
+                    changed |= available
+                observed = self._refresh_evidence(ref, {ref['id']: description}, None,
+                                                  replaced=replaced and previous is not None)
+                if replaced or observed:
+                    self._project_file(ref['id'])
+                    changed = True
             if changed:
                 self._changed(expected)
 
@@ -1059,22 +1107,14 @@ class MediaIndex:
                             self.db.execute('INSERT INTO typed_objects VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET ref=excluded.ref',
                                 (ref['id'], ref['source_id'], ref['namespace'], encode(ref)))
                 else:
-                    previous_ref = self.db.execute('SELECT ref FROM objects WHERE id=?', (ref['id'],)).fetchone()
-                    ref_changed = previous_ref is None or json.loads(previous_ref[0]) != ref
-                    if ref_changed:
-                        self.db.execute('INSERT INTO objects VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET ref=excluded.ref',
-                            (ref['id'], ref['provider'], ref['account_id'], encode(ref)))
-                previous = self.db.execute('SELECT generation,available FROM memberships WHERE source=? AND file=?', (run['source'], ref['id'])).fetchone()
-                discovered += int(previous is None or previous[0] != membership_gen)
-                self.db.execute('INSERT INTO memberships VALUES(?,?,?,1) ON CONFLICT(source,file) DO UPDATE SET generation=excluded.generation,available=1',
-                    (run['source'], ref['id'], membership_gen))
+                    previous_ref, ref_changed = self._native_object(ref)
+                fresh, available = self._record_member(run['source'], ref['id'], membership_gen)
+                discovered += int(fresh)
                 description_changed = False if mounted and point else self._refresh_evidence(
                     ref, descriptions, evidence, replaced=ref_changed and previous_ref is not None)
                 if ref_changed or description_changed:
-                    self.db.execute('INSERT INTO object_times VALUES(?,?,?) ON CONFLICT(file) DO UPDATE SET updated=excluded.updated',
-                        (ref['id'], self.now(), self.now()))
-                    catalog_query.project(self.db, ref['id'])
-                changed = changed or ref_changed or description_changed or previous is None or not previous['available']
+                    self._project_file(ref['id'])
+                changed = changed or ref_changed or description_changed or available
             if changed:
                 self._changed(run['scope'])
             now = self.now()
