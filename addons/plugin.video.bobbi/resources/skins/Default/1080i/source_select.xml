@@ -14,7 +14,7 @@
     <!-- 1:1 on-device Smoky Slate Frosted Canvas + Whisper Atmospheric Fanart (zero giant dark modal box) -->
     <control type="image">
       <left>0</left><top>0</top><width>1920</width><height>1080</height>
-      <texture>bobbi/glass/settings-bg.png</texture>
+      <texture>special://home/addons/skin.bobbi.cinema/media/bobbi/glass/settings-bg.png</texture>
     </control>
     <control type="image">
       <left>0</left><top>0</top><width>1920</width><height>1080</height>
@@ -23,7 +23,7 @@
     </control>
     <control type="image">
       <left>0</left><top>0</top><width>1920</width><height>1080</height>
-      <texture>bobbi/glass/scrim-vignette.png</texture>
+      <texture>special://home/addons/skin.bobbi.cinema/media/bobbi/glass/scrim-vignette.png</texture>
     </control>
     <include condition="Skin.HasSetting(BobbiLiquidGlassEnabled) | Skin.HasSetting(BobbiLiquidGlassAuto)">BobbiPickerClock</include>
 
@@ -40,11 +40,11 @@
       <left>126</left><top>166</top><width>560</width><height>760</height>
       <control type="image">
         <left>62</left><top>-48</top><width>436</width><height>606</height>
-        <texture>bobbi/glass/shadow-340x510.png</texture>
+        <texture>special://home/addons/skin.bobbi.cinema/media/bobbi/glass/shadow-340x510.png</texture>
       </control>
       <control type="image">
         <left>110</left><top>0</top><width>340</width><height>510</height>
-        <texture>bobbi/glass/tile-340x510.png</texture>
+        <texture>special://home/addons/skin.bobbi.cinema/media/bobbi/glass/tile-340x510.png</texture>
       </control>
       <control type="group">
         <left>110</left><top>0</top><width>340</width><height>510</height>
@@ -52,22 +52,22 @@
         <control type="image">
           <left>0</left><top>211</top><width>340</width><height>88</height>
           <aspectratio align="center" aligny="center">keep</aspectratio>
-          <texture colordiffuse="20FFFFFF">bobbi/glass/circle-128.png</texture>
+          <texture colordiffuse="20FFFFFF">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/circle-128.png</texture>
         </control>
         <control type="image">
           <left>0</left><top>233</top><width>340</width><height>44</height>
           <aspectratio align="center" aligny="center">keep</aspectratio>
-          <texture colordiffuse="8CEBEBF5">bobbi/glass/icons/film-outline.png</texture>
+          <texture colordiffuse="8CEBEBF5">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/icons/film-outline.png</texture>
         </control>
       </control>
       <control type="image">
         <left>110</left><top>0</top><width>340</width><height>510</height>
         <aspectratio scalediffuse="false">scale</aspectratio>
-        <texture background="true" diffuse="bobbi/glass/mask-340x510.png">$INFO[Window().Property(info.poster)]</texture>
+        <texture background="true" diffuse="special://home/addons/skin.bobbi.cinema/media/bobbi/glass/mask-340x510.png">$INFO[Window().Property(info.poster)]</texture>
       </control>
       <control type="image">
         <left>110</left><top>0</top><width>340</width><height>510</height>
-        <texture>bobbi/glass/rim-340x510.png</texture>
+        <texture>special://home/addons/skin.bobbi.cinema/media/bobbi/glass/rim-340x510.png</texture>
       </control>
 
       <!-- Centered Work Title & Quiet Metadata (1:1 ref-glass-settings.jpg emblem caption layout) -->
@@ -160,8 +160,8 @@
         <label>$INFO[Window().Property(source_retry_label)]</label>
         <font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
         <align>center</align><aligny>center</aligny>
-        <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
-        <texturenofocus colordiffuse="1CFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>
+        <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texturefocus>
+        <texturenofocus colordiffuse="1CFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texturenofocus>
         <visible>String.IsEqual(Window().Property(source_retry_visible),true)</visible>
         <onup>1300</onup><onright>1300</onright><onleft>1300</onleft><ondown>1000</ondown>
       </control>
@@ -176,17 +176,17 @@
         <itemlayout width="146" height="66">
           <control type="image">
             <left>0</left><top>0</top><width>136</width><height>66</height>
-            <texture diffuse="bobbi/glass/lg-modal-pill.png" colordiffuse="1FFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texture>
+            <texture diffuse="special://home/addons/skin.bobbi.cinema/media/bobbi/glass/lg-modal-pill.png" colordiffuse="1FFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texture>
             <visible>!String.IsEqual(ListItem.Property(quality),Window().Property(selected_quality))</visible>
           </control>
           <control type="image">
             <left>0</left><top>0</top><width>136</width><height>66</height>
-            <texture colordiffuse="3BFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texture>
+            <texture colordiffuse="3BFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texture>
             <visible>String.IsEqual(ListItem.Property(quality),Window().Property(selected_quality))</visible>
           </control>
           <control type="image">
             <left>0</left><top>0</top><width>136</width><height>66</height>
-            <texture colordiffuse="glass_rim" border="33,0,33,0">bobbi/glass/capsule-66-rim.png</texture>
+            <texture colordiffuse="glass_rim" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66-rim.png</texture>
           </control>
           <control type="label">
             <left>10</left><top>0</top><width>116</width><height>66</height>
@@ -198,12 +198,12 @@
         <focusedlayout width="146" height="66">
           <control type="image">
             <left>0</left><top>0</top><width>136</width><height>66</height>
-            <texture colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texture>
+            <texture colordiffuse="FFFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texture>
             <visible>Control.HasFocus(1300)</visible>
           </control>
           <control type="image">
             <left>0</left><top>0</top><width>136</width><height>66</height>
-            <texture colordiffuse="3BFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texture>
+            <texture colordiffuse="3BFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texture>
             <visible>!Control.HasFocus(1300)</visible>
           </control>
           <control type="label">
@@ -229,19 +229,19 @@
         <control type="button" id="1400">
           <left>0</left><top>0</top><width>188</width><height>66</height>
           <label />
-          <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
-          <texturenofocus colordiffuse="1CFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>
+          <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texturefocus>
+          <texturenofocus colordiffuse="1CFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texturenofocus>
           <onleft>1300</onleft><onright>1111</onright>
           <onup>1400</onup><ondown>1000</ondown>
         </control>
         <control type="image">
           <left>38</left><top>22</top><width>22</width><height>22</height>
-          <texture colordiffuse="FFF5F5F7">bobbi/glass/icons/sliders.png</texture>
+          <texture colordiffuse="FFF5F5F7">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/icons/sliders.png</texture>
           <visible>!Control.HasFocus(1400)</visible>
         </control>
         <control type="image">
           <left>38</left><top>22</top><width>22</width><height>22</height>
-          <texture colordiffuse="FF1D1D1F">bobbi/glass/icons/sliders.png</texture>
+          <texture colordiffuse="FF1D1D1F">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/icons/sliders.png</texture>
           <visible>Control.HasFocus(1400)</visible>
         </control>
         <control type="label">
@@ -258,7 +258,7 @@
         </control>
         <control type="image">
           <left>156</left><top>22</top><width>10</width><height>10</height>
-          <texture colordiffuse="FF0A84FF">bobbi/glass/circle-128.png</texture>
+          <texture colordiffuse="FF0A84FF">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/circle-128.png</texture>
           <visible>String.IsEqual(Window().Property(filter_applied),true)</visible>
         </control>
       </control>
@@ -269,7 +269,7 @@
         <visible>String.IsEqual(Window().Property(source_loading),true) + Integer.IsEqual(Container(1000).NumItems,0)</visible>
         <control type="image">
           <left>0</left><top>0</top><width>36</width><height>36</height>
-          <texture colordiffuse="D9EBEBF5">bobbi/spinner.png</texture>
+          <texture colordiffuse="D9EBEBF5">special://home/addons/skin.bobbi.cinema/media/bobbi/spinner.png</texture>
           <animation effect="rotate" end="-360" center="18,18" time="900" loop="true" condition="!Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
         </control>
         <control type="label">
@@ -307,16 +307,16 @@
         <itemlayout width="900" height="96">
           <control type="image">
             <left>0</left><top>6</top><width>900</width><height>84</height>
-            <texture colordiffuse="1CFFFFFF" border="42,0,42,0">bobbi/glass/capsule-84.png</texture>
+            <texture colordiffuse="1CFFFFFF" border="42,0,42,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-84.png</texture>
           </control>
           <!-- Concentric circular play disc on left -->
           <control type="image">
             <left>20</left><top>26</top><width>44</width><height>44</height>
-            <texture colordiffuse="1FFFFFFF">bobbi/glass/circle-128.png</texture>
+            <texture colordiffuse="1FFFFFFF">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/circle-128.png</texture>
           </control>
           <control type="image">
             <left>33</left><top>38</top><width>20</width><height>20</height>
-            <texture colordiffuse="F2F5F5F7">bobbi/glass/icons/play.png</texture>
+            <texture colordiffuse="F2F5F5F7">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/icons/play.png</texture>
           </control>
           <!-- Reserve space only for a real action or status. -->
           <control type="label">
@@ -354,43 +354,43 @@
           </control>
           <control type="image">
             <left>860</left><top>39</top><width>18</width><height>18</height>
-            <texture colordiffuse="8CEBEBF5">bobbi/glass/icons/chevron-right.png</texture>
+            <texture colordiffuse="8CEBEBF5">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/icons/chevron-right.png</texture>
           </control>
         </itemlayout>
         <focusedlayout width="900" height="96">
           <control type="image">
             <left>-12</left><top>-6</top><width>924</width><height>108</height>
-            <texture border="26,20,26,20">bobbi/glass/settings-pill-shadow-780x66.png</texture>
+            <texture border="26,20,26,20">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/settings-pill-shadow-780x66.png</texture>
             <visible>Control.HasFocus(1000)</visible>
           </control>
           <control type="image">
             <left>0</left><top>6</top><width>900</width><height>84</height>
-            <texture colordiffuse="FFFFFFFF" border="42,0,42,0">bobbi/glass/capsule-84.png</texture>
+            <texture colordiffuse="FFFFFFFF" border="42,0,42,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-84.png</texture>
             <visible>Control.HasFocus(1000)</visible>
           </control>
           <control type="image">
             <left>0</left><top>6</top><width>900</width><height>84</height>
-            <texture colordiffuse="32FFFFFF" border="42,0,42,0">bobbi/glass/capsule-84.png</texture>
+            <texture colordiffuse="32FFFFFF" border="42,0,42,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-84.png</texture>
             <visible>!Control.HasFocus(1000)</visible>
           </control>
           <control type="image">
             <left>20</left><top>26</top><width>44</width><height>44</height>
-            <texture colordiffuse="14000000">bobbi/glass/circle-128.png</texture>
+            <texture colordiffuse="14000000">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/circle-128.png</texture>
             <visible>Control.HasFocus(1000)</visible>
           </control>
           <control type="image">
             <left>33</left><top>38</top><width>20</width><height>20</height>
-            <texture colordiffuse="FF1D1D1F">bobbi/glass/icons/play.png</texture>
+            <texture colordiffuse="FF1D1D1F">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/icons/play.png</texture>
             <visible>Control.HasFocus(1000)</visible>
           </control>
           <control type="image">
             <left>20</left><top>26</top><width>44</width><height>44</height>
-            <texture colordiffuse="24FFFFFF">bobbi/glass/circle-128.png</texture>
+            <texture colordiffuse="24FFFFFF">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/circle-128.png</texture>
             <visible>!Control.HasFocus(1000)</visible>
           </control>
           <control type="image">
             <left>33</left><top>38</top><width>20</width><height>20</height>
-            <texture colordiffuse="FFF5F5F7">bobbi/glass/icons/play.png</texture>
+            <texture colordiffuse="FFF5F5F7">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/icons/play.png</texture>
             <visible>!Control.HasFocus(1000)</visible>
           </control>
           <control type="label">
@@ -456,12 +456,12 @@
           </control>
           <control type="image">
             <left>860</left><top>39</top><width>18</width><height>18</height>
-            <texture colordiffuse="FF60616B">bobbi/glass/icons/chevron-right.png</texture>
+            <texture colordiffuse="FF60616B">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/icons/chevron-right.png</texture>
             <visible>Control.HasFocus(1000)</visible>
           </control>
           <control type="image">
             <left>860</left><top>39</top><width>18</width><height>18</height>
-            <texture colordiffuse="8CEBEBF5">bobbi/glass/icons/chevron-right.png</texture>
+            <texture colordiffuse="8CEBEBF5">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/icons/chevron-right.png</texture>
             <visible>!Control.HasFocus(1000)</visible>
           </control>
         </focusedlayout>
@@ -472,9 +472,9 @@
         <left>1790</left><top>252</top><width>6</width><height>748</height>
         <hitrect x="1760" y="252" w="66" h="748" />
         <visible>Control.IsVisible(1000)</visible>
-        <texturesliderbackground colordiffuse="18FFFFFF" border="3">bobbi/glass/progress-track.png</texturesliderbackground>
-        <texturesliderbar colordiffuse="4CFFFFFF" border="3">bobbi/glass/progress-fill.png</texturesliderbar>
-        <texturesliderbarfocus colordiffuse="FFFFFFFF" border="3">bobbi/glass/progress-fill.png</texturesliderbarfocus>
+        <texturesliderbackground colordiffuse="18FFFFFF" border="3">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/progress-track.png</texturesliderbackground>
+        <texturesliderbar colordiffuse="4CFFFFFF" border="3">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/progress-track.png</texturesliderbar>
+        <texturesliderbarfocus colordiffuse="FFFFFFFF" border="3">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/progress-track.png</texturesliderbarfocus>
         <showonepage>false</showonepage><orientation>vertical</orientation>
         <onleft>1000</onleft><onright>1000</onright>
       </control>
@@ -487,7 +487,7 @@
         <left>860</left><top>460</top><width>900</width><height>120</height>
         <control type="image">
           <left>0</left><top>0</top><width>40</width><height>40</height>
-          <texture colordiffuse="FFF5F5F7">bobbi/spinner.png</texture>
+          <texture colordiffuse="FFF5F5F7">special://home/addons/skin.bobbi.cinema/media/bobbi/spinner.png</texture>
           <animation effect="rotate" end="-360" center="20,20" time="900" loop="true" condition="!Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
         </control>
         <control type="label">

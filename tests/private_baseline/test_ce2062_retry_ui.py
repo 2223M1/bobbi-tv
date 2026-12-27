@@ -139,7 +139,7 @@ def test_retry_has_native_theme_button_and_remote_navigation():
     filters = xml.find('.//control[@id="1400"]')
     for tag in ('texturefocus', 'texturenofocus'):
         texture = button.find(tag)
-        assert texture.text == filters.findtext(tag) == 'bobbi/glass/capsule-66.png'
+        assert texture.text == filters.findtext(tag) == 'special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png'
         assert texture.attrib == filters.find(tag).attrib
         assert texture.get('border') == '33,0,33,0'
     assert button.findtext('focusedcolor') == 'FF1D1D1F'

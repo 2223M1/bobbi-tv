@@ -29,7 +29,7 @@
       <control type="progress" id="20">
         <left>56</left><top>354</top><width>808</width><height>6</height>
         <texturebg colordiffuse="48FFFFFF" border="4">bobbi/glass/progress-track.png</texturebg>
-        <midtexture colordiffuse="FFFFFFFF" border="4">bobbi/glass/progress-fill.png</midtexture>
+        <midtexture colordiffuse="FFFFFFFF" border="4">bobbi/glass/progress-track.png</midtexture>
       </control>
       <control type="grouplist" id="9000">
         <left>48</left><top>392</top><width>824</width><height>66</height>

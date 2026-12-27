@@ -78,7 +78,7 @@ def test_retired_fonts_must_not_reenter_release(name):
 
 
 def test_shipped_fonts_are_inventoried_and_cleared_to_pinned_bytes():
-    assert notices.verify_skin_evidence(ROOT) == {'fonts': 16, 'distribution_clearance': True}
+    assert notices.verify_skin_evidence(ROOT) == {'fonts': 6, 'distribution_clearance': True}
     data = json.loads((ROOT / 'licenses/skin-reference-evidence.json').read_text(encoding='utf-8'))
     by_path = {row['path']: row for row in data['fonts']}
     solid = by_path['addons/skin.bobbi.cinema/fonts/Bobbi-Solid.ttf']
@@ -342,7 +342,10 @@ def test_release_keeps_referenced_fonts_and_rejects_a_broken_fallback(tmp_path):
     assert {p for p in delivered if p.startswith('fonts/')} == used
     assert {'fonts/Bobbi-Solid.ttf', 'fonts/BobbiTV-CCMedium.ttf'} <= used
     assert sum((skin / name).stat().st_size for name in used) < 32 * 1024 * 1024
-    assert len(used) < len(list((skin / 'fonts').glob('*.ttf')))
+    assert used == {p.relative_to(skin).as_posix() for p in (skin / 'fonts').glob('*.ttf')}
+    retired = json.loads((ROOT/'licenses/skin-reference-evidence.json').read_bytes())['retired_fonts']
+    assert len(retired['files']) == 10
+    assert not any((ROOT/row['path']).exists() for row in retired['files'])
     broken = tmp_path / skin.name
     (broken / '1080p').mkdir(parents=True)
     (broken / '1080p/Font.xml').write_text('<fonts><fontset><font><filename>Missing.ttf</filename></font></fontset></fonts>')

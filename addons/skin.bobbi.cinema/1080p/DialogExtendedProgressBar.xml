@@ -27,7 +27,7 @@
     <control type="progress" id="32">
       <left>32</left><top>92</top><width>556</width><height>6</height>
       <texturebg colordiffuse="48FFFFFF" border="4">bobbi/glass/progress-track.png</texturebg>
-      <midtexture colordiffuse="FFFFFFFF" border="4">bobbi/glass/progress-fill.png</midtexture>
+      <midtexture colordiffuse="FFFFFFFF" border="4">bobbi/glass/progress-track.png</midtexture>
     </control>
   </controls>
 </window>

@@ -186,7 +186,7 @@
       <left>528</left><top>794</top><width>600</width><height>7</height>
       <info>System.CPUUsage</info>
       <texturebg colordiffuse="48FFFFFF" border="4">bobbi/glass/progress-track.png</texturebg>
-      <midtexture colordiffuse="FFFFFFFF" border="4">bobbi/glass/progress-fill.png</midtexture>
+      <midtexture colordiffuse="FFFFFFFF" border="4">bobbi/glass/progress-track.png</midtexture>
     </control>
     <control type="label">
       <left>1176</left><top>756</top><width>616</width><height>32</height>
@@ -197,7 +197,7 @@
       <left>1176</left><top>794</top><width>616</width><height>7</height>
       <info>system.memory(used)</info>
       <texturebg colordiffuse="48FFFFFF" border="4">bobbi/glass/progress-track.png</texturebg>
-      <midtexture colordiffuse="FFFFFFFF" border="4">bobbi/glass/progress-fill.png</midtexture>
+      <midtexture colordiffuse="FFFFFFFF" border="4">bobbi/glass/progress-track.png</midtexture>
     </control>
     <control type="label" id="52">
       <left>528</left><top>848</top><width>1264</width><height>30</height>

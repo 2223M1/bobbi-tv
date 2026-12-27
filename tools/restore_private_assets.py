@@ -23,6 +23,7 @@ def restore(repo):
     names = subprocess.check_output(['git', '-C', str(repo), 'ls-tree', '-r', '--name-only', REV,
                                      '--', SKIN + 'fonts', SOUND]).decode().splitlines()
     records = []
+    active = {element.text for element in ET.parse(ROOT / 'addons/skin.bobbi.cinema/1080p/Font.xml').iter('filename')}
     def put(source, destination, data=None):
         original = read(source)
         value = original if data is None else data
@@ -32,10 +33,14 @@ def restore(repo):
         records.append(dict(source=source, target=destination, bytes=len(value),
                             source_sha256=hashlib.sha256(original).hexdigest(),
                             sha256=hashlib.sha256(value).hexdigest()))
+    font_xml = SKIN + '1080p/Font.xml'
+    fonts = rename(read(font_xml).decode('utf-8-sig')).encode('utf-8')
+    if {n.text for n in ET.fromstring(fonts).iter('filename')} != active:
+        raise ValueError('Historical font set differs from current Font.xml')
     for name in names:
         if name.startswith(SKIN + 'fonts/'):
             relative = name[len(SKIN):]
-            if Path(relative).name in RETIRED_SKIN_FONTS or 'licen' in Path(relative).name.lower():
+            if Path(relative).name not in active or Path(relative).name in RETIRED_SKIN_FONTS:
                 continue
             put(name, 'addons/skin.bobbi.cinema/' + relative)
         elif name.startswith(SOUND):
@@ -47,13 +52,10 @@ def restore(repo):
             if relative == 'addon.xml':
                 raw = raw.replace(b'resource.uisounds.am6b-modern', SOUND_ID.encode())
             put(name, 'addons/' + SOUND_ID + '/' + relative, raw)
-    # Font.xml contains declarations only, not actions or executable helpers.
-    name = SKIN + '1080p/Font.xml'
-    fonts = rename(read(name).decode('utf-8-sig')).encode('utf-8')
-    for filename in ET.fromstring(fonts).iter('filename'):
-        if not (ROOT / 'addons/skin.bobbi.cinema/fonts' / filename.text).is_file():
-            raise ValueError('Missing restored font: ' + filename.text)
-    put(name, 'addons/skin.bobbi.cinema/1080p/Font.xml', fonts)
+    for name in active:
+        if not (ROOT / 'addons/skin.bobbi.cinema/fonts' / name).is_file():
+            raise ValueError('Missing restored font: ' + name)
+    put(font_xml, 'addons/skin.bobbi.cinema/1080p/Font.xml', fonts)
     # Restore exactly the historical Pro glyph; retain every sanitized action.
     for path in (ROOT / 'addons/skin.bobbi.cinema/1080p').glob('*.xml'):
         raw = path.read_text(encoding='utf-8')

@@ -36,7 +36,7 @@
       <control type="progress" id="6103">
         <left>76</left><top>242</top><width>808</width><height>10</height>
         <texturebg colordiffuse="48FFFFFF" border="4">special://skin/media/bobbi/glass/progress-track.png</texturebg>
-        <midtexture colordiffuse="FFFFFFFF" border="4">special://skin/media/bobbi/glass/progress-fill.png</midtexture>
+        <midtexture colordiffuse="FFFFFFFF" border="4">special://skin/media/bobbi/glass/progress-track.png</midtexture>
       </control>
       <control type="button" id="6102">
         <left>76</left><top>276</top><width>808</width><height>66</height><label>$ADDON[script.bobbi.setup 32100]</label><font>Button24</font>

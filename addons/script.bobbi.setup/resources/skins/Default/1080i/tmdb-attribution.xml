@@ -4,7 +4,7 @@
   <animation effect="fade" start="0" end="100" time="160" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowOpen</animation>
   <animation effect="fade" start="100" end="0" time="120" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowClose</animation>
   <controls>
-    <control type="image"><width>1920</width><height>1080</height><texture colordiffuse="59191B20">special://home/addons/script.bobbi.setup/resources/white.png</texture></control>
+    <control type="image"><width>1920</width><height>1080</height><texture colordiffuse="59191B20">special://home/addons/skin.bobbi.cinema/media/bobbi/white.png</texture></control>
     <control type="group">
       <left>360</left><top>200</top>
       <animation effect="slide" start="0,16" end="0,0" time="200" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowOpen</animation>

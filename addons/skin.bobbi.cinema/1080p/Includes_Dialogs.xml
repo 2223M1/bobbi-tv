@@ -1061,7 +1061,7 @@
               <left>14</left><top>279</top><width>172</width><height>6</height>
               <info>ListItem.Property(PercentPlayed)</info>
               <texturebg colordiffuse="52FFFFFF" border="4">bobbi/glass/progress-track.png</texturebg>
-              <midtexture colordiffuse="FFFFFFFF" border="4">bobbi/glass/progress-fill.png</midtexture>
+              <midtexture colordiffuse="FFFFFFFF" border="4">bobbi/glass/progress-track.png</midtexture>
               <visible>Integer.IsGreater(ListItem.Property(PercentPlayed),0)</visible>
             </control>
             <control type="image">
@@ -1141,7 +1141,7 @@
               <left>14</left><top>279</top><width>172</width><height>6</height>
               <info>ListItem.Property(PercentPlayed)</info>
               <texturebg colordiffuse="66FFFFFF" border="4">bobbi/glass/progress-track.png</texturebg>
-              <midtexture colordiffuse="FFFFFFFF" border="4">bobbi/glass/progress-fill.png</midtexture>
+              <midtexture colordiffuse="FFFFFFFF" border="4">bobbi/glass/progress-track.png</midtexture>
               <visible>Integer.IsGreater(ListItem.Property(PercentPlayed),0)</visible>
             </control>
             <control type="image">

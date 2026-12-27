@@ -4,7 +4,7 @@ Replaces raw per-file XML/Python/locale SHA-256 locks with true semantic checks:
 - XML parse + <include>/$VAR/$EXP/<font> reference integrity & 0 orphan XMLs
 - Expanded focus-graph target resolution & empty-list guards (Control 50 / 9810)
 - Critical visual layout, Control Center, DialogKeyboard, Home, & dialog contracts
-- Glass 16x4 BOBILG LSB PNG CRC-8 + mirror parity + $EXP[BobbiGlassEnabled] gating
+- Glass 16x4 BOBILG LSB PNG CRC-8 + shared path resolution + $EXP[BobbiGlassEnabled] gating
 - Dual-language $LOCALIZE[31xxx] coverage across zh_cn and en_gb
 - Binary PNG artwork manifest (without locking XML whitespace, comments, or code)
 """

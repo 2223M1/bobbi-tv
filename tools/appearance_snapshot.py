@@ -22,7 +22,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = Path('tests/fixtures/appearance.json')
 ASSET_PATHS = (
     'addons/skin.bobbi.cinema/media',
-    'addons/plugin.video.bobbi/resources/skins/Default/media',
 )
 SKIN_REL = Path('addons/skin.bobbi.cinema')
 PLUGIN_SKIN_DIRS = (
@@ -539,7 +538,7 @@ def validate_layout_and_typography_contracts(root: Path = ROOT) -> list[str]:
 
     ss = _parse_xml(plugin_1080i / 'search_status.xml')
     ss_modal = next(
-        (tex for tex in ss.iter('texture') if tex.get('diffuse') == 'bobbi/glass/lg-modal-panel.png'),
+        (tex for tex in ss.iter('texture') if tex.get('diffuse') == 'special://home/addons/skin.bobbi.cinema/media/bobbi/glass/lg-modal-panel.png'),
         None,
     )
     if ss_modal is None or ss_modal.get('colordiffuse') != 'FF50545C' or ss_modal.get('border') != '46':
@@ -549,10 +548,9 @@ def validate_layout_and_typography_contracts(root: Path = ROOT) -> list[str]:
 
 
 def validate_glass_tags_and_optin(root: Path = ROOT) -> list[str]:
-    """Validate every BOBILG 16x4 LSB PNG CRC-8 + mirror parity + BobbiGlassEnabled gating."""
+    """Validate every BOBILG 16x4 LSB PNG CRC-8, shared dialog textures and BobbiGlassEnabled gating."""
     root = Path(root)
     skin_glass = root / SKIN_REL / 'media/bobbi/glass'
-    plugin_glass = root / 'addons/plugin.video.bobbi/resources/skins/Default/media/bobbi/glass'
     errors: list[str] = []
 
     lg_pngs = sorted(skin_glass.glob('lg-*.png'))
@@ -560,13 +558,24 @@ def validate_glass_tags_and_optin(root: Path = ROOT) -> list[str]:
         errors.append(f'Expected >=19 lg-*.png tags, found {len(lg_pngs)}')
     for png in lg_pngs:
         raw = png.read_bytes()
-        mirror = plugin_glass / png.name
-        if not mirror.is_file() or mirror.read_bytes() != raw:
-            errors.append(f'Glass tag mirror mismatch: {png.name}')
         try:
             decode_bobilg_png(raw, png.name)
         except ValueError as exc:
             errors.append(str(exc))
+
+    dialogs = root / PLUGIN_SKIN_DIRS[0]
+    if any((dialogs.parent / 'media').rglob('*.png')):
+        errors.append('Unexpected duplicate plugin texture tree')
+    prefix = 'special://home/addons/skin.bobbi.cinema/media/'
+    for path in dialogs.glob('*.xml'):
+        for node in _parse_xml(path).iter():
+            for texture in ((node.text or '').strip(), node.get('diffuse', '')):
+                if not texture.lower().endswith(('.png', '.jpg')):
+                    continue
+                rel = texture.removeprefix(prefix)
+                if (not texture.startswith(prefix) or not rel.startswith('bobbi/') or '..' in Path(rel).parts
+                        or not (root / SKIN_REL / 'media' / rel).is_file()):
+                    errors.append(f'{path.name}: invalid shared dialog texture {texture}')
 
     vars_tree = _parse_xml(root / SKIN_REL / '1080p/Variables.xml')
     enabled_expr = (vars_tree.findtext("expression[@name='BobbiGlassEnabled']") or '').strip()

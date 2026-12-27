@@ -1253,14 +1253,14 @@
         <left>16</left><top>$PARAM[bary]</top><width>$PARAM[barw]</width><height>7</height>
         <info>ListItem.Property(PercentPlayed)</info>
         <texturebg colordiffuse="52FFFFFF" border="4">bobbi/glass/progress-track.png</texturebg>
-        <midtexture colordiffuse="FFFFFFFF" border="4">bobbi/glass/progress-fill.png</midtexture>
+        <midtexture colordiffuse="FFFFFFFF" border="4">bobbi/glass/progress-track.png</midtexture>
         <visible>Integer.IsGreater(ListItem.Property(PercentPlayed),0) + !ListItem.IsPlaying</visible>
       </control>
       <control type="progress">
         <left>16</left><top>$PARAM[bary]</top><width>$PARAM[barw]</width><height>7</height>
         <info>ListItem.PercentPlayed</info>
         <texturebg colordiffuse="52FFFFFF" border="4">bobbi/glass/progress-track.png</texturebg>
-        <midtexture colordiffuse="FFFFFFFF" border="4">bobbi/glass/progress-fill.png</midtexture>
+        <midtexture colordiffuse="FFFFFFFF" border="4">bobbi/glass/progress-track.png</midtexture>
         <visible>String.IsEmpty(ListItem.Property(PercentPlayed)) + Integer.IsGreater(ListItem.PercentPlayed,0) + !ListItem.IsPlaying</visible>
       </control>
       <control type="image">

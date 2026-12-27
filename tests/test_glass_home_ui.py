@@ -10,7 +10,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SKIN = ROOT / 'addons/skin.bobbi.cinema'
-MIRROR = ROOT / 'addons/plugin.video.bobbi/resources/skins/Default/media/bobbi/glass'
+PLUGIN_SKIN = ROOT / 'addons/plugin.video.bobbi/resources/skins/Default'
+SHARED = 'special://home/addons/skin.bobbi.cinema/media/'
 GLASS = SKIN / 'media/bobbi/glass'
 SPEC = importlib.util.spec_from_file_location('home_rails_generator_atv', ROOT / 'tools/generate_home_rails.py')
 generator = importlib.util.module_from_spec(SPEC)
@@ -20,14 +21,17 @@ PROTECTED = {'9000', '9700', '9701', '9730', '9791',
              '9870', '9871', '9872'}
 
 
-def test_generated_textures_are_manifested_and_mirrored_byte_for_byte():
+def test_generated_textures_are_manifested_once_and_shared_with_plugin_windows():
     manifest = json.loads((ROOT / 'ui/glass_assets.json').read_text(encoding='utf-8'))['files']
     actual = {p.relative_to(GLASS).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
               for p in GLASS.rglob('*.png')}
     assert actual == manifest
-    mirrored = {p.relative_to(MIRROR).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-                for p in MIRROR.rglob('*.png')}
-    assert mirrored == manifest
+    assert not list((PLUGIN_SKIN / 'media').rglob('*.png'))
+    manifest = json.loads((ROOT / 'addons/script.module.bobbi.platform/resources/renderer/glass_assets.json').read_bytes())
+    for rel in manifest['modal_dialogs']:
+        raw = (ROOT / 'addons'/rel).read_text('utf8')
+        for name in re.findall(r'special://home/addons/(skin[.]bobbi[.]cinema/media/bobbi/[A-Za-z0-9_./-]+[.]png)', raw):
+            assert manifest['materials'][name] == hashlib.sha256((ROOT/'addons'/name).read_bytes()).hexdigest()
 
 
 def test_every_referenced_atv_texture_exists():
@@ -332,8 +336,8 @@ def test_tvapp_card_grid_on_card_progress_bar_and_caption_typography():
     assert wide_list.find('itemlayout/control/top').text == '20'
     # On-card progress bar uses rounded capsule track + fill + min nub, and no % text under cards
     progress = ET.tostring(home_inc.find("include[@name='ATVProgress']"), encoding='unicode')
-    assert 'bobbi/glass/progress-track.png' in progress
-    assert 'bobbi/glass/progress-fill.png' in progress
+    assert progress.count('bobbi/glass/progress-track.png') >= 2
+    assert '<texturebg ' in progress and '<midtexture ' in progress
     assert 'bobbi/glass/progress-nub.png' in progress
     caption = ET.tostring(home_inc.find("include[@name='WideCaption']"), encoding='unicode')
     assert 'PercentPlayed' not in caption and '%' not in caption
@@ -388,7 +392,7 @@ def test_secondary_pages_align_with_glass26_design_system():
     missing = set()
     for path in plugin_skins.glob('1080i/*.xml'):
         for name in re.findall(r'bobbi/glass/[A-Za-z0-9_./-]+\.png', path.read_text(encoding='utf-8')):
-            if not (plugin_skins / 'media' / name).is_file():
+            if SHARED + name not in path.read_text(encoding='utf8') or not (SKIN / 'media' / name).is_file():
                 missing.add((path.name, name))
     assert not missing
 
@@ -564,13 +568,13 @@ def test_classic_sheets_lighten_scrims_without_changing_liquid_defaults():
         (mode,'classic_scrim'),(mode[1:],'4D000000')}
     checked = set()
     mode = '!String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),live)'
-    for path in (MIRROR.parents[2]/'1080i').glob('*.xml'):
+    for path in (PLUGIN_SKIN/'1080i').glob('*.xml'):
         for c in ET.parse(path).iter('control'):
             for anim in c.findall("animation[@time='0']"):
                 if anim.text != 'Conditional' or anim.get('condition','').lstrip('!') != mode[1:]:
                     continue
                 if anim.get('condition') == mode:
-                    assert c.get('type') == 'image' and c.findtext('texture') == 'bobbi/white.png', path
+                    assert c.get('type') == 'image' and c.findtext('texture') == SHARED + 'bobbi/white.png', path
                     alpha = int(c.find('texture').get('colordiffuse')[:2],16)
                     assert 78 <= alpha * int(anim.get('end')) / 100 <= 82, path
                     checked.add(path.stem)
@@ -601,7 +605,7 @@ def test_classic_browse_canvas_reuses_settings_without_tinting_media():
 
 
 def test_classic_preference_disarms_optical_materials_except_control_center_background():
-    files = list((SKIN/'1080p').glob('*.xml')) + list((MIRROR.parents[2]/'1080i').glob('*.xml'))
+    files = list((SKIN/'1080p').glob('*.xml')) + list((PLUGIN_SKIN/'1080i').glob('*.xml'))
     barriers = set()
     for path in files:
         for control in ET.parse(path).iter('control'):
@@ -713,16 +717,16 @@ def test_plugin_dialogs_use_the_classic_panel_colour_without_requiring_bobbi_ski
     mode = '!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)'
     v = ET.parse(SKIN/'1080p/Variables.xml').find("variable[@name='BobbiMattePanelColor']")
     assert [(n.get('condition'), n.text) for n in v] == [(None, 'classic_panel')]
-    for path in (MIRROR.parents[2] / '1080i').glob('*.xml'):
+    for path in (PLUGIN_SKIN / '1080i').glob('*.xml'):
         controls = list(ET.parse(path).iter('control'))
-        faces = [c for c in controls if c.findtext('texture') == 'bobbi/glass/modal-glass.png']
+        faces = [c for c in controls if c.findtext('texture') == SHARED + 'bobbi/glass/modal-glass.png']
         if faces:
             face, = faces
             assert face.findtext('visible') is None, path
-            assert face.find('texture').attrib == {'diffuse':'bobbi/glass/lg-modal-panel.png',
+            assert face.find('texture').attrib == {'diffuse':SHARED + 'bobbi/glass/lg-modal-panel.png',
                                                     'colordiffuse':colour,'border':'46'}, path
             barrier = controls[controls.index(face)-1]
-            assert barrier.findtext('texture') == 'bobbi/glass/lg-barrier-modal.png'
+            assert barrier.findtext('texture') == SHARED + 'bobbi/glass/lg-barrier-modal.png'
             assert ',probe)' in barrier.findtext('visible') and ',live)' in barrier.findtext('visible')
             assert 'Window(Home).Property(Bobbi.Glass.DrawMode)' not in barrier.findtext('visible')
             assert barrier.find("animation[@pulse='true']").get('condition') == (
@@ -742,7 +746,6 @@ def _crc8_bobbilg(payload: bytes) -> int:
 
 def test_gles2_liquid_glass_steganographic_tags_and_barriers():
     glass_dir = SKIN / 'media/bobbi/glass'
-    mirror_dir = ROOT / 'addons/plugin.video.bobbi/resources/skins/Default/media/bobbi/glass'
     lg_pngs = sorted(glass_dir.glob('lg-*.png'))
     assert len(lg_pngs) >= 19
 
@@ -750,7 +753,6 @@ def test_gles2_liquid_glass_steganographic_tags_and_barriers():
     kinds_seen = set()
     for p in lg_pngs:
         raw = p.read_bytes()
-        assert (mirror_dir / p.name).read_bytes() == raw
         w, h, pixels = _decode_png_rgba(raw)
         # 16x4 aligns to Kodi CTextureBase::Allocate 16-pixel stride with zero row padding
         assert (w, h) == (16, 4), f'{p.name} must be 16x4'

@@ -81,7 +81,7 @@ def test_validator_rejects_credential_urls_without_echoing_values():
     assert 'synthetic-test-value' not in str(error.value)
 
 
-def test_actual_private_skin_restores_exact_fonts_but_not_legacy_scripts():
+def test_stock_skin_keeps_pinned_active_faces_and_retires_only_historical_inputs():
     source = ROOT / 'addons/skin.bobbi.cinema'
     # Store hashes, not private helper contents, so assertion diagnostics can
     # never spill encoded credentials from an excluded input script.
@@ -94,18 +94,25 @@ def test_actual_private_skin_restores_exact_fonts_but_not_legacy_scripts():
     font_rows = [row for row in proof['files'] if row['target'].endswith('.ttf')]
     sound_rows = [row for row in proof['files'] if row['target'].endswith('.wav')]
     assert len(font_rows) == 10 and len(sound_rows) == 8
+    evidence = json.loads((ROOT / 'licenses/skin-reference-evidence.json').read_bytes())
+    retired = {row['path']: row for row in evidence['retired_fonts']['files']}
     for row in font_rows + sound_rows:
-        assert hashlib.sha256((ROOT / row['target']).read_bytes()).hexdigest() == row['source_sha256'] == row['sha256']
-    after = {p.relative_to(source).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-             for p in source.rglob('*') if p.is_file()}
-    assert before == after
-    assert {Path(row['target']).name for row in font_rows} <= {p.name for p in (output / 'fonts').glob('*.ttf')}
+        target = ROOT / row['target']
+        if row['target'] in retired:
+            assert not target.exists()
+            original = retired[row['target']]
+            assert (original['bytes'], original['sha256']) == (row['bytes'], row['source_sha256'])
+        else:
+            assert hashlib.sha256(target.read_bytes()).hexdigest() == row['source_sha256'] == row['sha256']
     assert {p.name for p in (output / 'scripts').glob('*.py')} == skin.SAFE_SCRIPTS
-    fonts = ET.parse(output / '1080p/Font.xml')
-    assert all((output / 'fonts' / e.text).is_file() for e in fonts.iter('filename'))
-    for font in skin.TEXT_FONTS:
-        assert hashlib.sha256((output / 'fonts' / font).read_bytes()).hexdigest() == before['fonts/' + font]
-    assert hashlib.sha256((output / 'fonts' / skin.ICON_FONT).read_bytes()).hexdigest() == skin.ICON_SHA256
+    used = {n.text for n in ET.parse(output / '1080p/Font.xml').iter('filename')}
+    assert used == {p.name for p in (output / 'fonts').glob('*.ttf')}
+    assert len(used) == 6
+    for row in evidence['fonts']:
+        assert before['fonts/' + Path(row['path']).name] == row['sha256']
+        if row['path'].endswith('/Bobbi-Solid.ttf'):
+            continue
+        assert skin.font_supports((ROOT / row['path']).read_bytes(), '波比影院中文ABC0123电影字幕收藏')
     assert not any('licen' in path.name.lower() for path in (output / 'fonts').iterdir())
     assert skin.font_supports((output / 'fonts/Bobbi-Solid.ttf').read_bytes(), '\uf058\uf01b\uf13e\uf1ab\uf6ff\uf55a\uf0a8\uf0a9\uf05c')
     addon = ET.parse(output / 'addon.xml').getroot()

@@ -7,6 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 import struct
+import re
 import sys
 import zlib
 
@@ -23,7 +24,6 @@ REQUIRED_ADDONS = (
 )
 
 SKIN_GLASS_REL = Path('skin.bobbi.cinema/media/bobbi/glass')
-PLUGIN_GLASS_REL = Path('plugin.video.bobbi/resources/skins/Default/media/bobbi/glass')
 
 CRITICAL_XML_AND_FONT_PATHS = (
     'plugin.video.bobbi/resources/skins/Default/1080i/source_select.xml',
@@ -201,34 +201,27 @@ def build_manifest(root: Path = ROOT) -> dict[str, object]:
                 materials[rel] = sha256_file(path)
 
     skin_glass = addons / SKIN_GLASS_REL
-    plugin_glass = addons / PLUGIN_GLASS_REL
-    skin_tags = sorted(p.name for p in skin_glass.glob('lg-*.png'))
-    plugin_tags = sorted(p.name for p in plugin_glass.glob('lg-*.png'))
+    skin_tags = sorted(skin_glass.glob('lg-*.png'))
     if not skin_tags:
         raise ValueError('No lg-*.png steganographic tag textures found')
-    if skin_tags != plugin_tags:
-        raise ValueError(f'lg-*.png mirror set mismatch: skin={skin_tags} vs plugin={plugin_tags}')
+    tags_meta = {}
+    for path in skin_tags:
+        raw = path.read_bytes()
+        tags_meta[path.name] = decode_bobilg_png(raw, path.name)
+        materials[path.relative_to(addons).as_posix()] = hashlib.sha256(raw).hexdigest()
 
-    tags_meta: dict[str, dict[str, int]] = {}
-    for name in skin_tags:
-        skin_file = skin_glass / name
-        plugin_file = plugin_glass / name
-        skin_bytes = skin_file.read_bytes()
-        plugin_bytes = plugin_file.read_bytes()
-        if skin_bytes != plugin_bytes:
-            raise ValueError(f'Mirrored tag texture bytes differ for {name}')
-        tags_meta[name] = decode_bobilg_png(skin_bytes, name)
-        digest = hashlib.sha256(skin_bytes).hexdigest()
-        materials[f'{SKIN_GLASS_REL.as_posix()}/{name}'] = digest
-        materials[f'{PLUGIN_GLASS_REL.as_posix()}/{name}'] = digest
-
-    for name in CRITICAL_STATIC_TEXTURES:
-        for prefix in (SKIN_GLASS_REL, PLUGIN_GLASS_REL):
-            rel_str = f'{prefix.as_posix()}/{name}'
-            target = addons / rel_str
-            if not target.is_file():
-                raise FileNotFoundError(f'Missing static glass texture: {target}')
-            materials[rel_str] = sha256_file(target)
+    # Dialogs can open under Estuary. Pin each actual shared asset instead of
+    # validating a second copy that Kodi may never load.
+    required = {SKIN_GLASS_REL / name for name in CRITICAL_STATIC_TEXTURES}
+    for rel in dialogs:
+        names = re.findall(r'special://home/addons/(skin\.bobbi\.cinema/media/bobbi/[\w./-]+\.png)',
+                           (addons / rel).read_text(encoding='utf8'))
+        required.update(map(Path, names))
+    for rel in required:
+        target = addons / rel
+        if '..' in rel.parts or target.is_symlink() or not target.is_file():
+            raise FileNotFoundError(f'Missing static glass texture: {target}')
+        materials[rel.as_posix()] = sha256_file(target)
 
     return {
         'schema': 1,
@@ -252,7 +245,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--root', type=Path, default=ROOT, help='Repository root path')
     parser.add_argument('--output', type=Path, default=None, help='Manifest output path')
     parser.add_argument('--check', action='store_true', help='Verify manifest matches current tree without writing')
-    parser.add_argument('--sync-ui', action='store_true', help='Also refresh ui/glass_assets.json PNG mirror hashes')
+    parser.add_argument('--sync-ui', action='store_true', help='Also refresh ui/glass_assets.json canonical PNG hashes')
     args = parser.parse_args(argv)
 
     root = args.root.resolve()

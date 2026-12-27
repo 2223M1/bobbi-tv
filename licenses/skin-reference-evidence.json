@@ -567,104 +567,110 @@
       "rights": "Bobbi TV project typeface family; original outlines prepared for this interface.",
       "bytes": 5868256,
       "sha256": "c0d421e8dbb735d7beae7603a90b81bee743cb04f42598c1c9f59ae81a83cab7"
-    },
-    {
-      "path": "addons/skin.bobbi.cinema/fonts/HarmonyOS_SansSC_Bold.ttf",
-      "status": "free-use-vendor-license",
-      "rights": "HarmonyOS Sans SC free commercial-use license; embedded records and vendor terms retained.",
-      "bytes": 8379892,
-      "sha256": "c215d8ab1cb6709fec2e063f8213e9af86d7587d345b56325e36b67d6b947d98"
-    },
-    {
-      "path": "addons/skin.bobbi.cinema/fonts/HarmonyOS_SansSC_Medium.ttf",
-      "status": "free-use-vendor-license",
-      "rights": "HarmonyOS Sans SC free commercial-use license; embedded records and vendor terms retained.",
-      "bytes": 8449140,
-      "sha256": "7aa97804da2fc3802d116011b73ee25791303598718cc58dc49fedc9d63e5d2a"
-    },
-    {
-      "path": "addons/skin.bobbi.cinema/fonts/HarmonyOS_SansSC_Regular.ttf",
-      "status": "free-use-vendor-license",
-      "rights": "HarmonyOS Sans SC free commercial-use license; embedded records and vendor terms retained.",
-      "bytes": 8483132,
-      "sha256": "984cf609545acee8ef060780fb70fc3099b058c0553416331b6e863fdf7c26fa"
-    },
-    {
-      "path": "addons/skin.bobbi.cinema/fonts/MiSans-Medium.ttf",
-      "status": "full-upstream-license-retained",
-      "rights": "MiSans, Apache-2.0; canonical Apache-2.0 text delivered in-component.",
-      "bytes": 8103840,
-      "sha256": "b03e98374e971594b0b7a9706d0704241f76e1b88556cdda79c5039ef8a638d1",
-      "license_documents": [
-        "font-apache2"
-      ],
-      "shipped_notice": "addons/skin.bobbi.cinema/licenses/misans-apache.txt"
-    },
-    {
-      "path": "addons/skin.bobbi.cinema/fonts/MiSans-Regular.ttf",
-      "status": "full-upstream-license-retained",
-      "rights": "MiSans, Apache-2.0; canonical Apache-2.0 text delivered in-component.",
-      "bytes": 8122324,
-      "sha256": "9c120f0a849bc0aa5048daae2a3c0f6eecd828b5b33fce682a9622833f5feea6",
-      "license_documents": [
-        "font-apache2"
-      ],
-      "shipped_notice": "addons/skin.bobbi.cinema/licenses/misans-apache.txt"
-    },
-    {
-      "path": "addons/skin.bobbi.cinema/fonts/MiSans-Semibold.ttf",
-      "status": "full-upstream-license-retained",
-      "rights": "MiSans, Apache-2.0; canonical Apache-2.0 text delivered in-component.",
-      "bytes": 8034980,
-      "sha256": "77c23f31ae124867778344970155a0c8d34a89897dedaab81aeee82ff00a4ce6",
-      "license_documents": [
-        "font-apache2"
-      ],
-      "shipped_notice": "addons/skin.bobbi.cinema/licenses/misans-apache.txt"
-    },
-    {
-      "path": "addons/skin.bobbi.cinema/fonts/Roboto-Bold.ttf",
-      "status": "full-upstream-license-retained",
-      "rights": "Roboto, Apache-2.0; pinned upstream LICENSE delivered in-component.",
-      "bytes": 254084,
-      "sha256": "84c9d92e4300b4e836c9dacd61d8142f5691e3c18da6c8a37a5e02edcb240a10",
-      "license_documents": [
-        "roboto-license"
-      ],
-      "shipped_notice": "addons/skin.bobbi.cinema/licenses/roboto.txt"
-    },
-    {
-      "path": "addons/skin.bobbi.cinema/fonts/Roboto-Regular.ttf",
-      "status": "full-upstream-license-retained",
-      "rights": "Roboto, Apache-2.0; pinned upstream LICENSE delivered in-component.",
-      "bytes": 254272,
-      "sha256": "9e13e7dbe6f28b2730883209e6b98a7142f27fcc8d3e4bb1645c41cc978d853a",
-      "license_documents": [
-        "roboto-license"
-      ],
-      "shipped_notice": "addons/skin.bobbi.cinema/licenses/roboto.txt"
-    },
-    {
-      "path": "addons/skin.bobbi.cinema/fonts/RobotoCJKSC-Regular.ttf",
-      "status": "full-upstream-license-retained",
-      "rights": "Roboto with CJK SC supplement, OFL 1.1; pinned upstream OFL text delivered in-component.",
-      "bytes": 13079512,
-      "sha256": "f7ecc62f5657e8cff4375231322e9e73643d0e1f12e4b2dbacb0bc68cacbb66d",
-      "license_documents": [
-        "font-ofl11"
-      ],
-      "shipped_notice": "addons/skin.bobbi.cinema/licenses/noto-ofl.txt"
-    },
-    {
-      "path": "addons/skin.bobbi.cinema/fonts/fa-solid-900.ttf",
-      "status": "full-upstream-license-retained",
-      "rights": "Solid icon family 6.7.2 upstream triple-license document; bundled glyph set retained.",
-      "bytes": 426112,
-      "sha256": "af19d135d3a935b3ebfbd80320716ffe1202052c5f68dc2c5f1abc57005ac605",
-      "license_documents": [
-        "fontawesome-license"
-      ],
-      "shipped_notice": "addons/skin.bobbi.cinema/licenses/fontawesome.txt"
     }
-  ]
+  ],
+  "retired_fonts": {
+    "last_tree_commit": "efd3f1f50bca6649bb3da1b9854f037d63ad0617",
+    "reason": "Unreferenced by the stock skin and absent from delivery. Original evidence retained for historical checkouts.",
+    "files": [
+      {
+        "path": "addons/skin.bobbi.cinema/fonts/HarmonyOS_SansSC_Bold.ttf",
+        "status": "free-use-vendor-license",
+        "rights": "HarmonyOS Sans SC free commercial-use license; embedded records and vendor terms retained.",
+        "bytes": 8379892,
+        "sha256": "c215d8ab1cb6709fec2e063f8213e9af86d7587d345b56325e36b67d6b947d98"
+      },
+      {
+        "path": "addons/skin.bobbi.cinema/fonts/HarmonyOS_SansSC_Medium.ttf",
+        "status": "free-use-vendor-license",
+        "rights": "HarmonyOS Sans SC free commercial-use license; embedded records and vendor terms retained.",
+        "bytes": 8449140,
+        "sha256": "7aa97804da2fc3802d116011b73ee25791303598718cc58dc49fedc9d63e5d2a"
+      },
+      {
+        "path": "addons/skin.bobbi.cinema/fonts/HarmonyOS_SansSC_Regular.ttf",
+        "status": "free-use-vendor-license",
+        "rights": "HarmonyOS Sans SC free commercial-use license; embedded records and vendor terms retained.",
+        "bytes": 8483132,
+        "sha256": "984cf609545acee8ef060780fb70fc3099b058c0553416331b6e863fdf7c26fa"
+      },
+      {
+        "path": "addons/skin.bobbi.cinema/fonts/MiSans-Medium.ttf",
+        "status": "full-upstream-license-retained",
+        "rights": "MiSans, Apache-2.0; canonical Apache-2.0 text delivered in-component.",
+        "bytes": 8103840,
+        "sha256": "b03e98374e971594b0b7a9706d0704241f76e1b88556cdda79c5039ef8a638d1",
+        "license_documents": [
+          "font-apache2"
+        ],
+        "shipped_notice": "addons/skin.bobbi.cinema/licenses/misans-apache.txt"
+      },
+      {
+        "path": "addons/skin.bobbi.cinema/fonts/MiSans-Regular.ttf",
+        "status": "full-upstream-license-retained",
+        "rights": "MiSans, Apache-2.0; canonical Apache-2.0 text delivered in-component.",
+        "bytes": 8122324,
+        "sha256": "9c120f0a849bc0aa5048daae2a3c0f6eecd828b5b33fce682a9622833f5feea6",
+        "license_documents": [
+          "font-apache2"
+        ],
+        "shipped_notice": "addons/skin.bobbi.cinema/licenses/misans-apache.txt"
+      },
+      {
+        "path": "addons/skin.bobbi.cinema/fonts/MiSans-Semibold.ttf",
+        "status": "full-upstream-license-retained",
+        "rights": "MiSans, Apache-2.0; canonical Apache-2.0 text delivered in-component.",
+        "bytes": 8034980,
+        "sha256": "77c23f31ae124867778344970155a0c8d34a89897dedaab81aeee82ff00a4ce6",
+        "license_documents": [
+          "font-apache2"
+        ],
+        "shipped_notice": "addons/skin.bobbi.cinema/licenses/misans-apache.txt"
+      },
+      {
+        "path": "addons/skin.bobbi.cinema/fonts/Roboto-Bold.ttf",
+        "status": "full-upstream-license-retained",
+        "rights": "Roboto, Apache-2.0; pinned upstream LICENSE delivered in-component.",
+        "bytes": 254084,
+        "sha256": "84c9d92e4300b4e836c9dacd61d8142f5691e3c18da6c8a37a5e02edcb240a10",
+        "license_documents": [
+          "roboto-license"
+        ],
+        "shipped_notice": "addons/skin.bobbi.cinema/licenses/roboto.txt"
+      },
+      {
+        "path": "addons/skin.bobbi.cinema/fonts/Roboto-Regular.ttf",
+        "status": "full-upstream-license-retained",
+        "rights": "Roboto, Apache-2.0; pinned upstream LICENSE delivered in-component.",
+        "bytes": 254272,
+        "sha256": "9e13e7dbe6f28b2730883209e6b98a7142f27fcc8d3e4bb1645c41cc978d853a",
+        "license_documents": [
+          "roboto-license"
+        ],
+        "shipped_notice": "addons/skin.bobbi.cinema/licenses/roboto.txt"
+      },
+      {
+        "path": "addons/skin.bobbi.cinema/fonts/RobotoCJKSC-Regular.ttf",
+        "status": "full-upstream-license-retained",
+        "rights": "Roboto with CJK SC supplement, OFL 1.1; pinned upstream OFL text delivered in-component.",
+        "bytes": 13079512,
+        "sha256": "f7ecc62f5657e8cff4375231322e9e73643d0e1f12e4b2dbacb0bc68cacbb66d",
+        "license_documents": [
+          "font-ofl11"
+        ],
+        "shipped_notice": "addons/skin.bobbi.cinema/licenses/noto-ofl.txt"
+      },
+      {
+        "path": "addons/skin.bobbi.cinema/fonts/fa-solid-900.ttf",
+        "status": "full-upstream-license-retained",
+        "rights": "Solid icon family 6.7.2 upstream triple-license document; bundled glyph set retained.",
+        "bytes": 426112,
+        "sha256": "af19d135d3a935b3ebfbd80320716ffe1202052c5f68dc2c5f1abc57005ac605",
+        "license_documents": [
+          "fontawesome-license"
+        ],
+        "shipped_notice": "addons/skin.bobbi.cinema/licenses/fontawesome.txt"
+      }
+    ]
+  }
 }
