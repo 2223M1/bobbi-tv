@@ -130,7 +130,7 @@ def pad(product, monkeypatch):
 
     def open_osd():
         view.active.add('videoosd')
-        view.props[K.TAP_SCOPE] = view.props[K.NEXT_SCOPE]
+        view.props.pop(K.TAP_SCOPE, None)
         notify('Other.BobbiRefresh')
         return view.props[K.TAP_SCOPE]
     view.open = open_osd
@@ -401,13 +401,16 @@ def test_no_chapter_transplant_or_unsanitized_server_response(pad):
 def test_skin_hot_path_and_native_modal_controls_are_exclusive():
     root = ET.parse(SKIN / 'VideoOSD.xml')
     onloads = [item.text for item in root.findall('onload')]
-    assert any('Bobbi.OSD.NextScope' in s for s in onloads)
+    assert not any('SetProperty(Bobbi.OSD.TapScope' in s for s in onloads)
     assert 'NotifyAll(bobbi.osd,BobbiRefresh)' in onloads
-    for action in ('tempo', 'audio_delay', 'subtitle_delay', 'versions', 'seek', 'chapters', 'find_subtitles'):
+    for name in ('custom_OptionsDialog', 'custom_PlaySpeed', 'VideoOSD'):
+        panel = ET.parse(SKIN / (name + '.xml'))
+        assert all('$EXP[StockOSD]' not in item.get('condition', '') for item in panel.iter('onclick'))
+    for action in ('seek', 'chapters', 'find_subtitles'):
         assert any('BobbiTap.' + action + '.' in item.text for item in root.iter('onclick'))
     stock = ET.parse(SKIN / 'Includes_OSD.xml').find("include[@name='StockStreamPicker']")
     text = ET.tostring(stock, encoding='unicode')
-    assert 'RunScript' not in text and 'plugin://' not in text
+    assert 'RunScript(script.bobbi.opensubtitles)' in text and 'ActivateWindow($PARAM[settings])' in text
     assert len(stock.findall(".//include[@content='StockTrack']")) == 6
     controls = stock.findall(".//include[@content='TextPill']")
     assert sum(int(x.findtext("param[@name='width']")) for x in controls) + 8 * (len(controls)-1) <= 652
@@ -755,7 +758,7 @@ def test_open_and_first_tap_delivered_with_av_start_are_not_lost(pad):
     previous = pad.open()
     first = pad.props[K.NEXT_SCOPE]
     pad.osd.notify('xbmc', 'Player.OnAVStart')
-    pad.props[K.TAP_SCOPE] = first
+    pad.props.pop(K.TAP_SCOPE, None)
     pad.osd.notify('bobbi.osd', 'Other.BobbiRefresh')
     pad.osd.notify('bobbi.osd', 'Other.BobbiTap.stop.' + previous)
     pad.osd.notify('bobbi.osd', 'Other.BobbiTap.toggle_pause.' + first)
@@ -1028,3 +1031,11 @@ def test_a_second_key_waiting_in_the_same_input_batch_retires_the_first_check(pa
     p.tick(.22)
     p.tick(.12)
     assert p.osd.chapter is None and len(p.actions) == 2 and not p.notices
+
+
+def test_failed_binding_leaves_only_the_stock_fallback_enabled(pad, monkeypatch):
+    pad.props.pop(K.TAP_SCOPE, None)
+    monkeypatch.setattr(pad.actor.player, 'getPlayingFile', lambda: 'https://another.invalid/video')
+    pad.notify('Other.BobbiRefresh')
+    assert not pad.props.get(K.TAP_SCOPE)
+    assert not pad.osd.scope

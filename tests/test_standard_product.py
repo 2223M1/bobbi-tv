@@ -47,6 +47,12 @@ def product(monkeypatch):
         if value != account: raise ValueError('STALE_ACCOUNT')
     host = SimpleNamespace(accounts=SimpleNamespace(require_current=require, is_current=lambda v: v == account),
         report=state.reports.append, bind_owner=lambda fn: None, sidecar_candidate=None, stopping=Event())
+    host.check_profile = lambda: True
+    from lib.services import startup_tracks
+    monkeypatch.setattr(startup_tracks, '_audio', lambda: None)
+    monkeypatch.setattr(startup_tracks, 'preferred_subtitle', lambda: 'zho')
+    state.table = dict(rows=[dict(index=0,language='eng')], current=0, visible=True, player=1, proof='stable')
+    monkeypatch.setattr(startup_tracks, 'snapshot', lambda *a, **kw: deepcopy(state.table))
     actor = module.StandardPlayback(host)
     actor.session.next_policy = lambda prefetch: True  # This fixture exercises both opt-in paths.
     clock = [100.]
@@ -81,11 +87,11 @@ def handoff(product, data):
 def test_actual_item_binds_subtitle_then_observed_eof_opens_exact_next(product, monkeypatch):
     data = selected(product)
     product.actor.dispatch(dict(operation='subtitle_start', request_id=data['request_id'], data=data))
-    product.actor.subtitle_worker.join(1)
+    assert product.actor.subtitle_worker is None
     next_data = dict(data, request_id='b'*32, url='https://media.example/b.mkv', tv_data={'season': 1, 'episode': 2})
     monkeypatch.setattr(product.module, 'next_data', lambda current, cancelled, *, session, host: deepcopy(next_data))
     item = handoff(product, data)
-    assert item.subs == ['/profile/Chinese.ass']
+    assert not item.subs
     assert product.state.saved[-1]['terminal_reason'] == 'STARTED'
     assert 'native_instance' not in product.state.saved[-1]
     product.actor.session.worker.join(1)
@@ -97,7 +103,7 @@ def test_actual_item_binds_subtitle_then_observed_eof_opens_exact_next(product, 
     product.clock[0] += .3
     product.actor.tick()
     assert product.state.opened[-1][0] == next_data['url']
-    assert product.state.opened[-1][1].subs == ['/profile/Chinese.ass']
+    assert not product.state.opened[-1][1].subs
     assert len(product.state.opened) == 2
     assert product.state.saved[-1]['completed']
 
@@ -114,6 +120,10 @@ def test_late_subtitle_never_auto_applies_over_user_intent(product, monkeypatch,
     product.actor.dispatch(dict(operation='subtitle_start', request_id=data['request_id'], data=data))
     item = handoff(product, data)
     assert item.subs == []
+    product.clock[0] += 2
+    product.actor.tick()
+    if action == 'off':
+        product.state.table['visible'] = False
     if action == 'selection': selected(product, 'b')
     if action == 'account': product.account['epoch'] += 1
     event.set()
@@ -334,7 +344,7 @@ def test_next_item_profile_change_revokes_handoff_and_subtitle_work(product, mon
     assert actor.last_handoff['status'] == 'cancelled'
     assert not product.state.opened
     assert actor.session.current['state'] == 'retired'
-    assert actor.subtitle_pending is None and actor.subtitle_worker is None
+    assert actor.subtitle_worker is None
 
 def test_stable_video_observation_never_polls_swig_item(product, monkeypatch):
     actor = product.actor
@@ -352,3 +362,32 @@ def test_stable_video_observation_never_polls_swig_item(product, monkeypatch):
     product.state.url += '.other'
     actor.tick()
     assert len(reads) == 3
+
+@pytest.mark.parametrize('name', ['sc','tc','简日','繁日','中字','双语','雙語','gb','big5'])
+def test_late_embedded_full_track_beats_external_and_respects_off(product, monkeypatch, name):
+    from bobbi_platform import kodi
+    commands = []
+    monkeypatch.setattr(kodi, 'rpc', lambda *args: commands.append(args))
+    product.actor.session.next_loader = None
+    product.state.table.update(rows=[], visible=False, current=None)
+    handoff(product, selected(product))
+    product.actor.player.onAVStarted()
+    product.clock[0] += 1
+    product.state.table.update(current=0, rows=[dict(index=0,language='eng',isdefault=False),
+        dict(index=1,name='简体',isforced=True),dict(index=2,language='und',name=name)])
+    product.actor.player.onAVChange()
+    product.actor.tick()
+    product.clock[0] += 2
+    product.actor.tick()
+    assert commands == [('Player.SetSubtitle',dict(playerid=1,subtitle=2,enable=True))]
+    assert product.actor.subtitle_worker is None
+
+
+def test_disabled_automation_never_starts_provider(product,monkeypatch):
+    from lib.services import startup_tracks
+    monkeypatch.setattr(startup_tracks,'preferred_subtitle',lambda: None)
+    product.actor.session.next_loader = None
+    handoff(product,selected(product))
+    product.clock[0] += 3
+    product.actor.tick()
+    assert product.actor.subtitle_worker is None

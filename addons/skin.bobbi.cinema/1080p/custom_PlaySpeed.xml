@@ -6,7 +6,6 @@
     <include content="OSDScrim"><param name="top">520</param></include>
     <include>LGBarrierModal</include>
     <control type="group">
-      <animation effect="slide" end="0,-140" time="0" condition="VideoPlayer.SubtitlesEnabled">Conditional</animation>
       <left>580</left><top>656</top><width>760</width><height>328</height>
       <include content="PanelOpen"><param name="slide">0,24</param></include>
       <control type="image">
@@ -45,8 +44,8 @@
         <onleft condition="!Player.Paused + !Player.TempoEnabled + !Player.Rewinding32x">PlayerControl(Rewind)</onleft>
         <onright condition="!Player.Paused + !Player.TempoEnabled + !Player.Forwarding32x">PlayerControl(Forward)</onright>
         <onclick condition="Player.TempoEnabled + !Player.Paused + !Player.Forwarding + !Player.Rewinding">PlayerControl(Tempo(1.0))</onclick>
-        <onclick condition="!$EXP[StockOSD] + [Player.Paused | Player.Forwarding | Player.Rewinding]">RunScript(plugin.video.bobbi,bobbi_osd=resume)</onclick>
-        <onclick condition="$EXP[StockOSD] + [Player.Paused | Player.Forwarding | Player.Rewinding]">NotifyAll(bobbi.osd,BobbiTap.resume.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
+        <onclick condition="!$EXP[BoundOSD] + [Player.Paused | Player.Forwarding | Player.Rewinding]">RunScript(plugin.video.bobbi,bobbi_osd=resume)</onclick>
+        <onclick condition="$EXP[BoundOSD] + [Player.Paused | Player.Forwarding | Player.Rewinding]">NotifyAll(bobbi.osd,BobbiTap.resume.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
       </control>
       <control type="label">
         <left>40</left><top>278</top><width>680</width><height>32</height>

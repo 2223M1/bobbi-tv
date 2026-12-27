@@ -360,7 +360,7 @@ class StandardPlayback:
         self._overflow_lock = Lock()
         self._overflowed = []
         self.last_handoff = None
-        self.subtitle_worker = self.subtitle_job = self.subtitle_pending = None
+        self.subtitle_worker = self.subtitle_job = None
         self.history = HistoryWriter(host.report, profile_root=getattr(host, 'plugin_root', None))
         self.session = StandardSession(getattr(host, 'playback_accounts', host.accounts), history=self.history.save,
             next_loader=self.next_with_subtitle, open_next=self.open_next, next_policy=_next_enabled,
@@ -373,11 +373,6 @@ class StandardPlayback:
                     return
                 parent.av_generation += 1
                 parent.stream_revision += 1
-                try:
-                    from lib.services.startup_tracks import apply_once
-                    apply_once(parent)
-                except (ImportError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
-                    pass  # Kodi's initial selection remains valid if preferences are unavailable.
             def onAVChange(self):
                 if not parent.closed:
                     parent._item_key = None
@@ -511,9 +506,7 @@ class StandardPlayback:
             if (not self.session.current_request(request) or data.get('_account') != self.session.current['account']
                     or (self.session.current.get('data') or {}).get('_manual_subtitles')):
                 return {'state': 'stale'}
-            self.subtitle_pending = dict(request_id=request, data=deepcopy(data),
-                cancel=self.session.current['cancel'], deadline=time.monotonic() + 30)
-            self._subtitles()
+            self.session.current['subtitle_context'] = deepcopy(data)
             return {'state': 'pending'}
         if operation == 'register':
             self._subtitles()
@@ -571,28 +564,7 @@ class StandardPlayback:
         guard = lambda: cancelled() or not accounts.is_current(current['_account'])
         prepared = self.prepared_session if self.prepared_request == current.get('request_id') else None
         data = next_data(current, guard, session=prepared, host=self.host)
-        if current.get('_continuation_final') or (data and (data.get('_next_transport') == 'bt'
-                                                            or data.get('_catalog_next')
-                                                            or data.get('_next_recheck'))):
-            # Ready media owns the remaining EOF budget. The existing subtitle
-            # worker can discover an optional candidate after this handoff.
-            return data if not guard() else None
-        if data and not guard() and not data.get('subtitles_path'):
-            # Optional IO cannot spend the media handoff's entire remaining
-            # lease. Leave one second for publication/submission and keep the
-            # original absolute EOF deadline. Slow/missing subtitles can still
-            # be discovered by the existing background worker after submission.
-            row = self.session.current
-            budget = 2.0
-            if row and row['terminal'] is not None:
-                budget = min(budget, 19 - (self.session.clock() - row['terminal']))
-            try:
-                candidate = (discover(data, self.host, time.monotonic() + budget, guard)
-                             if budget > 0 else None)
-                if candidate and not guard():
-                    data['subtitles_path'] = [candidate['file']]
-            except (OSError, ValueError, RuntimeError):
-                pass
+        # Observe the next item's embedded tracks before spending provider quota.
         return data if not guard() else None
 
     def _candidate_current(self, candidate):
@@ -610,31 +582,29 @@ class StandardPlayback:
                     and time.monotonic() < job['deadline']):
                 row = self.session.current
                 row['subtitle'] = job['result']
-                # A stock player has no atomic user-intent check. Already
-                # submitted files keep a late candidate, not an unscoped
-                # setSubtitles call that could undo the user's manual Off.
-                if row['state'] != 'selected':
-                    import xbmcgui
-                    window = xbmcgui.Window(10000)
-                    window.setProperty('AM6B.SubtitleStateOwner', job['request_id'])
-                    window.setProperty('AM6B.SubtitleState', '中文字幕候选已就绪 · 字幕菜单可选择')
-        if self.subtitle_worker is not None or self.subtitle_pending is None:
-            return
-        job, self.subtitle_pending = self.subtitle_pending, None
-        if not self.session.current_request(job['request_id']):
-            return
-        self.subtitle_job = job
+
+    def start_discovery(self, row, stop):
+        from bobbi_platform.playback import compact_subtitle_data
+        if self.subtitle_worker is not None:
+            return False
+        data = dict(row.get('subtitle_context', {}), **compact_subtitle_data(row['data']))
+        job = self.subtitle_job = dict(request_id=row['request_id'], data=deepcopy(data),
+            cancel=row['cancel'], deadline=time.monotonic() + 30)
         def work():
             try:
                 accounts = getattr(self.host, 'playback_accounts', None) or self.host.accounts
-                cancelled = lambda: job['cancel'].is_set() or not accounts.is_current(job['data']['_account'])
+                cancelled = lambda: stop.is_set() or job['cancel'].is_set() or not accounts.is_current(job['data']['_account'])
                 job['result'] = discover(job['data'], self.host, job['deadline'], cancelled)
                 if cancelled():
                     job['result'] = None
-            except Exception:
+                elif not job['result']:
+                    self.host.report('SUBTITLE_DISCOVERY_NO_MATCH')
+            except Exception as error:
+                self.host.report('SUBTITLE_DISCOVERY_' + type(error).__name__)
                 job['result'] = None
         self.subtitle_worker = Thread(target=work, name='bobbi-standard-subtitles', daemon=True)
         self.subtitle_worker.start()
+        return True
 
     def event(self, kind):
         if getattr(self, 'closed', False):
@@ -794,6 +764,10 @@ class StandardPlayback:
                         self.bound = request
                         self.bound_epoch = self.session.current['generation']
                         self._prepare_after_start(self.session.current)
+                        from lib.services.startup_tracks import PlaybackSubtitleController
+                        if 'tracks' not in row:
+                            row['tracks'] = PlaybackSubtitleController(self.session.clock())
+                        row['tracks'].observe(self, row)
             except RuntimeError:
                 pass  # Opening/seeking is not evidence of end or error.
         playing = self.player.isPlaying()
@@ -824,10 +798,8 @@ class StandardPlayback:
         # Revoke all accepted jobs before any possibly slow drain. Cancellation
         # is not completion; their code must leave before the host releases its
         # replacement lease. Keep attempting cleanup after a component error.
-        for job in (self.subtitle_job, self.subtitle_pending):
-            if job:
-                job['cancel'].set()
-        self.subtitle_pending = None
+        if self.subtitle_job:
+            self.subtitle_job['cancel'].set()
         sync = getattr(self, 'watch_sync', None)
         for close in ((sync.close,) if sync else ()) + (self.clear_subtitle_state, self.session.close, self.history.close):
             try:

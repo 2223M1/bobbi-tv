@@ -227,8 +227,8 @@ class StockOSD:
             # An AV notification and a genuinely new OSD can arrive in one
             # wait. Retire the old visit, preserving only an unconsumed seed
             # which the still-open window has already taken for a fresh read.
-            opening = ('Refresh' in self.events and self._visible('videoosd')
-                       and self.window.getProperty(Keys.TAP_SCOPE) == self.next_scope)
+            self._clear(Keys.TAP_SCOPE)
+            opening = 'Refresh' in self.events and self._visible('videoosd')
             opening_tracks = (self.window.getProperty(Keys.STREAM_PANEL) == self.next_panel and
                               any('Tracks.' + kind + '.' + self.next_panel in self.events for kind in WINDOWS))
             self.video = self.tracks = None
@@ -257,9 +257,8 @@ class StockOSD:
         action, _, args = method.partition('.')
         name, _, token = args.partition('.')
         if action == 'Refresh':
-            token = self.window.getProperty(Keys.TAP_SCOPE)
-            if token == self.next_scope and self._visible('videoosd'):
-                self._open(token)
+            if self._visible('videoosd'):
+                self._open(self.next_scope)
         elif action == 'Confirm' and self._visible(1126):
             self._confirm(args)
         elif action == 'Tracks' and name in WINDOWS and token in (self.next_panel, 'opening'):
@@ -311,17 +310,22 @@ class StockOSD:
 
     def _require(self, video, token):
         if (not self._ours() or self.video is not video or self.window.getProperty(Keys.TAP_SCOPE) != token
-                or token != self.scope or not self._visible('videoosd')):
+                or token != self.scope or not (self._visible('videoosd')
+                   or self._visible(1114) or self._visible(1115))):
             raise ValueError('OSD_VISIT_RETIRED')
         return video.require(self.owner, self.generation)
 
     def _open(self, token):
         self.next_scope = uuid4().hex
         self.window.setProperty(Keys.NEXT_SCOPE, self.next_scope)
-        self._clear(*_PUBLISHED)
-        self.video = Video.observe(self.owner, self.rpc, self.generation)
-        self.scope = token
-        data = self._require(self.video, token)
+        self._clear(Keys.TAP_SCOPE, *_PUBLISHED)
+        self.video, self.scope = None, ''
+        video = Video.observe(self.owner, self.rpc, self.generation)
+        data = video.require(self.owner, self.generation)
+        if not self._ours() or not self._visible('videoosd'):
+            return
+        self.video, self.scope = video, token
+        self.window.setProperty(Keys.TAP_SCOPE, token)
         hints = data.get('_osd') or {}
         count = version_count(data)
         if count:
@@ -469,6 +473,9 @@ class StockOSD:
                 self.video = Video.observe(self.owner, self.rpc, self.generation)
             self.tracks = Tracks(self.rpc, self.window, kind, token, self.video)
             self.tracks.publish(self._track_guard(self.tracks))
+            if (self.window.getProperty('Bobbi.OSD.Row.0') and self._visible(self.tracks.number)
+                    and self.kodi.getInfoLabel('System.CurrentControlID') in ('', '0', '2037')):
+                self.kodi.executebuiltin('SetFocus(2031)')
         except Exception:
             if (self._ours() and self.window.getProperty(Keys.STREAM_PANEL) == token
                     and self.owner.host.check_profile()):
@@ -510,6 +517,10 @@ class StockOSD:
             self.video.require(self.owner, self.generation)
             self.kodi.executebuiltin((_DELAY if action == 'delay' else _SETTINGS)[tracks.kind])
         else:
+            if tracks.kind == 'subtitle':
+                row = self.owner.session.current
+                if row and row.get('tracks'):
+                    row['tracks'].finish()
             tracks.choose(action, require)
             self.owner.stream_revision += 1
             self._clear(Keys.STREAM_VIEW)

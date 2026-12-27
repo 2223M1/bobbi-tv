@@ -13,7 +13,6 @@
     <!-- on-device Floating 1600x560 Liquid Glass Bookmarks & Chapters Sheet -->
     <include>LGBarrierModal</include>
     <control type="group">
-      <animation effect="slide" end="0,-176" time="0" condition="VideoPlayer.SubtitlesEnabled">Conditional</animation>
       <left>160</left><top>456</top><width>1600</width><height>560</height>
       <include content="PanelOpen"><param name="slide">0,28</param></include>
 

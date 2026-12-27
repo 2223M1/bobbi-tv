@@ -26,7 +26,7 @@ def enabled(expression, values):
 
 
 def actions(event, **overrides):
-    values = {'$EXP[StockOSD]': False, 'Player.TempoEnabled': False, 'Player.Paused': False,
+    values = {'$EXP[BoundOSD]': False, 'Player.TempoEnabled': False, 'Player.Paused': False,
               'Player.Forwarding': False, 'Player.Rewinding': False,
               'Player.Forwarding32x': False, 'Player.Rewinding32x': False}
     values.update(overrides)
@@ -64,7 +64,7 @@ def test_confirm_is_idempotent_and_tempo_reset_has_native_syntax():
     for state in ('Player.Paused', 'Player.Forwarding', 'Player.Rewinding'):
         assert actions('onclick', **{state: True}) == ['RunScript(plugin.video.bobbi,bobbi_osd=resume)']
         assert actions('onclick', **{state: True, 'Player.TempoEnabled': True}) == ['RunScript(plugin.video.bobbi,bobbi_osd=resume)']
-        assert actions('onclick', **{state: True, '$EXP[StockOSD]': True}) == [
+        assert actions('onclick', **{state: True, '$EXP[BoundOSD]': True}) == [
             'NotifyAll(bobbi.osd,BobbiTap.resume.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])']
     assert 'PlayerControl(Tempo,1.0)' not in ET.tostring(speed_button(), encoding='unicode')
 

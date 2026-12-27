@@ -112,17 +112,14 @@ def test_checkmarks_remain_distinct_in_both_multiselect_focus_states():
         assert all('Control.IsVisible(5) + ListItem.IsSelected' in c.findtext('visible','') for c in ticks)
 
 
-@pytest.mark.parametrize('caption_shift', [0, -140])
-def test_native_transport_targets_and_caption_space(caption_shift):
+def test_native_transport_targets_and_caption_space():
     page = ET.parse(SKIN/'VideoOSD.xml')
     targets = []
     for cid in (600, 700, 710, 720, 87):
         action = control(page, cid)
-        rect = bounds(action, (0,caption_shift))
-        within(rect,66)
+        rect = bounds(action)
+        within(rect,26 if cid == 87 else 66)
         targets.append(rect)
-        if caption_shift:
-            assert rect[-1] <= 850
         if cid != 87:
             layout = action.find('itemlayout')
             assert min(int(layout.get(k)) for k in ('width','height')) >= 66
@@ -166,7 +163,7 @@ def test_inline_detail_tabs_and_player_sheets_clear_control_rows():
         view = ET.parse(SKIN/name)
         assert view.find('controls/include[.="LGBarrierModal"]') is not None
         assert view.find(".//include[@content='BobbiModalFace']") is not None
-        assert view.find(".//animation[@condition='VideoPlayer.SubtitlesEnabled']") is not None
+        assert view.find(".//animation[@condition='VideoPlayer.SubtitlesEnabled']") is None
 
 
 @pytest.mark.parametrize('page, number', [
@@ -291,6 +288,9 @@ def test_focusable_actions_keep_minimum_target_size_on_all_tv_surfaces():
             if c.get('type') not in types or c.findtext('enable') == 'false':
                 continue
             if c.findtext('visible','').lower() == 'system.getbool(input.enablemouse)':
+                continue
+            if path.name == 'VideoOSD.xml' and c.get('id') == '87':
+                assert c.findtext('height') == '26' and c.findtext('width') == '1760'
                 continue
             hit = c.find('hitrect')
             for key in ('width','height'):

@@ -235,8 +235,11 @@ def test_actual_immutable_publication_becomes_a_path_not_a_descriptor(product, t
     data = selected(product)
     product.actor.session.next_loader = None
     product.actor.dispatch(dict(operation='subtitle_start', request_id=data['request_id'], data=data))
-    product.actor.subtitle_worker.join(1)
     item = handoff(product, data)
-    assert item.subs == [descriptor['path']]
-    assert all(isinstance(value, str) for value in item.subs)
-    assert not product.state.subtitles
+    assert not item.subs
+    product.clock[0] += 2
+    product.actor.tick()
+    product.actor.subtitle_worker.join(1)
+    product.actor.tick()
+    product.actor.tick()
+    assert product.state.subtitles == [descriptor['path']]

@@ -12,9 +12,9 @@ import time
 from .playback import check_media
 
 
-def _matches_path(data, url):
+def matches_path(data, url):
     expected = str(data.get('url', '')).partition('|')[0]
-    if url == expected:
+    if isinstance(url, str) and url.partition('|')[0] == expected:
         return True
     if data.get('_mounted_path'):
         from bobbi_core.disc_media import playback_path
@@ -153,7 +153,7 @@ class StandardSession:
         row = self.current
         data = row['data'] or {}
         # Kodi may remove transport options from getPlayingFile, not the path.
-        if not url or not _matches_path(data, url):
+        if not url or not matches_path(data, url):
             return False
         if row['state'] not in ('submitted', 'playing'):
             return False
@@ -205,7 +205,7 @@ class StandardSession:
         row = self.current
         if not row or row['state'] not in ('submitted', 'playing', 'ended') or not url:
             return False
-        if not _matches_path(row['data'] or {}, url) or (request and request != row['request_id']):
+        if not matches_path(row['data'] or {}, url) or (request and request != row['request_id']):
             if row['state'] == 'submitted':
                 # The old video may still be closing. It cannot cancel this
                 # submission, but an ambiguous transition cannot open a dialog.

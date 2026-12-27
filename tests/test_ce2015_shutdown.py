@@ -43,6 +43,8 @@ def test_real_entry_drains_consumers_before_replacement(product, monkeypatch, tm
             monkeypatch.setattr(product.module, 'discover', lambda *args: slow('subtitle'))
             actor.dispatch(dict(operation='subtitle_start', request_id=data['request_id'], data=data))
         handoff(product, data)
+        product.clock[0] += 2
+        actor.tick()
         if kind == 'close_error':
             host.images.close()
             def fail(): raise OSError('image close injected')

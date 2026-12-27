@@ -126,7 +126,7 @@ def test_evidence_is_bounded_immutable_and_deduplicated():
 
 def test_priority_identity_and_full_title_boundary():
     context = dict(CONTEXT, _subtitle_titles=titles(names=('別名', 'Heavenly Delusion', '天国大魔境')))
-    assert subtitles.query_titles(context) == ('Tengoku Daimakyo', '別名', 'Heavenly Delusion')
+    assert subtitles.query_titles(context) == ('別名', 'Tengoku Daimakyo', 'Heavenly Delusion')
     assert subtitles.identity(context) == subtitles.identity(CONTEXT)
     for name in ('Heavenly Delusion S01E01', '天国大魔境 S01E01'):
         assert subtitles.rank(dict(EXACT, native_name=name), context) is not None
@@ -191,7 +191,7 @@ def test_all_alias_queries_stop_at_nine_and_keep_original_successful_empty_cache
     assert len(p.calls) == 9 and len(set(p.calls)) == 9
     assert len(p.value.load('quota.json', [])) == 9
     assert [call[1] for call in p.calls[:4]] == [
-        'Tengoku Daimakyo S01E01', 'Tengoku Daimakyo S01', 'Tengoku Daimakyo', '天国大魔境 S01E01']
+        '天国大魔境 S01E01', '天国大魔境 S01', '天国大魔境', 'Tengoku Daimakyo S01E01']
     assert len(p.value.search_observations) == 9
     assert all(set(note) == {'query_sha256', 'title_slot', 'source', 'rows', 'admitted'}
                for note in p.value.search_observations)
@@ -211,7 +211,7 @@ def test_movie_searches_include_accepted_years_but_global_limit_is_nine(tmp_path
         p.run(context)
     assert len(p.calls) == 9
     assert [call[1] for call in p.calls[:4]] == [
-        'Movie Example 2001', 'Movie Example 1998', 'Movie Example 1999', 'Movie Example 2000']
+        '电影范例 2001', '电影范例 1998', '电影范例 1999', '电影范例 2000']
 
 
 def test_one_shared_six_detail_budget_and_two_files_per_detail(tmp_path):

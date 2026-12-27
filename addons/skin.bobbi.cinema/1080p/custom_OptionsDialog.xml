@@ -22,6 +22,11 @@
           <include content="OSDCapsuleRow"><param name="list">9100</param><param name="focused">true</param></include>
         </focusedlayout>
         <content>
+            <item>
+              <label>$LOCALIZE[31984]</label><label2>$INFO[Window(Home).Property(Bobbi.OSD.Versions)]</label2><icon>bobbi/glass/icons/film.png</icon>
+              <onclick>NotifyAll(bobbi.osd,BobbiTap.versions.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
+              <visible>$EXP[BoundOSD] + Integer.IsGreater(Window(Home).Property(Bobbi.OSD.Versions),1)</visible>
+            </item>
           <item>
             <label>$LOCALIZE[31534]</label><label2>$LOCALIZE[31756]</label2><icon>bobbi/glass/icons/control-center.png</icon>
             <onclick>ActivateWindow(ShutdownMenu)</onclick>
@@ -38,8 +43,8 @@
           </item>
           <item>
             <label>$LOCALIZE[31744]</label><label2>$LOCALIZE[31748]</label2><icon>bobbi/glass/icons/bookmark.png</icon>
-            <onclick condition="!$EXP[StockOSD]">RunScript(plugin.video.bobbi,bobbi_osd=chapters)</onclick>
-            <onclick condition="$EXP[StockOSD]">NotifyAll(bobbi.osd,BobbiTap.chapters.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
+            <onclick condition="!$EXP[BoundOSD]">RunScript(plugin.video.bobbi,bobbi_osd=chapters)</onclick>
+            <onclick condition="$EXP[BoundOSD]">NotifyAll(bobbi.osd,BobbiTap.chapters.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
             <visible>Player.SeekEnabled</visible>
           </item>
           <item>

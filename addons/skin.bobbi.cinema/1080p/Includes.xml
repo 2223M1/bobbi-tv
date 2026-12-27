@@ -1140,10 +1140,13 @@
     <param name="visible">true</param>
     <param name="onclick">noop</param>
     <param name="onclick2">noop</param>
+    <param name="usePrimary">true</param>
+    <param name="fallback">noop</param>
     <definition>
       <control type="button" id="$PARAM[id]">
         <width>$PARAM[width]</width><height>72</height>
-        <onclick>$PARAM[onclick]</onclick>
+        <onclick condition="$PARAM[usePrimary]">$PARAM[onclick]</onclick>
+        <onclick condition="![$PARAM[usePrimary]]">$PARAM[fallback]</onclick>
         <onclick>$PARAM[onclick2]</onclick>
         <label>$PARAM[label]</label>
         <font>Button24</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor><disabledcolor>text_disabled</disabledcolor>

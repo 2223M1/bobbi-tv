@@ -4,7 +4,6 @@
   <coordinates><left>360</left><top>804</top></coordinates>
   <depth>DepthOSD</depth>
   <include content="PanelOpen"><param name="slide">0,16</param></include>
-  <animation effect="slide" end="0,-160" time="0" condition="VideoPlayer.SubtitlesEnabled">Conditional</animation>
   <controls>
     <include>LGBarrierModal</include>
     <control type="image">

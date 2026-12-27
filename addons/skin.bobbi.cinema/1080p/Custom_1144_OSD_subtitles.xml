@@ -17,6 +17,7 @@
     </control>
     <include content="OSDScrim"><param name="top">520</param></include>
     <include content="StreamPicker">
+      <param name="settings">OSDSubtitleSettings</param>
       <param name="issub">true</param>
       <param name="title">$LOCALIZE[31730]</param>
     </include>

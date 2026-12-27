@@ -306,7 +306,7 @@
             </group>
             <group id="general_settings" label="30884">
                 <setting id="subtitle_automation" type="boolean" label="30878" help="">
-                    <default>false</default>
+                    <default>true</default>
                     <control type="toggle" />
                 </setting>
                 <setting id="auto_subtitle_selection" type="boolean">

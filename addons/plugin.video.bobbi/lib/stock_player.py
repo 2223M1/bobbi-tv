@@ -93,7 +93,7 @@ class JacktookPLayer:
             call('standard_playback', dict(operation='select', request_id=request, account=account))
         if str(data.get('url', '')).startswith('plugin://plugin.video.bobbi.torrent/'):
             resolve_bt_selection(data, call, self._cinema_cancel.is_set, self.prepared_session)
-        if not manual and not data.get('_pan_file'):
+        if not manual:
             call('standard_playback', dict(operation='subtitle_start', request_id=request,
                                            data=compact_subtitle_data(data)))
         if manual:

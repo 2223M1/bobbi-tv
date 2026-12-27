@@ -4,8 +4,8 @@ import re
 
 
 CHINESE_CODES = {'zh', 'chi', 'zho', 'zh-cn', 'zh-tw', 'zh-hans', 'zh-hant',
-                 'zh-sg', 'zh-hk', 'chs', 'cht'}
-_CHINESE_NAME = re.compile(r'(?i)(?:\b(?:chinese|mandarin|chs|cht|jpsc|jptc|zh-hans|zh-hant)\b|简体|繁体|繁體|简中|繁中|中文)')
+                 'zh-sg', 'zh-hk', 'chs', 'cht', 'sc', 'tc', 'gb', 'big5'}
+_CHINESE_NAME = re.compile(r'(?i)(?:\b(?:chinese|mandarin|sc|tc|gb|big5|chs|cht|jpsc|jptc|zh-hans|zh-hant)\b|简日|簡日|繁日|中字|双语|雙語|简体|繁体|繁體|简中|繁中|中文)')
 
 
 def chinese_track(streams):
@@ -22,7 +22,7 @@ def chinese_track(streams):
         known_chinese = language in CHINESE_CODES
         if not known_chinese and not (language in ('', 'und', 'unknown') and _CHINESE_NAME.search(name)):
             continue
-        simplified = language in ('zh-cn', 'zh-sg', 'zh-hans', 'chs') or bool(re.search(r'(?i)(?:\b(?:chs|hans|jpsc)\b|简)', name))
+        simplified = language in ('zh-cn', 'zh-sg', 'zh-hans', 'chs', 'sc', 'gb') or bool(re.search(r'(?i)(?:\b(?:sc|gb|chs|hans|jpsc)\b|简)', name))
         forced = stream.get('isforced') is True or bool(re.search(r'(?i)\b(?:forced|commentary|signs(?:\s*&\s*songs)?)\b|仅标识|僅標識|评论|評論', name))
         # Signs/forced-only tracks do not satisfy automatic full-dialogue
         # Chinese selection. They remain available through Kodi's manual UI.

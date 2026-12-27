@@ -1,26 +1,15 @@
 <?xml version='1.0' encoding='utf-8'?>
 <includes>
   <expression name="StockOSD">String.IsEqual(Window(Home).Property(Bobbi.OSD.Resident),true) + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.Stock))</expression>
+  <expression name="BoundOSD">$EXP[StockOSD] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))</expression>
+  <expression name="ShowIntroSkip">$EXP[BoundOSD] + Player.SeekEnabled + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.IntroStart)) + Integer.IsGreaterOrEqual(Player.Time(secs),Window(Home).Property(Bobbi.OSD.IntroStart)) + Integer.IsLess(Player.Time(secs),Window(Home).Property(Bobbi.OSD.IntroEnd))</expression>
   <expression name="StockTracksReady">!String.IsEmpty(Window(Home).Property(Bobbi.OSD.StreamView)) + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.StreamPanel)) + String.IsEqual(Window(Home).Property(Bobbi.OSD.StreamPanelRead),Window(Home).Property(Bobbi.OSD.StreamPanel))</expression>
   <include name="OSDScrim">
     <param name="top">500</param>
     <definition>
       <control type="image">
-        <visible>!VideoPlayer.SubtitlesEnabled</visible>
         <left>0</left><top>$PARAM[top]</top><width>1920</width><height>620</height>
         <texture>bobbi/glass/scrim-bottom.png</texture>
-      </control>
-      <!-- With captions, shade the controls and fade out before the subtitle baseline. -->
-      <control type="group" id="9653">
-        <visible>VideoPlayer.SubtitlesEnabled</visible>
-        <control type="image">
-          <left>0</left><top>100</top><width>1920</width><height>630</height>
-          <texture>bobbi/glass/scrim-bottom.png</texture>
-        </control>
-        <control type="image">
-          <left>0</left><top>730</top><width>1920</width><height>330</height>
-          <texture flipy="true">bobbi/glass/scrim-bottom.png</texture>
-        </control>
       </control>
     </definition>
   </include>
@@ -314,6 +303,7 @@
   <!-- on-device Top-Right Popover Liquid Glass Stream Picker (Subtitles 1144 / Audio 1145) -->
   <include name="StreamPicker">
     <param name="issub">false</param>
+    <param name="settings">OSDAudioSettings</param>
     <param name="title" />
     <definition>
       <include>LGBarrierModal</include>
@@ -332,6 +322,7 @@
         </control>
         <include content="StockStreamPicker">
           <param name="issub">$PARAM[issub]</param>
+          <param name="settings">$PARAM[settings]</param>
         </include>
       </control>
     </definition>
@@ -341,6 +332,7 @@
        share a single render token, invalidated before replacing any row. -->
   <include name="StockStreamPicker">
     <param name="issub" />
+    <param name="settings" />
     <definition>
       <control type="group">
         <visible>$EXP[StockOSD]</visible>
@@ -411,12 +403,15 @@
           </include>
           <include content="TextPill">
             <param name="id">20384</param><param name="width">118</param><param name="label">$LOCALIZE[31991]</param>
-            <param name="visible">$PARAM[issub] + $EXP[StockTracksReady] + System.HasAddon(script.bobbi.opensubtitles)</param>
+            <param name="visible">$PARAM[issub] + System.HasAddon(script.bobbi.opensubtitles)</param>
+            <param name="usePrimary">$EXP[StockTracksReady]</param>
+            <param name="fallback">RunScript(script.bobbi.opensubtitles)</param>
             <param name="onclick">NotifyAll(bobbi.osd,BobbiPick.find.$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</param>
           </include>
           <include content="TextPill">
             <param name="id">20385</param><param name="width">126</param><param name="label">$LOCALIZE[31992]</param>
-            <param name="visible">$EXP[StockTracksReady]</param>
+            <param name="usePrimary">$EXP[StockTracksReady]</param>
+            <param name="fallback">ActivateWindow($PARAM[settings])</param>
             <param name="onclick">NotifyAll(bobbi.osd,BobbiPick.settings.$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</param>
           </include>
         </control>

@@ -140,7 +140,7 @@ def query_titles(context):
             break
         if name not in selected:
             selected.append(name)
-    return tuple(selected[:3])
+    return tuple(sorted(selected[:3], key=lambda name: not re.search(r'[\u3400-\u9fff]', name)))
 
 
 def query_plan(context):

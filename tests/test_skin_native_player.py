@@ -232,32 +232,21 @@ def test_dialog_seekbar_only_shows_in_fullscreen_playback_or_visualisation():
     assert visible.startswith('[Window.IsActive(fullscreenvideo) | Window.IsActive(visualisation)] + ')
 
 
-def test_subtitles_have_a_clear_lower_lane_and_seek_keys_keep_the_live_visit():
+def test_caption_visibility_never_moves_the_scrubber_or_panels():
     root = document('VideoOSD.xml')
-    assert root.find(".//include[@content='OSDScrim']") is not None
     scrim = document('Includes_OSD.xml').find("include[@name='OSDScrim']/definition")
-    assert scrim.findtext('control/visible') == '!VideoPlayer.SubtitlesEnabled'
-    shade = control(scrim, 9653)
-    assert shade.findtext('visible') == 'VideoPlayer.SubtitlesEnabled'
-    upper, lower = shade.findall('control')
-    assert int(upper.findtext('top')) + int(upper.findtext('height')) == int(lower.findtext('top'))
-    assert upper.findtext('texture') == lower.findtext('texture')
-    assert lower.find('texture').get('flipy') == 'true'
-    tray = control(root, 9652)
-    move = tray.find("animation[@condition='VideoPlayer.SubtitlesEnabled']")
-    assert move.get('end') == '0,-140' and move.get('time') == '0'
-    assert all(control(tray, number) is not None for number in (87, 600, 700, 710, 720))
-    chips = control(tray, 720)
-    pitch = int(chips.find('itemlayout').get('width'))
-    assert int(chips.findtext('width')) == 5 * pitch
-    assert int(chips.findtext('top')) + int(chips.findtext('height')) - 140 <= 850
-    for key, action in (('onleft', 'seek_back'), ('onright', 'step_forward')):
-        handlers = control(tray, 87).findall(key)
-        assert [h.get('condition') for h in handlers] == ['$EXP[StockOSD]', '!$EXP[StockOSD]']
-        assert handlers[0].text == f'NotifyAll(bobbi.osd,BobbiTap.{action}.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])'
-        assert handlers[1].text == f'RunScript(plugin.video.bobbi,bobbi_osd={action})'
-    raw = ET.tostring(tray, encoding='unicode')
-    assert 'ShowSubtitles' not in raw and 'SubtitleShift' not in raw
+    assert len(scrim.findall('control')) == 1 and scrim.find('control/visible') is None
+    for panel in ('VideoOSD', 'custom_PlaySpeed', 'VideoOSDBookmarks', 'DialogSlider', 'DialogSeekBar'):
+        assert not document(panel + '.xml').findall(".//animation[@condition='VideoPlayer.SubtitlesEnabled']")
+    seek = control(root, 87)
+    assert (seek.findtext('top'), seek.findtext('height')) == ('836', '26')
+    assert seek.findtext('onleft') == 'Action(StepBack)'
+    assert seek.findtext('onright') == 'Action(StepForward)'
+    chips = control(root, 720)
+    assert int(chips.findtext('width')) == 5 * int(chips.find('itemlayout').get('width'))
+    items = chips.findall('content/item')
+    assert len(items) == 6 and {item.findtext('visible') for item in items[:2]} == {
+        '$EXP[ShowIntroSkip]', '!$EXP[ShowIntroSkip]'}
 
 
 def test_signal_panel_distinguishes_active_player_paths_from_saved_settings():

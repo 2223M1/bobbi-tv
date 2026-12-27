@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 
 from bobbi_platform.standard_subtitle_ui import request_id
+from bobbi_platform.standard_session import matches_path
 from lib.services.native_streams import current_video, snapshot
 
 
@@ -34,9 +35,9 @@ class Video:
             raise ValueError('OSD_RETIRED')
         row = session.current
         if self.request:
-            if (not session.current_request(self.request) or row['state'] != 'playing'
+            if (not session.current_request(self.request) or row['state'] not in ('submitted', 'playing')
                     or row['generation'] != self.selection
-                    or row['data']['url'].partition('|')[0] != self.path.partition('|')[0]):
+                    or not matches_path(row['data'], self.path)):
                 raise ValueError('OSD_CHANGED')
         elif row and row['state'] in ('selected', 'submitted', 'playing'):
             # A missing ListItem tag during takeover isn't a foreign player.
