@@ -422,12 +422,15 @@
     </definition>
   </include>
   <!-- Unified SideNav item layout: concentric 320x72 capsule + 44x44 disc + 26x26 glyph + label -->
+  <!-- Kodi evaluates list-item conditions against the foreground dialog.
+       Keep the Home list painted while the control centre owns focus. -->
+  <expression name="HomeBehindControlCenter">Window.IsVisible(home) + Window.IsVisible(shutdownmenu)</expression>
   <include name="SideNavSpaceRow">
     <param name="focused">false</param>
     <definition>
       <control type="group">
         <width>320</width><height>76</height>
-        <visible>ControlGroup(9700).HasFocus()</visible>
+        <visible>ControlGroup(9700).HasFocus() | $EXP[HomeBehindControlCenter]</visible>
         <include>NavFade</include>
         <control type="image">
           <left>294</left><top>34</top><width>8</width><height>8</height>
