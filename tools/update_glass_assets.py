@@ -26,7 +26,6 @@ REQUIRED_ADDONS = (
 SKIN_GLASS_REL = Path('skin.bobbi.cinema/media/bobbi/glass')
 
 CRITICAL_XML_AND_FONT_PATHS = (
-    'plugin.video.bobbi/resources/skins/Default/1080i/source_select.xml',
     'skin.bobbi.cinema/1080p/DialogButtonMenu.xml',
     'skin.bobbi.cinema/1080p/DialogTextViewer.xml',
     'skin.bobbi.cinema/1080p/DialogConfirm.xml',
@@ -195,7 +194,7 @@ def build_manifest(root: Path = ROOT) -> dict[str, object]:
     for addon in ('plugin.video.bobbi', 'script.bobbi.setup', 'script.module.bobbi.platform'):
         for path in sorted((addons / addon / 'resources/skins/Default/1080i').glob('*.xml')):
             template = path.read_bytes()
-            if b'lg-barrier-modal.png' in template or b'>BobbiPickerClock</include>' in template:
+            if b'lg-barrier-modal.png' in template:
                 rel = path.relative_to(addons).as_posix()
                 dialogs.append(rel)
                 materials[rel] = sha256_file(path)

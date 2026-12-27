@@ -1,6 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <includes>
   <expression name="BobbiGlassEnabled">[Skin.HasSetting(BobbiLiquidGlassEnabled) | Skin.HasSetting(BobbiLiquidGlassAuto)]</expression>
+  <expression name="BobbiModalGlass">$EXP[BobbiGlassCapture] + [!Player.HasVideo | Window.IsVisible(fullscreenvideo)]</expression>
   <expression name="BobbiGlassCapture">[$EXP[BobbiGlassEnabled] + [String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live) | String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),probe)]]</expression>
   <variable name="BobbiMattePanelColor">
     <value>classic_panel</value>

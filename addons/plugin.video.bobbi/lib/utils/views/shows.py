@@ -475,6 +475,10 @@ def _process_episode(
         list_item.setProperty("AM6B.Episode.Title.zh", chinese_name)
     if english_name:
         list_item.setProperty("AM6B.Episode.Title.en", english_name)
+    number = display_order['episode'] if display_order else episode_number
+    list_item.setProperty('Bobbi.Preview.Episode', str(number))
+    if _episode_value(episode, 'still_path', ''):
+        list_item.setProperty('Bobbi.Preview.Art', 'wide')
     list_item.setProperty("AM6B.Episode.SearchTitle", search_name)
     from lib.clients.cinema_ui import catalog_playable_property
     list_item.setProperty("IsPlayable", catalog_playable_property())

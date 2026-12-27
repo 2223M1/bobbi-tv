@@ -24,7 +24,7 @@
       <left>0</left><top>0</top><width>1920</width><height>1080</height>
       <texture>special://home/addons/skin.bobbi.cinema/media/bobbi/glass/scrim-vignette.png</texture>
     </control>
-    <include condition="Skin.HasSetting(BobbiLiquidGlassEnabled) | Skin.HasSetting(BobbiLiquidGlassAuto)">BobbiPickerClock</include>
+    <include>BobbiPickerClock</include>
 
     <control type="label">
       <left>360</left><top>60</top><width>1200</width><height>64</height>
@@ -154,7 +154,7 @@
         <itemlayout width="146" height="66">
           <control type="image">
             <left>0</left><top>0</top><width>136</width><height>66</height>
-            <texture diffuse="special://home/addons/skin.bobbi.cinema/media/bobbi/glass/lg-modal-pill.png" colordiffuse="1FFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texture>
+            <texture colordiffuse="1FFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texture>
             <visible>!String.IsEqual(ListItem.Property(quality),Window().Property(selected_quality))</visible>
           </control>
           <control type="image">

@@ -332,18 +332,11 @@
       </control>
     </definition>
   </include>
-  <!-- Python pickers use transient IDs. Only their own local property can
-       qualify the clock or filters. No frame is borrowed from Home. -->
+  <!-- The clock is static. A changing spinner must never invalidate a full-screen capture. -->
   <include name="BobbiPickerClock">
     <control type="image">
-      <width>1</width><height>1</height>
-      <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-modal.png</texture>
-      <visible>String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),live) | String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),probe)</visible>
-      <animation effect="slide" start="0,0" end="4,0" time="100" pulse="true" condition="String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),probe)">Conditional</animation>
-    </control>
-    <control type="image">
       <left>1684</left><top>60</top><width>156</width><height>52</height>
-      <texture diffuse="bobbi/glass/lg-modal-pill.png" border="26,0,26,0">bobbi/glass/glass-pill-52.png</texture>
+      <texture border="26,0,26,0">bobbi/glass/glass-pill-52.png</texture>
     </control>
     <control type="label">
       <left>1684</left><top>60</top><width>156</width><height>52</height>
@@ -355,7 +348,7 @@
     <control type="image">
       <left>0</left><top>0</top><width>1</width><height>1</height>
       <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-modal.png</texture>
-      <visible>$EXP[BobbiGlassCapture]</visible>
+      <visible>$EXP[BobbiModalGlass]</visible>
       <include>LGProbePulse</include>
     </control>
   </include>
@@ -424,13 +417,13 @@
   <!-- Unified SideNav item layout: concentric 320x72 capsule + 44x44 disc + 26x26 glyph + label -->
   <!-- Kodi evaluates list-item conditions against the foreground dialog.
        Keep the Home list painted while the control centre owns focus. -->
-  <expression name="HomeBehindControlCenter">Window.IsVisible(home) + Window.IsVisible(shutdownmenu)</expression>
+  <expression name="HomeBehindModal">Window.IsVisible(home) + System.HasVisibleModalDialog</expression>
   <include name="SideNavSpaceRow">
     <param name="focused">false</param>
     <definition>
       <control type="group">
         <width>320</width><height>76</height>
-        <visible>ControlGroup(9700).HasFocus() | $EXP[HomeBehindControlCenter]</visible>
+        <visible>ControlGroup(9700).HasFocus() | $EXP[HomeBehindModal]</visible>
         <include>NavFade</include>
         <control type="image">
           <left>294</left><top>34</top><width>8</width><height>8</height>

@@ -9,11 +9,11 @@
       <control type="image">
         <width>$PARAM[w]</width><height>$PARAM[h]</height>
         <texture diffuse="bobbi/glass/lg-modal-panel.png" border="46">bobbi/glass/glass-modal.png</texture>
-        <visible>$EXP[BobbiGlassCapture]</visible>
+        <visible>$EXP[BobbiModalGlass]</visible>
       </control>
       <control type="group">
         <width>$PARAM[w]</width><height>$PARAM[h]</height>
-        <visible>!$EXP[BobbiGlassCapture]</visible>
+        <visible>!$EXP[BobbiModalGlass]</visible>
         <control type="image">
           <width>$PARAM[w]</width><height>$PARAM[h]</height>
           <texture colordiffuse="$VAR[BobbiMattePanelColor]" border="46">bobbi/glass/modal-glass.png</texture>
@@ -49,9 +49,9 @@
           <left>-28</left><top>-20</top><width>772</width><height>1120</height>
           <texture border="64">bobbi/glass/modal-shadow.png</texture>
         </control>
-        <control type="image">
+        <control type="group">
           <left>20</left><top>28</top><width>676</width><height>1024</height>
-          <texture diffuse="bobbi/glass/lg-modal-panel.png" border="46">bobbi/glass/glass-modal.png</texture>
+          <include content="BobbiModalFace"><param name="w">676</param><param name="h">1024</param></include>
         </control>
         <control type="label">
           <left>48</left><top>68</top><width>624</width><height>52</height>
@@ -134,9 +134,9 @@
           <texture border="64">bobbi/glass/modal-shadow.png</texture>
           <visible>false</visible>
         </control>
-        <control type="image">
+        <control type="group">
           <left>0</left><top>0</top><width>$PARAM[w]</width><height>$PARAM[h]</height>
-          <texture diffuse="bobbi/glass/lg-modal-panel.png" border="46">bobbi/glass/glass-modal.png</texture>
+          <include content="BobbiModalFace"><param name="w">$PARAM[w]</param><param name="h">$PARAM[h]</param></include>
         </control>
         <control type="label" id="1">
           <left>48</left><top>36</top><width>864</width><height>52</height>
@@ -186,9 +186,9 @@
           <left>-32</left><top>-28</top><width>900</width><height>1136</height>
           <texture border="64">bobbi/glass/modal-shadow.png</texture>
         </control>
-        <control type="image">
+        <control type="group">
           <left>16</left><top>20</top><width>804</width><height>1040</height>
-          <texture diffuse="bobbi/glass/lg-modal-panel.png" border="46">bobbi/glass/glass-modal.png</texture>
+          <include content="BobbiModalFace"><param name="w">804</param><param name="h">1040</param></include>
         </control>
         <control type="label" id="$PARAM[headingid]">
           <left>48</left><top>60</top><width>744</width><height>52</height>

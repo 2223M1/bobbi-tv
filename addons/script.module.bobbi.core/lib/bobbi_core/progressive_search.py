@@ -37,6 +37,7 @@ class ProgressiveSearch:
         self.local_sequence = 0
         self.on_complete = on_complete
         self.admission, self.lease = admission, None
+        self.window_lease = None
         self.current = current
         self._profile_revoked = False
         self.result_cache = result_cache
@@ -109,6 +110,25 @@ class ProgressiveSearch:
             self._start_thread()
             return True
 
+    def reserve_window(self, current, wait):
+        """Keep the same admission across the modal, retries and draining IO."""
+        deadline = monotonic() + 8
+        while current() and self.scope_current() and monotonic() < deadline:
+            lease = self.admission()
+            if lease is not None:
+                self.window_lease = lease
+                return current() and self.scope_current()
+            if wait(.08):
+                break
+        return False
+
+    def release_window(self):
+        # The coordinator takes its own reference before starting. A late
+        # provider can outlive the UI but cannot admit another search.
+        if self.window_lease is not None:
+            self.window_lease.release()
+            self.window_lease = None
+
     def start(self):
         with self._lifecycle:
             if self.started or self._closed:
@@ -119,6 +139,9 @@ class ProgressiveSearch:
 
     def _start_thread(self):
         self._retain_work()
+        if self.window_lease:
+            self.window_lease.retain()
+            self.lease = self.window_lease
         try:
             self.thread = Thread(target=self._run, name='BobbiSourceCoordinator', daemon=True)
             self.thread.start()
@@ -126,6 +149,8 @@ class ProgressiveSearch:
             self._closed = True
             self.cancelled.set()
             self.session.stop_queries()
+            if self.lease:
+                self.lease.release()
             self._release_work()
             raise
 
@@ -158,7 +183,7 @@ class ProgressiveSearch:
         try:
             if not callable(self.admission):
                 raise ValueError('SEARCH_ADMISSION_REQUIRED')
-            while not self.scope_cancelled() and monotonic() < self.deadline:
+            while self.lease is None and not self.scope_cancelled() and monotonic() < self.deadline:
                 self.lease = self.admission()
                 if self.lease is not None:
                     break

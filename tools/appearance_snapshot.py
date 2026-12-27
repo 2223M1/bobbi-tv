@@ -493,14 +493,14 @@ def validate_layout_and_typography_contracts(root: Path = ROOT) -> list[str]:
         lst = inc_home.find(f"include[@name='{rail_inc}']/definition/control/control[@type='list']")
         for layout in ('itemlayout', 'focusedlayout'):
             vis = lst.find(f'{layout}/control').findtext('visible') if lst is not None else None
-            if vis != '$PARAM[vis] | $EXP[HomeBehindControlCenter]':
+            if vis != '$PARAM[vis] | $EXP[HomeBehindModal]':
                 errors.append(f'Includes_Home.xml: {rail_inc}/{layout} missing $PARAM[vis] visibility gate')
     inc_root = _parse_xml(skin_1080p / 'Includes.xml')
     row_group = inc_root.find("include[@name='SideNavSpaceRow']/definition/control[@type='group']")
-    gate = inc_root.findtext("expression[@name='HomeBehindControlCenter']")
-    if gate != 'Window.IsVisible(home) + Window.IsVisible(shutdownmenu)':
-        errors.append('Includes.xml: Home backdrop requires both Home and Control Center')
-    if row_group is None or row_group.findtext('visible') != 'ControlGroup(9700).HasFocus() | $EXP[HomeBehindControlCenter]':
+    gate = inc_root.findtext("expression[@name='HomeBehindModal']")
+    if gate != 'Window.IsVisible(home) + System.HasVisibleModalDialog':
+        errors.append('Includes.xml: Home backdrop requires visible Home and a modal')
+    if row_group is None or row_group.findtext('visible') != 'ControlGroup(9700).HasFocus() | $EXP[HomeBehindModal]':
         errors.append('Includes.xml: SideNavSpaceRow must be gated on ControlGroup(9700).HasFocus()')
 
     rails_gen = _parse_xml(skin_1080p / 'Includes_HomeRails.generated.xml')

@@ -154,6 +154,13 @@ def test_actual_source_entry_reuses_metadata_and_only_resubmits_failed_provider(
     from lib.clients import bobbi_library, catalog_providers, mdsub_provider
     from lib.clients.tmdb.utils import utils
     from lib.utils.general import cinema_source_rank
+    import xbmcgui
+    from types import SimpleNamespace
+    props = {}
+    monkeypatch.setattr(xbmcgui, 'Window', lambda _: SimpleNamespace(
+        getProperty=props.get, setProperty=props.__setitem__))
+    monkeypatch.setattr(search.xbmc, 'Monitor', lambda: SimpleNamespace(
+        abortRequested=lambda: False, waitForAbort=lambda _: False))
     metadata, requests = [], []
     first_recorded = Event()
     monkeypatch.setattr(search, 'get_setting', lambda key, default=None: default)

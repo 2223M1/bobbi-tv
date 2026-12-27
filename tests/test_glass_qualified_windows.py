@@ -46,7 +46,7 @@ def qualified_renderer(tmp_path, monkeypatch):
         getCurrentWindowDialogId=lambda: state.surface[1])
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
         getSkinDir=lambda: 'skin.bobbi.cinema',
-        getCondVisibility=lambda query: state.nav if query == gs._SETTINGS_NAV else state.requested,
+        getCondVisibility=lambda query: state.nav if query == gs._SETTINGS_NAV else False if query == "Player.HasVideo" else state.requested,
         getInfoLabel=lambda _: 'resource.language.en_gb'))
     monkeypatch.setitem(sys.modules, 'xbmcgui', state.gui)
     state.watch = gs.RendererWatch()
@@ -613,9 +613,9 @@ def test_material_and_capture_share_a_layer_and_fallback_is_exclusive(qualified_
     assert parent.find("include[.='LGBarrierModal']") is not None
     assert parent.find(".//include[@content='BobbiModalFace']") is not None
     face = ET.parse(folder / 'Includes_Dialogs.xml').find("include[@name='BobbiModalFace']/definition")
-    assert face[0].findtext('visible') == '$EXP[BobbiGlassCapture]'
+    assert face[0].findtext('visible') == '$EXP[BobbiModalGlass]'
     assert face[0].find('texture').get('diffuse') == 'bobbi/glass/lg-modal-panel.png'
-    assert face[1].findtext('visible') == '!$EXP[BobbiGlassCapture]'
+    assert face[1].findtext('visible') == '!$EXP[BobbiModalGlass]'
     assert face[1].find(".//texture[@diffuse]") is None
     qualified_renderer.surface[:] = 12005, dialog
     qualified_renderer.live()
@@ -642,3 +642,14 @@ def test_disposed_modal_is_never_opened_just_to_clear_its_draw_mode(qualified_re
     s.surface[:] = 10000, 9999
     s.tick()
     assert s.watch.modal is None
+
+
+def test_background_video_picker_and_busy_never_flip_home_or_probe(qualified_renderer):
+    s = qualified_renderer
+    s.surface[:] = 10025, 0
+    s.live()
+    sys.modules['xbmc'].getCondVisibility = lambda key: key == 'Player.HasVideo'
+    for dialog in (10138, 13000, 10101, 12000, 13001, 10160):
+        s.surface[1] = dialog
+        assert s.tick() == 'live' and not s.watch.modal
+    assert not any('source_select' in name for name in gs._modal_paths())

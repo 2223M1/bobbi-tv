@@ -1427,23 +1427,14 @@
   <expression name="PreviewDirectory">$EXP[PreviewLibrary] | $EXP[PreviewPeople] | [Window.IsActive(videos) + [Container.Content(episodes) | Container.Content(musicvideos) | [Container.Content(files) + !String.StartsWith(Container.FolderPath,plugin://) + !String.IsEmpty(Container.FolderPath)]]]</expression>
   <expression name="PreviewIsSearch">String.Contains(ListItem.FolderPath,action=t4_search) + !String.Contains(ListItem.FolderPath,q=) | String.Contains(ListItem.FolderPath,action=emby_search)</expression>
   <expression name="PreviewPlayable">String.IsEqual(ListItem.Property(IsPlayable),true) | [!ListItem.IsFolder + !String.IsEqual(ListItem.Property(IsPlayable),false) + !ListItem.IsParentFolder + !$EXP[PreviewIsSearch]]</expression>
-  <expression name="PreviewPortrait">!ListItem.IsParentFolder + !String.IsEmpty(ListItem.Art(poster)) + !String.StartsWith(ListItem.Art(poster),Default) + String.IsEmpty(ListItem.Art(landscape)) + String.IsEmpty(ListItem.Art(fanart)) + [String.IsEmpty(ListItem.Art(thumb)) | String.IsEqual(ListItem.Art(thumb),ListItem.Art(poster))]</expression>
-  <expression name="PreviewHasArt">!ListItem.IsParentFolder + !$EXP[PreviewIsSearch] + !$EXP[BobbiIsMore] + !$EXP[BobbiIsRetry] + [[!String.IsEmpty(ListItem.Art(poster)) + !String.StartsWith(ListItem.Art(poster),Default)] | [!String.IsEmpty(ListItem.Art(landscape)) + !String.StartsWith(ListItem.Art(landscape),Default)] | [!String.IsEmpty(ListItem.Art(thumb)) + !String.StartsWith(ListItem.Art(thumb),Default)] | [!String.IsEmpty(ListItem.Art(fanart)) + !String.StartsWith(ListItem.Art(fanart),Default)]]</expression>
-  <expression name="PreviewHasNumber">!String.IsEmpty(ListItem.Property(Bobbi.Preview.Episode)) | [!$EXP[BobbiInLibrary] + String.IsEqual(ListItem.DBType,episode) + Integer.IsGreater(ListItem.Episode,0)]</expression>
+  <expression name="PreviewPortrait">String.IsEqual(ListItem.Property(Bobbi.Preview.Art),portrait) | [!$EXP[BobbiInLibrary] + !String.IsEmpty(ListItem.Art(poster)) + String.IsEmpty(ListItem.Art(landscape)) + String.IsEmpty(ListItem.Art(fanart)) + [String.IsEmpty(ListItem.Art(thumb)) | String.IsEqual(ListItem.Art(thumb),ListItem.Art(poster))]]</expression>
+  <expression name="PreviewHasArt">!String.IsEmpty(ListItem.Property(Bobbi.Preview.Art)) | [!$EXP[BobbiInLibrary] + !String.IsEmpty(ListItem.Art(thumb)) + !String.StartsWith(ListItem.Art(thumb),Default)]</expression>
+  <expression name="PreviewHasNumber">!String.IsEmpty(ListItem.Property(Bobbi.Preview.Episode)) | [String.IsEqual(ListItem.DBType,episode) + Integer.IsGreater(ListItem.Episode,0)]</expression>
   <variable name="PreviewNumber">
     <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Preview.Episode))">$INFO[ListItem.Property(Bobbi.Preview.Episode)]</value>
     <value>$INFO[ListItem.Episode]</value>
   </variable>
-  <variable name="PreviewMark">
-    <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Preview.Mark))">$INFO[ListItem.Property(Bobbi.Preview.Mark)]</value>
-    <value condition="$EXP[PreviewPlayable] + String.EndsWith(ListItem.Label,.mkv)">MKV</value>
-    <value condition="$EXP[PreviewPlayable] + String.EndsWith(ListItem.Label,.mp4)">MP4</value>
-    <value condition="$EXP[PreviewPlayable] + String.EndsWith(ListItem.Label,.mov)">MOV</value>
-    <value condition="$EXP[PreviewPlayable] + String.EndsWith(ListItem.Label,.m4v)">M4V</value>
-    <value condition="$EXP[PreviewPlayable] + String.EndsWith(ListItem.Label,.strm)">STRM</value>
-    <value condition="$EXP[PreviewPlayable] + String.EndsWith(ListItem.Label,.m3u8)">HLS</value>
-  </variable>
-  <expression name="PreviewHasMark">!String.IsEmpty(ListItem.Property(Bobbi.Preview.Mark)) | [$EXP[PreviewPlayable] + [String.EndsWith(ListItem.Label,.mkv) | String.EndsWith(ListItem.Label,.mp4) | String.EndsWith(ListItem.Label,.mov) | String.EndsWith(ListItem.Label,.m4v) | String.EndsWith(ListItem.Label,.strm) | String.EndsWith(ListItem.Label,.m3u8)]]</expression>
+  <expression name="PreviewHasMark">!String.IsEmpty(ListItem.Property(Bobbi.Preview.Mark))</expression>
   <variable name="PreviewArtwork">
     <value condition="ListItem.IsParentFolder | $EXP[PreviewIsSearch] | $EXP[BobbiIsMore] | $EXP[BobbiIsRetry]"></value>
     <value condition="$EXP[PreviewPortrait]">$INFO[ListItem.Art(poster)]</value>
@@ -1531,7 +1522,7 @@
         </control>
         <control type="label">
           <left>26</left><top>76</top><width>364</width><height>82</height>
-          <font>Head40</font><label>$VAR[PreviewMark]</label>
+          <font>Head40</font><label>$INFO[ListItem.Property(Bobbi.Preview.Mark)]</label>
           <textcolor>F5FFFFFF</textcolor><align>center</align><aligny>center</aligny>
           <visible>$EXP[PreviewHasMark] + !$EXP[PreviewHasNumber] + !$EXP[PreviewHasArt]</visible>
         </control>
@@ -1601,8 +1592,8 @@
       </control>
     </definition>
   </include>
-  <expression name="PreviewSearch">$EXP[PreviewLibrary] + !String.IsEmpty(Container.Property(Bobbi.SearchTerm))</expression>
-  <expression name="PreviewShow">$EXP[PreviewLibrary] + !String.IsEmpty(Container.Property(Bobbi.ShowTitle))</expression>
+  <expression name="PreviewSearch">$EXP[BobbiInLibrary] + !String.IsEmpty(Container.Property(Bobbi.SearchTerm))</expression>
+  <expression name="PreviewShow">$EXP[BobbiInLibrary] + !String.IsEmpty(Container.Property(Bobbi.ShowTitle))</expression>
   <expression name="PreviewShowPlay">$EXP[PreviewShow] + String.IsEqual(Container(50).ListItem.Property(IsPlayable),true) + !Container(50).ListItem.IsParentFolder</expression>
   <variable name="PreviewResultsLabel">
     <value condition="String.IsEqual($LOCALIZE[31459],en)">Search Results</value>
@@ -1716,7 +1707,7 @@
       </control>
     </control>
   </include>
-  <expression name="LibraryShelfWall">$EXP[BobbiInLibrary] + !$EXP[PreviewSearch] + !$EXP[PreviewShow] + !String.Contains(Container.FolderPath,pick=) + [Container.Content(movies) | Container.Content(tvshows) | Container.Content(seasons)]</expression>
+  <expression name="LibraryShelfWall">$EXP[BobbiInLibrary] + String.IsEmpty(Container.Property(Bobbi.SearchTerm)) + String.IsEmpty(Container.Property(Bobbi.ShowTitle)) + !String.Contains(Container.FolderPath,pick=) + [Container.Content(movies) | Container.Content(tvshows) | Container.Content(seasons)]</expression>
   <expression name="LibraryShelf">$EXP[BobbiInLibrary] + [$EXP[BobbiLibraryRoot] | $EXP[LibraryShelfWall]]</expression>
   <expression name="ShelfServer">$EXP[PreviewServerIndex] | [$EXP[BobbiInLibrary] + String.Contains(Container.FolderPath,action=emby_)]</expression>
   <variable name="ShelfSelection">

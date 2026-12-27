@@ -86,6 +86,18 @@ def item(label, target, folder=True, label2='', properties=None, info=None, *, p
     if not folder and playable:
         # Kodi initializes size to zero. Unknown is -1, not a fabricated 0 B.
         row.setInfo('video', dict({'size': -1}, **(info or {})))
+    # Resolve card presentation once, outside Kodi's per-frame expression tree.
+    if art:
+        images = {k: value for k, value in art.items() if k in ('poster', 'thumb', 'fanart', 'landscape')
+                  and value and not str(value).startswith('Default')}
+        if images:
+            portrait = 'poster' in images and not (images.keys() & {'fanart', 'landscape'}) and (
+                not images.get('thumb') or images['thumb'] == images['poster'])
+            row.setProperty('Bobbi.Preview.Art', 'portrait' if portrait else 'wide')
+    if playable and not folder:
+        extension = str(label).rpartition('.')[2].upper()
+        if extension in ('MKV', 'MP4', 'MOV', 'M4V', 'STRM', 'M3U8'):
+            row.setProperty('Bobbi.Preview.Mark', 'HLS' if extension == 'M3U8' else extension)
     row.setContentLookup(False)
     row.setArt({'icon': 'DefaultFolder.png' if folder or not playable else 'DefaultVideo.png', **(art or {})})
     if not folder:

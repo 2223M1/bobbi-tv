@@ -300,11 +300,14 @@ class SourceSelect(BaseWindow):
         from threading import Event
         self._source_ready, self._source_closed = Event(), Event()
         self._auto_select_deadline = monotonic() + 30.0
-        opening_deadline = monotonic() + 2.5
+        opening_deadline = monotonic() + 10.0
         monitor = xbmc.Monitor()
+        current = getattr(self.source_pump, 'window_current', lambda: True)
+        if not current():
+            return
         try:
             self.show()
-            while not self._source_closed.is_set() and not monitor.abortRequested():
+            while current() and not self._source_closed.is_set() and not monitor.abortRequested():
                 # WindowXMLDialog.show queues onInit/onAction on this Python
                 # interpreter. Event.wait does not dispatch Kodi callbacks;
                 # the finite native wait does. Recheck closure after dispatch

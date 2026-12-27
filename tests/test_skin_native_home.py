@@ -257,16 +257,16 @@ def test_home_item_controls_follow_rail_visibility_or_home_control_center(name):
     # labels. The owning Home group still places inactive rails offscreen.
     offset = root.find("animation[@end='0,2160']")
     assert offset.get('condition') == '!String.IsEqual(Control.GetLabel(9791),$PARAM[id])'
-    expected = '$PARAM[vis] | $EXP[HomeBehindControlCenter]'
+    expected = '$PARAM[vis] | $EXP[HomeBehindModal]'
     for layout in ('itemlayout', 'focusedlayout'):
         assert provider.find(f'{layout}/control').findtext('visible') == expected
 
 
 def test_home_control_center_keeps_only_home_behind_the_panel():
     includes = document('Includes.xml')
-    assert includes.findtext("expression[@name='HomeBehindControlCenter']") == (
-        'Window.IsVisible(home) + Window.IsVisible(shutdownmenu)')
+    assert includes.findtext("expression[@name='HomeBehindModal']") == (
+        'Window.IsVisible(home) + System.HasVisibleModalDialog')
     row = includes.find("include[@name='SideNavSpaceRow']/definition/control")
-    assert row.findtext('visible') == 'ControlGroup(9700).HasFocus() | $EXP[HomeBehindControlCenter]'
+    assert row.findtext('visible') == 'ControlGroup(9700).HasFocus() | $EXP[HomeBehindModal]'
     # Painting rows in the backdrop must not send any command on open.
     assert not row.findall('.//onload')

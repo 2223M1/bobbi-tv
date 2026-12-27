@@ -546,6 +546,22 @@ class RendererWatch:
         except (AttributeError, RuntimeError):
             return None
 
+    @staticmethod
+    def _transient(surface, xbmc):
+        if not surface or any(type(i) is not int for i in surface[:2]):
+            return False
+        base, dialog = surface[:2]
+        if dialog in (10101, 10138, 10151, 10160):
+            return True  # Progress and busy windows have no independent layer.
+        if dialog in (-1, 0, 9999):
+            return base == 12005
+        if base != 12005 and xbmc.getCondVisibility('Player.HasVideo'):
+            return True
+        if 13000 <= dialog < 13100:
+            xml = xbmc.getInfoLabel(f'Window({dialog}).Property(xmlfile)') or ''
+            return xml.endswith(('/source_select.xml', '/source_select_direct.xml', '/source_pack_select.xml'))
+        return False
+
     def _enable_default(self, xbmc, state):
         binding, self.fresh = self.fresh, None
         if _requested(xbmc) or _has(xbmc, DISABLED):
@@ -672,6 +688,12 @@ class RendererWatch:
         import xbmc
         import xbmcgui
         state = _GlassWindowState(xbmcgui.Window(10000))
+        # Keep the last qualified background while a classic overlay owns
+        # input. No stats from the overlay can qualify or revoke that frame.
+        if (self.ce and xbmc.getSkinDir() == SKIN and state.get(PROP_REQUESTED) == 'true'
+                and self._transient(self._surface(xbmcgui), xbmc)):
+            self._publish_modal(xbmcgui, None, 'classic')
+            return
         mode, surface, observing = 'classic', None, False
         try:
             if (not self.ce and self.fresh is None) or xbmc.getSkinDir() != SKIN:

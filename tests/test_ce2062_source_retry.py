@@ -227,3 +227,19 @@ def test_changed_provider_configuration_never_replaces_failure_with_a_new_siblin
     assert calls == []
     assert session.status()['providers']['sharelib:1']['error'] == 'RETRY_PROVIDER_UNAVAILABLE'
     pump.cancel()
+
+
+def test_admission_precedes_show_and_outlives_completed_query(tmp_path):
+    def search():
+        return ProgressiveSearch(SourceListSession({}, lambda rows: rows), lambda q: None,
+            lambda rows: rows, admission=lambda: try_acquire(tmp_path / 'window'))
+    first, second = search(), search()
+    assert first.reserve_window(lambda: True, lambda seconds: True)
+    first.start()
+    finish(first)
+    assert not second.reserve_window(lambda: True, lambda seconds: True)
+    first.cancel()
+    first.release_window()
+    assert second.reserve_window(lambda: True, lambda seconds: True)
+    second.release_window()
+    second.cancel()

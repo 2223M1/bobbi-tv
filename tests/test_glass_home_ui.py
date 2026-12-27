@@ -617,7 +617,7 @@ def test_classic_preference_disarms_optical_materials_except_control_center_back
                     assert path.name=='DialogButtonMenu.xml' and control.findtext('visible')=='!$EXP[BobbiGlassCapture]'
                 else:
                     cond = control.findtext('visible','')
-                    assert '$EXP[BobbiGlassCapture]' in cond or ('Bobbi.Glass.DrawMode' in cond and ',probe)' in cond and ',live)' in cond), path
+                    assert '$EXP[BobbiGlassCapture]' in cond or '$EXP[BobbiModalGlass]' in cond or ('Bobbi.Glass.DrawMode' in cond and ',probe)' in cond and ',live)' in cond), path
     assert any('sidebar' in name for name in barriers) and any('cc' in name for name in barriers)
 
 
@@ -814,13 +814,12 @@ def test_gles2_liquid_glass_steganographic_tags_and_barriers():
     for src_xml in ('source_select.xml', 'source_select_direct.xml', 'source_pack_select.xml'):
         picker = ET.parse(ROOT / 'addons/plugin.video.bobbi/resources/skins/Default/1080i' / src_xml)
         include = picker.find("controls/include[.='BobbiPickerClock']")
-        assert include.get('condition') == 'Skin.HasSetting(BobbiLiquidGlassEnabled) | Skin.HasSetting(BobbiLiquidGlassAuto)'
-        assert 'lg-' not in ET.tostring(picker.find(".//control[@id='1000']"), encoding='unicode')
+        assert include is not None and not include.get('condition')
+        assert 'lg-' not in ET.tostring(picker.getroot(), encoding='unicode')
     clock = ET.parse(SKIN / '1080p/Includes.xml').find("include[@name='BobbiPickerClock']")
-    assert clock[0].findtext('texture') == 'bobbi/glass/lg-barrier-modal.png'
-    assert 'Window().Property(Bobbi.Glass.DrawMode)' in clock[0].findtext('visible')
-    assert clock[1].find('texture').get('diffuse') == 'bobbi/glass/lg-modal-pill.png'
-    assert clock[2].findtext('label') == '$VAR[BobbiTimeAMPM]'
+    assert 'lg-' not in ET.tostring(clock, encoding='unicode')
+    assert not clock.findall('.//animation')
+    assert clock[1].findtext('label') == '$VAR[BobbiTimeAMPM]'
     wall_tile = ET.parse(SKIN / '1080p/Includes_Views.xml').getroot().find("include[@name='WallTile']")
     assert 'lg-' not in ET.tostring(wall_tile, encoding='unicode')
     home_inc = ET.parse(SKIN / '1080p/Includes_Home.xml').getroot()
