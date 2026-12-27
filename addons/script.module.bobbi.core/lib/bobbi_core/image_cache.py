@@ -348,6 +348,9 @@ class ImageService:
         self.server.server_close()
         if self.started:
             self.thread.join()
+        close_reader = getattr(self.server.private_art, 'close', None)
+        if close_reader:
+            close_reader()
         try:
             config = json.loads(self.path.read_text())
             if config.get('token') == self.server.token and config.get('port') == self.server.server_port:

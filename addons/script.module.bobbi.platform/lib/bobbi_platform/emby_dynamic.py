@@ -710,6 +710,9 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
             else:
                 page_rows, total = client.page_rows(query, page, PAGE, display=True)
         if not fence.restoring:
+            from .emby_artwork import publish_page
+            if not aborted() and fence.is_source_current():
+                publish_page(root, store, source, rev, page_rows)
             cards = []
             for record in page_rows:
                 if aborted():
@@ -986,7 +989,7 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None, colle
     import xbmcgui
     import xbmcplugin
     from .emby_home_cache import HomeCache
-    from .libraries import Registry
+    from .libraries import ProfileRegistryGate
     observe = None
     if collector is None or collector.expected:
         from .optimization import observe
@@ -1001,9 +1004,10 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None, colle
         if registry_factory is not None:
             return registry_factory(), False, False
         if collector is not None:
-            collector.store = Registry(reg_path, read_only=True, timeout=0 if not collector.expected else HOME_REGISTRY_TIMEOUT_SECONDS)
+            collector.store = ProfileRegistryGate(root, collector.binding.is_current).open(
+                read_only=True, timeout=0 if not collector.expected else HOME_REGISTRY_TIMEOUT_SECONDS)
             return collector.store, False, False
-        return Registry(reg_path, read_only=True, timeout=HOME_REGISTRY_TIMEOUT_SECONDS), True, False
+        return ProfileRegistryGate(root).open(read_only=True, timeout=HOME_REGISTRY_TIMEOUT_SECONDS), True, False
 
     def fetch_origin(source, revision, query, limit, budget, *, cancelled, current, store):
         client = online_client(connection(source))
@@ -1016,7 +1020,10 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None, colle
             if store.source_snapshot(source.id) != (source, revision):
                 return []  # Only this source changed.
             records, _ = client.page_rows(query, 1, limit, display=True)
-            return records
+        if getattr(store, 'path', None) and current() and store.source_snapshot(source.id) == (source, revision):
+            from .emby_artwork import publish_page
+            publish_page(store.path.parent, store, source, revision, records)
+        return records
 
     def render_card(root, store, record, source, revision, tag, *, resume, multi_source):
         data = projection(record)

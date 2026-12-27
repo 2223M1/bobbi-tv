@@ -58,7 +58,7 @@ class Host:
         self.plex_binding, self.server_poll_due = plex_binding, 0
         self.profile_revoked = False
         self.stream_factory = stream_factory
-        self.accounts = self.streams = self.engine = self.images = None
+        self.accounts = self.streams = self.engine = self.images = self.primary_art = None
         self.pans = None  # Optional native providers; never replaces the 115 owner.
         self.source_streams = None  # Optional STRM/T4; no listener or IO at startup.
         self.shared_directory = None
@@ -111,13 +111,13 @@ class Host:
         try:
             from bobbi_core.image_cache import ImageService
             from .emby_artwork import reader
-            self.images = ImageService(self.root, report=self.report,
-                private_art=reader(self.root, lambda: not self.stopping.is_set() and self.check_profile()))
+            self.primary_art = reader(self.root, lambda: not self.stopping.is_set() and self.check_profile())
+            self.images = ImageService(self.root, report=self.report, private_art=self.primary_art)
             self.images.start()
         except (ImportError, OSError, ValueError, RuntimeError):
             if self.images is not None:
                 self.images.close()
-            self.images = None
+            self.images = self.primary_art = None
             self.report('IMAGE_SERVICE_UNAVAILABLE')
 
     def _account_changed(self, previous, current):
@@ -228,8 +228,8 @@ class Host:
         path = self.root / 'libraries.sqlite3'
         sources = ()
         if path.is_file():
-            from .libraries import Registry
-            store = Registry(path, read_only=True, timeout=0.05)
+            from .libraries import ProfileRegistryGate
+            store = ProfileRegistryGate(self.root, self.check_profile).open(read_only=True, timeout=0.05)
             try:
                 sources = tuple((src.id, rev) for src, rev, _ in store.directory_rows(servers_only=True)
                                 if src.password and rev)
@@ -370,6 +370,8 @@ class Host:
             raise ValueError('RUNTIME_NOT_READY')
         if not isinstance(body, dict):
             raise ValueError('RUNTIME_FIELDS')
+        if action == 'server_art_page' and set(body) == {'source', 'generation', 'issued', 'pairs', 'signature'}:
+            return bool(self.primary_art and self.primary_art.observe(**body))
         if action == 'library_directory' and set(body) == {'source', 'rev', 'relative', 'offset', 'limit'}:
             with self.lock:
                 if self.shared_directory is None:
@@ -591,7 +593,7 @@ class Host:
                 raise PanError('PAN_SCOPE_INVALID')
             def before_write():
                 from contextlib import closing
-                from .libraries import Registry
+                from .libraries import ProfileRegistryGate
                 from bobbi_core.library_contract import LibraryError
                 if (self.stopping.is_set() or not self.check_profile()
                         or self.playback_accounts is None or not self.playback_accounts.is_current(scope_val)):
@@ -599,7 +601,7 @@ class Host:
                 # Manual commands belong to the visible card, not a running
                 # playback. Its original browse revision must still be current.
                 try:
-                    with closing(Registry(self.root / 'libraries.sqlite3', read_only=True)) as registry:
+                    with closing(ProfileRegistryGate(self.root, self.check_profile).open(read_only=True)) as registry:
                         if registry.source_snapshot(sid)[1] != gen:
                             raise PanError('PAN_ACCOUNT_CHANGED')
                 except LibraryError:

@@ -39,9 +39,10 @@ def remote():
         def do_GET(self):
             calls.append((self.path, self.headers.get('X-Emby-Token')))
             if '/Users/u1/Items/movie' in self.path:
-                body = json.dumps({'Id':'movie','ImageTags':{'Primary':'tag1'}}).encode()
+                key = urlsplit(self.path).path.rsplit('/', 1)[-1]
+                body = json.dumps({'Id':key,'ImageTags':{'Primary':'tag1'}}).encode()
                 kind = 'application/json'
-            elif '/Items/movie/Images/Primary?' in self.path:
+            elif '/Items/movie' in self.path and '/Images/Primary?' in self.path:
                 body, kind = PNG, 'image/png'
                 if mode == ['corrupt']:
                     body = body[:-13] + b'fake' + body[-10:]
@@ -228,3 +229,48 @@ def test_thumbnail_envelope_and_matching_mime():
                      (b'RIFF\x04\0\0\0WEBP','image/webp')]:
         with pytest.raises((ValueError,RuntimeError)):
             thumbnail_type(raw,kind)
+
+
+def test_live_page_uses_one_registry_connection_and_no_per_card_metadata(tmp_path, monkeypatch):
+    from bobbi_platform.host import Host
+    from bobbi_platform.emby_artwork import publish_page
+    from bobbi_platform import libraries
+    host = Host(tmp_path)
+    host.start()
+    try:
+        with remote() as (base, calls, _), closing(Registry(tmp_path/'libraries.sqlite3')) as store:
+            source = Source('c'*32, 'Page', 'media_server', base, password='page-fixture', metadata={
+                'schema':1, 'provider':'emby', 'server_id':'server', 'user_id':'u1'})
+            store.save(source)
+            _, generation = store.source_snapshot(source.id)
+            records = [dict(Id=f'movie{i}', ImageTags=dict(Primary='tag1')) for i in range(20)]
+            make = poster_factory(tmp_path, source.id, generation, store)
+            urls = [make(record['Id'], 'tag1') for record in records]
+            opened = []
+            connect = libraries.sqlite3.connect
+            def observe(path, *args, **kw):
+                if 'libraries.sqlite3' in str(path):
+                    opened.append(str(path))
+                return connect(path, *args, **kw)
+            monkeypatch.setattr(libraries.sqlite3, 'connect', observe)
+            publish_page(tmp_path, store, source, generation, records)
+            assert len(host.primary_art.pages) == 20
+            for url in urls:
+                with urlopen(url, timeout=3) as reply:
+                    assert reply.read() == PNG
+            assert len(opened) == 1 and opened[0].endswith('?mode=ro')
+            assert len(calls) == 20 and all('/Images/Primary?' in path for path, _ in calls)
+            with host.primary_art.lock:
+                host.primary_art.pages[(source.id, generation, 'movie0', 'tag1')] = 0
+            with urlopen(urls[0], timeout=3) as reply:
+                assert reply.read() == PNG
+            assert len(calls) == 22 and '/Users/u1/Items/movie0' in calls[-2][0]
+            with pytest.raises(ValueError):
+                host.primary_art.observe(source.id, generation, 0, [['movie0', 'wrong']], 'f'*64)
+            store.remove(source.id)
+            with pytest.raises(HTTPError):
+                urlopen(urls[-1], timeout=3)
+            assert len(calls) == 22 and len(opened) == 1
+    finally:
+        host.close()
+    assert host.primary_art.gate._reader is None

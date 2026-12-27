@@ -14,7 +14,7 @@ import zlib
 
 from bobbi_core.artwork import _configuration
 from bobbi_core.server_ref import PROVIDERS
-from .libraries import Registry
+from .libraries import ProfileRegistryGate
 from .server_http import Session, address
 
 MAX_BYTES = 2 * 1024 * 1024
@@ -73,6 +73,46 @@ def _signer(token):
     return lambda text: hmac.new(secret, text.encode('ascii'), hashlib.sha256).hexdigest()
 
 
+def _art_key(root, store):
+    try:
+        return store.emby_art_key()
+    except ValueError:
+        if not getattr(store, 'read_only', False):
+            raise
+        with closing(ProfileRegistryGate(root).open(timeout=0)) as writable:
+            return writable.emby_art_key()
+
+
+def _page_claim(source, generation, issued, pairs):
+    # These fields can contain no delimiters. A public artwork URL is
+    # deliberately not a valid receipt for a newly authenticated directory.
+    return f'page/{source}/{generation}/{issued}/' + '/'.join(f'{i}:{t}' for i, t in pairs)
+
+
+def publish_page(root, store, source, generation, records):
+    """Send one short-lived observation from a live page, never from cache."""
+    from .runtime import bind_call
+    try:
+        root = Path(root)
+        if not (root / 'image-runtime.json').is_file() or not (root / 'runtime.json').is_file():
+            return
+        pairs = []
+        for row in records:
+            tags = row.get('ImageTags')
+            item, tag = row.get('Id'), tags.get('Primary') if isinstance(tags, dict) else None
+            if all(type(v) is str and KEY.fullmatch(v) for v in (item, tag)):
+                pairs.append([item, tag])
+        if not 0 < len(pairs) <= 20:
+            return
+        issued = time.monotonic_ns()
+        claim = _page_claim(source.id, generation, issued, pairs)
+        signature = _signer(_art_key(root, store))(claim)
+        bind_call(root/'runtime.json')('server_art_page', dict(source=source.id, generation=generation,
+            issued=issued, pairs=pairs, signature=signature), timeout=.15)
+    except (OSError, KeyError, TypeError, ValueError, RuntimeError):
+        return  # An unavailable Host leaves normal per-image validation in place.
+
+
 def poster_factory(root, source_id, generation, store):
     """A tagged page reads one local key; Kodi can reuse its own textures after restart."""
     if (not isinstance(source_id, str) or not re.fullmatch('[0-9a-f]{32}', source_id)
@@ -93,16 +133,7 @@ def poster_factory(root, source_id, generation, store):
             return ''
         if sign is None:
             try:
-                try:
-                    key = store.emby_art_key()
-                except ValueError:
-                    # The first visible poster may come from a read-only Home
-                    # listing. Bootstrap the key once under the same profile.
-                    if not getattr(store, 'read_only', False):
-                        raise
-                    with closing(Registry(root / 'libraries.sqlite3', timeout=0)) as writable:
-                        key = writable.emby_art_key()
-                sign = _signer(key)
+                sign = _signer(_art_key(root, store))
             except (OSError, ValueError):
                 sign = False
         if not sign:
@@ -185,7 +216,7 @@ def thumbnail_type(raw, declared):
     raise ValueError('IMAGE_FORMAT')
 
 
-def fetch_primary(source, item, tag, deadline, current):
+def fetch_primary(source, item, tag, deadline, current, *, observed=False):
     """Verify the user-scoped item still advertises this tag, then GET the fixed image route."""
     provider = source.metadata['provider']
     if provider == 'plex':
@@ -194,7 +225,7 @@ def fetch_primary(source, item, tag, deadline, current):
         session = client.session
     else:
         session = Session(provider, source.location, source.password)
-    if not _has_verified_primary_tag(source, item, tag):
+    if not observed and not _has_verified_primary_tag(source, item, tag):
         with session.budget(max(.01, deadline-time.monotonic())):
             if provider == 'plex':
                 data = client._item(item)
@@ -234,29 +265,72 @@ def fetch_primary(source, item, tag, deadline, current):
     raise ValueError('IMAGE_LENGTH')
 
 
-def reader(root, current, fetch=fetch_primary):
-    root = Path(root)
-    def get(path, deadline):
-        match = PATH.fullmatch(path)
-        if not match or not current():
+class ArtworkReader:
+    """One private listener owns its verified pages and serialized DB reader."""
+
+    def __init__(self, root, current, fetch):
+        self.gate = ProfileRegistryGate(root, current)
+        self.fetch = fetch
+        self.pages = OrderedDict()
+        self.lock = Lock()
+
+    def close(self):
+        self.gate.close()
+        with self.lock:
+            self.pages.clear()
+
+    def observe(self, source, generation, issued, pairs, signature):
+        if (type(source) is not str or not re.fullmatch('[0-9a-f]{32}', source)
+                or type(generation) is not str or not re.fullmatch('[0-9a-f]{64}', generation)
+                or type(issued) is not int or not 0 <= time.monotonic_ns() - issued < 2_000_000_000
+                or type(pairs) is not list or not 0 < len(pairs) <= 20 or type(signature) is not str
+                or any(type(pair) is not list or len(pair) != 2
+                       or any(type(v) is not str or not KEY.fullmatch(v) for v in pair) for pair in pairs)):
             raise ValueError('IMAGE_SCOPE')
-        source_id, generation, item, tag, _ = match.groups()
-        def snapshot():
-            if not current() or time.monotonic() >= deadline:
+        claim = _page_claim(source, generation, issued, pairs)
+        def verify(store):
+            if not hmac.compare_digest(signature, _signer(store.emby_art_key())(claim)):
                 raise ValueError('IMAGE_SCOPE')
-            with closing(Registry(root / 'libraries.sqlite3', read_only=True)) as store:
-                if not hmac.compare_digest(match[5], _signer(store.emby_art_key())(path.rsplit('/', 1)[0])):
-                    raise ValueError('IMAGE_SCOPE')
-                # The signature names one account, including non-default
-                # accounts represented in a mixed Home rail.
-                source, rev = store.source_snapshot(source_id)
+            return store.source_snapshot(source)
+        owner, revision = self.gate.sample(verify)
+        if generation != revision or owner.kind != 'media_server' or not owner.password:
+            raise ValueError('IMAGE_SCOPE')
+        with self.lock:
+            for item, tag in pairs:
+                key = source, generation, item, tag
+                self.pages[key] = issued / 1e9 + VERIFIED_TAG_TTL_SECONDS
+                self.pages.move_to_end(key)
+            while len(self.pages) > VERIFIED_TAG_LIMIT:
+                self.pages.popitem(last=False)
+        return True
+
+    def __call__(self, path, deadline):
+        match = PATH.fullmatch(path)
+        if not match:
+            raise ValueError('IMAGE_SCOPE')
+        source_id, generation, item, tag, signature = match.groups()
+        unsigned = path.rsplit('/', 1)[0]
+        def read(store):
+            if not hmac.compare_digest(signature, _signer(store.emby_art_key())(unsigned)):
+                raise ValueError('IMAGE_SCOPE')
+            source, rev = store.source_snapshot(source_id)
             if (rev != generation or source.kind != 'media_server' or not source.password
                     or source.metadata['provider'] not in PROVIDERS):
                 raise ValueError('IMAGE_SCOPE')
             return source
+        def snapshot():
+            if time.monotonic() >= deadline:
+                raise ValueError('IMAGE_SCOPE')
+            return self.gate.sample(read)
         source = snapshot()
-        payload = fetch(source, item, tag, deadline, lambda:snapshot() == source)
+        with self.lock:
+            observed = self.pages.get((source_id, generation, item, tag), 0) > time.monotonic()
+        params = {'observed': True} if observed else {}
+        payload = self.fetch(source, item, tag, deadline, lambda: snapshot() == source, **params)
         if snapshot() != source:
             raise ValueError('IMAGE_SCOPE')
         return payload
-    return get
+
+
+def reader(root, current, fetch=fetch_primary):
+    return ArtworkReader(root, current, fetch)
