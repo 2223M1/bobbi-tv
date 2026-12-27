@@ -21,6 +21,7 @@ from bobbi_core.server_ref import PROVIDERS
 from . import emby_version_resume
 from .pan_accounts import PanError
 from .server_progress import TICKS_PER_SECOND, seconds_to_ticks, ticks_to_seconds
+from .server_online import progress_ticks, protocol
 
 if TYPE_CHECKING:
     from .emby_ws_client import EmbyInvalidationHub
@@ -547,12 +548,13 @@ class EmbySessionReporter:
     def _report(self, client, req_id, sess, meta, event, body, *, pending=None):
         """Read, compare, then submit one observed clock. Never take max(position)."""
         baseline = sess.get('baseline_userdata')
-        if meta['provider'] == 'plex':
+        timeline = protocol(meta['provider']).timeline
+        if timeline:
             # PMS revalidates the account and the selected Media/Part before each write.
             if baseline is None:
                 raise PanError('PAN_FILE_CHANGED')
             payload = dict(body, Baseline=baseline, DurationTicks=sess['duration_ticks'])
-            self._call_http(client, req_id, '/:/timeline',
+            self._call_http(client, req_id, timeline,
                             lambda: client.report_playback(event, payload), pending=pending)
         else:
             observed = self._read_baseline(client, req_id, meta, pending)
@@ -573,10 +575,9 @@ class EmbySessionReporter:
         if event != 'stop':
             # Some servers acknowledge a Playing event before persisting its
             # position. Only a confirmed old value or this exact new one is ours.
-            expected = dict(Played=baseline['Played'], PlaybackPositionTicks=body['PositionTicks'])
+            expected = dict(Played=baseline['Played'],
+                            PlaybackPositionTicks=progress_ticks(meta['provider'], body['PositionTicks']))
             observed = self._read_baseline(client, req_id, meta, pending)
-            if meta['provider'] == 'plex':
-                expected['PlaybackPositionTicks'] = expected['PlaybackPositionTicks'] // 10_000 * 10_000
             if observed != baseline and observed != expected:
                 raise PanError('PAN_FILE_CHANGED')
             sess['baseline_userdata'] = observed
@@ -739,9 +740,7 @@ class EmbySessionReporter:
         try:
             fresh = self._read_baseline(client, req_id, meta, pending)
             if reason == 'NATURAL_EOF' and not fresh['Played']:
-                position = stop_body['PositionTicks']
-                if meta['provider'] == 'plex':
-                    position = position // 10_000 * 10_000  # PMS stores whole milliseconds.
+                position = progress_ticks(meta['provider'], stop_body['PositionTicks'])
                 if fresh['PlaybackPositionTicks'] == position or fresh == sess.get('baseline_userdata'):
                     self._call_http(client, req_id, 'mark_completed',
                                     lambda: client.set_played(meta['item_id'], True), pending=pending)

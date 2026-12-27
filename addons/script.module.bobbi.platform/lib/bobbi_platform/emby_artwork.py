@@ -8,14 +8,13 @@ import re
 import struct
 from threading import Lock
 import time
-from urllib.parse import urlencode
 from urllib.request import Request
 import zlib
 
 from bobbi_core.artwork import _configuration
 from bobbi_core.server_ref import PROVIDERS
 from .libraries import ProfileRegistryGate
-from .server_http import Session, address
+from .server_online import connection, online_client, protocol
 
 MAX_BYTES = 2 * 1024 * 1024
 KEY = re.compile(r'[A-Za-z0-9_-]{1,128}')
@@ -218,31 +217,19 @@ def thumbnail_type(raw, declared):
 
 def fetch_primary(source, item, tag, deadline, current, *, observed=False):
     """Verify the user-scoped item still advertises this tag, then GET the fixed image route."""
-    provider = source.metadata['provider']
-    if provider == 'plex':
-        from .server_online import connection, online_client
-        client = online_client(connection(source))
-        session = client.session
-    else:
-        session = Session(provider, source.location, source.password)
+    adapter = protocol(source.metadata['provider'])
+    client = online_client(connection(source))
+    session = client.session
     if not observed and not _has_verified_primary_tag(source, item, tag):
         with session.budget(max(.01, deadline-time.monotonic())):
-            if provider == 'plex':
-                data = client._item(item)
-            else:
-                data = session.request('/Users/' + source.metadata['user_id'] + '/Items/' + item,
-                                       query={'EnableImageTypes': 'Primary', 'ImageTypeLimit': 1})
+            data = adapter.primary_info(client, item)
         if (not isinstance(data, dict) or data.get('Id') != item or type(data.get('ImageTags')) is not dict
                 or data['ImageTags'].get('Primary') != tag or not current()):
             raise ValueError('IMAGE_CHANGED')
         _remember_primary_tag(source, item, tag)
     elif not current():
         raise ValueError('IMAGE_CHANGED')
-    if provider == 'plex':
-        url = address(session.base, '/library/metadata/' + item + '/thumb/' + tag)
-    else:
-        url = address(session.base, '/Items/' + item + '/Images/Primary') + '?' + urlencode({
-            'tag': tag, 'MaxWidth': 440, 'MaxHeight': 660})
+    url = adapter.poster(session.base, item, tag)
     req = Request(url, headers=dict(session.headers(), Accept='image/jpeg, image/png, image/webp',
                   **{'Accept-Encoding':'identity', 'Cache-Control':'no-store'}))
     with session.opener.open(req, timeout=min(4, max(.01, deadline - time.monotonic()))) as reply:

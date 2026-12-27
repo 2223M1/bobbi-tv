@@ -10,11 +10,11 @@ from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHand
 from bobbi_core.bounded_http import AttemptCancelled, AttemptHandle, BoundedHTTPHandler, BoundedHTTPSHandler
 from bobbi_core.library_contract import server_location
 from .pan_accounts import PanError
+from .server_online import protocol
 
 USER_AGENT = 'Bobbi-MediaServer/1'
 MAX_REPLY = 2 * 1024 * 1024
 PLEX_ACCOUNT = 'https://plex.tv'
-PLEX_PART = re.compile(r'/library/parts/([A-Za-z0-9_-]{1,128})/[0-9]{1,20}/[A-Za-z0-9._~-]{1,255}')
 
 
 class ReplyTooLarge(PanError):
@@ -56,8 +56,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 class Session:
     def __init__(self, provider, base, secret, opener=None, clock=time.monotonic, *, device_id=None, ssl_context=None):
-        if provider not in ('plex', 'jellyfin', 'emby'):
-            raise PanError('PAN_PROVIDER_INVALID')
+        self.protocol = protocol(provider)
         if device_id is not None and (type(device_id) is not str or not re.fullmatch(r'[a-f0-9]{32}', device_id)):
             raise PanError('PAN_CREDENTIALS_INVALID')
         self.device_id = device_id
@@ -94,24 +93,7 @@ class Session:
         return '<Server HTTP: credentials hidden>'
 
     def headers(self):
-        if self.provider == 'plex':
-            headers = {'User-Agent': USER_AGENT}
-            if self.device_id:
-                headers.update({'X-Plex-Product': 'Bobbi TV', 'X-Plex-Platform': 'Kodi',
-                                'X-Plex-Client-Identifier': self.device_id, 'X-Plex-Version': '1'})
-            if self.secret is not None:
-                headers['X-Plex-Token'] = self.secret
-            return headers
-        if self.secret is None:
-            auth = 'Authorization' if self.provider == 'jellyfin' else 'X-Emby-Authorization'
-            return {'User-Agent': USER_AGENT, auth:
-                'MediaBrowser Client="BobbiTV", Device="Kodi", DeviceId="' + self.device_id + '", Version="1"'}
-        if self.provider == 'jellyfin':
-            # Modern Jellyfin does not accept the legacy X-Emby-Token by
-            # default. Token was validated at construction and is never put in
-            # a URL. Requests and exact-original Range use the same origin.
-            return {'User-Agent': USER_AGENT, 'Authorization': 'MediaBrowser Token="' + self.secret + '"'}
-        return {'User-Agent': USER_AGENT, 'X-Emby-Token': self.secret}
+        return {'User-Agent': USER_AGENT, **self.protocol.headers(self.secret, self.device_id)}
 
     def probe_media(self, url, *, authenticated=False, with_identity=False):
         """One byte from a finite original; authentication is allowed only for the static API."""
@@ -120,8 +102,7 @@ class Session:
         if not at_origin(self.base, url):
             raise PanError('PAN_DOWNLOAD_ORIGIN_REJECTED')
         path = url[len(self.base):]
-        static = (PLEX_PART.fullmatch(path) if self.provider == 'plex' else
-                  re.fullmatch(r'/Videos/[a-zA-Z0-9_-]{1,128}/stream\?Static=true&MediaSourceId=[a-zA-Z0-9_-]{1,128}', path))
+        static = self.protocol.original_path.fullmatch(path)
         if type(authenticated) is not bool or authenticated and (self.secret is None or not static):
             raise PanError('PAN_ROUTE_REJECTED')
         timeout = 5
@@ -179,7 +160,9 @@ class Session:
 
     @contextmanager
     def budget(self, seconds):
-        previous, self.deadline = self.deadline, self.clock() + seconds
+        previous = self.deadline
+        deadline = self.clock() + seconds
+        self.deadline = deadline if previous is None else min(previous, deadline)
         try:
             yield
         finally:
@@ -195,7 +178,7 @@ class Session:
         """
         method = ('GET' if data is None else 'POST') if method is None else method
         if self.secret is None:
-            if self.provider == 'plex':
+            if self.protocol.pairing:
                 public = (path == '/identity' and method == 'GET' or self.base == PLEX_ACCOUNT and
                           (path == '/api/v2/pins' and method == 'POST' or
                            re.fullmatch(r'/api/v2/pins/[0-9]{1,20}', path) and method == 'GET'))
@@ -226,12 +209,12 @@ class Session:
             raise PanError('PAN_BUDGET_EXHAUSTED')
         attempt_deadline = self.clock() + timeout
         headers = dict(self.headers(), Accept='application/json', **{'Cache-Control': 'no-store'})
-        if self.provider == 'plex' and self.device_id and path == '/identity':
+        if self.protocol.pairing and self.device_id and path == '/identity':
             # The endpoint is public. Validate the expected machine before
             # presenting a paired credential to an address that may have moved.
             headers.pop('X-Plex-Token', None)
         if play_session_id:
-            if (self.provider != 'plex' or path != '/:/timeline' or type(play_session_id) is not str
+            if (not self.protocol.timeline or path != self.protocol.timeline or type(play_session_id) is not str
                     or not re.fullmatch('[a-f0-9]{32}', play_session_id)):
                 raise PanError('PAN_ROUTE_REJECTED')
             headers['X-Plex-Session-Identifier'] = play_session_id

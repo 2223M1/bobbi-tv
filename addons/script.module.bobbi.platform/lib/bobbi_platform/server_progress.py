@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from bobbi_core.server_ref import PROVIDERS, identifier, parts
 from .pan_accounts import PanError, scope
+from .server_online import protocol
 
 # Emby and Jellyfin use the same 100 ns clock for lists and playback.
 # Reading a duration must not initialize an HTTP client or a playback session.
@@ -30,7 +31,7 @@ def playback_baseline(detail, meta):
     if type(detail) is not dict or detail.get('Id', meta['item_id']) != meta['item_id']:
         raise PanError('PAN_FILE_CHANGED')
     versions = detail.get('MediaSources')
-    if versions is None and meta['provider'] == 'plex':
+    if versions is None and protocol(meta['provider']).timeline:
         raise PanError('PAN_FILE_CHANGED')
     if versions is not None and (
             type(versions) is not list or not 1 <= len(versions) <= 256
@@ -49,19 +50,12 @@ def item_progress(provider, entry, item):
     if provider not in PROVIDERS or type(item) is not dict:
         raise PanError('PAN_REPLY_INVALID')
     entry = identifier(entry)
-    if provider == 'plex':
-        position, duration, count = item.get('viewOffset'), item.get('duration'), item.get('viewCount')
-        if count is not None and (type(count) is not int or not 0 <= count < 2**31):
-            raise PanError('PAN_REPLY_INVALID')
-        played, unit = (count > 0 if count is not None else None), 1000
-    else:
-        user = item.get('UserData', {})
-        if type(user) is not dict:
-            raise PanError('PAN_REPLY_INVALID')
-        position, duration, played = user.get('PlaybackPositionTicks'), item.get('RunTimeTicks'), user.get('Played')
-        unit = TICKS_PER_SECOND
-        if played is not None and type(played) is not bool:
-            raise PanError('PAN_REPLY_INVALID')
+    adapter = protocol(provider)
+    position, duration, played = adapter.progress(item)
+    unit = TICKS_PER_SECOND // adapter.ticks_per_unit
+    if played is not None and type(played) is not bool:
+        raise PanError('PAN_REPLY_INVALID')
+
     def seconds(value):
         if value is None:
             return None

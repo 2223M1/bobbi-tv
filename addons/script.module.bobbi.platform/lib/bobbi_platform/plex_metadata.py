@@ -11,7 +11,7 @@ from bobbi_core.server_ref import identifier
 from bobbi_core.server_description import ID_PATTERNS
 from .pan_accounts import PanError
 from .pan_tokens import number, text
-from .server_http import PLEX_PART
+from .server_online import Plex
 
 KINDS = {'movie': 'Movie', 'show': 'Series', 'season': 'Season', 'episode': 'Episode',
          'collection': 'BoxSet'}
@@ -90,7 +90,7 @@ def parts(item):
 
 def part_key(part):
     key = part.get('key')
-    match = PLEX_PART.fullmatch(key) if type(key) is str else None
+    match = Plex.original_path.fullmatch(key) if type(key) is str else None
     if not match or match[1] != ident(part.get('id')):
         raise PanError('PAN_REPLY_INVALID')
     if key.lower().endswith(('.strm', '.m3u', '.m3u8', '.mpd', '.ism')):

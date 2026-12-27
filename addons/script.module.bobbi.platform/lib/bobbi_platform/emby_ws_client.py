@@ -19,12 +19,13 @@ import struct
 import sys
 from threading import Event, Lock, Thread, current_thread
 import time
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlsplit
 
 from bobbi_core.bounded_http import AttemptHandle, open_connection
 from bobbi_core.server_ref import identifier
 from bobbi_core.library_contract import MAX_SOURCES
 from .pan_accounts import PanError
+from .server_online import protocol
 
 WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 WS_MAX_CONTROL_BYTES = 125
@@ -580,11 +581,7 @@ class EmbyInvalidationHub:
         provider = saved.get('provider', 'emby')
         base = urlsplit(saved['location'])
         session = Session(provider, saved['location'], saved['token'], device_id=saved.get('device_id'))
-        if provider == 'plex':
-            paths = ('/:/websockets/notifications', '/:/websocket/notifications')
-        else:
-            path = '/socket' if provider == 'jellyfin' else '/embywebsocket'
-            paths = (path + '?' + urlencode({'deviceId': 'bobbitv-' + key[0][:16]}),)
+        paths = protocol(provider).socket_paths(key[0])
         # One deadline covers the upgrade and the alternate PMS path.
         deadline = time.monotonic() + 2.0
         for path in paths:
@@ -653,7 +650,7 @@ class EmbyInvalidationHub:
             holder.update(last_rx=self.clock(), ping_at=None)
             if kind == 'text':
                 msg = self._decode(data)
-                if holder['provider'] != 'plex' and msg.get('MessageType') == 'ForceKeepAlive':
+                if msg.get('MessageType') == 'ForceKeepAlive' and protocol(holder['provider']).application_heartbeat:
                     timeout = msg.get('Data')
                     if type(timeout) is int and 4 <= timeout <= 7200:
                         holder['keepalive'] = timeout / 2

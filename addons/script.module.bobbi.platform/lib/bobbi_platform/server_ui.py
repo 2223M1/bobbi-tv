@@ -2,6 +2,7 @@
 from .pan_accounts import SERVER_PROVIDERS, PanError
 from .i18n import action_labels
 from .runtime import call
+from .server_online import protocol
 
 NAVIGATED = 'NAVIGATED'
 CHANGED = 'CHANGED'
@@ -23,9 +24,10 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
     else:
         provider = previous.metadata['provider']
         label = dict(SERVER_PROVIDERS)[provider]
-    if provider == 'plex':
+    paired = protocol(provider).pairing
+    if paired:
         legacy = next((s for s in store.sources(kind='media_server')
-                       if s.metadata['provider'] == 'plex' and not s.password), None)
+                       if s.metadata['provider'] == provider and not s.password), None)
         use_pin = bool(quick or address or previous and previous.password)
         if not use_pin:
             choices = [_t(None, '电视短码登录 · 选择用户和服务器', 'Link a TV code · choose a user and server'),
@@ -46,7 +48,7 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
     body = dict(provider=provider, name=name, expected_source=previous.id if previous else None)
     if discovered:
         body['discovered_id'] = discovered.identity
-    if provider == 'plex':
+    if paired:
         if not dialog.yesno(_t(None, '使用已有 Plex 登录', 'Use Existing Plex Sign-In'),
                 _t(None, '通过 plex.tv 核验旧版设置中的登录和服务器。要浏览在线海报和同步进度，请改用电视短码登录。',
                    'Verify the saved sign-in and server with plex.tv. Use a TV code for online posters and progress sync.'),
@@ -112,7 +114,7 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
         note = _t(None, '要连接另一个服务器或用户，请选择“添加服务器”。', 'Choose "Add Media Server" to add another server or user.')
         dialog.ok(_t(None, '服务器未保存', 'Server Not Saved'), _failure(error) + '\n' + note)
         return False
-    if provider != 'plex':
+    if not paired:
         dialog.ok(label + _t(None, ' 已连接', ' connected'), _t(None, '打开“资料库”即可浏览电影和剧集，直接播放原片，无需扫描。', 'Browse movies and episodes in Library and play original files without scanning.'))
         return True
     dialog.ok(label + _t(None, ' 已连接', ' connected'), _t(None, '在“资料库”打开服务器即可选片。原文件从头播放，历史进度仅供查看。',

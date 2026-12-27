@@ -12,6 +12,7 @@ from bobbi_core.share_stream import ShareStream
 from bobbi_core.t4 import ALLOWED_HEADERS
 from .libraries import ProfileRegistryGate
 from .pan_accounts import PanError
+from .server_online import protocol
 from .source_media_http import Session, evidence, probe_stream, content_fingerprint
 from .t4_tokens import T4TokenStore
 
@@ -123,7 +124,7 @@ class SourceStreams:
                 'kind', 'server_id', 'user_id', 'item_id', 'media_source_id', 'open_session',
             })
             or selection.get('kind') not in ('emby_http', 'emby_file')
-            or source.metadata['provider'] == 'plex' and selection['kind'] != 'emby_file'
+            or selection['kind'] == 'emby_http' and 'Http' not in protocol(source.metadata['provider']).protocols
             or type(selection.get('open_session', False)) is not bool
         ):
             raise LibraryError('SOURCE_STREAM_INVALID')
@@ -159,21 +160,11 @@ class SourceStreams:
                     raise err
                 return
             if kind == 'emby_file':
-                from .server_emby import static_original_url
                 _, _, item, media, _ = self._validate_emby_selection(live_source, selection)
-                # A server credential can only reach this exact static API.
-                # Redirects, custom HTTP paths and alternate versions fail before IO.
-                if live_source.metadata['provider'] == 'plex':
-                    from .server_http import at_origin
-                    if original is None:
-                        path = target_url[len(live_source.location):]
-                        if (not at_origin(live_source.location, target_url)
-                                or not re.fullmatch(r'/library/parts/' + re.escape(media) + r'/[0-9]+/[^/?#]+', path)):
-                            raise LibraryError('SOURCE_STREAM_CHANGED')
-                        original = target_url
-                else:
-                    original = static_original_url(live_source.location, item, media)
-                if target_url != original:
+                expected = protocol(live_source.metadata['provider']).original(live_source.location, item, media, target_url)
+                if original is None:
+                    original = expected
+                if target_url != original or target_url != expected:
                     raise LibraryError('SOURCE_STREAM_CHANGED')
                 return
             if kind == 'emby_http':

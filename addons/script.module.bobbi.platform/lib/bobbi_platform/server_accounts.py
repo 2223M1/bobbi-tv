@@ -184,11 +184,14 @@ class Accounts:
 
     def require_current(self, expected, authenticated=True, *, registry_timeout=None):
         expected = scope(expected, authenticated=authenticated)
-        store = getattr(self._publishing, 'store', None)
-        if store is not None:
-            # A nested operation check must observe the same transaction,
-            # not try to reserve its own connection's writer slot again.
+        transaction = getattr(self._publishing, 'transaction', None)
+        if transaction is not None:
+            # A nested check sees this writer's snapshot. Settings and the
+            # current profile may still change independently of SQLite.
+            store, changes = transaction
             current = self._snapshot(store, expected['provider'])
+            if expected != current:
+                changes[expected['provider']] = expected, current
         else:
             # Catalog readers recheck on delivery. Network and playback
             # admissions supply an explicit lock budget, including zero.
@@ -211,6 +214,7 @@ class Accounts:
     def run_in_registry(self, expected, operation, authenticated=True, *, read_only=False):
         """Give a local write the same connection that fences the server generation."""
         expected = self.require_current(expected, authenticated)
+        changes = {}
         store = self._registry()
         try:
             source, revision = self._source(store, expected['provider'])
@@ -218,11 +222,11 @@ class Accounts:
                 raise PanError('PAN_ACCOUNT_CHANGED')
             def publish():
                 self._credentials(source)
-                self._publishing.store = store
+                self._publishing.transaction = store, changes
                 try:
                     return operation(store)
                 finally:
-                    del self._publishing.store
+                    del self._publishing.transaction
             return store.run_if_current(source, revision, publish, read_only=read_only)
         except LibraryError as error:
             if str(error) == 'STORAGE_UNAVAILABLE':
@@ -230,6 +234,12 @@ class Accounts:
             raise PanError('PAN_ACCOUNT_CHANGED') from None
         finally:
             store.close()
+            # Revoke even on failed publication. Listeners can re-enter the
+            # registry and the stream lock. Never call them under the writer.
+            for provider, (before, after) in changes.items():
+                with self.lock:
+                    if self.observed.get(provider) == before:
+                        self._notify(after)
 
     def credentials(self, expected):
         self.require_current(expected)
@@ -397,6 +407,8 @@ class Accounts:
             raise PanError('PAN_ACCOUNT_CHANGED')
         if provider not in dict(SERVER_PROVIDERS):
             raise PanError('PAN_PROVIDER_INVALID')
+        from .server_online import protocol
+        paired = protocol(provider).pairing
         store = self._registry(timeout=1)  # Interactive registration, outside the playback actor.
         try:
             _, binding = store.server_binding(provider)
@@ -405,7 +417,7 @@ class Accounts:
                 raise PanError('PAN_ACCOUNT_CHANGED')
             device = None
             if username is not None or password is not None:
-                if provider not in ('emby', 'jellyfin') or secret or not username or not isinstance(password, str):
+                if paired or secret or not username or not isinstance(password, str):
                     raise PanError('PAN_CREDENTIALS_INVALID')
                 device_key = provider + '_install_device'
                 query = "SELECT value FROM metadata WHERE key=?"
@@ -418,7 +430,7 @@ class Accounts:
                 device = row[0]
         finally:
             store.close()
-        if provider == 'plex':
+        if paired:
             if self.plex is None or not self.plex.current() or location or secret:
                 raise PanError('PAN_CREDENTIALS_INVALID')
             saved = dict(self.plex.saved, provider=provider)
@@ -442,9 +454,9 @@ class Accounts:
         if previous is not None and (sid, uid) != (previous.metadata['server_id'], previous.metadata['user_id']):
             raise PanError('PAN_ACCOUNT_ID_INVALID')  # Explicit removal before a different account replaces it.
         source = validate_source(Source(previous.id if previous else uuid4().hex, name, 'media_server',
-            server_location(saved['location']), password='' if provider == 'plex' else secret,
+            server_location(saved['location']), password='' if paired else secret,
             metadata=dict(schema=1, provider=provider, server_id=sid, user_id=uid)))
-        if not self.current() or not current() or provider == 'plex' and not self.plex.current():
+        if not self.current() or not current() or paired and not self.plex.current():
             raise PanError('PAN_ACCOUNT_CHANGED')
         store = self._registry()
         try:

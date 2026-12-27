@@ -56,6 +56,7 @@ def choose_pin(dialog, binding, current, *, english=False):
         return Pin(kind, ref, _name(name, fallback)) if current() and name.strip() else None
 
     from .libraries import ProfileRegistryGate
+    from .server_online import protocol
     path = binding.root() / 'libraries.sqlite3'
     try:
         if not path.is_file():
@@ -85,7 +86,7 @@ def choose_pin(dialog, binding, current, *, english=False):
                     ('collections', tr('合集', 'Collections')),
                     ('library', tr('选择单个媒体库', 'Choose a library')),
                 ]
-                if provider != 'plex':
+                if protocol(provider).favorites:
                     sections.extend([('favorites', tr('收藏', 'Favorites')), ('nextup', tr('接着看', 'Next Up'))])
                 section = pick(title, sections)
                 if section is None:

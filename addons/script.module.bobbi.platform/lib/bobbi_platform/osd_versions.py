@@ -45,7 +45,7 @@ def prepare_version(host, data, seconds, dialog, require_current):
     from .emby_session import _load_emby_client
     from .emby_version_resume import load
     from .owned_playback import validate_owned_source_meta
-    from .server_online import initial_progress
+    from .server_online import initial_progress, protocol
     from .source_streams import (open_emby_file_gateway_playback, open_emby_http_gateway_playback,
                                  local_media_url)
 
@@ -68,7 +68,7 @@ def prepare_version(host, data, seconds, dialog, require_current):
     ids = [identifier(v.get('Id')) for v in versions]
     if old['media_source_id'] not in ids or len(ids) != len(set(ids)):
         raise ValueError('OSD_VERSIONS_CHANGED')
-    eligible = ('File',) if old['provider'] == 'plex' else ('File', 'Http')
+    eligible = protocol(old['provider']).protocols
     choices = [i for i, row in enumerate(versions)
                if row.get('Protocol', 'File') in eligible and ids[i] != old['media_source_id']]
     if not choices:

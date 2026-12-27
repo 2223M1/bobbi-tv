@@ -573,6 +573,7 @@ class Host:
             return {'tracked': True}
         if action == 'emby_user_state' and set(body) == {'source_scope', 'item_id', 'operation'}:
             from .emby_session import _load_emby_client
+            from .server_online import protocol
             from .pan_accounts import PanError
             scope_val = body['source_scope']
             op = body['operation']
@@ -589,7 +590,7 @@ class Host:
             sid, gen = scope_val['source_id'], scope_val['generation']
             client, saved = _load_emby_client(self.root, sid, gen)
             if (any(saved[key] != scope_val.get(key) for key in ('provider', 'server_id', 'user_id'))
-                    or saved['provider'] == 'plex' and op in ('favorite', 'unfavorite')):
+                    or op in ('favorite', 'unfavorite') and not protocol(saved['provider']).favorites):
                 raise PanError('PAN_SCOPE_INVALID')
             def before_write():
                 from contextlib import closing

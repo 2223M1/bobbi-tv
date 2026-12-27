@@ -15,6 +15,7 @@ from bobbi_core.ui_properties import EmbyProperties
 from bobbi_core.server_ref import PROVIDERS, identifier
 from .directory import directory_cancelled, publish_rows
 from .pan_accounts import PanError
+from .server_online import protocol
 
 PAGE = 20
 MAX_PAGE = 10000
@@ -531,7 +532,7 @@ class EmbyHomeRailFence:
                     return outcome
                 if not same_source(store, source, rev):
                     continue
-                if source.metadata['provider'] == 'plex' and section in ('favorites', 'genres'):
+                if section in ('favorites', 'genres') and not protocol(source.metadata['provider']).favorites:
                     continue
                 if cached_pages is not None:
                     page_rows = cached_pages.get(str(index), [])
