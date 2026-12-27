@@ -42,7 +42,7 @@ def test_return_original_skin_respects_playback_at_final_action(entry, monkeypat
     entry.env.host.details = lambda _: {'version': '0.1.0'}
     entry.playing = playing
     changed = []
-    monkeypatch.setattr(ui, 'rpc', lambda method, params: changed.append((method, params)))
+    monkeypatch.setattr(ui.kodi, 'rpc', lambda method, params: changed.append((method, params)))
     ui.main()
     assert len(changed) == (0 if playing else 1)
     if playing:

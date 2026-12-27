@@ -51,10 +51,13 @@ class CatalogService:
     def __init__(self, root, pans, playing=lambda: False, file_facts=None, profile_current=lambda: True,
                  catalog_titles=None):
         self.root, self.pans, self.playing = root, pans, playing
-        self.registry = ProfileRegistryGate(root, profile_current)
         self.catalog_titles = catalog_titles
         self._wall_session = uuid4().hex
         self.profile_current, self.profile_revoked = profile_current, Event()
+        # Registry access also happens during construction and under the
+        # scanner/account locks. Only _profile() may call back into the Host.
+        revoked = self.profile_revoked
+        self.registry = ProfileRegistryGate(root, lambda: not revoked.is_set())
         self.index = MediaIndex(root / 'media-index.sqlite3', file_facts=file_facts)
         try:
             self.index.recover()
@@ -943,5 +946,6 @@ class CatalogService:
             if worker.is_alive():
                 raise RuntimeError('CATALOG_DRAIN_PENDING')
         if not getattr(self, '_closed', False):
+            self.registry.close()
             self.index.close()
             self._closed = True

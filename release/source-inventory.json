@@ -681,7 +681,7 @@
       "lib/bobbi_platform/catalog_navigation.py": "bc87f2a22e3cedc32789a1345458a48392533fe74f94956294ff154f93197996",
       "lib/bobbi_platform/catalog_picker.py": "8cca3dab1ccdf4f523bb7d15345117bbe9de604932ec22f533402eb6c821ffb9",
       "lib/bobbi_platform/catalog_routes.py": "0e8188ad16f50bb30f8c664458dc47aa03cedfa2130a697cfd58000100e82500",
-      "lib/bobbi_platform/catalog_service.py": "3fd8610e213c9467e94f2fd8b3d9c5aa16bc6dad3e3336d7923a5d6a77bbec3a",
+      "lib/bobbi_platform/catalog_service.py": "b67cf6cf75faf88753d20265225c5354c13517799655a157a219d98d39090588",
       "lib/bobbi_platform/catalog_transfer.py": "5de03957a454cd5ef70719d2dda97ba8c6bcbcc8d680b9fb85e8f5cee627b01e",
       "lib/bobbi_platform/catalog_ui.py": "46ee328484326b17159d9c76bc8fc41984568c9d70304524b1de20aa8363b671",
       "lib/bobbi_platform/catalog_updates.py": "1347b268261515ca7e3dfc44697f1f2d2e778844245607676948a994bf955921",
