@@ -48,11 +48,6 @@ def product(monkeypatch):
     host = SimpleNamespace(accounts=SimpleNamespace(require_current=require, is_current=lambda v: v == account),
         report=state.reports.append, bind_owner=lambda fn: None, sidecar_candidate=None, stopping=Event())
     host.check_profile = lambda: True
-    from lib.services import startup_tracks
-    monkeypatch.setattr(startup_tracks, '_audio', lambda: None)
-    monkeypatch.setattr(startup_tracks, 'preferred_subtitle', lambda: 'zho')
-    state.table = dict(rows=[dict(index=0,language='eng')], current=0, visible=True, player=1, proof='stable')
-    monkeypatch.setattr(startup_tracks, 'snapshot', lambda *a, **kw: deepcopy(state.table))
     actor = module.StandardPlayback(host)
     actor.session.next_policy = lambda prefetch: True  # This fixture exercises both opt-in paths.
     clock = [100.]
@@ -60,6 +55,16 @@ def product(monkeypatch):
     monkeypatch.setattr(module, 'discover', lambda *args: {'file': '/profile/Chinese.ass'})
     yield SimpleNamespace(state=state, actor=actor, module=module, account=account, clock=clock)
     actor.close()
+
+
+@pytest.fixture
+def track_table(product, monkeypatch):
+    state = product.state
+    from lib.services import startup_tracks
+    monkeypatch.setattr(startup_tracks, '_audio', lambda: None)
+    monkeypatch.setattr(startup_tracks, 'preferred_subtitle', lambda: 'zho')
+    state.table = dict(rows=[dict(index=0,language='eng')], current=0, visible=True, player=1, proof='stable')
+    monkeypatch.setattr(startup_tracks, 'snapshot', lambda *a, **kw: deepcopy(state.table))
 
 
 def selected(product, letter='a'):
@@ -109,7 +114,7 @@ def test_actual_item_binds_subtitle_then_observed_eof_opens_exact_next(product, 
 
 
 @pytest.mark.parametrize('action', ['off', 'selection', 'account'])
-def test_late_subtitle_never_auto_applies_over_user_intent(product, monkeypatch, action):
+def test_late_subtitle_never_auto_applies_over_user_intent(product, track_table, monkeypatch, action):
     event = Event()
     def slow(*args):
         event.wait(2)
@@ -364,7 +369,7 @@ def test_stable_video_observation_never_polls_swig_item(product, monkeypatch):
     assert len(reads) == 3
 
 @pytest.mark.parametrize('name', ['sc','tc','简日','繁日','中字','双语','雙語','gb','big5'])
-def test_late_embedded_full_track_beats_external_and_respects_off(product, monkeypatch, name):
+def test_late_embedded_full_track_beats_external_and_respects_off(product, track_table, monkeypatch, name):
     from bobbi_platform import kodi
     commands = []
     monkeypatch.setattr(kodi, 'rpc', lambda *args: commands.append(args))
@@ -383,7 +388,7 @@ def test_late_embedded_full_track_beats_external_and_respects_off(product, monke
     assert product.actor.subtitle_worker is None
 
 
-def test_disabled_automation_never_starts_provider(product,monkeypatch):
+def test_disabled_automation_never_starts_provider(product, track_table,monkeypatch):
     from lib.services import startup_tracks
     monkeypatch.setattr(startup_tracks,'preferred_subtitle',lambda: None)
     product.actor.session.next_loader = None

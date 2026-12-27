@@ -6,13 +6,13 @@ from pathlib import Path
 import sys
 
 import pytest
-from test_standard_product import product, selected, handoff
+from test_standard_product import product, selected, handoff, track_table
 from bobbi_platform.host import Host
 from bobbi_platform.instance_lock import InstanceLock
 
 
 @pytest.mark.parametrize('kind', ['next', 'subtitle', 'history', 'all', 'close_error'])
-def test_real_entry_drains_consumers_before_replacement(product, monkeypatch, tmp_path, kind):
+def test_real_entry_drains_consumers_before_replacement(product, track_table, monkeypatch, tmp_path, kind):
     from lib import portable_runtime
     host = Host(tmp_path)
     actor = product.actor

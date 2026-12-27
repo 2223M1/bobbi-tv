@@ -12,7 +12,7 @@ import pytest
 from bobbi_core import manual_subtitle
 from bobbi_platform import paths
 from test_portable_picker import picker, source
-from test_standard_product import product, selected, handoff
+from test_standard_product import product, selected, handoff, track_table
 
 PLUGIN = Path(__file__).resolve().parents[1] / 'addons/plugin.video.bobbi'
 
@@ -212,7 +212,7 @@ def test_real_kodi_listitem_receives_one_path_and_manual_off_is_never_undone(pro
     assert not product.state.subtitles
 
 
-def test_actual_immutable_publication_becomes_a_path_not_a_descriptor(product, tmp_path, monkeypatch):
+def test_actual_immutable_publication_becomes_a_path_not_a_descriptor(product, track_table, tmp_path, monkeypatch):
     from bobbi_core.subtitle_candidates import publish
     from lib.services import subtitle_fallback
     host = product.actor.host

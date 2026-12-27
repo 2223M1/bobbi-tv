@@ -13,6 +13,9 @@ from bobbi_platform import kodi
 
 @pytest.fixture
 def enabled(pad, monkeypatch):
+    row = pad.actor.session.current
+    row.pop('tracks', None)
+    row['data'].pop('subtitles_path', None)
     pad.settings = dict(subtitle_language='Chinese', auto_audio=False, auto_audio_language='None')
     monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(get_setting=pad.settings.get))
     monkeypatch.setitem(sys.modules, 'lib.utils.kodi.settings', SimpleNamespace(subtitle_automation_enabled=lambda: True))
@@ -24,11 +27,13 @@ def enabled(pad, monkeypatch):
 def test_visible_default_chooses_one_real_full_chinese_track_then_respects_off(enabled):
     pad = enabled
     pad.actor.player.onAVStarted()
+    pad.actor.tick()
     assert pad.actions == [('Player.SetSubtitle', dict(playerid=1, subtitle=10, enable=True))]
     pad.visible = False
     pad.actor.player.onAVChange()
     pad.actor.tick()
     pad.actor.player.onAVStarted()
+    pad.actor.tick()
     assert len(pad.actions) == 1
 
 
@@ -36,6 +41,10 @@ def test_visible_default_chooses_one_real_full_chinese_track_then_respects_off(e
                                     'account', 'track_table', 'changed_during_read', 'forced_only'])
 def test_no_auto_override_or_guess_after_user_choice_or_uncertain_observation(enabled, monkeypatch, reason):
     pad = enabled
+    if reason in ('manual_off', 'manual_track'):
+        pad.sub_rows[10]['isforced'] = True
+        pad.actor.tick()
+        pad.sub_rows[10]['isforced'] = False
     if reason == 'manual_off':
         pad.visible = False
     if reason == 'manual_track':
@@ -64,12 +73,14 @@ def test_no_auto_override_or_guess_after_user_choice_or_uncertain_observation(en
             return original(method, body)
         monkeypatch.setattr(kodi, 'rpc', change)
     pad.actor.player.onAVStarted()
+    pad.actor.tick()
     assert not pad.actions
 
 
 @pytest.mark.parametrize('track,language', [('original','None'), ('jpn','Japanese')])
 def test_confirmed_unique_audio_preference_uses_the_observed_index(enabled, track, language):
     pad = enabled
+    pad.actor.session.current['data']['_manual_subtitles'] = True
     pad.settings.update(auto_audio=True, auto_audio_language=language)
     pad.visible = False
     if track == 'original':
@@ -77,14 +88,17 @@ def test_confirmed_unique_audio_preference_uses_the_observed_index(enabled, trac
     else:
         pad.audio_rows[5]['language'] = track
     pad.actor.player.onAVStarted()
+    pad.actor.tick()
     assert pad.actions == [('Player.SetAudioStream', dict(playerid=1, stream=5))]
 
 
 def test_no_auto_switch_when_more_than_one_track_qualifies(enabled):
     pad = enabled
+    pad.actor.session.current['data']['_manual_subtitles'] = True
     pad.settings.update(auto_audio=True, auto_audio_language='English')
     pad.visible = False
     pad.actor.player.onAVStarted()
+    pad.actor.tick()
     assert not pad.actions
 
 
@@ -92,6 +106,7 @@ def test_disabled_automation_neither_queries_nor_modifies_playback(enabled, monk
     pad = enabled
     monkeypatch.setitem(sys.modules, 'lib.utils.kodi.settings', SimpleNamespace(subtitle_automation_enabled=lambda: False))
     pad.actor.player.onAVStarted()
+    pad.actor.tick()
     assert not pad.actions and not pad.reads
 
 

@@ -26,6 +26,12 @@ def test_explicit_detail_play_uses_captured_settings_only(entry_filters, monkeyp
     monkeypatch.setattr(cinema_ui, 'is_ui_action', lambda: case != 'non_ui')
     monkeypatch.setattr(playback_client, 'capture', lambda: object())
     monkeypatch.setattr(playback_client, 'capture_transport', lambda **kw: object())
+    import xbmcgui
+    props = {}
+    monkeypatch.setattr(xbmcgui, 'Window', lambda _: SimpleNamespace(
+        getProperty=props.get, setProperty=props.__setitem__))
+    monkeypatch.setattr(search.xbmc, 'Monitor', lambda: SimpleNamespace(
+        abortRequested=lambda: False, waitForAbort=lambda seconds: False))
     monkeypatch.setattr(search.xbmc, 'getSkinDir', lambda: 'skin.bobbi.cinema')
     monkeypatch.setattr(search, 'set_content_type', lambda *a: None)
     monkeypatch.setattr(search, 'set_watched_title', lambda *a, **kw: None)
@@ -271,6 +277,12 @@ def test_detail_through_real_search_and_stock_picker(entry_filters, monkeypatch,
     from lib.gui.source_select import SourceSelect
     entry_filters.write('A', dict(auto_play=True, auto_play_quality='1080p'))
     monkeypatch.setattr(cinema_ui, 'is_ui_action', lambda: True)
+    import xbmcgui
+    props = {}
+    monkeypatch.setattr(xbmcgui, 'Window', lambda _: SimpleNamespace(
+        getProperty=props.get, setProperty=props.__setitem__))
+    monkeypatch.setattr(search.xbmc, 'Monitor', lambda: SimpleNamespace(
+        abortRequested=lambda: False, waitForAbort=lambda seconds: False))
     monkeypatch.setattr(search.xbmc, 'getSkinDir', lambda: 'skin.bobbi.cinema')
     monkeypatch.setattr(search, 'get_setting', lambda k, default=None: default)
     monkeypatch.setattr(search, 'close_busy_dialog', lambda: None)
@@ -290,7 +302,6 @@ def test_detail_through_real_search_and_stock_picker(entry_filters, monkeypatch,
     monkeypatch.setattr(mdsub_provider, 'find_sources', lambda *a: [])
     monkeypatch.setattr(share_failure, 'account_scope', lambda **kw: None)
     monkeypatch.setattr(prepared_sessions, 'capture', lambda *a, **kw: None)
-    monkeypatch.setattr(search.xbmc, 'Monitor', lambda: SimpleNamespace(abortRequested=lambda: False))
     monkeypatch.setattr(owned_sources, 'has_index', lambda *a: True)
     def call(action, body, **kw):
         assert action == 'catalog_picker_variants' and set(body) == {'target'}

@@ -183,7 +183,7 @@ def test_missing_kodi_window_init_exits_without_a_second_dialog(scene, monkeypat
     monkeypatch.setattr(ui.BaseWindow, 'show', lambda win: setattr(scene, 'active', win))
     monkeypatch.setattr(ui, 'monotonic', lambda: clock[0])
     monkeypatch.setattr(ui, 'notification', lambda *args, **kw: notices.append(args))
-    assert not scene.open([source('a')], [lambda _: clock.__setitem__(0, 3)])
+    assert not scene.open([source('a')], [lambda _: clock.__setitem__(0, 3), lambda _: clock.__setitem__(0, 11)])
     assert len(notices) == 1 and scene.close_count == 1 and scene.session.cancelled
     assert not scene.opens
 

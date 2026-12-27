@@ -46,7 +46,7 @@ def chain(monkeypatch, tmp_path):
     logs = []
     stub('xbmc', getSkinDir=lambda: 'skin.bobbi.cinema', LOGINFO=1, LOGDEBUG=0,
          Monitor=lambda: SimpleNamespace(abortRequested=lambda: False))
-    stub('lib.jacktook.utils', kodilog=logs.append)
+    stub('lib.jacktook.utils', kodilog=lambda message, level=1: logs.append(message) if level else None)
     stub('lib.utils.kodi.utils', get_setting=lambda key: False, notification=lambda *a: None,
          translation=str)
     stub('lib.utils.kodi.settings', get_jackett_timeout=lambda: 8)
