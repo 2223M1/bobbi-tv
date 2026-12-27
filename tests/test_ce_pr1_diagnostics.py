@@ -54,8 +54,13 @@ def test_actual_wait_dialog_keeps_zero_distinct_from_unknown(monkeypatch, detail
     shown, logged = [], []
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: SimpleNamespace(
         yesno=lambda *args, **kwargs: shown.append((args, kwargs)) or False)))
-    owner = SimpleNamespace(active=lambda: None, diagnostic=logged.append)
-    assert not Owner.wait_for_buffer(owner, detail)
+    owner = Owner('1'*32, window=SimpleNamespace(), monitor=SimpleNamespace())
+    owner.active = lambda: None
+    owner.diagnostic = logged.append
+    closed = []
+    owner._dialog = SimpleNamespace(close=lambda: closed.append(True))
+    assert not owner.wait_for_buffer(detail)
+    assert closed == [True] and owner._dialog is None
     assert text in shown[0][0][1]
     assert '总下载速度' in shown[0][0][1]
     assert logged == [dict(detail, stage='buffering')]
