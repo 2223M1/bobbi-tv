@@ -293,15 +293,15 @@ def test_glass26_concentric_corners_and_liquid_glass_translucency():
     # Outside stage whisper dim (<= 10% alpha, never 50% blackout)
     dim = sidenav.find("control[@type='image']/texture")
     assert int(dim.get('colordiffuse')[:2], 16) <= 0x20
-    # Leave 10 points of material on each side and at least 80 to the screen edge.
+    # Leave 10 points of material on each side inside the reference sidebar, inset 35px.
     fills = [c for c in sidenav.findall("control[@id='9700']/control[@type='image']")
              if c.findtext('texture') in ('bobbi/glass/sidebar-fill.png', 'bobbi/glass/sidebar-classic.png')]
     assert len(fills) == 2
     for fill in fills:
         assert (fill.findtext('left'), fill.findtext('top'),
-                fill.findtext('width'), fill.findtext('height')) == ('78', '50', '340', '980')
+                fill.findtext('width'), fill.findtext('height')) == ('35', '35', '340', '1010')
     grouplist = sidenav.find("control[@id='9700']/control[@id='9701']")
-    assert (grouplist.findtext('left'), grouplist.findtext('width')) == ('88', '320')
+    assert (grouplist.findtext('left'), grouplist.findtext('width')) == ('45', '320')
     row = includes.find("include[@name='SideNavSpaceRow']/definition/control[@type='group']")
     assert (row.findtext('width'), row.findtext('height')) == ('320', '76')
     pill = next(c for c in row.findall("control[@type='image']") if c.findtext('texture') == 'bobbi/glass/pill-320x72.png')

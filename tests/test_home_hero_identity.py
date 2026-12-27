@@ -93,11 +93,11 @@ def test_empty_home_and_failed_history_use_an_action_without_playback_controls()
 def test_selected_profile_art_precedes_the_offline_welcome_plate():
     xml = ET.fromstring(generator.render_hero(generator.load_spec(ROOT / generator.SPEC)))
     values = list(xml.find("variable[@name='HeroArt']"))
-    plate, = (v for v in values if v.text == 'bobbi/welcome-coast.jpg')
+    plate, = (v for v in values if v.text == 'bobbi/glass/settings-bg.png')
     assert (ROOT / generator.SKIN.parent / 'media' / plate.text).is_file()
     assert 'String.IsEqual(Container(9810).ListItem.Property(Bobbi.Resume.Action),add)' in plate.get('condition')
     assert any('Container(9810).ListItem.Art(fanart)' in v.text for v in values[:values.index(plate)])
-    assert all('Container(9810)' in v.get('condition') for v in values if 'welcome-coast' in v.text)
+    assert all('Container(9810)' in v.get('condition') for v in values if 'settings-bg' in v.text)
 
 
 def test_home_ok_opens_only_a_settled_empty_source_action_or_enters_the_current_row():
@@ -111,3 +111,21 @@ def test_home_ok_opens_only_a_settled_empty_source_action_or_enters_the_current_
     assert actions['ActivateWindow(Home)'] == '!Window.IsActive(home)'
     assert actions['SetFocus($VAR[HomeContentFocus])'].startswith(source.replace(' + [', ' + ![', 1))
     assert not any('PlayMedia(' in name or 'Action(Select)' in name for name in actions)
+
+
+def test_app_artwork_uses_the_settings_plate_and_one_new_vector_mark():
+    skin = ROOT / generator.SKIN.parent
+    plugin = ROOT / 'addons/plugin.video.bobbi'
+    settings = skin / 'media/bobbi/glass/settings-bg.png'
+    assert (plugin/'resources/settings-bg.png').read_bytes() == settings.read_bytes()
+    for addon in (skin, plugin):
+        assert (addon / ET.parse(addon/'addon.xml').findtext('.//assets/fanart')).read_bytes() == settings.read_bytes()
+    entries = [p for p in (ROOT/'addons').glob('*/addon.xml')
+               if ET.parse(p).findtext('.//assets/icon') == 'resources/bobbi-play.png']
+    assert len(entries) == 7
+    icons = {(p.parent/'resources/bobbi-play.png').read_bytes() for p in entries}
+    assert len(icons) == 1
+    icon, = icons
+    assert icon.startswith(b'\x89PNG') and icon[16:24] == (512).to_bytes(4,'big')*2
+    assert not list((ROOT/'addons').glob('*/resources/bobbi-app.png'))
+    assert not list((ROOT/'addons').rglob('welcome-coast.jpg'))

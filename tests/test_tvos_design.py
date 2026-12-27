@@ -47,7 +47,11 @@ def separate(rectangles):
 def test_legible_typescale_within_original_arm_face_budget():
     fonts = list(ET.parse(SKIN/'Font.xml').iter('font'))
     sizes = {f.findtext('name'):int(f.findtext('size')) for f in fonts}
+    # The noninteractive rating lives inside the original 26px high outline.
+    assert sizes.pop('HomeRating17') == 17
     assert min(sizes.values()) >= 23
+    assert sizes['HomeRail28'] == sizes['HomePlay28'] == 28
+    assert sizes['Label24'] == 24 and sizes['Hero76'] == 74
     assert min(sizes[k] for k in ('Body26','Nav29','Plot26','Label28','Head30','RailTitle30')) >= 29
     assert len({(f.findtext('filename'), f.findtext('size')) for f in fonts}) <= 20
 
@@ -61,13 +65,13 @@ def test_add_source_and_shared_sidebar_place_content_inside_the_safe_area():
     assert first.findtext('onright') == '9810' and control(dialog,9810).findtext('onleft') == '9800'
     for c in dialog.findall('controls/control[@type="label"]'):
         within(bounds(c))
-    for c in base.findall(".//control[@id='9701']") + base.findall(".//control[@id='9730']"):
-        within(bounds(c), 56)
-    for content in (dialog, base):
-        for group in content.findall(".//control[@type='image']"):
-            if (group.findtext('texture') or '').endswith('sidebar-classic.png'):
-                # The sheet bleeds two points. The focused item can grow by 2%.
-                assert int(group.findtext('left')) + 10 - 4 >= LEFT
+    # The shared sidebar retains the public reference's 35px outer inset.
+    # The separate add-source sheet keeps its larger safe area.
+    assert bounds(control(base,9701)) == (45,160,365,862)
+    assert bounds(control(base,9730)) == (45,952,365,1024)
+    for group in dialog.findall(".//control[@type='image']"):
+        if (group.findtext('texture') or '').endswith('sidebar-classic.png'):
+            assert int(group.findtext('left')) + 10 - 4 >= LEFT
 
 
 @pytest.mark.parametrize('name', ['source_select.xml','source_select_direct.xml','source_pack_select.xml'])

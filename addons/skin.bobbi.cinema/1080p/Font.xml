@@ -97,6 +97,22 @@
       <filename>BobbiTV-Regular.ttf</filename>
       <size>24</size>
     </font>
+    <!-- Home keeps the compact GitHub reference sizes at 1920 x 1080. -->
+    <font>
+      <name>HomeRail28</name>
+      <filename>BobbiTV-Semibold.ttf</filename>
+      <size>28</size>
+    </font>
+    <font>
+      <name>HomePlay28</name>
+      <filename>BobbiTV-Bold.ttf</filename>
+      <size>28</size>
+    </font>
+    <font>
+      <name>HomeRating17</name>
+      <filename>BobbiTV-Bold.ttf</filename>
+      <size>17</size>
+    </font>
     <font>
       <name>HeroPlay29</name>
       <filename>BobbiTV-Bold.ttf</filename>

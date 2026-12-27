@@ -71,7 +71,7 @@ def publish(handle):
             item = xbmcgui.ListItem(label=text, offscreen=True)
             item.getVideoInfoTag().setTitle(text)
             art = os.path.join(resources, 'img', icon + '.png')
-            item.setArt(dict(icon=art, thumb=art, fanart=os.path.join(resources, 'welcome-coast.jpg')))
+            item.setArt(dict(icon=art, thumb=art, fanart=os.path.join(resources, 'settings-bg.png')))
             rows.append((uri, item, True))
         if monitor.abortRequested() or not binding.is_current():
             return False

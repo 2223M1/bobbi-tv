@@ -698,7 +698,7 @@ def render_hero(spec, *, root=ROOT):
         for field in ('fanart', 'tvshow.fanart'):
             _value(art, f'$INFO[{item}.Art({field})]', condition + f' + !String.IsEmpty({item}.Art({field}))')
         if rail['route'] == 'continue_watching':
-            _value(art, 'bobbi/welcome-coast.jpg',
+            _value(art, 'bobbi/glass/settings-bg.png',
                    condition + f' + [String.IsEqual({item}.Property(Bobbi.Resume.Action),add) | '
                    f'String.IsEqual({item}.Property(Bobbi.Resume.Action),library)]')
         if rail['layout'] == 'wide' and _is_resume_rail(rail):

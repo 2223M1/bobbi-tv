@@ -1,9 +1,9 @@
 <?xml version='1.0' encoding='utf-8'?>
-<addon id="skin.bobbi.cinema" version="0.1.75" name="bobbi TV" provider-name="bobbi TV">
+<addon id="skin.bobbi.cinema" version="0.1.76" name="bobbi TV" provider-name="bobbi TV">
 	<requires>
 		<import addon="xbmc.gui" version="5.17.0" />
 		<import addon="script.bobbi.setup" version="0.1.30" />
-		<import addon="plugin.video.bobbi" version="0.1.168" />
+		<import addon="plugin.video.bobbi" version="0.1.169" />
 	</requires>
 	<extension point="xbmc.gui.skin" debugging="false" effectslowdown="1.0">
 		<res width="1920" height="1080" aspect="16:9" default="true" folder="1080p" />
@@ -11,8 +11,8 @@
 	<extension point="xbmc.addon.metadata">
 		<platform>all</platform>
 		<assets>
-			<icon>resources/bobbi-app.png</icon>
-			<fanart>media/bobbi/welcome-coast.jpg</fanart>
+			<icon>resources/bobbi-play.png</icon>
+			<fanart>media/bobbi/glass/settings-bg.png</fanart>
 			</assets>
 		<news>Home shelves, media server libraries and playback controls for stock Kodi. Switch skins in Appearance settings.</news>
 		<summary lang="zh_CN">波比TV：独立家庭影院皮肤，简洁导航、大海报和中文优先。</summary>

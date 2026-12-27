@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<addon id="script.bobbi.opensubtitles" name="bobbi TV · 找中文字幕" version="0.1.6" provider-name="bobbi TV contributors">
+<addon id="script.bobbi.opensubtitles" name="bobbi TV · 找中文字幕" version="0.1.7" provider-name="bobbi TV contributors">
   <requires>
     <import addon="xbmc.python" version="3.0.1" />
     <import addon="script.module.bobbi.core" version="0.1.114" />
@@ -7,7 +7,7 @@
   </requires>
   <extension point="xbmc.python.script" library="script.py"><provides>executable</provides></extension>
   <extension point="xbmc.addon.metadata">
-    <assets><icon>resources/bobbi-app.png</icon></assets>
+    <assets><icon>resources/bobbi-play.png</icon></assets>
     <summary lang="zh_CN">为正在播放的影片查找中文字幕，确认后加载。</summary>
     <summary lang="en_GB">Find Chinese subtitles for the current video and confirm before loading.</summary>
     <description lang="zh_CN">原厂 Kodi 可在下载后确认加载。换片、切换档案或变更字幕后，旧结果将失效。默认共用影院字幕搜索，也可填写自己的 OpenSubtitles API Key。字幕时间可能需要调整。</description>

@@ -92,7 +92,8 @@ def test_bootstrap_rejects_different_bytes_from_the_two_signed_components(tmp_pa
     platform = ROOT / 'addons/script.module.bobbi.platform'
     archive(start, files(start), tmp_path / 'start.zip')
     start_bytes = (tmp_path / 'start.zip').read_bytes()
-    addon = dict(id=start.name, version='0.2.176')
+    from xml.etree import ElementTree
+    addon = dict(id=start.name, version=ElementTree.parse(start/'addon.xml').getroot().get('version'))
 
     def assemble(corrupt=None):
         target = tmp_path / 'platform.zip'
