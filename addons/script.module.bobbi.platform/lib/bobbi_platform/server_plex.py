@@ -72,11 +72,20 @@ def notification(message, user_id):
         return None
 
 
+def _selected_part(item, pid):
+    # Exhaust parts() so a duplicate ID in a later edition cannot be hidden.
+    selected = [(m, p) for m, p, _, _ in metadata.parts(item) if _id(p['id']) == pid]
+    if len(selected) != 1 or item.get('type') not in ('movie', 'episode'):
+        raise PanError('PAN_FILE_CHANGED')
+    return selected[0]
+
+
 def _session_stamp(saved, item, media, part):
     # Server IDs can be reused. Bind timeline reports to the opened asset,
     # including the PMS key revision, without retaining paths in the host.
     value = (saved['server_id'], saved['user_id'], saved.get('device_id'), _id(item['ratingKey']),
-             number(item.get('duration') or 0), _id(media['id']), metadata.part_key(part), number(part.get('size'), 1))
+             number(item.get('duration') or 0), _id(media['id']), metadata.part_key(part), number(part.get('size'), 1),
+             number(media.get('duration') or 0), number(part.get('duration') or 0))
     return sha256(repr(value).encode('ascii')).hexdigest()[:16]
 
 
@@ -140,7 +149,7 @@ class Client:
             description = observed('plex', entry, item_type=item.get('type'),
                 title=item.get('title'), overview=item.get('summary'), year=item.get('year'),
                 series_title=item.get('grandparentTitle'), season=item.get('parentIndex'),
-                episode=item.get('index'), ids=metadata.external_ids(item))
+                episode=item.get('index'), ids=metadata.external_ids(item), series_tmdb=metadata.series_tmdb(item))
         result = []
         for media, part, index, count in metadata.parts(item):
             fid = file_id(entry, _id(media['id']), _id(part['id']), index, count)
@@ -246,10 +255,7 @@ class Client:
         entry, pid = _id(item_id), _id(media_id)
         self._identity()
         item = self._metadata(entry)
-        matches = [(m, p) for m, p, _, _ in metadata.parts(item) if _id(p['id']) == pid]
-        if len(matches) != 1 or item.get('type') not in ('movie', 'episode'):
-            raise PanError('PAN_FILE_CHANGED')
-        media, part = matches[0]
+        media, part = _selected_part(item, pid)
         session_id = _session_stamp(self.saved, item, media, part) + uuid4().hex[:16]
         return dict(url=self._part_url(part), size=number(part.get('size'), 1), play_session_id=session_id)
 
@@ -279,17 +285,18 @@ class Client:
             raise PanError('PAN_FILE_CHANGED')
         self._identity()
         item = self._metadata(entry)
-        selected = list(metadata.parts(item))
-        if len(selected) != 1 or len(item.get('Media', ())) != 1 or item.get('type') not in ('movie', 'episode'):
+        media, part = _selected_part(item, pid)
+        # A split feature's clock is relative to one span and cannot be
+        # published as a full feature. Different Media editions are valid.
+        if len(media['Part']) != 1:
             raise PanError('PAN_FILE_CHANGED')
-        media, part, _, _ = selected[0]
         current = metadata.user_data(item)
         unit = metadata.TICKS_PER_MS
-        if (not current or _id(part['id']) != pid or not session_id.startswith(_session_stamp(self.saved, item, media, part))
+        if (not current or not session_id.startswith(_session_stamp(self.saved, item, media, part))
                 or baseline['Played'] != current['Played']
                 or baseline['PlaybackPositionTicks'] // unit != current['PlaybackPositionTicks'] // unit):
             raise PanError('PAN_FILE_CHANGED')
-        duration = number(item.get('duration'), 1)
+        duration = number(part.get('duration') or media.get('duration') or item.get('duration'), 1)
         position = number(body.get('PositionTicks')) // unit
         if position > duration or duration > 864000000:
             raise PanError('PAN_FILE_CHANGED')

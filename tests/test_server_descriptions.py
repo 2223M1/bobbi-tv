@@ -557,3 +557,30 @@ def test_real_local_http_scan_contract_uses_existing_get_routes_and_secret_heade
         http.shutdown()
         http.server_close()
         thread.join(2)
+
+
+def test_episode_scan_uses_parent_tmdb_and_preserves_unrelated_episode_id(scene):
+    scene.wire.claims = (dict(type='episode', title='Episode title', grandparentTitle='Series title',
+        parentIndex=0, index=3, Guid=[dict(id='tmdb://987')], grandparentGuid='tmdb://42')
+        if scene.provider == 'plex' else dict(Type='Episode', Name='Episode title', SeriesName='Series title',
+        ParentIndexNumber=0, IndexNumber=3, ProviderIds=dict(Tmdb='987'), SeriesProviderIds=dict(Tmdb='42')))
+    scan(scene)
+    work = scene.index.query(scene.expected)['items'][0]
+    assert (work['metadata_key'], work['display_title']) == ('tmdb:tv:42', 'Series title')
+    row = scene.index.query(scene.expected, query={'view':'files'})['items'][0]
+    assert (row['metadata_key'], row['media_kind'], row['season'], row['episode']) == ('tmdb:tv:42', 'tv', 0, 3)
+    assert row['review_state'] == 'auto_matched'
+    assert row['server_description']['ids'] == dict(tmdb='987', series_tmdb='42')
+    assert scene.index.item(scene.expected, row['entity_id'])['mapping'] is None
+
+
+def test_parent_key_never_replaces_conflicting_filename_or_promotes_episode_tmdb():
+    from bobbi_core.catalog_match import automatic
+    desc = server_description.observed('plex', '42', item_type='episode', title='One', series_title='Test',
+                                        season=2, episode=3, ids={'tmdb':'512'}, series_tmdb='19')
+    for name in ['Test.S02E04.mkv', 'Test.{tmdb-31}.S02E03.mkv']:
+        assert automatic(dict(name=name), [], desc)['state'] == 'ambiguous'
+    assert automatic(dict(name='Video.mkv'), [], dict(desc, ids={'tmdb':'512'})) is None
+    assert automatic(dict(name='Video.mkv'), [], dict(desc, season=None))['state'] == 'ambiguous'
+    with pytest.raises(ValueError):
+        server_description.checked(dict(desc, item_type='movie'))

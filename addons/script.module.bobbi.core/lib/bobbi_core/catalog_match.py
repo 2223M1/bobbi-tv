@@ -107,13 +107,18 @@ def automatic(ref, candidates, description):
     tags = _TAG.findall(name)
     server = description or {}
     movie_id = server.get('ids', {}).get('tmdb') if server.get('item_type') == 'movie' else None
-    if not (tags or movie_id or evidence):
+    series_id = server.get('ids', {}).get('series_tmdb') if server.get('item_type') == 'episode' else None
+    if not (tags or movie_id or series_id or evidence):
         return None
     parsed = parse_filename(name)
     pairs = parsed.episode_pairs()
     if nfo.get('season') is not None and nfo.get('episode') is not None:
         pairs.add((nfo['season'], nfo['episode']))
     conflict = dict(state='ambiguous', reason='IDENTITY_CONFLICT')
+    if series_id:
+        if server.get('season') is None or server.get('episode') is None:
+            return conflict
+        pairs.add((server['season'], server['episode']))
     if len(pairs) > 1 or parsed.markers and not pairs:
         return conflict
     kind = 'tv' if pairs else 'movie'
@@ -123,6 +128,8 @@ def automatic(ref, candidates, description):
         claims.append(('nfo', nfo['kind'], nfo['tmdb_id']))
     if movie_id and server.get('title'):
         claims.append(('server', 'movie', int(movie_id)))
+    if series_id:
+        claims.append(('server', 'tv', int(series_id)))
     claims.extend(('tag', tag_kind.lower() or kind, int(number)) for tag_kind, number in tags)
     cached = evidence.get('public_cache')
     if cached and cached.get('tmdb_id'):

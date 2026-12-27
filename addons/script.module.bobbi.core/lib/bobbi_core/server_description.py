@@ -14,6 +14,7 @@ FIELDS = {'schema', 'provider', 'item_id', 'item_type', 'title', 'overview',
 LIMITS = {'title': 240, 'overview': 1200, 'series_title': 240}
 ID_PATTERNS = {'tmdb': r'[1-9][0-9]{0,8}', 'tvdb': r'[1-9][0-9]{0,8}',
                'imdb': r'tt[0-9]{5,12}'}
+_DESCRIPTION_IDS = dict(ID_PATTERNS, series_tmdb=ID_PATTERNS['tmdb'])
 
 
 def _text(value, limit):
@@ -27,7 +28,7 @@ def _text(value, limit):
 
 
 def observed(provider, item_id, *, item_type=None, title=None, overview=None,
-             year=None, series_title=None, season=None, episode=None, ids=None):
+             year=None, series_title=None, season=None, episode=None, ids=None, series_tmdb=None):
     """Optional malformed descriptions stay unknown; file validation is separate."""
     value = dict(schema=1, provider=provider, item_id=identifier(item_id),
         item_type=item_type if item_type in ('movie', 'episode') else 'unknown',
@@ -41,6 +42,13 @@ def observed(provider, item_id, *, item_type=None, title=None, overview=None,
         candidate = (ids or {}).get(key)
         if type(candidate) is str and re.fullmatch(pattern, candidate):
             value['ids'][key] = candidate
+    # Episode and series identifiers belong to different namespaces. Keep
+    # the additional ID optional so existing schema-1 descriptions stay valid.
+    if series_tmdb is None:
+        series_tmdb = (ids or {}).get('series_tmdb')
+    if (item_type == 'episode' and type(series_tmdb) in (str, int)
+            and re.fullmatch(ID_PATTERNS['tmdb'], str(series_tmdb))):
+        value['ids']['series_tmdb'] = str(series_tmdb)
     meaningful = any(value[key] is not None for key in set(LIMITS) | {'year', 'season', 'episode'}) or value['ids']
     return checked(value) if meaningful else None
 
@@ -59,8 +67,9 @@ def checked(value, reference=None):
     for key, low, high in (('year', 1800, 2200), ('season', 0, 1000), ('episode', 1, 100000)):
         if value[key] is not None and (type(value[key]) is not int or not low <= value[key] <= high):
             raise ValueError('CATALOG_SERVER_DESCRIPTION_INVALID')
-    if (type(value['ids']) is not dict or set(value['ids']) - set(ID_PATTERNS)
-            or any(type(v) is not str or not re.fullmatch(ID_PATTERNS[k], v)
+    if (type(value['ids']) is not dict or set(value['ids']) - set(_DESCRIPTION_IDS)
+            or 'series_tmdb' in value['ids'] and value['item_type'] != 'episode'
+            or any(type(v) is not str or not re.fullmatch(_DESCRIPTION_IDS[k], v)
                    for k, v in value['ids'].items())):
         raise ValueError('CATALOG_SERVER_DESCRIPTION_INVALID')
     if reference is not None and (reference['provider'] != value['provider']

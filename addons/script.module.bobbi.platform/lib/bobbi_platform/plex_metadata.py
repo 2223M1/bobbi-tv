@@ -68,6 +68,12 @@ def external_ids(item):
     return result
 
 
+def series_tmdb(item):
+    parent = item.get('grandparentGuid')
+    if type(parent) is str and re.fullmatch(r'tmdb://[1-9][0-9]{0,8}', parent):
+        return parent[7:]
+
+
 def parts(item):
     """All usable media/part identities. A repeated Part is never selectable."""
     seen = set()
@@ -169,9 +175,9 @@ def card(item, *, detail=False):
     if kind in ('Movie', 'Series'):
         result['ProviderIds'] = {k.title(): v for k, v in external_ids(item).items()}
     if kind == 'Episode':
-        parent = item.get('grandparentGuid')
-        if type(parent) is str and re.fullmatch(r'tmdb://[1-9][0-9]{0,8}', parent):
-            result['SeriesProviderIds'] = {'Tmdb': parent[7:]}
+        parent = series_tmdb(item)
+        if parent:
+            result['SeriesProviderIds'] = {'Tmdb': parent}
         for field, key in (('parentRatingKey', 'SeasonId'), ('grandparentRatingKey', 'SeriesId')):
             if field in item:
                 result[key] = ident(item[field])

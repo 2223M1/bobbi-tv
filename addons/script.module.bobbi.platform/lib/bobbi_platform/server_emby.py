@@ -325,11 +325,13 @@ class Client:
         if parent.startswith('item:') and operation is not None and operation.kind == 'scan':
             ids = item.get('ProviderIds')
             ids = {key.lower(): value for key, value in ids.items() if key in ('Tmdb', 'Imdb', 'Tvdb')} if type(ids) is dict else {}
+            from bobbi_core.resume_identity import server_work
+            series = server_work(item) if item.get('Type') == 'Episode' else None
             description = observed(self.provider, entry,
                 item_type='movie' if item.get('Type') == 'Movie' else 'episode' if item.get('Type') == 'Episode' else None,
                 title=item.get('Name'), overview=item.get('Overview'), year=item.get('ProductionYear'),
                 series_title=item.get('SeriesName'), season=item.get('ParentIndexNumber'),
-                episode=item.get('IndexNumber'), ids=ids)
+                episode=item.get('IndexNumber'), ids=ids, series_tmdb=series[1] if series else None)
             result['catalog_descriptions'] = {row['file_id']: description for row in items}
         return result
 
