@@ -237,7 +237,7 @@ def assert_reported_counts(value):
 
 def test_ownership_manifest_has_live_source_anchors_and_explicit_static_test_mappings():
     manifest = architecture_document("ownership-manifest.json")
-    assert manifest["schema"] == 1
+    assert manifest["schema"] == 2
     nodes = {node["id"]: node for node in manifest["nodes"]}
     assert len(nodes) == len(manifest["nodes"])
     assert all(node["kind"] in {"state", "storage", "lifecycle", "protocol", "responsibility"}
@@ -249,9 +249,9 @@ def test_ownership_manifest_has_live_source_anchors_and_explicit_static_test_map
             else:
                 assert endpoint in nodes, endpoint
         evidence = edge["evidence"]
-        lines = repository_file(evidence["path"]).read_text(encoding="utf-8-sig").splitlines()
-        assert type(evidence["line"]) is int and 1 <= evidence["line"] <= len(lines)
-        assert evidence["anchor"] and lines[evidence["line"] - 1].strip() == evidence["anchor"], evidence
+        text = repository_file(evidence["path"]).read_text(encoding="utf-8-sig")
+        assert "line" not in evidence
+        assert 1 <= architecture.evidence_line(evidence, text) <= len(text.splitlines())
         assert edge["status"] in {"confirmed", "candidate", "external", "unresolved"}
         assert edge["note"].strip()
         if edge["kind"] == "covered_by":
@@ -346,22 +346,26 @@ def test_local_checkpoints_do_not_promote_the_original_system_or_device_scenario
         assert scenario["evidence_kind"] == expected
 
 
-def test_manifest_refresh_requires_unique_unchanged_text_before_writing(tmp_path):
-    import runpy
-    refresh = runpy.run_path(str(TOOL.with_name('refresh_ownership_lines.py')))['refresh']
-    path = tmp_path / 'docs/architecture/ownership-manifest.json'
-    path.parent.mkdir(parents=True)
-    path.write_text(json.dumps({'edges': [
-        {'evidence': dict(path='fixture.py', line=1, anchor=name)}
-        for name in ('first', 'second')]}), encoding='utf-8')
-    original = path.read_bytes()
-    source = tmp_path / 'fixture.py'
-    for problem in ('missing', 'second\nsecond'):
-        source.write_text('moved\nfirst\n' + problem, encoding='utf-8')
-        with pytest.raises(ValueError):
-            refresh(tmp_path)
-        assert path.read_bytes() == original
-    source.write_text('moved\nfirst\nsecond', encoding='utf-8')
-    assert refresh(tmp_path) == 2 and refresh(tmp_path) == 0
-    edges = json.loads(path.read_text(encoding='utf-8'))['edges']
-    assert [edge['evidence']['line'] for edge in edges] == [2, 3]
+def test_symbol_evidence_relocates_without_rewriting_and_rejects_missing_or_ambiguous():
+    evidence = dict(path='fixture.py', symbol='Host.begin')
+    edge = dict(source='file:fixture.py', target='file:fixture.py', kind='owns', status='confirmed',
+                evidence=evidence, note='Owner callback')
+    manifest = dict(schema=2, edges=[edge])
+    body = 'class Host:\n    def begin(self):\n        self.worker = None\n'
+    for gap in (0, 4):
+        source = '\n' * gap + body
+        result = graph({'fixture.py': source}, [(manifest, 'test.json', 'sha')])
+        actual, = edges(result, 'owns')
+        assert actual['evidence']['line'] == gap + 2 and 'line' not in evidence
+        assert architecture.evidence_line(dict(evidence, assign='self.worker'), source) == gap + 3
+    for changed in (body.replace('begin', 'stop'), body + body):
+        with pytest.raises(ValueError, match="missing or ambiguous"):
+            graph({'fixture.py': changed}, [(manifest, 'test.json', 'sha')])
+
+
+def test_xml_anchor_ignores_indentation_and_attribute_order():
+    key = dict(path='addon.xml', element='<extension library="osd.py" point="script"/>')
+    row = '<extension point="script" library="osd.py" />'
+    assert architecture.evidence_line(key, '<addon>\n' + row + '</addon>') == 2
+    with pytest.raises(ValueError):
+        architecture.evidence_line(key, '<addon>' + row*2 + '</addon>')

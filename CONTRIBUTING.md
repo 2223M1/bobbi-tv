@@ -27,7 +27,7 @@ python -B -m pytest -q tests/test_device_health_remote.py tests/test_source_setu
 
 ## 架构和入口验证
 
-代码行移动后运行 `python -B tools/refresh_ownership_lines.py` 并审查差异。锚点改名或重复时手动复核对应职责。新动作同时验证 Kodi 的成功、空目录、返回取消和拒收结果。入口测试在全新解释器中运行，覆盖首次写入和真实路由目标。
+用 `python -B tools/ci.py ../bobbi-check --workers 6` 在干净工作树验证。快门禁限时 45 秒。通过后运行 4 至 6 个主测试分片，原有模拟环境保持独立。所有权清单按限定符号和 XML 元素定位，符号改名或移动到其他文件时复核对应职责。新动作同时验证 Kodi 的成功、空目录、返回取消和拒收结果。入口测试在全新解释器中运行，覆盖首次写入和真实路由目标。
 
 ```powershell
 python -B -m pytest -q tests/test_architecture_graph.py tests/test_navigation_decomposition.py

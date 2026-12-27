@@ -226,6 +226,47 @@ class Scope:
     is_class: bool = False
 
 
+def evidence_line(evidence, text, tree=None):
+    """Locate an ownership assertion in the selected snapshot, never in a live import."""
+    path = evidence["path"]
+    lines = []
+    if path.endswith(".py") and set(evidence) in ({"path", "symbol"}, {"path", "symbol", "assign"}):
+        tree = tree or ast.parse(text, filename=path)
+        if evidence["symbol"] == "<module>" and "assign" not in evidence and tree.body:
+            return tree.body[0].lineno
+
+        def visit(node, scope):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                scope = (*scope, node.name)
+                if ".".join(scope) == evidence["symbol"] and "assign" not in evidence:
+                    lines.append(node.lineno)
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)) and "assign" in evidence:
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                if ((".".join(scope) or "<module>") == evidence["symbol"]
+                        and any(ast.unparse(t) == evidence["assign"] for t in targets)):
+                    lines.append(node.lineno)
+            for child in ast.iter_child_nodes(node):
+                visit(child, scope)
+
+        visit(tree, ())
+    elif path.endswith(".xml") and set(evidence) == {"path", "element"}:
+        from xml.parsers import expat
+        expected = ET.fromstring(evidence["element"])
+        # Attribute order, indentation and newlines may change. Resolve
+        # positions from the parser, including when the tag spans lines.
+        positions = []
+        parser = expat.ParserCreate()
+        parser.StartElementHandler = lambda name, attrs: positions.append(parser.CurrentLineNumber)
+        parser.Parse(text, True)
+        for node, pos in zip(ET.fromstring(text).iter(), positions):
+            if (node.tag == expected.tag and node.attrib == expected.attrib
+                    and (node.text or "").strip() == (expected.text or "").strip()):
+                lines.append(pos)
+    if len(lines) != 1:
+        raise ValueError(f"missing or ambiguous ownership evidence: {evidence!r}")
+    return lines[0]
+
+
 class Graph:
     def __init__(self, snapshot):
         self.snapshot = snapshot
@@ -574,7 +615,7 @@ class Graph:
                 self.edge(self.protocol("jsonrpc", match.group(1)), target, "native_registration", "candidate", path, code[:match.start()].count("\n") + 1, origin="cpp_lexical", patch_only=suffix in (".patch", ".diff"), note="registration text, not a compiled/binary binding")
 
     def manifest(self, value, label, sha256):
-        if type(value) is not dict or value.get("schema") != 1 or set(value) - {"schema", "nodes", "edges", "boundaries"}:
+        if type(value) is not dict or value.get("schema") not in (1, 2) or set(value) - {"schema", "nodes", "edges", "boundaries"}:
             raise ValueError("invalid protocol manifest: " + label)
         self.manifest_records.append(dict(name=label, sha256=sha256))
         for node in value.get("nodes", []):
@@ -591,7 +632,10 @@ class Graph:
                 raise ValueError("manifest edge endpoint does not exist")
             evidence = edge["evidence"]
             text = self.snapshot.texts.get(evidence.get("path")) if isinstance(evidence, dict) else None
-            if text is None or type(evidence.get("line")) is not int or not 1 <= evidence["line"] <= len(text.splitlines()):
+            if text is not None and value["schema"] == 2:
+                line = evidence_line(evidence, text, self.trees.get(evidence["path"]))
+                edge = dict(edge, evidence=dict(evidence, line=line))
+            elif text is None or type(evidence.get("line")) is not int or not 1 <= evidence["line"] <= len(text.splitlines()):
                 raise ValueError("manifest evidence is outside the selected snapshot")
             self.edges.append(dict(edge, origin="manifest_assertion", manifest=label))
         for rule in value.get("boundaries", []):

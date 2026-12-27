@@ -54,8 +54,8 @@ CoreELEC 正式发布包只包含 `addons/` 中的 13 个自研插件（外加 `
 
 | 用户操作 | 实现与约束 |
 | --- | --- |
-| 安装、更新或恢复 | `script.bobbi.start/default.py` 调用 `ce_install_ui.py` 和 `ce_installer.py`。共享安装日志在主档案，偏好跟随当前档案。已生效版本与防降级序号独立记录。 |
-| 手机粘贴来源 | `remote_setup.py` 显示当前 Kodi 控制设置。`paste_intake.py` 调起原厂键盘，`source_intake.py` 识别输入。用户确认后，适配器才接收内容。二进制上传和批量整理按需启动，见 [遥控指南](docs/phone-remote-and-device-health.md)。 |
+| 安装、更新或恢复 | `script.bobbi.start/default.py` 调用 `ce_install_ui.py` 和 `ce_installer.py`。`ce_entry.py` 核对启动组件字节，`ce_kodi_host.py` 负责宿主操作。共享安装日志在主档案，偏好跟随当前档案。已生效版本与防降级序号独立记录。 |
+| 手机粘贴来源 | `remote_setup.py` 显示当前 Kodi 控制设置。`paste_intake.py` 调起原厂键盘，`source_intake.py` 识别输入。用户确认后，适配器才接收内容。网页仅用于来源文件和字幕上传。批量整理与回执核对由电视端完成，见 [遥控指南](docs/phone-remote-and-device-health.md)。 |
 | 移动焦点 | [栏目声明](ui/rails/home_rails.json) 经 [生成器](tools/generate_home_rails.py) 生成皮肤 XML 与 `home_rails_meta.py`。9791 记录当前栏目，9792 给出预览。未绑定的钉选栏目不发起内容请求。 |
 | 打开目录、快速返回 | `bobbi.py` 管理一次调用，`router.py` 的 `ROUTE_SPECS` 指明动作和完成方式。提交前核对档案与取消状态。Kodi 拒收或结束回复丢失后不重复提交。 |
 | 扫描片库 | `CatalogService` 管理档案内的索引和扫描。来源注册在 `libraries.sqlite3`。观察、自动匹配、审核与投影保存在 `media-index.sqlite3`。作品可以合并显示，权限仍按账号、来源代次和具体文件核对。 |

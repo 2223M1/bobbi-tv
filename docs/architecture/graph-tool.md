@@ -4,7 +4,7 @@
 
 ## 使用
 
-改动源码后运行 `python -B tools/refresh_ownership_lines.py` 更新静态证据位置。它只接受原文唯一匹配的移动。锚点消失或有多处匹配时，先核对对应职责和注释，再手动更新锚点。用 `git diff -- docs/architecture/ownership-manifest.json` 检查结果。
+所有权清单使用版本 2。Python 证据由文件和限定名定位，方法内可用 `assign` 指定赋值目标。整个模块的证据使用 `<module>`。XML 用 `element` 标识唯一元素。代码移动后重新生成架构图即可得到当前行号。找不到或存在歧义时工具报错，须复核对应职责。
 
 使用 Python 3.10+ 和 Git，无第三方依赖。在仓库根运行，产物目录必须在仓库外。
 
@@ -39,7 +39,7 @@ SCC仅根据可指向文件的静态import/call/alias边构建，报告为候选
 
 ```json
 {
-  "schema": 1,
+  "schema": 2,
   "nodes": [
     {"id": "state:example", "kind": "state", "label": "人工审核状态"},
     {"id": "storage:example", "kind": "storage", "label": "索引数据库"},
@@ -51,7 +51,7 @@ SCC仅根据可指向文件的静态import/call/alias边构建，报告为候选
       "target": "state:example",
       "kind": "owns_state",
       "status": "confirmed",
-      "evidence": {"path": "core/example.py", "line": 12},
+      "evidence": {"path": "core/example.py", "symbol": "Catalog.read"},
       "note": "审阅者核对的写入权威；不是自动推断"
     }
   ],
@@ -70,7 +70,7 @@ SCC仅根据可指向文件的静态import/call/alias边构建，报告为候选
 }
 ```
 
-上面是结构示例，文件名和行号必须替换为实际快照内证据，否则工具拒绝。允许声明的节点kind为`state/storage/lifecycle/protocol/responsibility`；既有文件/符号节点不能覆盖。边的kind可扩展，例如`persists_to`、`owned_lifecycle`、`drains`、`covered_by`、`protocol_handler`。测试映射可直接指向`file:tests/test_example.py`，note应说明“静态覆盖声明，未执行”。
+上面是结构示例，文件名和符号必须对应实际快照内证据，否则工具拒绝。允许声明的节点kind为`state/storage/lifecycle/protocol/responsibility`；既有文件/符号节点不能覆盖。边的kind可扩展，例如`persists_to`、`owned_lifecycle`、`drains`、`covered_by`、`protocol_handler`。测试映射可直接指向`file:tests/test_example.py`，note应说明“静态覆盖声明，未执行”。
 
 每条manifest边必须有存在的端点、有效证据行和note，输出标记`origin:manifest_assertion`。检查证据位置并不验证声明的语义真实性。边界规则使用路径前缀与边类型，不把函数名字符串当路径；例外必须给出精确source/target和reason。命中报告`review_required`或`allowed`；无规则不代表通过边界检查。`--fail-on-boundary`在写出报告后对未豁免命中返回2，普通成功返回0，输入/输出错误返回1。
 
@@ -108,7 +108,7 @@ Request-owned `PreparedSession` is distinct from the resident preparation `Sessi
 
 ## Catalog presentation composition boundary
 
-`personal_catalog.manage` supplies the existing metadata candidate adapter and a lazy phone launcher to the shared `catalog_ui` invocation. The platform UI no longer imports the plugin's candidate, renderer or phone modules. Missing candidate capability affects only candidate search/group review; manual mapping and ordinary browsing remain available. Missing phone capability is reported without granting access. The existing profile binding, CAS, receipts, scan worker and renderer remain their sole owners; no global capability registry or second review implementation is introduced.
+`personal_catalog.manage` supplies the candidate lookup and TV batch organizer to `catalog_ui`. Manual edits, previews, receipts and cancellation share the same profile and storage owner. An upload grant can receive one class of file. It has no catalogue or playback transport.
 
 `catalog_routes` owns only the existing URL and scope-hash value helpers. `personal_catalog` re-exports them for compatibility, while the independent platform library entry uses them directly and keeps the same synchronous `ActivateWindow` navigation. Native/mounted/local/network saved-route values, including network generation, retain their prior encoding; they are neither playback authority nor live account discovery. `catalog_navigation` remains the separate read-only descriptive join and is not merged with this value contract. This source-local debt removal does not regenerate historical frozen graphs or establish device acceptance.
 
