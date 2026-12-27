@@ -10,24 +10,12 @@ from bobbi_platform.i18n import current_locale, parse_po_file
 
 _LANG_ROOT = Path(__file__).resolve().parents[2] / 'resources' / 'language'
 
-_SHARED_RANGES = (range(91300, 91307), range(91311, 91370), range(91375, 91383), range(91484, 91500))
-_CATALOG_RANGE = range(91383, 91463)
-_IMPORT_RANGE = range(91478, 91481)
-_SUBTITLE_RANGE = range(91481, 91484)
+_SHARED = (91302, 91311, 91312, 91375, 91376, 91377, 91378, 91381, 91382, 91484, 91499)
+_UPLOAD = {'source_import': (91479, 91480), 'subtitle_upload': (91481, 91482, 91483)}
 
 
 def _wanted_ids(scopes=None):
-    ids = set()
-    for rng in _SHARED_RANGES:
-        ids.update(rng)
-    if not scopes or 'catalog_read' in scopes:
-        ids.update(_CATALOG_RANGE)
-        ids.add(92070)
-    if not scopes or 'source_import' in scopes:
-        ids.update(_IMPORT_RANGE)
-    if not scopes or 'subtitle_upload' in scopes:
-        ids.update(_SUBTITLE_RANGE)
-    return sorted(ids)
+    return sorted((*_SHARED, *(i for scope in scopes or _UPLOAD for i in _UPLOAD.get(scope, ()))))
 
 
 def session_locale_payload(scopes=None):

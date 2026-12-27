@@ -25,8 +25,9 @@ def test_retired_action_rejected_on_pair_and_reload_without_credential_echo(http
         status, _, data = request('/manage/api/session', {}, auth)
         assert status == 200 and json.loads(data) == paired
         assert b'private-' not in data and b'playback_operations' not in data
-    assert all(name == 'pan_status' for name, _ in grant.calls)
-    assert request('/manage/api', dict(action='catalog_items', params={}), auth)[0] == 200
+    assert not grant.calls
+    assert request('/manage/api', dict(action='catalog_items', params={}), auth)[0] == 403
+    assert request('/manage/api', dict(action='source_import_status', params={}), auth)[0] == 200
 
 
 @pytest.mark.parametrize('path, method, status', [('/api/addons', 'GET', 404), ('/api/addons', 'POST', 404),

@@ -1,10 +1,9 @@
-"""One TV-approved, profile-bound LAN session for each file drop or catalog review."""
+"""One TV-approved, profile-bound LAN session for each file drop."""
 from contextlib import closing, suppress
 import re
 from threading import Event, Thread
 from uuid import uuid4
 
-from bobbi_core.typed_ref import KINDS as PATH_KINDS
 from bobbi_platform.paths import ProfileBinding
 from bobbi_platform.i18n import tr
 from bobbi_platform.qr import write_png
@@ -136,29 +135,6 @@ def receive_subtitle(window, source):
     except (ValueError, RuntimeError, OSError, TypeError):
         dialog.ok(_tr(91286, '手机上传暂不可用'), translation(90744))
     return None
-
-
-def catalog_manage_phone(expected):
-    """Explicit optional TV approval; close QR dialog to revoke the session."""
-    import xbmcgui
-    from lib.services.phone_management import SCOPES
-    dialog = xbmcgui.Dialog()
-    drop = CompanionDrop()
-    mounted = expected.get('reference_kind') in PATH_KINDS
-    description = (
-        _tr(91269, '仅授权此已登记本地来源及其 namespace，不授权其他挂载或网盘账号。\n来源：%s\n范围：%s\n')
-        % (expected['source_id'], expected['namespace'])
-    ) if mounted else _tr(91270, '仅授权当前原生网盘账号。\n')
-    if not dialog.yesno(
-        _tr(91271, '允许手机管理当前片库？'),
-        description + _tr(
-            91272,
-            '仅在可信局域网使用。扫码者可查看所选片库的索引、整理作品和取消扫描，不能读取网盘登录信息。播放控制请使用 Kodi 遥控器。'
-            '授权最多 15 分钟，关闭二维码窗口立即撤销。后台扫描会继续。',
-        ),
-    ):
-        return False
-    return drop.present(dialog, expected, SCOPES, _tr(91281, '手机片库管理 · 关闭即撤销')) is not None
 
 
 def _review_phone_catalog(dialog, binding, committed, manager=None):

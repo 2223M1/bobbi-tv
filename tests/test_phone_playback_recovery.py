@@ -14,25 +14,23 @@ def test_reload_or_replayed_user_stop_never_reaches_the_owner(phone, action, sta
     if state == 'revoked':
         phone.manager.revoke()
     if state == 'changed':
-        phone.expected = dict(phone.expected, epoch=2)
+        phone.current = phone.current.parent / 'B'
     for _ in range(2):
         with pytest.raises(phone.module.PhoneError) as error:
             invoke(phone, action, request)
         assert error.value.status == (403 if state == 'live' else 401)
-    assert all(name == 'pan_status' for name, _ in phone.calls)
+    assert not phone.calls
     if state == 'live':
         grant, _ = phone.manager.handle('/manage/api/session', phone.headers, b'{}')
         assert 'playback_operations' not in grant
-        assert invoke(phone, 'catalog_items') == phone.result
+        assert invoke(phone)['state'] == 'idle'
 
 
-def test_reload_keeps_the_same_browser_receipt_but_no_player_actions(phone):
+def test_reload_keeps_the_same_transfer_grant_but_no_player_or_catalogue_access(phone):
     grant, _ = pair(phone)
-    request_id = 'f' * 32
-    phone.result = dict(status='found', items=[dict(status='applied', revision=2)])
-    before = invoke(phone, 'catalog_receipt', dict(request_id=request_id))
     live, _ = phone.manager.handle('/manage/api/session', phone.headers, b'{}')
     assert live['csrf'] == grant['csrf'] and 'playback_operations' not in live
-    assert invoke(phone, 'catalog_receipt', dict(request_id=request_id)) == before
-    assert [body['request_id'] for name, body in phone.calls if name=='catalog_receipt'] == [request_id]*2
-    assert not [name for name, _ in phone.calls if name in ('playback', 'catalog_apply')]
+    for action in ('catalog_receipt', 'catalog_apply', 'playback_command'):
+        with pytest.raises(phone.module.PhoneError, match='ACTION_FORBIDDEN'):
+            invoke(phone, action, dict(request_id='f'*32))
+    assert not phone.calls

@@ -752,8 +752,8 @@ def _watch_jobs(expected, offset=0, kind='scan', context=None):
         progress.close()
 
 
-def manage_scope(expected, dialog=None, context=None, *, organize=None, phone_launcher=None):
-    """Only offer tools supplied by this entry. Native review stays ahead of optional phone use."""
+def manage_scope(expected, dialog=None, context=None, *, organize=None):
+    """Use the same captured source for single edits, batch review and jobs."""
     import xbmcgui
     context = context or _review_context(expected)
     binding, _ = context
@@ -769,8 +769,6 @@ def manage_scope(expected, dialog=None, context=None, *, organize=None, phone_la
         (_t(32111, '实时查看任务', 'Live Task Status'), lambda: _watch_jobs(expected, context=context)),
         (_t(32114, '查询待核对的原提交', 'Check Pending Receipts'), lambda: query_receipt(dialog, expected, context=context)),
     ))
-    if phone_launcher:
-        choices.append((_t(32112, '手机详细管理', 'Phone Management'), lambda: phone_launcher(expected)))
     index = dialog.select(_t(32085, '当前片库管理', 'Current Library Management'), [label for label, _ in choices])
     binding.require_current()
     if 0 <= index < len(choices):

@@ -362,7 +362,7 @@ def test_missing_phone_launcher_does_not_grant_or_read_or_write(ui):
     assert ui.bindings == ['A']  # Admission only; no second phone-session binding.
 
 
-def test_personal_phone_import_failure_is_local_before_any_approval_or_grant(ui, monkeypatch):
+def test_retired_phone_choice_cannot_import_or_start_an_http_grant(ui, monkeypatch):
     original_import = builtins.__import__
     attempts = []
 
@@ -374,95 +374,10 @@ def test_personal_phone_import_failure_is_local_before_any_approval_or_grant(ui,
 
     monkeypatch.setattr(builtins, '__import__', without_phone)
     ui.dialog.yesno = lambda *args, **kwargs: pytest.fail('Unavailable phone component requested approval')
-    ui.choices = [6]  # Optional phone review follows all native tools.
-    result = ui.catalog.manage(ui.catalog.scope_params(ui.expected))
-    assert result is None and attempts == ['lib.services.companion_drop']
-    assert not ui.choices and ui.messages[0][0] == '手机管理暂不可用'
-    assert '未创建授权' in ui.messages[0][1]
-    assert ui.bindings == ['A']  # No PhoneManagement construction/second profile binding.
-    assert [(profile, action, body) for profile, action, body in ui.calls] == [('A', 'pan_status', {})]
+    ui.choices = [6]  # The retired choice is out of bounds.
+    ui.catalog.manage(ui.catalog.scope_params(ui.expected))
+    assert not attempts and not ui.messages and not ui.choices
+    assert ui.bindings == ['A']
+    assert ui.calls == [('A', 'pan_status', {})]
     assert not applied(ui) and not ui.views and not ui.builtins
     assert all(index.item(ui.expected, ui.extra['id'])['revision'] == 0 for index in ui.indexes.values())
-
-
-@pytest.mark.parametrize('kind', ['native', 'mounted_path', 'local_path', 'network_path'])
-@pytest.mark.parametrize('approved', [False, True])
-def test_personal_manage_phone_uses_real_launcher_grant_and_scope(ui, monkeypatch, kind, approved):
-    events, managers, prompts = [], [], []
-    expected = ui.expected if kind == 'native' else dict(
-        reference_kind=kind, source_id='a' * 32, namespace='b' * 64, generation='c' * 64)
-    original_bind = runtime.bind_call
-
-    def bind(path):
-        original = original_bind(path)
-
-        def rpc(action, body, **options):
-            if action == 'catalog_network_scope':
-                ui.calls.append((Path(path).parent.parent.name, action, deepcopy(body)))
-                assert body == dict(source_id=expected['source_id'], include_label=True)
-                return dict(expected, display_label='Lab folder')
-            return original(action, body, **options)
-        return rpc
-
-    monkeypatch.setattr(runtime, 'bind_call', bind)
-
-    class Server:
-        is_running = True
-
-        def __init__(self, *, port, phone_management):
-            assert port == 8081
-            managers.append(phone_management)
-            self.manager = phone_management
-
-        def start(self):
-            events.append('start')
-
-        def stop(self):
-            events.append('stop')
-            # Model the server boundary's cleanup; the actual revoke method stays real.
-            self.manager.revoke()
-
-    qr = SimpleNamespace(setup=lambda **options: events.append('setup'),
-                         doModal=lambda: events.append('modal'))
-    modules = {
-        'lib.gui.qr_progress_dialog': SimpleNamespace(QRProgressDialog=lambda *args: qr),
-        'lib.services.webserver': SimpleNamespace(PhoneServer=Server, get_local_ip=lambda: '127.0.0.1'),
-        'lib.utils.debrid.qrcode_utils': SimpleNamespace(make_qrcode=lambda value: ''),
-        'lib.utils.kodi.utils': SimpleNamespace(ADDON_PATH='', kodilog=lambda *args: None, translation=lambda value: value),
-    }
-    for name, module in modules.items():
-        monkeypatch.setitem(sys.modules, name, module)
-    # Do not reuse another test's launcher globals; exercise the canonical lazy import.
-    # Recording a temporary sentinel also restores an originally absent module
-    # after the real import below; delitem(..., raising=False) alone cannot do so.
-    monkeypatch.setitem(sys.modules, 'lib.services.companion_drop', None)
-    monkeypatch.delitem(sys.modules, 'lib.services.companion_drop')
-    parent = importlib.import_module('lib.services')
-    monkeypatch.setattr(parent, 'companion_drop', None, raising=False)
-    monkeypatch.delattr(parent, 'companion_drop')
-
-    def confirm(title, message):
-        prompts.append((title, message))
-        return approved
-
-    ui.dialog.yesno = confirm
-    ui.choices = [6]  # Optional phone review follows all native tools.
-    params = ui.catalog.scope_params(expected)
-    assert ui.catalog.manage(params) is approved
-    assert prompts[0][0] == '允许手机管理当前片库？'
-    assert not applied(ui) and not ui.messages
-    if not approved:
-        assert not managers and not events and ui.bindings == ['A']
-        return
-    from lib.services.phone_management import PhoneManagement, SCOPES as PHONE_SCOPES
-    manager = managers[0]
-    assert type(manager) is PhoneManagement and manager.scopes == PHONE_SCOPES
-    normalized = dict(expected)
-    if kind in ('mounted_path', 'local_path'):
-        normalized['generation'] = ''
-    assert manager.expected == normalized
-    assert isinstance(manager.profile_binding, ProfileBinding)
-    assert ui.bindings == ['A', 'A']
-    assert events == ['start', 'setup', 'modal', 'stop'] and manager.revoked.is_set()
-    if kind != 'native':
-        assert expected['source_id'] in prompts[0][1] and expected['namespace'] in prompts[0][1]

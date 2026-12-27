@@ -362,17 +362,7 @@ def manage(params=None, rpc=None):
             return catalog_ui._jobs(xbmcgui.Dialog(), expected, context=context)
         if mode == 'jobs':
             return catalog_ui._jobs(xbmcgui.Dialog(), expected, context=context)
-        def launch_phone(account):
-            # Optional presentation is composed here, never discovered by the
-            # shared platform UI or loaded for ordinary catalog browsing.
-            try:
-                from lib.services.companion_drop import catalog_manage_phone
-            except ImportError:
-                xbmcgui.Dialog().ok(_tr(91279, '手机管理暂不可用'),
-                                    _tr(91579, '手机管理组件未就绪；未创建授权。电视片库与原文件浏览仍可使用。'))
-                return
-            return catalog_manage_phone(account)
-        return catalog_ui.manage_scope(expected, context=context, organize=organize, phone_launcher=launch_phone)
+        return catalog_ui.manage_scope(expected, context=context, organize=organize)
     except (ValueError, OSError, RuntimeError, KeyError, TypeError):
         xbmcgui.Dialog().ok(_tr(91571, '片库范围已变化'), _tr(91572, '请返回重新选择来源。已保存的整理与原文件均保留。'))
 

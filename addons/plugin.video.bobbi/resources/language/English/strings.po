@@ -5715,28 +5715,8 @@ msgctxt "#91299"
 msgid "TVBox Sites Saved"
 msgstr ""
 
-msgctxt "#91300"
-msgid "bobbi TV · Library Organizer"
-msgstr ""
-
-msgctxt "#91301"
-msgid "Library edits stay on this device. Cloud files are untouched. Closing the TV QR window ends access."
-msgstr ""
-
 msgctxt "#91302"
 msgid "Connecting to the TV…"
-msgstr ""
-
-msgctxt "#91303"
-msgid "Organize Works"
-msgstr ""
-
-msgctxt "#91304"
-msgid "Sources"
-msgstr ""
-
-msgctxt "#91305"
-msgid "Background Jobs"
 msgstr ""
 
 msgctxt "#91306"
@@ -5765,18 +5745,6 @@ msgstr ""
 
 msgctxt "#91312"
 msgid "End Session"
-msgstr ""
-
-msgctxt "#91313"
-msgid "Title, file or note"
-msgstr ""
-
-msgctxt "#91314"
-msgid "Work keyword"
-msgstr ""
-
-msgctxt "#91315"
-msgid "Search"
 msgstr ""
 
 msgctxt "#91316"
@@ -5867,132 +5835,8 @@ msgctxt "#91337"
 msgid "Recently Edited"
 msgstr ""
 
-msgctxt "#91338"
-msgid "Clear Filters (Keep Source)"
-msgstr ""
-
-msgctxt "#91339"
-msgid "All Authorized Sources"
-msgstr ""
-
-msgctxt "#91340"
-msgid "Authorized Source Pinned"
-msgstr ""
-
-msgctxt "#91341"
-msgid "Back to Works"
-msgstr ""
-
-msgctxt "#91342"
-msgid "Previous"
-msgstr ""
-
 msgctxt "#91343"
 msgid "Next"
-msgstr ""
-
-msgctxt "#91344"
-msgid "Pending Edits (Max 100/round, 5/batch)"
-msgstr ""
-
-msgctxt "#91345"
-msgid "Preview each item first, then submit in batches. Conflicts are never overwritten. Check original receipts after disconnects; ending session keeps sent edits (up to 20 receipts kept)."
-msgstr ""
-
-msgctxt "#91346"
-msgid "Preview All Edits"
-msgstr ""
-
-msgctxt "#91347"
-msgid "Confirm / Continue Batch Submit"
-msgstr ""
-
-msgctxt "#91348"
-msgid "Clear Current Queue"
-msgstr ""
-
-msgctxt "#91349"
-msgid "Stop Remaining Batches"
-msgstr ""
-
-msgctxt "#91350"
-msgid "Check Original Submission"
-msgstr ""
-
-msgctxt "#91351"
-msgid "Reload Current Revisions"
-msgstr ""
-
-msgctxt "#91352"
-msgid "After expiry or an account change, scan a new QR code on TV. Use Yatse or the official Kodi Remote for playback."
-msgstr ""
-
-msgctxt "#91353"
-msgid "Queued"
-msgstr ""
-
-msgctxt "#91354"
-msgid "Scanning"
-msgstr ""
-
-msgctxt "#91355"
-msgid "Completed"
-msgstr ""
-
-msgctxt "#91356"
-msgid "Incomplete"
-msgstr ""
-
-msgctxt "#91357"
-msgid "Canceled"
-msgstr ""
-
-msgctxt "#91358"
-msgid "Interrupted"
-msgstr ""
-
-msgctxt "#91359"
-msgid "Ready"
-msgstr ""
-
-msgctxt "#91360"
-msgid "Revision conflict; refresh"
-msgstr ""
-
-msgctxt "#91361"
-msgid "Saved"
-msgstr ""
-
-msgctxt "#91362"
-msgid "Cancel requested; awaiting confirmation"
-msgstr ""
-
-msgctxt "#91363"
-msgid "Background Jobs · "
-msgstr ""
-
-msgctxt "#91364"
-msgid "See Background Jobs for scan progress."
-msgstr ""
-
-msgctxt "#91365"
-msgid "%s (scanned %d / found %d videos)"
-msgstr ""
-
-msgctxt "#91366"
-msgid "Active %d · %s"
-msgstr ""
-
-msgctxt "#91367"
-msgid "No active jobs · Latest: %s"
-msgstr ""
-
-msgctxt "#91368"
-msgid "No queued or running jobs"
-msgstr ""
-
-msgctxt "#91369"
-msgid "Batch exceeds 8192 bytes; reduce items or shorten text."
 msgstr ""
 
 msgctxt "#91370"
@@ -6031,14 +5875,6 @@ msgctxt "#91378"
 msgid "Session expired or account changed; reopen on TV and scan again."
 msgstr ""
 
-msgctxt "#91379"
-msgid "Preview expired; preview again before submitting."
-msgstr ""
-
-msgctxt "#91380"
-msgid "Batch reply too large; reduce items and preview again."
-msgstr ""
-
 msgctxt "#91381"
 msgid "Action unconfirmed; refresh and retry (%s)."
 msgstr ""
@@ -6047,324 +5883,16 @@ msgctxt "#91382"
 msgid "Connection interrupted; outcome unconfirmed. Reload state."
 msgstr ""
 
-msgctxt "#91383"
-msgid "Work Candidates (Preferred)"
-msgstr ""
-
-msgctxt "#91384"
-msgid "Candidate Search Keyword (sends keyword only)"
-msgstr ""
-
-msgctxt "#91385"
-msgid "Year (optional)"
-msgstr ""
-
-msgctxt "#91386"
-msgid "Searching public work metadata…"
-msgstr ""
-
-msgctxt "#91387"
-msgid "Select a TMDb title"
-msgstr ""
-
-msgctxt "#91388"
-msgid "No candidates found; adjust keyword or enter ID manually."
-msgstr ""
-
 msgctxt "#91389"
 msgid "Year unknown"
-msgstr ""
-
-msgctxt "#91390"
-msgid "Use This Candidate (Not Saved Yet)"
-msgstr ""
-
-msgctxt "#91391"
-msgid "Candidate expired; search again."
-msgstr ""
-
-msgctxt "#91392"
-msgid "Title details filled in. Preview before saving."
-msgstr ""
-
-msgctxt "#91393"
-msgid "Candidate search incomplete; retry or enter ID manually."
-msgstr ""
-
-msgctxt "#91394"
-msgid "Search Candidates"
-msgstr ""
-
-msgctxt "#91395"
-msgid "Keyword changed; previous candidates invalidated."
-msgstr ""
-
-msgctxt "#91396"
-msgid "Suggest Episode Matches in Same Folder"
-msgstr ""
-
-msgctxt "#91397"
-msgid "Search and select a TV series candidate first."
-msgstr ""
-
-msgctxt "#91398"
-msgid "Check the pending submission outcome first."
-msgstr ""
-
-msgctxt "#91399"
-msgid "Select Trusted Source"
-msgstr ""
-
-msgctxt "#91400"
-msgid "File is indexed by multiple sources. Pick the trusted source containing it; scope will not expand."
-msgstr ""
-
-msgctxt "#91401"
-msgid "Next Sources"
-msgstr ""
-
-msgctxt "#91402"
-msgid "Same-Folder Suggestions · %s"
-msgstr ""
-
-msgctxt "#91403"
-msgid "Same folder does not prove same work. Verify each file and exclude remakes/packs; keep S00 for specials."
-msgstr ""
-
-msgctxt "#91404"
-msgid "Revision %d · Current: %s"
-msgstr ""
-
-msgctxt "#91405"
-msgid "Unbound"
-msgstr ""
-
-msgctxt "#91406"
-msgid "Include in Round"
-msgstr ""
-
-msgctxt "#91407"
-msgid "Season (0 for specials)"
-msgstr ""
-
-msgctxt "#91408"
-msgid "Episode (exclude multi-episode files)"
-msgstr ""
-
-msgctxt "#91409"
-msgid "Version Note (optional)"
-msgstr ""
-
-msgctxt "#91410"
-msgid "Uncertain season/episode, year/type mismatch, or ambiguity — unchecked by default."
-msgstr ""
-
-msgctxt "#91411"
-msgid "Queue Checked Items for Preview"
-msgstr ""
-
-msgctxt "#91412"
-msgid "Checked items require integer season and episode; exclude multi-episode files."
-msgstr ""
-
-msgctxt "#91413"
-msgid "Check at least one item."
-msgstr ""
-
-msgctxt "#91414"
-msgid "Queued %d suggestions. Preview all edits before confirming batched save."
-msgstr ""
-
-msgctxt "#91415"
-msgid "Next Folder Page (Keep Saved Receipts)"
-msgstr ""
-
-msgctxt "#91416"
-msgid "Loaded folder files %d–%d%s Not confirmed or submitted yet."
-msgstr ""
-
-msgctxt "#91417"
-msgid " (truncated)"
-msgstr ""
-
-msgctxt "#91418"
-msgid "%s · Rev %d"
-msgstr ""
-
-msgctxt "#91419"
-msgid "File not found in current source; local description and history kept."
-msgstr ""
-
-msgctxt "#91420"
-msgid "Action"
-msgstr ""
-
-msgctxt "#91421"
-msgid "Set Work / Custom Title"
-msgstr ""
-
-msgctxt "#91422"
-msgid "Set as Extra Video"
-msgstr ""
-
-msgctxt "#91423"
-msgid "Detach Extra Link"
-msgstr ""
-
-msgctxt "#91424"
-msgid "Unbind"
-msgstr ""
-
-msgctxt "#91425"
-msgid "Ignore Item"
-msgstr ""
-
-msgctxt "#91426"
-msgid "Undo Last Edit"
-msgstr ""
-
-msgctxt "#91427"
-msgid "Extra link: %s%s"
-msgstr ""
-
-msgctxt "#91428"
-msgid " · Parent changed, re-verify"
-msgstr ""
-
-msgctxt "#91429"
-msgid "Use as Parent Release for Extras"
-msgstr ""
-
-msgctxt "#91430"
-msgid "Selected parent \"%s\". Open an extra file and choose \"Set as Extra Video\"; not saved yet."
-msgstr ""
-
-msgctxt "#91431"
-msgid "Advanced: Manual ID / Custom Title"
-msgstr ""
-
-msgctxt "#91432"
-msgid "Description Kind"
-msgstr ""
-
-msgctxt "#91433"
-msgid "Custom Title"
-msgstr ""
-
-msgctxt "#91434"
-msgid "Movie TMDb"
-msgstr ""
-
-msgctxt "#91435"
-msgid "Series TMDb"
-msgstr ""
-
-msgctxt "#91436"
-msgid "Display Title"
-msgstr ""
-
-msgctxt "#91437"
-msgid "TMDb ID (Movie / Series only)"
-msgstr ""
-
-msgctxt "#91438"
-msgid "Season (Series, 0 for specials)"
-msgstr ""
-
-msgctxt "#91439"
-msgid "Episode (Series)"
-msgstr ""
-
-msgctxt "#91440"
-msgid "Extra Video Link"
-msgstr ""
-
-msgctxt "#91441"
-msgid "Keep Current Link"
-msgstr ""
-
-msgctxt "#91442"
-msgid "Selected Parent: %s"
-msgstr ""
-
-msgctxt "#91443"
-msgid "Shared Across Work (Uses Candidate / ID)"
-msgstr ""
-
-msgctxt "#91444"
-msgid "Link Scope"
-msgstr ""
-
-msgctxt "#91445"
-msgid "Clear Selected Parent"
-msgstr ""
-
-msgctxt "#91446"
-msgid "Extra Video Title"
-msgstr ""
-
-msgctxt "#91447"
-msgid "Add to Batch Queue"
-msgstr ""
-
-msgctxt "#91448"
-msgid "Fill in required ID and season/episode for the chosen kind."
-msgstr ""
-
-msgctxt "#91449"
-msgid "Added to batch; not written yet. Preview before confirming."
-msgstr ""
-
-msgctxt "#91450"
-msgid "Loaded on demand. Candidates are suggestions; edits still require item-by-item preview."
-msgstr ""
-
-msgctxt "#91451"
-msgid "%s · Files: %d · %s"
 msgstr ""
 
 msgctxt "#91452"
 msgid "Organize This File"
 msgstr ""
 
-msgctxt "#91453"
-msgid "View Seasons"
-msgstr ""
-
-msgctxt "#91454"
-msgid "View Episodes"
-msgstr ""
-
 msgctxt "#91455"
 msgid "View Files"
-msgstr ""
-
-msgctxt "#91456"
-msgid "View Extras"
-msgstr ""
-
-msgctxt "#91457"
-msgid "Scanned %d · Found %d videos"
-msgstr ""
-
-msgctxt "#91458"
-msgid "Request Cancel Scan"
-msgstr ""
-
-msgctxt "#91459"
-msgid "View This Source"
-msgstr ""
-
-msgctxt "#91460"
-msgid "Rescan Source"
-msgstr ""
-
-msgctxt "#91461"
-msgid "Watched %s%s"
-msgstr ""
-
-msgctxt "#91462"
-msgid "View File Versions"
 msgstr ""
 
 msgctxt "#91463"
@@ -6453,62 +5981,6 @@ msgstr ""
 
 msgctxt "#91484"
 msgid "Reading current state from TV…"
-msgstr ""
-
-msgctxt "#91485"
-msgid "Source: %s"
-msgstr ""
-
-msgctxt "#91486"
-msgid "No works in this scope; adjust or clear filters to view current source."
-msgstr ""
-
-msgctxt "#91487"
-msgid "Library · Page %d"
-msgstr ""
-
-msgctxt "#91488"
-msgid "No records on this page. Active scans show committed items only."
-msgstr ""
-
-msgctxt "#91489"
-msgid "State loaded · Page %d. Closing browser does not cancel background jobs."
-msgstr ""
-
-msgctxt "#91490"
-msgid "Queue cleared; preview again after selecting items. Committed receipts kept."
-msgstr ""
-
-msgctxt "#91491"
-msgid "Review all %d previewed items (%d batches). Saved batches do not auto-rollback on later conflicts."
-msgstr ""
-
-msgctxt "#91492"
-msgid "Batch contains conflicts or invalid items; refresh and reselect."
-msgstr ""
-
-msgctxt "#91493"
-msgid "Submission Receipt"
-msgstr ""
-
-msgctxt "#91494"
-msgid "Continue Organizing Series"
-msgstr ""
-
-msgctxt "#91495"
-msgid "Batch saved. Refresh to read new revisions."
-msgstr ""
-
-msgctxt "#91496"
-msgid "Some items were not saved; check item results and refresh."
-msgstr ""
-
-msgctxt "#91497"
-msgid "Some outcomes still pending; known receipts kept."
-msgstr ""
-
-msgctxt "#91498"
-msgid "Saved %d/%d, pending %d, unsaved %d, unstarted %d%s"
 msgstr ""
 
 msgctxt "#91499"
@@ -7405,10 +6877,6 @@ msgstr ""
 
 msgctxt "#92009"
 msgid "No titles indexed yet"
-msgstr ""
-
-msgctxt "#92070"
-msgid "Automatic match"
 msgstr ""
 
 msgctxt "#92071"

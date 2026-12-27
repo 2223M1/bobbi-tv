@@ -250,15 +250,14 @@ def test_automatic_and_scan_shortcuts_do_not_commit_late_dialog_results(batch,lo
     assert not [a for a,_ in events if a in ('catalog_local_apply','catalog_local_scan')]
 
 
-def test_organize_stays_first_and_phone_review_remains_optional(ui):
+def test_organize_is_first_and_has_no_phone_grant(ui):
     seen=[]
     def choose(title,options):
         seen.extend(options)
         return 0
     ui.dialog.select=choose
-    action=catalog_ui.manage_scope(ui.expected,dialog=ui.dialog,organize=lambda:'handled',
-        phone_launcher=lambda *_:pytest.fail('No phone session on the default action'))
-    assert action=='handled' and seen[0]=='批量整理片库' and '手机' in seen[-1]
+    action=catalog_ui.manage_scope(ui.expected,dialog=ui.dialog,organize=lambda:'handled')
+    assert action=='handled' and seen[0]=='批量整理片库' and all('手机' not in label for label in seen)
     assert not ui.calls and not ui.views
 
 

@@ -569,7 +569,7 @@ def test_osd_next_episode_capsule_and_emby_summary_projection():
     for web_name in ('manage.html', 'manage.js'):
         content = (ROOT / 'addons/plugin.video.bobbi/resources/web' / web_name).read_text(encoding='utf-8')
         assert forbidden not in content, web_name
-    assert 'id="jobCapsule"' in (ROOT / 'addons/plugin.video.bobbi/resources/web/manage.html').read_text(encoding='utf-8')
+    assert 'id="jobCapsule"' not in (ROOT / 'addons/plugin.video.bobbi/resources/web/manage.html').read_text(encoding='utf-8')
 
 
 @pytest.mark.parametrize('written', range(10))

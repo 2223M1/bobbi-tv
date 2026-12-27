@@ -1,8 +1,4 @@
-"""Optional, TV-approved browser session over the existing local Host APIs.
-
-This owns no sources, cloud credentials, media files, jobs or playback. Only a
-short-lived single-browser permission is retained in memory.
-"""
+"""One TV-authorized file handoff. No connection to the catalogue or player RPC."""
 import base64
 import hmac
 from hashlib import sha256
@@ -25,28 +21,13 @@ UPLOAD_IDLE_SECONDS = 60
 UPLOAD_TOTAL_SECONDS = 300
 SESSION_SECONDS = 900
 COOKIE = 'bobbi_management'
-SCOPES = frozenset(('catalog_read', 'catalog_review', 'catalog_tasks'))
 SOURCE_IMPORT_SCOPES = frozenset(('source_import',))
 SUBTITLE_UPLOAD_SCOPES = frozenset(('subtitle_upload',))
 LOCAL_SCOPES = SOURCE_IMPORT_SCOPES | SUBTITLE_UPLOAD_SCOPES
-ACTION_SCOPE = {
-    'catalog_sources': 'catalog_read', 'catalog_items': 'catalog_read', 'catalog_jobs': 'catalog_read',
-    'catalog_history': 'catalog_read',
-    'catalog_query': 'catalog_read', 'catalog_item': 'catalog_read', 'catalog_receipt': 'catalog_review',
-    'catalog_candidates': 'catalog_read', 'catalog_group': 'catalog_read',
-    'catalog_preview': 'catalog_review', 'catalog_apply': 'catalog_review',
-    'catalog_cancel': 'catalog_tasks', 'catalog_scan': 'catalog_tasks',
-    'source_import_status': 'source_import',
-    'source_import_begin': 'source_import',
-    'source_import_chunk': 'source_import',
-    'source_import_commit': 'source_import',
-    'source_import_cancel': 'source_import',
-    'subtitle_upload_status': 'subtitle_upload',
-    'subtitle_upload_begin': 'subtitle_upload',
-    'subtitle_upload_chunk': 'subtitle_upload',
-    'subtitle_upload_commit': 'subtitle_upload',
-    'subtitle_upload_cancel': 'subtitle_upload',
-}
+ACTION_SCOPE = {f'{scope}_{verb}': scope for scope in LOCAL_SCOPES
+                for verb in ('status', 'begin', 'chunk', 'commit', 'cancel')}
+
+
 class PhoneError(ValueError):
     def __init__(self, code, status=403):
         super().__init__(code)
@@ -61,13 +42,6 @@ def _id(value, length=32):
     if type(value) is not str or not re.fullmatch('[0-9a-f]{%d}' % length, value):
         raise PhoneError('INVALID_REQUEST', 400)
     return value
-
-
-def _page(args):
-    offset, limit = args.get('offset', 0), args.get('limit', 5)
-    if type(offset) is not int or not 0 <= offset <= 100000 or type(limit) is not int or not 1 <= limit <= 5:
-        raise PhoneError('INVALID_REQUEST', 400)
-    return offset, limit
 
 
 def _import_addresses(args):
@@ -141,95 +115,13 @@ def _upload_parameters(action, args):
 
 
 def parameters(action, args):
+    if type(action) is not str or action not in ACTION_SCOPE:
+        raise PhoneError('ACTION_FORBIDDEN')
     if type(args) is not dict or len(encode(args)) > MAX_BODY:
         raise PhoneError('INVALID_REQUEST', 400)
-    if action.startswith(('source_import_', 'subtitle_upload_')):
-        return _upload_parameters(action, args)
-    allowed = {
-        'catalog_sources': {'offset', 'limit'}, 'catalog_items': {'source', 'state', 'offset', 'limit'},
-        'catalog_jobs': {'task', 'offset', 'limit'}, 'catalog_preview': {'commands'},
-        'catalog_history': {'offset', 'limit'},
-        'catalog_query': {'query', 'cursor', 'limit'}, 'catalog_item': {'file_id'}, 'catalog_receipt': {'request_id'},
-        'catalog_candidates': {'query', 'media_kind', 'year'},
-        'catalog_group': {'file_id', 'source_id', 'offset', 'limit', 'projection_revision'},
-        'catalog_apply': {'commands', 'request_id'}, 'catalog_cancel': {'task_id'}, 'catalog_scan': {'source_id'},
-    }
-    if action not in allowed or not set(args) <= allowed[action]:
-        raise PhoneError('ACTION_FORBIDDEN')
-    args = dict(args)
-    if action in ('catalog_sources', 'catalog_items', 'catalog_jobs', 'catalog_history'):
-        args['offset'], args['limit'] = _page(args)
-        for key in ('source', 'task'):
-            if args.get(key) is not None:
-                _id(args[key])
-        if args.get('state') not in (None, 'unmatched', 'ambiguous', 'proposed', 'auto_matched', 'confirmed', 'ignored'):
-            raise PhoneError('INVALID_REQUEST', 400)
-    elif action == 'catalog_candidates':
-        from lib.clients.tmdb.catalog_candidates import parameters as candidate_parameters
-        try:
-            args = candidate_parameters(args)
-        except (ValueError, TypeError):
-            raise PhoneError('INVALID_REQUEST', 400) from None
-    elif action == 'catalog_group':
-        _id(args.get('file_id'), 64)
-        args['offset'], args['limit'] = _page(args)
-        if args.get('source_id') is not None:
-            _id(args['source_id'])
-        if args.get('projection_revision') is not None and (type(args['projection_revision']) is not int or args['projection_revision'] < 0):
-            raise PhoneError('INVALID_REQUEST', 400)
-    elif action == 'catalog_query':
-        from bobbi_core.catalog_query import parameters as query_parameters
-        try:
-            args['query'] = query_parameters(args.get('query', {}))
-        except (ValueError, TypeError):
-            raise PhoneError('INVALID_REQUEST', 400) from None
-        args['limit'] = args.get('limit', 20)
-        if type(args['limit']) is not int or not 1 <= args['limit'] <= 32:
-            raise PhoneError('INVALID_REQUEST', 400)
-        if args.get('cursor') is not None:
-            _id(args['cursor'])
-    elif action in ('catalog_preview', 'catalog_apply'):
-        if (set(args) != allowed[action] or type(args['commands']) is not list
-                or not 1 <= len(args['commands']) <= 5):
-            raise PhoneError('INVALID_REQUEST', 400)
-        from bobbi_core.catalog_review import command
-        try:
-            args['commands'] = [command(value) for value in args['commands']]
-        except (ValueError, TypeError, KeyError):
-            raise PhoneError('INVALID_REQUEST', 400) from None
-        if action == 'catalog_apply':
-            _id(args['request_id'])
-    else:
-        if set(args) != allowed[action]:
-            raise PhoneError('INVALID_REQUEST', 400)
-        _id(next(iter(args.values())), 64 if action == 'catalog_item' else 32)
-    return args
+    return _upload_parameters(action, args)
 
 
-# Recursive field projection is a second, browser-specific egress boundary.
-# Never pass a future Host result field through merely because the RPC is local.
-PUBLIC_FIELDS = frozenset(('items', 'next_offset', 'id', 'name', 'parent', 'truncated', 'file',
-    'state', 'reason', 'candidates', 'revision', 'mapping', 'provenance', 'origin', 'season',
-    'episode', 'year', 'kind', 'title', 'tmdb_id', 'version', 'status', 'before', 'after', 'action',
-    'schema', 'task_id', 'stage', 'counts', 'pages', 'scanned', 'discovered', 'updated_at',
-    'cancel_requested', 'result_summary', 'available', 'before_state', 'after_state', 'position', 'duration', 'completion_reason', 'index',
-    'observation', 'coverage', 'availability', 'recheck_required', 'indexed_count', 'latest_state',
-    'work_title', 'version_label', 'description', 'navigation', 'view', 'parent_entity_id',
-    'supplement', 'before_supplement', 'after_supplement', 'metadata_key', 'parent_file_id',
-    'parent_revision', 'parent_evidence', 'observation_key', 'needs_review', 'automatic', 'disc', 'disc_title'))
-AUTOMATIC_FIELDS = frozenset(('kind', 'title', 'tmdb_id', 'season', 'episode', 'version'))
-
-# Query summaries have their own read budget; this never enlarges review batches.
-QUERY_FIELDS = frozenset(('schema', 'items', 'next_cursor', 'projection_revision', 'truncated',
-    'entity_id', 'entity_kind', 'display_title', 'media_kind', 'season', 'episode', 'review_state',
-    'availability', 'variant_count', 'available_count', 'source_count', 'metadata_key', 'year', 'art', 'poster', 'thumb', 'fanart',
-    'file_name', 'file_size', 'disc', 'disc_title', 'version_label', 'sources', 'source_total', 'id', 'name',
-    'review_revision', 'observation_key', 'supplement', 'kind', 'title', 'parent_file_id',
-    'parent_revision', 'parent_evidence', 'state'))
-PREVIEW_FIELDS = PUBLIC_FIELDS | frozenset(('before_segments','after_segments','duration_ms','observed_at','start_ms','end_ms'))
-CANDIDATE_FIELDS = frozenset(('items', 'media_kind', 'tmdb_id', 'title', 'original_title',
-                            'year', 'poster_path', 'basis', 'mismatch'))
-GROUP_FIELDS = PUBLIC_FIELDS | frozenset(('group_id', 'anchor_id', 'source_id', 'projection_revision'))
 SUBTITLE_UPLOAD_FIELDS = frozenset((
     'state', 'target_id', 'title', 'upload_id', 'offset', 'total_bytes',
     'cancelled', 'committed', 'file_name', 'byte_length', 'sha256',
@@ -271,105 +163,40 @@ def public_source_import(value, depth=0):
     raise PhoneError('INVALID_REPLY', 502)
 
 
-def public(value, depth=0, fields=PUBLIC_FIELDS, max_items=5):
-    if depth > 6:
-        raise PhoneError('INVALID_REPLY', 502)
-    if type(value) is dict:
-        result = {}
-        for key, item in value.items():
-            if key not in fields:
-                continue
-            if key == 'disc' and item not in ('BDMV', 'DVD', 'ISO'):
-                continue
-            if key == 'disc_title' and (value.get('disc') not in ('BDMV', 'DVD')
-                    or type(item) is not str or not 1 <= len(item) <= 160
-                    or re.search(r'[/\\\x00-\x1f\x7f]', item)):
-                continue
-            allowed = AUTOMATIC_FIELDS if key == 'automatic' else fields
-            result[key] = public(item, depth + 1, allowed, max_items)
-        return result
-    if type(value) is list:
-        if len(value) > max_items:
-            raise PhoneError('INVALID_REPLY', 502)
-        return [public(item, depth + 1, fields, max_items) for item in value]
-    if value is None or type(value) in (bool, int, float):
-        return value
-    if type(value) is str and len(value) <= 1024 and '://' not in value:
-        return value
-    raise PhoneError('INVALID_REPLY', 502)
-
-
 class PhoneManagement:
     def __init__(
         self,
         expected,
         origin,
-        rpc=None,
+        *,
+        scopes,
         clock=time.monotonic,
-        scopes=SCOPES,
         profile_binding=None,
         target_current=None,
     ):
         from bobbi_platform.paths import ProfileBinding
         scopes = frozenset(scopes)
-        if (type(expected) is not dict or not scopes
-                or 'local_scope' in expected and (type(expected['local_scope']) is not str
-                                                  or expected['local_scope'] not in LOCAL_SCOPES)):
+        if (type(expected) is not dict or type(expected.get('local_scope')) is not str
+                or expected['local_scope'] not in LOCAL_SCOPES or scopes != {expected['local_scope']}):
             raise PhoneError('ACTION_FORBIDDEN')
         self._target_current = target_current
-        self.local_scope = expected.get('local_scope')
-        if ((self.local_scope is None and not scopes <= SCOPES)
-                or (self.local_scope is not None and scopes != {self.local_scope})):
-            raise PhoneError('ACTION_FORBIDDEN')
-        self.profile_binding = profile_binding or (ProfileBinding() if rpc is None else None)
-        if self.profile_binding is not None:
-            self.profile_binding.require_current()
-        if self.local_scope is not None:
-            if self.local_scope == 'subtitle_upload':
-                if not ({'local_scope', 'target_id'} <= set(expected) <= {
-                    'local_scope', 'target_id', 'source_key', 'title',
-                }):
-                    raise PhoneError('INVALID_REQUEST', 400)
-                target_id = _id(expected.get('target_id'), 32)
-                source_key = str(expected.get('source_key') or '')[:512]
-                title = str(expected.get('title') or '')[:240]
-                if '\x00' in source_key or '\x00' in title:
-                    raise PhoneError('INVALID_REQUEST', 400)
-                local_expected = {
-                    'local_scope': 'subtitle_upload',
-                    'target_id': target_id,
-                    'source_key': source_key,
-                    'title': title,
-                }
-            else:
-                if set(expected) != {'local_scope'}:
-                    raise PhoneError('INVALID_REQUEST', 400)
-                local_expected = dict(local_scope=self.local_scope)
-            self.reference_kind = None
-            self.path_source = False
-            self.catalog_prefix = None
-            self.expected = local_expected
+        self.local_scope = expected['local_scope']
+        self.profile_binding = profile_binding or ProfileBinding()
+        self.profile_binding.require_current()
+        if self.local_scope == 'subtitle_upload':
+            if not ({'local_scope', 'target_id'} <= set(expected) <= {
+                    'local_scope', 'target_id', 'source_key', 'title'}):
+                raise PhoneError('INVALID_REQUEST', 400)
+            source_key = str(expected.get('source_key') or '')[:512]
+            title = str(expected.get('title') or '')[:240]
+            if '\x00' in source_key or '\x00' in title:
+                raise PhoneError('INVALID_REQUEST', 400)
+            self.expected = dict(local_scope=self.local_scope, target_id=_id(expected.get('target_id')),
+                                 source_key=source_key, title=title)
         else:
-            # An injected transport may supply its own binding in fixtures. The
-            # production path always captures both Kodi roots and this exact Host.
-            if rpc is None:
-                from bobbi_platform.runtime import bind_call
-                rpc = bind_call(self.profile_binding.root('script.module.bobbi.platform') / 'runtime.json')
-                self.profile_binding.require_current()
-            self.reference_kind = expected.get('reference_kind')
-            from bobbi_core.typed_ref import KINDS, action_prefix
-            self.path_source = self.reference_kind in KINDS
-            self.catalog_prefix = action_prefix(self.reference_kind) if self.path_source else None
-            if self.path_source:
-                if set(expected) - {'reference_kind', 'source_id', 'namespace', 'generation'}:
-                    raise PhoneError('INVALID_REQUEST', 400)
-                self.expected = dict(reference_kind=self.reference_kind, source_id=_id(expected.get('source_id')),
-                                     namespace=_id(expected.get('namespace'), 64), generation='')
-                if self.reference_kind == 'network_path':
-                    self.expected['generation'] = _id(expected.get('generation'), 64)
-            else:
-                from bobbi_platform.pan_accounts import scope
-                self.expected = scope(expected, authenticated=True)
+            if set(expected) != {'local_scope'}:
+                raise PhoneError('INVALID_REQUEST', 400)
+            self.expected = dict(expected)
         parts = urlsplit(origin)
         try:
             address = ipaddress.ip_address(parts.hostname)
@@ -380,27 +207,17 @@ class PhoneManagement:
                 or not parts.port or not 1 <= parts.port <= 65535
                 or '@' in parts.netloc):
             raise PhoneError('ORIGIN_FORBIDDEN')
-        self.origin, self.host, self.rpc, self.clock = origin, parts.netloc, rpc, clock
+        self.origin, self.host, self.clock = origin, parts.netloc, clock
         self.scopes, self.lock = scopes, RLock()
         self.revoked = Event()
-        self.previews = {}
         self._staged = None
         self._committed_import = None
         self._import_review = None
         self._finished_uploads = set()
         self.committed_subtitle = None
-        self._staging_dir = (
-            Path(self.profile_binding.root('script.module.bobbi.platform')) / 'source-import-staging'
-            if self.profile_binding is not None
-            else None
-        )
-        self._subtitle_dir = (
-            Path(self.profile_binding.root('plugin.video.bobbi')) / 'Subtitles' / 'uploads'
-            if self.profile_binding is not None
-            else None
-        )
-        if self.local_scope:
-            self._sweep_orphan_parts(self._staging_dir if self.local_scope == 'source_import' else self._subtitle_dir)
+        self._staging_dir = Path(self.profile_binding.root('script.module.bobbi.platform')) / 'source-import-staging'
+        self._subtitle_dir = Path(self.profile_binding.root('plugin.video.bobbi')) / 'Subtitles' / 'uploads'
+        self._sweep_orphan_parts(self._staging_dir if self.local_scope == 'source_import' else self._subtitle_dir)
         self._challenge, self._session, self._csrf = secrets.token_urlsafe(32), None, None
         self.expires, self.closed = clock() + SESSION_SECONDS, False
 
@@ -425,8 +242,7 @@ class PhoneManagement:
         """The TV watcher only checks local ownership. Never poll remote accounts."""
         try:
             self._live()
-            if self.local_scope:
-                self._account()
+            self._account()
         except PhoneError:
             return False
         return True
@@ -442,80 +258,29 @@ class PhoneManagement:
 
     def _profile(self):
         try:
-            if self.profile_binding is not None:
-                self.profile_binding.require_current()
+            self.profile_binding.require_current()
         except (OSError, ValueError, RuntimeError):
             self._committed_import = None
             self.discard_committed_subtitle()
             self.revoke()
             raise PhoneError('ACCOUNT_OR_SERVICE_CHANGED', 401) from None
 
-    def _rpc(self, action, args, timeout):
-        self._profile()
-        result = self.rpc(action, args, timeout=timeout)
-        self._profile()
-        return result
-
     def _account(self):
-        if self.local_scope is not None:
-            if self.local_scope == 'subtitle_upload' and self._target_current is not None:
-                try:
-                    still_current = bool(self._target_current())
-                except Exception:
-                    still_current = False
-                if not still_current:
-                    self.discard_committed_subtitle()
-                    self.revoke()
-                    raise PhoneError('SUBTITLE_TARGET_CHANGED', 409)
-            return
-        try:
-            if self.path_source:
-                current = self._rpc(self.catalog_prefix + 'scope', {'source_id': self.expected['source_id']}, timeout=2)
-                if type(current) is not dict:
-                    raise ValueError
-                current = current.get('scope', current)
-                if type(current) is not dict:
-                    raise ValueError
-                if any(current.get(key) != self.expected[key] for key in ('reference_kind', 'source_id', 'namespace')):
-                    raise ValueError
-                if self.reference_kind == 'network_path' and current.get('generation') != self.expected['generation']:
-                    raise ValueError
-            else:
-                rows = self._rpc('pan_status', {}, timeout=2)['providers']
-                current = next(row['account'] for row in rows if row['provider'] == self.expected['provider'])
-                if current != self.expected:
-                    raise ValueError
-        except (ValueError, OSError, KeyError, TypeError, StopIteration, RuntimeError):
-            self.revoke()
-            raise PhoneError('ACCOUNT_OR_SERVICE_CHANGED', 401) from None
-
-    def _host(self, action, args):
-        self._profile()
-        if not self.path_source:
-            return self._rpc(action, dict(args, expected=self.expected), timeout=3)
-        if action == 'catalog_history':
-            raise PhoneError('ACTION_FORBIDDEN')
-        for value in (args.get('source'), args.get('source_id'), (args.get('query') or {}).get('source_id')):
-            if value is not None and value != self.expected['source_id']:
-                raise PhoneError('ACTION_FORBIDDEN')
-        if action == 'catalog_sources':
-            listed = self._rpc(self.catalog_prefix + 'sources', {}, timeout=3)
-            # The browser grant covers exactly one registered namespace. Keep
-            # other source names and observations out of its public response.
-            return dict(items=[row for row in listed['items'] if row['id'] == self.expected['source_id']])
-        params = dict(args, source_id=self.expected['source_id'], namespace=self.expected['namespace'])
-        if self.reference_kind == 'network_path':
-            params['generation'] = self.expected['generation']
-        return self._rpc(action.replace('catalog_', self.catalog_prefix, 1), params, timeout=3)
+        if self.local_scope == 'subtitle_upload' and self._target_current is not None:
+            try:
+                still_current = bool(self._target_current())
+            except Exception:
+                still_current = False
+            if not still_current:
+                self.discard_committed_subtitle()
+                self.revoke()
+                raise PhoneError('SUBTITLE_TARGET_CHANGED', 409)
 
     def _session_description(self):
+        labels = _phone_locale_payload(self.scopes)
+        self._live()
         return dict(csrf=self._csrf, expires_in=int(self.expires - self.clock()),
-                    scopes=sorted(self.scopes),
-                    catalog_kind=self.local_scope or (
-                                  'local' if self.reference_kind == 'local_path' else
-                                  'network' if self.reference_kind == 'network_path' else
-                                  'mounted' if self.path_source else 'native'),
-                    source_id=self.expected['source_id'] if self.path_source else None, **_phone_locale_payload(self.scopes))
+                    scopes=sorted(self.scopes), catalog_kind=self.local_scope, **labels)
 
     def _authorize(self, headers, csrf=True):
         self._live()
@@ -570,63 +335,15 @@ class PhoneManagement:
             if path != '/manage/api' or set(body) != {'action', 'params'}:
                 raise PhoneError('ACTION_FORBIDDEN')
             action = body['action']
-            if type(action) is not str or ACTION_SCOPE.get(action) not in self.scopes:
+            if type(action) is not str or ACTION_SCOPE.get(action) != self.local_scope:
                 raise PhoneError('ACTION_FORBIDDEN')
             args = parameters(action, body['params'])
-            if self.local_scope:
-                self._live()  # Recheck the originating profile before touching a staged file.
-            if action.startswith('source_import_'):
-                return self._handle_source_import(action, args)
-            if action.startswith('subtitle_upload_'):
-                return self._handle_subtitle_upload(action, args)
-            digest = sha256(encode(args.get('commands', []))).hexdigest()
-            if action == 'catalog_apply' and self.clock() - self.previews.get(digest, float('-inf')) > 120:
-                raise PhoneError('PREVIEW_REQUIRED', 409)
             self._live()
-            host_args = {} if action == 'catalog_sources' else args
-            try:
-                if action == 'catalog_candidates':
-                    from lib.clients.tmdb.catalog_candidates import search
-                    try:
-                        result = search(**args, cancelled=self.revoked.is_set)
-                    except (ValueError, OSError, RuntimeError):
-                        self._live()
-                        raise PhoneError('CATALOG_CANDIDATE_UNAVAILABLE', 502) from None
-                else:
-                    result = self._host(action, host_args)
-            except PhoneError:
-                raise
-            except (ValueError, OSError, RuntimeError) as error:
-                from bobbi_platform.runtime import CATALOG_ERRORS
-                code = str(error)
-                if code in CATALOG_ERRORS and code not in ('CATALOG_ACCOUNT_MISMATCH', 'CATALOG_SERVICE_CLOSED',
-                        'CATALOG_SCHEMA_UNSUPPORTED', 'CATALOG_STORAGE_UNSAFE', 'CATALOG_PROFILE_CHANGED'):
-                    raise PhoneError(code, 409 if code == 'CATALOG_SCAN_BUSY' else 400) from None
-                self.revoke()
-                raise PhoneError('MANAGEMENT_UNAVAILABLE', 503) from None
+            transfer = self._handle_source_import if self.local_scope == 'source_import' else self._handle_subtitle_upload
+            result = transfer(action, args)
+            self._live()
             self._account()
-            self._live()
-            if action == 'catalog_sources':
-                rows, offset, limit = result['items'], args['offset'], args['limit']
-                result = dict(items=rows[offset:offset+limit], next_offset=(offset+limit if len(rows) > offset+limit else None))
-            if action == 'catalog_query':
-                result = public(result, fields=QUERY_FIELDS, max_items=32)
-            else:
-                fields = {'catalog_candidates': CANDIDATE_FIELDS, 'catalog_group': GROUP_FIELDS,
-                          'catalog_preview': PREVIEW_FIELDS}.get(action, PUBLIC_FIELDS)
-                result = public(result, fields=fields)
-            if len(encode(result)) > MAX_REPLY:
-                raise PhoneError('REPLY_TOO_LARGE', 502)
-            if action == 'catalog_preview':
-                rows = result.get('items')
-                if (type(rows) is list and len(rows) == len(args['commands']) and
-                        all(type(row) is dict and row.get('status') == 'ready' for row in rows)):
-                    self.previews[digest] = self.clock()
-                else:
-                    self.previews.pop(digest, None)
-                while len(self.previews) > 8:
-                    del self.previews[next(iter(self.previews))]
-            return result, None
+            return result
 
     @property
     def committed_import(self):
@@ -1085,8 +802,7 @@ class PhoneManagement:
             return self._commit_subtitle(filename, content_or_err)
 
     def revoke(self):
-        # Immediate logical revocation, even while an already-admitted domain
-        # call is in flight. This does not undo a committed mapping mutation.
+        # Revoke before cleaning up any unfinished file.
         self.revoked.set()
         self.closed = True
         self._session = self._csrf = self._challenge = None

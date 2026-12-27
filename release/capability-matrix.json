@@ -405,7 +405,7 @@
       ],
       "tests": [
         "tests/test_media_servers.py",
-        "tests/frontend/test_server_history_display.cjs",
+        "tests/test_server_metadata_review_chain.py",
         "tests/test_server_descriptions.py",
         "tests/test_online_servers.py",
         "tests/test_plex_dynamic.py",
@@ -682,16 +682,21 @@
         "addons/script.module.bobbi.platform/lib/bobbi_platform/device_health.py",
         "addons/script.module.bobbi.core/lib/bobbi_core/source_intake.py",
         "addons/plugin.video.bobbi/lib/services/companion_drop.py",
+        "addons/script.module.bobbi.platform/lib/bobbi_platform/remote_commands.py",
+        "addons/plugin.video.bobbi/lib/nav/plugin_root.py",
         "addons/plugin.video.bobbi/lib/services/phone_management.py"
       ],
       "tests": [
         "tests/test_stock_keyboard_submission.py",
         "tests/test_device_health_remote.py",
         "tests/test_source_setup.py",
+        "tests/test_yatse_shortcuts.py",
+        "tests/test_catalog_batch_remote.py",
+        "tests/test_ce2097_phone_management.py",
         "tests/test_companion_drop.py"
       ],
       "remaining": [
-        "File uploads and mass review remain on demand. Account consent and third-party sign-in are explicit. EventServer packets are distinct from testing a phone application."
+        "Browser sessions accept one upload only. TV review retains previews, receipts and cancellation. Android import of Yatse commands has not been tested."
       ],
       "classification": [
         "implemented",

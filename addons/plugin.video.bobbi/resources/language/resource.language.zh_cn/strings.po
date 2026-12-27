@@ -5711,29 +5711,9 @@ msgctxt "#91299"
 msgid "TVBox Sites Saved"
 msgstr "TVBox 站点已保存"
 
-msgctxt "#91300"
-msgid "bobbi TV · Library Organizer"
-msgstr "波比 TV · 片库整理"
-
-msgctxt "#91301"
-msgid "Library edits stay on this device. Cloud files are untouched. Closing the TV QR window ends access."
-msgstr "片库整理只修改本机描述，云端文件保持原样。关闭电视上的二维码即撤销授权。"
-
 msgctxt "#91302"
 msgid "Connecting to the TV…"
 msgstr "正在连接电视…"
-
-msgctxt "#91303"
-msgid "Organize Works"
-msgstr "作品整理"
-
-msgctxt "#91304"
-msgid "Sources"
-msgstr "来源"
-
-msgctxt "#91305"
-msgid "Background Jobs"
-msgstr "后台任务"
 
 msgctxt "#91306"
 msgid "Continue Watching"
@@ -5762,18 +5742,6 @@ msgstr "刷新"
 msgctxt "#91312"
 msgid "End Session"
 msgstr "结束授权"
-
-msgctxt "#91313"
-msgid "Title, file or note"
-msgstr "片名、文件或备注"
-
-msgctxt "#91314"
-msgid "Work keyword"
-msgstr "作品关键词"
-
-msgctxt "#91315"
-msgid "Search"
-msgstr "搜索"
 
 msgctxt "#91316"
 msgid "Media type"
@@ -5863,133 +5831,9 @@ msgctxt "#91337"
 msgid "Recently Edited"
 msgstr "最近整理"
 
-msgctxt "#91338"
-msgid "Clear Filters (Keep Source)"
-msgstr "清除筛选（保留当前来源）"
-
-msgctxt "#91339"
-msgid "All Authorized Sources"
-msgstr "当前授权全部来源"
-
-msgctxt "#91340"
-msgid "Authorized Source Pinned"
-msgstr "当前授权已固定来源"
-
-msgctxt "#91341"
-msgid "Back to Works"
-msgstr "返回作品"
-
-msgctxt "#91342"
-msgid "Previous"
-msgstr "上一页"
-
 msgctxt "#91343"
 msgid "Next"
 msgstr "下一页"
-
-msgctxt "#91344"
-msgid "Pending Edits (Max 100/round, 5/batch)"
-msgstr "待提交修改（每轮最多 100 项，每批最多 5 项）"
-
-msgctxt "#91345"
-msgid "Preview each item first, then submit in batches. Conflicts are never overwritten. Check original receipts after disconnects; ending session keeps sent edits (up to 20 receipts kept)."
-msgstr "先逐项预览，再确认分批提交。版本冲突不会自动覆盖。断网不代表未保存，请核对原提交；结束授权不会撤回已发修改。当前页面保留最近 20 批回执。"
-
-msgctxt "#91346"
-msgid "Preview All Edits"
-msgstr "预览全部修改"
-
-msgctxt "#91347"
-msgid "Confirm / Continue Batch Submit"
-msgstr "确认 / 继续分批提交"
-
-msgctxt "#91348"
-msgid "Clear Current Queue"
-msgstr "清空本轮编辑"
-
-msgctxt "#91349"
-msgid "Stop Remaining Batches"
-msgstr "停止后续批次"
-
-msgctxt "#91350"
-msgid "Check Original Submission"
-msgstr "核对原提交"
-
-msgctxt "#91351"
-msgid "Reload Current Revisions"
-msgstr "读取当前修订重新核对"
-
-msgctxt "#91352"
-msgid "After expiry or an account change, scan a new QR code on TV. Use Yatse or the official Kodi Remote for playback."
-msgstr "授权过期或切换账号后，请在电视上重新扫码。控制播放请使用 Yatse 或 Kodi 官方遥控器。"
-
-msgctxt "#91353"
-msgid "Queued"
-msgstr "排队中"
-
-msgctxt "#91354"
-msgid "Scanning"
-msgstr "扫描中"
-
-msgctxt "#91355"
-msgid "Completed"
-msgstr "扫描完成"
-
-msgctxt "#91356"
-msgid "Incomplete"
-msgstr "未完成"
-
-msgctxt "#91357"
-msgid "Canceled"
-msgstr "已取消"
-
-msgctxt "#91358"
-msgid "Interrupted"
-msgstr "已中断"
-
-msgctxt "#91359"
-msgid "Ready"
-msgstr "可提交"
-
-msgctxt "#91360"
-msgid "Revision conflict; refresh"
-msgstr "版本冲突，请刷新"
-
-msgctxt "#91361"
-msgid "Saved"
-msgstr "已保存"
-
-msgctxt "#91362"
-msgid "Cancel requested; awaiting confirmation"
-msgstr "已请求取消，等待后台确认"
-
-msgctxt "#91363"
-msgid "Background Jobs · "
-msgstr "后台任务 · "
-
-msgctxt "#91364"
-msgid "See Background Jobs for scan progress."
-msgstr "在「后台任务」查看扫描进度。"
-
-msgctxt "#91365"
-msgid "%s (scanned %d / found %d videos)"
-msgstr "%s（已扫描 %d 项 / 发现 %d 个视频）"
-
-msgctxt "#91366"
-msgid "Active %d · %s"
-msgstr "进行中 %d 项 · %s"
-
-msgctxt "#91367"
-msgid "No active jobs · Latest: %s"
-msgstr "当前无运行中任务 · 最近状态：%s"
-
-msgctxt "#91368"
-msgid "No queued or running jobs"
-msgstr "当前无排队或扫描中任务"
-
-msgctxt "#91369"
-msgid "Batch exceeds 8192 bytes; reduce items or shorten text."
-msgstr "本批完整请求超过 8192 字节，请减少条目或缩短描述。"
 
 msgctxt "#91370"
 msgid "Player applied command."
@@ -6027,14 +5871,6 @@ msgctxt "#91378"
 msgid "Session expired or account changed; reopen on TV and scan again."
 msgstr "授权已失效或账号已变化，请在电视重新开启并扫码。"
 
-msgctxt "#91379"
-msgid "Preview expired; preview again before submitting."
-msgstr "预览已过期，请重新预览后再提交。"
-
-msgctxt "#91380"
-msgid "Batch reply too large; reduce items and preview again."
-msgstr "本批信息过长，请减少条目后重新预览。"
-
 msgctxt "#91381"
 msgid "Action unconfirmed; refresh and retry (%s)."
 msgstr "操作未确认，请刷新状态后重试（%s）。"
@@ -6043,325 +5879,17 @@ msgctxt "#91382"
 msgid "Connection interrupted; outcome unconfirmed. Reload state."
 msgstr "连接中断，结果未确认。请重新读取状态。"
 
-msgctxt "#91383"
-msgid "Work Candidates (Preferred)"
-msgstr "作品候选（优先）"
-
-msgctxt "#91384"
-msgid "Candidate Search Keyword (sends keyword only)"
-msgstr "候选搜索关键词（仅发送此关键词）"
-
-msgctxt "#91385"
-msgid "Year (optional)"
-msgstr "年份（可选）"
-
-msgctxt "#91386"
-msgid "Searching public work metadata…"
-msgstr "正在搜索公开作品信息…"
-
-msgctxt "#91387"
-msgid "Select a TMDb title"
-msgstr "选择 TMDb 作品"
-
-msgctxt "#91388"
-msgid "No candidates found; adjust keyword or enter ID manually."
-msgstr "没有找到候选，可修改关键词或使用手动编号。"
-
 msgctxt "#91389"
 msgid "Year unknown"
 msgstr "年份未知"
-
-msgctxt "#91390"
-msgid "Use This Candidate (Not Saved Yet)"
-msgstr "采用此候选（尚未保存）"
-
-msgctxt "#91391"
-msgid "Candidate expired; search again."
-msgstr "候选已过期，请重新搜索。"
-
-msgctxt "#91392"
-msgid "Title details filled in. Preview before saving."
-msgstr "已填入作品信息，请预览后保存。"
-
-msgctxt "#91393"
-msgid "Candidate search incomplete; retry or enter ID manually."
-msgstr "候选搜索未完成，可重试或使用手动编号。"
-
-msgctxt "#91394"
-msgid "Search Candidates"
-msgstr "搜索作品候选"
-
-msgctxt "#91395"
-msgid "Keyword changed; previous candidates invalidated."
-msgstr "关键词已变化，旧候选失效。"
-
-msgctxt "#91396"
-msgid "Suggest Episode Matches in Same Folder"
-msgstr "查看同目录逐集整理建议"
-
-msgctxt "#91397"
-msgid "Search and select a TV series candidate first."
-msgstr "请先搜索并采用一个剧集候选。"
-
-msgctxt "#91398"
-msgid "Check the pending submission outcome first."
-msgstr "请先核对原提交结果。"
-
-msgctxt "#91399"
-msgid "Select Trusted Source"
-msgstr "请选择可信来源"
-
-msgctxt "#91400"
-msgid "File is indexed by multiple sources. Pick the trusted source containing it; scope will not expand."
-msgstr "此文件被多个目录来源收录。请明确选择包含该文件的可信来源；不会扩大到其他目录或账号。"
-
-msgctxt "#91401"
-msgid "Next Sources"
-msgstr "下一页来源"
-
-msgctxt "#91402"
-msgid "Same-Folder Suggestions · %s"
-msgstr "同目录逐项建议 · %s"
-
-msgctxt "#91403"
-msgid "Same folder does not prove same work. Verify each file and exclude remakes/packs; keep S00 for specials."
-msgstr "同目录不证明同一作品。请核对每个文件，排除重制版、合集和多集文件；特别篇保留 S00。只有勾选项加入计划。"
-
-msgctxt "#91404"
-msgid "Revision %d · Current: %s"
-msgstr "当前修订 %d · 原描述 %s"
-
-msgctxt "#91405"
-msgid "Unbound"
-msgstr "未绑定"
-
-msgctxt "#91406"
-msgid "Include in Round"
-msgstr "加入本轮"
-
-msgctxt "#91407"
-msgid "Season (0 for specials)"
-msgstr "拟绑定季号（特别篇为 0）"
-
-msgctxt "#91408"
-msgid "Episode (exclude multi-episode files)"
-msgstr "拟绑定集号（多集文件请排除）"
-
-msgctxt "#91409"
-msgid "Version Note (optional)"
-msgstr "版本备注（可选，不作为续播证明）"
-
-msgctxt "#91410"
-msgid "Uncertain season/episode, year/type mismatch, or ambiguity — unchecked by default."
-msgstr "存在未知季集、年份 / 类型差异或身份疑点，默认未选。请人工核对。"
-
-msgctxt "#91411"
-msgid "Queue Checked Items for Preview"
-msgstr "将勾选项加入分批预览"
-
-msgctxt "#91412"
-msgid "Checked items require integer season and episode; exclude multi-episode files."
-msgstr "勾选项必须明确季号和集号；多集文件请排除。"
-
-msgctxt "#91413"
-msgid "Check at least one item."
-msgstr "请至少勾选一项。"
-
-msgctxt "#91414"
-msgid "Queued %d suggestions. Preview all edits before confirming batched save."
-msgstr "已加入 %d 项建议。请预览全部逐项修改后，再确认分批保存。"
-
-msgctxt "#91415"
-msgid "Next Folder Page (Keep Saved Receipts)"
-msgstr "下一轮同目录文件（保留已保存回执）"
-
-msgctxt "#91416"
-msgid "Loaded folder files %d–%d%s Not confirmed or submitted yet."
-msgstr "已读取本轮第 %d–%d 个同目录文件%s尚未自动确认或提交。"
-
-msgctxt "#91417"
-msgid " (truncated)"
-msgstr "（显示已截短）"
-
-msgctxt "#91418"
-msgid "%s · Rev %d"
-msgstr "%s · 修订 %d"
-
-msgctxt "#91419"
-msgid "File not found in current source; local description and history kept."
-msgstr "当前来源未发现此文件；本地描述和观看记录仍保留。"
-
-msgctxt "#91420"
-msgid "Action"
-msgstr "操作"
-
-msgctxt "#91421"
-msgid "Set Work / Custom Title"
-msgstr "设置作品 / 自定义名称"
-
-msgctxt "#91422"
-msgid "Set as Extra Video"
-msgstr "设为补充视频"
-
-msgctxt "#91423"
-msgid "Detach Extra Link"
-msgstr "解除补充关系"
-
-msgctxt "#91424"
-msgid "Unbind"
-msgstr "解除绑定"
-
-msgctxt "#91425"
-msgid "Ignore Item"
-msgstr "忽略此项"
-
-msgctxt "#91426"
-msgid "Undo Last Edit"
-msgstr "撤回上次修改"
-
-msgctxt "#91427"
-msgid "Extra link: %s%s"
-msgstr "补充关系：%s%s"
-
-msgctxt "#91428"
-msgid " · Parent changed, re-verify"
-msgstr " · 父版本已变化，需重新核对"
-
-msgctxt "#91429"
-msgid "Use as Parent Release for Extras"
-msgstr "选作补充视频的父版本"
-
-msgctxt "#91430"
-msgid "Selected parent \"%s\". Open an extra file and choose \"Set as Extra Video\"; not saved yet."
-msgstr "已选父版本「%s」。返回并整理补充视频，选择“设为补充视频”；尚未保存关系。"
-
-msgctxt "#91431"
-msgid "Advanced: Manual ID / Custom Title"
-msgstr "高级：手填编号 / 自定义名称"
-
-msgctxt "#91432"
-msgid "Description Kind"
-msgstr "描述类型"
-
-msgctxt "#91433"
-msgid "Custom Title"
-msgstr "自定义名称"
-
-msgctxt "#91434"
-msgid "Movie TMDb"
-msgstr "电影 TMDb"
-
-msgctxt "#91435"
-msgid "Series TMDb"
-msgstr "剧集 TMDb"
-
-msgctxt "#91436"
-msgid "Display Title"
-msgstr "显示名称"
-
-msgctxt "#91437"
-msgid "TMDb ID (Movie / Series only)"
-msgstr "TMDb 编号（仅电影 / 剧集）"
-
-msgctxt "#91438"
-msgid "Season (Series, 0 for specials)"
-msgstr "季号（剧集，特别篇为 0）"
-
-msgctxt "#91439"
-msgid "Episode (Series)"
-msgstr "集号（剧集）"
-
-msgctxt "#91440"
-msgid "Extra Video Link"
-msgstr "补充视频关系"
-
-msgctxt "#91441"
-msgid "Keep Current Link"
-msgstr "保留当前关联"
-
-msgctxt "#91442"
-msgid "Selected Parent: %s"
-msgstr "已选父版本：%s"
-
-msgctxt "#91443"
-msgid "Shared Across Work (Uses Candidate / ID)"
-msgstr "作品共有（使用作品候选 / 编号）"
-
-msgctxt "#91444"
-msgid "Link Scope"
-msgstr "关联范围"
-
-msgctxt "#91445"
-msgid "Clear Selected Parent"
-msgstr "清除已选父版本"
-
-msgctxt "#91446"
-msgid "Extra Video Title"
-msgstr "补充视频名称"
-
-msgctxt "#91447"
-msgid "Add to Batch Queue"
-msgstr "加入本批修改"
-
-msgctxt "#91448"
-msgid "Fill in required ID and season/episode for the chosen kind."
-msgstr "请填写所选描述需要的编号与季集。"
-
-msgctxt "#91449"
-msgid "Added to batch; not written yet. Preview before confirming."
-msgstr "已加入本批，尚未写入。请预览后确认。"
-
-msgctxt "#91450"
-msgid "Loaded on demand. Candidates are suggestions; edits still require item-by-item preview."
-msgstr "仅按需读取此原文件。候选只是建议，修改仍需逐项预览。"
-
-msgctxt "#91451"
-msgid "%s · Files: %d · %s"
-msgstr "%s · %d 个原文件 · %s"
 
 msgctxt "#91452"
 msgid "Organize This File"
 msgstr "整理此文件"
 
-msgctxt "#91453"
-msgid "View Seasons"
-msgstr "查看季"
-
-msgctxt "#91454"
-msgid "View Episodes"
-msgstr "查看分集"
-
 msgctxt "#91455"
 msgid "View Files"
 msgstr "查看具体文件"
-
-msgctxt "#91456"
-msgid "View Extras"
-msgstr "查看补充视频"
-
-msgctxt "#91457"
-msgid "Scanned %d · Found %d videos"
-msgstr "已扫描 %d 项 · 已发现 %d 个视频"
-
-msgctxt "#91458"
-msgid "Request Cancel Scan"
-msgstr "请求取消本次扫描"
-
-msgctxt "#91459"
-msgid "View This Source"
-msgstr "查看此来源"
-
-msgctxt "#91460"
-msgid "Rescan Source"
-msgstr "重新完整扫描"
-
-msgctxt "#91461"
-msgid "Watched %s%s"
-msgstr "已观看 %s%s"
-
-msgctxt "#91462"
-msgid "View File Versions"
-msgstr "查看文件版本"
 
 msgctxt "#91463"
 msgid "Playback is unavailable on this phone. Use the TV instead."
@@ -6450,62 +5978,6 @@ msgstr "取消上传"
 msgctxt "#91484"
 msgid "Reading current state from TV…"
 msgstr "正在读取电视上的当前状态…"
-
-msgctxt "#91485"
-msgid "Source: %s"
-msgstr "当前来源：%s"
-
-msgctxt "#91486"
-msgid "No works in this scope; adjust or clear filters to view current source."
-msgstr "此范围暂无作品；可调整筛选，或清除筛选后查看当前来源。"
-
-msgctxt "#91487"
-msgid "Library · Page %d"
-msgstr "作品 · 第 %d 页"
-
-msgctxt "#91488"
-msgid "No records on this page. Active scans show committed items only."
-msgstr "此页暂无记录。扫描未完成时仅显示已提交部分。"
-
-msgctxt "#91489"
-msgid "State loaded · Page %d. Closing browser does not cancel background jobs."
-msgstr "已读取当前状态 · 第 %d 页。关闭浏览器不会取消后台任务。"
-
-msgctxt "#91490"
-msgid "Queue cleared; preview again after selecting items. Committed receipts kept."
-msgstr "本批已清空，重新选择后请重新预览。已提交回执仍保留。"
-
-msgctxt "#91491"
-msgid "Review all %d previewed items (%d batches). Saved batches do not auto-rollback on later conflicts."
-msgstr "请核对全部 %d 项预览，将分 %d 批保存。已保存批次不会因后续冲突自动回滚。"
-
-msgctxt "#91492"
-msgid "Batch contains conflicts or invalid items; refresh and reselect."
-msgstr "本轮包含冲突或无效条目，请刷新后重新选择。"
-
-msgctxt "#91493"
-msgid "Submission Receipt"
-msgstr "提交回执"
-
-msgctxt "#91494"
-msgid "Continue Organizing Series"
-msgstr "继续整理本剧"
-
-msgctxt "#91495"
-msgid "Batch saved. Refresh to read new revisions."
-msgstr "本批已保存。刷新可读取新修订。"
-
-msgctxt "#91496"
-msgid "Some items were not saved; check item results and refresh."
-msgstr "本批部分修改未保存，请查看逐项结果并刷新。"
-
-msgctxt "#91497"
-msgid "Some outcomes still pending; known receipts kept."
-msgstr "本批仍有提交结果待核对，已知回执已保留。"
-
-msgctxt "#91498"
-msgid "Saved %d/%d, pending %d, unsaved %d, unstarted %d%s"
-msgstr "已保存 %d/%d，待核对 %d，未保存 %d，未开始 %d%s"
 
 msgctxt "#91499"
 msgid "TV confirmed session ended; background jobs unchanged."
@@ -7402,10 +6874,6 @@ msgstr "没有匹配的作品"
 msgctxt "#92009"
 msgid "No titles indexed yet"
 msgstr "片库还没有收录作品"
-
-msgctxt "#92070"
-msgid "Automatic match"
-msgstr "自动匹配"
 
 msgctxt "#92071"
 msgid "Organize library"

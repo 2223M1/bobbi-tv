@@ -12,7 +12,8 @@ test('a refreshed old session cannot replay or offer browser playback controls',
       '/manage/api/pair':()=>response(stale), '/manage/api/session':()=>response(stale),
     }});
     await ui.click('refresh');
-    assert.ok(calls(ui, 'catalog_query').length);
+    assert.equal(calls(ui, 'catalog_query').length, 0);
+    assert.ok(ui.element('workspace').classList.contains('hidden'));
     assert.equal(ui.requests.some(r=>r.body.action?.startsWith('playback_')), false);
     assert.doesNotMatch(ui.text('rows'), /user_stop|b{32}|正在播放/);
   }

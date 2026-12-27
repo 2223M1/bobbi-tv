@@ -431,28 +431,18 @@ def test_jellyfin_emby_registry_index_range_and_history_vertical(provider, tmp_p
         pans.close()
 
 
-def test_phone_full_server_scope_is_revoked_before_business_after_revision(tmp_path, server):
-    from test_ce2097_phone_management import load, pair, invoke
-    phone_module = load('server_phone_fixture','lib/services/phone_management.py')
-    calls = []
-    def rpc(action,body,**kw):
-        calls.append((action,deepcopy(body)))
-        return server.pans.status() if action == 'pan_status' else dict(items=[],next_offset=None)
-    manager = phone_module.PhoneManagement(server.expected,'http://127.0.0.1:8081',rpc=rpc)
-    state = SimpleNamespace(manager=manager,module=phone_module,
-        headers={'Host':'127.0.0.1:8081','Origin':'http://127.0.0.1:8081'})
-    pair(state)
-    invoke(state)
-    assert next(body['expected'] for action,body in calls if action == 'catalog_items') == server.expected
-    original,_ = source(tmp_path,server.expected)
-    store = Registry(tmp_path/'libraries.sqlite3')
-    store.save(replace(original,name='B'))
-    store.save(original)
-    store.close()
-    calls.clear()
-    with pytest.raises(phone_module.PhoneError,match='ACCOUNT_OR_SERVICE_CHANGED'):
-        invoke(state)
-    assert manager.closed and all(action == 'pan_status' for action,_ in calls)
+def test_live_and_stale_server_identities_cannot_authorize_web_access(tmp_path, server):
+    from test_ce2097_phone_management import load
+    phone = load('server_phone_fixture','lib/services/phone_management.py')
+    original, _ = source(tmp_path, server.expected)
+    with closing(Registry(tmp_path/'libraries.sqlite3')) as store:
+        store.save(replace(original, name='B'))
+        store.save(original)
+    current = server.accounts.snapshot('plex')
+    assert current != server.expected
+    for identity in (current, server.expected):
+        with pytest.raises(phone.PhoneError, match='ACTION_FORBIDDEN'):
+            phone.PhoneManagement(identity, 'http://127.0.0.1:8081', scopes={'catalog_read'})
 
 
 @pytest.mark.parametrize('phase', ['selected', 'registered', 'playing'])

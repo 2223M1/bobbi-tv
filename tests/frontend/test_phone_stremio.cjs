@@ -18,7 +18,7 @@ test('the file-only grant rejects old address files and posts no source text', a
     '/manage/api/pair':()=>response({csrf:'upload', scopes:['source_import']}),
     source_import_status:()=>response({state:'idle'}),
   }});
-  for(const id of ['libraryTabs','pageNavigation','filters','batch'])assert.ok(ui.element(id).classList.contains('hidden'));
+  for(const id of ['libraryTabs','pageNavigation','filters','batch'])assert.equal(ui.has(id), false);
   const card=ui.element('rows').children[0];
   const labels=card.children.filter(c=>c.tag==='label');
   assert.equal(labels.length,1);

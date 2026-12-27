@@ -1,23 +1,22 @@
-"""Run the shipped browser script's event-level lifecycle regression suite."""
+"""The entire browser bundle may access only the active transfer and its session."""
 from pathlib import Path
-import os
-import shutil
-import subprocess
-import sys
+import re
 
-import pytest
+from test_ce2097_phone_management import RETIRED, load
 
 
-def test_browser_batch_lifecycle():
-    node = shutil.which('node')
-    if node is None:
-        pytest.skip('Node.js is required for the browser event regression suite')
-    root = Path(__file__).resolve().parents[1]
-    env = dict(os.environ, BOBBI_TEST_PYTHON=sys.executable)
-    result = subprocess.run([node, '--test', str(root / 'tests/frontend/test_catalog_batch_lifecycle.cjs'),
-                             str(root / 'tests/frontend/test_catalog_phone_contract.cjs'),
-                             str(root / 'tests/frontend/test_phone_playback.cjs'),
-                             str(root / 'tests/frontend/test_phone_supplements.cjs'),
-                             str(root / 'tests/frontend/test_phone_stremio.cjs')],
-                            cwd=root, env=env, text=True, encoding='utf-8', capture_output=True, timeout=45)
-    assert result.returncode == 0, result.stdout + result.stderr
+def test_browser_functions_and_server_permissions_agree():
+    web = Path(__file__).resolve().parents[1]/'addons/plugin.video.bobbi/resources/web'
+    phone = load('upload_gate', 'lib/services/phone_management.py')
+    js = (web/'manage.js').read_text('utf8')
+    html = (web/'manage.html').read_text('utf8')
+    assert not any(action in js for action in RETIRED)
+    assert not any(action in html for action in ('libraryTabs', 'historyTab', 'batchPreview', 'jobCapsule'))
+    calls = re.findall(r"rpc\('([a-z_]+)'", js)
+    assert len(re.findall(r'\brpc\(', js)) == len(calls)
+    assert set(calls) == set(phone.ACTION_SCOPE) == {
+        kind + '_' + verb for kind in ('source_import', 'subtitle_upload')
+        for verb in ('begin', 'chunk', 'commit', 'cancel', 'status')}
+    assert not re.search(r'\b(?:localStorage|sessionStorage|innerHTML|XMLHttpRequest|WebSocket|eval)\b', js)
+    assert not re.search(r'https?://', html)
+    assert set(re.findall(r"byId\('([^']+)'\)", js)) <= set(re.findall(r'id="([^"]+)"', html))

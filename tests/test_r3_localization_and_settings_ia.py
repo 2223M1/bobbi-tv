@@ -234,7 +234,7 @@ def test_cinema_context_labels_removed_and_live_zh_en_zh_roundtrip(monkeypatch, 
     spec.loader.exec_module(kodi_utils)
 
     from bobbi_platform import account_dialog, i18n, onboarding
-    from lib.services.phone_management import MAX_REPLY, PhoneManagement, SCOPES, encode
+    from lib.services.phone_management import MAX_REPLY, PhoneManagement, SOURCE_IMPORT_SCOPES, encode
 
     # Verify all 10 former _CINEMA_CONTEXT_LABELS IDs under skin.bobbi.cinema in ZH -> EN -> ZH
     ten_ids = (90049, 90115, 90755, 90733, 90050, 90051, 90081, 90116, 90205, 90672)
@@ -249,22 +249,10 @@ def test_cinema_context_labels_removed_and_live_zh_en_zh_roundtrip(monkeypatch, 
     assert "扫码后在手机确认" in win_zh.message
 
     # Pair a live PhoneManagement session while TV is in ZH
-    account_scope = {"provider": "115", "authenticated": True, "account_id": "115:" + "a" * 64, "epoch": 4}
-    host_calls = []
-
-    def fake_rpc(action, args, timeout=3):
-        host_calls.append((action, args))
-        if action == "pan_status":
-            return {"providers": [{"provider": "115", "account": dict(account_scope)}]}
-        if action == "catalog_preview":
-            return {"items": [{"status": "ready", "before": None, "after": {"kind": "custom"}}]}
-        return {"items": []}
-
+    from bobbi_platform.paths import ProfileBinding
     manager = PhoneManagement(
-        account_scope,
-        "http://192.168.1.50:8081",
-        rpc=fake_rpc,
-        scopes=SCOPES,
+        {"local_scope": "source_import"}, "http://192.168.1.50:8081",
+        scopes=SOURCE_IMPORT_SCOPES, profile_binding=ProfileBinding(lambda addon: tmp_path / addon),
     )
     pair_code = manager.pairing_url.split("#", 1)[1]
     base_headers = {"Host": "192.168.1.50:8081", "Origin": "http://192.168.1.50:8081"}
@@ -275,18 +263,16 @@ def test_cinema_context_labels_removed_and_live_zh_en_zh_roundtrip(monkeypatch, 
     )
     # Browser Accept-Language: en-US MUST NOT switch TV locale from zh-CN!
     assert pair_res["locale"] == "zh-CN"
-    assert pair_res["ui_strings"]["91303"] == "作品整理"
+    assert pair_res["ui_strings"]["91479"] == "发送到电视"
     assert len(encode(pair_res)) <= MAX_REPLY
 
     cookie_kv = cookie_hdr.split(";", 1)[0]
     csrf = pair_res["csrf"]
     auth_headers = {**base_headers, "Cookie": cookie_kv, "X-Bobbi-CSRF": csrf}
 
-    # Record a preview digest before switching language
-    cmd = [{"file_id": "a" * 64, "expected_revision": 1, "action": "ignore", "mapping": None}]
-    manager.handle("/manage/api", auth_headers, json.dumps({"action": "catalog_preview", "params": {"commands": cmd}}).encode("utf-8"))
-    assert len(manager.previews) == 1
-    saved_previews = dict(manager.previews)
+    request = json.dumps({"action": "source_import_status", "params": {}}).encode("utf-8")
+    saved_state = manager.handle("/manage/api", auth_headers, request)
+    assert saved_state[0]["state"] == "idle"
 
     # Switch TV language live to English (en_gb) WITHOUT reloading any Python module or restarting PhoneManagement!
     en_po = _parse_po_strict(BOBBI / "resources/language/English/strings.po")
@@ -311,9 +297,9 @@ def test_cinema_context_labels_removed_and_live_zh_en_zh_roundtrip(monkeypatch, 
     )
     # Browser Accept-Language: zh-CN MUST NOT override English TV locale!
     assert sess_en["locale"] == "en-GB"
-    assert sess_en["ui_strings"]["91303"] == "Organize Works"
+    assert sess_en["ui_strings"]["91479"] == "Send to TV"
     assert sess_en["csrf"] == csrf
-    assert manager.previews == saved_previews
+    assert manager.handle("/manage/api", auth_headers, request) == saved_state
     assert len(encode(sess_en)) <= MAX_REPLY
 
     # Round-trip back to Chinese (zh_cn)
@@ -321,9 +307,9 @@ def test_cinema_context_labels_removed_and_live_zh_en_zh_roundtrip(monkeypatch, 
     assert kodi_utils.translation(90049) == "重新查找片源"
     sess_zh2, _ = manager.handle("/manage/api/session", {**base_headers, "Cookie": cookie_kv}, b"{}")
     assert sess_zh2["locale"] == "zh-CN"
-    assert sess_zh2["ui_strings"]["91303"] == "作品整理"
+    assert sess_zh2["ui_strings"]["91479"] == "发送到电视"
     assert sess_zh2["csrf"] == csrf
-    assert manager.previews == saved_previews
+    assert manager.handle("/manage/api", auth_headers, request) == saved_state
 
 
 def test_manage_js_uses_single_authoritative_po_source():
@@ -332,7 +318,8 @@ def test_manage_js_uses_single_authoritative_po_source():
     js = (BOBBI / "resources/web/manage.js").read_text(encoding="utf-8")
     matches = list(re.finditer(r"\bt\(\s*(91\d{3})\s*,\s*'((?:[^'\\]|\\.)*)'", js))
     matches += list(re.finditer(r"\[\s*'[^']*'\s*,\s*(91\d{3})\s*,\s*'((?:[^'\\]|\\.)*)'\s*\]", js))
-    assert len(matches) >= 120
+    from lib.services.phone_l10n import _wanted_ids
+    assert {int(m[1]) for m in matches} == set(_wanted_ids())
     for m in matches:
         code = int(m.group(1))
         js_zh = m.group(2).replace("\\n", "\n").replace("\\'", "'")

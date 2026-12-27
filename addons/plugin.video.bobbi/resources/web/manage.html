@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <title>波比 TV · 片库整理</title>
+  <title>波比 TV</title>
   <style>
   :root {
     color-scheme: dark;
@@ -54,23 +54,18 @@
     padding: clamp(1.5rem, 5vw, 3.5rem) var(--gutter) 3rem;
     overflow-wrap: anywhere;
   }
-  h1, h2, h3, p, pre { margin: 0; }
+  h1, h2, h3, p { margin: 0; }
   h1, h2, h3 { line-height: 1.28; font-weight: 650; text-wrap: pretty; }
   h1 { font-size: clamp(1.75rem, 4.5vw, 2.5rem); letter-spacing: -.025em; }
   h2 { font-size: clamp(1.1875rem, 2vw, 1.375rem); letter-spacing: -.015em; }
   h3 { font-size: 1.0625rem; }
   p { color: var(--muted); }
   small, .muted { display: block; font-size: .9375rem; color: var(--muted); }
-  pre, #status, #planStatus { white-space: pre-wrap; }
-  #status, #planStatus, #jobCapsule { font-variant-numeric: tabular-nums; }
-  a { color: var(--accent); }
-  strong { font-weight: 600; color: var(--text); }
-  img { max-width: 100%; height: auto; border-radius: .5rem; }
+  #status { white-space: pre-wrap; font-weight: 500; font-variant-numeric: tabular-nums; }
   .error { color: var(--danger); }
   .hidden { display: none !important; }
 
-  /* Keep native controls for the file picker, selection menus and player. */
-  button, input, select, summary {
+  button, input, summary {
     max-width: 100%;
     min-height: max(44px, 2.875rem);
     margin: 0;
@@ -82,15 +77,14 @@
     color: var(--text);
     scroll-margin-block: 1rem;
   }
-  input, select {
+  input {
     width: 100%;
     background: var(--field);
     border-color: var(--edge);
     font-size: max(16px, 1rem);
     font-weight: 400;
   }
-  input::placeholder { color: var(--muted); opacity: 1; }
-  input[type="range"], input[type="file"] {
+  input[type="file"] {
     padding: 0;
     background: transparent;
     border: 0;
@@ -106,21 +100,6 @@
     font: inherit;
     cursor: pointer;
   }
-  input[type="checkbox"] {
-    width: 1.375rem;
-    height: 1.375rem;
-    min-height: 0;
-    margin-left: .75rem;
-    vertical-align: middle;
-  }
-  label { display: block; min-height: 44px; font-weight: 500; }
-  label > :not([type="checkbox"]) { display: block; margin-top: .5rem; }
-  label:has(input[type="checkbox"]) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    cursor: pointer;
-  }
   button, summary { cursor: pointer; font-weight: 550; touch-action: manipulation; }
   button { min-width: min(44px, 100%); background: var(--control); white-space: normal; overflow-wrap: anywhere; }
   button.primary { background: var(--text); color: var(--page); }
@@ -129,11 +108,8 @@
   details { border-top: 1px solid var(--line); padding-top: .375rem; }
   details[open] > * + * { margin-top: .875rem; }
 
-  /* The workspace and its tabs can be removed independently by the TV. */
   #pageIntro { max-width: 72ch; margin-block: .625rem 1.25rem; }
-  #status { font-weight: 500; }
   #status.error { border-inline-start: 3px solid; padding-inline-start: .75rem; }
-  #jobCapsule { margin-top: .375rem; }
   #pageFooter { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
   .toolbar {
     display: flex;
@@ -144,61 +120,27 @@
     padding-top: 1.25rem;
     border-top: 1px solid var(--line);
   }
-  nav, .row, .session, .card, .card > section, #groupRows {
+  .row, .session, .card {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--gap);
   }
-  nav { flex: 1 1 30rem; }
-  nav button { flex: 1 1 8rem; padding-inline: .625rem; align-self: stretch; }
   .session { margin-left: auto; }
-  .session button, .filter-tools button { color: var(--accent); background: transparent; }
+  .session button { color: var(--accent); background: transparent; }
   #revoke:enabled { color: var(--danger); }
-  #filters, .card {
+  .card {
     background: var(--surface);
     padding: var(--inset);
     border-radius: 1.25rem;
   }
-  #filters { margin-bottom: 1.5rem; }
-  .search, .criteria, .batch-actions {
-    display: grid;
-    gap: var(--gap);
-  }
-  .search { grid-template-columns: minmax(0, 1fr) auto; }
-  #filters details { margin-top: .75rem; }
-  html:lang(en) #filters [lang="zh-CN"], html:lang(zh) #filters [lang="en-GB"] { display: none; }
-  .criteria { margin-block: var(--gap); grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
-  :lang(zh) .criteria { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.75rem), 1fr)); }
-  .filter-tools { gap: .25rem .5rem; }
-  .filter-tools button { padding-inline: .375rem; font-size: .9375rem; }
-  #back:disabled { display: none; }
-  #scopeStatus:not(:empty) { margin-top: .625rem; }
-  .paging { justify-content: center; margin-top: 1rem; }
-  .paging button { flex: 0 1 11rem; }
-  .paging:has(#previous:disabled + #next:disabled) { display: none; }
-
-  /* Dynamic cards include controls interspersed with headings and receipts. */
-  #rows, #editorRows, #batchPreview, #receipts, #previewRows, #queue {
+  #rows {
     display: grid;
     gap: .875rem;
   }
-  .card > :not(button, img), .card > section > :not(button, img), #groupRows > :not(button) { flex: 1 1 100%; }
-  .card :is(p, small, section, div):empty:not([aria-live], [role]), #groupRows:empty { display: none; }
-  .card .card { background: var(--field); border-radius: .875rem; padding: 1rem; }
-  .card > section:not(:empty), .card > h3:not(:first-child) {
-    border-top: 1px solid var(--line);
-    padding-top: 1rem;
-    margin-top: .375rem;
-  }
-  #rows > p { padding-block: 1.5rem; text-align: center; }
-  #groupRows:not(:empty), #batch { margin-top: 1.5rem; }
-  #queue > p, #planStatus { color: var(--text); }
-  #queue:not(:empty), #planStatus:not(:empty) { border-top: 1px solid var(--line); padding-top: .875rem; }
-  .batch-actions { grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
+  .card > :not(button) { flex: 1 1 100%; }
+  .card :is(p, small, section, div):empty:not([aria-live], [role]) { display: none; }
   @media (min-width: 48rem) {
-    #filters:not(.hidden) + #rows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    #rows > :only-child { grid-column: 1 / -1; }
     #rows > .card { align-content: flex-start; }
   }
   @media (max-width: 34rem) {
@@ -206,22 +148,10 @@
     h1 { font-size: clamp(1.5rem, 6.75vw, 1.75rem); }
     #pageIntro { font-size: .9375rem; margin-block: .5rem .875rem; }
     .toolbar { margin-block: .875rem; padding-top: .875rem; gap: .375rem; }
-    nav { gap: .5rem; }
-    #filters { margin-bottom: .875rem; }
-    #filters details { padding-top: 0; margin-top: .625rem; }
-    #scopeStatus:not(:empty) { margin-top: .25rem; }
-    .session, .filter-tools { width: 100%; justify-content: space-between; }
-    .row:not(.filter-tools) > button { flex: 1 1 7rem; align-self: stretch; }
-    .filter-tools button { padding-inline: .25rem; }
-    .card > button { flex: 1 1 7rem; align-self: stretch; }
-    .card .card { padding: .875rem; }
+    .session { width: 100%; justify-content: space-between; }
+    .row > button, .card > button { flex: 1 1 7rem; align-self: stretch; }
   }
-  @media (max-width: 22rem) {
-    .search { gap: .375rem; }
-    .search > * { padding-inline: .5rem; }
-  }
-
-  :is(button, input, select):disabled {
+  :is(button, input):disabled {
     background: var(--surface);
     border-color: var(--line);
     color: var(--disabled);
@@ -238,104 +168,26 @@
   }
   @media (forced-colors: active) {
     :focus-visible { outline-color: Highlight; }
-    button, input, select { border-color: ButtonText; }
+    button, input { border-color: ButtonText; }
   }
   </style>
   <script src="/manage.js" defer></script>
 </head>
 <body>
   <header>
-    <h1 id="pageTitle">波比 TV · 片库整理</h1>
-    <p id="pageIntro">片库整理只修改本机描述，云端文件保持原样。关闭电视上的二维码即撤销授权。</p>
+    <h1 id="pageTitle">波比 TV</h1>
+    <p id="pageIntro"></p>
     <div id="status" role="status">正在连接电视…</div>
   </header>
   <main id="workspace" class="hidden">
-    <div id="jobCapsule" class="muted hidden" role="status" aria-live="polite"></div>
     <div class="toolbar">
-      <nav id="libraryTabs">
-        <button id="itemsTab">作品整理</button>
-        <button id="sourcesTab">来源</button>
-        <button id="jobsTab">后台任务</button>
-        <button id="historyTab">继续观看</button>
-      </nav>
       <div class="session">
         <button id="refresh">刷新</button>
         <button id="revoke">结束授权</button>
       </div>
     </div>
-    <div id="filters" role="search">
-      <div class="search">
-        <input id="keyword" maxlength="160" placeholder="片名、文件或备注" aria-label="作品关键词">
-        <button id="search" class="primary">搜索</button>
-      </div>
-      <details>
-        <summary>
-          <span lang="zh-CN">筛选与排序</span>
-          <span lang="en-GB">Filters and sorting</span>
-        </summary>
-        <div class="criteria">
-          <select id="mediaKind" aria-label="作品类型">
-            <option value="">全部类型</option>
-            <option value="movie">电影</option>
-            <option value="tv">剧集</option>
-            <option value="unknown">未分类</option>
-          </select>
-          <select id="state" aria-label="整理状态">
-            <option value="">全部状态</option>
-            <option value="unmatched">待匹配</option>
-            <option value="ambiguous">身份不明确</option>
-            <option value="proposed">文件名建议</option>
-            <option value="auto_matched">自动匹配</option>
-            <option value="confirmed">人工确认</option>
-            <option value="ignored">已忽略</option>
-          </select>
-          <select id="availability" aria-label="来源状态">
-            <option value="">全部来源状态</option>
-            <option value="observed_present">已收录</option>
-            <option value="observed_absent">来源未发现此文件</option>
-            <option value="source_unavailable">来源暂不可用</option>
-            <option value="unverified">需重新扫描</option>
-          </select>
-          <select id="sort" aria-label="排序">
-            <option value="name">按名称</option>
-            <option value="recent_added">最近添加</option>
-            <option value="recent_edited">最近整理</option>
-          </select>
-        </div>
-        <div class="row filter-tools">
-          <button id="clearFilters">清除筛选（保留当前来源）</button>
-          <button id="clearSource">当前授权全部来源</button>
-        </div>
-      </details>
-      <button id="back" disabled>返回作品</button>
-      <small id="scopeStatus" aria-live="polite"></small>
-    </div>
     <section id="rows" aria-live="polite"></section>
-    <div id="pageNavigation" class="row paging">
-      <button id="previous">上一页</button>
-      <button id="next">下一页</button>
-    </div>
-    <section id="editorRows" class="hidden" aria-live="polite"></section>
-    <section id="groupRows"></section>
-    <section id="batch" class="card" aria-labelledby="batchHeading">
-      <h2 id="batchHeading">待提交修改（每轮最多 100 项，每批最多 5 项）</h2>
-      <p id="batchIntro" class="muted">先逐项预览，再确认分批提交。版本冲突不会自动覆盖。断网不代表未保存，请核对原提交；结束授权不会撤回已发修改。当前页面保留最近 20 批回执。</p>
-      <div id="queue"></div>
-      <div id="planStatus" role="status"></div>
-      <div class="batch-actions">
-        <button id="preview">预览全部修改</button>
-        <button id="apply" class="primary" disabled>确认 / 继续分批提交</button>
-        <button id="clear">清空本轮编辑</button>
-        <button id="cancelPlan" disabled>停止后续批次</button>
-        <button id="retry" disabled>核对原提交</button>
-        <button id="reviewAgain" disabled>读取当前修订重新核对</button>
-      </div>
-      <div id="previewRows">
-        <div id="batchPreview"></div>
-        <div id="receipts" aria-live="polite"></div>
-      </div>
-    </section>
   </main>
-  <p id="pageFooter" class="muted">授权过期或切换账号后，请在电视上重新扫码。控制播放请使用 Yatse 或 Kodi 官方遥控器。</p>
+  <p id="pageFooter" class="muted"></p>
 </body>
 </html>

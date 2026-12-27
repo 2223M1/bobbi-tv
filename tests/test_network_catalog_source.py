@@ -317,33 +317,19 @@ def test_network_handoff_checks_first_frame_without_exposing_credentials_or_titl
     assert not mounted_ui.history
 
 
-def test_phone_network_grant_is_single_scope_and_credentials_revoke_it(phone, network):
+def test_network_sources_cannot_grant_web_credentials_even_before_rotation(phone, network):
     scan(network)
     expected = dispatch(network, 'scope')
-    calls = []
-    def rpc(action, body, **kwargs):
-        calls.append((action, deepcopy(body)))
-        return network[0].dispatch(action, body)
-    phone.manager = phone.module.PhoneManagement(expected, 'http://127.0.0.1:8081', rpc=rpc, clock=lambda: phone.now)
     pair(phone)
-    page = invoke(phone, 'catalog_query', dict(query=dict(view='files')))
-    assert page['items'] and 'secret-password' not in repr(page)
-    assert phone.manager._session_description()['catalog_kind'] == 'network'
-    for action, body in calls:
-        if action not in ('catalog_network_scope', 'catalog_network_sources'):
-            assert body['generation'] == expected['generation']
-    for action, args in [('catalog_history', {}), ('catalog_query', {'query': {'source_id': 'f' * 32}})]:
+    for _ in range(2):
         with pytest.raises(phone.module.PhoneError, match='ACTION_FORBIDDEN'):
-            invoke(phone, action, args)
-    with pytest.raises(phone.module.PhoneError, match='ACTION_FORBIDDEN'):
-        phone.module.PhoneManagement(expected, 'http://127.0.0.1:8081', rpc=rpc,
-            scopes=phone.module.SCOPES | {'playback_read', 'playback_control'})
-    store = Registry(network[0].root / 'libraries.sqlite3')
-    store.save(replace(network[1], password='new-password'))
-    store.close()
-    with pytest.raises(phone.module.PhoneError, match='ACCOUNT_OR_SERVICE_CHANGED'):
-        invoke(phone, 'catalog_query', dict(query={}))
-    assert phone.manager.revoked.is_set()
+            phone.module.PhoneManagement(expected, phone.manager.origin, scopes={'catalog_read'})
+        with pytest.raises(phone.module.PhoneError, match='ACTION_FORBIDDEN'):
+            invoke(phone, 'catalog_query', dict(query={'source_id': expected['source_id']}))
+        store = Registry(network[0].root / 'libraries.sqlite3')
+        store.save(replace(network[1], password='new-password'))
+        store.close()
+    assert not phone.calls
 
 
 def test_network_transport_never_runs_under_catalog_or_registry_publication_lock(network):
