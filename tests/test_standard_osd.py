@@ -54,7 +54,9 @@ def pad(product, monkeypatch):
         sub=0, audio=0, choices=[], dialog=SimpleNamespace(), gui=current_thread())
     p.host.check_profile = lambda: view.profile
     p.host.owner_work_pending = lambda: view.pending
-    p.host.wait_for_work = lambda monitor: monitor.waitForAbort(.1)
+    p.host._owner_wake = Event()
+    p.host.wake_owner = p.host._owner_wake.set
+    p.host.wait_for_work = lambda monitor, pending: monitor.waitForAbort(.1)
     p.host.source_streams = SimpleNamespace(revoke=view.revoked.append)
     p.host.root = Path('profile')
     p.host.dispatch = lambda *a: pytest.fail('Opening an OSD must never contact the server')
@@ -556,7 +558,7 @@ def test_quick_close_and_reopen_recovers_without_a_script_or_previous_selection(
     pad.props.pop(K.STREAM_PANEL)
     pad.active.clear()
     pad.notify('Other.BobbiCloseTracks')
-    assert pad.osd.awake_until == 0
+    assert not pad.osd._pending()
     assert K.STREAM_VIEW not in pad.props
     assert not pad.actions
 
@@ -683,26 +685,42 @@ def test_switch_does_not_inherit_missing_server_baseline(versions):
     assert 'initial_ticks' not in meta and 'initial_played' not in meta
 
 
-def test_remote_input_is_pumped_inside_one_existing_host_interval(pad, monkeypatch):
-    from lib.services import standard_osd
-    clock = [0.]
-    monkeypatch.setattr(standard_osd, 'time', SimpleNamespace(monotonic=lambda: clock[0]))
+def test_wait_uses_host_event_and_loses_no_tap_before_or_during_wait(pad):
+    from bobbi_platform.host import Host
+    from threading import Thread
+
+    host = pad.actor.host
+    host.wait_for_work = Host.wait_for_work.__get__(host)
     token = pad.open()
-    times = []
-    def interval(delay):
-        times.append(delay)
-        clock[0] += delay
-        if len(times) == 1:
-            pad.osd.notify('bobbi.osd', 'Other.BobbiTap.seek_back.' + token)
-        elif len(times) == 2:
-            assert pad.actions == [('Player.Seek', dict(playerid=1, value={'seconds': -10}))]
-        return False
-    pad.osd.monitor.waitForAbort = interval
-    assert pad.osd.wait() is False
-    assert sum(times) == pytest.approx(.1) and max(times) <= .016
-    pad.active.clear()
-    pad.notify('Other.BobbiHide')
-    assert pad.osd.wait() is False and times[-1] == .1
+    entered, armed = Event(), Event()
+    waits = []
+    class Probe:
+        def clear(self):
+            armed.clear()
+        def set(self):
+            armed.set()
+        def wait(self, timeout):
+            waits.append(timeout)
+            entered.set()
+            assert armed.wait(2)
+
+    host._owner_wake = Probe()
+    host.wake_owner = Host.wake_owner.__get__(host)
+    def send():
+        pad.osd.notify('bobbi.osd', 'Other.BobbiTap.seek_back.' + token)
+    send()
+    assert not pad.osd.wait() and not waits
+    pad.osd.process()
+    writer = Thread(target=lambda: entered.wait(2) and send())
+    writer.start()
+    try:
+        assert not pad.osd.wait() and waits == [.099]
+        pad.osd.process()
+        assert pad.actions == [('Player.Seek', dict(playerid=1, value={'seconds': -10}))] * 2
+        assert pad.waits == [.001, .001]
+    finally:
+        entered.set()
+        writer.join(2)
 
 
 def test_external_video_allows_native_taps_but_cannot_borrow_a_servers_versions(pad):
@@ -789,22 +807,17 @@ def test_file_changes_between_stock_player_and_table_cannot_offer_a_pick(pad):
     assert pad.props[K.FAILED_STREAM_PANEL] == token and not pad.actions
 
 
-def test_first_key_during_video_pumps_callbacks_but_returns_to_idle_after_stop(pad, monkeypatch):
-    from lib.services import standard_osd
-    clock = [0.]
-    monkeypatch.setattr(standard_osd, 'time', SimpleNamespace(monotonic=lambda: clock[0]))
-    waits = []
-    def interval(t):
-        waits.append(t)
-        clock[0] += t
-        return False
-    pad.osd.monitor.waitForAbort = interval
+def test_idle_video_adds_no_wait_subdivisions_or_kodi_reads(pad):
     pad.notify('Player.OnAVStart', 'xbmc')
-    assert not pad.osd.wait() and max(waits) <= .04
-    assert sum(waits) == pytest.approx(.1)
-    assert not pad.reads and not pad.actions
+    assert pad.actor.host._owner_wake.is_set()
+    pad.actor.host._owner_wake.clear()
+    for _ in range(20):
+        assert not pad.osd.wait()
+    assert pad.waits == [.1] * 20 and not pad.reads and not pad.actions
+    assert not pad.actor.host._owner_wake.is_set()
     pad.notify('Player.OnStop', 'xbmc')
-    assert not pad.osd.wait() and waits[-1] == .1
+    assert pad.actor.host._owner_wake.is_set()
+    assert not pad.osd.wait() and pad.waits[-1] == .1
 
 
 def test_managed_osd_uses_existing_monitor_and_unregisters_before_its_visit_ends(pad, monkeypatch):

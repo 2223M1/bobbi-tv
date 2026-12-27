@@ -11,6 +11,27 @@ from types import MappingProxyType
 SEEK_SECONDS = MappingProxyType({'seek_back': -10, 'step_forward': 10, 'seek_forward': 30})
 
 
+def transport(action, kodi, send):
+    """Route a native transport key after its caller admits this exact video."""
+    if action == 'stop':
+        send('Stop')
+    elif action in ('toggle_pause', 'resume'):
+        resume = kodi.getCondVisibility('Player.Paused | Player.Forwarding | Player.Rewinding')
+        if resume or action == 'toggle_pause':
+            send('PlayPause', play=resume)
+    elif action in SEEK_SECONDS:
+        send('Seek', value={'seconds': SEEK_SECONDS[action]})
+    else:
+        return False
+    return True
+
+
+def numeric_target(dialog):
+    seconds = dialog.numeric(0, _tr(91210, '跳转到第几秒'))
+    if seconds and seconds.isascii() and seconds.isdecimal() and len(seconds) <= 6:
+        return int(seconds) * 1000
+
+
 def seek_value(ms):
     total, millis = divmod(ms, 1000)
     return {'time': {'hours': total // 3600, 'minutes': total // 60 % 60,
@@ -118,25 +139,19 @@ def run(bobbi_osd):
         if bobbi_osd == 'confirm_stop' and not _confirm(xbmc, Dialog()):
             return
         if bobbi_osd == 'seek':
-            seconds = Dialog().numeric(0, _tr(91210, '跳转到第几秒'))
-            if not seconds:
+            target = numeric_target(Dialog())
+            if target is None:
                 return
-            if not seconds.isascii() or not seconds.isdecimal() or len(seconds) > 6:
-                return _notice('rejected')
         if before != capture() or not binding.is_current():
             return _notice('rejected')
 
-        if bobbi_osd in ('confirm_stop', 'stop'):
-            return rpc('Player.Stop', dict(playerid=player_id))
-        if bobbi_osd in ('toggle_pause', 'resume'):
-            resume = xbmc.getCondVisibility('Player.Paused | Player.Forwarding | Player.Rewinding')
-            if resume or bobbi_osd == 'toggle_pause':
-                return rpc('Player.PlayPause', dict(playerid=player_id, play=resume))
+        def send(method, **params):
+            return rpc('Player.' + method, dict(playerid=player_id, **params))
+
+        if transport('stop' if bobbi_osd == 'confirm_stop' else bobbi_osd, xbmc, send):
             return
         if bobbi_osd == 'seek':
-            return rpc('Player.Seek', dict(playerid=player_id, value=seek_value(int(seconds) * 1000)))
-        if bobbi_osd in SEEK_SECONDS:
-            return rpc('Player.Seek', dict(playerid=player_id, value={'seconds': SEEK_SECONDS[bobbi_osd]}))
+            return send('Seek', value=seek_value(target))
         if bobbi_osd == 'chapters':
             return xbmc.executebuiltin('ActivateWindow(videobookmarks)')
         if bobbi_osd in ('chapter_previous', 'chapter_next'):
@@ -146,7 +161,7 @@ def run(bobbi_osd):
 
             def jump(ms):
                 require()
-                return rpc('Player.Seek', dict(playerid=player_id, value=seek_value(ms)))
+                return send('Seek', value=seek_value(ms))
 
             return step_chapter(bobbi_osd, xbmc.Player(), xbmc, require, jump)
         return _notice('rejected')

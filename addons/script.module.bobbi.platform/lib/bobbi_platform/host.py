@@ -717,12 +717,15 @@ class Host:
             except Exception:
                 pass
 
-    def wait_for_work(self, monitor):
+    def wake_owner(self):
+        self._owner_wake.set()
+
+    def wait_for_work(self, monitor, pending=None):
         """Wake for a local request without polling Kodi more often while idle."""
         self._owner_wake.clear()
         # A producer between clear and wait either left queued work or set
         # the event. Nobody else consumes this queue.
-        if not self.owner_work_pending() and not self.stopping.is_set():
+        if not (self.owner_work_pending() or self.stopping.is_set() or pending and pending()):
             self._owner_wake.wait(.099)
         # Kodi 21 pumps Python callbacks here. A zero timeout waits forever.
         return monitor.waitForAbort(.001)

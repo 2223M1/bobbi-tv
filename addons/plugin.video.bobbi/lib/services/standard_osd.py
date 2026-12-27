@@ -1,8 +1,8 @@
 """Stock Kodi's resident OSD. Only the playback thread sends player commands.
 
 NotifyAll carries an action and an opaque visit token, never media, indices
-from a provider, or an executable string. No background poller. While the
-viewer is using the OSD, subdivide the existing owner wait for faster input.
+from a provider, or an executable string. Input and completed dialogs share
+the Host's Event. Only the regular owner tick pumps Kodi callbacks at rest.
 """
 from collections import deque
 from copy import deepcopy
@@ -15,7 +15,7 @@ from bobbi_platform.i18n import is_english
 from bobbi_platform.osd_media import track_format, timeline
 from bobbi_platform.osd_versions import version_count
 from lib.services.osd_session import PausedChapter, Video, submit_version, observation
-from lib.services.osd_playback import SEEK_SECONDS, confirm_stop, seek_value, step_chapter
+from lib.services.osd_playback import SEEK_SECONDS, confirm_stop, numeric_target, seek_value, step_chapter, transport
 from lib.services.osd_tracks import Tracks, WINDOWS, PAGE
 
 _PUBLISHED = (Keys.VERSIONS, Keys.CHAPTERS, Keys.MARKERS, Keys.SOURCE_AUDIO, Keys.AUDIO_BADGE,
@@ -71,14 +71,12 @@ class StockOSD:
     def __init__(self, owner, monitor, window, rpc, kodi, gui):
         self.owner, self.monitor, self.window = owner, monitor, window
         self.rpc, self.kodi, self.gui, self.dialog = rpc, kodi, gui, gui.Dialog
-        self.playing = False
         self.lease = uuid4().hex
         self.events = deque()
         self.generation = 0
         self.video = self.tracks = self.worker = self.finished = None
         self.chapter = None
         self.scope = ''
-        self.awake_until = 0
         self.closed = False
 
     def start(self):
@@ -124,7 +122,6 @@ class StockOSD:
                 'Player.OnPlay', 'Player.OnResume', 'Player.OnPause', 'Player.OnStop', 'Player.OnAVStart')):
             self.chapter = None
         if sender == 'xbmc' and method in ('Player.OnAVStart', 'Player.OnStop'):
-            self.playing = method == 'Player.OnAVStart'
             self.generation += 1
             self.events.clear()
             self.events.append('retire')
@@ -134,26 +131,16 @@ class StockOSD:
         elif (sender == 'bobbi.osd' and len(method) <= 96 and method.startswith('Other.Bobbi')
               and len(self.events) < 12):
             self.events.append(method.removeprefix('Other.Bobbi'))
+        else:
+            return
+        self.owner.host.wake_owner()
 
     def wait(self):
-        """Pump only Kodi callbacks between regular 100 ms owner ticks."""
-        now = time.monotonic()
-        if now >= self.awake_until and not self.playing:
-            return self.owner.host.wait_for_work(self.monitor)
-        # The first phone key can arrive without opening VideoOSD. During
-        # playback allow one callback per 30 Hz frame, then 60 Hz while open.
-        interval = .016 if now < self.awake_until else .033
-        deadline = now + .1
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                return False
-            if self.monitor.waitForAbort(min(interval, remaining)):
-                return True
-            if self.owner.host.owner_work_pending():
-                return False
-            if self.events or self.finished:
-                self.process()
+        """Wake for local IPC, queued inputs or a completed dialog. No OSD timer."""
+        return self.owner.host.wait_for_work(self.monitor, self._pending)
+
+    def _pending(self):
+        return bool(self.events or self.finished)
 
     def process(self):
         # The regular owner tick handles this without blocking input or playback.
@@ -219,6 +206,8 @@ class StockOSD:
                     self.finished = action, None, apply
                 else:
                     self.finished = action, False, self._failed
+            finally:
+                self.owner.host.wake_owner()
 
         if action == 'versions':
             self.window.setProperty(Keys.PREPARING, 'true')
@@ -244,7 +233,6 @@ class StockOSD:
                               any('Tracks.' + kind + '.' + self.next_panel in self.events for kind in WINDOWS))
             self.video = self.tracks = None
             self.scope = ''
-            self.awake_until = 0
             self._clear(*_PUBLISHED, *_TRACK, Keys.PREPARING)
             if self._visible(1126) and not self.kodi.getCondVisibility('Player.HasAudio + !Player.HasVideo'):
                 self.kodi.executebuiltin('Dialog.Close(1126,true)')
@@ -257,7 +245,6 @@ class StockOSD:
                 self._clear(*_TRACK)
                 if method == 'Hide' or not self._visible('videoosd'):
                     self.video = None
-                    self.awake_until = 0
                     self._clear(*_PUBLISHED, Keys.PREPARING)
                 if not self.window.getProperty(Keys.NEXT_STREAM_PANEL):
                     self.next_panel = uuid4().hex
@@ -281,10 +268,6 @@ class StockOSD:
             self._pick(name, token)
         elif action == 'Tap' and self.video and token and token == self.scope:
             self._tap(name, token)
-        else:
-            return
-        if self.video:
-            self.awake_until = time.monotonic() + 8
 
     def _visible(self, window):
         # For a stock custom dialog Kodi reports 10000 + the skin ID.
@@ -384,13 +367,11 @@ class StockOSD:
             else:
                 raise ValueError('OSD_SEEK_RANGE')
 
-        if action == 'stop':
-            send('Stop')
-        elif action in ('toggle_pause', 'resume'):
-            resume = self.kodi.getCondVisibility('Player.Paused | Player.Forwarding | Player.Rewinding')
-            if resume or action == 'toggle_pause':
-                send('PlayPause', play=resume)
-        elif action in ('audio_delay', 'subtitle_delay'):
+        if action in SEEK_SECONDS and not self.kodi.getCondVisibility('Player.SeekEnabled'):
+            return
+        if transport(action, self.kodi, send):
+            return
+        if action in ('audio_delay', 'subtitle_delay'):
             require()
             self.kodi.executebuiltin(_DELAY[action.split('_')[0]])
         elif action == 'find_subtitles':
@@ -408,14 +389,8 @@ class StockOSD:
                 lambda dialog: prepare_version(self.owner.host, original, seconds, dialog, require),
                 lambda candidate: submit_version(self.owner, candidate, require), require)
         elif self.kodi.getCondVisibility('Player.SeekEnabled'):
-            if action in SEEK_SECONDS:
-                send('Seek', value={'seconds': SEEK_SECONDS[action]})
-            elif action == 'seek':
-                def numeric(dialog):
-                    seconds = dialog.numeric(0, ('跳转到第几秒', 'Jump to second')[is_english()])
-                    if seconds and seconds.isascii() and seconds.isdecimal() and len(seconds) <= 6:
-                        return int(seconds) * 1000
-                self._modal('seek', numeric, jump, require)
+            if action == 'seek':
+                self._modal('seek', numeric_target, jump, require)
             elif action in ('chapters', 'chapter_next', 'chapter_previous', 'skip_intro'):
                 rows, _, _ = timeline(data.get('_osd'), self.owner.player.getTotalTime())
                 if action == 'skip_intro':
