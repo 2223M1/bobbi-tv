@@ -164,9 +164,14 @@ def pages(host):
         host.profile, host.locale = profile, locale
         host.settings = {'jackgram_enabled': 'true' if handle == 12 else 'false'}
         rows = host.invoke(handle=handle)
-        assert rows[0] == locale + '/90006'
+        assert rows[0] == locale + '/90200' and rows[3] == locale + '/90006'
+        assert [path for path, _, folder in host.rows[:4] if folder] == [
+            'plugin://plugin.video.bobbi/?action=continue_watching_menu',
+            'plugin://plugin.video.bobbi/?action=personal_catalog&wall=1',
+            'plugin://plugin.video.bobbi.library/',
+            'plugin://plugin.video.bobbi/?action=search_menu']
         assert (locale + '/90013' in rows) == (handle == 12)
-        assert host.ended == [{'cacheToDisc': False}]
+        assert host.ended == [{'succeeded': True, 'cacheToDisc': False}]
         assert not host.imports.intersection({'requests', 'lib.api.nuvio', 'lib.api.simkl',
                                               'lib.db.cached', 'lib.domain.torrent'})
         labels = host.invoke(WALL, handle=handle, before=host.seed_wall if handle != 83 else ignore)
