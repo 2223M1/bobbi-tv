@@ -133,3 +133,63 @@ def test_only_fixed_actions_from_an_active_remote_request_can_open_a_page(remote
     remote.abort=True
     assert not remote.open('section=watch')
     assert remote.commands==[]
+
+
+@pytest.mark.parametrize('stop', ['ok', 'changed', 'aborted', 'switched_on_submit'])
+def test_files_get_directory_root_is_a_single_uncached_profile_bound_batch(tmp_path, monkeypatch, stop):
+    from fake_kodi_host import FakeKodiHost
+    folder = ROOT / 'addons/plugin.video.bobbi'
+    monkeypatch.syspath_prepend(str(folder))
+    from lib.router import addon_router, ROUTE_BY_ACTION
+
+    state = FakeKodiHost(profile=tmp_path / 'a', master=tmp_path / 'a')
+    batches, ends, categories, kinds = [], [], [], []
+
+    class Config:
+        def getAddonInfo(self, key):
+            assert key == 'path'
+            return str(folder)
+
+        def getSetting(self, key):
+            assert key.endswith('_enabled')
+            if stop == 'changed':
+                state.profile = tmp_path / 'b'
+            return 'true' if key == 'jackgram_enabled' else 'false'
+
+        def getLocalizedString(self, key):
+            return 'label_' + str(key)
+
+    def publish(handle, rows, size):
+        assert handle == 4 and len(rows) == size
+        batches.append(rows)
+        if stop == 'switched_on_submit':
+            state.profile = tmp_path / 'b'
+        return True
+
+    state.install(monkeypatch, addon=lambda _: Config(), vfs={},
+                  kodi={'getInfoLabel': lambda _: '简体中文'},
+                  plugin=dict(addDirectoryItems=publish,
+                    endOfDirectory=lambda h, **opts: ends.append((h, opts)),
+                    setPluginCategory=lambda h, value: categories.append(value),
+                    setContent=lambda h, kind: kinds.append(kind)))
+    state.aborted = stop == 'aborted'
+    monkeypatch.setattr(sys, 'argv', ['plugin://plugin.video.bobbi/', '4', ''])
+    before = set(sys.modules)
+    assert addon_router(prepare_catalog=lambda: pytest.fail('No UI mutations on Files.GetDirectory')) == (stop == 'ok')
+    assert not {'lib.db.pickle_db', 'lib.utils.views.continue_watching', 'lib.nav.catalog_menus',
+                'lib.clients.tmdb.tmdb'} & (set(sys.modules) - before)
+    assert ends == [(4, {'succeeded': stop == 'ok', 'cacheToDisc': False})]
+    assert not state.commands and not list(tmp_path.iterdir())
+    if stop in ('changed', 'aborted'):
+        assert not batches
+        return
+    assert kinds == ['videos'] and categories == ['label_90069']
+    rows, = batches
+    paths = [p for p, item, directory in rows if directory and item.title == item.label and item.offscreen]
+    assert len(set(paths)) == len(rows)
+    assert paths[:4] == ['plugin://plugin.video.bobbi/?action=continue_watching_menu',
+                         'plugin://plugin.video.bobbi/?action=personal_catalog&wall=1',
+                         'plugin://plugin.video.bobbi.library/', 'plugin://plugin.video.bobbi/?action=search_menu']
+    assert all(Path(item.art['thumb']).is_file() for _, item, _ in rows)
+    assert any('telegram_menu' in p for p in paths)
+    assert all(path == paths[2] or path.partition('action=')[2].split('&')[0] in ROUTE_BY_ACTION for path in paths)

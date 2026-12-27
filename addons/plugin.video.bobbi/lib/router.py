@@ -548,10 +548,8 @@ def addon_router(*, prepare_catalog=None):
         action = params["action"] = "bobbi_" + action[5:]
 
     if not param_string:
-        if prepare_catalog is not None:
-            prepare_catalog()
-        from lib.nav.catalog_menus import root_menu
-        return root_menu()
+        from lib.nav.plugin_root import publish
+        return publish(int(sys.argv[1]))
 
     spec = ROUTE_BY_ACTION.get(action)
     if spec is None:

@@ -8,7 +8,6 @@ from lib.utils.general.items_menus import (
     animation_items,
     anime_items,
     movie_items,
-    root_menu_items,
     trakt_movie_discovery_items,
     trakt_movie_library_items,
     trakt_tv_discovery_items,
@@ -122,12 +121,6 @@ def render_menu(items, cache=True):
         for item in items if "condition" not in item or item["condition"]()
     )
     end_of_directory(cache=cache)
-
-
-def root_menu():
-    setPluginCategory(get_addon_handle(), translation(90069))
-    render_menu(root_menu_items(), cache=False)
-    apply_section_view("view.main")
 
 
 def animation_menu(params):
