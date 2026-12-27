@@ -1,65 +1,41 @@
-# ADR-0002：深模块接缝（Deep Module Seams）与 Kodi 档案隔离策略
+# ADR-0002 · 原厂 Kodi 中的档案、播放与更新边界
 
-- **状态**：已采纳（Architecture Deepening 基线）
-- **决策范围**：`script.module.bobbi.core`、`script.module.bobbi.platform` 与 `plugin.video.bobbi` 之间的模块接口、接缝（seam）落点、Kodi 档案隔离与可测性约束
+已采纳，2026 年 12 月按 CE2256 实现修订。本文约定一次操作如何获得数据和提交权限。术语见 [领域词汇](../../GLOSSARY.md)。
 
-> 本文严格沿用统一的设计词汇（**module**、**interface**、**implementation**、**depth**、**seam**、**adapter**、**leverage**、**locality**）与产品领域词汇（[GLOSSARY.md](../../GLOSSARY.md) 中的**作品**、**片源**、**个人文件**、**来源**、**栏目**、**Kodi 档案**、**来源账号**、**播放请求**、**准备任务**、**下栏预览**、**液态玻璃**）。
+## 为什么要在交付时复核
 
-## 背景
+电视在等待用户确认、服务器回包或播放器启动时，可能已经换了 Kodi 档案、登录或影片版本。即使最后切回同一个名字，旧的请求也可能已经失效。每个入口只捕获一次档案，在交付前复查该绑定。观察到切换后，旧绑定永久失效。新操作重新取得绑定。
 
-在多轮面向 CoreELEC 21 / Kodi 21 的功能演进中，代码库曾积累出四类典型的“浅模块（shallow module）”与跨层耦合问题：
+## 各模块负责的决定
 
-1. **透传别名膨胀**：`addons/plugin.video.bobbi/` 中曾保留 62 个仅做 `sys.modules[__name__] = import_module('bobbi_core.*')` 的薄模块，它们不增加任何行为深度，反而让同一实现出现双路径导入和隐式兼容负担。
-2. **大泥球适配器混杂策略与宿主 I/O**：`emby_dynamic.py`、`search.py`、`source_select.py`、`navigation.py`、`playback_authority.py` 与 `native_player.py` 将纯业务规则（目录隔离、片源规划、卡片呈现、播放请求裁决、外部同步与连播）与 Kodi 窗体、文件句柄、线程调度揉在同一模块中，导致单点改动牵连全局，且难以脱离 Kodi 环境测试。
-3. **导入期隐式全局状态**：`lib/db/cached.py` 与 `lib/utils/general/utils.py` 曾在模块导入期即打开 SQLite/Pickle 存储并绑定固定路径，阻碍 **Kodi 档案**切换隔离与 `reuselanguageinvoker` 演进；通用存储 `PickleDatabase` 还混入了 `:playback_start` 领域清理规则。
-4. **无类型字符串散落跨模块**：`Window(10000)` 窗体属性键在皮肤、导航、首页**栏目**、**播放请求**与**液态玻璃**适配器之间以裸字符串重复拼写，缺少单一定义点。
+| 操作 | 负责模块 | 交付前必须成立的条件 |
+| --- | --- | --- |
+| 浏览与遥控 | `lib.router`、`lib.nav.plugin_root`、`bobbi_platform.remote_commands` | 只接受预定义动作。根目录只发布文件夹。皮肤专用窗口只由盒子为当前皮肤解析。 |
+| 来源与登录 | `ProfileBinding`、`ProfileRegistryGate`、`server_accounts.Accounts` | 档案、来源及代际仍与发起请求时一致。切回旧名称不复活旧登录。 |
+| 扫描与海报墙 | `CatalogService`、`MediaIndex`、`catalog_match` | 先限定当前可见来源，再按作品聚合。自动候选遇到冲突就留待确认，人工修订优先。 |
+| 服务器浏览 | `server_online`、`server_emby`、`server_plex`、`EmbyDirectoryFence` | 协议适配器校验用户、媒体与版本。目录页只能给同一来源的海报提供短时标签。 |
+| 起播与续播 | `OwnedPlaybackReservation`、`StandardSession`、`StandardPlayback` | 播放请求仍有效，文件及原来源核验通过。提交 URL 后还需 Kodi 的实际播放事件。 |
+| 观看记录 | `HistoryWriter`、`FileHistory`、`EmbySessionReporter` | 按请求和文件核对位置与结束原因。服务器写回还要复查账号、选定版本与远端进度。 |
+| 手机上传 | `CompanionDrop`、`PhoneManagement` | 一次扫码只接收来源文件或当前片源的字幕。片库编辑、提交回执与任务管理留在电视端。 |
+| 安装恢复 | `ce_install_ui`、`ce_kodi_host`、`Installer`、`ce_entry` | 安装锁、签名、版本、日志和 Kodi 回读共同决定可执行的步骤。恢复只处理程序和本次安装拥有的状态。 |
 
-## 决策
+`bobbi_core` 保存与 Kodi 无关的规则。协议、档案和存储适配器位于 `bobbi_platform`。插件把 Kodi 窗口、播放器和设备生命周期连接到这些接口。测试通过 [FakeKodiHost](../../tests/fake_kodi_host.py) 提供 Kodi 调用替身，涉及文件、事务或进程退出时使用真实临时目录、SQLite 和独立解释器。
 
-围绕“**小接口承载大实现（depth）、接缝落在实际变化点（seam）、调用方与测试共用同一接口（leverage & locality）**”的原则，确立以下核心深模块与接缝：
+## 共享数据库与撤销
 
-### 1. 纯 Python 深模块接缝（`bobbi_core` 与纯逻辑层）
+- 每个档案拥有自己的 `libraries.sqlite3`。首次写入启用 WAL。读取旧档案不迁移库。短时海报请求在同一 Host 内串行复用只读连接，文件原子替换后重开连接。
+- 读快照可能与并发注销重叠。播放准入和本地提交使用新核验或短事务，在同一连接内重查来源身份。事务内的嵌套核验复用该连接。若外部设置已变化，释放事务后再通知撤销，避免回调重入锁。
+- 服务器推送只提供待核对的编号。已完成扫描的登记目录可以接纳经服务器确认的新增成员。撤销目录、离线、超时或单条删除事件都不能把一批作品判为缺席。完整条件见 [个人片库约定](../personal-library-contract.md)。
+- 在线片名匹配默认关闭。明确授权后，空闲时只查询规范化片名，年份、季集、来源信息留在本机。返回后重新检查档案、来源、人工修订和文件状态。
 
-- **`EmbyDirectoryFence`（`bobbi_platform/emby_directory_fence.py`）**
-  - **接缝与深度**：把**来源**浏览、**个人文件**目录映射与首页**栏目**缓存的隔离裁决封装为纯 Python 模块；`emby_dynamic.py` 退化为薄 Kodi 目录适配器，去除跨插件 `sys.modules` 窥探。
-- **`SearchPlanner`（`lib/search_planner.py`）**
-  - **接缝与深度**：将一次**作品**搜源所需的 **Kodi 档案**快照、配置读取、TMDb 元数据解析与并发来源调度收口到单一不可变计划接口，消除并发字典写冲突，并将单次搜索的配置读取与元数据解码降为一次。
-- **`PlaybackAuthority` + `playback_handlers/`（`bobbi_core/playback_authority.py`、`playback_handlers/{session,windows,continuation,subtitles_segments}.py`）**
-  - **接缝与深度**：对外维持 `PlaybackAuthority` 窄接口（单入口顺序派发**播放请求**与**准备任务**事件），内部按领域表驱动分发替代 500+ 行巨型 `if/elif` 分支，保证取消、换**来源账号**与晚到回调的局部可维护性（locality）。
-- **`SourcePresenter`（`lib/sources/source_presenter.py`）**
-  - **接缝与深度**：将**片源**卡片文案、画质/音轨徽章、多维筛选与排序规划抽离为零 `xbmcgui` 依赖的纯 Python 模块；`lib/gui/source_select.py` 只保留 Kodi 窗口控件绑定与遥控器事件适配。
-- **`lib/playback/` 与统一有界合并写入器（`lib/playback/{scrobble_sync,subtitle_automation,next_episode,handoff_reconciler}.py`）**
-  - **接缝与深度**：将 `native_player.py` 拆解为薄 Kodi 播放器适配器 + 4 个高内聚子模块（外部进度订阅、自动找中文字幕、自动连播下一集、起播交接核对），并把**个人文件**异步观看记录的键合并/有界队列写入统一为单一复用实现，避免两套队列语义漂移。
-- **`ui_properties.py`（`bobbi_core/ui_properties.py`）**
-  - **接缝与深度**：在零 `xbmc*` 依赖的 `bobbi_core` 中声明跨插件共享的 `Window(10000)` 键常量与类型化适配器辅助（覆盖首页**栏目**、**下栏预览**、**液态玻璃**与**播放请求**状态），取代跨文件散落的裸字符串键名。
+## 皮肤和程序有不同的生命周期
 
-### 2. 删除零深度透传别名（Deletion Test）
+`plugin.video.bobbi` 关闭解释器复用。Python 自行校验字节码。每次目录调用释放自己持有的连接和资源，细节见 [ADR-0005](0005-stock-kodi-plugin-invocations.md)。
 
-- 依据删除测试（deletion test），全部 62 个 `addons/plugin.video.bobbi/` 下的 `sys.modules[__name__]` `bobbi_core` 透传别名均不承载独立语义，已全部删除；所有调用方与测试直接导入 `bobbi_core.*`，并由 `tests/test_architecture_boundaries.py` 强制防回归。
-- 导航门面 `lib/navigation.py` 仅保留面向 `router.py` 的领域路由入口并委托 `lib/nav/{catalog_menus,playback_actions,trackers_nuvio,settings_maintenance}.py`，避免大文件膨胀。
+原厂 Kodi 拥有播放器。切出影院会撤销这次皮肤访问的输入、栏目订阅和空闲任务，保留正在播放的会话。切回时重新取得窗口和来源。StockOSD 由事件唤醒，Host 保留处理 Kodi 回调和退出所需的常规节拍。原厂限制与渲染回退见 [ADR-0003](0003-stock-kodi-liquid-glass-and-lazy-runtime.md)。
 
-### 3. Kodi 档案隔离与按需加载
+多个档案共用已安装的程序。安装日志、恢复锁和防降级高水位归主档案，通知和偏好跟随当前档案。CE2255 的启动入口按固定清单提取平台文件。CE2256 构建时也把新增依赖放进签名启动组件，两份内容必须相同。这样旧入口能够升级，新入口能够独立运行，仓库只维护一份源码。
 
-- **`ProfileBoundCacheProxy` 与 `LazyPickleDatabase`（`lib/db/cached.py`、`lib/db/pickle_db.py`）**
-  - 模块导入阶段禁止触发 `translatePath`、目录创建、SQLite 打开或 `database.pickle` 反序列化。
-  - 可复用的入口按当前档案绑定，新请求可以打开新档案。之前的待提交写入继续由原档案保管。入口关闭只释放干净的存储。
-- **观看与播放** 个人文件进度由 `FileHistory` 约束。普通片名历史与片库索引在一次数据库调用中写入。清空操作核对确认前的记录，跳过并发换新的行。
-- **每次提交都检查档案** 同一轮事件循环内也可能发生切档。列表接收结果、确认播放、续播和缓存最终写入之前分别检查原绑定。已撤销的绑定不会因切回原档案而恢复。
-- **程序恢复** 多个档案使用同一组已安装插件。安装日志、恢复锁和防降级高水位跟随主档案。通知、更新选择与观看记录跟随当前档案。
+## 验证
 
-## 权衡与后果
-
-- **收益**：
-  - **高杠杆（Leverage）与高局部性（Locality）**：复杂业务规则集中在纯 Python 深模块中，一处修复即可覆盖原生播放、标准播放、桌面测试与 ARM 真机路径。
-  - **测试即接口（Interface as Test Surface）**：核心逻辑无需构造 Kodi 进程即可在桌面秒级单测；适配层仅需轻量契约回归与真机冒烟。
-  - **强档案安全**：惰性档案绑定与显式关闭消除了跨 **Kodi 档案**串数据的结构性诱因。
-- **代价与约束**：
-  - 所有接缝必须接受外部依赖注入而非在内部隐式抓取全局状态；只存在唯一实现的内部细节不提前抽象出假想适配器（遵循“两个适配器才构成真实接缝”）。
-  - 历史兼容测试中直接按 AST 解析顶层函数的旧钩子，在迁移期间仍需在门面处维持受控导出，待测试迁移到深模块接口后再逐步收缩。
-
-## 相关文档
-
-- [架构导览](../../ARCHITECTURE.md)
-- [领域词汇](../../GLOSSARY.md)
-- [ADR-0001：CoreELEC 纯插件与按需液态玻璃](0001-coreelec-python-xml-and-optin-glass.md)
-- [工具脚本索引](../../tools/README.md)
+运行 `python -B -m pytest -q tests/test_server_stream_registration.py tests/test_catalog_server_updates.py tests/test_catalog_keywords.py tests/test_yatse_shortcuts.py tests/test_android_maintenance.py` 检查关键交付点。设备验收另行记录原厂二进制、皮肤切换、安装恢复、真实播放、按键落点和实时绘制。模拟测试无法核实手机导入或 HDMI 接收端的实际信号。
