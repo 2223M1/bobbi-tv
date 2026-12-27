@@ -8,6 +8,8 @@ from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
+from fake_kodi_host import FakeKodiHost, ListItem as KodiItem
+
 from bobbi_platform.libraries import LibraryError, Registry, import_catalog, vfs_source
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture
 def plugin(monkeypatch, tmp_path):
-    state = SimpleNamespace(rows=[], resolved=[], ended=[], calls=[], props={},
+    state = FakeKodiHost(rows=[], resolved=[], ended=[], calls=[], props={},
         directories=['Season 1'], files=['film.mkv'], aborted=False, exists=True,
         submit_error=False, on_make=None, category=None, content=None, closed=0, info_labels={})
     state.path = tmp_path / 'libraries.sqlite3'
@@ -24,32 +26,11 @@ def plugin(monkeypatch, tmp_path):
     store.save(state.source)
     store.close()
 
-    class ListItem:
-        def __init__(self, label='', path='', *, offscreen=False):
-            self.label, self.path, self.properties, self.art = label, path, {}, {}
-            if path and state.on_make:
+    class ListItem(KodiItem):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            if self.path and state.on_make:
                 state.on_make()
-
-        def setProperty(self, key, value):
-            self.properties[key] = value
-
-        def setLabel2(self, value):
-            self.label2 = value
-
-        def setInfo(self, kind, value):
-            self.info = value
-
-        def setContentLookup(self, value):
-            self.lookup = value
-
-        def setMimeType(self, value):
-            self.mime = value
-
-        def setArt(self, value):
-            self.art = value
-
-        def getVideoInfoTag(self):
-            return SimpleNamespace(setTitle=lambda value: setattr(self, 'title', value))
 
     def resolve(handle, success, item):
         state.resolved.append((handle, success, item))
@@ -60,23 +41,17 @@ def plugin(monkeypatch, tmp_path):
         state.calls.append(('listdir', path))
         return state.directories, state.files
 
-    xbmc = SimpleNamespace(Monitor=lambda: SimpleNamespace(abortRequested=lambda: state.aborted),
-        Player=lambda: SimpleNamespace(play=lambda *args: state.calls.append(('play', args))),
-        getInfoLabel=lambda label: state.info_labels.get(label, ''),
-        executebuiltin=lambda command: state.calls.append(('builtin', command)))
-    gui = SimpleNamespace(ListItem=ListItem,
-        Window=lambda _: SimpleNamespace(setProperty=lambda k, v: state.props.update({k: v}),
-            getProperty=lambda k: state.props.get(k, '')),
-        Dialog=lambda: SimpleNamespace(ok=lambda *args: state.calls.append(('dialog', args))))
-    kodi_plugin = SimpleNamespace(setResolvedUrl=resolve,
-        endOfDirectory=lambda *a, **kw: state.ended.append((a, kw)),
-        addDirectoryItems=lambda h, rows, size: state.rows.extend(rows),
-        setPluginCategory=lambda h, c: setattr(state, 'category', c),
-        setContent=lambda h, c: setattr(state, 'content', c))
-    vfs = SimpleNamespace(translatePath=lambda _: str(tmp_path),
-        listdir=listdir, exists=lambda _: state.exists)
-    for name, value in [('xbmc', xbmc), ('xbmcgui', gui), ('xbmcplugin', kodi_plugin), ('xbmcvfs', vfs)]:
-        monkeypatch.setitem(sys.modules, name, value)
+    state.install(monkeypatch,
+        kodi=dict(Player=lambda: SimpleNamespace(play=lambda *args: state.calls.append(('play', args))),
+                  getInfoLabel=lambda label: state.info_labels.get(label, ''),
+                  executebuiltin=lambda command: state.calls.append(('builtin', command))),
+        gui=dict(ListItem=ListItem,
+                 Dialog=lambda: SimpleNamespace(ok=lambda *args: state.calls.append(('dialog', args)))),
+        plugin=dict(setResolvedUrl=resolve, endOfDirectory=lambda *a, **kw: state.ended.append((a, kw)),
+                    addDirectoryItems=lambda h, rows, size: state.rows.extend(rows),
+                    setPluginCategory=lambda h, c: setattr(state, 'category', c),
+                    setContent=lambda h, c: setattr(state, 'content', c)),
+        vfs=dict(translatePath=lambda _: str(tmp_path), listdir=listdir, exists=lambda _: state.exists))
     spec = importlib.util.spec_from_file_location('_bobbi_library_plugin', ROOT / 'addons/plugin.video.bobbi.library/default.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

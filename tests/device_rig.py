@@ -8,6 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from fake_kodi_host import FakeKodiHost
+
 
 ROOT = Path(__file__).resolve().parents[1]
 SKIN = ROOT / 'addons/skin.bobbi.cinema'
@@ -51,7 +53,7 @@ def device(tmp_path, monkeypatch):
 
     master = tmp_path / 'master'
     master.mkdir()
-    state = SimpleNamespace(
+    state = FakeKodiHost(
         profile=master, master=master, other=tmp_path / 'guest', dialog=Screen(),
         skin='skin.bobbi.cinema', aborted=False, playing=False, locked=False, unlocked=False,
         labels={'System.Language': '简体中文', 'System.BuildVersionShort': '21.3', 'Network.IPAddress': '192.168.0.55',
@@ -67,13 +69,6 @@ def device(tmp_path, monkeypatch):
     state.other.mkdir()
     state.backup = master / profile_preferences._NAME
     state.keymap = master / 'keymaps/bobbi_remote.xml'
-
-    def translate(path):
-        for key in ('profile', 'masterprofile'):
-            prefix = 'special://' + key + '/'
-            if path.startswith(prefix):
-                return str((state.profile if key == 'profile' else master) / path[len(prefix):])
-        return path
 
     def execute(cmd, wait=False):
         state.commands.append(cmd)
@@ -139,13 +134,9 @@ def device(tmp_path, monkeypatch):
 
     monkeypatch.setattr(glass_settings, 'runtime_summary_line', lambda: 'Glass')
     monkeypatch.setattr(glass_settings, 'refresh_owned', lambda: pytest.fail('Unexpected setup side effect'))
-    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
-        getInfoLabel=info, getCondVisibility=visible, executebuiltin=execute, executeJSONRPC=rpc,
-        getSkinDir=lambda: state.skin, Monitor=lambda: SimpleNamespace(abortRequested=lambda: state.aborted),
-        Player=lambda: SimpleNamespace(isPlaying=lambda: state.playing)))
-    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=translate))
-    monkeypatch.setitem(sys.modules, 'xbmcaddon', SimpleNamespace(Addon=Addon))
-    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: state.dialog))
+    state.install(monkeypatch, vfs={}, addon=Addon, gui=dict(Dialog=lambda: state.dialog),
+                  kodi=dict(getInfoLabel=info, getCondVisibility=visible, executebuiltin=execute,
+                            executeJSONRPC=rpc, getSkinDir=lambda: state.skin))
     spec = importlib.util.spec_from_file_location('_script_device_test', ROOT / 'addons/script.bobbi.setup/default.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

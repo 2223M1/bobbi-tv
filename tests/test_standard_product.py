@@ -12,6 +12,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from fake_kodi_host import FakeKodiHost
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -19,23 +21,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def product(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / 'addons/plugin.video.bobbi'))
     monkeypatch.syspath_prepend(str(ROOT / 'addons/script.module.bobbi.core/lib'))
-    state = SimpleNamespace(playing=False, paused=False, item=None, url='', position=0., total=100.,
+    state = FakeKodiHost(playing=False, paused=False, item=None, url='', position=0., total=100.,
                             opened=[], subtitles=[], props={}, saved=[], reports=[])
-    class Tag:
-        def __init__(self): self.ids = {}
-        def setUniqueID(self, value, key): self.ids[key] = value
-        def getUniqueID(self, key): return self.ids.get(key, '')
-        def setTitle(self, value): pass
-        def setSeason(self, value): pass
-        def setEpisode(self, value): pass
-    class Item:
-        def __init__(self, label='', path=''):
-            self.path, self.props, self.tag, self.subs = path, {}, Tag(), []
-        def setProperty(self, k, v): self.props[k] = v
-        def getProperty(self, k): return self.props.get(k, '')
-        def getVideoInfoTag(self): return self.tag
-        def setSubtitles(self, values): self.subs = values
-        def setArt(self, values): pass
     class Player:
         def isPlaying(self): return state.playing
         def isPlayingVideo(self): return state.playing
@@ -46,13 +33,9 @@ def product(monkeypatch):
         def getTotalTime(self): return state.total
         def setSubtitles(self, value): state.subtitles.append(value)
         def play(self, url, item): state.opened.append((url, item))
-    window = SimpleNamespace(getProperty=lambda k: state.props.get(k, ''),
-        setProperty=lambda k, v: state.props.update({k: v}), clearProperty=lambda k: state.props.pop(k, None))
-    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Player=Player,
-        getCondVisibility=lambda name: name == 'Player.Paused' and state.paused))
-    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(ListItem=Item, Window=lambda _: window))
-    monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(
-        setResolvedUrl=lambda handle, success, item: state.opened.append((item.path, item))))
+    state.install(monkeypatch,
+        kodi=dict(Player=Player, getCondVisibility=lambda name: name == 'Player.Paused' and state.paused),
+        plugin=dict(setResolvedUrl=lambda handle, success, item: state.opened.append((item.path, item))))
     spec = importlib.util.spec_from_file_location('standard_product',
         ROOT / 'addons/plugin.video.bobbi/lib/services/standard_playback.py')
     module = importlib.util.module_from_spec(spec)
