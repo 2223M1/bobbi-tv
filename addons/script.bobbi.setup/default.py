@@ -217,6 +217,11 @@ def pair_helper(dialog, path):
 
 def main():
     import sys
+    if sys.argv[1:2] == ['remote']:
+        if len(sys.argv) == 3:
+            from bobbi_platform.remote_commands import execute
+            execute(sys.argv[2])
+        return
     if sys.argv[1:] == ['liquid_glass_status']:
         from bobbi_platform.glass_settings import sync_runtime_property
         sync_runtime_property()

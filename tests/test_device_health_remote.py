@@ -105,7 +105,7 @@ def test_remote_guide_uses_custom_ports_current_ip_mac_and_real_builtins(device)
                      '无需密码', 'Yatse', 'Official Kodi Remote'):
         assert expected in details
     for expected in ('bobbi_search_prompt', 'bobbi_paste_intake', 'script.bobbi.opensubtitles',
-                     'PlayerProcessInfo', 'ShutdownMenu', '1116', 'Unlocker'):
+                     'PlayerProcessInfo', 'ShutdownMenu', 'remote,vs10', 'Unlocker'):
         assert expected in commands
     assert not device.commands and not device.writes and not list(device.master.iterdir())
 

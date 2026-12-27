@@ -44,9 +44,9 @@
 | 播放时找中文字幕 | `RunScript(script.bobbi.opensubtitles)` |
 | 一键设备体检 | `RunScript(script.bobbi.setup,device_health)` |
 | 播放信息与 DV FEL/MEL 信号 | `ActivateWindow(PlayerProcessInfo)` |
-| 波比皮肤的字幕轨道 | `ActivateWindow(1144)` |
-| 波比皮肤的音轨 | `ActivateWindow(1145)` |
-| VS10 菜单，需波比皮肤和设备支持 | `ActivateWindow(1116)` |
+| 波比皮肤的字幕轨道 | `RunScript(script.bobbi.setup,remote,subtitles)` |
+| 波比皮肤的音轨 | `RunScript(script.bobbi.setup,remote,audio)` |
+| VS10 菜单，需波比皮肤和设备支持 | `RunScript(script.bobbi.setup,remote,vs10)` |
 | 控制中心 | `ActivateWindow(ShutdownMenu)` |
 | 资料库 | `ActivateWindow(Videos,plugin://plugin.video.bobbi.library/)` |
 | 全部作品 | `RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_remote_page&section=works)` |
@@ -56,7 +56,7 @@
 | 字幕延迟 | `Action(SubtitleDelay)` |
 | 音频延迟 | `Action(AudioDelay)` |
 | 书签与章节 | `ActivateWindow(VideoBookmarks)` |
-| 播放速度（波比皮肤） | `ActivateWindow(1115)` |
+| 播放速度（波比皮肤） | `RunScript(script.bobbi.setup,remote,speed)` |
 
 播放工具请在视频全屏播放时打开，按返回键收起。速度面板根据原厂播放器的能力显示倍速或快进快退。打开延迟面板不会改动数值。播放信息仅显示播放器可提供的数据，无法据此认定电视接收到了完整信号。
 
@@ -66,9 +66,11 @@
 
 ### 可选的手机指令包和快速移动
 
-包内包括上表 18 条命令和下方的四个方向操作。拿到 `BobbiTV-Yatse-Shortcuts.zip` 后在 Android 手机解压，选择需要的 `.yac` 文件，用 Yatse 打开并检查命令。文件按 [Yatse 社区公开样例](https://community.yatse.tv/t/useful-commands/1482) 的 v5 Built-In 字段生成，不含主机地址和账号，也不会覆盖方向键。手机版本或主机类型不兼容时，请按上表手动添加。可在源码目录运行 `python -B tools/build_yatse_shortcuts.py BobbiTV-Yatse-Shortcuts.zip` 生成同一份内容。
+包内包括上表 18 条命令和四个方向操作。优先在 Yatse 里配置 Kodi 的 HTTP 服务，默认端口 8080。传输方式、主机和认证由客户端管理。指令包使用 [Kodi 21.3 的 JSON-RPC 接口](https://kodi.wiki/view/JSON-RPC_API/v13.5)。字幕、音轨、VS10 与速度操作由盒子按当前皮肤解析。使用其他皮肤时打开 Kodi 自带的字幕、音轨或视频设置。
 
-如果连续快速按同一方向偶尔少走一步，可从自定义指令面板试用包里的 `Action(Up)`、`Action(Down)`、`Action(Left)`、`Action(Right)`。也可选 JSON-RPC，方法分别填写 `Input.Up`、`Input.Down`、`Input.Left`、`Input.Right`，参数为 `{}`。每次选一种方式。Yatse 的按键重映射面向非导航键，见[官方说明](https://www.yatse.tv/wiki/yatse-custom-commands)。
+在 Android 手机解压 BobbiTV-Yatse-Shortcuts.zip，选择需要的 .yac 文件，用 Yatse 打开并检查方法和参数。文件沿用 [Yatse 社区公开样例](https://community.yatse.tv/t/useful-commands/1482) 的 v5 外层格式，内部根据 [JSON-RPC 编辑器字段](https://www.yatse.tv/wiki/yatse-custom-commands) 生成。Android 导入仍待实测。如未识别，请按包内使用说明手动填写方法和参数，或使用上表的 Built-In 备用指令。kodi-http.jsonl 中每行都是一条独立的 POST /jsonrpc 请求体，请勿整批执行。
+
+快速移动可试用 Input.Up、Input.Down、Input.Left、Input.Right，参数均为空对象。每次只选一种方式。Yatse 的按键重映射面向非导航键。可以在源码目录用 python -B tools/build_yatse_shortcuts.py BobbiTV-Yatse-Shortcuts.zip 生成相同内容。
 
 [原厂 Kodi 的事件客户端](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/network/EventClient.cpp#L352-L417) 可以合并仍在排队的同名按键。[方向动作队列](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/input/InputManager.cpp#L284-L309) 处理数字方向动作时不会按模拟量去重。结果仍会受到局域网、手机和当前界面负载的影响。
 

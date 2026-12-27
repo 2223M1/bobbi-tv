@@ -1,31 +1,6 @@
 """On-demand stock Kodi remote setup. Nothing in this module listens on the LAN."""
 from .device_health import RemoteStatus
-
-
-PASTE = 'RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_paste_intake)'
-
-# Yatse's "Built-In" field takes the entire Kodi action, including parentheses.
-# Free clients can still reach each operation via the TV and Kodi's keyboard.
-SHORTCUTS = (
-    ('搜索', 'Search', 'RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_search_prompt&section=multi)'),
-    ('粘贴地址或分享码', 'Paste a link or share code', PASTE),
-    ('播放时找中文字幕', 'Find Chinese subtitles during playback', 'RunScript(script.bobbi.opensubtitles)'),
-    ('设备与信号体检', 'Device and signal check', 'RunScript(script.bobbi.setup,device_health)'),
-    ('播放信息与 DV FEL/MEL 信号', 'Playback information and DV FEL/MEL', 'ActivateWindow(PlayerProcessInfo)'),
-    ('字幕轨道（波比皮肤）', 'Subtitle tracks (Bobbi skin)', 'ActivateWindow(1144)'),
-    ('音轨（波比皮肤）', 'Audio tracks (Bobbi skin)', 'ActivateWindow(1145)'),
-    ('VS10 菜单（波比皮肤，需设备支持）', 'VS10 menu (Bobbi skin, supported devices)', 'ActivateWindow(1116)'),
-    ('控制中心', 'Control center', 'ActivateWindow(ShutdownMenu)'),
-    ('资料库', 'Library', 'ActivateWindow(Videos,plugin://plugin.video.bobbi.library/)'),
-    ('全部作品', 'All titles', 'RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_remote_page&section=works)'),
-    ('批量整理片库', 'Organize library', 'RunPlugin(plugin://plugin.video.bobbi/?action=personal_catalog_manage&mode=batch)'),
-    ('继续观看', 'Continue watching', 'RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_remote_page&section=watch)'),
-    ('播放控制', 'Playback controls', 'ActivateWindow(VideoOSD)'),
-    ('字幕延迟', 'Subtitle delay', 'Action(SubtitleDelay)'),
-    ('音频延迟', 'Audio delay', 'Action(AudioDelay)'),
-    ('书签与章节', 'Bookmarks and chapters', 'ActivateWindow(VideoBookmarks)'),
-    ('播放速度（波比皮肤）', 'Playback speed (Bobbi skin)', 'ActivateWindow(1115)'),
-)
+from .remote_commands import PASTE, SHORTCUTS
 
 
 def _details(state, t):

@@ -1,4 +1,4 @@
-"""Preserve the stock command list and the public Built-In file format."""
+"""Generated HTTP requests and stock script handoff. Android import is a separate check."""
 import importlib.util
 import json
 import re
@@ -9,6 +9,8 @@ from uuid import UUID
 from zipfile import ZipFile
 
 import pytest
+
+from device_rig import device
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,25 +29,62 @@ def test_offline_package_is_reproducible_scoped_and_contains_the_tv_commands(tmp
         assert archive.testzip() is None
         instructions = archive.read('使用说明.txt').decode('utf8')
         files = [n for n in archive.namelist() if n.endswith('.yac')]
-        assert len(files) == len(shortcuts.SHORTCUTS) + 4
+        requests = [json.loads(line) for line in archive.read('kodi-http.jsonl').splitlines()]
+        assert len(files) == len(requests) == 22 == len(shortcuts.COMMANDS) + 4
         assert all('/' not in n and '\\' not in n for n in files)
         ids, actions = set(), []
         for index, name in enumerate(files, 1):
             item = json.loads(archive.read(name))
             assert item['source'] == 'Yatse' and item['version'] == '5'
             row = item['data']
-            assert row['type'] == 3 and row['source'] == 'xbmcleia'
+            assert row['type'] == 4 and row['source'] == 'xbmcleia'
             assert row['display_order'] == index
-            assert all(row[k] == '' for k in ('host_unique_Id', 'remote_button', 'param2', 'param3', 'param4', 'param5'))
-            command = row['param1']
-            assert command in instructions and len(command.encode('utf8')) < 256
-            assert command.startswith(('Action(', 'RunPlugin(plugin://plugin.video.bobbi/?',
-                                       'RunScript(script.bobbi.', 'ActivateWindow('))
-            actions.append(command)
+            assert all(row[k] == '' for k in ('host_unique_Id', 'remote_button', 'param3', 'param4', 'param5'))
+            method, params = row['param1'], json.loads(row['param2'])
+            assert requests[index-1] == dict(id=index, jsonrpc='2.0', method=method, params=params)
+            assert method in instructions and row['param2'] in instructions
+            assert not re.search(r'114[45]|111[56]|https?://|[Pp]assword|[Tt]oken', row['param2'])
+            if method == 'GUI.ActivateWindow':
+                assert params['window'] in ('videobookmarks', 'playerprocessinfo', 'shutdownmenu', 'videos', 'videoosd')
+            elif method == 'Addons.ExecuteAddon':
+                assert params['addonid'] in ('script.bobbi.setup', 'script.bobbi.opensubtitles')
+            elif method == 'Input.ExecuteAction':
+                assert params in (dict(action='subtitledelay'), dict(action='audiodelay'))
+            else:
+                assert method in ('Input.Up', 'Input.Down', 'Input.Left', 'Input.Right') and params == {}
+            actions.append((method, row['param2']))
             ids.add(UUID(row['unique_Id']))
-        assert len(ids) == len(files)
-        assert actions == [r[2] for r in shortcuts.SHORTCUTS] + [
-            'Action(Up)', 'Action(Down)', 'Action(Left)', 'Action(Right)']
+        assert len(ids) == len(files) == len(set(actions))
+        assert [method for method, _ in actions[-4:]] == ['Input.Up', 'Input.Down', 'Input.Left', 'Input.Right']
+        assert all(builtin in instructions for _, _, _, builtin in shortcuts.COMMANDS)
+
+
+@pytest.mark.parametrize('key,panel,stock', [
+    ('audio', 1145, 'OSDAudioSettings'), ('subtitles', 1144, 'OSDSubtitleSettings'),
+    ('vs10', 1116, 'OSDVideoSettings'), ('speed', 1115, 'OSDVideoSettings')])
+def test_only_local_playback_resolves_the_current_skins_window(device, key, panel, stock):
+    device.run('remote', key)
+    assert not device.commands
+    device.playing = True
+    for skin in ('skin.bobbi.cinema', 'skin.estuary', 'skin.bobbi.cinema'):
+        device.skin = skin
+        device.run('remote', key)
+    assert device.commands == [f'ActivateWindow({n})' for n in (panel, stock, panel)]
+    assert not device.writes and not device.settings_written
+
+
+def test_script_never_executes_a_supplied_path_or_arbitrary_command(device):
+    for args in ((), ('speed', 'extra'), ('remote', 'paste'), ('Shutdown()',), ('power_action',),
+                 ('works,Shutdown()',), ('plugin://plugin.video.bobbi/',)):
+        device.run('remote', *args)
+    assert not device.commands and not device.dialog.events
+    for key in ('search', 'paste', 'review'):
+        device.run('remote', key)
+    assert len(device.commands) == 3
+    assert all(call.startswith('RunPlugin(plugin://plugin.video.bobbi/?') for call in device.commands)
+    device.aborted = True
+    device.run('remote', 'search')
+    assert len(device.commands) == 3
 
 
 @pytest.fixture

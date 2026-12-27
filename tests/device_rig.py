@@ -105,7 +105,7 @@ def device(tmp_path, monkeypatch):
     def visible(key):
         if key.startswith('Skin.HasSetting('):
             return state.flags.get(key[16:-1], False)
-        return {'System.HasLocks': state.locked, 'System.IsMaster': state.unlocked,
+        return {'Player.HasVideo': state.playing, 'System.HasLocks': state.locked, 'System.IsMaster': state.unlocked,
                 'System.HasAddon(resource.language.zh_cn)': True}.get(key, False)
 
     def info(key):
@@ -142,8 +142,8 @@ def device(tmp_path, monkeypatch):
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, 'load_config', lambda _: pytest.fail('Device actions must bypass general config'))
 
-    def run(action):
-        monkeypatch.setattr(sys, 'argv', ['default.py', action])
+    def run(action, *arguments):
+        monkeypatch.setattr(sys, 'argv', ['default.py', action, *arguments])
         module.main()
 
     state.run = run
