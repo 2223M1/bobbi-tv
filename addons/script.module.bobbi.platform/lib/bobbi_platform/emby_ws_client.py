@@ -324,6 +324,7 @@ class EmbyInvalidationHub:
         self._stop = Event()
         self._ws_workers: dict[tuple[str, str], tuple[Event, Thread, dict]] = {}
         self._worker = None
+        self._ws_changed = Event()
         self._observe_server = observe_server
 
     def _entry(self, source_id: str, generation: str) -> dict:
@@ -567,7 +568,9 @@ class EmbyInvalidationHub:
             start = self._worker is None
             if start:
                 self._worker = Thread(target=self._ws_loop, name='bobbi-server-ws', daemon=True)
-            self._ws_workers[key] = (Event(), self._worker, {'connect': connect_fn})
+            self._ws_workers[key] = (Event(), self._worker, {'connect': connect_fn, 'phase': 'queued'})
+            self._start_connectors()
+            self._ws_changed.set()
             if start:
                 self._worker.start()
 
@@ -582,7 +585,7 @@ class EmbyInvalidationHub:
         else:
             path = '/socket' if provider == 'jellyfin' else '/embywebsocket'
             paths = (path + '?' + urlencode({'deviceId': 'bobbitv-' + key[0][:16]}),)
-        # One failed origin can delay other sockets only for this short attempt.
+        # One deadline covers the upgrade and the alternate PMS path.
         deadline = time.monotonic() + 2.0
         for path in paths:
             if stop.is_set() or self._stop.is_set():
@@ -698,48 +701,72 @@ class EmbyInvalidationHub:
             fails = 1 if connected else st['ws_failures'] + 1
             st.update(ws_failures=fails, next_ws_at=self.clock() + min(25.0, 2 ** min(fails - 1, 5)))
 
+    def _start_connectors(self):
+        # Called with _lock held. No permanent per-account thread or executor.
+        free = 2 - sum(h['phase'] == 'opening' for _, _, h in self._ws_workers.values())
+        for key, (stop, _, holder) in self._ws_workers.items():
+            if free <= 0 or self._stop.is_set():
+                break
+            if holder['phase'] != 'queued' or stop.is_set():
+                continue
+            holder['phase'] = 'opening'
+            thread = Thread(target=self._connect_ws, args=(key, stop, holder),
+                            name='bobbi-ws-connect', daemon=True)
+            try:
+                thread.start()
+                free -= 1
+            except RuntimeError:
+                holder['phase'] = 'failed'
+
+    def _connect_ws(self, key, stop, holder):
+        ready = False
+        try:
+            if not stop.is_set() and not self._stop.is_set():
+                ready = self._open_ws(key, stop, holder)
+        except PanError as exc:
+            if str(exc) == 'PAN_SERVER_UNAUTHORIZED' and not stop.is_set():
+                self.mark_auth_state(*key, 'AUTH_REQUIRED')
+        except Exception:
+            pass  # The selector retires failed attempts with per-server backoff.
+        finally:
+            with self._lock:
+                holder['phase'] = 'ready' if ready else 'failed'
+                self._ws_changed.set()
+
     def _ws_loop(self):
         while True:
             with self._lock:
                 if not self._ws_workers:
                     self._worker = None
                     return
-                entries = tuple(self._ws_workers.items())
-            sockets = [h['sock'] for _, (stop, _, h) in entries if not stop.is_set() and 'sock' in h]
+                self._ws_changed.clear()
+                self._start_connectors()
+                # An upgrader retains ownership until it has handed off the
+                # complete stream, including bytes buffered by HTTPResponse.
+                entries = [(key, stop, holder) for key, (stop, _, holder) in self._ws_workers.items()
+                           if holder['phase'] != 'opening' and (holder['phase'] != 'queued' or stop.is_set())]
+                opening = len(entries) < len(self._ws_workers)
+            if not entries:
+                self._ws_changed.wait()
+                continue
+            sockets = [h['sock'] for _, stop, h in entries if h['phase'] == 'ready' and not stop.is_set()]
             ready = errors = ()
-            if sockets and not self._stop.is_set():
+            if sockets and len(sockets) == len(entries) and not self._stop.is_set():
                 try:
-                    # Readable sockets wake us immediately. A pending handshake
-                    # gets the next turn without delaying an already open socket.
-                    timeout = 1.0 if len(sockets) == len(entries) else 0.0
-                    ready, _, errors = select.select(sockets, [], sockets, timeout)
+                    ready, _, errors = select.select(sockets, [], sockets, .1 if opening else 1.)
                 except (ValueError, OSError):
-                    # A removal can close one descriptor during select.
                     errors = [sock for sock in sockets if sock.fileno() < 0]
-            opened = False
-            for key, (stop, _, holder) in entries:
+            for key, stop, holder in entries:
+                keep = False
                 try:
-                    if stop.is_set() or self._stop.is_set():
-                        keep = False
-                    elif 'sock' in holder:
+                    if not stop.is_set() and not self._stop.is_set() and holder['phase'] == 'ready':
                         sock = holder['sock']
                         keep = sock not in errors and self._step(key, stop, holder, sock in ready)
-                    elif not opened:
-                        opened = True
-                        keep = self._open_ws(key, stop, holder)
-                    else:
-                        continue  # Service established sockets between connection attempts.
                 except _WSProtocolError as error:
                     _ws_send_frame(holder['sock'], build_ws_client_frame(0x8, struct.pack('!H', error.close_code)),
                                    stop, self._stop)
-                    keep = False
-                except PanError as exc:
-                    if str(exc) == 'PAN_SERVER_UNAUTHORIZED':
-                        self.mark_auth_state(*key, 'AUTH_REQUIRED')
-                    keep = False
                 except Exception:
-                    # Isolate a failed handshake/descriptor from every other account.
-                    keep = False
+                    pass  # One bad stream must not take other accounts offline.
                 if not keep:
                     self._retire_ws(key, stop, holder)
 
@@ -751,6 +778,7 @@ class EmbyInvalidationHub:
         for stop, _, holder in entries:
             stop.set()
             _close_ws_resources(holder)
+        self._ws_changed.set()
         if worker is not None and worker is not current_thread():
             worker.join(1.0)
         return worker is None or not worker.is_alive()

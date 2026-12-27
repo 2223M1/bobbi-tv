@@ -350,3 +350,30 @@ def test_initial_socket_is_not_a_content_change_but_rejoining_after_a_gap_is(emb
         assert resumed['revision'] == 2 and resumed['sync_state'] == 'dirty'
     finally:
         assert hub.close()
+
+
+def test_slow_handshake_does_not_delay_connected_socket(emby_env):
+    from threading import Event, current_thread
+    blocked, release, delivered = Event(), Event(), Event()
+    env = emby_env
+    hub = EmbyInvalidationHub(env.tmp_path, observe_server=lambda *_: delivered.set())
+    fast, slow = (env.src_a.id, env.rev_a), (env.src_b.id, env.rev_b)
+    def stalled(*args):
+        assert current_thread().name != 'bobbi-server-ws'
+        blocked.set()
+        release.wait(3)
+        raise OSError('late handshake')
+    try:
+        hub.ensure_ws_listener(*fast)
+        deadline = monotonic() + 3
+        while not hub.snapshot(*fast)['ws_connected'] and monotonic() < deadline:
+            sleep(.01)
+        assert hub.snapshot(*fast)['ws_connected']
+        hub.ensure_ws_listener(*slow, connect_fn=stalled)
+        assert blocked.wait(2)
+        env.srv.push_ws_json({'MessageType':'LibraryChanged', 'Data':{'ItemsUpdated':['item']}})
+        assert delivered.wait(1) and not release.is_set()
+        assert hub.snapshot(*fast)['ws_connected'] and not hub.snapshot(*slow)['ws_connected']
+    finally:
+        release.set()
+        assert hub.close()
