@@ -338,7 +338,7 @@
       "osd.py": "fb505d285ad710fc6a304a599452ed1bd080b053a32d6eda8d9cee686e980ab8",
       "README.md": "331eb8ea3d10f697c13a5810271a1f9182c7d4e4ece05ec9af0b353a6bee7d72",
       "resources/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "resources/bobbi-play.png": "dcfd0b947d7a2c02528e44385a6168211efe1e115bd069a0cadcc28aa59b3f1c",
+      "resources/bobbi-play.png": "b5dd9ba3ba31eae3000667d8cf3de772b2eaf63c9245a34e43482fe7668e6c16",
       "resources/cinema/episode-mappings.json": "1f13f05bd8221070d48099e6e8e10446191ce10a79edfb322159ae134266c1c6",
       "resources/img/anime.png": "d26ab4bb92c4d522fb3c59a52c756c6bb3f26a48d77ad59c823f7084028bcd11",
       "resources/img/clear.png": "6d91ce37c8288b2619ed233e8b7defcba1ed07202df2ac1fd435baaf28f3fbf5",
@@ -400,7 +400,7 @@
     "plugin.video.bobbi.library": {
       "addon.xml": "000454dd393e9291a458b03365a34e385ecd2d39e717390751b7213926b26bcd",
       "default.py": "639336bb751d0753c651ca388dfcc40d58dc99739b28c4818b6332246560bddb",
-      "resources/bobbi-play.png": "dcfd0b947d7a2c02528e44385a6168211efe1e115bd069a0cadcc28aa59b3f1c",
+      "resources/bobbi-play.png": "b5dd9ba3ba31eae3000667d8cf3de772b2eaf63c9245a34e43482fe7668e6c16",
       "resources/language/resource.language.en_gb/strings.po": "91052a8b66c9673bbbd6dd04c2bea53cf38a7731c63a3b815cd8ebfee03c5934",
       "resources/language/resource.language.zh_cn/strings.po": "b4e336a1176730829e293f8406c805490ae8cab97146aad775a3a9e68dd2ce84"
     },
@@ -417,7 +417,7 @@
       "lib/bobbi_torrent/stock.py": "f8c12bae00291caad31c17081354f5e243fabb79299ac6060efc8c178817e901",
       "lib/bobbi_torrent/torrent_identity.py": "e111b781086b9f6bd5bddc3b580d97e6accf66b81837e3d5bd4cbf53496b3497",
       "README.md": "0283b5cc864387aedddbd89a1139428dc1b00910dd7915d4f74943a274224d75",
-      "resources/bobbi-play.png": "dcfd0b947d7a2c02528e44385a6168211efe1e115bd069a0cadcc28aa59b3f1c",
+      "resources/bobbi-play.png": "b5dd9ba3ba31eae3000667d8cf3de772b2eaf63c9245a34e43482fe7668e6c16",
       "resources/language/resource.language.en_gb/strings.po": "3f7b13a2d370a83820e74551c95d13f5e5bd8c9a813d5292cd69885fae2c77cf",
       "resources/language/resource.language.zh_cn/strings.po": "b1ddda1340f5a18a91f20c32d0f109b9140b17632c43aad03366b242c1c59035"
     },
@@ -440,7 +440,7 @@
     },
     "script.bobbi.opensubtitles": {
       "addon.xml": "095bcf476e090f2babb1cc6ce9b32a75c15aa9884a544fdda0257540eac4a716",
-      "resources/bobbi-play.png": "dcfd0b947d7a2c02528e44385a6168211efe1e115bd069a0cadcc28aa59b3f1c",
+      "resources/bobbi-play.png": "b5dd9ba3ba31eae3000667d8cf3de772b2eaf63c9245a34e43482fe7668e6c16",
       "resources/language/resource.language.en_gb/strings.po": "27e3de650c8cea9ad91b9c73d1756bec35e8b8541765febe7073621123d681bc",
       "resources/language/resource.language.zh_cn/strings.po": "5ca8013b4cca754ab02e1d12806964040446c6ac37abd09706f4983376c2f8a8",
       "resources/lib/context.py": "58f03fc6b0064a0bb0fa3b22829a9bcd29d798465e959d3cbbce2b4b9dbf2896",
@@ -454,7 +454,7 @@
       "addon.xml": "8e2ec1cbea1e2e70108e7c82c8d344e6ab275d90c42bf8cd1380df0e17999cfe",
       "default.py": "6d8aa542d03064f796ae54c952a1d8a10d49171e750a6d84645ff1f4d6947336",
       "metadata_credits.py": "f3f7c3a9df0917f882584aaeed989efb0af91f752a6b2e72588fb91898b05491",
-      "resources/bobbi-play.png": "dcfd0b947d7a2c02528e44385a6168211efe1e115bd069a0cadcc28aa59b3f1c",
+      "resources/bobbi-play.png": "b5dd9ba3ba31eae3000667d8cf3de772b2eaf63c9245a34e43482fe7668e6c16",
       "resources/language/resource.language.en_gb/strings.po": "41c3ec18dfb5d4a5c745464f5a60727844b7059957a68fd9374788aa498d6960",
       "resources/language/resource.language.zh_cn/strings.po": "64121a9c9be7e57e298072a2ebcf0ee8043be0a181c03784f7605a78dc61ed99",
       "resources/skins/Default/1080i/tmdb-attribution.xml": "66c6f965a2c75e06e3ffac0caebd71f1f4be2c3e02c3e8a6ddb8fbc4e9c4d436",
@@ -465,7 +465,7 @@
     "script.bobbi.start": {
       "addon.xml": "16e284d1d462ae6c9f28b40d586bb6fdff598613d953b4de36baed7905e43e53",
       "default.py": "96b963505f35069db899269086da9262da8eab08153b8a2894b93e84c4ae44c1",
-      "resources/bobbi-play.png": "dcfd0b947d7a2c02528e44385a6168211efe1e115bd069a0cadcc28aa59b3f1c",
+      "resources/bobbi-play.png": "b5dd9ba3ba31eae3000667d8cf3de772b2eaf63c9245a34e43482fe7668e6c16",
       "resources/language/resource.language.en_gb/strings.po": "402f393a70e537cfe5c1a5e49e5649351ef75735fd40bd7172788ca97e35a1bc",
       "resources/language/resource.language.zh_cn/strings.po": "b26424b0f8df63894e9eed5d6df3037003c7f62ab17d3007e9690b8bff55859e",
       "bootstrap/bobbi_platform/direct_http.py": "d0c871eba99a400cebfd57714267071c0a7fdc5c76f8df7715eb027d0f3b710c",
@@ -1540,7 +1540,7 @@
       "playlists/random_tvshows.xsp": "f2d882c3d375ea4dc556dfe4d89184b4c1683f774bee67a789dcdabbf13591ef",
       "playlists/recent_tvshows.xsp": "127c17dac431e2690344b8ac17fcea569148420247a0b79d91f033eb058bc1e1",
       "playlists/Tvshows_playback_history.xsp": "fd6434ead9712b643837097d9abc24925d592e779c719ff334e06454e22c2581",
-      "resources/bobbi-play.png": "dcfd0b947d7a2c02528e44385a6168211efe1e115bd069a0cadcc28aa59b3f1c",
+      "resources/bobbi-play.png": "b5dd9ba3ba31eae3000667d8cf3de772b2eaf63c9245a34e43482fe7668e6c16",
       "sanitization-manifest.json": "7e823406a6aca9ce331322603ba4ee1d0f44de6358a91110661bd4097047e1b7",
       "scripts/cinema_keyboard.py": "87e70872689fb35ace81123de4dde6fa20e745bae5ab31398c7ede0f57aa85bf",
       "scripts/detail_plot.py": "4ae5dad687df9fea24c72c065b7b381f0630afb89df1c48e3ebc2a71474f6b4f"

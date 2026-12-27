@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 512 512">
   <title>Bobbi TV</title>
   <defs>
     <path id="tile" d="M256 9C133 9 72 9 39 51C9 87 9 138 9 256S9 425 39 461C72 503 133 503 256 503S440 503 473 461C503 425 503 374 503 256S503 87 473 51C440 9 379 9 256 9Z"/>

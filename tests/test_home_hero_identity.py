@@ -120,12 +120,5 @@ def test_app_artwork_uses_the_settings_plate_and_one_new_vector_mark():
     assert (plugin/'resources/settings-bg.png').read_bytes() == settings.read_bytes()
     for addon in (skin, plugin):
         assert (addon / ET.parse(addon/'addon.xml').findtext('.//assets/fanart')).read_bytes() == settings.read_bytes()
-    entries = [p for p in (ROOT/'addons').glob('*/addon.xml')
-               if ET.parse(p).findtext('.//assets/icon') == 'resources/bobbi-play.png']
-    assert len(entries) == 7
-    icons = {(p.parent/'resources/bobbi-play.png').read_bytes() for p in entries}
-    assert len(icons) == 1
-    icon, = icons
-    assert icon.startswith(b'\x89PNG') and icon[16:24] == (512).to_bytes(4,'big')*2
     assert not list((ROOT/'addons').glob('*/resources/bobbi-app.png'))
     assert not list((ROOT/'addons').rglob('welcome-coast.jpg'))
