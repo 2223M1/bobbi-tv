@@ -1258,7 +1258,7 @@
       "status": "confirmed",
       "evidence": {
         "path": "addons/skin.bobbi.cinema/1080p/Includes_OSD.xml",
-        "element": "<onclick>NotifyAll(bobbi.osd,BobbiPick.$PARAM[slot].$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</onclick>"
+        "element": "<onclick condition=\"$EXP[StockFirstTrackReady]\">NotifyAll(bobbi.osd,BobbiPick.$PARAM[slot].$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</onclick>"
       },
       "note": "A track button returns a bounded slot and visit to the resident monitor."
     },
