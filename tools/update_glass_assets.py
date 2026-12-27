@@ -190,13 +190,17 @@ def build_manifest(root: Path = ROOT) -> dict[str, object]:
 
     # Python dialogs have transient IDs. Bind the complete path to the same
     # checked materials as the modal barrier and require their own frame proof.
-    dialogs = []
+    dialogs, static_pickers = [], []
     for addon in ('plugin.video.bobbi', 'script.bobbi.setup', 'script.module.bobbi.platform'):
         for path in sorted((addons / addon / 'resources/skins/Default/1080i').glob('*.xml')):
             template = path.read_bytes()
             if b'lg-barrier-modal.png' in template:
                 rel = path.relative_to(addons).as_posix()
                 dialogs.append(rel)
+                materials[rel] = sha256_file(path)
+            elif b'>BobbiPickerClock</include>' in template:
+                rel = path.relative_to(addons).as_posix()
+                static_pickers.append(rel)
                 materials[rel] = sha256_file(path)
 
     skin_glass = addons / SKIN_GLASS_REL
@@ -212,7 +216,7 @@ def build_manifest(root: Path = ROOT) -> dict[str, object]:
     # Dialogs can open under Estuary. Pin each actual shared asset instead of
     # validating a second copy that Kodi may never load.
     required = {SKIN_GLASS_REL / name for name in CRITICAL_STATIC_TEXTURES}
-    for rel in dialogs:
+    for rel in dialogs + static_pickers:
         names = re.findall(r'special://home/addons/(skin\.bobbi\.cinema/media/bobbi/[\w./-]+\.png)',
                            (addons / rel).read_text(encoding='utf8'))
         required.update(map(Path, names))

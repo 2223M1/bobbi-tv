@@ -834,7 +834,7 @@
       "resources/language_packs/provenance.json": "ef6c2702fd4fecdd0910a2b058ea5cfe1ee02357d4e8672f24a5873ce0470d98",
       "resources/language_packs/resource.language.zh_cn-11.0.105.zip": "3afd256581ffb40c6439c8f55f00db747459d97b0e664f97b84aab6a81821a9a",
       "resources/renderer/ce-armhf/libbobbi_liquid_glass.so": "888a26264c6a4f9a7358574cdde08bdb87638dbad22e76807f4fde803f31cdd3",
-      "resources/renderer/glass_assets.json": "1e6d71e4d8135401dbc2b6d38d660a735c48f9948fadabe5a0b4b44fe463467c",
+      "resources/renderer/glass_assets.json": "3c68fc1a79ecef34fc2f7cedc82f173950cebde1ca486594a8e3c31f6798aeb7",
       "resources/skins/Default/1080i/account-login.xml": "b4dc7542cfc88d025bd0833698f635483e783ad51c6368a34334cf0773f7f64a",
       "resources/skins/Default/1080i/source-picker.xml": "72748836cf18112f7db1224a20a9cb37b737156f4a29cb097c3c6eeac2332e76"
     },
