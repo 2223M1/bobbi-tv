@@ -4,7 +4,7 @@ import re
 
 from bobbi_core.library_contract import LibraryError
 from bobbi_core.server_ref import PROVIDERS
-from .libraries import Registry, RegistryBusy
+from .libraries import ProfileRegistryGate, RegistryBusy
 from .pan_accounts import PanError, scope
 
 
@@ -12,7 +12,8 @@ class _RegistrySourceAccounts:
     """Playback scope verification for Registry-backed sources (T4, STRM, Emby source)."""
 
     def __init__(self, root, current=lambda: True, *, legacy_plex=None):
-        self.path = Path(root) / 'libraries.sqlite3'
+        self.registry = ProfileRegistryGate(root, current)
+        self.path = self.registry.path
         self.current = current
         self._legacy_plex = legacy_plex
 
@@ -29,7 +30,7 @@ class _RegistrySourceAccounts:
             or not re.fullmatch(r'[0-9a-f]{64}', generation)
         ):
             return False
-        store = Registry(self.path, read_only=True, timeout=0.25)
+        store = self.registry.open(authorize=True, timeout=0.25)
         try:
             if kind == 'emby_source' or (kind is None and expected.get('provider') in PROVIDERS):
                 source, matched_gen = store.source_session_snapshot(source_id, generation)

@@ -55,12 +55,12 @@ def choose_pin(dialog, binding, current, *, english=False):
         name = dialog.input(tr('栏目名称', 'Row title'), defaultt=fallback)
         return Pin(kind, ref, _name(name, fallback)) if current() and name.strip() else None
 
-    from .libraries import Registry
+    from .libraries import ProfileRegistryGate
     path = binding.root() / 'libraries.sqlite3'
     try:
         if not path.is_file():
             raise FileNotFoundError
-        with closing(Registry(path, read_only=True, timeout=0.2)) as store:
+        with closing(ProfileRegistryGate(binding.root(), current).open(read_only=True, timeout=0.2)) as store:
             def eligible(source):
                 if kind == 'library':
                     return source.kind in ('vfs', 'catalog')

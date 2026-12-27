@@ -4,7 +4,7 @@ from . import cd2_mounts
 from .account_dialog import profile_dialog
 from .environment import private_path
 from .i18n import action_labels, is_english, tr
-from .libraries import (Registry, LibraryError, MAX_CATALOG_BYTES, import_catalog,
+from .libraries import (ProfileRegistryGate, LibraryError, MAX_CATALOG_BYTES, import_catalog,
                         vfs_source, joined_path, directory_items, split_location)
 
 ERRORS = {
@@ -61,7 +61,7 @@ def message(error):
 
 
 def registry(translate):
-    return Registry(private_path(translate, 'libraries.sqlite3'))
+    return ProfileRegistryGate(private_path(translate)).open()
 
 
 def registry_for(binding):

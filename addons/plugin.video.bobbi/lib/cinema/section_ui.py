@@ -40,11 +40,11 @@ def _source_options(store,kind):
         opts=[(('view',r['id']),r['title']) for r in CatalogViews().snapshot()[1]['items']]
     elif kind=='library':
         from contextlib import closing
-        from bobbi_platform.libraries import Registry
+        from bobbi_platform.libraries import ProfileRegistryGate
         path=store.binding.root()/'libraries.sqlite3'
         opts=[]
         if path.is_file():
-            with closing(Registry(path,read_only=True,timeout=.2)) as db:
+            with closing(ProfileRegistryGate.for_binding(store.binding).open(read_only=True, timeout=.2)) as db:
                 opts=[(('library',r.id),r.name) for r in db.sources()]
     else:
         opts=[(('plugin',k),v.get('name') or k) for k,v in sorted(inventory(_rpc).items(),key=lambda p:p[1].get('name',p[0]).casefold())]

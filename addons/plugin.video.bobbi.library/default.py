@@ -7,7 +7,7 @@ import xbmcgui
 import xbmcplugin
 import xbmcvfs
 from bobbi_platform.paths import ProfileBinding
-from bobbi_platform.libraries import (Registry, LibraryError, MAX_DIRECTORY_ITEMS, directory_items,
+from bobbi_platform.libraries import (ProfileRegistryGate, LibraryError, MAX_DIRECTORY_ITEMS, directory_items,
                                       joined_path, relative_path)
 from bobbi_platform.directory import DirectoryDelivery
 from bobbi_platform.emby_directory_fence import VISIBLE_PAGE_HANDOFF, profile_tag
@@ -202,7 +202,7 @@ def execute(handle, params):
         aborted = listing_owner.cancelled
         if params == {'action': 'home_drives'}:
             return listing_owner.publish([_drives_card()])
-        store = Registry(binding.root() / 'libraries.sqlite3')
+        store = ProfileRegistryGate.for_binding(binding).open()
         binding.require_current()
         category = _tr(32000, '云盘与片库', 'Cloud & Libraries')
         if action == 'root':

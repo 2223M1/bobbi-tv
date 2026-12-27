@@ -214,10 +214,10 @@ def show(dialog, host, confirm_folder):
         if action == 1:
             _eject(dialog, host, volume)
         elif action == 0:
-            from .libraries import Registry
+            from .libraries import ProfileRegistryGate
             if not host.writable():
                 raise ValueError('PROFILE_LOCKED')
-            store = Registry(host.binding.root() / 'libraries.sqlite3')
+            store = ProfileRegistryGate.for_binding(host.binding).open()
             try:
                 _add(dialog, volume, store, host.writable, confirm_folder)
             finally:

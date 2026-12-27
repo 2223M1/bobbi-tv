@@ -10,7 +10,6 @@ from urllib.parse import unquote, urlsplit
 from bobbi_core import typed_ref
 from bobbi_core.disc_media import disc_entry
 from bobbi_core.library_contract import SCHEMES, VIDEO_EXTENSIONS, MAX_DIRECTORY_ITEMS, joined_path
-from .libraries import Registry
 from .scan_sources import MountedPort
 
 
@@ -79,7 +78,7 @@ class NetworkPort(MountedPort):
                     namespace=typed_ref.digest('network', source.location), generation='')
 
     def describe(self, source_id):
-        store = Registry(self.root / 'libraries.sqlite3')
+        store = self.registry.open()
         try:
             source, revision = store.source_snapshot(source_id)
             return source, dict(self.source_scope(source), generation=revision)
@@ -102,7 +101,7 @@ class NetworkPort(MountedPort):
 
     def publish(self, expected, write):
         source = self.require(expected)
-        store = Registry(self.root / 'libraries.sqlite3')
+        store = self.registry.open()
         try:
             return store.run_if_current(source, expected['generation'], write)
         finally:

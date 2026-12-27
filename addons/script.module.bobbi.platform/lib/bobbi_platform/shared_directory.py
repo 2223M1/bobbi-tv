@@ -5,7 +5,7 @@ from time import monotonic
 from urllib.parse import urlsplit
 
 from bobbi_core.library_contract import SCHEMES, LibraryError, MAX_DIRECTORY_ITEMS, joined_path, relative_path
-from .libraries import Registry
+from .libraries import ProfileRegistryGate
 from .library_listing import media_listing, native_listing
 
 
@@ -26,13 +26,13 @@ def kodi_listing(path):
 class SharedDirectory:
     """One short-lived directory snapshot per Host. A blocked share cannot take all slots."""
     def __init__(self, root, current):
-        self.path = root / 'libraries.sqlite3'
+        self.registry = ProfileRegistryGate(root, current)
         self.current = current
         self.slots = BoundedSemaphore(2)
         self.snapshot = None
 
     def _source(self, source, rev):
-        with closing(Registry(self.path, read_only=True, timeout=.1)) as store:
+        with closing(self.registry.open(read_only=True, timeout=.1)) as store:
             record, revision = store.source_snapshot(source)
         if (not self.current() or revision != rev or record.kind != 'vfs'
                 or urlsplit(record.location).scheme not in SCHEMES):

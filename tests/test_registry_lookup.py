@@ -54,8 +54,10 @@ def test_get_rejects_damaged_or_swapped_records(tmp_path, record, code):
 
 def test_get_distinguishes_lock_contention_from_unavailable_storage(tmp_path):
     path = tmp_path / 'library.db'
-    with closing(Registry(path, timeout=0)) as store, closing(sqlite3.connect(path)) as writer:
+    with closing(Registry(path, timeout=0)) as store:
         store.save(NAS)
+        assert store.db.execute('PRAGMA journal_mode=DELETE').fetchone() == ('delete',)
+    with closing(Registry(path, timeout=0)) as store, closing(sqlite3.connect(path)) as writer:
         writer.execute('BEGIN EXCLUSIVE')
         with pytest.raises(RegistryBusy, match='STORAGE_UNAVAILABLE'):
             store.get(NAS.id)

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+from threading import Lock
 import secrets
 from contextlib import contextmanager
 
@@ -22,6 +23,70 @@ from bobbi_core.library_contract import (
 
 class RegistryBusy(LibraryError):
     """A different SQLite connection prevented the read or edit."""
+
+
+class ProfileRegistryGate:
+    """One captured profile directory. Writers never share a connection.
+
+    The optional snapshot reader is for short, serialized metadata checks
+    on a single Host. No cursor, credential or transaction survives a read.
+    """
+    def __init__(self, root, current=None):
+        self.path = Path(root) / 'libraries.sqlite3'
+        self.current = current
+        self._reader = self._identity = None
+        self._lock = Lock()
+        self._closed = False
+
+    @classmethod
+    def for_binding(cls, binding):
+        return cls(binding.root(), binding.is_current)
+
+    def _check(self):
+        if self._closed or self.current and not self.current():
+            self._closed = True
+            raise LibraryError('CATALOG_AUTHORITY_CHANGED')
+
+    def open(self, *, read_only=False, timeout=None, authorize=False):
+        self._check()
+        store = Registry(self.path, read_only=read_only or authorize, timeout=timeout, authorize=authorize)
+        try:
+            self._check()
+        except BaseException:
+            store.close()
+            raise
+        return store
+
+    def _file(self):
+        Registry.check_path(self.path)
+        info = self.path.stat()
+        return info.st_dev, info.st_ino
+
+    def sample(self, read):
+        """Reopen after atomic replacement and reject a swap during a read."""
+        with self._lock:
+            self._check()
+            identity = self._file()
+            if identity != self._identity:
+                self._release()
+                self._reader = Registry(self.path, read_only=True, shared=True)
+                self._identity = identity
+            value = read(self._reader)
+            self._check()
+            if identity != self._file():
+                self._release()
+                raise LibraryError('CATALOG_AUTHORITY_CHANGED')
+            return value
+
+    def _release(self):
+        if self._reader is not None:
+            self._reader.close()
+            self._reader = self._identity = None
+
+    def close(self):
+        with self._lock:
+            self._closed = True
+            self._release()
 
 
 class Registry:
@@ -41,18 +106,32 @@ class Registry:
                 return RegistryBusy('STORAGE_UNAVAILABLE')
         return LibraryError('STORAGE_UNAVAILABLE')
 
-    def __init__(self, path, *, read_only=False, timeout=None):
+    @staticmethod
+    def check_path(path):
+        if any(p.is_symlink() for p in (path, *path.parents)) or any(
+                Path(str(path) + suffix).is_symlink() for suffix in ('-wal', '-shm', '-journal')):
+            raise LibraryError('STORAGE_UNSAFE')
+
+    def __init__(self, path, *, read_only=False, timeout=None, shared=False, authorize=False):
         self.path = Path(path)
         self.read_only = read_only
-        if any(p.is_symlink() for p in (self.path, *self.path.parents)):
-            raise LibraryError('STORAGE_UNSAFE')
+        self._wal = False
+        self.check_path(self.path)
         self.db = None
         eff_timeout = (0 if read_only else 1) if timeout is None else timeout
         try:
             if read_only:
                 # Owner-loop observation cannot initialize/migrate storage or
                 # wait behind a writer unless caller passes an explicit small timeout.
-                self.db = sqlite3.connect(self.path.absolute().as_uri() + '?mode=ro', uri=True, timeout=eff_timeout)
+                mode = 'rw' if authorize else 'ro'
+                options = {'check_same_thread': False} if shared else {}
+                self.db = sqlite3.connect(self.path.absolute().as_uri() + '?mode=' + mode,
+                                          uri=True, timeout=eff_timeout, **options)
+                if authorize:
+                    # WAL readers see the last commit even during a pending
+                    # logout. Reserve the writer slot only for a fresh grant.
+                    self.db.execute('BEGIN IMMEDIATE')
+                    self.db.execute('PRAGMA query_only=ON')
             else:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 if not self.path.exists():
@@ -65,7 +144,7 @@ class Registry:
                 if read_only:
                     raise LibraryError('STORAGE_UNAVAILABLE')
                 with self.db:
-                    self.db.execute('BEGIN IMMEDIATE')
+                    self._begin()
                     # Another opener may have initialized it while we waited.
                     version, missing = self._schema()
                     for name, key, value in missing:
@@ -81,6 +160,15 @@ class Registry:
             if self.db is not None:
                 self.db.close()
             raise self._storage_error(error) from None
+
+    def _begin(self, write=True):
+        # A read of a pre-WAL v1 profile, even through a writable handle,
+        # must not mutate the database header or request a writer lock.
+        if write and not self._wal:
+            if self.read_only or self.db.execute('PRAGMA journal_mode=WAL').fetchone() != ('wal',):
+                raise LibraryError('STORAGE_UNAVAILABLE')
+            self._wal = True
+        self.db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
 
     def _schema(self):
         """Validate locally without turning every scope/job read into a writer."""
@@ -174,7 +262,7 @@ class Registry:
         key = 'catalog_card:' + source.id
         try:
             with self.db:
-                self.db.execute('BEGIN IMMEDIATE')
+                self._begin()
                 stamp = self.db.execute('SELECT value FROM metadata WHERE key=?', ('source_revision:' + source.id,)).fetchone()
                 old = self.db.execute('SELECT value FROM metadata WHERE key=?', (key,)).fetchone()
                 if stamp != (rev,) or self.get(source.id) != source or (tuple(json.loads(old[0])) if old else (False, '')) != before:
@@ -298,7 +386,7 @@ class Registry:
             row = read()
             if row is None and not self.read_only:
                 with self.db:
-                    self.db.execute('BEGIN IMMEDIATE')
+                    self._begin()
                     self.db.execute('INSERT OR IGNORE INTO metadata VALUES (?,?)', (key, secrets.token_hex(32)))
                     row = read()
             if row is None or type(row[0]) is not str or not re.fullmatch('[a-f0-9]{64}', row[0]):
@@ -323,7 +411,7 @@ class Registry:
             raise LibraryError('CATALOG_TOO_LARGE')
         try:
             with self.db:
-                self.db.execute('BEGIN IMMEDIATE')
+                self._begin()
                 current = self.db.execute('SELECT id FROM sources').fetchall()
                 if len(current) + len(self.directories()) >= MAX_SOURCES and source.id not in {row[0] for row in current}:
                     raise LibraryError('TOO_MANY_SOURCES')
@@ -484,7 +572,7 @@ class Registry:
             raise LibraryError('STORAGE_UNAVAILABLE')
         try:
             with self.db:
-                self.db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
+                self._begin(write)
                 source = self.get(meta['source_id'])
                 row = self.db.execute('SELECT value FROM metadata WHERE key=?',
                                       ('source_revision:' + source.id,)).fetchone()
@@ -528,7 +616,7 @@ class Registry:
             raise LibraryError('STORAGE_UNAVAILABLE')
         # Only a legacy source missing its epoch needs the writer lock.
         with self.db:
-            self.db.execute('BEGIN IMMEDIATE')
+            self._begin()
             source = self.get(source_id)
             revision = self.db.execute('SELECT value FROM metadata WHERE key=?', (key,)).fetchone()
             if revision is not None:
@@ -548,10 +636,12 @@ class Registry:
         """CAS publication only; callers must finish network I/O beforehand."""
         try:
             with self.db:
-                # A shared read transaction pins the credential snapshot too.
-                # Observations and writes to a separate index must not reserve
-                # the Registry writer merely to verify their source authority.
-                self.db.execute('BEGIN' if read_only else 'BEGIN IMMEDIATE')
+                # Under WAL a plain read transaction can be overtaken by
+                # credential rotation. Serialize only the local publication.
+                if read_only:
+                    self.db.execute('BEGIN IMMEDIATE')
+                else:
+                    self._begin()
                 current = self.get(source.id)
                 row = self.db.execute('SELECT value FROM metadata WHERE key=?',
                     ('source_revision:' + source.id,)).fetchone()
@@ -569,7 +659,7 @@ class Registry:
             source_id=hashlib.sha256(('legacy\n' + location).encode('utf-8')).hexdigest()[:32])
         try:
             with self.db:
-                self.db.execute('BEGIN IMMEDIATE')
+                self._begin()
                 if self.db.execute("SELECT 1 FROM metadata WHERE key='legacy_imported'").fetchone():
                     return False
                 current = self.sources()
@@ -587,7 +677,7 @@ class Registry:
     def remove(self, source_id, expected_snapshot=None):
         try:
             with self.db:
-                self.db.execute('BEGIN IMMEDIATE')
+                self._begin()
                 current = self.get(source_id)
                 if expected_snapshot is not None:
                     row = self.db.execute('SELECT value FROM metadata WHERE key=?',
@@ -624,7 +714,7 @@ class Registry:
             yield
         else:
             with self.db:
-                self.db.execute('BEGIN IMMEDIATE')
+                self._begin()
                 yield
 
     def save_directory(self, name, expected, parent):

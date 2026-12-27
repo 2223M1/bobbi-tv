@@ -17,7 +17,7 @@ from bobbi_core.disc_media import disc_entry, disc_root
 from bobbi_core.filename_semantics import STRONG
 from bobbi_core.file_ref import from_selected
 from . import cd2_mounts
-from .libraries import Registry, joined_path, VIDEO_EXTENSIONS, MAX_DIRECTORY_ITEMS
+from .libraries import ProfileRegistryGate, joined_path, VIDEO_EXTENSIONS, MAX_DIRECTORY_ITEMS
 from .pan_providers import descriptor
 
 
@@ -143,9 +143,10 @@ class MountedPort:
 
     def __init__(self, root, mounts=mount_records, clock=time.monotonic):
         self.root, self.mounts, self.clock = Path(root), mounts, clock
+        self.registry = ProfileRegistryGate(self.root)
 
     def source(self, source_id):
-        store = Registry(self.root / 'libraries.sqlite3')
+        store = self.registry.open()
         try:
             return store.get(source_id)
         finally:

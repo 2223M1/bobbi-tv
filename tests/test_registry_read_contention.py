@@ -231,3 +231,47 @@ def test_view_cannot_impersonate_a_required_table(tmp_path, table):
     with pytest.raises(LibraryError):
         Registry(path)
     assert path.read_bytes() == before
+
+
+def test_profile_gate_promotes_only_on_write_and_guards_new_grants(tmp_path):
+    path = tmp_path / 'libraries.sqlite3'
+    _create_db(path)
+    gate = libraries.ProfileRegistryGate(tmp_path)
+    with closing(gate.open()) as writer:
+        assert writer.db.execute('PRAGMA journal_mode').fetchone() == ('delete',)
+        assert writer.get(SOURCE.id) == SOURCE
+        writer.save(SOURCE)
+        assert writer.db.execute('PRAGMA journal_mode').fetchone() == ('wal',)
+        writer.db.execute('BEGIN IMMEDIATE')
+        writer.db.execute('DELETE FROM sources')
+        with closing(gate.open(read_only=True)) as reader:
+            assert reader.get(SOURCE.id) == SOURCE
+        with pytest.raises(libraries.RegistryBusy):
+            gate.open(authorize=True)
+        writer.db.rollback()
+    with closing(gate.open(authorize=True)) as authority:
+        assert authority.get(SOURCE.id) == SOURCE
+        with pytest.raises(sqlite3.OperationalError):
+            authority.db.execute('DELETE FROM sources')
+    gate.close()
+
+
+def test_shared_reader_reopens_after_replacement_and_is_sticky_across_profiles(tmp_path):
+    path = tmp_path / 'libraries.sqlite3'
+    _create_db(path)
+    active = [True]
+    gate = libraries.ProfileRegistryGate(tmp_path, lambda: active[0])
+    assert gate.sample(lambda s: s.get(SOURCE.id)) == SOURCE
+    replacement = tmp_path / 'new.db'
+    _create_db(replacement)
+    with closing(CONNECT(replacement)) as edited, edited:
+        edited.execute('DELETE FROM sources')
+    replacement.replace(path)
+    assert gate.sample(lambda store: store.sources()) == ()
+    active[0] = False
+    with pytest.raises(LibraryError):
+        gate.sample(lambda store: store.sources())
+    active[0] = True
+    with pytest.raises(LibraryError):
+        gate.open()
+    gate.close()

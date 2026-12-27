@@ -45,7 +45,7 @@ from .emby_ws_client import (
     verify_ws_handshake,
     ws_accept_digest,
 )
-from .libraries import Registry
+from .libraries import ProfileRegistryGate
 from .owned_playback import emby_source_scope
 from .pan_accounts import PanError
 from .server_emby import Client, static_original_url
@@ -53,10 +53,9 @@ from .server_online import connection, initial_progress, online_client
 
 
 def _load_emby_client(root: Path, source_id: str, generation: str, *, session_factory=None) -> tuple[Client, dict]:
-    reg_path = Path(root) / 'libraries.sqlite3'
     store = None
     try:
-        store = Registry(reg_path, read_only=True, timeout=0.1)
+        store = ProfileRegistryGate(root).open(read_only=True, timeout=0.1)
         src, matched_gen = store.source_session_snapshot(source_id, generation)
     except LibraryError as exc:
         if str(exc) == 'STORAGE_UNAVAILABLE':

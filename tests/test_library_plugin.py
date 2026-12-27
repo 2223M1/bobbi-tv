@@ -61,7 +61,11 @@ def plugin(monkeypatch, tmp_path):
             state.closed += 1
             super().close()
 
-    monkeypatch.setattr(module, 'Registry', lambda _: TrackedRegistry(state.path))
+    class TrackedGate(module.ProfileRegistryGate):
+        def open(self):
+            return TrackedRegistry(self.path)
+
+    monkeypatch.setattr(module, 'ProfileRegistryGate', TrackedGate)
     state.module = module
     return state
 
@@ -259,7 +263,7 @@ def test_lost_submission_acknowledgement_never_retries_or_sends_failure(plugin):
 def test_failed_registry_initialization_ends_play_resolver(plugin, monkeypatch):
     def unavailable(_):
         raise LibraryError('STORAGE_UNAVAILABLE')
-    monkeypatch.setattr(plugin.module, 'Registry', unavailable)
+    monkeypatch.setattr(plugin.module.ProfileRegistryGate, 'open', unavailable)
     with pytest.raises(LibraryError):
         plugin.module.execute(17, {'action': 'play', 'source': plugin.source.id, 'relative': 'film.mkv'})
     assert len(plugin.resolved) == 1 and plugin.resolved[0][1] is False

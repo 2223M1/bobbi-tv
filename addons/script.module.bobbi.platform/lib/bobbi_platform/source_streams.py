@@ -10,7 +10,7 @@ from bobbi_core.library_contract import LibraryError, direct_url
 from bobbi_core.server_ref import PROVIDERS, identifier
 from bobbi_core.share_stream import ShareStream
 from bobbi_core.t4 import ALLOWED_HEADERS
-from .libraries import Registry
+from .libraries import ProfileRegistryGate
 from .pan_accounts import PanError
 from .source_media_http import Session, evidence, probe_stream, content_fingerprint
 from .t4_tokens import T4TokenStore
@@ -64,7 +64,8 @@ def local_media_url(result):
 class SourceStreams:
     def __init__(self, root, current, session_factory=Session):
         self.root = root
-        self.path, self.current = root / 'libraries.sqlite3', current
+        self.registry = ProfileRegistryGate(root, current)
+        self.current = current
         self.token_db_path = root / 't4-tokens.sqlite3'
         self.sessions, self.lock = session_factory, Lock()
         self._active_policy = local()
@@ -103,7 +104,7 @@ class SourceStreams:
     def source(self, body):
         if self.closed or not self.current():
             raise LibraryError('SOURCE_STREAM_CHANGED')
-        store = Registry(self.path, read_only=True)
+        store = self.registry.open(read_only=True)
         try:
             source, matched = store.source_session_snapshot(body['source_id'], body['generation'])
         finally:

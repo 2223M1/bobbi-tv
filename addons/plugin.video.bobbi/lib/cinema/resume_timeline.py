@@ -166,8 +166,8 @@ def has_destination(read_history):
     path = binding.root() / 'libraries.sqlite3'
     if not path.is_file():
         return False
-    from bobbi_platform.libraries import Registry
-    with closing(Registry(path, read_only=True, timeout=0)) as store:
+    from bobbi_platform.libraries import ProfileRegistryGate
+    with closing(ProfileRegistryGate(path.parent, binding.is_current).open(read_only=True, timeout=0)) as store:
         return bool(any(source.password and revision for source, revision, _ in store.directory_rows(servers_only=True))
                     and binding.is_current())
 

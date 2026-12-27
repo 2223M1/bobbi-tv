@@ -11,7 +11,7 @@ import re
 import time
 
 from bobbi_core.server_ref import PROVIDERS, identifier
-from .libraries import Registry
+from .libraries import ProfileRegistryGate
 from .server_progress import TICKS_PER_SECOND
 
 MAX_RECORDS_PER_SOURCE = 256
@@ -56,7 +56,7 @@ def _record(db, record_key):
 
 
 def _apply(root, meta, operation, *, write=False):
-    store = Registry(Path(root) / 'libraries.sqlite3', read_only=not write, timeout=0.1)
+    store = ProfileRegistryGate(root).open(read_only=not write, timeout=0.1)
     try:
         return store.run_if_emby_session_current(meta, operation, write=write)
     finally:

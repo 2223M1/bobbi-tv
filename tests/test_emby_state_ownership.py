@@ -66,7 +66,8 @@ def test_home_rechecks_credentials_after_slow_identity(plugin, emby_env, monkeyp
 
 
 @pytest.mark.parametrize('lock_sql', ['BEGIN EXCLUSIVE', 'BEGIN IMMEDIATE'])
-def test_terminal_storage_lock_recovers_the_local_cut(plugin, emby_env, local_reporter, lock_sql):
+@pytest.mark.parametrize('journal', ['delete', 'wal'])
+def test_terminal_storage_lock_recovers_the_local_cut(plugin, emby_env, local_reporter, lock_sql, journal):
     env = emby_env
     now = [100.]
     local_reporter.clock = lambda: now[0]
@@ -75,11 +76,12 @@ def test_terminal_storage_lock_recovers_the_local_cut(plugin, emby_env, local_re
     _event(local_reporter, rid, data, 'AV_START', 10)
     lock = sqlite3.connect(plugin.path)
     try:
+        assert lock.execute("PRAGMA journal_mode=" + journal).fetchone() == (journal,)
         lock.execute(lock_sql)
         assert local_reporter.on_playback_event(dict(event='TERMINAL', request_id=rid,
             data=data, position=173, duration=3600, observed_clock=True, reason='STOP'))
         local_reporter.drain_once(flush_pending=False)
-        assert (rid in local_reporter._pending_stops) == (lock_sql == 'BEGIN EXCLUSIVE')
+        assert (rid in local_reporter._pending_stops) == (journal == 'delete' and lock_sql == 'BEGIN EXCLUSIVE')
     finally:
         lock.rollback()
         lock.close()

@@ -13,7 +13,7 @@ from bobbi_core.media_library_index import (
     identifier,
 )
 from bobbi_core.typed_ref import KINDS as PATH_KINDS
-from .libraries import Registry
+from .libraries import ProfileRegistryGate
 from .pan_accounts import SERVER_PROVIDERS
 from .scan_sources import NativePort
 
@@ -51,6 +51,7 @@ class CatalogService:
     def __init__(self, root, pans, playing=lambda: False, file_facts=None, profile_current=lambda: True,
                  catalog_titles=None):
         self.root, self.pans, self.playing = root, pans, playing
+        self.registry = ProfileRegistryGate(root, profile_current)
         self.catalog_titles = catalog_titles
         self._wall_session = uuid4().hex
         self.profile_current, self.profile_revoked = profile_current, Event()
@@ -76,7 +77,7 @@ class CatalogService:
         return self.updates.observe(source_id, generation, item_ids)
 
     def _registry(self):
-        return Registry(self.root / 'libraries.sqlite3')
+        return self.registry.open()
 
     def _cached_titles(self, identities=None):
         if self.catalog_titles is None:
@@ -159,7 +160,7 @@ class CatalogService:
         self._profile()
         self.mounted.live()
         owners, names, accounts, revisions = {}, {}, {}, {}
-        store = Registry(self.root / 'libraries.sqlite3', read_only=True, timeout=.15)
+        store = self.registry.open(read_only=True, timeout=.15)
         try:
             version = store.db.execute('PRAGMA data_version').fetchone()
             for row in store.directories():

@@ -6,7 +6,6 @@ from threading import Event, Thread
 
 from bobbi_core.media_library_index import identifier
 from bobbi_core.server_ref import PROVIDERS, identifier as server_item
-from .libraries import Registry
 from .scan_sources import NativePort
 
 
@@ -62,7 +61,7 @@ class ServerUpdates:
     def _run(owner, source_id, generation, items):
         try:
             owner._profile()
-            with closing(Registry(owner.root / 'libraries.sqlite3', read_only=True, timeout=.15)) as store:
+            with closing(owner.registry.open(read_only=True, timeout=.15)) as store:
                 source, revision = store.source_snapshot(source_id)
                 if source.kind != 'media_server' or revision != generation:
                     return

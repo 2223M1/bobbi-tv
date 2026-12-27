@@ -263,19 +263,21 @@ def test_strong_scope_checks_fail_fast_without_authorizing_a_busy_source(account
     assert accounts.is_current(expected)
 
 
-def test_late_lock_after_schema_stays_unknown_and_cas_error_is_typed(accounts, monkeypatch):
+@pytest.mark.parametrize('journal', ['delete','wal'])
+def test_late_lock_after_schema_stays_unknown_and_cas_error_is_typed(accounts, monkeypatch, journal):
     store = Registry(accounts.path)
     store.save(server_source())
     store.close()
     expected = accounts.snapshot('emby')
     holder = sqlite3.connect(accounts.path)
+    assert holder.execute('PRAGMA journal_mode=' + journal).fetchone() == (journal,)
     snapshot = Registry._server_bindings
     def locked_snapshot(self):
         holder.execute('BEGIN EXCLUSIVE')
         return snapshot(self)
     monkeypatch.setattr(Registry, '_server_bindings', locked_snapshot)
     try:
-        assert accounts.poll() is False
+        assert accounts.poll() is (journal == 'wal')
         assert accounts.observed['emby'] == expected
     finally:
         holder.rollback()

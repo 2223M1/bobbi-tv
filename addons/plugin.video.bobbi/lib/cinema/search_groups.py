@@ -54,11 +54,11 @@ def registered(store, profile, query, group):
 
 
 def _registered_rows(binding, query, *groups):
-    from bobbi_platform.libraries import Registry
+    from bobbi_platform.libraries import ProfileRegistryGate
     root = binding.root()
     path = root / 'libraries.sqlite3'
     if path.is_file():
-        with closing(Registry(path, read_only=True, timeout=.2)) as store:
+        with closing(ProfileRegistryGate(root, binding.is_current).open(read_only=True, timeout=.2)) as store:
             for group in groups:
                 yield from registered(store, root, query, group)
 

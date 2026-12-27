@@ -6,12 +6,12 @@ from pathlib import Path
 import sqlite3
 import stat
 import time
-from threading import RLock
+from threading import RLock, local
 from uuid import uuid4
 
 from bobbi_core.library_contract import Source, LibraryError, server_location, validate_source
 from bobbi_core.server_ref import PROVIDERS
-from .libraries import Registry, RegistryBusy
+from .libraries import ProfileRegistryGate, RegistryBusy
 from .paths import file_stamp
 from .pan_accounts import PanError, SERVER_PROVIDERS, empty_scope, scope
 
@@ -38,7 +38,9 @@ class PlexBinding:
 
 class Accounts:
     def __init__(self, root, plex=None, current=lambda: True):
-        self.path, self.plex, self.current = Path(root) / 'libraries.sqlite3', plex, current
+        self.registry = ProfileRegistryGate(root, current)
+        self._publishing = local()
+        self.path, self.plex, self.current = self.registry.path, plex, current
         self.lock, self.listeners, self.observed = RLock(), [], {}
         self.observation_serial, self.observed_versions = 0, {}
         self._poll_stamp = None
@@ -53,13 +55,18 @@ class Accounts:
             except OSError:
                 return object()
         wal = Path(str(self.path) + '-wal')
-        return (_stat_pair(self.path), _stat_pair(wal))
+        # Opening a WAL reader can create an empty sidecar. Only a
+        # nonempty WAL can contain frames not reflected in the main file.
+        journal = _stat_pair(wal)
+        if isinstance(journal, tuple) and journal[2] == 0:
+            journal = None
+        return (_stat_pair(self.path), journal)
 
-    def _registry(self, *, timeout=0):
+    def _registry(self, *, timeout=0, authorize=False):
         # Strong checks retain the actual SQLite CAS, but a busy Registry is
         # unavailable immediately, not a one-second wait on the playback actor.
         try:
-            return Registry(self.path, timeout=timeout)
+            return self.registry.open(timeout=timeout, authorize=authorize)
         except LibraryError as error:
             if str(error) == 'STORAGE_UNAVAILABLE':
                 raise OSError('Account storage temporarily unavailable') from None
@@ -111,10 +118,10 @@ class Accounts:
                         pass  # Each consumer still checks its captured full scope.
         return value
 
-    def snapshot(self, provider, *, registry_timeout=0):
+    def snapshot(self, provider, *, registry_timeout=0, authorize=False):
         if provider not in dict(SERVER_PROVIDERS):
             raise PanError('PAN_PROVIDER_INVALID')
-        store = self._registry(timeout=registry_timeout)
+        store = self._registry(timeout=registry_timeout, authorize=authorize)
         try:
             value = self._snapshot(store, provider)
         finally:
@@ -175,15 +182,25 @@ class Accounts:
         except (PanError, LibraryError):
             return empty_scope(provider)
 
-    def require_current(self, expected, authenticated=True, *, registry_timeout=0):
+    def require_current(self, expected, authenticated=True, *, registry_timeout=None):
         expected = scope(expected, authenticated=authenticated)
-        if expected != self.snapshot(expected['provider'], registry_timeout=registry_timeout):
+        store = getattr(self._publishing, 'store', None)
+        if store is not None:
+            # A nested operation check must observe the same transaction,
+            # not try to reserve its own connection's writer slot again.
+            current = self._snapshot(store, expected['provider'])
+        else:
+            # Catalog readers recheck on delivery. Network and playback
+            # admissions supply an explicit lock budget, including zero.
+            current = self.snapshot(expected['provider'], registry_timeout=registry_timeout or 0,
+                                    authorize=registry_timeout is not None and expected['authenticated'])
+        if expected != current:
             raise PanError('PAN_ACCOUNT_CHANGED')
         return expected
 
     def is_current(self, expected):
         try:
-            self.require_current(expected, False)
+            self.require_current(expected, False, registry_timeout=0)
             return True
         except (ValueError, OSError):
             return False
@@ -201,7 +218,11 @@ class Accounts:
                 raise PanError('PAN_ACCOUNT_CHANGED')
             def publish():
                 self._credentials(source)
-                return operation(store)
+                self._publishing.store = store
+                try:
+                    return operation(store)
+                finally:
+                    del self._publishing.store
             return store.run_if_current(source, revision, publish, read_only=read_only)
         except LibraryError as error:
             if str(error) == 'STORAGE_UNAVAILABLE':
@@ -250,7 +271,7 @@ class Accounts:
             return False
         store = None
         try:
-            store = Registry(self.path, read_only=True, timeout=0)
+            store = self.registry.open(authorize=True, timeout=0)
             source = self._session_source(store, expected)
             self._credentials(source)
             return True
@@ -329,7 +350,7 @@ class Accounts:
         # storage is not logout; authoritative operations still recheck their
         # full source/revision through require_current/run_if_current.
         try:
-            store = Registry(self.path, read_only=True)
+            store = self.registry.open(read_only=True)
             try:
                 values = self._snapshots(store, providers)
             finally:

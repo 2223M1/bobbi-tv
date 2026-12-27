@@ -600,12 +600,11 @@ def _manage_libraries_jump(dialog) -> str:
     )
     if choice == 0:
         from bobbi_platform import source_libraries, source_library_ui
-        from bobbi_platform.libraries import Registry
-        from bobbi_platform.paths import profile
+        from bobbi_platform.libraries import ProfileRegistryGate
 
         source_store = source_libraries.capture()
         current_src = source_store.current()
-        reg = Registry(profile("script.module.bobbi.platform") / "libraries.sqlite3")
+        reg = ProfileRegistryGate.for_binding(source_store.binding).open()
         try:
             changed = (
                 source_library_ui.manage(dialog, reg, current_src)
