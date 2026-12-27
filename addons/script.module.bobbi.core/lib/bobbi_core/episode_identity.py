@@ -144,11 +144,7 @@ def bind_catalog_episode(ids, tv_data, request_id, selection_identity, info_hash
     return value if value['catalog_aliases'] else None
 
 
-def catalog_identity(details, tmdb_id):
-    """Extract title evidence only from an independently ID-checked TV detail."""
-    if (not isinstance(details, dict) or _number(details.get('id')) != _number(tmdb_id)
-            or _number(tmdb_id) is None):
-        return None
+def catalog_names(details):
     names = [details.get('name'), details.get('original_name')]
     translations = details.get('translations') or {}
     translations = translations.get('translations') if isinstance(translations, dict) else []
@@ -177,6 +173,15 @@ def catalog_identity(details, tmdb_id):
             names.append(alternatives[index])
         if index < len(translated):
             names.append(translated[index])
+    return names
+
+
+def catalog_identity(details, tmdb_id):
+    """Extract title evidence only from an independently ID-checked TV detail."""
+    if (not isinstance(details, dict) or _number(details.get('id')) != _number(tmdb_id)
+            or _number(tmdb_id) is None):
+        return None
+    names = catalog_names(details)
     aliases = list(dict.fromkeys(name.strip() for name in names
         if isinstance(name, str) and 2 <= len(name.strip()) <= 128))[:16]
     if not aliases:

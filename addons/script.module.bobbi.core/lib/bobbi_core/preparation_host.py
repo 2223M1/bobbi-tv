@@ -578,7 +578,10 @@ class Session:
     def _failed(self, kind, value, error):
         # Report an outage once per failure class; keep probing for recovery.
         if kind != 'account' or self.readiness.error != type(error).__name__:
-            self.report('PREPARATION_' + kind.upper() + '_' + type(error).__name__)
+            code = 'PREPARATION_' + kind.upper() + '_' + type(error).__name__
+            if isinstance(error, IntentValidationError):
+                code += ' stage={} reason={}'.format(error.stage, error.reason)
+            self.report(code)
         if kind == 'account':
             self.readiness.complete(error=error)
         elif kind == 'intent':

@@ -489,41 +489,6 @@ def _log_jacktorr_episode_binding(request_id, binding_present, binding, diagnost
         pass  # Diagnostics must not change the result of source resolution.
 
 
-def _jacktorr_base32_transport_hash(info_hash, locator):
-    """Recognize equivalent Base32 metadata without changing selection identity.
-
-    This permits only a pending locator proof, not a verified content-hash
-    proof. The consumer must still verify its hash and actual episode filename.
-    """
-    if (not isinstance(info_hash, str) or not re.fullmatch('[A-Za-z2-7]{32}', info_hash)
-            or not isinstance(locator, str) or len(locator) > 16384
-            or not locator.startswith('magnet:?')):
-        return False
-    import base64
-    expected = base64.b32decode(info_hash.upper()).hex()
-    try:
-        topics = parse_qs(urlparse(locator).query, max_num_fields=64).get('xt', [])
-    except ValueError:
-        return False
-    if len(topics) > 16:
-        return False
-    found = False
-    for topic in topics:
-        if not topic.lower().startswith('urn:btih:'):
-            continue
-        value = topic[9:]
-        if re.fullmatch('[A-Za-z2-7]{32}', value):
-            value = base64.b32decode(value.upper()).hex()
-        elif re.fullmatch('[0-9a-fA-F]{40}', value):
-            value = value.lower()
-        else:
-            return False
-        if value != expected:
-            return False
-        found = True
-    return found
-
-
 def get_jacktorr_url(magnet: str, url: str, data: Optional[Dict[str, Any]] = None, *, playback_client=None) -> Optional[str]:
     restricted_range = bool((data or {}).get('require_catalog_episode_binding'))
     if restricted_range and ((data or {}).get('selection_policy') != 'exact'
@@ -554,7 +519,12 @@ def get_jacktorr_url(magnet: str, url: str, data: Optional[Dict[str, Any]] = Non
 
     from bobbi_torrent.stock import selected_source
     selection_identity = selected_source(magnet or url, data.get('info_hash'))
+    from bobbi_core.jackett_protocol import normalize_btih
     data = dict(data, _torrent_identity=selection_identity)
+    if selection_identity.startswith('bt:'):
+        data['info_hash'] = selection_identity[3:]
+    elif data.get('info_hash'):
+        data['info_hash'] = normalize_btih(data['info_hash']) or data['info_hash']
     movie_binding = _jacktorr_movie_binding(data, playback_client=playback_client)
     _save_jacktorr_playback_metadata(magnet, data or {})
     poster = (data or {}).get("poster") or ""

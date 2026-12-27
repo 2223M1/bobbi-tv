@@ -188,7 +188,7 @@ def test_manual_dialog_longer_than_engine_idle_lease_keeps_same_torrent(monkeypa
     assert not owner.targets and not owner.bindings
 
 
-@pytest.mark.parametrize('result', ['http', 'cancel', 'superseded', 'back'])
+@pytest.mark.parametrize('result', ['http', 'cancel', 'superseded', 'back', 'deadline'])
 def test_manual_wait_error_or_cancel_never_admits_stale_choice(monkeypatch, result):
     from bobbi_torrent import resolver as production
     monkeypatch.setattr(production, 'FILE_CHOICE_STATUS_SECONDS', .005)
@@ -199,6 +199,9 @@ def test_manual_wait_error_or_cancel_never_admits_stale_choice(monkeypatch, resu
         def status(self, info_hash, deadline, active):
             reads.append(info_hash)
             observed.set()
+            if result == 'deadline':
+                assert deadline - clock() > 2
+                raise BackendError('TORRENT_CONTROL_DEADLINE')
             if result == 'http':
                 raise BackendError('TORRENT_HTTP_REJECTED', diagnostic=dict(http_status=404,operation='status',method='POST'))
             if result == 'cancel': owner.cancel = True
@@ -212,7 +215,9 @@ def test_manual_wait_error_or_cancel_never_admits_stale_choice(monkeypatch, resu
         time.sleep(.02)
         return None if result == 'back' else rows[0]
     file = status()['file_stats'][0]
-    if result == 'back':
+    if result == 'deadline':
+        assert resolver.choose_with_status(choose,[file],HASH) == file
+    elif result == 'back':
         assert resolver.choose_with_status(choose,[file],HASH) is None
     else:
         with pytest.raises(BackendError) as error:

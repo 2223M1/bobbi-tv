@@ -505,3 +505,19 @@ def test_live_settings_never_carry_values_into_next_profile(monkeypatch, tmp_pat
     (tmp_path / 'A/settings.xml').write_text(
         '<settings><setting id="source" value="changed-on-disk"/></settings>', 'utf8')
     assert utils.get_setting('source') == 'changed-on-disk'
+
+def test_dmhy_batch_is_canonical_at_intake_without_per_result_info(shared, monkeypatch):
+    import base64
+    from lib.clients import jackett
+    client = object.__new__(jackett.Jackett)
+    logs, results = [], []
+    monkeypatch.setattr(jackett, 'kodilog', lambda message, level=None: logs.append((message, level)))
+    for number in range(1018):
+        raw = number.to_bytes(20, 'big')
+        value = base64.b32encode(raw).decode()
+        client.extract_result(results, {'jackettindexer': {'#text': 'dmhy'},
+            'link': 'magnet:?xt=urn:btih:' + value,
+            'torznab:attr': {'@name': 'infohash', '@value': value}})
+        assert results[-1].infoHash == raw.hex()
+    assert len(results) == 1018
+    assert all(level == jackett.xbmc.LOGDEBUG for _, level in logs)

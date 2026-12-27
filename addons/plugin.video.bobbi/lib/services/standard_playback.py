@@ -355,6 +355,7 @@ class StandardPlayback:
         self.stream_epoch = uuid4().hex
         self.stream_revision = 0
         self.av_generation = 0
+        self._item_key, self._item_request = None, ''
         self.last_seek = (0, None)
         self._overflow_lock = Lock()
         self._overflowed = []
@@ -379,6 +380,7 @@ class StandardPlayback:
                     pass  # Kodi's initial selection remains valid if preferences are unavailable.
             def onAVChange(self):
                 if not parent.closed:
+                    parent._item_key = None
                     parent.stream_revision += 1
             def onPlayBackSeek(self, time, seekOffset):
                 # Native Kodi reports the requested absolute time in milliseconds.
@@ -732,6 +734,16 @@ class StandardPlayback:
                     and (not epoch or self.session.current['generation'] == epoch)):
                 self.session.retire('EVENT_OVERFLOW')
 
+    def _playing_request(self, url):
+        # Kodi allocates a SWIG ListItem for every read. Even an empty token
+        # belongs to this observation until Kodi signals another AV change.
+        from bobbi_platform.standard_subtitle_ui import request_id
+        key = (url, self.av_generation)
+        if key != self._item_key:
+            self._item_request = request_id(self.player)
+            self._item_key = key
+        return self._item_request
+
     def tick(self):
         if self.closed:
             return
@@ -759,12 +771,13 @@ class StandardPlayback:
         self._consume_overflows()
         if playing:
             try:
-                from bobbi_platform.standard_subtitle_ui import request_id
                 url = self.player.getPlayingFile()
                 # Music items need not expose a VideoInfoTag. Read their path
                 # without asking a video-only API before checking takeover.
                 video = self.player.isPlayingVideo()
-                request = request_id(self.player) if video else ''
+                if not video:
+                    self._item_key = None
+                request = self._playing_request(url) if video else ''
                 if self.session.observe_other(request, url):
                     self.bound = ''
                     self.bound_epoch = 0
@@ -785,6 +798,8 @@ class StandardPlayback:
                 pass  # Opening/seeking is not evidence of end or error.
         playing = self.player.isPlaying()
         row = self.session.current
+        if not playing:
+            self._item_key = None
         if not playing and row and row['state'] == 'submitted' and row.get('picker'):
             streams = getattr(self.host, 'streams', None)
             selection = row['data'].get('_share_selection')

@@ -13,7 +13,7 @@ from lib.clients.base import BaseClient
 from lib.domain.torrent import TorrentStream
 from lib.jacktook.utils import kodilog
 from lib.utils.general.utils import USER_AGENT_HEADER
-from lib.utils.kodi.logging import summarize_locator_for_log
+from bobbi_core.jackett_protocol import normalize_btih
 from lib.utils.kodi.settings import get_jackett_timeout
 from lib.utils.kodi.utils import get_setting, notification, translation
 from lib.utils.parsers import xmltodict
@@ -378,7 +378,6 @@ class Jackett(BaseClient):
         receipt = receipt if isinstance(receipt, FanoutReceipt) else None
         if receipt is not None:
             observe(receipt, 'emit', 'parse_complete')
-        kodilog('Cinema Jackett independent responses: {}/{}; candidates: {}'.format(len(responses), len(urls), len(results)))
         if cached_count:
             from dataclasses import replace
             cached_completion = replace(cached_completion,
@@ -391,7 +390,7 @@ class Jackett(BaseClient):
             planned = len(missing)
             completion = SearchCompletion(planned, len(responses) - parse_failures,
                                           planned - len(responses) + parse_failures).combine(cached_completion)
-        kodilog('Cinema Jackett completion: {} {}'.format(completion.state, completion.summary()))
+        kodilog('Cinema Jackett completion: {} {} candidates={}'.format(completion.state, completion.summary(), len(results)))
         result = SearchResults(results, completion)
         reference = observe(receipt, 'reference')
         if reference is not None:
@@ -852,7 +851,7 @@ class Jackett(BaseClient):
                 results: List[TorrentStream] = []
                 for item in items if isinstance(items, list) else [items]:
                     self.extract_result(results, item, indexer_id)
-                kodilog(f"Parsed {len(results)} results from Jackett")
+                kodilog(f"Parsed {len(results)} results from Jackett", xbmc.LOGDEBUG)
                 return results
         except Exception as e:
             self.handle_exception(f"Error parsing Jackett response: {e!s}")
@@ -863,13 +862,10 @@ class Jackett(BaseClient):
         if isinstance(attrs, dict):
             attrs = [attrs]
         attributes = {attr.get("@name"): attr.get("@value") for attr in attrs}
-        enclosure = item.get("enclosure", {})
-        if not isinstance(enclosure, dict):
-            enclosure = {}
         link = item.get("link", "")
         guid = item.get("guid", "")
         info_hash = str(attributes.get("infohash", ""))
-        enclosure_url = enclosure.get("@url", "")
+        info_hash = normalize_btih(info_hash) or info_hash
         indexer = item.get("jackettindexer")
         indexer = indexer if isinstance(indexer, dict) else {}
         provider = indexer.get("#text", "")
@@ -887,23 +883,8 @@ class Jackett(BaseClient):
             if len(kinds) == 1:
                 release_type = kinds.pop()
 
-        kodilog(
-            "Jackett parsed result: title={!r}, provider={!r}, guid={!r}, link={!r}, enclosure={!r}, infohash={!r}, has_magnet={}, has_http_url={}, has_infohash={}".format(
-                item.get("title", ""),
-                provider,
-                summarize_locator_for_log(guid),
-                summarize_locator_for_log(link),
-                summarize_locator_for_log(enclosure_url),
-                info_hash[:12].lower(),
-                bool(str(link).startswith("magnet:?") or str(guid).startswith("magnet:?")),
-                bool(
-                    str(link).startswith(("http://", "https://"))
-                    or str(guid).startswith(("http://", "https://"))
-                    or str(enclosure_url).startswith(("http://", "https://"))
-                ),
-                bool(info_hash),
-            )
-        )
+        kodilog(f"Jackett parsed result: has_infohash={bool(info_hash)} has_magnet={str(link).startswith('magnet:?')}",
+                xbmc.LOGDEBUG)
 
         results.append(
             TorrentStream(

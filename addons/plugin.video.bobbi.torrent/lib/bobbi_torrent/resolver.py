@@ -246,8 +246,12 @@ class Resolver:
                     active()
                     if self.clock() >= deadline:
                         return
-                    self.backend.status(info_hash, min(deadline, self.clock() + 2), active)
+                    self.backend.status(info_hash, min(deadline, self.clock() + 8), active)
                 except BackendError as error:
+                    # A missed keepalive says nothing about the chosen file.
+                    # The mandatory manual_recheck below revalidates the entire list.
+                    if error.code in ('TORRENT_CONTROL_DEADLINE', 'TORRENT_HTTP_TIMEOUT'):
+                        continue
                     if not done.is_set():
                         error.diagnostic.setdefault('substage', 'manual_wait')
                         errors.append(error)
@@ -300,6 +304,8 @@ class Resolver:
         owner.active()
         try:
             resolution = owner.protocol.resolve_torrent(owner.request_id, locator, info_hash, info_hash)
+        except BackendError:
+            raise
         except (ValueError, RuntimeError):
             raise BackendError('TORRENT_SOURCE_IDENTITY_MISMATCH', 'source_identity_mismatch') from None
         self.phase('add')

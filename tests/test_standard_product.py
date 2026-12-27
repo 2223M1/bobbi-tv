@@ -335,3 +335,20 @@ def test_next_item_profile_change_revokes_handoff_and_subtitle_work(product, mon
     assert not product.state.opened
     assert actor.session.current['state'] == 'retired'
     assert actor.subtitle_pending is None and actor.subtitle_worker is None
+
+def test_stable_video_observation_never_polls_swig_item(product, monkeypatch):
+    actor = product.actor
+    actor.session.next_loader = None
+    reads = []
+    monkeypatch.setattr(actor.player, 'getPlayingItem', lambda: reads.append(True) or product.state.item)
+    handoff(product, selected(product))
+    for _ in range(600):
+        actor.tick()
+    assert len(reads) == 1
+    actor.player.onAVChange()
+    actor.tick()
+    actor.tick()
+    assert len(reads) == 2
+    product.state.url += '.other'
+    actor.tick()
+    assert len(reads) == 3

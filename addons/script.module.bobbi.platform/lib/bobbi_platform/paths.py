@@ -1,5 +1,7 @@
 """Resolve per-device profile paths; never assume CE /storage on Android."""
+from contextlib import contextmanager
 import os
+from threading import local
 from stat import S_ISLNK
 
 
@@ -85,6 +87,7 @@ class ProfileBinding:
 
     def __init__(self, resolver=None):
         self._resolver = resolver or _translated_profile_root
+        self._tick = local()
         self._components = ()
         names = self._names()
         if resolver is None and os.name == 'posix' and all(
@@ -131,6 +134,15 @@ class ProfileBinding:
         from pathlib import Path
         return Path(self.root_name(addon_id))
 
+    @contextmanager
+    def tick_scope(self):
+        """Share only the directory walk on this thread, never the live Kodi mapping."""
+        self._tick.checked = False
+        try:
+            yield
+        finally:
+            self._tick.checked = None
+
     def is_current(self):
         # Once observed revoked, A -> B -> A cannot revive A's old leases,
         # UI continuations or phone permissions.
@@ -139,12 +151,19 @@ class ProfileBinding:
         # Kodi can change profiles while constructing a ListItem, servicing a
         # callback or waiting on IO, all within a single resident iteration.
         try:
-            if self._canonical(self._names()) != self._roots:
+            names = self._names()
+            scoped = getattr(self._tick, 'checked', None)
+            if scoped and names == self._roots:
+                return not self._revoked
+            if self._canonical(names) != self._roots:
                 self._revoked = True
+            elif scoped is False and names == self._roots:
+                self._tick.checked = True
         except (OSError, TypeError, ValueError, RuntimeError):
             self._revoked = True
         return not self._revoked
 
     def require_current(self):
+        self._tick.checked = None  # Never reuse a read-side observation for a write.
         if not self.is_current():
             raise ValueError('PROFILE_CHANGED')

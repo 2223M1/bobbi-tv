@@ -217,3 +217,17 @@ def test_new_symlink_in_shared_parent_cannot_retarget_a_live_binding(mapping, tm
     folder.unlink()
     saved.rename(folder)
     assert not binding.is_current() and paths.ProfileBinding().is_current()
+
+def test_tick_shares_walk_only_and_revokes_mapping_change_immediately(mapping, monkeypatch):
+    binding = paths.ProfileBinding(lambda addon: mapping.roots[addon])
+    canonical, walks = binding._canonical, []
+    monkeypatch.setattr(binding, '_canonical', lambda names: walks.append(names) or canonical(names))
+    for _ in range(2):
+        with binding.tick_scope():
+            for _ in range(10):
+                assert binding.is_current()
+    assert len(walks) == 2
+    with binding.tick_scope():
+        assert binding.is_current()
+        mapping.roots[binding.ADDONS[0]] /= 'other'
+        assert not binding.is_current()

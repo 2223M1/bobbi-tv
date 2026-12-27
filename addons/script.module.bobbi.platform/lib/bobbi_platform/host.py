@@ -740,7 +740,7 @@ class Host:
         # A producer between clear and wait either left queued work or set
         # the event. Nobody else consumes this queue.
         if not (self.owner_work_pending() or self.stopping.is_set() or pending and pending()):
-            self._owner_wake.wait(.099)
+            self._owner_wake.wait(getattr(self, 'owner_idle_wait', .099))
         # Kodi 21 pumps Python callbacks here. A zero timeout waits forever.
         return monitor.waitForAbort(.001)
 

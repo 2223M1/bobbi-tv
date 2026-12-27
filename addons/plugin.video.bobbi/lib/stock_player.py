@@ -23,6 +23,7 @@ def resolve_bt_selection(data, call, cancelled, prepared_session, *, choose_file
         media = resolve_for_stock(data, call, cancelled, prepared_session, choose_file=choose_file)
     except BackendError as error:
         if error.category in ('cancelled', 'aborted', 'superseded'):
+            xbmc.log(failure_log(error, data['request_id']), xbmc.LOGINFO)
             raise Cancelled('SELECTION_CHANGED') from None
         xbmc.log(failure_log(error, data['request_id']), xbmc.LOGWARNING)
         reason = {

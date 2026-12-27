@@ -3,6 +3,7 @@ from urllib.parse import urlsplit
 import re
 
 from bobbi_core.playback_request import digest, torrent_file_identity
+from .backend import BackendError
 from .torrent_identity import magnet_hash
 
 
@@ -40,38 +41,46 @@ class Selection:
         self.request = request
         self.request_id = request['request_id']
         self.call = call
-        self.expected_hash = (magnet_hash('magnet:?xt=urn:btih:' + expected_hash) if expected_hash else None)
-        self.locator = request['magnet'] if request['action'] == 'play_magnet' else request['url']
-        self.source = selected_source(self.locator, expected_hash)
+        try:
+            self.expected_hash = (magnet_hash('magnet:?xt=urn:btih:' + expected_hash) if expected_hash else None)
+            self.locator = request['magnet'] if request['action'] == 'play_magnet' else request['url']
+            self.source = selected_source(self.locator, expected_hash)
+        except (KeyError, TypeError, ValueError):
+            raise BackendError('TORRENT_SOURCE_INVALID', 'invalid_request', dict(stage='binding')) from None
         operation = 'torrent_reserve' if prepare else 'torrent_current'
         reserved = self._call(operation, selection_identity=self.source)
         if (not isinstance(reserved, dict) or reserved.get('state') != 'selected'
                 or reserved.get('request_id') != self.request_id or reserved.get('selection_identity') != self.source
                 or type(reserved.get('generation')) is not int or reserved['generation'] < 1
                 or not isinstance(reserved.get('account'), dict)):
-            raise ValueError('TORRENT_NOT_SELECTED')
+            raise BackendError('TORRENT_NOT_SELECTED', 'superseded', dict(stage='binding'))
         self.reserved = reserved
 
     def _call(self, operation, **params):
-        return self.call('standard_playback', dict(operation=operation, request_id=self.request_id, **params))
+        try:
+            return self.call('standard_playback', dict(operation=operation, request_id=self.request_id, **params))
+        except BackendError:
+            raise
+        except (OSError, RuntimeError, ValueError):
+            raise BackendError('TORRENT_OWNERSHIP_UNAVAILABLE', diagnostic=dict(stage='binding')) from None
 
     def owned_state(self, request_id):
         if request_id != self.request_id or self._call('torrent_current', selection_identity=self.source) != self.reserved:
-            raise ValueError('TORRENT_SELECTION_CHANGED')
+            raise BackendError('TORRENT_SELECTION_CHANGED', 'superseded', dict(stage='binding'))
         return self.reserved
 
     def resolve_torrent(self, request_id, locator, info_hash, verified):
         if (locator != self.locator or not isinstance(info_hash, str) or not re.fullmatch('[a-f0-9]{40}', info_hash)
                 or info_hash != verified or self.expected_hash and self.expected_hash != info_hash
                 or self.source.startswith('bt:') and self.source != 'bt:' + info_hash):
-            raise ValueError('TORRENT_SOURCE_CHANGED')
+            raise BackendError('TORRENT_SOURCE_CHANGED', 'source_identity_mismatch', dict(stage='binding'))
         self.owned_state(request_id)
         return dict(generation=self.reserved['generation'], request_id=self.request_id,
                     selection_identity=self.source, info_hash=info_hash)
 
     def validate_torrent_resolution(self, request_id, resolution, info_hash):
         if resolution != self.resolve_torrent(request_id, self.locator, info_hash, info_hash):
-            raise ValueError('TORRENT_SELECTION_CHANGED')
+            raise BackendError('TORRENT_SELECTION_CHANGED', 'superseded', dict(stage='binding'))
         return self.source
 
     def register(self, result):
@@ -85,7 +94,7 @@ class Selection:
             data['tv_data'] = dict(season=int(self.request['season']), episode=int(self.request['episode']))
         response = self._call('register', data=data)
         if not isinstance(response, dict) or response.get('accepted') is not True:
-            raise ValueError('TORRENT_REGISTRATION_REJECTED')
+            raise BackendError('TORRENT_REGISTRATION_REJECTED', 'invalid_request', dict(stage='binding'))
         self.reserved = dict(self.reserved, state='submitted')
         self.owned_state(self.request_id)
         return response.get('subtitles_path') or []

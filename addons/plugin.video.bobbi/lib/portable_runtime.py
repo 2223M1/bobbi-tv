@@ -120,6 +120,7 @@ def main(monitor):
     if file_history is None:
         host.report('FILE_HISTORY_UNAVAILABLE')
     try:
+        host.tick_scope = binding.tick_scope
         host.start()
         if monitor.abortRequested():
             return
@@ -226,19 +227,25 @@ def _run(host, player, xbmc, report, monitor):
                                 return
                         except (ImportError, OSError, ValueError, RuntimeError):
                             check_missing_at += 15  # A concurrent transaction owns the programs.
-                host.tick()
-                if host.stopping.is_set():
-                    return
-                # Revoke old account rows before playback snapshots this
-                # tick. Sample the renderer only after servicing user input.
-                if home is not None:
-                    _tick_optional(home)
-                player.tick()
-                if osd:
-                    osd.process()
-                if glass is not None and time.monotonic() >= next_sample:
-                    next_sample = time.monotonic() + .25
-                    _tick_optional(glass)
+                from contextlib import nullcontext
+                quiet = (getattr(xbmc, 'getGlobalIdleTime', lambda: 0)() >= 4
+                         and not xbmc.getCondVisibility('System.HasVisibleModalDialog')
+                         and (not player.player.isPlaying() or xbmc.getCondVisibility('Player.Paused')))
+                host.owner_idle_wait = .399 if quiet else .099
+                with getattr(host, 'tick_scope', nullcontext)():
+                    host.tick()
+                    if host.stopping.is_set():
+                        return
+                    # Revoke old account rows before playback snapshots this
+                    # tick. Sample the renderer only after servicing user input.
+                    if home is not None:
+                        _tick_optional(home)
+                    player.tick()
+                    if osd:
+                        osd.process()
+                    if glass is not None and time.monotonic() >= next_sample:
+                        next_sample = time.monotonic() + (.8 if quiet else .25)
+                        _tick_optional(glass)
         # The last widget probe has joined. It cannot reopen a subscription
         # behind another skin. Process shutdown instead goes through Host.close.
         if active:

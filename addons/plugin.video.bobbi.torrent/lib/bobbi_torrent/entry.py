@@ -199,7 +199,10 @@ def resolve_for_stock(data, call, cancelled, prepared_session=None, *, choose_fi
     parts = urlsplit(data['url'])
     if parts.scheme != 'plugin' or parts.netloc != 'plugin.video.bobbi.torrent' or parts.fragment or cancelled():
         raise BackendError('TORRENT_REQUEST_INVALID', 'invalid_request')
-    request = parse_request([data['url'], '-1', '?' + parts.query])
+    try:
+        request = parse_request([data['url'], '-1', '?' + parts.query])
+    except (ValueError, KeyError, TypeError):
+        raise BackendError('TORRENT_REQUEST_INVALID', 'invalid_request', dict(stage='binding')) from None
     if request['request_id'] != data['request_id']:
         raise BackendError('TORRENT_SUPERSEDED', 'superseded')
     selection = Selection(request, call, prepare=True, expected_hash=data.get('info_hash'))

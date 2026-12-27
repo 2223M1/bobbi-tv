@@ -13,9 +13,12 @@ PREFIX = 12 * MIB
 def ranges(length, chunk):
     # Kodi FileCache::Seek clamps a near-EOF seek to fileSize - chunkSize.
     tail = max(MIB, chunk) if type(chunk) is int and 0 < chunk <= 4 * MIB else 2 * MIB
-    if length <= PREFIX + tail:
+    # Warm the container first. One FileCache chunk at EOF covers the
+    # demuxer's index seek without buffering a second large video segment.
+    prefix = MIB if length <= 1024 * MIB else min(PREFIX, (length // (1024 * MIB) + 1) * MIB)
+    if length <= prefix + tail:
         return ((0, length - 1),)
-    return ((length - tail, length - 1), (0, PREFIX - 1))
+    return ((0, prefix - 1), (length - tail, length - 1))
 
 
 def duration_hint(prefix):
@@ -72,21 +75,21 @@ def duration_hint(prefix):
     return None
 
 
-def extra_prefix(length, duration, rate, remaining, tail_start):
+def extra_prefix(length, duration, rate, remaining, tail_start, prefix=PREFIX):
     """Cover an observed shortfall within the existing bounded buffer stages.
 
     Limit the optional read by measured selected-file delivery and the time
     left. No swarm count, filename, container extension or unknown duration
     can authorize an open or make a fast file wait.
     """
-    if not duration or rate <= 0 or remaining <= 20:
+    if length <= 1024 * MIB or not duration or rate <= 0 or remaining <= 20:
         return 0
     bitrate = length / duration
     if rate >= bitrate:
         return 0
     desired = min(64 * MIB, (bitrate - rate) * 90 + bitrate * 4, tail_start)
     affordable = rate * (remaining - 15) * .75
-    return max(0, int(min(desired - PREFIX, affordable)) // MIB * MIB)
+    return max(0, int(min(desired - prefix, affordable)) // MIB * MIB)
 
 
 class SelectedOpening:
@@ -148,19 +151,19 @@ class SelectedOpening:
             try:
                 session.trust_env = False
                 with RequestIO(session, self._active):
-                    for start, end in self.spans:
-                        began = self.clock()
-                        prefix = self._read(session, start, end, capture=start == 0)
-                    # The last base span starts at zero and has completed. The
-                    # optional extension is adjacent; it never re-reads a byte.
+                    began = self.clock()
+                    head = self._read(session, *self.spans[0], capture=True)
+                    size = self.spans[0][1] + 1
+                    rate = size / max(.001, self.clock() - began)
+                    if len(self.spans) == 2:
+                        self._read(session, *self.spans[1])
                     with self.lock:
                         deadline = self.extended_deadline or self.planning_deadline
                     extra = 0
                     if len(self.spans) == 2:
                         now = self.clock()
-                        extra = extra_prefix(self.length, duration_hint(prefix),
-                                             PREFIX / max(.001, now - began),
-                                             deadline - now, self.spans[0][0])
+                        extra = extra_prefix(self.length, duration_hint(head), rate,
+                                             deadline - now, self.spans[1][0], size)
                     with self.lock:
                         self.base_ready = True
                         self.target += extra
@@ -168,7 +171,7 @@ class SelectedOpening:
                         import requests
                         from urllib3.exceptions import HTTPError
                         try:
-                            self._read(session, PREFIX, PREFIX + extra - 1)
+                            self._read(session, size, size + extra - 1)
                         except (requests.RequestException, HTTPError, OSError):
                             self._active()  # Back wins over an optional network failure.
                             # Both required ranges were already received in full.

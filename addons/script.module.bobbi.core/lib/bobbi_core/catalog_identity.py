@@ -180,7 +180,7 @@ class Catalog:
         if found and time.monotonic() - found[0] < 3600:
             return found[1]
         kind, identifier = key[:2]
-        append = 'alternative_titles,release_dates' if kind == 'movie' else 'alternative_titles'
+        append = 'alternative_titles,release_dates' if kind == 'movie' else 'alternative_titles,translations'
         try:
             value, digest = self._get('{}/{}'.format(kind, identifier), {'language': 'en-US', 'append_to_response': append})
         except (OSError, ValueError):
@@ -192,9 +192,13 @@ class Catalog:
         if value.get('id') != identifier:
             raise ValueError('Catalog returned another identity')
         name_key, original_key, date_key = ('name', 'original_name', 'first_air_date') if kind == 'tv' else ('title', 'original_title', 'release_date')
-        aliases = [value.get(name_key, ''), value.get(original_key, '')]
-        alternatives = value.get('alternative_titles', {})
-        aliases += [item.get('title', '') for item in alternatives.get('results', alternatives.get('titles', []))[:128]]
+        if kind == 'tv':
+            from .episode_identity import catalog_names
+            aliases = catalog_names(value)
+        else:
+            aliases = [value.get(name_key, ''), value.get(original_key, '')]
+            alternatives = value.get('alternative_titles', {})
+            aliases += [item.get('title', '') for item in alternatives.get('results', alternatives.get('titles', []))[:128]]
         aliases = list(dict.fromkeys(name for name in aliases if isinstance(name, str) and name.strip()))
         date = value.get(date_key, '')
         if not aliases or not re.match(r'\d{4}-\d{2}-\d{2}$', date):

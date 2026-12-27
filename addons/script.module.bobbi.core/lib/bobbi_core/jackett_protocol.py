@@ -93,7 +93,7 @@ class AbsoluteEpisodeQuery:
                 or self.season != season or self.episode != episode
                 or type(self.season) is not int or type(self.episode) is not int
                 or not _positive(self.absolute_episode)
-                or _hash(self.source_info_hash) != self.source_info_hash
+                or normalize_btih(self.source_info_hash) != self.source_info_hash
                 or not self.source_info_hash
                 or not isinstance(self.provenance, str)
                 or not re.fullmatch(r'[a-z][a-z0-9._:-]{0,95}', self.provenance)
@@ -114,7 +114,7 @@ def _text(value, limit):
     return value.strip()
 
 
-def _hash(value):
+def normalize_btih(value):
     if not isinstance(value, str):
         return ''
     if re.fullmatch(r'[0-9a-fA-F]{40}', value):
@@ -180,7 +180,7 @@ def _locator(value):
     try:
         parsed = urlsplit(value)
         if parsed.scheme == 'magnet' and not parsed.netloc and not parsed.path:
-            hashes = {_hash(v[9:]) for v in parse_qs(parsed.query).get('xt', []) if v.lower().startswith('urn:btih:')}
+            hashes = {normalize_btih(v[9:]) for v in parse_qs(parsed.query).get('xt', []) if v.lower().startswith('urn:btih:')}
             if len(hashes) == 1 and '' not in hashes:
                 return value, next(iter(hashes))
         elif (parsed.scheme in ('http', 'https') and parsed.hostname
@@ -200,7 +200,7 @@ def _candidate(item, indexer):
             key, value = attr.get('name', ''), attr.get('value', '')
             attrs.setdefault(key, []).append(value)
     reported = attrs.get('infohash', [])
-    hashes = {_hash(value) for value in reported}
+    hashes = {normalize_btih(value) for value in reported}
     if '' in hashes or len(hashes) > 1:
         raise JackettProtocolError('invalid_infohash')
     enclosures = [child for child in item if _tag(child) == 'enclosure']

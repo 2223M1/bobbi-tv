@@ -784,10 +784,14 @@ def test_large_selected_file_uses_one_reader_per_span_and_rechecks_identity():
 def test_kodi_seek_span_covers_configured_chunk_and_reads_short_files_once():
     from bobbi_torrent.opening import MIB, PREFIX, ranges
     length = 655703121
-    assert ranges(length,4*MIB)[0] == (length-4*MIB,length-1)
-    assert ranges(length,524288)[0][0] <= length-524288
+    assert ranges(length,4*MIB)[1] == (length-4*MIB,length-1)
+    assert ranges(length,524288)[1][0] <= length-524288
     assert ranges(1024,524288) == ((0,1023),)
-    assert ranges(length,False)[1] == (0,PREFIX-1)
+    assert ranges(length,False)[0] == (0,MIB-1)
+    for mb in (247, 456, 1024):
+        head, tail = ranges(mb*MIB, 524288)
+        assert head == (0,MIB-1) and tail == ((mb-1)*MIB,mb*MIB-1)
+    assert ranges(20*1024*MIB,524288)[0] == (0,PREFIX-1)
 
 
 @pytest.mark.parametrize('finish', ['back','invalid-range','file-changed'])
@@ -893,8 +897,8 @@ def test_only_a_measured_slow_file_reads_an_adjacent_runway(consented,fast,expec
     assert completed and base_ready and verified==target and media.closed
     assert len(calls)==(3 if expect_extra else 2)
     if expect_extra:
-        assert calls[2][0]==PREFIX and calls[1][1]+1==calls[2][0]
-        assert calls[2][1]<calls[0][0] and 12*MIB<verified<=65*MIB
+        assert calls[2][0]==2*MIB and calls[0][1]+1==calls[2][0]
+        assert calls[2][1]<calls[1][0] and 12*MIB<verified<=65*MIB
 
 def test_skin_parity_does_not_count_a_different_copy_or_a_stalled_clock(tmp_path):
     import importlib.util
