@@ -31,6 +31,8 @@ def scene(tmp_path, monkeypatch):
     owner.host = NS(check_profile=binding.is_current)
     owner.closed = False
     owner.bound, owner.bound_epoch = '', 0
+    owner.stream_revision = 0
+    owner.last_seek = (0, None)
     owner.player = NS(isPlaying=lambda: state.playing, isPlayingVideo=lambda: False, getPlayingFile=lambda: '')
     owner.session = StandardSession(NS(is_current=lambda a: state.active == a,
                                        require_current=lambda *a, **k: None),

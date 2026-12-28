@@ -10,6 +10,7 @@ import pytest
 from bobbi_platform.ce_install_ui import _ENTRY_BOOTSTRAP_FILES
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
 
 
 @pytest.mark.parametrize('android', [True, False])
