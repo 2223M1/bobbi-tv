@@ -600,11 +600,21 @@ def validate_motion(root: Path = ROOT) -> list[str]:
     side = '!Skin.HasSetting(BobbiNavTopBar)'
     hide = conditional(sidebar, '!' + focus, normal)
     move = conditional(inset, focus, side, normal)
-    effects = {e.get('type'): e.get('time') for e in hide.findall('effect')}
-    timings = effects.get('slide'), move.get('time'), effects.get('fade')
+    effects = {e.get('type'): e for e in hide.findall('effect')}
+    slide = effects.get('slide', ET.Element('missing'))
+    fade = effects.get('fade', ET.Element('missing'))
+    timings = slide.get('time'), move.get('time'), fade.get('time')
     if (timings not in {('115', '125', '150'), ('180', '180', '150'), ('180', '180', '180')}
             or any(a.get('reversible') != 'true' for a in (hide, move)) or move.get('effect') != 'slide'):
         errors.append(f'SideNav/HomeSidebarInset: unexpected slide, content and fade timings {timings}')
+    if (len(hide.findall('effect')) != 2 or slide.get('end') != '-420,0'
+            or move.get('end') != '350,0' or fade.get('end') != '0'):
+        errors.append('SideNav: keep the side rail and page offset moving in opposite directions')
+    # In the synchronised trial the hide condition becomes false on entry.
+    # Kodi runs its curve backwards while page content runs forwards.
+    if timings[0] == '180' and any(effect.get('tween') != 'cubic' or effect.get('easing') != direction
+                                    for effect, direction in ((slide, 'in'), (fade, 'in'), (move, 'out'))):
+        errors.append('SideNav: match the reversed hide curve to the forward HomeSidebarInset curve')
     instant = conditional(inset, focus, side, reduced)
     hidden = conditional(sidebar, '!' + focus, reduced)
     if (instant.get('effect') != 'slide' or instant.get('end') != move.get('end') or instant.get('time') != '0'

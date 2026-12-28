@@ -83,11 +83,16 @@ def test_synchronised_sidebar_trials_still_allow_instant_back(xml_tree, fade):
     hide = includes.find(".//control[@id='9700']/animation")
     hide.find("effect[@type='slide']").set('time', '180')
     hide.find("effect[@type='fade']").set('time', fade)
+    for effect in hide.findall('effect'):
+        effect.set('easing', 'in')
     xml_tree('Includes_Home.xml').find("include[@name='HomeSidebarInset']/animation").set('time', '180')
     includes.find("include[@name='PageOpen']/animation").set('time', '150')
     includes.find("include[@name='MotionListTravel']/scrolltime").text = '145'
     xml_tree('DialogBusy.xml').find('animation').set('time', '200')
     assert snapshot.validate_motion() == []
+    hide.find("effect[@type='slide']").set('easing', 'out')
+    assert any('reversed hide curve' in error for error in snapshot.validate_motion())
+    hide.find("effect[@type='slide']").set('easing', 'in')
     ET.SubElement(xml_tree('Home.xml'), 'animation', type='WindowClose', time='160')
     assert any('Home.xml' in error for error in snapshot.validate_motion())
 
