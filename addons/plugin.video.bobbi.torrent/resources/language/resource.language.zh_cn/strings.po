@@ -77,3 +77,7 @@ msgstr "所选视频仍在缓冲，已读取 %.1f MiB。继续等待会保留当
 msgctxt "#32016"
 msgid "Cancel Playback"
 msgstr "取消播放"
+
+msgctxt "#32017"
+msgid "This source is slower than playback. Buffered %.1f MiB. Wait up to %d more seconds or choose another source."
+msgstr "当前片源的下载跟不上播放。已缓冲 %.1f MiB，继续等待最多再缓冲 %d 秒。也可返回换源。"

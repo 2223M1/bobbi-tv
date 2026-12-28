@@ -470,11 +470,15 @@ class Resolver:
             if expired or (stalled and not extended):
                 if base_ready:
                     return  # Only the optional extra prefix is still pending.
+                reserve = 'reserve' in self.buffer_snapshot.get('ranges', {})
+                allowance = continued_buffer_seconds(backend.config['buffering_seconds'], reserve=reserve)
+                if reserve:
+                    self.buffer_snapshot['reserve_seconds'] = allowance
                 if extended or not self.wait_more('deadline' if expired else 'stalled'):
                     raise BackendError('TORRENT_BUFFER_TIMEOUT', 'buffer_timeout')
                 owner.active()
                 extended = True
-                deadline = max(deadline, self.clock()) + continued_buffer_seconds(backend.config['buffering_seconds'])
+                deadline = max(deadline, self.clock()) + allowance
                 opening.continued(deadline)
                 continue
             resume = getattr(opening, 'resume', None)

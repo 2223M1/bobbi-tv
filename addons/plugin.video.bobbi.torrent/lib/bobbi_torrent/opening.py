@@ -127,8 +127,8 @@ def reserve_end(length, duration, reads, tail_start, seconds):
     """End (exclusive) of a continuous reserve for repeatedly slow reads.
 
     A single long handshake or a fast cached burst cannot trigger this.
-    Limit the reserve to a short horizon and the same 64 MiB ceiling as
-    large files. The resolver still owns the deadline and any extension.
+    Limit the reserve to a short horizon and a 96 MiB ceiling below
+    the reference 128 MiB backend cache. The resolver still owns the deadline and any extension.
     """
     if not duration or not all(k in reads for k in ('head', 'tail', 'extra')):
         return 0
@@ -144,14 +144,14 @@ def reserve_end(length, duration, reads, tail_start, seconds):
     supply = sum(r.received for r in probes) / elapsed
     if supply >= .8 * rate:
         return 0
-    deficit = (rate - supply) * min(180, duration)
+    deficit = (rate - supply) * min(300, duration)
     # A short high-bitrate opening can consume more than the file mean.
     # A cold file must still fit the single available extension, even if
     # its throughput never improves. The read itself pauses for consent.
     contiguous = reads['head'].received + reads['extra'].received
     affordable = int(supply * max(0, seconds - 15) * .90) // MIB * MIB
-    return min(64 * MIB, tail_start, contiguous + affordable,
-               math.ceil((deficit + rate * 24) / MIB) * MIB)
+    return min(96 * MIB, tail_start, contiguous + affordable,
+               math.ceil((deficit + rate * 45) / MIB) * MIB)
 
 
 class RangeRead:
@@ -258,7 +258,7 @@ class SelectedOpening:
         self.extra_exit = None
         self.queued, self.reads = clock(), {}
         # Socket idle ceiling only. A prompt must not force a replay.
-        self.latest = deadline + continued_buffer_seconds(max(0, deadline - self.queued))
+        self.latest = deadline + continued_buffer_seconds(max(0, deadline - self.queued), reserve=True)
         self.socket_deadline = self.latest + 30
         self.decision, self.base_ready = Event(), False
         self.resume = Event()

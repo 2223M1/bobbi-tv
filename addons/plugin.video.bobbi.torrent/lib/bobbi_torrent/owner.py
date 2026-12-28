@@ -160,7 +160,12 @@ class Owner:
         self.active()
         self.diagnostic(dict(detail, stage='buffering'))
         span = current_span(detail)
-        if span and detail.get('wait_reason') == 'stalled':
+        if detail.get('reserve_seconds'):
+            message = _tr(32017,
+                '当前片源的下载跟不上播放。已缓冲 %.1f MiB，继续等待最多再缓冲 %d 秒。也可返回换源。',
+                'This source is slower than playback. Buffered %.1f MiB. Wait up to %d more seconds or choose another source.'
+            ) % (detail['selected_opening_bytes'] / 1048576, detail['reserve_seconds'])
+        elif span and detail.get('wait_reason') == 'stalled':
             message = _tr(32014,
                 '所选视频已有 %d 秒没有收到新数据。继续等待会保留当前片源和画质。',
                 'No new data for the selected video for %d seconds. Keep waiting to stay on this source and quality.'

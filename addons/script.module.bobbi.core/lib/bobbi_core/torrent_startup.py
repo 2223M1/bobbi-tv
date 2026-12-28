@@ -13,9 +13,10 @@ def bounded_seconds(value, default, maximum):
     return min(parsed, maximum) if parsed > 0 else default
 
 
-def continued_buffer_seconds(seconds):
+def continued_buffer_seconds(seconds, *, reserve=False):
     # A user who chose to wait can finish a sparse piece without reopening it.
-    return min(300, 3 * seconds)
+    # Only an explicitly accepted long reserve may use the larger limit.
+    return min(600, 6 * seconds) if reserve else min(300, 3 * seconds)
 
 
 def budgets(metadata=30, buffering=90):
@@ -26,5 +27,5 @@ def budgets(metadata=30, buffering=90):
     return dict(metadata=metadata, buffering=buffering,
                 # The first buffer deadline is unchanged. One additional round
                 # is available ONLY after an explicit, 30-second user prompt.
-                total=DOWNLOAD_SECONDS + CONTROL_SECONDS + 2 * metadata + buffering + continued_buffer_seconds(buffering)
+                total=DOWNLOAD_SECONDS + CONTROL_SECONDS + 2 * metadata + buffering + continued_buffer_seconds(buffering, reserve=True)
                       + 30 + FILE_CHOICE_SECONDS + HANDOFF_SECONDS)

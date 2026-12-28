@@ -77,3 +77,7 @@ msgstr ""
 msgctxt "#32016"
 msgid "Cancel Playback"
 msgstr ""
+
+msgctxt "#32017"
+msgid "This source is slower than playback. Buffered %.1f MiB. Wait up to %d more seconds or choose another source."
+msgstr ""

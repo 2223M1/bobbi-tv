@@ -336,13 +336,13 @@ def test_cold_episode_keeps_a_bounded_reserve_even_if_full_deficit_does_not_fit(
         # The original 90 seconds are exhausted. More download time
         # requires an explicit decision, without another head/EOF request.
         assert not opened.snapshot()[3] and 90 <= clock.now < 91
-        opened.continued(360)
+        opened.continued(630)
         assert opened.done.wait(2)
         assert opened.snapshot()[0]
     assert reader.calls[2] == (MIB, MIB + extra - 1)
     assert reader.calls[3][0] == reader.calls[2][1] + 1
     assert reader.calls[3][1] < min(64*MIB, length - MIB)
-    assert opened.extra_exit == 'complete' and 90 < clock.now < 360
+    assert opened.extra_exit == 'complete' and 90 < clock.now < 630
 
 
 @pytest.mark.parametrize('case', ['head_cancel', 'tail_cancel', 'extra_cancel', 'extra_headers',
@@ -439,7 +439,7 @@ def test_capacity_check_requires_persistent_shortfall_and_a_known_duration():
     def timed(rate):
         return SimpleNamespace(start=0, finished=10, received=rate*10, delivery_rate=lambda: rate)
     slow = {key:timed(120000) for key in ('head', 'tail', 'extra')}
-    assert reserve_end(800*MIB, 1400, slow, 750*MIB, 900) == 64*MIB
+    assert reserve_end(800*MIB, 1400, slow, 750*MIB, 1000) == 96*MIB
     assert reserve_end(800*MIB, 1400, slow, 55*MIB, 900) == 55*MIB
     assert not reserve_end(800*MIB, None, slow, 750*MIB, 900)
     for key in slow:
@@ -464,10 +464,10 @@ def test_steady_slow_supply_can_finish_inside_one_extension(length, rate):
     with opened:
         assert reader.started.wait(2) and not opened.done.wait(.12)
         assert 90 <= clock.now < 91
-        opened.continued(360)
+        opened.continued(630)
         assert opened.done.wait(2) and opened.snapshot()[0]
     assert len(reader.calls) == 4 and opened.reads['reserve'].received > MIB
-    assert clock.now < 345
+    assert clock.now < 615
 
 
 def test_reserve_rate_collapse_after_consent_keeps_confirmed_head_and_eof():
