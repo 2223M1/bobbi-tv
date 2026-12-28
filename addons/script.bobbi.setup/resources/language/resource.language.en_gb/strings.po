@@ -183,7 +183,7 @@ msgid "Original Audio & Subtitles"
 msgstr ""
 
 msgctxt "#32043"
-msgid "Open \"Language\" on the next screen to set Preferred Audio Language to \"Original language\" and Preferred Subtitle Language."
+msgid "Bobbi audio selection"
 msgstr ""
 
 msgctxt "#32044"
@@ -508,4 +508,12 @@ msgstr ""
 
 msgctxt "#32125"
 msgid "Restore Kodi"
+msgstr ""
+
+msgctxt "#32126"
+msgid "Change languages in Bobbi settings"
+msgstr ""
+
+msgctxt "#32127"
+msgid "Could not verify playback preferences. Check audio and subtitles in Bobbi settings."
 msgstr ""

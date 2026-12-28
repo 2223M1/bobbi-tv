@@ -297,13 +297,8 @@ def main():
         show_display_adaptation(dialog)
         return
     if sys.argv[1:] == ['language_guide']:
-        dialog.ok(
-            _tr(32042, '原声与中文字幕', 'Original Audio & Subtitles'),
-            _tr(32043,
-                '下一页进入“语言”，将音轨首选语言设为“原始语言”，字幕首选语言设为“中文”。',
-                'Open "Language" on the next screen to set Preferred Audio Language to "Original language" and Preferred Subtitle Language.'),
-        )
-        xbmc.executebuiltin('ActivateWindow(playersettings)')
+        from bobbi_platform.track_preferences import show
+        show(dialog)
         return
     if sys.argv[1:] == ['playback_prefs']:
         show_playback_prefs(dialog)
@@ -457,13 +452,8 @@ def main():
                 standard_handoff(identity, -1).submit(identity, {'url': video, 'title': _tr(32041, 'bobbi 播放测试', 'bobbi Playback Test')})
                 return  # Do not reopen setup over a newly started video.
         elif action == 'language':
-            dialog.ok(
-                _tr(32042, '原声与中文字幕', 'Original Audio & Subtitles'),
-                _tr(32043,
-                    '下一页进入“语言”，将音轨首选语言设为“原始语言”，字幕首选语言设为“中文”。',
-                    'Open "Language" on the next screen to set Preferred Audio Language to "Original language" and Preferred Subtitle Language.'),
-            )
-            xbmc.executebuiltin('ActivateWindow(playersettings)')
+            from bobbi_platform.track_preferences import show
+            show(dialog, menu_profile)
             return
         elif action == 'cloud':
             from bobbi_platform.cloud_hub import NAVIGATED, show_outcome

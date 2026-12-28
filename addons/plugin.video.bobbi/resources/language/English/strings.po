@@ -6886,3 +6886,11 @@ msgstr ""
 msgctxt "#92072"
 msgid "Manage library sources"
 msgstr ""
+
+msgctxt "#92083"
+msgid "Original audio"
+msgstr ""
+
+msgctxt "#92084"
+msgid "Auto (Chinese first)"
+msgstr ""

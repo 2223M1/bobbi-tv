@@ -6882,3 +6882,11 @@ msgstr "批量整理片库"
 msgctxt "#92072"
 msgid "Manage library sources"
 msgstr "管理片库来源"
+
+msgctxt "#92083"
+msgid "Original audio"
+msgstr "原声"
+
+msgctxt "#92084"
+msgid "Auto (Chinese first)"
+msgstr "自动（优先中文）"

@@ -41,6 +41,14 @@ def after_switch(profile, dialog, *, first=None, optics=None, live=False):
             return
         if first is not None:
             try:
+                from .track_preferences import initialize_original
+                initialize_original(profile, kodi, first, kept)
+            except Exception:
+                if hasattr(xbmc, 'log'):
+                    xbmc.log('[bobbi] AUDIO_PREFERENCE_UNCONFIRMED', getattr(xbmc, 'LOGWARNING', 2))
+            if not kept() or kodi.skin() != glass.SKIN:
+                return
+            try:
                 from .ui_sounds import show_theme
                 show_theme(dialog, host=kodi, binding=profile, first=first)
             except Exception:

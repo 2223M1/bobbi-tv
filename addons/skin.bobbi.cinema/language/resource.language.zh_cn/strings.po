@@ -1109,8 +1109,8 @@ msgid "OSD & Dolby Vision VS10"
 msgstr "控制栏与杜比视界 VS10 偏好"
 
 msgctxt "#31613"
-msgid "Original Audio & Chinese Subtitle Guide"
-msgstr "原声与中文字幕快速设置引导"
+msgid "Bobbi audio and subtitle preferences"
+msgstr "波比音轨与字幕偏好"
 
 msgctxt "#31614"
 msgid "Metadata, Artwork & Source Filters"

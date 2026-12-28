@@ -183,8 +183,8 @@ msgid "Original Audio & Subtitles"
 msgstr "原声与中文字幕"
 
 msgctxt "#32043"
-msgid "Open \"Language\" on the next screen to set Preferred Audio Language to \"Original language\" and Preferred Subtitle Language."
-msgstr "下一页进入“语言”，将音轨首选语言设为“原始语言”，字幕首选语言设为“中文”。"
+msgid "Bobbi audio selection"
+msgstr "波比自动选音轨"
 
 msgctxt "#32044"
 msgid "Posters & Search"
@@ -509,3 +509,11 @@ msgstr "保留波比"
 msgctxt "#32125"
 msgid "Restore Kodi"
 msgstr "恢复 Kodi"
+
+msgctxt "#32126"
+msgid "Change languages in Bobbi settings"
+msgstr "更换首选语言 · 波比插件设置"
+
+msgctxt "#32127"
+msgid "Could not verify playback preferences. Check audio and subtitles in Bobbi settings."
+msgstr "无法确认播放偏好。请在波比插件设置中检查音轨和字幕。"

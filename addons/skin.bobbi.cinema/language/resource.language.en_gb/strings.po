@@ -1108,7 +1108,7 @@ msgid "OSD & Dolby Vision VS10"
 msgstr ""
 
 msgctxt "#31613"
-msgid "Original Audio & Chinese Subtitle Guide"
+msgid "Bobbi audio and subtitle preferences"
 msgstr ""
 
 msgctxt "#31614"
