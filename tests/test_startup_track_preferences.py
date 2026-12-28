@@ -30,6 +30,86 @@ AUDIO = ('Player.SetAudioStream', dict(playerid=1, stream=5))
 SUBTITLE = ('Player.SetSubtitle', dict(playerid=1, subtitle=10, enable=True))
 
 
+@pytest.mark.parametrize('initial', ['visible', 'hidden', 'partial', 'already_ready'])
+def test_subtitle_index_can_lag_the_table_and_audio_cache_during_startup(tracks, monkeypatch, initial):
+    p = tracks
+    p.state.position = 0
+    p.sub_rows = [p.sub_rows[0], dict(p.sub_rows[10], index=1)]
+    p.audio_rows = [p.audio_rows[0], dict(p.audio_rows[5], index=1)]
+    original = kodi.rpc
+    def rpc(method, params):
+        result = original(method, params)
+        if method == 'Player.GetProperties' and p.sub is None:
+            result['currentsubtitle'] = {}  # Kodi returns no index before the current stream is published.
+            if initial == 'partial':
+                result['subtitles'] = p.sub_rows[:1]
+        return result
+    monkeypatch.setattr(kodi, 'rpc', rpc)
+    start = p.actor.session.clock()
+    p.actor.session.clock = lambda: start + elapsed / 1000
+    # Cached indices can briefly revert even after the single setter was queued.
+    first = 0 if initial == 'already_ready' else None
+    audio = ('Player.SetAudioStream', dict(playerid=1, stream=1))
+    subtitle = ('Player.SetSubtitle', dict(playerid=1, subtitle=1, enable=True))
+    for elapsed, p.audio, p.sub, p.visible in (
+            (0, 0, first, initial == 'visible'), (325, 0, first, False), (993, 1, first, False),
+            (1137, 1, 0, False), (1421, 1, 0, False), (1822, 0, 1, False), (1972, 0, 0, False),
+            (2543, 0, 0, True), (2994, 1, 1, True)):
+        if elapsed >= 1822:
+            p.actor.player.onAVChange()
+        p.actor.tick()
+        if p.sub is None:
+            assert p.changes() == [audio]
+        elif elapsed >= 1421 or initial == 'already_ready':
+            assert p.changes() == [audio, subtitle]
+
+
+@pytest.mark.parametrize('change', ['off', 'manual', 'profile', 'deadline'])
+def test_waiting_for_a_subtitle_index_never_revives_a_revoked_choice(tracks, change):
+    p = tracks
+    p.settings['auto_audio'] = False
+    p.sub, p.visible = None, False
+    p.start()
+    if change == 'off':
+        p.row['manual_subtitle'] = True
+    elif change == 'manual':
+        p.visible = True
+    elif change == 'profile':
+        p.profile = False
+    else:
+        now = p.actor.session.clock()
+        p.actor.session.clock = lambda: now + 8.1
+    p.sub = 3 if change == 'manual' else 0
+    p.start()
+    assert not p.changes()
+
+
+@pytest.mark.parametrize('change', ['transient', 'off', 'picked', 'lost_reply'])
+def test_a_temporary_index_gap_preserves_the_last_valid_baseline(tracks, monkeypatch, change):
+    p = tracks
+    p.settings['auto_audio'] = False
+    p.sub_rows[10]['isforced'] = True
+    p.start()  # A known visible default with no full Chinese track yet.
+    p.sub, p.visible = None, change != 'off'
+    p.actor.player.onAVChange()
+    p.actor.tick()
+    assert not p.changes()
+    if change == 'lost_reply':
+        original = kodi.rpc
+        def rpc(method, params):
+            result = original(method, params)
+            if method == 'Player.SetSubtitle':
+                raise RuntimeError('lost acknowledgement')
+            return result
+        monkeypatch.setattr(kodi, 'rpc', rpc)
+    p.sub, p.visible = (3 if change == 'picked' else 0), True
+    p.sub_rows[10]['isforced'] = False
+    p.start()
+    p.sub = 0
+    p.start()
+    assert p.changes() == ([SUBTITLE] if change in ('transient', 'lost_reply') else [])
+
+
 @pytest.mark.parametrize('audio,subtitle', [(True, True), (True, False), (False, True), (False, False)])
 def test_original_audio_and_full_chinese_are_independent_single_decisions(tracks, audio, subtitle):
     p = tracks

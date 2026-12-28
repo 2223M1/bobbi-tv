@@ -141,16 +141,21 @@ class PlaybackSubtitleController:
         self.subtitle_language = language
         before = read('subtitle')
         state = before['visible'], before['current']
-        # An empty table can precede libass initialization. The first populated
-        # table establishes the baseline, even when the default is hidden.
-        if self.baseline is not None and state != self.baseline:
-            self.finish()
-            return
-        if before['rows']:
+        # Kodi caches the current index separately from the stream list. A
+        # populated list with no matching index is still initializing.
+        index = before['current']
+        indexed = type(index) is int and any(r['index'] == index for r in before['rows'])
+        if self.baseline is not None:
+            visible, previous = self.baseline
+            if before['visible'] != visible or (indexed and index != previous):
+                self.finish()
+                return
+        if indexed:
             self.baseline = state
+        elif before['rows'] or self.baseline is not None:
+            return  # A truly empty table can still use external discovery.
         default_indices = {r['index'] for r in before['rows'] if r.get('isdefault') is True}
-        if (before['visible'] and default_indices and
-                (type(before['current']) is not int or before['current'] not in default_indices)):
+        if before['visible'] and default_indices and before['current'] not in default_indices:
             self.finish()  # Kodi already has a visible non-default choice.
             return
         choice = _choice('subtitle', before['rows'], language)
