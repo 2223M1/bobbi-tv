@@ -39,6 +39,67 @@ def test_construction_registers_local_providers_without_loading_them(shared, mon
         pump.cancel()
 
 
+def test_picker_construction_does_not_load_http_before_a_slot_is_needed(shared, monkeypatch):
+    import builtins
+    calls = []
+    original = builtins.__import__
+
+    def observe(name, *args, **kwargs):
+        if name == 'lib.clients.portable_http':
+            calls.append(current_thread().name)
+        return original(name, *args, **kwargs)
+
+    def submit(manager, *args, slot_factory, **kwargs):
+        lease = slot_factory('fixture')
+        if lease:
+            lease.release()
+            calls.append('released')
+
+    monkeypatch.setattr(builtins, '__import__', observe)
+    monkeypatch.setattr(shared.search, '_submit_search_tasks_managed', submit)
+    _, pump = build(shared)
+    try:
+        assert not calls
+        pump.start()
+        join(pump)
+        assert len(calls) == 2 and calls[0] != current_thread().name and calls[1] == 'released'
+    finally:
+        pump.cancel()
+
+
+@pytest.mark.parametrize('state', ['ready', 'waiting', 'back'])
+def test_short_initial_wait_ends_on_first_card_or_after_one_second(monkeypatch, state):
+    from types import SimpleNamespace
+    from lib.gui import source_select as ui
+    waits, refreshes = [], []
+    clock = [0]
+    win = ui.SourceSelect.__new__(ui.SourceSelect)
+    win.source_pump, win.sources, win._selection_locked = SimpleNamespace(), [], False
+    win.show = lambda: win._source_ready.set()
+    win._maybe_auto_select = lambda: None
+
+    def refresh():
+        refreshes.append(True)
+        if state == 'ready':
+            win.sources.append(local_source())
+        else:
+            clock[0] = 1.01
+
+    def wait(interval):
+        waits.append(interval)
+        if state == 'back' or len(waits) == 2:
+            win.close()
+        return False
+
+    win._refresh_progressive_sources = refresh
+    monkeypatch.setattr(ui, 'monotonic', lambda: clock[0])
+    monkeypatch.setattr(ui.xbmc, 'Monitor', lambda: SimpleNamespace(
+        abortRequested=lambda: False, waitForAbort=wait))
+    win._run_progressive_window()
+    assert waits == ([.04] if state == 'back' else [.04, .12])
+    assert len(refreshes) == (0 if state == 'back' else 1)
+
+
 def test_local_load_runs_off_caller_and_late_result_after_close_is_rejected(shared, monkeypatch):
     from lib.clients import mdsub_provider, bobbi_library
     started, release = Event(), Event()

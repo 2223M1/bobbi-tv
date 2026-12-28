@@ -299,8 +299,9 @@ class SourceSelect(BaseWindow):
         # SendThreadMessage binding, as SearchStatusWindow already does.
         from threading import Event
         self._source_ready, self._source_closed = Event(), Event()
-        self._auto_select_deadline = monotonic() + 30.0
-        opening_deadline = monotonic() + 10.0
+        opened = monotonic()
+        self._auto_select_deadline = opened + 30.0
+        opening_deadline = opened + 10.0
         monitor = xbmc.Monitor()
         current = getattr(self.source_pump, 'window_current', lambda: True)
         if not current():
@@ -312,7 +313,10 @@ class SourceSelect(BaseWindow):
                 # interpreter. Event.wait does not dispatch Kodi callbacks;
                 # the finite native wait does. Recheck closure after dispatch
                 # so Back cannot redraw or reopen a closed selection window.
-                if monitor.waitForAbort(0.12) or self._source_closed.is_set():
+                # A warm first batch often arrives just after onInit. Limit
+                # the shorter wait to an empty picker during its first second.
+                interval = .04 if not self.sources and monotonic() - opened < 1 else .12
+                if monitor.waitForAbort(interval) or self._source_closed.is_set():
                     break
                 if not self._source_ready.is_set() and monotonic() >= opening_deadline:
                     notification('未能打开片源列表，请返回后重试。', time=5000)

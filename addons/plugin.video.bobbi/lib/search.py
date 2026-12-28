@@ -1009,7 +1009,6 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
     from bobbi_platform.source_libraries import capture_context
     from bobbi_platform.paths import ProfileBinding
     from bobbi_core.search_admission import try_acquire
-    from lib.clients.portable_http import _slot
     from functools import partial
 
     cinema = xbmc.getSkinDir() == 'skin.bobbi.cinema'
@@ -1049,8 +1048,13 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
             raise ValueError('PROFILE_CHANGED')
         return try_acquire(query_root / 'search-admission')
 
-    slot_factory = (partial(_slot, directory=query_root / 'http-admission', current=current)
-                    if query_root is not None else None)
+    def acquire_http_slot(request_key):
+        # Keep the HTTP stack off the window-opening path. The provider still
+        # uses the profile and admission directory captured by this search.
+        from lib.clients.portable_http import _slot
+        return _slot(request_key, directory=query_root / 'http-admission', current=current)
+
+    slot_factory = acquire_http_slot if query_root is not None else None
     catalog_context = capture_context(binding=binding) if binding is not None else None
     from bobbi_platform.prepared_sessions import capture as capture_prepared
     prepared_session = (capture_prepared(binding=catalog_context.binding)
