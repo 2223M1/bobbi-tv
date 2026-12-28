@@ -284,6 +284,10 @@ class SelectedOpening:
     def continued(self, deadline):
         with self.lock:
             self.deadline = deadline
+            # After one explicit extension an incomplete safety reserve
+            # cannot discard the already verified prefix and seek interval.
+            if 'reserve' in self.reads:
+                self.base_ready = True
             self.decision.set()
 
     def _active(self):
@@ -309,6 +313,8 @@ class SelectedOpening:
             self.decision.wait()
             self._active()
             if self.clock() >= self.deadline:
+                if self.base_ready:
+                    raise BackendError('TORRENT_EXTRA_TIMEOUT', 'preload_error')
                 raise BackendError('TORRENT_BUFFER_TIMEOUT', 'buffer_timeout')
 
     def _request_recheck(self, stats):
@@ -326,6 +332,8 @@ class SelectedOpening:
         self._check_read()
         with self.lock:
             stats = self.reads[name] = RangeRead(self.clock)
+            if name == 'reserve':
+                self.base_ready = self.decision.is_set()
             idle_limit = max(.001, self.socket_deadline - stats.start)
 
         def record(size):

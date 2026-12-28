@@ -468,3 +468,18 @@ def test_steady_slow_supply_can_finish_inside_one_extension(length, rate):
         assert opened.done.wait(2) and opened.snapshot()[0]
     assert len(reader.calls) == 4 and opened.reads['reserve'].received > MIB
     assert clock.now < 345
+
+
+def test_reserve_rate_collapse_after_consent_keeps_confirmed_head_and_eof():
+    clock = Clock()
+    opened, media = make_opening(clock, 324083158, 99255)
+    with opened:
+        assert media.started.wait(2) and not opened.done.wait(.12)
+        assert 'reserve' in opened.detail()['ranges']
+        media.rate = 15000
+        opened.continued(360)
+        assert opened.done.wait(2)
+        finished, received, target, base_ready = opened.snapshot()
+    assert finished and base_ready and 2*MIB < received < target
+    assert opened.extra_exit == 'timeout' and media.closed
+    assert 360 <= clock.now < 365
