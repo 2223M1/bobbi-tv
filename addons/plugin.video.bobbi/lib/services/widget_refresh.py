@@ -22,6 +22,7 @@ class WidgetRefreshService:
         self.seed_initial = bool(seed_initial)
         self.public_interval = self.public_due = None
         self.stop = Event()
+        self.history_changed = Event()
         self.worker = None
         self.mailbox = Queue(maxsize=1)
         self.revisions, self.observed = {}, {}
@@ -105,6 +106,7 @@ class WidgetRefreshService:
 
     def close(self):
         self.stop.set()
+        self.history_changed.set()
         worker = self.worker
         if worker is not None and worker.is_alive():
             # The Host lease is released only after local IO actually returns.
@@ -236,6 +238,12 @@ class WidgetRefreshService:
                 # Server and account revocations never wait behind this check.
                 affected.remove('continue_watching')
                 defer_history = True
+            if 'personal_library' in affected:
+                for slot in (1, 2):
+                    pin = f'BobbiPinned{slot}'
+                    if getattr(xbmc, 'getCondVisibility', lambda _: False)(
+                            f'Skin.HasSetting({pin}) + String.IsEqual(Skin.String({pin}Kind),wall)'):
+                        affected.add(f'pinned_{slot}')
             # Invalidate the underlying server page before the merged Home
             # row can request it. A local and remote change still cost one bump.
             for key in sorted(affected, key=lambda name: (name == 'continue_watching', name)):
@@ -269,12 +277,13 @@ class WidgetRefreshService:
             if stamp != self.history_stamp:
                 snapshot = database.get_keys_checked(('jt:lfh', KEY, VIEWS_KEY))
                 values['continue_watching'] = history_digest({key: value for key, value in snapshot.items() if key != VIEWS_KEY})
-                self.catalog_views_revision = history_digest(snapshot.get(VIEWS_KEY))
+                # File rows can display progress on a saved view or pinned wall.
+                self.catalog_views_revision = history_digest([snapshot.get(VIEWS_KEY), snapshot.get(KEY) or {}])
                 self.history_stamp = stamp
         except FileNotFoundError:
             if (self.seed_initial or self.history_stamp is not None) and self.history_stamp != 'ABSENT':
                 values['continue_watching'] = history_digest({'jt:lfh': {}, KEY: {}})
-                self.catalog_views_revision = history_digest(None)
+                self.catalog_views_revision = history_digest([None, {}])
                 self.history_stamp = 'ABSENT'
         except (OSError, ValueError):
             pass
@@ -376,7 +385,10 @@ class WidgetRefreshService:
             remaining = deadline - monotonic()
             if remaining <= 0:
                 return False
-            if monitor.waitForAbort(min(1.0, remaining)):
+            if self.worker is not None:
+                if self.history_changed.wait(min(1.0, remaining)):
+                    return self.stop.is_set()
+            elif monitor.waitForAbort(min(1.0, remaining)):
                 return True
         return True
 
@@ -443,6 +455,13 @@ class WidgetRefreshService:
         heap = IdleHeap()
         while not self.stop.is_set() and not monitor.abortRequested():
             try:
+                if self.history_changed.is_set():
+                    self.history_changed.clear()
+                    if xbmc.getSkinDir() == 'skin.bobbi.cinema' and self._profile_current():
+                        # A first commit can race the initial background sample.
+                        # Sample this visit's storage even while Home is opening.
+                        self._seeded.setdefault('continue_watching', None)
+                        self.refresh_dependencies()
                 if (xbmc.getSkinDir() == 'skin.bobbi.cinema' and not player.isPlayingVideo()
                         and get_property(ServiceProperties.PAUSE_SERVICES) != 'true'):
                     now = monotonic()

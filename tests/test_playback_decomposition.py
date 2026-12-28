@@ -56,6 +56,13 @@ def test_service_owns_abort_from_first_import_through_skin_visits(stop, monkeypa
         monitor.bind_input(None)
         monitor.onNotification('old', 'stale', '')
         monitor.onSettingsChanged()
+        from threading import Event
+        changed = monitor.home_history_changed = Event()
+        monitor.onNotification('other', 'Other.BobbiHistoryChanged', '')
+        monitor.onNotification('xbmc', 'Player.OnStop', '')
+        assert not changed.is_set()
+        monitor.onNotification('bobbi.history', 'Other.BobbiHistoryChanged', '')
+        assert changed.is_set()
 
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Monitor=Monitor))
     monkeypatch.setitem(sys.modules, 'lib.boot_gate', SimpleNamespace(ready=ready))

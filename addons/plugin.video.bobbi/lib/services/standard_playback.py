@@ -27,6 +27,7 @@ class HistoryWriter:
         self.worker = Thread(target=self.run, name='bobbi-standard-history', daemon=True)
         self.started = False
         self.ready = Event()
+        self.home_history_changed = None
 
     def save(self, data):
         """True means admitted, not durable. Only saturation coalesces reports."""
@@ -120,6 +121,10 @@ class HistoryWriter:
             if self._database is None:
                 self._database = PickleDatabase(profile_root=self.profile_root)
             if set_watched_file(data, database=self._database) is not False:
+                # This is a wakeup after the write, never a grant or a row.
+                changed = self.home_history_changed
+                if changed is not None and data.get('terminal_reason') not in (None, 'STARTED', 'PROGRESS'):
+                    changed.set()
                 return
         except Exception:
             pass

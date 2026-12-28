@@ -7,11 +7,15 @@ class ServiceMonitor(xbmc.Monitor):
     # same registration has to cover imports, skin changes and the final drain.
     maintenance = None
     _input = None
+    home_history_changed = None
 
     def bind_input(self, callback):
         self._input = callback
 
     def onNotification(self, sender, method, data):
+        changed = self.home_history_changed
+        if changed is not None and sender == 'bobbi.history' and method == 'Other.BobbiHistoryChanged':
+            changed.set()
         if self._input is not None:
             self._input(sender, method)
         if self.maintenance:

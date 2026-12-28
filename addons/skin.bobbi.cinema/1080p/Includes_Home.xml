@@ -215,7 +215,7 @@
               <include content="HomeRailStateCard"><param name="w">192</param><param name="h">288</param><param name="focused">Control.HasFocus($PARAM[id])</param></include>
             </control>
           </focusedlayout>
-          <content target="videos" limit="$PARAM[limit]" browse="never">$PARAM[content]</content>
+          <content target="videos" limit="$PARAM[limit]" browse="never" sortby="playlist">$PARAM[content]</content>
         </control>
       </control>
     </definition>
@@ -320,7 +320,7 @@
               </control>
             </control>
           </focusedlayout>
-          <content target="videos" limit="$PARAM[limit]" browse="never">$PARAM[content]</content>
+          <content target="videos" limit="$PARAM[limit]" browse="never" sortby="playlist">$PARAM[content]</content>
         </control>
       </control>
     </definition>

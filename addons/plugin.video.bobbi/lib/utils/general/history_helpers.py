@@ -44,7 +44,11 @@ def _clear_history(keys, heading, message):
     for key, rows in snapshot.items():
         for title, data in (rows or {}).items():
             database.delete_item_if(key, title, data, commit=False)
-    return binding.is_current() and database.commit() and binding.is_current()
+    saved = binding.is_current() and database.commit() and binding.is_current()
+    if saved and ('jt:lfh' in keys or KEY in keys):
+        from lib.cinema.resume_timeline import notify_history_changed
+        notify_history_changed()
+    return saved
 
 
 def clear_continue_watching_history():

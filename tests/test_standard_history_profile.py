@@ -117,6 +117,28 @@ def test_same_profile_history_still_drains_and_snapshots_input(case):
     assert writer.accepted == writer.completed == 1 and writer.failed == 0
 
 
+@pytest.mark.parametrize('reason', ['STARTED', 'PROGRESS', 'STOP', 'NATURAL_EOF', 'ERROR'])
+def test_only_committed_terminal_history_wakes_the_home_reader(case, reason):
+    from threading import Event
+    writer = case.writer()
+    changed = writer.home_history_changed = Event()
+    assert writer.save(dict(title='Profile A movie', current_time=95, terminal_reason=reason))
+    assert not changed.is_set()  # Admitted but not yet written.
+    writer.close()
+    assert changed.is_set() == (reason in ('STOP', 'NATURAL_EOF', 'ERROR'))
+    assert [row['current_time'] for row in case.rows('A').values()] == [95]
+
+
+def test_failed_history_commit_does_not_signal_a_new_card(case, monkeypatch):
+    from threading import Event
+    writer = case.writer()
+    changed = writer.home_history_changed = Event()
+    monkeypatch.setattr(sys.modules['lib.utils.general.utils'], 'set_watched_file', lambda *a, **kw: False)
+    assert writer.save(dict(title='Fixture', terminal_reason='STOP'))
+    writer.close()
+    assert writer.failed == 1 and not changed.is_set() and case.rows('A') == {}
+
+
 @pytest.mark.parametrize('changed', ['hash', 'id', 'path', 'length'])
 def test_bt_history_preserves_exact_editions_and_legacy_label(case, changed):
     from lib.cinema.frontend_contract import history_owner_prefix, history_rows, parse_time

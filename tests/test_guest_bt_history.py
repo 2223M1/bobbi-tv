@@ -75,6 +75,7 @@ def shelf(surface, case, monkeypatch):
             info_hash=HASH, file_id=file['id'], torrent_path=file['path'], _torrent=dict(info_hash=HASH, file=file))
         data.update(changes)
         writer = case.writer()
+        writer.home_history_changed = getattr(s, 'history_changed', None)
         writer.save(data)
         writer.close()
         assert not writer.failed
@@ -159,6 +160,56 @@ def test_guest_card_actions_reread_history_and_do_not_expose_a_prior_request(she
     assert len(s.opened) == len(searches) == 1
 
 
+def test_first_guest_stop_and_removal_update_9810_without_a_player_refresh(shelf, monkeypatch):
+    from threading import Event
+    from lib.services import widget_refresh
+    s = shelf
+    root = s.root
+    monitor = NS(abortRequested=lambda: False)
+    xbmc = sys.modules['xbmc']
+    monkeypatch.setattr(widget_refresh, 'xbmc', xbmc)
+    monkeypatch.setattr(widget_refresh, '_on_home', lambda: False)
+    monkeypatch.setattr(sys.modules['lib.utils.kodi.utils'], 'get_property', lambda _: '', raising=False)
+    service = widget_refresh.WidgetRefreshService(
+        host=NS(plugin_root=root, check_profile=lambda: s.root == root), window=s.state.home,
+        monitor=monitor, player=NS(isPlayingVideo=lambda: False), interval=60, seed_initial=True)
+    s.history_changed = service.history_changed
+    ready = Event()
+    wait = service._wait
+    def sleeping(*args, **kw):
+        ready.set()
+        return wait(*args, **kw)
+    monkeypatch.setattr(service, '_wait', sleeping)
+    def notification(command):
+        assert command == 'NotifyAll(bobbi.history,BobbiHistoryChanged)'
+        service.history_changed.set()
+    monkeypatch.setattr(xbmc, 'executebuiltin', notification, raising=False)
+    prop = 'Bobbi.Rail.Revision.continue_watching'
+    prior = int(s.state.props.get(prop) or 0)
+    service.start()
+    try:
+        assert ready.wait(2)
+        ready.clear()
+        s.save(120, terminal_reason='STOP')
+        assert ready.wait(2)
+        service.tick()
+        assert s.state.props[prop] == str(prior + 1)
+        (url, item, _), = s.render(rail='continue_watching', revision=s.state.props[prop])
+        assert item.getProperty('PercentPlayed') == '8'
+        assert 'Bobbi.Rail.Scope.bt.local)' in item.getProperty('node.visible')
+        command = dict(item.menu)['从继续观看中移除']
+        ready.clear()
+        s.view.remove_continue_watching_item(json.loads(command[len('RunPlugin('):-1]))
+        assert ready.wait(2)
+        service.tick()
+        assert s.state.props[prop] == str(prior + 2)
+        assert s.render()[0][1].getProperty('Bobbi.Resume.State') == 'empty'
+        s.view.open_resume_card(json.loads(url))
+        assert not s.opened
+    finally:
+        service.close()
+
+
 def test_login_during_metadata_render_vetoes_the_old_listing(shelf, monkeypatch):
     s = shelf
     s.save(120)
@@ -203,8 +254,10 @@ def test_guest_scope_is_never_a_115_grant_and_cannot_cross_login_or_profile(shel
     assert not s.opened and len(case.rows('A')) == 3 and len(case.rows('B')) == 1
 
 
-def test_guest_removal_requires_visible_current_snapshot(shelf, case):
+def test_guest_removal_requires_visible_current_snapshot(shelf, case, monkeypatch):
     s = shelf
+    calls = []
+    monkeypatch.setattr(sys.modules['xbmc'], 'executebuiltin', calls.append, raising=False)
     s.save(94)
     def removal():
         menu = s.render()[0][1].menu
@@ -213,10 +266,11 @@ def test_guest_removal_requires_visible_current_snapshot(shelf, case):
     old = removal()
     s.save(100)
     s.view.remove_continue_watching_item(old)
-    assert len(case.rows('A')) == 1
+    assert len(case.rows('A')) == 1 and not calls
     current = removal()
     card = json.loads(s.render()[0][0])
     s.view.remove_continue_watching_item(current)
+    assert calls == ['NotifyAll(bobbi.history,BobbiHistoryChanged)']
     assert not case.rows('A') and not s.view.has_continue_watching_items()
     s.view.open_resume_card(card)
     assert not s.opened

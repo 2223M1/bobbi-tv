@@ -31,7 +31,12 @@ def test_only_bound_rows_have_controls_and_native_providers(compact, first, seco
     home = generator.expanded_home(ROOT, (ROOT / generator.OUTPUT).read_bytes(), selected=config)
     ids = {int(c.get('id')) for c in home.iter('control') if c.get('id')}
     assert 9815 not in ids
-    assert len(home.findall(".//control[@id='9000']//content")) == 7 + first + second
+    feeds = home.findall(".//control[@id='9000']//content")
+    expected = [9810, 9825, 9830, 9840, 9850, 9860, 9820]
+    expected.extend(cid for cid, enabled in ((9816, first), (9817, second)) if enabled)
+    assert [feed.text for feed in feeds] == [f'$VAR[BobbiRailFeed_{cid}]' for cid in expected]
+    assert all(feed.attrib == dict(target='videos', limit='20', browse='never', sortby='playlist')
+               for feed in feeds)
     for cid, bound in ((9816, first), (9817, second)):
         assert (cid in ids) is bound and (cid + 100 in ids) is bound
     for cid, pitch, scale in ((9810, 300 if compact else 360, 84), (9830, 180 if compact else 224, 80)):

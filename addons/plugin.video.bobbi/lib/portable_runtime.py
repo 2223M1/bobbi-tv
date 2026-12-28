@@ -297,6 +297,13 @@ def _open_home(host, visit, monitor, player):
         visit.callback(revisions.close)
         home = HomeRailLifecycle(host, window, refresh=revisions.tick)
         visit.callback(_close_optional, home, host.report)
+        # Playback can outlive the skin. Retire the visit's wakeup before
+        # draining its worker, without keeping a callback or profile alive.
+        writer = getattr(getattr(host, 'playback', None), 'history', None)
+        for owner in (writer, monitor):
+            if hasattr(owner, 'home_history_changed'):
+                owner.home_history_changed = revisions.history_changed
+                visit.callback(setattr, owner, 'home_history_changed', None)
         # A returning visit has cleared its grants but kept the account owner.
         # Publish its current scopes and revisions before the worker releases
         # the first Home URLs. A cold visit still creates no account service.

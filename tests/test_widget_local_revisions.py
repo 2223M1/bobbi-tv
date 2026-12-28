@@ -210,6 +210,66 @@ def test_history_content_revision_changes_only_continue_row(widgets):
     assert widgets.props == {'Bobbi.Rail.Revision.continue_watching': '2'}
 
 
+@pytest.mark.parametrize('seeded', [False, True])
+def test_committed_history_wakes_the_existing_reader_even_before_home_opens(widgets, monkeypatch, seeded):
+    from threading import Event
+    service = widgets.service
+    service.seed_initial = True
+    service.interval = 60
+    service.player = SimpleNamespace(isPlayingVideo=lambda: False)
+    service.monitor = SimpleNamespace(abortRequested=lambda: False)
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(
+        get_property=lambda key: '', kodilog=lambda *a, **kw: None))
+    monkeypatch.setattr(widgets.module, '_on_home', lambda: False)
+    if seeded:
+        widgets.sample()
+    waiting = Event()
+    wait = service._wait
+    def ready(*args, **kw):
+        waiting.set()
+        return wait(*args, **kw)
+    monkeypatch.setattr(service, '_wait', ready)
+    service.start()
+    try:
+        assert waiting.wait(2)
+        for position, expected in ((94, '1'), (94, '1'), (120, '2'), (None, '3')):
+            widgets.values['jt:lfh'] = {} if position is None else {'movie': {'current_time': position}}
+            widgets.path.write_bytes(str(position).encode())
+            waiting.clear()
+            service.history_changed.set()
+            assert waiting.wait(2)
+            assert service.worker.is_alive()
+            service.tick()
+            assert widgets.props == {'Bobbi.Rail.Revision.continue_watching': expected}
+        reads = widgets.reads
+        widgets.host.check_profile = lambda: False
+        waiting.clear()
+        service.history_changed.set()
+        assert waiting.wait(2)
+        service.tick()
+        assert widgets.reads == reads and widgets.props == {'Bobbi.Rail.Revision.continue_watching': '3'}
+    finally:
+        service.close()
+    assert not service.worker.is_alive()
+
+
+def test_file_progress_refreshes_the_saved_view_and_only_the_pinned_wall(widgets):
+    db = catalog_dependency(widgets)
+    widgets.service.seed_initial = True
+    widgets.pins.add('Skin.HasSetting(BobbiPinned2) + String.IsEqual(Skin.String(BobbiPinned2Kind),wall)')
+    try:
+        widgets.sample()
+        assert not widgets.props
+        widgets.values['files'] = {'file': {'position': 42}}
+        widgets.path.write_bytes(b'file progress changed')
+        widgets.sample()
+        widgets.sample()
+        assert widgets.props == {'Bobbi.Rail.Revision.' + k: '1'
+                                 for k in ('continue_watching', 'personal_library', 'pinned_2')}
+    finally:
+        db.close()
+
+
 def test_broken_history_does_not_block_existing_catalog_revision(widgets):
     db = sqlite3.connect(':memory:')
     db.row_factory = sqlite3.Row

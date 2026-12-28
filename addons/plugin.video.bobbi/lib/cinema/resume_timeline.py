@@ -18,6 +18,16 @@ from .history_visibility import visible_history
 _REVISION = Rail.revision_key('continue_watching')
 
 
+def notify_history_changed():
+    """Wake the resident after a foreground edit. No history crosses interpreters."""
+    try:
+        import xbmc
+        if xbmc.getSkinDir() == 'skin.bobbi.cinema':
+            xbmc.executebuiltin('NotifyAll(bobbi.history,BobbiHistoryChanged)')
+    except (ImportError, AttributeError, RuntimeError):
+        pass  # The existing periodic dependency check is still available.
+
+
 def _hidden(xbmc, key):
     return xbmc.getCondVisibility(_hidden_condition(key)) is True
 

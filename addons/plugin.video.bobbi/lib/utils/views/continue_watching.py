@@ -50,13 +50,15 @@ def _removal_digest(data, root):
 
 
 def remove_continue_watching_item(params):
+    from lib.cinema.resume_timeline import notify_history_changed
     if params.get('history_id'):
         from lib.db.file_history import FileHistory
         files = FileHistory()
         try:
             current = files.get(params['history_id'])
             if history_digest(current) == params.get('digest') and owner_visible(file_owner(current), {}):
-                files.remove(params['history_id'], current)
+                if files.remove(params['history_id'], current):
+                    notify_history_changed()
         except (OSError, ValueError, TypeError):
             notification(_tr(91215, '本地文件记录暂不可用'))
         executebuiltin('Container.Refresh')
@@ -67,13 +69,16 @@ def remove_continue_watching_item(params):
         expected = json.loads(params['entries'])
         database = PickleDatabase()
         current = database.get_key('jt:lfh')
+        removed = False
         candidates = ((key, current[key]) for key in expected if isinstance(current.get(key), dict))
         for (key, data), _ in visible_history(candidates):
             if _removal_digest(data, binding.root()) == expected[key]:
                 database.delete_item_if('jt:lfh', key, data, commit=False)
+                removed = True
         if not binding.is_current():
             return
-        database.commit()
+        if database.commit() and removed and binding.is_current():
+            notify_history_changed()
         executebuiltin('Container.Refresh')
         return
     if params.get("title") == "__all__":
