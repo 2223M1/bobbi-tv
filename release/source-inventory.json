@@ -695,7 +695,7 @@
       "lib/bobbi_platform/ce_install_ui.py": "0d568ff0269743702b546def29646f968990bcd0e69156cede49b95c49cd60b4",
       "lib/bobbi_platform/ce_installer.py": "21ed98ba32a3b9d560ec7eb31fc6eb257a45db6658e32a4ce6376638990b2cc9",
       "lib/bobbi_platform/ce_kodi_host.py": "73f6366f5a1ef7efe4522ba3beca94b28d269a51fb53718029c6f3fe8d7f760a",
-      "lib/bobbi_platform/ce_memory.py": "081033c01e325065364098488892bed1900a866f6102d544bce5023378f1be1e",
+      "lib/bobbi_platform/ce_memory.py": "e4a62e521c35f285c3e3de861ffc627200cb341f3e54926dc7678e4b19fb2432",
       "lib/bobbi_platform/ce_recovery.py": "0097d43a376ba02dea1560fecab0c4d775ced9183b90de4253ed5de30a2d0cb3",
       "lib/bobbi_platform/ce_removal.py": "e6ad0b3ab4e19c0f87792d10c4dcf3080deadd1c45ef8ad53facb338d57cb906",
       "lib/bobbi_platform/ce_share_origin.py": "2f1fa31052e4e86be53dbe8ef02ad2a159043da69349a48d440791ae55d20858",
