@@ -210,7 +210,7 @@ def test_torrent_download_polls_cancellation_locally_and_rechecks_before_add(cas
             with pytest.raises(BackendError) as failure:
                 Resolver(backend, owner, download).resolve(selected)
             expected = {'normal': 'STOP_BEFORE_ADD', 'back': 'TORRENT_CANCELLED',
-                        'deadline': 'TORRENT_DOWNLOAD_TIMEOUT'}.get(case, 'TORRENT_OWNER_UNAVAILABLE')
+                        'deadline': 'TORRENT_DOWNLOAD_TIMEOUT'}.get(case, 'TORRENT_SELECTION_CHANGED')
             assert failure.value.code == expected and len(adds) == int(case == 'normal')
             if case == 'normal':
                 assert 1 <= checks.count('bobbi-control-io') <= 3

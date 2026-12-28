@@ -1,17 +1,20 @@
 """Real stock selection, controlled BT resolver entry and single Kodi handoff."""
 from copy import deepcopy
+from http.client import RemoteDisconnected
 import importlib.util
 from pathlib import Path
 import sys
 from types import SimpleNamespace
+from urllib.error import URLError
 from urllib.parse import urlencode
 
 import pytest
 
 from bobbi_platform import playback_client, paths
 from test_standard_product import product, selected
-from test_bobbi_torrent_adapter import ROOT, RID, HASH, FILE, MAGNET, config
+from test_bobbi_torrent_adapter import ROOT, RID, HASH, FILE, MAGNET, Clock, config
 from bobbi_torrent import entry
+from bobbi_torrent import owner as owner_module
 from bobbi_torrent.backend import BackendError
 from bobbi_torrent.stock import Selection, selected_source
 
@@ -76,6 +79,7 @@ def surface(product, monkeypatch):
         close=lambda: state.closed.append('backend')))
 
     def resolve(resolver, req):
+        resolver.owner.active()
         protocol = resolver.owner.protocol
         proof = protocol.resolve_torrent(RID, req['magnet'], HASH, HASH)
         return dict(info_hash=HASH, file=FILE, url=state.url, resolution=proof)
@@ -255,8 +259,9 @@ def test_history_position_follows_only_the_reselected_torrent_file(surface, monk
     assert surface.operations.count('register') == 1 and record['request_id'] == 'd'*32
 
 
-@pytest.mark.parametrize('interrupt', [False, True, 'sources', 'cancel'])
-def test_progressive_tv_picker_keeps_adapter_request_without_helper_pairing(surface, monkeypatch, interrupt):
+@pytest.mark.parametrize('interrupt, busy', [(False, False), (False, True), (True, False),
+                                             ('sources', False), ('cancel', False)])
+def test_progressive_tv_picker_keeps_adapter_request_without_helper_pairing(surface, monkeypatch, interrupt, busy):
     """Exercise the real manual window, inline stock resolver and resident reservation."""
     monkeypatch.syspath_prepend(str(ROOT/'addons/plugin.video.bobbi'))
     monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(get_addon_handle=lambda: 7))
@@ -276,13 +281,18 @@ def test_progressive_tv_picker_keeps_adapter_request_without_helper_pairing(surf
     root, _, query = argv(season='1', episode='2', release_title=item.title)
     account = surface.data['_account']
     events = []
-    def call(action, body):
+    reads = []
+    def call(action, body, *, timeout=3):
         if action=='account_status':
             return account
         if body['operation']=='select':
             return {'request_id':RID}
         if body['operation']=='subtitle_start':
             return {'state':'pending'}
+        if busy and body['operation']=='torrent_current' and events:
+            reads.append((deepcopy(body), timeout))
+            if len(reads) == 1:
+                raise RemoteDisconnected()
         return surface.call(action,body)
     monkeypatch.setattr(picker,'call',call)
     def progress():
@@ -310,6 +320,72 @@ def test_progressive_tv_picker_keeps_adapter_request_without_helper_pairing(surf
     assert surface.operations.count('torrent_reserve') == 1
     assert surface.operations.count('cancel') == int(bool(interrupt))
     assert surface.operations.count('register') == len(surface.opened) == int(not interrupt)
+    if busy:
+        assert reads[0][0] == reads[1][0] and reads[0][1] == 3 and 0 < reads[1][1] < 3
     if not interrupt:
         assert surface.opened[0][2].path == surface.url
         assert surface.product.actor.session.current['data']['_torrent']==dict(info_hash=HASH,file=FILE)
+
+
+@pytest.mark.parametrize('case, expected, attempts', [
+    ('recovered', 'TORRENT_OWNERSHIP_UNAVAILABLE', 3),
+    ('twice', 'TORRENT_OWNERSHIP_UNAVAILABLE', 2),
+    ('deadline', 'TORRENT_OWNERSHIP_UNAVAILABLE', 1),
+    ('late', 'TORRENT_OWNERSHIP_UNAVAILABLE', 2),
+    ('rejected', 'TORRENT_OWNERSHIP_UNAVAILABLE', 1),
+    ('runtime', 'TORRENT_OWNERSHIP_UNAVAILABLE', 1),
+    ('back', 'TORRENT_CANCELLED', 1),
+    ('back_during_read', 'TORRENT_CANCELLED', 2),
+    ('abort', 'TORRENT_ABORTED', 1),
+    ('replaced', 'TORRENT_SUPERSEDED', 1),
+    ('generation', 'TORRENT_SELECTION_CHANGED', 2),
+])
+def test_only_one_owner_recheck_inside_original_budget(surface, monkeypatch, case, expected, attempts):
+    clock, reads = Clock(), []
+    def sleep(seconds):
+        clock.now += seconds
+    monkeypatch.setattr(owner_module, 'monotonic', clock)
+    monkeypatch.setattr(owner_module, 'sleep', sleep)
+    def call(action, body, *, timeout=3):
+        if body['operation'] != 'torrent_current':
+            return surface.call(action, body)
+        reads.append((deepcopy(body), timeout))
+        if len(reads) == 1:
+            if case == 'rejected':
+                raise ValueError('Local service rejected request')
+            if case == 'runtime':
+                raise OSError('RUNTIME_INSTANCE_CHANGED')
+            if case == 'abort':
+                surface.monitor.abortRequested = lambda: True
+            if case == 'replaced':
+                surface.product.state.props['bobbi.portable_selection'] = 'f' * 32
+            if case == 'deadline':
+                clock.now += 3
+                raise TimeoutError()
+            clock.now += 1
+            raise URLError(ConnectionResetError())
+        if case == 'twice' or len(reads) > 2:
+            raise OSError('Local service temporarily unavailable')
+        result = surface.call(action, body)
+        if case == 'generation':
+            result['generation'] += 1
+        if case == 'late':
+            clock.now += 2
+        return result
+    selection = Selection(request(), call, prepare=True)
+    owner = entry.Owner(RID, selection)
+    owner.cancel_probe = lambda: (case == 'back' and bool(reads) or
+                                  case == 'back_during_read' and len(reads) == 2)
+    if case == 'recovered':
+        # A second interruption later in this same selection has no retry left.
+        assert owner.active() == selection.reserved
+    with pytest.raises(BackendError) as raised:
+        owner.active()
+    assert raised.value.code == expected
+    if expected == 'TORRENT_OWNERSHIP_UNAVAILABLE':
+        assert raised.value.category != 'superseded' and raised.value.diagnostic['stage'] == 'binding'
+    assert len(reads) == attempts
+    assert reads[0][1] == 3 and all(body == reads[0][0] for body, _ in reads)
+    if len(reads) >= 2:
+        assert 0 < reads[1][1] <= 2
+    assert surface.operations.count('torrent_reserve') == 1 and 'register' not in surface.operations

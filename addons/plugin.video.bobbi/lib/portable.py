@@ -1,4 +1,5 @@
 """Standard Kodi source picker using the same resolvers and resident lifecycle."""
+from time import monotonic
 from uuid import uuid4
 import xbmc
 import xbmcgui
@@ -202,13 +203,20 @@ def selection_current(window):
     return (check is None or check()) and not getattr(getattr(window, 'source_session', None), 'cancelled', False)
 
 
-def _control(window, action, body):
+def _control(window, action, body, *, timeout=None):
+    deadline = None if timeout is None else monotonic() + timeout
     if not selection_current(window):
         raise Cancelled('SELECTION_CHANGED')
     transport = _transport(window)
     # Legacy dialogs without a search session keep their direct runtime path.
     invoke = transport[2] if transport is not None else call
-    reply = invoke(action, body)
+    if deadline is None:
+        reply = invoke(action, body)
+    else:
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise TimeoutError('Playback selection check expired')
+        reply = invoke(action, body, timeout=remaining)
     if not selection_current(window):
         raise Cancelled('SELECTION_CHANGED')
     return reply
@@ -374,7 +382,9 @@ def manual_modal(window, base_modal):
                     # card a second time through the optional companion.
                     from lib.stock_player import resolve_bt_selection
                     source_data.update(request_id=request_id, _account=window.item_information['_account'])
-                    data = resolve_bt_selection(source_data, lambda action, body: _control(window, action, body),
+                    def bt_call(action, body, *, timeout=None):
+                        return _control(window, action, body, timeout=timeout)
+                    data = resolve_bt_selection(source_data, bt_call,
                                                 lambda: not still_selected(), getattr(window, 'prepared_session', None),
                                                 choose_file=options.get('pack_select', False))
                     identity = selected_identity(data.get('url') or data['prepared_resource_id'])
