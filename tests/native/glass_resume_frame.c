@@ -20,6 +20,7 @@ static const char *test_runtime;
 static GLuint test_program, test_bg_program, test_base, test_barrier, test_diffuse;
 static GLint test_bg_unicol_loc = -1;
 static unsigned long long test_now = 1000000000ULL;
+static unsigned test_step;
 static unsigned char test_initial_center[4];
 static GLuint separate_read;
 static const char *test_mode = "1080p60hz";
@@ -47,8 +48,13 @@ static int test_rename(const char *from, const char *to) {
 }
 static int test_clock_gettime(clockid_t clock, struct timespec *ts) {
     if (clock != CLOCK_MONOTONIC && clock != CLOCK_MONOTONIC_RAW) return clock_gettime(clock, ts);
-    ts->tv_sec = test_now / 1000000000ULL;
-    ts->tv_nsec = test_now % 1000000000ULL;
+    unsigned long long now = test_now;
+    if (clock == CLOCK_MONOTONIC)
+        now += 2000000000ULL; /* A different epoch from MONOTONIC_RAW. */
+    else
+        test_now += test_step;
+    ts->tv_sec = now / 1000000000ULL;
+    ts->tv_nsec = now % 1000000000ULL;
     return 0;
 }
 #define fopen test_fopen
@@ -61,6 +67,86 @@ static int test_clock_gettime(clockid_t clock, struct timespec *ts) {
 #undef fopen
 #undef rename
 #undef clock_gettime
+
+static FILE *start_swap_trace(void) {
+    char dir[] = "/dev/shm/bobbi-trace-XXXXXX", file[128];
+    assert(mkdtemp(dir));
+    snprintf(file, sizeof(file), "%s/swaps-%d.csv", dir, (int)getpid());
+    unsetenv("BOBBI_GLASS_TRACE");
+    open_swap_trace(dir);
+    assert(g_trace.fd == -1 && access(file, F_OK) != 0);
+    setenv("BOBBI_GLASS_TRACE", "1", 1);
+    open_swap_trace(dir);
+    assert(g_trace.fd >= 0 && (fcntl(g_trace.fd, F_GETFD) & FD_CLOEXEC));
+    FILE *input = fopen(file, "r");
+    assert(input && unlink(file) == 0 && rmdir(dir) == 0);
+    unsetenv("BOBBI_GLASS_TRACE");
+    return input;
+}
+
+static void verify_swap_trace(FILE *input) {
+    char line[512], target[4096];
+    snprintf(target, sizeof(target), "%s/swaps.csv", test_runtime);
+    FILE *copy = fopen(target, "w");
+    assert(copy && fgets(line, sizeof(line), input));
+    assert(strcmp(line, "pid,seq,monotonic_ns,ok,quads,slots,period_ns,surface,"
+                        "runs0,hits0,submit_ns0,runs1,hits1,submit_ns1,"
+                        "runs2,hits2,submit_ns2,runs3,hits3,submit_ns3\n") == 0);
+    fputs(line, copy);
+    unsigned rows = 0, failed = 0;
+    uint64_t previous = 0, runs = 0, hits = 0, ns = 0;
+    int slow = 0, fast = 0, classic = 0, sixty = 0, cinema = 0, unknown = 0;
+    while (fgets(line, sizeof(line), input)) {
+        fputs(line, copy);
+        uint64_t field[20];
+        char *p = line;
+        for (int i = 0; i < 20; ++i) {
+            char *end;
+            field[i] = strtoull(p, &end, 10);
+            assert(end > p && *end == (i == 19 ? '\n' : ','));
+            p = end + 1;
+        }
+        assert(field[0] == (unsigned)getpid() && field[1] == ++rows);
+        assert(field[2] > previous);
+        if (rows == 1) assert(field[2] == 3000000000ULL);
+        slow |= field[2] - previous == 125000000;
+        fast |= field[2] - previous == 100000;
+        previous = field[2];
+        if (!field[3]) {
+            assert(field[7] == 2 && field[4] == 1 && field[5] == 8);
+            failed++;
+        } else {
+            assert(field[7] == (failed ? 3 : 1));
+        }
+        classic |= field[3] && !field[4] && !field[5];
+        sixty |= field[6] == 16666667;
+        cinema |= field[6] == 41666667;
+        unknown |= field[6] == 0;
+        for (int s = 0; s < MAX_SLOTS; ++s) {
+            runs += field[8 + 3*s];
+            hits += field[9 + 3*s];
+            ns += field[10 + 3*s];
+        }
+        if (field[5] == 1) assert(field[8] == 1 && field[10] == 1234 && !field[13]);
+        if (field[5] == 2) assert(field[11] == 1 && field[13] == 4321 && !field[10]);
+    }
+    assert(rows == g_trace.rows && rows > 1000 && failed == 1);
+    assert(rows == g_stats.totalSwaps + g_stats.failedSwaps);
+    assert(slow && fast && classic && sixty && cinema && unknown);
+    assert(runs == g_stats.blurRuns && hits == g_stats.blurCacheHits);
+    assert(ns == g_stats.captureTimeNsTotal && ns == 1234 + 4321);
+    fclose(input);
+    fclose(copy);
+    close(g_trace.fd);
+    g_trace.fd = -1;
+}
+
+static void cadence_frame(EGLDisplay display, EGLSurface surface, uint64_t delta) {
+    test_now += delta;
+    g_stats.glassDrawsCurFrame = 1;
+    g_stats.drawnSlots = 8;
+    assert(eglSwapBuffers(display, surface));
+}
 
 static void reject_blit(GLint x, GLint y, GLint w, GLint h,
                         GLint u, GLint v, GLint a, GLint b, GLbitfield mask, GLenum filter) {
@@ -232,6 +318,7 @@ int main(int argc, char **argv) {
     assert(eglMakeCurrent(display, surface, surface, context));
     ensure_symbols();
     g_hookActive = tls_isMainThread = 1;
+    FILE *trace = start_swap_trace();
     test_program = link_program_2attr(
         "#version 100\nattribute vec2 a_pos; void main() {"
         "gl_Position = vec4(a_pos.x/159.5-1.0, 1.0-a_pos.y/119.5, 0.0, 1.0);}",
@@ -368,8 +455,9 @@ int main(int argc, char **argv) {
     uint64_t before = g_stats.totalSwaps;
     real_eglSwapBuffers = fail_swap;
     g_stats.glassDrawsCurFrame = 1;
+    g_stats.drawnSlots = 8;
     test_now += 1000000000ULL;
-    assert(eglSwapBuffers(display, surface) == EGL_FALSE);
+    assert(eglSwapBuffers(display, EGL_NO_SURFACE) == EGL_FALSE);
     assert(g_stats.totalSwaps == before && g_stats.glassDrawsCurFrame == 0);
     real_eglSwapBuffers = swap;
     assert(g_stats.failedSwaps == 1);
@@ -377,18 +465,18 @@ int main(int argc, char **argv) {
     /* Do not call a 30 fps UI a 30 Hz display. Do not count native 24p
      * presentation as repeated missed refreshes on a real 24 Hz output. */
     test_mode = "1080p60hz";
-    record_present(test_now, 1);
+    cadence_frame(display, surface, 16666667ULL);
     uint64_t missed = g_stats.missedVsyncFrames;
     for (int i = 0; i < 24; ++i)
-        record_present(test_now += 33333333ULL, 1);
+        cadence_frame(display, surface, 33333333ULL);
     assert(g_stats.missedVsyncFrames == missed + 24);
     test_mode = "2160p24hz";
-    record_present(test_now += 1100000000ULL, 1);
+    cadence_frame(display, surface, 1100000000ULL);
     for (int i = 0; i < 24; ++i)
-        record_present(test_now += 41666667ULL, 1);
+        cadence_frame(display, surface, 41666667ULL);
     assert(g_stats.missedVsyncFrames == missed + 24);
     uint64_t gaps = g_stats.longSwapGaps;
-    record_present(test_now += 125000000ULL, 1);
+    cadence_frame(display, surface, 125000000ULL);
     assert(g_stats.longSwapGaps == gaps + 1);
     assert(g_stats.missedVsyncFrames == missed + 24);
     test_mode = "unknown";
@@ -410,6 +498,27 @@ int main(int argc, char **argv) {
     test_now += 16666667ULL;
     assert(draw_frame(display, surface, "after-visit") == 1);
     assert(slot_vram_kib(&g_gpu.slots[3]) > 0 && glGetError() == GL_NO_ERROR);
+
+    /* Attribute successful captures to their own slot, even if only one
+     * frame is submitted. The ordinary 300-sample ring is not the trace. */
+    for (int i = 0; i < 2; ++i) {
+        barrier.slot = 4 + i;
+        glass.slot = i;
+        register_tag(test_barrier, &barrier);
+        register_tag(test_diffuse, &glass);
+        test_now += 600000000;
+        test_step = i ? 4321 : 1234;
+        assert(draw_frame(display, surface, i ? "nav" : "hero") == 1);
+        assert(g_stats.presentedSlots == (1u << i));
+        assert(g_gpu.slots[i].submitNs == test_step);
+    }
+    test_step = 0;
+    test_mode = "1080p60hz";
+    for (int i = 0; i < 1024; ++i) {
+        test_now += i == 11 ? 125000000 : i == 22 ? 100000 : 16666667;
+        assert(eglSwapBuffers(display, surface));
+    }
+    verify_swap_trace(trace);
     printf("{\"gles\":%d,\"tail_pixel_verified\":true,\"failed_swap_excluded\":true,"
            "\"cadence_60_24_verified\":true,\"capture_path\":\"%s\"}\n", requested,
            requested == 3 ? "blit_and_rejected_blit_copy" : "es2_copy");

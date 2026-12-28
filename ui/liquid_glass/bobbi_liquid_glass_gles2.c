@@ -28,6 +28,9 @@
 #include <GLES2/gl2ext.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <inttypes.h>
+#include <linux/magic.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -36,6 +39,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/vfs.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -235,6 +239,8 @@ static void ensure_symbols(void)
         real_glDiscardFramebufferEXT = (PFN_glDiscardFramebufferEXT)real_eglGetProcAddress("glDiscardFramebufferEXT");
 }
 
+static void open_swap_trace(const char* directory);
+
 __attribute__((constructor))
 static void bobbi_lg_init(void)
 {
@@ -243,6 +249,7 @@ static void bobbi_lg_init(void)
         /* Prevent child processes (python, ffprobe, torrserver) from preloading */
         unsetenv("LD_PRELOAD");
         ensure_symbols();
+        open_swap_trace("/run/bobbi-glass");
         fprintf(stderr, "[BobbiLiquidGlass] Activated v2 inside kodi.bin (GLES2 4-Layer ROI+Epoch)\n");
     }
 }
@@ -935,6 +942,7 @@ typedef struct {
     uint64_t cachedTexHash;
     uint64_t runs;
     uint64_t hits;
+    uint64_t submitNs;
     uint64_t lastUsedSwap;
     char lastReason[24];
 } GlassSlot;
@@ -989,6 +997,84 @@ static inline uint64_t mono_ns(void)
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC_RAW, &ts);
     return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
+/* Optional process-local measurement. Keep every attempt, including failed
+ * swaps, classic frames and idle gaps. The observer supplies the activity
+ * boundaries in CLOCK_MONOTONIC time; raw shader submission costs use the
+ * existing CLOCK_MONOTONIC_RAW timer and do not wait for the GPU. */
+static struct {
+    int fd;
+    pid_t pid;
+    unsigned rows, surfaceId;
+    EGLDisplay display;
+    EGLSurface surface;
+    EGLContext context;
+    struct { uint64_t runs, hits, submitNs; } previous[MAX_SLOTS];
+} g_trace = {.fd = -1};
+
+static void stop_swap_trace(void)
+{
+    close(g_trace.fd);
+    g_trace.fd = -1;
+}
+
+static void open_swap_trace(const char* directory)
+{
+    const char* request = getenv("BOBBI_GLASS_TRACE");
+    if (!request || strcmp(request, "1") != 0)
+        return;
+    /* Only a new file in the runtime tmpfs. Never follow stale names, append
+     * to a previous PID's sample or issue per-frame writes to storage. */
+    int dir = open(directory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (dir < 0)
+        return;
+    struct statfs fs;
+    if (fstatfs(dir, &fs) == 0 && fs.f_type == TMPFS_MAGIC) {
+        char name[64];
+        g_trace.pid = getpid();
+        snprintf(name, sizeof(name), "swaps-%d.csv", (int)g_trace.pid);
+        g_trace.fd = openat(dir, name, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    }
+    close(dir);
+    static const char header[] =
+        "pid,seq,monotonic_ns,ok,quads,slots,period_ns,surface,"
+        "runs0,hits0,submit_ns0,runs1,hits1,submit_ns1,"
+        "runs2,hits2,submit_ns2,runs3,hits3,submit_ns3\n";
+    if (g_trace.fd >= 0 && write(g_trace.fd, header, sizeof(header) - 1) != sizeof(header) - 1)
+        stop_swap_trace();
+}
+
+static void trace_swap(EGLDisplay display, EGLSurface surface, EGLBoolean ok,
+                       int quads, unsigned slots, uint64_t stamp)
+{
+    EGLContext context = real_eglGetCurrentContext ? real_eglGetCurrentContext() : EGL_NO_CONTEXT;
+    if (!g_trace.rows || display != g_trace.display || surface != g_trace.surface ||
+            context != g_trace.context) {
+        g_trace.display = display;
+        g_trace.surface = surface;
+        g_trace.context = context;
+        ++g_trace.surfaceId;
+    }
+    /* One unbuffered row per swap so the last frame is readable even if the
+     * GUI goes idle. Stop after a short write or ~66 minutes at 60 Hz. */
+    char row[(8 + 3 * MAX_SLOTS) * 21 + 1]; /* Max 20 digits and a delimiter. */
+    int n = snprintf(row, sizeof(row), "%d,%u,%" PRIu64 ",%d,%d,%u,%ld,%u",
+                     (int)g_trace.pid, g_trace.rows + 1, stamp, !!ok, quads, slots,
+                     lround(g_stats.nominalFrameMs * 1000000.0), g_trace.surfaceId);
+    for (int s = 0; s < MAX_SLOTS; ++s) {
+        const GlassSlot* sl = &g_gpu.slots[s];
+        n += snprintf(row + n, sizeof(row) - n, ",%" PRIu64 ",%" PRIu64 ",%" PRIu64,
+                      sl->runs - g_trace.previous[s].runs,
+                      sl->hits - g_trace.previous[s].hits,
+                      sl->submitNs - g_trace.previous[s].submitNs);
+        g_trace.previous[s].runs = sl->runs;
+        g_trace.previous[s].hits = sl->hits;
+        g_trace.previous[s].submitNs = sl->submitNs;
+    }
+    row[n++] = '\n';
+    if (write(g_trace.fd, row, n) != n || ++g_trace.rows >= 240000)
+        stop_swap_trace();
 }
 
 static void free_slot_gpu(GlassSlot* sl, int contextAlive)
@@ -1376,6 +1462,7 @@ static void poll_runtime_mode_and_dump_stats(void)
                 "\"mean_ms\":%.3f,\"p50_ms\":%.3f,\"p95_ms\":%.3f,\"p99_ms\":%.3f,"
                 "\"missed_vsync_frames\":%llu,\"missed_vsync_cycles\":%llu,"
                 "\"display_interval_ms\":%.4f,\"long_swap_gaps\":%llu,\"failed_swaps\":%llu,"
+                "\"trace_active\":%d,"
                 "\"blur_runs\":%llu,\"blur_cache_hits\":%llu,"
                 "\"blit_enabled\":%d,\"ping_pong\":1,\"submit_cpu_avg_us\":%.1f,"
                 "\"capture_avg_us\":%.1f,\"vram_kib\":%u,"
@@ -1390,6 +1477,7 @@ static void poll_runtime_mode_and_dump_stats(void)
                 g_stats.nominalFrameMs,
                 (unsigned long long)g_stats.longSwapGaps,
                 (unsigned long long)g_stats.failedSwaps,
+                g_trace.fd >= 0,
                 (unsigned long long)g_stats.blurRuns,
                 (unsigned long long)g_stats.blurCacheHits,
                 g_gpu.blitSupported,
@@ -1401,10 +1489,10 @@ static void poll_runtime_mode_and_dump_stats(void)
                 const GlassSlot* sl = &g_gpu.slots[s];
                 fprintf(out,
                     "%s{\"slot\":%d,\"valid\":%d,\"alloc\":[%d,%d],\"tier\":%d,\"vram_kib\":%u,"
-                    "\"runs\":%llu,\"hits\":%llu,\"reason\":\"%s\"}",
+                    "\"runs\":%llu,\"hits\":%llu,\"submit_ns\":%" PRIu64 ",\"reason\":\"%s\"}",
                     s ? "," : "", s, sl->valid, sl->allocW, sl->allocH, sl->blurTierAlloc,
                     slot_vram_kib(sl),
-                    (unsigned long long)sl->runs, (unsigned long long)sl->hits,
+                    (unsigned long long)sl->runs, (unsigned long long)sl->hits, sl->submitNs,
                     sl->lastReason[0] ? sl->lastReason : "unused");
             }
             fprintf(out, "]}\n");
@@ -1705,7 +1793,9 @@ static void execute_barrier_capture(const BobbiTag* tag)
     end_internal_gl_pass(&sv);
 
     g_stats.blurRuns++;
-    g_stats.captureTimeNsTotal += (mono_ns() - t0);
+    uint64_t elapsed = mono_ns() - t0;
+    slot->submitNs += elapsed;
+    g_stats.captureTimeNsTotal += elapsed;
 }
 
 /* ---------------- Liquid Glass Control Quad Renderer ---------------- */
@@ -2502,6 +2592,9 @@ EGLBoolean eglSwapBuffers(EGLDisplay dpy, EGLSurface surface)
     ensure_symbols();
     EGLBoolean presented = real_eglSwapBuffers(dpy, surface);
     if (g_hookActive) {
+        struct timespec stamp = {0};
+        if (g_trace.fd >= 0 && (g_trace.pid != getpid() || clock_gettime(CLOCK_MONOTONIC, &stamp) != 0))
+            stop_swap_trace();
         tls_isMainThread = 1;
         int quads = g_stats.glassDrawsCurFrame;
         g_stats.glassDrawsCurFrame = 0;
@@ -2520,6 +2613,9 @@ EGLBoolean eglSwapBuffers(EGLDisplay dpy, EGLSurface surface)
             g_stats.failedSwaps++;
             g_stats.lastSwapNs = 0;
         }
+        if (g_trace.fd >= 0)
+            trace_swap(dpy, surface, presented, quads, slots,
+                       (uint64_t)stamp.tv_sec * 1000000000ULL + (uint64_t)stamp.tv_nsec);
     }
     return presented;
 }
