@@ -115,3 +115,19 @@ def test_a_valid_direct_alias_prevents_an_unnecessary_remote_lookup(monkeypatch,
     monkeypatch.setattr(resolver, "resolve_tmdb_trailer", lookup)
     assert resolver.resolve_item_trailer_metadata(item, **explicit)["yt_id"] == "ABCDEFGHIJK"
     lookup.assert_not_called()
+
+
+@pytest.mark.parametrize('title,wide', [
+    ('夜航', False), ('Screen Test 01', False), ('海'*18, False), ('海'*19, True),
+    ('The Long Journey to the Coast and the Last Island', True),
+    ('一段很长的电影标题，用来核对中文与 English Name 的末尾位置', True),
+])
+def test_title_layout_never_replaces_the_original_name(title, wide):
+    from lib.catalog_cards import paint
+    item = Mock()
+    paint(item, dict(kind='movie', dbtype='movie', id=77, trailer='', original='',
+        work=title, title=title, zh=title, en='', year=2026, genres=[], plot='', score=None))
+    item.getVideoInfoTag().setTitle.assert_called_once_with(title)
+    item.setLabel.assert_called_once_with(title)
+    flags = [v.args[1] for v in item.setProperty.call_args_list if v.args[0]=='Bobbi.Title.Wide']
+    assert flags == (['true'] if wide else [])

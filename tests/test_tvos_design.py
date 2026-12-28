@@ -513,6 +513,17 @@ def test_supplement_poster_and_review_tracks_use_consistent_tvos_pitches():
     assert 'BobbiReduceMotion' in control(page,2000).findtext('autoscroll')
 
 
+def test_long_detail_headlines_stay_still_and_leave_room_for_the_poster():
+    root = ET.parse(SKIN/'DialogVideoInfo.xml')
+    titles = root.findall(".//control[label='$VAR[TitlePrimary]']")
+    assert [c.findtext('font') for c in titles] == ['Hero76', 'SettingsTitle50']
+    for wide, label in enumerate(titles):
+        assert label.findtext('scroll') == 'false'
+        assert bounds(label, (80, 140)) == (80, 168, 1560, 262)
+        assert label.findtext('visible') == ('String.IsEmpty(ListItem.Art(clearlogo)) + ' +
+            '!' * wide + 'String.IsEmpty(ListItem.Property(Bobbi.Title.Wide))')
+
+
 def test_sidebar_keeps_its_own_capture_through_the_exit_fade():
     root = ET.parse(SKIN/'Includes.xml')
     bar = root.find("include[@name='TopBar']/definition/control[texture='bobbi/glass/lg-barrier-sidebar.png']")

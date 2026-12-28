@@ -78,12 +78,18 @@
         <visible>!String.IsEmpty(ListItem.Art(clearlogo))</visible>
       </control>
       <control type="label">
-        <left>0</left><top>28</top><width>1320</width><height>94</height>
-        <label>$VAR[TitlePrimary]</label>
-        <include>MotionLabel</include><scrollspeed>48</scrollspeed>
+        <left>0</left><top>28</top><width>1480</width><height>94</height>
+        <label>$VAR[TitlePrimary]</label><scroll>false</scroll>
         <font>Hero76</font><textcolor>FFFFFFFF</textcolor><shadowcolor>text_shadow</shadowcolor>
         <aligny>center</aligny>
-        <visible>String.IsEmpty(ListItem.Art(clearlogo))</visible>
+        <visible>String.IsEmpty(ListItem.Art(clearlogo)) + String.IsEmpty(ListItem.Property(Bobbi.Title.Wide))</visible>
+      </control>
+      <control type="label">
+        <left>0</left><top>28</top><width>1480</width><height>94</height>
+        <label>$VAR[TitlePrimary]</label><scroll>false</scroll>
+        <font>SettingsTitle50</font><textcolor>FFFFFFFF</textcolor><shadowcolor>text_shadow</shadowcolor>
+        <aligny>center</aligny>
+        <visible>String.IsEmpty(ListItem.Art(clearlogo)) + !String.IsEmpty(ListItem.Property(Bobbi.Title.Wide))</visible>
       </control>
       <control type="label">
         <left>2</left><top>126</top><width>1200</width><height>34</height>

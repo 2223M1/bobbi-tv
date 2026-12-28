@@ -23,6 +23,11 @@ def public_target(kind, identifier):
     return f'{BASE}action=am6b_open_streaming_item&mode={mode}&id={key}&media_type={kind}'
 
 
+def wide_title(text):
+    """A 74 px headline fits about 18 full-width letters in the safe area."""
+    return bool(text and len(text) > 18 and sum(1 if c.isascii() else 2 for c in text) > 36)
+
+
 def paint(item, display):
     kind, dbtype, identifier = display['kind'], display['dbtype'], display['id']
     tag = item.getVideoInfoTag()
@@ -35,6 +40,8 @@ def paint(item, display):
     for language in ('zh', 'en'):
         item.setProperty('Bobbi.Title.' + language, display[language])
         item.setProperty('AM6B.Title.' + language, display[language])
+    if wide_title(display['zh'] or display['work'] or display['title']):
+        item.setProperty('Bobbi.Title.Wide', 'true')
     if display['original']:
         tag.setOriginalTitle(display['original'])
         item.setProperty('AM6B.Title.original', display['original'])

@@ -453,6 +453,7 @@ def _append_page(entry, account, query, page, mode, source_name=''):
 
 def _append_cards(entry, account, query, page, mode, source_name):
     """All entry points use the same scope-bound actions, history and file identity."""
+    from lib.catalog_cards import wide_title
     from bobbi_platform.pan_accounts import ALL_NAMES as NAMES
     revision = page.get('projection_revision', '')
     rail = mode == 'rail'
@@ -511,6 +512,8 @@ def _append_cards(entry, account, query, page, mode, source_name):
             'Bobbi.Review.State': card.get('review_state', ''),
             'Bobbi.Catalog.MediaKind': card.get('media_kind', 'unknown'),
             'Bobbi.Title.zh': title}
+        if wide_title(title):
+            properties['Bobbi.Title.Wide'] = 'true'
         if card['entity_kind'] == 'file' and specs:
             properties['Bobbi.Catalog.FilenameSpecs'] = specs
         variants = variants_target(card, account, query, wall_stamp=wall_stamp)
