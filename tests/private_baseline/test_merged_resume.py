@@ -536,6 +536,89 @@ def test_no_server_or_no_host_performs_no_foreground_network_and_old_revision_is
     assert not st.requests and ui.has_continue_watching_items()
 
 
+@pytest.mark.parametrize('phase', ['read', 'submit'])
+@pytest.mark.parametrize('cache', ['cold', 'hot'])
+def test_first_home_load_after_eof_settles_before_its_history_refresh(scene, monkeypatch, phase, cache):
+    import xbmc
+    from lib.services.widget_refresh import WidgetRefreshService
+    st = scene
+    st.props[REV] = ''
+    st.add(items=[])
+    previous = ordinary(percent=100 * 120 / 1440)
+    assert st.history.set_key('jt:lfh', {'local': previous})
+    refresh = WidgetRefreshService(host=SimpleNamespace(plugin_root=st.root), window=st.home, seed_initial=True)
+    refresh.refresh_dependencies()
+    refresh.tick()
+    assert st.show() == ['Local'] and not st.props[REV]
+    if cache == 'hot':
+        st.fill()
+    st.commands.clear()
+    st.requests.clear()
+
+    # Local sampling pauses during playback. Home's first URL has revision=,
+    # while its next sample observes the just-written terminal record.
+    final = dict(previous, completed=True, terminal_reason='NATURAL_EOF', progress=100)
+    assert st.history.set_key('jt:lfh', {'local': final})
+    refresh.refresh_dependencies()
+    visible = xbmc.getCondVisibility
+    busy = 'Window.IsActive(home) + Container(9810).IsUpdating'
+    monkeypatch.setattr(xbmc, 'getCondVisibility', lambda key: key == busy or visible(key))
+    if phase == 'read':
+        read = ui._history_snapshot
+        def sample(database):
+            result = read(database)
+            refresh.tick()
+            return result
+        monkeypatch.setattr(ui, '_history_snapshot', sample)
+    else:
+        st.submitted_hook = refresh.tick
+
+    st.show(revision='')
+    assert st.done == [dict(cache=False)] and st.submitted == 1
+    assert st.rows[0][1].props['Bobbi.Resume.State'] == 'empty'
+    assert not st.props[REV] and not st.views and not st.requests
+    monkeypatch.setattr(xbmc, 'getCondVisibility', visible)
+    refresh.tick()
+    refresh.tick()
+    assert st.props[REV] == '1'
+    st.show()
+    assert st.done == [dict(cache=False)] and st.rows[0][1].props['Bobbi.Resume.State'] == 'empty'
+    assert st.history.get_key('jt:lfh') == {'local': final}
+
+
+@pytest.mark.parametrize('event', ['read_failure', 'cancelled', 'profile', 'server', 'hidden'])
+def test_loading_home_with_pending_history_still_reports_failures_and_revocations(scene, monkeypatch, event):
+    from lib.services.widget_refresh import WidgetRefreshService
+    st = scene
+    st.add(items=[])
+    st.hidden.add('Window.IsActive(home) + Container(9810).IsUpdating')
+    root = st.root
+    refresh = WidgetRefreshService(host=SimpleNamespace(check_profile=lambda: st.root == root), window=st.home)
+    refresh._offer({'continue_watching': 'changed'})
+    def change(database):
+        if event == 'server':
+            refresh._offer({'emby_resume': 'revoked'})
+        refresh.tick()
+        if event == 'read_failure':
+            raise OSError('unavailable')
+        if event == 'cancelled':
+            st.next_probe = False
+        if event == 'profile':
+            st.root = root / 'other'
+        if event == 'hidden':
+            st.hidden.add('Skin.HasSetting(BobbiHideRail_continue_watching)')
+        return {}, []
+    monkeypatch.setattr(ui, '_history_snapshot', change)
+    st.show()
+    if event == 'read_failure':
+        assert st.done == [dict(cache=False)] and st.submitted == 1
+        assert st.rows[0][1].props['Bobbi.Resume.State'] == 'error'
+        assert st.rows[0][1].props['Bobbi.Resume.Action'] == 'retry'
+    else:
+        assert st.done == [dict(succeeded=False, cacheToDisc=False)]
+        assert not st.submitted and not st.commands and not st.requests
+
+
 @pytest.mark.parametrize('arrival', ['same_page', 'new_page', 'exit', 'back_after_arrival'])
 def test_local_history_directory_still_belongs_to_its_original_visit(scene, arrival):
     st = scene

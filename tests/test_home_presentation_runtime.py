@@ -95,7 +95,8 @@ def resident(product, monkeypatch, tmp_path):
     monkeypatch.setattr(xbmc, 'LOGINFO', 1, raising=False)
     monkeypatch.setattr(widget_refresh, 'xbmc', xbmc)
     monkeypatch.setattr(xbmc, 'getSkinDir', lambda: 'skin.bobbi.cinema', raising=False)
-    monkeypatch.setattr(xbmc, 'getCondVisibility', lambda key: True, raising=False)
+    # This resident fixture has an active Home but no in-flight directory.
+    monkeypatch.setattr(xbmc, 'getCondVisibility', lambda key: not key.endswith('.IsUpdating'), raising=False)
     monkeypatch.setattr(xbmc, 'LOGERROR', 4, raising=False)
     monkeypatch.setattr(xbmc, 'Monitor', lambda: SimpleNamespace(
         abortRequested=lambda: False, bind_input=lambda callback: None,

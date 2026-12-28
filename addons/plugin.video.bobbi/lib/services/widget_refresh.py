@@ -28,6 +28,7 @@ class WidgetRefreshService:
         self._seeded, self._changed = {}, {}
         self.pending = None
         self.history_stamp = self.history_database = None
+        self._history_wait_until = None
         self.catalog_views_revision = ''
         self._emby_seen_revisions = {}
         self._emby_sources_cache = (0.0, ())
@@ -187,12 +188,29 @@ class WidgetRefreshService:
             self._last_refreshed_container = dedup
         self._ack_container_refresh(rec)
 
+    def _loading_history(self):
+        from bobbi_platform.home_rails_meta import HOME_RAIL_CONTROL_IDS
+        control = HOME_RAIL_CONTROL_IDS['continue_watching']
+        condition = f'Window.IsActive(home) + Container({control}).IsUpdating'
+        try:
+            updating = xbmc.getCondVisibility(condition)
+        except (AttributeError, RuntimeError):
+            return False
+        if updating is not True:
+            return False
+        # A stuck provider must not suppress the next regular history sample.
+        now = monotonic()
+        if self._history_wait_until is None:
+            self._history_wait_until = now + self.interval
+        return now < self._history_wait_until
+
     def tick(self):
         """Owner thread: one bounded mailbox read and Window revision updates."""
         if self.pending is None and self.mailbox.empty() and self._pending_container is None:
             return
         if not self._profile_current():
             self.pending = None
+            self._history_wait_until = None
             with self._container_lock:
                 self._pending_container = None
             self._last_refreshed_container = None
@@ -206,11 +224,18 @@ class WidgetRefreshService:
         if self.pending is not None:
             from lib.cinema.focus_anchor import bump
             affected = {key for key, value in self.pending.items() if self.revisions.get(key) != value}
+            defer_history = False
             if 'emby_resume' in affected:
                 affected.add('continue_watching')
                 for slot in (1, 2):
                     if xbmc.getCondVisibility(f'Skin.HasSetting(BobbiPinned{slot})'):
                         affected.add(f'pinned_{slot}')
+            elif 'continue_watching' in affected and self._loading_history():
+                # On return from playback Kodi may already be loading the new
+                # history. Let that handle finish before changing its URL.
+                # Server and account revocations never wait behind this check.
+                affected.remove('continue_watching')
+                defer_history = True
             # Invalidate the underlying server page before the merged Home
             # row can request it. A local and remote change still cost one bump.
             for key in sorted(affected, key=lambda name: (name == 'continue_watching', name)):
@@ -218,8 +243,11 @@ class WidgetRefreshService:
                     self.pending = None
                     return
                 bump(self.window, key)
+            held = {'continue_watching': self.pending.pop('continue_watching')} if defer_history else None
+            if not held:
+                self._history_wait_until = None
             self.revisions.update(self.pending)
-            self.pending = None  # Failed writes stay pending for the next owner tick.
+            self.pending = held  # Failed writes stay pending for the next owner tick.
         self._flush_pending_container_refresh()
 
     def refresh_dependencies(self):

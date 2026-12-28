@@ -37,6 +37,7 @@ def widgets(monkeypatch, tmp_path):
         ROOT/'addons/plugin.video.bobbi/lib/services/widget_refresh.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    state.module = module
     state.host = SimpleNamespace(catalog=None)
     state.service = module.WidgetRefreshService(host=state.host, window=window)
     def sample():
@@ -80,6 +81,49 @@ def test_one_merged_revision_after_server_and_history_changes_and_only_enabled_p
     assert list(widgets.props) == ['Bobbi.Rail.Revision.emby_resume', 'Bobbi.Rail.Revision.pinned_2',
                                     'Bobbi.Rail.Revision.continue_watching']
     assert set(widgets.props.values()) == {'1'}
+
+
+def test_home_loading_defers_only_the_latest_local_history_revision(widgets):
+    service = widgets.service
+    widgets.pins.add('Window.IsActive(home) + Container(9810).IsUpdating')
+    service._offer({'continue_watching': 'ended', 'personal_library': 'scan'})
+    service.tick()
+    assert widgets.props == {'Bobbi.Rail.Revision.personal_library': '1'}
+    assert service.pending == {'continue_watching': 'ended'}
+    service._offer({'continue_watching': 'newer'})
+    service.tick()
+    assert service.pending == {'continue_watching': 'newer'}
+    widgets.pins.clear()
+    service.tick()
+    service.tick()
+    assert widgets.props == {'Bobbi.Rail.Revision.personal_library': '1',
+                             'Bobbi.Rail.Revision.continue_watching': '1'}
+    assert service.revisions['continue_watching'] == 'newer' and service.pending is None
+
+
+@pytest.mark.parametrize('change', ['server', 'profile', 'stuck'])
+def test_busy_home_never_holds_a_server_or_profile_change_or_waits_forever(widgets, change, monkeypatch):
+    service = widgets.service
+    now = [100.]
+    monkeypatch.setattr(widgets.module, 'monotonic', lambda: now[0])
+    widgets.pins.add('Window.IsActive(home) + Container(9810).IsUpdating')
+    service._offer({'continue_watching': 'ended'})
+    service.tick()
+    assert not widgets.props
+    if change == 'server':
+        service._offer({'emby_resume': 'new selection'})
+    elif change == 'profile':
+        widgets.host.check_profile = lambda: False
+    else:
+        now[0] += service.interval
+    service.tick()
+    assert service.pending is None
+    if change == 'profile':
+        assert not widgets.props
+    else:
+        assert widgets.props['Bobbi.Rail.Revision.continue_watching'] == '1'
+        if change == 'server':
+            assert widgets.props['Bobbi.Rail.Revision.emby_resume'] == '1'
 
 
 def test_history_content_revision_changes_only_continue_row(widgets):
