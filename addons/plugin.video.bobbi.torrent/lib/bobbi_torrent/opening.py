@@ -115,7 +115,10 @@ def extra_prefix(length, duration, rate, remaining, tail_start, prefix=PREFIX):
         # contiguous portion. Never spend tail/identity time on this read.
         deficit = (bitrate - rate) * min(duration, 60) + bitrate - prefix
         block = 65536
-        budget = min(SMALL_RESERVE_SECONDS, remaining - 15)
+        # Leave room for speed to fall during the probe. Planning the
+        # entire wall-clock limit at the initial burst rate can time out
+        # a moving read just before the underflow decision.
+        budget = min(SMALL_RESERVE_SECONDS / 3, remaining - 15)
         limit = min(SMALL_RESERVE_BYTES, rate * budget, tail_start - prefix)
         return max(0, min(math.ceil(deficit / block), int(limit // block))) * block
     desired = min(64 * MIB, (bitrate - rate) * 90 + bitrate * 4, tail_start)

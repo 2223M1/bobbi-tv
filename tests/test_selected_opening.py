@@ -317,7 +317,7 @@ def test_small_known_shortfall_is_bridged_only_when_affordable():
     assert 0 < extra[1]-extra[0]+1 <= min(2*MIB, rate*6)
     assert extra[1]+1 + rate*60 >= length/1602.7*60
     partial = extra_prefix(length, 1602.7, rate/2, 90, tail[0], head[1]+1)
-    assert 2*MIB < partial <= rate/2*SMALL_RESERVE_SECONDS
+    assert MIB < partial <= rate/2*SMALL_RESERVE_SECONDS/3
 
 
 def test_cold_episode_keeps_a_bounded_reserve_even_if_full_deficit_does_not_fit():
@@ -325,7 +325,7 @@ def test_cold_episode_keeps_a_bounded_reserve_even_if_full_deficit_does_not_fit(
     # Observed at the box: 11.996 s for the first MiB, 7.284 s for EOF.
     remaining = 90 - 11.996 - 7.284
     extra = extra_prefix(length, 1444.986, rate, remaining, length - MIB, MIB)
-    assert 2*MIB < extra <= rate * SMALL_RESERVE_SECONDS
+    assert 0 < extra <= rate * SMALL_RESERVE_SECONDS/3
     assert extra_prefix(length, 1444.986, rate, 21, length - MIB, MIB) <= rate * 6
     assert extra_prefix(length, 1444.986, 300000, remaining, length - MIB, MIB) == 0
     clock = Clock()
@@ -341,7 +341,7 @@ def test_cold_episode_keeps_a_bounded_reserve_even_if_full_deficit_does_not_fit(
         assert opened.snapshot()[0]
     assert reader.calls[2] == (MIB, MIB + extra - 1)
     assert reader.calls[3][0] == reader.calls[2][1] + 1
-    assert reader.calls[3][1] < min(64*MIB, length - MIB)
+    assert reader.calls[3][1] < min(96*MIB, length - MIB)
     assert opened.extra_exit == 'complete' and 90 < clock.now < 630
 
 
@@ -483,3 +483,25 @@ def test_reserve_rate_collapse_after_consent_keeps_confirmed_head_and_eof():
     assert finished and base_ready and 2*MIB < received < target
     assert opened.extra_exit == 'timeout' and media.closed
     assert 360 <= clock.now < 365
+
+
+def test_reserve_consent_is_explicit_and_does_not_extend_a_stalled_head(monkeypatch):
+    from bobbi_core.torrent_startup import continued_buffer_seconds as allowance
+    assert allowance(90) == 270
+    assert allowance(90, reserve=True) == 540
+    assert allowance(300, reserve=True) == 600
+    shown = []
+    dialog = SimpleNamespace(yesnocustom=lambda *a, **kw: shown.append((a, kw)) or 1)
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: dialog))
+    owner = Owner(RID, SimpleNamespace(), SimpleNamespace(), SimpleNamespace())
+    owner.active = lambda: None
+    owner.diagnostic = lambda _: None
+    assert owner.wait_for_buffer(dict(reserve_seconds=540, selected_opening_bytes=14*MIB))
+    assert '540' in shown[0][0][1] and '14.0' in shown[0][0][1]
+    assert shown[0][1]['autoclose'] == 30000
+
+
+def test_declining_speed_during_probe_still_reaches_reserve_decision():
+    length = 655703121
+    extra = extra_prefix(length, 1481, 252598, 65, length-MIB, MIB)
+    assert extra / 203409 < SMALL_RESERVE_SECONDS
