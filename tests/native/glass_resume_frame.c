@@ -76,8 +76,20 @@ static FILE *start_swap_trace(void) {
     open_swap_trace(dir);
     assert(g_trace.fd == -1 && access(file, F_OK) != 0);
     setenv("BOBBI_GLASS_TRACE", "1", 1);
+    struct statfs fs;
+    if (statfs(test_runtime, &fs) == 0 && fs.f_type != TMPFS_MAGIC) {
+        open_swap_trace(test_runtime);
+        assert(g_trace.fd == -1);
+    }
+    int stale = open(file, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    assert(stale >= 0 && write(stale, "old", 3) == 3);
+    open_swap_trace(dir);
+    struct stat st;
+    assert(g_trace.fd == -1 && stat(file, &st) == 0 && st.st_size == 3);
+    assert(close(stale) == 0 && unlink(file) == 0);
     open_swap_trace(dir);
     assert(g_trace.fd >= 0 && (fcntl(g_trace.fd, F_GETFD) & FD_CLOEXEC));
+    assert(fstat(g_trace.fd, &st) == 0 && (st.st_mode & 0777) == 0600);
     FILE *input = fopen(file, "r");
     assert(input && unlink(file) == 0 && rmdir(dir) == 0);
     unsetenv("BOBBI_GLASS_TRACE");
@@ -115,6 +127,8 @@ static void verify_swap_trace(FILE *input) {
         if (!field[3]) {
             assert(field[7] == 2 && field[4] == 1 && field[5] == 8);
             failed++;
+        } else if (rows == g_trace.rows) {
+            assert(field[7] == 4 && field[5] == 2); /* New EGLContext. */
         } else {
             assert(field[7] == (failed ? 3 : 1));
         }
@@ -123,6 +137,10 @@ static void verify_swap_trace(FILE *input) {
         cinema |= field[6] == 41666667;
         unknown |= field[6] == 0;
         for (int s = 0; s < MAX_SLOTS; ++s) {
+            /* The sum alone could hide a wrapped negative delta. */
+            assert(field[8 + 3*s] <= g_gpu.slots[s].runs);
+            assert(field[9 + 3*s] <= g_gpu.slots[s].hits);
+            assert(field[10 + 3*s] <= g_gpu.slots[s].submitNs);
             runs += field[8 + 3*s];
             hits += field[9 + 3*s];
             ns += field[10 + 3*s];
@@ -134,7 +152,7 @@ static void verify_swap_trace(FILE *input) {
     assert(rows == g_stats.totalSwaps + g_stats.failedSwaps);
     assert(slow && fast && classic && sixty && cinema && unknown);
     assert(runs == g_stats.blurRuns && hits == g_stats.blurCacheHits);
-    assert(ns == g_stats.captureTimeNsTotal && ns == 1234 + 4321);
+    assert(ns == g_stats.captureTimeNsTotal && ns == 1234 + 2 * 4321);
     fclose(input);
     fclose(copy);
     close(g_trace.fd);
@@ -518,7 +536,29 @@ int main(int argc, char **argv) {
         test_now += i == 11 ? 125000000 : i == 22 ? 100000 : 16666667;
         assert(eglSwapBuffers(display, surface));
     }
+    /* Keep the caller's program and textures, switch EGL context and reuse
+     * the very same surface. Only the GPU caches should be reset. */
+    EGLContext next = eglCreateContext(display, config, context, version);
+    assert(next != EGL_NO_CONTEXT && next != context);
+    assert(eglMakeCurrent(display, surface, surface, next));
+    test_now += 600000000;
+    test_step = 4321;
+    assert(draw_frame(display, surface, "new-context") == 1);
+    assert(g_gpu.ctx == next && !g_gpu.slots[0].valid && g_gpu.slots[1].valid);
+    assert(g_gpu.slots[0].runs == 1 && g_gpu.slots[0].submitNs == 1234);
+    assert(g_gpu.slots[1].runs == 2 && g_gpu.slots[1].submitNs == 2 * 4321);
     verify_swap_trace(trace);
+    /* A broken diagnostic sink must end the trace, never fail the swap
+     * or resume later with an apparently continuous sequence. */
+    unsigned complete = g_trace.rows;
+    g_trace.fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
+    assert(g_trace.fd >= 0);
+    for (int i = 0; i < 2; ++i) {
+        test_now += 600000000;
+        assert(eglSwapBuffers(display, surface));
+        assert(g_trace.fd == -1 && g_trace.rows == complete);
+    }
+    snapshot_stats("trace-stopped");
     printf("{\"gles\":%d,\"tail_pixel_verified\":true,\"failed_swap_excluded\":true,"
            "\"cadence_60_24_verified\":true,\"capture_path\":\"%s\"}\n", requested,
            requested == 3 ? "blit_and_rejected_blit_copy" : "es2_copy");
