@@ -265,3 +265,14 @@ def test_account_change_cannot_reuse_credentials_from_a_query_or_io_slot(chain):
         first = chain.http._request_key(transport, url)
         transport.auth = ('name', 'two')
         assert first and first != chain.http._request_key(transport, url)
+
+
+def test_wrapped_torznab_error_does_not_restore_station_or_cache_empty_success(chain):
+    from bobbi_core.provider_cache import ProviderResultCache
+    from test_provider_streaming import client, search
+    url = 'http://fixture.invalid/wrapped'
+    value = client(chain, {url: Response(b'<rss><channel><error code="900"/></channel></rss>')})
+    cache = ProviderResultCache(backend(), 'scope', hours=.5)
+    result = search(value, query_cache=cache)
+    assert not result and result.completion.failed == 1
+    assert cache.get('jackett-query', url) is None

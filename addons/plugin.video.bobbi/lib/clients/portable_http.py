@@ -335,7 +335,8 @@ def _parse(body, mode, response):
         if root.tag != 'indexers':
             raise ValueError('inventory_structure')
         return
-    if root.tag != 'rss' or len(root.findall('channel')) != 1:
+    if (root.tag != 'rss' or len(root.findall('channel')) != 1
+            or any(node.tag.rsplit('}', 1)[-1] == 'error' for node in root.iter())):
         raise ValueError('rss_structure')
     from lib.utils.parsers import xmltodict
     items = (xmltodict.parse(body)['rss']['channel'] or {}).get('item') or []
