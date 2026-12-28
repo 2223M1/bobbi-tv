@@ -101,8 +101,8 @@ def test_cold_budget_divides_the_first_provider_wave_only(chain, monkeypatch):
 
 
 @pytest.mark.parametrize('slots', [1, 4])
-def test_movie_recall_through_catalog_and_stable_picker(chain, catalog_filter, slots):
-    anime = False
+@pytest.mark.parametrize('anime', [False, True])
+def test_recall_through_catalog_and_stable_picker(chain, catalog_filter, slots, anime):
     from bobbi_core.provider_cache import ProviderResultCache
     cache = ProviderResultCache(backend(), 'scope', hours=.5, retain_titles=True)
     cold, warm = (replay(chain, catalog_filter, anime, slots, cache=cache) for _ in range(2))
@@ -115,3 +115,96 @@ def test_movie_recall_through_catalog_and_stable_picker(chain, catalog_filter, s
         assert run.starts['e'] <= (3 if anime else 2)
     assert set(cold.starts) == set(STATIONS)
     assert sum(warm.starts.values()) < sum(cold.starts.values())
+
+
+def test_shared_exhaustion_and_unstarted_urls_do_not_blame_stations(chain):
+    from threading import Event
+    unblock = Event()
+    late = Response(gate=unblock)
+    session = SimpleNamespace(get=lambda *a, **kw: late)
+    slot = BoundedSemaphore(1)
+    urls = [f'http://fixture.invalid/api/v2.0/indexers/{name}/results/torznab/api?q=1'
+            for name in ('nyaasi', 'mikan')]
+    try:
+        result = chain.fanout.fetch_independent(session, urls, budget=.1,
+            slot_factory=lambda key: SimpleNamespace(release=slot.release) if slot.acquire(False) else None)
+        assert result.completion.timed_out == 1 and result.completion.skipped == 1
+        assert result.completion.failed_stations == ()
+        records = result.fanout_receipt.snapshot('transport_complete')['records']
+        assert [r['reason'] for r in records] == ['shared_deadline', 'budget_before_start']
+    finally:
+        unblock.set()
+        assert slot.acquire(timeout=1)
+
+
+def test_read_outliving_only_its_own_budget_is_a_request_timeout(chain):
+    class SlowBody(Response):
+        def iter_content(self, size):
+            time.sleep(.065)
+            yield self.raw
+    session = SimpleNamespace(get=lambda *a, **kw: SlowBody())
+    result = chain.fanout.fetch_independent(session,
+        ['http://fixture.invalid/api/v2.0/indexers/mikan/results/torznab/api?q=1'],
+        request_timeout=.025, budget=1)
+    assert result.completion.timed_out == 1 and result.completion.failed_stations == ('mikan',)
+    records = result.fanout_receipt.snapshot('transport_complete')['records']
+    assert records[0]['reason'] == 'request_timeout'
+
+
+@pytest.mark.parametrize('recovery', [True, False])
+def test_probe_holds_same_shape_aliases_until_a_different_query_finishes(chain, recovery):
+    base = 'http://fixture.invalid/api/v2.0/indexers/mikan/results/torznab/api?'
+    urls = [base + 'q=' + str(i) for i in range(4)] + [base + 'q=1&season=1&ep=4']
+    slot = BoundedSemaphore(1)
+    order = []
+
+    def get(url, **kw):
+        ordinal = urls.index(url)
+        order.append(ordinal)
+        if ordinal < 2:
+            raise requests.Timeout()
+        return Response(status=200 if recovery else 503)
+
+    result = chain.fanout.fetch_independent(SimpleNamespace(get=get), urls,
+        slot_factory=lambda key: SimpleNamespace(release=slot.release) if slot.acquire(False) else None)
+    assert order == ([0, 1, 4, 2, 3] if recovery else [0, 1, 4])
+    assert result.completion.skipped == (0 if recovery else 2)
+    assert result.completion.timed_out == 2
+    assert result.completion.succeeded == (3 if recovery else 0)
+
+
+def test_slow_station_cannot_fill_all_four_slots(chain):
+    from threading import Event
+    sibling = Event()
+    base = 'http://fixture.invalid/api/v2.0/indexers/'
+    urls = [base + 'a/results/torznab/api?q=' + str(i) for i in range(6)]
+    urls.append(base + 'b/results/torznab/api?q=1')
+
+    def get(url, **kw):
+        if url == urls[-1]:
+            sibling.set()
+        elif not sibling.wait(1):
+            raise requests.Timeout()
+        return Response()
+
+    result = chain.fanout.fetch_independent(SimpleNamespace(get=get), urls)
+    assert sibling.is_set() and result.completion.complete
+
+
+def test_one_slot_defers_a_timeout_by_one_round_without_starving_recovery(chain, monkeypatch):
+    # Consume each completion before dispatching again, even for an instant response.
+    monkeypatch.setattr(chain.http, 'WORKERS', 1)
+    base = 'http://fixture.invalid/api/v2.0/indexers/'
+    urls = [base + name + '/results/torznab/api?q=' + str(i) for i in range(5) for name in ('a', 'b')]
+    slot, starts = BoundedSemaphore(1), []
+
+    def get(url, **kw):
+        starts.append(urls.index(url))
+        if url == urls[0]:
+            raise requests.Timeout()
+        return Response()
+
+    result = chain.fanout.fetch_independent(SimpleNamespace(get=get), urls,
+        slot_factory=lambda key: SimpleNamespace(release=slot.release) if slot.acquire(False) else None)
+    assert starts[:4] == [0, 1, 3, 2]
+    assert result.completion.succeeded == 9

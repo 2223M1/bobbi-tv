@@ -6,16 +6,17 @@ caller stops publishing at cancellation/deadline and never waits indefinitely
 for that worker, so repeated searches cannot create unlimited DNS threads.
 """
 import atexit
-import sys
 import copy
+from collections import Counter
 from hashlib import sha256
 import json
 import math
 from pathlib import Path
 import queue
+import sys
 from threading import Event, Lock, Thread
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 import weakref
 import xml.etree.ElementTree as ET
 import requests
@@ -37,6 +38,17 @@ def _indexer_key(url):
         if part == 'indexers' and idx + 1 < len(parts) and parts[idx + 1]:
             return parts[idx + 1]
     return None
+
+
+def _query_kind(url):
+    """Only a different Torznab search shape can probe a timed-out station."""
+    try:
+        fields = parse_qs(urlsplit(url).query, max_num_fields=64)
+    except ValueError:
+        return 'text'
+    if 'imdbid' in fields or 'tmdbid' in fields:
+        return 'id'
+    return next((key for key in ('ep', 'season', 'year') if key in fields), 'text')
 
 
 class _BatchSessionPool:
@@ -246,13 +258,13 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
         raise ValueError('Invalid bounded HTTP timeout')
     if urls and not callable(slot_factory):
         raise ValueError('HTTP_ADMISSION_REQUIRED')
-    events, stop, byte_lock, breaker_lock = queue.Queue(), Event(), Lock(), Lock()
+    events, stop, byte_lock = queue.Queue(), Event(), Lock()
     used, active, threads = [0], {}, []
     pending = list(range(len(urls)))
     request_keys = [_request_key(session, url) for url in urls]
     indexers = [_indexer_key(url) for url in urls]
-    indexer_timeouts = {}
-    tripped_indexers = set()
+    round_size = len(set(indexers))
+    timeouts, probes = {}, {}
     pool = _BatchSessionPool(session, maxsize=WORKERS)
 
     def stopped():
@@ -290,8 +302,10 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
                             raise ValueError('batch_size')
                         used[0] += len(chunk)
                     body.extend(chunk)
-                if stopped() or time.monotonic() >= request_end:
-                    event = ordinal, 'skipped' if cancelled() or stop.is_set() else 'timed_out', 'shared_deadline', None
+                if stopped():
+                    return  # The batch owner records cancellation or its shared deadline.
+                if time.monotonic() >= request_end:
+                    event = ordinal, 'timed_out', 'request_timeout', None
                     return
                 if declared and response.headers.get('Content-Encoding', 'identity') == 'identity' and len(body) != int(declared):
                     raise ValueError('short_read')
@@ -302,7 +316,7 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
                 if not stopped():
                     event = ordinal, 'succeeded', 'http_ok', response
         except requests.Timeout:
-            event = ordinal, 'timed_out', 'socket_timeout', None
+            event = ordinal, 'timed_out', 'request_timeout', None
         except (requests.RequestException, ValueError, ET.ParseError, KeyError, TypeError):
             pass
         except Exception as error:
@@ -316,33 +330,51 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
                 # from a daemon thread or prevent releasing its admission.
                 pass
             finally:
-                # Update per-indexer breaker BEFORE releasing admission slot so
-                # refill() immediately skips remaining URLs for a tripped indexer.
-                idx = indexers[ordinal]
-                if idx is not None:
-                    with breaker_lock:
-                        if event[1] == 'succeeded':
-                            indexer_timeouts[idx] = 0
-                        elif event[1] == 'timed_out':
-                            indexer_timeouts[idx] = indexer_timeouts.get(idx, 0) + 1
-                            if indexer_timeouts[idx] >= INDEXER_TIMEOUT_BREAKER:
-                                tripped_indexers.add(idx)
                 # A DNS/socket/close stall retains this cross-interpreter slot.
                 lease.release()
                 events.put(event)
 
+    def completed(ordinal, state, reason, _response):
+        # Only the dispatcher mutates station state. A finished worker still
+        # counts as outstanding until we consume its terminal event.
+        idx = indexers[ordinal]
+        if idx is None:
+            return
+        if state == 'succeeded':
+            timeouts.pop(idx, None)
+            probes.pop(idx, None)
+        elif probes.get(idx) == ordinal:
+            probes[idx] = None  # Recovery failed. No further probe this outage.
+        elif state == 'timed_out' and reason == 'request_timeout':
+            failed = timeouts.setdefault(idx, [])
+            failed.append(_query_kind(urls[ordinal]))
+            if len(failed) >= INDEXER_TIMEOUT_BREAKER:
+                # Keep other queries pending until the probe has a verdict.
+                # Never add a URL, reissue an attempt or extend the deadline.
+                probes[idx] = next((i for i in pending if indexers[i] == idx
+                                    and _query_kind(urls[i]) not in failed), None)
+
     def refill():
-        for ordinal in list(pending):
+        busy = Counter(indexers[i] for i in active)
+
+        def priority(i):
+            # With one available slot, defer a slow station by at most one
+            # provider round. Healthy siblings and recovery both get a turn.
+            idx = indexers[i]
+            return busy[idx], i + (round_size if idx in timeouts else 0)
+
+        for ordinal in sorted(pending, key=priority):
             if stopped():
                 break
             idx = indexers[ordinal]
-            if idx is not None:
-                with breaker_lock:
-                    tripped = idx in tripped_indexers
-                if tripped:
+            if idx in probes:
+                if probes[idx] is None:
                     pending.remove(ordinal)
                     events.put((ordinal, 'skipped', 'indexer_circuit_open', None))
+                if ordinal != probes[idx]:
                     continue
+            elif idx is not None and busy[idx] + len(timeouts.get(idx, ())) >= INDEXER_TIMEOUT_BREAKER:
+                continue  # Bound speculative work even before the first timeout.
             if len(active) >= WORKERS:
                 break
             lease = slot_factory(request_keys[ordinal])
@@ -360,6 +392,7 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
                 thread = Thread(target=fetch, args=(ordinal, urls[ordinal], lease),
                                 name='BobbiHTTP', daemon=True)
                 active[ordinal] = thread
+                busy[idx] += 1
                 thread.start()
                 threads.append(thread)
             except BaseException:
@@ -384,6 +417,7 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
             refill_error = None
             if event[1] != 'started':
                 active.pop(event[0], None)
+                completed(*event)
                 try:
                     # Parsing/filtering happens while this generator is
                     # suspended. Reuse the freed IO slot before yielding,

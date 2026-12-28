@@ -18,6 +18,7 @@ def _fetch_batch(session, urls, budget=8.0, *, deadline=None, cancelled=None,
     tasks = list(transport_tasks(urls, receipt))
     outcomes = [None] * len(tasks)
     started = set()
+    station_faults = set()
     transport_failed = False
     pending_exception = None
     try:
@@ -36,6 +37,8 @@ def _fetch_batch(session, urls, budget=8.0, *, deadline=None, cancelled=None,
             if state not in ('succeeded', 'failed', 'skipped', 'timed_out') or outcomes[ordinal] is not None:
                 raise ValueError('Invalid HTTP terminal event')
             outcomes[ordinal] = state, response if state == 'succeeded' else None
+            if ordinal in started and state in ('failed', 'timed_out') and reason != 'shared_deadline':
+                station_faults.add(ordinal)
             observe(receipt, 'terminal', row, state, reason, getattr(response, 'status_code', None))
             if state == 'succeeded':
                 response._bobbi_query_url = tasks[ordinal][1]
@@ -79,11 +82,10 @@ def _fetch_batch(session, urls, budget=8.0, *, deadline=None, cancelled=None,
     from urllib.parse import urlsplit
     from bobbi_core.library_labels import PUBLIC_STATIONS
     failed_stations = set()
-    for task, (state, _) in zip(tasks, outcomes):
-        if state in ('failed', 'timed_out'):
-            path = urlsplit(task[1]).path.split('/')
-            if len(path) >= 5 and path[-5] == 'indexers' and path[-4] in PUBLIC_STATIONS:
-                failed_stations.add(path[-4])
+    for ordinal in station_faults:
+        path = urlsplit(tasks[ordinal][1]).path.split('/')
+        if len(path) >= 5 and path[-5] == 'indexers' and path[-4] in PUBLIC_STATIONS:
+            failed_stations.add(path[-4])
     result = SearchResults([response for _, response in outcomes if response is not None],
                            SearchCompletion(len(outcomes), failed_stations=tuple(sorted(failed_stations)), **counts))
     observe(receipt, 'bind_responses', outcomes)
