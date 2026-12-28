@@ -115,3 +115,43 @@ def test_same_profile_history_still_drains_and_snapshots_input(case):
     writer.close()
     assert [row['current_time'] for row in case.rows('A').values()] == [12]
     assert writer.accepted == writer.completed == 1 and writer.failed == 0
+
+
+@pytest.mark.parametrize('changed', ['hash', 'id', 'path', 'length'])
+def test_bt_history_preserves_exact_editions_and_legacy_label(case, changed):
+    from lib.cinema.frontend_contract import history_owner_prefix, history_rows, parse_time
+    writer = case.writer()
+    base = dict(title='Same title', _account={'epoch': 2}, mode='movie',
+                ids={'tmdb_id': 1}, completed=False)
+    first = dict(info_hash='a' * 40, file=dict(id=1, path='Feature.mkv', length=456))
+    second = dict(info_hash='b' * 40 if changed == 'hash' else first['info_hash'], file=dict(first['file']))
+    if changed != 'hash':
+        second['file'][changed] = dict(id=2, path='Alternate.mkv', length=654)[changed]
+    assert writer.save(dict(base, progress=5))
+    for metadata, position in ((first, 10), (second, 40), (first, 15)):
+        file = metadata['file']
+        assert writer.save(dict(base, resolved_backend='local_torrserver', _torrent=metadata,
+                                info_hash=metadata['info_hash'], file_id=file['id'], torrent_path=file['path'],
+                                progress=position, request_id=str(position).zfill(32)))
+    writer.close()
+    rows = case.rows('A')
+    assert not writer.failed and sorted(row['progress'] for row in rows.values()) == [5, 15, 40]
+    assert {key.removeprefix(history_owner_prefix(row)) for key, row in rows.items()} == {
+        '[B][COLOR white][Cached][/COLOR][/B] - Same title'}
+    # The rail still shows a single work, with all data from its last played edition.
+    (latest,) = history_rows(rows.items(), parse_time)
+    assert latest[1]['progress'] == 15 and latest[1]['_torrent'] == first
+
+
+def test_torrent_alias_mismatch_cannot_save_over_a_verified_file(case):
+    writer = case.writer()
+    metadata = dict(info_hash='a' * 40, file=dict(id=1, path='Feature.mkv', length=456))
+    data = dict(title='Same title', _account={'epoch': 2}, resolved_backend='local_torrserver',
+                _torrent=metadata, info_hash=metadata['info_hash'], file_id=1,
+                torrent_path='Feature.mkv', progress=12, _bt_history_key='f' * 64)
+    writer.save(data)
+    writer.save(dict(data, progress=95, file_id=2))
+    writer.close()
+    (row,) = case.rows('A').values()
+    assert row['progress'] == 12 and row['_bt_history_key'] != 'f' * 64
+    assert case.reports == ['HISTORY_WRITE_FAILED']

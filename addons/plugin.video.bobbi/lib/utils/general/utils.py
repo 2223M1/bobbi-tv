@@ -332,11 +332,28 @@ def set_watched_file(data, database=None, *, result_sink=None):
         color = get_random_color("Cached", formatted=False)
         title = f"[B][COLOR {color}][Cached][/COLOR][/B] - {title}"
 
-    data["timestamp"] = datetime.now().strftime("%a, %d %b %Y %I:%M %p")
+    now = datetime.now()
+    data["timestamp"] = now.strftime("%a, %d %b %Y %I:%M %p")
 
     if "_account" in data:
-        from lib.cinema.frontend_contract import history_owner_prefix
+        from lib.cinema.frontend_contract import history_digest, history_owner_prefix
 
+        # A new request may have the same display title as another cut. Keep
+        # the old label for Last Files and order quick reselections within a minute.
+        data["_history_saved_at"] = now.timestamp()
+        data.pop("_bt_history_key", None)
+        if data.get("resolved_backend") == "local_torrserver" and data.get("_torrent"):
+            from bobbi_core.playback_request import torrent_file_identity
+            from bobbi_core.torrent_subtitles import checked_context
+
+            metadata = data["_torrent"]
+            file = metadata["file"]
+            identity = torrent_file_identity(metadata["info_hash"], file["id"], file["path"], file["length"])
+            checked_context(metadata, identity)
+            if (data.get("info_hash") != metadata["info_hash"] or data.get("file_id") != file["id"]
+                    or data.get("torrent_path") != file["path"]):
+                return False
+            data["_bt_history_key"] = history_digest(identity)
         title = history_owner_prefix(data) + title
     return database.set_item(key="jt:lfh", subkey=title, value=data)
 

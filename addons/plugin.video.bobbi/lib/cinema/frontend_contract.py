@@ -67,6 +67,12 @@ def progress(data):
 
 
 def parse_time(item):
+    saved = item[1].get('_history_saved_at')
+    if type(saved) in (int, float) and 0 < saved < 253402300800:
+        try:
+            return datetime.fromtimestamp(saved)
+        except (OSError, ValueError, OverflowError):
+            pass
     ts = item[1].get("timestamp")
     if ts:
         try:
@@ -144,9 +150,17 @@ def parse_time(item):
     return datetime.min
 
 
-def history_owner_prefix(data):
-    """Use the captured account revision for storage and grouping; local titles have no owner."""
+def _history_account(data):
     return history_digest(data['_account']) + ':' if '_account' in data else ''
+
+
+def history_owner_prefix(data):
+    """Storage keys may separate exact BT files. Old keys have only the owner."""
+    owner = _history_account(data)
+    file = data.get('_bt_history_key')
+    if owner and isinstance(file, str) and re.fullmatch('[0-9a-f]{64}', file):
+        return owner + file + ':'
+    return owner
 
 
 def history_rows(items, time_key):
@@ -154,7 +168,7 @@ def history_rows(items, time_key):
     groups = {}
     for key, data in sorted(reversed(list(items)), key=time_key, reverse=True):
         try:
-            identity = (history_identity(data, key), history_owner_prefix(data))
+            identity = (history_identity(data, key), _history_account(data))
         except (ValueError, TypeError):
             continue
         if identity not in groups:
