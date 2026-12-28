@@ -233,7 +233,7 @@ class Jackett(BaseClient):
         """Keep successful per-indexer results, not Jackett's slow all wrapper.
 
         Discover only already-configured providers. Four globally admitted
-        workers share an eight-second budget; a late DNS worker retains its
+        workers share the caller's budget. A late DNS worker retains its
         admission but cannot publish after return. Identity filtering remains
         downstream and is applied equally to streamed and final candidates.
         """
@@ -343,8 +343,8 @@ class Jackett(BaseClient):
             title_queries, anime_title_queries, anime_absolute_query, anime_release_query,
             movie_tmdb_id, movie_imdb_id)
         request_timeout = 2.0
-        if mode == 'tv' and (anime_title_queries or anime_absolute_query or anime_release_query):
-            request_timeout = self._anime_request_timeout(urls, deadline)
+        if mode == 'movies' or (mode == 'tv' and (anime_title_queries or anime_absolute_query or anime_release_query)):
+            request_timeout = self._first_wave_timeout(missing, deadline)
         results, parse_failures, processed = list(cached_rows), 0, 0
         def parse_ready(response):
             nonlocal parse_failures, processed
@@ -502,7 +502,7 @@ class Jackett(BaseClient):
         return result
 
     @staticmethod
-    def _anime_request_timeout(urls, deadline):
+    def _first_wave_timeout(urls, deadline):
         """Give cold indexers a fair share of the existing first-round budget.
 
         A fixed two-second read timeout discarded cold Chinese indexers while
@@ -524,7 +524,7 @@ class Jackett(BaseClient):
         First-season title+episode text avoids a newest-page-only response;
         broad titles remain for packs and alternative numbering conventions.
         Later seasons never guess absolute numbering. All downstream gates apply.
-        The unchanged fanout owns the four-worker/eight-second shared budget.
+        The fanout owns the four shared slots and the overall deadline.
         """
         from lib.utils.general.anime_identity import provider_anime_titles
         queries = [(language, title.strip()) for language, title in queries[:4]

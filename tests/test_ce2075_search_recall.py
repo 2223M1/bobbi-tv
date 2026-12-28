@@ -26,7 +26,7 @@ TITLES = [
 
 
 @pytest.fixture
-def gate(chain):
+def catalog_filter(chain):
     chain.stub('lib.utils.kodi.utils', get_setting=lambda key, default=None: default,
                notification=lambda *a: None, translation=str, kodilog=lambda *a, **kw: None)
     chain.package('lib.cinema', LIB/'cinema')
@@ -40,7 +40,12 @@ def gate(chain):
     scope = dict(Indexer=SimpleNamespace(JACKETT='Jackett'), kodilog=lambda *a, **kw: None,
                  xbmc=SimpleNamespace(LOGINFO=1))
     exec(compile(ast.Module(body=definitions, type_ignores=[]), 'search.py', 'exec'), scope)
-    return lambda title: scope['_cinema_filter_catalog_candidates'](
+    return scope['_cinema_filter_catalog_candidates']
+
+
+@pytest.fixture
+def gate(catalog_filter):
+    return lambda title: catalog_filter(
         [SimpleNamespace(title=title, indexer='Jackett')], ALIASES, 'tv', 1, 4, anime=True)
 
 
