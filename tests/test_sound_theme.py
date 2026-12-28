@@ -1,0 +1,328 @@
+"""Exercise the real setup, profile receipt and stock dialog lifecycle off-device."""
+import json
+from pathlib import Path
+from types import SimpleNamespace as NS
+from xml.etree import ElementTree as ET
+
+import pytest
+
+from bobbi_platform import ce_kodi_host, kodi, sound_theme, ui_sounds
+from bobbi_platform.paths import ProfileBinding
+from bobbi_platform.sound_theme import BOBBI, CINEMA, GAIN, KODI, MODE, THEME, SoundTheme
+from bobbi_platform.updates import _Lock
+from test_first_cinema import first, setup_ui
+
+
+STOCK = 'skin.estuary'
+NATIVE_DEFAULTS = {THEME: 'resource.uisounds.kodi', MODE: 1, GAIN: 100}
+
+
+@pytest.fixture
+def sounds(first, monkeypatch):
+    p = first
+    p.state.update(items=[dict(id=name, had_old=False) for name in (CINEMA, BOBBI, 'plugin.video.bobbi')])
+    p.journal.write_text(json.dumps(p.state))
+    p.settings = dict(NATIVE_DEFAULTS)
+    p.approved, p.resource, p.modal = True, True, False
+    p.asks, p.writes, p.probes = [], [], []
+    p.fault = p.interrupt = None
+    skin_rpc = p.module.rpc
+    visible = p.module.xbmc.getCondVisibility
+
+    def rpc(method, params):
+        if method == 'Addons.GetAddonDetails':
+            assert params['addonid'] in (KODI, BOBBI)
+            return dict(addon=dict(version='1.0.0', enabled=p.resource))
+        key = params['setting']
+        if key == 'lookandfeel.skin':
+            return skin_rpc(method, params)
+        assert key in (THEME, MODE, GAIN)
+        if method == 'Settings.GetSettingValue':
+            p.probes.append(key)
+            if p.writes and key == THEME and p.fault == 'readback':
+                raise RuntimeError('lost reply')
+            return {'value': p.settings[key]} if key in p.settings else {}
+        assert method == 'Settings.SetSettingValue' and key == THEME
+        assert p.receipt()['status'] == 'pending'
+        p.writes.append(params['value'])
+        if p.fault != 'ignored':
+            p.settings[key] = params['value']
+        if p.fault == 'switched':
+            p.switched = True
+        if p.fault == 'lost':
+            raise RuntimeError('lost reply')
+        return p.fault != 'rejected'
+
+    def yesno(*args):
+        assert p.skin == CINEMA and not p.playing and not p.abort and not p.switched
+        assert not p.modal and not visible('Window.IsVisible(yesnodialog)')
+        p.asks.append(args)
+        if p.interrupt:
+            p.interrupt()
+        return p.approved
+
+    p.dialog.yesno = yesno
+    monkeypatch.setattr(kodi, 'rpc', rpc)
+    monkeypatch.setattr(sound_theme, 'time', NS(monotonic=lambda: p.clock))
+    monkeypatch.setattr(p.module.xbmc, 'getCondVisibility',
+                        lambda key: p.modal if key == 'System.HasVisibleModalDialog' else visible(key))
+    p.host = ce_kodi_host.KodiHost()
+    p.root = ProfileBinding().root()
+    p.receipt_path = p.root / sound_theme.RECEIPT
+    p.receipt = lambda: json.loads(p.receipt_path.read_bytes())
+    p.enter = p.module.main
+    p.show = lambda: ui_sounds.show_theme(p.dialog)
+    p.watch = lambda entered=False: sound_theme.visit(p.root, lambda: True, entered=entered)
+    return p
+
+
+@pytest.mark.parametrize('live', [True, False, None])
+@pytest.mark.parametrize('consent', [True, False])
+def test_only_an_attended_kept_new_install_can_offer_bobbi_once(sounds, live, consent):
+    p = sounds
+    if live is None:
+        p.available = False
+    elif not live:
+        p.choice = 3
+    p.approved = consent
+    p.enter()
+    assert p.clock >= 1 and len(p.asks) == 1 and not p.dialogs
+    assert p.asks[0][2:] == ('保留 Kodi', '使用波比')
+    assert p.writes == ([BOBBI] if consent else [])
+    assert p.settings == {**NATIVE_DEFAULTS, THEME: BOBBI if consent else KODI}
+    assert ('RestartApp' in p.builtins) == (live is True)
+    assert p.receipt()['status'] == ('active' if consent else 'declined')
+    if consent:
+        assert {key: p.receipt()[key] for key in ('before', 'target', 'accepted', 'readback')} == {
+            'before': KODI, 'target': BOBBI, 'accepted': True, 'readback': BOBBI}
+    # A repeated RunScript(first_run) cannot reopen the theme question.
+    p.skin = STOCK
+    p.enter()
+    assert len(p.asks) == 1
+
+
+@pytest.mark.parametrize('fault', ['decline', 'profile', 'playing', 'abort', 'modal', 'generation',
+                                  'repair', 'upgrade', 'reinstall', 'missing_resource', 'unknown_gain'])
+def test_unsettled_skin_or_installation_never_asks_or_writes(sounds, fault):
+    p = sounds
+    if fault in ('repair', 'upgrade', 'reinstall'):
+        if fault == 'reinstall':
+            p.state['previous_tx'] = 'b' * 32
+        else:
+            p.state['items'][0 if fault == 'upgrade' else 2]['had_old'] = True
+        p.journal.write_text(json.dumps(p.state))
+    elif fault == 'missing_resource':
+        p.resource = False
+    elif fault == 'unknown_gain':
+        del p.settings[GAIN]
+    else:
+        def interrupt():
+            if fault == 'generation':
+                p.journal.write_text(json.dumps(dict(p.state, tx='b' * 32)))
+            else:
+                setattr(p, 'switched' if fault == 'profile' else fault, True)
+        p.during_wait = interrupt
+    p.enter()
+    assert not p.asks and not p.writes and not p.receipt_path.exists()
+
+
+@pytest.mark.parametrize('key,value', [(THEME, 'resource.uisounds.custom'), (THEME, BOBBI), (THEME, ''),
+                                        (THEME, 'OFF'), (THEME, None), (MODE, 0), (MODE, True), (MODE, 9),
+                                        (GAIN, False), (GAIN, 0), (GAIN, '100'), (GAIN, 101)])
+def test_a_different_or_disabled_native_choice_is_not_claimed(sounds, key, value):
+    p = sounds
+    p.settings[key] = value
+    before = dict(p.settings)
+    p.enter()
+    assert not p.asks and not p.dialogs
+    p.show()
+    assert p.dialogs and not p.asks and not p.writes and not p.receipt_path.exists()
+    assert p.settings == before
+    p.skin = STOCK
+    SoundTheme(p.host).remove()
+    assert p.settings == before
+
+
+@pytest.mark.parametrize('cause', ['profile', 'skin', 'playback', 'abort', 'modal', 'installation',
+                                   'disabled', 'zero', 'theme', 'resources', 'concurrent'])
+def test_foreground_choice_rechecks_the_exact_preview_and_owner(sounds, cause):
+    p = sounds
+    def change():
+        if cause == 'installation':
+            p.journal.write_text(json.dumps(dict(p.state, tx='c' * 32)))
+        elif cause == 'theme':
+            p.settings[THEME] = 'resource.uisounds.custom'
+        elif cause in ('disabled', 'zero'):
+            p.settings[MODE if cause == 'disabled' else GAIN] = 0
+        elif cause == 'concurrent':
+            p.root.mkdir(exist_ok=True, parents=True)
+            p.receipt_path.write_text('other')
+        elif cause == 'resources':
+            p.resource = False
+        elif cause == 'skin':
+            p.skin = STOCK
+        else:
+            setattr(p, {'profile': 'switched', 'playback': 'playing'}.get(cause, cause), True)
+    p.interrupt = change
+    p.enter()
+    assert len(p.asks) == 1 and not p.writes
+    if cause == 'concurrent':
+        assert p.receipt_path.read_text() == 'other'
+    else:
+        assert not p.receipt_path.exists()
+    if cause in ('profile', 'skin', 'playback', 'abort', 'modal'):
+        assert not p.dialogs
+
+
+@pytest.mark.parametrize('fault', ['readback', 'ignored', 'rejected', 'lost', 'switched'])
+def test_unknown_setter_result_never_grants_restore_or_replay(sounds, fault):
+    p = sounds
+    p.fault = fault
+    p.enter()
+    assert p.writes == [BOBBI]
+    assert p.receipt()['status'] == ('pending' if fault == 'switched' else 'uncertain')
+    assert bool(p.dialogs) == (fault != 'switched')
+    if fault == 'ignored':
+        assert p.receipt()['readback'] == KODI
+    if fault == 'rejected':
+        assert p.receipt()['accepted'] is False and p.receipt()['readback'] == BOBBI
+    p.switched = False
+    p.fault = None
+    p.skin = STOCK
+    assert p.watch() is None
+    SoundTheme(p.host).remove()
+    assert p.writes == [BOBBI]
+
+
+def test_manual_from_settings_is_reversible_and_cancel_is_inert(sounds, monkeypatch):
+    p = sounds
+    p.skin = CINEMA
+    p.settings.update({GAIN: 43, MODE: 2})
+    monkeypatch.setattr('sys.argv', ['default.py', 'ui_sound_theme'])
+    p.approved = False
+    p.enter()
+    assert not p.writes and not p.receipt_path.exists()
+    p.approved = True
+    p.enter()
+    p.approved = False
+    p.enter()
+    assert p.writes == [BOBBI] and p.receipt()['status'] == 'active'
+    p.approved = True
+    p.enter()
+    assert p.asks[-1][2:] == ('保留波比', '恢复 Kodi')
+    assert p.settings == {THEME: KODI, MODE: 2, GAIN: 43}
+    assert p.receipt()['status'] == 'off' and p.watch(True) is None
+
+
+def test_native_keep_prompt_revert_restart_and_later_confirmed_return(sounds):
+    p = sounds
+    p.enter()
+    p.skin, p.clock = STOCK, .3
+    tick = p.watch()
+    assert tick()
+    p.clock = .73
+    assert tick() and p.writes == [BOBBI]
+    p.skin, p.clock = CINEMA, 1.2
+    assert not tick() and p.writes == [BOBBI]
+    # Active restart preserves a confirmed theme. No prompt or new setter.
+    tick = p.watch()
+    p.clock += 13
+    assert not tick() and p.writes == [BOBBI]
+    p.skin, p.clock = STOCK, .3
+    tick = p.watch()
+    assert tick()
+    p.clock = 1.1
+    assert not tick() and p.writes == [BOBBI, KODI]
+    assert p.receipt()['status'] == 'released'
+    p.skin = CINEMA
+    tick = p.watch(True)
+    p.clock += 4
+    assert tick() and p.settings[THEME] == KODI
+    p.clock += 9
+    assert not tick() and p.writes == [BOBBI, KODI, BOBBI]
+    assert len(p.asks) == 1 and not p.dialogs
+
+
+@pytest.mark.parametrize('field,value', [(THEME, 'resource.uisounds.other'), (THEME, ''),
+                                         (MODE, 0), (GAIN, 0), (THEME, BOBBI)])
+def test_return_does_not_overwrite_a_new_choice_or_claim_a_manual_bobbi(sounds, field, value):
+    p = sounds
+    p.enter()
+    p.skin = STOCK
+    SoundTheme(p.host).reconcile(STOCK)
+    p.settings[field] = value
+    p.skin = CINEMA
+    tick = p.watch(True)
+    p.clock += 13
+    assert not tick() and p.settings[field] == value and p.writes == [BOBBI, KODI]
+    assert p.receipt()['status'] == 'off'
+    p.skin = STOCK
+    SoundTheme(p.host).remove()
+    assert p.writes == [BOBBI, KODI]
+
+
+def test_transient_upgrade_handoff_and_external_ownership_revocation(sounds):
+    p = sounds
+    p.enter()
+    p.skin = STOCK
+    tick = p.watch()
+    with _Lock(p.work / 'installation.lock'):
+        p.clock += 13
+        assert tick() and p.writes == [BOBBI]
+        p.skin = CINEMA
+    p.clock += 2
+    assert not tick() and p.writes == [BOBBI]
+    p.settings[THEME] = 'resource.uisounds.other'
+    SoundTheme(p.host).reconcile(CINEMA)
+    p.settings[THEME] = BOBBI
+    p.skin = STOCK
+    SoundTheme(p.host).remove()
+    assert p.writes == [BOBBI] and not p.receipt_path.exists()
+
+
+@pytest.mark.parametrize('case', ['switched', 'changed_owner', 'foreign', 'bad_readback', 'non_boolean', 'invalid'])
+def test_copied_corrupt_or_unverified_receipts_have_no_authority(sounds, case):
+    p = sounds
+    p.enter()
+    p.skin = STOCK
+    owner = SoundTheme(p.host)
+    if case == 'switched':
+        p.switched = True
+        assert not owner.valid()
+        p.switched = False
+        assert not owner.valid()
+        with pytest.raises(ValueError):
+            owner.remove()
+    else:
+        data = p.receipt()
+        if case == 'changed_owner':
+            data['profile'] = 'f' * 64
+        if case == 'foreign':
+            data['before'] = 'resource.uisounds.other'
+        if case == 'bad_readback':
+            data['readback'] = KODI
+        if case == 'non_boolean':
+            data['accepted'] = 1
+        p.receipt_path.write_text('{' if case == 'invalid' else json.dumps(data))
+        owner.remove()
+    assert p.writes == [BOBBI] and p.receipt_path.exists()
+
+
+def test_resource_and_settings_entry_use_the_packaged_actions_and_localized_copy():
+    root = Path(__file__).resolve().parents[1] / 'addons'
+    settings = ET.parse(root / CINEMA / '1080p/Settings.xml')
+    row, = (r for r in settings.findall(".//control[@id='9010']/content/item")
+            if r.findtext('onclick') == 'RunScript(script.bobbi.setup,ui_sound_theme)')
+    assert 'language_display' in row.findtext('visible')
+    assert row.findtext('label') == '$ADDON[script.bobbi.setup 32117]'
+    for lang in ('en_gb', 'zh_cn'):
+        po = (root / f'script.bobbi.setup/resources/language/resource.language.{lang}/strings.po').read_text('utf8')
+        for code in range(32117, 32126):
+            assert po.count(f'msgctxt "#{code}"') == 1
+    pack = root / BOBBI / 'resources'
+    bindings = ET.parse(pack / 'sounds.xml')
+    actions = {a.findtext('name'): a.findtext('file') for a in bindings.findall('./actions/action')}
+    for key, name in (('left right up down', 'navigate.wav'), ('select', 'select.wav'),
+                      ('parentdir previousmenu', 'back.wav'), ('volumeup volumedown', 'slider.wav')):
+        assert all(actions[k] == name for k in key.split())
+        assert (pack / name).read_bytes()[:4] == b'RIFF'

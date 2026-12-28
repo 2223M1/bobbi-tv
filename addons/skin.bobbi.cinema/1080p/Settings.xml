@@ -343,6 +343,11 @@
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),language_display)</visible>
         </item>
         <item>
+          <label>$ADDON[script.bobbi.setup 32117]</label>
+          <onclick>RunScript(script.bobbi.setup,ui_sound_theme)</onclick>
+          <visible>String.IsEqual(Container(9000).ListItem.Property(cat),language_display)</visible>
+        </item>
+        <item>
           <label>$ADDON[script.bobbi.setup 32099]</label>
           <property name="Bobbi.Value">$INFO[Window(Home).Property(Bobbi.UISoundVolume)]</property>
           <onclick>RunScript(script.bobbi.setup,ui_sound_volume)</onclick>

@@ -473,3 +473,39 @@ msgstr ""
 msgctxt "#32116"
 msgid "Enter and restore live glass"
 msgstr ""
+
+msgctxt "#32117"
+msgid "Cinema navigation sounds"
+msgstr ""
+
+msgctxt "#32118"
+msgid "Use Bobbi sounds in Cinema? Other skins keep Kodi sounds. This choice also applies on your next visit."
+msgstr ""
+
+msgctxt "#32119"
+msgid "Keep Kodi"
+msgstr ""
+
+msgctxt "#32120"
+msgid "Use Bobbi"
+msgstr ""
+
+msgctxt "#32121"
+msgid "Restore Kodi sounds? Cinema will keep them on future visits too."
+msgstr ""
+
+msgctxt "#32122"
+msgid "Current settings kept. In Kodi, open System → Audio and check the Kodi sound theme, GUI sounds and volume."
+msgstr ""
+
+msgctxt "#32123"
+msgid "Could not verify the sound theme. Check GUI sounds under System → Audio in Kodi."
+msgstr ""
+
+msgctxt "#32124"
+msgid "Keep Bobbi"
+msgstr ""
+
+msgctxt "#32125"
+msgid "Restore Kodi"
+msgstr ""

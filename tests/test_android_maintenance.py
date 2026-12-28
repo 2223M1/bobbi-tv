@@ -109,3 +109,28 @@ def test_bootstrap_rejects_different_bytes_from_the_two_signed_components(tmp_pa
     for name in ENTRY_EXTENSIONS:
         with pytest.raises(UpdateError, match='ENTRY_BOOTSTRAP_INCOMPLETE'):
             assemble(name)
+
+
+@pytest.mark.parametrize('version,has_reader,allowed', [
+    ('0.2.181', False, True), ('0.2.181', True, False), ('0.2.182', False, False)])
+def test_only_matching_old_launchers_may_omit_the_sound_reader(tmp_path, version, has_reader, allowed):
+    from bobbi_platform.ce_entry import _extract_expected_entry_tree
+    from bobbi_platform.updates import UpdateError
+    entry, platform = 'script.bobbi.start', 'script.module.bobbi.platform'
+    with ZipFile(tmp_path / 'launcher.zip', 'w') as target:
+        target.writestr(entry + '/addon.xml', b'')
+        target.writestr(entry + '/default.py', b'')
+        if has_reader:
+            target.writestr(entry + '/bootstrap/bobbi_platform/sound_theme.py', b'reader')
+    with ZipFile(tmp_path / 'platform.zip', 'w') as target:
+        for name in _ENTRY_BOOTSTRAP_FILES:
+            if name != 'sound_theme.py':
+                target.writestr(platform + '/lib/bobbi_platform/' + name, b'old')
+    def assemble():
+        return _extract_expected_entry_tree((tmp_path / 'launcher.zip').read_bytes(), dict(id=entry, version=version),
+                                            (tmp_path / 'platform.zip').read_bytes(), dict(id=platform))
+    if allowed:
+        assert ('bootstrap', 'bobbi_platform', 'sound_theme.py') not in assemble()
+    else:
+        with pytest.raises(UpdateError, match='ENTRY_BOOTSTRAP_INCOMPLETE'):
+            assemble()

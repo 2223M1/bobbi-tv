@@ -473,3 +473,39 @@ msgstr "卸载波比影院与安装入口"
 msgctxt "#32116"
 msgid "Enter and restore live glass"
 msgstr "进入影院 · 恢复实时玻璃"
+
+msgctxt "#32117"
+msgid "Cinema navigation sounds"
+msgstr "影院导航音效"
+
+msgctxt "#32118"
+msgid "Use Bobbi sounds in Cinema? Other skins keep Kodi sounds. This choice also applies on your next visit."
+msgstr "在影院使用波比导航音效？切换到其他皮肤时恢复 Kodi 音效，再次进入影院时沿用此选择。"
+
+msgctxt "#32119"
+msgid "Keep Kodi"
+msgstr "保留 Kodi"
+
+msgctxt "#32120"
+msgid "Use Bobbi"
+msgstr "使用波比"
+
+msgctxt "#32121"
+msgid "Restore Kodi sounds? Cinema will keep them on future visits too."
+msgstr "恢复 Kodi 导航音效？下次进入影院时也会保留 Kodi 音效。"
+
+msgctxt "#32122"
+msgid "Current settings kept. In Kodi, open System → Audio and check the Kodi sound theme, GUI sounds and volume."
+msgstr "已保留当前设置。请在 Kodi 的“系统 → 音频”中确认已选 Kodi 音效包、已开启界面音效且音量大于零。"
+
+msgctxt "#32123"
+msgid "Could not verify the sound theme. Check GUI sounds under System → Audio in Kodi."
+msgstr "无法确认音效包。请在 Kodi 的“系统 → 音频”中检查界面音效。"
+
+msgctxt "#32124"
+msgid "Keep Bobbi"
+msgstr "保留波比"
+
+msgctxt "#32125"
+msgid "Restore Kodi"
+msgstr "恢复 Kodi"

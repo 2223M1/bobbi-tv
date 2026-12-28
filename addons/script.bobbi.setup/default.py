@@ -244,6 +244,10 @@ def main():
         from bobbi_platform.ui_sounds import show_volume
         show_volume(dialog)
         return
+    if sys.argv[1:] == ['ui_sound_theme']:
+        from bobbi_platform.ui_sounds import show_theme
+        show_theme(dialog)
+        return
     if sys.argv[1:] == ['check_updates']:
         run_check_updates(dialog)
         return
@@ -353,10 +357,16 @@ def main():
     system = 'android' if xbmc.getCondVisibility('System.Platform.Android') else 'kodi'
     capabilities = probe(rpc, system)
     first_run = sys.argv[1:] == ['first_run'] and capabilities.get('standard_playback') is True
-    glass_start = None
+    glass_start = sounds = None
     if first_run:
         from bobbi_platform.cinema_start import FirstCinema
         glass_start = FirstCinema.offer(menu_profile)
+        from bobbi_platform.sound_theme import first_install
+        try:
+            if xbmc.getSkinDir() != 'skin.bobbi.cinema':
+                sounds = first_install()
+        except (OSError, RuntimeError, ValueError):
+            pass
     helper = None
     while menu_profile.is_current() and not xbmc.Monitor().abortRequested():
         remote = ('remote_setup', _tr(32105, '手机遥控 · Yatse / iOS', 'Phone remote · Yatse / iOS'))
@@ -395,6 +405,7 @@ def main():
             rows = steps(capabilities, config['library_root'], helper, library_count)
             if xbmc.getSkinDir() == 'skin.bobbi.cinema':
                 rows.insert(0, ('home_layout', _tr(32073, '首页布局', 'Home layout')))
+                rows.append(('ui_sound_theme', _tr(32117, '影院导航音效', 'Cinema navigation sounds')))
             rows.append(('ui_sound_volume', _tr(32099, '界面音效音量', 'Interface sound volume')))
             rows.insert(1, remote)
             rows.append(('device_tools', _tr(32107, 'USB、遥控器与档案备份', 'USB, remotes & profile backup')))
@@ -418,6 +429,9 @@ def main():
         elif action == 'ui_sound_volume':
             from bobbi_platform.ui_sounds import show_volume
             show_volume(dialog)
+        elif action == 'ui_sound_theme':
+            from bobbi_platform.ui_sounds import show_theme
+            show_theme(dialog, binding=menu_profile)
         elif action == 'check':
             capabilities = probe(rpc, system)
             dialog.ok(_tr(32036, '播放器检查', 'Player Check'), summary(capabilities))
@@ -497,8 +511,10 @@ def main():
                 if not menu_profile.is_current() or xbmc.Player().isPlaying() or blocked(installation_root()):
                     return
                 changed = rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': 'skin.bobbi.cinema'})
-                if changed is True and glass_start is not None and action != 'cinema':
-                    glass_start.after_switch(dialog, live=action == 'live_cinema')
+                if changed is True and first_run and (sounds is not None or glass_start is not None):
+                    from bobbi_platform.cinema_start import after_switch
+                    after_switch(menu_profile, dialog, sounds=sounds, optics=glass_start,
+                                 live=action == 'live_cinema')
                 return
         elif action == 'updates':
             if show_updates(dialog):

@@ -179,7 +179,7 @@ def _finish_cleanup(installer, state):
     installer._write(state)
 
 
-def detached(addons):
+def detached(addons, *, current=lambda: True):
     """Kodi's own add-on manager removed the skin. Do not restart the cinema.
 
     Distinguish a real uninstall from a skin switch, a disabled add-on, or an
@@ -193,8 +193,11 @@ def detached(addons):
     with _Lock(installer.work / 'installation.lock'):
         skin = 'skin.bobbi.cinema'
         state = installer._read()
-        if (not installed_sequence(state) or skin not in state.get('versions', {})
+        if (not current() or not installed_sequence(state) or skin not in state.get('versions', {})
                 or host.details(skin) is not None or _safe_path(installer.addons / skin).exists()):
+            return False
+        host.remove_sound_theme(current)
+        if not current():
             return False
         plan = installer._plan_glass_opt_in_revert(None)
         if plan and not host.monitor.abortRequested():
@@ -226,6 +229,11 @@ def remove(installer, expected, current, *, progress=None):
         if not current():
             raise UpdateError('DEPENDENCY_PREPARATION_CANCELLED')
         host.check_idle()
+        # Restore before the resource is disabled. Afterwards Kodi can reset
+        # the setting itself, so the original write could no longer be proved.
+        host.remove_sound_theme(current)
+        if not current():
+            raise UpdateError('DEPENDENCY_PREPARATION_CANCELLED')
         state.update(high_watermark=installed_watermark(state), phase='removing', removal=receipt)
         validate(state)
         retired = _retired(installer, state)

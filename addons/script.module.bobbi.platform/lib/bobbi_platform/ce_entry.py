@@ -24,7 +24,7 @@ _LEGACY_BOOTSTRAP = (
 )
 ENTRY_EXTENSIONS = (
     'direct_http.py', 'ce_removal.py', 'profile_files.py', 'remote_presets.py',
-    'ce_entry.py', 'ce_install_language.py', 'ce_install_errors.py', 'ce_kodi_host.py',
+    'ce_entry.py', 'ce_install_language.py', 'ce_install_errors.py', 'ce_kodi_host.py', 'sound_theme.py',
 )
 _ENTRY_BOOTSTRAP_FILES = _LEGACY_BOOTSTRAP + ENTRY_EXTENSIONS
 
@@ -54,9 +54,13 @@ def _extract_expected_entry_tree(entry_bytes, entry_row, plat_bytes, plat_row):
         modern = compare_versions(entry_row['version'], '0.2.176') >= 0
         for fname in _ENTRY_BOOTSTRAP_FILES if modern else _LEGACY_BOOTSTRAP:
             member = 'script.module.bobbi.platform/lib/bobbi_platform/' + fname
+            target = ('bootstrap', 'bobbi_platform', fname)
+            # CE2261 and earlier had no sound receipt reader on either side.
+            if (fname == 'sound_theme.py' and compare_versions(entry_row['version'], '0.2.181') <= 0
+                    and target not in expected and member not in names):
+                continue
             if member not in names:
                 raise UpdateError('ENTRY_BOOTSTRAP_INCOMPLETE')
-            target = ('bootstrap', 'bobbi_platform', fname)
             content = pzf.read(member)
             if target in expected and expected[target] != content:
                 raise UpdateError('ENTRY_BOOTSTRAP_INCOMPLETE')

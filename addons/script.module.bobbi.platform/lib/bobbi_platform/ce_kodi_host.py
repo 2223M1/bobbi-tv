@@ -486,6 +486,13 @@ class KodiHost:
         if changed:
             self.xbmc.executebuiltin('Action(ReloadKeymaps)')
 
+    def remove_sound_theme(self, current):
+        from .sound_theme import SoundTheme
+        try:
+            SoundTheme(self, current=current).remove()
+        except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError) as error:
+            raise UpdateError('REMOVAL_SOUND_UNCONFIRMED') from error
+
     def restore(self, skin, enabled):
         self.close()
         for name in sorted(MANAGED, key=lambda n: n == 'plugin.video.bobbi'):

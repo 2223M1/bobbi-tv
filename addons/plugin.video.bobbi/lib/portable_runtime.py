@@ -178,9 +178,22 @@ def _run(host, player, xbmc, report, monitor):
     skin = addons / 'skin.bobbi.cinema'
     check_missing_at = 0.
     restore_at = None
+    skin_dir = getattr(xbmc, 'getSkinDir', lambda: '')
+    previous_active = None
+
+    def sound_current():
+        return not host.stopping.is_set() and not monitor.abortRequested() and host.check_profile()
 
     while not host.stopping.is_set() and not monitor.abortRequested():
-        active = _in_cinema(xbmc)
+        selected_skin = skin_dir()
+        active = selected_skin == 'skin.bobbi.cinema'
+        sound_visit = None
+        try:
+            from bobbi_platform.sound_theme import visit as observe_sounds
+            sound_visit = observe_sounds(host.root, sound_current, entered=active and previous_active is False)
+        except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError):
+            report('SOUND_VISIT_UNAVAILABLE')
+        previous_active = active
         with ExitStack() as visit:
             home = glass = osd = None
             next_sample = 0.
@@ -212,9 +225,16 @@ def _run(host, player, xbmc, report, monitor):
                 aborted = osd.wait() if osd else monitor.waitForAbort(.1)
                 if aborted:
                     return
-                if _in_cinema(xbmc) != active:
+                if skin_dir() != selected_skin:
                     restore_at = time.monotonic() + 1 if active else None
                     break
+                if sound_visit:
+                    try:
+                        if not sound_visit():
+                            sound_visit = None
+                    except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError):
+                        report('SOUND_VISIT_UNCONFIRMED')
+                        sound_visit = None
                 if restore_at and time.monotonic() >= restore_at:
                     if _restore_estuary_text():
                         restore_at = None
@@ -223,7 +243,7 @@ def _run(host, player, xbmc, report, monitor):
                     if not skin.exists():
                         try:
                             from bobbi_platform.ce_removal import detached
-                            if detached(addons):
+                            if detached(addons, current=sound_current):
                                 return
                         except (ImportError, OSError, ValueError, RuntimeError):
                             check_missing_at += 15  # A concurrent transaction owns the programs.

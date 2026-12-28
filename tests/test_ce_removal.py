@@ -56,6 +56,7 @@ def installed(environment, signing, monkeypatch):
     e.host.check_idle = lambda: None
     e.host.check_dependants = lambda: None
     e.host.prepare_install_skin = lambda: e.calls.append('switch')
+    e.host.remove_sound_theme = lambda current: None
     e.host.disable_programs = lambda: e.host.restore(None, [])
     e.host.close = lambda: e.calls.append('close')
     e.host.monitor = NS(abortRequested=lambda: False)
@@ -282,6 +283,63 @@ def test_real_skin_removal_does_not_uninstall_siblings_or_touch_a_custom_keymap(
     assert all((e.addons / addon).is_dir() for addon in (MANAGED | {ENTRY}) - {'skin.bobbi.cinema'})
     e.presets.write_text('custom')
     assert removal.detached(e.addons) and e.presets.read_text() == 'custom'
+    unchanged(e)
+
+
+@pytest.mark.parametrize('action', ['full', 'native', 'changed', 'failed'])
+def test_signed_removal_releases_only_confirmed_sounds_before_disabling_the_resource(installed, monkeypatch, action):
+    from bobbi_platform import paths, ce_installer, sound_theme as sound
+    e = installed
+    userdata = e.root / 'userdata'
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', NS(
+        translatePath=lambda s: str(userdata / 'addon_data' / s.rsplit('/', 1)[-1])))
+    settings = {'lookandfeel.skin': sound.CINEMA, sound.THEME: sound.KODI, sound.MODE: 1, sound.GAIN: 43}
+    writes = []
+    def rpc(method, params):
+        key = params['setting']
+        if method == 'Settings.GetSettingValue':
+            return {'value': settings[key]}
+        assert method == 'Settings.SetSettingValue' and key == sound.THEME
+        assert (e.addons / sound.BOBBI).is_dir() and sound.BOBBI in e.host.enabled()
+        writes.append(params['value'])
+        if action == 'failed' and params['value'] == sound.KODI:
+            return False
+        settings[key] = params['value']
+        return True
+    monkeypatch.setattr(ui.kodi, 'rpc', rpc)
+    e.host.xbmc.getSkinDir = e.host.skin = lambda: settings['lookandfeel.skin']
+    e.host.xbmc.getCondVisibility = lambda _: False
+    e.host.monitor.waitForAbort = lambda _: False
+    e.host.xbmc.Player = lambda: NS(isPlaying=lambda: False)
+    e.host.details = lambda key: {'enabled': True} if key != sound.CINEMA else None
+    e.host.remove_sound_theme = ui.KodiHost.remove_sound_theme.__get__(e.host)
+    theme = sound.SoundTheme(e.host)
+    theme.choose(theme.preview(), True)
+    assert writes == [sound.BOBBI]
+    def leave():
+        settings['lookandfeel.skin'] = 'skin.estuary'
+    e.host.prepare_install_skin = leave
+    if action == 'native':
+        monkeypatch.setattr(paths, 'installation_root', lambda: e.work)
+        monkeypatch.setattr(ce_installer, 'Installer', lambda *a: e.installer)
+        monkeypatch.setattr(ui, 'KodiHost', lambda: e.host)
+        leave()
+        (e.addons / sound.CINEMA).rename(e.root / 'removed-by-kodi')
+        assert removal.detached(e.addons)
+        assert (e.addons / sound.BOBBI).is_dir()
+    elif action == 'failed':
+        with pytest.raises(UpdateError, match='REMOVAL_SOUND_UNCONFIRMED'):
+            e.remove()
+        assert e.installer._read() == e.state and (e.addons / sound.BOBBI).is_dir()
+        assert theme.file.path.exists() and writes == [sound.BOBBI, sound.KODI]
+        return
+    else:
+        if action == 'changed':
+            settings[sound.THEME] = 'resource.uisounds.custom'
+        assert e.remove()['phase'] == 'removed'
+    assert not theme.file.path.exists() and settings[sound.GAIN] == 43 and settings[sound.MODE] == 1
+    assert writes == ([sound.BOBBI] if action == 'changed' else [sound.BOBBI, sound.KODI])
+    assert settings[sound.THEME] == ('resource.uisounds.custom' if action == 'changed' else sound.KODI)
     unchanged(e)
 
 

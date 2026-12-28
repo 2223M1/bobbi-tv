@@ -11,6 +11,35 @@ from .paths import installation_root
 from .updates import Busy, _Lock
 
 
+def after_switch(profile, dialog, *, sounds=None, optics=None, live=False):
+    """Observe the single native keep-skin decision before either optional change."""
+    from .ce_install_ui import KodiHost
+    kodi = KodiHost()
+    xbmc, monitor = kodi.xbmc, kodi.monitor
+
+    def current():
+        return (not monitor.abortRequested() and profile.is_current()
+                and not xbmc.Player().isPlaying())
+
+    def kept():
+        return current() and xbmc.getSkinDir() == glass.SKIN
+
+    try:
+        if not kodi.wait_for_skin(glass.SKIN, current=current):
+            return
+        # Kodi can close a declined confirmation just before rolling back.
+        if monitor.waitForAbort(.35) or not kept() or kodi.skin() != glass.SKIN:
+            return
+        if sounds is not None:
+            from .ui_sounds import show_theme
+            show_theme(dialog, host=kodi, binding=profile, first=sounds)
+        if optics is not None and kept() and kodi.skin() == glass.SKIN:
+            optics.activate(dialog, kodi, kept, live=live)
+    except (OSError, RuntimeError, ValueError, ImportError, AttributeError) as error:
+        if hasattr(xbmc, 'log'):
+            xbmc.log('[bobbi] CINEMA_START_' + type(error).__name__, xbmc.LOGWARNING)
+
+
 class FirstCinema:
     def __init__(self, profile, host, work, state):
         self.profile, self.host, self.work, self.state = profile, host, work, state
@@ -37,26 +66,10 @@ class FirstCinema:
             pass  # An optional renderer must not delay entry on another host.
         return None
 
-    def after_switch(self, dialog, *, live):
-        from .ce_install_ui import KodiHost
+    def activate(self, dialog, kodi, kept, *, live):
         from .i18n import is_english
-        kodi = KodiHost()
         xbmc, monitor = kodi.xbmc, kodi.monitor
-
-        def current():
-            return (not monitor.abortRequested() and self.profile.is_current()
-                    and not xbmc.Player().isPlaying())
-
-        def kept():
-            return current() and xbmc.getSkinDir() == glass.SKIN
-
         try:
-            if not kodi.wait_for_skin(glass.SKIN, current=current):
-                return
-            # A declined prompt closes just before Kodi restores the previous
-            # skin. Don't treat the transient setting as a confirmed choice.
-            if monitor.waitForAbort(.35) or not kept() or kodi.skin() != glass.SKIN:
-                return
             with ExitStack() as locks:
                 for attempt in range(21):
                     try:
