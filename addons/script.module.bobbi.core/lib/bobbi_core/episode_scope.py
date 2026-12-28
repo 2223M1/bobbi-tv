@@ -75,7 +75,7 @@ def _consume_aliases(text, aliases):
 
 def _release_scope(title, aliases, season, year=None, allow_pack=True, filename=False):
     """Return matched/conflict/unknown without inventing a release identity."""
-    from .anime_range_candidates import _technical, _tokens
+    from .anime_range_candidates import _season_label, _technical, _tokens
     if (not isinstance(title, str) or not 0 < len(title) <= 4096
             or type(season) is not int or not 0 <= season <= 100000
             or not aliases):
@@ -94,7 +94,7 @@ def _release_scope(title, aliases, season, year=None, allow_pack=True, filename=
     group = re.match(r'^\[([^\[\]]{1,100})\][ ._-]*', text)
     if group:
         _, named = _consume_aliases(group[1], aliases)
-        if not named and not _BONUS.search(group[1]) and not release_season_markers(group[1]):
+        if not named and not _BONUS.search(group[1]) and not _season_label(group[1]):
             text = text[group.end():]
     text = re.sub(r'^[★☆*\s]*(?:[1-9]|1[0-2]|[一二三四五六七八九十]{1,3})\s*月新番[★☆*\s]*', '', text, count=1)
     text, named = _consume_aliases(text, aliases)
@@ -127,8 +127,12 @@ def _release_scope(title, aliases, season, year=None, allow_pack=True, filename=
     # before the episode/technical boundary still remain unresolved.
     text = re.sub(r'(?i)((?:2160|1080|720|576|480)[pi]|[xh][ .]?26[45]|hevc|avc|av1|'
                   r'flac|aac|e?ac3|dts|truehd|[1-8]\.[01])-[a-z0-9][a-z0-9_.-]{1,63}$', r'\1', text)
+    # A localized label (e.g. Saison 2) can survive the generic season check.
+    # Preserve covering ranges above, but never downgrade a mismatch to unknown.
+    season_spans = release_season_markers(text)
+    if any(number != season for _, _, number in season_spans):
+        return 'conflict'
     if allow_pack:
-        season_spans = release_season_markers(text)
         # "Season 2 - 01" is a season followed by an episode, not an
         # episode range that may consume the season's numeric evidence.
         text = _EP_RANGE.sub(lambda match: match[0] if any(
@@ -136,6 +140,8 @@ def _release_scope(title, aliases, season, year=None, allow_pack=True, filename=
             for start, end, _ in season_spans) else ' ', text)
     # Reuse the existing exact episode grammar; it alone owns episode numbers.
     parsed = parse_filename(text)
+    if any(int(marker['season']) != season for marker in parsed.strong):
+        return 'conflict'
     spans = [(m.start(), m.end()) for m in parsed.markers]
     spans += [(start, end) for start, end, number in release_season_markers(text) if number == season]
     for start, end in sorted(set(spans), reverse=True):
@@ -224,6 +230,7 @@ def check_episode_scope(path, releases, aliases, season, year=None, require_work
     """
     if not isinstance(path, str) or not path or len(path) > 8192:
         raise ValueError('Actual selected episode path required')
+    from .anime_range_candidates import _season_label
     parts = re.split(r'[/\\]', path)
     status = release_scope(parts[-1], aliases, season, year, allow_pack=False, filename=True)
     if status == 'conflict' or (require_work and status == 'unknown'):
@@ -243,7 +250,8 @@ def check_episode_scope(path, releases, aliases, season, year=None, require_work
         if not isinstance(text, str) or not text:
             continue
         context = release_scope(text, aliases, season, year)
-        residual, named = _consume_aliases(unicodedata.normalize('NFKC', text), aliases)
+        normalized_text = unicodedata.normalize('NFKC', text)
+        residual, named = _consume_aliases(normalized_text, aliases)
         # A directory like "Series 01-16 Fin" declares a pack, even without
         # bracketed range tags. It must cover this episode and cannot name
         # another work, including on the sole-file fallback route.
@@ -251,8 +259,8 @@ def check_episode_scope(path, releases, aliases, season, year=None, require_work
                 context not in ('matched', 'context') or not 1 <= int(m[1]) <= range_episode <= int(m[2])
                 for m in _EP_RANGE.finditer(residual)):
             raise ValueError('Pack does not cover the selected catalogue episode')
-        scoped = bool(named or release_season_markers(text) or _BONUS.search(text)
-                      or re.search(r'(?i)\bseason\b|[季期]', text))
+        scoped = bool(named or _season_label(normalized_text) or _BONUS.search(normalized_text)
+                      or re.search(r'(?i)\bseason\b|[季期]', normalized_text))
         related = index < len(releases) or inside_work_branch or scoped
         if index >= len(releases) and scoped:
             inside_work_branch = True

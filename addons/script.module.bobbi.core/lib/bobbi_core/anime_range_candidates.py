@@ -9,7 +9,9 @@ import unicodedata
 
 from .candidate_titles import normalized
 from .episode_identity import catalog_identity, load_mappings, mapped_episode
-from .filename_semantics import PACK_RANGE_SEPARATOR
+from .filename_semantics import PACK_RANGE_SEPARATOR, parse_filename
+from .pack_parser import release_season_markers
+from .torrent_episode_matching import _season_contexts
 
 _OPEN = {'[': ']', '【': '】', '(': ')'}
 _SPECIAL = re.compile(
@@ -170,6 +172,13 @@ def _technical(value, year, allow_bonus=False):
         or re.fullmatch(r'(?i)BD-(?:MP4|MKV)', token) for token in tokens))
 
 
+def _season_label(group):
+    """Keep scope-bearing blocks out of the release-group grammar."""
+    # Both consumers pass NFKC text. Check localized labels, season zero and
+    # explicit SxxEyy / NxM expressions before discarding a leading block.
+    return bool(release_season_markers(group) or _season_contexts(group) or parse_filename(group).strong)
+
+
 def eligible(title, value, season, episode):
     """True means candidate only; caller must mark restricted playback proof."""
     if (not _valid_context(value, season, episode) or not isinstance(title, str)
@@ -191,7 +200,7 @@ def eligible(title, value, season, episode):
     prefix = list(tokens[:index])
     if prefix and not _bound_title(prefix[0][1], aliases, year):
         kind, group, opening = prefix.pop(0)
-        if (kind != 'block' or not 1 <= len(group) <= 100 or _SPECIAL.search(group)
+        if (kind != 'block' or not 1 <= len(group) <= 100 or _SPECIAL.search(group) or _season_label(group)
                 or (opening == '【' and not _GROUP.search(group))
                 or re.search(r'(?i)(?:\bpart\b|第.*[部季期]|[0-9]\s*\+\s*[0-9]|特典|[0-9]{4})', group)
                 or _technical(group, year)):

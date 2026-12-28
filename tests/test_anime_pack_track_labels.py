@@ -141,6 +141,56 @@ def test_covering_directories_and_release_keep_the_same_regular_episode(separato
     assert manual_candidates(info, request, HASH, {}, protocol) == [target]
 
 
+@pytest.mark.parametrize('location', ['directory', 'name', 'both'])
+@pytest.mark.parametrize('tag', ['Ｓ０２', 'Saison 2', 'Ｓ０２Ｅ０１', 'S02-S03', '第二季', 'Ｓ００', '０２ｘ０１'])
+def test_season_label_is_not_a_leading_group(location, tag):
+    info = observed_pack()
+    target = info['file_stats'][1]
+    pack = f'[{tag}] Baccano [01-16]'
+    assert not eligible(pack, context(DETAILS, 34121, 1, 1, 1), 1, 1)
+    if location != 'name':
+        target['path'] = target['path'].replace(ROOT, pack)
+    if location != 'directory':
+        info['name'] = pack
+    request, protocol = query(), FakeOwner(Clock()).protocol
+    with pytest.raises(BackendError) as error:
+        select_file(info, request, HASH, {}, protocol)
+    assert error.value.category == 'target_unresolved'
+    assert manual_candidates(info, request, HASH, {}, protocol) == []
+
+
+@pytest.mark.parametrize('tag', ['Ｓ０２', 'Saison 2', 'Ｓ００', 'Ｓ０２Ｅ０１', '０２ｘ０１'])
+def test_excluded_season_directory_is_not_a_sole_candidate_even_without_range(tag):
+    info = observed_pack()
+    target = info['file_stats'][1]
+    target['path'] = f'[{tag}]/' + target['path']
+    request, protocol = query(), FakeOwner(Clock()).protocol
+    with pytest.raises(BackendError):
+        select_file(info, request, HASH, {}, protocol)
+    assert manual_candidates(info, request, HASH, {}, protocol) == []
+
+
+@pytest.mark.parametrize('tag', ['Kamigami-Raws', '异域-11番小队', 'SweetSub&LoliHouse', 'Team 02'])
+def test_release_groups_are_not_season_labels(tag):
+    info = observed_pack()
+    target = info['file_stats'][1]
+    info['name'] = f'[{tag}] Baccano [01-16]'
+    assert eligible(info['name'], context(DETAILS, 34121, 1, 1, 1), 1, 1)
+    target['path'] = target['path'].replace(ROOT, info['name'])
+    request, protocol = query(), FakeOwner(Clock()).protocol
+    assert select_file(info, request, HASH, {}, protocol) == target
+    assert manual_candidates(info, request, HASH, {}, protocol) == [target]
+
+
+@pytest.mark.parametrize('tag', ['Ｓ０１', 'Saison 1', 'S01-S03', 'Ｓ０１－Ｓ０３'])
+def test_covering_season_labels_preserve_the_mapped_file(tag):
+    info = observed_pack()
+    target = info['file_stats'][1]
+    info['name'] = f'[{tag}] Baccano [01-16]'
+    target['path'] = target['path'].replace(ROOT, info['name'])
+    assert select_file(info, query(), HASH, {}, FakeOwner(Clock()).protocol) == target
+
+
 @pytest.mark.parametrize('labels', [
     'FLAC(Jpn,Eng) Sub(Eng)', 'AAC(Chi,Jpn) Subs(Chs,Cht)', 'Opus(Kor) Sub(Spa,Fra,Eng)'
 ])
