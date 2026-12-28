@@ -115,10 +115,10 @@
         <label>$VAR[EpisodeTitle]</label>
         <font>Head30</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
       </control>
-      <!-- Two 48 px lines at 1080p. Keep the scroll track inset by 2 px. -->
+      <!-- Two lines plus FreeType rounding at 720p through 2160p. -->
       <control type="textbox" id="4">
         <animation effect="slide" end="0,-88" time="0" condition="$EXP[DetailCompact]">Conditional</animation>
-        <left>2</left><top>266</top><width>920</width><height>96</height>
+        <left>2</left><top>266</top><width>920</width><height>98</height>
         <label>$INFO[ListItem.Plot]</label>
         <font>DetailPlot26</font><textcolor>F2F5F5F7</textcolor>
         <autoscroll delay="6000" time="2500" repeat="8000">!Skin.HasSetting(BobbiReduceMotion)</autoscroll>
@@ -126,7 +126,7 @@
       </control>
       <control type="scrollbar" id="983">
         <animation effect="slide" end="0,-88" time="0" condition="$EXP[DetailCompact]">Conditional</animation>
-        <left>938</left><top>268</top><width>4</width><height>92</height>
+        <left>938</left><top>268</top><width>4</width><height>94</height>
         <visible>Container(4).HasNext | Container(4).HasPrevious</visible>
         <onleft>981</onleft><onright>981</onright><onback>981</onback>
         <onup>noop</onup><ondown>981</ondown>

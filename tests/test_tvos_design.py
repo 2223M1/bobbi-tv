@@ -163,10 +163,22 @@ def test_detail_preview_uses_two_complete_lines_and_keeps_full_plot_available():
     detail = ET.parse(SKIN/'DialogVideoInfo.xml')
     box = control(detail, 4)
     font = ET.parse(SKIN/'Font.xml').find(f".//font[name='{box.findtext('font')}']")
-    # The 1080p CE2253 reference advances this face by 48 px per line.
-    assert font.findtext('filename') == 'BobbiTV-Regular.ttf'
-    assert (font.findtext('size'), font.findtext('linespacing')) == ('26', '1.32')
-    assert int(box.findtext('height')) == 2 * 48
+    assert (font.findtext('filename'), font.findtext('size')) == ('BobbiTV-Regular.ttf', '26')
+    # Kodi floors page capacity after scaling the FreeType line height.
+    # Measured with the bundled face and FT_LOAD_TARGET_LIGHT over Latin,
+    # Han and full-width punctuation. All three tuple fields are device pixels.
+    spacing = float(font.findtext('linespacing'))
+    assert round(36 * spacing) == 48
+    owner = next(group for group in detail.iter('control') if box in list(group))
+    top = bounds(box, bounds(owner)[:2])[1]
+    shift = box.find("animation[@condition='$EXP[DetailCompact]']")
+    for screen, line, ink_top in ((720, 24, 3), (768, 26, 1), (900, 30, 2),
+                                  (1080, 36, 2), (1440, 49, 5), (2160, 73, 8)):
+        height = int(box.findtext('height')) * screen / 1080
+        assert int(height / (line * spacing)) == 2
+        for y in (top, top + int(shift.get('end').split(',')[1])):
+            origin = y * screen / 1080
+            assert round(origin + height) <= round(origin + 2 * line * spacing + ink_top)
     assert 'BobbiReduceMotion' in box.findtext('autoscroll')
     track = control(detail, box.findtext('pagecontrol'))
     assert bounds(track)[0] > bounds(box)[2]
