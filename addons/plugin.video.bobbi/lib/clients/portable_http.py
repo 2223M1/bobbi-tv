@@ -8,13 +8,15 @@ for that worker, so repeated searches cannot create unlimited DNS threads.
 import atexit
 import copy
 from collections import Counter
+from functools import lru_cache
 from hashlib import sha256
 import json
 import math
 from pathlib import Path
 import queue
+import socket
 import sys
-from threading import Event, Lock, Thread
+from threading import Event, Lock, Thread, local
 import time
 from urllib.parse import parse_qs, urlsplit
 import weakref
@@ -28,6 +30,7 @@ INDEXER_TIMEOUT_BREAKER = 2
 _DUPLICATE_IO = object()
 _LIVE_POOLS = weakref.WeakSet()
 _LIVE_POOLS_LOCK = Lock()
+_worker = local()
 
 
 def _indexer_key(url):
@@ -49,6 +52,133 @@ def _query_kind(url):
     if 'imdbid' in fields or 'tmdbid' in fields:
         return 'id'
     return next((key for key in ('ep', 'season', 'year') if key in fields), 'text')
+
+
+class _RequestIO:
+    """Cancellation follows a single checkout, never a reusable session."""
+
+    def __init__(self, deadline):
+        self.deadline = deadline
+        self._lock = Lock()
+        self._stopped = False
+        self._connection = self._sock = None
+        self._duplicate = False
+
+    def bind(self, connection, sock, *, fresh=False):
+        with self._lock:
+            self.check()
+            if self._connection is connection:
+                return
+            # TLS takes the descriptor from its TCP socket while handshaking.
+            # Keep a private shutdown handle across this handoff and across a
+            # Connection: close response detaching the socket before body IO.
+            # On a reused HTTPS tunnel the inner TLS transport wraps a socket.
+            self._sock = sock.dup() if fresh else getattr(sock, 'socket', sock)
+            self._duplicate = fresh
+            self._connection = connection
+
+    def check(self):
+        if self._stopped or time.monotonic() >= self.deadline:
+            raise requests.Timeout()
+
+    def detach(self, connection=None):
+        with self._lock:
+            if connection is not None and connection is not self._connection:
+                return
+            owned = self._sock if self._duplicate else None
+            self._duplicate = False
+            self._connection = self._sock = None
+        if owned is not None:
+            try:
+                owned.close()
+            except OSError:
+                pass
+
+    def interrupt(self):
+        with self._lock:
+            if self._stopped:
+                return
+            self._stopped = True
+            if isinstance(self._sock, socket.socket):
+                try:
+                    # Leave TLS objects and close() to the owning worker.
+                    socket.socket.shutdown(self._sock, socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+
+@lru_cache(maxsize=8)
+def _interruptible_pool(pool):
+    """Preserve urllib3's selected direct/proxy pool and TLS implementation."""
+    class Connection(pool.ConnectionCls):
+        def _new_conn(self):
+            sock = super()._new_conn()
+            try:
+                if getattr(_worker, 'io', None) is not None:
+                    _worker.io.bind(self, sock, fresh=True)
+                return sock
+            except BaseException:
+                sock.close()
+                raise
+
+        def request(self, *args, **kwargs):
+            # A keep-alive checkout skips _new_conn altogether.
+            if self.sock is not None and getattr(_worker, 'io', None) is not None:
+                _worker.io.bind(self, self.sock)
+            return super().request(*args, **kwargs)
+
+        def send(self, data):
+            # Winsock shutdown can wait behind queued writes. For large
+            # requests check between bounded writes and preserve partial sends.
+            io = getattr(_worker, 'io', None)
+            if io is None or not isinstance(data, bytes) or len(data) <= 16384:
+                return super().send(data)
+            if self.sock is None:
+                self.connect()
+            timeout = self.sock.gettimeout()
+            try:
+                self.sock.settimeout(min(.05, timeout or .05))
+                view = memoryview(data)
+                while view:
+                    io.check()
+                    try:
+                        sent = self.sock.send(view[:16384])
+                    except socket.timeout:
+                        continue
+                    if not sent:
+                        raise requests.ConnectionError()
+                    view = view[sent:]
+            finally:
+                self.sock.settimeout(timeout)
+
+    class Pool(pool):
+        ConnectionCls = Connection
+
+        def _put_conn(self, conn):
+            if conn is not None and getattr(_worker, 'io', None) is not None:
+                _worker.io.detach(conn)
+            return super()._put_conn(conn)
+
+    return Pool
+
+
+class _WorkerAdapter(requests.adapters.HTTPAdapter):
+    @staticmethod
+    def _watch(manager):
+        # Never mutate urllib3's global scheme map or the caller's adapters.
+        manager.pool_classes_by_scheme = {
+            scheme: _interruptible_pool(pool) for scheme, pool in manager.pool_classes_by_scheme.items()}
+
+    def init_poolmanager(self, *args, **kwargs):
+        super().init_poolmanager(*args, **kwargs)
+        self._watch(self.poolmanager)
+
+    def proxy_manager_for(self, proxy, **kwargs):
+        fresh = proxy not in self.proxy_manager
+        manager = super().proxy_manager_for(proxy, **kwargs)
+        if fresh:
+            self._watch(manager)
+        return manager
 
 
 class _BatchSessionPool:
@@ -184,6 +314,8 @@ def _session(template):
     if not isinstance(template, requests.Session):
         return template, False  # Explicit injected transports used by tests.
     result = requests.Session()
+    result.mount('http://', _WorkerAdapter())
+    result.mount('https://', _WorkerAdapter())
     for name in ('headers', 'params', 'proxies', 'hooks'):
         setattr(result, name, copy.deepcopy(getattr(template, name)))
     result.cookies = template.cookies.copy()
@@ -270,9 +402,10 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
     def stopped():
         return stop.is_set() or cancelled() or time.monotonic() >= deadline
 
-    def fetch(ordinal, url, lease):
+    def fetch(ordinal, url, lease, attempt):
         local, owned = None, False
         reusable = False
+        request_end = attempt.deadline
         event = ordinal, 'failed', 'request_or_parse_failed', None
         try:
             if stopped():
@@ -280,13 +413,14 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
                 return
             events.put((ordinal, 'started', 'request_start', None))
             local, owned = pool.acquire()
-            remaining = deadline - time.monotonic()
-            timeout = max(.01, min(remaining, request_timeout or 4.0))
-            request_end = min(deadline, time.monotonic() + timeout)
+            _worker.io = attempt
+            attempt.check()
+            timeout = max(.01, request_end - time.monotonic())
             with local.get(url, timeout=(min(timeout, 2), timeout), stream=True,
                            allow_redirects=False, headers={'Accept-Encoding': 'identity'}) as response:
                 if response.status_code != 200:
                     event = ordinal, 'failed', _error_reason(response, stopped, request_end), response
+                    attempt.check()
                     return
                 declared = response.headers.get('Content-Length')
                 if declared and (not declared.isdigit() or int(declared) > limit):
@@ -315,14 +449,18 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
                 _parse(body, mode, response)
                 if not stopped():
                     event = ordinal, 'succeeded', 'http_ok', response
-        except requests.Timeout:
-            event = ordinal, 'timed_out', 'request_timeout', None
-        except (requests.RequestException, ValueError, ET.ParseError, KeyError, TypeError):
+        except requests.RequestException as error:
+            # requests wraps timeouts during iter_content as ConnectionError.
+            if isinstance(error, requests.Timeout) or time.monotonic() >= request_end:
+                event = ordinal, 'timed_out', 'request_timeout', None
+        except (ValueError, ET.ParseError, KeyError, TypeError):
             pass
         except Exception as error:
             event = ordinal, 'failed', 'worker_' + type(error).__name__, None
         finally:
             try:
+                attempt.detach()
+                _worker.io = None
                 if owned:
                     pool.release(local, reusable=reusable and not stop.is_set())
             except Exception:
@@ -355,6 +493,8 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
                                     and _query_kind(urls[i]) not in failed), None)
 
     def refill():
+        if not pending or len(active) >= WORKERS:
+            return
         busy = Counter(indexers[i] for i in active)
 
         def priority(i):
@@ -389,9 +529,10 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
                 if stopped():
                     lease.release()
                     break
-                thread = Thread(target=fetch, args=(ordinal, urls[ordinal], lease),
+                attempt = _RequestIO(min(deadline, time.monotonic() + (request_timeout or 4.0)))
+                thread = Thread(target=fetch, args=(ordinal, urls[ordinal], lease, attempt),
                                 name='BobbiHTTP', daemon=True)
-                active[ordinal] = thread
+                active[ordinal] = attempt
                 busy[idx] += 1
                 thread.start()
                 threads.append(thread)
@@ -402,6 +543,10 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
 
     try:
         while not stopped():
+            now = time.monotonic()
+            for attempt in active.values():
+                if now >= attempt.deadline:
+                    attempt.interrupt()
             refill()
             if not active and events.empty():
                 if not pending:
@@ -434,6 +579,8 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
                 raise refill_error
     finally:
         stop.set()
+        for attempt in active.values():
+            attempt.interrupt()
         end = time.monotonic() + JOIN_SECONDS
         for thread in threads:
             thread.join(max(0, end - time.monotonic()))

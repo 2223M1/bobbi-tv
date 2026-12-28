@@ -1,9 +1,12 @@
 import importlib.util
+from contextlib import contextmanager
 from pathlib import Path
+import socket
 import time
 from types import SimpleNamespace
-from threading import BoundedSemaphore, Event
+from threading import BoundedSemaphore, Event, Thread
 import pytest
+import requests
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('portable_http_test',
@@ -178,3 +181,144 @@ def test_thread_constructor_failure_releases_admission(monkeypatch):
     with pytest.raises(RuntimeError, match='constructor unavailable'):
         run(Response([b'{}']))
     assert released == [True]
+
+
+@contextmanager
+def blocked_peer(phase):
+    """Local peer with no DNS, external traffic, TLS keys or upstream responses."""
+    entered, disconnected, release = Event(), Event(), Event()
+    with socket.socket() as listener:
+        if phase == 'write':
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        listener.bind(('127.0.0.1', 0))
+        listener.listen()
+        listener.settimeout(3)
+
+        def serve():
+            try:
+                with listener.accept()[0] as conn:
+                    conn.settimeout(3)
+                    data = conn.recv(4096)
+                    if phase not in ('write', 'tls'):
+                        while data and b'\r\n\r\n' not in data:
+                            more = conn.recv(4096)
+                            if not more:
+                                return
+                            data += more
+                    if phase in ('body', 'drip'):
+                        conn.sendall(b'HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 1024\r\n\r\n{')
+                    entered.set()
+                    if phase == 'drip':
+                        while not release.wait(.02):
+                            conn.sendall(b' ')
+                    elif phase == 'write':
+                        release.wait(3)
+                    else:
+                        while conn.recv(4096):
+                            pass
+                    disconnected.set()
+            except ConnectionError:
+                disconnected.set()
+
+        server = Thread(target=serve, daemon=True)
+        server.start()
+        scheme = 'https' if phase == 'tls' else 'http'
+        try:
+            yield f'{scheme}://127.0.0.1:{listener.getsockname()[1]}/', entered, disconnected
+        finally:
+            release.set()
+            server.join(4)
+            assert not server.is_alive()
+
+
+@pytest.mark.parametrize('phase', ['headers', 'body', 'write', 'tls'])
+def test_cancel_interrupts_real_io_before_releasing_worker(phase):
+    cancel, released = Event(), Event()
+    with blocked_peer(phase) as (url, entered, disconnected), requests.Session() as template:
+        template.trust_env = False
+        if phase == 'write':
+            template.headers['X-Padding'] = 'x' * (4 * 1024 * 1024)
+        events = http.iter_events(template, [url], time.monotonic() + 6, cancel.is_set,
+            'json', 2048, request_timeout=2, slot_factory=lambda key: SimpleNamespace(release=released.set))
+        try:
+            assert next(events)[1] == 'started' and entered.wait(2)
+            cancel.set()
+            assert list(events) == []
+            assert released.wait(.35)  # A short join alone cannot satisfy this assertion.
+            if phase != 'write':
+                assert disconnected.wait(.35)
+        finally:
+            events.close()
+
+
+def test_drip_cannot_keep_reading_past_request_deadline():
+    with blocked_peer('drip') as (url, entered, disconnected), requests.Session() as template:
+        template.trust_env = False
+        start = time.monotonic()
+        rows = list(http.iter_events(template, [url], start + 2, lambda: False, 'json', 2048,
+            request_timeout=.15, slot_factory=http._slot))
+        assert entered.is_set() and time.monotonic() - start < .9
+        assert rows[-1][1:3] == ('timed_out', 'request_timeout')
+        assert disconnected.wait(.35)
+
+
+@pytest.mark.parametrize('secure', [False, True])
+def test_old_signal_cannot_interrupt_a_reused_connection(tmp_path, monkeypatch, secure):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import ssl
+
+    ports, attempts = [], []
+    second, finish = Event(), Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = 'HTTP/1.1'
+
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            ports.append(self.client_address[1])
+            if len(ports) == 2:
+                second.set()
+                finish.wait(2)
+            self.send_response(200)
+            self.send_header('Content-Length', '2')
+            self.end_headers()
+            self.wfile.write(b'{}')
+
+    class Attempt(http._RequestIO):
+        def __init__(self, deadline):
+            super().__init__(deadline)
+            attempts.append(self)
+
+    monkeypatch.setattr(http, '_RequestIO', Attempt)
+    monkeypatch.setattr(http, 'WORKERS', 1)
+    with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as origin, requests.Session() as template:
+        template.trust_env = False
+        if secure:
+            from test_bounded_http_deadlines import _make_cert
+            key, cert = _make_cert()
+            (tmp_path / 'server.pem').write_bytes(key + cert)
+            (tmp_path / 'ca.pem').write_bytes(cert)
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(str(tmp_path / 'server.pem'))
+            origin.socket = ctx.wrap_socket(origin.socket, server_side=True)
+            template.verify = str(tmp_path / 'ca.pem')
+        thread = Thread(target=origin.serve_forever, kwargs={'poll_interval': .02}, daemon=True)
+        thread.start()
+        base = ('https' if secure else 'http') + f'://127.0.0.1:{origin.server_port}/'
+        events = http.iter_events(template, [base + '1', base + '2'],
+            time.monotonic() + 4, lambda: False, 'json', 1024, slot_factory=http._slot)
+        try:
+            assert next(events)[1] == 'started'
+            assert next(events)[1] == 'succeeded' and second.wait(1)
+            assert attempts[0]._sock is None and attempts[1]._sock is not None
+            attempts[0].interrupt()
+            finish.set()
+            assert [row[1] for row in events] == ['started', 'succeeded']
+            assert len(ports) == 2 and ports[0] == ports[1]
+        finally:
+            finish.set()
+            events.close()
+            origin.shutdown()
+            thread.join(2)

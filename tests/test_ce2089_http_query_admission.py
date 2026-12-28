@@ -1,12 +1,14 @@
 """Real bounded OS admission across callers, including abandoned IO workers."""
 import importlib.util
 from pathlib import Path
-from threading import Event, Thread, Lock
+import socket
+from threading import Event, Thread, Lock, current_thread
 import time
 import sys
 from types import SimpleNamespace
 
 import pytest
+import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'addons/script.module.bobbi.core/lib'))
 
@@ -93,3 +95,43 @@ def test_duplicate_wait_respects_caller_cancel(private_slots):
         assert len(calls)==1 and not any(row[1]=='succeeded' for row in rows)
     finally:
         release.set()
+
+
+@pytest.mark.parametrize('phase', ['dns', 'parse'])
+def test_late_non_socket_work_keeps_its_os_admission_until_exit(private_slots, monkeypatch, phase):
+    entered, cancel, resume = Event(), Event(), Event()
+    workers = []
+
+    def block(*args, **kwargs):
+        workers.append(current_thread())
+        entered.set()
+        assert resume.wait(3)
+        if phase == 'dns':
+            raise socket.gaierror()
+
+    url = 'http://fixture.invalid/held'
+    with requests.Session() as template:
+        template.trust_env = False
+        if phase == 'dns':
+            monkeypatch.setattr(socket, 'getaddrinfo', block)
+        else:
+            monkeypatch.setattr(http, '_parse', block)
+            template = SimpleNamespace(get=lambda *args, **kw: Response())
+        key = http._request_key(template, url)
+        directory = private_slots / 'http-admission'
+        events = http.iter_events(template, [url], time.monotonic() + 4, cancel.is_set, 'json', 1024)
+        try:
+            assert next(events)[1] == 'started' and entered.wait(1)
+            cancel.set()
+            assert list(events) == []
+            assert workers[0].is_alive()
+            assert http._slot(key, directory=directory) is http._DUPLICATE_IO
+        finally:
+            resume.set()
+            events.close()
+            for worker in workers:
+                worker.join(1)
+        assert not workers[0].is_alive()
+        retry = http._slot(key, directory=directory)
+        assert retry is not None and retry is not http._DUPLICATE_IO
+        retry.release()
