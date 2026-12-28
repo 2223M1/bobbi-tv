@@ -64,3 +64,17 @@ def test_page_and_busy_transitions_do_not_hold_back_or_replay_a_half_open_window
         assert entrances[0].get('reversible') == 'false'
         assert 'BobbiReduceMotion' in entrances[0].get('condition')
         assert not any((n.get('type') or (n.text or '').strip()) == 'WindowClose' for n in scope.iter('animation'))
+
+
+def test_sidebar_and_home_content_slide_together_and_reduce_motion_is_instant():
+    sidebar = ET.parse(SKIN / 'Includes.xml').find(".//control[@id='9700']")
+    content = ET.parse(SKIN / 'Includes_Home.xml').find("include[@name='HomeSidebarInset']")
+    outgoing, hidden = sidebar.findall('animation')
+    shift, still = content.findall('animation')
+    slide = outgoing.find("effect[@type='slide']")
+    for effect in (slide, shift):
+        assert (effect.get('tween'), effect.get('easing')) == ('cubic', 'out')
+    assert int(slide.get('time')) == int(shift.get('time')) > 0
+    assert int(outgoing.find("effect[@type='fade']").get('time')) <= int(slide.get('time'))
+    assert hidden.find('effect').get('time') == still.get('time') == '0'
+    assert still.get('end') == shift.get('end')
