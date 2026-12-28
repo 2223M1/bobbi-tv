@@ -6,9 +6,10 @@ from threading import Event, Thread, enumerate as threads
 from types import SimpleNamespace
 
 import pytest
+import requests
 
 from test_bobbi_torrent_adapter import (Clock, FakeOwner, Session, Response, HASH, FILE,
-                                       RID, config, status, _mkv_duration_header)
+                                       RID, config, status, request, _mkv_duration_header)
 from bobbi_torrent.backend import Backend, BackendError
 from bobbi_torrent.opening import MIB, GIB, EXTRA_SECONDS, extra_prefix, ranges
 from bobbi_torrent.owner import Owner
@@ -106,6 +107,52 @@ def test_no_seed_preload_can_be_declined_early_without_a_second_preload():
     (at, detail), = prompts
     assert at == 15 and detail['wait_reason'] == 'stalled'
     assert not detail.get('ranges') and sum('/stream?' in call[1] for call in control.calls) == 1
+
+
+@pytest.mark.parametrize('stage', ['headers', 'body'])
+def test_back_interrupts_direct_torrent_download_before_add(stage):
+    blocked, disconnected = Event(), Event()
+
+    class Endpoint(BaseHTTPRequestHandler):
+        def log_message(self, *_): pass
+
+        def do_GET(self):
+            if stage == 'body':
+                self.send_response(200)
+                self.send_header('Content-Length', '65536')
+                self.end_headers()
+                self.wfile.write(b'd')
+                time.sleep(.08)
+            blocked.set()
+            self.connection.settimeout(2)
+            try:
+                if not self.connection.recv(1):
+                    disconnected.set()
+            except ConnectionResetError:
+                disconnected.set()
+            except TimeoutError:
+                pass
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), Endpoint) as server, requests.Session() as download:
+        service = Thread(target=server.serve_forever, kwargs={'poll_interval': .01})
+        service.start()
+        backend = SimpleNamespace(ready=lambda check: check(), add=lambda *_: pytest.fail('late add'))
+        owner = FakeOwner(Clock())
+        def active():
+            if blocked.is_set():
+                raise BackendError('TORRENT_CANCELLED', 'cancelled')
+        owner.active = active
+        try:
+            selected = request(action='play_url', url=f'http://127.0.0.1:{server.server_port}/fixture.torrent')
+            began = time.monotonic()
+            with pytest.raises(BackendError, match='TORRENT_CANCELLED') as failure:
+                Resolver(backend, owner, download).resolve(selected)
+            assert time.monotonic() - began < 1.5 and disconnected.wait(.5)
+            assert failure.value.diagnostic['stage'] == 'download'
+            assert not any(t.name == 'bobbi-control-io' for t in threads())
+        finally:
+            server.shutdown()
+            service.join()
 
 
 @pytest.mark.parametrize('mode', ['stall', 'moving', 'decline', 'superseded'])

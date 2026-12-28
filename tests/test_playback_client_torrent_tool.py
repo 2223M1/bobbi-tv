@@ -185,7 +185,7 @@ def test_real_stock_player_runs_controlled_bt_and_preserves_the_manual_file(surf
     assert sorted(surface.closed) == ['backend', 'download']
 
 
-@pytest.mark.parametrize('interrupt', [False, True])
+@pytest.mark.parametrize('interrupt', [False, True, 'sources', 'cancel'])
 def test_progressive_tv_picker_keeps_adapter_request_without_helper_pairing(surface, monkeypatch, interrupt):
     """Exercise the real manual window, inline stock resolver and resident reservation."""
     import importlib
@@ -212,7 +212,7 @@ def test_progressive_tv_picker_keeps_adapter_request_without_helper_pairing(surf
     monkeypatch.setattr(picker,'call',call)
     def progress():
         return SimpleNamespace(create=lambda *a: events.append('show'), update=lambda *a: None,
-            iscanceled=lambda:interrupt, close=lambda: events.append('close'))
+            iscanceled=lambda:interrupt is True, close=lambda: events.append('close'))
     monkeypatch.setattr(sys.modules['xbmcgui'], 'DialogProgress', progress)
     win = SimpleNamespace(_selection_locked=False, item_information={'title':'Fixture', 'mode':'tv',
         'tv_data':{'season':1,'episode':2}}, position=1, close=lambda:None, setProperty=lambda *a: None,
@@ -220,12 +220,19 @@ def test_progressive_tv_picker_keeps_adapter_request_without_helper_pairing(surf
         source_session=SimpleNamespace(reopen=lambda:events.append('retry'),cancel=lambda:None),
         source_pump=SimpleNamespace(cancel=lambda:None))
     win._run_progressive_window=lambda: picker.queue_selected(win,item) if not events else None
-    if interrupt:
+    if interrupt is True:
         # A stop request can arrive while the backend is reading its first metadata.
         monkeypatch.setattr(entry.Resolver,'resolve',lambda self,req:self.owner.active())
-    assert picker.manual_modal(win, None) is not interrupt
-    assert events==(['show','close','retry'] if interrupt else ['show','close'])
+    elif interrupt:
+        answer = 2 if interrupt == 'cancel' else 0
+        monkeypatch.setattr(sys.modules['xbmcgui'], 'Dialog',
+                            lambda: SimpleNamespace(yesnocustom=lambda *a, **kw: answer), raising=False)
+        monkeypatch.setattr(entry.Resolver, 'resolve',
+                            lambda self, req: self.owner.wait_for_buffer({'wait_reason': 'deadline'}))
+    assert picker.manual_modal(win, None) is (not interrupt)
+    assert events == (['show','close','retry'] if interrupt in (True, 'sources') else ['show','close'])
     assert surface.operations.count('torrent_reserve') == 1
+    assert surface.operations.count('cancel') == int(bool(interrupt))
     assert surface.operations.count('register') == len(surface.opened) == int(not interrupt)
     if not interrupt:
         assert surface.opened[0][2].path == surface.url

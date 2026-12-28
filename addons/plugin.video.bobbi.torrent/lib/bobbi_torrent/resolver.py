@@ -306,13 +306,26 @@ class Resolver:
             if request['action'] == 'play_magnet':
                 info_hash, magnet = magnet_hash(locator), locator
             else:
-                raw, info_hash, magnet = resolve_http(locator, self.session.get, owner.active,
-                    self.clock, self.clock() + DOWNLOAD_SECONDS)
+                from .http_io import RequestIO
+                deadline = self.clock() + DOWNLOAD_SECONDS
+
+                def check_download():
+                    owner.active()
+                    if self.clock() >= deadline:
+                        raise TimeoutError('TORRENT_DOWNLOAD_TIMEOUT')
+
+                # The resolver owns this session. Interrupt stalled headers
+                # and bodies without touching the control or media sockets.
+                with RequestIO(self.session, check_download):
+                    raw, info_hash, magnet = resolve_http(locator, self.session.get, check_download,
+                        self.clock, deadline)
         except BackendError:
             raise
         except TimeoutError:
+            owner.active()
             raise BackendError('TORRENT_DOWNLOAD_TIMEOUT', 'torrent_download_timeout') from None
         except Exception:
+            owner.active()
             raise BackendError('TORRENT_DOWNLOAD_FAILED', 'torrent_download_failed') from None
         if expected is not None and info_hash != expected['source_info_hash']:
             raise BackendError('TORRENT_EXPECTED_FILE_MISMATCH', 'source_identity_mismatch')
