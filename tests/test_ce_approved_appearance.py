@@ -38,6 +38,7 @@ def test_critical_layout_and_typography_contracts():
     assert snapshot.validate_font_hierarchy(ROOT) == []
     assert snapshot.validate_motion(ROOT) == []
     assert snapshot.validate_ui_sounds(ROOT) == []
+    assert snapshot.validate_sound_choices(ROOT) == []
 
 
 @pytest.fixture
@@ -121,6 +122,36 @@ def test_ui_sound_actions_require_decodable_non_silent_resources(tmp_path):
     errors = snapshot.validate_ui_sounds(tmp_path)
     for missing in ('previousmenu', 'outside.wav', 'navigate.wav', 'slider.wav'):
         assert any(missing in error for error in errors)
+
+
+def test_sound_choices_cannot_run_from_window_entry_focus_or_preset_arguments(xml_tree):
+    ET.SubElement(xml_tree('Home.xml'), 'onload').text = 'RunScript(script.bobbi.setup, ui_sound_theme)'
+    settings = xml_tree('Settings.xml')
+    volume = settings.find(".//control[@id='9010']/content/item[label='$ADDON[script.bobbi.setup 32099]']")
+    ET.SubElement(volume, 'onfocus').text = volume.findtext('onclick')
+    volume.find('onclick').text = 'RunScript(script.bobbi.setup,ui_sound_volume,100)'
+    errors = snapshot.validate_sound_choices()
+    assert len([error for error in errors if 'explicit Settings click' in error]) == 3
+    assert any('reachable ui_sound_volume' in error for error in errors)
+
+
+def test_sound_restore_and_accept_buttons_require_distinct_localized_copy(monkeypatch):
+    original = Path.read_text
+
+    def identical_translation(path, *args, **kwargs):
+        if path.name == 'strings.po' and 'resource.language.zh_cn' in path.parts:
+            return ''.join(f'msgctxt "#{i}"\nmsgid "choice {i}"\nmsgstr "同意"\n' for i in range(32117, 32126))
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'read_text', identical_translation)
+    assert any('zh_cn: provide distinct choices' in error for error in snapshot.validate_sound_choices())
+
+
+def test_gain_bar_cannot_have_a_fixed_minimum_fill(xml_tree):
+    panel = snapshot._parse_xml(ROOT / snapshot.PLUGIN_SKIN_DIRS[2] / 'ui-sound-volume.xml')
+    progress = panel.find(".//control[@id='6103']")
+    ET.SubElement(progress, 'lefttexture').text = progress.findtext('midtexture')
+    assert any('zero fill at mute' in error for error in snapshot.validate_sound_choices())
 
 
 def test_glass_bobilg_crc8_and_optin_gating():
@@ -227,7 +258,7 @@ def test_bobilg_decoder_rejects_corrupted_crc():
         snapshot.decode_bobilg_png(b'not-a-png', 'bad.png')
 
 
-def test_xml_whitespace_and_comments_do_not_trigger_artwork_manifest_drift(tmp_path):
+def test_xml_whitespace_and_comments_do_not_trigger_artwork_manifest_drift(tmp_path, capsys):
     for rel in snapshot.ASSET_PATHS:
         (tmp_path / rel).mkdir(parents=True)
     png = tmp_path / snapshot.ASSET_PATHS[0] / 'pill.png'
@@ -239,6 +270,7 @@ def test_xml_whitespace_and_comments_do_not_trigger_artwork_manifest_drift(tmp_p
     args = ['--root', str(tmp_path), '--snapshot', str(target), '--assets-only']
     assert snapshot.main(args + ['--record']) == 0
     assert snapshot.main(args) == 0
+    assert 'Semantic contracts passed' not in capsys.readouterr().out
     # Reformatting XML must NEVER break the PNG artwork manifest.
     xml.write_text('<window>\n  <!-- reformatted -->\n</window>\n', encoding='utf-8')
     assert snapshot.main(args) == 0

@@ -452,31 +452,39 @@ class Review:
             row = {}
         stock, bobbi = 'resource.uisounds.kodi', 'resource.uisounds.bobbi-modern'
         before, selected = row.get('before'), row.get('selected')
-        leaving = row.get('before_exit', selected)
+        leaving, accepted = row.get('before_exit'), row.get('accepted')
         if 'profile_id' in row and row['profile_id'] != self.result['identity'].get('profile_id'):
             self.failures.append('sound.profile')
         mode, gain = row.get('mode'), row.get('gain')
-        known = (count(mode) and count(gain) and gain <= 100 and type(row.get('skin_kept')) is bool
+        known = (count(mode) and mode in (0, 1, 2) and count(gain) and gain <= 100 and type(row.get('skin_kept')) is bool
                  and type(row.get('consent')) is bool)
         eligible = (known and before == stock and row['consent'] and mode > 0 and gain > 0 and row['skin_kept'])
         if not known:
             self.incomplete.append('sound.preference')
-        restored = None
-        if not isinstance(leaving, str) or not all(isinstance(row.get(key), str)
-                                                  for key in ('before', 'selected', 'readback', 'after')):
-            self.incomplete.append('sound.selection_and_restore')
+        if eligible and accepted is False:
+            self.failures.append('sound.setter_rejected')
+        elif eligible and accepted is not True:
+            self.incomplete.append('sound.setter')
+        selected_ok = eligible and accepted is True and selected == row.get('readback') == bobbi
+        if not all(isinstance(row.get(key), str) for key in ('before', 'selected', 'readback')):
+            self.incomplete.append('sound.selection')
         else:
-            if selected != before and (before != stock or row.get('consent') is False or mode == 0 or gain == 0
+            if selected != before and (before != stock or row.get('consent') is False or mode not in (1, 2) or gain == 0
                                        or row.get('skin_kept') is False):
                 self.failures.append('sound.override')
             if selected != row['readback'] or (eligible and selected != bobbi):
                 self.failures.append('sound.selection_or_readback')
-            restore = before if leaving == selected else leaving
-            restored = restore == row['after']
-            if not restored:
-                self.failures.append('sound.exit')
             if not eligible:
                 self.incomplete.append('sound.opt_in_unobserved')
+        restored = None
+        if not isinstance(leaving, str) or not isinstance(row.get('after'), str):
+            self.incomplete.append('sound.exit')
+        else:
+            # A pre-existing theme, unconfirmed write or subsequent manual choice grants no restore right.
+            expected = before if selected_ok and leaving == selected else leaving
+            restored = expected == row['after']
+            if not restored:
+                self.failures.append('sound.exit')
         if row.get('loaded') is False and eligible:
             self.failures.append('sound.load')
         elif row.get('loaded') is not True:
@@ -488,9 +496,9 @@ class Review:
                 self.failures.append('sound.heard.' + key)
             elif value is not True or not eligible:
                 self.external.append('sound.heard.' + key)
-        selected_ok = eligible and selected == row.get('readback') == bobbi
+        loaded = row.get('loaded') if type(row.get('loaded')) is bool else None
         self.result['sound'] = dict(eligible=eligible, selected_and_read_back=selected_ok,
-                                    exit_matches=restored, loaded=row.get('loaded') is True)
+                                    exit_matches=restored, loaded=loaded)
 
     def recall(self):
         measured, summaries = set(), []

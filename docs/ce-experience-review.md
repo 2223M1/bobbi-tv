@@ -25,5 +25,5 @@
 ## 需要单独取证的功能
 
 * `glass` 每行填 `{"scene":"source","window_id":12001,"draw_window_id":12001,"slot":3,"draws":1,"swaps":1,"probe_ms":300,"mode":"live"}`。对 `source`、`add_source`、`progress` 各采一条。两个计数均限本次新窗口探测开始后的同窗增量，分别为 Slot 3 实绘和含该实绘的成功交换。4 秒内未确认时保留 `classic` 记录，不能据此确认实时折射。
-* `sound` 为对象，`before`、`selected`、`readback`、`after` 表示同档进入前、选择写入、回读、退出后四个完整主题 ID。另填切换前的 Kodi 界面音效模式 `mode`（整数）、音量 `gain`（0 至 100 的整数）及确认保留皮肤 `skin_kept`（布尔值）。`consent`、`loaded` 填实际观测的布尔值。用原厂默认且音效开启的隔离档，先确认选择再测退出恢复。若退出前用户又改了主题，填 `before_exit`，应保留其选择。未获授权听验时省略 `heard`，否则按 `{"move":true,"select":true,"back":true,"slider":true}` 记录。回读、加载和实响分别判定。
+* `sound` 为对象，`before`、`selected`、`readback`、`before_exit`、`after` 表示同档进入前、选择写入、回读、退出前和退出后的完整主题 ID。另填切换前的 Kodi 界面音效模式 `mode`（整数）、音量 `gain`（0 至 100 的整数）及确认保留皮肤 `skin_kept`（布尔值）。`consent`、`accepted`、`loaded` 分别填写用户同意、Kodi 接受写入、已加载主题的布尔值。用原厂默认且音效开启的隔离档，先确认选择再测退出恢复。只有 Kodi 接受写入、回读匹配且退出前仍等于本次写值时才恢复原值。用户后改的主题必须保留。未获授权听验时省略 `heard`，否则按 `{"move":true,"select":true,"back":true,"slider":true}` 记录。回读、加载和实响分别判定。
 * `recall` 每行填 `{"kind":"fixture","available":80,"valid_unique":50,"wrong":0,"healthy":true}`。固定响应提供至少 80 条合法片源时，按实际核实的去重结果验收，最低 50 条，错片为零。公网用 `public`，健康未知时省略 `healthy`。外部供给未确认时不认定已达标。公网结果不能补足固定响应。

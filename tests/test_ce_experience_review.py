@@ -54,7 +54,8 @@ def record(tmp_path):
                 actions=[action(p, c, i) for p in gate.PATHS for c in ('cold', 'warm') for i in range(20)],
                 glass=[dict(scene=s, window_id=i, draw_window_id=i, slot=3, draws=2, swaps=1,
                             probe_ms=4000, mode='live') for i, s in enumerate(gate.DIALOGS, start=10000)],
-                sound=dict(before=STOCK, selected=BOBBI, readback=BOBBI, after=STOCK, mode=1, gain=43,
+                sound=dict(before=STOCK, selected=BOBBI, readback=BOBBI, before_exit=BOBBI, after=STOCK,
+                           mode=1, gain=43, accepted=True,
                            consent=True, loaded=True, skin_kept=True, heard=dict(move=True, select=True, back=True, slider=True)),
                 recall=[dict(kind=k, available=80, valid_unique=50, wrong=0, healthy=True) for k in ('fixture', 'public')])
 
@@ -215,7 +216,7 @@ def test_sound_theme_override_is_forbidden_even_if_temporarily_loaded(tmp_path, 
     row.update(change)
     row['after'] = row['before']
     assert 'sound.override' in gate.review(record, tmp_path)['failures']
-    row['selected'] = row['readback'] = row['before']
+    row['selected'] = row['readback'] = row['before_exit'] = row['before']
     report = gate.review(record, tmp_path)
     assert report['failures'] == [] and 'sound.opt_in_unobserved' in report['incomplete']
 
@@ -229,6 +230,17 @@ def test_sound_readback_and_owned_exit_preserve_an_intervening_user_choice(tmp_p
     row['loaded'] = False
     row['heard']['slider'] = False
     assert set(gate.review(record, tmp_path)['failures']) == {'sound.load', 'sound.heard.slider'}
+
+
+def test_failed_or_missing_kodi_setter_receipt_does_not_authorize_reversion(tmp_path, record):
+    row = record['sound']
+    row['accepted'] = False
+    assert set(gate.review(record, tmp_path)['failures']) == {'sound.setter_rejected', 'sound.exit'}
+    del row['accepted']
+    row['after'] = row['before_exit']
+    assert 'sound.setter' in gate.review(record, tmp_path)['incomplete']
+    del row['before_exit']
+    assert 'sound.exit' in gate.review(record, tmp_path)['incomplete']
 
 
 def test_external_supply_and_unheard_audio_cannot_be_inferred_from_install_or_fixture(tmp_path, record):

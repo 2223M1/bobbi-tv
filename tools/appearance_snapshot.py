@@ -713,6 +713,67 @@ def validate_ui_sounds(root: Path = ROOT) -> list[str]:
     return errors
 
 
+def validate_sound_choices(root: Path = ROOT) -> list[str]:
+    """The skin may offer a choice. Loading a window or focusing a row must never make it."""
+    skin = Path(root) / SKIN_REL / '1080p'
+    setup = Path(root) / 'addons/script.bobbi.setup/resources'
+    handler = Path(root) / 'addons/script.module.bobbi.platform/lib/bobbi_platform/sound_theme.py'
+    errors = []
+    choices = {'ui_sound_volume': [], 'ui_sound_theme': []}
+    command = re.compile(r'RunScript\(\s*script\.bobbi\.setup\s*,\s*(ui_sound_theme|ui_sound_volume)\s*(,.*?)?\)', re.I)
+    for folder in (skin, *(Path(root) / rel for rel in PLUGIN_SKIN_DIRS)):
+        for path in sorted(folder.glob('*.xml')):
+            doc = _parse_xml(path)
+            items = doc.findall(".//control[@id='9010']/content/item") if path == skin / 'Settings.xml' else []
+            clicks = {node: item for item in items for node in item.findall('onclick')}
+            for node in doc.iter():
+                if not node.tag.startswith('on'):
+                    continue
+                call = command.fullmatch((node.text or '').strip())
+                if call is None:
+                    continue
+                name = call[1].lower()
+                if node not in clicks or call[2]:
+                    errors.append(f'{path.name}: {name} requires an explicit Settings click without preset arguments')
+                else:
+                    choices[name].append(clicks[node])
+
+    # CE2261 and a full sound-theme rollback have just the volume dialog.
+    # Reject a partial rollout even when the new Settings row itself is missing.
+    locales = {}
+    for lang in ('en_gb', 'zh_cn'):
+        path = setup / f'language/resource.language.{lang}/strings.po'
+        raw = path.read_text(encoding='utf-8')
+        locales[lang] = {int(key): (translated if lang == 'zh_cn' else original).strip()
+                         for key, original, translated in re.findall(
+                             r'^msgctxt\s+"#(321\d\d)"\s+msgid\s+"([^"]*)"\s+msgstr\s+"([^"]*)"', raw, re.M)}
+    theme_ids = set(range(32117, 32126))
+    theme = handler.is_file() or bool(choices['ui_sound_theme']) or any(theme_ids.intersection(v) for v in locales.values())
+    actions = {'ui_sound_volume': 32099}
+    if theme:
+        actions['ui_sound_theme'] = 32117
+        if not handler.is_file():
+            errors.append('Missing sound theme handler for the interactive choice')
+        for lang, labels in locales.items():
+            if (not all(labels.get(key) for key in theme_ids) or labels.get(32119) == labels.get(32120)
+                    or labels.get(32124) == labels.get(32125)):
+                errors.append(f'{lang}: provide distinct choices to keep, select and restore UI sounds')
+
+    for name, code in actions.items():
+        items = choices[name]
+        if (len(items) != 1 or items[0].findtext('label') != f'$ADDON[script.bobbi.setup {code}]'
+                or items[0].findtext('visible') != 'String.IsEqual(Container(9000).ListItem.Property(cat),language_display)'):
+            errors.append(f'Settings.xml: expected one labelled and reachable {name} option')
+    panel = _parse_xml(setup / 'skins/Default/1080i/ui-sound-volume.xml')
+    progress = panel.find(".//control[@id='6103'][@type='progress']")
+    if (progress is None or progress.findtext('width') != panel.findtext(".//control[@id='6101']/width")
+            or progress.findtext('texturebg') != progress.findtext('midtexture') or not progress.findtext('midtexture')
+            or any(progress.findtext(side) for side in ('lefttexture', 'righttexture'))
+            or ((theme or progress.find('reveal') is not None) and progress.findtext('reveal') != 'true')):
+        errors.append('ui-sound-volume.xml: reveal the full track with zero fill at mute')
+    return errors
+
+
 def validate_glass_tags_and_optin(root: Path = ROOT) -> list[str]:
     """Validate every BOBILG 16x4 LSB PNG CRC-8, shared dialog textures and BobbiGlassEnabled gating."""
     root = Path(root)
@@ -823,6 +884,7 @@ def validate_semantics(root: Path = ROOT) -> list[str]:
     errors.extend(validate_font_hierarchy(root))
     errors.extend(validate_motion(root))
     errors.extend(validate_ui_sounds(root))
+    errors.extend(validate_sound_choices(root))
     errors.extend(validate_glass_tags_and_optin(root))
     errors.extend(validate_bilingual_localization(root))
     return errors
@@ -860,7 +922,9 @@ def main(argv: list[str] | None = None) -> int:
         failed = True
     if failed:
         return 1
-    print('Semantic contracts passed and', len(actual), 'PNG artwork assets match')
+    if not args.assets_only:
+        print('Semantic contracts passed')
+    print(len(actual), 'PNG artwork assets match')
     return 0
 
 
