@@ -188,13 +188,16 @@ def test_real_stock_player_runs_controlled_bt_and_preserves_the_manual_file(surf
 @pytest.mark.parametrize('interrupt', [False, True, 'sources', 'cancel'])
 def test_progressive_tv_picker_keeps_adapter_request_without_helper_pairing(surface, monkeypatch, interrupt):
     """Exercise the real manual window, inline stock resolver and resident reservation."""
-    import importlib
     monkeypatch.syspath_prepend(str(ROOT/'addons/plugin.video.bobbi'))
     monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(get_addon_handle=lambda: 7))
     monkeypatch.setitem(sys.modules, 'lib.clients.owned_sources', SimpleNamespace(OwnedFile=type('OwnedFile',(),{}), play_selected=None))
     monkeypatch.setitem(sys.modules, 'lib.clients.catalog_providers', SimpleNamespace(provider_for=lambda src: None))
     monkeypatch.setitem(sys.modules, 'lib.utils.player.next_source_picker', SimpleNamespace(watch_submission=lambda *args: None))
-    picker = importlib.import_module('lib.portable')
+    # The pasted-magnet tests import this module with their own xbmcgui.
+    # Capture the current product fixture exactly once, like a stock invocation.
+    spec = importlib.util.spec_from_file_location('stock_torrent_picker', ROOT/'addons/plugin.video.bobbi/lib/portable.py')
+    picker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(picker)
     monkeypatch.setattr(picker, 'local_client', lambda: pytest.fail('Configured BT must not require a helper'))
     monkeypatch.setattr(picker, 'uuid4', lambda: SimpleNamespace(hex=RID))
     item = SimpleNamespace(type='Torrent', guid='provider:one', title='Fixture S01E02', url=MAGNET, infoHash=HASH, debridType='')
