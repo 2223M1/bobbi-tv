@@ -21,6 +21,17 @@ def current_span(detail):
     return spans.get('reserve') or spans.get('extra') or spans.get('tail') or spans.get('head') or {}
 
 
+def progress_percent(detail, received, target):
+    """Monotonic phase progress even if a slow file needs another range."""
+    spans = detail.get('ranges', {})
+    for stage, start, width in (('reserve', 75, 25), ('extra', 50, 25)):
+        if stage in spans:
+            done = spans[stage]['bytes']
+            size = target - received + done
+            return start + min(width - 1, width * done // max(1, size))
+    return min(50, 50 * received // max(1, target))
+
+
 def ranges(length, chunk):
     # Kodi FileCache::Seek clamps a near-EOF seek to fileSize - chunkSize.
     tail = max(MIB, chunk) if type(chunk) is int and 0 < chunk <= 4 * MIB else 2 * MIB

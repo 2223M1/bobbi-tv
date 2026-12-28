@@ -451,7 +451,7 @@ class Resolver:
 
     def _wait_opening(self, opening, info_hash, file, deadline, prefer_ready):
         from bobbi_core.torrent_startup import continued_buffer_seconds
-        from .opening import STALL_MS, current_span
+        from .opening import STALL_MS, current_span, progress_percent
         backend, owner = self.backend, self.owner
         extended = False
         # The file list was just checked. Slow reads keep the ordinary control
@@ -494,7 +494,7 @@ class Resolver:
                         owner.active()
                         resume.set()
                 poll = self.clock() + 3
-            visible_percent = max(visible_percent, min(99, int(100 * received / target)))
+            visible_percent = max(visible_percent, progress_percent(self.buffer_snapshot, received, target))
             owner.progress('buffering', visible_percent)
             opening.wait(min(.4, max(0, deadline - self.clock())))
 

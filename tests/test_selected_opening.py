@@ -417,3 +417,41 @@ def test_blocked_io_joins_and_optional_timeout_cannot_override_identity(monkeypa
             backend.close()
             server.shutdown()
             service.join()
+
+
+def test_growing_reserve_shows_progress_instead_of_freezing_at_99_percent():
+    from bobbi_torrent.opening import progress_percent
+    spans = {}
+    detail = {'ranges': spans}
+    assert progress_percent(detail, MIB, 2*MIB) == 25
+    spans['extra'] = {'bytes': 2*MIB}
+    assert progress_percent(detail, 4*MIB, 6*MIB) == 62
+    spans['reserve'] = {'bytes': 0}
+    assert progress_percent(detail, 6*MIB, 46*MIB) == 75
+    spans['reserve']['bytes'] = 20*MIB
+    assert progress_percent(detail, 26*MIB, 46*MIB) == 87
+    spans['reserve']['bytes'] = 40*MIB
+    assert progress_percent(detail, 46*MIB, 46*MIB) == 99
+
+
+def test_capacity_check_requires_persistent_shortfall_and_a_known_duration():
+    from bobbi_torrent.opening import reserve_end
+    def timed(rate):
+        return SimpleNamespace(start=0, finished=10, received=rate*10, delivery_rate=lambda: rate)
+    slow = {key:timed(120000) for key in ('head', 'tail', 'extra')}
+    assert reserve_end(800*MIB, 1400, slow, 750*MIB) == 64*MIB
+    assert reserve_end(800*MIB, 1400, slow, 55*MIB) == 55*MIB
+    assert not reserve_end(800*MIB, None, slow, 750*MIB)
+    for key in slow:
+        assert not reserve_end(800*MIB, 1400, dict(slow, **{key:timed(MIB)}), 750*MIB)
+
+
+def test_cancelling_a_reserve_without_authorizing_more_time_closes_the_reader():
+    clock = Clock()
+    opened, reader = make_opening(clock, 324083158, 99255)
+    with opened:
+        assert reader.started.wait(2)
+        assert not opened.done.wait(.15)
+        assert 'reserve' in opened.detail()['ranges']
+    assert reader.closed and not opened.thread.is_alive()
+    assert opened.error.code == 'TORRENT_CANCELLED'
