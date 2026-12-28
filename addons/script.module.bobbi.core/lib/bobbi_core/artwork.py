@@ -11,7 +11,7 @@ _presentation = ContextVar('bobbi_artwork_presentation', default=None)
 
 
 @contextmanager
-def image_batch(root=None, is_current=None):
+def image_batch(root=None, is_current=None, *, public_shelf=False):
     """Share one lazy endpoint snapshot during synchronous page/card projection.
 
     No HTTP, worker lifetime or cross-page cache belongs in this scope. Nested
@@ -20,7 +20,7 @@ def image_batch(root=None, is_current=None):
     if _presentation.get() is not None:
         yield
         return
-    token = _presentation.set(dict(root=root, is_current=is_current, revoked=False))
+    token = _presentation.set(dict(root=root, is_current=is_current, revoked=False, public_shelf=public_shelf))
     try:
         yield
     finally:
@@ -30,6 +30,49 @@ def image_batch(root=None, is_current=None):
 def image_batch_active():
     """Composition can reuse a page's captured root without recapturing it."""
     return _presentation.get() is not None
+
+
+def cache_path(directory, path):
+    from hashlib import sha256
+    return directory / (sha256(path.encode()).hexdigest() + '.' + path.rsplit('.', 1)[1])
+
+
+def image_kind(start, end, length):
+    if start.startswith(b'\xff\xd8\xff') and end.endswith(b'\xff\xd9'):
+        return 'image/jpeg'
+    if start.startswith(b'\x89PNG\r\n\x1a\n') and end.endswith(b'IEND\xaeB`\x82'):
+        return 'image/png'
+    if (length >= 12 and start[:4] == b'RIFF' and start[8:12] == b'WEBP'
+            and int.from_bytes(start[4:8], 'little') + 8 == length):
+        return 'image/webp'
+    return None
+
+
+def cached_public_file(directory, owner, path, limit=8 * 1024 * 1024, *, verify=False):
+    """One exact public image. Never follow a replaced directory, link or alias."""
+    if not isinstance(path, str) or not ART.fullmatch(path):
+        return None
+    try:
+        if not stat.S_ISDIR(owner.st_mode) or not os.path.samestat(owner, directory.lstat()):
+            return None
+        target = cache_path(directory, path)
+        info = target.lstat()
+        if (stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and 0 < info.st_size <= limit
+                and target.resolve(strict=True) == target.absolute()):
+            if verify:
+                # Preserve the listener's format check without loading the
+                # whole image or importing its HTTP stack in a directory.
+                with target.open('rb', buffering=0) as stream:
+                    if not os.path.samestat(info, os.fstat(stream.fileno())):
+                        return None
+                    start = stream.read(12)
+                    stream.seek(max(0, info.st_size - 8))
+                    if not image_kind(start, stream.read(8), info.st_size):
+                        return None
+            return target
+    except (OSError, RuntimeError):
+        pass
+    return None
 
 
 def _endpoint(root):
@@ -57,6 +100,18 @@ def _presentation_endpoint(root):
         return None
     if 'endpoint' not in snapshot:
         snapshot['endpoint'] = _endpoint(snapshot['root'])
+        # Kodi's Home startup timer can release the shelves before the image
+        # listener registers. A persisted endpoint is not a live listener.
+        if (snapshot['public_shelf'] and not snapshot['endpoint']
+                and snapshot['is_current'] is not None and snapshot['root']):
+            from pathlib import Path
+            base = Path(snapshot['root'])
+            if base.is_absolute() and not os.path.lexists(base / 'image-runtime.json'):
+                directory = base / 'images'
+                try:
+                    snapshot['files'] = directory, directory.lstat()
+                except OSError:
+                    pass
     return snapshot['endpoint']
 
 
@@ -145,6 +200,12 @@ def poster_art(poster, backdrop=''):
     if paths:
         endpoint = _presentation_endpoint(None)
         art.update((key, _url(path, endpoint)) for key, path in paths.items())
+        snapshot = _presentation.get() if not endpoint else None
+        if snapshot and not snapshot['revoked'] and 'files' in snapshot:
+            for key, path in paths.items():
+                cached = cached_public_file(*snapshot['files'], path, verify=True)
+                if cached:
+                    art[key] = str(cached)
     if 'thumb' in art:
         art['icon'] = art['thumb']
     return art

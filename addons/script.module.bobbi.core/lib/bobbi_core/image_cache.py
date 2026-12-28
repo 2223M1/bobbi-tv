@@ -3,7 +3,6 @@
 No API key, cloud credential, arbitrary URL relay, or GUI-thread download.
 The read-only image server is separate from authenticated player control.
 """
-import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
@@ -14,13 +13,12 @@ import re
 import secrets
 import socket
 from socketserver import ThreadingMixIn
-import stat
 import tempfile
 from threading import BoundedSemaphore, Event, Lock, Thread
 import time
 from weakref import WeakSet
 
-from bobbi_core.artwork import ART, _configuration, image_path, image_url
+from bobbi_core.artwork import ART, _configuration, cache_path, cached_public_file, image_kind, image_path, image_url
 from bobbi_core.metadata_transport import fetch, MetadataError, MAX_BYTES
 
 CACHE_NAME = re.compile(r'[a-f0-9]{64}\.(?:jpg|jpeg|png|webp)')
@@ -39,14 +37,10 @@ def visible_images_busy():
 
 
 def media_type(raw):
-    if raw.startswith(b'\xff\xd8\xff') and raw.endswith(b'\xff\xd9'):
-        return 'image/jpeg'
-    if raw.startswith(b'\x89PNG\r\n\x1a\n') and raw.endswith(b'IEND\xaeB`\x82'):
-        return 'image/png'
-    if (len(raw) >= 12 and raw[:4] == b'RIFF' and raw[8:12] == b'WEBP'
-            and int.from_bytes(raw[4:8], 'little') + 8 == len(raw)):
-        return 'image/webp'
-    raise MetadataError('IMAGE_FORMAT')
+    kind = image_kind(raw[:12], raw[-8:], len(raw))
+    if not kind:
+        raise MetadataError('IMAGE_FORMAT')
+    return kind
 
 
 class _Flight:
@@ -77,24 +71,14 @@ class ImageCache:
             return bool(self.inflight) or time.monotonic() - self.last_activity < 1
 
     def _file(self, path):
-        return self.root / (hashlib.sha256(path.encode()).hexdigest() + '.' + path.rsplit('.', 1)[1])
+        return cache_path(self.root, path)
 
     def cached_file(self, path):
         """Optional public art for a local view. Eviction may still win before Kodi opens it."""
-        if self.stopped.is_set() or not isinstance(path, str) or not ART.fullmatch(path):
+        if self.stopped.is_set():
             return None
-        try:
-            if not os.path.samestat(self._root_info, self.root.lstat()):
-                return None
-            target = self._file(path)
-            info = target.lstat()
-            if (stat.S_ISREG(info.st_mode) and info.st_nlink == 1
-                    and 0 < info.st_size <= min(self.max_bytes, MAX_BYTES)
-                    and target.resolve(strict=True) == target.absolute() and not self.stopped.is_set()):
-                return target
-        except (OSError, RuntimeError):
-            pass  # Missing, replaced or inaccessible files leave the text intact.
-        return None
+        target = cached_public_file(self.root, self._root_info, path, min(self.max_bytes, MAX_BYTES))
+        return None if self.stopped.is_set() else target
 
     def _cached(self, target):
         try:

@@ -790,7 +790,8 @@ def _render_directory(data, item_builder, category_label, content_type, next_act
              for row in records)
     with catalog_page(works):
         directory_items = []
-        with image_batch():
+        public_shelf = page == 1 and rail in ('popular_tv', 'popular_movies', 'current_anime', 'anime_movies')
+        with image_batch(public_shelf):
             for result in records:
                 if listing.cancelled():
                     listing.finish()

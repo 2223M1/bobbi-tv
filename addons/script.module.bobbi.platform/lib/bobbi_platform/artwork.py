@@ -10,7 +10,7 @@ from .paths import ProfileBinding
 
 
 @contextmanager
-def image_batch():
+def image_batch(public_shelf=False):
     if artwork.image_batch_active():
         yield
         return
@@ -19,7 +19,7 @@ def image_batch():
         root, current = binding.root(), binding.is_current
     except (ImportError, OSError, ValueError, RuntimeError):
         root, current = None, None
-    with artwork.image_batch(root, is_current=current):
+    with artwork.image_batch(root, is_current=current, public_shelf=public_shelf):
         yield
 
 

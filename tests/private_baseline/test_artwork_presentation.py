@@ -76,6 +76,45 @@ def test_catalogue_page_reuses_endpoint_and_next_page_reloads(endpoint, monkeypa
             assert all(value.startswith('http://127.0.0.1:{}/'.format(port)) for value in item.art.values())
 
 
+def test_public_home_before_image_registration_uses_only_exact_cached_files(tmp_path, endpoint, monkeypatch):
+    import base64
+    from hashlib import sha256
+    from lib.clients.tmdb import anime_fast_catalog as catalog, frontend_metadata as front, season_cards
+    from lib.db.cached import cache
+    calls, publish = endpoint
+    (tmp_path/'image-runtime.json').replace(tmp_path/'image-endpoint.json')
+    folder = tmp_path/'images'
+    folder.mkdir()
+    raw = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aT1cAAAAASUVORK5CYII=')
+    targets = {}
+    for field, size, name in (('poster', 'w342', 'poster'), ('thumb', 'w185', 'poster'), ('fanart', 'w1280', 'backdrop')):
+        path = f'/t/p/{size}/{name}.png'
+        targets[field] = folder/(sha256(path.encode()).hexdigest() + '.png')
+        targets[field].write_bytes(raw)
+    stamps = [p.stat().st_mtime_ns for p in targets.values()]
+    monkeypatch.setattr(catalog.xbmcgui, 'ListItem', Item)
+    monkeypatch.setattr(front, '_record', lambda _: dict(refresh_after=1e20, data={}))
+    monkeypatch.setattr(cache, 'get', lambda key: None)
+    monkeypatch.setattr(front, 'flush', lambda: None)
+    monkeypatch.setattr(season_cards, 'enqueue_directory', lambda rows: None)
+    monkeypatch.setattr(season_cards, 'cached_view', lambda *_: None)
+    pages = []
+    monkeypatch.setattr(catalog.xbmcplugin, 'addDirectoryItems', lambda handle, rows: pages.append(rows))
+    data = dict(results=[dict(id=42, name='Sample', genre_ids=[18], poster_path='/poster.png',
+                             backdrop_path='/backdrop.png')], total_pages=1)
+    def render(rail):
+        catalog._render_directory(data, lambda row: catalog._generic_item(row, 'tv'), 'TV', 'tvshows',
+                                  next_action='am6b_streaming_catalog', rail=rail)
+        return pages[-1][0][1].art
+    early = render('popular_tv')
+    assert all(early[key] == str(path) for key, path in targets.items())
+    assert early['icon'] == early['thumb']
+    assert all(value.startswith('https://image.tmdb.org/') for value in render('').values())
+    publish(23456)
+    assert all(value.startswith('http://127.0.0.1:23456/') for value in render('popular_tv').values())
+    assert [p.stat().st_mtime_ns for p in targets.values()] == stamps and len(calls) == 3
+
+
 def test_generic_card_reuses_endpoint_without_changing_art_fields(endpoint, monkeypatch):
     from lib.utils.general import utils
     calls, publish = endpoint

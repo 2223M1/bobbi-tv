@@ -198,3 +198,53 @@ def test_poster_group_never_uses_the_local_endpoint_for_other_origins(endpoint):
     assert art == dict(poster='https://example.org/cover.jpg', icon='https://example.org/cover.jpg',
                        thumb='https://example.org/cover.jpg', fanart='//elsewhere/back.jpg')
     assert calls == []
+
+
+@pytest.mark.parametrize('fault', ['absent', 'wrong_size', 'truncated', 'link', 'directory', 'bad_registration'])
+def test_early_shelf_never_adopts_untrusted_cache_entries(endpoint, fault):
+    import os
+    from test_image_cache import PNG
+    root, _, _ = endpoint
+    registration = root / 'image-runtime.json'
+    registration.unlink()
+    folder = root / 'images'
+    folder.mkdir()
+    target = core_images.cache_path(folder, '/t/p/w342/a.png')
+    if fault == 'wrong_size':
+        core_images.cache_path(folder, '/t/p/w500/a.png').write_bytes(PNG)
+    elif fault == 'truncated':
+        target.write_bytes(PNG[:-4])
+    elif fault == 'link':
+        (root / 'other').write_bytes(PNG)
+        os.link(root / 'other', target)
+    elif fault == 'directory':
+        target.mkdir()
+    elif fault == 'bad_registration':
+        target.write_bytes(PNG)
+        registration.write_text('{')
+    with images.image_batch(public_shelf=True):
+        art = core_images.poster_art('/a.png', 'https://other.invalid/private.jpg')
+        assert art['poster'] == 'https://image.tmdb.org/t/p/w342/a.png'
+        assert art['fanart'] == 'https://other.invalid/private.jpg'
+
+
+def test_early_shelf_checks_only_requested_files_and_rejects_profile_aba(endpoint, monkeypatch):
+    from test_image_cache import PNG
+    root, calls, _ = endpoint
+    (root/'image-runtime.json').unlink()
+    active = [root]
+    other = root/'other'
+    for profile in (root, other):
+        folder = profile/'images'
+        folder.mkdir(parents=True)
+        core_images.cache_path(folder, '/t/p/w342/a.png').write_bytes(PNG)
+    monkeypatch.setattr(sys.modules['xbmcvfs'], 'translatePath', lambda _: str(active[0]))
+    monkeypatch.setattr('os.scandir', lambda *_: pytest.fail('no cache scan'))
+    with images.image_batch(public_shelf=True):
+        art = core_images.poster_art('/a.png')
+        assert Path(art['poster']).parent == root/'images'
+        assert art['thumb'] == 'https://image.tmdb.org/t/p/w185/a.png'
+        for profile in (other, root):
+            active[0] = profile
+            assert core_images.poster_art('/a.png')['poster'].startswith('https://image.tmdb.org/')
+    assert len(calls) == 1
