@@ -99,6 +99,26 @@ def test_unavailable_items_dim_all_visuals_without_changing_slots(name):
     assert group.find('visible') is None
 
 
+def test_pause_action_matches_icon_but_only_unavailability_needs_an_extra_hint():
+    root = document('VideoOSD.xml')
+    pause = control(root, 600).findall('content/item')[2]
+    assert pause.findtext('label') == '$VAR[PlayPauseHint]'
+    assert pause.findtext('icon') == '$VAR[PlayPauseIcon]'
+    assert pause.findtext("property[@name='hint']") == '$VAR[BobbiPauseHint]'
+    variables = document('Variables.xml')
+    action = variables.find("variable[@name='PlayPauseHint']")
+    icon = variables.find("variable[@name='PlayPauseIcon']")
+    assert [x.get('condition') for x in action] == [x.get('condition') for x in icon] == [
+        'Player.Paused | Player.Forwarding | Player.Rewinding', None]
+    assert [x.text for x in action] == ['$LOCALIZE[31705]', '$LOCALIZE[31808]']
+    reason, = variables.find("variable[@name='BobbiPauseHint']")
+    available = variables.find("variable[@name='BobbiPauseUnavailable']/value").get('condition')
+    assert reason.get('condition') == f'![{available}]' and reason.text == '$LOCALIZE[31812]'
+    assert variables.findtext("variable[@name='PlayStateRing']/value[@condition='Player.Paused']") == (
+        'bobbi/glass/pause-ring-28.png')
+    assert root.find(".//label[.='$LOCALIZE[31989]']") is not None  # Preparing a different version.
+
+
 def test_unavailable_speed_and_bookmark_tools_are_not_offered():
     root = document('custom_OptionsDialog.xml')
     speed = next(i for i in root.iter('item') if i.findtext('onclick') == 'ActivateWindow(1115)')

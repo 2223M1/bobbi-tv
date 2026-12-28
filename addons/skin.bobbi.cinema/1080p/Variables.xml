@@ -416,7 +416,7 @@
     <value condition="Control.HasFocus(710)">$INFO[Container(710).ListItem.Property(hint)]</value>
   </variable>
   <variable name="PlayPauseHint">
-    <value condition="Player.Paused">$LOCALIZE[31705]</value>
+    <value condition="Player.Paused | Player.Forwarding | Player.Rewinding">$LOCALIZE[31705]</value>
     <value>$LOCALIZE[31808]</value>
   </variable>
   <variable name="BobbiSeekUnavailable">
@@ -436,8 +436,7 @@
     <value>$LOCALIZE[31811]</value>
   </variable>
   <variable name="BobbiPauseHint">
-    <value condition="Player.PauseEnabled | Player.Forwarding | Player.Rewinding">$VAR[PlayPauseHint]</value>
-    <value>$LOCALIZE[31812]</value>
+    <value condition="![Player.PauseEnabled | Player.Forwarding | Player.Rewinding]">$LOCALIZE[31812]</value>
   </variable>
   <variable name="BobbiNextStreamPanel">
     <value condition="!String.IsEmpty(Window(Home).Property(Bobbi.OSD.NextStreamPanel))">$INFO[Window(Home).Property(Bobbi.OSD.NextStreamPanel)]</value>

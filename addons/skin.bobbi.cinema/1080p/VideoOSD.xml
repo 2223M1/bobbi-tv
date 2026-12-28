@@ -188,7 +188,7 @@
               <onclick condition="[Player.SeekEnabled] + String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">RunScript(plugin.video.bobbi,bobbi_osd=seek_back)</onclick>
             </item>
             <item>
-              <label>$LOCALIZE[31571]</label><icon>$VAR[PlayPauseIcon]</icon>
+              <label>$VAR[PlayPauseHint]</label><icon>$VAR[PlayPauseIcon]</icon>
               <property name="hint">$VAR[BobbiPauseHint]</property>
               <property name="unavailable">$VAR[BobbiPauseUnavailable]</property>
               <onclick condition="[Player.PauseEnabled | Player.Forwarding | Player.Rewinding] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">NotifyAll(bobbi.osd,BobbiTap.toggle_pause.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
