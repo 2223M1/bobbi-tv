@@ -691,15 +691,117 @@ _ADD_SOURCE = 'script.module.bobbi.platform/resources/skins/Default/1080i/source
 _PLUGIN_SKIN = 'plugin.video.bobbi/resources/skins/Default/1080i/'
 
 
-def _dialog(s, xml):
+def _dialog(s, xml, window_id=13002):
     home = s.gui.Window(10000)
     props = {'xmlfile': 'special://home/addons/' + xml}
     dialog = SimpleNamespace(getProperty=props.get, setProperty=props.__setitem__)
     sys.modules['xbmc'].getInfoLabel = lambda key: (
-        props['xmlfile'] if key == 'Window(13002).Property(xmlfile)' else 'resource.language.en_gb')
-    s.gui.Window = lambda wid: dialog if wid == 13002 else home
-    s.surface[1] = 13002
+        props['xmlfile'] if key == f'Window({window_id}).Property(xmlfile)' else 'resource.language.en_gb')
+    s.gui.Window = lambda wid: dialog if wid == window_id else home
+    s.surface[1] = window_id
     return props
+
+
+@pytest.mark.parametrize('expired', [False, True])
+def test_home_can_finish_its_interrupted_probe_after_a_long_source_selection(qualified_renderer, expired):
+    s = qualified_renderer
+    # Slow-tail prompt -> one short Home observation -> classic file selector.
+    s.surface[:] = 10000, 10100
+    s.publish(10820, glass_slots_last_frame=13)
+    assert s.tick() == 'probe'
+    s.publish(10821, glass_slots_last_frame=13)
+    assert s.tick() == 'live'
+    s.surface[1] = 9999
+    s.publish(10850, glass_slots_last_frame=5)
+    assert s.tick() == 'probe'
+    s.now += .63
+    props = _dialog(s, _PLUGIN_SKIN + 'source_select.xml', 13000)
+    s.publish(10864, glass_quads_last_frame=0, glass_slots_last_frame=0)
+    assert s.tick() == 'classic' and DRAW_MODE not in props
+    s.now += 20
+    s.publish(11918, glass_quads_last_frame=0, glass_slots_last_frame=0)
+    assert s.tick() == 'classic'
+    if expired:
+        old = s.stats.stat().st_mtime - 10
+        os.utime(s.stats, (old, old))
+    s.surface[1] = 9999
+    assert s.tick() == 'probe'
+    assert not s.properties.get(gs.PROP_LIVE_SURFACE)
+    s.publish(11948, glass_quads_last_frame=0, glass_slots_last_frame=0)
+    assert s.tick() == 'probe'
+    s.publish(11949, glass_slots_last_frame=5)
+    assert s.tick() == 'live'
+    assert s.properties[gs.PROP_LIVE_SURFACE] == str((10000, 9999))
+
+
+def test_repeated_covers_consume_one_base_probe_budget_and_never_lend_a_frame(qualified_renderer, monkeypatch):
+    s = qualified_renderer
+    s.surface[:] = 10025, 0
+    s.publish(10, glass_quads_last_frame=0)
+    assert s.tick() == 'probe'
+    for elapsed, overlay, swaps in ((2, 10138, 11), (1, 10101, 12)):
+        s.now += elapsed
+        s.surface[1] = overlay
+        s.publish(swaps, glass_slots_last_frame=8)
+        assert s.tick() == 'classic'
+        with monkeypatch.context() as patch:
+            patch.setattr(gs.glass_host, 'inspect_runtime_status',
+                          lambda **kw: pytest.fail('no active probe on the covered base'))
+            s.now += 20
+            assert s.tick() == 'classic'
+        s.surface[1] = 0
+        assert s.tick() == s.tick() == 'probe'
+        assert not s.properties.get(gs.PROP_LIVE_SURFACE)
+    # 2 + 1 + 1 visible seconds. A late success cannot rescue this visit.
+    s.now += 1
+    s.publish(13, glass_slots_last_frame=1)
+    assert s.tick() == 'classic'
+    _dialog(s, _PLUGIN_SKIN + 'source_select_direct.xml')
+    assert s.tick() == 'classic'
+    s.surface[1] = 0
+    s.publish(14, glass_slots_last_frame=1)
+    assert s.tick() == 'classic'
+
+
+def test_cover_first_seen_at_the_deadline_cannot_revive_a_failed_base(qualified_renderer):
+    s = qualified_renderer
+    s.surface[:] = 10000, 9999
+    s.publish(10, glass_quads_last_frame=0)
+    assert s.tick() == 'probe'
+    s.now += 4
+    _dialog(s, _PLUGIN_SKIN + 'source_pack_select.xml')
+    assert s.tick() == 'classic'
+    s.surface[1] = 9999
+    s.publish(11)
+    assert s.tick() == 'classic'
+    s.publish(12)
+    assert s.tick() == 'classic'
+
+
+@pytest.mark.parametrize('switch', ['preference', 'private-mode'])
+def test_disabled_revealed_base_cannot_reuse_an_interrupted_probe(qualified_renderer, switch):
+    s = qualified_renderer
+    s.surface[:] = 10000, 9999
+    s.publish(10, glass_quads_last_frame=0)
+    assert s.tick() == 'probe'
+    s.now += 3.5
+    _dialog(s, _PLUGIN_SKIN + 'source_select.xml')
+    assert s.tick() == 'classic'
+    if switch == 'preference':
+        s.requested = False
+    else:
+        (s.runtime / 'mode').write_bytes(b'0\n')
+    s.now += 20
+    s.surface[1] = 9999
+    s.publish(11, glass_slots_last_frame=8)
+    assert s.tick() == 'classic'
+    s.requested = True
+    (s.runtime / 'mode').write_bytes(b'1\n')
+    assert s.tick() == 'probe'
+    s.now += 1
+    assert s.tick() == 'probe'
+    s.publish(12, glass_slots_last_frame=5)
+    assert s.tick() == 'live'
 
 
 @pytest.mark.parametrize('overlay', [10101, 10138, 10151, 10160, 'source_select.xml',

@@ -505,6 +505,7 @@ class RendererWatch:
         self.resume_until = 0.0
         self.probe_window = None
         self.probe_blocked = False
+        self._covered_base_elapsed = None
         self._last_live_read = 0.0
         self._last_live_sig = None
         self._last_live_sample = None
@@ -575,8 +576,13 @@ class RendererWatch:
         swaps = status.get('total_swaps')
         stamp = status.get('sample')
         detail = status['detail']
+        elapsed, self._covered_base_elapsed = self._covered_base_elapsed, None
         if surface != self.probe_window or detail == 'MODE_DISABLED':
             self.probe_window, self.probe_since, self.probe_blocked = surface, None, False
+        elif elapsed is not None and not self.probe_blocked:
+            # Resume only the unused portion. No counter or sample from the
+            # previous surface survives the cover, including expired stats.
+            self.probe_since = now - elapsed
         if detail == 'MODE_DISABLED':
             self.disabled, self.resume_until = True, 0.0
         elif self.disabled and status.get('control_on'):
@@ -696,6 +702,9 @@ class RendererWatch:
                 self._clear_frame()
             now = time.monotonic()
             pre_surface = self._surface(xbmcgui)
+            if self._covered_base_elapsed is not None and (
+                    not pre_surface or pre_surface[0] != self.probe_window[0]):
+                self._covered_base_elapsed = None
             if (self._transient(pre_surface) and not self.frame
                     and self.probe_since is None and not self.probe_blocked):
                 return  # Full-screen playback and classic overlays need no polling.
@@ -721,13 +730,21 @@ class RendererWatch:
             # Reading stats can span a dialog change. Only qualify the current window.
             surface = self._surface(xbmcgui)
             if self._transient(surface) and sample['detail'] != 'MODE_DISABLED':
-                # Stop both probe pulses and keep the original deadline.
-                # Even an advancing overlay cannot prove a draw on return.
+                # Modal probes keep their original wall-clock deadline. A
+                # brief glimpse of Home between a prompt and the selector
+                # must not spend its entire probe budget hidden from view.
                 covered = bool(self.probe_window and self.probe_window[0] == surface[0])
                 if covered and self._holding_background(state, sample):
                     self.last_swaps = None
                     mode, surface = 'live', self.frame[0]
                 else:
+                    if (covered and self.probe_since is not None and not self.probe_blocked
+                            and self.probe_window[1] in (-1, 0, 9999)
+                            and _modal_window(self.probe_window) is None and _qualified(self.probe_window)):
+                        elapsed = time.monotonic() - self.probe_since
+                        if elapsed < 4:
+                            self._covered_base_elapsed = elapsed
+                            self.probe_since = None
                     status = _classic_surface(sample)
                 return
             if pre_surface != surface:
@@ -762,6 +779,7 @@ class RendererWatch:
                 self.disabled, self.resume_until = False, 0.0
                 self.probe_window = None
                 self.probe_blocked = False
+                self._covered_base_elapsed = None
             if status is not None:
                 state.publish_status(status)
             state.set_observer(observing)
