@@ -34,6 +34,15 @@ def test_generated_textures_are_manifested_once_and_shared_with_plugin_windows()
             assert manifest['materials'][name] == hashlib.sha256((ROOT/'addons'/name).read_bytes()).hexdigest()
 
 
+def test_back_during_an_empty_search_skips_only_the_exit_fade():
+    popup = ET.parse(PLUGIN_SKIN / '1080i/source_select.xml')
+    close, = [a for a in popup.findall('animation') if a.text == 'WindowClose']
+    assert close.get('time') == '120'
+    assert close.get('condition') == (
+        '!Skin.HasSetting(BobbiReduceMotion) + [Integer.IsGreater(Container(1000).NumItems,0)'
+        ' | String.IsEqual(Window().Property(source_loading),false)]')
+
+
 def test_static_pickers_keep_their_xml_and_shared_textures_without_modal_probes():
     from tools.update_glass_assets import build_manifest
 

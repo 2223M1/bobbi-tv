@@ -9,7 +9,7 @@
   <defaultcontrol always="false">1400</defaultcontrol>
   <coordinates><left>0</left><top>0</top></coordinates>
   <animation effect="fade" start="0" end="100" time="180" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowOpen</animation>
-  <animation effect="fade" start="100" end="0" time="120" tween="cubic" easing="in" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowClose</animation>
+  <animation effect="fade" start="100" end="0" time="120" tween="cubic" easing="in" condition="!Skin.HasSetting(BobbiReduceMotion) + [Integer.IsGreater(Container(1000).NumItems,0) | String.IsEqual(Window().Property(source_loading),false)]">WindowClose</animation>
   <controls>
     <!-- 1:1 on-device Smoky Slate Frosted Canvas + Whisper Atmospheric Fanart (zero giant dark modal box) -->
     <control type="image">
