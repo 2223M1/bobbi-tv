@@ -241,3 +241,66 @@ def test_missing_or_present_details_are_consumed_once(shared, monkeypatch, resul
         assert len(calls) == 1
     finally:
         pump.cancel()
+
+
+@pytest.mark.parametrize('year,collect,cancel', [
+    (1985, True, False), (1985, False, False), (2024, True, False), (1985, True, True),
+])
+def test_late_episode_identity_rechecks_reopened_picker_without_mutating_the_pick(
+        shared, monkeypatch, year, collect, cancel):
+    from lib import search_planner
+    from lib.clients.tmdb.utils import utils as tmdb
+
+    started, release = Event(), Event()
+
+    def details(*args):
+        started.set()
+        assert release.wait(3)
+        return dict(id=42, name='Frost Voyage', status='Ended', in_production=False,
+                    first_air_date='2024-01-01', last_air_date='2024-06-01', number_of_seasons=1,
+                    seasons=[dict(season_number=1, episode_count=8, air_date='2024-01-01')])
+
+    # Keep the real Stremio projection and the real completed-series filter.
+    # No later provider publishes a new card to invalidate the initial ranking.
+    monkeypatch.setattr(tmdb, 'get_tmdb_media_details', details)
+    monkeypatch.setattr(search, 'read_cached_tmdb_details', lambda *a: ({}, False))
+    monkeypatch.setattr(search, '_tv_completed_context', search_planner.tv_completed_context)
+    monkeypatch.setattr(search, '_filter_tv_completed_candidates', search_planner.filter_tv_completed_candidates)
+    monkeypatch.setattr(search, '_prepare_stremio_results', search_planner.prepare_stremio_results)
+    monkeypatch.setattr(search, '_submit_search_tasks_managed', lambda *a, **kw: None)
+    monkeypatch.setattr(search_planner, 'current_stremio_playback_capabilities', lambda: {})
+    monkeypatch.setattr(search_planner.cache, 'get', lambda *a, **kw: None)
+    title = f'Frost Voyage.{year}.S01E01.1080p.mkv'
+    preferred = search_planner.preferred_stremio_results([dict(infoHash='a'*40, title=title)])
+    session, pump = search._create_source_search({}, 'Frost Voyage', {'tmdb_id': 42}, 'tv', 'tv',
+        {'season': 1, 'episode': 1}, False, '', 'default', 'localized_first', None, False, {}, preferred)
+    arrived = Event()
+    update = session.set_metadata
+
+    def publish_metadata(metadata):
+        update(metadata)
+        arrived.set()
+
+    monkeypatch.setattr(session, 'set_metadata', publish_metadata)
+    pump.start()
+    try:
+        assert started.wait(2)
+        (key, initial), = session.snapshot()['entries']
+        chosen = session.capture(session.epoch, key, collect_siblings=collect)
+        if cancel:
+            session.cancel()
+        release.set()
+        assert arrived.wait(3)
+        assert chosen == initial and chosen is not session.entries[key]
+        assert session.confirmed == key and session.capture(session.epoch, key) is None
+        session.reopen()
+        if cancel:
+            assert session.cancelled and not session.metadata and session.capture(session.epoch, key) is None
+        else:
+            assert bool(session.snapshot()['entries']) == (year == 2024)
+            assert bool(session.capture(session.epoch, key)) == (year == 2024)
+    finally:
+        release.set()
+        pump.cancel()
+        pump.thread.join(3)
+        assert not pump.thread.is_alive()

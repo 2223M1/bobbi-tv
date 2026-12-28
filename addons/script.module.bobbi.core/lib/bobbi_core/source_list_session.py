@@ -384,7 +384,9 @@ class SourceListSession:
 
     def set_metadata(self, metadata):
         with self.lock:
-            if not self.cancelled and not self.confirmed:
+            # capture() already gave the resolver an independent copy. Late
+            # identity evidence still invalidates the ranking for any reopen.
+            if not self.cancelled:
                 self.metadata = deepcopy(metadata)
                 self.revision += 1
                 self._content_changed()
