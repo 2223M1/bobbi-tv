@@ -6,6 +6,7 @@ The read-only image server is separate from authenticated player control.
 import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import io
 import json
 import os
 from pathlib import Path
@@ -253,6 +254,12 @@ class _Server(ThreadingMixIn, HTTPServer):
     block_on_close = True
     allow_reuse_address = os.name != 'nt'
     request_queue_size = 32
+
+    def __init__(self, address, handler):
+        self.slots = BoundedSemaphore(32)
+        self._clients, self._clients_lock = set(), Lock()
+        super().__init__(address, handler)
+
     def server_bind(self):
         if os.name == 'nt' and hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
@@ -287,16 +294,84 @@ class _Server(ThreadingMixIn, HTTPServer):
             super().process_request_thread(request, address)
         finally:
             self.slots.release()
+
+    def finish_request(self, request, address):
+        # The worker owns a slot before this point. A delayed start after
+        # shutdown must not enter the handler's blocking header read.
+        with self._clients_lock:
+            if self.cache.stopped.is_set():
+                return
+            self._clients.add(request)
+        try:
+            super().finish_request(request, address)
+        finally:
+            with self._clients_lock:
+                self._clients.discard(request)
+
+    def interrupt_clients(self):
+        # Remove each socket before socketserver closes it. Holding the same
+        # lock here prevents descriptor reuse during shutdown.
+        with self._clients_lock:
+            for client in self._clients:
+                try:
+                    client.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass  # The peer may have already disconnected.
+
     def handle_error(self, *args):
         pass
 
 
+class _WindowsClient(io.RawIOBase):
+    """WinSock may leave reads and writes asleep after local shutdown."""
+    def __init__(self, client, stopped, timeout):
+        self.client, self.stopped, self.timeout = client, stopped, timeout
+
+    def readable(self):
+        return True
+
+    def writable(self):
+        return True
+
+    def _transfer(self, operation, buffer, deadline):
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise socket.timeout()
+            self.client.settimeout(min(.5, remaining))
+            try:
+                return operation(buffer)
+            except socket.timeout:
+                if self.stopped.is_set():
+                    raise ConnectionAbortedError() from None
+
+    def readinto(self, buffer):
+        return self._transfer(self.client.recv_into, buffer, time.monotonic() + self.timeout)
+
+    def write(self, data):
+        # sendall cannot tell us how far it got on timeout. Resume from only
+        # the bytes actually accepted, preserving one deadline for the write.
+        pending = memoryview(data)
+        deadline = time.monotonic() + self.timeout
+        while pending:
+            sent = self._transfer(self.client.send, pending, deadline)
+            if not sent:
+                raise ConnectionAbortedError()
+            pending = pending[sent:]
+        return len(data)
+
+
 class _Handler(BaseHTTPRequestHandler):
+    timeout = 12
+
     def log_message(self, *args):
         pass
     def setup(self):
-        super().setup()
-        self.connection.settimeout(12)
+        if os.name != 'nt':
+            return super().setup()
+        self.connection = self.request
+        self.wfile = _WindowsClient(self.connection, self.server.cache.stopped, self.timeout)
+        self.rfile = io.BufferedReader(self.wfile)
     def do_GET(self):
         self._respond(False)
     def do_HEAD(self):
@@ -372,10 +447,11 @@ class ImageService:
             self.server = _Server(('127.0.0.1', 0), _Handler)
             report('IMAGE_ENDPOINT_RELOCATED')
         self.server.token = config['token'] if config else secrets.token_hex(32)
-        self.server.cache, self.server.slots = self.cache, BoundedSemaphore(32)
+        self.server.cache = self.cache
         self.server.private_art = private_art
         self.thread = Thread(target=self.server.serve_forever, kwargs={'poll_interval':.5}, daemon=True)
         self.started, self.closed = False, False
+        self._close_lock = Lock()
         with _services_lock:
             _services.add(self)
     def start(self):
@@ -402,9 +478,13 @@ class ImageService:
             if temporary and os.path.exists(temporary):
                 os.unlink(temporary)
     def close(self):
-        if self.closed:
-            return
+        with self._close_lock:
+            if not self.closed:
+                self._drain()
+
+    def _drain(self):
         self.stop.set()
+        self.server.interrupt_clients()
         if self.started:
             self.server.shutdown()
         self.server.server_close()
