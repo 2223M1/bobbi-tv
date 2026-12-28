@@ -72,9 +72,16 @@ def test_sidebar_and_home_content_slide_together_and_reduce_motion_is_instant():
     outgoing, hidden = sidebar.findall('animation')
     shift, still = content.findall('animation')
     slide = outgoing.find("effect[@type='slide']")
-    for effect in (slide, shift):
-        assert (effect.get('tween'), effect.get('easing')) == ('cubic', 'out')
+    fade = outgoing.find("effect[@type='fade']")
+    # Kodi reverses elapsed time for the condition that becomes false.
+    focus = 'ControlGroup(9700).HasFocus()'
+    assert outgoing.get('condition').startswith('!' + focus)
+    assert shift.get('condition').startswith(focus)
+    assert outgoing.get('reversible') == shift.get('reversible') == 'true'
+    assert slide.get('tween') == shift.get('tween') == fade.get('tween') == 'cubic'
+    assert slide.get('easing') == fade.get('easing') == 'in'
+    assert shift.get('easing') == 'out'
     assert int(slide.get('time')) == int(shift.get('time')) > 0
-    assert int(outgoing.find("effect[@type='fade']").get('time')) <= int(slide.get('time'))
+    assert int(fade.get('time')) <= int(slide.get('time'))
     assert hidden.find('effect').get('time') == still.get('time') == '0'
     assert still.get('end') == shift.get('end')
