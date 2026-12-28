@@ -413,7 +413,7 @@ class SelectedOpening:
         self.extra_exit = 'complete'
 
         with self.lock:
-            limit = self.deadline if self.decision.is_set() else self.latest
+            limit = max(self.deadline, self.latest)
             start = prefix + extra
             end = reserve_end(self.length, duration, self.reads, tail, limit - self.clock())
             if end <= start:

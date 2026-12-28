@@ -81,3 +81,7 @@ msgstr ""
 msgctxt "#32017"
 msgid "This source is slower than playback. Buffered %.1f MiB. Wait up to %d more seconds or choose another source."
 msgstr ""
+
+msgctxt "#32018"
+msgid "If the file still downloads too slowly, the additional wait is capped at %d seconds."
+msgstr ""

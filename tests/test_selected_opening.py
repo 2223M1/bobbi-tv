@@ -542,3 +542,25 @@ def test_adjacent_reserve_uses_recent_rate_after_a_long_tail_wait():
     reads = dict(head=probe(MIB, 19, 67000), tail=probe(MIB, 39, 222000),
                  extra=probe(655360, 3.5, 186000))
     assert 40*MIB < reserve_end(661793136, 1440, reads, 660744560, 290) < 50*MIB
+
+
+def test_early_prompt_only_unlocks_longer_limit_for_the_verified_reserve():
+    clock = Clock()
+    owner = FakeOwner(clock)
+    calls = []
+    owner.wait_for_buffer = lambda detail: calls.append(detail) or True
+    class Opening:
+        deadlines = []
+        def detail(self):
+            key = 'reserve' if self.deadlines else 'head'
+            return {'ranges': {key: {'bytes': MIB, 'idle_ms': 16000}}}
+        def snapshot(self): return len(self.deadlines) == 2, MIB, 2*MIB, False
+        def wait(self, seconds):
+            assert clock() < 3
+            owner.wait(seconds)
+        def continued(self, deadline): self.deadlines.append(deadline)
+    backend = SimpleNamespace(config=config(buffering_seconds=90))
+    opening = Opening()
+    Resolver(backend, owner, Session([]), clock)._wait_opening(opening, HASH, FILE, 90, lambda *_: None)
+    assert len(calls) == 1 and calls[0]['slow_limit'] == 540
+    assert opening.deadlines == [360, 630]

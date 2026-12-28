@@ -454,6 +454,7 @@ class Resolver:
         from .opening import STALL_MS, current_span, progress_percent
         backend, owner = self.backend, self.owner
         extended = False
+        reserve_deadline = None
         # The file list was just checked. Slow reads keep the ordinary control
         # cadence. Fast reads go straight to the mandatory final identity check.
         poll = self.clock() + 3
@@ -465,20 +466,29 @@ class Resolver:
             if finished:
                 return
             self.buffer_snapshot.update(opening.detail())
+            reserve = 'reserve' in self.buffer_snapshot.get('ranges', {})
+            if reserve and reserve_deadline is not None:
+                # The original dialog covered both limits. Only a measured
+                # shortfall can use the longer one, never a blocked header.
+                deadline = reserve_deadline
+                opening.continued(deadline)
+                reserve_deadline = None
             expired = self.clock() >= deadline
             stalled = current_span(self.buffer_snapshot).get('idle_ms', 0) >= STALL_MS
             if expired or (stalled and not extended):
                 if base_ready:
                     return  # Only the optional extra prefix is still pending.
-                reserve = 'reserve' in self.buffer_snapshot.get('ranges', {})
-                allowance = continued_buffer_seconds(backend.config['buffering_seconds'], reserve=reserve)
-                if reserve:
-                    self.buffer_snapshot['reserve_seconds'] = allowance
+                budget = backend.config['buffering_seconds']
+                long_wait = continued_buffer_seconds(budget, reserve=True)
+                self.buffer_snapshot['reserve_seconds' if reserve else 'slow_limit'] = long_wait
                 if extended or not self.wait_more('deadline' if expired else 'stalled'):
                     raise BackendError('TORRENT_BUFFER_TIMEOUT', 'buffer_timeout')
                 owner.active()
                 extended = True
-                deadline = max(deadline, self.clock()) + allowance
+                base = max(deadline, self.clock())
+                deadline = base + continued_buffer_seconds(budget, reserve=reserve)
+                if not reserve:
+                    reserve_deadline = base + long_wait
                 opening.continued(deadline)
                 continue
             resume = getattr(opening, 'resume', None)

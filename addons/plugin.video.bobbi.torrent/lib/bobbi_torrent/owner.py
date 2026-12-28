@@ -182,6 +182,9 @@ class Owner:
             message = _tr(32002,
                 '所选视频仍在缓冲，是否再等一轮？\n种子总下载速度 %s，不代表当前视频的速度。\n等待期间不换片源、不降画质。',
                 'Selected video is still buffering. Wait another round?\nTotal swarm speed %s (not exact file rate).\nSource and quality are never changed while waiting.') % rate
+        if detail.get('slow_limit'):
+            message += '\n' + _tr(32018, '若实测仍跟不上播放，额外缓冲总计最多 %d 秒。',
+                'If the file still downloads too slowly, the additional wait is capped at %d seconds.') % detail['slow_limit']
         self._close_progress()
         dialog = xbmcgui.Dialog()
         title = _tr(32001, 'BT 下载较慢', 'Slow BT Buffering')
