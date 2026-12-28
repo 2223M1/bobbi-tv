@@ -20,7 +20,17 @@ import zlib
 SCENES = ('home', 'category', 'detail', 'settings', 'source', 'osd')
 STATIONARY = ('empty', 'browse', 'paused', 'paused_browse', 'playing_browse')
 PATHS = ('local8080', 'lan8080', 'r1', 'builtin')
-DIALOGS = ('source', 'add_source', 'progress')
+GLASS_MANIFEST = Path(__file__).resolve().parents[1] / 'addons/script.module.bobbi.platform/resources/renderer/glass_assets.json'
+PLUGIN_SKIN = 'plugin.video.bobbi/resources/skins/Default/1080i/'
+PYTHON_DIALOGS = {
+    'source': {PLUGIN_SKIN + name for name in ('source_select.xml', 'source_select_direct.xml', 'source_pack_select.xml')},
+    'add_source': {'script.module.bobbi.platform/resources/skins/Default/1080i/source-picker.xml'},
+    'progress': {PLUGIN_SKIN + name for name in ('custom_progress_dialog.xml', 'search_status.xml')},
+}
+# Kodi 21.3 WindowIDs.h and the four native dialog constructors. DialogConfirm
+# is also used by yes/no and OK. Only the progress ID below is a transient.
+NATIVE_PROGRESS = {10101: 'DialogConfirm.xml', 10138: 'DialogBusy.xml',
+                   10151: 'DialogExtendedProgressBar.xml', 10160: 'DialogBusy.xml'}
 CSV_FIELDS = ['pid', 'seq', 'monotonic_ns', 'ok', 'quads', 'slots', 'period_ns', 'surface'] + [
     f'{name}{slot}' for slot in range(4) for name in ('runs', 'hits', 'submit_ns')]
 
@@ -35,6 +45,20 @@ def count(value):
 
 def token(value):
     return isinstance(value, str) and bool(re.fullmatch(r'[\w.-]{1,80}', value))
+
+
+def dialog_xml(value):
+    """Keep the addon identity. A Python basename alone cannot qualify a recycled ID."""
+    if not isinstance(value, str):
+        return ''
+    for prefix in ('special://home/addons/', '/storage/.kodi/addons/'):
+        if value.startswith(prefix):
+            value = value[len(prefix):]
+            break
+    for prefix in ('special://skin/1080p/', 'skin.bobbi.cinema/1080p/'):
+        if value.startswith(prefix) and value[len(prefix):] in NATIVE_PROGRESS.values():
+            return value[len(prefix):]
+    return value
 
 
 def local_file(folder, name):
@@ -428,23 +452,102 @@ class Review:
         self.result['canvas_px'] = canvas
 
     def glass(self):
-        live = set()
+        try:
+            registered = json.loads(GLASS_MANIFEST.read_bytes())['modal_dialogs']
+            if not isinstance(registered, list) or not all(isinstance(v, str) for v in registered):
+                raise ValueError('invalid modal manifest')
+        except (OSError, ValueError, TypeError, KeyError):
+            self.incomplete.append('glass.modal_manifest')
+            registered = []
+        live, classic = set(), set()
+        opened, latest, visits, frames = {}, {}, set(), set()
+        evidence, reused, fallback = [], [], []
         for index, row in self.rows('glass'):
             label, scene = f'glass[{index}]', row.get('scene')
-            if scene not in DIALOGS or row.get('mode') != 'live':
-                self.incomplete.append(label + '.unconfirmed')
+            window, xml = row.get('window_id'), dialog_xml(row.get('xmlfile'))
+            mode, elapsed = row.get('mode'), row.get('probe_ms')
+            process, visit = row.get('process_id', 'session'), row.get('visit_id')
+            if not token(scene) or scene not in PYTHON_DIALOGS or not count(window) or not token(process):
+                self.incomplete.append(label + '.surface')
                 continue
-            fields = ('window_id', 'draw_window_id', 'slot', 'draws', 'swaps')
-            if not all(count(row.get(key)) for key in fields) or not number(row.get('probe_ms')):
+            native = scene == 'progress' and window in NATIVE_PROGRESS
+            if not native and not 13000 <= window < 13100:
+                self.failures.append(label + '.wrong_window')
+                continue
+            if not xml or (not native and '/' not in xml):
+                self.incomplete.append(label + '.xmlfile')
+                continue
+            if (native and xml != NATIVE_PROGRESS[window]) or (not native and xml not in PYTHON_DIALOGS[scene]):
+                self.failures.append(label + '.wrong_xml')
+                continue
+            requires_live = not native and scene != 'source'
+            if not native and (xml in registered) != requires_live:
+                self.incomplete.append(label + '.modal_manifest')
+                continue
+            key = process, window
+            if not native and key in opened:
+                previous, old_xml = opened[key]
+                reused.append(dict(index=index, previous=previous, window_id=window, same_xml=old_xml == xml))
+            opened[key] = index, xml
+            if visit is not None:
+                if not token(visit) and not count(visit):
+                    self.incomplete.append(label + '.visit_id')
+                    continue
+                if (process, visit) in visits:
+                    self.failures.append(label + '.replayed_visit')
+                    continue
+                visits.add((process, visit))
+            if mode not in ('classic', 'probe', 'live'):
+                self.incomplete.append(label + '.mode')
+                continue
+            surface = dict(index=index, scene=scene, window_id=window, xmlfile=xml)
+            if not requires_live:
+                # The underlying page can remain live. These counts belong to
+                # the visible overlay alone, not the process-wide renderer.
+                if (mode != 'classic' or any(count(row.get(k)) and row[k] for k in ('draws', 'swaps'))
+                        or (number(elapsed) and elapsed > 0) or row.get('slot') is not None
+                        or row.get('draw_window_id') not in (None, window)):
+                    self.failures.append(label + '.invalid_classic_claim')
+                elif not all(count(row.get(k)) for k in ('draws', 'swaps')):
+                    self.incomplete.append(label + '.overlay_counts')
+                else:
+                    classic.add('native_progress' if native else scene)
+                    evidence.append(dict(surface, result='classic_confirmed', draws=0, swaps=0))
+                continue
+            if mode != 'live':
+                if mode == 'classic' and number(elapsed) and elapsed >= 4000:
+                    fallback.append(dict(surface, probe_ms=elapsed))
+                    self.incomplete.append(label + '.probe_timeout')
+                elif mode == 'probe' and number(elapsed) and elapsed >= 4000:
+                    self.failures.append(label + '.probe_overrun')
+                else:
+                    self.incomplete.append(label + '.unconfirmed')
+                continue
+            draw_xml = dialog_xml(row.get('draw_xmlfile'))
+            fields = ('draw_window_id', 'slot', 'draws', 'swaps', 'swap_before', 'swap_after')
+            if (not all(count(row.get(k)) for k in fields) or not number(elapsed) or '/' not in draw_xml
+                    or visit is None or row.get('draw_visit_id') is None):
                 self.incomplete.append(label + '.missing_draw_evidence')
                 continue
-            if (not row['window_id'] or row['window_id'] != row['draw_window_id'] or row['slot'] != 3
-                    or not 0 < row['swaps'] <= row['draws'] or row['probe_ms'] > 4000):
+            before, after = row['swap_before'], row['swap_after']
+            mask = row.get('glass_slots_last_frame')
+            if (row['draw_window_id'] != window or draw_xml != xml or row['draw_visit_id'] != visit
+                    or type(row['draw_visit_id']) is not type(visit) or row['slot'] != 3 or elapsed >= 4000
+                    or ('glass_slots_last_frame' in row and not (count(mask) and 8 <= mask <= 15))
+                    or not 0 < row['swaps'] <= min(row['draws'], after-before)):
                 self.failures.append(label + '.invalid_live_claim')
+            elif (process, after) in frames or before < latest.get(key, 0):
+                self.failures.append(label + '.replayed_frame')
             else:
+                frames.add((process, after))
+                latest[key] = after
                 live.add(scene)
-        self.incomplete.extend('glass.' + scene for scene in DIALOGS if scene not in live)
-        self.result['glass_live'] = sorted(live)
+                evidence.append(dict(surface, result='live_verified', visit_id=visit, slot=3, probe_ms=elapsed,
+                                     draws=row['draws'], swaps=row['swaps'], swap_before=before, swap_after=after))
+        self.incomplete.extend('glass.' + role for role in ('source', 'native_progress', 'add_source', 'progress')
+                               if role not in classic | live)
+        self.result.update(glass_live=sorted(live), glass_classic=sorted(classic), glass_evidence=evidence,
+                           glass_reuse=reused, glass_fallback=fallback)
 
     def sound(self):
         row = self.record.get('sound')

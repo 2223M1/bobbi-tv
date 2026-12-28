@@ -12,6 +12,8 @@ from tools import ce_experience_review as gate
 ROOT = Path(__file__).resolve().parents[1]
 STOCK = 'resource.uisounds.kodi'
 BOBBI = 'resource.uisounds.bobbi-modern'
+PICKER = 'script.module.bobbi.platform/resources/skins/Default/1080i/source-picker.xml'
+PLUGIN = 'plugin.video.bobbi/resources/skins/Default/1080i/'
 
 
 def segment(scene, start, intervals, period=16.666667):
@@ -33,6 +35,12 @@ def action(path, cache, i):
                 directory=dict(target=True, first_card=True, correct_focus=True, parent=False, updating=False, busy=False))
 
 
+def modal(scene, window, xml, visit, before):
+    return dict(scene=scene, window_id=window, xmlfile='special://home/addons/' + xml, visit_id=visit,
+                draw_window_id=window, draw_xmlfile='/storage/.kodi/addons/' + xml, draw_visit_id=visit,
+                slot=3, draws=2, swaps=1, swap_before=before, swap_after=before+1, probe_ms=300, mode='live')
+
+
 @pytest.fixture
 def record(tmp_path):
     identity = dict(commit='abcdef1', package_sha256='1'*64, renderer_sha256='2'*64, firmware_sha256='3'*64,
@@ -52,8 +60,11 @@ def record(tmp_path):
                 idle=[dict(process_id=f'pid-{n}', samples=samples(180)) for n in range(3)],
                 stationary=[dict(scene=s, process_id='pid-4', samples=samples(240)) for s in gate.STATIONARY],
                 actions=[action(p, c, i) for p in gate.PATHS for c in ('cold', 'warm') for i in range(20)],
-                glass=[dict(scene=s, window_id=i, draw_window_id=i, slot=3, draws=2, swaps=1,
-                            probe_ms=4000, mode='live') for i, s in enumerate(gate.DIALOGS, start=10000)],
+                glass=[dict(scene='source', window_id=13001, xmlfile=PLUGIN+'source_select.xml',
+                            mode='classic', draws=0, swaps=0),
+                       modal('add_source', 13002, PICKER, 1, 10),
+                       modal('progress', 13003, PLUGIN+'custom_progress_dialog.xml', 2, 20),
+                       dict(scene='progress', window_id=10138, xmlfile='DialogBusy.xml', mode='classic', draws=0, swaps=0)],
                 sound=dict(before=STOCK, selected=BOBBI, readback=BOBBI, before_exit=BOBBI, after=STOCK,
                            mode=1, gain=43, accepted=True,
                            consent=True, loaded=True, skin_kept=True, heard=dict(move=True, select=True, back=True, slider=True)),
@@ -198,15 +209,119 @@ def test_broken_png_relative_path_escape_and_missing_bindings_cannot_pass(tmp_pa
     assert 'segments[1].identity' in report['failures']
 
 
-@pytest.mark.parametrize('change', [dict(draw_window_id=10001), dict(slot=1), dict(swaps=0),
-                                    dict(draws=0), dict(probe_ms=4001)])
+@pytest.mark.parametrize('change', [
+    dict(draw_window_id=10000), dict(slot=1), dict(swaps=0), dict(draws=0), dict(probe_ms=4000),
+    dict(draw_xmlfile=PLUGIN+'custom_progress_dialog.xml'), dict(draw_visit_id=2), dict(draw_visit_id=True),
+    dict(swap_after=10), dict(swaps=2), dict(glass_slots_last_frame=7), dict(glass_slots_last_frame=24)])
 def test_glass_requires_successful_same_window_slot_3_evidence(tmp_path, record, change):
-    record['glass'][0].update(change)
-    record['glass'][2]['mode'] = 'classic'
+    record['glass'][1].update(change)
     result = gate.review(record, tmp_path)
-    assert result['glass_live'] == ['add_source']
-    assert 'glass[0].invalid_live_claim' in result['failures']
-    assert 'glass.progress' in result['incomplete']
+    assert result['glass_live'] == ['progress']
+    assert 'glass[1].invalid_live_claim' in result['failures']
+    assert 'glass.add_source' in result['incomplete']
+
+
+@pytest.mark.parametrize('filename', ['source_select.xml', 'source_select_direct.xml', 'source_pack_select.xml'])
+def test_classic_file_selectors_never_take_credit_for_background_glass(tmp_path, record, filename):
+    from bobbi_platform import glass_settings
+    row = record['glass'][0]
+    row.update(xmlfile=PLUGIN+filename)
+    assert not glass_settings._qualified((10025, 13001, row['xmlfile']))
+    result = gate.review(record, tmp_path)
+    assert result['status'] == 'measured' and result['glass_classic'] == ['native_progress', 'source']
+    assert result['glass_live'] == ['add_source', 'progress']
+    assert [(item['window_id'], item['result']) for item in result['glass_evidence']] == [
+        (13001, 'classic_confirmed'), (13002, 'live_verified'), (13003, 'live_verified'), (10138, 'classic_confirmed')]
+    # The underlying page in this run draws on every swap. Only the overlay has no layer.
+    assert result['segments'][4]['drawn_swaps'] > 0
+    row.update(draws=1, swaps=1, draw_window_id=10000)
+    assert 'glass[0].invalid_classic_claim' in gate.review(record, tmp_path)['failures']
+    row.update(mode='live', draws=0, swaps=0)
+    assert 'glass[0].invalid_classic_claim' in gate.review(record, tmp_path)['failures']
+
+
+@pytest.mark.parametrize('window,filename', [(10101, 'DialogConfirm.xml'), (10138, 'DialogBusy.xml'),
+                                             (10151, 'DialogExtendedProgressBar.xml'), (10160, 'DialogBusy.xml')])
+def test_native_progress_is_classic_and_cannot_replace_python_progress(tmp_path, record, window, filename):
+    from bobbi_platform import glass_settings
+    row = record['glass'][3]
+    row.update(window_id=window, xmlfile='special://skin/1080p/'+filename)
+    assert not glass_settings._qualified((10025, window))
+    assert gate.review(record, tmp_path)['status'] == 'measured'
+    row['mode'] = 'probe'
+    assert 'glass[3].invalid_classic_claim' in gate.review(record, tmp_path)['failures']
+    row['mode'] = 'classic'
+    record['glass'].pop(2)
+    assert 'glass.progress' in gate.review(record, tmp_path)['incomplete']
+
+
+@pytest.mark.parametrize('window', [10000, 10025, 12000, 12999, 13100])
+def test_repeated_home_or_other_window_cannot_prove_any_dialog(tmp_path, record, window):
+    for row in record['glass']:
+        row.update(window_id=window, draw_window_id=window)
+    result = gate.review(record, tmp_path)
+    assert result['status'] == 'failed'
+    assert result['glass_live'] == result['glass_classic'] == []
+
+
+@pytest.mark.parametrize('index,xml', [(0, 'other/resources/skins/Default/1080i/source_select.xml'),
+                                       (1, PLUGIN+'source-picker.xml'), (2, PLUGIN+'customdialog.xml'),
+                                       (3, 'DialogConfirm.xml')])
+def test_window_id_and_exact_dialog_path_must_agree(tmp_path, record, index, xml):
+    record['glass'][index].update(xmlfile=xml, draw_xmlfile=xml)
+    assert f'glass[{index}].wrong_xml' in gate.review(record, tmp_path)['failures']
+
+
+@pytest.mark.parametrize('index,key', [(0, 'xmlfile'), (1, 'draw_xmlfile'), (1, 'visit_id'), (1, 'swap_after'),
+                                       (2, 'draw_visit_id'), (3, 'xmlfile'), (3, 'swaps')])
+def test_missing_dialog_observation_stays_unconfirmed(tmp_path, record, index, key):
+    record['glass'][index][key] = None
+    result = gate.review(record, tmp_path)
+    assert result['status'] == 'incomplete' and not result['failures'] and not result['glass_fallback']
+
+
+def test_python_progress_requires_declared_modal_and_fresh_draw(tmp_path, record, monkeypatch):
+    from bobbi_platform import glass_settings
+    search = PLUGIN+'search_status.xml'
+    assert glass_settings._qualified((10025, 13003, search))
+    record['glass'][2] = modal('progress', 13003, search, 2, 20)
+    assert gate.review(record, tmp_path)['status'] == 'measured'
+    manifest = tmp_path / 'assets.json'
+    manifest.write_text(json.dumps(dict(modal_dialogs=[PICKER])))
+    monkeypatch.setattr(gate, 'GLASS_MANIFEST', manifest)
+    assert 'glass[2].modal_manifest' in gate.review(record, tmp_path)['incomplete']
+
+
+def test_recycled_id_and_identical_xml_need_a_new_visit_and_a_later_frame(tmp_path, record):
+    replacement = modal('add_source', 13002, PICKER, 3, 30)
+    replacement['glass_slots_last_frame'] = 9
+    record['glass'].append(replacement)
+    result = gate.review(record, tmp_path)
+    assert result['status'] == 'measured' and result['glass_fallback'] == []
+    assert result['glass_reuse'] == [dict(index=4, previous=1, window_id=13002, same_xml=True)]
+    replacement.update(swap_before=10, swap_after=11)
+    assert 'glass[4].replayed_frame' in gate.review(record, tmp_path)['failures']
+    replacement.update(visit_id=1, draw_visit_id=1)
+    assert 'glass[4].replayed_visit' in gate.review(record, tmp_path)['failures']
+
+
+def test_different_dialog_cannot_reuse_the_same_confirming_swap(tmp_path, record):
+    progress = record['glass'][2]
+    progress.update(swap_before=10, swap_after=11)
+    assert 'glass[2].replayed_frame' in gate.review(record, tmp_path)['failures']
+    progress['process_id'] = 'second-process'
+    assert gate.review(record, tmp_path)['status'] == 'measured'
+
+
+def test_probe_timeout_is_a_real_fallback_even_after_a_successful_visit(tmp_path, record):
+    record['glass'].append(dict(scene='progress', window_id=13002, xmlfile=PLUGIN+'search_status.xml',
+                                mode='classic', visit_id=3, probe_ms=4000, draws=0, swaps=0))
+    report = gate.review(record, tmp_path)
+    assert report['status'] == 'incomplete' and not report['failures']
+    assert report['glass_fallback'][0]['index'] == 4 and not report['glass_reuse'][0]['same_xml']
+    assert 'glass[4].probe_timeout' in report['incomplete']
+    record['glass'][-1]['mode'] = 'probe'
+    assert 'glass[4].probe_overrun' in gate.review(record, tmp_path)['failures']
 
 
 @pytest.mark.parametrize('change', [dict(consent=False), dict(skin_kept=False), dict(gain=0), dict(mode=0),

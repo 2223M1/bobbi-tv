@@ -22,8 +22,39 @@
 * `actions` 每行填 `{"path":"r1","action":"category","cache":"cold","times_ms":[1000,null,1080,1150,1180],"ok":true,"dropped":0}`。按发键、收到回执、焦点变化、目标可操作、画面稳定填写同一时钟的毫秒值。只有 `r1` 和 `builtin` 可省回执，用 null 占位。另两条路径为 `local8080` 和 `lan8080`。冷暖 `cold`、`warm` 分开。各路径各动作各冷热至少 20 次，失败也写入。目录动作用 `category` 并加 `"directory":{"target":true,"first_card":true,"correct_focus":true,"parent":false,"updating":false,"busy":false}`。
 * `screens` 每行填 `scene`、`file`（PNG）、`sha256`、`sample_sha256`、`focus`、`expected_focus`（控件号）、`clipped`、`damaged`（人工判定布尔值）。播控另填 `clock_ms`、`expected_clock_ms`。六屏逐一复核 PNG 结构、画布尺寸是否相同、文件摘要、样片、焦点及静帧评审。工具不能从图片推断文字裁切、动作流畅度或真实输出。
 
-## 需要单独取证的功能
+## 逐个窗口复核玻璃
 
-* `glass` 每行填 `{"scene":"source","window_id":12001,"draw_window_id":12001,"slot":3,"draws":1,"swaps":1,"probe_ms":300,"mode":"live"}`。对 `source`、`add_source`、`progress` 各采一条。两个计数均限本次新窗口探测开始后的同窗增量，分别为 Slot 3 实绘和含该实绘的成功交换。4 秒内未确认时保留 `classic` 记录，不能据此确认实时折射。
+`glass` 每行记录一次访问。以当前窗口与该窗自己的 `Window().Property(Bobbi.Glass.DrawMode)` 为准，不能照抄 Home 的绘制模式。`window_id` 取实际前台窗口编号。Python 弹窗限 13000 至 13099。`xmlfile` 取该窗口的 XML，接受插件目录起始的完整路径，以及带 `special://home/addons/` 或 `/storage/.kodi/addons/` 前缀的同一路径。XML 读不到时保留空值，结果为未证实。
+
+| `scene` | 当前窗口及 XML | 验收证据 |
+|---|---|---|
+| `source` | `plugin.video.bobbi/resources/skins/Default/1080i/` 中的 `source_select.xml`、`source_select_direct.xml` 或 `source_pack_select.xml` | `classic_confirmed` |
+| `progress` 原生 | 10101 对应 `DialogConfirm.xml`，10138 和 10160 对应 `DialogBusy.xml`，10151 对应 `DialogExtendedProgressBar.xml` | `classic_confirmed`，单列为 `native_progress` |
+| `add_source` | `script.module.bobbi.platform/resources/skins/Default/1080i/source-picker.xml` | `live_verified` |
+| `progress` Python | `plugin.video.bobbi/resources/skins/Default/1080i/` 中的 `custom_progress_dialog.xml` 或 `search_status.xml` | `live_verified` |
+
+四行各取证至少一次。原生窗口编号按 Kodi 21.3 对应的构造器判定，不能用同名 XML 的其他弹窗替代。Python 路径同时对照本检出版本 `glass_assets.json` 的 `modal_dialogs`，复核时应选与受测版本相符的工作树。
+
+经典窗只填本窗自己的玻璃实绘 `draws` 和含它的成功交换 `swaps`，两项都应为 0。背景页面的玻璃活动留在 `segments` 中。实时窗另取本次弹窗从 `probe` 到 `live` 的观察记录。`visit_id` 可用首次看到本次探测的设备单调时钟值，`draw_visit_id` 要来自同一连续观察。窗口关闭、被覆盖再返回或重新分配编号后，重新取证。不要从窗口编号推算访问代次。
+
+```json
+[
+  {"scene":"source","window_id":13001,"xmlfile":"plugin.video.bobbi/resources/skins/Default/1080i/source_select.xml","mode":"classic","draws":0,"swaps":0},
+  {"scene":"progress","window_id":10138,"xmlfile":"DialogBusy.xml","mode":"classic","draws":0,"swaps":0},
+  {"scene":"add_source","window_id":13002,"xmlfile":"script.module.bobbi.platform/resources/skins/Default/1080i/source-picker.xml","visit_id":8200000000,
+   "mode":"live","draw_window_id":13002,"draw_xmlfile":"script.module.bobbi.platform/resources/skins/Default/1080i/source-picker.xml","draw_visit_id":8200000000,
+   "slot":3,"draws":2,"swaps":1,"swap_before":19,"swap_after":20,"probe_ms":300},
+  {"scene":"progress","window_id":13002,"xmlfile":"plugin.video.bobbi/resources/skins/Default/1080i/search_status.xml","visit_id":11000000000,
+   "mode":"live","draw_window_id":13002,"draw_xmlfile":"plugin.video.bobbi/resources/skins/Default/1080i/search_status.xml","draw_visit_id":11000000000,
+   "slot":3,"draws":1,"swaps":1,"swap_before":36,"swap_after":37,"probe_ms":180}
+]
+```
+
+上例仅演示字段。`draw_window_id` 和 `draw_xmlfile` 取确认成功帧时观察到的前台窗口。`swap_before`、`swap_after` 取该次探测起点和首次确认时的 `total_swaps`，两次之间至少增加 `swaps`，且 `draws ≥ swaps > 0`。实绘需在 Slot 3。若同时提供 `glass_slots_last_frame`，其四位掩码必须包含第 3 位。多进程另填脱敏 `process_id` 区分交换计数。相同编号的新访问必须使用新证据，已确认的帧不得重复领用。
+
+`probe_ms` 是从开始探测到首次确认或回退的时长，覆盖期间不重新计时。到 4,000 ms 仍未确认应回退经典。`glass_evidence` 分别列出经典与实绘结果，`glass_reuse` 记录编号复用，`glass_fallback` 记录超时后观察到的经典回退。回退不授予实绘结果。只看到初始经典画面或探测、缺失同窗证据，均列为未证实。
+
+## 音效和召回
+
 * `sound` 为对象，`before`、`selected`、`readback`、`before_exit`、`after` 表示同档进入前、选择写入、回读、退出前和退出后的完整主题 ID。另填切换前的 Kodi 界面音效模式 `mode`（整数）、音量 `gain`（0 至 100 的整数）及确认保留皮肤 `skin_kept`（布尔值）。`consent`、`accepted`、`loaded` 分别填写用户同意、Kodi 接受写入、已加载主题的布尔值。用原厂默认且音效开启的隔离档，先确认选择再测退出恢复。只有 Kodi 接受写入、回读匹配且退出前仍等于本次写值时才恢复原值。用户后改的主题必须保留。未获授权听验时省略 `heard`，否则按 `{"move":true,"select":true,"back":true,"slider":true}` 记录。回读、加载和实响分别判定。
 * `recall` 每行填 `{"kind":"fixture","available":80,"valid_unique":50,"wrong":0,"healthy":true}`。固定响应提供至少 80 条合法片源时，按实际核实的去重结果验收，最低 50 条，错片为零。公网用 `public`，健康未知时省略 `healthy`。外部供给未确认时不认定已达标。公网结果不能补足固定响应。
