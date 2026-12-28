@@ -120,7 +120,8 @@ def client(chain, bodies, get=None):
     def request(url, **options):
         return bodies[url]
     session = SimpleNamespace(headers={}, get=get or request)
-    value = chain.jackett.Jackett('http://fixture.invalid', 'fixture-key', '9117', None, session=session)
+    value = chain.jackett.Jackett('http://fixture.invalid', 'fixture-key', '9117', None,
+                                  session=session, disabled_indexers=())
     value._configured_indexers = ['nyaasi']
     value._movie_urls = lambda *a, **k: list(bodies)
     return value
