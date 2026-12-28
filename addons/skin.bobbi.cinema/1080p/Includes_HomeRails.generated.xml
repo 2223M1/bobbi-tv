@@ -192,6 +192,13 @@
     <value condition="String.IsEqual(Window(Home).Property(BobbiRail),9820) + $EXP[BobbiRailAvailable_9820]">9820</value>
     <value condition="String.IsEqual(Window(Home).Property(BobbiRail),9816) + $EXP[BobbiRailAvailable_9816]">9816</value>
     <value condition="String.IsEqual(Window(Home).Property(BobbiRail),9817) + $EXP[BobbiRailAvailable_9817]">9817</value>
+    <value condition="Integer.IsEqual(Control.GetLabel(9910),1) + ![String.IsEqual(Container(9810).ListItem.Property(Bobbi.Resume.Action),library) + Integer.IsEqual(Container(9810).NumItems,1) + !Container(9810).IsUpdating + String.IsEmpty(Window(Home).Property(BobbiRail)) + $EXP[BobbiDefaultRailOrder]]">9810</value>
+    <value condition="Integer.IsEqual(Control.GetLabel(9910),1) + Integer.IsEqual(Control.GetLabel(9925),2) + !Container(9825).IsUpdating + !String.IsEmpty(Container(9825).ListItem.Property(Bobbi.Emby.SourceId)) + !String.IsEmpty(Container(9825).ListItem.Art(poster))">9825</value>
+    <value condition="Integer.IsEqual(Control.GetLabel(9910),1) + Integer.IsEqual(Control.GetLabel(9930),3) + !Container(9830).IsUpdating + String.IsEqual(Container(9830).ListItem.Property(Bobbi.Rail.State),ready) + !String.IsEmpty(Container(9830).ListItem.Property(Bobbi.CardKey))">9830</value>
+    <value condition="Integer.IsEqual(Control.GetLabel(9910),1) + Integer.IsEqual(Control.GetLabel(9940),4) + !Container(9840).IsUpdating + String.IsEqual(Container(9840).ListItem.Property(Bobbi.Rail.State),ready) + !String.IsEmpty(Container(9840).ListItem.Property(Bobbi.CardKey))">9840</value>
+    <value condition="Integer.IsEqual(Control.GetLabel(9910),1) + Integer.IsEqual(Control.GetLabel(9950),5) + !Container(9850).IsUpdating + String.IsEqual(Container(9850).ListItem.Property(Bobbi.Rail.State),ready) + !String.IsEmpty(Container(9850).ListItem.Property(Bobbi.CardKey))">9850</value>
+    <value condition="Integer.IsEqual(Control.GetLabel(9910),1) + Integer.IsEqual(Control.GetLabel(9960),6) + !Container(9860).IsUpdating + String.IsEqual(Container(9860).ListItem.Property(Bobbi.Rail.State),ready) + !String.IsEmpty(Container(9860).ListItem.Property(Bobbi.CardKey))">9860</value>
+    <value condition="Integer.IsEqual(Control.GetLabel(9910),1) + Integer.IsEqual(Control.GetLabel(9920),7) + !Container(9820).IsUpdating + String.IsEqual(Container(9820).ListItem.Property(Bobbi.Rail.State),ready) + !String.IsEmpty(Container(9820).ListItem.Property(Bobbi.CardKey))">9820</value>
     <value condition="Integer.IsEqual(Control.GetLabel(9910),1)">9810</value>
     <value condition="Integer.IsEqual(Control.GetLabel(9925),1)">9825</value>
     <value condition="Integer.IsEqual(Control.GetLabel(9930),1)">9830</value>
