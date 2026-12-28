@@ -262,6 +262,14 @@
       <include>LGProbePulse</include>
     </control>
   </include>
+  <include name="LGBarrierTopBar">
+    <control type="image">
+      <left>0</left><top>0</top><width>1</width><height>1</height>
+      <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-nav1.png</texture>
+      <visible>$EXP[BobbiGlassCapture] + [Control.IsEnabled(9731) | !ControlGroup(9700).HasFocus()]</visible>
+      <include>LGProbePulse</include>
+    </control>
+  </include>
   <include name="LGBarrierSidebar">
     <control type="image">
       <left>0</left><top>0</top><width>1</width><height>1</height>
@@ -380,12 +388,7 @@
     <param name="home_nav">false</param>
     <param name="video_nav">false</param>
     <definition>
-      <control type="image">
-        <left>0</left><top>0</top><width>1</width><height>1</height>
-        <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-nav1.png</texture>
-        <visible>$EXP[BobbiGlassCapture] + !$PARAM[skip_nav_barrier] + [Control.IsEnabled(9731) | !ControlGroup(9700).HasFocus()]</visible>
-        <include>LGProbePulse</include>
-      </control>
+      <include condition="!$PARAM[skip_nav_barrier]">LGBarrierTopBar</include>
       <control type="image">
         <left>0</left><top>0</top><width>1</width><height>1</height>
         <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-sidebar.png</texture>

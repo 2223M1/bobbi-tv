@@ -904,7 +904,10 @@
         <left>0</left><top>0</top><width>1920</width><height>1080</height>
         <texture>bobbi/glass/scrim-bottom.png</texture>
       </control>
+      <!-- Both surfaces read the same art and scrims. Capture before the
+           title, badges and posters can change the input to the navigation. -->
       <include>LGBarrierHero</include>
+      <include>LGBarrierTopBar</include>
       <control type="group">
         <include content="HomeStageOffset"><param name="y">80</param></include>
         <include>HomeSidebarInset</include>

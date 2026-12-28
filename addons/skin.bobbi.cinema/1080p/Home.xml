@@ -125,6 +125,7 @@
     <include content="TopBar">
       <param name="down" value="SetFocus($VAR[HomeContentFocus])" />
       <param name="home_nav" value="true" />
+      <param name="skip_nav_barrier" value="true" />
     </include>
   </controls>
 </window>

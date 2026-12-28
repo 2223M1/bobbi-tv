@@ -856,14 +856,25 @@ def test_glass_probe_pulse_keeps_smartredraw_alive_only_during_probe_and_no_empt
         assert parent.find('texture').get('colordiffuse') == '01FFFFFF'
         assert parent.findtext('texture').startswith('bobbi/glass/lg-barrier-')
     for name in ('LGBarrierScene', 'LGBarrierHero', 'LGBarrierNav',
-                 'LGBarrierSidebar', 'LGBarrierCC', 'LGBarrierModal'):
+                 'LGBarrierSidebar', 'LGBarrierCC', 'LGBarrierModal', 'LGBarrierTopBar'):
         barrier = includes.find(f"include[@name='{name}']/control[@type='image']")
         assert barrier is not None
         assert any((inc.text or '').strip() == 'LGProbePulse' for inc in barrier.findall('include')), name
     topbar = includes.find("include[@name='TopBar']/definition")
     topbar_barriers = [c for c in topbar.findall("control[@type='image']")
                        if 'lg-barrier-' in (c.findtext('texture') or '')]
-    assert len(topbar_barriers) == 2
+    assert [c.findtext('texture') for c in topbar_barriers] == ['bobbi/glass/lg-barrier-sidebar.png']
+    assert topbar.find("include[.='LGBarrierTopBar']").get('condition') == '!$PARAM[skip_nav_barrier]'
+    nav = includes.find("include[@name='LGBarrierTopBar']/control")
+    assert nav.findtext('texture') == 'bobbi/glass/lg-barrier-nav1.png'
+    assert nav.findtext('visible') == (
+        '$EXP[BobbiGlassCapture] + [Control.IsEnabled(9731) | !ControlGroup(9700).HasFocus()]')
+    home = ET.parse(SKIN / '1080p/Home.xml')
+    assert home.find(".//include[@content='TopBar']/param[@name='skip_nav_barrier']").get('value') == 'true'
+    stage = ET.parse(SKIN / '1080p/Includes_Home.xml').find("include[@name='HomeStage']/control")
+    layers = list(stage)
+    hero = stage.find("include[.='LGBarrierHero']")
+    assert layers[layers.index(hero) + 1] is stage.find("include[.='LGBarrierTopBar']")
     for barrier in topbar_barriers:
         assert any((inc.text or '').strip() == 'LGProbePulse' for inc in barrier.findall('include'))
     # No empty <include name="..."/> definitions (Kodi logs "Skin has invalid include").
