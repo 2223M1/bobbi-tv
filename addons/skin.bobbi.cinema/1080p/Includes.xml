@@ -84,6 +84,11 @@
 
   <!-- Shared remote motion: a short ease-out on focus, a quieter release and
        interruptible transitions. Directional input never waits for an animation. -->
+  <!-- A focused pill grows into its existing hit area. No closing phase,
+       no movement on top of a playing video or with Reduce Motion enabled. -->
+  <include name="PillFocusIn">
+    <animation effect="zoom" start="97" end="100" center="auto" time="115" tween="cubic" easing="out" reversible="false" condition="!Skin.HasSetting(BobbiReduceMotion) + !Player.HasVideo">Focus</animation>
+  </include>
   <include name="Lift">
     <param name="center">auto</param>
     <param name="zoom">105</param>
@@ -1152,6 +1157,7 @@
     <param name="fallback">noop</param>
     <definition>
       <control type="button" id="$PARAM[id]">
+        <include>PillFocusIn</include>
         <width>$PARAM[width]</width><height>72</height>
         <onclick condition="$PARAM[usePrimary]">$PARAM[onclick]</onclick>
         <onclick condition="![$PARAM[usePrimary]]">$PARAM[fallback]</onclick>

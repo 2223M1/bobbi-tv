@@ -818,6 +818,7 @@
     <definition>
       <control type="group">
         <left>24</left><top>7</top><width>780</width><height>66</height>
+        <include condition="$PARAM[focused]">PillFocusIn</include>
         <control type="group">
           <left>0</left><top>0</top><width>780</width><height>66</height>
           <visible>!$PARAM[focused] | !Control.HasFocus($PARAM[list])</visible>
