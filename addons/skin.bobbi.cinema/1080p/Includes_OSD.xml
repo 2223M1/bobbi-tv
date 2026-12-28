@@ -300,6 +300,18 @@
     </definition>
   </include>
 
+  <include name="PlayingCastPortrait">
+    <param name="slot" />
+    <definition>
+      <control type="image">
+        <width>60</width><height>60</height>
+        <visible>!String.IsEmpty(Window(Home).Property(Bobbi.OSD.CastArt.$PARAM[slot]))</visible>
+        <aspectratio scalediffuse="false">scale</aspectratio>
+        <texture background="true" diffuse="bobbi/glass/cast-mask-152.png">$INFO[Window(Home).Property(Bobbi.OSD.CastArt.$PARAM[slot])]</texture>
+      </control>
+    </definition>
+  </include>
+
   <!-- on-device Top-Right Popover Liquid Glass Stream Picker (Subtitles 1144 / Audio 1145) -->
   <include name="StreamPicker">
     <param name="issub">false</param>

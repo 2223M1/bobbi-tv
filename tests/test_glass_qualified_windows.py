@@ -85,6 +85,8 @@ def qualified_renderer(tmp_path, monkeypatch):
 def test_playing_cast_has_its_own_native_probe_and_no_helper_or_transport_actions(qualified_renderer):
     from pathlib import Path
     import xml.etree.ElementTree as ET
+    from tools.update_glass_assets import CRITICAL_XML_AND_FONT_PATHS
+    assert 'skin.bobbi.cinema/1080p/Custom_1142_OSD_Cast.xml' in CRITICAL_XML_AND_FONT_PATHS
     folder = Path(__file__).resolve().parents[1] / 'addons/skin.bobbi.cinema/1080p'
     source = (folder / 'Custom_1142_OSD_Cast.xml').read_text(encoding='utf-8')
     assert all(term not in source for term in (
@@ -100,6 +102,21 @@ def test_playing_cast_has_its_own_native_probe_and_no_helper_or_transport_action
         assert root.findtext(f".//control[@id='{ident}']/onback") == '6000'
     cast = ET.parse(folder / 'Includes_Views.xml').find("variable[@name='BobbiPlayingCast']")
     assert [v.text for v in cast] == ['$INFO[VideoPlayer.CastAndRole]', '$INFO[VideoPlayer.Cast]', '$LOCALIZE[31843]']
+    assert root.find("onload[.='NotifyAll(bobbi.osd,BobbiCast.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])']") is not None
+    portraits = root.find(".//control[@type='grouplist']")
+    assert '$EXP[BoundOSD]' in portraits.findtext('visible') and 'CastArt.0' in portraits.findtext('visible')
+    slots = [i.findtext('param') for i in portraits.findall("include[@content='PlayingCastPortrait']")]
+    assert slots == ['0', '1', '2', '3']
+    assert {i.text for i in root.findall('onunload')} == {
+        f'ClearProperty(Bobbi.OSD.CastArt.{slot},Home)' for slot in slots}
+    image = ET.parse(folder / 'Includes_OSD.xml').find("include[@name='PlayingCastPortrait']/definition/control")
+    assert image.get('type') == 'image' and image.find('texture').get('background') == 'true'
+    assert image.findtext('texture') == '$INFO[Window(Home).Property(Bobbi.OSD.CastArt.$PARAM[slot])]'
+    assert int(image.findtext('width')) * 4 + 3 * int(portraits.findtext('itemgap')) <= int(portraits.findtext('width'))
+    assert int(portraits.findtext('top')) + int(portraits.findtext('height')) <= int(
+        root.findtext(".//control[@id='6502']/top"))
+    assert root.findtext(".//control[@id='6502']/label") == '$VAR[BobbiPlayingCast]'
+    assert root.findtext(".//control[@id='6502']/pagecontrol") == '6504'
     qualified_renderer.surface[:] = 12005, 11142
     qualified_renderer.live()
 

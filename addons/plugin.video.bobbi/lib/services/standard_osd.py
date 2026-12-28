@@ -14,12 +14,13 @@ from bobbi_core.ui_properties import OsdProperties as Keys
 from bobbi_platform.i18n import is_english
 from bobbi_platform.osd_media import track_format, timeline
 from bobbi_platform.osd_versions import version_count
-from lib.services.osd_session import PausedChapter, Video, submit_version, observation
+from lib.services.osd_session import PausedChapter, Video, cast_portraits, submit_version, observation
 from lib.services.osd_playback import SEEK_SECONDS, confirm_stop, numeric_target, seek_value, step_chapter, transport
 from lib.services.osd_tracks import Tracks, WINDOWS, ROW_KEYS
 
+_CAST = tuple(Keys.CAST_ART + str(i) for i in range(4))
 _PUBLISHED = (Keys.VERSIONS, Keys.CHAPTERS, Keys.MARKERS, Keys.SOURCE_AUDIO, Keys.AUDIO_BADGE,
-              Keys.INTRO_START, Keys.INTRO_END)
+              Keys.INTRO_START, Keys.INTRO_END, *_CAST)
 _ROWS = tuple(key for fields in ROW_KEYS for key in fields)
 _TRACK = (Keys.STREAM_VIEW, Keys.STREAM_STATUS, Keys.STREAM_PAGED, Keys.STREAM_FILTERED, *_ROWS)
 _DELAY = {'audio': 'Action(AudioDelay)', 'subtitle': 'Action(SubtitleDelay)'}
@@ -265,8 +266,30 @@ class StockOSD:
             self._open_tracks(name, token)
         elif action == 'Pick' and self.tracks and token == self.tracks.view:
             self._pick(name, token)
+        elif action == 'Cast' and self.video and args and args == self.scope:
+            self._cast(args)
         elif action == 'Tap' and self.video and token and token == self.scope:
             self._tap(name, token)
+
+    def _cast(self, scope):
+        video = self.video
+
+        def current():
+            return (self._ours() and self.video is video and self.scope == scope
+                    and self.window.getProperty(Keys.TAP_SCOPE) == scope and self._visible(1142))
+
+        try:
+            if not current():
+                return
+            self._clear(*_CAST)
+            video.require(self.owner, self.generation)
+            portraits = cast_portraits(self.owner, len(_CAST))
+            video.require(self.owner, self.generation)
+            if current():
+                for key, path in zip(_CAST, portraits):
+                    self.window.setProperty(key, path)
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+            pass  # Optional artwork must not interrupt playback or the text view.
 
     def _visible(self, window):
         # For a stock custom dialog Kodi reports 10000 + the skin ID.

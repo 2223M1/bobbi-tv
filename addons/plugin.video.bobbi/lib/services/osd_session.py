@@ -48,6 +48,44 @@ class Video:
         return row['data'] if self.request else {}
 
 
+def cast_portraits(owner, limit):
+    """Only use actor thumbnails Kodi already has for this playing item.
+
+    Never pass a remote URL or an image service capability to a texture worker.
+    A cache eviction after this lookup simply leaves the native credits intact.
+    """
+    from bobbi_core.artwork import ART
+
+    service = getattr(owner.host, 'images', None)
+    if not service or not service.started or service.closed:
+        return []
+    local = f'http://127.0.0.1:{service.server.server_port}/art/{service.server.token}/'
+    public = 'https://image.tmdb.org'
+    result, seen = [], set()
+    for actor in owner.player.getVideoInfoTag().getActors()[:16]:
+        thumbnail = actor.getThumbnail()
+        if not isinstance(thumbnail, str) or not 1 <= len(thumbnail) <= 512:
+            continue
+        if thumbnail.startswith('image://') and thumbnail.endswith('/'):
+            from urllib.parse import unquote
+            thumbnail = unquote(thumbnail[8:-1])
+        if thumbnail.startswith(local):
+            path = '/t/p/' + thumbnail[len(local):]
+        elif thumbnail.startswith(public):
+            path = thumbnail[len(public):]
+        else:
+            continue
+        if not ART.fullmatch(path) or path in seen:
+            continue
+        seen.add(path)
+        cached = service.cache.cached_file(path)
+        if cached is not None and cached.is_absolute():
+            result.append(str(cached))
+            if len(result) == limit:
+                break
+    return result if owner.host.images is service and not service.closed else []
+
+
 @dataclass
 class PausedChapter:
     """Bounded check for an Amlogic decoder flush after a long pause.

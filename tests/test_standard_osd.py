@@ -177,6 +177,81 @@ def test_actual_owner_boot_has_zero_idle_reads_and_no_private_method_or_worker(p
     assert K.RESIDENT not in pad.props and K.STOCK not in pad.props
 
 
+@pytest.fixture
+def cast(pad, tmp_path):
+    service = SimpleNamespace(started=True, closed=False,
+        server=SimpleNamespace(server_port=12345, token='f' * 64))
+    queried = []
+    cache = {f'/t/p/w185/{index}.jpg': tmp_path / f'cached{index}.jpg' for index in range(8)}
+
+    def lookup(path):
+        queried.append(path)
+        return cache.get(path)
+
+    service.cache = SimpleNamespace(cached_file=lookup, get=lambda *a: pytest.fail('No image requests'))
+    pad.actor.host.images = service
+    photos = []
+    pad.state.item.tag.getActors = lambda: [SimpleNamespace(getThumbnail=lambda url=url: url) for url in photos]
+    token = pad.open()
+    assert not queried
+    pad.active.add('1142')
+    return SimpleNamespace(photos=photos, service=service, queried=queried, cache=cache,
+        show=lambda: pad.notify('Other.BobbiCast.' + token),
+        published=lambda: [v for k, v in sorted(pad.props.items()) if k.startswith(K.CAST_ART)])
+
+
+def test_playing_cast_only_displays_existing_cached_public_art_without_urls_or_player_commands(pad, cast):
+    local = f'http://127.0.0.1:12345/art/{cast.service.server.token}/w185/'
+    public = 'https://image.tmdb.org/t/p/w185/'
+    wrapped = 'image://https%3A%2F%2Fimage.tmdb.org%2Ft%2Fp%2Fw185%2F3.jpg/'
+    cast.photos.extend([None, '', '/private.jpg', 'file:///tmp/secret', 'https://example.org/art.jpg',
+                        local.replace('12345', '12346') + '1.jpg', local.replace('f' * 64, 'e' * 64) + '1.jpg',
+                        public + '../1.jpg', public + '1.jpg?token=secret', public + 'missing.jpg',
+                        local + '2.jpg', public + '2.jpg', wrapped, public + '5.jpg',
+                        local + '7.jpg', local + '6.jpg'])
+    before = list(pad.reads)
+    cast.show()
+    assert cast.queried == [f'/t/p/w185/{name}.jpg' for name in ('missing', 2, 3, 5, 7)]
+    assert cast.published() == [str(cast.cache[f'/t/p/w185/{i}.jpg']) for i in (2, 3, 5, 7)]
+    assert pad.reads == before and not pad.actions and not pad.notices
+    assert not any('://' in value or cast.service.server.token in value for value in pad.props.values())
+    pad.notify('Player.OnStop', 'xbmc')
+    assert not cast.published()
+
+
+def test_long_cast_without_art_does_bounded_work_and_never_retries_at_idle(pad, cast):
+    cast.photos.extend(f'https://image.tmdb.org/t/p/w185/missing{i}.jpg' for i in range(300))
+    cast.show()
+    for _ in range(30):
+        pad.osd.process()
+    assert len(cast.queried) == 16 and not cast.published() and not pad.actions and not pad.notices
+
+
+@pytest.mark.parametrize('loss', ['file', 'profile', 'visit', 'panel', 'cache', 'service', 'unsupported'])
+def test_missing_or_retired_cast_evidence_keeps_the_text_view_without_a_notice(pad, cast, loss):
+    cast.photos.append('https://image.tmdb.org/t/p/w185/3.jpg')
+    if loss == 'unsupported':
+        del pad.state.item.tag.getActors
+    elif loss == 'cache':
+        cast.service.closed = True
+    elif loss == 'visit':
+        pad.open()
+    else:
+        def lookup(path):
+            if loss == 'file':
+                pad.state.url = '/another.mkv'
+            elif loss == 'profile':
+                pad.profile = False
+            elif loss == 'panel':
+                pad.active.discard('1142')
+            elif loss == 'service':
+                pad.actor.host.images = None
+            return cast.cache[path]
+        cast.service.cache.cached_file = lookup
+    cast.show()
+    assert not cast.published() and not pad.actions and not pad.notices
+
+
 def test_yatse_transport_and_supported_tempo_cycle_no_pause_side_effect(pad):
     pad.open()
     for action in ('toggle_pause', 'seek_back', 'step_forward', 'seek_forward', 'audio_delay', 'subtitle_delay',

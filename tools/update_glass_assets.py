@@ -44,6 +44,7 @@ CRITICAL_XML_AND_FONT_PATHS = (
     'skin.bobbi.cinema/1080p/VideoOSDBookmarks.xml',
     'skin.bobbi.cinema/1080p/custom_PlaySpeed.xml',
     'skin.bobbi.cinema/1080p/DialogSlider.xml',
+    'skin.bobbi.cinema/1080p/Custom_1142_OSD_Cast.xml',
     'skin.bobbi.cinema/1080p/Custom_1144_OSD_subtitles.xml',
     'skin.bobbi.cinema/1080p/Custom_1145_OSD_audio.xml',
     'skin.bobbi.cinema/1080p/Font.xml',

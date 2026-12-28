@@ -2,6 +2,11 @@
 <window type="dialog" id="1142">
   <defaultcontrol always="true">6000</defaultcontrol>
   <onload>CancelAlarm(osd_timeout,true)</onload>
+  <onload condition="$EXP[BoundOSD] + [!String.IsEmpty(VideoPlayer.Cast) | !String.IsEmpty(VideoPlayer.CastAndRole)]">NotifyAll(bobbi.osd,BobbiCast.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onload>
+  <onunload>ClearProperty(Bobbi.OSD.CastArt.0,Home)</onunload>
+  <onunload>ClearProperty(Bobbi.OSD.CastArt.1,Home)</onunload>
+  <onunload>ClearProperty(Bobbi.OSD.CastArt.2,Home)</onunload>
+  <onunload>ClearProperty(Bobbi.OSD.CastArt.3,Home)</onunload>
   <depth>DepthOSD</depth>
   <controls>
     <!-- Read only the current player's native metadata, even when offline. -->
@@ -75,9 +80,19 @@
         <texture colordiffuse="1CFFFFFF" border="26">bobbi/glass/row-glass.png</texture>
       </control>
       <control type="label">
-        <left>1224</left><top>66</top><width>480</width><height>46</height>
+        <left>1224</left><top>66</top><width>210</width><height>46</height>
         <label>$LOCALIZE[31697]</label>
         <font>Head30</font><textcolor>text</textcolor><aligny>center</aligny>
+      </control>
+      <!-- Cached portraits share the title line. The full cast always keeps its scroll area. -->
+      <control type="grouplist">
+        <left>1450</left><top>59</top><width>270</width><height>60</height>
+        <orientation>horizontal</orientation><align>right</align><itemgap>10</itemgap>
+        <visible>$EXP[BoundOSD] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.CastArt.0))</visible>
+        <include content="PlayingCastPortrait"><param name="slot">0</param></include>
+        <include content="PlayingCastPortrait"><param name="slot">1</param></include>
+        <include content="PlayingCastPortrait"><param name="slot">2</param></include>
+        <include content="PlayingCastPortrait"><param name="slot">3</param></include>
       </control>
       <control type="textbox" id="6502">
         <left>1224</left><top>132</top><width>474</width><height>364</height>
