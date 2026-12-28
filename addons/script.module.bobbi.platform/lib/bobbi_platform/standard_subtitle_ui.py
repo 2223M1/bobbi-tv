@@ -32,13 +32,27 @@ class SubtitleVisit:
 
     def current(self):
         try:
-            return (self._read().get('proof') == self.key and self.player.isPlayingVideo()
-                    and request_id(self.player) == self.request and self.path == self.player.getPlayingFile())
+            return self._read().get('proof') == self.key and self._same_item()
         except (AttributeError, RuntimeError, ValueError, TypeError, OSError):
             return False
 
+    def _same_item(self):
+        return (self.player.isPlayingVideo() and request_id(self.player) == self.request
+                and self.path == self.player.getPlayingFile())
+
     def load(self, file):
-        if not self.current():
+        if self.request:
+            try:
+                if not self._same_item():
+                    return False
+                reply = self.call('standard_playback', dict(operation='subtitle_manual',
+                                  request_id=self.request, proof=self.key), timeout=.8)
+                if (not isinstance(reply, dict) or reply.get('accepted') is not True
+                        or reply.get('proof') != self.key or not self._same_item()):
+                    return False
+            except (AttributeError, RuntimeError, ValueError, TypeError, OSError):
+                return False  # Never replay an uncertain handoff.
+        elif not self.current():
             return False
         self.player.setSubtitles(str(file))
         return True
@@ -52,6 +66,9 @@ def offer(player, dialog, call, current=lambda: True):
         candidate = call('standard_playback', dict(operation='subtitle_candidate', request_id=request))
         if not candidate or not current():
             return False
+        visit = SubtitleVisit(player, call)
+        if visit.request != request:
+            return False
         choice = dialog.select('中文字幕', ['加载已找到的字幕', '搜索其他字幕'])
         if choice == 1:
             return False
@@ -60,9 +77,8 @@ def offer(player, dialog, call, current=lambda: True):
             # Kodi lacks atomic conditional setters; never queue/retry it.
             confirmed = call('standard_playback', dict(operation='subtitle_candidate', request_id=request))
             from bobbi_core.manual_subtitle import matches
-            if (confirmed == candidate and matches(candidate.get('file'), candidate)
-                    and current() and player.isPlayingVideo() and request_id(player) == request):
-                player.setSubtitles(candidate['file'])
+            if confirmed == candidate and matches(candidate.get('file'), candidate) and current():
+                visit.load(candidate['file'])
         return True
     except (AttributeError, ValueError, RuntimeError, OSError):
         return False

@@ -504,10 +504,28 @@ class StandardPlayback:
         if operation in ('watch_picker', 'picker_offer'):
             from lib.utils.player.next_source_picker import picker_request
             return picker_request(self, body)
-        if operation in ('subtitle_context', 'video_context'):
+        if operation in ('subtitle_context', 'video_context', 'subtitle_manual'):
             from bobbi_platform.kodi import rpc
             from lib.services.osd_session import observation
-            return observation(self, rpc, subtitles=operation == 'subtitle_context', metadata=body.get('metadata') is True)
+            if operation != 'subtitle_manual':
+                return observation(self, rpc, subtitles=operation == 'subtitle_context',
+                                   metadata=body.get('metadata') is True)
+            request, row, revision = body.get('request_id'), self.session.current, self.stream_revision
+            if (set(body) != {'operation', 'request_id', 'proof'} or not request
+                    or not self.session.current_request(request)):
+                return {}
+            proof = observation(self, rpc, subtitles=True)['proof']
+            if (body['proof'] != proof or not self.session.current_request(request) or not self.host.check_profile()
+                    or self.closed or self.host.stopping.is_set() or self.session.current is not row
+                    or self.stream_revision != revision):
+                return {}
+            # Consume the exact menu observation before the script loads its
+            # inspected file. No filename or player command crosses this IPC.
+            row['manual_subtitle'] = True
+            if row.get('tracks'):
+                row['tracks'].finish()
+            self.stream_revision += 1
+            return {'accepted': True, 'proof': proof}
         if operation == 'subtitle_candidate':
             request = body['request_id']
             if self.session.current_request(request) and self.session.current['state'] == 'playing':

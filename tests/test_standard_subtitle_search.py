@@ -9,7 +9,7 @@ import pytest
 
 from bobbi_platform import kodi, paths, runtime
 from bobbi_platform.standard_subtitle_ui import SubtitleVisit, offer
-from test_manual_subtitle_ui import Dialogs, NoLock, Progress, Provider, context, ui
+from test_manual_subtitle_ui import Dialogs, NoLock, Progress, Provider, artifact, context, ui
 from test_standard_osd import pad, product
 
 ROOT = Path(__file__).resolve().parents[1] / 'addons/script.bobbi.opensubtitles'
@@ -80,6 +80,7 @@ def test_manual_entry_never_applies_late_results(visit, tmp_path, stage, change)
         visit.dialogs.onyes = replace
     assert run(visit, tmp_path) == 'cancelled'
     assert not visit.state.subtitles and not visit.actions
+    assert not visit.actor.session.current.get('manual_subtitle')
     if stage in ('search', 'pick'):
         assert visit.provider.downloads == 0
 
@@ -103,6 +104,72 @@ def test_off_during_late_candidate_confirmation_wins(visit):
     visit.dialogs.onselect = lambda: setattr(visit, 'visible', False)
     assert offer(visit.actor.player, visit.dialogs, visit.call, visit.visit.current)
     assert not visit.state.subtitles
+
+
+@pytest.mark.parametrize('initial', ['late_index', 'empty', 'before_observer'])
+@pytest.mark.parametrize('choice', ['loaded', 'cached', 'cancelled', 'downloaded', 'cached_cancel'])
+def test_only_confirmed_external_loads_take_priority_over_startup(visit, tmp_path, monkeypatch, initial, choice):
+    from lib.services import startup_tracks
+    p = visit
+    row = p.actor.session.current
+    row.pop('tracks', None)
+    row['data'].pop('subtitles_path', None)
+    monkeypatch.setattr(startup_tracks, '_audio', lambda: None)
+    monkeypatch.setattr(startup_tracks, 'preferred_subtitle', lambda: 'zho')
+    p.sub, p.visible = None, False
+    embedded = p.sub_rows
+    if initial == 'empty':
+        p.sub_rows = []
+    if initial != 'before_observer':
+        p.actor.tick()
+    p.visit = SubtitleVisit(p.actor.player, p.call)
+    assert p.visit.current() and not row.get('manual_subtitle')
+    if choice in ('cached', 'cached_cancel'):
+        saved = artifact(tmp_path)
+        row['subtitle'] = dict(file=saved['path'], bytes=saved['bytes'], sha256=saved['sha256'])
+        p.dialogs.selection = 0 if choice == 'cached' else -1
+        assert offer(p.actor.player, p.dialogs, p.call, p.visit.current)
+    else:
+        p.dialogs.selection = -1 if choice == 'cancelled' else 0
+        p.dialogs.browse = choice != 'downloaded'
+        assert run(p, tmp_path) == choice
+    manual = choice in ('loaded', 'cached')
+    assert bool(row.get('manual_subtitle')) == manual
+    assert len(p.state.subtitles) == int(manual)
+    p.sub_rows = embedded
+    if manual:
+        p.sub_rows.append(dict(index=14, language='zho', name='繁體中文 · 使用者字幕', codec='ass'))
+    p.sub, p.visible = (14, True) if manual else (0, False)
+    p.actor.player.onAVChange()
+    p.actor.tick()
+    assert p.actions == ([] if manual else [('Player.SetSubtitle', dict(playerid=1, subtitle=10, enable=True))])
+
+
+@pytest.mark.parametrize('fault', ['stale', 'wrong_request', 'extra_path', 'lost_reply', 'changed_after'])
+def test_manual_subtitle_claim_is_local_single_use_and_bound_to_this_observation(visit, tmp_path, fault):
+    p = visit
+    file = artifact(tmp_path)['path']
+    attempts = []
+    def claim(action, body, **opts):
+        assert set(body) == {'operation', 'request_id', 'proof'} and body['operation'] == 'subtitle_manual'
+        attempts.append(body.copy())
+        if fault == 'stale':
+            p.actor.player.onAVChange()
+        elif fault == 'wrong_request':
+            body['request_id'] = 'f' * 32
+        elif fault == 'extra_path':
+            body['file'] = file
+        result = p.call(action, body, **opts)
+        if fault == 'lost_reply':
+            raise OSError('dropped reply')
+        if fault == 'changed_after':
+            p.state.url = '/new.mkv'
+        return result
+    p.visit.call = claim
+    assert not p.visit.load(file) and len(attempts) == 1 and not p.state.subtitles
+    assert bool(p.actor.session.current.get('manual_subtitle')) == (fault in ('lost_reply', 'changed_after'))
+    if fault == 'lost_reply':
+        assert p.call('standard_playback', attempts[0]) == {}
 
 
 def test_real_script_entry_keeps_stock_adapter_and_binds_once(visit, tmp_path, monkeypatch):
