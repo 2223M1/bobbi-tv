@@ -141,9 +141,10 @@ def test_dialog_video_info_removes_scrollbar_trap_and_preserves_horizontal_actio
         '$INFO[ListItem.Property(Bobbi.Relationships)]&pane=cast',
         '$INFO[ListItem.Property(Bobbi.Relationships)]&pane=related']
     scrollbar = root.find(".//control[@id='983']")
-    assert scrollbar.findtext('ondown') == '981'
-    plot = root.find(".//control[@id='4']")
-    assert plot.findtext('autoscroll') == '!Skin.HasSetting(BobbiReduceMotion)'
+    for direction in ('onleft', 'onright', 'ondown', 'onback'):
+        assert scrollbar.findtext(direction) == '981'
+    assert 'Control.IsVisible(986)' in play_btn.find('onright').get('condition')
+    assert actions.find("include[param='986']/param[@name='onclick']").text.endswith('/detail_plot.py)')
 
 
 def test_dialog_settings_and_settings_category_avoid_traps_and_wrapping_jumps():

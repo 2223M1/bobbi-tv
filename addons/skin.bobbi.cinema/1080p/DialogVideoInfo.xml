@@ -121,9 +121,7 @@
         <left>2</left><top>266</top><width>920</width><height>98</height>
         <label>$INFO[ListItem.Plot]</label>
         <font>DetailPlot26</font><textcolor>F2F5F5F7</textcolor>
-        <!-- Keep the two-line preview still while selecting an action. Up
-             enters the reader, which also supports paging and Back. -->
-        <autoscroll delay="6000" time="2500" repeat="8000">Control.HasFocus(983) + !Skin.HasSetting(BobbiReduceMotion)</autoscroll>
+        <!-- Keep the preview still. Action 986 opens the full plot. -->
         <pagecontrol>983</pagecontrol>
       </control>
       <control type="scrollbar" id="983">
@@ -172,8 +170,7 @@
         <ondown condition="$EXP[DetailNativeCast]">50</ondown>
         <ondown condition="!$EXP[DetailInlineReady] + !$EXP[DetailNativeCast]">noop</ondown>
         <onback condition="$EXP[DetailInlineOpen]">ClearProperty(Bobbi.Detail.Pane,movieinformation)</onback>
-        <onup condition="Control.IsVisible(983)">983</onup>
-        <onup condition="!Control.IsVisible(983)">noop</onup>
+        <onup>noop</onup>
         <onleft>noop</onleft>
         <onclick condition="!String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi/) + !String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi.library/)">SendClick(8)</onclick>
         <onclick condition="String.StartsWith(ListItem.FilenameAndPath,plugin://plugin.video.bobbi.library/) + !ListItem.IsFolder">SendClick(8)</onclick>
