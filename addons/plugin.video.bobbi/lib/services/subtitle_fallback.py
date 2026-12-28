@@ -59,6 +59,7 @@ def discover_candidate(context, deadline, cancelled, provider, share_provider=No
             if cancelled() or clock() >= deadline:
                 raise
     if candidate is None and context.get('_torrent') and torrent_receipt is not None:
+        started = clock()
         try:
             from bobbi_core.torrent_subtitles import fetch_candidate
             from bobbi_torrent.backend import subtitle_connection
@@ -66,9 +67,18 @@ def discover_candidate(context, deadline, cancelled, provider, share_provider=No
             candidate = fetch_candidate(None, base, auth, context['_torrent'], torrent_receipt,
                 context, deadline, cancelled, root=root)
         except (ImportError, OSError, ValueError, RuntimeError) as error:
-            if hasattr(provider, 'note'):
+            try:
+                elapsed_ms = int((clock() - started) * 1000)
                 from bobbi_core.subtitle_candidates import public_failure_reason
-                provider.note('inspect', public_failure_reason(error))
+                reason = public_failure_reason(error)
+                if not re.fullmatch(r'[A-Za-z0-9_]{1,80}', reason):
+                    reason = 'INVALID_CANDIDATE'
+                if hasattr(provider, 'note'):
+                    provider.note('inspect', reason)
+                import xbmc
+                xbmc.log('[AM6B subtitle-torrent] reason={} elapsed_ms={}'.format(reason, elapsed_ms), xbmc.LOGINFO)
+            except (ImportError, AttributeError, TypeError, ValueError, RuntimeError, OSError):
+                pass
     if candidate is None:
         try:
             candidate = provider.candidates(context, deadline, cancelled, **({'root': root} if root is not None else {}))

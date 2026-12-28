@@ -92,6 +92,30 @@ def test_discovery_uses_current_torrent_pipeline_and_preserves_existing_files(tm
     assert all(path.read_bytes() == data for path, data in old.items())
 
 
+@pytest.mark.parametrize('failure, reason', [
+    ('SUBTITLE_IO_TimeoutError', 'SUBTITLE_DOWNLOAD_TIMEOUT'),
+    ('https://private.invalid/film?key=fixture', 'LookupStopped'),
+])
+def test_same_torrent_failure_logged_once_without_interrupting_fallback(monkeypatch, failure, reason):
+    from bobbi_core import torrent_subtitles
+    from bobbi_core.subtitle_candidates import LookupStopped
+    logs, notes = [], []
+    def log(message, level):
+        logs.append(message)
+        raise RuntimeError('Kodi logger unavailable')
+    def fetch(*args, **kwargs):
+        raise LookupStopped(failure)
+    stub(monkeypatch, 'xbmc', LOGINFO=1, log=log)
+    stub(monkeypatch, 'bobbi_torrent.backend', subtitle_connection=lambda: ('http://127.0.0.1', None))
+    monkeypatch.setattr(torrent_subtitles, 'fetch_candidate', fetch)
+    fallback = load('ce2029_torrent_observation', LIB / 'services/subtitle_fallback.py', monkeypatch)
+    provider = SimpleNamespace(note=lambda *args: notes.append(args), candidates=lambda *_: 'remote')
+    result = fallback.discover_candidate(dict(_torrent={'file': {}}), 20, lambda: False, provider,
+                                         torrent_receipt={}, clock=iter([1, 4.25]).__next__)
+    assert result == 'remote' and notes == [('inspect', reason)]
+    assert logs == ['[AM6B subtitle-torrent] reason={} elapsed_ms=3250'.format(reason)]
+
+
 def test_existing_matcher_compatibility_shim_still_exports_the_authoritative_functions(monkeypatch):
     from bobbi_core import torrent_subtitles
     shim = load('ce2029_legacy_matcher', ROOT / 'tests/fixtures/jacktorr-release317/subtitles.py', monkeypatch)

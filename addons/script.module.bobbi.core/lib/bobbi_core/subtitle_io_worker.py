@@ -333,8 +333,16 @@ def fetch(command):
         guard()
         validate(url, mode)
         request = Request(url, data=data, headers=headers, method=command['method'])
+        timeout = 3
+        if mode == 'torrent' and command['method'] == 'GET':
+            # A cold sidecar can wait for its first piece. The embedded host
+            # and CLI supervisor already charge metadata and startup to this expiry.
+            expires = command['_deadline'] if '_deadline' in command else command['lifetime']['expires']
+            timeout = expires - time.monotonic()
+            if timeout <= 0:
+                raise ValueError('SUBTITLE_IO_DEADLINE')
         try:
-            response = opener.open(request, timeout=3)
+            response = opener.open(request, timeout=timeout)
         except HTTPError as error:
             response = error
         with response:
