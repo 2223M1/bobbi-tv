@@ -50,7 +50,7 @@ def guest_bt_scope(root, account):
     return opaque([str(root), account]) if root is not None and not account['authenticated'] else ''
 
 
-def resume_key(data):
+def resume_key(data, *, root=None):
     """Only a persisted exact binding may become a stable resume card.
 
     Old transport-only records retain their original path; never hash a title,
@@ -59,7 +59,7 @@ def resume_key(data):
     binding = data.get('file_identity')
     if data.get('_bt_history_key') and data.get('resolved_backend') == 'local_torrserver':
         from bobbi_platform.paths import profile_root
-        binding = ['bt', str(profile_root()), data['_bt_history_key']]
+        binding = ['bt', str(root or profile_root()), data['_bt_history_key']]
     elif data.get('prepared_resource_id'):
         binding = ['prepared', data['prepared_resource_id']]
     elif data.get('video_context'):

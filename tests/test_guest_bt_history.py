@@ -222,6 +222,49 @@ def test_guest_removal_requires_visible_current_snapshot(shelf, case):
     assert not s.opened
 
 
+def test_guest_removal_preserves_inactive_115_and_previous_guest_records(shelf, case, monkeypatch):
+    from bobbi_platform.catalog_routes import scope_key
+    monkeypatch.setitem(sys.modules, 'lib.utils.views.personal_catalog', NS(scope_key=scope_key))
+    def menu():
+        return dict(shelf.render()[0][1].menu)
+    def remove(commands):
+        command = commands['从继续观看中移除']
+        shelf.view.remove_continue_watching_item(json.loads(command[len('RunPlugin('):-1]))
+    shelf.save(94)
+    guest = menu()
+    assert '清空继续观看' not in guest
+    account = shelf.manager.install(credential(), shelf.manager.snapshot())
+    shelf.home.tick()
+    shelf.save(200)
+    assert '清空继续观看' in menu()
+    remove(guest)
+    assert len(case.rows('A')) == 2
+    shelf.manager.logout(account)
+    shelf.home.tick()
+    shelf.save(120)
+    remove(menu())
+    assert sorted(row['current_time'] for row in case.rows('A').values()) == [94, 200]
+
+
+def test_damaged_bound_row_never_becomes_public(shelf, case):
+    from lib.cinema.history_visibility import visible_history
+    shelf.save(94)
+    (key, record), = case.rows('A').items()
+    record.pop('_account')
+    assert not list(visible_history([(key, record)]))
+
+
+def test_stale_guest_removal_cannot_delete_an_identical_snapshot_in_another_profile(shelf, case):
+    shelf.save(94)
+    command = dict(shelf.render()[0][1].menu)['从继续观看中移除']
+    snapshot = case.rows('A')
+    shelf.start('B')
+    database = sys.modules['lib.db.pickle_db'].PickleDatabase(profile_root=case.root/'B')
+    assert database.set_key('jt:lfh', snapshot)
+    shelf.view.remove_continue_watching_item(json.loads(command[len('RunPlugin('):-1]))
+    assert case.rows('A') == case.rows('B') == snapshot
+
+
 def test_guest_natural_end_hides_the_finished_card_without_deleting_history(shelf, case):
     shelf.save(83.479)
     card = json.loads(shelf.render()[0][0])

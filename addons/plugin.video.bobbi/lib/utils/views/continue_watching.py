@@ -41,6 +41,14 @@ def has_continue_watching_items():
         return True
 
 
+def _removal_digest(data, root):
+    # Two private Kodi profiles can have the same guest epoch and even
+    # identical copied history. A stale menu must not remove the other copy.
+    if data.get('_bt_history_key'):
+        return history_digest([str(root), data])
+    return history_digest(data)
+
+
 def remove_continue_watching_item(params):
     if params.get('history_id'):
         from lib.db.file_history import FileHistory
@@ -54,13 +62,17 @@ def remove_continue_watching_item(params):
         executebuiltin('Container.Refresh')
         return
     if params.get('entries'):
+        from bobbi_platform.paths import ProfileBinding
+        binding = ProfileBinding()
         expected = json.loads(params['entries'])
         database = PickleDatabase()
         current = database.get_key('jt:lfh')
         candidates = ((key, current[key]) for key in expected if isinstance(current.get(key), dict))
         for (key, data), _ in visible_history(candidates):
-            if history_digest(data) == expected[key]:
+            if _removal_digest(data, binding.root()) == expected[key]:
                 database.delete_item_if('jt:lfh', key, data, commit=False)
+        if not binding.is_current():
+            return
         database.commit()
         executebuiltin('Container.Refresh')
         return
@@ -129,13 +141,17 @@ def _resume_status(state):
 def open_resume_card(params):
     """Read the current exact record, not a progress-bearing URL from yesterday."""
     from lib.cinema.focus_anchor import resume_key
+    from bobbi_platform.paths import ProfileBinding
     wanted = params.get('card', '')
     if not wanted.startswith('resume:') or len(wanted) != 71:
         return
     try:
+        binding = ProfileBinding()
         matches = [data for (_, data, _), _ in visible_history(_history_snapshot(PickleDatabase())[1])
-                   if resume_key(data) == wanted]
-    except (OSError, ValueError, TypeError, AttributeError):
+                   if resume_key(data, root=binding.root()) == wanted]
+        if not binding.is_current():
+            matches = []
+    except (OSError, ValueError, TypeError, AttributeError, RuntimeError):
         matches = []
     if len(matches) != 1:
         notification(_tr(91221, '记录已变化，请重新选择影片'))
@@ -348,7 +364,7 @@ def _render_listing(params, listing):
         if (data.get('file_identity') or data.get('prepared_resource_id') or data.get('video_context')
                 or data.get('_bt_history_key')):
             from lib.cinema.focus_anchor import resume_key
-            card_key = resume_key(data)
+            card_key = resume_key(data, root=listing.binding.root())
         if card_key and data.get('_bt_history_key'):
             # Keep the same account/profile fence on both BT context actions.
             restart = build_url('bobbi_resume_card', card=card_key, start_over='true')
@@ -361,18 +377,21 @@ def _render_listing(params, listing):
             (_tr(91228, '选择其他片源'), 'RunPlugin({})'.format(switch)),
         ]
         context_menu.extend(_series_browse_context(data))
+        entries = {key: _removal_digest(history[key], listing.binding.root()) for key in source_keys}
         context_menu.append(
             (
                 _tr(91226, '从继续观看中移除'),
-                'RunPlugin({})'.format(build_url('remove_continue_watching', entries=json.dumps({k: history_digest(history[k]) for k in source_keys}))),
+                'RunPlugin({})'.format(build_url('remove_continue_watching', entries=json.dumps(entries))),
             )
         )
-        context_menu.append(
-            (
-                _tr(91229, '清空继续观看'),
-                f"RunPlugin({build_url('remove_continue_watching', title='__all__')})",
+        # Whole-profile clearing includes private records hidden from a guest.
+        if not (data.get('_bt_history_key') and data['_account'].get('authenticated') is False):
+            context_menu.append(
+                (
+                    _tr(91229, '清空继续观看'),
+                    f"RunPlugin({build_url('remove_continue_watching', title='__all__')})",
+                )
             )
-        )
         list_item.addContextMenuItems(context_menu)
 
         if card_key:

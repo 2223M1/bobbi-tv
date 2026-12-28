@@ -43,7 +43,8 @@ def visible_history(rows, *, scopes=None):
                 yield row, None  # _file_item attaches the matching live gate.
             continue
         if '_account' not in data:
-            yield row, None
+            if '_bt_history_key' not in data:
+                yield row, None  # A damaged bound record cannot become public.
             continue
         account = data['_account']
         if not isinstance(account, dict):
