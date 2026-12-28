@@ -62,6 +62,7 @@ class ImageCache:
             raise ValueError('IMAGE_CACHE_PATH')
         self.root.mkdir(parents=True, exist_ok=True)
         self.lock, self.inflight, self.failures = Lock(), {}, {}
+        self._last_report = {}
         # The Kodi owner calls busy(). Never hold its state lock across file IO.
         self.storage_lock = Lock()
         self.downloads = BoundedSemaphore(6)
@@ -94,12 +95,25 @@ class ImageCache:
         if time.monotonic() >= deadline:
             raise MetadataError('TIMEOUT')
 
+    def report_failure(self, code):
+        """One fixed reason per interval. Never record paths, tokens or exception text."""
+        now = time.monotonic()
+        with self.lock:
+            if self._last_report.get(code, 0) > now:
+                return
+            self._last_report[code] = now + 30
+        try:
+            self.report(code)
+        except (OSError, ValueError, RuntimeError):
+            pass  # Diagnostics must not interrupt a local response.
+
     def get(self, path, deadline):
         if not ART.fullmatch(path):
             raise MetadataError('ORIGIN')
         self._guard(deadline)
         target = self._file(path)
         cached = self._cached(target)
+        self._guard(deadline)
         if cached:
             return cached
         with self.lock:
@@ -117,15 +131,18 @@ class ImageCache:
             if wait.result is not None:
                 return wait.result
             cached = self._cached(target)
+            self._guard(deadline)
             if cached:
                 return cached
             raise MetadataError('IMAGE_UNAVAILABLE')
         downloading = False
+        phase = 'QUEUE'
         try:
             while not self.downloads.acquire(timeout=.05):
                 self._guard(deadline)
             downloading = True
             self._guard(deadline)
+            phase = 'FETCH'
             result = self.transport('https://image.tmdb.org' + path, deadline, self.stopped.is_set)
             self._guard(deadline)
             if result['status'] != 200:
@@ -134,6 +151,7 @@ class ImageCache:
             if not isinstance(raw, bytes) or not 0 < len(raw) <= min(MAX_BYTES, self.max_bytes):
                 raise MetadataError('LIMIT')
             kind = media_type(raw)
+            phase = 'STORE'
             try:
                 self._store(target, raw, deadline)
             except OSError:
@@ -146,11 +164,16 @@ class ImageCache:
                 wait.result = (raw, kind)
             return wait.result
         except (OSError, ValueError, RuntimeError) as error:
-            with self.lock:
-                if len(self.failures) >= 512:
-                    self.failures.pop(next(iter(self.failures)))
-                self.failures[path] = time.monotonic() + 30
-            self.report('IMAGE_' + getattr(error, 'stage', 'IO'))
+            stage = error.stage if isinstance(error, MetadataError) else 'IO'
+            # A local queue or disk deadline says nothing about the origin.
+            if phase == 'FETCH' and stage != 'CANCELLED':
+                with self.lock:
+                    if len(self.failures) >= 512:
+                        self.failures.pop(next(iter(self.failures)))
+                    self.failures[path] = time.monotonic() + 30
+            if phase != 'FETCH' and stage == 'TIMEOUT':
+                stage = phase + '_TIMEOUT'
+            self.report_failure('IMAGE_' + stage)
             raise
         finally:
             if downloading:
@@ -226,6 +249,7 @@ class _Server(ThreadingMixIn, HTTPServer):
                 pass
             finally:
                 request.close()
+            self.cache.report_failure('IMAGE_LISTENER_BUSY')
             return
         try:
             super().process_request(request, address)
@@ -267,21 +291,26 @@ class _Handler(BaseHTTPRequestHandler):
                     self.send_error(404)
                     return
                 if not self.server.cache.downloads.acquire(False):
-                    raise RuntimeError('IMAGE_BUSY')
+                    self.server.cache.report_failure('IMAGE_PRIVATE_BUSY')
+                    return self._unavailable()
                 try:
-                    raw, kind = self.server.private_art(self.path, time.monotonic()+8)
+                    deadline = time.monotonic() + 8
+                    self.server.cache._guard(deadline)
+                    raw, kind = self.server.private_art(self.path, deadline)
+                    self.server.cache._guard(deadline)
                 finally:
                     self.server.cache.downloads.release()
             else:
                 path = '/t/p/' + self.path[len(prefix):]
                 raw, kind = self.server.cache.get(path, time.monotonic()+10)
-        except (OSError, ValueError, RuntimeError):
-            self.send_response(503)
-            self.send_header('Content-Length', '0')
-            self.send_header('Cache-Control', 'no-store')
-            self.send_header('Retry-After', '1')
-            self.end_headers()
-            return
+        except (OSError, ValueError, RuntimeError) as error:
+            if isinstance(error, MetadataError) and error.stage == 'CANCELLED':
+                self.server.cache.report_failure('IMAGE_CANCELLED')
+            elif private:
+                self.server.cache.report_failure('IMAGE_PRIVATE_UNAVAILABLE')
+            elif isinstance(error, MetadataError) and error.stage in ('IMAGE_COOLDOWN', 'IMAGE_UNAVAILABLE'):
+                self.server.cache.report_failure(error.stage)
+            return self._unavailable()
         self.send_response(200)
         self.send_header('Content-Type', kind)
         self.send_header('Content-Length', str(len(raw)))
@@ -291,6 +320,13 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if not head:
             self.wfile.write(raw)
+
+    def _unavailable(self):
+        self.send_response(503)
+        self.send_header('Content-Length', '0')
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Retry-After', '1')
+        self.end_headers()
 
 
 class ImageService:

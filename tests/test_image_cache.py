@@ -94,7 +94,134 @@ def test_shutdown_or_deadline_cannot_publish_late_bytes(tmp_path):
     cache=ImageCache(tmp_path,stopped=stop,transport=fetch)
     with pytest.raises(MetadataError,match='CANCELLED'):
         cache.get('/t/p/w342/a.png',time.monotonic()+1)
-    assert not list(tmp_path.iterdir())
+    assert not list(tmp_path.iterdir()) and not cache.failures
+
+
+def test_queue_expiry_does_not_blacklist_an_untried_image(tmp_path):
+    calls, reports = [], []
+    cache = ImageCache(tmp_path, report=reports.append,
+        transport=lambda *a: (calls.append(1), dict(status=200, body=PNG))[1])
+    path = '/t/p/w342/wait.png'
+    for _ in range(6):
+        assert cache.downloads.acquire(False)
+    try:
+        with pytest.raises(MetadataError, match='TIMEOUT'):
+            cache.get(path, time.monotonic() + .1)
+        assert not calls and not cache.failures and not cache.inflight
+        assert reports == ['IMAGE_QUEUE_TIMEOUT']
+    finally:
+        for _ in range(6):
+            cache.downloads.release()
+    assert cache.get(path, time.monotonic() + 1) == (PNG, 'image/png')
+    assert calls == [1]
+
+
+@pytest.mark.parametrize('stage', ['CANCELLED', 'TIMEOUT', 'HTTP_503', 'TLS'])
+def test_only_an_upstream_failure_cools_the_image(tmp_path, stage):
+    calls = []
+    def fetch(*args):
+        calls.append(1)
+        if len(calls) == 1:
+            raise MetadataError(stage)
+        return dict(status=200, body=PNG)
+    cache = ImageCache(tmp_path, transport=fetch)
+    path = '/t/p/w342/poster.png'
+    with pytest.raises(MetadataError, match=stage):
+        cache.get(path, time.monotonic()+1)
+    if stage == 'CANCELLED':
+        assert cache.get(path, time.monotonic()+1) == (PNG, 'image/png')
+        assert calls == [1, 1]
+    else:
+        with pytest.raises(MetadataError, match='COOLDOWN'):
+            cache.get(path, time.monotonic()+1)
+        assert calls == [1]
+
+
+def test_ended_service_never_returns_a_late_disk_hit(tmp_path, monkeypatch):
+    cache = ImageCache(tmp_path, transport=lambda *a: pytest.fail('unexpected network'))
+    def slow_read(target):
+        cache.stopped.set()
+        return PNG, 'image/png'
+    monkeypatch.setattr(cache, '_cached', slow_read)
+    with pytest.raises(MetadataError, match='CANCELLED'):
+        cache.get('/t/p/w342/poster.png', time.monotonic()+1)
+    assert not cache.failures
+
+
+def test_loopback_503_causes_are_distinct_bounded_and_private(tmp_path):
+    reports = []
+    def denied(*args):
+        raise ValueError('private account and server details')
+    service = ImageService(tmp_path, report=reports.append, private_art=denied,
+        transport=lambda *a: dict(status=503, body=b''))
+    opener = build_opener(ProxyHandler({}))
+    service.start()
+    public = image_url('/poster.png', 'w342', tmp_path)
+    private = 'http://127.0.0.1:%d/emby-art/sensitive' % service.server.server_port
+    def refused(url):
+        with pytest.raises(HTTPError) as response:
+            opener.open(url, timeout=2)
+        with response.value as error:
+            assert error.code == 503 and error.headers['Cache-Control'] == 'no-store'
+            assert not error.read()
+    try:
+        refused(public)
+        refused(public)
+        refused(public)
+        refused(private)
+        for _ in range(6):
+            assert service.cache.downloads.acquire(timeout=1)
+        try:
+            refused(private)
+        finally:
+            for _ in range(6):
+                service.cache.downloads.release()
+        for _ in range(32):
+            assert service.server.slots.acquire(timeout=1)
+        try:
+            refused(public)
+        finally:
+            for _ in range(32):
+                service.server.slots.release()
+    finally:
+        service.close()
+    assert reports == ['IMAGE_HTTP_503', 'IMAGE_COOLDOWN', 'IMAGE_PRIVATE_UNAVAILABLE',
+                       'IMAGE_PRIVATE_BUSY', 'IMAGE_LISTENER_BUSY']
+
+
+def test_storage_timeout_is_local_and_failed_reporting_preserves_retry(tmp_path, monkeypatch):
+    reports = []
+    def report(code):
+        reports.append(code)
+        raise RuntimeError('reporter unavailable')
+    cache = ImageCache(tmp_path, report=report, transport=lambda *a: dict(status=200, body=PNG))
+    path = '/t/p/w342/storage.png'
+    with monkeypatch.context() as scoped:
+        def timeout(*args):
+            raise MetadataError('TIMEOUT')
+        scoped.setattr(cache, '_store', timeout)
+        with pytest.raises(MetadataError, match='TIMEOUT'):
+            cache.get(path, time.monotonic()+1)
+    assert reports == ['IMAGE_STORE_TIMEOUT'] and not cache.failures
+    assert cache.get(path, time.monotonic()+1) == (PNG, 'image/png')
+
+
+def test_private_art_cancelled_during_fetch_cannot_serve_late_bytes(tmp_path):
+    reports = []
+    def fetch(*args):
+        service.stop.set()
+        return PNG, 'image/png'
+    service = ImageService(tmp_path, report=reports.append, private_art=fetch)
+    service.start()
+    try:
+        private = 'http://127.0.0.1:%d/emby-art/private' % service.server.server_port
+        with pytest.raises(HTTPError) as response:
+            build_opener(ProxyHandler({})).open(private, timeout=2)
+        with response.value as error:
+            assert error.code == 503 and not error.read()
+        assert reports == ['IMAGE_CANCELLED'] and not service.cache.failures
+    finally:
+        service.close()
 
 
 def test_loopback_service_has_readonly_scope_and_requires_exact_host_token_path(tmp_path):
