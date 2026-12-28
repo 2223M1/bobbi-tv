@@ -82,6 +82,7 @@
         <param name="content" value="$VAR[BobbiRailFeed_9816]" />
         <param name="limit" value="20" />
         <param name="preloaditems" value="2" />
+        <param name="sortby" value="$VAR[BobbiPinOrder_9816]" />
         <param name="vis" value="$EXP[BobbiRailVisible_9816]" />
         <param name="pitch" value="$PARAM[poster_pitch]" />
       </include>
@@ -92,6 +93,7 @@
         <param name="content" value="$VAR[BobbiRailFeed_9817]" />
         <param name="limit" value="20" />
         <param name="preloaditems" value="2" />
+        <param name="sortby" value="$VAR[BobbiPinOrder_9817]" />
         <param name="vis" value="$EXP[BobbiRailVisible_9817]" />
         <param name="pitch" value="$PARAM[poster_pitch]" />
       </include>
@@ -163,12 +165,18 @@
     <value condition="!String.IsEmpty(Window(Home).Property(Bobbi.Home.Ready)) + Skin.HasSetting(BobbiPinned1) + !Skin.HasSetting(BobbiHideRail_pinned_1) + String.IsEqual(Skin.String(BobbiPinned1Kind),wall)">plugin://plugin.video.bobbi/?action=personal_catalog&amp;wall=1&amp;mode=rail&amp;view=works&amp;sort=recent_added&amp;rail=pinned_1&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.pinned_1)]</value>
     <value condition="!String.IsEmpty(Window(Home).Property(Bobbi.Home.Ready)) + Skin.HasSetting(BobbiPinned1) + !Skin.HasSetting(BobbiHideRail_pinned_1) + String.IsEqual(Skin.String(BobbiPinned1Kind),collection)">plugin://plugin.video.bobbi/?action=handle_collection_details&amp;collection_id=$INFO[Skin.String(BobbiPinned1Query)]&amp;rail=pinned_1</value>
   </variable>
+  <variable name="BobbiPinOrder_9816">
+    <value condition="![!String.IsEmpty(Window(Home).Property(Bobbi.Home.Ready)) + Skin.HasSetting(BobbiPinned1) + !Skin.HasSetting(BobbiHideRail_pinned_1) + String.IsEqual(Skin.String(BobbiPinned1Kind),library)]">playlist</value>
+  </variable>
   <variable name="BobbiRailFeed_9817">
     <value condition="!String.IsEmpty(Window(Home).Property(Bobbi.Home.Ready)) + Skin.HasSetting(BobbiPinned2) + !Skin.HasSetting(BobbiHideRail_pinned_2) + String.IsEqual(Skin.String(BobbiPinned2Kind),server)">plugin://plugin.video.bobbi/?action=emby_rail&amp;$INFO[Skin.String(BobbiPinned2Query)]&amp;rail=pinned_2&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.pinned_2)]</value>
     <value condition="!String.IsEmpty(Window(Home).Property(Bobbi.Home.Ready)) + Skin.HasSetting(BobbiPinned2) + !Skin.HasSetting(BobbiHideRail_pinned_2) + String.IsEqual(Skin.String(BobbiPinned2Kind),library)">plugin://plugin.video.bobbi.library/?action=home_browse&amp;source=$INFO[Skin.String(BobbiPinned2Query)]</value>
     <value condition="!String.IsEmpty(Window(Home).Property(Bobbi.Home.Ready)) + Skin.HasSetting(BobbiPinned2) + !Skin.HasSetting(BobbiHideRail_pinned_2) + String.IsEqual(Skin.String(BobbiPinned2Kind),drives)">plugin://plugin.video.bobbi.library/?action=home_drives</value>
     <value condition="!String.IsEmpty(Window(Home).Property(Bobbi.Home.Ready)) + Skin.HasSetting(BobbiPinned2) + !Skin.HasSetting(BobbiHideRail_pinned_2) + String.IsEqual(Skin.String(BobbiPinned2Kind),wall)">plugin://plugin.video.bobbi/?action=personal_catalog&amp;wall=1&amp;mode=rail&amp;view=works&amp;sort=recent_added&amp;rail=pinned_2&amp;revision=$INFO[Window(Home).Property(Bobbi.Rail.Revision.pinned_2)]</value>
     <value condition="!String.IsEmpty(Window(Home).Property(Bobbi.Home.Ready)) + Skin.HasSetting(BobbiPinned2) + !Skin.HasSetting(BobbiHideRail_pinned_2) + String.IsEqual(Skin.String(BobbiPinned2Kind),collection)">plugin://plugin.video.bobbi/?action=handle_collection_details&amp;collection_id=$INFO[Skin.String(BobbiPinned2Query)]&amp;rail=pinned_2</value>
+  </variable>
+  <variable name="BobbiPinOrder_9817">
+    <value condition="![!String.IsEmpty(Window(Home).Property(Bobbi.Home.Ready)) + Skin.HasSetting(BobbiPinned2) + !Skin.HasSetting(BobbiHideRail_pinned_2) + String.IsEqual(Skin.String(BobbiPinned2Kind),library)]">playlist</value>
   </variable>
   <expression name="BobbiRailVisible_9810">String.IsEqual(Control.GetLabel(9791),9810) | String.IsEqual(Control.GetLabel(9792),9810)</expression>
   <expression name="BobbiRailVisible_9825">String.IsEqual(Control.GetLabel(9791),9825) | String.IsEqual(Control.GetLabel(9792),9825)</expression>

@@ -279,7 +279,7 @@ def _enabled(rail):
     return _guard(rail) + visible
 
 
-def _pin_feeds(feed, rail, enabled, revision):
+def _pin_feeds(feed, rail, enabled, revision, order):
     # The editor stores only catalog keys, opaque IDs and a display title. Never
     # interpret a user-supplied plugin, action, filesystem path or builtin.
     pin = _pin(rail)
@@ -292,7 +292,12 @@ def _pin_feeds(feed, rail, enabled, revision):
         ('wall', main + 'personal_catalog&wall=1&mode=rail&view=works&sort=recent_added' + revision),
         ('collection', main + 'handle_collection_details&collection_id=$INFO[Skin.String(' + pin + 'Query)]&rail=' + rail['key']),
     ):
-        _value(feed, target, f'{enabled} + String.IsEqual(Skin.String({pin}Kind),{kind})')
+        condition = f'{enabled} + String.IsEqual(Skin.String({pin}Kind),{kind})'
+        _value(feed, target, condition)
+        if kind == 'library':
+            # home_browse takes only a source ID. An edit or removal leaves
+            # its URL unchanged. An empty sort keeps Kodi's player refresh.
+            _value(order, 'playlist', f'![{condition}]')
 
 
 def _rail_positions(rails):
@@ -416,6 +421,7 @@ def render(spec, title_source, *, root=ROOT):
     for rail in rails:
         item = ET.SubElement(rows, 'include', {'content': 'HomeRailWide' if rail['layout'] == 'wide' else 'HomeRail'})
         url = route_path(rail)
+        order = None
         if _pin(rail):
             item.set('condition', f'Skin.HasSetting({_pin(rail)})')
         if slot_mode:
@@ -431,7 +437,8 @@ def render(spec, title_source, *, root=ROOT):
                 ready = 'String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),true) + '
             enabled = ready + _enabled(rail)
             if _pin(rail):
-                _pin_feeds(feed, rail, enabled, revision)
+                order = ET.SubElement(doc, 'variable', name=f"BobbiPinOrder_{rail['control_id']}")
+                _pin_feeds(feed, rail, enabled, revision, order)
             else:
                 if rail['key'] == 'continue_watching':
                     _value(feed, url + '&server_resume=0' + revision,
@@ -443,6 +450,8 @@ def render(spec, title_source, *, root=ROOT):
         params = [('id', rail['control_id']), ('key', rail['key']), ('title', _rail_label_expr(rail)),
                   ('content', url), ('limit', rail['limit']), ('preloaditems', rail['preloaditems'])]
         if slot_mode:
+            if order is not None:
+                params.append(('sortby', f"$VAR[{order.get('name')}]"))
             params.append(('vis', f"$EXP[BobbiRailVisible_{rail['control_id']}]"))
             params.append(('pitch', f"$PARAM[{rail['layout']}_pitch]"))
         for key, value in params:

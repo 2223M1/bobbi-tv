@@ -125,6 +125,30 @@ def test_home_widget_never_probes_an_unavailable_mount_or_opens_a_dialog(plugin,
     assert not plugin.rows and not plugin.resolved
 
 
+@pytest.mark.parametrize('kind', ['vfs', 'catalog'])
+def test_pinned_home_browse_rereads_the_same_id_after_edit_and_removal(plugin, kind):
+    def source(title):
+        if kind == 'vfs':
+            return vfs_source(title, '/fixture/', source_id='a' * 32)
+        raw = dict(schema='bobbi-library-v1', name='Fixture', items=[
+            dict(id='1', title=title, url='https://fixture.invalid/movie.mkv')])
+        return import_catalog(json.dumps(raw), source_id='a' * 32)
+
+    def read():
+        plugin.rows.clear()
+        plugin.module.execute(17, {'action': 'home_browse', 'source': 'a' * 32})
+        assert not plugin.calls and not plugin.resolved
+        return [item.label for _, item, _ in plugin.rows]
+
+    with closing(Registry(plugin.path)) as store:
+        store.save(source('Initial'))
+        assert read() == ['Initial']
+        store.save(source('Edited'), expected_snapshot=store.source_snapshot('a' * 32))
+        assert read() == ['Edited']
+        store.remove('a' * 32, expected_snapshot=store.source_snapshot('a' * 32))
+        assert read() == []
+
+
 @pytest.mark.parametrize('location,expected', [
     ('/mnt/CloudDrive', '/mnt/CloudDrive/Season 1/'),
     ('smb://nas.example/Movies', 'smb://nas.example/Movies/Season%201/'),

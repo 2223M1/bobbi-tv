@@ -121,6 +121,7 @@
     <param name="title" />
     <param name="content" />
     <param name="key" />
+    <param name="sortby">playlist</param>
     <param name="pitch">224</param>
     <param name="limit">20</param>
     <param name="preloaditems">2</param>
@@ -215,7 +216,7 @@
               <include content="HomeRailStateCard"><param name="w">192</param><param name="h">288</param><param name="focused">Control.HasFocus($PARAM[id])</param></include>
             </control>
           </focusedlayout>
-          <content target="videos" limit="$PARAM[limit]" browse="never" sortby="playlist">$PARAM[content]</content>
+          <content target="videos" limit="$PARAM[limit]" browse="never" sortby="$PARAM[sortby]">$PARAM[content]</content>
         </control>
       </control>
     </definition>

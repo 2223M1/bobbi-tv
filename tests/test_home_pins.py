@@ -35,8 +35,9 @@ def test_only_bound_rows_have_controls_and_native_providers(compact, first, seco
     expected = [9810, 9825, 9830, 9840, 9850, 9860, 9820]
     expected.extend(cid for cid, enabled in ((9816, first), (9817, second)) if enabled)
     assert [feed.text for feed in feeds] == [f'$VAR[BobbiRailFeed_{cid}]' for cid in expected]
-    assert all(feed.attrib == dict(target='videos', limit='20', browse='never', sortby='playlist')
-               for feed in feeds)
+    for cid, feed in zip(expected, feeds):
+        order = f'$VAR[BobbiPinOrder_{cid}]' if cid in (9816, 9817) else 'playlist'
+        assert feed.attrib == dict(target='videos', limit='20', browse='never', sortby=order)
     for cid, bound in ((9816, first), (9817, second)):
         assert (cid in ids) is bound and (cid + 100 in ids) is bound
     for cid, pitch, scale in ((9810, 300 if compact else 360, 84), (9830, 180 if compact else 224, 80)):
@@ -47,6 +48,24 @@ def test_only_bound_rows_have_controls_and_native_providers(compact, first, seco
             row = listing.find(layout)
             assert int(row.get('width')) == pitch
             assert bool(row.findall(f"control/animation[@center='0,0'][@end='{scale}']")) is compact
+
+
+@pytest.mark.parametrize('slot,cid', [(1, 9816), (2, 9817)])
+def test_only_an_active_home_browse_pin_retains_player_refresh(slot, cid):
+    tree = ET.parse(ROOT / generator.OUTPUT)
+    pin = f'BobbiPinned{slot}'
+    for kind in ('library', 'drives', 'wall', 'collection', 'server', ''):
+        for bound, hidden, starting in product((False, True), repeat=3):
+            state = dict(strings={pin + 'Kind': kind}, starting=starting,
+                         bools={pin: bound, f'BobbiHideRail_pinned_{slot}': hidden})
+            feed = _eval_var(tree, f'BobbiRailFeed_{cid}', {}, state)
+            order = _eval_var(tree, f'BobbiPinOrder_{cid}', {}, state)
+            if bound and not hidden and not starting and kind == 'library':
+                assert feed == ('plugin://plugin.video.bobbi.library/?action=home_browse'
+                                f'&source=$INFO[Skin.String({pin}Query)]')
+                assert order == ''
+            else:
+                assert order == 'playlist'
 
 
 @pytest.mark.parametrize('local,server', tuple(product((False, True), repeat=2)))
