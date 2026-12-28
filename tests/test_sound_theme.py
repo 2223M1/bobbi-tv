@@ -284,6 +284,35 @@ def test_transient_upgrade_handoff_and_external_ownership_revocation(sounds):
     assert p.writes == [BOBBI] and not p.receipt_path.exists()
 
 
+@pytest.mark.parametrize('replacement', [KODI, 'resource.uisounds.custom', ''])
+def test_observing_a_manual_change_in_settings_permanently_ends_the_old_claim(sounds, replacement):
+    p = sounds
+    p.enter()
+    p.settings[THEME] = replacement
+    p.approved = False
+    p.show()
+    # A later manual choice of Bobbi is not a continuation of the old write.
+    p.settings[THEME] = BOBBI
+    p.skin = STOCK
+    SoundTheme(p.host).remove()
+    assert p.writes == [BOBBI] and p.settings[THEME] == BOBBI
+
+
+@pytest.mark.parametrize('consent', [True, False])
+def test_a_manual_replacement_during_restore_confirmation_also_revokes_the_original_change(sounds, consent):
+    p = sounds
+    p.enter()
+    p.approved = consent
+    p.interrupt = lambda: p.settings.update({THEME: 'resource.uisounds.other'})
+    p.show()
+    assert p.receipt()['status'] == 'off'
+    assert bool(p.dialogs) == consent
+    p.settings[THEME] = BOBBI
+    p.skin = STOCK
+    SoundTheme(p.host).remove()
+    assert p.writes == [BOBBI] and p.settings[THEME] == BOBBI
+
+
 @pytest.mark.parametrize('result', ['keep', 'revert', 'profile'])
 def test_a_long_native_modal_defers_release_until_the_actual_outcome(sounds, result):
     p = sounds

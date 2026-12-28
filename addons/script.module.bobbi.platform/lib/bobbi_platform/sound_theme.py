@@ -39,6 +39,11 @@ def _enabled(settings):
             and type(gain) is int and 0 < gain <= 100)
 
 
+def _changed(status, settings):
+    return ((status == 'active' and settings[0] != BOBBI)
+            or (status == 'released' and not _enabled(settings)))
+
+
 class SoundTheme:
     def __init__(self, host, binding=None, *, current=lambda: True):
         from hashlib import sha256
@@ -135,6 +140,7 @@ class SoundTheme:
     def preview(self, first=None):
         """Read before a foreground choice. Never hold an installation lock over a dialog."""
         from .ce_installer import installed_sequence, read_installation
+        from .updates import _Lock
         state = read_installation(self.work)
         if not installed_sequence(state) or (first is not None and state != first):
             return None
@@ -145,6 +151,16 @@ class SoundTheme:
         status, settings = self._status(raw), self._settings()
         if status == 'active' and settings[0] == BOBBI:
             return KODI, state, raw, settings
+        if _changed(status, settings):
+            # The settings page has seen a manual change. Even if the user
+            # later selects Bobbi again, this earlier write no longer owns it.
+            with _Lock(self.work / 'installation.lock'):
+                self._check(CINEMA)
+                if state != read_installation(self.work):
+                    raise ValueError('SOUND_PREVIEW_CHANGED')
+                retired = self._record('off')
+                self.file.replace(raw, retired, self.valid)
+                raw = retired
         if (_enabled(settings) and (self.host.details(BOBBI) or {}).get('enabled') is True
                 and (self.host.details(KODI) or {}).get('enabled') is True):
             self._check(CINEMA)
@@ -155,15 +171,23 @@ class SoundTheme:
         from .ce_installer import read_installation
         from .updates import _Lock
         target, state, raw, settings = preview
-        if consent is not True and not first and self._status(raw) != 'released':
+        status = self._status(raw)
+        if consent is not True and not first and status not in ('released', 'active'):
             return
         with _Lock(self.work / 'installation.lock'):
             self._check(CINEMA)
-            if (state != read_installation(self.work) or self.file.read() != raw
-                    or self._settings() != settings):
+            if state != read_installation(self.work) or self.file.read() != raw:
+                raise ValueError('SOUND_PREVIEW_CHANGED')
+            observed = self._settings()
+            if observed != settings:
+                if _changed(status, observed):
+                    self.file.replace(raw, self._record('off'), self.valid)
+                if consent is not True:
+                    return
                 raise ValueError('SOUND_PREVIEW_CHANGED')
             if consent is not True:
-                self.file.replace(raw, self._record('declined'), self.valid)
+                if first or status == 'released':
+                    self.file.replace(raw, self._record('declined'), self.valid)
             else:
                 self._switch(raw, CINEMA, target, 'active' if target == BOBBI else 'off', snapshot=settings)
 
