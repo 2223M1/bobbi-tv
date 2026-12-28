@@ -1,10 +1,11 @@
 import importlib.util
+from io import BytesIO
 from pathlib import Path
 import socket
 import ssl
 import struct
 import sys
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 import time
 
 import pytest
@@ -138,6 +139,148 @@ def test_dns_fallback_keeps_original_tls_hostname():
         connect=connect, resolver=lambda *args: ['8.8.8.8'])
     assert result['route'] == 'doh-direct'
     assert seen == [('api.themoviedb.org', None), ('api.themoviedb.org', '8.8.8.8')]
+
+
+def test_api_connect_timeout_tries_official_hint_before_doh_and_keeps_original_request(monkeypatch):
+    monkeypatch.setattr(transport, '_SUCCESS_ROUTE', {})
+    calls, hints, clock = [], [], [100.]
+    monkeypatch.setattr(transport, 'time', SimpleNamespace(monotonic=lambda: clock[0]))
+    class Attempt(Connection):
+        def __init__(self, host, ip=None, timeout=0):
+            calls.append((host, ip, timeout))
+            self.ip, self.timeout = ip, timeout
+        def request(self, method, path, body, headers):
+            assert method == 'GET' and path == '/3/movie/1?language=zh-CN' and body is None
+            if not self.ip:
+                clock[0] += self.timeout
+                raise socket.timeout()
+            clock[0] += .33
+    def addresses(deadline, cancelled):
+        hints.append(deadline)
+        return ['8.8.8.8']
+    result = transport.fetch('https://api.themoviedb.org/3/movie/1?language=zh-CN', 101.6,
+        connect=Attempt, resolver=lambda *a: pytest.fail('DoH should not precede the official hint'),
+        api_addresses=addresses)
+    assert result['route'] == 'api-address-direct' and result['status'] == 200
+    assert [call[:2] for call in calls] == [('api.themoviedb.org', None), ('api.themoviedb.org', '8.8.8.8')]
+    assert calls[0][2] == pytest.approx(.8) and calls[1][2] == pytest.approx(.8)
+    assert hints == [101.6] and not transport._SUCCESS_ROUTE
+
+
+@pytest.mark.parametrize('when', ['cancelled', 'expired', 'during_lookup'])
+def test_cancel_or_exhaustion_stops_api_recovery(monkeypatch, when):
+    clock, stopped, attempts = [10.], [False], []
+    monkeypatch.setattr(transport, 'time', SimpleNamespace(monotonic=lambda: clock[0]))
+    class Broken(Connection):
+        def request(self, *args, **kwargs):
+            attempts.append(1)
+            stopped[0] = when == 'cancelled'
+            clock[0] = 14. if when == 'expired' else 10.5
+            raise socket.timeout()
+    def addresses(*args):
+        assert when == 'during_lookup'
+        stopped[0] = True
+        return ['8.8.8.8']
+    with pytest.raises(transport.MetadataError, match='TIMEOUT' if when == 'expired' else 'CANCELLED'):
+        transport.fetch('https://api.themoviedb.org/3/discover/movie', 14., cancelled=lambda: stopped[0],
+                        connect=lambda *a, **kw: Broken(), api_addresses=addresses,
+                        resolver=lambda *a: pytest.fail('No networking after cancellation'))
+    assert attempts == [1]
+
+
+@pytest.mark.parametrize('mode', ['normal', 'timeout', 'bad_certificate', 'handshake_timeout',
+                                  'first_handshake_timeout', 'offline'])
+def test_api_multiple_system_ips_share_one_dial_and_tls_still_uses_the_original_host(monkeypatch, mode):
+    host = 'api.themoviedb.org'
+    now, dns, dials, sni, sent, limits = [0.], [], [], [], [], []
+    monkeypatch.setattr(transport, '_SUCCESS_ROUTE', {})
+    monkeypatch.setattr(transport, '_DNS_CACHE', {})
+    monkeypatch.setattr(transport, 'time', SimpleNamespace(monotonic=lambda: now[0]))
+    def lookup(name, port, **kw):
+        dns.append(name)
+        assert name in (host, 'api.tmdb.org') and port == 443
+        if name == host:
+            return [(socket.AF_INET, 1, 6, '', (ip, 443)) for ip in ('192.0.2.1', '192.0.2.2', '192.0.2.3')]
+        return [(socket.AF_INET6, 1, 6, '', ('2606:4700:4700::1111', 443, 0, 0)),
+                (socket.AF_INET, 1, 6, '', ('8.8.8.8', 443))]
+    peer = SimpleNamespace(settimeout=limits.append, close=lambda: None, sendall=sent.append,
+                           makefile=lambda *a: BytesIO(b'HTTP/1.1 401 Unauthorized\r\nContent-Length: 2\r\n\r\n{}'))
+    def dial(address, timeout):
+        ip, port = address
+        dials.append((ip, timeout))
+        assert port == 443
+        if mode not in ('normal', 'first_handshake_timeout') and ip == '192.0.2.1':
+            now[0] += .35
+            raise ConnectionRefusedError()
+        if ip == '192.0.2.2' or mode == 'offline':
+            now[0] += timeout
+            raise socket.timeout()
+        return peer
+    context = ssl.create_default_context()
+    def establish(raw, *, server_hostname):
+        assert raw is peer and context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+        sni.append(server_hostname)
+        if mode == 'bad_certificate':
+            raise ssl.SSLCertVerificationError()
+        if mode in ('handshake_timeout', 'first_handshake_timeout'):
+            raise socket.timeout()
+        return peer
+    monkeypatch.setattr(transport.socket, 'getaddrinfo', lookup)
+    monkeypatch.setattr(transport.socket, 'create_connection', dial)
+    monkeypatch.setattr(context, 'wrap_socket', establish)
+    monkeypatch.setattr(transport.ssl, 'create_default_context', lambda: context)
+    def request():
+        return transport.fetch('https://' + host + '/3/discover/movie?page=2', 6.,
+                               resolver=lambda *a: pytest.fail('no extra DNS wave'))
+    if mode in ('bad_certificate', 'handshake_timeout', 'first_handshake_timeout', 'offline'):
+        with pytest.raises(transport.MetadataError, match='TIMEOUT' if mode == 'offline' else 'TLS'):
+            request()
+        assert not sent
+    else:
+        result = request()
+        assert result['status'] == 401
+        assert result['route'] == ('system-direct' if mode == 'normal' else 'api-address-direct')
+        assert len(sent) == 1 and sent[0].startswith(b'GET /3/discover/movie?page=2 HTTP/1.1\r\n')
+        assert b'Host: api.themoviedb.org\r\n' in sent[0] and b'api.tmdb.org' not in sent[0]
+        assert limits[:2] == [3, 3] and all(value <= 2 for value in limits[2:])
+    if mode in ('normal', 'first_handshake_timeout'):
+        assert dns == [host] and dials == [('192.0.2.1', 1.)]
+    else:
+        assert dns == [host, 'api.tmdb.org']
+        assert dials[:2] == [('192.0.2.1', 1.), ('192.0.2.2', .65)]
+        assert dials[2:] == [('8.8.8.8', 3.)] + ([('2606:4700:4700::1111', 2.)] if mode == 'offline' else [])
+    assert sni == ([] if mode == 'offline' else [host])
+    assert not transport._SUCCESS_ROUTE
+
+
+@pytest.mark.parametrize('cancelled', [False, True])
+def test_api_no_budget_or_already_cancelled_never_starts_io(cancelled):
+    fail = lambda *a, **kw: pytest.fail('No IO when already cancelled or expired')
+    with pytest.raises(transport.MetadataError, match='CANCELLED' if cancelled else 'TIMEOUT'):
+        transport.fetch('https://api.themoviedb.org/3/discover/tv', time.monotonic() - 1,
+                        cancelled=lambda: cancelled, connect=fail, api_addresses=fail, resolver=fail)
+
+
+@pytest.mark.parametrize('host,method,body,phase', [
+    ('image.tmdb.org', 'GET', None, 'request'),
+    ('api.themoviedb.org', 'POST', b'data', 'request'),
+    ('api.themoviedb.org', 'GET', b'data', 'request'),
+    ('api.themoviedb.org', 'GET', None, 'headers'),
+    ('api.themoviedb.org', 'GET', None, 'write'),
+])
+def test_timeout_address_hint_is_only_for_unsent_api_get(host, method, body, phase):
+    class Fail(Connection):
+        def request(self, *args, **kwargs):
+            if phase == 'write':
+                self.sock = object()
+            if phase != 'headers':
+                raise socket.timeout()
+        def getresponse(self):
+            raise socket.timeout()
+    with pytest.raises(transport.MetadataError, match='HEADERS' if phase == 'headers' else 'CONNECT'):
+        transport.fetch('https://'+host+'/x', time.monotonic()+4, method=method, body=body,
+                        connect=lambda *a, **kw: Fail(), resolver=lambda *a: [],
+                        api_addresses=lambda *a: pytest.fail('wrong operation for API hints'))
 
 
 def test_tls_failure_never_weakens_validation_or_falls_back():

@@ -39,16 +39,33 @@ class MetadataError(RuntimeError):
 class HTTPS(http.client.HTTPSConnection):
     def __init__(self, host, ip=None, timeout=5):
         self.address = ip
+        self.api_budget = None
         super().__init__(host, 443, timeout=timeout, context=ssl.create_default_context())
 
     def connect(self):
-        raw = socket.create_connection((self.address or self.host, 443), self.timeout)
+        timeout = self.timeout
+        if self.api_budget:
+            timeout = min(timeout, _guard(*self.api_budget))
+        if self.api_budget and self.address is None:
+            raw = _system_api_socket(self.host, timeout, *self.api_budget)
+        else:
+            raw = socket.create_connection((self.address or self.host, 443), timeout)
         try:
+            if self.api_budget:
+                # Only the initial TCP dial has a shorter allowance.
+                raw.settimeout(min(3, _guard(*self.api_budget)))
             # Verify the ORIGINAL DNS hostname, never the substituted address.
             self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+            if self.api_budget:
+                self.sock.settimeout(min(3, _guard(*self.api_budget)))
         except ssl.SSLEOFError as error:
             raw.close()
             raise _HandshakeEOF() from error
+        except (socket.timeout, TimeoutError):
+            raw.close()
+            if self.api_budget:
+                raise MetadataError('TLS') from None
+            raise
         except BaseException:
             raw.close()
             raise
@@ -57,8 +74,30 @@ class HTTPS(http.client.HTTPSConnection):
 def _guard(deadline, cancelled):
     if cancelled():
         raise MetadataError('CANCELLED')
-    if time.monotonic() >= deadline:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
         raise MetadataError('TIMEOUT')
+    return remaining
+
+
+def _system_api_socket(host, timeout, deadline, cancelled):
+    """Share one TCP allowance across the entire system answer, not per IP."""
+    rows = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    remaining = _guard(deadline, cancelled)
+    until = time.monotonic() + min(timeout, remaining / 2)
+    last = socket.gaierror()
+    for _, _, _, _, peer in rows:
+        _guard(deadline, cancelled)
+        remaining = until - time.monotonic()
+        if remaining <= 0:
+            raise socket.timeout()
+        try:
+            return socket.create_connection((peer[0], 443), remaining)
+        except (socket.timeout, TimeoutError):
+            raise
+        except OSError as error:
+            last = error
+    raise last
 
 
 def receive(response, connection, deadline, cancelled, limit=MAX_BYTES):
@@ -181,7 +220,7 @@ def _api_address_candidates(deadline, cancelled):
         rows = ()
     _guard(deadline, cancelled)
     addresses = []
-    for _, _, _, _, address in rows:
+    for _, _, _, _, address in sorted(rows, key=lambda row: row[0] != socket.AF_INET):
         try:
             ip = ipaddress.ip_address(address[0])
         except ValueError:
@@ -218,14 +257,27 @@ def fetch(url, deadline, cancelled=lambda: False, method='GET', body=None, heade
     # DNS TTL. Don't pay the same known-bad system route for every poster.
     addresses, resolved, attempted = ([route[0], None] if route else [None]), False, set()
     alternate = set()
+    api_get = parts.hostname == 'api.themoviedb.org' and method == 'GET' and body is None
+
+    def official_hints():
+        _guard(deadline, cancelled)
+        choices = [a for a in api_addresses(deadline, cancelled) if a not in attempted][:2]
+        _guard(deadline, cancelled)
+        alternate.update(choices)
+        return choices
+
     last = 'CONNECT'
     while addresses:
         address = addresses.pop(0)
         attempted.add(address)
-        _guard(deadline, cancelled)
-        connection = connect(parts.hostname, ip=address, timeout=min(3, deadline - time.monotonic()))
+        remaining = _guard(deadline, cancelled)
+        timeout = min(1., remaining / 2) if api_get and address is None else min(3, remaining)
+        connection = connect(parts.hostname, ip=address, timeout=timeout)
+        if api_get and connect is HTTPS:
+            connection.api_budget = deadline, cancelled
         stage = 'CONNECT'
         try:
+            _guard(deadline, cancelled)
             connection.request(method, path, body=body, headers=dict(headers or {}, **{'Accept-Encoding': 'identity'}))
             stage = 'HEADERS'
             response = connection.getresponse()
@@ -244,11 +296,9 @@ def fetch(url, deadline, cancelled=lambda: False, method='GET', body=None, heade
         except _HandshakeEOF:
             _forget_success(parts.hostname, address)
             _guard(deadline, cancelled)
-            if parts.hostname == 'api.themoviedb.org' and method == 'GET' and body is None:
+            if api_get:
                 if not alternate:
-                    choices = [a for a in api_addresses(deadline, cancelled) if a not in attempted][:2]
-                    alternate.update(choices)
-                    addresses = choices
+                    addresses = official_hints()
                     # Use a single bounded alternative, not an extra fan-out.
                     # No numeric address is cached beyond its DNS lifetime.
                     resolved = True
@@ -269,6 +319,12 @@ def fetch(url, deadline, cancelled=lambda: False, method='GET', body=None, heade
             if method != 'GET':
                 raise MetadataError(last) from None
             _forget_success(parts.hostname, address)
+            if (api_get and address is None and stage == 'CONNECT' and not alternate
+                    and isinstance(error, (socket.timeout, TimeoutError)) and getattr(connection, 'sock', None) is None):
+                addresses = official_hints()
+                if addresses:
+                    resolved = True
+                    continue
             if not addresses and not resolved:
                 addresses = [value for value in resolver(parts.hostname, deadline, cancelled)[:2]
                              if value not in attempted]
