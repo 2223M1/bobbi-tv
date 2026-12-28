@@ -278,9 +278,11 @@ def test_changes_during_http_fail_closed_without_local_overwrite(scene, change):
                 old, _ = registry.source_snapshot(scene.expected['source_id'])
                 registry.save(replace(old, name='Changed'))
                 registry.save(old)  # A-B-A cannot revive the original scope.
-                committed.set()
             finally:
                 registry.close()
+            # The post-write assertion requires an idle registry. SQLite can
+            # still hold its final WAL lock between commit and close.
+            committed.set()
     scene.wire.before = mutate
     # A zero-wait scope read may see the writer still holding SQLite or the
     # committed generation. Neither observation may publish stale progress.
