@@ -11,7 +11,7 @@ import requests
 from test_bobbi_torrent_adapter import (Clock, FakeOwner, Session, Response, HASH, FILE,
                                        RID, config, status, request, _mkv_duration_header)
 from bobbi_torrent.backend import Backend, BackendError
-from bobbi_torrent.opening import MIB, GIB, SMALL_RESERVE_SECONDS, SMALL_RESERVE_BYTES, extra_prefix, ranges
+from bobbi_torrent.opening import MIB, GIB, EXTRA_SECONDS, SMALL_RESERVE_SECONDS, SMALL_RESERVE_BYTES, extra_prefix, ranges
 from bobbi_torrent.owner import Owner
 from bobbi_torrent.resolver import Resolver
 from bobbi_torrent.stock import Selection
@@ -505,3 +505,40 @@ def test_declining_speed_during_probe_still_reaches_reserve_decision():
     length = 655703121
     extra = extra_prefix(length, 1481, 252598, 65, length-MIB, MIB)
     assert extra / 203409 < SMALL_RESERVE_SECONDS
+
+
+def test_cold_head_and_tail_keep_control_after_a_six_second_probe_gap():
+    # A real 65,537 byte start was followed by a six-second gap. Slow start
+    # must stay on the cancellable control loop until the probe can finish.
+    clock = Clock()
+    opened, media = make_opening(clock, 324083158, 99255)
+    original = media.get
+    def pause_probe(url, **options):
+        part = original(url, **options)
+        if len(media.calls) != 3:
+            return part
+        blocks = part.iter_content
+        def paused(size):
+            for i, data in enumerate(blocks(size)):
+                yield data
+                if i == 0:
+                    clock.now += EXTRA_SECONDS + .1
+        part.iter_content = paused
+        return part
+    media.get = pause_probe
+    with opened:
+        assert media.started.wait(2) and not opened.done.wait(.15)
+        assert 'reserve' in opened.detail()['ranges']
+        opened.continued(630)
+        assert opened.done.wait(2) and opened.snapshot()[0]
+    assert media.closed and len(media.calls) == 4
+    assert opened.extra_exit == 'complete'
+
+
+def test_adjacent_reserve_uses_recent_rate_after_a_long_tail_wait():
+    from bobbi_torrent.opening import reserve_end
+    def probe(n, seconds, rate):
+        return SimpleNamespace(start=0, finished=seconds, received=n, delivery_rate=lambda: rate)
+    reads = dict(head=probe(MIB, 19, 67000), tail=probe(MIB, 39, 222000),
+                 extra=probe(655360, 3.5, 186000))
+    assert 40*MIB < reserve_end(661793136, 1440, reads, 660744560, 290) < 50*MIB

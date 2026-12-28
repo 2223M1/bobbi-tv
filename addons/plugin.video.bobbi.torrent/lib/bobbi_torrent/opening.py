@@ -126,23 +126,23 @@ def extra_prefix(length, duration, rate, remaining, tail_start, prefix=PREFIX):
     return max(0, int(min(desired - prefix, affordable)) // MIB * MIB)
 
 
-def reserve_end(length, duration, reads, tail_start, seconds):
-    """End (exclusive) of a continuous reserve for repeatedly slow reads.
+def slow_opening(length, duration, reads):
+    """Do not rely on one slow handshake or one isolated EOF seek."""
+    if not duration or 'head' not in reads or 'tail' not in reads:
+        return False
+    required = (reads['head'], reads['tail'])
+    return (sum(r.finished - r.start for r in required) >= STALL_MS / 1000
+            and all(0 < r.delivery_rate() < length / duration for r in required))
 
-    A single long handshake or a fast cached burst cannot trigger this.
-    Limit the reserve to a short horizon and a 96 MiB ceiling below
-    the reference 128 MiB backend cache. The resolver still owns the deadline and any extension.
-    """
-    if not duration or not all(k in reads for k in ('head', 'tail', 'extra')):
+
+def reserve_end(length, duration, reads, tail_start, seconds):
+    """Exclusive end of a bounded reserve after three slow measurements."""
+    if not slow_opening(length, duration, reads) or 'extra' not in reads:
         return 0
     rate = length / duration
+    if not 0 < reads['extra'].delivery_rate() < rate:
+        return 0
     probes = [reads[k] for k in ('head', 'tail', 'extra')]
-    if any(not 0 < r.delivery_rate() < rate for r in probes):
-        return 0
-    # The mandatory reads alone must have taken at least our usual
-    # slow-source threshold. Do not punish a single slow optional read.
-    if sum(r.finished - r.start for r in probes[:2]) < STALL_MS / 1000:
-        return 0
     elapsed = sum(r.finished - r.start for r in probes)
     supply = sum(r.received for r in probes) / elapsed
     if supply >= .8 * rate:
@@ -152,7 +152,11 @@ def reserve_end(length, duration, reads, tail_start, seconds):
     # A cold file must still fit the single available extension, even if
     # its throughput never improves. The read itself pauses for consent.
     contiguous = reads['head'].received + reads['extra'].received
-    affordable = int(supply * max(0, seconds - 15) * .90) // MIB * MIB
+    # Metadata and seek latency no longer apply to this adjacent range.
+    # Prefer the last sustained read when the swarm is gathering peers.
+    last = reads['extra']
+    recent = last.received / max(.001, last.finished - last.start)
+    affordable = int(max(supply, recent) * max(0, seconds - 15) * .90) // MIB * MIB
     return min(96 * MIB, tail_start, contiguous + affordable,
                math.ceil((deficit + rate * 45) / MIB) * MIB)
 
@@ -299,7 +303,7 @@ class SelectedOpening:
         # Also called by the socket watchdog, including while waiting for
         # headers or a trickling body. Optional reads never ask for more time.
         extra = self.reads.get('extra')
-        if extra and extra.finished is None:
+        if self.base_ready and extra and extra.finished is None:
             now = self.clock()
             since = extra.start if extra.last is None else extra.last
             exhausted = self.length <= GIB and now - extra.start >= SMALL_RESERVE_SECONDS
@@ -375,7 +379,10 @@ class SelectedOpening:
         rate = self.reads['head'].delivery_rate()
         with self.lock:
             extra = extra_prefix(self.length, duration, rate, self.deadline - self.clock(), tail, prefix)
-            self.base_ready = True
+            # When both mandatory reads already show a sustained shortfall,
+            # a stalled probe cannot make the file ready for Kodi. Keep the
+            # resolver's normal cancellation, deadline and consent checks.
+            self.base_ready = not extra or not slow_opening(self.length, duration, self.reads)
             self.target += extra
         if not extra:
             return
@@ -388,6 +395,8 @@ class SelectedOpening:
             # Both mandatory ranges succeeded. Only a network failure on
             # the optional probe can be ignored; identity checks still apply.
             self._active()
+            if not self.base_ready:
+                raise
             self.extra_exit = 'unavailable'
             return
         self.extra_exit = 'complete'
@@ -397,6 +406,7 @@ class SelectedOpening:
             start = prefix + extra
             end = reserve_end(self.length, duration, self.reads, tail, limit - self.clock())
             if end <= start:
+                self.base_ready = True
                 return
             # Keep the regular deadline, cancellation and explicit extension.
             self.target += end - start
