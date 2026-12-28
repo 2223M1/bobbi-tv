@@ -117,6 +117,12 @@
     <include condition="!Skin.HasSetting(BobbiReduceMotion)">MotionLabelScroll</include>
     <include condition="Skin.HasSetting(BobbiReduceMotion)">MotionLabelStill</include>
   </include>
+  <expression name="DetailHasPlot">!String.IsEmpty(ListItem.Plot) + !String.IsEqual(ListItem.Plot,$LOCALIZE[20370])</expression>
+  <variable name="DetailReadLabel">
+    <value condition="!$EXP[DetailHasPlot]">$LOCALIZE[369]</value>
+    <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Title.Wide))">$LOCALIZE[369] · $LOCALIZE[31469]</value>
+    <value>$LOCALIZE[31469]</value>
+  </variable>
   <variable name="DetailDuration">
     <value>$INFO[ListItem.Duration(mins),, $LOCALIZE[31491]]</value>
   </variable>

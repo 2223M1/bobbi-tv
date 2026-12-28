@@ -285,8 +285,8 @@
       <include content="TextPill"><param name="id">14</param><param name="label">$LOCALIZE[31695]</param><param name="width">156</param><param name="visible">Integer.IsGreater(ListItem.DBID,0)</param></include>
       <include content="TextPill"><param name="id">6</param><param name="label">$LOCALIZE[31696]</param><param name="width">200</param><param name="visible">Integer.IsGreater(ListItem.DBID,0)</param></include>
       <include content="TextPill">
-        <param name="id">986</param><param name="label">$LOCALIZE[31469]</param><param name="width">184</param>
-        <param name="visible">!String.IsEmpty(ListItem.Plot)</param>
+        <param name="id">986</param><param name="label">$VAR[DetailReadLabel]</param><param name="width">184</param>
+        <param name="visible">$EXP[DetailHasPlot] | !String.IsEmpty(ListItem.Property(Bobbi.Title.Wide))</param>
         <param name="onclick">RunScript(special://skin/scripts/detail_plot.py)</param>
       </include>
     </control>

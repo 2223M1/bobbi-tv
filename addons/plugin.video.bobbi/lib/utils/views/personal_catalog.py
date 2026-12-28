@@ -8,6 +8,7 @@ from bobbi_platform.catalog_routes import route, scope_key, scope_params
 FILTER_FIELDS = ('source_id', 'review_state', 'availability', 'media_kind', 'text', 'sort')
 from bobbi_core.typed_ref import KINDS as TYPED_KINDS, action_prefix, request_scope
 from bobbi_core.server_ref import PROVIDERS as SERVER_PROVIDERS
+from bobbi_core.catalog_display import wide_title
 FILTER_CHOICES = {
     'media_kind': ('作品类型', ((None, '全部类型'), ('movie', '电影'), ('tv', '剧集'), ('unknown', '未分类'))),
     'review_state': ('整理状态', ((None, '全部状态'), ('unmatched', '待匹配'), ('ambiguous', '身份不明确'),
@@ -208,6 +209,7 @@ def decorate(item, card, projections=None):
                 item.setProperty(prefix + '.Title.zh', title)
                 item.setProperty(prefix + '.Title.en', '')
             item.setProperty('AM6B.Title.original', '')
+            item.setProperty('Bobbi.Title.Wide', 'true' if wide_title(title) else '')
 
 
 def origin_is_current(params, expected, origin, rpc):
@@ -453,7 +455,6 @@ def _append_page(entry, account, query, page, mode, source_name=''):
 
 def _append_cards(entry, account, query, page, mode, source_name):
     """All entry points use the same scope-bound actions, history and file identity."""
-    from lib.catalog_cards import wide_title
     from bobbi_platform.pan_accounts import ALL_NAMES as NAMES
     revision = page.get('projection_revision', '')
     rail = mode == 'rail'

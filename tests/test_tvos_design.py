@@ -184,7 +184,13 @@ def test_detail_preview_uses_two_complete_lines_and_keeps_full_plot_available():
     assert bounds(track)[0] > bounds(box)[2]
     assert bounds(track)[1] == bounds(box)[1] + 2 and bounds(track)[3] == bounds(box)[3] - 2
     full = control(detail, 9000).find("include[param='986']")
-    assert full.findtext("param[@name='visible']") == '!String.IsEmpty(ListItem.Plot)'
+    assert full.findtext("param[@name='visible']") == (
+        '$EXP[DetailHasPlot] | !String.IsEmpty(ListItem.Property(Bobbi.Title.Wide))')
+    views = ET.parse(SKIN/'Includes_Views.xml')
+    assert views.findtext("expression[@name='DetailHasPlot']") == (
+        '!String.IsEmpty(ListItem.Plot) + !String.IsEqual(ListItem.Plot,$LOCALIZE[20370])')
+    assert full.findtext("param[@name='label']") == '$VAR[DetailReadLabel]'
+    assert views.findtext("variable[@name='DetailReadLabel']/value[@condition='!$EXP[DetailHasPlot]']") == '$LOCALIZE[369]'
     assert full.findtext("param[@name='onclick']").endswith('/detail_plot.py)')
     assert 'Control.IsVisible(986)' in control(detail, 981).find('onright').get('condition')
 

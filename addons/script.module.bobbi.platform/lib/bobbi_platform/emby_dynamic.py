@@ -2,6 +2,7 @@
 import time
 from urllib.parse import urlencode
 
+from bobbi_core.catalog_display import wide_title
 from bobbi_core.library_contract import LibraryError
 from bobbi_core.playback_request import SelectionChanged
 from bobbi_core.server_ref import identifier
@@ -206,6 +207,8 @@ def _card_playback(record, projected, source, revision, profile_tag, *, resume_o
     provider = getattr(source, 'metadata', {}).get('provider', 'emby')
     props = {'Bobbi.Emby.Authority': provider + '_server', 'Bobbi.Emby.SourceId': source.id,
              'Bobbi.Emby.SourceName': source.name}
+    if wide_title(info.get('tvshowtitle') or info['title']):
+        props['Bobbi.Title.Wide'] = 'true'
     if favorite:
         props['Bobbi.Emby.Favorite'] = 'true'
     label = ''

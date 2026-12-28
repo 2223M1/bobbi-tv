@@ -1,6 +1,8 @@
 """Paint a public movie or series card. No database, account or provider imports."""
 import re
 
+from bobbi_core.catalog_display import wide_title
+
 BASE = 'plugin://plugin.video.bobbi/?'
 
 
@@ -21,11 +23,6 @@ def public_target(kind, identifier):
     _, kind, key = public_card(kind, identifier).split(':')
     mode = 'movies' if kind == 'movie' else 'tv'
     return f'{BASE}action=am6b_open_streaming_item&mode={mode}&id={key}&media_type={kind}'
-
-
-def wide_title(text):
-    """A 74 px headline fits about 18 full-width letters in the safe area."""
-    return bool(text and len(text) > 18 and sum(1 if c.isascii() else 2 for c in text) > 36)
 
 
 def paint(item, display):

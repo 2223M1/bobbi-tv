@@ -42,7 +42,7 @@ ICONS = {char: char for char in '\uf058\uf01b\uf13e\uf1ab\uf6ff\uf55a\uf0a8\uf0a
 ICONS['\uf05c'] = '\uf057'
 SCRIPT_SHA256 = {
     'cinema_keyboard.py': 'dffa7451cf431bef47970eccb43b0b9eb8c168fd64fe330d887ac88fb52f5a2f',
-    'detail_plot.py': '4ae5dad687df9fea24c72c065b7b381f0630afb89df1c48e3ebc2a71474f6b4f',
+    'detail_plot.py': '88c0c51011b52b587cefcf06d102244837ddb33330e90d0a8a9148ef25c3d865',
 }
 SAFE_SCRIPTS = frozenset(SCRIPT_SHA256)
 FONT_SUFFIXES = {'.ttf', '.otf', '.woff', '.woff2'}

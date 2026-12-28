@@ -9,6 +9,29 @@ _AUDIO_NAMES = {'atmos': 'Atmos', 'dtsx': 'DTS:X', 'dtshd': 'DTS-HD', 'dtshdma':
                 'truehd': 'TrueHD', 'eac3': 'E-AC-3', 'flac': 'FLAC'}
 
 
+def wide_title(text):
+    """Use the compact detail heading when the 74 px face approaches 1480 px."""
+    if not text or len(text) <= 18:
+        return False
+    # Rounded-up advances from BobbiTV-Bold, with room for shaping and
+    # fallback glyphs. Do not open font files while composing a directory.
+    width = 0
+    for char in text:
+        if not char.isascii() or char in '%@MWm':
+            width += 74
+        elif char in " ',.:;Iijl|":
+            width += 20
+        elif char in r'!()/[\]frt{}':
+            width += 30
+        elif char.isupper() or char in '&w':
+            width += 59
+        else:
+            width += 45 if char.islower() else 49
+        if width > 1400:
+            return True
+    return False
+
+
 def filename_specs(name):
     """Compact filename claims only. Never probes media or asserts a display mode."""
     from .release_quality import release_quality
