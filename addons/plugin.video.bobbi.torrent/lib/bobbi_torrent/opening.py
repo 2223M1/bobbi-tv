@@ -350,54 +350,57 @@ class SelectedOpening:
                         opening_queue_ms=round((started - self.queued) * 1000),
                         ranges={name: read.detail(now) for name, read in self.reads.items()})
 
+    def _prime(self, session):
+        """Read mandatory ranges first. Probe and extend only a slow file."""
+        head = self._read(session, 'head', *self.spans[0])
+        if len(self.spans) == 1:
+            with self.lock:
+                self.base_ready = True
+            return
+        self._read(session, 'tail', *self.spans[1])
+        prefix = self.spans[0][1] + 1
+        tail = self.spans[1][0]
+        duration = duration_hint(head)
+        rate = self.reads['head'].delivery_rate()
+        with self.lock:
+            extra = extra_prefix(self.length, duration, rate, self.deadline - self.clock(), tail, prefix)
+            self.base_ready = True
+            self.target += extra
+        if not extra:
+            return
+
+        import requests
+        from urllib3.exceptions import HTTPError
+        try:
+            self._read(session, 'extra', prefix, prefix + extra - 1)
+        except (requests.RequestException, HTTPError, OSError):
+            # Both mandatory ranges succeeded. Only a network failure on
+            # the optional probe can be ignored; identity checks still apply.
+            self._active()
+            self.extra_exit = 'unavailable'
+            return
+        self.extra_exit = 'complete'
+
+        with self.lock:
+            limit = self.deadline if self.decision.is_set() else self.latest
+            start = prefix + extra
+            end = reserve_end(self.length, duration, self.reads, tail, limit - self.clock())
+            if end <= start:
+                return
+            # Keep the regular deadline, cancellation and explicit extension.
+            self.target += end - start
+            self.base_ready = False
+        self._read(session, 'reserve', start, end - 1)
+        with self.lock:
+            self.base_ready = True
+
     def _run(self):
         try:
             session = self.session_factory()
             try:
                 session.trust_env = False
                 with RequestIO(session, self._active):
-                    head = self._read(session, 'head', *self.spans[0])
-                    size = self.spans[0][1] + 1
-                    rate = self.reads['head'].delivery_rate()
-                    if len(self.spans) == 2:
-                        self._read(session, 'tail', *self.spans[1])
-                    with self.lock:
-                        deadline = self.deadline
-                    extra = 0
-                    duration = duration_hint(head)
-                    if len(self.spans) == 2:
-                        now = self.clock()
-                        extra = extra_prefix(self.length, duration, rate,
-                                             deadline - now, self.spans[1][0], size)
-                    with self.lock:
-                        self.base_ready = True
-                        self.target += extra
-                    if extra:
-                        import requests
-                        from urllib3.exceptions import HTTPError
-                        try:
-                            self._read(session, 'extra', size, size + extra - 1)
-                            self.extra_exit = 'complete'
-                        except (requests.RequestException, HTTPError, OSError):
-                            self._active()  # Back wins over an optional network failure.
-                            self.extra_exit = 'unavailable'
-                            # Both required ranges were already received in full.
-                            # Identity and range-contract errors remain terminal.
-                    if self.extra_exit == 'complete':
-                        with self.lock:
-                            limit = self.deadline if self.decision.is_set() else self.latest
-                        end = reserve_end(self.length, duration, self.reads, self.spans[1][0],
-                                          limit - self.clock())
-                        start = size + extra
-                        if end > start:
-                            # Keep the same progress loop, selection checks, and
-                            # single explicit wait decision as the required spans.
-                            with self.lock:
-                                self.target += end - start
-                                self.base_ready = False
-                            self._read(session, 'reserve', start, end - 1)
-                            with self.lock:
-                                self.base_ready = True
+                    self._prime(session)
             finally:
                 session.close()
         except BackendError as error:
