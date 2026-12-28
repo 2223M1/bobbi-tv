@@ -11,7 +11,7 @@ from contextvars import ContextVar
 from functools import lru_cache
 
 from .catalog_identity import normalized
-from .filename_semantics import parse_filename
+from .filename_semantics import PACK_RANGE_SEPARATOR, parse_filename
 from .pack_parser import detect_pack_scope, release_season_markers
 from .torrent_episode_matching import _release_season_contexts
 
@@ -19,7 +19,8 @@ from .torrent_episode_matching import _release_season_contexts
 _BONUS = re.compile(r'(?i)(?<![a-z0-9])(?:ova|oav|oad|ona|sp|specials?|extras?|bonus|'
     r'movie|film|ncop|nced|pv|cm)(?![a-z0-9])|剧场版|劇場版|特别篇|特別篇|番外|特典')
 _RANGE = re.compile(r'(?i)(?<![a-z0-9])s0*([1-9]\d?)[ ._]*[-~–～][ ._]*s0*([1-9]\d?)(?![a-z0-9])')
-_EP_RANGE = re.compile(r'(?i)(?<![a-z0-9])(?:全\s*)?(\d{1,3})\s*[-~–～]\s*(\d{1,3})(?:\s*[话話集])?(?!\d)')
+_EP_RANGE = re.compile(r'(?i)(?<![a-z0-9])(?:全\s*)?(\d{1,3})' + PACK_RANGE_SEPARATOR +
+                       r'(\d{1,3})(?:\s*[话話集])?(?!\d)')
 _PACK = re.compile(r'(?i)\b(?:complete(?:\s+(?:tv\s+)?series|\s+collection)?|batch|collection|'
     r'full\s+series|all\s+seasons)\b|合集|全集|全')
 _VIDEO_EXTENSION = re.compile(r'(?i)\.(?:3g2|3gp|asf|avc|avi|bivx|divx|dv|dvr-ms|evo|f4v|'

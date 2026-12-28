@@ -115,6 +115,32 @@ def test_conflicting_selected_release_cannot_be_repaired_from_a_matching_file(ti
     assert manual_candidates(observed_pack(), request, HASH, {}, protocol) == []
 
 
+@pytest.mark.parametrize('separator', ['-', '–', '—', '~', '～', '至'])
+@pytest.mark.parametrize('series,start', [('Other Work', '02'), ('Other Work', '01'), ('Baccano', '02')])
+def test_reject_wrong_range_directory_for_exact_and_sole_candidates(separator, series, start):
+    info = observed_pack()
+    target = info['file_stats'][1]
+    directory = f'{series} [{start}{separator}16]'
+    target['path'] = target['path'].replace(ROOT, directory)
+    request, protocol = query(), FakeOwner(Clock()).protocol
+    with pytest.raises(BackendError, match='TORRENT_EPISODE_FILE_IDENTITY_UNRESOLVED'):
+        select_file(info, request, HASH, {}, protocol)
+    assert manual_candidates(info, request, HASH, {}, protocol) == []
+
+
+@pytest.mark.parametrize('separator', ['-', '–', '—', '~', '～', '至'])
+def test_covering_directories_and_release_keep_the_same_regular_episode(separator):
+    info = observed_pack()
+    target = info['file_stats'][1]
+    target['path'] = target['path'].replace(ROOT, f'Baccano 01{separator}16 Fin')
+    title = TITLE.replace('01-16', f'01{separator}16')
+    assert eligible(title, context(DETAILS, 34121, 1, 1, 1), 1, 1)
+    request = produced_request(RID, HASH, 1, 1, title, details=DETAILS, restricted_range=True)
+    protocol = FakeOwner(Clock()).protocol
+    assert select_file(info, request, HASH, {}, protocol) == target
+    assert manual_candidates(info, request, HASH, {}, protocol) == [target]
+
+
 def test_same_track_and_dimension_grammar_on_an_unrelated_series(monkeypatch):
     import test_anime_range_file_identity as other
     request, protocol = other.producer_request(monkeypatch)

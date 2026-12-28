@@ -9,6 +9,7 @@ import unicodedata
 
 from .candidate_titles import normalized
 from .episode_identity import catalog_identity, load_mappings, mapped_episode
+from .filename_semantics import PACK_RANGE_SEPARATOR
 
 _OPEN = {'[': ']', '【': '】', '(': ')'}
 _SPECIAL = re.compile(
@@ -16,7 +17,7 @@ _SPECIAL = re.compile(
     r'(?:[ ._-]*[0-9]+)?(?![a-z0-9])|劇場版|剧场版|总集篇|總集篇|総集編|番外|特别篇|特別篇')
 _GROUP = re.compile(r'(?i)(?:字幕|片源|压制|壓制)[组組社]|番[小]?队|工作室|fansubs?|subbers?|raws?|studio|team|group|encode(?:rs?)?')
 _RANGE = re.compile(
-    r'(?i)^(?:全\s*)?([0-9]{1,3})\s*[-–~至]\s*([0-9]{1,3})\s*'
+    r'(?i)^(?:全\s*)?([0-9]{1,3})' + PACK_RANGE_SEPARATOR + r'([0-9]{1,3})\s*'
     r'(?:TV\s*)?(?:集|话|話)?\s*(?:合集|全集|全[话話]?|完)?\s*(?:\+\s*(?:特典|映像特典|[0-9]{0,2}SP))?$')
 # Planar YUV sampling/bit-depth labels are technical metadata, either alone or
 # attached to a codec. Keep the grammar closed; an arbitrary codec suffix must
