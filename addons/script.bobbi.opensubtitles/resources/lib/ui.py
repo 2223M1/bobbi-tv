@@ -123,10 +123,23 @@ def readable_alias(result, context, root, cancelled=lambda: False):
     title_budget = 240 - len((prefix + suffix).encode("utf-8"))
     title = title.encode("utf-8")[:title_budget].decode("utf-8", "ignore").rstrip(" .") or "影片"
     name = prefix + title + suffix
+    try:
+        os.fsencode(name)
+        return _publish_alias(directory, name, raw, digest, cancelled)
+    except UnicodeEncodeError:
+        # Some embedded Kodi interpreters use ASCII for filesystem calls.
+        # Only change the display copy's filename, never its bytes or root.
+        if cancelled():
+            raise ContextUnavailable("PLAYBACK_CHANGED")
+        name = "manual-unsynced-" + digest[:32] + source.suffix
+        return _publish_alias(directory, name, raw, digest, cancelled)
+
+
+def _publish_alias(directory, name, raw, digest, cancelled):
     target = directory / name
     if target.exists() or target.is_symlink():
         info = target.lstat()
-        if (not stat.S_ISREG(info.st_mode) or info.st_size != size
+        if (not stat.S_ISREG(info.st_mode) or info.st_size != len(raw)
                 or (os.name == "posix" and (info.st_mode & 0o222 or info.st_uid != os.getuid()))
                 or hashlib.sha256(target.read_bytes()).hexdigest() != digest):
             raise ValueError("ALIAS_COLLISION")

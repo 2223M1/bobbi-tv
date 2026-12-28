@@ -278,6 +278,53 @@ def test_alias_filename_uses_utf8_byte_limit_for_four_byte_cjk(tmp_path):
     assert alias.name.endswith(".srt") and "待校准" in alias.name
 
 
+@pytest.mark.parametrize('failure', ['encoding', 'link'])
+@pytest.mark.parametrize('outcome', ['load', 'later', 'changed', 'collision'])
+def test_shared_ass_on_ascii_filesystems_is_rechecked_before_loading(tmp_path, monkeypatch, failure, outcome):
+    from bobbi_core.runtime_paths import ProfilePath
+    from bobbi_core.subtitle_candidates import publish
+    shared = load('manual_shared_search', ROOT / 'resources/lib/shared_search.py')
+    root = ProfilePath('subtitle-browser', profile=tmp_path)
+    provider = shared.SharedSearch(tmp_path, root, lambda: True)
+    raw = ('[Script Info]\n[Events]\nDialogue: 0,0:00:05.00,0:00:07.50,Default,,0,0,0,,中文字幕\n'
+           .encode('utf-8').ljust(229110))
+    original = publish(raw, '.ass', root)
+    provider.source.candidates = lambda *_a, **_kw: dict(file=original, bilingual=False)
+    expected = Path(root) / ('manual-unsynced-' + original['sha256'][:32] + '.ass')
+    rpc, calls = RPC(), []
+    dialogs = Dialogs(browse=outcome != 'later')
+    if outcome == 'changed':
+        def tamper():
+            expected.chmod(0o600)
+            expected.write_bytes(b'X' * len(raw))
+            expected.chmod(0o444)
+        dialogs.onyes = tamper
+    if outcome == 'collision':
+        expected.write_bytes(b'X' * len(raw))
+        expected.chmod(0o444)
+    encode = os.fsencode
+    operation = 'rename' if os.name == 'nt' else 'link'
+    create = getattr(os, operation)
+    def ascii_name(name):
+        if isinstance(name, str) and name.startswith('手动下载-'):
+            return name.encode('ascii')
+        return encode(name)
+    def ascii_link(src, dest):
+        Path(dest).name.encode('ascii')
+        return create(src, dest)
+    with monkeypatch.context() as patch:
+        if failure == 'encoding':
+            patch.setattr(os, 'fsencode', ascii_name)
+        else:
+            patch.setattr(os, operation, ascii_link)
+        result = ui.run(rpc, dialogs, Progress, types.SimpleNamespace(abortRequested=lambda: False),
+                        lambda _: provider, tmp_path, root, visit=rpc.visit(calls), lock_factory=NoLock)
+    assert result == {'load': 'loaded', 'later': 'downloaded'}.get(outcome, 'failed')
+    assert calls == ([expected] if outcome == 'load' else [])
+    assert Path(original['path']).read_bytes() == raw and not list(Path(root).glob('.manual-source-*'))
+    assert expected.read_bytes() == (raw if outcome in ('load', 'later') else b'X' * len(raw))
+
+
 def test_guard_cancelled_immediately_and_subtitle_read_is_throttled():
     rpc, progress = RPC(), Progress()
     snap = rpc.visit()
