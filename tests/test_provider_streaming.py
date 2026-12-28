@@ -57,7 +57,7 @@ def chain(monkeypatch, tmp_path):
     load('lib.domain.torrent', LIB/'domain/torrent.py')
     load('lib.utils.parsers.xmltodict', LIB/'utils/parsers/xmltodict.py')
     load('lib.clients.base', LIB/'clients/base.py')
-    for name in ('fanout_diagnostics', 'portable_http', 'jackett_http', 'jackett_fanout', 'jackett'):
+    for name in ('fanout_diagnostics', 'portable_http', 'jackett_fanout', 'jackett'):
         load('lib.clients.'+name, LIB/'clients'/ (name+'.py'))
     from functools import partial
     http = sys.modules['lib.clients.portable_http']

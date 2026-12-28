@@ -3,7 +3,18 @@ import time
 
 from bobbi_core.search_completion import SearchCompletion, SearchResults
 from lib.clients.fanout_diagnostics import new_receipt, observe, transport_tasks
-from lib.clients import jackett_http
+
+
+class _TransportFailure(RuntimeError):
+    """Identify socket/worker failures separately from errors raised by the picker."""
+
+
+def _events(*args, **kwargs):
+    try:
+        from lib.clients.portable_http import iter_events
+        yield from iter_events(*args, **kwargs)
+    except Exception as error:
+        raise _TransportFailure(type(error).__name__) from error
 
 
 def _fetch_batch(session, urls, budget=8.0, *, deadline=None, cancelled=None,
@@ -22,9 +33,9 @@ def _fetch_batch(session, urls, budget=8.0, *, deadline=None, cancelled=None,
     transport_failed = False
     pending_exception = None
     try:
-        for ordinal, state, reason, response in jackett_http.iter_events(
+        for ordinal, state, reason, response in _events(
                 session, [task[1] for task in tasks], deadline, cancelled, mode, max_response_bytes,
-                request_timeout=request_timeout, **({'slot_factory': slot_factory} if slot_factory is not None else {})):
+                request_timeout=request_timeout, slot_factory=slot_factory):
             row = tasks[ordinal][2]
             if state == 'started':
                 started.add(ordinal)
@@ -54,7 +65,7 @@ def _fetch_batch(session, urls, budget=8.0, *, deadline=None, cancelled=None,
                     observe(receipt, 'parse_end', index, exception=True)
                     raise
                 observe(receipt, 'parse_end', index, parsed)
-    except jackett_http.HTTPBatchError as error:
+    except _TransportFailure as error:
         transport_failed = str(error)
     except BaseException:
         observe(receipt, 'aborted')
