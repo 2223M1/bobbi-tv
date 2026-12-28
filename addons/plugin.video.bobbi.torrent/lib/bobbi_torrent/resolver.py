@@ -477,7 +477,9 @@ class Resolver:
                 deadline = max(deadline, self.clock()) + continued_buffer_seconds(backend.config['buffering_seconds'])
                 opening.continued(deadline)
                 continue
-            if self.clock() >= poll:
+            resume = getattr(opening, 'resume', None)
+            interrupted = resume is not None and not resume.is_set()
+            if interrupted or self.clock() >= poll:
                 try:
                     latest = backend.status(info_hash, min(deadline, self.clock() + 3), owner.active)
                 except BackendError as error:
@@ -488,6 +490,9 @@ class Resolver:
                     selected_file_unchanged(latest, file)
                     self.buffer_snapshot.update(peers=latest.get('active_peers'),
                                                 download_bps=latest.get('download_speed'))
+                    if interrupted:
+                        owner.active()
+                        resume.set()
                 poll = self.clock() + 3
             visible_percent = max(visible_percent, min(99, int(100 * received / target)))
             owner.progress('buffering', visible_percent)

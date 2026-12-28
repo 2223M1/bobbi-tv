@@ -113,6 +113,7 @@ class RangeRead:
     def __init__(self, clock):
         self.clock, self.start = clock, clock()
         self.first = self.last = self.finished = None
+        self.resume_offset = None
         self.received = self.initial = 0
 
     def record(self, size):
@@ -131,6 +132,8 @@ class RangeRead:
         last = self.start if self.last is None else self.last
         result = dict(bytes=self.received, elapsed_ms=round((end - self.start) * 1000),
                       idle_ms=round((end - last) * 1000))
+        if self.resume_offset is not None:
+            result['resume_offset'] = self.resume_offset
         if self.first is not None:
             result['first_byte_ms'] = round((self.first - self.start) * 1000)
             if self.last > self.first:
@@ -138,7 +141,7 @@ class RangeRead:
         return result
 
 
-def _blocks(response):
+def _blocks(response, resumable):
     # Requests normally waits for a full 64 KiB block. Timestamp one actual
     # body byte first, then return to bulk reads on this same identity stream.
     read = getattr(getattr(response, 'raw', None), 'read', None)
@@ -146,35 +149,59 @@ def _blocks(response):
         first = read(1)
         if first:
             yield first
+    read1 = getattr(getattr(response, 'raw', None), 'read1', None)
+    if resumable and read1:
+        # Count bytes as they arrive, including a partial final block if the
+        # engine closes before delivering its advertised Content-Length.
+        while True:
+            block = read1(65536)
+            if not block:
+                return
+            yield block
     yield from response.iter_content(65536)
 
 
-def read_range(session, url, length, start, end, timeout, check, record, capture=False):
-    span = '{}-{}'.format(start, end)
-    check()
-    with session.get(url, headers={'Range': 'bytes=' + span, 'Accept-Encoding': 'identity'},
-                     timeout=timeout, allow_redirects=False, stream=True) as response:
-        if (response.status_code != 206 or response.headers.get('Content-Range') !=
-                'bytes {}/{}'.format(span, length) or
-                response.headers.get('Content-Encoding', 'identity').lower() != 'identity'):
-            raise BackendError('TORRENT_OPENING_RANGE_INVALID', 'preload_error')
-        count, prefix = 0, bytearray()
-        for block in _blocks(response):
-            check()
-            count += len(block)
-            if count > end - start + 1:
+def read_range(session, url, length, start, end, timeout, check, record, capture=False, recheck=None):
+    from requests.exceptions import ChunkedEncodingError
+    from urllib3.exceptions import ProtocolError
+    wanted, count, prefix = end - start + 1, 0, bytearray()
+    while True:
+        span = '{}-{}'.format(start + count, end)
+        check()
+        with session.get(url, headers={'Range': 'bytes=' + span, 'Accept-Encoding': 'identity'},
+                         timeout=timeout, allow_redirects=False, stream=True) as response:
+            size = response.headers.get('Content-Length')
+            if (response.status_code != 206
+                    or response.headers.get('Content-Range') != 'bytes {}/{}'.format(span, length)
+                    or size not in (None, str(wanted - count))
+                    or response.headers.get('Content-Encoding', 'identity').lower() != 'identity'):
                 raise BackendError('TORRENT_OPENING_RANGE_INVALID', 'preload_error')
-            if capture and len(prefix) < 65536:
-                prefix.extend(block[:65536-len(prefix)])
-            if block:
-                record(len(block))
-        if count != end - start + 1:
+            resumable = recheck is not None and size is not None and 'Transfer-Encoding' not in response.headers
+            try:
+                for block in _blocks(response, resumable):
+                    check()
+                    count += len(block)
+                    if count > wanted:
+                        raise BackendError('TORRENT_OPENING_RANGE_INVALID', 'preload_error')
+                    if capture and len(prefix) < 65536:
+                        prefix.extend(block[:65536-len(prefix)])
+                    if block:
+                        record(len(block))
+            except (ChunkedEncodingError, ProtocolError):
+                if not resumable or not 0 < count < wanted:
+                    raise
+            if count == wanted:
+                return bytes(prefix)
+        # One suffix only, after a valid nonempty response. Never retry an
+        # empty read, an invalid range or an optional extension.
+        if not resumable or not count:
             raise BackendError('TORRENT_OPENING_INCOMPLETE', 'preload_error')
-        return bytes(prefix)
+        recheck()
+        recheck = None
 
 
 class SelectedOpening:
-    """One media request per disjoint span, with independent control IO."""
+    """One reader per disjoint span, with independent control IO."""
     def __init__(self, url, length, chunk, deadline, session_factory, clock=time.monotonic):
         from bobbi_core.torrent_startup import continued_buffer_seconds
         self.url, self.length, self.spans = url, length, ranges(length, chunk)
@@ -187,6 +214,8 @@ class SelectedOpening:
         # Socket idle ceiling only. A prompt must not force a replay.
         self.socket_deadline = deadline + 30 + continued_buffer_seconds(max(0, deadline - self.queued))
         self.decision, self.base_ready = Event(), False
+        self.resume = Event()
+        self.resume.set()
         self.thread = Thread(target=self._run, name='bobbi-selected-file-opening')
 
     def __enter__(self):
@@ -196,6 +225,8 @@ class SelectedOpening:
     def __exit__(self, kind, *_):
         self.stop.set()
         self.decision.set()
+        with self.lock:
+            self.resume.set()
         self.thread.join()
         if kind is None and self.error and self.error.code != 'TORRENT_CANCELLED':
             raise self.error
@@ -232,6 +263,17 @@ class SelectedOpening:
             if self.clock() >= self.deadline:
                 raise BackendError('TORRENT_BUFFER_TIMEOUT', 'buffer_timeout')
 
+    def _request_recheck(self, stats):
+        # Only the owner can verify the selected tuple on its control session.
+        # The original deadline, prompt decision and cancellation still apply.
+        with self.lock:
+            self._active()
+            self.resume.clear()
+        self.resume.wait()
+        with self.lock:
+            self._active()
+            stats.resume_offset = stats.received
+
     def _read(self, session, name, start, end):
         self._check_read()
         with self.lock:
@@ -245,7 +287,8 @@ class SelectedOpening:
 
         try:
             return read_range(session, self.url, self.length, start, end, (3.05, idle_limit),
-                              self._check_read, record, capture=name == 'head')
+                              self._check_read, record, capture=name == 'head',
+                              recheck=None if name == 'extra' else lambda: self._request_recheck(stats))
         finally:
             with self.lock:
                 stats.finished = self.clock()

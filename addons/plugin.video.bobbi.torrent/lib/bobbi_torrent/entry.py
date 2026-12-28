@@ -57,7 +57,7 @@ def failure_log(error, request_id=''):
         spans = diagnostic.get('ranges')
         if isinstance(spans, dict):
             detail['ranges'] = {name: {k: v for k, v in row.items()
-                if k in ('bytes', 'elapsed_ms', 'first_byte_ms', 'idle_ms', 'delivery_bps')
+                if k in ('bytes', 'elapsed_ms', 'first_byte_ms', 'idle_ms', 'delivery_bps', 'resume_offset')
                 and type(v) is int and 0 <= v <= 512*1024**3}
                 for name, row in spans.items() if name in ('head', 'tail', 'extra') and isinstance(row, dict)}
         timings = diagnostic.get('stage_ms')
