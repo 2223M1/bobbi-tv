@@ -259,11 +259,18 @@ class _Server(ThreadingMixIn, HTTPServer):
         super().server_bind()
     def process_request(self, request, address):
         if not self.slots.acquire(False):
-            # Bounded HTTP admission is distinct from expensive upstream IO.
-            # Never silently reset a cached texture's connection at slot five.
+            # Closing with unread request bytes can reset the socket before
+            # Kodi sees the 503. Drain one small batch within the existing
+            # 100 ms admission budget, never wait for a complete request.
             try:
-                request.settimeout(.1)
+                request.settimeout(.025)
+                try:
+                    request.recv(8192)
+                except socket.timeout:
+                    pass
+                request.settimeout(.075)
                 request.sendall(b'HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nRetry-After: 1\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n')
+                request.shutdown(socket.SHUT_WR)
             except OSError:
                 pass
             finally:

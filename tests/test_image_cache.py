@@ -189,6 +189,28 @@ def test_loopback_503_causes_are_distinct_bounded_and_private(tmp_path):
                        'IMAGE_PRIVATE_BUSY', 'IMAGE_LISTENER_BUSY']
 
 
+@pytest.mark.parametrize('idle', [True, False])
+def test_full_listener_bounds_its_read_and_replies_without_opening_a_worker(tmp_path, idle):
+    import socket
+    from unittest.mock import Mock
+    service = ImageService(tmp_path, transport=lambda *a: pytest.fail('unexpected network'))
+    request = Mock()
+    if idle:
+        request.recv.side_effect = socket.timeout()
+    try:
+        for _ in range(32):
+            assert service.server.slots.acquire(False)
+        service.server.process_request(request, ('127.0.0.1', 50000))
+        request.recv.assert_called_once_with(8192)
+        assert sum(call.args[0] for call in request.settimeout.call_args_list) <= .1
+        assert request.sendall.call_args.args[0].startswith(b'HTTP/1.1 503 ')
+        request.shutdown.assert_called_once_with(socket.SHUT_WR)
+        request.close.assert_called_once()
+        assert not service.server.slots.acquire(False)
+    finally:
+        service.close()
+
+
 def test_storage_timeout_is_local_and_failed_reporting_preserves_retry(tmp_path, monkeypatch):
     reports = []
     def report(code):
