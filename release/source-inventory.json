@@ -474,7 +474,7 @@
       "bootstrap/bobbi_platform/ce_install_language.py": "f545b50f09e573a753ed5f46a76cf6152e88d594d3b5be0369264bdefb42f764",
       "bootstrap/bobbi_platform/ce_install_errors.py": "4006acd79d2c86bae85fde47b08c6634796a66be2faddadb4d398d3afbf0cfcd",
       "bootstrap/bobbi_platform/ce_kodi_host.py": "73f6366f5a1ef7efe4522ba3beca94b28d269a51fb53718029c6f3fe8d7f760a",
-      "bootstrap/bobbi_platform/ce_glass_units.py": "f25c28ccf561a58566f8644ede26dc5798cc8c17c3ba2364383b939fd3ab51ce",
+      "bootstrap/bobbi_platform/ce_glass_units.py": "60d10d46cf058bb39d8fa48bcf15261659f24dc7e14f850247ad2f728959c068",
       "bootstrap/bobbi_platform/sound_theme.py": "6c0201a07544c004d5a8fb30c3321e2dbd0a8e28ce404b4744b66c31149c3b80"
     },
     "script.module.bobbi.catalog": {
@@ -687,9 +687,9 @@
       "lib/bobbi_platform/catalog_updates.py": "1347b268261515ca7e3dfc44697f1f2d2e778844245607676948a994bf955921",
       "lib/bobbi_platform/cd2_mounts.py": "c494043113cf50c48023954379f7144f64addeea3ad33d6591fe22ce147c453b",
       "lib/bobbi_platform/ce_entry.py": "d9e0722a7a1608421856a36bedd7343fb2bb9968e00203b82c550829a3552513",
-      "lib/bobbi_platform/ce_glass_boot.py": "47e414f9964e7d4ac68e8bf71dc45b6dc4637314cfbed974d454b89530568ac2",
+      "lib/bobbi_platform/ce_glass_boot.py": "d62d8e32fe0b8f36621a4eb7f8552085ed2575765059b7b036e5aa901666bb1b",
       "lib/bobbi_platform/ce_glass_host.py": "0bd7c5e83301aa5cdcea9d9c0b9d23b2e745afeb693eac4ca0b7d8b706d55b6a",
-      "lib/bobbi_platform/ce_glass_units.py": "f25c28ccf561a58566f8644ede26dc5798cc8c17c3ba2364383b939fd3ab51ce",
+      "lib/bobbi_platform/ce_glass_units.py": "60d10d46cf058bb39d8fa48bcf15261659f24dc7e14f850247ad2f728959c068",
       "lib/bobbi_platform/ce_install_errors.py": "4006acd79d2c86bae85fde47b08c6634796a66be2faddadb4d398d3afbf0cfcd",
       "lib/bobbi_platform/ce_install_language.py": "f545b50f09e573a753ed5f46a76cf6152e88d594d3b5be0369264bdefb42f764",
       "lib/bobbi_platform/ce_install_ui.py": "0d568ff0269743702b546def29646f968990bcd0e69156cede49b95c49cd60b4",
@@ -837,8 +837,8 @@
       "resources/language/resource.language.zh_cn/strings.po": "b795799d54a10d9459b58a1187225429e3dcaa663764ef1a6c2aeab320d1085d",
       "resources/language_packs/provenance.json": "ef6c2702fd4fecdd0910a2b058ea5cfe1ee02357d4e8672f24a5873ce0470d98",
       "resources/language_packs/resource.language.zh_cn-11.0.105.zip": "3afd256581ffb40c6439c8f55f00db747459d97b0e664f97b84aab6a81821a9a",
-      "resources/renderer/ce-armhf/libbobbi_liquid_glass.so": "9d3ef3a78147a8fa447f718573f7ad465b6857aa59d2678795c367e9c4ebb9fc",
-      "resources/renderer/glass_assets.json": "694a03bfb52c62e55c434c272f3751c3fc63b61c04b9085f93b44a520bdcaa27",
+      "resources/renderer/ce-armhf/libbobbi_liquid_glass.so": "465e2ccb13dbfb0082e90f15e3ec1e01366c57784716bd3c878590b29a8c5fbc",
+      "resources/renderer/glass_assets.json": "cfe6a8258e2b1694ac66a95c63a9be68d4945a6e72f7c658c1f6c8a61f641009",
       "resources/skins/Default/1080i/account-login.xml": "38bb5849c4693846461e33ba5a162848e9826b592d37fc58a83378e4bac70b55",
       "resources/skins/Default/1080i/source-picker.xml": "a2d11157eb06bdb76e71a318fbcc5521e99f66ca93f018dd44df806a6c6f6272"
     },
