@@ -433,23 +433,26 @@
   <include name="StoreCategoryPill">
     <param name="id" />
     <param name="label" />
+    <param name="width">160</param>
     <param name="path" />
     <param name="active">false</param>
     <param name="visible">true</param>
     <definition>
       <control type="togglebutton" id="$PARAM[id]">
-        <width min="148">auto</width><height>66</height>
+        <!-- Kodi replaces a custom hitrect on auto-width buttons. -->
+        <top>6</top><width>$PARAM[width]</width><height>54</height>
+        <hitrect x="0" y="0" w="$PARAM[width]" h="66" />
         <label>$PARAM[label]</label>
         <altlabel>$PARAM[label]</altlabel>
-        <font>Label28</font>
+        <font>Card24</font>
         <textcolor>EBEBEBF5</textcolor>
         <focusedcolor>FF1D1D1F</focusedcolor>
-        <textoffsetx>26</textoffsetx>
+        <textoffsetx>16</textoffsetx>
         <align>center</align><aligny>center</aligny>
-        <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
-        <texturenofocus diffuse="bobbi/glass/lg-nav-pill.png" border="33,0,33,0">bobbi/glass/glass-pill-66.png</texturenofocus>
-        <alttexturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</alttexturefocus>
-        <alttexturenofocus diffuse="bobbi/glass/lg-nav-pill-active.png" border="33,0,33,0">bobbi/glass/glass-pill-66-active.png</alttexturenofocus>
+        <texturefocus colordiffuse="FFFFFFFF" border="27,0,27,0">bobbi/glass/capsule-56.png</texturefocus>
+        <texturenofocus diffuse="bobbi/glass/lg-nav-pill.png" border="27,0,27,0">bobbi/glass/glass-pill-54.png</texturenofocus>
+        <alttexturefocus colordiffuse="FFFFFFFF" border="27,0,27,0">bobbi/glass/capsule-56.png</alttexturefocus>
+        <alttexturenofocus diffuse="bobbi/glass/lg-nav-pill-active.png" border="27,0,27,0">bobbi/glass/glass-pill-54-active.png</alttexturenofocus>
         <usealttexture>$PARAM[active]</usealttexture>
         <pulseonselect>false</pulseonselect>
         <visible>$PARAM[visible]</visible>
@@ -461,7 +464,7 @@
   <include name="StorefrontFilterStrip">
     <control type="grouplist" id="9040">
       <left>80</left><top>242</top><width>1760</width><height>66</height>
-      <orientation>horizontal</orientation>
+      <orientation>horizontal</orientation><usecontrolcoords>true</usecontrolcoords>
       <itemgap>10</itemgap>
       <onup condition="Control.IsVisible(9050)">9050</onup>
       <onup condition="!Control.IsVisible(9050) + Skin.HasSetting(BobbiNavTopBar)">9701</onup>
@@ -476,6 +479,7 @@
       <!-- Movie Storefront Tabs (aligned to ShareLib & LiquidTiles & premium TV Chinese) -->
       <include content="StoreCategoryPill">
         <param name="id" value="9041" /><param name="label" value="$LOCALIZE[31554]" />
+        <param name="width" value="216" />
         <param name="path" value="plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=movie&amp;page=1" />
         <param name="active" value="String.Contains(Container.FolderPath,section=movie)" />
         <param name="visible" value="String.IsEqual(Window(Home).Property(BobbiSection),movie)" />
@@ -518,6 +522,7 @@
       </include>
       <include content="StoreCategoryPill">
         <param name="id" value="9047" /><param name="label" value="$LOCALIZE[31711]" />
+        <param name="width" value="280" />
         <param name="path" value="plugin://plugin.video.bobbi/?action=search_item&amp;mode=movies&amp;query=tmdb_lang&amp;api=tmdb" />
         <param name="active" value="String.Contains(Container.FolderPath,tmdb_lang)" />
         <param name="visible" value="String.IsEqual(Window(Home).Property(BobbiSection),movie)" />
@@ -526,6 +531,7 @@
       <!-- TV Storefront Tabs -->
       <include content="StoreCategoryPill">
         <param name="id" value="9061" /><param name="label" value="$LOCALIZE[31553]" />
+        <param name="width" value="248" />
         <param name="path" value="plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&amp;section=tv&amp;page=1" />
         <param name="active" value="String.Contains(Container.FolderPath,section=tv)" />
         <param name="visible" value="String.IsEqual(Window(Home).Property(BobbiSection),tv)" />
@@ -538,6 +544,7 @@
       </include>
       <include content="StoreCategoryPill">
         <param name="id" value="9064" /><param name="label" value="$LOCALIZE[31715]" />
+        <param name="width" value="216" />
         <param name="path" value="plugin://plugin.video.bobbi/?action=search_item&amp;mode=tv&amp;query=tmdb_airing_today&amp;api=tmdb" />
         <param name="active" value="String.Contains(Container.FolderPath,tmdb_airing_today)" />
         <param name="visible" value="String.IsEqual(Window(Home).Property(BobbiSection),tv)" />
@@ -570,36 +577,42 @@
       <!-- Anime Storefront Tabs -->
       <include content="StoreCategoryPill">
         <param name="id" value="9071" /><param name="label" value="$LOCALIZE[31555]" />
+        <param name="width" value="216" />
         <param name="path" value="plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_Current_Quarter" />
         <param name="active" value="String.Contains(Container.FolderPath,Anime_Current_Quarter)" />
         <param name="visible" value="String.IsEqual(Window(Home).Property(BobbiSection),anime)" />
       </include>
       <include content="StoreCategoryPill">
         <param name="id" value="9073" /><param name="label" value="$LOCALIZE[31717]" />
+        <param name="width" value="216" />
         <param name="path" value="plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_On_The_Air" />
         <param name="active" value="String.Contains(Container.FolderPath,Anime_On_The_Air)" />
         <param name="visible" value="String.IsEqual(Window(Home).Property(BobbiSection),anime)" />
       </include>
       <include content="StoreCategoryPill">
         <param name="id" value="9074" /><param name="label" value="$LOCALIZE[31718]" />
+        <param name="width" value="216" />
         <param name="path" value="plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_Popular" />
         <param name="active" value="String.Contains(Container.FolderPath,Anime_Popular)" />
         <param name="visible" value="String.IsEqual(Window(Home).Property(BobbiSection),anime)" />
       </include>
       <include content="StoreCategoryPill">
         <param name="id" value="9075" /><param name="label" value="$LOCALIZE[31719]" />
+        <param name="width" value="248" />
         <param name="path" value="plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_Top_Rated" />
         <param name="active" value="String.Contains(Container.FolderPath,Anime_Top_Rated)" />
         <param name="visible" value="String.IsEqual(Window(Home).Property(BobbiSection),anime)" />
       </include>
       <include content="StoreCategoryPill">
         <param name="id" value="9072" /><param name="label" value="$LOCALIZE[31556]" />
+        <param name="width" value="216" />
         <param name="path" value="plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=movies&amp;category=Anime_Movies_New" />
         <param name="active" value="String.Contains(Container.FolderPath,Anime_Movies_New)" />
         <param name="visible" value="String.IsEqual(Window(Home).Property(BobbiSection),anime)" />
       </include>
       <include content="StoreCategoryPill">
         <param name="id" value="9077" /><param name="label" value="$LOCALIZE[31720]" />
+        <param name="width" value="216" />
         <param name="path" value="plugin://plugin.video.bobbi/?action=search_item&amp;api=tmdb&amp;mode=anime&amp;submode=tv&amp;category=Anime_Years" />
         <param name="active" value="String.Contains(Container.FolderPath,Anime_Years)" />
         <param name="visible" value="String.IsEqual(Window(Home).Property(BobbiSection),anime)" />

@@ -324,9 +324,28 @@ def test_storefront_and_settings_header_buttons_keep_their_full_hit_area():
     bar = control(panel,9040)
     within(bounds(bar),66)
     assert bounds(bar)[3] < int(panel.findtext("include[@name='DirectoryPanel']/control/top"))
-    pill = panel.find("include[@name='StoreCategoryPill']/definition/control")
-    assert int(pill.findtext('height')) == int(bar.findtext('height'))
-    assert int(pill.find('width').get('min')) >= 66
+    template = panel.find("include[@name='StoreCategoryPill']")
+    pill = template.find("definition/control[@type='togglebutton']")
+    assert bar.findtext('usecontrolcoords') == 'true'
+    hit = pill.find('hitrect')
+    assert pill.findtext('width') == hit.get('w') == '$PARAM[width]'
+    assert int(hit.get('h')) == int(bar.findtext('height')) == 66
+    assert int(hit.get('x')) == int(hit.get('y')) == 0
+    assert (int(pill.findtext('top')), int(pill.findtext('height'))) == (6, 54)
+    assert pill.findtext('font') == 'Card24'
+    assert pill.findtext('usealttexture') == '$PARAM[active]'
+    for state in ('', 'alt'):
+        assert pill.findtext(state+'texturefocus').endswith('/capsule-56.png')
+        assert pill.find(state+'texturenofocus').get('diffuse').startswith('bobbi/glass/lg-nav-pill')
+    default_width = int(template.findtext("param[@name='width']"))
+    sections = {}
+    for entry in bar.findall("include[@content='StoreCategoryPill']"):
+        args = {p.get('name'): p.get('value') for p in entry.findall('param')}
+        sections.setdefault(args['visible'], []).append(int(args.get('width', default_width)))
+    assert len(sections) == 3
+    for widths in sections.values():
+        assert min(widths) >= 148
+        assert sum(widths) + (len(widths) - 1) * int(bar.findtext('itemgap')) <= int(bar.findtext('width'))
     within(bounds(control(ET.parse(SKIN/'SettingsCategory.xml'),20)),66)
     # The two columns of the native guide finish before its button row.
     pvr = ET.parse(SKIN/'DialogPVRGuideSearch.xml')
