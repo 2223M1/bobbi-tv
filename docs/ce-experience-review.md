@@ -17,6 +17,13 @@
 * `idle` 每行填 `{"process_id":"pid-start","samples":[[1.0,12.5,320000,7.1,180000]]}`。完整稳定后从第一个整秒开始，依次为累计秒、Kodi 进程 CPU 百分比（100 为一核）、VmRSS KiB、主线程 CPU 百分比、RssAnon KiB。末两列未采可省略，报告会标出缺项。以固定一秒时点采样，单个间隔和整轮累计时间均给 ±0.1 秒误差。三次独立进程各取 180 个连续一秒区间，每轮中位 CPU ≤ 20%、峰值 VmRSS ≤ 350 MiB。
 * `stationary` 与 `idle` 同格式，另加 `scene`，用 `empty`、`browse`、`paused`、`paused_browse`、`playing_browse`。每组 240 个连续区间，主线程连续 30 秒 ≥ 90% 单列阻断。不套用冷首页内存上限。
 
+### 反复起播与回到首页
+
+用同一份本地样片和同一刷新率，分开测直接播放与经插件播放。每轮保留发起、播放时钟首次大于零、持续推进、停止和回到可操作首页的时间。记录 20 次操作的整段 CPU 与内存峰值，再记录最后一次停止后 60 秒的驻留量。播放中途换屏、丢帧、提前结束和没有回到首页的动作也要保留。该组数据与冷启动的三轮静置分列。
+
+* 首页栏目保留提供方的顺序。进度成功落盘或移除后，已有工作线程按档案和内容摘要更新受影响的栏目。单独验证固定的本地来源在修改后还能刷新。检验 CPU 时要同时核对继续观看卡片、服务器更新和焦点。
+* 在 CoreELEC 上，首页工作线程仅在没有播放、输入已静止、没有阻塞弹窗且匿名内存处在高位时，尝试用 [glibc 的 malloc_trim](https://man7.org/linux/man-pages/man3/malloc_trim.3.html) 归还空闲页。释放量取决于分配器。结合 RssAnon、RssFile 和下一次按键与起播的耗时判断效果。采样过程中不要手动清理内存、清缓存或重启以改变峰值。
+
 ## 输入与画面
 
 * `actions` 每行填 `{"path":"r1","action":"category","cache":"cold","times_ms":[1000,null,1080,1150,1180],"ok":true,"dropped":0}`。按发键、收到回执、焦点变化、目标可操作、画面稳定填写同一时钟的毫秒值。只有 `r1` 和 `builtin` 可省回执，用 null 占位。另两条路径为 `local8080` 和 `lan8080`。冷暖 `cold`、`warm` 分开。各路径各动作各冷热至少 20 次，失败也写入。目录动作用 `category` 并加 `"directory":{"target":true,"first_card":true,"correct_focus":true,"parent":false,"updating":false,"busy":false}`。
