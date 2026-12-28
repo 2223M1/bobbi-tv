@@ -505,8 +505,6 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
             return busy[idx], i + (round_size if idx in timeouts else 0)
 
         for ordinal in sorted(pending, key=priority):
-            if stopped():
-                break
             idx = indexers[ordinal]
             if idx in probes:
                 if probes[idx] is None:
@@ -516,7 +514,9 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
                     continue
             elif idx is not None and busy[idx] + len(timeouts.get(idx, ())) >= INDEXER_TIMEOUT_BREAKER:
                 continue  # Bound speculative work even before the first timeout.
-            if len(active) >= WORKERS:
+            # A cancellation check can walk Kodi profile paths. Only poll
+            # again for work that is actually eligible for admission.
+            if len(active) >= WORKERS or stopped():
                 break
             lease = slot_factory(request_keys[ordinal])
             if lease is _DUPLICATE_IO:
