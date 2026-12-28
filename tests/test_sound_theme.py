@@ -247,6 +247,41 @@ def test_native_keep_prompt_revert_restart_and_later_confirmed_return(sounds):
     assert len(p.asks) == 1 and not p.dialogs
 
 
+@pytest.mark.parametrize('case', ['playing', 'before_dispatch', 'manual', 'missing_skin'])
+def test_return_keeps_the_same_receipt_until_idle_and_rechecks_before_writing(sounds, monkeypatch, case):
+    p = sounds
+    p.enter()
+    p.skin = STOCK
+    SoundTheme(p.host).reconcile(STOCK)
+    released = p.receipt()
+    p.skin = CINEMA
+    tick = p.watch(True)
+    p.clock += 13
+    if case == 'missing_skin':
+        original = kodi.rpc
+        monkeypatch.setattr(kodi, 'rpc', lambda method, params:
+                            {} if params.get('setting') == 'lookandfeel.skin' else original(method, params))
+        # Runtime retires this optional observer on a controlled host error.
+        with pytest.raises(ce_kodi_host.UpdateError, match='INSTALL_SKIN_NOT_CONFIRMED'):
+            tick()
+        assert p.receipt() == released and p.writes == [BOBBI, KODI]
+        return
+    with monkeypatch.context() as patch:
+        if case == 'before_dispatch':
+            patch.setattr(p.module.xbmc, 'Player', lambda: NS(isPlaying=lambda: p.receipt()['status'] == 'pending'))
+        else:
+            p.playing = True
+        assert tick() and p.receipt() == released and p.writes == [BOBBI, KODI]
+    if case == 'manual':
+        p.settings[THEME] = 'resource.uisounds.custom'
+    p.playing = False
+    p.clock += 2
+    assert not tick()
+    assert p.writes == [BOBBI, KODI] + ([] if case == 'manual' else [BOBBI])
+    assert p.settings[THEME] == ('resource.uisounds.custom' if case == 'manual' else BOBBI)
+    assert len(p.asks) == 1 and not p.dialogs
+
+
 @pytest.mark.parametrize('field,value', [(THEME, 'resource.uisounds.other'), (THEME, ''),
                                          (MODE, 0), (GAIN, 0), (THEME, BOBBI)])
 def test_return_does_not_overwrite_a_new_choice_or_claim_a_manual_bobbi(sounds, field, value):

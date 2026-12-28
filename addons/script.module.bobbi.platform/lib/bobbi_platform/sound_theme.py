@@ -19,6 +19,10 @@ GAIN = 'audiooutput.guisoundvolume'
 RECEIPT = 'ui-sound-theme.json'
 
 
+class _VisitBusy(ValueError):
+    """An otherwise current visit is waiting for the player or a dialog."""
+
+
 def _read(key):
     result = kodi.rpc('Settings.GetSettingValue', {'setting': key})
     if not isinstance(result, dict) or 'value' not in result:
@@ -67,10 +71,13 @@ class SoundTheme:
     def _check(self, skin, *, removing=False):
         xbmc = self.host.xbmc
         if (not self.valid() or not isinstance(skin, str) or not skin.startswith('skin.')
-                or xbmc.getSkinDir() != skin or self.host.skin() != skin
-                or xbmc.getCondVisibility('Window.IsVisible(yesnodialog)')
+                or xbmc.getSkinDir() != skin or self.host.skin() != skin):
+            raise ValueError('SOUND_VISIT_CHANGED')
+        if (xbmc.getCondVisibility('Window.IsVisible(yesnodialog)')
                 or (not removing and xbmc.getCondVisibility('System.HasVisibleModalDialog'))
-                or (skin == CINEMA and xbmc.Player().isPlaying()) or not self.valid()):
+                or xbmc.Player().isPlaying()):
+            raise _VisitBusy('SOUND_VISIT_BUSY')
+        if not self.valid():
             raise ValueError('SOUND_VISIT_CHANGED')
 
     def _record(self, status, *, before=None, target=None, accepted=None, readback=None):
@@ -115,7 +122,6 @@ class SoundTheme:
         # If Kodi exits here, a matching theme alone proves nothing.
         pending = self._record('pending', before=before, target=target)
         self.file.replace(raw, pending, self.valid)
-        accepted = readback = None
         try:
             if target == BOBBI:
                 observed = self._settings()
@@ -124,6 +130,13 @@ class SoundTheme:
             if _theme() != before or self.file.read() != pending:
                 raise ValueError('SOUND_THEME_CHANGED')
             self._check(skin, removing=removing)
+        except _VisitBusy:
+            # No setter has been sent. Preserve the exact receipt so the
+            # same visit can recheck it when idle. Never retry after dispatch.
+            self.file.replace(pending, raw, self.valid)
+            raise
+        accepted = readback = None
+        try:
             accepted = kodi.rpc('Settings.SetSettingValue', dict(setting=THEME, value=target)) is True
             if self.valid():
                 readback = _theme()
@@ -269,13 +282,16 @@ def visit(root, current, *, entered):
             return True
         if now < ready:
             return True
+        if host.xbmc.Player().isPlaying():
+            due = now + 1
+            return True
         if theme.file.read() != raw:
             return False  # A foreground decision superseded this visit.
         try:
             theme.reconcile(skin, entered=entered)
-        except Busy:
-            # An update can temporarily leave and restore the skin. Do not
-            # follow that change or interfere with its own installation lock.
+        except (Busy, _VisitBusy):
+            # A temporary upgrade handoff, playback or a newly opened modal
+            # can defer the decision without granting a new visit.
             due = now + 1
             return True
         return False

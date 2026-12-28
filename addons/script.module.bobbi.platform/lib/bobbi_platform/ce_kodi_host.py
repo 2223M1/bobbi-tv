@@ -83,7 +83,11 @@ class KodiHost:
             worker.join(1.0)
 
     def skin(self):
-        return kodi.rpc('Settings.GetSettingValue', {'setting': 'lookandfeel.skin'})['value']
+        reply = kodi.rpc('Settings.GetSettingValue', {'setting': 'lookandfeel.skin'})
+        skin = reply.get('value') if isinstance(reply, dict) else None
+        if not isinstance(skin, str) or not skin:
+            raise UpdateError('INSTALL_SKIN_NOT_CONFIRMED')
+        return skin
 
     def locale(self):
         return kodi.rpc('Settings.GetSettingValue', {'setting': 'locale.language'}).get('value')
