@@ -65,3 +65,15 @@ msgstr "所选文件缓冲超时，请检查做种情况或选择其他片源。
 msgctxt "#32013"
 msgid "Could not open this file. Check the BT backend or choose another source."
 msgstr "BT 后台未能打开所选文件，请检查后台连接或选择其他片源。"
+
+msgctxt "#32014"
+msgid "No new data for the selected video for %d seconds. Keep waiting to stay on this source and quality."
+msgstr "所选视频已有 %d 秒没有收到新数据。继续等待会保留当前片源和画质。"
+
+msgctxt "#32015"
+msgid "Still buffering the selected video. Read %.1f MiB. Keep waiting to stay on this source and quality."
+msgstr "所选视频仍在缓冲，已读取 %.1f MiB。继续等待会保留当前片源和画质。"
+
+msgctxt "#32016"
+msgid "Cancel Playback"
+msgstr "取消播放"

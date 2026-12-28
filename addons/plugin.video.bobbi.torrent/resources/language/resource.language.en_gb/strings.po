@@ -65,3 +65,15 @@ msgstr ""
 msgctxt "#32013"
 msgid "Could not open this file. Check the BT backend or choose another source."
 msgstr ""
+
+msgctxt "#32014"
+msgid "No new data for the selected video for %d seconds. Keep waiting to stay on this source and quality."
+msgstr ""
+
+msgctxt "#32015"
+msgid "Still buffering the selected video. Read %.1f MiB. Keep waiting to stay on this source and quality."
+msgstr ""
+
+msgctxt "#32016"
+msgid "Cancel Playback"
+msgstr ""

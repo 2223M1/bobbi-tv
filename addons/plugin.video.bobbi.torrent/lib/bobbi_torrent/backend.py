@@ -302,10 +302,10 @@ class Backend:
         self.request('GET', '/stream?' + urlencode({'link': info_hash, 'index': file_id,
             'stat': 'true', 'preload': 'true'}), deadline, active, preload=True)
 
-    def selected_opening(self, info_hash, file, chunk, timeout):
+    def selected_opening(self, info_hash, file, chunk, deadline):
         from .opening import SelectedOpening
         return SelectedOpening(self.stream_url(info_hash, file), file['length'], chunk,
-                               timeout, self.media_session_factory, self.clock)
+                               deadline, self.media_session_factory, self.clock)
 
     def opening_readable(self, info_hash, file, deadline, active):
         """One bounded read from this exact file, never control credentials."""

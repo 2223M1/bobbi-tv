@@ -8,6 +8,12 @@ from .http_io import RequestIO
 MIB = 1024 * 1024
 SMALL_FILE = 2 * MIB
 PREFIX = 12 * MIB
+STALL_MS = 15000
+
+
+def current_span(detail):
+    spans = detail.get('ranges', {})
+    return spans.get('extra') or spans.get('tail') or spans.get('head') or {}
 
 
 def ranges(length, chunk):
@@ -105,6 +111,11 @@ class RangeRead:
             self.first, self.initial = self.last, size
         self.received += size
 
+    def delivery_rate(self):
+        if self.first is not None and self.last > self.first:
+            return (self.received - self.initial) / (self.last - self.first)
+        return 0
+
     def detail(self, now):
         end = now if self.finished is None else self.finished
         last = self.start if self.last is None else self.last
@@ -113,7 +124,7 @@ class RangeRead:
         if self.first is not None:
             result['first_byte_ms'] = round((self.first - self.start) * 1000)
             if self.last > self.first:
-                result['delivery_bps'] = int((self.received - self.initial) / (self.last - self.first))
+                result['delivery_bps'] = int(self.delivery_rate())
         return result
 
 
@@ -154,17 +165,17 @@ def read_range(session, url, length, start, end, timeout, check, record, capture
 
 class SelectedOpening:
     """One media request per disjoint span, with independent control IO."""
-    def __init__(self, url, length, chunk, timeout, session_factory, clock=time.monotonic):
+    def __init__(self, url, length, chunk, deadline, session_factory, clock=time.monotonic):
+        from bobbi_core.torrent_startup import continued_buffer_seconds
         self.url, self.length, self.spans = url, length, ranges(length, chunk)
         self.target = sum(end - start + 1 for start, end in self.spans)
-        self.timeout, self.session_factory, self.clock = timeout, session_factory, clock
+        self.deadline, self.session_factory, self.clock = deadline, session_factory, clock
         self.stop, self.done, self.lock = Event(), Event(), Lock()
         self.received, self.error = 0, None
         self.queued, self.reads = clock(), {}
-        # Planning horizon only: the resolver still owns the first deadline,
-        # offers Keep Waiting once, and interrupts this reader on Back/timeout.
-        self.planning_deadline = clock() + max(0, timeout - 30)
-        self.extended_deadline, self.base_ready = None, False
+        # Socket idle ceiling only. A prompt must not force a replay.
+        self.socket_deadline = deadline + 30 + continued_buffer_seconds(max(0, deadline - self.queued))
+        self.decision, self.base_ready = Event(), False
         self.thread = Thread(target=self._run, name='bobbi-selected-file-opening')
 
     def __enter__(self):
@@ -173,6 +184,7 @@ class SelectedOpening:
 
     def __exit__(self, *_):
         self.stop.set()
+        self.decision.set()
         self.thread.join()
 
     def wait(self, seconds):
@@ -180,15 +192,28 @@ class SelectedOpening:
 
     def continued(self, deadline):
         with self.lock:
-            self.extended_deadline = deadline
+            self.deadline = deadline
+            self.decision.set()
 
     def _active(self):
         if self.stop.is_set():
             raise BackendError('TORRENT_CANCELLED', 'cancelled')
 
+    def _check_read(self):
+        self._active()
+        if self.clock() >= self.deadline:
+            # Only the owner can extend the deadline. Pause here, keeping the
+            # existing response open and the socket watchdog free to cancel.
+            self.decision.wait()
+            self._active()
+            if self.clock() >= self.deadline:
+                raise BackendError('TORRENT_BUFFER_TIMEOUT', 'buffer_timeout')
+
     def _read(self, session, name, start, end):
+        self._check_read()
         with self.lock:
             stats = self.reads[name] = RangeRead(self.clock)
+            idle_limit = max(.001, self.socket_deadline - stats.start)
 
         def record(size):
             with self.lock:
@@ -196,8 +221,8 @@ class SelectedOpening:
                 self.received += size
 
         try:
-            return read_range(session, self.url, self.length, start, end, (3.05, self.timeout),
-                              self._active, record, capture=name == 'head')
+            return read_range(session, self.url, self.length, start, end, (3.05, idle_limit),
+                              self._check_read, record, capture=name == 'head')
         finally:
             with self.lock:
                 stats.finished = self.clock()
@@ -215,14 +240,13 @@ class SelectedOpening:
             try:
                 session.trust_env = False
                 with RequestIO(session, self._active):
-                    began = self.clock()
                     head = self._read(session, 'head', *self.spans[0])
                     size = self.spans[0][1] + 1
-                    rate = size / max(.001, self.clock() - began)
+                    rate = self.reads['head'].delivery_rate()
                     if len(self.spans) == 2:
                         self._read(session, 'tail', *self.spans[1])
                     with self.lock:
-                        deadline = self.extended_deadline or self.planning_deadline
+                        deadline = self.deadline
                     extra = 0
                     if len(self.spans) == 2:
                         now = self.clock()
@@ -243,7 +267,8 @@ class SelectedOpening:
             finally:
                 session.close()
         except BackendError as error:
-            self.error = error
+            if not (self.base_ready and error.code == 'TORRENT_BUFFER_TIMEOUT'):
+                self.error = error
         except Exception:
             self.error = BackendError('TORRENT_OPENING_UNAVAILABLE', 'preload_error')
         finally:

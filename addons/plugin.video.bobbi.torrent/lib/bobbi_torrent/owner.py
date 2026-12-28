@@ -145,21 +145,45 @@ class Owner:
 
     def wait_for_buffer(self, detail):
         import xbmcgui
+        from .opening import current_span
         self.active()
         self.diagnostic(dict(detail, stage='buffering'))
-        speed = detail.get('download_bps')
-        rate = ('{:,} B/s'.format(speed) if type(speed) is int
-                and 0 <= speed <= MAX_DIAGNOSTIC_NUMBER else _tr(32000, '未知', 'unknown'))
-        self._close_progress()
-        answer = xbmcgui.Dialog().yesno(
-            _tr(32001, 'BT 下载较慢', 'Slow BT Buffering'),
-            _tr(32002,
+        span = current_span(detail)
+        if span and detail.get('wait_reason') == 'stalled':
+            message = _tr(32014,
+                '所选视频已有 %d 秒没有收到新数据。继续等待会保留当前片源和画质。',
+                'No new data for the selected video for %d seconds. Keep waiting to stay on this source and quality.'
+            ) % (span['idle_ms'] // 1000)
+        elif span:
+            message = _tr(32015,
+                '所选视频仍在缓冲，已读取 %.1f MiB。继续等待会保留当前片源和画质。',
+                'Still buffering the selected video. Read %.1f MiB. Keep waiting to stay on this source and quality.'
+            ) % (detail['selected_opening_bytes'] / 1048576)
+        else:
+            speed = detail.get('download_bps')
+            rate = ('{:,} B/s'.format(speed) if type(speed) is int
+                    and 0 <= speed <= MAX_DIAGNOSTIC_NUMBER else _tr(32000, '未知', 'unknown'))
+            message = _tr(32002,
                 '所选视频仍在缓冲，是否再等一轮？\n种子总下载速度 %s，不代表当前视频的速度。\n等待期间不换片源、不降画质。',
-                'Selected video is still buffering. Wait another round?\nTotal swarm speed %s (not exact file rate).\nSource and quality are never changed while waiting.') % rate,
-            nolabel=_tr(32003, '返回选源', 'Back to Sources'),
-            yeslabel=_tr(32004, '继续等待', 'Keep Waiting'),
-            autoclose=30000,
-        )
+                'Selected video is still buffering. Wait another round?\nTotal swarm speed %s (not exact file rate).\nSource and quality are never changed while waiting.') % rate
+        self._close_progress()
+        dialog = xbmcgui.Dialog()
+        title = _tr(32001, 'BT 下载较慢', 'Slow BT Buffering')
+        options = dict(nolabel=_tr(32003, '返回选源', 'Back to Sources'),
+                       yeslabel=_tr(32004, '继续等待', 'Keep Waiting'), autoclose=30000)
+        choose = getattr(dialog, 'yesnocustom', None)
+        if callable(choose):
+            answer = choose(title, message, _tr(32016, '取消播放', 'Cancel Playback'), **options)
+            self.active()
+            if type(answer) is int and answer == 1:
+                return True
+            if answer == 2:
+                # Revoke only this selection. Back to Sources instead lets
+                # the caller retire it and restore its existing picker.
+                self.failure('cancelled')
+                raise BackendError('TORRENT_CANCELLED', 'cancelled')
+            raise BackendError('TORRENT_BACK_TO_SOURCES', 'cancelled')
+        answer = dialog.yesno(title, message, **options)
         self.active()  # A newer selection/stop while the dialog was up wins.
         return answer
 

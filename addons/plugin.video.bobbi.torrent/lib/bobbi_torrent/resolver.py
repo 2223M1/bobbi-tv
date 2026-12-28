@@ -223,17 +223,18 @@ class Resolver:
         self.stages[self.stage] = int((now-self.stage_started)*1000)
         self.stage, self.stage_started = stage, now
 
-    def wait_more(self):
+    def wait_more(self, reason='deadline'):
         callback = getattr(self.owner, 'wait_for_buffer', None)
         if not callback:
             return False
+        self.buffer_snapshot['wait_reason'] = reason
         start = self.clock()
         try:
             accepted = callback(dict(self.buffer_snapshot)) is True
             self.buffer_snapshot['wait_choice'] = 'continue' if accepted else 'sources'
             return accepted
-        except BackendError:
-            self.buffer_snapshot['wait_choice'] = 'cancel'
+        except BackendError as error:
+            self.buffer_snapshot['wait_choice'] = 'sources' if error.code == 'TORRENT_BACK_TO_SOURCES' else 'cancel'
             raise
         finally:
             self.buffer_snapshot['prompt_ms'] = round((self.clock() - start) * 1000)
@@ -414,6 +415,7 @@ class Resolver:
 
     def _seekable_opening(self, info_hash, file, deadline, prefer_ready):
         from bobbi_core.torrent_startup import continued_buffer_seconds, CONTROL_SECONDS
+        from .opening import STALL_MS, current_span
         backend, owner = self.backend, self.owner
         budget = backend.config['buffering_seconds']
         continued = continued_buffer_seconds(budget)
@@ -424,7 +426,7 @@ class Resolver:
         poll = self.clock() + 3
         speed = peers = None
         visible_percent = 0
-        with backend.selected_opening(info_hash, file, chunk, budget+continued+30) as opening:
+        with backend.selected_opening(info_hash, file, chunk, deadline) as opening:
             wait = getattr(opening, 'wait', owner.wait)
             while True:
                 owner.active()
@@ -442,14 +444,16 @@ class Resolver:
                     self.buffer_snapshot['download_bps'] = speed
                 if finished:
                     break
-                if self.clock() >= deadline:
+                expired = self.clock() >= deadline
+                stalled = current_span(self.buffer_snapshot).get('idle_ms', 0) >= STALL_MS
+                if expired or (stalled and not extended):
                     if extended and base_ready:
                         break  # Only the optional extra prefix is still pending.
-                    if extended or not self.wait_more():
+                    if extended or not self.wait_more('deadline' if expired else 'stalled'):
                         raise BackendError('TORRENT_BUFFER_TIMEOUT', 'buffer_timeout')
                     owner.active()
                     extended = True
-                    deadline = self.clock()+continued
+                    deadline = max(deadline, self.clock()) + continued
                     opening.continued(deadline)
                     continue
                 if self.clock() >= poll:
@@ -474,18 +478,22 @@ class Resolver:
         return info
 
     def _small_file(self, info_hash, file, deadline, prefer_ready):
+        from .opening import STALL_MS
         owner, backend = self.owner, self.backend
+        last_progress, high_water = self.clock(), 0
         backend.preload(info_hash, file['id'], deadline, owner.active)
         extended = False
         poll_timeouts = 0
         for _ in range(1202):
             owner.active()
             prefer_ready(deadline)
-            if self.clock() >= deadline:
-                if not extended and self.wait_more():
+            expired = self.clock() >= deadline
+            stalled = (self.clock() - last_progress) * 1000 >= STALL_MS
+            if expired or (stalled and not extended):
+                if not extended and self.wait_more('deadline' if expired else 'stalled'):
                     extended = True
                     owner.active()
-                    deadline = self.clock() + backend.config['buffering_seconds']
+                    deadline = max(deadline, self.clock()) + backend.config['buffering_seconds']
                     poll_timeouts = 0
                 else:
                     raise BackendError('TORRENT_BUFFER_TIMEOUT', 'buffer_timeout')
@@ -506,6 +514,9 @@ class Resolver:
                 raise
             selected_file_unchanged(info, file)
             done, total = info.get('preloaded_bytes', 0), info.get('preload_size', 0)
+            if type(done) is int and done > high_water:
+                # An advisory preload count can postpone a prompt, never open a file.
+                last_progress, high_water = self.clock(), done
             # Both supported MatriX versions publish the configured preload
             # before capping their actual work to this file's length. Their
             # Filled counter is torrent-wide: this is an advisory startup gate,
