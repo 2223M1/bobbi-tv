@@ -28,6 +28,7 @@ MAX_CACHE = 128 * 1024 * 1024
 MAX_FILES = 2048
 _services = WeakSet()
 _services_lock = Lock()
+_registration_lock = Lock()
 
 
 def visible_images_busy():
@@ -450,7 +451,7 @@ class ImageService:
         self.server.cache = self.cache
         self.server.private_art = private_art
         self.thread = Thread(target=self.server.serve_forever, kwargs={'poll_interval':.5}, daemon=True)
-        self.started, self.closed = False, False
+        self.started = self.closed = self._published = False
         self._close_lock = Lock()
         with _services_lock:
             _services.add(self)
@@ -464,7 +465,9 @@ class ImageService:
                 os.fsync(stream.fileno())
             self.thread.start()
             self.started = True
-            os.replace(temporary, self.path)
+            with _registration_lock:
+                os.replace(temporary, self.path)
+                self._published = True
             fd, temporary = tempfile.mkstemp(dir=str(self.root), prefix='.image-endpoint-')
             with os.fdopen(fd, 'wb') as stream:
                 stream.write(self.path.read_bytes())
@@ -487,18 +490,22 @@ class ImageService:
         self.server.interrupt_clients()
         if self.started:
             self.server.shutdown()
+        # Withdraw while we still own the port. A restart can reuse both port
+        # and token during a slow reader close, including a failed close retry.
+        if self._published:
+            with _registration_lock:
+                if _configuration(self.path) == dict(port=self.server.server_port, token=self.server.token):
+                    try:
+                        self.path.unlink()
+                    except OSError:
+                        pass
+                self._published = False
         self.server.server_close()
         if self.started:
             self.thread.join()
         close_reader = getattr(self.server.private_art, 'close', None)
         if close_reader:
             close_reader()
-        try:
-            config = json.loads(self.path.read_text())
-            if config.get('token') == self.server.token and config.get('port') == self.server.server_port:
-                self.path.unlink()
-        except (OSError, ValueError, KeyError):
-            pass
         self.closed = True
         with _services_lock:
             _services.discard(self)

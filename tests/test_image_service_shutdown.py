@@ -176,3 +176,30 @@ def test_skin_exit_keeps_listener_but_profile_change_drains_it(tmp_path):
             host.close()
             assert time.monotonic() - started < 2
             assert service.closed and not service.server._clients
+
+
+@pytest.mark.parametrize('retry', [False, True])
+def test_reader_cleanup_cannot_remove_the_next_listener_at_the_same_address(tmp_path, retry):
+    with ExitStack() as stack:
+        reader = Mock()
+        old = stack.enter_context(closing(images.ImageService(tmp_path, private_art=reader)))
+        old.start()
+        replacements = []
+        def replace():
+            if replacements:
+                return
+            new = stack.enter_context(closing(images.ImageService(tmp_path)))
+            new.start()
+            replacements.append(new)
+            if retry:
+                raise OSError('reader close failed')
+        reader.close.side_effect = replace
+        if retry:
+            with pytest.raises(OSError, match='reader close failed'):
+                old.close()
+            assert not old.closed
+        old.close()
+        new, = replacements
+        assert (new.server.server_port, new.server.token) == (old.server.server_port, old.server.token)
+        config = images._configuration(new.path)
+        assert config is not None and config['port'] == new.server.server_port
