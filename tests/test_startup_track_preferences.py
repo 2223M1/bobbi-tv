@@ -30,6 +30,135 @@ AUDIO = ('Player.SetAudioStream', dict(playerid=1, stream=5))
 SUBTITLE = ('Player.SetSubtitle', dict(playerid=1, subtitle=10, enable=True))
 
 
+@pytest.fixture
+def repeated_bt(tracks, monkeypatch):
+    from urllib.parse import quote
+    p = tracks
+    p.settings['auto_audio'] = False
+    p.row['data'].pop('_owned_source')
+    file = dict(id=7, path='Season 1/第01集.mkv', length=655703121)
+    digest = 'a' * 40
+    p.bare = 'http://127.0.0.1:18762/stream/' + quote(file['path'])
+    p.state.url = p.bare + '?link=' + digest + '&index=7&play'
+    p.row.update(torrent_selection='bt:' + digest)
+    p.row['data'].update(url=p.state.url, resolved_backend='local_torrserver', info_hash=digest, file_id=7,
+                         torrent_path=file['path'], _torrent=dict(info_hash=digest, file=file))
+    p.state.item.getPath = lambda: p.state.url
+    p.projected = p.bare
+    p.lookups = []
+    p.actor.start_discovery = lambda row, stop: p.lookups.append(row['request_id']) or True
+    p.sub_rows = [dict(index=0, language='jpn', isdefault=True), dict(index=1, language='eng')]
+    rpc = kodi.rpc
+    def read(method, params):
+        if method == 'Player.GetItem':
+            return dict(item=dict(type='episode', file=p.projected))
+        return rpc(method, params)
+    monkeypatch.setattr(kodi, 'rpc', read)
+    now = p.actor.session.clock()
+    p.advance = lambda t: setattr(p.actor.session, 'clock', lambda: now + t)
+    return p
+
+
+@pytest.mark.parametrize('transport', [False, True])
+def test_a_replayed_local_bt_can_discover_and_attach_one_verified_sidecar(repeated_bt, tmp_path, transport):
+    import json
+    import time
+    from lib.cinema.frontend_contract import history_torrent_identity
+    from bobbi_core.torrent_subtitles import fetch_candidate
+    p = repeated_bt
+    if transport:
+        p.row['torrent_selection'] = 'transport:' + 'e' * 64
+    p.start()
+    p.advance(1.8)
+    p.actor.tick()
+    assert p.lookups == [p.row['request_id']]
+    text = '[Script Info]\n[Events]\nFormat: Start, End, Text\nDialogue: 0:00:02.00,0:00:05.00,字幕对白\n'
+    raw = b'\xff\xfe' + text.ljust(42900).encode('utf-16-le')
+    data = p.row['data']
+    meta = data['_torrent']
+    def request(url, *_args, **kw):
+        if kw['method'] == 'POST':
+            return json.dumps(dict(hash=meta['info_hash'], file_stats=[
+                meta['file'], dict(id=8, path='Season 1/第01集.gb.ass', length=len(raw))])).encode()
+        assert url.endswith('?link=' + meta['info_hash'] + '&index=8&play')
+        return raw
+    saved = fetch_candidate(None, 'http://127.0.0.1:18762', None, meta,
+                            dict(file_identity=history_torrent_identity(data)), dict(duration=None),
+                            time.monotonic() + 8, lambda: False, tmp_path, transport=request)['file']
+    assert saved['bytes'] == len(raw) == 85802
+    p.row['subtitle'] = dict(file=saved['path'], bytes=saved['bytes'], sha256=saved['sha256'])
+    p.dialog.notification = lambda *a, **kw: None
+    p.actor.tick()
+    p.start()
+    assert p.state.subtitles == [saved['path']] and not p.changes()
+
+
+def test_replayed_bt_rechecks_both_player_paths_after_the_rpc_table(repeated_bt, monkeypatch):
+    p = repeated_bt
+    p.sub_rows.append(dict(index=2, language='zho'))
+    rpc = kodi.rpc
+    def change(method, params):
+        result = rpc(method, params)
+        if method == 'Player.GetProperties':
+            p.state.item.getPath = lambda: p.state.url.replace('index=7', 'index=8')
+        return result
+    monkeypatch.setattr(kodi, 'rpc', change)
+    p.start()
+    assert not p.changes() and not p.lookups
+
+
+@pytest.mark.parametrize('change', ['title', 'origin', 'path', 'query', 'resource', 'item', 'missing_request',
+                                    'missing_reservation', 'different_hash', 'wrong_id', 'changed_size',
+                                    'server', 'missing_metadata', 'manual', 'profile', 'revision', 'resume'])
+def test_bare_rpc_file_never_authorizes_ambiguous_or_stale_startup(repeated_bt, monkeypatch, change):
+    p = repeated_bt
+    data = p.row['data']
+    if change == 'title':
+        p.projected = '第01集.mkv'
+    if change == 'origin':
+        p.projected = p.bare.replace('18762', '18763')
+    if change == 'path':
+        p.projected = p.bare.replace('Season', 'Other')
+    if change == 'query':
+        p.projected = p.bare + '?link=other'
+    if change == 'resource':
+        p.projected = p.bare.replace('127.0.0.1', 'media.invalid')
+        p.state.url = data['url'] = data['url'].replace('127.0.0.1', 'media.invalid')
+    if change == 'item':
+        p.state.item.getPath = lambda: p.bare
+    if change == 'missing_request':
+        p.state.item.setProperty('bobbi.standard.request', '')  # Tag fallback is insufficient here.
+    if change == 'missing_reservation':
+        p.row.pop('torrent_selection')
+    if change == 'different_hash':
+        p.row['torrent_selection'] = 'bt:' + 'b' * 40
+    if change == 'wrong_id':
+        data['file_id'] = 2
+    if change == 'changed_size':
+        data['torrent_file_bytes'] = 123
+    if change == 'server':
+        data['resolved_backend'] = 'other'
+    if change == 'missing_metadata':
+        data.pop('_torrent')
+    if change == 'manual':
+        p.row['manual_subtitle'] = True
+    if change == 'profile':
+        p.profile = False
+    if change == 'revision':
+        rpc = kodi.rpc
+        def changing(method, params):
+            if method == 'Player.GetProperties':
+                p.actor.player.onAVChange()
+            return rpc(method, params)
+        monkeypatch.setattr(kodi, 'rpc', changing)
+    if change == 'resume':
+        data['_bobbi_resume_percent'] = 25
+    p.start()
+    p.advance(1.8)
+    p.actor.tick()
+    assert not p.lookups and not p.changes() and not p.state.subtitles
+
+
 @pytest.mark.parametrize('initial', ['visible', 'hidden', 'partial', 'already_ready'])
 def test_subtitle_index_can_lag_the_table_and_audio_cache_during_startup(tracks, monkeypatch, initial):
     p = tracks

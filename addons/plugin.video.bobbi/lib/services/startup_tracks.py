@@ -40,6 +40,32 @@ def _audio():
         return 'original' if language.casefold() == 'none' else get_language_code(language)
 
 
+def _local_bt_projection(row, path):
+    """Kodi's library can return a path without TorrServer's query on replay."""
+    data = row['data']
+    if (data.get('resolved_backend') != 'local_torrserver' or data.get('selection_policy') != 'exact'
+            or any(data.get(k) for k in ('_owned_source', '_pan_file', '_mounted_path', '_share',
+                                          'prepared_resource_id', 'direct_cloud_key', 'direct_cloud_required'))
+            or data.get('_account') != row['account'] or data.get('request_id') != row['request_id']):
+        return None
+    from ipaddress import ip_address
+    from urllib.parse import quote, urlsplit
+    from lib.cinema.frontend_contract import history_torrent_identity
+    identity = history_torrent_identity(data)
+    selected = row.get('torrent_selection')
+    if not identity or not isinstance(selected, str) or (
+            selected != 'bt:' + data['info_hash'] and not re.fullmatch('transport:[0-9a-f]{64}', selected)):
+        return None
+    url = data['url']
+    parsed = urlsplit(url)
+    if (parsed.scheme not in ('http', 'https') or not parsed.port or '@' in parsed.netloc
+            or not (parsed.hostname == 'localhost' or ip_address(parsed.hostname).is_loopback)):
+        return None
+    base = f'{parsed.scheme}://{parsed.netloc}/stream/{quote(data["torrent_path"])}'
+    if path == base and url == f'{base}?link={data["info_hash"]}&index={data["file_id"]}&play':
+        return base, url, identity, selected, row['request_id'], row['generation']
+
+
 class PlaybackSubtitleController:
     """Only the owner thread may change tracks. Workers publish inspected files."""
     def __init__(self, now):
@@ -109,15 +135,42 @@ class PlaybackSubtitleController:
         from bobbi_platform.standard_subtitle_ui import request_id
 
         data = row['data']
-        def read(kind):
-            return snapshot(rpc, kind, 'standard', path_matches=lambda path: matches_path(data, path))
+        projection = None
 
         def current():
-            return (owner.session.current is row and not owner.closed and owner.host.check_profile()
-                    and owner.player.isPlayingVideo() and matches_path(data, owner.player.getPlayingFile())
-                    and request_id(owner.player) == row['request_id']
-                    and owner.session.current is row and owner.session.current_request(row['request_id'])
+            if (owner.session.current is not row or owner.closed or not owner.host.check_profile()
+                    or not owner.player.isPlayingVideo()):
+                return False
+            if projection is None:
+                same = (matches_path(data, owner.player.getPlayingFile())
+                        and request_id(owner.player) == row['request_id'])
+            else:
+                # The bare RPC label never grants control. Require both live
+                # full paths and the actual item's request, without tag fallback.
+                item = owner.player.getPlayingItem()
+                same = (row['data'] is data and owner.bound == row['request_id']
+                        and owner.bound_epoch == row['generation'] and not owner.host.stopping.is_set()
+                        and _local_bt_projection(row, projection[0]) == projection
+                        and item.getProperty('bobbi.standard.request') == row['request_id']
+                        and item.getPath() == owner.player.getPlayingFile() == projection[1])
+            return (same and owner.session.current is row and owner.session.current_request(row['request_id'])
                     and owner.stream_revision == self.revision and owner.host.check_profile())
+
+        def path_matches(path):
+            nonlocal projection
+            if matches_path(data, path):
+                return True
+            value = _local_bt_projection(row, path)
+            if value is None or (projection is not None and projection != value):
+                return False
+            projection = value
+            return current()
+
+        def read(kind):
+            result = snapshot(rpc, kind, 'standard', path_matches=path_matches)
+            if projection is not None and not current():
+                raise ValueError('VIDEO_FILE_CHANGED')
+            return result
 
         profile_current = getattr(owner.host, 'check_profile', None)
         if owner.session.current is not row or not callable(profile_current) or not profile_current():
