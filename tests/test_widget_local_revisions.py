@@ -133,7 +133,7 @@ def reconnected_home(widgets, monkeypatch, tmp_path):
     from bobbi_platform import emby_ws_client as ws
     now = [100.]
     hub = ws.EmbyInvalidationHub(tmp_path, clock=lambda: now[0])
-    key = 'a' * 32, 'b' * 64
+    sources = (('a' * 32, 'b' * 64), ('d' * 32, 'e' * 64))
     monkeypatch.setattr(widgets.module, 'monotonic', lambda: now[0])
     monkeypatch.setattr(widgets.module, '_on_home', lambda: True)
     monkeypatch.setattr(ws, '_load_client', lambda *_: (None, dict(
@@ -145,27 +145,30 @@ def reconnected_home(widgets, monkeypatch, tmp_path):
         sock = SimpleNamespace(setblocking=lambda _: None, shutdown=lambda _: None)
         return SimpleNamespace(request=send, getresponse=lambda: reply, sock=sock), '/'
     widgets.host.emby_invalidation = hub
-    widgets.host.emby_widget_sources = lambda: (key,)
+    widgets.host.emby_widget_sources = lambda: sources
     widgets.host.emby_widget_revision = lambda *k: hub.snapshot(*k)['revision']
     service = widgets.service
     service.seed_initial = True
-    first = hub.snapshot(*key)['revision']
-    holder = dict(connect=connect)
-    assert hub._open_ws(key, Event(), holder)
-    stopped = Event()
-    stopped.set()
-    hub._retire_ws(key, stopped, holder)
+    for key in sources:
+        first = hub.snapshot(*key)['revision']
+        holder = dict(connect=connect)
+        assert hub._open_ws(key, Event(), holder)
+        stopped = Event()
+        stopped.set()
+        hub._retire_ws(key, stopped, holder)
+        assert hub.snapshot(*key)['revision'] == first
     service.refresh_emby_realtime()
-    assert hub.snapshot(*key)['revision'] == first and service.mailbox.empty()
-    assert hub._open_ws(key, Event(), dict(connect=connect))
-    assert hub.snapshot(*key)['revision'] == first + 1
+    assert service.mailbox.empty()
+    for key in sources:
+        assert hub._open_ws(key, Event(), dict(connect=connect))
+        assert hub.snapshot(*key)['revision'] == service._emby_seen_revisions[key] + 1
     widgets.pins.add('Window.IsActive(home) + [Container(9810).IsUpdating | Container(9825).IsUpdating]')
-    widgets.hub, widgets.source, widgets.now = hub, key, now
+    widgets.hub, widgets.source, widgets.now = hub, sources[0], now
     yield widgets
     hub.close()
 
 
-@pytest.mark.parametrize('event', ['settled', 'notification', 'auth', 'deadline', 'changed_source'])
+@pytest.mark.parametrize('event', ['settled', 'notification', 'auth', 'deadline', 'changed_source', 'removed'])
 def test_reconnect_only_waits_for_loading_home_and_never_hides_a_real_change(reconnected_home, event):
     state = reconnected_home
     service = state.service
@@ -181,10 +184,15 @@ def test_reconnect_only_waits_for_loading_home_and_never_hides_a_real_change(rec
     elif event == 'changed_source':
         state.host.emby_widget_sources = lambda: ((state.source[0], 'c' * 64),)
         service._active_emby_sources = None
+    elif event == 'removed':
+        state.host.emby_widget_sources = lambda: (state.source,)
+        service._active_emby_sources = None
     else:
         state.now[0] += state.hub.WS_REFRESH_BUDGET_SECONDS
     service.refresh_emby_realtime()
     service.tick()
+    assert state.props['Bobbi.Rail.Revision.emby_recent'] == '1'
+    state.pins.clear()  # A mixed batch must not reissue the reconnect separately.
     service.refresh_emby_realtime()
     service.tick()
     assert state.props == {'Bobbi.Rail.Revision.' + name: '1'

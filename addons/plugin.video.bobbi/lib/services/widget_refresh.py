@@ -15,16 +15,6 @@ def _on_home():
         return bool(getattr(xbmc, 'getCondVisibility', lambda _: False)('Window.IsActive(home)'))
 
 
-def _loading_server_rails():
-    from bobbi_platform.home_rails_meta import HOME_RAIL_CONTROL_IDS as ids
-    resume, recent = ids['continue_watching'], ids['emby_recent']
-    try:
-        return xbmc.getCondVisibility(
-            f'Window.IsActive(home) + [Container({resume}).IsUpdating | Container({recent}).IsUpdating]') is True
-    except (AttributeError, RuntimeError):
-        return False
-
-
 class WidgetRefreshService:
     def __init__(self, monitor=None, host=None, window=None, interval=10, seed_initial=False, player=None):
         self.monitor, self.host, self.window = monitor, host, window
@@ -313,6 +303,24 @@ class WidgetRefreshService:
         except (OSError, ValueError, RuntimeError):
             return False
 
+    def _defer_home_reconnect(self, revisions):
+        # A single genuine change releases the whole batch, including the
+        # catch-up for other servers. Never publish a mix of old and new.
+        previous = self._emby_seen_revisions
+        if previous == revisions or previous.keys() != revisions.keys():
+            return False
+        hub = getattr(self.host, 'emby_invalidation', None)
+        if hub is None or not all(hub.only_reconnected(*key, previous[key], value)
+                                  for key, value in revisions.items() if previous[key] != value):
+            return False
+        from bobbi_platform.home_rails_meta import HOME_RAIL_CONTROL_IDS as ids
+        resume, recent = ids['continue_watching'], ids['emby_recent']
+        try:
+            return xbmc.getCondVisibility(
+                f'Window.IsActive(home) + [Container({resume}).IsUpdating | Container({recent}).IsUpdating]') is True
+        except (AttributeError, RuntimeError):
+            return False
+
     def refresh_emby_realtime(self):
         """Sample cached server revisions only while Home or a directory is visible."""
         if not self._profile_current():
@@ -328,11 +336,9 @@ class WidgetRefreshService:
                 self._emby_sources_cache = (now, emby_sources)
             except Exception:
                 return
-            active = set(emby_sources)
-            self._active_emby_sources = active
-            self._emby_seen_revisions = {key: rev for key, rev in self._emby_seen_revisions.items()
-                                         if key in active}
+            self._active_emby_sources = set(emby_sources)
         if not emby_sources:
+            self._emby_seen_revisions.clear()
             # Seed the empty state too: the first add and last removal are
             # both visible changes even when no active browsing account exists.
             if self.seed_initial or 'emby_server' in self.observed:
@@ -343,38 +349,26 @@ class WidgetRefreshService:
         in_lib, folder_sid, folder_gen = self._parse_library_folder(folder)
         if not on_home and not in_lib:
             return
-        hub = getattr(self.host, 'emby_invalidation', None) if on_home and not in_lib else None
-        loading = None
-        revs = []
+        revisions = {}
         for sid, gen in emby_sources:
             if self.stop.is_set():
                 return
             revision = self.host.emby_widget_revision(sid, gen)
-            prev_rev = self._emby_seen_revisions.get((sid, gen))
-            if (prev_rev is not None and revision != prev_rev and hub is not None
-                    and hub.only_reconnected(sid, gen, prev_rev, revision)):
-                # Keep the catch-up pending for the next regular sample. The
-                # hub remains dirty and any real change invalidates immediately.
-                if loading is None:
-                    loading = _loading_server_rails()
-                if loading:
-                    revision = prev_rev
             # A browse switch rotates the local generation even when the
             # new server's status snapshot has the same remote revision.
-            revs.append(f"{sid}:{gen}:{revision}")
-            self._emby_seen_revisions[(sid, gen)] = revision
+            revisions[sid, gen] = revision
+            prev_rev = self._emby_seen_revisions.get((sid, gen))
             if prev_rev is not None and revision != prev_rev:
                 source_matches = folder_sid == sid if folder_sid else sid in folder
                 if in_lib and source_matches and (not folder_gen or folder_gen == gen):
                     # Synced confirmation happens in emby_dynamic only after directory readback succeeds.
                     self._schedule_container_refresh(sid, gen, revision, folder)
-        if revs:
-            joined = sha256(','.join(revs).encode('ascii')).hexdigest()
-            self._offer({
-                'emby_server': joined,
-                'emby_resume': joined,
-                'emby_recent': joined,
-            })
+        if on_home and not in_lib and self._defer_home_reconnect(revisions):
+            return  # Retain the previous sample. The hub remains dirty.
+        self._emby_seen_revisions = revisions
+        revs = ','.join(f'{sid}:{gen}:{rev}' for (sid, gen), rev in revisions.items())
+        joined = sha256(revs.encode('ascii')).hexdigest()
+        self._offer(dict.fromkeys(('emby_server', 'emby_resume', 'emby_recent'), joined))
 
     def _wait(self, monitor, seconds=None):
         deadline = monotonic() + (self.interval if seconds is None else seconds)
