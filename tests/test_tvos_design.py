@@ -153,6 +153,24 @@ def test_personal_grid_card_spacing_and_scroll_viewport():
         assert int(p.findtext('top'))+int(p.findtext('height')) <= BOTTOM
 
 
+def test_detail_preview_uses_two_complete_lines_and_keeps_full_plot_available():
+    detail = ET.parse(SKIN/'DialogVideoInfo.xml')
+    box = control(detail, 4)
+    font = ET.parse(SKIN/'Font.xml').find(f".//font[name='{box.findtext('font')}']")
+    # The 1080p CE2253 reference advances this face by 48 px per line.
+    assert font.findtext('filename') == 'BobbiTV-Regular.ttf'
+    assert (font.findtext('size'), font.findtext('linespacing')) == ('26', '1.32')
+    assert int(box.findtext('height')) == 2 * 48
+    assert 'BobbiReduceMotion' in box.findtext('autoscroll')
+    track = control(detail, box.findtext('pagecontrol'))
+    assert bounds(track)[0] > bounds(box)[2]
+    assert bounds(track)[1] == bounds(box)[1] + 2 and bounds(track)[3] == bounds(box)[3] - 2
+    full = control(detail, 9000).find("include[param='986']")
+    assert full.findtext("param[@name='visible']") == '!String.IsEmpty(ListItem.Plot)'
+    assert full.findtext("param[@name='onclick']").endswith('/detail_plot.py)')
+    assert 'Control.IsVisible(986)' in control(detail, 981).find('onright').get('condition')
+
+
 def test_inline_detail_tabs_and_player_sheets_clear_control_rows():
     detail = ET.parse(SKIN/'DialogVideoInfo.xml')
     actions = bounds(control(detail,9000))

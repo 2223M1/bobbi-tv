@@ -116,7 +116,7 @@
     <font>
       <name>HeroPlay29</name>
       <filename>BobbiTV-Bold.ttf</filename>
-      <size>29</size>
+      <size>28</size>
     </font>
     <font>
       <name>Badge18</name>
@@ -149,9 +149,10 @@
       <size>24</size>
     </font>
     <font>
-      <name>Capsule28</name>
-      <filename>BobbiTV-Bold.ttf</filename>
-      <size>29</size>
+      <name>DetailPlot26</name>
+      <filename>BobbiTV-Regular.ttf</filename>
+      <size>26</size>
+      <linespacing>1.32</linespacing>
     </font>
     <font>
       <name>Clock27</name>

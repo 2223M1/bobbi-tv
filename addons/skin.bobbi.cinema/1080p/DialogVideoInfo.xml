@@ -113,18 +113,18 @@
         <label>$VAR[EpisodeTitle]</label>
         <font>Head30</font><textcolor>FFFFFFFF</textcolor><aligny>center</aligny>
       </control>
-      <!-- Synopsis -->
+      <!-- Two 48 px lines at 1080p. Keep the scroll track inset by 2 px. -->
       <control type="textbox" id="4">
         <animation effect="slide" end="0,-88" time="0" condition="$EXP[DetailCompact]">Conditional</animation>
-        <left>2</left><top>266</top><width>920</width><height>126</height>
+        <left>2</left><top>266</top><width>920</width><height>96</height>
         <label>$INFO[ListItem.Plot]</label>
-        <font>Plot26</font><textcolor>D9EBEBF5</textcolor>
+        <font>DetailPlot26</font><textcolor>D9EBEBF5</textcolor>
         <autoscroll delay="6000" time="2500" repeat="8000">!Skin.HasSetting(BobbiReduceMotion)</autoscroll>
         <pagecontrol>983</pagecontrol>
       </control>
       <control type="scrollbar" id="983">
         <animation effect="slide" end="0,-88" time="0" condition="$EXP[DetailCompact]">Conditional</animation>
-        <left>938</left><top>268</top><width>4</width><height>122</height>
+        <left>938</left><top>268</top><width>4</width><height>92</height>
         <visible>Container(4).HasNext | Container(4).HasPrevious</visible>
         <onleft>981</onleft><onright>981</onright><onback>981</onback>
         <onup>noop</onup><ondown>981</ondown>
@@ -271,7 +271,7 @@
       <include content="TextPill"><param name="id">6</param><param name="label">$LOCALIZE[31696]</param><param name="width">200</param><param name="visible">Integer.IsGreater(ListItem.DBID,0)</param></include>
       <include content="TextPill">
         <param name="id">986</param><param name="label">$LOCALIZE[31469]</param><param name="width">184</param>
-        <param name="visible">Container(4).HasNext | Container(4).HasPrevious</param>
+        <param name="visible">!String.IsEmpty(ListItem.Plot)</param>
         <param name="onclick">RunScript(special://skin/scripts/detail_plot.py)</param>
       </include>
     </control>
