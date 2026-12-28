@@ -123,7 +123,7 @@ def extra_prefix(length, duration, rate, remaining, tail_start, prefix=PREFIX):
     return max(0, int(min(desired - prefix, affordable)) // MIB * MIB)
 
 
-def reserve_end(length, duration, reads, tail_start):
+def reserve_end(length, duration, reads, tail_start, seconds):
     """End (exclusive) of a continuous reserve for repeatedly slow reads.
 
     A single long handshake or a fast cached burst cannot trigger this.
@@ -146,7 +146,12 @@ def reserve_end(length, duration, reads, tail_start):
         return 0
     deficit = (rate - supply) * min(180, duration)
     # A short high-bitrate opening can consume more than the file mean.
-    return min(64 * MIB, tail_start, math.ceil((deficit + rate * 24) / MIB) * MIB)
+    # A cold file must still fit the single available extension, even if
+    # its throughput never improves. The read itself pauses for consent.
+    contiguous = reads['head'].received + reads['extra'].received
+    affordable = int(supply * max(0, seconds - 15) * .90) // MIB * MIB
+    return min(64 * MIB, tail_start, contiguous + affordable,
+               math.ceil((deficit + rate * 24) / MIB) * MIB)
 
 
 class RangeRead:
@@ -253,7 +258,8 @@ class SelectedOpening:
         self.extra_exit = None
         self.queued, self.reads = clock(), {}
         # Socket idle ceiling only. A prompt must not force a replay.
-        self.socket_deadline = deadline + 30 + continued_buffer_seconds(max(0, deadline - self.queued))
+        self.latest = deadline + continued_buffer_seconds(max(0, deadline - self.queued))
+        self.socket_deadline = self.latest + 30
         self.decision, self.base_ready = Event(), False
         self.resume = Event()
         self.resume.set()
@@ -378,7 +384,10 @@ class SelectedOpening:
                             # Both required ranges were already received in full.
                             # Identity and range-contract errors remain terminal.
                     if self.extra_exit == 'complete':
-                        end = reserve_end(self.length, duration, self.reads, self.spans[1][0])
+                        with self.lock:
+                            limit = self.deadline if self.decision.is_set() else self.latest
+                        end = reserve_end(self.length, duration, self.reads, self.spans[1][0],
+                                          limit - self.clock())
                         start = size + extra
                         if end > start:
                             # Keep the same progress loop, selection checks, and

@@ -439,11 +439,11 @@ def test_capacity_check_requires_persistent_shortfall_and_a_known_duration():
     def timed(rate):
         return SimpleNamespace(start=0, finished=10, received=rate*10, delivery_rate=lambda: rate)
     slow = {key:timed(120000) for key in ('head', 'tail', 'extra')}
-    assert reserve_end(800*MIB, 1400, slow, 750*MIB) == 64*MIB
-    assert reserve_end(800*MIB, 1400, slow, 55*MIB) == 55*MIB
-    assert not reserve_end(800*MIB, None, slow, 750*MIB)
+    assert reserve_end(800*MIB, 1400, slow, 750*MIB, 900) == 64*MIB
+    assert reserve_end(800*MIB, 1400, slow, 55*MIB, 900) == 55*MIB
+    assert not reserve_end(800*MIB, None, slow, 750*MIB, 900)
     for key in slow:
-        assert not reserve_end(800*MIB, 1400, dict(slow, **{key:timed(MIB)}), 750*MIB)
+        assert not reserve_end(800*MIB, 1400, dict(slow, **{key:timed(MIB)}), 750*MIB, 900)
 
 
 def test_cancelling_a_reserve_without_authorizing_more_time_closes_the_reader():
@@ -455,3 +455,16 @@ def test_cancelling_a_reserve_without_authorizing_more_time_closes_the_reader():
         assert 'reserve' in opened.detail()['ranges']
     assert reader.closed and not opened.thread.is_alive()
     assert opened.error.code == 'TORRENT_CANCELLED'
+
+
+@pytest.mark.parametrize('length, rate', [(1255184472, 100000), (324083158, 75000)])
+def test_steady_slow_supply_can_finish_inside_one_extension(length, rate):
+    clock = Clock()
+    opened, reader = make_opening(clock, length, rate)
+    with opened:
+        assert reader.started.wait(2) and not opened.done.wait(.12)
+        assert 90 <= clock.now < 91
+        opened.continued(360)
+        assert opened.done.wait(2) and opened.snapshot()[0]
+    assert len(reader.calls) == 4 and opened.reads['reserve'].received > MIB
+    assert clock.now < 345
