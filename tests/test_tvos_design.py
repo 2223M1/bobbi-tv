@@ -75,9 +75,10 @@ def test_add_source_and_shared_sidebar_place_content_inside_the_safe_area():
 
 
 @pytest.mark.parametrize('name', ['source_select.xml','source_select_direct.xml','source_pack_select.xml'])
-def test_source_controls_have_room_for_focus_and_a_local_frame(name):
+def test_source_controls_have_room_for_focus_without_a_clock(name):
     root = ET.parse(PICKERS/name)
-    assert root.find("controls/include[.='BobbiPickerClock']") is not None
+    markup = ET.tostring(root.getroot(), encoding='unicode')
+    assert all(key not in markup for key in ('BobbiPickerClock', 'BobbiTimeAMPM', 'System.Time'))
     grid = control(root,1000)
     within(bounds(grid))
     assert min(int(grid.find(kind).get('height')) for kind in ('itemlayout','focusedlayout')) >= 66

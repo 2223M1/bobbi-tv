@@ -25,6 +25,13 @@ REQUIRED_ADDONS = (
 
 SKIN_GLASS_REL = Path('skin.bobbi.cinema/media/bobbi/glass')
 
+STATIC_PICKERS = (
+    'plugin.video.bobbi/resources/skins/Default/1080i/extras.xml',
+    'plugin.video.bobbi/resources/skins/Default/1080i/source_select.xml',
+    'plugin.video.bobbi/resources/skins/Default/1080i/source_select_direct.xml',
+    'plugin.video.bobbi/resources/skins/Default/1080i/source_pack_select.xml',
+)
+
 CRITICAL_XML_AND_FONT_PATHS = (
     'skin.bobbi.cinema/1080p/DialogButtonMenu.xml',
     'skin.bobbi.cinema/1080p/DialogTextViewer.xml',
@@ -182,7 +189,7 @@ def build_manifest(root: Path = ROOT) -> dict[str, object]:
         raise ValueError(f'Invalid ELF32 ARM renderer binary: {renderer_path}')
 
     materials: dict[str, str] = {}
-    for rel in CRITICAL_XML_AND_FONT_PATHS:
+    for rel in (*CRITICAL_XML_AND_FONT_PATHS, *STATIC_PICKERS):
         target = addons / rel
         if not target.is_file():
             raise FileNotFoundError(f'Missing critical glass asset: {target}')
@@ -190,17 +197,13 @@ def build_manifest(root: Path = ROOT) -> dict[str, object]:
 
     # Python dialogs have transient IDs. Bind the complete path to the same
     # checked materials as the modal barrier and require their own frame proof.
-    dialogs, static_pickers = [], []
+    dialogs = []
     for addon in ('plugin.video.bobbi', 'script.bobbi.setup', 'script.module.bobbi.platform'):
         for path in sorted((addons / addon / 'resources/skins/Default/1080i').glob('*.xml')):
             template = path.read_bytes()
             if b'lg-barrier-modal.png' in template:
                 rel = path.relative_to(addons).as_posix()
                 dialogs.append(rel)
-                materials[rel] = sha256_file(path)
-            elif b'>BobbiPickerClock</include>' in template:
-                rel = path.relative_to(addons).as_posix()
-                static_pickers.append(rel)
                 materials[rel] = sha256_file(path)
 
     skin_glass = addons / SKIN_GLASS_REL
@@ -216,7 +219,7 @@ def build_manifest(root: Path = ROOT) -> dict[str, object]:
     # Dialogs can open under Estuary. Pin each actual shared asset instead of
     # validating a second copy that Kodi may never load.
     required = {SKIN_GLASS_REL / name for name in CRITICAL_STATIC_TEXTURES}
-    for rel in dialogs + static_pickers:
+    for rel in (*dialogs, *STATIC_PICKERS):
         names = re.findall(r'special://home/addons/(skin\.bobbi\.cinema/media/bobbi/[\w./-]+\.png)',
                            (addons / rel).read_text(encoding='utf8'))
         required.update(map(Path, names))

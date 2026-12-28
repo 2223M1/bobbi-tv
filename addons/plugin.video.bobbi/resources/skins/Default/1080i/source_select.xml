@@ -25,7 +25,6 @@
       <left>0</left><top>0</top><width>1920</width><height>1080</height>
       <texture>special://home/addons/skin.bobbi.cinema/media/bobbi/glass/scrim-vignette.png</texture>
     </control>
-    <include>BobbiPickerClock</include>
 
     <!-- Top-Centered Quiet on-device Title (matching ref-glass-settings.jpg) -->
     <control type="label">

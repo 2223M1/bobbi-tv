@@ -34,6 +34,22 @@ def test_generated_textures_are_manifested_once_and_shared_with_plugin_windows()
             assert manifest['materials'][name] == hashlib.sha256((ROOT/'addons'/name).read_bytes()).hexdigest()
 
 
+def test_static_pickers_keep_their_xml_and_shared_textures_without_modal_probes():
+    from tools.update_glass_assets import build_manifest
+
+    manifest = build_manifest(ROOT)
+    for name in ('source_select.xml', 'source_select_direct.xml', 'source_pack_select.xml', 'extras.xml'):
+        path = PLUGIN_SKIN / '1080i' / name
+        rel = path.relative_to(ROOT / 'addons').as_posix()
+        assert rel not in manifest['modal_dialogs']
+        assert manifest['materials'][rel] == hashlib.sha256(path.read_bytes()).hexdigest()
+        textures = re.findall(r'special://home/addons/(skin[.]bobbi[.]cinema/media/bobbi/[\w./-]+[.]png)',
+                              path.read_text(encoding='utf-8'))
+        assert textures
+        for texture in textures:
+            assert manifest['materials'][texture] == hashlib.sha256((ROOT / 'addons' / texture).read_bytes()).hexdigest()
+
+
 def test_every_referenced_atv_texture_exists():
     missing = set()
     for path in (SKIN / '1080p').glob('*.xml'):
@@ -813,8 +829,7 @@ def test_gles2_liquid_glass_steganographic_tags_and_barriers():
         assert 'lg-' not in (SKIN / '1080p' / non_glass_xml).read_text(encoding='utf-8')
     for src_xml in ('source_select.xml', 'source_select_direct.xml', 'source_pack_select.xml'):
         picker = ET.parse(ROOT / 'addons/plugin.video.bobbi/resources/skins/Default/1080i' / src_xml)
-        include = picker.find("controls/include[.='BobbiPickerClock']")
-        assert include is not None and not include.get('condition')
+        assert picker.find(".//include[.='BobbiPickerClock']") is None
         assert 'lg-' not in ET.tostring(picker.getroot(), encoding='unicode')
     clock = ET.parse(SKIN / '1080p/Includes.xml').find("include[@name='BobbiPickerClock']")
     assert 'lg-' not in ET.tostring(clock, encoding='unicode')
