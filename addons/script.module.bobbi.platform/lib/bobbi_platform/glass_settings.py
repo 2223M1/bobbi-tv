@@ -58,7 +58,8 @@ SETTING = 'BobbiLiquidGlassEnabled'
 AUTO = 'BobbiLiquidGlassAuto'
 DISABLED = 'BobbiLiquidGlassDisabled'
 SKIN = 'skin.bobbi.cinema'
-GUARD_HASH = '9f102047d81f5338e053c9f20ae6821f0524826f852131f6396f3540d96bf8c5'
+GUARD_HASH = '2df0d3a6679b0e6ef68786e7235551c4a759d7adddd7f41fb579dc36ee7f4d04'
+CE2261_HASH = '9f102047d81f5338e053c9f20ae6821f0524826f852131f6396f3540d96bf8c5'
 EARLY_PREVIEW_HASH = '7e5ca0ce06ecc778943979d6df6baf64748d54d499add35bdda492fdf94da704'
 CE2255_HASH = '3906d9351749e1ffd35edee01951e20505b6070058778ca6ff130f54e5b65a97'
 CE2254_PROBE_HASH = '2de4f5e5dd11059ebb55304b5d2b6e5482ad17b9c1fa80346773c5d48a5195dd'
@@ -85,6 +86,7 @@ _STOCK_TPL = ('# Bobbi TV: user-enabled stock CE optics\n[Service]\n'
               'ExecStartPre=-/usr/bin/python3 -IB /storage/.local/share/bobbi-glass-optin/{}/ce_glass_boot.py'
               ' --stock-opt-in\nEnvironmentFile=-/run/bobbi-glass/loader.env\n')
 OLD_UNITS = {
+    CE2261_HASH: _OPT_IN_TPL.format(CE2261_HASH).encode('ascii'),
     EARLY_PREVIEW_HASH: _OPT_IN_TPL.format(EARLY_PREVIEW_HASH).encode('ascii'),
     CE2255_HASH: _OPT_IN_TPL.format(CE2255_HASH).encode('ascii'),
     CE2254_PROBE_HASH: _OPT_IN_TPL.format(CE2254_PROBE_HASH).encode('ascii'),

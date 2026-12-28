@@ -526,7 +526,7 @@ def is_renderer_mapped(maps_path: Path, runtime_dir: Path, storage: Path) -> boo
     digest = mapped_renderer_digest(maps_path, runtime_dir, storage)
     if digest is None:
         return None
-    return digest in (boot.PACKAGED_RENDERER, boot.CE2255_RENDERER, boot.CE2254_PROBE_RENDERER, boot.WAVE5_RENDERER,
+    return digest in (boot.PACKAGED_RENDERER, boot.CE2261_RENDERER, boot.CE2255_RENDERER, boot.CE2254_PROBE_RENDERER, boot.WAVE5_RENDERER,
                       boot.CE2254_RENDERER, boot.CE2240_RENDERER, boot.REFINED_RENDERER)
 
 

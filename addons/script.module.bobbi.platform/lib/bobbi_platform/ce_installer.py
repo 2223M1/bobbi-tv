@@ -44,6 +44,7 @@ _GLASS_STOCK_TPL = (
     ' --stock-opt-in\nEnvironmentFile=-/run/bobbi-glass/loader.env\n'
 )
 _GLASS_KNOWN_OPTIN_HASHES = frozenset((
+    '2df0d3a6679b0e6ef68786e7235551c4a759d7adddd7f41fb579dc36ee7f4d04',
     '9f102047d81f5338e053c9f20ae6821f0524826f852131f6396f3540d96bf8c5',
     '7e5ca0ce06ecc778943979d6df6baf64748d54d499add35bdda492fdf94da704',
     '3906d9351749e1ffd35edee01951e20505b6070058778ca6ff130f54e5b65a97',
