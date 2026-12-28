@@ -13,6 +13,9 @@ from __future__ import annotations
 import importlib.util
 import json
 from pathlib import Path
+import shutil
+import wave
+from xml.etree import ElementTree as ET
 
 import pytest
 
@@ -32,6 +35,92 @@ def test_focus_graph_targets_and_empty_list_guards():
 
 def test_critical_layout_and_typography_contracts():
     assert snapshot.validate_layout_and_typography_contracts(ROOT) == []
+    assert snapshot.validate_font_hierarchy(ROOT) == []
+    assert snapshot.validate_motion(ROOT) == []
+    assert snapshot.validate_ui_sounds(ROOT) == []
+
+
+@pytest.fixture
+def xml_tree(monkeypatch):
+    """Change the XML tree under review without depending on indentation or attribute order."""
+    original = snapshot._parse_xml
+    documents = {}
+
+    def read(path):
+        if path.name not in documents:
+            documents[path.name] = original(path)
+        return documents[path.name]
+
+    monkeypatch.setattr(snapshot, '_parse_xml', read)
+    return lambda name: read(ROOT / snapshot.SKIN_REL / '1080p' / name)
+
+
+@pytest.mark.parametrize('filename,selector,key,value,role', [
+    ('Includes.xml', "include[@name='PageOpen']/animation", 'time', '500', 'PageOpen'),
+    ('DialogBusy.xml', 'animation', 'delay', '0', 'DialogBusy'),
+    ('Includes.xml', "include[@name='ListMotion']/include", 'condition', 'true', 'ListMotion'),
+    ('Includes.xml', "include[@name='MotionArtStill']/fadetime", None, '110', 'ArtFade'),
+    ('Includes.xml', "include[@name='MotionListTravel']/scrolltime", None, '500', 'ListMotion'),
+    ('Includes_Home.xml', "include[@name='HomeSidebarInset']/animation", 'time', '111', 'HomeSidebarInset'),
+    ('Includes_Home.xml', "include[@name='HomeSidebarInset']/animation[@time='0']", 'time', '150', 'reduced motion'),
+    ('Includes_Views.xml', ".//control[@id='50']/animation[@effect='fade']", 'delay', '0', 'OnFocus'),
+    ('Includes_Views.xml', ".//control[@id='50']/animation[@effect='zoom']", 'end', '100', 'compensation'),
+    ('Includes_Home.xml', "include[@name='HomeRail']//control[@type='list']/include", None, 'Lift', 'HomeRail'),
+])
+def test_motion_catches_unpaired_slow_or_unreachable_transitions(xml_tree, filename, selector, key, value, role):
+    node = xml_tree(filename).find(selector)
+    if key is None:
+        node.text = value
+    else:
+        node.set(key, value)
+    assert any(role in error for error in snapshot.validate_motion())
+
+
+@pytest.mark.parametrize('fade', ['150', '180'])
+def test_synchronised_sidebar_trials_still_allow_instant_back(xml_tree, fade):
+    includes = xml_tree('Includes.xml')
+    hide = includes.find(".//control[@id='9700']/animation")
+    hide.find("effect[@type='slide']").set('time', '180')
+    hide.find("effect[@type='fade']").set('time', fade)
+    xml_tree('Includes_Home.xml').find("include[@name='HomeSidebarInset']/animation").set('time', '180')
+    includes.find("include[@name='PageOpen']/animation").set('time', '150')
+    includes.find("include[@name='MotionListTravel']/scrolltime").text = '145'
+    xml_tree('DialogBusy.xml').find('animation').set('time', '200')
+    assert snapshot.validate_motion() == []
+    ET.SubElement(xml_tree('Home.xml'), 'animation', type='WindowClose', time='160')
+    assert any('Home.xml' in error for error in snapshot.validate_motion())
+
+
+def test_font_roles_follow_controls_and_numeric_sizes_even_when_font_names_disagree(xml_tree):
+    fonts = xml_tree('Font.xml')
+    title = fonts.find(".//font[name='Hero76']/size")
+    title.text = '24'
+    assert any('Home title' in error for error in snapshot.validate_font_hierarchy())
+    title.text = '74'
+    plot = xml_tree('DialogVideoInfo.xml').find(".//control[@id='4']/font")
+    alias = ET.SubElement(fonts.find('fontset'), 'font')
+    ET.SubElement(alias, 'name').text = plot.text = 'Alias72'
+    ET.SubElement(alias, 'size').text = '26'
+    assert snapshot.validate_font_hierarchy() == []
+    xml_tree('Includes.xml').find("include[@name='SideNavSpaceRow']//control[@type='label']/font").text = 'Nav29'
+    assert any('Sidebar' in error for error in snapshot.validate_font_hierarchy())
+
+
+def test_ui_sound_actions_require_decodable_non_silent_resources(tmp_path):
+    addon = Path('addons/resource.uisounds.bobbi-modern')
+    folder = shutil.copytree(ROOT / addon, tmp_path / addon) / 'resources'
+    manifest = ET.parse(folder / 'sounds.xml')
+    actions = manifest.find('actions')
+    actions.remove(actions.find("action[name='previousmenu']"))
+    actions.find("action[name='select']/file").text = '../outside.wav'
+    manifest.write(folder / 'sounds.xml')
+    (folder / 'navigate.wav').write_bytes(b'broken')
+    with wave.open(str(folder / 'slider.wav'), 'wb') as output:
+        output.setparams((1, 2, 44100, 0, 'NONE', ''))
+        output.writeframes(b'\0' * 128)
+    errors = snapshot.validate_ui_sounds(tmp_path)
+    for missing in ('previousmenu', 'outside.wav', 'navigate.wav', 'slider.wav'):
+        assert any(missing in error for error in errors)
 
 
 def test_glass_bobilg_crc8_and_optin_gating():

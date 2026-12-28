@@ -1,8 +1,8 @@
 """Semantic UI contract validator and binary visual-asset manifest check.
 
 Run without arguments to validate all semantic appearance contracts (XML parse,
-include/VAR/EXP/font integrity, focus graph, layout geometry, BOBILG glass tags,
-bilingual localization) plus the PNG artwork manifest. Use --record after
+include/VAR/EXP/font integrity, focus graph, layout geometry, motion, sound
+resources, BOBILG glass tags, bilingual localization) plus the PNG artwork manifest. Use --record after
 intentionally changing PNG artwork. XML formatting, comments, Python modules,
 locales, and addon.xml versions are never SHA-locked here.
 """
@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 import struct
 import sys
+import wave
 import xml.etree.ElementTree as ET
 import zlib
 
@@ -551,6 +552,167 @@ def validate_layout_and_typography_contracts(root: Path = ROOT) -> list[str]:
     return errors
 
 
+def validate_motion(root: Path = ROOT) -> list[str]:
+    """Protect the measured baseline and the independently switchable timing trials."""
+    skin = Path(root) / SKIN_REL / '1080p'
+    includes = _parse_xml(skin / 'Includes.xml')
+    home = _parse_xml(skin / 'Includes_Home.xml')
+    errors = []
+    reduced = 'Skin.HasSetting(BobbiReduceMotion)'
+    normal = '!' + reduced
+
+    def event(animation):
+        return animation.get('type') or (animation.text or '').strip()
+
+    for name, animations, durations, delay in (
+        ('PageOpen', includes.findall("include[@name='PageOpen']/animation"), ('96', '150'), '0'),
+        ('DialogBusy', _parse_xml(skin / 'DialogBusy.xml').findall('animation'), ('96', '200'), '350'),
+    ):
+        opens = [a for a in animations if event(a) == 'WindowOpen']
+        if (len(opens) != 1 or opens[0].get('effect') != 'fade' or opens[0].get('condition') != normal
+                or opens[0].get('reversible') != 'false' or opens[0].get('time') not in durations
+                or opens[0].get('delay', '0') != delay or any(event(a) == 'WindowClose' for a in animations)):
+            errors.append(f'{name}: expected a motion-aware entrance {durations} ms, delay {delay} ms and immediate Back')
+    for name in ('Home.xml', 'MyVideoNav.xml', 'Settings.xml'):
+        page = _parse_xml(skin / name)
+        if not any((inc.text or '').strip() == 'PageOpen' for inc in page.findall('include')) or any(
+                event(a) == 'WindowClose' for a in page.findall('animation')):
+            errors.append(f'{name}: keep PageOpen and immediate Back')
+
+    for name, tag, moving, still, durations in (
+        ('ListMotion', 'scrolltime', 'MotionListTravel', 'MotionListStill', ('88', '145')),
+        ('ArtFade', 'fadetime', 'MotionArtBlend', 'MotionArtStill', ('110', '0')),
+    ):
+        branches = [(inc.get('condition'), (inc.text or '').strip())
+                    for inc in includes.findall(f"include[@name='{name}']/include")]
+        if (len(branches) != 2 or set(branches) != {(normal, moving), (reduced, still)}
+                or includes.findtext(f"include[@name='{moving}']/{tag}") not in durations
+                or includes.findtext(f"include[@name='{still}']/{tag}") != '0'):
+            errors.append(f'{name}: expected {durations} ms and an instant reduced-motion branch')
+
+    def conditional(nodes, *terms):
+        return next((node for node in nodes if event(node) == 'Conditional'
+                     and {part.strip() for part in node.get('condition', '').split('+')} == set(terms)), ET.Element('missing'))
+
+    sidebar = includes.findall("include[@name='SideNav']//control[@id='9700']/animation")
+    inset = home.findall("include[@name='HomeSidebarInset']/animation")
+    focus = 'ControlGroup(9700).HasFocus()'
+    side = '!Skin.HasSetting(BobbiNavTopBar)'
+    hide = conditional(sidebar, '!' + focus, normal)
+    move = conditional(inset, focus, side, normal)
+    effects = {e.get('type'): e.get('time') for e in hide.findall('effect')}
+    timings = effects.get('slide'), move.get('time'), effects.get('fade')
+    if (timings not in {('115', '125', '150'), ('180', '180', '150'), ('180', '180', '180')}
+            or any(a.get('reversible') != 'true' for a in (hide, move)) or move.get('effect') != 'slide'):
+        errors.append(f'SideNav/HomeSidebarInset: unexpected slide, content and fade timings {timings}')
+    instant = conditional(inset, focus, side, reduced)
+    hidden = conditional(sidebar, '!' + focus, reduced)
+    if (instant.get('effect') != 'slide' or instant.get('end') != move.get('end') or instant.get('time') != '0'
+            or hidden.find("effect[@type='fade'][@time='0'][@end='0']") is None):
+        errors.append('SideNav: reduced motion must still hide the rail and offset its content instantly')
+
+    # These instant transforms and a one-tick OnFocus deferral serve layout
+    # and Kodi binding. They must also run with decorative motion disabled.
+    views = _parse_xml(skin / 'Includes_Views.xml')
+    panel = views.find("include[@name='DirectoryPanel']/control[@id='50']")
+    animations = panel.findall('animation') if panel is not None else []
+    if not any(event(a) == 'Focus' and a.get('effect') == 'fade' and a.get('delay') == '1'
+               and a.get('time') == '0' and a.get('start') == a.get('end') == '100'
+               and a.get('reversible') == 'false' and not a.get('condition') for a in animations):
+        errors.append('DirectoryPanel: preserve the 1 ms OnFocus deferral at full opacity')
+    for condition, zoom, offset in (('$EXP[LibraryShelf] + !$EXP[LibraryShelfWall]', '80', '0,-102'),
+                                    ('$EXP[LibraryShelfWall]', '80,110', '0,-205')):
+        changes = {a.get('effect'): a.get('end') for a in animations if event(a) == 'Conditional'
+                   and a.get('condition') == condition and a.get('time') == '0'}
+        if changes.get('zoom') != zoom or changes.get('slide') != offset:
+            errors.append(f'DirectoryPanel: missing scale or offset compensation for {condition}')
+    for name, owner in [('DirectoryPanel', panel), ('SideNav', includes.find(".//control[@id='9701']"))] + [
+            (rail, home.find(f"include[@name='{rail}']//control[@type='list']"))
+            for rail in ('HomeRail', 'HomeRailWide')]:
+        if owner is None or not any((inc.text or '').strip() == 'ListMotion' for inc in owner.findall('include')):
+            errors.append(f'{name}: expected a reachable ListMotion branch')
+    return errors
+
+
+def validate_font_hierarchy(root: Path = ROOT) -> list[str]:
+    """Resolve actual text controls through Font.xml, including aliases such as Hero76."""
+    skin = Path(root) / SKIN_REL / '1080p'
+    sizes = {}
+    errors = []
+    for font in _parse_xml(skin / 'Font.xml').findall("fontset[@id='Default']/font"):
+        name, size = font.findtext('name', '').strip(), font.findtext('size', '').strip()
+        if not name or name in sizes or not size.isdecimal() or int(size) <= 0:
+            errors.append(f'Font.xml: missing, duplicate or invalid default font {name!r}')
+            continue
+        sizes[name] = int(size)
+
+    def check(role, controls, allowed):
+        actual = [sizes.get(node.findtext('font', '').strip()) for node in controls]
+        if not actual or len(set(actual)) != 1 or actual[0] not in allowed:
+            errors.append(f'{role}: expected consistent rendered size in {allowed}, got {actual}')
+
+    def labels(scope, text):
+        return [node for node in scope.iter('control') if node.findtext('label') == text]
+
+    includes = _parse_xml(skin / 'Includes.xml')
+    home = _parse_xml(skin / 'Includes_Home.xml')
+    detail = _parse_xml(skin / 'DialogVideoInfo.xml')
+    settings = _parse_xml(skin / 'Settings.xml')
+    check('Sidebar items', includes.findall("include[@name='SideNavSpaceRow']//control[@type='label']"), (23, 24))
+    check('Home title', labels(home, '$VAR[StageTitlePrimary]'), (74,))
+    check('Home synopsis', labels(home, '$VAR[StagePlot]'), (24,))
+    for name in ('HomeRail', 'HomeRailWide'):
+        row = home.find(f"include[@name='{name}']")
+        check(name + ' heading', labels(row, '$PARAM[title]') if row is not None else [], (28,))
+    check('Settings page title', [node for node in labels(settings, '$LOCALIZE[31533]')
+                                  if node.findtext('textcolor') == 'page_title'], (50,))
+    check('Detail title', labels(detail, '$VAR[TitlePrimary]'), (74,))
+    check('Detail facts', labels(detail, '$VAR[DetailFacts]'), (23, 24))
+    check('Detail synopsis', detail.findall(".//control[@type='textbox'][@id='4']"), (26, 29))
+    return errors
+
+
+def validate_ui_sounds(root: Path = ROOT) -> list[str]:
+    """Check Kodi action resources. Theme ownership, readback and audibility need separate evidence."""
+    theme = 'resource.uisounds.bobbi-modern'
+    addon = Path(root) / 'addons' / theme
+    resources = addon / 'resources'
+    errors = []
+    try:
+        manifest = _parse_xml(addon / 'addon.xml')
+        sounds = _parse_xml(resources / 'sounds.xml')
+    except (OSError, ET.ParseError) as exc:
+        return [f'{theme}: unreadable sound resource manifest: {exc}']
+    if manifest.get('id') != theme or manifest.find("extension[@point='kodi.resource.uisounds']") is None:
+        errors.append(f'{theme}: missing Kodi UI sound extension')
+    actions = {}
+    for action in sounds.findall('actions/action'):
+        name = action.findtext('name', '').strip().lower()
+        if name in actions:
+            errors.append(f'{theme}: duplicate action {name!r}')
+        actions[name] = action.findtext('file', '').strip()
+    for name in ('left', 'right', 'up', 'down', 'select', 'previousmenu', 'parentdir', 'volumeup', 'volumedown'):
+        if not actions.get(name):
+            errors.append(f'{theme}: missing sound for {name}')
+    files = set(actions.values())
+    files.update((item.text or '').strip() for window in sounds.findall('windows/window')
+                 for item in window if item.tag in ('activate', 'deactivate'))
+    for file in sorted(files):
+        path = resources / file
+        if not re.fullmatch(r'[\w.-]+\.wav', file, re.I) or path.is_symlink():
+            errors.append(f'{theme}: invalid sound path {file!r}')
+            continue
+        try:
+            with wave.open(str(path), 'rb') as wav:
+                data = wav.readframes(wav.getnframes())
+                silence = b'\x80' if wav.getsampwidth() == 1 else b'\x00'
+                if len(data) != wav.getnframes() * wav.getnchannels() * wav.getsampwidth() or not data.strip(silence):
+                    errors.append(f'{theme}: empty, silent or truncated sound {file}')
+        except (OSError, wave.Error, EOFError) as exc:
+            errors.append(f'{theme}: unreadable sound {file}: {exc}')
+    return errors
+
+
 def validate_glass_tags_and_optin(root: Path = ROOT) -> list[str]:
     """Validate every BOBILG 16x4 LSB PNG CRC-8, shared dialog textures and BobbiGlassEnabled gating."""
     root = Path(root)
@@ -658,6 +820,9 @@ def validate_semantics(root: Path = ROOT) -> list[str]:
     errors.extend(validate_xml_integrity(root))
     errors.extend(validate_focus_graph(root))
     errors.extend(validate_layout_and_typography_contracts(root))
+    errors.extend(validate_font_hierarchy(root))
+    errors.extend(validate_motion(root))
+    errors.extend(validate_ui_sounds(root))
     errors.extend(validate_glass_tags_and_optin(root))
     errors.extend(validate_bilingual_localization(root))
     return errors
