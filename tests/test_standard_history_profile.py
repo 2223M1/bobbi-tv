@@ -143,6 +143,9 @@ def test_bt_history_preserves_exact_editions_and_legacy_label(case, changed):
     (latest,) = history_rows(rows.items(), parse_time)
     assert latest[1]['progress'] == 15 and latest[1]['_torrent'] == first
     assert not {'_bobbi_start_over', '_resume_offset_seconds', '_bobbi_resume_percent'} & latest[1].keys()
+    # A coarse host clock can give A, B and A the very same timestamp.
+    (tied,) = history_rows(rows.items(), lambda _item: 0)
+    assert tied[1]['progress'] == 15 and tied[1]['_torrent'] == first
 
 
 def test_torrent_alias_mismatch_cannot_save_over_a_verified_file(case):
@@ -157,3 +160,33 @@ def test_torrent_alias_mismatch_cannot_save_over_a_verified_file(case):
     (row,) = case.rows('A').values()
     assert row['progress'] == 12 and row['_bt_history_key'] != 'f' * 64
     assert case.reports == ['HISTORY_WRITE_FAILED']
+
+
+@pytest.mark.parametrize('second_time,expected', [(100, 'A'), (101, 'B')])
+def test_tied_history_replays_pending_write_against_latest_locked_snapshot(case, monkeypatch,
+                                                                          second_time, expected):
+    from lib.cinema.frontend_contract import history_rows, parse_time
+    db = sys.modules['lib.db.pickle_db']
+    first = db.PickleDatabase(profile_root=case.root/'A')
+    second = db.PickleDatabase(profile_root=case.root/'A')
+    legacy = dict(timestamp='Wed, 21 Oct 2026 07:43 PM', completed=True)
+    row = dict(mode='movie', ids={'tmdb_id': 1}, progress=5, completed=False, _history_saved_at=100)
+    assert first.set_key('jt:lfh', {'legacy': legacy, 'A': row})
+    first.set_item('jt:lfh', 'A', dict(row, progress=15), commit=False)
+
+    def failed_save(*_):
+        raise OSError('simulated disk failure')
+    with monkeypatch.context() as patch:
+        patch.setattr(db, '_atomic_save', failed_save)
+        assert not first.commit() and first.has_pending()
+    assert second.set_item('jt:lfh', 'B', dict(row, progress=40, _history_saved_at=second_time))
+    assert list(first.get_key('jt:lfh')) == ['legacy', 'B', 'A']  # Local journal over the newer snapshot.
+    assert second.get_item('jt:lfh', 'A') == row
+    assert first.commit() and not first.has_pending()
+    rows = case.rows('A')
+    assert rows['legacy'] == legacy and list(rows) == ['legacy', 'B', 'A']
+    assert rows['A']['progress'] == 15 and rows['B']['progress'] == 40
+    assert history_rows(rows.items(), parse_time)[0][0] == expected
+    assert second.set_key('jt:watch', {'A': 1, 'B': 2})
+    assert first.set_item('jt:watch', 'A', 3)
+    assert list(second.get_key('jt:watch')) == ['A', 'B']

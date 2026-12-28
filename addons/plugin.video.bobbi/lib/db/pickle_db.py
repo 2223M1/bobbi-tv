@@ -151,7 +151,13 @@ class PickleDatabase:
             PickleDatabase._clear_companions(database, companions, key)
             return True
         elif action == "set":
-            database.setdefault(key, {})[subkey] = copy.deepcopy(value)
+            entry = copy.deepcopy(value)
+            rows = database.setdefault(key, {})
+            if key == "jt:lfh":
+                # Title history breaks equal timestamps by reverse insertion
+                # order. Replaying A after B must move A to the end under lock.
+                rows.pop(subkey, None)
+            rows[subkey] = entry
             return True
         elif action == "delete":
             database.get(key, {}).pop(subkey, None)
