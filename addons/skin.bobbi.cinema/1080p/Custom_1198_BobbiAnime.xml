@@ -4,6 +4,7 @@
   <menucontrol>9701</menucontrol>
   <include>PageOpen</include>
   <controls>
+    <include>BackgroundVideoLayer</include>
     <include>Canvas</include>
     <include>BobbiBrowseCanvas</include>
     <control type="group">

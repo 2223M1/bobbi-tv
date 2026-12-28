@@ -88,7 +88,9 @@
     <param name="center">auto</param>
     <param name="zoom">105</param>
     <definition>
-      <animation effect="zoom" start="100" end="$PARAM[zoom]" time="150" tween="cubic" easing="out" center="$PARAM[center]" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion)">Focus</animation>
+      <!-- Background hardware video can pace the GUI at 24 Hz. -->
+      <animation effect="zoom" start="100" end="$PARAM[zoom]" time="75" tween="cubic" easing="out" center="$PARAM[center]" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion) + Player.HasVideo">Focus</animation>
+      <animation effect="zoom" start="100" end="$PARAM[zoom]" time="150" tween="cubic" easing="out" center="$PARAM[center]" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion) + !Player.HasVideo">Focus</animation>
     </definition>
   </include>
   <!-- Kodi waits for WindowClose before dispatching the next window.
@@ -148,6 +150,15 @@
   <include name="MotionListStill"><scrolltime>0</scrolltime></include>
 
   <!-- ===== canvas & backdrop ===== -->
+  <!-- Kodi calls RenderEx on the active window even for hidden video controls.
+       This lets the native video layer wait for a frame while browsing, without
+       clearing the GUI or continuously marking a static screen dirty. -->
+  <include name="BackgroundVideoLayer">
+    <control type="videowindow">
+      <left>0</left><top>0</top><width>1920</width><height>1080</height>
+      <visible>false</visible>
+    </control>
+  </include>
   <include name="Canvas">
     <control type="image">
       <left>0</left><top>0</top><width>1920</width><height>1080</height>

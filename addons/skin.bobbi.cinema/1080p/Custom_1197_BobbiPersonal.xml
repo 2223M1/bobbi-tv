@@ -8,6 +8,7 @@
   <onload condition="String.IsEmpty(Window(Home).Property(BobbiPersonalTab))">SetProperty(BobbiPersonalTab,resume,Home)</onload>
   <include>PageOpen</include>
   <controls>
+    <include>BackgroundVideoLayer</include>
     <include content="BobbiBrowseCanvas">
       <param name="liquid">bobbi/white.png</param>
       <param name="tint">FF1A1A1B</param>

@@ -8,6 +8,7 @@
   <onload>SetProperty(BobbiSection,home,Home)</onload>
   <include>PageOpen</include>
   <controls>
+    <include>BackgroundVideoLayer</include>
     <include>Canvas</include>
     <include>HomeStage</include>
     <!-- One visible rail slot. Providers stay alive offscreen; an empty leading

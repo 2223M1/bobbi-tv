@@ -7,6 +7,7 @@
   <views>50</views>
   <include>PageOpen</include>
   <controls>
+    <include>BackgroundVideoLayer</include>
     <include>Canvas</include>
     <include>DirectoryHeader</include>
     <include>DirectoryPanel</include>
