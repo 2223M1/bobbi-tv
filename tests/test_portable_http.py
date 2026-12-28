@@ -231,24 +231,45 @@ def blocked_peer(phase):
             assert not server.is_alive()
 
 
-@pytest.mark.parametrize('phase', ['headers', 'body', 'write', 'tls', 'proxy'])
-def test_cancel_interrupts_real_io_before_releasing_worker(phase):
-    cancel, released = Event(), Event()
-    with blocked_peer(phase) as (url, entered, disconnected), requests.Session() as template:
+@pytest.mark.parametrize('phase', ['headers', 'body', 'write', 'queued', 'tls', 'proxy'])
+def test_cancel_interrupts_real_io_before_releasing_worker(phase, monkeypatch):
+    cancel, released, queued = Event(), Event(), Event()
+    with blocked_peer('write' if phase == 'queued' else phase) as (url, entered, disconnected), requests.Session() as template:
         template.trust_env = False
         if phase == 'proxy':
             template.proxies['http'] = url
             url = 'http://127.0.0.1:1/fixture'
         if phase == 'write':
             template.headers['X-Padding'] = 'x' * (4 * 1024 * 1024)
+        if phase == 'queued':
+            # Force the send to fit in the local buffer while the peer is
+            # still blocked. Cancellation must also cover this transition.
+            from urllib3.connectionpool import HTTPConnectionPool
+            cls = http._interruptible_pool(HTTPConnectionPool).ConnectionCls
+            connect, read = cls._new_conn, cls.getresponse
+
+            def buffered(conn):
+                sock = connect(conn)
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4 * 1024 * 1024)
+                return sock
+
+            def getresponse(conn):
+                queued.set()
+                return read(conn)
+
+            monkeypatch.setattr(cls, '_new_conn', buffered)
+            monkeypatch.setattr(cls, 'getresponse', getresponse)
+            template.headers['X-Padding'] = 'x' * (128 * 1024)
         events = http.iter_events(template, [url], time.monotonic() + 6, cancel.is_set,
             'json', 2048, request_timeout=2, slot_factory=lambda key: SimpleNamespace(release=released.set))
         try:
             assert next(events)[1] == 'started' and entered.wait(2)
+            if phase == 'queued':
+                assert queued.wait(1)
             cancel.set()
             assert list(events) == []
             assert released.wait(.35)  # A short join alone cannot satisfy this assertion.
-            if phase != 'write':
+            if phase not in ('write', 'queued'):
                 assert disconnected.wait(.35)
         finally:
             events.close()

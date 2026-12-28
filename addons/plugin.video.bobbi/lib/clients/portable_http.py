@@ -14,6 +14,7 @@ import json
 import math
 from pathlib import Path
 import queue
+import select
 import socket
 import sys
 from threading import Event, Lock, Thread, local
@@ -123,6 +124,7 @@ def _interruptible_pool(pool):
 
         def request(self, *args, **kwargs):
             # A keep-alive checkout skips _new_conn altogether.
+            self._large_write = False
             if self.sock is not None and getattr(_worker, 'io', None) is not None:
                 _worker.io.bind(self, self.sock)
             return super().request(*args, **kwargs)
@@ -133,6 +135,7 @@ def _interruptible_pool(pool):
             io = getattr(_worker, 'io', None)
             if io is None or not isinstance(data, bytes) or len(data) <= 16384:
                 return super().send(data)
+            self._large_write = True
             if self.sock is None:
                 self.connect()
             timeout = self.sock.gettimeout()
@@ -150,6 +153,18 @@ def _interruptible_pool(pool):
                     view = view[sent:]
             finally:
                 self.sock.settimeout(timeout)
+
+        def getresponse(self):
+            # Winsock may already have accepted all bytes locally while the
+            # peer is still blocking the send queue. In that case shutdown
+            # cannot wake a subsequent recv until the queue drains.
+            if sys.platform == 'win32' and self._large_write and self.sock is not None:
+                pending = getattr(self.sock, 'pending', None)
+                while not (pending and pending()):
+                    _worker.io.check()
+                    if select.select([self.sock], [], [], .025)[0]:
+                        break
+            return super().getresponse()
 
     class Pool(pool):
         ConnectionCls = Connection
