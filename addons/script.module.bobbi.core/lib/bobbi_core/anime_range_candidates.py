@@ -25,7 +25,9 @@ _RANGE = re.compile(
 _PIXEL_FORMAT = r'yuv(?:420|422|444)p(?:(?:9|10|12|14|16)(?:le|be)?)?'
 # Track labels inside a technical block are a closed language list. Never
 # consume arbitrary parenthesized text (other work, year or episode).
-_TRACK = r'(?:flac|sub)\((?:jap|jpn|eng)(?:,(?:jap|jpn|eng)){0,2}\)'
+_TRACK_LANGUAGE = r'(?:jap|jpn|eng|chs|cht|chi|zho|kor|fra|fre|deu|ger|ita|spa|por|rus|tha|ind)'
+_TRACK = (r'(?:flac|aac|ac3|eac3|dts|opus|sub|subs)\(' + _TRACK_LANGUAGE +
+          r'(?:,' + _TRACK_LANGUAGE + r'){0,3}\)')
 _TECH = re.compile(
     r'(?i)(?:(?:2160|1080|720|576|480)[pi]|[48]k|\d{3,4}[x×]\d{3,4}|'
     r'web(?:-?dl|rip)?|blu-?ray|bd(?:rip|remux)?|remux|h\.?26[45]|x26[45](?:-(?:8|10|12)bit)?|'

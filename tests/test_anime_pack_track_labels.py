@@ -141,12 +141,15 @@ def test_covering_directories_and_release_keep_the_same_regular_episode(separato
     assert manual_candidates(info, request, HASH, {}, protocol) == [target]
 
 
-def test_same_track_and_dimension_grammar_on_an_unrelated_series(monkeypatch):
+@pytest.mark.parametrize('labels', [
+    'FLAC(Jpn,Eng) Sub(Eng)', 'AAC(Chi,Jpn) Subs(Chs,Cht)', 'Opus(Kor) Sub(Spa,Fra,Eng)'
+])
+def test_same_track_and_dimension_grammar_on_an_unrelated_series(monkeypatch, labels):
     import test_anime_range_file_identity as other
     request, protocol = other.producer_request(monkeypatch)
     files = other.observed_files()
     for row in files:
-        row['path'] = row['path'].replace(other.TECH, '[BD 1920×1080 FLAC(Jpn,Eng) Sub(Eng)]')
+        row['path'] = row['path'].replace(other.TECH, f'[BD 1920×1080 {labels}]')
     assert select_file(dict(name=other.TITLE, file_stats=files), request, other.HASH, {}, protocol) == files[2]
 
 
