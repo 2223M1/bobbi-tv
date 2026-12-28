@@ -2,8 +2,11 @@
 from contextlib import closing
 import importlib.util
 import json
+import re
 import sys
 from types import SimpleNamespace as NS
+from urllib.parse import urlencode
+from xml.etree import ElementTree as ET
 
 import pytest
 
@@ -94,7 +97,7 @@ def shelf(surface, case, monkeypatch):
     backend = NS(config=config(), close=lambda: None, ready=lambda *_: None, add=lambda *_: None,
                  preload=lambda *_: None, opening_readable=lambda *_: True,
                  status=lambda *_: dict(file_stats=s.files, preloaded_bytes=100, preload_size=100),
-                 stream_url=lambda digest, f: 'http://127.0.0.1/stream/'+f['path']+'?link='+digest+'&index='+str(f['id'])+'&play')
+                 stream_url=lambda digest, f: config()['endpoint']+'/stream/'+f['path']+'?link='+digest+'&index='+str(f['id'])+'&play')
     monkeypatch.setattr(entry, 'Backend', lambda *_: backend)
     monkeypatch.setattr(entry.Resolver, 'resolve', RESOLVE)
     s.start, s.save, s.render, s.opened = start, save, render, surface.opened
@@ -139,6 +142,131 @@ def test_guest_9810_restarts_reselects_and_uses_the_latest_exact_position(shelf,
             assert not played.getProperty('StartPercent') and played.getProperty('StartOffset') == '0'
     assert len(s.opened) == 3
     assert len({item.getProperty('bobbi.standard.request') for _, _, item in s.opened}) == 3
+
+
+def _stopped(s, seconds=108, **changes):
+    fields = dict(url=config()['endpoint'] + '/stream/Alpha.mkv?link=' + HASH + '&index=1&play',
+                  terminal_reason='STOP', lifecycle_evidence='standard-kodi-observation')
+    s.save(seconds, **dict(fields, **changes))
+
+
+@pytest.fixture
+def direct(shelf, monkeypatch):
+    s = shelf
+    _stopped(s)
+    (url, item, folder), = s.render()
+    key = json.loads(url)['card']
+    marker = item.getProperty('Bobbi.Resume.HomeBT')
+    assert not folder and re.fullmatch('[a-f0-9]{64}', marker) and key == 'resume:' + marker
+    s.command = dict(action='bobbi_resume_card', home_bt=marker)
+    s.labels = {'Property(Bobbi.CardKey)': key, 'Property(Bobbi.Resume.HomeBT)': marker,
+                'Property(Bobbi.Resume.State)': 'ready',
+                'FilenameAndPath': 'plugin://plugin.video.bobbi/?action=bobbi_resume_card&' +
+                                   urlencode(dict(card=key, id=77, mode='movies'))}
+    s.focused = True
+    xbmc = sys.modules['xbmc']
+    default = xbmc.getCondVisibility
+    monkeypatch.setattr(xbmc, 'getCondVisibility', lambda expr:
+                        s.focused if 'Control.HasFocus(9810)' in expr else default(expr))
+    monkeypatch.setattr(xbmc, 'getInfoLabel', lambda key: s.labels[key.split('ListItem.')[1]], raising=False)
+    monkeypatch.setattr(s.view, 'get_addon_handle', lambda: -1)
+    monkeypatch.setattr(sys.modules['lib.clients.cinema_ui'], 'is_ui_action', lambda: True)
+    return s
+
+
+def test_home_bt_uses_one_direct_handoff_with_the_current_verified_url(direct):
+    s = direct
+    _stopped(s, 145)
+    s.view.open_resume_card(s.command)
+    (url, item), = s.state.opened
+    assert not s.opened and url == config()['endpoint'] + '/stream/Alpha.mkv?link=' + HASH + '&index=1&play'
+    assert item.path == url and item.getProperty('bobbi.standard.request') != RID
+    assert float(item.getProperty('StartPercent')) == pytest.approx(14500 / 1440.021)
+    assert not item.subs
+
+
+@pytest.mark.parametrize('change', ['stale', 'focus', 'path', 'other_card', 'extra', 'malformed', 'owner', 'handle', 'changed'])
+def test_home_bt_never_selects_another_item_when_the_pressed_card_is_stale(direct, monkeypatch, change):
+    s = direct
+    if change == 'stale':
+        s.labels['Property(Bobbi.CardKey)'] = 'resume:' + '1'*64
+    elif change == 'focus':
+        s.focused = False
+    elif change == 'path':
+        s.labels['FilenameAndPath'] = 'plugin://unrelated/?action=bobbi_resume_card&card=other'
+    elif change == 'other_card':
+        s.labels['FilenameAndPath'] = s.labels['FilenameAndPath'].replace(s.command['home_bt'], '1' * 64)
+    elif change == 'extra':
+        s.command['start_over'] = 'true'
+    elif change == 'malformed':
+        s.command['home_bt'] = 'x' * 64
+    elif change == 'owner':
+        s.manager.install(credential(), s.manager.snapshot())
+    elif change == 'handle':
+        monkeypatch.setattr(s.view, 'get_addon_handle', lambda: 8)
+    else:
+        read = s.view._history_snapshot
+        def move(db):
+            result = read(db)
+            s.labels['Property(Bobbi.Resume.HomeBT)'] = 'f' * 64
+            return result
+        monkeypatch.setattr(s.view, '_history_snapshot', move)
+    s.view.open_resume_card(s.command)
+    assert not s.state.opened and not s.opened
+
+
+def test_another_torrent_sharing_the_native_filename_cancels_a_published_override(direct):
+    s = direct
+    other = 'e' * 40
+    _stopped(s, title='Other', ids={'tmdb_id': 88}, info_hash=other,
+             _torrent=dict(info_hash=other, file=s.files[0]),
+             url=config()['endpoint'] + '/stream/Alpha.mkv?link=' + other + '&index=1&play')
+    s.view.open_resume_card(s.command)
+    assert not s.state.opened and not s.opened
+    rows = s.render()
+    assert len(rows) == 2 and all(not item.getProperty('Bobbi.Resume.HomeBT') for _, item, _ in rows)
+    assert all(json.loads(url)['action'] == 'bobbi_resume_card' for url, _, _ in rows)
+
+
+@pytest.mark.parametrize('change', [dict(terminal_reason='ERROR'), dict(lifecycle_evidence=''), dict(request_id=10**31),
+    dict(_manual_subtitles=True), dict(subtitles_path=['/manual.srt']), dict(selection_policy='unknown'),
+    dict(url='http://127.0.0.1:18090/stream/Alpha.mkv?link=' + HASH + '&index=2&play'),
+    dict(url='http://example.invalid:18090/stream/Alpha.mkv?link=' + HASH + '&index=1&play'),
+    dict(url='http://user@127.0.0.1:18090/stream/Alpha.mkv?link=' + HASH + '&index=1&play')])
+def test_other_or_legacy_records_keep_the_original_activation_even_with_forged_metadata(shelf, monkeypatch, change):
+    s = shelf
+    _stopped(s, **change)
+    def forged(item, *_):
+        item.setProperty('Bobbi.Resume.HomeBT', 'abc&action=play_url')
+    monkeypatch.setattr(sys.modules['lib.clients.tmdb.frontend_metadata'], 'apply', forged)
+    (url, item, folder), = s.render()
+    assert not folder and json.loads(url)['action'] == 'bobbi_resume_card'
+    assert not item.getProperty('Bobbi.Resume.HomeBT')
+
+
+def test_server_rows_cannot_supply_the_home_bt_marker(shelf):
+    item = sys.modules['xbmcgui'].ListItem()
+    item.setProperty('Bobbi.Resume.HomeBT', 'f' * 64)
+    target = 'plugin://unrelated/?action=play'
+    remote = NS(remote=True, payload=lambda: (target, item, False))
+    listing = NS(local=False, page=lambda *_: [(remote, None)], delivery=NS(cancelled=lambda: False),
+                 stopped=lambda: False, publish=shelf.rows.extend)
+    shelf.view._render_listing(dict(rail='continue_watching'), listing)
+    assert shelf.rows == [(target, item, False)] and not item.getProperty('Bobbi.Resume.HomeBT')
+
+
+def test_home_9810_and_hero_have_a_single_escaped_bt_click_path():
+    skin = ET.parse(ROOT / 'addons/skin.bobbi.cinema/1080p/Includes_Home.xml')
+    action, = skin.findall(".//include[@name='HomeRailWide']/definition//control[@type='list']/onclick")
+    assert action.text == ('RunPlugin($ESCINFO[ListItem.Property(Bobbi.Resume.HomeBT),'
+                           'plugin://plugin.video.bobbi/?action=bobbi_resume_card&home_bt=])')
+    condition = action.get('condition')
+    for guard in ('Control.HasFocus(9810)', 'Control.HasFocus($PARAM[id])', '!Container(9810).IsUpdating',
+                  '!Player.HasMedia', 'Bobbi.Resume.State),ready', '!String.IsEmpty(',
+                  'plugin://plugin.video.bobbi/?action=bobbi_resume_card&card='):
+        assert guard in condition
+    assert [a.text for a in skin.findall(".//control[@id='9681']/onclick")] == [
+        'SetFocus($VAR[HomeContentFocus])', 'Action(Select)']
 
 
 def test_guest_card_actions_reread_history_and_do_not_expose_a_prior_request(shelf, monkeypatch):

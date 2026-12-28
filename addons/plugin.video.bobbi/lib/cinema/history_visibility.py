@@ -20,7 +20,7 @@ def owner_visible(owner, scopes):
     return scopes[prop] == token
 
 
-def _guest_bt(key, data):
+def verified_local_bt(key, data):
     from lib.cinema.frontend_contract import history_digest, history_owner_prefix, history_torrent_identity
     if (data.get('resolved_backend') != 'local_torrserver'
             or any(data.get(k) for k in ('_pan_file', '_owned_source', '_share', 'direct_cloud_key',
@@ -59,7 +59,7 @@ def visible_history(rows, *, scopes=None):
             provider = account.get('provider', '115')
             if 'provider' not in account and account.get('authenticated') is False:
                 from bobbi_platform.paths import profile_root
-                if not _guest_bt(row[0], data):
+                if not verified_local_bt(row[0], data):
                     continue
                 root = root or profile_root()
                 token = guest_scope(root, validate_snapshot(account))

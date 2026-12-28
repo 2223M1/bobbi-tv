@@ -1,14 +1,14 @@
 import json
 import os
 import re
-from urllib.parse import unquote
+from urllib.parse import quote, unquote, urlsplit
 
 from xbmc import executebuiltin
 from xbmcplugin import setContent, setPluginCategory
 
 from lib.db.pickle_db import PickleDatabase
 from lib.cinema.frontend_contract import clean_title, history_rows, history_digest, parse_time, progress
-from lib.cinema.history_visibility import file_owner, owner_visible, visible_history
+from lib.cinema.history_visibility import file_owner, owner_visible, verified_local_bt, visible_history
 from lib.domain.source_types import Indexer, IndexerType
 from lib.utils.kodi.utils import (
     get_addon_handle,
@@ -143,17 +143,76 @@ def _resume_status(state):
     return ('', item, False)
 
 
+def _native_paths(history):
+    # Stock Kodi drops the query when remembering file settings. A different
+    # hash or index can therefore share this key even on a hidden history row.
+    from collections import Counter
+    return Counter(unquote(url.partition('?')[0].partition('|')[0]).casefold()
+                   for row in history.values() if isinstance(row, dict)
+                   for url in (row.get('url'),) if isinstance(url, str) and '/stream/' in url)
+
+
+def _direct_bt(key, data, paths):
+    """Keep verified local BT stops on the same Player.play path as first use."""
+    position, duration = data.get('current_time'), data.get('total_time')
+    request = data.get('request_id')
+    if (data.get('terminal_reason') != 'STOP' or data.get('completed') is not False
+            or data.get('lifecycle_evidence') != 'standard-kodi-observation'
+            or data.get('selection_policy') != 'exact' or not 0 < progress(data) < 100
+            or type(position) not in (int, float) or type(duration) not in (int, float)
+            or not 0 < position < duration < 864000
+            or not isinstance(request, str) or not re.fullmatch('[a-f0-9]{32}', request)
+            or data.get('_manual_subtitles') or data.get('subtitles_path')
+            or not verified_local_bt(key, data)):
+        return False
+    from ipaddress import ip_address
+    try:
+        url = data['url']
+        parsed = urlsplit(url)
+        if (parsed.scheme not in ('http', 'https') or not parsed.port or '@' in parsed.netloc
+                or not (parsed.hostname == 'localhost' or ip_address(parsed.hostname).is_loopback)):
+            return False
+        base = f'{parsed.scheme}://{parsed.netloc}/stream/{quote(data["torrent_path"])}'
+        return (url == f'{base}?link={data["info_hash"]}&index={data["file_id"]}&play'
+                and paths[unquote(base).casefold()] == 1)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return False
+
+
+def _focused_bt(wanted):
+    import xbmc
+    item = 'Container(9810).ListItem.'
+    return (get_addon_handle() < 0 and xbmc.getSkinDir() == 'skin.bobbi.cinema'
+            and xbmc.getCondVisibility('Window.IsActive(home) + Control.HasFocus(9810) + !Container(9810).IsUpdating'
+                                       ' + !System.HasVisibleModalDialog + !Player.HasMedia')
+            and xbmc.getInfoLabel(item + 'Property(Bobbi.Resume.State)') == 'ready'
+            and unquote(xbmc.getInfoLabel(item + 'FilenameAndPath')).startswith(
+                'plugin://plugin.video.bobbi/?action=bobbi_resume_card&card=' + wanted + '&')
+            and xbmc.getInfoLabel(item + 'Property(Bobbi.CardKey)') == wanted
+            and xbmc.getInfoLabel(item + 'Property(Bobbi.Resume.HomeBT)') == wanted[7:])
+
+
 def open_resume_card(params):
     """Read the current exact record, not a progress-bearing URL from yesterday."""
     from lib.cinema.focus_anchor import resume_key
     from bobbi_platform.paths import ProfileBinding
-    wanted = params.get('card', '')
-    if not wanted.startswith('resume:') or len(wanted) != 71:
+    home = 'home_bt' in params
+    if home and (set(params) != {'action', 'home_bt'} or params.get('action') != 'bobbi_resume_card'
+                 or not isinstance(params['home_bt'], str)):
+        return
+    wanted = 'resume:' + params['home_bt'] if home else params.get('card', '')
+    if not isinstance(wanted, str) or not re.fullmatch('resume:[0-9a-f]{64}', wanted):
         return
     try:
         binding = ProfileBinding()
-        matches = [data for (_, data, _), _ in visible_history(_history_snapshot(PickleDatabase())[1])
+        if home and not _focused_bt(wanted):
+            return
+        history, rows = _history_snapshot(PickleDatabase())
+        matches = [(key, data) for (key, data, _), _ in visible_history(rows)
                    if resume_key(data, root=binding.root()) == wanted]
+        if home and (len(matches) != 1 or not _direct_bt(*matches[0], _native_paths(history))
+                     or not _focused_bt(wanted)):
+            return
         if not binding.is_current():
             matches = []
     except (OSError, ValueError, TypeError, AttributeError, RuntimeError):
@@ -161,12 +220,14 @@ def open_resume_card(params):
     if len(matches) != 1:
         notification(_tr(91221, '记录已变化，请重新选择影片'))
         return
-    action = dict(data=json.dumps(matches[0]), continue_watching='true')
+    action = dict(data=json.dumps(matches[0][1]), continue_watching='true')
     if params.get('choose_source') == 'true':
         return continue_action(action)
     if params.get('start_over') == 'true':
         action['start_over'] = 'true'
     from lib.navigation import play_media
+    if home and not binding.is_current():
+        return
     play_media(action)
 
 
@@ -300,6 +361,8 @@ def _render_listing(params, listing):
     if has_next:
         page_cards.pop()
     directory_items = []
+    home_bt = {}
+    native_paths = _native_paths(history) if rail and not preview else None
     if not page_cards and unavailable and not (rail or preview):
         if getattr(listing.xbmc, 'getSkinDir', lambda: '')() == 'skin.bobbi.cinema':
             listing.empty_state = 'history_error'
@@ -401,6 +464,9 @@ def _render_listing(params, listing):
 
         if card_key:
             list_item.setProperty('Bobbi.CardKey', card_key)
+            if (native_paths and re.fullmatch('resume:[0-9a-f]{64}', card_key)
+                    and _direct_bt(title, data, native_paths)):
+                home_bt[id(list_item)] = card_key[7:]
             # Keep public warming fields stable; this route uses only card to
             # re-read history and never trusts an external playback payload.
             url = build_url('bobbi_resume_card', card=card_key,
@@ -419,5 +485,10 @@ def _render_listing(params, listing):
         filters = {name: '0' for name in ('local_resume', 'server_resume') if params.get(name) == '0'}
         directory_items.append((build_url('continue_watching_menu', page=page + 1, **filters), list_item, True))
 
+    if rail:
+        # Override every merged card after metadata projection. The skin can
+        # receive only the locally computed digest, never a provider string.
+        for _, item, _ in directory_items:
+            item.setProperty('Bobbi.Resume.HomeBT', home_bt.get(id(item), ''))
     if listing.publish(directory_items) and not preview and not rail and listing.current():
         apply_section_view("view.history", content_type="videos")
