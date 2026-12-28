@@ -48,22 +48,16 @@ def _local_bt_projection(row, path):
                                           'prepared_resource_id', 'direct_cloud_key', 'direct_cloud_required'))
             or data.get('_account') != row['account'] or data.get('request_id') != row['request_id']):
         return None
-    from ipaddress import ip_address
-    from urllib.parse import quote, urlsplit
-    from lib.cinema.frontend_contract import history_torrent_identity
+    from lib.cinema.frontend_contract import history_torrent_identity, local_stream_path
     identity = history_torrent_identity(data)
     selected = row.get('torrent_selection')
     if not identity or not isinstance(selected, str) or (
             selected != 'bt:' + data['info_hash'] and not re.fullmatch('transport:[0-9a-f]{64}', selected)):
         return None
-    url = data['url']
-    parsed = urlsplit(url)
-    if (parsed.scheme not in ('http', 'https') or not parsed.port or '@' in parsed.netloc
-            or not (parsed.hostname == 'localhost' or ip_address(parsed.hostname).is_loopback)):
-        return None
-    base = f'{parsed.scheme}://{parsed.netloc}/stream/{quote(data["torrent_path"])}'
-    if path == base and url == f'{base}?link={data["info_hash"]}&index={data["file_id"]}&play':
-        return base, url, identity, selected, row['request_id'], row['generation']
+    base = local_stream_path(data)
+    if base is not None and path == base:
+        return base, data['url'], identity, selected, row['request_id'], row['generation']
+    return None
 
 
 class PlaybackSubtitleController:

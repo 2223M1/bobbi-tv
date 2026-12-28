@@ -1,7 +1,7 @@
 import json
 import os
 import re
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import unquote
 
 from xbmc import executebuiltin
 from xbmcplugin import setContent, setPluginCategory
@@ -165,18 +165,9 @@ def _direct_bt(key, data, paths):
             or data.get('_manual_subtitles') or data.get('subtitles_path')
             or not verified_local_bt(key, data)):
         return False
-    from ipaddress import ip_address
-    try:
-        url = data['url']
-        parsed = urlsplit(url)
-        if (parsed.scheme not in ('http', 'https') or not parsed.port or '@' in parsed.netloc
-                or not (parsed.hostname == 'localhost' or ip_address(parsed.hostname).is_loopback)):
-            return False
-        base = f'{parsed.scheme}://{parsed.netloc}/stream/{quote(data["torrent_path"])}'
-        return (url == f'{base}?link={data["info_hash"]}&index={data["file_id"]}&play'
-                and paths[unquote(base).casefold()] == 1)
-    except (AttributeError, KeyError, TypeError, ValueError):
-        return False
+    from lib.cinema.frontend_contract import local_stream_path
+    base = local_stream_path(data)
+    return base is not None and paths[unquote(base).casefold()] == 1
 
 
 def _focused_bt(wanted):
