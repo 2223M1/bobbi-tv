@@ -188,6 +188,15 @@
       </control>
     </definition>
   </include>
+  <!-- Three black masks composed once on their original 1280 x 720 grid:
+       transmission = (1 - top) * (1 - left) * (1 - bottom). Keep the
+       originals for panels with independent masks or different insets. -->
+  <include name="StageScrim">
+    <control type="image">
+      <left>0</left><top>0</top><width>1920</width><height>1080</height>
+      <texture>bobbi/glass/stage-scrim.png</texture>
+    </control>
+  </include>
   <!-- on-device full-bleed ambient + atmospheric scrims -->
   <include name="Backdrop">
     <param name="art" />
@@ -206,18 +215,7 @@
           <texture background="true">$PARAM[art]</texture>
           <include>ArtFade</include>
         </control>
-        <control type="image">
-          <left>0</left><top>0</top><width>1920</width><height>1080</height>
-          <texture>bobbi/glass/scrim-top.png</texture>
-        </control>
-        <control type="image">
-          <left>0</left><top>0</top><width>1920</width><height>1080</height>
-          <texture>bobbi/glass/scrim-left.png</texture>
-        </control>
-        <control type="image">
-          <left>0</left><top>0</top><width>1920</width><height>1080</height>
-          <texture>bobbi/glass/scrim-bottom.png</texture>
-        </control>
+        <include>StageScrim</include>
       </control>
     </definition>
   </include>
