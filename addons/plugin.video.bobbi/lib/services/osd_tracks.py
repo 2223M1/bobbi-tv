@@ -1,4 +1,5 @@
 """Six native buttons, one verified track table. Changing page never reopens Kodi."""
+from dataclasses import dataclass
 import re
 from uuid import uuid4
 
@@ -7,6 +8,10 @@ from bobbi_platform.i18n import is_english
 from lib.services.native_streams import snapshot
 
 PAGE = 6
+# Each button keeps the full spoken caption. Its visual columns and checkmark
+# share the same slot and are invalidated with the caption on every visit.
+ROW_KEYS = tuple(tuple(Keys.STREAM_ROWS + str(i) + field for field in ('', '.Language', '.Detail', '.Current'))
+                 for i in range(PAGE))
 WINDOWS = {'subtitle': 1144, 'audio': 1145}
 _LANG = {
     'chi': ('中文', 'Chinese'), 'zho': ('中文', 'Chinese'), 'zh': ('中文', 'Chinese'),
@@ -55,6 +60,16 @@ def _audio_label(title, codec, count):
     return display, channels, title
 
 
+@dataclass(frozen=True)
+class TrackRow:
+    index: int
+    caption: str
+    language: str
+    detail: str
+    current: bool
+    search: str
+
+
 def _row(row, current, en, *, audio=False):
     language = _text(row.get('language')) or 'UND'
     names = _LANG.get(language.casefold().split('-')[0], (language, language))
@@ -66,9 +81,13 @@ def _row(row, current, en, *, audio=False):
         parts.append(('强制', 'Forced')[en])
     if row.get('isimpaired') is True:
         parts.append('SDH')
-    caption = ' · '.join(dict.fromkeys(x for x in parts if x))
-    prefix = ('当前 · ', 'Current · ')[en] if current == row['index'] else ''
-    return row['index'], f"{prefix}{row['index'] + 1}   {caption}", ' '.join((*names, language, name, codec, caption)).casefold()
+    fields = list(dict.fromkeys(x for x in parts if x))
+    index = row['index']
+    selected = type(current) is int and current == index
+    prefix = ('当前 · ', 'Current · ')[en] if selected else ''
+    caption = ' · '.join(fields)
+    return TrackRow(index, f'{prefix}{index + 1}   {caption}', f'{index + 1}   {fields[0]}',
+                    ' · '.join(fields[1:]), selected, ' '.join((*names, language, name, codec, caption)).casefold())
 
 
 class Tracks:
@@ -80,7 +99,7 @@ class Tracks:
         self.en = is_english()
         self.rows = [_row(row, current, self.en, audio=kind == 'audio') for row in self.seen['rows']]
         self.filtered = self.rows
-        self.page = next((i // PAGE for i, row in enumerate(self.rows) if row[0] == current), 0)
+        self.page = next((i // PAGE for i, row in enumerate(self.rows) if row.current), 0)
         self.view = ''
 
     def publish(self, require_current):
@@ -97,9 +116,14 @@ class Tracks:
             status = ('确定选择   ·   返回关闭', 'Select a track   ·   Back to close')[self.en]
         require_current()
         self.window.clearProperty(Keys.STREAM_VIEW)
-        for slot in range(PAGE):
-            caption = self.visible[slot][1] if slot < len(self.visible) else ''
-            self.window.setProperty(Keys.STREAM_ROWS + str(slot), caption)
+        for slot, keys in enumerate(ROW_KEYS):
+            if slot < len(self.visible):
+                row = self.visible[slot]
+                values = (row.caption, row.language, row.detail, 'true' if row.current else '')
+            else:
+                values = ('',) * len(keys)
+            for key, value in zip(keys, values):
+                self.window.setProperty(key, value)
         self.window.setProperty(Keys.STREAM_STATUS, status)
         self.window.setProperty(Keys.STREAM_PAGED, 'true' if pages > 1 else '')
         self.window.setProperty(Keys.STREAM_FILTERED, 'true' if self.filtered is not self.rows else '')
@@ -110,7 +134,7 @@ class Tracks:
 
     def filter(self, query, require_current):
         words = query.strip().casefold().split()
-        self.filtered = [row for row in self.rows if all(w in row[2] for w in words)] if words else self.rows
+        self.filtered = [row for row in self.rows if all(w in row.search for w in words)] if words else self.rows
         self.page = 0
         self.publish(require_current)
 
@@ -127,7 +151,7 @@ class Tracks:
             method = 'Player.SetSubtitle'
             params = {'subtitle': 'off' if self.seen['visible'] else 'on'}
         elif len(action) == 1 and action in '012345' and int(action) < len(self.visible):
-            index = self.visible[int(action)][0]
+            index = self.visible[int(action)].index
             if self.kind == 'audio':
                 method, params = 'Player.SetAudioStream', {'stream': index}
             else:

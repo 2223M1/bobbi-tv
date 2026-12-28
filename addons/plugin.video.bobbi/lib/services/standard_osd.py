@@ -16,11 +16,11 @@ from bobbi_platform.osd_media import track_format, timeline
 from bobbi_platform.osd_versions import version_count
 from lib.services.osd_session import PausedChapter, Video, submit_version, observation
 from lib.services.osd_playback import SEEK_SECONDS, confirm_stop, numeric_target, seek_value, step_chapter, transport
-from lib.services.osd_tracks import Tracks, WINDOWS, PAGE
+from lib.services.osd_tracks import Tracks, WINDOWS, ROW_KEYS
 
 _PUBLISHED = (Keys.VERSIONS, Keys.CHAPTERS, Keys.MARKERS, Keys.SOURCE_AUDIO, Keys.AUDIO_BADGE,
               Keys.INTRO_START, Keys.INTRO_END)
-_ROWS = tuple(Keys.STREAM_ROWS + str(i) for i in range(PAGE))
+_ROWS = tuple(key for fields in ROW_KEYS for key in fields)
 _TRACK = (Keys.STREAM_VIEW, Keys.STREAM_STATUS, Keys.STREAM_PAGED, Keys.STREAM_FILTERED, *_ROWS)
 _DELAY = {'audio': 'Action(AudioDelay)', 'subtitle': 'Action(SubtitleDelay)'}
 _SETTINGS = {'audio': 'ActivateWindow(OSDAudioSettings)', 'subtitle': 'ActivateWindow(OSDSubtitleSettings)'}

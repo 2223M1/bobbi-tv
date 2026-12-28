@@ -420,16 +420,66 @@
     <param name="first">false</param>
     <param name="caption" />
     <definition>
-      <control type="button" id="$PARAM[id]">
+      <control type="group" id="$PARAM[id]9">
         <width>652</width><height>64</height>
         <visible>$PARAM[first] | [$EXP[StockTracksReady] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.Row.$PARAM[slot]))]</visible>
-        <label>$PARAM[caption]</label>
-        <font>Card26</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
-        <textoffsetx>28</textoffsetx><aligny>center</aligny>
-        <texturefocus colordiffuse="focus" border="32,0,32,0">bobbi/glass/capsule-64.png</texturefocus>
-        <texturenofocus colordiffuse="18FFFFFF" border="32,0,32,0">bobbi/glass/capsule-64.png</texturenofocus>
-        <onclick condition="$PARAM[first] + !$EXP[StockFirstTrackReady]">SetFocus(2038)</onclick>
-        <onclick condition="$EXP[StockFirstTrackReady]">NotifyAll(bobbi.osd,BobbiPick.$PARAM[slot].$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</onclick>
+        <defaultcontrol always="true">$PARAM[id]</defaultcontrol>
+        <!-- One focus target and accessible description, even while loading. -->
+        <control type="button" id="$PARAM[id]">
+          <width>652</width><height>64</height>
+          <label>$PARAM[caption]</label><scroll>false</scroll>
+          <font>Card26</font><textcolor>00FFFFFF</textcolor><focusedcolor>00FFFFFF</focusedcolor>
+          <texturefocus colordiffuse="focus" border="32,0,32,0">bobbi/glass/capsule-64.png</texturefocus>
+          <texturenofocus colordiffuse="18FFFFFF" border="32,0,32,0">bobbi/glass/capsule-64.png</texturenofocus>
+          <onclick condition="$PARAM[first] + !$EXP[StockFirstTrackReady]">SetFocus(2038)</onclick>
+          <onclick condition="$EXP[StockFirstTrackReady]">NotifyAll(bobbi.osd,BobbiPick.$PARAM[slot].$INFO[Window(Home).Property(Bobbi.OSD.StreamView)])</onclick>
+        </control>
+        <include content="StreamRow">
+          <param name="slot">$PARAM[slot]</param>
+          <param name="visible">!Control.HasFocus($PARAM[id])</param>
+        </include>
+        <include content="StreamRow">
+          <param name="slot">$PARAM[slot]</param>
+          <param name="visible">Control.HasFocus($PARAM[id])</param>
+          <param name="text">on_focus</param><param name="caption">B31D1D1F</param>
+          <param name="check">on_focus</param><param name="focused">true</param>
+        </include>
+      </control>
+    </definition>
+  </include>
+  <include name="StreamRow">
+    <param name="slot" /><param name="visible" />
+    <param name="text">text</param><param name="caption">$VAR[BobbiPanelCaption]</param>
+    <param name="check">ok</param><param name="focused">false</param>
+    <definition>
+      <control type="group">
+        <visible>$PARAM[visible]</visible>
+        <control type="label">
+          <left>28</left><width>596</width><height>64</height>
+          <visible>!$EXP[StockFirstTrackReady]</visible>
+          <label>$VAR[BobbiTrackStatus]</label>
+          <font>Card26</font><textcolor>$PARAM[text]</textcolor><aligny>center</aligny>
+        </control>
+        <control type="group">
+          <visible>$EXP[StockFirstTrackReady]</visible>
+          <control type="image">
+            <left>22</left><top>21</top><width>22</width><height>22</height>
+            <texture colordiffuse="$PARAM[check]">bobbi/glass/icons/checkmark.png</texture>
+            <visible>String.IsEqual(Window(Home).Property(Bobbi.OSD.Row.$PARAM[slot].Current),true)</visible>
+          </control>
+          <control type="label">
+            <left>56</left><width>202</width><height>64</height>
+            <label>$INFO[Window(Home).Property(Bobbi.OSD.Row.$PARAM[slot].Language)]</label>
+            <font>Card26</font><textcolor>$PARAM[text]</textcolor><aligny>center</aligny>
+            <include condition="$PARAM[focused]">MotionLabel</include>
+          </control>
+          <control type="label">
+            <left>276</left><width>350</width><height>64</height>
+            <label>$INFO[Window(Home).Property(Bobbi.OSD.Row.$PARAM[slot].Detail)]</label>
+            <font>CardSub22</font><textcolor>$PARAM[caption]</textcolor><align>right</align><aligny>center</aligny>
+            <include condition="$PARAM[focused]">MotionLabel</include>
+          </control>
+        </control>
       </control>
     </definition>
   </include>

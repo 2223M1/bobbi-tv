@@ -303,6 +303,86 @@ def test_direct_audio_keymap_works_without_video_osd(pad):
     assert pad.actions == [('Player.SetAudioStream', dict(playerid=1, stream=1)), 'Dialog.Close(1145,true)']
 
 
+def test_track_columns_keep_raw_names_separate_from_language_and_do_not_guess_current(pad):
+    from lib.services.osd_tracks import _row
+    title = '中字 · 中文 · [B]双语[/B]  日本語  ' + '字幕' * 80
+    track = dict(index=255, language='zh-Hans', name=title, codec='ass', isforced=True, isimpaired=True)
+    row = _row(track, 255, True)
+    assert row.current and row.language == '256   Chinese'
+    assert row.detail.startswith('中字 · 中文 · ［B］双语［/B］ 日本語 字幕')
+    assert row.detail.endswith(' · ASS · Forced · SDH') and len(row.detail) < 130
+    assert row.caption == 'Current · ' + row.language + ' · ' + row.detail
+    assert 'zh-hans' in row.search and '中文' in row.search
+    unknown = _row(dict(index=0, language=None, name='  ', codec='https://private.invalid/tag'), False, False)
+    assert not unknown.current and unknown.language == unknown.caption == '1   UND'
+    assert unknown.detail == '' and 'private' not in unknown.search
+
+
+def test_track_columns_refresh_together_on_each_page_filter_off_and_close(pad):
+    prefix = K.STREAM_ROWS
+    pad.sub = 13
+    pad.panel('subtitle')
+    assert pad.props[prefix + '1.Language'].startswith('14   ')
+    assert pad.props[prefix + '1.Detail'] == 'Track 13 · AAC'
+    assert pad.props[prefix + '1.Current'] == 'true'
+    assert all(not pad.props[prefix + '2' + field] for field in ('', '.Language', '.Detail', '.Current'))
+    pad.pick('prev')
+    assert pad.props[prefix + '1.Detail'] == 'Track 7 · AAC'
+    assert not any(pad.props[prefix + str(slot) + '.Current'] for slot in range(6))
+    pad.dialog.input = lambda *a: 'unmatched'
+    pad.pick('filter')
+    pad.drain()
+    assert pad.props[K.STREAM_VIEW] and pad.props[K.STREAM_STATUS]
+    assert not any(value for key, value in pad.props.items() if key.startswith(prefix))
+    pad.visible = False
+    pad.panel('subtitle')
+    assert pad.props[prefix + '0.Detail'] == 'Track 0 · AAC'
+    assert not any(pad.props[prefix + str(slot) + '.Current'] for slot in range(6))
+    pad.props.pop(K.STREAM_PANEL)
+    pad.notify('Other.BobbiCloseTracks')
+    assert not any(key.startswith(prefix) for key in pad.props)
+    pad.panel('audio')
+    assert 'Atmos' in pad.props[prefix + '0.Detail']
+    pad.notify('Player.OnStop', 'xbmc')
+    assert not any(key.startswith(prefix) for key in pad.props)
+    assert not pad.actions
+
+
+def test_track_columns_preserve_six_focus_targets_and_leave_the_footer_clear():
+    skin = ET.parse(SKIN / 'Includes_OSD.xml')
+    picker = skin.find("include[@name='StockStreamPicker']")
+    group = picker.find(".//control[@id='2030']")
+    rows = group.findall("include[@content='StockTrack']")
+    assert [(item.findtext("param[@name='id']"), item.findtext("param[@name='slot']")) for item in rows] == [
+        (str(2031 + i), str(i)) for i in range(6)]
+    outer = skin.find("include[@name='StockTrack']/definition/control")
+    button, = outer.findall("control[@type='button']")
+    assert outer.findtext('defaultcontrol') == button.get('id') == '$PARAM[id]'
+    assert button.findtext('label') == '$PARAM[caption]'
+    assert int(button.findtext('width')) == int(outer.findtext('width')) == int(group.findtext('width'))
+    assert 6 * int(outer.findtext('height')) + 5 * int(group.findtext('itemgap')) <= int(group.findtext('height'))
+    normal, focused = outer.findall("include[@content='StreamRow']")
+    assert normal.findtext("param[@name='visible']") == '!' + focused.findtext("param[@name='visible']")
+    assert focused.findtext("param[@name='text']") == focused.findtext("param[@name='check']") == 'on_focus'
+    assert focused.findtext("param[@name='caption']") == 'B31D1D1F'
+    visual = skin.find("include[@name='StreamRow']/definition/control")
+    assert visual.findtext("control[@type='label']/visible") == '!$EXP[StockFirstTrackReady]'
+    columns = visual.find("control[@type='group']")
+    assert columns.findtext('visible') == '$EXP[StockFirstTrackReady]'
+    assert '.Current' in columns.findtext("control[@type='image']/visible")
+    assert [label.findtext('label') for label in columns.findall("control[@type='label']")] == [
+        '$INFO[Window(Home).Property(Bobbi.OSD.Row.$PARAM[slot].' + key + ')]' for key in ('Language', 'Detail')]
+    end = 0
+    for part in columns.findall('control'):
+        left = int(part.findtext('left'))
+        assert left > end
+        end = left + int(part.findtext('width'))
+        assert end < int(outer.findtext('width'))
+        assert int(part.findtext('top', '0')) + int(part.findtext('height')) <= int(outer.findtext('height'))
+        if part.get('type') == 'label':
+            assert part.findtext("include[@condition='$PARAM[focused]']") == 'MotionLabel'
+
+
 def test_signal_refresh_only_reports_the_active_track(pad):
     pad.open()
     pad.panel('audio')
@@ -857,13 +937,14 @@ def test_stock_audio_caption_compacts_only_matching_kodi_evidence(pad, name, cod
     from lib.services.osd_tracks import _row
     track = dict(index=2,language='chi',name=name,channels=count,codec=codec)
     old = deepcopy(track)
-    key, caption, search = _row(track,2,False,audio=True)
-    assert key == 2 and caption == '当前 · 3   中文 · ' + expected
-    assert codec in search and 'private.invalid' not in search and track == old
+    row = _row(track,2,False,audio=True)
+    assert row.index == 2 and row.caption == '当前 · 3   中文 · ' + expected
+    assert row.language == '3   中文' and row.detail == expected and row.current
+    assert codec in row.search and 'private.invalid' not in row.search and track == old
     if '://' not in name:
-        assert name.casefold() in search
+        assert name.casefold() in row.search
     if '0 channels' in name:
-        assert '0 channels' in _row(track, 1, True)[1]
+        assert '0 channels' in _row(track, 1, True).caption
 
 
 @pytest.mark.parametrize('action,position,expected', [
