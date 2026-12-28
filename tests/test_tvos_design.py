@@ -54,6 +54,12 @@ def test_legible_typescale_within_original_arm_face_budget():
     assert sizes['Label24'] == 24 and sizes['Hero76'] == 74
     assert min(sizes[k] for k in ('Body26','Nav29','Plot26','Label28','Head30','RailTitle30')) >= 29
     assert len({(f.findtext('filename'), f.findtext('size')) for f in fonts}) <= 20
+    sidebar = ET.parse(SKIN/'Includes.xml')
+    row = sidebar.find("include[@name='SideNavSpaceRow']")
+    labels = [node.text for node in row.iter('font')]
+    labels.extend(control(sidebar, cid).findtext('font') for cid in (9705, 9732, 9730))
+    assert {sizes[name] for name in labels} == {23}
+    assert sizes['NavUser25'] > sizes[labels[0]]
 
 
 def test_add_source_and_shared_sidebar_place_content_inside_the_safe_area():

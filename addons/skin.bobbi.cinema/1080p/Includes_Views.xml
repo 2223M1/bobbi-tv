@@ -313,7 +313,7 @@
       <control type="label">
         <left>2</left><top>0</top><width>1200</width><height>26</height>
         <label>$VAR[DirKicker]</label>
-        <font>NavHead24</font><textcolor>text2</textcolor><aligny>center</aligny>
+        <font>NavLabel23</font><textcolor>text2</textcolor><aligny>center</aligny>
       </control>
 
       <!-- Storefront Spotlight Title when focused on a real movie / show poster -->

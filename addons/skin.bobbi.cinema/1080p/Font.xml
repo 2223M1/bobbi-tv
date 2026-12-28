@@ -139,6 +139,11 @@
       <size>29</size>
     </font>
     <font>
+      <name>NavLabel23</name>
+      <filename>BobbiTV-Medium.ttf</filename>
+      <size>23</size>
+    </font>
+    <font>
       <name>NavHead24</name>
       <filename>BobbiTV-Medium.ttf</filename>
       <size>24</size>

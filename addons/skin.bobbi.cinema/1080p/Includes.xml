@@ -459,20 +459,20 @@
         <control type="label">
           <left>75</left><top>2</top><width>209</width><height>72</height>
           <label>$INFO[ListItem.Label]</label>
-          <font>Label24</font><textcolor>F2F5F5F7</textcolor><aligny>center</aligny>
+          <font>NavLabel23</font><textcolor>F2F5F5F7</textcolor><aligny>center</aligny>
           <visible>!$PARAM[focused] | !Control.HasFocus(9701)</visible>
         </control>
         <control type="label">
           <left>75</left><top>2</top><width>230</width><height>72</height>
           <label>$INFO[ListItem.Label]</label>
-          <font>Label24</font><textcolor>on_focus</textcolor><aligny>center</aligny>
+          <font>NavLabel23</font><textcolor>on_focus</textcolor><aligny>center</aligny>
           <scroll>false</scroll>
           <visible>$PARAM[focused] + Control.HasFocus(9701) + Skin.HasSetting(BobbiReduceMotion)</visible>
         </control>
         <control type="label">
           <left>75</left><top>2</top><width>230</width><height>72</height>
           <label>$INFO[ListItem.Label]</label>
-          <font>Label24</font><textcolor>on_focus</textcolor><aligny>center</aligny>
+          <font>NavLabel23</font><textcolor>on_focus</textcolor><aligny>center</aligny>
           <scroll>true</scroll><scrollspeed>36</scrollspeed>
           <visible>$PARAM[focused] + Control.HasFocus(9701) + !Skin.HasSetting(BobbiReduceMotion)</visible>
         </control>
@@ -647,7 +647,7 @@
           <control type="button" id="9705">
             <visible>$PARAM[home_nav] + $EXP[BobbiHomeSearchShortcut]</visible>
             <left>45</left><top>162</top><width>320</width><height>72</height>
-            <label>$LOCALIZE[31532]</label><font>Label24</font>
+            <label>$LOCALIZE[31532]</label><font>NavLabel23</font>
             <textcolor>F2F5F5F7</textcolor><focusedcolor>on_focus</focusedcolor>
             <textoffsetx>75</textoffsetx><aligny>center</aligny>
             <texturefocus colordiffuse="FFF6F5F4">bobbi/glass/pill-320x72.png</texturefocus>
@@ -703,7 +703,7 @@
           <left>45</left><top>864</top><width>320</width><height>72</height>
           <control type="button" id="9732">
             <width>320</width><height>72</height><label>$LOCALIZE[31563]</label>
-            <font>Label24</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
+            <font>NavLabel23</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>
             <textoffsetx>75</textoffsetx><aligny>center</aligny>
             <texturefocus colordiffuse="FFF6F5F4">bobbi/glass/pill-320x72.png</texturefocus>
             <texturenofocus>-</texturenofocus>
@@ -731,7 +731,7 @@
         <control type="button" id="9730">
           <left>45</left><top>952</top><width>320</width><height>72</height>
           <label>$LOCALIZE[31534]</label>
-          <font>Label24</font>
+          <font>NavLabel23</font>
           <textcolor>text</textcolor>
           <focusedcolor>on_focus</focusedcolor>
           <textoffsetx>75</textoffsetx>

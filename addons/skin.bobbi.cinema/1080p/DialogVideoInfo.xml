@@ -67,7 +67,7 @@
       <control type="label">
         <left>1</left><top>0</top><width>1400</width><height>28</height>
         <label>$VAR[DetailKicker]</label>
-        <font>NavHead24</font><textcolor>text2</textcolor><aligny>center</aligny>
+        <font>NavLabel23</font><textcolor>text2</textcolor><aligny>center</aligny>
         <visible>String.IsEmpty(ListItem.Art(clearlogo))</visible>
       </control>
       <control type="image">
