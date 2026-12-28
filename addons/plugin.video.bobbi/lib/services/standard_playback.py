@@ -715,11 +715,10 @@ class StandardPlayback:
             self._item_key = key
         return self._item_request
 
-    def tick(self):
-        if self.closed:
-            return
-        self._subtitles()
-        playing = self.player.isPlaying()
+    def _terminal_events(self, playing):
+        # Reconcile a batch before publishing completion. A later STOP/ERROR
+        # or a dropped event cannot retract an already sent watched report.
+        ended = None
         while True:
             try:
                 queued = self.events.get_nowait()
@@ -736,12 +735,31 @@ class StandardPlayback:
                 # A possible user stop can suppress a prompt, never start one.
                 row.pop('picker', None)
                 row['picker_blocked'] = True
-            if not request or not row or (epoch and row['generation'] != epoch):
+            if (not request or not row or row['request_id'] != request
+                    or (epoch and row['generation'] != epoch)):
                 continue
-            self.session.terminal(request, kind, playing)
+            if kind == 'ENDED':
+                ended = row
+            else:
+                self.session.terminal(request, kind, playing)
         self._consume_overflows()
+        if ended and ended is self.session.current:
+            if 'clock_revision' in ended and ended['clock_revision'] != (self.stream_revision, self.last_seek[0]):
+                ended['end_observed'] = None
+            self.session.terminal(ended['request_id'], 'ENDED', playing)
+
+    def tick(self):
+        if self.closed:
+            return
+        self._subtitles()
+        playing = self.player.isPlaying()
+        self._terminal_events(playing)
         if playing:
+            row = self.session.current
+            if row and row['state'] == 'playing':
+                row['end_observed'] = None  # Restored only by another matched clock sample.
             try:
+                revision = self.stream_revision, self.last_seek[0]
                 url = self.player.getPlayingFile()
                 # Music items need not expose a VideoInfoTag. Read their path
                 # without asking a video-only API before checking takeover.
@@ -762,6 +780,7 @@ class StandardPlayback:
                         from lib.services.playback_history import capture_start
                         capture_start(self, row)
                     if self.session.observe(request, url, position, duration):
+                        row['clock_revision'] = revision
                         self.bound = request
                         self.bound_epoch = self.session.current['generation']
                         self._prepare_after_start(self.session.current)

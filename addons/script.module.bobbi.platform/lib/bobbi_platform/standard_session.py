@@ -166,6 +166,8 @@ class StandardSession:
         row.update(state='playing', observed=now, last_paused=cur_paused)
         observed = (type(position) in (int, float) and type(duration) in (int, float)
                     and 0 <= position <= duration and 0 < duration < 864000)
+        # A gap can keep the last resume position, never its authority to end.
+        row['end_observed'] = now if observed and not cur_paused else None
         if observed:
             row.update(position=float(position), duration=float(duration), progress_observed=now)
         if first:
@@ -231,7 +233,9 @@ class StandardSession:
             if kind in ('STOPPED', 'ERROR') and row['state'] == 'playing':
                 row['pending_stop'] = kind, self.clock() + .5
             return False
-        row.pop('pending_stop', None)
+        pending = row.pop('pending_stop', None)
+        if pending and kind == 'ENDED' and self.clock() <= pending[1]:
+            kind = pending[0]
         if row['state'] == 'ended' and kind in ('STOPPED', 'ERROR'):
             term_reason = 'STOP' if kind == 'STOPPED' else 'ERROR'
             self.retire(term_reason)
@@ -243,7 +247,7 @@ class StandardSession:
         # end position is required; a percent threshold alone is not EOF.
         from bobbi_core.playback_completion import observed_end
         natural = (kind == 'ENDED' and observed_end(row['position'], row['duration'],
-            row['progress_observed'], self.clock()))
+            row.get('end_observed'), self.clock()))
         reason = 'NATURAL_EOF' if natural else ('STOP' if kind == 'STOPPED' else 'ERROR')
         row.update(state='ended' if natural else 'retired', terminal=self.clock())
         self._save(row, reason)

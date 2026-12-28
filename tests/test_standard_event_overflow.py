@@ -123,6 +123,24 @@ def test_late_old_overflow_does_not_overwrite_current_overflow_latch():
     assert saved[-1]['terminal_reason'] == 'EVENT_OVERFLOW'
 
 
+def test_overflow_invalidates_queued_eof_before_any_history_write():
+    saved = []
+    accounts = SimpleNamespace(require_current=lambda *a, **kw: None, is_current=lambda a: True)
+    session = StandardSession(accounts, history=saved.append)
+    req, url = 'c' * 32, 'https://media.example/ep1.mkv'
+    session.select(req, {})
+    session.register(req, dict(request_id=req, _account={}, url=url))
+    assert session.observe(req, url, 99, 100)
+    actor = _make_actor(_load_standard_playback(), session)
+    actor.bound, actor.bound_epoch = req, session.current['generation']
+    for _ in range(64):
+        actor.event('ENDED')
+    actor.event('STOPPED')
+    actor.tick()
+    assert [row['terminal_reason'] for row in saved] == ['STARTED', 'EVENT_OVERFLOW']
+    assert not any(row['completed'] for row in saved)
+
+
 def test_normal_under_limit_events_and_close_race_stay_bounded():
     module = _load_standard_playback()
     saved = []

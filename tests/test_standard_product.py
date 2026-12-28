@@ -164,6 +164,73 @@ def test_history_disk_failure_cannot_stop_observation(product):
     assert product.actor.session.current['history_error']
 
 
+@pytest.mark.parametrize('gap', ['seek', 'av_change', 'missing_token', 'clock', 'unknown_duration', 'pause'])
+def test_recent_end_position_cannot_survive_an_unverified_transition(product, monkeypatch, gap):
+    actor, state = product.actor, product.state
+    actor.session.next_loader = None
+    handoff(product, selected(product))
+    state.position = 99
+    actor.tick()
+    if gap == 'seek':
+        actor.player.onPlayBackSeek(2000, -97000)
+    elif gap == 'av_change':
+        actor.player.onAVStarted()
+    else:
+        if gap == 'missing_token':
+            state.item.props.clear()
+            state.item.tag.ids.clear()
+            actor.player.onAVChange()
+        elif gap == 'clock':
+            def opening():
+                raise RuntimeError('unavailable')
+            monkeypatch.setattr(actor.player, 'getTime', opening)
+        elif gap == 'unknown_duration':
+            state.total = 0
+        else:
+            state.paused = True
+        actor.tick()
+    state.playing = False
+    actor.player.onPlayBackEnded()
+    actor.tick()
+    assert [row['terminal_reason'] for row in state.saved] == ['STARTED', 'ERROR']
+    assert not state.saved[-1]['completed'] and len(state.opened) == 1
+
+
+@pytest.mark.parametrize('stop,reason', [('onPlayBackStopped', 'STOP'), ('onPlayBackError', 'ERROR')])
+@pytest.mark.parametrize('order', ['before_idle', 'same_tick', 'after_ended'])
+def test_end_callback_cannot_outrun_known_failure_or_stop(product, order, stop, reason):
+    actor, state = product.actor, product.state
+    actor.session.next_loader = None
+    handoff(product, selected(product))
+    state.position = 99
+    actor.tick()
+    if order == 'after_ended':
+        actor.player.onPlayBackEnded()
+    getattr(actor.player, stop)()
+    if order == 'before_idle':
+        actor.tick()
+        product.clock[0] += .1
+    state.playing = False
+    actor.player.onPlayBackEnded()
+    actor.tick()
+    assert [row['terminal_reason'] for row in state.saved] == ['STARTED', reason]
+    assert not any(row['completed'] for row in state.saved)
+
+
+def test_duplicate_end_after_fresh_seek_sample_is_delivered_once(product):
+    actor, state = product.actor, product.state
+    actor.session.next_loader = None
+    handoff(product, selected(product))
+    actor.player.onPlayBackSeek(98000, 98000)
+    state.position = 99
+    actor.tick()
+    state.playing = False
+    for _ in range(2):
+        actor.player.onPlayBackEnded()
+        actor.tick()
+    assert [row['terminal_reason'] for row in state.saved] == ['STARTED', 'NATURAL_EOF']
+
+
 @pytest.mark.parametrize('version,expected', [('1'*64, True), ('2'*64, False)])
 def test_product_next_loader_uses_shared_exact_cloud_policy(product, monkeypatch, version, expected):
     # Only the storage/network boundary is a double. The resident loader uses

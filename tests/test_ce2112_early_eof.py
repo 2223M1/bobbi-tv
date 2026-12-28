@@ -11,6 +11,7 @@ from bobbi_platform.standard_session import StandardSession
     (1444, 1444.945, 6, False), (0, 0, .5, False),
     (None, 1444.945, .5, False), (float('nan'), 1444.945, .5, False),
     (1444, float('inf'), .5, False), (True, 1, .5, False),
+    (0, 2, .5, False), (.2, 2, .5, False), (1.95, 2, .5, True),
 ])
 def test_actual_terminal_consumer_rejects_early_or_unproved_eof(position, duration, age, natural):
     now = [100.]
