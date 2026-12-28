@@ -9,6 +9,7 @@ import time
 import xml.etree.ElementTree as ET
 
 from . import ce_glass_boot as boot, ce_glass_host as glass_host
+from .ce_glass_units import GUARD_HASH, OLD_UNITS, UNIT
 from .ce_update_notice import coreelec
 from .paths import ProfileBinding
 
@@ -58,48 +59,8 @@ SETTING = 'BobbiLiquidGlassEnabled'
 AUTO = 'BobbiLiquidGlassAuto'
 DISABLED = 'BobbiLiquidGlassDisabled'
 SKIN = 'skin.bobbi.cinema'
-GUARD_HASH = '2df0d3a6679b0e6ef68786e7235551c4a759d7adddd7f41fb579dc36ee7f4d04'
-CE2261_HASH = '9f102047d81f5338e053c9f20ae6821f0524826f852131f6396f3540d96bf8c5'
-EARLY_PREVIEW_HASH = '7e5ca0ce06ecc778943979d6df6baf64748d54d499add35bdda492fdf94da704'
-CE2255_HASH = '3906d9351749e1ffd35edee01951e20505b6070058778ca6ff130f54e5b65a97'
-CE2254_PROBE_HASH = '2de4f5e5dd11059ebb55304b5d2b6e5482ad17b9c1fa80346773c5d48a5195dd'
-WAVE5_HASH = '91d9edcec1b6b080609659a8eb82b59a8c32f0e8bc8fe63a704eabcbf4432f3b'
-CE2254_HASH = 'c4bcf36c5b3b6c78b6b4ce6459ae6112ff4d7eac50db9ac73956825e271131a1'
-CE2240_HASH = '7af6146ab37682a6391e40640eef7a44621bd397bc03a2fb63c2b04294356f54'
-PRE_R10_HASH = '5aa0da92b88ea36cb033f3750712d1179af1e59bd8eb773b10a9b301ebf3c605'
-PRE_RESUME_HASH = '45219e670abe3884bbc30c84a89e978ba7ece2298b028500ed4a14207673ea34'
-N3R1_HASH = '2dc5b5a1063ea6f4d89348bc8dc2fd8d3fe1ae19f02909dacebe2a8cf4286e90'
-CE2185_HASH = '58eb1babf11a506fde4fb7e6bfc7acfaa6c43b3e8bc607deefb0197cdb3af0b3'
-PREVIOUS_HASH = '810db4ef0e4ad787cc450e651d068c0926141050bc9fdb2055cfa99f0caedff6'
-CE2183_HASH = '51cc4c15f7e7d4a99f63181e26ec3f5c79e31d63186d71a0ee8dabff10c4dbd7'
-LEGACY_HASH = '08576e40aae95c1bc37fc7c5b43ce115a6bd34b42e74ff4e6bee9930a074ee38'
-EARLIER_HASH = 'b6ea905c6f5d96731f37bc474f08c423d89d7d35fa0821aaa456d71ee2f376d2'
 SNAPSHOT = Path('.local/share/bobbi-glass-optin') / GUARD_HASH / 'ce_glass_boot.py'
 DROP = Path('.config/system.d/kodi.service.d/86-bobbi-opt-in-glass.conf')
-_OPT_IN_TPL = ('# Bobbi TV: user-enabled CE optics\n[Service]\n'
-               'RuntimeDirectory=bobbi-glass\nRuntimeDirectoryMode=0700\n'
-               'ExecStartPre=-/usr/bin/python3 -IB /storage/.local/share/bobbi-glass-optin/{}/ce_glass_boot.py'
-               ' --opt-in\nEnvironmentFile=-/run/bobbi-glass/loader.env\n')
-UNIT = _OPT_IN_TPL.format(GUARD_HASH).encode('ascii')
-_STOCK_TPL = ('# Bobbi TV: user-enabled stock CE optics\n[Service]\n'
-              'RuntimeDirectory=bobbi-glass\nRuntimeDirectoryMode=0700\n'
-              'ExecStartPre=-/usr/bin/python3 -IB /storage/.local/share/bobbi-glass-optin/{}/ce_glass_boot.py'
-              ' --stock-opt-in\nEnvironmentFile=-/run/bobbi-glass/loader.env\n')
-OLD_UNITS = {
-    CE2261_HASH: _OPT_IN_TPL.format(CE2261_HASH).encode('ascii'),
-    EARLY_PREVIEW_HASH: _OPT_IN_TPL.format(EARLY_PREVIEW_HASH).encode('ascii'),
-    CE2255_HASH: _OPT_IN_TPL.format(CE2255_HASH).encode('ascii'),
-    CE2254_PROBE_HASH: _OPT_IN_TPL.format(CE2254_PROBE_HASH).encode('ascii'),
-    WAVE5_HASH: _OPT_IN_TPL.format(WAVE5_HASH).encode('ascii'),
-    CE2254_HASH: _OPT_IN_TPL.format(CE2254_HASH).encode('ascii'),
-    CE2240_HASH: _OPT_IN_TPL.format(CE2240_HASH).encode('ascii'),
-    PRE_R10_HASH: _OPT_IN_TPL.format(PRE_R10_HASH).encode('ascii'),
-    PRE_RESUME_HASH: _OPT_IN_TPL.format(PRE_RESUME_HASH).encode('ascii'),
-    N3R1_HASH: _OPT_IN_TPL.format(N3R1_HASH).encode('ascii'),
-    **{d: _STOCK_TPL.format(d).encode('ascii')
-       for d in (CE2185_HASH, PREVIOUS_HASH, CE2183_HASH, LEGACY_HASH, EARLIER_HASH)},
-}
-PREVIOUS_UNIT = OLD_UNITS[CE2185_HASH]
 
 
 def _previous(path):

@@ -19,6 +19,7 @@ if str(ROOT / 'addons/script.module.bobbi.platform/lib') not in sys.path:
 if str(ROOT / 'tools') not in sys.path:
     sys.path.insert(0, str(ROOT / 'tools'))
 
+from bobbi_platform import ce_glass_units as units
 from bobbi_platform import ce_glass_boot as boot
 from bobbi_platform import ce_glass_host as glass_host
 from bobbi_platform import glass_settings as gs
@@ -271,9 +272,9 @@ def stage_post_2185_install(storage: Path, *, sequence: int = 2026102186) -> tup
 def test_guard_hash_and_glass_assets_manifest_are_exact():
     boot_bytes = (ROOT / 'addons/script.module.bobbi.platform/lib/bobbi_platform/ce_glass_boot.py').read_bytes()
     assert hashlib.sha256(boot_bytes).hexdigest() == gs.GUARD_HASH
-    assert gs.N3R1_HASH in gs.OLD_UNITS
-    assert b'--opt-in\n' in gs.OLD_UNITS[gs.N3R1_HASH]
-    assert gs.CE2185_HASH in gs.OLD_UNITS
+    assert units.N3R1_HASH in gs.OLD_UNITS
+    assert b'--opt-in\n' in gs.OLD_UNITS[units.N3R1_HASH]
+    assert units.CE2185_HASH in gs.OLD_UNITS
     assert update_glass_assets.main(['--check']) == 0
 
 
@@ -729,7 +730,7 @@ def test_stock_coreelec_kodi_without_native_60_dropin_qualifies_and_arms_opt_in(
     assert 'native_60' not in receipt
     assert reloaded == [['systemctl', 'daemon-reload']]
     assert (storage / gs.DROP).read_bytes() == gs.UNIT
-    assert gs.WAVE5_HASH in gs.OLD_UNITS and gs.CE2254_HASH in gs.OLD_UNITS
+    assert units.WAVE5_HASH in gs.OLD_UNITS and units.CE2254_HASH in gs.OLD_UNITS
     assert boot.WAVE5_RENDERER != boot.PACKAGED_RENDERER
 
     runtime_dir = tmp_path / 'run_glass'

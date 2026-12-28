@@ -11,6 +11,7 @@ import sys
 
 import pytest
 
+from bobbi_platform import ce_glass_units as units
 from bobbi_platform import ce_install_ui as ui, ce_removal as removal, catalog_compatibility as catalog
 from bobbi_platform.ce_installer import ENTRY, MANAGED, blocked, installed_watermark, installed_sequence
 from bobbi_platform.offline_updates import SignedBundle
@@ -198,12 +199,12 @@ def test_only_verified_owned_startup_files_are_removed(installed, monkeypatch, k
     # A real script is needed for both snapshot and drop-in verification.
     raw = Path(ce.__file__).with_name('ce_glass_boot.py').read_bytes()
     digest = sha256(raw).hexdigest()
-    assert digest in ce._GLASS_KNOWN_OPTIN_HASHES
+    assert digest in units.OPT_IN
     drop = s / ce._GLASS_DROP_REL
     snapshot = s / ce._GLASS_OPTIN_DIR_REL / digest / 'ce_glass_boot.py'
     for path in (drop, snapshot):
         path.parent.mkdir(parents=True)
-    drop.write_bytes(ce._glass_unit_bytes(digest, 'opt_in') if kind != 'foreign' else b'custom')
+    drop.write_bytes(units.unit_bytes(digest, 'opt_in') if kind != 'foreign' else b'custom')
     snapshot.write_bytes(b'modified' if kind == 'changed' else raw)
     e.remove()
     assert drop.exists() == (kind == 'foreign')

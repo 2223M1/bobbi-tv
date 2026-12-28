@@ -20,7 +20,7 @@ from .offline_updates import SignedBundle, load_trust
 from .updates import UpdateEngine, UpdateError, _safe_path, _Lock, _atomic, _json
 from .upstream_addons import OWNED_COMPONENTS, UPSTREAM_COMPONENTS, compare_versions
 from .ce_storage import install_plan, program_budget, require_space
-from . import catalog_compatibility
+from . import catalog_compatibility, ce_glass_units
 
 ENTRY = 'script.bobbi.start'
 MANAGED = OWNED_COMPONENTS - {ENTRY}
@@ -31,48 +31,6 @@ RUNNABLE = ('activation_pending', 'restore_pending', 'complete', 'restored')
 _GLASS_DROP_REL = Path('.config/system.d/kodi.service.d/86-bobbi-opt-in-glass.conf')
 _GLASS_OPTIN_DIR_REL = Path('.local/share/bobbi-glass-optin')
 _GLASS_BOOT_REL = Path('script.module.bobbi.platform/lib/bobbi_platform/ce_glass_boot.py')
-_GLASS_OPT_IN_TPL = (
-    '# Bobbi TV: user-enabled CE optics\n[Service]\n'
-    'RuntimeDirectory=bobbi-glass\nRuntimeDirectoryMode=0700\n'
-    'ExecStartPre=-/usr/bin/python3 -IB /storage/.local/share/bobbi-glass-optin/{}/ce_glass_boot.py'
-    ' --opt-in\nEnvironmentFile=-/run/bobbi-glass/loader.env\n'
-)
-_GLASS_STOCK_TPL = (
-    '# Bobbi TV: user-enabled stock CE optics\n[Service]\n'
-    'RuntimeDirectory=bobbi-glass\nRuntimeDirectoryMode=0700\n'
-    'ExecStartPre=-/usr/bin/python3 -IB /storage/.local/share/bobbi-glass-optin/{}/ce_glass_boot.py'
-    ' --stock-opt-in\nEnvironmentFile=-/run/bobbi-glass/loader.env\n'
-)
-_GLASS_KNOWN_OPTIN_HASHES = frozenset((
-    '2df0d3a6679b0e6ef68786e7235551c4a759d7adddd7f41fb579dc36ee7f4d04',
-    '9f102047d81f5338e053c9f20ae6821f0524826f852131f6396f3540d96bf8c5',
-    '7e5ca0ce06ecc778943979d6df6baf64748d54d499add35bdda492fdf94da704',
-    '3906d9351749e1ffd35edee01951e20505b6070058778ca6ff130f54e5b65a97',
-    '2de4f5e5dd11059ebb55304b5d2b6e5482ad17b9c1fa80346773c5d48a5195dd',
-    '91d9edcec1b6b080609659a8eb82b59a8c32f0e8bc8fe63a704eabcbf4432f3b',
-    'c4bcf36c5b3b6c78b6b4ce6459ae6112ff4d7eac50db9ac73956825e271131a1',
-    '7af6146ab37682a6391e40640eef7a44621bd397bc03a2fb63c2b04294356f54',
-    '5aa0da92b88ea36cb033f3750712d1179af1e59bd8eb773b10a9b301ebf3c605',
-    '45219e670abe3884bbc30c84a89e978ba7ece2298b028500ed4a14207673ea34',
-    '2dc5b5a1063ea6f4d89348bc8dc2fd8d3fe1ae19f02909dacebe2a8cf4286e90',
-))
-_GLASS_KNOWN_STOCK_HASHES = frozenset((
-    '58eb1babf11a506fde4fb7e6bfc7acfaa6c43b3e8bc607deefb0197cdb3af0b3',
-    '810db4ef0e4ad787cc450e651d068c0926141050bc9fdb2055cfa99f0caedff6',
-    '51cc4c15f7e7d4a99f63181e26ec3f5c79e31d63186d71a0ee8dabff10c4dbd7',
-    '08576e40aae95c1bc37fc7c5b43ce115a6bd34b42e74ff4e6bee9930a074ee38',
-    'b6ea905c6f5d96731f37bc474f08c423d89d7d35fa0821aaa456d71ee2f376d2',
-))
-
-
-def _glass_unit_bytes(digest, kind):
-    if not isinstance(digest, str) or not re.fullmatch('[a-f0-9]{64}', digest):
-        return None
-    if kind == 'opt_in':
-        return _GLASS_OPT_IN_TPL.format(digest).encode('ascii')
-    if kind == 'stock':
-        return _GLASS_STOCK_TPL.format(digest).encode('ascii')
-    return None
 
 
 def _bounded_file(safe, limit):
@@ -337,20 +295,8 @@ class Installer:
         raw = _read_ordinary_bytes(storage / _GLASS_DROP_REL, limit=4096)
         if raw is None:
             return None
-        optin_hashes = set(_GLASS_KNOWN_OPTIN_HASHES)
         live_boot = _read_ordinary_bytes(self.addons / _GLASS_BOOT_REL, limit=256 * 1024)
-        if live_boot is not None:
-            optin_hashes.add(hashlib.sha256(live_boot).hexdigest())
-        matched = None
-        for digest in sorted(optin_hashes):
-            if raw == _glass_unit_bytes(digest, 'opt_in'):
-                matched = (digest, 'opt_in')
-                break
-        if matched is None:
-            for digest in sorted(_GLASS_KNOWN_STOCK_HASHES):
-                if raw == _glass_unit_bytes(digest, 'stock'):
-                    matched = (digest, 'stock')
-                    break
+        matched = ce_glass_units.recognize(raw, live_boot)
         if matched is None:
             return None
         digest, kind = matched
@@ -375,7 +321,7 @@ class Installer:
         if not isinstance(plan, dict) or plan.get('action') != 'revert':
             return None
         digest, kind = plan.get('digest'), plan.get('kind')
-        expected = _glass_unit_bytes(digest, kind)
+        expected = ce_glass_units.unit_bytes(digest, kind)
         if expected is None or plan.get('unit_sha256') != hashlib.sha256(expected).hexdigest():
             return None
         if type(plan.get('had_snapshot')) is not bool:

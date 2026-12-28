@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'addons/script.module.bobbi.platform/lib'))
 sys.path.insert(0, str(ROOT / 'addons/script.module.bobbi.core/lib'))
 
+from bobbi_platform import ce_glass_units as units
 from bobbi_platform import ce_glass_boot as boot
 from bobbi_platform import ce_glass_host as glass_host
 from bobbi_platform import ce_installer
@@ -28,7 +29,7 @@ from bobbi_platform.upstream_addons import FULL_COMPONENTS, UPSTREAM_COMPONENTS
 from test_ce_general_installer import ACTIVE_UPSTREAMS, archive as base_archive
 
 CE2209_COMMIT = 'f1d3ee6c0c39374300f5d97d0c8ee7605f121716'
-CE2209_GUARD_HASH = gs.PRE_RESUME_HASH
+CE2209_GUARD_HASH = units.PRE_RESUME_HASH
 
 
 def _git_show_bytes(commit: str, relpath: str) -> bytes:
@@ -227,15 +228,18 @@ def _load_ce2209_glass_settings(ce2209_sources, storage: Path, ce2209_boot_path:
 
 
 def test_installer_known_glass_hashes_and_isolated_bootstrap_import(tmp_path):
-    all_installer_units = {
-        **{d: ce_installer._glass_unit_bytes(d, 'opt_in') for d in ce_installer._GLASS_KNOWN_OPTIN_HASHES},
-        **{d: ce_installer._glass_unit_bytes(d, 'stock') for d in ce_installer._GLASS_KNOWN_STOCK_HASHES},
-    }
-    assert gs.GUARD_HASH in all_installer_units
-    assert all_installer_units[gs.GUARD_HASH] == gs.UNIT
-    for digest, unit in gs.OLD_UNITS.items():
-        assert digest in all_installer_units
-        assert all_installer_units[digest] == unit
+    assert gs.GUARD_HASH not in gs.OLD_UNITS
+    assert not units.OPT_IN & units.STOCK
+    for digest, unit in [(gs.GUARD_HASH, gs.UNIT), *gs.OLD_UNITS.items()]:
+        kind = 'stock' if digest in units.STOCK else 'opt_in'
+        assert units.recognize(unit, None) == (digest, kind)
+        assert units.recognize(unit + b'# local change', None) is None
+    other = b'boot from a newer installed release'
+    digest = hashlib.sha256(other).hexdigest()
+    newer = units.unit_bytes(digest, 'opt_in')
+    assert units.recognize(newer, None) is None
+    assert units.recognize(newer, other) == (digest, 'opt_in')
+    assert units.recognize(units.unit_bytes(digest, 'stock'), other) is None
 
     # Verify ce_installer imports cleanly inside script.bobbi.start/bootstrap
     # without glass_settings.py, ce_glass_boot.py, or ce_glass_host.py present.
@@ -248,8 +252,8 @@ def test_installer_known_glass_hashes_and_isolated_bootstrap_import(tmp_path):
     assert not (bootstrap / 'ce_glass_boot.py').exists()
     script = (
         'import sys; sys.path.insert(0, sys.argv[1]); '
-        'from bobbi_platform.ce_installer import Installer, _GLASS_KNOWN_OPTIN_HASHES; '
-        'assert len(_GLASS_KNOWN_OPTIN_HASHES) >= 5; '
+        'from bobbi_platform.ce_installer import Installer, ce_glass_units; '
+        'assert len(ce_glass_units.OPT_IN) >= 5; '
         'assert "bobbi_platform.glass_settings" not in sys.modules'
     )
     subprocess.run([sys.executable, '-I', '-B', '-c', script, str(tmp_path / 'bootstrap')], check=True)
@@ -265,7 +269,7 @@ def test_saved_restore_to_ce2209_reverts_owned_86_and_allows_old_ui_reenable(
         'a76a0104c6fd1dec963be03829626b315b8eee10',
         'addons/script.module.bobbi.platform/lib/bobbi_platform/ce_glass_boot.py',
     )
-    assert hashlib.sha256(ce2240_boot_bytes).hexdigest() == gs.CE2240_HASH
+    assert hashlib.sha256(ce2240_boot_bytes).hexdigest() == units.CE2240_HASH
 
     pkg_old = _build_package(tmp_path / 'ce2209.zip', signing, 2026102209, '1.0.0', ce2209_sources.boot_bytes)
     pkg_new = _build_package(tmp_path / 'ce2241.zip', signing, 2026102241, '2.0.0', current_boot_bytes)
@@ -277,8 +281,8 @@ def test_saved_restore_to_ce2209_reverts_owned_86_and_allows_old_ui_reenable(
         active_hash, active_boot_bytes = gs.GUARD_HASH, current_boot_bytes
         active_unit = gs.UNIT
     else:
-        active_hash, active_boot_bytes = gs.CE2240_HASH, ce2240_boot_bytes
-        active_unit = gs.OLD_UNITS[gs.CE2240_HASH]
+        active_hash, active_boot_bytes = units.CE2240_HASH, ce2240_boot_bytes
+        active_unit = gs.OLD_UNITS[units.CE2240_HASH]
 
     env.drop_86.parent.mkdir(parents=True, exist_ok=True)
     env.drop_86.write_bytes(active_unit)
@@ -487,7 +491,7 @@ def test_rollback_after_complete_saved_restore_restores_original_86_unless_repla
     'foreign_86',
     [
         b'[Service]\nEnvironment=LD_PRELOAD=/opt/third_party.so\n',
-        ce_installer._GLASS_OPT_IN_TPL.format('f' * 64).encode('ascii'),
+        units.unit_bytes('f' * 64, 'opt_in'),
         gs.UNIT + b'# local admin override\n',
     ],
 )

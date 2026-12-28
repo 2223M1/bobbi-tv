@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PLATFORM = 'script.module.bobbi.platform'
 RENDERER = PLATFORM + '/resources/renderer/ce-armhf/libbobbi_liquid_glass.so'
 GLASS_BOOT = PLATFORM + '/lib/bobbi_platform/ce_glass_boot.py'
-GLASS_SETTINGS = PLATFORM + '/lib/bobbi_platform/glass_settings.py'
+GLASS_UNITS = PLATFORM + '/lib/bobbi_platform/ce_glass_units.py'
 LANGUAGE = PLATFORM + '/resources/language_packs/resource.language.zh_cn-11.0.105.zip'
 _MAX = 256 * 1024 * 1024
 _BINARY = (b'\x7fELF', b'MZ', b'PK\x03\x04', b'PK\x05\x06', b'PK\x07\x08', b'dex\n',
@@ -91,7 +91,7 @@ def _payload(name, data):
         if _HOST_ACTION.search(data):
             raise ValueError('Host replacement instruction in ' + name)
         if name == GLASS_BOOT:
-            if hashlib.sha256(data).hexdigest() != _pin(GLASS_SETTINGS, b'GUARD_HASH'):
+            if hashlib.sha256(data).hexdigest() != _pin(GLASS_UNITS, b'GUARD_HASH'):
                 raise ValueError('Unapproved process injection guard')
         elif _PRELOAD.search(data):
             raise ValueError('Unapproved process injection in ' + name)

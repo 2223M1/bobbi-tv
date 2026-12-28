@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from bobbi_core.account_scope import AccountError, validate_snapshot
+from bobbi_platform import ce_glass_units as units
 from bobbi_platform import (
     account_dialog,
     account_manager,
@@ -357,7 +358,7 @@ def test_n01d_validate_snapshot_single_contract_and_ce2185_liquid_glass_guard():
     assert account_manager.validate_snapshot is validate_snapshot
     assert account_manager.AccountError is AccountError
     assert ce_glass_boot.FIRST_MANIFEST_SEQUENCE == 2026102186
-    assert glass_settings.CE2185_HASH in glass_settings.OLD_UNITS
+    assert units.CE2185_HASH in glass_settings.OLD_UNITS
     raw_boot = Path(ce_glass_boot.__file__).read_bytes()
     assert hashlib.sha256(raw_boot).hexdigest() == glass_settings.GUARD_HASH
     assert '810db4ef0e4ad787cc450e651d068c0926141050bc9fdb2055cfa99f0caedff6' in glass_settings.OLD_UNITS
