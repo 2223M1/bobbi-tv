@@ -283,18 +283,21 @@ static void bump_tex_epoch(GLuint texId)
         return;
     pthread_mutex_lock(&g_epochMutex);
     uint32_t h = (texId * 2654435761u) & (EPOCH_BUCKETS - 1);
+    TexEpochEntry* target = NULL;
     for (int probe = 0; probe < 8; ++probe) {
-        uint32_t idx = (h + (uint32_t)probe) & (EPOCH_BUCKETS - 1);
-        if (g_texEpochs[idx].texId == texId || g_texEpochs[idx].texId == 0) {
-            g_texEpochs[idx].texId = texId;
-            g_texEpochs[idx].epoch = ++g_epochCounter;
-            pthread_mutex_unlock(&g_epochMutex);
-            return;
+        TexEpochEntry* entry = &g_texEpochs[(h + (uint32_t)probe) & (EPOCH_BUCKETS - 1)];
+        if (entry->texId == texId) {
+            target = entry;
+            break;
         }
+        /* A deletion can leave a hole before an existing copy of this ID. */
+        if (!entry->texId && !target)
+            target = entry;
     }
-    /* Evict base slot on rare 8-way collision; monotonic counter guarantees new hash */
-    g_texEpochs[h].texId = texId;
-    g_texEpochs[h].epoch = ++g_epochCounter;
+    if (!target)
+        target = &g_texEpochs[h]; /* Evict the base on an eight-way collision. */
+    target->texId = texId;
+    target->epoch = ++g_epochCounter;
     pthread_mutex_unlock(&g_epochMutex);
 }
 

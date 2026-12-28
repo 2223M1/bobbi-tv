@@ -538,11 +538,18 @@ static void test_texture_epochs(void) {
     drop_tex_epoch(base);
     draw_tex_epochs(base, diffuse, &a, &b);
     assert(!a && b == priorB);
+    /* Updating the second colliding ID must not leave its old epoch
+     * behind the hole created by deleting the first. */
+    bump_tex_epoch(diffuse);
+    draw_tex_epochs(0, diffuse, &a, &b);
+    assert(!a && b > priorB);
+    drop_tex_epoch(diffuse);
+    draw_tex_epochs(base, diffuse, &a, &b);
+    assert(!a && !b);
     bump_tex_epoch(base);
     draw_tex_epochs(base, 0, &a, &b);
     assert(a > priorB && !b);
     drop_tex_epoch(base);
-    drop_tex_epoch(diffuse);
 }
 
 static void test_lens_state(EGLDisplay display, EGLSurface surface, GLuint program, GLuint art,
