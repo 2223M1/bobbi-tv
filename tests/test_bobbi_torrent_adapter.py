@@ -75,6 +75,7 @@ class Session:
         if isinstance(value, Exception):
             raise value
         if value.metadata.get('file_stats'):
+            self.latest = value.metadata
             self.files = {f['id']:f['length'] for f in value.metadata['file_stats']}
         return value
 
@@ -89,6 +90,9 @@ class Session:
             self.calls.append(('GET',url,kwargs))
             length = self.files[int(parse_qs(urlsplit(url).query)['index'][0])]
             start,end = map(int,kwargs['headers']['Range'][6:].split('-'))
+            if start == 0 and end+1 == length and not self.replies and hasattr(self, 'latest'):
+                # Unchanged tiny-file fixtures allow one final status after the full read.
+                self.replies.append(Response(self.latest))
             response = Response(bytes(end-start+1),206)
             response.headers = {'Content-Range':f'bytes {start}-{end}/{length}'}
             return response
@@ -359,6 +363,38 @@ def test_selected_file_cannot_change_after_buffering():
     with pytest.raises(BackendError) as error:
         Resolver(Backend(config(), session, clock), owner, Session([]), clock).resolve(request())
     assert error.value.category == 'selected_file_missing'
+
+
+@pytest.mark.parametrize('change', ['none', 'hash', 'id', 'path', 'length', 'cancel'])
+def test_tiny_file_rechecked_once_after_last_selected_byte(change):
+    clock = Clock()
+    owner = FakeOwner(clock)
+    row = dict(FILE, length=2*1024**2)
+    latest = status(row)
+    if change == 'hash':
+        latest['hash'] = '3'*40
+    elif change in ('id', 'path', 'length'):
+        latest['file_stats'][0][change] = dict(id=3, path='Other.mkv', length=12345)[change]
+    session = Session([Response(b'MatriX.147'), Response({'hash': HASH}), Response(status(row)),
+                       Response(b''), Response(status(row)), Response(latest)])
+    backend = Backend(config(), session, clock)
+    if change == 'cancel':
+        read = backend.opening_readable
+        def cancel_after_read(*args):
+            assert read(*args)
+            owner.cancel = True
+            return True
+        backend.opening_readable = cancel_after_read
+    resolver = Resolver(backend, owner, Session([]), clock)
+    if change == 'none':
+        assert resolver.resolve(request())['file'] == row
+    else:
+        expected = {'hash': 'HASH_MISMATCH', 'cancel': 'CANCELLED'}.get(change, 'SELECTED_FILE_CHANGED')
+        with pytest.raises(BackendError, match=expected):
+            resolver.resolve(request())
+    (media,) = [i for i, call in enumerate(session.calls) if '/stream/' in call[1]]
+    assert [call[2]['json']['action'] for call in session.calls[media+1:]] == (
+        [] if change == 'cancel' else ['get'])
 
 
 def test_wrong_episode_never_selects_first_file():

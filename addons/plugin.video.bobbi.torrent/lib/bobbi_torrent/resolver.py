@@ -427,7 +427,6 @@ class Resolver:
                     url=backend.stream_url(info_hash, file))
 
     def _seekable_opening(self, info_hash, file, deadline, prefer_ready):
-        from bobbi_core.torrent_startup import CONTROL_SECONDS
         backend, owner = self.backend, self.owner
         chunk = getattr(owner, 'cache_chunk_size', lambda: None)()
         opening = backend.selected_opening(info_hash, file, chunk, deadline)
@@ -437,10 +436,14 @@ class Resolver:
         finally:
             # Include the final blocked or cancelled span, after the worker joins.
             self.buffer_snapshot.update(opening.detail())
+        return self._confirm_opening(info_hash, file)
+
+    def _confirm_opening(self, info_hash, file):
+        from bobbi_core.torrent_startup import CONTROL_SECONDS
         # A prior picker or cached file list cannot vouch for a changed hash,
-        # ID, path, size or sole eligible row after either mandatory read.
-        owner.active()
-        info = backend.status(info_hash, self.clock() + CONTROL_SECONDS, owner.active)
+        # ID, path, size or sole eligible row after the last media read.
+        self.owner.active()
+        info = self.backend.status(info_hash, self.clock() + CONTROL_SECONDS, self.owner.active)
         selected_file_unchanged(info, file)
         return info
 
@@ -551,4 +554,4 @@ class Resolver:
             owner.wait(min(.5, max(0, deadline - self.clock())))
         else:
             raise BackendError('TORRENT_BUFFER_TIMEOUT', 'buffer_timeout')
-        return info
+        return self._confirm_opening(info_hash, file)

@@ -92,7 +92,7 @@ def test_first_byte_delivery_and_wait_are_measured_separately():
     body.headers = {'Content-Range': 'bytes 0-999999/1000000'}
     session = Session([Response(b'MatriX.144.1'), Response({'hash': HASH}),
         Response(status()), Response(b'')] + [Response(status(ready=False)) for _ in range(4)]
-        + [Response(status()), body])
+        + [Response(status()), body, Response(status())])
     Resolver(Backend(config(), session, clock), owner, Session([]), clock).resolve(request())
     report, = reports
     assert report['prompt_ms'] == 24500 and report['wait_choice'] == 'continue'
