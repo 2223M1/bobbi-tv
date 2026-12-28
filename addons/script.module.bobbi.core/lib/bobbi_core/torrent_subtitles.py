@@ -10,8 +10,8 @@ from urllib.parse import quote
 MAX_SUBTITLE_BYTES = 2 * 1024 * 1024
 MATCHER_POLICY = 'declared-group-language-v1'
 _EXTENSIONS = {".ass", ".ssa", ".srt"}
-_SIMPLIFIED = {"chs", "sc", "jpsc", "zh-cn", "zh-hans", "简体", "简体中文", "简中"}
-_TRADITIONAL = {"cht", "tc", "jptc", "zh-tw", "zh-hant", "繁体", "繁體", "繁體中文", "繁中"}
+_SIMPLIFIED = {"chs", "gb", "sc", "jpsc", "zh-cn", "zh-hans", "简体", "简体中文", "简中"}
+_TRADITIONAL = {"cht", "big5", "tc", "jptc", "zh-tw", "zh-hant", "繁体", "繁體", "繁體中文", "繁中"}
 _CHINESE = {"zh", "chi", "zho", "chinese", "中文"}
 
 

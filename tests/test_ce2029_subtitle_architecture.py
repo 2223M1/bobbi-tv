@@ -133,3 +133,19 @@ def test_current_stremio_manager_uses_current_client_and_real_response_parser(tm
     assert result == [rows[0]]
     assert len(requests) == 1 and 'tt1234567%3A1%3A2' in requests[0][0]
     assert requests[0][1]['allow_redirects'] is False
+
+
+@pytest.mark.parametrize('suffix', ['GB', 'gb', 'Big5', 'BIG5'])
+def test_sidecar_language_codes_used_by_embedded_tracks_are_release_specific(suffix):
+    from bobbi_core.torrent_subtitles import matching_chinese_sidecars
+    media = 'Series/Series - 03 [1920×1080].MKV'
+
+    def row(suffix, index=2):
+        return dict(id=index, path=media[:-4] + '.' + suffix + '.ass', length=1024)
+
+    correct = row(suffix)
+    wrong = dict(correct, id=5, path=correct['path'].replace('03 ', '04 '))
+    assert matching_chinese_sidecars(media, [wrong, correct]) == [correct]
+    assert matching_chinese_sidecars(media, [wrong, row('Commentary.' + suffix)]) == []
+    assert matching_chinese_sidecars(media, [correct, row(suffix, 6)]) == []
+    assert matching_chinese_sidecars(media, [row('BIG5'), row('GB', 7)]) == [row('GB', 7)]
