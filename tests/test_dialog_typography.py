@@ -66,6 +66,28 @@ def test_settings_title_uses_free_width_but_never_runs_into_value_or_chevron(has
         assert int(lines[0].findtext('width')) >= (404 if has_value else 660)
 
 
+@pytest.mark.parametrize(('cid', 'lines'), [(6501, 4), (6502, 7)])
+def test_playing_plot_and_cast_stop_before_the_next_line_of_text(cid, lines):
+    panel = ET.parse(SKIN / 'Custom_1142_OSD_Cast.xml').find("controls/control[@type='group']")
+    box = panel.find(f"control[@id='{cid}']")
+    track = panel.find(f"control[@id='{box.findtext('pagecontrol')}']")
+    assert (box.findtext('top'), box.findtext('height')) == (track.findtext('top'), track.findtext('height'))
+    assert int(box.findtext('top')) + int(box.findtext('height')) <= (422 if cid == 6501 else 528)
+    font = ET.parse(SKIN / 'Font.xml').find(f".//font[name='{box.findtext('font')}']")
+    assert (font.findtext('filename'), font.findtext('size')) == ('BobbiTV-Regular.ttf', '29')
+    origin = int(panel.findtext('top')) + int(box.findtext('top'))
+    # FreeType metrics in device pixels. Kodi floors page capacity, then
+    # centers a full page using the font cell height on the last line.
+    for screen, advance, cell, first_ink in ((720, 27, 28, 2), (768, 29, 30, 1), (900, 34, 35, 2),
+                                              (1080, 41, 41, 3), (1440, 54, 55, 5), (2160, 81, 82, 9)):
+        top = origin * screen / 1080
+        height = int(box.findtext('height')) * screen / 1080
+        line = advance * float(font.findtext('linespacing'))
+        assert int(height / line) == lines
+        offset = (height - (lines-1)*line - cell) / 2 if box.findtext('aligny') == 'center' else 0
+        assert round(top + height) <= round(top + offset + lines*line + first_ink)
+
+
 def test_confirmation_never_inherits_an_affirmative_choice_from_the_previous_dialog():
     # Window and group remember distinct focus IDs in Kodi. Returning to
     # group 9000 alone can restore Yes after an unrelated OK-only prompt.

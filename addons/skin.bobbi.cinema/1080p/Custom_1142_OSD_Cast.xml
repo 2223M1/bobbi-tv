@@ -60,7 +60,7 @@
         <font>Card24</font><textcolor>$VAR[BobbiPanelCaption]</textcolor><aligny>center</aligny>
       </control>
       <control type="textbox" id="6501">
-        <left>276</left><top>158</top><width>848</width><height>232</height>
+        <left>276</left><top>158</top><width>848</width><height>222</height>
         <label fallback="19055">$INFO[VideoPlayer.Plot]</label>
         <font>Body26</font><textcolor>text2</textcolor>
         <pagecontrol>6503</pagecontrol>
@@ -95,13 +95,13 @@
         <include content="PlayingCastPortrait"><param name="slot">3</param></include>
       </control>
       <control type="textbox" id="6502">
-        <left>1224</left><top>132</top><width>474</width><height>364</height>
-        <label>$VAR[BobbiPlayingCast]</label>
+        <left>1224</left><top>132</top><width>474</width><height>388</height>
+        <label>$VAR[BobbiPlayingCast]</label><aligny>center</aligny>
         <font>Body26</font><textcolor>text2</textcolor>
         <pagecontrol>6504</pagecontrol>
       </control>
       <control type="scrollbar" id="6503">
-        <left>1146</left><top>158</top><width>8</width><height>232</height>
+        <left>1146</left><top>158</top><width>8</width><height>222</height>
         <visible>Container(6501).HasNext | Container(6501).HasPrevious</visible>
         <orientation>vertical</orientation><showonepage>false</showonepage>
         <onleft>6000</onleft><onup>noop</onup><ondown>6000</ondown>
@@ -113,7 +113,7 @@
         <texturesliderbarfocus colordiffuse="focus">bobbi/white.png</texturesliderbarfocus>
       </control>
       <control type="scrollbar" id="6504">
-        <left>1720</left><top>132</top><width>8</width><height>364</height>
+        <left>1720</left><top>132</top><width>8</width><height>388</height>
         <visible>Container(6502).HasNext | Container(6502).HasPrevious</visible>
         <orientation>vertical</orientation><showonepage>false</showonepage>
         <onleft condition="Control.IsVisible(6503)">6503</onleft>
