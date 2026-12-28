@@ -208,3 +208,25 @@ def test_one_slot_defers_a_timeout_by_one_round_without_starving_recovery(chain,
         slot_factory=lambda key: SimpleNamespace(release=slot.release) if slot.acquire(False) else None)
     assert starts[:4] == [0, 1, 3, 2]
     assert result.completion.succeeded == 9
+
+
+def test_first_cached_query_reaches_picker_before_later_cache_reads(chain):
+    from test_provider_streaming import client, search
+    from bobbi_core.search_completion import SearchCompletion, SearchResults
+    urls = ['http://fixture.invalid/' + str(i) for i in range(4)]
+    read, seen = [], []
+
+    def get(provider, key):
+        read.append(key)
+        ordinal = urls.index(key)
+        rows = [SimpleNamespace(number=ordinal)] if ordinal else []
+        return SearchResults(rows, SearchCompletion(1, succeeded=1, snapshot_age=ordinal))
+
+    def publish(rows):
+        seen.append((len(read), [row.number for row in rows], rows.completion))
+
+    result = search(client(chain, urls), query_cache=SimpleNamespace(get=get), publish=publish)
+    assert [(at, batch) for at, batch, _ in seen] == [(2, [1]), (4, [2, 3])]
+    assert sum(receipt.planned for _, _, receipt in seen) == result.completion.planned == 4
+    assert [row.number for row in result] == [1, 2, 3]
+    assert result.completion.snapshot_age >= 3 and result.completion.complete

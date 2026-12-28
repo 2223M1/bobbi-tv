@@ -319,6 +319,7 @@ class Jackett(BaseClient):
             urls.insert(0, self._build_url(self._make_base_url('nyaasi'), query, 'anime'))
         from lib.clients.fanout_diagnostics import FanoutReceipt, make_plan, observe
         cached_rows, missing, cached_count, cached_age = [], [], 0, 0
+        first_rows, first_count = 0, 0
         cache_observed_at = time.monotonic()
         for url in dict.fromkeys(urls):
             cached = query_cache.get('jackett-query', url) if query_cache is not None else None
@@ -336,9 +337,17 @@ class Jackett(BaseClient):
                 cached_rows.extend(cached)
                 cached_count += 1
                 cached_age = max(cached_age, getattr(getattr(cached, 'completion', None), 'snapshot_age', 0))
+                # Let one useful hit through before reading dozens of aliases.
+                # Batch the remainder and count each cached query exactly once.
+                if cached and not first_rows and publish is not None and not cancelled() and time.monotonic() < deadline:
+                    first_rows, first_count = len(cached_rows), cached_count
+                    publish(SearchResults(cached, SearchCompletion(first_count, succeeded=first_count,
+                                                                   snapshot_age=cached_age)))
         cached_completion = SearchCompletion(cached_count, succeeded=cached_count, snapshot_age=cached_age)
-        if cached_rows and publish is not None and not cancelled() and time.monotonic() < deadline:
-            publish(SearchResults(cached_rows, cached_completion))
+        if len(cached_rows) > first_rows and publish is not None and not cancelled() and time.monotonic() < deadline:
+            rest = cached_count - first_count
+            publish(SearchResults(cached_rows[first_rows:], SearchCompletion(rest, succeeded=rest,
+                                                                            snapshot_age=cached_age)))
         plan = make_plan(missing, query, mode, season, episode, year,
             title_queries, anime_title_queries, anime_absolute_query, anime_release_query,
             movie_tmdb_id, movie_imdb_id)
