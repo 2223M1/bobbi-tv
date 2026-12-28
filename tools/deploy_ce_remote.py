@@ -483,12 +483,13 @@ def gui(value=None):
     path = KODI / 'userdata/guisettings.xml'
     tree = ET.parse(path)
     nodes = {n.get('id'): n for n in tree.findall('setting')}
-    keys = ('lookandfeel.skin', 'lookandfeel.soundskin')
-    previous = {key: nodes[key].text for key in keys}
-    if value:
-        for key, content in value.items():
-            nodes[key].text = content
-            nodes[key].attrib.pop('default', None)
+    # A deployment owns only the skin. Old rollback receipts can also contain
+    # a sound theme which the current profile may since have changed.
+    key = 'lookandfeel.skin'
+    previous = {key: nodes[key].text}
+    if value and key in value:
+        nodes[key].text = value[key]
+        nodes[key].attrib.pop('default', None)
         temporary = path.with_suffix('.bobbi-tmp')
         tree.write(temporary, encoding='utf-8', xml_declaration=True)
         os.replace(temporary, path)
@@ -872,7 +873,7 @@ def main(run, mode):
             write_json(receipt_path, receipt)
             flags(database, affected, dict({name:(1,0) for name in ids},
                   **({} if clean else {name:(0,1) for name in OLD_IDS})))
-            gui({'lookandfeel.skin':'skin.bobbi.cinema', 'lookandfeel.soundskin':'resource.uisounds.bobbi-modern'})
+            gui({'lookandfeel.skin': SKIN})
             if not clean:
                 command('systemctl', 'disable', 'bobitv-preparation.service')
             write_json(receipt_path, receipt)

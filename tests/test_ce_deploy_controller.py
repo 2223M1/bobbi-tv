@@ -130,7 +130,9 @@ def test_skin_roundtrip_does_not_change_hdr_audio_or_subtitle_preferences(tmp_pa
       <setting id="subtitles.color">gray</setting><setting id="audiooutput.passthrough">true</setting>
       <setting id="videoscreen.hdrguinits">30</setting></settings>''')
     before = controller.gui()
+    assert before == {'lookandfeel.skin': 'skin.am6b.cinema'}
     controller.gui({'lookandfeel.skin': 'skin.bobbi.cinema', 'lookandfeel.soundskin': 'resource.uisounds.bobbi-modern'})
+    assert ET.parse(path).findtext("setting[@id='lookandfeel.soundskin']") == 'resource.uisounds.am6b-modern'
     controller.gui(before)
     assert controller.gui() == before
     values = {node.get('id'): node.text for node in ET.parse(path).findall('setting')}
@@ -164,6 +166,23 @@ def test_program_rollback_failure_does_not_skip_flag_and_gui_restore(tmp_path, m
 
 def generation(sequence, version=None):
     return dict(sequence=sequence, versions={'plugin.video.bobbi': version or str(sequence) + '.0'})
+
+
+@pytest.mark.parametrize('value', ['resource.uisounds.kodi', 'resource.uisounds.custom', '', None])
+def test_deploy_and_old_rollback_preserve_native_sound_choice_and_default_flag(tmp_path, monkeypatch, value):
+    monkeypatch.setattr(controller, 'KODI', tmp_path)
+    user = tmp_path / 'userdata'
+    user.mkdir()
+    path = user / 'guisettings.xml'
+    sound = '' if value is None else f'<setting id="lookandfeel.soundskin" default="true">{value}</setting>'
+    path.write_text(f'<settings><setting id="lookandfeel.skin">skin.estuary</setting>{sound}</settings>')
+    before = controller.gui({'lookandfeel.skin': controller.SKIN})
+    controller.gui(dict(before, **{'lookandfeel.soundskin': 'resource.uisounds.old'}))
+    node = ET.parse(path).find("setting[@id='lookandfeel.soundskin']")
+    if value is None:
+        assert node is None
+    else:
+        assert (node.text or '') == value and node.get('default') == 'true'
 
 
 def program_receipt():
