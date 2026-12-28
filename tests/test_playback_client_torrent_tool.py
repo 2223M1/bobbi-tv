@@ -7,6 +7,7 @@ import sys
 from types import SimpleNamespace
 from urllib.error import URLError
 from urllib.parse import urlencode
+from weakref import ref
 
 import pytest
 
@@ -14,7 +15,7 @@ from bobbi_platform import playback_client, paths
 from test_standard_product import product, selected
 from test_bobbi_torrent_adapter import ROOT, RID, HASH, FILE, MAGNET, Clock, config
 from bobbi_torrent import entry
-from bobbi_torrent import owner as owner_module
+from bobbi_torrent import stock
 from bobbi_torrent.backend import BackendError
 from bobbi_torrent.stock import Selection, selected_source
 
@@ -79,7 +80,6 @@ def surface(product, monkeypatch):
         close=lambda: state.closed.append('backend')))
 
     def resolve(resolver, req):
-        resolver.owner.active()
         protocol = resolver.owner.protocol
         proof = protocol.resolve_torrent(RID, req['magnet'], HASH, HASH)
         return dict(info_hash=HASH, file=FILE, url=state.url, resolution=proof)
@@ -344,8 +344,8 @@ def test_only_one_owner_recheck_inside_original_budget(surface, monkeypatch, cas
     clock, reads = Clock(), []
     def sleep(seconds):
         clock.now += seconds
-    monkeypatch.setattr(owner_module, 'monotonic', clock)
-    monkeypatch.setattr(owner_module, 'sleep', sleep)
+    monkeypatch.setattr(stock, 'monotonic', clock)
+    monkeypatch.setattr(stock, 'sleep', sleep)
     def call(action, body, *, timeout=3):
         if body['operation'] != 'torrent_current':
             return surface.call(action, body)
@@ -389,3 +389,69 @@ def test_only_one_owner_recheck_inside_original_budget(surface, monkeypatch, cas
     if len(reads) >= 2:
         assert 0 < reads[1][1] <= 2
     assert surface.operations.count('torrent_reserve') == 1 and 'register' not in surface.operations
+
+
+@pytest.mark.parametrize('step', ['resolve', 'validate', 'register', 'submitted', 'cancel', 'back'])
+def test_all_reserved_reads_share_the_owners_single_retry(surface, step):
+    reads = []
+    interrupt_at = 2 if step == 'submitted' else 1
+    def call(action, body, *, timeout=3):
+        if body['operation'] == 'torrent_current':
+            reads.append((dict(body), timeout))
+            if len(reads) == interrupt_at:
+                raise RemoteDisconnected()
+        return surface.call(action, body)
+    selection = Selection(request(), call, prepare=True)
+    owner = entry.Owner(RID, selection)
+    proof = dict(generation=selection.reserved['generation'], request_id=RID,
+                 selection_identity=selection.source, info_hash=HASH)
+    result = dict(url=surface.url, info_hash=HASH, file=FILE, resolution=proof)
+    if step == 'resolve':
+        assert selection.resolve_torrent(RID, MAGNET, HASH, HASH) == proof
+    elif step == 'validate':
+        assert selection.validate_torrent_resolution(RID, proof, HASH) == selection.source
+    elif step == 'cancel':
+        assert selection.cancel()
+    elif step == 'back':
+        owner.cancel_probe = lambda: len(reads) == 2
+        with pytest.raises(BackendError, match='TORRENT_CANCELLED'):
+            selection.register(result)
+        assert 'register' not in surface.operations
+        return
+    else:
+        selection.register(result)
+        assert selection.reserved['state'] == 'submitted'
+    assert surface.operations.count('register') == int(step in ('register', 'submitted'))
+    assert surface.operations.count('cancel') == int(step == 'cancel')
+    assert sum(timeout < 3 for _, timeout in reads) == 1
+    assert all(body == reads[0][0] for body, _ in reads)
+    interrupt_at = len(reads) + 1
+    with pytest.raises(BackendError, match='TORRENT_OWNERSHIP_UNAVAILABLE'):
+        owner.active()
+    assert len(reads) == interrupt_at
+
+
+@pytest.mark.parametrize('operation', ['torrent_reserve', 'register', 'cancel'])
+def test_lost_write_reply_never_replays_the_command(surface, operation):
+    def call(action, body, **kwargs):
+        reply = surface.call(action, body)
+        if body['operation'] == operation:
+            raise RemoteDisconnected()
+        return reply
+    with pytest.raises(BackendError, match='TORRENT_OWNERSHIP_UNAVAILABLE'):
+        selection = Selection(request(), call, prepare=True)
+        owner = entry.Owner(RID, selection)
+        if operation == 'cancel':
+            owner.protocol.cancel()
+        else:
+            proof = selection.resolve_torrent(RID, MAGNET, HASH, HASH)
+            owner.protocol.register(dict(url=surface.url, info_hash=HASH, file=FILE, resolution=proof))
+    assert surface.operations.count(operation) == 1
+
+
+def test_selection_does_not_keep_its_window_owner_alive(surface):
+    selection = Selection(request(), surface.call, prepare=True)
+    owner = entry.Owner(RID, selection)
+    reference = ref(owner)
+    del owner
+    assert reference() is None

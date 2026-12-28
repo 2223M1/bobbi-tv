@@ -1,6 +1,9 @@
 """Bind a controlled BT request to the existing stock Kodi playback selection."""
+from threading import BoundedSemaphore
+from time import monotonic, sleep
 from urllib.error import URLError
 from urllib.parse import urlsplit
+from weakref import WeakMethod
 import re
 
 from bobbi_core.playback_request import digest, torrent_file_identity
@@ -35,10 +38,6 @@ def media(result):
                 file_evidence=result.get('file_evidence', 'AUTO_VERIFIED_FILE'))
 
 
-class CurrentReadInterrupted(BackendError):
-    """A transient transport error while reading a reserved selection."""
-
-
 class Selection:
     """A reader of a previously authorised request. A plugin URL alone grants no playback."""
 
@@ -46,6 +45,7 @@ class Selection:
         self.request = request
         self.request_id = request['request_id']
         self.call = call
+        self._cancel_check = None
         try:
             self.expected_hash = (magnet_hash('magnet:?xt=urn:btih:' + expected_hash) if expected_hash else None)
             self.locator = request['magnet'] if request['action'] == 'play_magnet' else request['url']
@@ -60,28 +60,56 @@ class Selection:
                 or not isinstance(reserved.get('account'), dict)):
             raise BackendError('TORRENT_NOT_SELECTED', 'superseded', dict(stage='binding'))
         self.reserved = reserved
+        self._current_retry = BoundedSemaphore(1)
 
-    def _call(self, operation, *, timeout=None, **params):
+    def bind_cancel_check(self, check):
+        self._cancel_check = WeakMethod(check)
+
+    def _call(self, operation, **params):
         try:
             body = dict(operation=operation, request_id=self.request_id, **params)
-            if timeout is not None:
-                return self.call('standard_playback', body, timeout=timeout)
+            if operation == 'torrent_current' and self._cancel_check is not None:
+                return self._read_current(body)
             return self.call('standard_playback', body)
         except BackendError:
             raise
-        except (OSError, RuntimeError, ValueError) as error:
+        except (OSError, RuntimeError, ValueError):
+            raise BackendError('TORRENT_OWNERSHIP_UNAVAILABLE', diagnostic=dict(stage='binding')) from None
+
+    def _read_current(self, body):
+        # One spare read for the entire reserved request, shared by the
+        # watchdog, resolver and registration checks. Never replay a write.
+        deadline = monotonic() + 3  # Existing playback client timeout.
+        try:
+            return self.call('standard_playback', dict(body))
+        except OSError as error:
             # The local service can close a connection when all workers are
             # occupied. urllib can wrap the reset during connect or send.
             cause = error.reason if isinstance(error, URLError) else error
-            if operation == 'torrent_current' and (
-                    isinstance(cause, (ConnectionError, TimeoutError)) or
+            if not (isinstance(cause, (ConnectionError, TimeoutError)) or
                     type(cause) is OSError and str(cause) == 'Local service temporarily unavailable'):
-                raise CurrentReadInterrupted('TORRENT_OWNERSHIP_UNAVAILABLE', diagnostic=dict(stage='binding')) from None
-            raise BackendError('TORRENT_OWNERSHIP_UNAVAILABLE', diagnostic=dict(stage='binding')) from None
+                raise
+            check = self._cancel_check()
+            if check is None:
+                raise
+            check()
+            if deadline - monotonic() <= .05 or not self._current_retry.acquire(False):
+                raise
+            sleep(.05)
+            check()
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise
+            try:
+                state = self.call('standard_playback', body, timeout=remaining)
+            finally:
+                check()
+            if monotonic() >= deadline:
+                raise
+            return state
 
-    def owned_state(self, request_id, *, timeout=None):
-        if (request_id != self.request_id or
-                self._call('torrent_current', timeout=timeout, selection_identity=self.source) != self.reserved):
+    def owned_state(self, request_id):
+        if request_id != self.request_id or self._call('torrent_current', selection_identity=self.source) != self.reserved:
             raise BackendError('TORRENT_SELECTION_CHANGED', 'superseded', dict(stage='binding'))
         return self.reserved
 

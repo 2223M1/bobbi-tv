@@ -4,11 +4,9 @@ import hashlib
 import json
 import math
 import re
-from threading import BoundedSemaphore
-from time import monotonic, sleep
 
 from .backend import BackendError, MAX_DIAGNOSTIC_NUMBER
-from .stock import CurrentReadInterrupted
+from .stock import Selection
 
 
 class Owner:
@@ -23,13 +21,14 @@ class Owner:
         self.request_id, self.protocol = request_id, protocol
         self.window, self.monitor = window, monitor
         self.failure_attempted = False
-        self._current_retry = BoundedSemaphore(1)
         self.cancel_probe = lambda: False
         self._dialog = None
         self._show_dialog = False
         self.force_picker = False
         self.ready_probe = None
         self.prepared_session = prepared_session
+        if isinstance(protocol, Selection):
+            protocol.bind_cancel_check(self.check_cancelled)
 
     def prepared_source_ready(self, request, info_hash, file, deadline):
         if 'ready_context' not in request or self.prepared_session is None:
@@ -68,27 +67,8 @@ class Owner:
         if self.protocol is None:
             raise BackendError('TORRENT_OWNER_UNAVAILABLE', 'superseded')
         # Window properties can cancel, only the captured stock owner can admit.
-        deadline = monotonic() + 3  # Existing playback client timeout, including any recheck.
         try:
             return self.protocol.owned_state(self.request_id)
-        except CurrentReadInterrupted:
-            # One spare read across this request, including concurrent IO
-            # watchdogs. Do not replay reserve, register or any backend work.
-            self.check_cancelled()
-            if deadline - monotonic() <= .05 or not self._current_retry.acquire(False):
-                raise
-            sleep(.05)
-            self.check_cancelled()
-            remaining = deadline - monotonic()
-            if remaining <= 0:
-                raise
-            try:
-                state = self.protocol.owned_state(self.request_id, timeout=remaining)
-            finally:
-                self.check_cancelled()
-            if monotonic() >= deadline:
-                raise
-            return state
         except BackendError:
             self.check_cancelled()
             raise
