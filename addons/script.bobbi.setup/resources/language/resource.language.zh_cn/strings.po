@@ -517,3 +517,7 @@ msgstr "更换首选语言 · 波比插件设置"
 msgctxt "#32127"
 msgid "Could not verify playback preferences. Check audio and subtitles in Bobbi settings."
 msgstr "无法确认播放偏好。请在波比插件设置中检查音轨和字幕。"
+
+msgctxt "#32128"
+msgid "Kodi already uses the Bobbi sound theme. It stays selected across skin changes. Change it under System → Audio in Kodi."
+msgstr "Kodi 已选用波比音效包。切换皮肤时会保留这项设置。可在 Kodi 的“系统 → 音频”中更改。"

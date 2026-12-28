@@ -517,3 +517,7 @@ msgstr ""
 msgctxt "#32127"
 msgid "Could not verify playback preferences. Check audio and subtitles in Bobbi settings."
 msgstr ""
+
+msgctxt "#32128"
+msgid "Kodi already uses the Bobbi sound theme. It stays selected across skin changes. Change it under System → Audio in Kodi."
+msgstr ""

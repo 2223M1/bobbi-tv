@@ -1,6 +1,7 @@
 """Exercise the real setup, profile receipt and stock dialog lifecycle off-device."""
 import json
 from pathlib import Path
+import subprocess
 import sys
 from types import SimpleNamespace as NS
 from xml.etree import ElementTree as ET
@@ -138,6 +139,8 @@ def test_a_different_or_disabled_native_choice_is_not_claimed(sounds, key, value
     assert not p.asks and not p.dialogs
     p.show()
     assert p.dialogs and not p.asks and not p.writes and not p.receipt_path.exists()
+    if key == THEME and value == BOBBI:
+        assert '已选用波比' in p.dialogs[0][1]
     assert p.settings == before
     p.skin = STOCK
     SoundTheme(p.host).remove()
@@ -354,7 +357,7 @@ def test_resource_and_settings_entry_use_the_packaged_actions_and_localized_copy
     assert row.findtext('label') == '$ADDON[script.bobbi.setup 32117]'
     for lang in ('en_gb', 'zh_cn'):
         po = (root / f'script.bobbi.setup/resources/language/resource.language.{lang}/strings.po').read_text('utf8')
-        for code in range(32117, 32126):
+        for code in (*range(32117, 32126), 32128):
             assert po.count(f'msgctxt "#{code}"') == 1
     pack = root / BOBBI / 'resources'
     bindings = ET.parse(pack / 'sounds.xml')
@@ -363,3 +366,22 @@ def test_resource_and_settings_entry_use_the_packaged_actions_and_localized_copy
                       ('parentdir previousmenu', 'back.wav'), ('volumeup volumedown', 'slider.wav')):
         assert all(actions[k] == name for k in key.split())
         assert (pack / name).read_bytes()[:4] == b'RIFF'
+
+
+def test_a_profile_without_a_choice_does_not_import_the_installer_or_access_kodi(tmp_path):
+    source = Path(__file__).resolve().parents[1] / 'addons/script.module.bobbi.platform/lib'
+    script = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from bobbi_platform.sound_theme import visit
+root = Path(sys.argv[2])
+def unexpected():
+    raise AssertionError('Did not expect a Kodi query')
+assert visit(root, unexpected, entered=True) is None
+assert not list(root.iterdir())
+assert not any('bobbi_platform.' + name in sys.modules for name in (
+    'ce_installer', 'ce_kodi_host', 'offline_updates', 'updates', 'ce_storage'))
+"""
+    subprocess.run([sys.executable, '-B', '-I', '-S', '-c', script, str(source), str(tmp_path)],
+                   check=True, timeout=15)

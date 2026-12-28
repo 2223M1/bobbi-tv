@@ -4,17 +4,10 @@ The installer and the running service share this module and the installation
 lock. Volume, sound mode and player settings are read-only here. Pending
 or contradictory receipts cannot authorize a later setter.
 """
-from hashlib import sha256
-import json
-import os
 import time
-from uuid import uuid4
 
 from . import kodi
-from .ce_installer import installed_sequence, read_installation
 from .paths import ProfileBinding, installation_root
-from .profile_files import ProfileFile
-from .updates import Busy, _Lock, _json
 
 
 CINEMA = 'skin.bobbi.cinema'
@@ -48,6 +41,9 @@ def _enabled(settings):
 
 class SoundTheme:
     def __init__(self, host, binding=None, *, current=lambda: True):
+        from hashlib import sha256
+        import os
+        from .profile_files import ProfileFile
         self.host = host
         self.binding = binding or ProfileBinding()
         root = self.binding.root()
@@ -60,6 +56,9 @@ class SoundTheme:
         return (not self.host.monitor.abortRequested() and self.current() and self.binding.is_current()
                 and installation_root() == self.work)
 
+    def selected(self):
+        return self.valid() and _theme() == BOBBI and self.valid()
+
     def _check(self, skin, *, removing=False):
         xbmc = self.host.xbmc
         if (not self.valid() or not isinstance(skin, str) or not skin.startswith('skin.')
@@ -70,6 +69,8 @@ class SoundTheme:
             raise ValueError('SOUND_VISIT_CHANGED')
 
     def _record(self, status, *, before=None, target=None, accepted=None, readback=None):
+        import json
+        from uuid import uuid4
         return json.dumps(dict(schema=1, profile=self.owner, id=uuid4().hex, status=status,
                                before=before, target=target, accepted=accepted, readback=readback),
                           sort_keys=True, separators=(',', ':')).encode()
@@ -77,6 +78,7 @@ class SoundTheme:
     def _status(self, raw):
         if raw is None:
             return None
+        from .updates import _json
         data = _json(raw)
         if (not isinstance(data, dict) or type(data.get('schema')) is not int or data['schema'] != 1
                 or data.get('profile') != self.owner or type(data.get('id')) is not str
@@ -132,6 +134,7 @@ class SoundTheme:
 
     def preview(self, first=None):
         """Read before a foreground choice. Never hold an installation lock over a dialog."""
+        from .ce_installer import installed_sequence, read_installation
         state = read_installation(self.work)
         if not installed_sequence(state) or (first is not None and state != first):
             return None
@@ -149,6 +152,8 @@ class SoundTheme:
         return None
 
     def choose(self, preview, consent, *, first=False):
+        from .ce_installer import read_installation
+        from .updates import _Lock
         target, state, raw, settings = preview
         if consent is not True and not first and self._status(raw) != 'released':
             return
@@ -164,6 +169,8 @@ class SoundTheme:
 
     def reconcile(self, skin, *, entered=False):
         """One settled visit. Only a prior opt-in can follow a return to Cinema."""
+        from .ce_installer import installed_sequence, read_installation
+        from .updates import _Lock
         raw = self.file.read()
         status = self._status(raw)
         if status not in ('active', 'released'):
@@ -209,6 +216,7 @@ def visit(root, current, *, entered):
     if not (root / RECEIPT).is_file() or not current():
         return None
     from .ce_kodi_host import KodiHost
+    from .updates import Busy
     host = KodiHost()
     theme = SoundTheme(host, current=current)
     raw = theme.file.read()

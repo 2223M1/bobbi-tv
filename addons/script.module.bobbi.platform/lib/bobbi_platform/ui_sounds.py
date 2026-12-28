@@ -33,9 +33,15 @@ def show_theme(dialog, *, host=None, binding=None, first=None):
         theme = SoundTheme(host, binding)
         preview = theme.preview(first)
         if preview is None:
-            if first is None and theme.valid():
-                dialog.ok(title, _text(32122, '已保留当前设置。请在 Kodi 的“系统 → 音频”中确认已选 Kodi 音效包、已开启界面音效且音量大于零。',
-                                      'Current settings kept. In Kodi, open System → Audio and check the Kodi sound theme, GUI sounds and volume.'))
+            if first is None and theme.valid() and host.xbmc.getSkinDir() == CINEMA:
+                if theme.selected():
+                    message = _text(32128, 'Kodi 已选用波比音效包。切换皮肤时会保留这项设置。可在 Kodi 的“系统 → 音频”中更改。',
+                                    'Kodi already uses the Bobbi sound theme. It stays selected across skin changes. Change it under System → Audio in Kodi.')
+                else:
+                    message = _text(32122, '已保留当前设置。请在 Kodi 的“系统 → 音频”中确认已选 Kodi 音效包、已开启界面音效且音量大于零。',
+                                    'Current settings kept. In Kodi, open System → Audio and check the Kodi sound theme, GUI sounds and volume.')
+                if theme.valid() and host.xbmc.getSkinDir() == CINEMA:
+                    dialog.ok(title, message)
             return
         if preview[0] == BOBBI:
             message = _text(32118, '在影院使用波比导航音效？切换到其他皮肤时恢复 Kodi 音效，再次进入影院时沿用此选择。',
