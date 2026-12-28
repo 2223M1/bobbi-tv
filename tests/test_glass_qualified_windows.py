@@ -653,3 +653,259 @@ def test_background_video_picker_and_busy_never_flip_home_or_probe(qualified_ren
         s.surface[1] = dialog
         assert s.tick() == 'live' and not s.watch.modal
     assert not any('source_select' in name for name in gs._modal_paths())
+
+
+_ADD_SOURCE = 'script.module.bobbi.platform/resources/skins/Default/1080i/source-picker.xml'
+_PLUGIN_SKIN = 'plugin.video.bobbi/resources/skins/Default/1080i/'
+
+
+def _dialog(s, xml):
+    home = s.gui.Window(10000)
+    props = {'xmlfile': 'special://home/addons/' + xml}
+    dialog = SimpleNamespace(getProperty=props.get, setProperty=props.__setitem__)
+    sys.modules['xbmc'].getInfoLabel = lambda key: (
+        props['xmlfile'] if key == 'Window(13002).Property(xmlfile)' else 'resource.language.en_gb')
+    s.gui.Window = lambda wid: dialog if wid == 13002 else home
+    s.surface[1] = 13002
+    return props
+
+
+@pytest.mark.parametrize('overlay', [10101, 10138, 10151, 10160, 'source_select.xml',
+                                     'source_select_direct.xml', 'source_pack_select.xml'])
+def test_covered_probe_stops_pulsing_and_cannot_promote_overlay_frames(qualified_renderer, overlay):
+    s = qualified_renderer
+    s.surface[:] = 10025, 0
+    s.publish(10, glass_quads_last_frame=0)
+    assert s.tick() == 'probe'
+    if isinstance(overlay, str):
+        props = _dialog(s, _PLUGIN_SKIN + overlay)
+    else:
+        s.surface[1] = overlay
+    s.now += .25
+    s.publish(11, glass_slots_last_frame=8)
+    assert s.tick() == 'classic'
+    assert not s.properties.get(gs.PROP_LIVE_SURFACE)
+    if isinstance(overlay, str):
+        assert DRAW_MODE not in props
+    s.surface[1] = 0
+    s.now += .25
+    assert s.tick() == 'probe'
+    assert s.tick() == 'probe'
+    s.publish(12, glass_slots_last_frame=1)
+    assert s.tick() == 'live'
+
+
+def test_busy_overlay_does_not_extend_modal_probe_or_keep_a_local_pulse(qualified_renderer):
+    s = qualified_renderer
+    props = _dialog(s, _ADD_SOURCE)
+    s.publish(10, glass_slots_last_frame=1)
+    assert s.tick() == props[DRAW_MODE] == 'probe'
+    s.now += 2
+    s.surface[1] = 10138
+    assert s.tick() == 'classic' and not props[DRAW_MODE]
+    s.surface[1] = 10160
+    s.publish(11, glass_slots_last_frame=8)
+    s.now += 2
+    assert s.tick() == 'classic'
+    s.surface[1] = 13002
+    assert s.tick() == props[DRAW_MODE] == 'classic'
+    s.publish(12, glass_slots_last_frame=8)
+    assert s.tick() == 'classic'
+    s.requested = False
+    assert s.tick() == 'classic'
+    s.requested = True
+    assert s.tick() == props[DRAW_MODE] == 'probe'
+    s.publish(13, glass_slots_last_frame=8)
+    assert s.tick() == props[DRAW_MODE] == 'live'
+
+
+def test_late_positive_on_probe_deadline_cannot_skip_fallback(qualified_renderer):
+    s = qualified_renderer
+    s.publish(10)
+    assert s.tick() == 'probe'
+    s.now += 4.0
+    s.publish(11)
+    assert s.tick() == 'classic'
+
+
+@pytest.mark.parametrize('xml', [_ADD_SOURCE, _PLUGIN_SKIN + 'custom_progress_dialog.xml'])
+def test_backdrop_video_does_not_replace_own_modal_slot_or_identity(qualified_renderer, xml):
+    s = qualified_renderer
+    s.surface[:] = 10025, 0
+    s.live()
+    s.watch.video = True
+    props = _dialog(s, xml)
+    s.publish(12, glass_slots_last_frame=8)
+    assert s.tick() == props[DRAW_MODE] == 'probe'
+    s.publish(13, glass_slots_last_frame=3)
+    assert s.tick() == 'probe'
+    s.publish(14, glass_slots_last_frame=8)
+    assert s.tick() == props[DRAW_MODE] == 'live'
+    s.now += 40
+    assert s.tick() == 'live'
+    # Kodi recycled both the number and XML between two observer ticks.
+    replacement = _dialog(s, xml)
+    assert s.tick() == replacement[DRAW_MODE] == 'probe'
+    s.publish(15, glass_slots_last_frame=8)
+    assert s.tick() == replacement[DRAW_MODE] == 'live'
+
+
+def test_temporary_overlay_retains_only_the_verified_base_and_honours_disable(qualified_renderer):
+    s = qualified_renderer
+    s.surface[:] = 10025, 0
+    s.live()
+    s.surface[1] = 10138
+    s.now += 60
+    assert s.tick() == 'live'
+    assert s.properties[gs.PROP_LIVE_SURFACE] == str((10025, 0))
+    (s.runtime / 'mode').write_bytes(b'0\n')
+    assert s.tick() == 'classic' and not s.properties[gs.PROP_LIVE_SURFACE]
+    (s.runtime / 'mode').write_bytes(b'1\n')
+    s.publish(12, glass_slots_last_frame=8)
+    assert s.tick() == 'classic'
+    s.surface[1] = 0
+    assert s.tick() == 'probe'
+    s.publish(13, glass_slots_last_frame=1)
+    assert s.tick() == 'live'
+    s.surface[:] = 10000, 10138
+    assert s.tick() == 'classic' and not s.properties[gs.PROP_LIVE_SURFACE]
+
+
+def test_return_cannot_reuse_an_overlay_swap_on_a_live_modal(qualified_renderer):
+    s = qualified_renderer
+    props = _dialog(s, _ADD_SOURCE)
+    for count, mode in ((10, 'probe'), (11, 'live')):
+        s.publish(count, glass_slots_last_frame=8)
+        assert s.tick() == props[DRAW_MODE] == mode
+    s.surface[1] = 10101
+    assert s.tick() == 'classic' and not props[DRAW_MODE]
+    s.publish(12, glass_slots_last_frame=8)
+    s.surface[1] = 13002
+    assert s.tick() == props[DRAW_MODE] == 'probe'
+    s.publish(13, glass_slots_last_frame=8)
+    assert s.tick() == props[DRAW_MODE] == 'live'
+
+
+def test_unrelated_addon_with_a_picker_basename_cannot_hold_the_background(qualified_renderer):
+    s = qualified_renderer
+    s.surface[:] = 10025, 0
+    s.live()
+    _dialog(s, 'other/resources/skins/Default/1080i/source_select.xml')
+    assert s.tick() == 'classic'
+    assert not s.properties[gs.PROP_LIVE_SURFACE]
+
+
+@pytest.mark.parametrize('slots', [None, True, -1, 0, 7, 24, '8'])
+def test_new_modal_sample_must_mark_slot_three_even_in_settings(qualified_renderer, slots):
+    s = qualified_renderer
+    props = _dialog(s, _ADD_SOURCE)
+    for count, mode in ((10, 'probe'), (11, 'live')):
+        s.publish(count, glass_slots_last_frame=9)
+        assert s.tick() == props[DRAW_MODE] == mode
+    s.publish(12, glass_slots_last_frame=slots)
+    assert 'Live glass active' not in s.summary()
+    assert s.query()['state'] != 'live_active'
+    assert s.tick() == props[DRAW_MODE] == 'probe'
+
+
+def test_settings_cannot_prove_a_replaced_modal_before_observer_tick(qualified_renderer):
+    s = qualified_renderer
+    _dialog(s, _ADD_SOURCE)
+    for count, mode in ((10, 'probe'), (11, 'live')):
+        s.publish(count, glass_slots_last_frame=8)
+        assert s.tick() == mode
+    replacement = _dialog(s, _ADD_SOURCE)
+    assert s.query()['state'] != 'live_active'
+    assert s.tick() == replacement[DRAW_MODE] == 'probe'
+
+
+@pytest.mark.parametrize('when', ['read', 'publish'])
+def test_dialog_disappearing_during_observation_revokes_both_claims(qualified_renderer, when):
+    s = qualified_renderer
+    props = _dialog(s, _ADD_SOURCE)
+    s.publish(10, glass_slots_last_frame=8)
+    assert s.tick() == props[DRAW_MODE] == 'probe'
+    s.publish(11, glass_slots_last_frame=8)
+    window = s.gui.Window
+
+    def disposed(*args):
+        raise RuntimeError('window was closed')
+
+    if when == 'read':
+        s.gui.Window = lambda wid: disposed() if wid == 13002 else window(wid)
+    else:
+        window(13002).setProperty = disposed
+    assert s.tick() == 'classic'
+    assert not s.properties.get(gs.PROP_LIVE_SURFACE)
+    assert not s.watch.modal
+
+
+def test_overlay_seen_during_sample_cannot_revalidate_an_advancing_home(qualified_renderer, monkeypatch):
+    s = qualified_renderer
+    s.surface[:] = 10025, 0
+    s.live()
+    s.surface[1] = 10138
+    s.publish(12, glass_slots_last_frame=8)
+    inspect = gs.glass_host.inspect_runtime_status
+
+    def close_overlay(**kwargs):
+        status = inspect(**kwargs)
+        s.surface[1] = 0
+        return status
+
+    monkeypatch.setattr(gs.glass_host, 'inspect_runtime_status', close_overlay)
+    assert s.tick() == 'probe'
+    s.publish(13, glass_slots_last_frame=1)
+    assert s.tick() == 'live'
+
+
+def test_classic_fullscreen_video_never_polls_for_irrelevant_glass(qualified_renderer, monkeypatch):
+    s = qualified_renderer
+    s.surface[:] = 12005, 0
+    s.watch.video = True
+    monkeypatch.setattr(gs.glass_host, 'inspect_runtime_status',
+                        lambda **kwargs: pytest.fail('no pending probe or background to verify'))
+    for _ in range(5):
+        s.now += 1
+        assert s.tick() == 'classic'
+
+
+def test_modal_replaced_between_sample_and_publication_cannot_receive_live(qualified_renderer):
+    s = qualified_renderer
+    _dialog(s, _ADD_SOURCE)
+    s.publish(10, glass_slots_last_frame=8)
+    assert s.tick() == 'probe'
+    s.publish(11, glass_slots_last_frame=8)
+    old = s.gui.Window
+    replacement = {}
+
+    def replace_after_read(wid):
+        window = old(wid)
+        if wid == 13002:
+            replacement.update(xmlfile=window.getProperty('xmlfile'))
+            new = SimpleNamespace(getProperty=replacement.get, setProperty=replacement.__setitem__)
+            s.gui.Window = lambda n: new if n == 13002 else old(n)
+        return window
+
+    s.gui.Window = replace_after_read
+    assert s.tick() == 'classic'
+    assert replacement.get(DRAW_MODE) != 'live' and not s.properties.get(gs.PROP_LIVE_SURFACE)
+    assert s.tick() == replacement[DRAW_MODE] == 'probe'
+
+
+def test_covered_stationary_background_cannot_absorb_a_last_overlay_swap(qualified_renderer, monkeypatch):
+    s = qualified_renderer
+    s.surface[:] = 10025, 0
+    s.live()
+    inspect = gs.glass_host.inspect_runtime_status
+    s.now += 60
+    s.surface[1] = 10138
+    monkeypatch.setattr(gs.glass_host, 'inspect_runtime_status',
+                        lambda **kwargs: inspect(**kwargs, now=s.stats.stat().st_mtime + 60))
+    assert s.tick() == 'live'
+    monkeypatch.setattr(gs.glass_host, 'inspect_runtime_status', inspect)
+    s.publish(12, glass_slots_last_frame=8)
+    s.surface[1] = 0
+    assert s.tick() == 'probe'
+    s.publish(13, glass_slots_last_frame=1)
+    assert s.tick() == 'live'

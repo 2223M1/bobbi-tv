@@ -395,8 +395,14 @@ def _draw_mode(status):
     return 'probe' if status.get('detail') in ('AWAITING_GLASS_DRAW', 'AWAITING_NEXT_FRAME') else 'classic'
 
 
-# Native windows have stable IDs. Python's WindowXML reuses 13000-series
-# IDs, so only a manifest-listed XML with its own modal draw can qualify.
+# These classic file selectors have no glass layer. The separate dialog
+# for adding a library source has a manifest entry and its own slot 3.
+_CLASSIC_SELECTORS = frozenset(
+    'plugin.video.bobbi/resources/skins/Default/1080i/' + name
+    for name in ('source_select.xml', 'source_select_direct.xml', 'source_pack_select.xml'))
+
+
+# Python's WindowXML reuses 13000-series IDs. Recognize only full paths.
 @lru_cache(maxsize=1)
 def _modal_paths():
     path = Path(__file__).resolve().parents[3] / boot.GLASS_ASSETS_FILE
@@ -404,7 +410,7 @@ def _modal_paths():
     return frozenset(data['modal_dialogs'])
 
 
-def _modal_path(window_id):
+def _dialog_path(window_id):
     if type(window_id) is not int or not 13000 <= window_id < 13100:
         return None
     try:
@@ -413,17 +419,26 @@ def _modal_path(window_id):
         import xbmc
         xml = xbmc.getInfoLabel(f'Window({window_id}).Property(xmlfile)') or ''
         for prefix in ('special://home/addons/', '/storage/.kodi/addons/'):
-            if xml.startswith(prefix) and xml[len(prefix):] in _modal_paths():
-                return xml[len(prefix):]
+            if xml.startswith(prefix):
+                path = xml[len(prefix):]
+                if path in _CLASSIC_SELECTORS or path in _modal_paths():
+                    return path
     except (OSError, RuntimeError, AttributeError, ValueError, TypeError, KeyError):
         pass
     return None
 
 
 def _modal_window(surface):
-    if surface and len(surface) == 3 and surface[2] != 'navigation':
+    if (surface and len(surface) == 3 and isinstance(surface[2], str)
+            and surface[2] != 'navigation' and surface[2] not in _CLASSIC_SELECTORS):
         return surface[0] if surface[1] in (-1, 0, 9999) else surface[1]
     return None
+
+
+def _modal_drawn(status):
+    # Four layer bits, with the modal layer in bit 3.
+    slots = status.get('glass_slots_last_frame')
+    return type(slots) is int and 8 <= slots <= 15
 
 
 _GLASS_WINDOWS = frozenset((
@@ -542,12 +557,12 @@ class RendererWatch:
                 import xbmc
                 if xbmc.getCondVisibility(_SETTINGS_NAV) is True:
                     return base, dialog, 'navigation'
-            modal = _modal_path(base if dialog in (-1, 0, 9999) else dialog)
-            return (base, dialog, modal) if modal else (base, dialog)
+            path = _dialog_path(base if dialog in (-1, 0, 9999) else dialog)
+            return (base, dialog, path) if path else (base, dialog)
         except (AttributeError, RuntimeError):
             return None
 
-    def _transient(self, surface, xbmc):
+    def _transient(self, surface):
         if not surface or any(type(i) is not int for i in surface[:2]):
             return False
         base, dialog = surface[:2]
@@ -555,12 +570,9 @@ class RendererWatch:
             return True  # Progress and busy windows have no independent layer.
         if dialog in (-1, 0, 9999):
             return base == 12005
-        if base != 12005 and self.video:
-            return True
-        if 13000 <= dialog < 13100:
-            xml = xbmc.getInfoLabel(f'Window({dialog}).Property(xmlfile)') or ''
-            return xml.endswith(('/source_select.xml', '/source_select_direct.xml', '/source_pack_select.xml'))
-        return False
+        if len(surface) == 3:
+            return surface[2] in _CLASSIC_SELECTORS
+        return base != 12005 and self.video
 
     def _enable_default(self, xbmc, state):
         binding, self.fresh = self.fresh, None
@@ -575,9 +587,10 @@ class RendererWatch:
             if _has(xbmc, AUTO) and same_profile():
                 state.publish_classic()
 
-    def _clear_frame(self):
+    def _clear_frame(self, *, keep_probe=False):
         self.last_swaps, self.advancing, self.frame = None, False, None
-        self.probe_since = None
+        if not keep_probe:
+            self.probe_since = None
         self._last_live_sig = None
         self._last_live_sample = None
 
@@ -648,19 +661,16 @@ class RendererWatch:
 
     def _surface_status(self, status, surface):
         now = time.monotonic()
-        if _modal_window(surface) is not None and status['state'] == 'live_active':
-            slots = status.get('glass_slots_last_frame')
-            if type(slots) is not int or not slots & (1 << 3):
-                status = _awaiting_next_frame(status)
+        if (_modal_window(surface) is not None and status['state'] == 'live_active'
+                and not _modal_drawn(status)):
+            status = _awaiting_next_frame(status)
         mode, status = self._frame_status(status, surface, now)
+        if self.probe_since is not None and now - self.probe_since >= 4:
+            self.probe_blocked = True
         if not _qualified(surface) or self.probe_blocked:
             return 'classic', _classic_surface(status)
-        if mode == 'probe':
-            if self.probe_since is None:
-                self.probe_since = now
-            elif now - self.probe_since >= 4:
-                self.probe_blocked = True
-                return 'classic', _classic_surface(status)
+        if mode == 'probe' and self.probe_since is None:
+            self.probe_since = now
         elif mode == 'live':
             self.probe_since = None
         return mode, status
@@ -670,31 +680,44 @@ class RendererWatch:
         # handle past its lifetime, or clear a different dialog reusing the ID.
         if self.modal and self.modal != surface:
             previous = _modal_window(self.modal)
-            if _modal_path(previous) == self.modal[2]:
+            if _dialog_path(previous) == self.modal[2]:
                 try:
                     gui.Window(previous).setProperty(PROP_DRAW_MODE, '')
                 except RuntimeError:
                     pass
             self.modal = None
         current = _modal_window(surface)
-        if current is not None and _modal_path(current) == surface[2]:
+        if current is None:
+            return True
+        if _dialog_path(current) == surface[2]:
             try:
-                _GlassWindowState(gui.Window(current)).set_if_changed(PROP_DRAW_MODE, mode)
+                window = gui.Window(current)
+                prior = window.getProperty(PROP_DRAW_MODE)
+                if mode == 'live' and prior not in ('probe', 'live'):
+                    self.modal = None
+                    return False  # Replaced after the sample was read.
+                if prior != mode:
+                    window.setProperty(PROP_DRAW_MODE, mode)
                 self.modal = surface
+                return True
             except RuntimeError:
-                self.modal = None
+                pass
+        self.modal = None
+        return False
+
+    def _holding_background(self, state, sample):
+        # A closed or covered dialog can be recycled between observer ticks.
+        # Only an unchanged, witnessed base frame can be held under an overlay.
+        return (self.frame is not None and self.frame[2] == 'live' and self.modal is None
+                and self.frame[0][1] in (-1, 0, 9999)
+                and sample.get('sample') == self.frame[1] and state.is_live_for(self.frame[0]))
 
     def tick(self):
         import xbmc
         import xbmcgui
         state = _GlassWindowState(xbmcgui.Window(10000))
-        # Keep the last qualified background while a classic overlay owns
-        # input. No stats from the overlay can qualify or revoke that frame.
-        if (self.ce and xbmc.getSkinDir() == SKIN and state.get(PROP_REQUESTED) == 'true'
-                and self._transient(self._surface(xbmcgui), xbmc)):
-            self._publish_modal(xbmcgui, None, 'classic')
-            return
-        mode, surface, observing = 'classic', None, False
+        covered = False
+        mode, surface, status, observing = 'classic', None, None, False
         try:
             if (not self.ce and self.fresh is None) or xbmc.getSkinDir() != SKIN:
                 return
@@ -710,6 +733,9 @@ class RendererWatch:
                 self._clear_frame()
             now = time.monotonic()
             pre_surface = self._surface(xbmcgui)
+            if (self._transient(pre_surface) and not self.frame
+                    and self.probe_since is None and not self.probe_blocked):
+                return  # Full-screen playback and classic overlays need no polling.
             sig = None
             reuse_live = False
             if (self.frame and self.frame[2] == 'live'
@@ -731,6 +757,30 @@ class RendererWatch:
                     self._clear_frame()
             # Reading stats can span a dialog change. Only qualify the current window.
             surface = self._surface(xbmcgui)
+            if self._transient(surface) and sample['detail'] != 'MODE_DISABLED':
+                # Stop both probe pulses and keep the original deadline.
+                # Even an advancing overlay cannot prove a draw on return.
+                covered = bool(self.probe_window and self.probe_window[0] == surface[0])
+                if covered and self._holding_background(state, sample):
+                    self.last_swaps = None
+                    mode, surface = 'live', self.frame[0]
+                else:
+                    status = _classic_surface(sample)
+                return
+            if pre_surface != surface:
+                self._clear_frame(keep_probe=True)
+            if self.modal is not None and self.modal == surface:
+                # Even the very same XML and number can name a new instance
+                # between polls. Its window-local property starts empty.
+                try:
+                    local_mode = xbmcgui.Window(_modal_window(surface)).getProperty(PROP_DRAW_MODE)
+                except RuntimeError:
+                    self.modal = surface = None
+                    return
+                expected = self.frame[2] if self.frame else 'classic'
+                if local_mode != expected:
+                    self._clear_frame()
+                    self.probe_window = None
             mode, status = self._surface_status(sample, surface)
             if mode == 'live':
                 if not reuse_live:
@@ -740,15 +790,17 @@ class RendererWatch:
             else:
                 self._last_live_sig = None
                 self._last_live_sample = None
-            state.publish_status(status)
         finally:
+            if not self._publish_modal(xbmcgui, surface, mode):
+                mode, status = 'classic', None
             if mode == 'classic':
-                self._clear_frame()
+                self._clear_frame(keep_probe=covered)
             if not observing:
                 self.disabled, self.resume_until = False, 0.0
                 self.probe_window = None
                 self.probe_blocked = False
-            self._publish_modal(xbmcgui, surface, mode)
+            if status is not None:
+                state.publish_status(status)
             state.set_observer(observing)
             state.publish_draw_mode(mode, surface)
 
@@ -772,8 +824,16 @@ def _observed_status(status, gui, window):
     if not _qualified(surface):
         return _classic_surface(status)
     state = _GlassWindowState(window)
-    if status['state'] == 'live_active' and not state.is_live_for(surface):
-        return _awaiting_next_frame(status)
+    if status['state'] == 'live_active':
+        if not state.is_live_for(surface):
+            return _awaiting_next_frame(status)
+        modal = _modal_window(surface)
+        if modal is not None:
+            try:
+                if not _modal_drawn(status) or gui.Window(modal).getProperty(PROP_DRAW_MODE) != 'live':
+                    return _awaiting_next_frame(status)
+            except RuntimeError:
+                return _classic_surface(status)
     return status
 
 
